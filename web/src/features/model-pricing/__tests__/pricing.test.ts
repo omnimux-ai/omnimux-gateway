@@ -22,9 +22,11 @@ import { buildPricingChanges, type ModelPricingConfig } from '../api'
 import {
   applyPriceSyncSelections,
   applyPricingDraft,
+  modelPricingDisplay,
   pricingFromDraft,
   pricingOptions,
   pricingRow,
+  type PricingValues,
 } from '../pricing'
 
 describe('shared model pricing', () => {
@@ -61,17 +63,24 @@ describe('shared model pricing', () => {
     ).toHaveProperty('ModelPrice', 0)
   })
 
-  it('keeps token and task expressions intact through both editing and sync', () => {
+  it('keeps token and task expressions intact while stripping legacy ratio and price fields', () => {
     for (const expression of [
       'len <= 200000 ? tier("short", p * 2 + cr * 0.2 + cc * 2.5) : tier("long", p * 4)',
       'tier("base", u("seconds") * 0.4)',
     ]) {
-      const values = {
+      const expected = {
         'billing_setting.billing_mode': 'tiered_expr',
         'billing_setting.billing_expr': expression,
-        ModelRatio: 1,
       }
-      expect(pricingFromDraft(pricingRow('example', values))).toEqual(values)
+      expect(
+        pricingFromDraft(
+          pricingRow('example', {
+            ...expected,
+            ModelRatio: 1,
+            ModelPrice: 0.5,
+          })
+        )
+      ).toEqual(expected)
     }
   })
 
@@ -116,22 +125,31 @@ describe('shared model pricing', () => {
     ])
   })
 
-  it('clears conflicting expression settings when a fixed price is selected for sync', () => {
+  it('clears legacy fields when applying an expression selection and ignores legacy-only sync selections', () => {
     const options = pricingOptions({
+      ModelPrice: '{"example":0.5}',
       ModelRatio: '{"example":1}',
       CreateCacheRatio: '{"example":1.25}',
-      BillingMode: '{"example":"tiered_expr"}',
-      BillingExpr: '{"example":"tier(\\"base\\", p * 2)"}',
     })
-    const after = applyPriceSyncSelections(options, {
+    const ignored = applyPriceSyncSelections(options, {
       example: { model_price: 0 },
     })
-    expect(JSON.parse(after.ModelPrice)).toEqual({ example: 0 })
+    expect(ignored).toEqual(options)
+
+    const after = applyPriceSyncSelections(options, {
+      example: {
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("base", p * 2)',
+      },
+    })
+    expect(JSON.parse(after.ModelPrice)).toEqual({})
     expect(JSON.parse(after.ModelRatio)).toEqual({})
     expect(JSON.parse(after.CreateCacheRatio)).toEqual({})
-    expect(JSON.parse(after['billing_setting.billing_expr'])).toEqual({})
     expect(JSON.parse(after['billing_setting.billing_mode'])).toEqual({
-      example: 'ratio',
+      example: 'tiered_expr',
+    })
+    expect(JSON.parse(after['billing_setting.billing_expr'])).toEqual({
+      example: 'tier("base", p * 2)',
     })
   })
 
@@ -233,5 +251,19 @@ it('commits source provider edits while preserving target providers during batch
   expect(JSON.parse(after[key])).toEqual({
     'alpha::source': '3',
     'beta::target': '2',
+  })
+})
+
+it('handles omitted effective maps without crashing modelPricingDisplay', () => {
+  expect(
+    modelPricingDisplay({
+      model_name: 'magi-2',
+      effective: undefined as unknown as PricingValues,
+    })
+  ).toMatchObject({
+    model_name: 'magi-2',
+    quota_type: 0,
+    model_price: undefined,
+    billing_mode: undefined,
   })
 })

@@ -17,6 +17,8 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -236,7 +238,6 @@ func TestImageProtocolRouterKeepsOrdinaryAndPluginGroupsCoexisting(t *testing.T)
 		} {
 			t.Run(publicModel+"/"+tc.name, func(t *testing.T) {
 				setupImageProtocolRoutingTest(t)
-				require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"qwen-image-3-0":0.1,"qwen-image-3.0":0.1}`))
 				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","cheap":"Cheap","auto":"Auto"}`))
 				if tc.tokenGroup != "" {
 					require.NoError(t, model.DB.Model(&model.Token{}).Where("key = ?", "imageroutingkey").Updates(map[string]any{"group": tc.tokenGroup, "auto_groups": tc.autoGroups}).Error)
@@ -332,7 +333,6 @@ func TestImageProtocolRouterNativeRetriesKeepCompatibleOwners(t *testing.T) {
 	for _, withNativeRetry := range []bool{false, true} {
 		t.Run(fmt.Sprint(withNativeRetry), func(t *testing.T) {
 			setupImageProtocolRoutingTest(t)
-			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"qwen-image-3.0":0.1}`))
 			previousRetries := common.RetryTimes
 			common.RetryTimes = 1
 			t.Cleanup(func() { common.RetryTimes = previousRetries })
@@ -441,18 +441,22 @@ func setupImageProtocolRoutingTest(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, i18n.Init())
 	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Task{}, &model.Log{}, &model.UserSubscription{}, &model.SubscriptionPlan{}, &model.Option{}))
-	previousPrices := ratio_setting.ModelPrice2JSONString()
+	previousConfig := config.GlobalConfig.ExportAllConfigs()
 	previousGroups := ratio_setting.GroupRatio2JSONString()
 	previousUsableGroups := setting.UserUsableGroups2JSONString()
 	previousMemory := common.MemoryCacheEnabled
 	previousBatch := common.BatchUpdateEnabled
 	common.MemoryCacheEnabled = false
 	common.BatchUpdateEnabled = false
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"qwen-image":0.1,"qwen-image-edit":0.1,"ordinary-image":0.1,"qwen-image-3-0":0.1,"gpt-image-2.5":0.1}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":          `{"qwen-image":"tiered_expr","qwen-image-edit":"tiered_expr","ordinary-image":"tiered_expr","qwen-image-3-0":"tiered_expr","qwen-image-3.0":"tiered_expr","gpt-image-2.5":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"qwen-image":"tier(\"image\", fixed(0.1)) * image_count","qwen-image-edit":"tier(\"image\", fixed(0.1)) * image_count","ordinary-image":"tier(\"image\", fixed(0.1)) * image_count","qwen-image-3-0":"tier(\"image\", fixed(0.1)) * image_count","qwen-image-3.0":"tier(\"image\", fixed(0.1)) * image_count","gpt-image-2.5":"tier(\"image\", fixed(0.1)) * image_count"}`,
+		billing_setting.PluginBillingExprOption: `{}`,
+	}))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"cheap":0.5}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","cheap":"Cheap"}`))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(previousConfig))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroups))
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsableGroups))
 		common.MemoryCacheEnabled = previousMemory

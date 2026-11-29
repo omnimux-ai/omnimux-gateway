@@ -14,8 +14,9 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -435,23 +436,37 @@ func influencerRecreatePricing(c *gin.Context, seconds int) map[string]float64 {
 	return influencerRecreatePricingFor(seconds, c.GetString("group"))
 }
 
-// influencerRecreatePricingFor follows the motion surface's per-second quote:
-// the shared model price × the resolution tier group's ratio × seconds. The
-// worker has no request context, so it passes the account's group.
+// influencerRecreatePricingFor evaluates the motion surface's per-second quote
+// from the configured task billing expression and scales it by each resolution
+// tier group's ratio. The worker has no request context, so it passes the account's group.
 func influencerRecreatePricingFor(seconds int, userGroup string) map[string]float64 {
 	if seconds <= 0 {
 		return nil
 	}
-	modelPrice, ok := ratio_setting.GetModelPrice(influencerMotionModel, false)
-	if !ok || modelPrice <= 0 {
+	exprStr, ok := billing_setting.ResolveTaskBillingExpr("", influencerMotionModel, "")
+	if !ok || strings.TrimSpace(exprStr) == "" || billingexpr.UsesTokenVars(exprStr) {
 		return nil
+	}
+	requestScopedFixed := billingexpr.IsRequestScopedFixedPricing(exprStr)
+	if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
+		return nil
+	}
+	cost, _, err := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, billingexpr.RequestInput{
+		Usage: map[string]any{"seconds": float64(seconds)},
+	})
+	if err != nil || math.IsNaN(cost) || math.IsInf(cost, 0) || cost <= 0 {
+		return nil
+	}
+	baseUSD := cost
+	if requestScopedFixed {
+		baseUSD = cost / 1_000_000
 	}
 	pricing := make(map[string]float64, len(influencerRecreateQualityChoices))
 	for _, resolution := range influencerRecreateQualityChoices {
 		group := influencerMotionGroups[resolution]
 		groupRatio := service.GetUserGroupRatio(userGroup, group)
 		// Product rule: 1 USD = 10 credits.
-		usd := modelPrice * float64(seconds) * groupRatio
+		usd := baseUSD * groupRatio
 		credits := usd * influencerCreditsPerUSD
 		pricing[resolution] = math.Round(credits*100) / 100
 	}

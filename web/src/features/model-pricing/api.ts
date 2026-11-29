@@ -113,7 +113,7 @@ export async function previewModelPricing(request: {
     throw createServerError(response.data, t('Failed to load model pricing'))
   }
   return {
-    effective: response.data.data.effective,
+    effective: response.data.data.effective ?? {},
     cacheWriteMode: response.data.data.cache_write_mode,
     billingDetails: response.data.data.billing_details,
   }

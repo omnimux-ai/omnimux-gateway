@@ -11,7 +11,6 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
@@ -23,16 +22,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ModelPriceNotConfiguredError builds a localized error when a model has no
+// active billing expression configured.
+func ModelPriceNotConfiguredError(c *gin.Context, modelName string, userId int) error {
+	return modelPriceNotConfiguredError(c, modelName, userId)
+}
+
 func modelPriceNotConfiguredError(c *gin.Context, modelName string, userId int) error {
+	_ = i18n.Init()
 	key := i18n.MsgRelayModelPriceNotConfigured
 	if model.IsAdmin(userId) {
 		key = i18n.MsgRelayModelPriceNotConfiguredAdmin
 	}
-	return errors.New(i18n.T(c, key, map[string]any{"Model": modelName}))
+	var langCtx *gin.Context
+	if c != nil && c.Request != nil {
+		langCtx = c
+	}
+	return errors.New(i18n.T(langCtx, key, map[string]any{"Model": modelName}))
 }
-
-// https://docs.claude.com/en/docs/build-with-claude/prompt-caching#1-hour-cache-duration
-const claudeCacheCreation1hMultiplier = 6 / 3.75
 
 // HandleGroupRatio checks for "auto_group" in the context and updates the group ratio and relayInfo.UsingGroup if present
 func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hosttypes.GroupRatioInfo {
@@ -63,6 +70,17 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 	return groupRatioInfo
 }
 
+func resolveTieredExprModel(billingModelName string) (string, bool) {
+	if billing_setting.GetBillingMode(billingModelName) == billing_setting.BillingModeTieredExpr {
+		return billingModelName, true
+	}
+	if formatted := ratio_setting.FormatMatchingModelName(billingModelName); formatted != billingModelName &&
+		billing_setting.GetBillingMode(formatted) == billing_setting.BillingModeTieredExpr {
+		return formatted, true
+	}
+	return "", false
+}
+
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {
 	if info != nil {
 		if matched := resolveBillingModelName(info.GetOriginModelName()); matched != "" && matched != info.OriginModelName {
@@ -70,246 +88,83 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		}
 	}
 	billingModelName := info.GetBillingModelName()
-	modelPrice, usePrice := ratio_setting.GetModelPrice(billingModelName, false)
-
 	groupRatioInfo := HandleGroupRatio(c, info)
 
-	// Check if this model uses tiered_expr billing
-	if billing_setting.GetBillingMode(billingModelName) == billing_setting.BillingModeTieredExpr {
-		return modelPriceHelperTiered(c, info, billingModelName, promptTokens, groupRatioInfo)
+	if exprModel, ok := resolveTieredExprModel(billingModelName); ok {
+		return modelPriceHelperTiered(c, info, billingModelName, exprModel, promptTokens, groupRatioInfo)
 	}
 
-	var preConsumedQuota int
-	var modelRatio float64
-	var completionRatio float64
-	var cacheRatio float64
-	var imageRatio float64
-	var cacheCreationRatio float64
-	var cacheCreationRatio5m float64
-	var cacheCreationRatio1h float64
-	var audioRatio float64
-	var audioCompletionRatio float64
-	var freeModel bool
-	if !usePrice {
-		preConsumeMultiplier, err := operation_setting.InputPreConsumeMultiplier()
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		preConsumedTokens := float64(promptTokens) * preConsumeMultiplier
-		var success bool
-		var matchName string
-		modelRatio, success, matchName = ratio_setting.GetModelRatio(billingModelName)
-		if !success {
-			acceptUnsetRatio := false
-			if info.UserSetting.AcceptUnsetRatioModel {
-				acceptUnsetRatio = true
-			}
-			if !acceptUnsetRatio {
-				return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
-			}
-		}
-		completionRatio = ratio_setting.GetCompletionRatio(billingModelName)
-		cacheRatio, _ = ratio_setting.GetCacheRatio(billingModelName)
-		cacheCreationRatio, _ = ratio_setting.GetCreateCacheRatio(billingModelName)
-		cacheCreationRatio5m = cacheCreationRatio
-		// 固定1h和5min缓存写入价格的比例
-		cacheCreationRatio1h = cacheCreationRatio * claudeCacheCreation1hMultiplier
-		imageRatio, _ = ratio_setting.GetImageRatio(billingModelName)
-		audioRatio = ratio_setting.GetAudioRatio(billingModelName)
-		audioCompletionRatio = ratio_setting.GetAudioCompletionRatio(billingModelName)
-		ratio := modelRatio * groupRatioInfo.GroupRatio
-		quota, err := common.QuotaFromFloatStrict(preConsumedTokens * ratio)
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		preConsumedQuota = quota
-		if _, image := info.Request.(*dto.ImageRequest); image {
-			info.ImageQuotaBeforeGroup = preConsumedTokens * modelRatio
-		}
-	} else {
-		if meta.ImagePriceRatio != 0 {
-			modelPrice = modelPrice * meta.ImagePriceRatio
-		}
-		if _, image := info.Request.(*dto.ImageRequest); image {
-			info.ImageQuotaBeforeGroup = modelPrice * common.QuotaPerUnit
-		}
+	var userId int
+	if info != nil {
+		userId = info.UserId
 	}
+	return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, billingModelName, userId)
+}
 
-	// check if free model pre-consume is disabled
-	if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
-		// if model price or ratio is 0, do not pre-consume quota
-		if groupRatioInfo.GroupRatio == 0 {
-			preConsumedQuota = 0
-			freeModel = true
-		} else if usePrice {
-			if modelPrice == 0 {
-				preConsumedQuota = 0
-				freeModel = true
-			}
-		} else {
-			if modelRatio == 0 {
-				preConsumedQuota = 0
-				freeModel = true
-			}
+// ModelPriceHelperPerCall prices non-token per-call requests strictly through
+// tiered billing expressions without falling back to legacy ModelPrice/ModelRatio.
+func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hosttypes.PriceData, error) {
+	if info != nil {
+		if matched := resolveBillingModelName(info.GetOriginModelName()); matched != "" && matched != info.OriginModelName {
+			info.BillingModelName = matched
 		}
 	}
+	billingModelName := info.GetBillingModelName()
+	groupRatioInfo := HandleGroupRatio(c, info)
 
-	priceData := hosttypes.PriceData{
-		FreeModel:            freeModel,
-		ModelPrice:           modelPrice,
-		ModelRatio:           modelRatio,
-		CompletionRatio:      completionRatio,
-		GroupRatioInfo:       groupRatioInfo,
-		UsePrice:             usePrice,
-		CacheRatio:           cacheRatio,
-		ImageRatio:           imageRatio,
-		AudioRatio:           audioRatio,
-		AudioCompletionRatio: audioCompletionRatio,
-		CacheCreationRatio:   cacheCreationRatio,
-		CacheCreation5mRatio: cacheCreationRatio5m,
-		CacheCreation1hRatio: cacheCreationRatio1h,
-		QuotaToPreConsume:    preConsumedQuota,
+	var userId int
+	if info != nil {
+		userId = info.UserId
 	}
-	if usePrice {
-		for name, ratio := range meta.BillingRatios {
-			priceData.AddOtherRatio(name, ratio)
-		}
-		// fork: mj-operation-routing — a Midjourney action selects a different
-		// upstream model and a different official price tier, so the pre-consume
-		// quota carries the same multiplier the settlement path applies. Models
-		// outside the Midjourney scheme (and requests without an operation) return
-		// 1 and leave the price untouched.
-		if ratio := midjourneyOperationRatio(c, info); ratio != 1 {
-			priceData.AddOtherRatio(midjourneyOperationRatioKey, ratio)
-		}
+	exprModel, ok := resolveTieredExprModel(billingModelName)
+	if !ok {
+		return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, billingModelName, userId)
 	}
-	if request, image := info.Request.(*dto.ImageRequest); image {
-		count, err := request.ImageCount(false)
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		if usePrice {
-			priceData.AddOtherRatio("n", float64(count))
-		}
-		if !usePrice {
-			quota, err := common.QuotaFromFloatStrict(priceData.ApplyOtherRatiosToFloat(info.ImageQuotaBeforeGroup * groupRatioInfo.GroupRatio))
-			if err != nil {
-				return hosttypes.PriceData{}, err
-			}
-			priceData.QuotaToPreConsume = quota
-		}
+	exprStr, ok := billing_setting.GetBillingExpr(exprModel)
+	if !ok || strings.TrimSpace(exprStr) == "" {
+		return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, billingModelName, userId)
 	}
-	if usePrice {
-		quotaToPreConsume := priceData.ApplyOtherRatiosToFloat(modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
-		quota, err := common.QuotaFromFloatStrict(quotaToPreConsume)
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		priceData.QuotaToPreConsume = quota
+	if billingexpr.UsesTokenVars(exprStr) {
+		return hosttypes.PriceData{}, fmt.Errorf("token pricing variables are not supported for per-call model %s", billingModelName)
 	}
-
-	if common.DebugEnabled {
-		logger.LogDebug(c, "model_price_helper result: %s", priceData.ToSetting())
+	priceData, err := modelPriceHelperTiered(c, info, billingModelName, exprModel, 0, groupRatioInfo)
+	if err != nil {
+		return hosttypes.PriceData{}, err
 	}
-	info.PriceData = priceData
+	priceData.Quota = priceData.QuotaToPreConsume
+	if info != nil {
+		info.PriceData = priceData
+	}
 	return priceData, nil
 }
 
-// ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)
-func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hosttypes.PriceData, error) {
-	groupRatioInfo := HandleGroupRatio(c, info)
-
-	modelPrice, success := ratio_setting.GetModelPrice(info.OriginModelName, true)
-	usePrice := success
-	var modelRatio float64
-
-	if !success {
-		defaultPrice, ok := ratio_setting.GetDefaultModelPriceMap()[info.OriginModelName]
-		if ok {
-			modelPrice = defaultPrice
-			usePrice = true
-		} else {
-			var ratioSuccess bool
-			var matchName string
-			modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(info.OriginModelName)
-			acceptUnsetRatio := false
-			if info.UserSetting.AcceptUnsetRatioModel {
-				acceptUnsetRatio = true
-			}
-			if !ratioSuccess && !acceptUnsetRatio {
-				return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
-			}
+func hasPluginBillingExprForModel(modelName string) bool {
+	for key, expr := range billing_setting.GetPluginBillingExprCopy() {
+		if _, model, ok := billing_setting.SplitPluginBillingExprKey(key); ok && model == modelName && strings.TrimSpace(expr) != "" {
+			return true
 		}
 	}
-
-	var quota int
-	freeModel := false
-
-	if usePrice {
-		var err error
-		quota, err = common.QuotaFromFloatStrict(modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
-			if groupRatioInfo.GroupRatio == 0 || modelPrice == 0 {
-				quota = 0
-				freeModel = true
-			}
-		}
-	} else {
-		// 按量计费：以模型倍率的一半作为预扣额度
-		var err error
-		quota, err = common.QuotaFromFloatStrict(modelRatio / 2 * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
-		if err != nil {
-			return hosttypes.PriceData{}, err
-		}
-		modelPrice = -1
-		if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
-			if groupRatioInfo.GroupRatio == 0 || modelRatio == 0 {
-				quota = 0
-				freeModel = true
-			}
-		}
-	}
-
-	priceData := hosttypes.PriceData{
-		FreeModel:      freeModel,
-		ModelPrice:     modelPrice,
-		ModelRatio:     modelRatio,
-		UsePrice:       usePrice,
-		Quota:          quota,
-		GroupRatioInfo: groupRatioInfo,
-	}
-	return priceData, nil
+	return false
 }
 
 func HasModelBillingConfig(modelName string) bool {
-	if _, ok := ratio_setting.GetModelPrice(modelName, false); ok {
-		return true
+	if billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr {
+		expr, ok := billing_setting.GetBillingExpr(modelName)
+		if ok && strings.TrimSpace(expr) != "" {
+			return true
+		}
 	}
-	if _, ok, _ := ratio_setting.GetModelRatio(modelName); ok {
-		return true
-	}
-	if billing_setting.GetBillingMode(modelName) != billing_setting.BillingModeTieredExpr {
-		return false
-	}
-	expr, ok := billing_setting.GetBillingExpr(modelName)
-	return ok && strings.TrimSpace(expr) != ""
+	return hasPluginBillingExprForModel(modelName)
 }
 
-// HasPriceOrRatioEntry reports whether name has a configured price, ratio, or
-// tiered billing-mode entry after a single wildcard normalization. Self-use
-// fallback does not count as a configured ratio.
+// HasPriceOrRatioEntry reports whether name has a configured tiered_expr
+// billing entry after wildcard normalization.
 func HasPriceOrRatioEntry(name string) bool {
+	if billing_setting.GetBillingMode(name) == billing_setting.BillingModeTieredExpr || hasPluginBillingExprForModel(name) {
+		return true
+	}
 	formatted := ratio_setting.FormatMatchingModelName(name)
-	if _, ok := ratio_setting.GetModelPrice(formatted, false); ok {
-		return true
-	}
-	if ratio_setting.HasConfiguredModelRatio(formatted) {
-		return true
-	}
-	return billing_setting.GetBillingMode(formatted) == billing_setting.BillingModeTieredExpr
+	return billing_setting.GetBillingMode(formatted) == billing_setting.BillingModeTieredExpr || hasPluginBillingExprForModel(formatted)
 }
 
 func resolveBillingModelName(origin string) string {
@@ -342,8 +197,8 @@ func resolveBillingModelName(origin string) string {
 	return matched
 }
 
-func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
-	exprStr, ok := billing_setting.GetBillingExpr(billingModelName)
+func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billingModelName, exprModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
+	exprStr, ok := billing_setting.GetBillingExpr(exprModelName)
 	if !ok {
 		return hosttypes.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", billingModelName)
 	}

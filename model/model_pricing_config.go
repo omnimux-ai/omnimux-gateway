@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -69,10 +67,19 @@ var modelPricingOptionKeys = []string{
 	"billing_setting.billing_expr", "billing_setting.billing_mode", billing_setting.PluginBillingExprOption,
 }
 
+var legacyModelPricingOptionKeys = []string{
+	"AudioCompletionRatio", "AudioRatio", "CacheRatio", "CompletionRatio",
+	"CreateCacheRatio", "ImageRatio", "ModelPrice", "ModelRatio",
+}
+
 var modelPricingMutationMu sync.Mutex
 
 func IsModelPricingOption(key string) bool {
 	return slices.Contains(modelPricingOptionKeys, key)
+}
+
+func IsLegacyModelPricingOption(key string) bool {
+	return slices.Contains(legacyModelPricingOptionKeys, key)
 }
 
 func ModelPricingVersion(values PricingValues) string {
@@ -84,11 +91,6 @@ func defaultPricingMaps() map[string]map[string]any {
 	result := make(map[string]map[string]any, len(modelPricingOptionKeys))
 	for _, key := range modelPricingOptionKeys {
 		result[key] = make(map[string]any)
-	}
-	for key, values := range ratio_setting.GetDefaultPricingMaps() {
-		for name, value := range values {
-			result[key][name] = value
-		}
 	}
 	return result
 }
@@ -179,9 +181,7 @@ func effectiveModelPricing(values map[string]map[string]any, name string) Pricin
 	}
 	mode, _ := result["billing_setting.billing_mode"].(string)
 	if mode == "" {
-		_, hasPrice := result["ModelPrice"]
-		_, hasRatio := result["ModelRatio"]
-		if _, builtin := billing_setting.GetBuiltinBillingExpr(name); builtin && !hasPrice && !hasRatio {
+		if _, builtin := billing_setting.GetBuiltinBillingExpr(name); builtin {
 			mode = "tiered_expr"
 		}
 	}
@@ -193,28 +193,6 @@ func effectiveModelPricing(values map[string]map[string]any, name string) Pricin
 			}
 		}
 		return result
-	}
-	if _, exists := result["ModelPrice"]; exists {
-		return result
-	}
-	if _, exists := result["ModelRatio"]; !exists && operation_setting.SelfUseModeEnabled {
-		result["ModelRatio"] = float64(37.5)
-	}
-	// Completion ratios include engine-enforced model defaults. Expose their
-	// effective value without persisting them into the editable configuration.
-	var configuredCompletion *float64
-	if ratio, exists := result["CompletionRatio"].(float64); exists {
-		configuredCompletion = &ratio
-	}
-	result["CompletionRatio"] = ratio_setting.ResolveCompletionRatio(name, configuredCompletion).Ratio
-	for key, fallback := range map[string]float64{
-		"CacheRatio":       ratio_setting.DefaultCacheRatio,
-		"CreateCacheRatio": ratio_setting.DefaultCreateCacheRatio,
-		"ImageRatio":       ratio_setting.DefaultImageRatio,
-	} {
-		if _, exists := result[key]; !exists {
-			result[key] = fallback
-		}
 	}
 	return result
 }
@@ -277,6 +255,8 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 			if plugin, ok := generation.Get(target.PluginKey); ok {
 				entry.UsageSchema, _ = plugin.Meta.UsageForModel(target.Declared)
 			}
+		} else if schema, _, ok := billing_setting.LookupNativeTaskUsage(name); ok {
+			entry.UsageSchema = schema
 		}
 		plugins := generation.PluginsByModel(name)
 		configuredVariants, _ := configured[billing_setting.PluginBillingExprOption].(map[string]any)
@@ -403,9 +383,12 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 		if !IsModelPricingOption(key) {
 			return fmt.Errorf("unsupported pricing field: %s", key)
 		}
+		if IsLegacyModelPricingOption(key) {
+			return fmt.Errorf("legacy pricing field %s is no longer supported; use billing expressions", key)
+		}
 		if key == "billing_setting.billing_mode" {
-			if value != "ratio" && value != "tiered_expr" {
-				return errors.New("invalid billing mode")
+			if value != "tiered_expr" {
+				return errors.New("legacy ratio billing mode is no longer supported; use tiered_expr")
 			}
 			continue
 		}
@@ -445,6 +428,8 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 				} else {
 					err = billing_setting.SmokeTestExpr(expression)
 				}
+			} else if schema, _, ok := billing_setting.LookupNativeTaskUsage(name); ok {
+				err = billing_setting.SmokeTestTaskExpr(expression, schema)
 			} else if !unchanged || len(billingexpr.UsedUsageKeys(expression)) == 0 {
 				err = billing_setting.SmokeTestExpr(expression)
 			}
@@ -455,10 +440,6 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 				return fmt.Errorf("model %s: %w", name, err)
 			}
 			continue
-		}
-		number, ok := value.(float64)
-		if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {
-			return fmt.Errorf("%s must be a finite, non-negative number", key)
 		}
 	}
 	if values["billing_setting.billing_mode"] == "tiered_expr" {
@@ -509,7 +490,10 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 // locking, validation and transaction path as the model-level API.
 func UpdateModelPricingOptions(updates map[string]string) error {
 	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
-		previous := maps.Clone(values)
+		previous := make(map[string]map[string]any, len(values))
+		for key, entries := range values {
+			previous[key] = maps.Clone(entries)
+		}
 		names := make(map[string]bool)
 		for key, raw := range updates {
 			if !IsModelPricingOption(key) {
@@ -521,6 +505,16 @@ func UpdateModelPricingOptions(updates map[string]string) error {
 			}
 			if entries == nil {
 				return fmt.Errorf("%s must be a JSON object", key)
+			}
+			if IsLegacyModelPricingOption(key) && len(entries) > 0 {
+				return fmt.Errorf("legacy pricing option %s is no longer supported; use billing expressions", key)
+			}
+			if key == "billing_setting.billing_mode" {
+				for modelName, modeValue := range entries {
+					if modeValue != billing_setting.BillingModeTieredExpr {
+						return fmt.Errorf("model %s: legacy ratio billing mode is no longer supported; use tiered_expr", modelName)
+					}
+				}
 			}
 			for _, entriesForKey := range []map[string]any{values[key], entries} {
 				for name := range entriesForKey {
@@ -535,6 +529,28 @@ func UpdateModelPricingOptions(updates map[string]string) error {
 				}
 			}
 			values[key] = entries
+		}
+		// Purge stale legacy fields on any model being configured with billing expressions
+		// so single-option migrations can replace legacy DB rows cleanly.
+		for name := range names {
+			hasExpr := values["billing_setting.billing_mode"][name] == billing_setting.BillingModeTieredExpr
+			if !hasExpr {
+				_, hasExpr = values["billing_setting.billing_expr"][name]
+			}
+			if !hasExpr {
+				for variant := range values[billing_setting.PluginBillingExprOption] {
+					if _, model, ok := billing_setting.SplitPluginBillingExprKey(variant); ok && model == name {
+						hasExpr = true
+						break
+					}
+				}
+			}
+			if !hasExpr {
+				continue
+			}
+			for _, legacyKey := range legacyModelPricingOptionKeys {
+				delete(values[legacyKey], name)
+			}
 		}
 		for name := range names {
 			if err := validateModelPricing(name, modelPricingValues(values, name), modelPricingValues(previous, name)); err != nil {

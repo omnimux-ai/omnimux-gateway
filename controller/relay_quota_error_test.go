@@ -15,7 +15,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -26,9 +25,11 @@ import (
 // Exercises the real Relay -> billing rejection -> HTTP writer chain before any
 // upstream/channel attempt. The optional artifact feeds the external SDK probe.
 func TestRelayAccountQuotaResponse(t *testing.T) {
-	oldRatios := ratio_setting.ModelRatio2JSONString()
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o":1}`))
-	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldRatios)) })
+	withTieredBillingConfig(t, map[string]string{
+		"gpt-4o": "tiered_expr",
+	}, map[string]string{
+		"gpt-4o": `tier("base", p * 2 + c * 8)`,
+	})
 	oldDB, oldRedis, oldCount := model.DB, common.RedisEnabled, constant.CountToken
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)

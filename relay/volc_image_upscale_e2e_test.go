@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -108,16 +110,26 @@ func TestImageHelper_VolcImageUpscale_E2E_Success(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(reqPayload), &imgReq))
 	imgReq.N = common.GetPointer(uint(1))
 
+	expr := fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.0008823529)
 	reservation := &mockImageReservation{limit: 1000000, held: 441}
 	info := &relaycommon.RelayInfo{
-		UserId:          1,
-		TokenId:         1,
-		RelayMode:       relayconstant.RelayModeImagesEdits,
-		OriginModelName: "volc-image-upscale",
-		Request:         &imgReq,
-		StartTime:       time.Now(),
-		Billing:         reservation,
-		PriceData:       hosttypes.PriceData{UsePrice: true, ModelPrice: 0.0008823529, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+		UserId:              1,
+		TokenId:             1,
+		RelayMode:           relayconstant.RelayModeImagesEdits,
+		OriginModelName:     "volc-image-upscale",
+		Request:             &imgReq,
+		StartTime:           time.Now(),
+		Billing:             reservation,
+		BillingRequestInput: &billingexpr.RequestInput{Body: []byte(reqPayload), ImageCount: common.GetPointer(1)},
+		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+			BillingMode:         "tiered_expr",
+			ExprString:          expr,
+			ExprHash:            billingexpr.ExprHashString(expr),
+			GroupRatio:          1,
+			QuotaPerUnit:        common.QuotaPerUnit,
+			EstimatedImageCount: common.GetPointer(1),
+		},
+		PriceData: hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
 	}
 
 	apiErr := ImageHelper(c, info)
@@ -162,16 +174,26 @@ func TestImageHelper_VolcImageUpscale_E2E_UpstreamError(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(reqPayload), &imgReq))
 	imgReq.N = common.GetPointer(uint(1))
 
+	expr := fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.0008823529)
 	reservation := &mockImageReservation{limit: 1000000, held: 441}
 	info := &relaycommon.RelayInfo{
-		UserId:          1,
-		TokenId:         1,
-		RelayMode:       relayconstant.RelayModeImagesEdits,
-		OriginModelName: "volc-image-upscale",
-		Request:         &imgReq,
-		StartTime:       time.Now(),
-		Billing:         reservation,
-		PriceData:       hosttypes.PriceData{UsePrice: true, ModelPrice: 0.0008823529, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+		UserId:              1,
+		TokenId:             1,
+		RelayMode:           relayconstant.RelayModeImagesEdits,
+		OriginModelName:     "volc-image-upscale",
+		Request:             &imgReq,
+		StartTime:           time.Now(),
+		Billing:             reservation,
+		BillingRequestInput: &billingexpr.RequestInput{Body: []byte(reqPayload), ImageCount: common.GetPointer(1)},
+		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+			BillingMode:         "tiered_expr",
+			ExprString:          expr,
+			ExprHash:            billingexpr.ExprHashString(expr),
+			GroupRatio:          1,
+			QuotaPerUnit:        common.QuotaPerUnit,
+			EstimatedImageCount: common.GetPointer(1),
+		},
+		PriceData: hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
 	}
 
 	apiErr := ImageHelper(c, info)

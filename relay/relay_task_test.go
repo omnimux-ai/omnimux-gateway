@@ -18,6 +18,8 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -611,4 +613,171 @@ func TestTaskModel2DtoRecreateStage(t *testing.T) {
 	legacy.Status = model.TaskStatusClaimed
 	legacy.Properties.Input = `{"mode":"recreate","prompt":"compiled CLI prompt","duration_sec":4}`
 	assert.Empty(t, TaskModel2Dto(&legacy).Stage, "the legacy CLI path has no worker analysis phase")
+}
+
+func TestRelayTaskSubmitRejectsUnconfiguredAndLegacyOnlyModels(t *testing.T) {
+	savedPrices := ratio_setting.ModelPrice2JSONString()
+	savedRatios := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedPrices))
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+	})
+
+	for _, tc := range []struct {
+		name        string
+		legacyPrice string
+		legacyRatio string
+	}{
+		{name: "unconfigured model"},
+		{name: "legacy model price only", legacyPrice: `{"declared-model":0.25}`},
+		{name: "legacy model ratio only", legacyRatio: `{"declared-model":15}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saveBillingConfig(t)
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString("{}"))
+			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString("{}"))
+			if tc.legacyPrice != "" {
+				require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(tc.legacyPrice))
+			}
+			if tc.legacyRatio != "" {
+				require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(tc.legacyRatio))
+			}
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode":          `{}`,
+				"billing_setting.billing_expr":          `{}`,
+				billing_setting.PluginBillingExprOption: `{}`,
+				"group_ratio_setting.group_ratio":       `{"default":1}`,
+			}))
+
+			c, info := newTaskSubmitContext(t, "declared-model", "")
+			c.Set("group", "default")
+			info.UserGroup = "default"
+			info.UsingGroup = "default"
+			info.OriginModelName = "declared-model"
+			pinMappingOrderPlugin(t, c, billingFallbackPlugin)
+
+			result, taskErr := RelayTaskSubmit(c, info)
+			assert.Nil(t, result)
+			require.NotNil(t, taskErr)
+			assert.Equal(t, "model_price_error", taskErr.Code)
+			assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+			assert.Nil(t, info.TieredBillingSnapshot)
+			assert.Zero(t, info.PriceData.Quota)
+		})
+	}
+}
+
+func TestPrepareTaskSubmissionPriceNonFiniteAndClampedFreeGuard(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	previousEnableFree := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
+	operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = false
+	t.Cleanup(func() {
+		operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = previousEnableFree
+	})
+
+	cases := []struct {
+		name         string
+		expr         string
+		groupRatio   string
+		wantErr      bool
+		wantClamp    bool
+		wantFree     bool
+		wantQuotaVal int
+	}{
+		{
+			name:       "inf cost rejected under zero group ratio",
+			expr:       `tier("overflow", 1e308 * 10)`,
+			groupRatio: `{"default":0}`,
+			wantErr:    true,
+		},
+		{
+			name:       "nan division rejected",
+			expr:       `tier("nan", 0 / 0)`,
+			groupRatio: `{"default":1}`,
+			wantErr:    true,
+		},
+		{
+			name:       "negative result rejected",
+			expr:       `tier("neg", -1)`,
+			groupRatio: `{"default":1}`,
+			wantErr:    true,
+		},
+		{
+			name:         "beforeGroup overflow into NaN clamp never sets FreeModel",
+			expr:         `tier("huge", 1e308)`,
+			groupRatio:   `{"default":0}`,
+			wantErr:      false,
+			wantClamp:    true,
+			wantFree:     false,
+			wantQuotaVal: 0,
+		},
+		{
+			name:         "overflow clamp caps quota and never sets FreeModel",
+			expr:         `tier("huge-overflow", 1e308)`,
+			groupRatio:   `{"default":1}`,
+			wantErr:      false,
+			wantClamp:    true,
+			wantFree:     false,
+			wantQuotaVal: common.MaxQuota,
+		},
+		{
+			name:         "valid zero cost marks FreeModel",
+			expr:         `tier("free-cost", 0)`,
+			groupRatio:   `{"default":1}`,
+			wantErr:      false,
+			wantClamp:    false,
+			wantFree:     true,
+			wantQuotaVal: 0,
+		},
+		{
+			name:         "valid zero group ratio marks FreeModel",
+			expr:         `tier("free-group", 1)`,
+			groupRatio:   `{"default":0}`,
+			wantErr:      false,
+			wantClamp:    false,
+			wantFree:     true,
+			wantQuotaVal: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			saveBillingConfig(t)
+			exprJSON, err := common.Marshal(map[string]string{"declared-model": tc.expr})
+			require.NoError(t, err)
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode":          `{"declared-model":"tiered_expr"}`,
+				"billing_setting.billing_expr":          string(exprJSON),
+				billing_setting.PluginBillingExprOption: `{}`,
+				"group_ratio_setting.group_ratio":       tc.groupRatio,
+			}))
+
+			c, info := newTaskSubmitContext(t, "declared-model", "")
+			c.Set("group", "default")
+			info.UserGroup = "default"
+			info.UsingGroup = "default"
+			info.OriginModelName = "declared-model"
+			pinMappingOrderPlugin(t, c, billingFallbackPlugin)
+
+			_, _, taskErr := prepareTaskSubmissionPrice(c, info, false, false)
+			if tc.wantErr {
+				require.NotNil(t, taskErr)
+				assert.Equal(t, "model_price_error", taskErr.Code)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+				assert.Nil(t, info.TieredBillingSnapshot)
+				assert.False(t, info.PriceData.FreeModel)
+				return
+			}
+
+			require.Nil(t, taskErr)
+			require.NotNil(t, info.TieredBillingSnapshot)
+			if tc.wantClamp {
+				assert.NotNil(t, info.QuotaClamp)
+			} else {
+				assert.Nil(t, info.QuotaClamp)
+			}
+			assert.Equal(t, tc.wantFree, info.PriceData.FreeModel)
+			assert.Equal(t, tc.wantQuotaVal, info.PriceData.Quota)
+		})
+	}
 }

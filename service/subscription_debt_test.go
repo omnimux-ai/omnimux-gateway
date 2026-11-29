@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -194,8 +195,15 @@ func TestSubscriptionDebtRealtimeUsageChargesOnceAcrossClose(t *testing.T) {
 	info.OriginModelName = "debt-realtime"
 	info.UserGroup, info.UsingGroup = "debt-test", "debt-test"
 	info.StartTime = time.Now()
-	info.PriceData.ModelRatio = 1
 	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	const expr = `tier("base", p * 2 + c * 2)`
+	info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+		BillingMode:  "tiered_expr",
+		ExprString:   expr,
+		ExprHash:     billingexpr.ExprHashString(expr),
+		GroupRatio:   1,
+		QuotaPerUnit: common.QuotaPerUnit,
+	}
 	require.Nil(t, PreConsumeBilling(c, 100, info))
 	usage := func(tokens int) *dto.RealtimeUsage {
 		u := &dto.RealtimeUsage{InputTokens: tokens, TotalTokens: tokens}

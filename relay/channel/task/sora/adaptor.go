@@ -18,6 +18,7 @@ import (
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
@@ -165,6 +166,213 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	}
 	return ratios
 }
+
+func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) map[string]any {
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	if err != nil {
+		return nil
+	}
+	return facts
+}
+
+func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	if info == nil {
+		return nil, fmt.Errorf("relay info is required")
+	}
+	if IsNanoBanana21ImageModel(info) {
+		return map[string]any{
+			"image_count": float64(1),
+			"resolution":  nanoBanana21CanonicalResolution(nanoBanana21RequestedResolution(c)),
+		}, nil
+	}
+	if IsSeedreamImageModel(info) {
+		return map[string]any{
+			"image_count": float64(1),
+			"size":        seedreamCanonicalSize(seedreamRequestedSize(c)),
+		}, nil
+	}
+	if IsGrokImagineImage(info) {
+		count, err := resolveSoraImageCount(c)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"image_count": float64(count)}, nil
+	}
+	if isGrokImagineVideo(info) {
+		return map[string]any{"units": float64(1)}, nil
+	}
+	if info.TaskRelayInfo != nil && info.Action == constant.TaskActionRemix {
+		return extractRemixUsageFacts(c, info)
+	}
+
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
+		return nil, err
+	}
+	seconds := req.Duration
+	if s := strings.TrimSpace(req.Seconds); s != "" {
+		parsed, convErr := strconv.Atoi(s)
+		if convErr != nil {
+			return nil, fmt.Errorf("seconds must be an integer")
+		}
+		seconds = parsed
+	}
+	if seconds < 0 || seconds > relaycommon.MaxTaskDurationSeconds {
+		return nil, fmt.Errorf("seconds must be between 1 and %d", relaycommon.MaxTaskDurationSeconds)
+	}
+	if seconds == 0 {
+		seconds = 4
+	}
+	size := strings.TrimSpace(req.Size)
+	if size == "" {
+		size = "720x1280"
+	}
+	inputMedia := "none"
+	if len(referenceImageURLs(req)) > 0 {
+		inputMedia = "with_input"
+	}
+	return map[string]any{
+		"seconds":     float64(seconds),
+		"size":        size,
+		"resolution":  soraNormalizedResolution(req),
+		"input_media": inputMedia,
+	}, nil
+}
+
+func resolveSoraImageCount(c *gin.Context) (int, error) {
+	if c == nil || c.Request == nil {
+		return 1, nil
+	}
+	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
+	if strings.HasPrefix(contentType, "multipart/form-data") || strings.HasPrefix(contentType, "application/x-www-form-urlencoded") {
+		formData, err := common.ParseMultipartFormReusable(c)
+		if err != nil || formData == nil || len(formData.Value["n"]) == 0 {
+			return 1, nil
+		}
+		rawN := strings.TrimSpace(formData.Value["n"][0])
+		if rawN == "" {
+			return 1, nil
+		}
+		n, err := strconv.Atoi(rawN)
+		if err != nil {
+			return 0, fmt.Errorf("n must be an integer between 1 and %d", kitdto.MaxImageN)
+		}
+		if n == 0 {
+			return 1, nil
+		}
+		if n < 1 || n > kitdto.MaxImageN {
+			return 0, fmt.Errorf("n must be an integer between 1 and %d", kitdto.MaxImageN)
+		}
+		return n, nil
+	}
+	if c.Request.Body == nil || c.Request.Body == http.NoBody {
+		return 1, nil
+	}
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return 1, nil
+	}
+	bodyBytes, err := storage.Bytes()
+	if err != nil {
+		return 0, err
+	}
+	if len(bytes.TrimSpace(bodyBytes)) == 0 {
+		return 1, nil
+	}
+	var imageReq kitdto.ImageRequest
+	if err := common.Unmarshal(bodyBytes, &imageReq); err != nil {
+		return 0, err
+	}
+	return imageReq.ImageCount(false)
+}
+
+func extractRemixUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	seconds := 4.0
+	size := "720x1280"
+	resolution := "480p"
+	inputMedia := "none"
+
+	if c != nil {
+		if raw, exists := c.Get("origin_task_usage_facts"); exists {
+			if originFacts, ok := raw.(map[string]any); ok {
+				if sec, ok := originFacts["seconds"].(float64); ok && sec > 0 && sec <= float64(relaycommon.MaxTaskDurationSeconds) {
+					seconds = sec
+				}
+				if s, ok := originFacts["size"].(string); ok && strings.TrimSpace(s) != "" {
+					size = strings.TrimSpace(s)
+				}
+				if res, ok := originFacts["resolution"].(string); ok && strings.TrimSpace(res) != "" {
+					resolution = strings.TrimSpace(res)
+				}
+				if im, ok := originFacts["input_media"].(string); ok && strings.TrimSpace(im) != "" {
+					inputMedia = strings.TrimSpace(im)
+				}
+				return map[string]any{
+					"seconds":     seconds,
+					"size":        size,
+					"resolution":  resolution,
+					"input_media": inputMedia,
+				}, nil
+			}
+		}
+	}
+
+	if ratios := info.PriceData.OtherRatios(); len(ratios) > 0 {
+		if sec, ok := ratios["seconds"]; ok && sec > 0 && sec <= float64(relaycommon.MaxTaskDurationSeconds) {
+			seconds = sec
+		}
+		if sizeRatio, ok := ratios["size"]; ok && sizeRatio > 1.5 {
+			size = "1792x1024"
+		}
+	} else if c != nil {
+		if req, err := relaycommon.GetTaskRequest(c); err == nil {
+			if s := strings.TrimSpace(req.Seconds); s != "" {
+				if parsed, convErr := strconv.Atoi(s); convErr == nil && parsed > 0 && parsed <= relaycommon.MaxTaskDurationSeconds {
+					seconds = float64(parsed)
+				}
+			} else if req.Duration > 0 && req.Duration <= relaycommon.MaxTaskDurationSeconds {
+				seconds = float64(req.Duration)
+			}
+			if strings.TrimSpace(req.Size) != "" {
+				size = strings.TrimSpace(req.Size)
+			}
+		}
+	}
+	return map[string]any{
+		"seconds":     seconds,
+		"size":        size,
+		"resolution":  resolution,
+		"input_media": inputMedia,
+	}, nil
+}
+
+func soraNormalizedResolution(req relaycommon.TaskSubmitReq) string {
+	res := strings.ToLower(strings.TrimSpace(req.Resolution))
+	if res == "" && req.Metadata != nil {
+		if mRes, ok := req.Metadata["resolution"].(string); ok {
+			res = strings.ToLower(strings.TrimSpace(mRes))
+		}
+	}
+	switch {
+	case strings.Contains(res, "4k") || strings.Contains(res, "2160"):
+		return "4k"
+	case strings.Contains(res, "1080"):
+		return "1080p"
+	case strings.Contains(res, "720"):
+		return "720p"
+	case strings.Contains(res, "480"):
+		return "480p"
+	case is720pResolution(req):
+		return "720p"
+	default:
+		return "480p"
+	}
+}
+
+var (
+	_ channel.TaskUsageFactsProvider          = (*TaskAdaptor)(nil)
+	_ channel.TaskValidatedUsageFactsProvider = (*TaskAdaptor)(nil)
+)
 
 // seedreamRequestedSize returns the output size tier carried by the request,
 // preferring the canonical size field over the resolution alias. An empty result

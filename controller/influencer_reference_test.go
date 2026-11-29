@@ -98,7 +98,7 @@ func TestInfluencerReferenceOnlyUsesNativeGoEasyEditAndPersistsInput(t *testing.
 	for _, failFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "failed submit is not retried", false: "successful submit persists input"}[failFirst], func(t *testing.T) {
 			previousDB, previousClient := model.DB, influencerReferenceHTTPClient
-			previousPrices, previousGroups := ratio_setting.ModelPrice2JSONString(), ratio_setting.GroupRatio2JSONString()
+			previousGroups := ratio_setting.GroupRatio2JSONString()
 			previousAuto, previousUsable := setting.AutoGroups2JsonString(), setting.UserUsableGroups2JSONString()
 			require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-economy"]`))
 			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt-image-2.5-economy":"Reference"}`))
@@ -117,13 +117,12 @@ func TestInfluencerReferenceOnlyUsesNativeGoEasyEditAndPersistsInput(t *testing.
 				influencerReferenceHTTPClient = previousClient
 				common.LogConsumeEnabled = previousLog
 				*fetch = oldFetch
-				require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
 				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroups))
 			})
 			fetch.EnableSSRFProtection = false // local upstream boundary only; feature URL checks remain strict.
 			service.InitHttpClient()
 			common.LogConsumeEnabled = false
-			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2.5":0.1}`))
+			withTieredBillingConfig(t, map[string]string{"gpt-image-2.5": "tiered_expr"}, map[string]string{"gpt-image-2.5": `tier("image", fixed(0.1)) * image_count`})
 			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"gpt-image-2.5-economy":1}`))
 			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 			require.NoError(t, err)
@@ -200,7 +199,8 @@ func TestInfluencerReferenceOnlyUsesNativeGoEasyEditAndPersistsInput(t *testing.
 			assert.EqualValues(t, 42, input["seed"])
 			assert.Empty(t, input["brief"])
 			if failFirst {
-				assertInfluencerReferenceUnknownFunding(t, stored, &user, ch.Id, influencerReferenceGroup, 0.1, true)
+				assertInfluencerReferenceUnknownFunding(t, stored, &user, ch.Id, influencerReferenceGroup, 0, false)
+				require.NotNil(t, stored.PrivateData.BillingContext.TieredSnapshot)
 				assert.Equal(t, 1, calls, "a non-idempotent edit must not be submitted again")
 				var tasks int64
 				require.NoError(t, db.Model(&model.Task{}).Count(&tasks).Error)
@@ -342,7 +342,7 @@ func TestInfluencerOnlyImageMultiViewPrechargeGates(t *testing.T) {
 	oldAddress, oldPublic, oldSecret := system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret
 	oldCache, oldRedis, oldRetry, oldLog := common.MemoryCacheEnabled, common.RedisEnabled, common.RetryTimes, common.LogConsumeEnabled
 	oldAuto, oldUsable := setting.AutoGroups2JsonString(), setting.UserUsableGroups2JSONString()
-	oldPrices, oldGroups := ratio_setting.ModelPrice2JSONString(), ratio_setting.GroupRatio2JSONString()
+	oldGroups := ratio_setting.GroupRatio2JSONString()
 	fetch := system_setting.GetFetchSetting()
 	oldFetch := *fetch
 	t.Cleanup(func() {
@@ -354,14 +354,13 @@ func TestInfluencerOnlyImageMultiViewPrechargeGates(t *testing.T) {
 		*fetch = oldFetch
 		require.NoError(t, setting.UpdateAutoGroupsByJsonString(oldAuto))
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(oldPrices))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
 	})
 	system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret = "https://gateway.example/prefix", "", "local-test-secret"
 	common.MemoryCacheEnabled, common.RedisEnabled, common.RetryTimes, common.LogConsumeEnabled = false, false, 1, false
 	fetch.EnableSSRFProtection = false
 	service.InitHttpClient()
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2.5":0.1}`))
+	withTieredBillingConfig(t, map[string]string{"gpt-image-2.5": "tiered_expr"}, map[string]string{"gpt-image-2.5": `tier("image", fixed(0.1)) * image_count`})
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"gpt-image-2.5-economy":1,"gpt-image-2.5-reviewed-backup":1,"other":1}`))
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-economy","gpt-image-2.5-reviewed-backup"]`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt-image-2.5-economy":"Primary","gpt-image-2.5-reviewed-backup":"Backup"}`))
@@ -444,7 +443,6 @@ func TestInfluencerOnlyImageMultiViewPrechargeGates(t *testing.T) {
 			}
 			ch := model.Channel{Type: channelType, Status: common.ChannelStatusEnabled, Key: "test", BaseURL: &upstream.URL, Models: "gpt-image-2.5", Group: influencerReferenceGroup}
 			if tc.autoRoute {
-				withTieredBillingConfig(t, map[string]string{"gpt-image-2.5": "tiered_expr"}, map[string]string{"gpt-image-2.5": `tier("image", fixed(0.1)) * image_count`})
 				ch.Type = constant.ChannelTypeOpenAI
 				ch.Group = influencerRoutingBackup
 				ch.ModelMapping = common.GetPointer(`{"gpt-image-2.5":"gpt-image-2.5-flare"}`)
@@ -550,7 +548,8 @@ func TestInfluencerOnlyImageMultiViewPrechargeGates(t *testing.T) {
 						require.NotNil(t, stored.PrivateData.BillingContext.TieredSnapshot)
 						assert.Equal(t, `tier("image", fixed(0.1)) * image_count`, stored.PrivateData.BillingContext.TieredSnapshot.ExprString)
 					} else {
-						assertInfluencerReferenceUnknownFunding(t, stored, &user, ch.Id, influencerReferenceGroup, 0.1, true)
+						assertInfluencerReferenceUnknownFunding(t, stored, &user, ch.Id, influencerReferenceGroup, 0, false)
+						require.NotNil(t, stored.PrivateData.BillingContext.TieredSnapshot)
 					}
 				} else {
 					assert.Equal(t, 1000000, user.Quota)

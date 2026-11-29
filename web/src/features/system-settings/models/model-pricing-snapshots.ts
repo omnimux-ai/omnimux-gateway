@@ -83,19 +83,14 @@ const ratioToPrice = (ratio?: string, denominator?: string) => {
   return formatPricingNumber(ratioNumber * denominatorNumber)
 }
 
-export const getModeLabel = (mode?: string) => {
-  if (mode === 'per-request') return 'Per-request (deprecated)'
-  if (mode === 'tiered_expr') return 'Expression'
-  return 'Per-token (deprecated)'
+export const getModeLabel = (mode?: string, isTaskConfigured?: boolean) => {
+  if (mode !== 'tiered_expr') return 'Pending migration'
+  if (isTaskConfigured) return 'Task expression'
+  return 'Standard expression'
 }
 
-export const getModeVariant = (
-  mode?: string
-): 'warning' | 'info' | 'success' => {
-  if (mode === 'per-request') return 'warning'
-  if (mode === 'tiered_expr') return 'info'
-  return 'success'
-}
+export const getModeVariant = (mode?: string): 'warning' | 'info' =>
+  mode === 'tiered_expr' ? 'info' : 'warning'
 
 const getExpressionSummary = (
   row: ModelPricingSnapshot,
@@ -103,7 +98,7 @@ const getExpressionSummary = (
 ) => {
   const tierCount = (row.billingExpr?.match(/tier\(/g) || []).length
   if (tierCount > 0) {
-    return `${t('Tiered pricing')} · ${tierCount} ${t('tiers')}`
+    return `${t('Tiered pricing')} (${tierCount})`
   }
   return t('Expression pricing')
 }
@@ -152,7 +147,7 @@ export const getPriceDetail = (
     .filter(Boolean)
     .slice(0, 2)
 
-  return details.length > 0 ? details.join(' · ') : t('Base input price only')
+  return details.length > 0 ? details.join(', ') : t('Base input price only')
 }
 
 export const buildModelSnapshots = ({

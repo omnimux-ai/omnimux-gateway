@@ -64,13 +64,8 @@ it('shows localized schema explanations in the price table and calculator', asyn
   expect(within(table).getByText('Generate songs or lyrics')).toBeVisible()
   expect(
     screen.getByRole('spinbutton', {
-      name: 'Usage · Song generation unit price',
+      name: 'Usage: Song generation unit price',
     })
-  ).toBeVisible()
-  expect(
-    within(table).getByText(
-      'Added to the usage cost. Set to 0 for no additional charge.'
-    )
   ).toBeVisible()
   await act(() => i18next.changeLanguage('zhCN'))
   expect(within(table).getByText('生成歌曲单价')).toBeVisible()
@@ -103,7 +98,7 @@ it('identifies pricing conditions and keeps the additional charge unchanged when
   ).toBeVisible()
   const user = userEvent.setup()
   const quantity = screen.getByRole('spinbutton', {
-    name: 'Usage · Song generation unit price',
+    name: 'Usage: Song generation unit price',
   })
   await user.clear(quantity)
   await user.type(quantity, '2')
@@ -175,8 +170,7 @@ it('lets users cancel or discard an unsupported expression and its request rules
   )
   const original = screen.getByRole('textbox', { name: 'Billing expression' })
   const originalValue = (original as HTMLTextAreaElement).value
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Visual editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Price table' }))
   let dialog = screen.getByRole('alertdialog')
   expect(dialog).toHaveTextContent('resets all prices to zero')
   expect(onChange).not.toHaveBeenCalled()
@@ -184,8 +178,7 @@ it('lets users cancel or discard an unsupported expression and its request rules
   expect(original).toHaveValue(originalValue)
   expect(onChange).not.toHaveBeenCalled()
 
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Visual editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Price table' }))
   dialog = screen.getByRole('alertdialog')
   await user.click(
     within(dialog).getByRole('button', { name: 'Switch to visual editor' })
@@ -198,8 +191,7 @@ it('lets users cancel or discard an unsupported expression and its request rules
   )) {
     expect(price).toHaveValue('0')
   }
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Expression editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Expression' }))
   expect(
     screen.getByRole('textbox', { name: 'Billing expression' })
   ).toHaveValue('tier("base", u("seconds") * 0)')
@@ -259,8 +251,7 @@ it('confirms regeneration of supported expressions and preserves their prices an
   const expression =
     'u("mode") == "std" ? tier("old-standard", u("seconds") * 0.4) : tier("old-pro", u("seconds") * 0.8)'
   render(<TaskPricingDraft expression={expression} onChange={onChange} />)
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Expression editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Expression' }))
   expect(
     (
       screen.getByRole('textbox', {
@@ -269,8 +260,7 @@ it('confirms regeneration of supported expressions and preserves their prices an
     ).value
   ).toContain(expression)
   expect(onChange).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Visual editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Price table' }))
   const dialog = screen.getByRole('alertdialog')
   expect(dialog).toHaveTextContent(
     'replaces its original formatting and tier names'
@@ -288,8 +278,7 @@ it('confirms regeneration of supported expressions and preserves their prices an
   expect(
     screen.getByRole('textbox', { name: 'Seconds price: mode: pro' })
   ).toHaveValue('0.8')
-  await user.click(screen.getByRole('combobox', { name: 'Editor mode' }))
-  await user.click(screen.getByRole('option', { name: 'Expression editor' }))
+  await user.click(screen.getByRole('tab', { name: 'Expression' }))
   expect(
     (
       screen.getByRole('textbox', {
@@ -336,10 +325,10 @@ it.each(['image', 'video'] as const)(
     const presentLabel = kind === 'image' ? 'Image quantity' : 'Video duration'
     const absentLabel = kind === 'image' ? 'Video duration' : 'Image quantity'
     expect(
-      screen.getByRole('spinbutton', { name: `Usage · ${presentLabel}` })
+      screen.getByRole('spinbutton', { name: `Usage: ${presentLabel}` })
     ).toBeVisible()
     expect(
-      screen.queryByRole('spinbutton', { name: `Usage · ${absentLabel}` })
+      screen.queryByRole('spinbutton', { name: `Usage: ${absentLabel}` })
     ).not.toBeInTheDocument()
     if (kind === 'image') {
       expect(screen.getByText('$/image')).toBeVisible()
@@ -351,3 +340,46 @@ it.each(['image', 'video'] as const)(
     }
   }
 )
+
+it('flags token variables and undeclared usage fields in raw expression mode', async () => {
+  const user = userEvent.setup()
+  render(
+    <TaskUsagePricingEditor
+      billingExpr='tier("base", u("seconds") * 0.4)'
+      requestRuleExpr=''
+      usageSchema={{
+        seconds: {
+          type: 'number',
+          unit: 'second',
+          description: 'Seconds price',
+        },
+      }}
+      onBillingExprChange={vi.fn()}
+      onRequestRuleExprChange={vi.fn()}
+    />
+  )
+  await user.click(screen.getByRole('tab', { name: 'Expression' }))
+  const input = screen.getByRole('textbox', { name: 'Billing expression' })
+
+  await user.clear(input)
+  await user.type(input, 'tier("base", p * 2)')
+  expect(input).toHaveAttribute('data-billing-invalid', 'true')
+  expect(
+    screen.getByText(
+      /Task pricing expressions cannot use token variables \(p\)/
+    )
+  ).toBeVisible()
+
+  await user.clear(input)
+  await user.type(input, 'tier("base", u("unknown_field") * 1)')
+  expect(input).toHaveAttribute('data-billing-invalid', 'true')
+  expect(screen.getByText(/Unknown usage fields: unknown_field/)).toBeVisible()
+
+  await user.clear(input)
+  await user.type(input, 'tier("base", u("seconds") * 0.5)')
+  expect(input).not.toHaveAttribute('data-billing-invalid')
+  expect(screen.queryByText(/Unknown usage fields:/)).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(/cannot use token variables/)
+  ).not.toBeInTheDocument()
+})

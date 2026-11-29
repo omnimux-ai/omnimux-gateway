@@ -17,7 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { splitBillingExprAndRequestRules } from '@/features/pricing/lib/billing-expr'
+import { evaluateBillingExpression } from '@/features/pricing/lib/billing-expression/runtime'
 import { usdToCredits } from '@/features/pricing/lib/credits'
+import { validateTaskExpression } from '@/features/pricing/lib/plugin-pricing'
 import {
   evaluateTaskVisualConfig,
   tryParseTaskVisualConfig,
@@ -36,39 +38,224 @@ export type PlaygroundQuote = {
   credits: number
 }
 
+const REFERENCE_MEDIA_PARAM_KEYS = [
+  'image',
+  'images',
+  'input_reference',
+  'image_urls',
+  'video_urls',
+  'reference_images',
+  'reference_videos',
+  'reference_audios',
+  'reference_image',
+  'first_frame',
+  'last_frame',
+  'first_frame_image',
+  'last_frame_image',
+  'source_videos',
+] as const
+
+const NATIVE_DEFAULT_TIER_BY_MODEL: Record<string, string> = {
+  'nano-banana-2-1': '2K',
+  'seedream-5-5': '2K',
+  'seedance-2-0': '480p',
+  'seedance-2.0': '480p',
+  'doubao-seedance-2.0': '480p',
+  'seedance-2-0-fast': '480p',
+  'seedance-2.0-fast': '480p',
+  'seedance-2-0-mini': '480p',
+  'seedance-2.0-mini': '480p',
+  'seedance-2-5': '720p',
+  'seedance-2.5': '720p',
+  'seedance-2-5-flash': '720p',
+  'seedance-2.5-flash': '720p',
+  'wan-3.0': '720p',
+  'wan3.0': '720p',
+}
+
 function toQuote(usd: number): PlaygroundQuote | null {
   if (!Number.isFinite(usd) || usd < 0) return null
   return { usd, credits: usdToCredits(usd) }
 }
 
+function isAbsentValue(raw: unknown): boolean {
+  return (
+    raw === undefined ||
+    raw === null ||
+    (typeof raw === 'string' && raw.trim() === '')
+  )
+}
+
+function parsePositiveNumber(raw: unknown): number | null {
+  if (typeof raw === 'boolean') return null
+  const numeric = Number(raw)
+  if (!Number.isFinite(numeric) || numeric <= 0) return null
+  return numeric
+}
+
+function hasReferenceMedia(
+  params: PlaygroundParams,
+  schema: PlaygroundParamSchema
+): boolean {
+  const candidateKeys = new Set<string>(REFERENCE_MEDIA_PARAM_KEYS)
+  for (const control of schema.controls) {
+    if (control.kind === 'media') candidateKeys.add(control.key)
+  }
+  for (const key of candidateKeys) {
+    const value = params[key]
+    if (typeof value === 'string' && value.trim() !== '') return true
+    if (Array.isArray(value) && value.length > 0) return true
+  }
+  return false
+}
+
+function resolveTierDefault(
+  modelName: string,
+  candidates: string[] | undefined
+): string | undefined {
+  if (!candidates?.length) return undefined
+  const normalized = modelName.trim().toLowerCase()
+  const candidatesKeys = normalized.endsWith('-task')
+    ? [normalized, normalized.slice(0, -'-task'.length)]
+    : [normalized]
+  for (const key of candidatesKeys) {
+    const preferred = NATIVE_DEFAULT_TIER_BY_MODEL[key]
+    if (preferred && candidates.includes(preferred)) {
+      return preferred
+    }
+  }
+  if (candidates.length === 1) return candidates[0]
+  return undefined
+}
+
 /**
- * Projects form parameters onto the billing usage schema.
- *
- * Control keys reuse the catalog field names wherever the two overlap, so this
- * stays a direct projection rather than a second mapping table. Fields the
- * caller never collected are simply absent — the evaluator then refuses to
- * price the request, which is the intended behaviour.
+ * Projects form parameters onto the billing usage schema, mapping playground
+ * control keys (`duration`, `n`, `size`, reference media) to gateway task
+ * usage keys (`seconds`, `image_count`, `resolution`, `input_media`).
  */
 function buildUsageFacts(
   params: PlaygroundParams,
-  schema: BillingUsageSchema
-): Record<string, string | number> {
+  usageSchema: BillingUsageSchema,
+  schema: PlaygroundParamSchema,
+  modelName: string
+): Record<string, string | number> | null {
   const facts: Record<string, string | number> = {}
-  for (const [field, definition] of Object.entries(schema)) {
+  for (const [field, definition] of Object.entries(usageSchema)) {
     const raw = params[field]
-    if (raw === undefined || raw === null) continue
-    if (Array.isArray(raw)) continue
-    if (definition.type === 'boolean' || typeof raw === 'boolean') {
-      facts[field] = raw === true || raw === 'true' ? 1 : 0
+    if (!isAbsentValue(raw) && !Array.isArray(raw)) {
+      if (field === 'duration' || field === 'seconds') {
+        const seconds = parsePositiveNumber(raw)
+        if (seconds === null) return null
+        facts[field] = seconds
+        continue
+      }
+      if (definition.type === 'boolean' || typeof raw === 'boolean') {
+        facts[field] = raw === true || raw === 'true' ? 1 : 0
+        continue
+      }
+      if (typeof raw === 'number') {
+        if (
+          (field === 'image_count' || field === 'units') &&
+          (!Number.isFinite(raw) || raw <= 0)
+        ) {
+          return null
+        }
+        facts[field] = raw
+        continue
+      }
+      const numeric = Number(raw)
+      if (definition.type === 'number') {
+        if (!Number.isFinite(numeric)) return null
+        if ((field === 'image_count' || field === 'units') && numeric <= 0) {
+          return null
+        }
+        facts[field] = numeric
+      } else {
+        facts[field] = String(raw)
+      }
       continue
     }
-    if (typeof raw === 'number') {
-      facts[field] = raw
+
+    if (field === 'seconds' || field === 'duration') {
+      const durationRaw = params.duration
+      if (isAbsentValue(durationRaw)) {
+        facts[field] = 5
+        continue
+      }
+      const seconds = parsePositiveNumber(durationRaw)
+      if (seconds === null) return null
+      facts[field] = seconds
       continue
     }
-    const numeric = Number(raw)
-    facts[field] =
-      definition.type === 'number' && Number.isFinite(numeric) ? numeric : raw
+
+    if (field === 'image_count') {
+      const countRaw = params.n ?? params.count
+      if (isAbsentValue(countRaw)) {
+        facts[field] = 1
+        continue
+      }
+      const count = parsePositiveNumber(countRaw)
+      if (count === null) return null
+      facts[field] = count
+      continue
+    }
+
+    if (field === 'units') {
+      const countRaw = params.n ?? params.count
+      if (isAbsentValue(countRaw)) {
+        facts[field] = 1
+        continue
+      }
+      const units = parsePositiveNumber(countRaw)
+      if (units === null) return null
+      facts[field] = units
+      continue
+    }
+
+    if (field === 'input_media') {
+      facts[field] = hasReferenceMedia(params, schema) ? 'with_input' : 'none'
+      continue
+    }
+
+    if (field === 'resolution' || field === 'size') {
+      const alternateKeys =
+        field === 'resolution'
+          ? ['size', 'quality_tier', 'image_size']
+          : ['resolution', 'quality_tier', 'image_size']
+      let matchedAlt: string | undefined
+      for (const altKey of alternateKeys) {
+        const altRaw = params[altKey]
+        if (typeof altRaw === 'string' && altRaw.trim() !== '') {
+          const matched = definition.enum?.find(
+            (item) => item.toLowerCase() === altRaw.trim().toLowerCase()
+          )
+          if (matched) {
+            matchedAlt = matched
+            break
+          }
+        }
+      }
+      const resolved =
+        matchedAlt ?? resolveTierDefault(modelName, definition.enum)
+      if (resolved !== undefined) {
+        facts[field] = resolved
+      }
+      continue
+    }
+
+    if (field === 'stage' && definition.enum?.includes('estimate')) {
+      facts[field] = 'estimate'
+      continue
+    }
+
+    if (field === 'mode' && definition.enum?.includes('default')) {
+      facts[field] = 'default'
+      continue
+    }
+
+    if (definition.enum?.length === 1) {
+      facts[field] = definition.enum[0]
+    }
   }
   return facts
 }
@@ -98,12 +285,20 @@ export function estimateQuote(
     Object.keys(usageSchema).length > 0
   ) {
     const { billingExpr } = splitBillingExprAndRequestRules(expression)
+    const facts = buildUsageFacts(params, usageSchema, schema, model.model_name)
+    if (!facts) return null
     const config = tryParseTaskVisualConfig(billingExpr, usageSchema)
-    if (!config) return null
-    const facts = buildUsageFacts(params, usageSchema)
-    const result = evaluateTaskVisualConfig(config, facts, usageSchema)
-    if (!result) return null
-    return toQuote(result.total * ratioMultiplier)
+    if (config) {
+      const result = evaluateTaskVisualConfig(config, facts, usageSchema)
+      if (!result) return null
+      return toQuote(result.total * ratioMultiplier)
+    }
+    if (validateTaskExpression(billingExpr, usageSchema).status !== 'valid') {
+      return null
+    }
+    const evaluated = evaluateBillingExpression(billingExpr, { usage: facts })
+    if (evaluated.status !== 'success') return null
+    return toQuote(evaluated.cost * ratioMultiplier)
   }
 
   const isTierGroupPerSecond =

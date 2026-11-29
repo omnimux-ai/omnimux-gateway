@@ -221,96 +221,87 @@ func TestModelPriceHelperTieredRejectsPreConsumeOverflow(t *testing.T) {
 	require.Equal(t, common.QuotaClampOverflow, clamp.Kind)
 }
 
-func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T) {
+func TestModelPriceHelperRejectsLegacyAndAppliesTieredPerCallRules(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	savedModelPrices := ratio_setting.ModelPrice2JSONString()
 	savedModelRatios := ratio_setting.ModelRatio2JSONString()
 	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedModelPrices))
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
 	})
 
-	modelPrices, err := common.Marshal(map[string]float64{
-		"fixed-image-price":      0.04,
-		"fractional-image-price": 0.0000012,
-		"overflow-image-price":   float64(common.MaxQuota) / common.QuotaPerUnit / 2,
-	})
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(modelPrices)))
-	modelRatios, err := common.Marshal(map[string]float64{"ratio-image-price": 15})
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(modelRatios)))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"legacy-fixed-only":0.04}`))
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"legacy-ratio-only":15}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"tiered-image-price":"tiered_expr","fractional-image-price":"tiered_expr","overflow-image-price":"tiered_expr","percall-fixed-ok":"tiered_expr","percall-token-bad":"tiered_expr"}`,
+		"billing_setting.billing_expr":    fmt.Sprintf(`{"tiered-image-price":"tier(\"image\", fixed(0.04)) * image_count","fractional-image-price":"tier(\"image\", fixed(0.0000012)) * image_count","overflow-image-price":"tier(\"image\", fixed(%.17g)) * image_count","percall-fixed-ok":"tier(\"base\", fixed(0.05))","percall-token-bad":"tier(\"base\", p * 2)"}`, float64(common.MaxQuota)/common.QuotaPerUnit),
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
-	tests := []struct {
-		name           string
-		model          string
-		wantQuota      int
-		wantUsePrice   bool
-		wantImageCount bool
-	}{
-		{
-			name:           "fixed price applies image count",
-			model:          "fixed-image-price",
-			wantQuota:      180000,
-			wantUsePrice:   true,
-			wantImageCount: true,
-		},
-		{
-			name:         "ratio price ignores request billing ratios",
-			model:        "ratio-image-price",
-			wantQuota:    15000,
-			wantUsePrice: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-			ctx.Set("group", "default")
-			info := &relaycommon.RelayInfo{
-				OriginModelName: tt.model,
-				UserGroup:       "default",
-				UsingGroup:      "default",
-			}
-			meta := &types.TokenCountMeta{
-				ImagePriceRatio: 3,
-				BillingRatios:   map[string]float64{"n": 3},
-			}
-
-			priceData, err := ModelPriceHelper(ctx, info, 1000, meta)
-
-			require.NoError(t, err)
-			require.Equal(t, tt.wantQuota, priceData.QuotaToPreConsume)
-			require.Equal(t, tt.wantUsePrice, priceData.UsePrice)
-			require.Equal(t, tt.wantImageCount, priceData.HasOtherRatio("n"))
-			require.Equal(t, priceData.OtherRatios(), info.PriceData.OtherRatios())
-		})
-	}
-
-	newInfo := func(model string) (*gin.Context, *relaycommon.RelayInfo) {
+	newInfo := func(model string, count int) (*gin.Context, *relaycommon.RelayInfo) {
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		ctx.Set("group", "default")
-		return ctx, &relaycommon.RelayInfo{
+		info := &relaycommon.RelayInfo{
 			OriginModelName: model,
 			UserGroup:       "default",
 			UsingGroup:      "default",
+			UserSetting:     dto.UserSetting{AcceptUnsetRatioModel: true},
 		}
+		if count > 0 {
+			info.Request = &dto.ImageRequest{Model: model, N: common.GetPointer(uint(count))}
+		}
+		return ctx, info
 	}
-	meta := &types.TokenCountMeta{BillingRatios: map[string]float64{"n": 3}}
 
-	ctx, info := newInfo("fractional-image-price")
-	priceData, err := ModelPriceHelper(ctx, info, 0, meta)
+	// Legacy-only and unset models must be rejected even when AcceptUnsetRatioModel is true.
+	for _, legacyModel := range []string{"legacy-fixed-only", "legacy-ratio-only", "completely-unset-model"} {
+		ctx, info := newInfo(legacyModel, 0)
+		_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+		require.Error(t, err, legacyModel)
+		_, err = ModelPriceHelperPerCall(ctx, info)
+		require.Error(t, err, legacyModel)
+		assert.False(t, HasModelBillingConfig(legacyModel), legacyModel)
+	}
+
+	// Tiered image expression reserves requested image count.
+	ctx, info := newInfo("tiered-image-price", 3)
+	priceData, err := ModelPriceHelper(ctx, info, 0, &types.TokenCountMeta{})
 	require.NoError(t, err)
-	// 0.0000012 * 500000 * 3 = 1.8, then truncate once to 1.
-	require.Equal(t, 1, priceData.QuotaToPreConsume)
+	assert.Equal(t, 60000, priceData.QuotaToPreConsume)
+	assert.False(t, priceData.UsePrice)
+	require.NotNil(t, info.TieredBillingSnapshot)
 
-	ctx, info = newInfo("overflow-image-price")
-	_, err = ModelPriceHelper(ctx, info, 0, meta)
+	// Fractional rounding to 1 quota.
+	ctx, info = newInfo("fractional-image-price", 3)
+	priceData, err = ModelPriceHelper(ctx, info, 0, &types.TokenCountMeta{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, priceData.QuotaToPreConsume)
+
+	// Overflow rejects cleanly without reserving.
+	ctx, info = newInfo("overflow-image-price", 2)
+	_, err = ModelPriceHelper(ctx, info, 0, &types.TokenCountMeta{})
 	var clamp *common.QuotaClamp
 	require.ErrorAs(t, err, &clamp)
-	require.Equal(t, "QuotaFromFloat", clamp.Op)
-	require.Equal(t, common.QuotaClampOverflow, clamp.Kind)
-	require.Nil(t, info.Billing)
+	assert.Equal(t, common.QuotaClampOverflow, clamp.Kind)
+	assert.Nil(t, info.Billing)
+
+	// ModelPriceHelperPerCall evaluates non-token tiered_expr and rejects token expressions.
+	ctx, info = newInfo("percall-fixed-ok", 0)
+	perCallData, err := ModelPriceHelperPerCall(ctx, info)
+	require.NoError(t, err)
+	assert.Equal(t, 25000, perCallData.Quota)
+	assert.Equal(t, 25000, perCallData.QuotaToPreConsume)
+
+	ctx, info = newInfo("percall-token-bad", 0)
+	_, err = ModelPriceHelperPerCall(ctx, info)
+	require.ErrorContains(t, err, "token pricing variables are not supported")
 }
 
 // Pricing identity is resolved once in ModelPriceHelper via the candidate
@@ -322,22 +313,26 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["gemini-2.5-flash"] = 0.15
-	ratios["gemini-2.5-flash-thinking-*"] = 0.075
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"gemini-2.5-flash":"tiered_expr","gemini-2.5-flash-thinking-*":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"gemini-2.5-flash":"tier(\"base\", p * 0.3)","gemini-2.5-flash-thinking-*":"tier(\"base\", p * 0.15)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = true
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 
 	suffixed := &relaycommon.RelayInfo{
@@ -349,7 +344,9 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, suffixed.BillingModelName)
 	assert.Equal(t, "gemini-2.5-flash-thinking-8192", suffixed.GetBillingModelName())
-	assert.Equal(t, 0.075, suffixedPrice.ModelRatio)
+	require.NotNil(t, suffixed.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 0.15)`, suffixed.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 75, suffixedPrice.QuotaToPreConsume)
 
 	geminiSettings := model_setting.GetGeminiSettings()
 	oldThinking := geminiSettings.ThinkingAdapterEnabled
@@ -365,7 +362,9 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, adapterOn.BillingModelName)
 	assert.Equal(t, "gemini-2.5-flash-thinking-8192", adapterOn.GetBillingModelName())
-	assert.Equal(t, 0.075, adapterOnPrice.ModelRatio)
+	require.NotNil(t, adapterOn.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 0.15)`, adapterOn.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 75, adapterOnPrice.QuotaToPreConsume)
 
 	base := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash",
@@ -376,22 +375,27 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, base.BillingModelName)
 	assert.Equal(t, "gemini-2.5-flash", base.GetBillingModelName())
-	assert.Equal(t, 0.15, basePrice.ModelRatio)
+	require.NotNil(t, base.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 0.3)`, base.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 150, basePrice.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperHonorsCustomClaudeThinkingAlias(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["claude-3-7-sonnet"] = 1.5
-	ratios["claude-3-7-sonnet-thinking"] = 3.0
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"claude-3-7-sonnet":"tiered_expr","claude-3-7-sonnet-thinking":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"claude-3-7-sonnet":"tier(\"base\", p * 3)","claude-3-7-sonnet-thinking":"tier(\"base\", p * 6)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
@@ -403,6 +407,7 @@ func TestModelPriceHelperHonorsCustomClaudeThinkingAlias(t *testing.T) {
 	t.Cleanup(func() { claudeSettings.ThinkingAdapterEnabled = oldThinking })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "claude-3-7-sonnet-thinking",
@@ -413,31 +418,36 @@ func TestModelPriceHelperHonorsCustomClaudeThinkingAlias(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, info.BillingModelName)
 	assert.Equal(t, "claude-3-7-sonnet-thinking", info.GetBillingModelName())
-	assert.Equal(t, 3.0, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 6)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 3000, priceData.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 
 	t.Run("level2 full form", func(t *testing.T) {
-		ratios := ratio_setting.GetModelRatioCopy()
-		delete(ratios, "qwen3-max")
-		ratios["qwen3-max@effort:high@thinking:on"] = 4.0
-		ratios["qwen3-max@thinking:on"] = 3.0
-		ratioJSON, err := common.Marshal(ratios)
-		require.NoError(t, err)
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode":    `{"qwen3-max@effort:high@thinking:on":"tiered_expr","qwen3-max@thinking:on":"tiered_expr"}`,
+			"billing_setting.billing_expr":    `{"qwen3-max@effort:high@thinking:on":"tier(\"base\", p * 8)","qwen3-max@thinking:on":"tier(\"base\", p * 6)"}`,
+			"group_ratio_setting.group_ratio": `{"default":1}`,
+		}))
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:on@effort:high@temperature:0.2",
@@ -447,17 +457,17 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
 		assert.Equal(t, "qwen3-max@effort:high@thinking:on", info.BillingModelName)
-		assert.Equal(t, 4.0, priceData.ModelRatio)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		assert.Equal(t, `tier("base", p * 8)`, info.TieredBillingSnapshot.ExprString)
+		assert.Equal(t, 4000, priceData.QuotaToPreConsume)
 	})
 
 	t.Run("level3 thinking form shuffled budget", func(t *testing.T) {
-		ratios := ratio_setting.GetModelRatioCopy()
-		delete(ratios, "qwen3-max")
-		delete(ratios, "qwen3-max@effort:high@thinking:on")
-		ratios["qwen3-max@thinking:on"] = 3.0
-		ratioJSON, err := common.Marshal(ratios)
-		require.NoError(t, err)
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode":    `{"qwen3-max@thinking:on":"tiered_expr"}`,
+			"billing_setting.billing_expr":    `{"qwen3-max@thinking:on":"tier(\"base\", p * 6)"}`,
+			"group_ratio_setting.group_ratio": `{"default":1}`,
+		}))
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@temperature:0.3@thinking:8192",
@@ -467,17 +477,17 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
 		assert.Equal(t, "qwen3-max@thinking:on", info.BillingModelName)
-		assert.Equal(t, 3.0, priceData.ModelRatio)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		assert.Equal(t, `tier("base", p * 6)`, info.TieredBillingSnapshot.ExprString)
+		assert.Equal(t, 3000, priceData.QuotaToPreConsume)
 	})
 
 	t.Run("level4 base fallback", func(t *testing.T) {
-		ratios := ratio_setting.GetModelRatioCopy()
-		delete(ratios, "qwen3-max@thinking:on")
-		delete(ratios, "qwen3-max@effort:high@thinking:on")
-		ratios["qwen3-max"] = 1.25
-		ratioJSON, err := common.Marshal(ratios)
-		require.NoError(t, err)
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode":    `{"qwen3-max":"tiered_expr"}`,
+			"billing_setting.billing_expr":    `{"qwen3-max":"tier(\"base\", p * 2.5)"}`,
+			"group_ratio_setting.group_ratio": `{"default":1}`,
+		}))
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:off",
@@ -487,15 +497,17 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
 		assert.Equal(t, "qwen3-max", info.BillingModelName)
-		assert.Equal(t, 1.25, priceData.ModelRatio)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		assert.Equal(t, `tier("base", p * 2.5)`, info.TieredBillingSnapshot.ExprString)
+		assert.Equal(t, 1250, priceData.QuotaToPreConsume)
 	})
 
 	t.Run("thinking minus one bills as on", func(t *testing.T) {
-		ratios := ratio_setting.GetModelRatioCopy()
-		ratios["qwen3-max@thinking:on"] = 3.0
-		ratioJSON, err := common.Marshal(ratios)
-		require.NoError(t, err)
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode":    `{"qwen3-max@thinking:on":"tiered_expr"}`,
+			"billing_setting.billing_expr":    `{"qwen3-max@thinking:on":"tier(\"base\", p * 6)"}`,
+			"group_ratio_setting.group_ratio": `{"default":1}`,
+		}))
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:-1",
@@ -505,24 +517,28 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
 		assert.Equal(t, "qwen3-max@thinking:on", info.BillingModelName)
-		assert.Equal(t, 3.0, priceData.ModelRatio)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		assert.Equal(t, `tier("base", p * 6)`, info.TieredBillingSnapshot.ExprString)
+		assert.Equal(t, 3000, priceData.QuotaToPreConsume)
 	})
 }
 
 func TestModelPriceHelperMigratesLegacyGeminiWildcardToCanonical(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	delete(ratios, "gemini-2.5-flash-thinking-*")
-	ratios["gemini-2.5-flash"] = 0.15
-	ratios["gemini-2.5-flash@thinking:on"] = 0.09
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"gemini-2.5-flash":"tiered_expr","gemini-2.5-flash@thinking:on":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"gemini-2.5-flash":"tier(\"base\", p * 0.3)","gemini-2.5-flash@thinking:on":"tier(\"base\", p * 0.18)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
@@ -534,6 +550,7 @@ func TestModelPriceHelperMigratesLegacyGeminiWildcardToCanonical(t *testing.T) {
 	t.Cleanup(func() { geminiSettings.ThinkingAdapterEnabled = oldThinking })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash-thinking-8192",
@@ -543,27 +560,34 @@ func TestModelPriceHelperMigratesLegacyGeminiWildcardToCanonical(t *testing.T) {
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
 	assert.Equal(t, "gemini-2.5-flash@thinking:on", info.BillingModelName)
-	assert.Equal(t, 0.09, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 0.18)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 90, priceData.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperModifierNameFallsBackToBase(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["qwen3.8-max"] = 2.0
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"qwen3.8-max":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"qwen3.8-max":"tier(\"base\", p * 4)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "qwen3.8-max@thinking:on@temperature:0.2",
@@ -573,7 +597,9 @@ func TestModelPriceHelperModifierNameFallsBackToBase(t *testing.T) {
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
 	assert.Equal(t, "qwen3.8-max", info.BillingModelName)
-	assert.Equal(t, 2.0, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 4)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 2000, priceData.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperExemptAtNameBillsVerbatim(t *testing.T) {
@@ -584,22 +610,26 @@ func TestModelPriceHelperExemptAtNameBillsVerbatim(t *testing.T) {
 	t.Cleanup(func() { settings.ThinkingModelBlacklist = originalBlacklist })
 	settings.ThinkingModelBlacklist = append(originalBlacklist, "re:.*@sha256:.*")
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["opaque"] = 1.0
-	ratios["opaque@sha256:deadbeef"] = 7.0
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"opaque":"tiered_expr","opaque@sha256:deadbeef":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"opaque":"tier(\"base\", p * 2)","opaque@sha256:deadbeef":"tier(\"base\", p * 14)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "opaque@sha256:deadbeef",
@@ -610,28 +640,34 @@ func TestModelPriceHelperExemptAtNameBillsVerbatim(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, info.BillingModelName)
 	assert.Equal(t, "opaque@sha256:deadbeef", info.GetBillingModelName())
-	assert.Equal(t, 7.0, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 14)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 7000, priceData.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperPreservesGpt51CodexMaxIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["gpt-5.1-codex-max"] = 1.75
-	ratios["gpt-5.1-codex"] = 9.9
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"gpt-5.1-codex-max":"tiered_expr","gpt-5.1-codex":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"gpt-5.1-codex-max":"tier(\"base\", p * 3.5)","gpt-5.1-codex":"tier(\"base\", p * 19.8)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = false
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gpt-5.1-codex-max",
@@ -642,21 +678,27 @@ func TestModelPriceHelperPreservesGpt51CodexMaxIdentity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, info.BillingModelName)
 	assert.Equal(t, "gpt-5.1-codex-max", info.GetBillingModelName())
-	assert.Equal(t, 1.75, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 3.5)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 1750, priceData.QuotaToPreConsume)
 }
 
 func TestModelPriceHelperNativeGeminiNoThinkingDoesNotAliasBillingModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRatios := ratio_setting.ModelRatio2JSONString()
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
-	ratios := ratio_setting.GetModelRatioCopy()
-	ratios["gemini-3-pro"] = 1.25
-	ratioJSON, err := common.Marshal(ratios)
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(ratioJSON)))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"gemini-3-pro":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"gemini-3-pro":"tier(\"base\", p * 2.5)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
 
 	oldSelfUse := operation_setting.SelfUseModeEnabled
 	operation_setting.SelfUseModeEnabled = true
@@ -669,6 +711,7 @@ func TestModelPriceHelperNativeGeminiNoThinkingDoesNotAliasBillingModel(t *testi
 
 	budget := 0
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-3-pro",
@@ -687,8 +730,9 @@ func TestModelPriceHelperNativeGeminiNoThinkingDoesNotAliasBillingModel(t *testi
 	require.NoError(t, err)
 	assert.Empty(t, info.BillingModelName)
 	assert.Equal(t, "gemini-3-pro", info.GetBillingModelName())
-	assert.Equal(t, 1.25, priceData.ModelRatio)
-	assert.NotEqual(t, 37.5, priceData.ModelRatio)
+	require.NotNil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, `tier("base", p * 2.5)`, info.TieredBillingSnapshot.ExprString)
+	assert.Equal(t, 1250, priceData.QuotaToPreConsume)
 }
 
 func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {
@@ -702,19 +746,27 @@ func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"legacy-input-policy":1.5}`))
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"request-input-policy":0.01}`))
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"fixed-input-policy":"tiered_expr","image-input-policy":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"fixed-input-policy":"tier(\"request\", fixed(0.01))","image-input-policy":"tier(\"image\", p * 3) * image_count"}`,
+		"billing_setting.billing_mode":    `{"token-input-policy":"tiered_expr","fixed-input-policy":"tiered_expr","image-input-policy":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"token-input-policy":"tier(\"base\", p * 3)","fixed-input-policy":"tier(\"request\", fixed(0.01))","image-input-policy":"tier(\"image\", p * 3) * image_count"}`,
 		"group_ratio_setting.group_ratio": `{"default":1}`,
 	}))
+	for _, legacyModel := range []string{"legacy-input-policy", "request-input-policy"} {
+		t.Run("rejects_legacy/"+legacyModel, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			info := &relaycommon.RelayInfo{OriginModelName: legacyModel, UserGroup: "default", UsingGroup: "default", BillingRequestInput: &billingexpr.RequestInput{}}
+			_, err := ModelPriceHelper(ctx, info, 100, &types.TokenCountMeta{MaxTokens: 10000})
+			require.Error(t, err)
+		})
+	}
 	for _, tc := range []struct {
 		model        string
 		multiplier   float64
 		prompt, want int
 	}{
-		{"legacy-input-policy", 0.5, 100, 75},
-		{"legacy-input-policy", 2.5, 100, 375},
-		{"legacy-input-policy", 1, 0, 0},
-		{"request-input-policy", 2.5, 100, 5000},
+		{"token-input-policy", 0.5, 100, 75},
+		{"token-input-policy", 2.5, 100, 375},
+		{"token-input-policy", 1, 0, 0},
 		{"fixed-input-policy", 2.5, 100, 5000},
 		{"image-input-policy", 2.5, 100, 375},
 	} {

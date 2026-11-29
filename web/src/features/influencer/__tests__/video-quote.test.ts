@@ -121,8 +121,59 @@ describe('quoteVideoCredits', () => {
     expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
   })
 
-  it('returns null when the video model moves to expression billing', () => {
+  it('returns null when an expression-billed model has no billing expression', () => {
     const pricing = videoPricing({ billing_mode: 'tiered_expr' })
+    expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
+  })
+
+  it('prices a tiered_expr video model with and without a usage schema', () => {
+    const withSchema = videoPricing({
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", u("seconds") * 0.8)',
+      billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+    })
+    const quote = quoteVideoCredits(withSchema, USER_GROUPS, '1080p', 20)
+    expect(quote?.usd).toBeCloseTo(8.8, 6)
+    expect(quote?.credits).toBeCloseTo(88, 6)
+
+    const withoutSchema = videoPricing({
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", u("seconds") * 0.8)',
+    })
+    expect(
+      quoteVideoCredits(withoutSchema, USER_GROUPS, '1080p', 7)?.credits
+    ).toBeCloseTo(30.8, 6)
+  })
+
+  it('selects the matching resolution tier in tiered_expr mode', () => {
+    const tiered = videoPricing({
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.8) : tier("720p", u("seconds") * 0.4)',
+      billing_usage_schema: {
+        seconds: { type: 'number', unit: 'second' },
+        resolution: { enum: ['720p', '1080p'] },
+      },
+    })
+    const quote = quoteVideoCredits(
+      tiered,
+      { default: { ratio: 0.44 } },
+      '1080p',
+      20
+    )
+    expect(quote?.credits).toBeCloseTo(70.4, 6)
+  })
+
+  it.each([
+    'tier("base", p * 2)',
+    'tier("request", fixed(0.8))',
+    'tier("broken", ???)',
+  ])('returns null for unsupported task expression %s', (billingExpr) => {
+    const pricing = videoPricing({
+      billing_mode: 'tiered_expr',
+      billing_expr: billingExpr,
+      billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+    })
     expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
   })
 
@@ -130,12 +181,7 @@ describe('quoteVideoCredits', () => {
     'returns null for an unusable group ratio of %s',
     (ratio) => {
       expect(
-        quoteVideoCredits(
-          videoPricing(),
-          { default: { ratio } },
-          '1080p',
-          20
-        )
+        quoteVideoCredits(videoPricing(), { default: { ratio } }, '1080p', 20)
       ).toBeNull()
     }
   )

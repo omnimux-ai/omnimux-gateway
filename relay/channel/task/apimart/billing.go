@@ -3,6 +3,7 @@ package apimart
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -147,6 +148,9 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 
 	out := map[string]float64{"seconds": float64(sec)}
 	if effectivePolicy == kitdto.VideoTierBillingPolicyNone {
+		if _, err := extractVideoUsageFacts(modelName, rateModel, raw, float64(sec)); err != nil {
+			return nil, false, err
+		}
 		return out, autoDuration, nil
 	}
 
@@ -268,6 +272,103 @@ func resolveTierRatio(modelName string, raw map[string]any) (float64, error) {
 		// Unknown video model: charge duration only (tier=1). Safer than inventing rates.
 		return 1, nil
 	}
+}
+
+func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, seconds float64) (map[string]any, error) {
+	facts := map[string]any{"seconds": seconds}
+	modelID := strings.ToLower(strings.TrimSpace(rateModel))
+	fallback := strings.ToLower(strings.TrimSpace(originModel))
+
+	matchFamily := func(candidates ...string) bool {
+		for _, c := range candidates {
+			if strings.Contains(modelID, c) {
+				return true
+			}
+		}
+		for _, c := range candidates {
+			if strings.Contains(fallback, c) {
+				return true
+			}
+		}
+		return false
+	}
+
+	res, _ := parseResolution(raw)
+	inputLabel := func(videoOnly bool) string {
+		has := hasMediaInput(raw)
+		if videoOnly {
+			has = hasVideoInput(raw)
+		}
+		if has {
+			return "with_input"
+		}
+		return "none"
+	}
+
+	switch {
+	case matchFamily("magi-2"):
+		// Single 1080p tier; seconds alone drives billing.
+	case matchFamily("seedance-2-5-flash", "seedance-2.5-flash"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if !slices.Contains([]string{"480p", "720p", "1080p"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(true)
+	case matchFamily("seedance-2-5", "seedance-2.5"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if !slices.Contains([]string{"480p", "720p", "1080p"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(false)
+	case matchFamily("seedance-2-0-fast", "seedance-2.0-fast", "seedance-2-0-mini", "seedance-2.0-mini"):
+		if res == "" || res == "default" {
+			res = "480p"
+		}
+		if !slices.Contains([]string{"480p", "720p"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(false)
+	case matchFamily("seedance-2-0", "seedance-2.0", "doubao-seedance-2.0"):
+		if res == "" || res == "default" {
+			res = "480p"
+		}
+		if !slices.Contains([]string{"480p", "720p", "1080p", "4k"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(false)
+	case matchFamily("wan3.0", "wan-3.0"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if !slices.Contains([]string{"480p", "720p", "1080p"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+	case matchFamily("kling-v2-6", "kling-v2.6"):
+		mode := parseKlingMode(raw)
+		if mode == "sound" {
+			mode = "pro-sound"
+		}
+		if _, ok := klingV26Rates[mode]; !ok {
+			return nil, fmt.Errorf("unsupported kling mode/quality %q", mode)
+		}
+		facts["mode"] = mode
+	case matchFamily("kling-v3"):
+		mode := parseKlingMode(raw)
+		if _, ok := klingV3Rates[mode]; !ok {
+			return nil, fmt.Errorf("unsupported kling mode/quality %q", mode)
+		}
+		facts["mode"] = mode
+	}
+	return facts, nil
 }
 
 func magi2TierRatio(raw map[string]any) (float64, error) {

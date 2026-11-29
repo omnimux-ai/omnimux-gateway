@@ -238,11 +238,6 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
             <div className='flex items-center justify-between gap-2'>
               <div className='flex flex-col gap-0.5'>
                 <span>{t('Additional charge')}</span>
-                <span className='text-muted-foreground max-w-48 text-xs font-normal whitespace-normal'>
-                  {t(
-                    'Added to the usage cost. Set to 0 for no additional charge.'
-                  )}
-                </span>
                 <span className='text-muted-foreground text-[11px] font-normal'>
                   {(props.currency ?? USD_PRICING_CURRENCY).symbol}/
                   {t('request')}

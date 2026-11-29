@@ -96,7 +96,9 @@ Anthropic 的独立缓存计数语义不采用这一 OpenAI 图片拆分。
 
 ### 旧定价转换
 
-旧倍率和旧按次模式仍可运行，管理界面标记为弃用，新建定价默认使用表达式。
+> **Phase 2 现行状态（已全量切断旧计费模式）**：当前版本已下线旧 `ratio` / `ModelPrice` / `ModelRatio` 等旧版计费字段的运行时回退与非空写入路径。`billing_setting`（`tiered_expr`、`billing_expr`、`plugin_billing_expr`）为唯一生效计费路径；未配置表达式或插件覆盖的模型在请求路径直接返回 `model_price_error`（HTTP 400）。`PATCH /api/option/model_pricing` 拒绝任何旧字段或 `"ratio"` 模式；`PUT /api/option/` 仅允许将旧价格选项置空为 `{}`，拒绝写入非空旧配置；`POST /api/option/model_pricing/convert` 与 `POST /api/option/rest_model_ratio` 均返回 HTTP `410 Gone`。以下保留历史转换规则说明仅供参考。
+
+~~旧倍率和旧按次模式仍可运行，管理界面标记为弃用，新建定价默认使用表达式。~~
 `POST /api/option/model_pricing/convert` 接收 `{model_name, pricing}`，其中 `pricing`
 为完整的旧定价草稿，缺少的键继承运行时默认值。接口返回表达式及本次转换使用的生效定价快照，或具体不支持原因，不写数据库。
 管理界面先用该快照显示左右对照预览，确认后才更新草稿；取消不改变原草稿。

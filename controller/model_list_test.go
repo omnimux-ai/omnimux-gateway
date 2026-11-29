@@ -323,6 +323,11 @@ func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 
 func TestListModelsUsesAdvancedCustomEndpointTypesFromPricingCache(t *testing.T) {
 	withSelfUseModeEnabled(t)
+	withTieredBillingConfig(t, map[string]string{
+		"gemini-3.5-flash": "tiered_expr",
+	}, map[string]string{
+		"gemini-3.5-flash": `tier("base", p * 2)`,
+	})
 	db := setupModelListControllerTestDB(t)
 
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
@@ -433,6 +438,15 @@ func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 
 func TestListModelsTokenLimitUsesResolvedCustomAutoGroups(t *testing.T) {
 	withSelfUseModeEnabled(t)
+	withTieredBillingConfig(t, map[string]string{
+		"zz-vip-allowed":              "tiered_expr",
+		"zz-vip-denied":               "tiered_expr",
+		"zz-default-outside-snapshot": "tiered_expr",
+	}, map[string]string{
+		"zz-vip-allowed":              `tier("base", p * 2)`,
+		"zz-vip-denied":               `tier("base", p * 2)`,
+		"zz-default-outside-snapshot": `tier("base", p * 2)`,
+	})
 	originalMax := setting.GetMaxTokenAutoGroups()
 	originalUsableGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()

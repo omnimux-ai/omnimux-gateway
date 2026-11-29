@@ -11,9 +11,11 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1068,4 +1070,174 @@ func TestAdjustBillingOnComplete_AutoDuration(t *testing.T) {
 			UsageFacts: map[string]any{"seconds": float64(8)},
 		}))
 	})
+}
+
+func TestExtractUsageFactsValidated_NativeModels(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+
+	cases := []struct {
+		name      string
+		modelName string
+		rawBody   map[string]any
+		wantFacts map[string]any
+	}{
+		{
+			name:      "magi-2 video",
+			modelName: "magi-2",
+			rawBody:   map[string]any{"duration": 6, "resolution": "1080p"},
+			wantFacts: map[string]any{"seconds": float64(6)},
+		},
+		{
+			name:      "seedance-2-5 with image input",
+			modelName: "seedance-2-5",
+			rawBody:   map[string]any{"duration": 5, "resolution": "480p", "image_urls": []string{"https://example.com/ref.png"}},
+			wantFacts: map[string]any{"seconds": float64(5), "resolution": "480p", "input_media": "with_input"},
+		},
+		{
+			name:      "seedance-2-5-flash ignores image input for video-only tier",
+			modelName: "seedance-2-5-flash",
+			rawBody:   map[string]any{"duration": 5, "image_urls": []string{"https://example.com/ref.png"}},
+			wantFacts: map[string]any{"seconds": float64(5), "resolution": "720p", "input_media": "none"},
+		},
+		{
+			name:      "seedance-2-0 defaults 480p",
+			modelName: "seedance-2-0",
+			rawBody:   map[string]any{"duration": 10},
+			wantFacts: map[string]any{"seconds": float64(10), "resolution": "480p", "input_media": "none"},
+		},
+		{
+			name:      "wan-3.0 defaults 720p",
+			modelName: "wan-3.0",
+			rawBody:   map[string]any{"duration": 5},
+			wantFacts: map[string]any{"seconds": float64(5), "resolution": "720p"},
+		},
+		{
+			name:      "kling-v2-6 sound normalizes to pro-sound",
+			modelName: "kling-v2-6",
+			rawBody:   map[string]any{"duration": 5, "mode": "sound"},
+			wantFacts: map[string]any{"seconds": float64(5), "mode": "pro-sound"},
+		},
+		{
+			name:      "kling-v3 pro with sound",
+			modelName: "kling-v3",
+			rawBody:   map[string]any{"duration": 5, "mode": "pro", "sound": true},
+			wantFacts: map[string]any{"seconds": float64(5), "mode": "pro-sound"},
+		},
+		{
+			name:      "suno-sounds unit call",
+			modelName: "suno-sounds",
+			rawBody:   map[string]any{"prompt": "rain"},
+			wantFacts: map[string]any{"units": float64(1)},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Set("task_request_raw", tc.rawBody)
+			info := &relaycommon.RelayInfo{
+				OriginModelName: tc.modelName,
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			facts, err := a.ExtractUsageFactsValidated(c, info)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFacts, facts)
+			assert.NotContains(t, facts, "tier")
+		})
+	}
+
+	invalidCases := []struct {
+		name      string
+		modelName string
+		payload   string
+		wantSub   string
+	}{
+		{
+			name:      "kling-v3 pro sound voice flags rejected",
+			modelName: "kling-v3",
+			payload:   `{"model":"kling-v3","prompt":"city","duration":5,"mode":"pro","sound":true,"voice":true}`,
+			wantSub:   "pro-sound-voice",
+		},
+		{
+			name:      "kling-v3 explicit pro-sound-voice rejected",
+			modelName: "kling-v3",
+			payload:   `{"model":"kling-v3","prompt":"city","duration":5,"mode":"pro-sound-voice"}`,
+			wantSub:   "pro-sound-voice",
+		},
+		{
+			name:      "kling-v2-6 4k rejected",
+			modelName: "kling-v2-6",
+			payload:   `{"model":"kling-v2-6","prompt":"city","duration":5,"4k":true}`,
+			wantSub:   "4k",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		for _, policy := range []string{kitdto.VideoTierBillingPolicyPreset, kitdto.VideoTierBillingPolicyNone} {
+			t.Run(tc.name+"_"+policy, func(t *testing.T) {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.payload))
+				c.Request.Header.Set("Content-Type", "application/json")
+
+				info := &relaycommon.RelayInfo{
+					OriginModelName: tc.modelName,
+					TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+					ChannelMeta: &relaycommon.ChannelMeta{
+						ChannelOtherSettings: kitdto.ChannelOtherSettings{VideoTierBillingPolicy: policy},
+					},
+				}
+
+				taskErr := a.ValidateRequestAndSetAction(c, info)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+				assert.Contains(t, taskErr.Message, tc.wantSub)
+
+				var rawBody map[string]any
+				require.NoError(t, common.Unmarshal([]byte(tc.payload), &rawBody))
+				c.Set("task_request_raw", rawBody)
+				_, err := a.ExtractUsageFactsValidated(c, info)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantSub)
+			})
+		}
+	}
+}
+
+func TestExtractUsageFactsValidated_AutoDurationAndCompletionSettlement(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("task_request_raw", map[string]any{"duration": -1, "resolution": "720p"})
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "seedance-2-5",
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+	}
+
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	require.NoError(t, err)
+	assert.True(t, info.AutoDurationBilling)
+	assert.Equal(t, map[string]any{
+		"seconds":     float64(30),
+		"resolution":  "720p",
+		"input_media": "none",
+	}, facts)
+
+	snap := &billingexpr.BillingSnapshot{
+		BillingMode:      "tiered_expr",
+		ModelName:        "seedance-2-5",
+		ExprString:       `u("resolution") == "720p" ? u("seconds") * 0.216 : u("seconds") * 0.096`,
+		GroupRatio:       1,
+		QuotaPerUnit:     500000,
+		TaskUsageBilling: true,
+		UsageFacts:       facts,
+	}
+	res, merged, err := service.EvaluateTaskCompletionUsage(snap, map[string]any{"seconds": float64(8)})
+	require.NoError(t, err)
+	assert.Equal(t, common.QuotaRound(8*0.216*500000), res.ActualQuotaAfterGroup)
+	assert.Equal(t, map[string]any{
+		"seconds":     float64(8),
+		"resolution":  "720p",
+		"input_media": "none",
+	}, merged)
 }

@@ -14,13 +14,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -109,366 +104,132 @@ func modelManagementRequest(t *testing.T, handler gin.HandlerFunc, method, path 
 	return recorder
 }
 
-func TestModelPricingConversionDatabaseMatrix(t *testing.T) {
-	previousQuota := common.QuotaPerUnit
-	common.QuotaPerUnit = 500000
-	t.Cleanup(func() { common.QuotaPerUnit = previousQuota })
+func TestModelPricingDatabaseMatrix(t *testing.T) {
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
 		t.Run(dialect.kind, func(t *testing.T) {
 			if dialect.env != "" && os.Getenv(dialect.env) == "" {
 				t.Skip("set " + dialect.env + " to run this database")
 			}
-			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
-			contract, err := os.ReadFile("../pkg/billingexpr/testdata/frontend_simulation.json")
-			require.NoError(t, err)
-			var fixtures []struct {
-				Name, Expression string
-				Conversion       *struct {
-					ModelName string              `json:"model_name"`
-					Pricing   model.PricingValues `json:"pricing"`
-				}
-			}
-			require.NoError(t, common.Unmarshal(contract, &fixtures))
-			for _, fixture := range fixtures {
-				if fixture.Conversion == nil {
-					continue
-				}
-				t.Run("frontend_contract/"+fixture.Name, func(t *testing.T) {
-					var response struct {
-						Success bool
-						Data    model.ModelPricingConversion
-					}
-					modelManagementRequest(t, PreviewModelPricingConversion, http.MethodPost, "/api/option/model_pricing/convert", fixture.Conversion, &response)
-					require.True(t, response.Success)
-					assert.Equal(t, fixture.Expression, response.Data.Expression)
-				})
-			}
-			// The preview must resolve the draft, even when the running process
-			// still has a different saved output multiplier for that model.
-			require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(`{"conversion-defaults":99}`))
-			for _, tc := range []struct {
-				name               string
-				draft              model.PricingValues
-				expression, reason string
-			}{
-				{"conversion-defaults", model.PricingValues{"ModelRatio": float64(2)}, `tier("base", p * 4 + c * 4)`, ""},
-				{"gpt-4-32k", model.PricingValues{"ModelRatio": 30.0, "CacheRatio": 1.0}, `tier("base", p * 60 + c * 120)`, ""},
-				{"conversion-free-cache", model.PricingValues{"ModelRatio": 0.0, "CacheRatio": 0.0}, `tier("base", p * 0 + c * 0 + cr * 0)`, ""},
-				{"claude-3-7-sonnet-20250219", model.PricingValues{"ModelRatio": float64(1.5), "CacheRatio": float64(0.1), "CreateCacheRatio": float64(1.25)}, `tier("base", p * 3 + c * 15 + cr * 0.3 + cc * 3.75 + cc1h * 6)`, ""},
-				{"conversion-image-default", model.PricingValues{"ModelRatio": float64(2), "ImageRatio": float64(1)}, `tier("base", p * 4 + c * 4)`, ""},
-				{"conversion-image-free", model.PricingValues{"ModelRatio": float64(2), "ImageRatio": float64(0)}, `tier("base", p * 4 + c * 4 + cr * 4 + img * 0)`, ""},
-				{"deepseek-chat", model.PricingValues{"ModelRatio": float64(0.135), "CacheRatio": float64(0.25)}, `tier("base", p * 0.27 + c * 0.27 + cr * 0.0675)`, ""},
-				{"gpt-4o-custom", model.PricingValues{"ModelRatio": float64(2)}, `tier("base", p * 4 + c * 16)`, ""},
-				{"gemini-2.5-pro-custom", model.PricingValues{"ModelRatio": float64(2)}, `tier("base", p * 4 + c * 32)`, ""},
-				{"vendor/claude-sonnet-4", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(0)}, `tier("base", p * 4 + c * 0 + cr * 4 + cc * 5 + cc1h * 8)`, ""},
-				{"conversion-custom", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(3), "CacheRatio": float64(0), "CreateCacheRatio": float64(1.5), "ImageRatio": float64(2)}, `tier("base", p * 4 + c * 12 + cr * 0 + cc * 6 + img * 8)`, ""},
-				{"deepseek-reasoner", model.PricingValues{"ModelRatio": 0.275, "CacheRatio": 0.25}, `tier("base", p * 0.55 + c * 0.55 + cr * 0.1375)`, ""},
-				{"gpt-5.6-sol", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(2)}, `tier("base", p * 4 + c * 8)`, ""},
-				{"gpt-5.5", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(2)}, `tier("base", p * 4 + c * 8)`, ""},
-				{"gpt-6-astra", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(2)}, `tier("base", p * 4 + c * 8)`, ""},
-				{"conversion-free", model.PricingValues{"ModelPrice": float64(0)}, `tier("request", fixed(0))`, ""},
-				{"conversion-fixed", model.PricingValues{"ModelPrice": float64(0.25), "ModelRatio": float64(7)}, `tier("request", fixed(0.25))`, ""},
-				{"gpt-4o-2024-05-13", model.PricingValues{"ModelRatio": float64(2), "CompletionRatio": float64(99)}, `tier("base", p * 4 + c * 12)`, ""},
-				{"gpt-image-2", model.PricingValues{"ModelPrice": float64(1)}, `tier("image", fixed(1)) * image_count`, ""},
-				// Bailian image models are served by the alibaba task plugin, so their pricing is a task usage expression.
-				{"qwen-image-3.0-pro", model.PricingValues{"ModelPrice": float64(1)}, "", "Task pricing must be converted manually using the task usage schema."},
-				{"wan2.7-image-pro", model.PricingValues{"ModelPrice": float64(1)}, "", "Task pricing must be converted manually using the task usage schema."},
-				{"video-summarizer", model.PricingValues{"ModelPrice": float64(1)}, `tier("request", fixed(1))`, ""},
-				{"sora-transcript-helper", model.PricingValues{"ModelPrice": float64(1)}, `tier("request", fixed(1))`, ""},
-				{"gpt-realtime", model.PricingValues{"ModelRatio": float64(1)}, "", "Realtime pricing must be converted manually."},
-				{"conversion-audio", model.PricingValues{"ModelRatio": float64(1), "AudioRatio": float64(2)}, `tier("base", p * 2 + c * 2 + ai * 4 + ao * 4)`, ""},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					before, err := model.GetModelPricingSnapshot([]string{tc.name})
-					require.NoError(t, err)
-					var response struct {
-						Success bool
-						Data    model.ModelPricingConversion
-					}
-					modelManagementRequest(t, PreviewModelPricingConversion, http.MethodPost, "/api/option/model_pricing/convert", map[string]any{"model_name": tc.name, "pricing": tc.draft}, &response)
-					require.True(t, response.Success)
-					assert.Equal(t, tc.expression, response.Data.Expression)
-					assert.Equal(t, tc.reason, response.Data.UnsupportedReason)
-					if tc.name == "claude-3-7-sonnet-20250219" {
-						// Both providers include images in input; Claude reports cache
-						// separately and does not report an image token breakdown.
-						for _, usage := range []dto.Usage{
-							{PromptTokens: 1000, CompletionTokens: 100, UsageSemantic: "openai", PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200, CachedCreationTokens: 50, ImageTokens: 300}},
-							{PromptTokens: 750, CompletionTokens: 100, UsageSemantic: "anthropic", ClaudeCacheCreation5mTokens: 50, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200, CachedCreationTokens: 50}},
-						} {
-							tokens := service.BuildTieredTokenParams(&usage, usage.UsageSemantic == "anthropic", billingexpr.UsedVars(response.Data.Expression))
-							cost, _, err := billingexpr.RunExpr(response.Data.Expression, tokens)
-							require.NoError(t, err)
-							assert.Equal(t, float64(750), tokens.P)
-							assert.Equal(t, 3997.5, cost, "image input must remain billed exactly once")
-						}
-						usage := dto.Usage{PromptTokens: 750, CompletionTokens: 100, UsageSemantic: "anthropic", ClaudeCacheCreation5mTokens: 30, ClaudeCacheCreation1hTokens: 20, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200, CachedCreationTokens: 50}}
-						tokens := service.BuildTieredTokenParams(&usage, true, billingexpr.UsedVars(response.Data.Expression))
-						cost, _, err := billingexpr.RunExpr(response.Data.Expression, tokens)
-						require.NoError(t, err)
-						assert.Equal(t, 4042.5, cost, "mixed TTLs preserve both legacy cache-write prices")
-					}
-					if tc.name == "deepseek-chat" {
-						for _, usage := range []dto.Usage{
-							{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200}},
-							{PromptTokens: 800, CompletionTokens: 100, UsageSemantic: "anthropic", PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200}},
-						} {
-							tokens := service.BuildTieredTokenParams(&usage, usage.UsageSemantic == "anthropic", billingexpr.UsedVars(response.Data.Expression))
-							cost, _, err := billingexpr.RunExpr(response.Data.Expression, tokens)
-							require.NoError(t, err)
-							assert.Equal(t, 256.5, cost, "cache reads remain billed across both response formats")
-						}
-					}
-					after, err := model.GetModelPricingSnapshot([]string{tc.name})
-					require.NoError(t, err)
-					assert.Equal(t, before.Entries, after.Entries, "preview must not write pricing")
-					if tc.expression == "" {
-						return
-					}
-					pricing := tc.draft
-					pricing["billing_setting.billing_mode"] = "tiered_expr"
-					pricing["billing_setting.billing_expr"] = tc.expression
-					change := model.ModelPricingChange{ModelName: tc.name, ExpectedVersion: before.Entries[0].Version, Pricing: pricing}
-					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
-					after, err = model.GetModelPricingSnapshot([]string{tc.name})
-					require.NoError(t, err)
-					assert.Equal(t, pricing, after.Entries[0].Configured)
-					assert.ErrorIs(t, model.UpdateModelPricing([]model.ModelPricingChange{change}), model.ErrModelPricingConflict)
-					change.ExpectedVersion = after.Entries[0].Version
-					change.Pricing["billing_setting.billing_mode"] = "ratio"
-					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
-					after, err = model.GetModelPricingSnapshot([]string{tc.name})
-					require.NoError(t, err)
-					assert.Equal(t, "ratio", after.Entries[0].Effective["billing_setting.billing_mode"])
-					if _, fixed := pricing["ModelPrice"]; !fixed {
-						var preview struct {
-							Success bool
-							Data    model.ModelPricingDescription
-						}
-						modelManagementRequest(t, PreviewModelPricing, http.MethodPost, "/api/option/model_pricing/preview", map[string]any{"model_name": tc.name, "pricing": pricing}, &preview)
-						require.True(t, preview.Success)
-						assert.Equal(t, after.Entries[0].Effective, preview.Data.Effective)
-						require.NotEmpty(t, response.Data.Effective)
-						for field, value := range response.Data.Effective {
-							assert.Equal(t, value, preview.Data.Effective[field], "conversion preview field %s", field)
-						}
-						cache, _ := ratio_setting.GetCacheRatio(tc.name)
-						createCache, _ := ratio_setting.GetCreateCacheRatio(tc.name)
-						image, _ := ratio_setting.GetImageRatio(tc.name)
-						assert.Equal(t, ratio_setting.GetCompletionRatio(tc.name), preview.Data.Effective["CompletionRatio"])
-						assert.Equal(t, cache, preview.Data.Effective["CacheRatio"])
-						assert.Equal(t, createCache, preview.Data.Effective["CreateCacheRatio"])
-						assert.Equal(t, image, preview.Data.Effective["ImageRatio"])
-					}
-				})
-			}
-			require.NoError(t, (&model.Channel{Name: "Mapped image", Models: "conversion-alias", Type: 1, ModelMapping: common.GetPointer(`{"conversion-alias":"conversion-hop","conversion-hop":"gpt-image-2"}`)}).Insert())
-			preview, err := model.PreviewModelPricingConversion("conversion-alias", model.PricingValues{"ModelPrice": float64(1)})
-			require.NoError(t, err)
-			assert.Equal(t, `tier("image", fixed(1)) * image_count`, preview.Expression)
-			assert.Empty(t, preview.UnsupportedReason)
+			_ = modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
 
-			t.Run("cache_writes_follow_configured_prices_and_claude_names", func(t *testing.T) {
-				for _, tc := range []struct {
-					name       string
-					configured *float64
-					mode       model.CacheWriteMode
-				}{
-					{"unrecognized-model", nil, model.CacheWriteNone},
-					{"gpt-5.6-terra", nil, model.CacheWriteNone},
-					{"gpt-5.6-terra", common.GetPointer(1.25), model.CacheWriteStandard},
-					{"vendor/claude-sonnet-4-6-high", nil, model.CacheWriteClaudeTTL},
-					{"custom-CLAUDE-alias", common.GetPointer(0.0), model.CacheWriteClaudeTTL},
-					{"deepseek-reasoner", common.GetPointer(0.0), model.CacheWriteStandard},
-					{"custom-cache", common.GetPointer(1.5), model.CacheWriteStandard},
-				} {
-					t.Run(tc.name+"/"+string(tc.mode), func(t *testing.T) {
-						draft := model.PricingValues{"ModelRatio": 2.0, "CompletionRatio": 2.0, "CacheRatio": 0.25, "billing_setting.billing_mode": "ratio"}
-						if tc.configured != nil {
-							draft["CreateCacheRatio"] = *tc.configured
-						}
-						var response struct {
-							Success bool
-							Data    model.ModelPricingConversion
-						}
-						modelManagementRequest(t, PreviewModelPricingConversion, http.MethodPost, "/api/option/model_pricing/convert", map[string]any{"model_name": tc.name, "pricing": draft}, &response)
-						require.True(t, response.Success)
-						require.NotEmpty(t, response.Data.Expression)
-						assert.Equal(t, tc.mode, response.Data.CacheWriteMode)
-						var prices struct {
-							Success bool
-							Data    model.ModelPricingDescription
-						}
-						modelManagementRequest(t, PreviewModelPricing, http.MethodPost, "/api/option/model_pricing/preview", map[string]any{"model_name": tc.name, "pricing": draft}, &prices)
-						require.True(t, prices.Success)
-						assert.Equal(t, response.Data.Effective, prices.Data.Effective)
-						assert.Equal(t, response.Data.CacheWriteMode, prices.Data.CacheWriteMode)
-						vars := billingexpr.UsedVars(response.Data.Expression)
-						assert.Equal(t, tc.mode != model.CacheWriteNone, vars["cc"])
-						assert.Equal(t, tc.mode == model.CacheWriteClaudeTTL, vars["cc1h"])
-						if tc.configured != nil && *tc.configured == 0 {
-							cost, _, err := billingexpr.RunExpr(response.Data.Expression, billingexpr.TokenParams{CC: 100, CC1h: 100})
-							require.NoError(t, err)
-							assert.Zero(t, cost, "explicit zero cache prices must stay free")
-						}
-					})
-				}
-				// The billing name remains authoritative for cache terms.
-				require.NoError(t, (&model.Channel{Name: "Cache alias", Type: 1, Models: "opaque-cache-alias", ModelMapping: common.GetPointer(`{"opaque-cache-alias":"claude-sonnet-4-6"}`)}).Insert())
-				alias, err := model.PreviewModelPricingConversion("opaque-cache-alias", model.PricingValues{"ModelRatio": 2.0})
-				require.NoError(t, err)
-				assert.Equal(t, `tier("base", p * 4 + c * 4)`, alias.Expression)
-			})
+			const modelName = "matrix-tiered-model"
+			const expression = `tier("base", p * 2 + c * 8)`
 
-			t.Run("same_price_cache_reads_preserve_overlapping_categories", func(t *testing.T) {
-				for _, tc := range []struct {
-					field, term             string
-					ratio                   float64
-					details                 dto.InputTokenDetails
-					cost, unpricedCacheCost float64
-				}{
-					{"CreateCacheRatio", "cc * 75", 1.25, dto.InputTokenDetails{CachedTokens: 800, CacheWriteTokens: 500}, 97500, 79500},
-					{"ImageRatio", "img * 120", 2, dto.InputTokenDetails{CachedTokens: 600, ImageTokens: 500}, 108000, 102000},
-				} {
-					t.Run(tc.field, func(t *testing.T) {
-						converted, err := model.PreviewModelPricingConversion("overlapping-cache", model.PricingValues{"ModelRatio": 30.0, "CompletionRatio": 2.0, "CacheRatio": 1.0, tc.field: tc.ratio})
-						require.NoError(t, err)
-						assert.Equal(t, `tier("base", p * 60 + c * 120 + cr * 60 + `+tc.term+`)`, converted.Expression)
-						usage := dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: tc.details}
-						params := service.BuildTieredTokenParams(&usage, false, billingexpr.UsedVars(converted.Expression))
-						cost, _, err := billingexpr.RunExpr(converted.Expression, params)
-						require.NoError(t, err)
-						assert.Equal(t, tc.cost, cost, "preserve the existing overlapping-category charge")
-						unpriced := `tier("base", p * 60 + c * 120 + ` + tc.term + `)`
-						params = service.BuildTieredTokenParams(&usage, false, billingexpr.UsedVars(unpriced))
-						cost, _, err = billingexpr.RunExpr(unpriced, params)
-						require.NoError(t, err)
-						assert.Equal(t, tc.unpricedCacheCost, cost, "existing expressions without cr retain their OpenAI normalization")
-					})
-				}
-			})
-			t.Run("media_prices_and_request_adjustments", func(t *testing.T) {
-				for _, quantity := range []string{"129", "-1", "0.5", "18446744073709551615"} {
-					recorder := httptest.NewRecorder()
-					ctx, _ := gin.CreateTestContext(recorder)
-					ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"z-image","parameters":{"n":`+quantity+`}}`))
-					ctx.Request.Header.Set("Content-Type", "application/json")
-					Relay(ctx, types.RelayFormatOpenAIImage)
-					assert.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
-				}
-				conflicting, err := model.PreviewModelPricingConversion("gemini-2.5-flash-conflict", model.PricingValues{"ModelRatio": 0.15, "AudioRatio": 10.0})
-				require.NoError(t, err)
-				assert.Contains(t, conflicting.UnsupportedReason, "Gemini and OpenAI audio prices differ")
-				aliName := "z-image-media-conversion"
-				require.NoError(t, (&model.Channel{Name: aliName, Models: aliName, Type: 17, Status: common.ChannelStatusEnabled}).Insert())
-				aliConversion, err := model.PreviewModelPricingConversion(aliName, model.PricingValues{"ModelPrice": 0.04})
-				require.NoError(t, err)
-				require.Empty(t, aliConversion.UnsupportedReason)
-				// Ali image billing lives in the alibaba task plugin, where prompt_extend is a
-				// usage fact; the legacy conversion no longer adds a per-channel request multiplier.
-				assert.Equal(t, `tier("image", fixed(0.04)) * image_count`, aliConversion.Expression)
-				assert.Empty(t, aliConversion.BillingDetails.RequestRules)
-				quantity := 3
-				aliCost, _, err := billingexpr.RunExprWithRequest(aliConversion.Expression, billingexpr.TokenParams{}, billingexpr.RequestInput{ImageCount: &quantity, Body: []byte(`{"parameters":{"prompt_extend":true}}`)})
-				require.NoError(t, err)
-				assert.Equal(t, 120000.0, aliCost)
-				for _, tc := range []struct {
-					name    string
-					pricing model.PricingValues
-					usage   dto.Usage
-					want    float64
-				}{
-					{"gemini-2.5-flash", model.PricingValues{"ModelRatio": 0.15, "CompletionRatio": 2.0, "CacheRatio": 0.1}, dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 100, AudioTokens: 200}}, 473},
-					{"gemini-2.5-flash-zero", model.PricingValues{"ModelRatio": 0.0}, dto.Usage{PromptTokens: 1000, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 200}}, 200},
-					{"media-audio", model.PricingValues{"ModelRatio": 1.0, "CompletionRatio": 3.0, "AudioRatio": 2.0, "AudioCompletionRatio": 4.0}, dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{TextTokens: 800, AudioTokens: 200}, CompletionTokenDetails: dto.OutputTokenDetails{TextTokens: 50, AudioTokens: 50}}, 3500},
-					{"media-free-audio", model.PricingValues{"ModelRatio": 1.0, "AudioRatio": 0.0}, dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 200}, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 100}}, 1600},
-					{"media-audio-cache", model.PricingValues{"ModelRatio": 1.0, "CompletionRatio": 3.0, "AudioRatio": 2.0, "CacheRatio": 0.1}, dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 400, AudioTokens: 200}, CompletionTokenDetails: dto.OutputTokenDetails{AudioTokens: 50}}, 2900},
-					{"media-text-cache", model.PricingValues{"ModelRatio": 1.0, "CompletionRatio": 3.0, "AudioRatio": 2.0, "CacheRatio": 0.1}, dto.Usage{PromptTokens: 1000, CompletionTokens: 100, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 400}}, 1880},
-					{"gemini-2.5-flash-overlap", model.PricingValues{"ModelRatio": 1.0}, dto.Usage{PromptTokens: 1000, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 800, AudioTokens: 500}}, 2100},
-				} {
-					t.Run(tc.name, func(t *testing.T) {
-						converted, err := model.PreviewModelPricingConversion(tc.name, tc.pricing)
-						require.NoError(t, err)
-						require.Empty(t, converted.UnsupportedReason)
-						require.NotNil(t, converted.BillingDetails.AudioInputPrice)
-						params := service.BuildTieredTokenParams(&tc.usage, false, billingexpr.UsedVars(converted.Expression))
-						cost, _, err := billingexpr.RunExpr(converted.Expression, params)
-						require.NoError(t, err)
-						assert.InDelta(t, tc.want, cost, 1e-9)
-					})
-				}
-				converted, err := model.PreviewModelPricingConversion("dall-e-3", model.PricingValues{"ModelPrice": 0.04})
-				require.NoError(t, err)
-				require.Empty(t, converted.UnsupportedReason)
-				assert.NotContains(t, converted.Expression, "256x256")
-				assert.NotContains(t, converted.Expression, "512x512")
-				smallImage, err := model.PreviewModelPricingConversion("dall-e-2", model.PricingValues{"ModelPrice": 0.02})
-				require.NoError(t, err)
-				require.Empty(t, smallImage.UnsupportedReason)
-				assert.NotContains(t, smallImage.Expression, "1792")
-				smallCost, _, err := billingexpr.RunExprWithRequest(smallImage.Expression, billingexpr.TokenParams{}, billingexpr.RequestInput{Body: []byte(`{"size":"256x256"}`), ImageCount: &quantity})
-				require.NoError(t, err)
-				assert.Equal(t, 24000.0, smallCost)
-				for _, tc := range []struct {
-					size, quality string
-					count         int
-					cost          float64
-				}{
-					{"1024x1024", "standard", 3, 120000},
-					{"1024x1024", "hd", 2, 160000},
-					{"1024x1792", "hd", 3, 360000},
-				} {
-					body, err := common.Marshal(map[string]any{"size": tc.size, "quality": tc.quality})
-					require.NoError(t, err)
-					cost, _, err := billingexpr.RunExprWithRequest(converted.Expression, billingexpr.TokenParams{}, billingexpr.RequestInput{Body: body, ImageCount: &tc.count})
-					require.NoError(t, err)
-					assert.InDelta(t, tc.cost, cost, 1e-9)
-				}
-				for _, channelType := range []int{20, 58} {
-					name := fmt.Sprintf("gemini-3.5-flash-media-%d", channelType)
-					require.NoError(t, (&model.Channel{Name: name, Models: name, Type: channelType}).Insert())
-					require.NoError(t, db.Create(&model.Model{ModelName: name, Endpoints: `{"custom-text":"/v1/custom"}`}).Error)
-					converted, err := model.PreviewModelPricingConversion(name, model.PricingValues{"ModelRatio": 0.75, "CompletionRatio": 6.0, "CacheRatio": 0.1})
-					require.NoError(t, err)
-					assert.Empty(t, converted.UnsupportedReason)
-					assert.Equal(t, `tier("base", p * 1.5 + c * 9 + cr * 0.15)`, converted.Expression)
-					assert.Nil(t, converted.BillingDetails.AudioInputPrice)
-				}
-			})
-			require.NoError(t, db.Create(&model.Model{ModelName: "conversion-metadata", Endpoints: `{"image-generation":"/v1/images/generations"}`}).Error)
-			preview, err = model.PreviewModelPricingConversion("conversion-metadata", model.PricingValues{"ModelPrice": float64(1)})
+			before, err := model.GetModelPricingSnapshot([]string{modelName})
 			require.NoError(t, err)
-			assert.Equal(t, `tier("image", fixed(1)) * image_count`, preview.Expression)
-			assert.Empty(t, preview.UnsupportedReason)
-			for _, tc := range []struct {
-				name, rule string
-				nameRule   int
-				endpoint   constant.EndpointType
+			require.Len(t, before.Entries, 1)
+
+			var rawSnapshot map[string]any
+			snapshotRec := modelManagementRequest(t, GetModelPricingConfig, http.MethodGet, "/api/option/model_pricing?model="+modelName, nil, nil)
+			require.Equal(t, http.StatusOK, snapshotRec.Code)
+			require.NoError(t, common.Unmarshal(snapshotRec.Body.Bytes(), &rawSnapshot))
+			rawEntries, ok := rawSnapshot["data"].(map[string]any)["entries"].([]any)
+			require.True(t, ok)
+			require.Len(t, rawEntries, 1)
+			rawEntry, ok := rawEntries[0].(map[string]any)
+			require.True(t, ok)
+			effectiveObj, hasEffective := rawEntry["effective"]
+			require.True(t, hasEffective, "unconfigured model pricing entry must serialize explicit empty effective map")
+			assert.Equal(t, map[string]any{}, effectiveObj)
+
+			for _, rejected := range []struct {
+				name  string
+				draft model.PricingValues
 			}{
-				{"catalog-image-prefix-opaque", "catalog-image-prefix-", model.NameRulePrefix, constant.EndpointTypeImageGeneration},
-				{"opaque-catalog-image-suffix", "-catalog-image-suffix", model.NameRuleSuffix, constant.EndpointTypeImageGeneration},
-				{"before-catalog-image-middle-after", "catalog-image-middle", model.NameRuleContains, constant.EndpointTypeImageGeneration},
-				{"opaque-catalog-video", "opaque-catalog-video", model.NameRuleExact, constant.EndpointTypeOpenAIVideo},
+				{"legacy_model_price", model.PricingValues{"ModelPrice": 0.25}},
+				{"legacy_model_ratio", model.PricingValues{"ModelRatio": 2.0}},
+				{"legacy_ratio_mode", model.PricingValues{"billing_setting.billing_mode": "ratio"}},
+				{"mixed_ratio_and_expr", model.PricingValues{
+					"ModelRatio":                   2.0,
+					"billing_setting.billing_mode": "tiered_expr",
+					"billing_setting.billing_expr": expression,
+				}},
 			} {
-				t.Run("endpoint_metadata/"+tc.name, func(t *testing.T) {
-					endpoints, err := common.Marshal(map[string]string{string(tc.endpoint): "/v1/fixture"})
-					require.NoError(t, err)
-					require.NoError(t, db.Create(&model.Model{ModelName: tc.rule, NameRule: tc.nameRule, Endpoints: string(endpoints)}).Error)
-					converted, err := model.PreviewModelPricingConversion(tc.name, model.PricingValues{"ModelPrice": 1.0})
-					require.NoError(t, err)
-					if tc.endpoint == constant.EndpointTypeOpenAIVideo {
-						assert.Empty(t, converted.Expression)
-						assert.Equal(t, "Video pricing must be converted manually.", converted.UnsupportedReason)
-					} else {
-						assert.Equal(t, `tier("image", fixed(1)) * image_count`, converted.Expression)
+				t.Run("rejects/"+rejected.name, func(t *testing.T) {
+					err := model.UpdateModelPricing([]model.ModelPricingChange{{
+						ModelName:       modelName,
+						ExpectedVersion: before.Entries[0].Version,
+						Pricing:         rejected.draft,
+					}})
+					require.Error(t, err)
+
+					var preview struct {
+						Success bool
+						Message string
 					}
+					rec := modelManagementRequest(t, PreviewModelPricing, http.MethodPost, "/api/option/model_pricing/preview", map[string]any{
+						"model_name": modelName,
+						"pricing":    rejected.draft,
+					}, &preview)
+					assert.Equal(t, http.StatusOK, rec.Code)
+					assert.False(t, preview.Success)
+					assert.NotEmpty(t, preview.Message)
+
+					var updateResp struct {
+						Success bool
+						Message string
+					}
+					patchRec := modelManagementRequest(t, UpdateModelPricingConfig, http.MethodPatch, "/api/option/model_pricing", map[string]any{
+						"changes": []model.ModelPricingChange{{
+							ModelName:       modelName,
+							ExpectedVersion: before.Entries[0].Version,
+							Pricing:         rejected.draft,
+						}},
+					}, &updateResp)
+					assert.Equal(t, http.StatusBadRequest, patchRec.Code)
+					assert.False(t, updateResp.Success)
+					assert.NotEmpty(t, updateResp.Message)
 				})
 			}
-			sora := &model.Channel{Name: "Opaque video route", Models: "opaque-video-route", Type: constant.ChannelTypeSora, Group: "a,b"}
-			require.NoError(t, sora.Insert())
-			video, err := model.PreviewModelPricingConversion("opaque-video-route", model.PricingValues{"ModelPrice": 1.0})
+
+			pricing := model.PricingValues{
+				"billing_setting.billing_mode": "tiered_expr",
+				"billing_setting.billing_expr": expression,
+			}
+			change := model.ModelPricingChange{
+				ModelName:       modelName,
+				ExpectedVersion: before.Entries[0].Version,
+				Pricing:         pricing,
+			}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+
+			after, err := model.GetModelPricingSnapshot([]string{modelName})
 			require.NoError(t, err)
-			assert.Equal(t, "Video pricing must be converted manually.", video.UnsupportedReason)
+			require.Len(t, after.Entries, 1)
+			assert.Equal(t, pricing, after.Entries[0].Configured)
+			assert.ErrorIs(t, model.UpdateModelPricing([]model.ModelPricingChange{change}), model.ErrModelPricingConflict)
+
+			change.ExpectedVersion = after.Entries[0].Version
+			change.Pricing = model.PricingValues{"billing_setting.billing_mode": "ratio"}
+			require.Error(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+
+			var preview struct {
+				Success bool
+				Data    model.ModelPricingDescription
+			}
+			rec := modelManagementRequest(t, PreviewModelPricing, http.MethodPost, "/api/option/model_pricing/preview", map[string]any{
+				"model_name": modelName,
+				"pricing":    pricing,
+			}, &preview)
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.True(t, preview.Success)
+			assert.Equal(t, after.Entries[0].Effective, preview.Data.Effective)
+
+			var legacyPreview struct {
+				Success bool
+				Message string
+			}
+			legacyRec := modelManagementRequest(t, PreviewModelPricing, http.MethodPost, "/api/option/model_pricing/preview", map[string]any{
+				"model_name": modelName,
+				"pricing": model.PricingValues{
+					"ModelRatio":                   2.0,
+					"CompletionRatio":              2.0,
+					"billing_setting.billing_mode": "ratio",
+				},
+			}, &legacyPreview)
+			assert.Equal(t, http.StatusOK, legacyRec.Code)
+			assert.False(t, legacyPreview.Success)
+			assert.NotEmpty(t, legacyPreview.Message)
 		})
 	}
 }
@@ -734,7 +495,7 @@ export function parseTaskResult() { return {}; }
 				assert.EqualValues(t, 3, count)
 				prices, err := model.GetModelPricingSnapshot([]string{"listing-new"})
 				require.NoError(t, err)
-				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: "listing-new", ExpectedVersion: prices.Entries[0].Version, Pricing: model.PricingValues{"ModelPrice": float64(0)}}}))
+				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: "listing-new", ExpectedVersion: prices.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(0))`}}}))
 				t.Cleanup(func() {
 					snapshot, err := model.GetModelPricingSnapshot([]string{"listing-new"})
 					require.NoError(t, err)
@@ -771,32 +532,42 @@ export function parseTaskResult() { return {}; }
 			t.Run("pricing_saves_zero_switches_modes_and_rejects_stale_batches", func(t *testing.T) {
 				before, err := model.GetModelPricingSnapshot([]string{"matrix-priced", "matrix-other"})
 				require.NoError(t, err)
+				// Reject all deprecated legacy writes on model pricing updates.
+				for _, rejected := range []model.PricingValues{
+					{"ModelPrice": float64(0), "billing_setting.billing_mode": "ratio"},
+					{"ModelRatio": float64(1), "CreateCacheRatio": 1.25},
+					{"billing_setting.billing_mode": "ratio"},
+				} {
+					badRec := modelManagementRequest(t, UpdateModelPricingConfig, http.MethodPatch, "/api/option/model_pricing", map[string]any{
+						"changes": []model.ModelPricingChange{{ModelName: "matrix-priced", ExpectedVersion: before.EmptyVersion, Pricing: rejected}},
+					}, nil)
+					assert.Equal(t, http.StatusBadRequest, badRec.Code)
+					assert.Contains(t, badRec.Body.String(), `"success":false`)
+				}
 				changes := []model.ModelPricingChange{
-					{ModelName: "matrix-priced", ExpectedVersion: before.EmptyVersion, Pricing: model.PricingValues{"ModelPrice": float64(0), "billing_setting.billing_mode": "ratio"}},
-					{ModelName: "matrix-other", ExpectedVersion: before.EmptyVersion, Pricing: model.PricingValues{"ModelRatio": float64(1), "CreateCacheRatio": 1.25}},
+					{ModelName: "matrix-priced", ExpectedVersion: before.EmptyVersion, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(0))`}},
+					{ModelName: "matrix-other", ExpectedVersion: before.EmptyVersion, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 2 + c * 4)`}},
 				}
 				require.NoError(t, model.UpdateModelPricing(changes))
 				loaded, err := model.GetModelPricingSnapshot([]string{"matrix-priced"})
 				require.NoError(t, err)
-				assert.Equal(t, float64(0), loaded.Entries[0].Effective["ModelPrice"])
+				assert.Equal(t, `tier("request", fixed(0))`, loaded.Entries[0].Effective["billing_setting.billing_expr"])
 				stale := changes[0]
 				changes[0].ExpectedVersion = loaded.Entries[0].Version
-				changes[0].Pricing = model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 2 + c * 8 + cr * 0 + cc * 2.5)`, "ModelRatio": float64(1)}
+				changes[0].Pricing = model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 2 + c * 8 + cr * 0 + cc * 2.5)`}
 				require.NoError(t, model.UpdateModelPricing(changes[:1]))
 				loaded, err = model.GetModelPricingSnapshot([]string{"matrix-priced", "matrix-other"})
 				require.NoError(t, err)
-				assert.Equal(t, 1.25, loaded.Entries[0].Configured["CreateCacheRatio"])
+				assert.Equal(t, `tier("base", p * 2 + c * 4)`, loaded.Entries[0].Configured["billing_setting.billing_expr"])
 				assert.Equal(t, "tiered_expr", loaded.Entries[1].Effective["billing_setting.billing_mode"])
-				_, oldFixed := loaded.Entries[1].Configured["ModelPrice"]
-				assert.False(t, oldFixed)
-				other := model.ModelPricingChange{ModelName: "matrix-other", ExpectedVersion: loaded.Entries[0].Version, Pricing: model.PricingValues{"ModelRatio": float64(9)}}
+				other := model.ModelPricingChange{ModelName: "matrix-other", ExpectedVersion: loaded.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 18 + c * 36)`}}
 				err = model.UpdateModelPricing([]model.ModelPricingChange{other, stale})
 				assert.ErrorIs(t, err, model.ErrModelPricingConflict)
 				after, err := model.GetModelPricingSnapshot([]string{"matrix-priced", "matrix-other"})
 				require.NoError(t, err)
 				assert.Equal(t, loaded.Entries, after.Entries)
 				invalid := other
-				invalid.Pricing = model.PricingValues{"ModelPrice": float64(-1)}
+				invalid.Pricing = model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", `}
 				assert.Error(t, model.UpdateModelPricing([]model.ModelPricingChange{invalid}))
 				// A physical failure after earlier option writes must roll back all
 				// rows and leave the previously published runtime price intact.
@@ -804,7 +575,7 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail_pricing_matrix", func(tx *gorm.DB) {
 					if tx.Statement.Table == "options" {
 						writes++
-						if writes == 3 {
+						if writes == 1 {
 							tx.AddError(errors.New("injected write failure"))
 						}
 					}
@@ -815,19 +586,23 @@ export function parseTaskResult() { return {}; }
 				after, err = model.GetModelPricingSnapshot([]string{"matrix-priced", "matrix-other"})
 				require.NoError(t, err)
 				assert.Equal(t, loaded.Entries, after.Entries)
-				ratio, _, _ := ratio_setting.GetModelRatio("matrix-other")
-				assert.Equal(t, float64(1), ratio)
+				publishedExpr, ok := billing_setting.GetBillingExpr("matrix-other")
+				require.True(t, ok)
+				assert.Equal(t, `tier("base", p * 2 + c * 4)`, publishedExpr)
 				// Two saves based on the same version cannot both succeed.
 				var wg sync.WaitGroup
 				results := make(chan error, 2)
-				for _, value := range []float64{3, 4} {
+				for _, mult := range []int{6, 8} {
 					wg.Add(1)
-					go func(value float64) {
+					go func(mult int) {
 						defer wg.Done()
 						change := other
-						change.Pricing = model.PricingValues{"ModelRatio": value}
+						change.Pricing = model.PricingValues{
+							"billing_setting.billing_mode": "tiered_expr",
+							"billing_setting.billing_expr": fmt.Sprintf(`tier("base", p * %d)`, mult),
+						}
 						results <- model.UpdateModelPricing([]model.ModelPricingChange{change})
-					}(value)
+					}(mult)
 				}
 				wg.Wait()
 				close(results)
@@ -864,11 +639,12 @@ export function parseTaskResult() { return {}; }
 					before, err := model.GetModelPricingSnapshot([]string{name})
 					require.NoError(t, err)
 					require.Empty(t, before.Entries[0].Configured)
-					change = model.ModelPricingChange{ModelName: name, ExpectedVersion: before.Entries[0].Version, Pricing: model.PricingValues{"ModelPrice": float64(0)}}
+					override := `tier("request", fixed(0))`
+					change = model.ModelPricingChange{ModelName: name, ExpectedVersion: before.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": override}}
 					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
 					custom, err := model.GetModelPricingSnapshot([]string{name})
 					require.NoError(t, err)
-					assert.Equal(t, float64(0), custom.Entries[0].Effective["ModelPrice"])
+					assert.Equal(t, override, custom.Entries[0].Effective["billing_setting.billing_expr"])
 					change.ExpectedVersion, change.Pricing, change.Reset = custom.Entries[0].Version, nil, true
 					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
 					reset, err := model.GetModelPricingSnapshot([]string{name})
@@ -925,7 +701,7 @@ export function parseTaskResult() { return {}; }
 				assert.Empty(t, exact.Endpoints, "inferred endpoints must not become stored configuration")
 				priceBefore, err := model.GetModelPricingSnapshot([]string{"matrix-hidden-unpriced"})
 				require.NoError(t, err)
-				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: exact.ModelName, ExpectedVersion: priceBefore.Entries[0].Version, Pricing: model.PricingValues{"ModelPrice": float64(0)}}}))
+				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: exact.ModelName, ExpectedVersion: priceBefore.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(0))`}}}))
 				exact.ModelName = "matrix-renamed"
 				exact.Endpoints = `{"openai":{"path":"/v1/chat/completions","method":"POST"}}`
 				response := modelManagementRequest(t, UpdateModelMeta, http.MethodPut, "/api/models/", exact, nil)
@@ -937,7 +713,7 @@ export function parseTaskResult() { return {}; }
 				assert.Empty(t, reloaded.BoundChannels)
 				prices, err := model.GetModelPricingSnapshot([]string{"matrix-hidden-unpriced", "matrix-renamed"})
 				require.NoError(t, err)
-				assert.Equal(t, float64(0), prices.Entries[0].Configured["ModelPrice"])
+				assert.Equal(t, `tier("request", fixed(0))`, prices.Entries[0].Configured["billing_setting.billing_expr"])
 				assert.Empty(t, prices.Entries[1].Configured)
 				require.NoError(t, reloaded.Delete())
 				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: "matrix-hidden-unpriced", ExpectedVersion: prices.Entries[0].Version, Reset: true}}))
@@ -1132,7 +908,7 @@ func TestVendorManagementDatabaseMatrix(t *testing.T) {
 				require.NoError(t, rule.Insert())
 				priceBefore, err := model.GetModelPricingSnapshot([]string{one.ModelName})
 				require.NoError(t, err)
-				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: one.ModelName, ExpectedVersion: priceBefore.Entries[0].Version, Pricing: model.PricingValues{"ModelPrice": float64(0.25)}}}))
+				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: one.ModelName, ExpectedVersion: priceBefore.Entries[0].Version, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(0.25))`}}}))
 				priceBefore, err = model.GetModelPricingSnapshot([]string{one.ModelName})
 				require.NoError(t, err)
 				channel := model.Channel{Name: "Unchanged vendor channel", Type: 1, Status: common.ChannelStatusEnabled}
@@ -1343,7 +1119,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					require.NotNil(t, cached)
 					baseline, err := model.GetModelPricingSnapshot([]string{name})
 					require.NoError(t, err)
-					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: name, ExpectedVersion: baseline.EmptyVersion, Pricing: model.PricingValues{"ModelPrice": float64(2)}}}))
+					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{ModelName: name, ExpectedVersion: baseline.EmptyVersion, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(2))`}}}))
 					pricingBefore, err := model.GetModelPricingSnapshot([]string{name, second.ModelName})
 					require.NoError(t, err)
 					if rule != model.NameRuleExact {
@@ -1434,10 +1210,10 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					model.InitChannelCache()
 					baseline, err := model.GetModelPricingSnapshot([]string{name, keep})
 					require.NoError(t, err)
-					pricing := model.PricingValues{"ModelRatio": float64(1), "ModelPrice": float64(0), "CompletionRatio": float64(2), "CacheRatio": float64(0.1), "CreateCacheRatio": float64(1.25), "ImageRatio": float64(3), "AudioRatio": float64(4), "AudioCompletionRatio": float64(5), "billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 2 + c * 4)`}
+					pricing := model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("base", p * 2 + c * 4)`}
 					require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{
 						{ModelName: name, ExpectedVersion: baseline.EmptyVersion, Pricing: pricing},
-						{ModelName: keep, ExpectedVersion: baseline.EmptyVersion, Pricing: model.PricingValues{"ModelPrice": float64(9)}},
+						{ModelName: keep, ExpectedVersion: baseline.EmptyVersion, Pricing: model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": `tier("request", fixed(9))`}},
 					}))
 					before, err := model.GetModelPricingSnapshot([]string{name, keep})
 					require.NoError(t, err)
@@ -1618,7 +1394,8 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 			ratioJSON, err := common.Marshal(map[string]float64{name: 2})
 			require.NoError(t, err)
 			response = modelManagementRequest(t, UpdateOption, http.MethodPut, "/api/option/", OptionUpdateRequest{Key: "ModelRatio", Value: string(ratioJSON)}, nil)
-			assert.Contains(t, response.Body.String(), `"success":true`)
+			assert.Contains(t, response.Body.String(), `"success":false`)
+			assert.Contains(t, response.Body.String(), "no longer supported")
 			response = modelManagementRequest(t, UpdateOption, http.MethodPut, "/api/option/", OptionUpdateRequest{Key: "billing_setting.billing_expr", Value: string(baseJSON)}, nil)
 			assert.Contains(t, response.Body.String(), `"success":true`)
 			final, err = model.GetModelPricingSnapshot([]string{name})
@@ -1651,7 +1428,8 @@ export function parseTaskResult(){return {};}
 			require.Len(t, stale.Entries[0].PluginVariants, 1)
 			assert.True(t, stale.Entries[0].PluginVariants[0].Stale)
 			assert.Equal(t, "Beta updated", stale.Entries[0].PluginVariants[0].PluginName)
-			require.NoError(t, model.UpdateModelPricingOptions(map[string]string{"ModelRatio": string(ratioJSON)}))
+			require.ErrorContains(t, model.UpdateModelPricingOptions(map[string]string{"ModelRatio": string(ratioJSON)}), "no longer supported")
+			require.NoError(t, model.UpdateModelPricingOptions(map[string]string{"ModelRatio": "{}"}))
 			// Removing just the stale override succeeds and leaves other prices.
 			response = modelManagementRequest(t, UpdateOption, http.MethodPut, "/api/option/", OptionUpdateRequest{Key: billing_setting.PluginBillingExprOption, Value: `{}`}, nil)
 			assert.Contains(t, response.Body.String(), `"success":true`)

@@ -212,7 +212,7 @@ export function useModelsColumns(
       },
       {
         id: 'connections',
-        header: t('Channels and groups'),
+        header: t('Channel groups'),
         size: 180,
         enableSorting: false,
         cell: ({ row }) => {
@@ -230,7 +230,7 @@ export function useModelsColumns(
                     />
                   }
                 >
-                  {t('Channels {{channels}} · Groups {{groups}}', {
+                  {t('Channels {{channels}} / Groups {{groups}}', {
                     channels: row.original.bound_channels?.length ?? 0,
                     groups: row.original.enable_groups?.length ?? 0,
                   })}

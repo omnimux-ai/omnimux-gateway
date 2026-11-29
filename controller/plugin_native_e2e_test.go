@@ -17,7 +17,6 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -82,8 +81,9 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 	common.BatchUpdateEnabled = false
 	common.LogConsumeEnabled = false
 	common.RedisEnabled = false
-	previousModelRatios := ratio_setting.ModelRatio2JSONString()
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"kling-v1":1}`))
+	withTieredBillingConfig(t, map[string]string{"kling-v1": "tiered_expr"}, map[string]string{
+		"kling-v1": `tier("base", u("units") * 0.000002)`,
+	})
 	t.Cleanup(func() {
 		model.DB = previousDB
 		model.LOG_DB = previousLogDB
@@ -91,7 +91,6 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 		common.BatchUpdateEnabled = previousBatchUpdate
 		common.LogConsumeEnabled = previousLogConsume
 		common.RedisEnabled = previousRedisEnabled
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousModelRatios))
 	})
 	require.NoError(t, database.Create(&model.User{
 		Id:       7,

@@ -375,6 +375,9 @@ func (a *terminalSettlementPollingAdaptor) FetchTask(string, string, *model.Task
 }
 
 func (a *terminalSettlementPollingAdaptor) ParseTaskResult(*model.Task, *http.Response, []byte) (*relaycommon.TaskInfo, error) {
+	close(a.started)
+	<-a.release
+	a.completed = true
 	return &relaycommon.TaskInfo{
 		Status:   model.TaskStatusSuccess,
 		Progress: "100%",
@@ -382,9 +385,6 @@ func (a *terminalSettlementPollingAdaptor) ParseTaskResult(*model.Task, *http.Re
 }
 
 func (a *terminalSettlementPollingAdaptor) AdjustBillingOnComplete(task *model.Task, _ *relaycommon.TaskInfo) int {
-	close(a.started)
-	<-a.release
-	a.completed = true
 	return task.Quota
 }
 

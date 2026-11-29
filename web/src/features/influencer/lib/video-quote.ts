@@ -17,6 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { splitBillingExprAndRequestRules } from '@/features/pricing/lib/billing-expr'
+import { compileBillingExpression } from '@/features/pricing/lib/billing-expression/parser'
+import { evaluateBillingExpression } from '@/features/pricing/lib/billing-expression/runtime'
+import { TOKEN_VARIABLES } from '@/features/pricing/lib/billing-expression/types'
+import { validateTaskExpression } from '@/features/pricing/lib/plugin-pricing'
+import {
+  evaluateTaskVisualConfig,
+  tryParseTaskVisualConfig,
+} from '@/features/pricing/lib/task-expr'
+import type { BillingUsageSchema } from '@/features/pricing/types'
+
 import type { PricingResponse } from '../types'
 
 /**
@@ -80,12 +91,67 @@ export function quoteVideoCredits(
     (model) => model.model_name === VIDEO_MODEL
   )
   if (!row || !row.enable_groups?.includes(group)) return null
-  // The flat `model_price` path only matches the gateway's per-second charge.
-  // An expression-priced row must be quoted by the expression, not by a guess.
-  if (row.billing_mode === 'tiered_expr') return null
-
   const ratio = groups[group]?.ratio
   if (ratio == null || !Number.isFinite(ratio) || ratio <= 0) return null
+
+  if (row.billing_mode === 'tiered_expr') {
+    const rawExpr = row.billing_expr?.trim()
+    if (!rawExpr) return null
+    const { billingExpr } = splitBillingExprAndRequestRules(rawExpr)
+    if (!billingExpr.trim()) return null
+
+    const usageSchema: BillingUsageSchema | undefined = row.billing_usage_schema
+    const facts: Record<string, number | string> = {
+      seconds,
+      resolution,
+    }
+    if (usageSchema) {
+      for (const [field, def] of Object.entries(usageSchema)) {
+        if (!Object.hasOwn(facts, field) && def.enum?.length) {
+          facts[field] = def.enum[0]
+        }
+      }
+    }
+
+    let baseUsd: number | null = null
+    if (usageSchema && Object.keys(usageSchema).length > 0) {
+      const config = tryParseTaskVisualConfig(billingExpr, usageSchema)
+      if (config) {
+        const result = evaluateTaskVisualConfig(config, facts, usageSchema)
+        baseUsd = result ? result.total : null
+      } else if (
+        validateTaskExpression(billingExpr, usageSchema).status === 'valid'
+      ) {
+        const evaluated = evaluateBillingExpression(billingExpr, {
+          usage: facts,
+        })
+        baseUsd = evaluated.status === 'success' ? evaluated.cost : null
+      }
+    } else {
+      const compiled = compileBillingExpression(billingExpr)
+      const hasTokenVar =
+        compiled.status === 'ready' &&
+        TOKEN_VARIABLES.some((variable) => compiled.variables.has(variable))
+      if (
+        compiled.status === 'ready' &&
+        !hasTokenVar &&
+        !compiled.functions.has('fixed') &&
+        compiled.functions.has('u')
+      ) {
+        const evaluated = evaluateBillingExpression(compiled, {
+          usage: facts,
+        })
+        baseUsd = evaluated.status === 'success' ? evaluated.cost : null
+      }
+    }
+
+    if (baseUsd == null || !Number.isFinite(baseUsd) || baseUsd <= 0) {
+      return null
+    }
+    const usd = baseUsd * ratio
+    if (!Number.isFinite(usd)) return null
+    return { usd, credits: usd * CREDITS_PER_USD }
+  }
 
   const pricePerSecond = row.model_price
   if (

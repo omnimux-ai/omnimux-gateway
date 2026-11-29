@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/expr-lang/expr/ast"
 	"github.com/gin-gonic/gin"
@@ -120,12 +122,26 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		info.ApiKey = key
 	}
 
-	// 提取 remix 参数（时长、分辨率 → OtherRatios）
+	// 提取 remix 参数（时长、分辨率 → OtherRatios / 表达式用量事实）
 	if info.Action == constant.TaskActionRemix {
 		if originTask.PrivateData.BillingContext != nil {
 			// 新的 remix 逻辑：直接从原始任务的 BillingContext 中提取 OtherRatios（如果存在）
 			for s, f := range originTask.PrivateData.BillingContext.OtherRatios {
 				info.PriceData.AddOtherRatio(s, f)
+			}
+			if snap := originTask.PrivateData.BillingContext.TieredSnapshot; snap != nil && len(snap.UsageFacts) > 0 {
+				facts := make(map[string]any, len(snap.UsageFacts))
+				for key, val := range snap.UsageFacts {
+					facts[key] = val
+				}
+				if rawSec, ok := facts["seconds"]; ok {
+					if sec, ok := service.ParseBoundedTaskSeconds(rawSec); ok {
+						facts["seconds"] = sec
+					} else {
+						delete(facts, "seconds")
+					}
+				}
+				c.Set("origin_task_usage_facts", facts)
 			}
 		} else {
 			// 旧的 remix 逻辑：直接从 task data 解析 seconds 和 size（如果存在）
@@ -356,10 +372,8 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 		}
 	}
 
-	// 4. 价格计算：基础模型价格
+	// 4. 价格计算：仅允许计费表达式路径，禁止旧版按次/倍率回退
 	info.OriginModelName = modelName
-	var priceData types.PriceData
-	var err error
 	pluginKey := c.GetString("task_plugin_key")
 	pinnedValue, _ := c.Get(jsplugin.ContextKeyPinnedPlugin)
 	pinnedPlugin, _ := pinnedValue.(jsplugin.PinnedPlugin)
@@ -370,113 +384,93 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 	if planPending && taskPricingNeedsVideoPlan(exprStr) {
 		return "", nil, service.TaskErrorWrapperLocal(errors.New("task pricing requires the planned video request"), "generation_quote_unavailable", http.StatusServiceUnavailable)
 	}
-	useTiered := exists || billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr
-	if useTiered {
-		provider, supported := adaptor.(channel.TaskUsageFactsProvider)
-		// fork: 请求域固定价（按次）只依赖请求自身，提交时即可定价、结算期保留预扣，
-		// 因此不需要适配器提供用量事实。只有与用量键混写的固定价才继续拒绝——
-		// 那种表达式会让同一次执行同时产生按次与按量两种语义。
-		requestScopedFixed := billingexpr.IsRequestScopedFixedPricing(exprStr)
-		if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
-			return "", nil, service.TaskErrorWrapper(fmt.Errorf("fixed pricing is not supported for task usage expressions"), "model_price_error", http.StatusBadRequest)
+	if !exists || strings.TrimSpace(exprStr) == "" {
+		return "", nil, service.TaskErrorWrapper(helper.ModelPriceNotConfiguredError(c, modelName, info.UserId), "model_price_error", http.StatusBadRequest)
+	}
+	provider, supported := adaptor.(channel.TaskUsageFactsProvider)
+	// fork: 请求域固定价（按次）只依赖请求自身，提交时即可定价、结算期保留预扣，
+	// 因此不需要适配器提供用量事实。只有与用量键混写的固定价才继续拒绝——
+	// 那种表达式会让同一次执行同时产生按次与按量两种语义。
+	requestScopedFixed := billingexpr.IsRequestScopedFixedPricing(exprStr)
+	if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
+		return "", nil, service.TaskErrorWrapper(fmt.Errorf("fixed pricing is not supported for task usage expressions"), "model_price_error", http.StatusBadRequest)
+	}
+	if billingexpr.UsesTokenVars(exprStr) || (!requestScopedFixed && !supported) {
+		return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s has no usage expression or meter", modelName), "model_price_error", http.StatusBadRequest)
+	}
+	sharedModel := pinnedPlugin.Generation.SharedModel(modelName) || pinnedPlugin.Generation.SharedModel(info.UpstreamModelName)
+	if sharedModel && pinnedPlugin.Plugin != nil {
+		schema, _ := pinnedPlugin.Plugin.Meta.UsageForModels(info.UpstreamModelName, modelName)
+		if !billing_setting.TaskExprCompatible(exprStr, schema) {
+			return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s pricing is not configured for plugin %s", modelName, pluginKey), "model_price_error", http.StatusBadRequest)
 		}
-		if !exists || (!requestScopedFixed && !supported) {
-			return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s has no usage expression or meter", modelName), "model_price_error", http.StatusBadRequest)
-		}
-		sharedModel := pinnedPlugin.Generation.SharedModel(modelName) || pinnedPlugin.Generation.SharedModel(info.UpstreamModelName)
-		if sharedModel && pinnedPlugin.Plugin != nil {
-			schema, _ := pinnedPlugin.Plugin.Meta.UsageForModels(info.UpstreamModelName, modelName)
-			if !billing_setting.TaskExprCompatible(exprStr, schema) {
-				return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s pricing is not configured for plugin %s", modelName, pluginKey), "model_price_error", http.StatusBadRequest)
-			}
-		}
-		var facts map[string]any
-		requestInput := billingexpr.RequestInput{}
-		if requestScopedFixed {
-			requestInput, err = helper.ResolveTaskBillingRequestInput(c, info, exprStr)
-			if err != nil {
-				return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
-			}
-		} else {
-			if validatedProvider, ok := adaptor.(channel.TaskValidatedUsageFactsProvider); ok {
-				facts, err = validatedProvider.ExtractUsageFactsValidated(c, info)
-				if err != nil {
-					return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
-				}
-			} else {
-				facts = provider.ExtractUsageFacts(c, info)
-			}
-			requestInput = billingexpr.RequestInput{Usage: facts}
-		}
-		cost, trace, runErr := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, requestInput)
-		if runErr != nil || cost < 0 {
-			if runErr == nil {
-				runErr = fmt.Errorf("negative task expression result")
-			}
-			return "", nil, service.TaskErrorWrapper(runErr, "model_price_error", http.StatusBadRequest)
-		}
-		groupRatioInfo := helper.HandleGroupRatio(c, info)
-		beforeGroup := cost * common.QuotaPerUnit
-		taskUsageBilling := true
-		if requestScopedFixed {
-			beforeGroup = cost / 1_000_000 * common.QuotaPerUnit
-			taskUsageBilling = false
-		}
-		quota, clamp := common.QuotaRoundChecked(beforeGroup * groupRatioInfo.GroupRatio)
-		noteTaskQuotaClamp(info, clamp)
-		priceData = types.PriceData{Quota: quota, QuotaToPreConsume: quota, GroupRatioInfo: groupRatioInfo}
-		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
-			EstimatedImageCount:       trace.ImageCount,
-			BillingMode:               billing_setting.BillingModeTieredExpr,
-			ModelName:                 modelName,
-			ExprString:                exprStr,
-			ExprHash:                  billingexpr.ExprHashString(exprStr),
-			GroupRatio:                groupRatioInfo.GroupRatio,
-			EstimatedQuotaBeforeGroup: beforeGroup,
-			EstimatedQuotaAfterGroup:  quota,
-			EstimatedTier:             trace.MatchedTier,
-			EstimatedBillingUnit:      trace.BillingUnit,
-			EstimatedFixedPrice:       trace.FixedPrice,
-			QuotaPerUnit:              common.QuotaPerUnit,
-			ExprVersion:               billingexpr.ExprVersion(exprStr),
-			TaskUsageBilling:          taskUsageBilling,
-			UsageFacts:                facts,
+	}
+	var facts map[string]any
+	var err error
+	requestInput := billingexpr.RequestInput{}
+	if requestScopedFixed {
+		requestInput, err = helper.ResolveTaskBillingRequestInput(c, info, exprStr)
+		if err != nil {
+			return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
 		}
 	} else {
-		priceData, err = helper.ModelPriceHelperPerCall(c, info)
-		if err != nil {
-			return "", nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest)
-		}
-	}
-	info.PriceData = priceData
-
-	// 5. 计费估算：让适配器根据用户请求提供 OtherRatios（时长、分辨率等）
-	//    必须在 ModelPriceHelperPerCall 之后调用（它会重建 PriceData）。
-	//    ResolveOriginTask 可能已在 remix 路径中预设了 OtherRatios，此处合并。
-	if info.TieredBillingSnapshot == nil {
-		var estimatedRatios map[string]float64
-		if validatedProvider, ok := adaptor.(channel.TaskValidatedBillingProvider); ok {
-			estimatedRatios, err = validatedProvider.EstimateBillingValidated(c, info)
+		if validatedProvider, ok := adaptor.(channel.TaskValidatedUsageFactsProvider); ok {
+			facts, err = validatedProvider.ExtractUsageFactsValidated(c, info)
 			if err != nil {
 				return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
 			}
 		} else {
-			estimatedRatios = adaptor.EstimateBilling(c, info)
+			facts = provider.ExtractUsageFacts(c, info)
 		}
-		if len(estimatedRatios) > 0 {
-			for k, v := range estimatedRatios {
-				info.PriceData.AddOtherRatio(k, v)
-			}
+		requestInput = billingexpr.RequestInput{Usage: facts}
+	}
+	cost, trace, runErr := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, requestInput)
+	if runErr != nil || math.IsNaN(cost) || math.IsInf(cost, 0) || cost < 0 {
+		if runErr == nil {
+			runErr = fmt.Errorf("invalid task expression result")
+		}
+		return "", nil, service.TaskErrorWrapper(runErr, "model_price_error", http.StatusBadRequest)
+	}
+	groupRatioInfo := helper.HandleGroupRatio(c, info)
+	beforeGroup := cost * common.QuotaPerUnit
+	taskUsageBilling := true
+	if requestScopedFixed {
+		beforeGroup = cost / 1_000_000 * common.QuotaPerUnit
+		taskUsageBilling = false
+	}
+	quota, clamp := common.QuotaRoundChecked(beforeGroup * groupRatioInfo.GroupRatio)
+	noteTaskQuotaClamp(info, clamp)
+	freeModel := false
+	if clamp == nil && info.QuotaClamp == nil && !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
+		if groupRatioInfo.GroupRatio == 0 || cost == 0 {
+			quota = 0
+			freeModel = true
 		}
 	}
-
-	// 6. 将 OtherRatios 应用到基础额度（饱和转换，防止溢出成负数）
-	if info.TieredBillingSnapshot == nil && !common.StringsContains(constant.TaskPricePatches, modelName) {
-		quotaWithRatios := info.PriceData.ApplyOtherRatiosToFloat(float64(info.PriceData.Quota))
-		quota, clamp := common.QuotaFromFloatChecked(quotaWithRatios)
-		info.PriceData.Quota = quota
-		noteTaskQuotaClamp(info, clamp)
+	priceData := types.PriceData{
+		FreeModel:         freeModel,
+		Quota:             quota,
+		QuotaToPreConsume: quota,
+		GroupRatioInfo:    groupRatioInfo,
 	}
+	info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+		EstimatedImageCount:       trace.ImageCount,
+		BillingMode:               billing_setting.BillingModeTieredExpr,
+		ModelName:                 modelName,
+		ExprString:                exprStr,
+		ExprHash:                  billingexpr.ExprHashString(exprStr),
+		GroupRatio:                groupRatioInfo.GroupRatio,
+		EstimatedQuotaBeforeGroup: beforeGroup,
+		EstimatedQuotaAfterGroup:  quota,
+		EstimatedTier:             trace.MatchedTier,
+		EstimatedBillingUnit:      trace.BillingUnit,
+		EstimatedFixedPrice:       trace.FixedPrice,
+		QuotaPerUnit:              common.QuotaPerUnit,
+		ExprVersion:               billingexpr.ExprVersion(exprStr),
+		TaskUsageBilling:          taskUsageBilling,
+		UsageFacts:                facts,
+	}
+	info.PriceData = priceData
 
 	return platform, adaptor, nil
 }

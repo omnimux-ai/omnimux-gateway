@@ -707,7 +707,6 @@ func setupInfluencerFundingAPI(t *testing.T, ownerID int, cache *redis.Client) i
 	require.NoError(t, initErr)
 	oldCache, oldRedis, oldMemory := common.RDB, common.RedisEnabled, common.MemoryCacheEnabled
 	common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = cache, cache != nil, false
-	oldPrices := ratio_setting.ModelPrice2JSONString()
 	fetch := system_setting.GetFetchSetting()
 	oldFetch := *fetch
 	oldClient, oldBrowser, oldInspector := influencerReferenceHTTPClient, service.InfluencerBrowserVideoPreparer, service.InfluencerVideoInspector
@@ -723,12 +722,11 @@ func setupInfluencerFundingAPI(t *testing.T, ownerID int, cache *redis.Client) i
 		*fetch = oldFetch
 		net.DefaultResolver = oldResolver
 		influencerReferenceHTTPClient, service.InfluencerBrowserVideoPreparer, service.InfluencerVideoInspector = oldClient, oldBrowser, oldInspector
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(oldPrices))
 	})
-	withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "ratio"}, map[string]string{influencerImageModel: `tier("fixture", fixed(0.01)) * image_count`})
-	prices, err := common.Marshal(map[string]float64{influencerMotionModel: 0.01})
-	require.NoError(t, err)
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(prices)))
+	withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr"}, map[string]string{
+		influencerImageModel:  `tier("fixture", fixed(0.01)) * image_count`,
+		influencerMotionModel: `tier("duration", u("seconds") * 0.01)`,
+	})
 	require.NoError(t, i18n.Init())
 
 	// The browser already supplied the declaration. The local response supplies
@@ -1002,15 +1000,16 @@ func TestInfluencerCreationFundingQuoteBoundaries(t *testing.T) {
 		f.submit(t, motion, input, http.StatusOK)
 	})
 	t.Run("free_model_with_empty_wallet", func(t *testing.T) {
-		prices := ratio_setting.ModelPrice2JSONString()
 		quotaSettings := operation_setting.GetQuotaSetting()
 		previous := quotaSettings.EnableFreeModelPreConsume
 		quotaSettings.EnableFreeModelPreConsume = false
 		t.Cleanup(func() {
 			quotaSettings.EnableFreeModelPreConsume = previous
-			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices))
 		})
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(fmt.Sprintf(`{%q:0}`, influencerMotionModel)))
+		withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr"}, map[string]string{
+			influencerImageModel:  `tier("fixture", fixed(0.01)) * image_count`,
+			influencerMotionModel: `tier("free", u("seconds") * 0)`,
+		})
 		f.setBalance(t, 0)
 		f.submit(t, motion, f.motionInput("motion"), http.StatusOK)
 	})
@@ -1102,22 +1101,70 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 		})
 	})
 	t.Run("auto_quotes_stay_within_the_frozen_groups", func(t *testing.T) {
-		const mapped = "gpt-image-2.5-sunburst-1k"
-		withTieredBillingConfig(t, map[string]string{influencerImageModel: "ratio", mapped: "tiered_expr"},
-			map[string]string{mapped: `tier("fixture", fixed(0.01))`})
-		prices := ratio_setting.ModelPrice2JSONString()
-		t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices)) })
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(fmt.Sprintf(`{%q:0.02}`, influencerImageModel)))
-		addInfluencerFundingCandidate(t, influencerImageModel, influencerImageGroup, mapped, 0)
+		const modelName, cheapGroup, expensiveGroup, cheapModel, expensiveModel = "gpt-image-2.5", influencerReferenceGroup, "gpt-image-2.5-test", "gpt-image-2.5-cheap", "gpt-image-2.5-expensive"
+		usableGroups := setting.UserUsableGroups2JSONString()
+		groupRatios := ratio_setting.GroupRatio2JSONString()
+		autoGroups := setting.AutoGroups2JsonString()
+		t.Cleanup(func() {
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usableGroups))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatios))
+			require.NoError(t, setting.UpdateAutoGroupsByJsonString(autoGroups))
+		})
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"default","gpt-image-2.5-economy":"economy","gpt-image-2.5-test":"test"}`))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.5-economy":1,"gpt-image-2.5-test":1}`))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-test","gpt-image-2.5-economy"]`))
+
+		withTieredBillingConfig(t,
+			map[string]string{modelName: "ratio", cheapModel: "tiered_expr", expensiveModel: "tiered_expr"},
+			map[string]string{
+				cheapModel:     `tier("fixture", fixed(0.01))`,
+				expensiveModel: `tier("fixture", fixed(0.02))`,
+			},
+		)
+
+		var primary model.Channel
+		require.NoError(t, model.DB.Where("id = ?", 1).First(&primary).Error)
+		expensiveCh := model.Channel{
+			Name:         "auto-quote-expensive",
+			Type:         constant.ChannelTypeGoEasyAPI,
+			Status:       common.ChannelStatusEnabled,
+			Key:          "fixture-key",
+			BaseURL:      primary.BaseURL,
+			Models:       modelName,
+			Group:        expensiveGroup,
+			ModelMapping: common.GetPointer(fmt.Sprintf(`{%q:%q}`, modelName, expensiveModel)),
+			Setting:      common.GetPointer(`{"http_protocol":"http1"}`),
+		}
+		require.NoError(t, model.DB.Create(&expensiveCh).Error)
+		expensiveAbility := model.Ability{Group: expensiveGroup, Model: modelName, ChannelId: expensiveCh.Id, Enabled: true}
+		require.NoError(t, model.DB.Create(&expensiveAbility).Error)
+
+		cheapCh := model.Channel{
+			Name:         "auto-quote-cheap",
+			Type:         constant.ChannelTypeGoEasyAPI,
+			Status:       common.ChannelStatusEnabled,
+			Key:          "fixture-key",
+			BaseURL:      primary.BaseURL,
+			Models:       modelName,
+			Group:        cheapGroup,
+			ModelMapping: common.GetPointer(fmt.Sprintf(`{%q:%q}`, modelName, cheapModel)),
+			Setting:      common.GetPointer(`{"http_protocol":"http1"}`),
+		}
+		require.NoError(t, model.DB.Create(&cheapCh).Error)
+		cheapAbility := model.Ability{Group: cheapGroup, Model: modelName, ChannelId: cheapCh.Id, Enabled: true}
+		require.NoError(t, model.DB.Create(&cheapAbility).Error)
+		t.Cleanup(func() {
+			require.NoError(t, model.DB.Model(&expensiveAbility).UpdateColumn("enabled", false).Error)
+			require.NoError(t, model.DB.Model(&cheapAbility).UpdateColumn("enabled", false).Error)
+		})
 
 		f.setBalance(t, 5_000)
-		const path = "/api/influencer/v1/characters"
-		f.submit(t, path, gin.H{"request_id": "issue92-auto-affordable", "brief": "a portrait"}, http.StatusOK)
+		const path = "/pg/influencer/sheet"
+		body := gin.H{"model": modelName, "group": cheapGroup, "tier": "normal", "brief": "a portrait"}
+		f.submit(t, path, body, http.StatusOK)
 
-		groups := setting.AutoGroups2JsonString()
-		t.Cleanup(func() { require.NoError(t, setting.UpdateAutoGroupsByJsonString(groups)) })
-		require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-sunburst-test"]`))
-		f.submit(t, path, gin.H{"request_id": "issue92-auto-restricted", "brief": "a portrait"}, http.StatusForbidden)
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-test"]`))
+		f.submit(t, path, body, http.StatusForbidden)
 	})
 	t.Run("plugin_quote_uses_mapped_usage_and_ignores_caught_fetch_fallback", func(t *testing.T) {
 		previous := jsplugin.DefaultRegistry

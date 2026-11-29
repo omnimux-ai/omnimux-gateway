@@ -906,6 +906,8 @@
           },
           "version": "e086f5bb6394f409"
         },
+        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.001)",
+        "billing_mode": "tiered_expr",
         "enable_groups": [
           "default",
           "fixture-hidden",
@@ -917,10 +919,10 @@
           "narrow"
         ],
         "model_name": "example-group-video",
-        "model_price": 0.001,
+        "model_price": 0,
         "model_ratio": 0,
         "owner_by": "",
-        "quota_type": 1,
+        "quota_type": 0,
         "supported_endpoint_types": [
           "openai"
         ]

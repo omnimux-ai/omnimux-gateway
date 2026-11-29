@@ -67,7 +67,7 @@ export function modelPricingDisplay(
   entry: Pick<ModelPricingEntry, 'model_name' | 'effective' | 'usage_schema'> &
     Partial<Pick<ModelPricingEntry, 'configured' | 'cache_write_mode'>>
 ): PricingModel {
-  const values = entry.effective
+  const values = entry.effective ?? {}
   return {
     id: 0,
     model_name: entry.model_name,
@@ -206,6 +206,13 @@ export function pricingFromDraft(data: ModelRatioData): PricingValues {
     'billing_setting.billing_mode':
       data.billingMode === 'tiered_expr' ? 'tiered_expr' : 'ratio',
   }
+  if (data.billingMode === 'tiered_expr') {
+    values['billing_setting.billing_expr'] = combineBillingExpr(
+      data.billingExpr || '',
+      data.requestRuleExpr || ''
+    )
+    return values
+  }
   for (const [field, key] of Object.entries(pricingFieldMap)) {
     const value = data[field as keyof typeof pricingFieldMap]
     if (value === undefined || value === '') continue
@@ -214,19 +221,12 @@ export function pricingFromDraft(data: ModelRatioData): PricingValues {
       throw new Error(t('Enter a finite, non-negative price'))
     }
     if (
-      data.billingMode === 'tiered_expr' ||
-      (data.billingMode === 'per-request'
+      data.billingMode === 'per-request'
         ? key === 'ModelPrice'
-        : key !== 'ModelPrice')
+        : key !== 'ModelPrice'
     ) {
       values[key] = number
     }
-  }
-  if (data.billingMode === 'tiered_expr') {
-    values['billing_setting.billing_expr'] = combineBillingExpr(
-      data.billingExpr || '',
-      data.requestRuleExpr || ''
-    )
   }
   return values
 }
@@ -330,37 +330,20 @@ export function applyPriceSyncSelections(
 ): PricingOptions {
   let result = options
   for (const [name, fields] of Object.entries(selections)) {
-    const next: PricingValues = {}
     const expression =
       typeof fields.billing_expr === 'string' &&
       fields.billing_expr.trim() !== ''
-    if (expression) {
-      next['billing_setting.billing_mode'] = 'tiered_expr'
-      next['billing_setting.billing_expr'] = fields.billing_expr
-    } else {
-      next['billing_setting.billing_mode'] = 'ratio'
-      const fixed = fields.model_price !== undefined
-      for (const [field, value] of Object.entries(fields)) {
-        if (field === 'billing_mode' || field === 'billing_expr') continue
-        if (fixed && field !== 'model_price') continue
-        const key = field
-          .split('_')
-          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-          .join('') as PricingKey
-        if (
-          PRICING_KEYS.includes(key) &&
-          key !== 'billing_setting.plugin_billing_expr'
-        ) {
-          next[key] = value
-        }
-      }
+    if (!expression) {
+      continue
+    }
+    const next: PricingValues = {
+      'billing_setting.billing_mode': 'tiered_expr',
+      'billing_setting.billing_expr': fields.billing_expr,
     }
     const validated = pricingFromDraft(pricingRow(name, next))
-    if (expression) {
-      // Sync is a literal import. The editor may normalize request-rule
-      // parentheses, which would otherwise produce another upstream diff.
-      validated['billing_setting.billing_expr'] = fields.billing_expr
-    }
+    // Sync is a literal import. The editor may normalize request-rule
+    // parentheses, which would otherwise produce another upstream diff.
+    validated['billing_setting.billing_expr'] = fields.billing_expr
     result = applyPricingValues(result, validated, [name])
   }
   return result

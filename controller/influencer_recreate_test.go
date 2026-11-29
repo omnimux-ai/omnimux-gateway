@@ -311,7 +311,9 @@ func TestInfluencerRecreatePricingUsesResolutionGroup(t *testing.T) {
 		_ = ratio_setting.UpdateModelPriceByJSONString(string(originalPrices))
 		_ = ratio_setting.UpdateGroupRatioByJSONString(string(originalGroups))
 	})
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"magi-2":0.11}`))
+	withTieredBillingConfig(t, map[string]string{"magi-2": "tiered_expr"}, map[string]string{
+		"magi-2": `tier("base", u("seconds") * 0.11)`,
+	})
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
 
 	c := recreateTestContext()
@@ -320,6 +322,10 @@ func TestInfluencerRecreatePricingUsesResolutionGroup(t *testing.T) {
 	require.NotNil(t, pricing)
 	// 0.11 USD/s x 11 s x 1 x 10 credits/USD.
 	assert.InDelta(t, 12.10, pricing["1080p"], 0.01)
+
+	withTieredBillingConfig(t, map[string]string{}, map[string]string{})
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"magi-2":0.11}`))
+	assert.Nil(t, influencerRecreatePricing(c, 11), "legacy ModelPrice must not fall back after Phase 2 cutoff")
 }
 
 func recreateAnalyzeContext(t *testing.T, body map[string]any) (*gin.Context, *httptest.ResponseRecorder) {

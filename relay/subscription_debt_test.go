@@ -12,6 +12,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -26,16 +27,19 @@ func TestSubscriptionDebtRejectsFreeGenerationBeforePriceOrUpstream(t *testing.T
 	oldRedis := common.RedisEnabled
 	common.RedisEnabled = false
 	oldGroups := ratio_setting.GroupRatio2JSONString()
-	oldModels := ratio_setting.ModelRatio2JSONString()
+	oldConfigs := config.GlobalConfig.ExportAllConfigs()
 	oldFree := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
 	operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = false
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"debt-free":0}`))
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o":1}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"gpt-4o":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"gpt-4o":"tier(\"standard\", p * 2)"}`,
+	}))
 	t.Cleanup(func() {
 		common.RedisEnabled = oldRedis
 		operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = oldFree
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldModels))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(oldConfigs))
 	})
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"gpt-4o","messages":[]}`))

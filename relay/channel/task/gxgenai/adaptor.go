@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 
@@ -25,6 +26,7 @@ import (
 // fork: type 61 is dual-track:
 //   - numeric App ID (>=8 digits) → POST /openapi/v2/run/ai-app/{appId} (AI App / ComfyUI)
 //   - endpoint slug containing '/' → POST /openapi/v2/{endpoint} (Standard Model API)
+//
 // Poll is always POST /openapi/v2/query. Mapping lives on the channel (model → appId or slug).
 type TaskAdaptor struct {
 	taskcommon.BaseBilling
@@ -82,6 +84,25 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	// Framework: precharge_raw ≈ ModelRatio/2 * quota_per_unit * product(OtherRatios).
 	// Return units=1 so ModelRatio alone carries the precharge; never trust client metadata.
 	return map[string]float64{"units": 1}
+}
+
+func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) map[string]any {
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	if err != nil {
+		return nil
+	}
+	return facts
+}
+
+func (a *TaskAdaptor) ExtractUsageFactsValidated(_ *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	if info == nil {
+		return nil, fmt.Errorf("relay info is required")
+	}
+	return map[string]any{
+		"stage":   "estimate",
+		"units":   float64(1),
+		"credits": float64(0),
+	}, nil
 }
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
@@ -221,7 +242,28 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, task *model.Task, proxy str
 }
 
 func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, respBody []byte) (*relaycommon.TaskInfo, error) {
-	return parseQueryToTaskInfo(respBody)
+	info, err := parseQueryToTaskInfo(respBody)
+	if err != nil || info == nil || info.Status != string(model.TaskStatusSuccess) {
+		return info, err
+	}
+	channelBaseURL := ""
+	if task != nil && task.ChannelId > 0 {
+		channelBaseURL = channelBaseURLForTask(task.ChannelId)
+	}
+	snap := extractUsageFromTaskData(respBody)
+	var costUSD float64
+	if snap.HasMoney {
+		costUSD = moneyToUSD(sumConsumeMoney(snap.ConsumeMoney, snap.ThirdPartyConsumeMoney), channelBaseURL)
+	} else if snap.HasCoins && snap.ConsumeCoins > 0 {
+		costUSD = snap.ConsumeCoins * usdPerRHCoin()
+	}
+	if costUSD > 0 && !math.IsNaN(costUSD) && !math.IsInf(costUSD, 0) {
+		info.UsageFacts = map[string]any{
+			"stage":   "settled",
+			"credits": min(costUSD, float64(common.MaxQuota)),
+		}
+	}
+	return info, nil
 }
 
 func (a *TaskAdaptor) AdjustBillingOnComplete(task *model.Task, taskResult *relaycommon.TaskInfo) int {
@@ -309,3 +351,8 @@ func (a *TaskAdaptor) GetModelList() []string {
 func (a *TaskAdaptor) GetChannelName() string {
 	return "gxgenai"
 }
+
+var (
+	_ channel.TaskUsageFactsProvider          = (*TaskAdaptor)(nil)
+	_ channel.TaskValidatedUsageFactsProvider = (*TaskAdaptor)(nil)
+)

@@ -164,22 +164,17 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	return ratios
 }
 
-func (a *TaskAdaptor) EstimateBillingValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]float64, error) {
+func (a *TaskAdaptor) readAndValidateBilling(c *gin.Context, info *relaycommon.RelayInfo) (kind string, body map[string]any, rateModel string, ratios map[string]float64, err error) {
 	if info == nil {
-		return nil, fmt.Errorf("relay info is required")
+		return "", nil, "", nil, fmt.Errorf("relay info is required")
 	}
 	if info.TaskRelayInfo != nil {
 		info.AutoDurationBilling = false
 	}
-	// MJ / Suno music / Suno sound effects: ModelPrice is USD per call.
-	kind := detectKind(info.OriginModelName, requestPath(c))
+	kind = detectKind(info.OriginModelName, requestPath(c))
 	if !a.managedVideo && (kind == kindMusic || kind == kindSoundEffect || kind == kindMidjourney) {
-		return map[string]float64{"units": 1}, nil
+		return kind, nil, "", map[string]float64{"units": 1}, nil
 	}
-
-	// Video: ModelPrice is USD per second for the model base tier.
-	// OtherRatios: seconds × optional tier (controlled by channel video_tier_billing_policy).
-	var body map[string]any
 	if c != nil {
 		if raw, exists := c.Get("task_request_raw"); exists {
 			body, _ = raw.(map[string]any)
@@ -187,18 +182,27 @@ func (a *TaskAdaptor) EstimateBillingValidated(c *gin.Context, info *relaycommon
 		if body == nil && c.Request != nil && c.Request.Body != nil {
 			body = map[string]any{}
 			if err := common.UnmarshalBodyReusable(c, &body); err != nil {
-				return nil, err
+				return "", nil, "", nil, err
 			}
 		}
 	}
 	ratios, autoDuration, err := estimateVideoBillingForRequest(info, info.OriginModelName, body)
 	if err != nil {
-		return nil, err
+		return "", nil, "", nil, err
 	}
 	if info.TaskRelayInfo != nil {
 		info.AutoDurationBilling = autoDuration
 	}
-	return ratios, nil
+	rateModel = strings.TrimSpace(info.OriginModelName)
+	if upstream := strings.TrimSpace(info.GetUpstreamModelName()); upstream != "" {
+		rateModel = upstream
+	}
+	return kind, body, rateModel, ratios, nil
+}
+
+func (a *TaskAdaptor) EstimateBillingValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]float64, error) {
+	_, _, _, ratios, err := a.readAndValidateBilling(c, info)
+	return ratios, err
 }
 
 func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) map[string]any {
@@ -210,18 +214,14 @@ func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayI
 }
 
 func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
-	ratios, err := a.EstimateBillingValidated(c, info)
+	kind, body, rateModel, ratios, err := a.readAndValidateBilling(c, info)
 	if err != nil {
 		return nil, err
 	}
-	if len(ratios) == 0 {
-		return nil, nil
+	if !a.managedVideo && (kind == kindMusic || kind == kindSoundEffect || kind == kindMidjourney) {
+		return map[string]any{"units": float64(1)}, nil
 	}
-	facts := make(map[string]any, len(ratios))
-	for k, v := range ratios {
-		facts[k] = v
-	}
-	return facts, nil
+	return extractVideoUsageFacts(info.OriginModelName, rateModel, body, ratios["seconds"])
 }
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {

@@ -2,12 +2,15 @@ package relay
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
 	"github.com/stretchr/testify/assert"
@@ -61,4 +64,24 @@ func TestTaskPathBillingExpressionContract(t *testing.T) {
 	}
 
 	assert.GreaterOrEqual(t, taskModelsChecked, 4, "must cover at least gpt-image-2.5 and three -task models")
+}
+
+func TestTaskPathRejectsTokenVariableExpressions(t *testing.T) {
+	const sunburstExpr = `tier("standard", p * 5 + cr * 1.25 + img * 8 + img_cr * 2 + c * 30)`
+	assert.True(t, billingexpr.UsesTokenVars(sunburstExpr))
+	assert.False(t, billingexpr.UsesTokenVars(`u("seconds") * 0.11`))
+	assert.False(t, billingexpr.UsesTokenVars(`tier("image", fixed(0.013072)) * image_count`))
+
+	c, info := newTaskSubmitContext(t, "gpt-image-2.5-sunburst", "")
+	info.OriginModelName = "gpt-image-2.5-sunburst"
+	common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeSora)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations",
+		strings.NewReader(`{"model":"gpt-image-2.5-sunburst","prompt":"a person in a red coat","size":"1024x576","n":1}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	_, _, taskErr := prepareTaskSubmissionPrice(c, info, false, false)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "model_price_error", taskErr.Code)
+	assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+	assert.Nil(t, info.TieredBillingSnapshot)
 }

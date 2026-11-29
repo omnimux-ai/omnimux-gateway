@@ -371,7 +371,7 @@ func TestFiveVideoGroups(t *testing.T) {
 		{1001, constant.ChannelTypeOpenAI, "pool", "muse-video", "muse-video", "", "16:9", 0.5, 2500},
 		{1002, constant.ChannelTypeOpenAI, "seedance-2-5-480p", "seedance-2-5", "fixture-video-image-480p", "480p", "9:16", 0.25, 37500},
 		{1003, constant.ChannelTypeOpenAI, "seedance-2-5-720p", "seedance-2-5", "fixture-video-720p", "720p", "9:16", 0.125, 18750},
-		{1004, constant.ChannelTypeApiMart, "seedance-2-5-480p-pro", "seedance-2-5", "fixture-seedance-2.5-pro", "480p", "9:16", 0.75, 6672},
+		{1004, constant.ChannelTypeApiMart, "seedance-2-5-480p-pro", "seedance-2-5", "fixture-seedance-2.5-pro", "480p", "9:16", 0.75, 15000},
 		{1005, constant.ChannelTypeApiMart, "seedance-2-5-720p-pro", "seedance-2-5", "fixture-seedance-2.5-pro", "720p", "16:9", 1.5, 30000},
 	}
 	pricing := map[string]float64{"default": 1, "fixture-hidden": 1}
@@ -429,9 +429,14 @@ func TestFiveVideoGroups(t *testing.T) {
 		require.NoError(t, os.WriteFile(file, raw, 0o600))
 		allowedPorts, err := common.Marshal(fetch.AllowedPorts)
 		require.NoError(t, err)
+		modesJSON, err := common.Marshal(billing_setting.GetBillingModeCopy())
+		require.NoError(t, err)
+		exprsJSON, err := common.Marshal(billing_setting.GetBillingExprCopy())
+		require.NoError(t, err)
 		for key, value := range map[string]string{
 			"GroupRatio": string(groupRatios), "UserUsableGroups": string(usableGroups),
-			"ModelPrice": ratio_setting.ModelPrice2JSONString(), "RetryTimes": "1",
+			"billing_setting.billing_mode": string(modesJSON),
+			"billing_setting.billing_expr": string(exprsJSON), "RetryTimes": "1",
 			"fetch_setting.allow_private_ip": "true", "fetch_setting.allowed_ports": string(allowedPorts),
 			// The fixture exercises routing independently of the test host's load.
 			"performance_setting.monitor_enabled": "false",
@@ -616,7 +621,8 @@ func TestFiveVideoGroups(t *testing.T) {
 			assert.Equal(t, group.quota, task.Quota)
 			require.NotNil(t, task.PrivateData.BillingContext)
 			assert.Equal(t, group.multiplier, task.PrivateData.BillingContext.GroupRatio)
-			assert.EqualValues(t, duration, task.PrivateData.BillingContext.OtherRatios["seconds"])
+			require.NotNil(t, task.PrivateData.BillingContext.TieredSnapshot)
+			assert.EqualValues(t, duration, task.PrivateData.BillingContext.TieredSnapshot.UsageFacts["seconds"])
 
 			upstreamID := task.GetUpstreamTaskID()
 			pollStart := h.attemptCount()
@@ -646,6 +652,11 @@ func TestFiveVideoGroups(t *testing.T) {
 				assert.Equal(t, kitdto.VideoStatusCompleted, result.Status)
 				assert.Equal(t, group.model, result.Model)
 			}
+			settledQuota := group.quota
+			if group.id == 1002 {
+				// The fixture upstream reports 28 seconds on completion vs 30s pre-charge.
+				settledQuota = 35000
+			}
 			assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
 			clip := h.get(t, openAIPath+"/"+task.TaskID+"/content", h.tokens[""].bearer)
 			require.Equal(t, http.StatusOK, clip.Code, clip.Body.String())
@@ -653,9 +664,9 @@ func TestFiveVideoGroups(t *testing.T) {
 			assert.Equal(t, syntheticVideoBytes, clip.Body.String())
 			settled, err := h.readBalances(path, "")
 			require.NoError(t, err)
-			assert.Equal(t, group.quota, before.wallet-settled.wallet)
-			assert.Equal(t, group.quota, before.tokenRemaining-settled.tokenRemaining)
-			assert.Equal(t, group.quota, settled.tokenUsed-before.tokenUsed)
+			assert.Equal(t, settledQuota, before.wallet-settled.wallet)
+			assert.Equal(t, settledQuota, before.tokenRemaining-settled.tokenRemaining)
+			assert.Equal(t, settledQuota, settled.tokenUsed-before.tokenUsed)
 		})
 	}
 	if h.gateway == "" {
@@ -862,7 +873,10 @@ func assertNativeGroupedVideoRoutes(t *testing.T, h *videoCapabilityRouteHarness
 		"aspect_ratios":["adaptive","16:9"],"output_formats":["mp4"]
 	}`), 0o600))
 	require.NoError(t, modelcontracts.ApplySpecDir(specDir))
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"example-group-video":0.001}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr","example-group-video":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.01)","example-group-video":"tier(\"duration\", u(\"seconds\") * 0.001)"}`,
+	}))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"narrow":1,"fixture-hidden":1}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","narrow":"Narrow","auto":"Automatic"}`))
 
@@ -1052,7 +1066,10 @@ func assertMixedGroupedVideoRoutes(t *testing.T, h *videoCapabilityRouteHarness)
 		"durations_seconds":{"min":4,"max":6},"aspect_ratios":["16:9","adaptive"],"output_formats":["mp4"]
 	}`), 0o600))
 	require.NoError(t, modelcontracts.ApplySpecDir(specDir))
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"example-mixed-video":0.001}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr","example-mixed-video":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.01)","example-mixed-video":"tier(\"duration\", u(\"seconds\") * 0.001)"}`,
+	}))
 	nativeID := h.addSyntheticChannel(t, "example-mixed-native", syntheticMixedVideoModel, "default", "example-upstream-video", constant.ChannelTypeApiMart, 10)
 	openAIID := h.addSyntheticChannel(t, "example-mixed-ordered", syntheticMixedVideoModel, "narrow", "muse-video", constant.ChannelTypeSora, 10)
 	rawRules := fmt.Sprintf(`{"models":{"example-mixed-video":[
@@ -1251,7 +1268,7 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 	oldMemory, oldBatch := common.MemoryCacheEnabled, common.BatchUpdateEnabled
 	oldSQLitePath, oldSessionSecret := common.SQLitePath, common.SessionSecret
 	oldRetry, oldRegistry := common.RetryTimes, jsplugin.DefaultRegistry
-	oldPrices := ratio_setting.ModelPrice2JSONString()
+	oldConfig := config.GlobalConfig.ExportAllConfigs()
 	oldRatios := ratio_setting.GroupRatio2JSONString()
 	oldGroups := setting.UserUsableGroups2JSONString()
 	oldCapabilities := modelcontracts.ActiveVideoCapabilities()
@@ -1264,7 +1281,7 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 		common.RetryTimes, jsplugin.DefaultRegistry = oldRetry, oldRegistry
 		modelcontracts.SetVideoCapabilities(oldCapabilities)
 		model.InvalidatePricingCache()
-		assert.NoError(t, ratio_setting.UpdateModelPriceByJSONString(oldPrices))
+		assert.NoError(t, config.GlobalConfig.LoadFromDB(oldConfig))
 		assert.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios))
 		assert.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldGroups))
 	})
@@ -1285,7 +1302,10 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 	require.NoError(t, model.InitLogDB())
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.UserSession{}, &model.Channel{},
 		&model.Ability{}, &model.Task{}, &model.Log{}, &model.UserSubscription{}, &model.SubscriptionPlan{}, &model.Option{}, &model.Model{}, &model.Vendor{}))
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"muse-video":0.01,"seedance-2-5":0.01}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.01)"}`,
+	}))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"narrow":1}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","narrow":"Narrow","auto":"Automatic"}`))
 
@@ -1628,7 +1648,10 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 		assert.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"perf_metrics_setting.enabled": "true"}))
 	})
 
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-2-5":0.01}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"seedance-2-5":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.01)"}`,
+	}))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"tier-preset":0.75,"tier-none":0.75,"tier-invalid":0.75,"tier-free":0}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","tier-preset":"Preset","tier-none":"None","tier-invalid":"Invalid","tier-free":"Free"}`))
 
@@ -1661,8 +1684,8 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 	const imageURL = "https://cdn.example.com/ref.png"
 
 	t.Run("preset and none channels isolate tier multipliers without double discount", func(t *testing.T) {
-		// ModelPrice=0.01 => 5000 quota/s; GroupRatio=0.75 => 3750 quota/s; duration=4 => base 15000.
-		// Preset 480p with reference image applies 0.0576/0.216 => 15000 * 0.0576 / 0.216 = 4000.
+		// Under tiered_expr (0.01/s * GroupRatio=0.75 * duration=4 => 15000 quota)
+		// neither preset nor none applies hidden legacy OtherRatios["tier"] multipliers.
 		presetResp := h.submit(t, submitPath, "", map[string]any{
 			"model":      "seedance-2-5@tier-preset",
 			"operation":  "first_frame",
@@ -1676,12 +1699,18 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 		require.Equal(t, http.StatusOK, presetResp.Code, presetResp.Body.String())
 		presetTask := h.latestTask(t)
 		assert.Equal(t, presetChannelID, presetTask.ChannelId)
-		assert.Equal(t, 4000, presetTask.Quota)
+		assert.Equal(t, 15000, presetTask.Quota)
 		require.NotNil(t, presetTask.PrivateData.BillingContext)
 		assert.False(t, presetTask.PrivateData.BillingContext.AutoDurationBilling)
-		assert.InDelta(t, 0.0576/0.216, presetTask.PrivateData.BillingContext.OtherRatios["tier"], 1e-9)
+		assert.Empty(t, presetTask.PrivateData.BillingContext.OtherRatios)
+		require.NotNil(t, presetTask.PrivateData.BillingContext.TieredSnapshot)
+		assert.Equal(t, map[string]any{
+			"seconds":     float64(4),
+			"resolution":  "480p",
+			"input_media": "with_input",
+		}, presetTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts)
 
-		// None policy disables built-in tier table => 3750 * 4 = 15000, no tier key.
+		// None policy evaluates identically without double discount or tier override.
 		noneResp := h.submit(t, submitPath, "", map[string]any{
 			"model":      "seedance-2-5@tier-none",
 			"operation":  "first_frame",
@@ -1698,7 +1727,13 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 		assert.Equal(t, 15000, noneTask.Quota)
 		require.NotNil(t, noneTask.PrivateData.BillingContext)
 		assert.False(t, noneTask.PrivateData.BillingContext.AutoDurationBilling)
-		assert.Equal(t, map[string]float64{"seconds": 4}, noneTask.PrivateData.BillingContext.OtherRatios)
+		assert.Empty(t, noneTask.PrivateData.BillingContext.OtherRatios)
+		require.NotNil(t, noneTask.PrivateData.BillingContext.TieredSnapshot)
+		assert.Equal(t, map[string]any{
+			"seconds":     float64(4),
+			"resolution":  "480p",
+			"input_media": "with_input",
+		}, noneTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts)
 	})
 
 	t.Run("seedance-2-5 1080p allowed under none and rejected under preset or invalid policy", func(t *testing.T) {
@@ -1731,7 +1766,7 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 		assert.Equal(t, 15000, h.latestTask(t).Quota)
 	})
 
-	t.Run("duration -1 ModelPrice path settles actual duration, enforces cap, refunds failures, and stays idempotent", func(t *testing.T) {
+	t.Run("duration -1 tiered_expr path settles actual duration, enforces cap, refunds failures, and stays idempotent", func(t *testing.T) {
 		// 1) Actual 8s < 30s pre-charge (112500 -> 30000, refund 82500)
 		before, err := h.readBalances(submitPath, "")
 		require.NoError(t, err)
@@ -1742,7 +1777,7 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 		task := h.latestTask(t)
 		require.NotNil(t, task.PrivateData.BillingContext)
-		assert.True(t, task.PrivateData.BillingContext.PerCallBilling)
+		require.NotNil(t, task.PrivateData.BillingContext.TieredSnapshot)
 		assert.True(t, task.PrivateData.BillingContext.AutoDurationBilling)
 		assert.Equal(t, 112500, task.Quota)
 
@@ -1889,7 +1924,10 @@ func TestApiMartVideoTierBillingPolicyAndAutoDurationSettlement(t *testing.T) {
 func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 	h := newVideoCapabilityRouteHarness(t)
 	require.NoError(t, model.DB.Where("model IN ?", []string{"seedance-2-5", "seedance-2-5-flash"}).Delete(&model.Ability{}).Error)
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"muse-video":0.01,"seedance-2-5":0.283,"seedance-2-5-flash":0.145588}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr","seedance-2-5-flash":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)","seedance-2-5-flash":"tier(\"duration\", u(\"seconds\") * 0.145588)"}`,
+	}))
 
 	groupRatioMap := map[string]float64{
 		"default":                     1,
@@ -2162,7 +2200,10 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 func TestSeedance25MixedProtocolGroupSelectsMultimodalDecoder(t *testing.T) {
 	h := newVideoCapabilityRouteHarness(t)
 	require.NoError(t, model.DB.Where("model = ?", "seedance-2-5").Delete(&model.Ability{}).Error)
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"muse-video":0.01,"seedance-2-5":0.283}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)"}`,
+	}))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"legacy-eco":0.2,"mixed-pro":0.55}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","legacy-eco":"Legacy Eco","mixed-pro":"Mixed Pro"}`))
 

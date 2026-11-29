@@ -1,0 +1,330 @@
+package billing_setting
+
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+)
+
+// NativeTaskUsageSpec defines the usage schema and display examples exposed for
+// models served by built-in Go task adaptors rather than JS task plugins.
+type NativeTaskUsageSpec struct {
+	Schema   map[string]jsplugin.UsageFieldSchema
+	Examples []jsplugin.UsageExample
+}
+
+func videoSecondsField() jsplugin.UsageFieldSchema {
+	return jsplugin.UsageFieldSchema{
+		Type: "number",
+		Unit: "second",
+		Description: jsplugin.LocalizedText{
+			"en": "Video generation unit price",
+			"zh": "视频生成单价",
+		},
+	}
+}
+
+func imageCountField() jsplugin.UsageFieldSchema {
+	return jsplugin.UsageFieldSchema{
+		Type: "number",
+		Unit: "count",
+		Description: jsplugin.LocalizedText{
+			"en": "Image generation unit price",
+			"zh": "图片生成单价",
+		},
+	}
+}
+
+func taskUnitsField(enDesc, zhDesc string) jsplugin.UsageFieldSchema {
+	return jsplugin.UsageFieldSchema{
+		Type: "number",
+		Unit: "count",
+		Description: jsplugin.LocalizedText{
+			"en": enDesc,
+			"zh": zhDesc,
+		},
+	}
+}
+
+func resolutionEnumField(enDesc, zhDesc string, values ...string) jsplugin.UsageFieldSchema {
+	labels := make(map[string]jsplugin.LocalizedText, len(values))
+	for _, v := range values {
+		labels[v] = jsplugin.LocalizedText{"en": v, "zh": v}
+	}
+	return jsplugin.UsageFieldSchema{
+		Enum: append([]string(nil), values...),
+		Description: jsplugin.LocalizedText{
+			"en": enDesc,
+			"zh": zhDesc,
+		},
+		EnumLabels: labels,
+	}
+}
+
+func inputMediaEnumField() jsplugin.UsageFieldSchema {
+	return jsplugin.UsageFieldSchema{
+		Enum: []string{"none", "with_input"},
+		Description: jsplugin.LocalizedText{
+			"en": "Reference media input",
+			"zh": "参考媒体输入",
+		},
+		EnumLabels: map[string]jsplugin.LocalizedText{
+			"none":       {"en": "No reference media", "zh": "无参考媒体"},
+			"with_input": {"en": "With reference media", "zh": "含参考媒体"},
+		},
+	}
+}
+
+func seedanceSpec(resolutions ...string) NativeTaskUsageSpec {
+	return NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds":     videoSecondsField(),
+			"resolution":  resolutionEnumField("Output video resolution", "输出视频分辨率", resolutions...),
+			"input_media": inputMediaEnumField(),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: resolutions[0] + " 5s", Facts: map[string]any{"seconds": 5, "resolution": resolutions[0], "input_media": "none"}},
+		},
+	}
+}
+
+func flatVideoSecondsSpec() NativeTaskUsageSpec {
+	return NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds": videoSecondsField(),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "5s", Facts: map[string]any{"seconds": 5}},
+			{Label: "10s", Facts: map[string]any{"seconds": 10}},
+		},
+	}
+}
+
+func flatImageCountSpec() NativeTaskUsageSpec {
+	return NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "1 image", Facts: map[string]any{"image_count": 1}},
+		},
+	}
+}
+
+func perUnitSpec(enDesc, zhDesc string) NativeTaskUsageSpec {
+	return NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"units": taskUnitsField(enDesc, zhDesc),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "1 request", Facts: map[string]any{"units": 1}},
+		},
+	}
+}
+
+func stageSettledCreditSpec() NativeTaskUsageSpec {
+	return NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"stage": {
+				Enum: []string{"estimate", "settled"},
+				Description: jsplugin.LocalizedText{
+					"en": "Billing stage",
+					"zh": "计费阶段",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"estimate": {"en": "Pre-charge estimate", "zh": "提交预扣"},
+					"settled":  {"en": "Completion settlement", "zh": "完成结算"},
+				},
+			},
+			"units": taskUnitsField("Estimated task unit price", "任务预估单价"),
+			"credits": {
+				Type: "number",
+				Unit: "credit",
+				Description: jsplugin.LocalizedText{
+					"en": "Upstream cost unit price",
+					"zh": "上游成本单价",
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Pre-charge estimate", Facts: map[string]any{"stage": "estimate", "units": 1, "credits": 0}},
+			{Label: "Completion settlement", Facts: map[string]any{"stage": "settled", "units": 1, "credits": 0.02}},
+		},
+	}
+}
+
+var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
+	specs := make(map[string]NativeTaskUsageSpec)
+	register := func(spec NativeTaskUsageSpec, models ...string) {
+		for _, model := range models {
+			specs[strings.ToLower(strings.TrimSpace(model))] = spec
+		}
+	}
+
+	// Video per-second models.
+	register(flatVideoSecondsSpec(),
+		"magi-2",
+		"minimax-h3",
+		"minimax/h3-max",
+		"minimax/h3-max/text-to-video",
+		"minimax/h3-max/image-to-video",
+		"minimax/h3-max/reference-to-video",
+		"minimax/h3-max-turbo",
+		"minimax/h3-max-turbo/text-to-video",
+		"minimax/h3-max-turbo/image-to-video",
+		"minimax/h3-max/lip-sync/image-to-video",
+	)
+	register(seedanceSpec("480p", "720p", "1080p"),
+		"seedance-2-5",
+		"seedance-2.5",
+		"seedance-2-5-flash",
+		"seedance-2.5-flash",
+	)
+	register(seedanceSpec("480p", "720p", "1080p", "4k"),
+		"seedance-2-0",
+		"seedance-2.0",
+		"doubao-seedance-2.0",
+	)
+	register(seedanceSpec("480p", "720p"),
+		"seedance-2-0-fast",
+		"seedance-2.0-fast",
+		"seedance-2-0-mini",
+		"seedance-2.0-mini",
+	)
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds":    videoSecondsField(),
+			"resolution": resolutionEnumField("Output video resolution", "输出视频分辨率", "480p", "720p", "1080p"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "720p 5s", Facts: map[string]any{"seconds": 5, "resolution": "720p"}},
+		},
+	}, "wan-3.0", "wan3.0")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds": videoSecondsField(),
+			"mode": {
+				Enum: []string{"default", "pro", "pro-sound", "pro-sound-voice"},
+				Description: jsplugin.LocalizedText{
+					"en": "Generation mode",
+					"zh": "生成模式",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"default":         {"en": "Default", "zh": "默认"},
+					"pro":             {"en": "Pro", "zh": "高质"},
+					"pro-sound":       {"en": "Pro with audio", "zh": "高质含音频"},
+					"pro-sound-voice": {"en": "Pro with audio and voice", "zh": "高质含音频与人声"},
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Default 5s", Facts: map[string]any{"seconds": 5, "mode": "default"}},
+		},
+	}, "kling-v2-6", "kling-v2.6")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds": videoSecondsField(),
+			"mode": {
+				Enum: []string{"default", "pro", "sound", "pro-sound", "4k", "4k-sound"},
+				Description: jsplugin.LocalizedText{
+					"en": "Generation mode",
+					"zh": "生成模式",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"default":   {"en": "Default", "zh": "默认"},
+					"pro":       {"en": "Pro", "zh": "高质"},
+					"sound":     {"en": "With audio", "zh": "含音频"},
+					"pro-sound": {"en": "Pro with audio", "zh": "高质含音频"},
+					"4k":        {"en": "4K", "zh": "4K"},
+					"4k-sound":  {"en": "4K with audio", "zh": "4K 含音频"},
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Default 5s", Facts: map[string]any{"seconds": 5, "mode": "default"}},
+		},
+	}, "kling-v3")
+
+	// Async image models.
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
+			"resolution":  resolutionEnumField("Output image resolution", "输出图片分辨率", "1K", "2K", "4K"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "2K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "2K"}},
+		},
+	}, "nano-banana-2-1")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
+			"size":        resolutionEnumField("Output image size tier", "输出图片尺寸档位", "1K", "1.5K", "2K"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "2K 1 image", Facts: map[string]any{"image_count": 1, "size": "2K"}},
+		},
+	}, "seedream-5-5")
+	register(flatImageCountSpec(),
+		"nano-banana-2-lite",
+		"nano-banana-2",
+		"nano-banana-pro",
+		"nano-banana-2-pro",
+		"seedream-5-0-pro",
+		"grok-imagine-image",
+		"grok-imagine-image-pro",
+		"grok-imagine-image-2-0",
+		"grok-imagine-image-lite",
+	)
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
+			"quality": {
+				Enum: []string{"standard", "hd"},
+				Description: jsplugin.LocalizedText{
+					"en": "Output image quality",
+					"zh": "输出图片画质",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"standard": {"en": "Standard", "zh": "标准"},
+					"hd":       {"en": "HD", "zh": "高清"},
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Standard 1 image", Facts: map[string]any{"image_count": 1, "quality": "standard"}},
+		},
+	}, "gpt-image-2.5-async", "image2.5-pro-async")
+
+	// Per-unit native tasks.
+	register(perUnitSpec("Music generation unit price", "音乐生成单价"), "suno")
+	register(perUnitSpec("Sound effect unit price", "音效生成单价"), "suno-sounds")
+	register(perUnitSpec("Image generation unit price", "图片生成单价"), "midjourney")
+	register(perUnitSpec("Video generation unit price", "视频生成单价"), "grok-imagine-video-1-5")
+	register(perUnitSpec("Voice clone unit price", "音色克隆单价"), "volc-voice-clone")
+
+	// Stage-settled credit tasks.
+	register(stageSettledCreditSpec(),
+		"zimage-makeup",
+		"zimage-makeup-async",
+		"ltx2.3-kj",
+		"ltx2.3-kj-async",
+	)
+
+	return specs
+}()
+
+// LookupNativeTaskUsage returns a cloned usage schema and example list for a
+// model handled by a native Go task adaptor, when registered.
+func LookupNativeTaskUsage(model string) (map[string]jsplugin.UsageFieldSchema, []jsplugin.UsageExample, bool) {
+	spec, ok := nativeTaskUsageSpecs[strings.ToLower(strings.TrimSpace(model))]
+	if !ok {
+		return nil, nil, false
+	}
+	return jsplugin.CloneUsageSchema(spec.Schema), jsplugin.CloneUsageExamples(spec.Examples), true
+}
+
+// HasNativeTaskUsage reports whether model has a native Go task usage schema.
+func HasNativeTaskUsage(model string) bool {
+	_, ok := nativeTaskUsageSpecs[strings.ToLower(strings.TrimSpace(model))]
+	return ok
+}
