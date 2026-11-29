@@ -22,7 +22,23 @@ import type {
   PricingModel,
 } from '../types'
 import { compileBillingExpression } from './billing-expression/parser'
-import { visitExpression } from './billing-expression/types'
+import {
+  TOKEN_VARIABLES,
+  visitExpression,
+  type TokenVariable,
+} from './billing-expression/types'
+
+export type TaskExpressionIssue =
+  | { kind: 'empty' }
+  | { kind: 'syntax'; detail: string }
+  | { kind: 'token_variables'; variables: TokenVariable[] }
+  | { kind: 'fixed_unsupported' }
+  | { kind: 'undeclared_usage'; keys: string[] }
+
+export type TaskExpressionValidationResult =
+  | { status: 'valid' }
+  | { status: 'pending' }
+  | { status: 'invalid'; issue: TaskExpressionIssue }
 
 export function splitPluginBillingExprKey(
   key: string
@@ -35,16 +51,38 @@ export function splitPluginBillingExprKey(
   return [plugin, model]
 }
 
-// Undefined means the browser parser cannot check this expression; the server
+// Pending means the browser parser cannot check this expression; the server
 // remains authoritative for expression validation and pricing compatibility.
-export function taskExpressionCompatible(
+export function validateTaskExpression(
   expression: string,
   schema: BillingUsageSchema
-): boolean | undefined {
-  if (!expression.trim()) return false
+): TaskExpressionValidationResult {
+  if (!expression.trim()) {
+    return { status: 'invalid', issue: { kind: 'empty' } }
+  }
   const compiled = compileBillingExpression(expression)
-  if (compiled.status !== 'ready') return undefined
-  let compatible = !compiled.functions.has('fixed')
+  if (compiled.status === 'unsupported') {
+    return { status: 'pending' }
+  }
+  if (compiled.status !== 'ready') {
+    return {
+      status: 'invalid',
+      issue: { kind: 'syntax', detail: compiled.diagnostic.detail },
+    }
+  }
+  const tokenVariables = TOKEN_VARIABLES.filter((variable) =>
+    compiled.variables.has(variable)
+  )
+  if (tokenVariables.length > 0) {
+    return {
+      status: 'invalid',
+      issue: { kind: 'token_variables', variables: tokenVariables },
+    }
+  }
+  if (compiled.functions.has('fixed')) {
+    return { status: 'invalid', issue: { kind: 'fixed_unsupported' } }
+  }
+  const undeclaredKeys = new Set<string>()
   visitExpression(compiled.ast, (node) => {
     if (node.kind !== 'call' || node.name !== 'u') return
     const key = node.args[0]
@@ -53,10 +91,27 @@ export function taskExpressionCompatible(
       typeof key.value === 'string' &&
       !Object.hasOwn(schema, key.value)
     ) {
-      compatible = false
+      undeclaredKeys.add(key.value)
     }
   })
-  return compatible
+  if (undeclaredKeys.size > 0) {
+    return {
+      status: 'invalid',
+      issue: { kind: 'undeclared_usage', keys: [...undeclaredKeys].sort() },
+    }
+  }
+  return { status: 'valid' }
+}
+
+// Undefined means the browser parser cannot check this expression; the server
+// remains authoritative for expression validation and pricing compatibility.
+export function taskExpressionCompatible(
+  expression: string,
+  schema: BillingUsageSchema
+): boolean | undefined {
+  const result = validateTaskExpression(expression, schema)
+  if (result.status === 'pending') return undefined
+  return result.status === 'valid'
 }
 
 export function withPluginPricing(

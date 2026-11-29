@@ -132,68 +132,31 @@ func normalizeSyncValue(field string, value any) any {
 }
 
 func getLocalPricingSyncData() map[string]any {
-	data := billing_setting.GetPricingSyncData(map[string]any(ratio_setting.GetExposedData()))
-	data["image_ratio"] = ratio_setting.GetImageRatioCopy()
-	data["audio_ratio"] = ratio_setting.GetAudioRatioCopy()
-	data["audio_completion_ratio"] = ratio_setting.GetAudioCompletionRatioCopy()
-	return data
+	return billing_setting.GetPricingSyncData(map[string]any{})
 }
 
-// effectivePricingSyncData follows the billing engine's mode precedence. An
-// inactive expression and numeric settings covered by an active expression
-// are not separate prices and must not appear as synchronization differences.
+// effectivePricingSyncData restricts sync comparisons to models with active
+// tiered billing expressions, ignoring deprecated ratio and fixed-price entries.
 func effectivePricingSyncData(data map[string]any) map[string]any {
 	result := make(map[string]any, len(pricingSyncFields))
-	names := make(map[string]struct{})
 	for _, field := range pricingSyncFields {
-		entries := make(map[string]any)
-		for name, raw := range valueMap(data[field]) {
-			value := normalizeSyncValue(field, raw)
-			if numericPricingSyncFields[field] {
-				number, ok := value.(float64)
-				if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {
-					continue
-				}
-			}
-			entries[name] = value
-			names[name] = struct{}{}
-		}
-		result[field] = entries
+		result[field] = make(map[string]any)
 	}
-	modes := valueMap(result[billing_setting.BillingModeField])
-	expressions := valueMap(result[billing_setting.BillingExprField])
-	for name := range names {
+	modes := valueMap(data[billing_setting.BillingModeField])
+	expressions := valueMap(data[billing_setting.BillingExprField])
+	resultModes := result[billing_setting.BillingModeField].(map[string]any)
+	resultExprs := result[billing_setting.BillingExprField].(map[string]any)
+	for name, rawMode := range modes {
+		if rawMode != billing_setting.BillingModeTieredExpr {
+			continue
+		}
 		expression, _ := expressions[name].(string)
-		if modes[name] == billing_setting.BillingModeTieredExpr {
-			if strings.TrimSpace(expression) == "" {
-				for _, field := range pricingSyncFields {
-					delete(valueMap(result[field]), name)
-				}
-				continue
-			}
-			expressions[name] = strings.TrimSpace(expression)
-			for field := range numericPricingSyncFields {
-				delete(valueMap(result[field]), name)
-			}
+		trimmed := strings.TrimSpace(expression)
+		if trimmed == "" {
 			continue
 		}
-		delete(expressions, name)
-		modes[name] = billing_setting.BillingModeRatio
-		_, fixed := valueMap(result["model_price"])[name]
-		_, token := valueMap(result["model_ratio"])[name]
-		if !fixed && !token {
-			for _, field := range pricingSyncFields {
-				delete(valueMap(result[field]), name)
-			}
-			continue
-		}
-		if fixed {
-			for field := range numericPricingSyncFields {
-				if field != "model_price" {
-					delete(valueMap(result[field]), name)
-				}
-			}
-		}
+		resultModes[name] = billing_setting.BillingModeTieredExpr
+		resultExprs[name] = trimmed
 	}
 	return result
 }

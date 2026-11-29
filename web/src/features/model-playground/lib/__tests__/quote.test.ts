@@ -249,4 +249,108 @@ describe('estimateQuote', () => {
     expect(quote?.usd).toBeCloseTo(0.345, 4)
     expect(quote?.credits).toBeCloseTo(3.45, 4)
   })
+
+  test('maps duration, n, reference media, and native defaults for tiered_expr task models', () => {
+    const magi2 = model({
+      model_name: 'magi-2',
+      tags: 'Video Generation,async,task',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", u("seconds") * 0.08)',
+      billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+    })
+    const magiQuote = estimateQuote(
+      magi2,
+      { duration: '10' },
+      buildParamSchema(magi2),
+      0.5
+    )
+    expect(magiQuote?.usd).toBeCloseTo(0.4, 6)
+    expect(magiQuote?.credits).toBeCloseTo(4, 6)
+
+    const seedance20 = model({
+      model_name: 'seedance-2-0',
+      tags: 'Video Generation,async,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("resolution") == "720p" && u("input_media") == "with_input" ? tier("720p_ref", u("seconds") * 0.2) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.15) : tier("480p", u("seconds") * 0.1)',
+      billing_usage_schema: {
+        seconds: { type: 'number', unit: 'second' },
+        resolution: { enum: ['480p', '720p', '1080p'] },
+        input_media: { enum: ['none', 'with_input'] },
+      },
+    })
+    const seedanceSchema = buildParamSchema(seedance20)
+    expect(estimateQuote(seedance20, {}, seedanceSchema)?.usd).toBeCloseTo(
+      0.5,
+      6
+    )
+    expect(
+      estimateQuote(
+        seedance20,
+        {
+          duration: '6',
+          resolution: '720p',
+          reference_images: ['https://a.png'],
+        },
+        seedanceSchema
+      )?.usd
+    ).toBeCloseTo(1.2, 6)
+
+    const nb21 = model({
+      model_name: 'nano-banana-2-1',
+      tags: 'Image Generation,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("resolution") == "4K" ? tier("4K", u("image_count") * 0.12) : tier("2K", u("image_count") * 0.06)',
+      billing_usage_schema: {
+        image_count: { type: 'number', unit: 'count' },
+        resolution: { enum: ['1K', '2K', '4K'] },
+      },
+    })
+    const nb21Quote = estimateQuote(nb21, { n: '2' }, buildParamSchema(nb21), 1)
+    expect(nb21Quote?.usd).toBeCloseTo(0.12, 6)
+    expect(nb21Quote?.credits).toBeCloseTo(1.2, 6)
+
+    const seedream = model({
+      model_name: 'seedream-5-5',
+      tags: 'Image Generation,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("size") == "1.5K" ? tier("1.5K", u("image_count") * 0.03) : tier("2K", u("image_count") * 0.05)',
+      billing_usage_schema: {
+        image_count: { type: 'number', unit: 'count' },
+        size: { enum: ['1K', '1.5K', '2K'] },
+      },
+    })
+    expect(
+      estimateQuote(seedream, {}, buildParamSchema(seedream))?.usd
+    ).toBeCloseTo(0.05, 6)
+    expect(
+      estimateQuote(
+        seedream,
+        { resolution: '1.5K', n: '3' },
+        buildParamSchema(seedream)
+      )?.usd
+    ).toBeCloseTo(0.09, 6)
+  })
+
+  test('returns null for auto/non-positive duration on tiered_expr video models', () => {
+    const seedance25 = model({
+      model_name: 'seedance-2-5',
+      tags: 'Video Generation,async,task',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", u("seconds") * 0.8)',
+      billing_usage_schema: {
+        seconds: { type: 'number', unit: 'second' },
+        resolution: { enum: ['480p', '720p', '1080p'] },
+        input_media: { enum: ['none', 'with_input'] },
+      },
+    })
+    const schema = buildParamSchema(seedance25)
+    expect(estimateQuote(seedance25, { duration: '-1' }, schema)).toBeNull()
+    expect(estimateQuote(seedance25, { duration: '0' }, schema)).toBeNull()
+    expect(
+      estimateQuote(seedance25, { duration: '5' }, schema)?.usd
+    ).toBeCloseTo(4, 6)
+  })
 })

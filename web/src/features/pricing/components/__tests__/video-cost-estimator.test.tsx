@@ -325,6 +325,39 @@ describe('getVideoEstimatorOptions', () => {
       id: 'grok-imagine-video-1-5',
       kind: 'unavailable',
     })
+    expect(
+      getVideoEstimatorOptions(
+        {
+          ...livePricing,
+          data: [
+            {
+              id: 9,
+              model_name: 'grok-imagine-video-1-5',
+              quota_type: QUOTA_TYPE_VALUES.TOKEN,
+              model_ratio: 1,
+              completion_ratio: 1,
+              billing_mode: 'tiered_expr',
+              billing_expr: 'tier("base", u("units") * 0.25)',
+              billing_usage_schema: {
+                units: { type: 'number', unit: 'count' },
+              },
+              enable_groups: ['default'],
+              contract: {
+                model_id: 'grok-imagine-video-1-5',
+                family: 'video',
+              },
+            },
+          ],
+        },
+        'default',
+        'web'
+      ).find((o) => o.id === 'grok-imagine-video-1-5')
+    ).toEqual({
+      id: 'grok-imagine-video-1-5',
+      kind: 'per_video',
+      creditsPerVideo: 2.5,
+      isRange: false,
+    })
   })
 })
 
@@ -473,6 +506,26 @@ describe('getVideoEstimateRates (recommended rates table)', () => {
       (item) => item.id === 'wan-3.0'
     )
     expect(rate?.creditsPerSecond).toBeCloseTo(1, 6)
+
+    const tieredRate = getVideoEstimateRates(
+      {
+        ...livePricing,
+        data: [
+          {
+            ...wanModel,
+            quota_type: QUOTA_TYPE_VALUES.TOKEN,
+            model_price: 0,
+            billing_mode: 'tiered_expr',
+            billing_expr: 'tier("base", u("seconds") * 0.2)',
+            billing_usage_schema: {
+              seconds: { type: 'number', unit: 'second' },
+            },
+          },
+        ],
+      },
+      'example'
+    ).find((item) => item.id === 'wan-3.0')
+    expect(tieredRate?.creditsPerSecond).toBeCloseTo(1, 6)
   })
 
   test.each([

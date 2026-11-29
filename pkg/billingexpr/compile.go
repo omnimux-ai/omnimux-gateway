@@ -320,6 +320,20 @@ func UsedVarsByHash(exprStr, hash string) map[string]bool {
 	return nil
 }
 
+// UsesTokenVars reports whether an expression references any token-count
+// variable (p, c, len, cr, cc, cc1h, img, img_cr, img_o, ai, ao).
+// Task billing paths pass an empty TokenParams{} and must reject such
+// expressions rather than evaluating them to zero.
+func UsesTokenVars(exprStr string) bool {
+	used := UsedVars(exprStr)
+	for _, name := range []string{"p", "c", "len", "cr", "cc", "cc1h", "img", "img_cr", "img_o", "ai", "ao"} {
+		if used[name] {
+			return true
+		}
+	}
+	return false
+}
+
 // UsedUsageKeys returns literal keys referenced by u("...") calls. Calls with
 // dynamic arguments are intentionally omitted because they cannot be
 // validated statically.

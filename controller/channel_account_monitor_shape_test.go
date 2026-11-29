@@ -10,7 +10,6 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,9 +93,11 @@ func TestAccountMonitorShapeDiagnosticRejectsInputBeforeOutbound(t *testing.T) {
 
 func TestAccountMonitorShapeDiagnosticCannotEnableLegacyGET(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
-	prices := ratio_setting.ModelPrice2JSONString()
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"tiktok-user":0.001}`))
-	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices)) })
+	withTieredBillingConfig(t, map[string]string{
+		"tiktok-user": "tiered_expr",
+	}, map[string]string{
+		"tiktok-user": `tier("base", fixed(0.001))`,
+	})
 	user := model.User{Username: "legacy-probe-admin", Group: "default", Role: common.RoleRootUser, Status: common.UserStatusEnabled, Quota: 100000}
 	require.NoError(t, db.Create(&user).Error)
 	calls := 0

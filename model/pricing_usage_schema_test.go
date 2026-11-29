@@ -295,8 +295,9 @@ func TestPricingSharedPluginVariantsUseEachSchemaAndExpression(t *testing.T) {
 	InvalidatePricingCache()
 	perCall := pricingByModel(GetPricing())["pricing-usage-model"]
 	assert.Empty(t, perCall.BillingPluginVariants)
-	assert.Equal(t, 1, perCall.QuotaType)
-	assert.Equal(t, 0.25, perCall.ModelPrice)
+	assert.Equal(t, 0, perCall.QuotaType)
+	assert.Zero(t, perCall.ModelPrice)
+	assert.Zero(t, perCall.ModelRatio)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		billing_setting.PluginBillingExprOption: `{"pricing-beta::pricing-usage-model":"tier(\"beta\", u(\"credits\") * 2)"}`,
 	}))
@@ -309,4 +310,49 @@ func TestPricingSharedPluginVariantsUseEachSchemaAndExpression(t *testing.T) {
 	encoded, err := common.Marshal(single)
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), "billing_plugin_variants")
+}
+
+func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.AutoMigrate(&Option{}))
+	insertPricingEndpointChannel(t, 940, constant.ChannelTypeSora, dto.ChannelOtherSettings{})
+	for _, m := range []string{"magi-2", "nano-banana-2-1", "gpt-image-2.5"} {
+		insertPricingEndpointAbility(t, 940, m)
+	}
+	InitChannelCache()
+
+	snapshot, err := GetModelPricingSnapshot([]string{"magi-2", "nano-banana-2-1"})
+	require.NoError(t, err)
+	entries := make(map[string]ModelPricingEntry, len(snapshot.Entries))
+	for _, entry := range snapshot.Entries {
+		entries[entry.ModelName] = entry
+	}
+	require.Contains(t, entries, "magi-2")
+	require.Contains(t, entries, "nano-banana-2-1")
+	assert.Contains(t, entries["magi-2"].UsageSchema, "seconds")
+	assert.Contains(t, entries["nano-banana-2-1"].UsageSchema, "image_count")
+	assert.Contains(t, entries["nano-banana-2-1"].UsageSchema, "resolution")
+
+	InvalidatePricingCache()
+	pricing := pricingByModel(GetPricing())
+	require.Contains(t, pricing, "magi-2")
+	require.Contains(t, pricing, "nano-banana-2-1")
+	assert.Equal(t, "second", pricing["magi-2"].BillingUsageSchema["seconds"].Unit)
+	assert.NotEmpty(t, pricing["magi-2"].BillingUsageExamples)
+	assert.Equal(t, "count", pricing["nano-banana-2-1"].BillingUsageSchema["image_count"].Unit)
+	assert.Equal(t, []string{"1K", "2K", "4K"}, pricing["nano-banana-2-1"].BillingUsageSchema["resolution"].Enum)
+	assert.NotEmpty(t, pricing["nano-banana-2-1"].BillingUsageExamples)
+
+	require.NoError(t, ValidateModelPricing("magi-2", PricingValues{
+		"billing_setting.billing_expr": `u("seconds") * 0.11`,
+	}))
+	require.NoError(t, ValidateModelPricing("nano-banana-2-1", PricingValues{
+		"billing_setting.billing_expr": `(u("resolution") == "4K" ? 0.12 : 0.08) * u("image_count")`,
+	}))
+	require.ErrorContains(t, ValidateModelPricing("magi-2", PricingValues{
+		"billing_setting.billing_expr": `u("bogus") * 1`,
+	}), "not declared")
+	require.NoError(t, ValidateModelPricing("gpt-image-2.5", PricingValues{
+		"billing_setting.billing_expr": `tier("image", fixed(0.013072)) * image_count`,
+	}))
 }

@@ -86,12 +86,12 @@ func TestGPT6AstraBuiltinBilling(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name, mode, expr, ratios, prices, wantMode string
+		name, mode, expr, ratios, prices, wantMode, wantExpr string
 	}{
-		{"custom expression overrides legacy price", "tiered_expr", "p * 7", `{"gpt-6-astra":8}`, `{}`, "tiered_expr"},
-		{"explicit ratio mode", "ratio", "", `{}`, `{}`, "ratio"},
-		{"existing free token price", "", "", `{"gpt-6-astra":0}`, `{}`, "ratio"},
-		{"existing per-call price", "", "", `{}`, `{"gpt-6-astra":0.1}`, "ratio"},
+		{"custom expression overrides legacy price", "tiered_expr", "p * 7", `{"gpt-6-astra":8}`, `{}`, "tiered_expr", "p * 7"},
+		{"explicit ratio mode stays disabled at runtime", "ratio", "", `{}`, `{}`, "ratio", ""},
+		{"legacy token ratio does not shadow built-in expression", "", "", `{"gpt-6-astra":0}`, `{}`, "tiered_expr", expression},
+		{"legacy per-call price does not shadow built-in expression", "", "", `{}`, `{"gpt-6-astra":0.1}`, "tiered_expr", expression},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			*settings = billing_setting.BillingSetting{BillingMode: map[string]string{}, BillingExpr: map[string]string{}}
@@ -105,8 +105,8 @@ func TestGPT6AstraBuiltinBilling(t *testing.T) {
 			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(tc.prices))
 			assert.Equal(t, tc.wantMode, billing_setting.GetBillingMode("gpt-6-astra"))
 			actual, ok := billing_setting.GetBillingExpr("gpt-6-astra")
-			assert.Equal(t, tc.expr, actual)
-			assert.Equal(t, tc.expr != "", ok)
+			assert.Equal(t, tc.wantExpr, actual)
+			assert.Equal(t, tc.wantExpr != "", ok)
 		})
 	}
 }
@@ -137,10 +137,10 @@ func TestImageModelBuiltinPricesAndOverrides(t *testing.T) {
 			encoded, err := common.Marshal(map[string]float64{name: 0})
 			require.NoError(t, err)
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(encoded)))
-			assert.Equal(t, "ratio", billing_setting.GetBillingMode(name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(name))
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
 			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(encoded)))
-			assert.Equal(t, "ratio", billing_setting.GetBillingMode(name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(name))
 			settings.BillingMode[name] = "tiered_expr"
 			settings.BillingExpr[name] = `tier("custom", p * 7)`
 			actual, ok := billing_setting.GetBillingExpr(name)
@@ -185,15 +185,15 @@ func TestVolcengineTTS3BuiltinBillingAndOverrides(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 105000, result.ActualQuotaAfterGroup)
 
-			// Admin ratio / price overrides take precedence over built-in defaults.
+			// Legacy ratio/price entries never shadow built-in defaults in Phase 2.
 			encoded, err := common.Marshal(map[string]float64{name: 10.5})
 			require.NoError(t, err)
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(encoded)))
-			assert.Equal(t, billing_setting.BillingModeRatio, billing_setting.GetBillingMode(name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(name))
 
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
 			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(encoded)))
-			assert.Equal(t, billing_setting.BillingModeRatio, billing_setting.GetBillingMode(name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(name))
 
 			// Custom admin expression overrides built-in expression.
 			settings.BillingMode[name] = billing_setting.BillingModeTieredExpr
@@ -256,11 +256,11 @@ func TestGemini4BuiltinBillingAndOverrides(t *testing.T) {
 			encoded, err := common.Marshal(map[string]float64{tc.name: 1})
 			require.NoError(t, err)
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(encoded)))
-			assert.Equal(t, billing_setting.BillingModeRatio, billing_setting.GetBillingMode(tc.name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(tc.name))
 
 			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
 			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(string(encoded)))
-			assert.Equal(t, billing_setting.BillingModeRatio, billing_setting.GetBillingMode(tc.name))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(tc.name))
 
 			settings.BillingMode[tc.name] = billing_setting.BillingModeTieredExpr
 			settings.BillingExpr[tc.name] = `tier("custom", p * 9)`

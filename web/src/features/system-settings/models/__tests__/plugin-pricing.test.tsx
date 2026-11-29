@@ -326,7 +326,7 @@ function renderEditor(
   return { ref, dirty }
 }
 
-it('shows and removes a single provider override while retaining the per-call default', async () => {
+it('shows and removes a single provider override while migrating the legacy default', async () => {
   const expression = 'tier("base", u("seconds") * 0.4)'
   const { ref } = renderEditor(
     {
@@ -347,17 +347,19 @@ it('shows and removes a single provider override while retaining the per-call de
     ]
   )
   expect(
-    screen.getByRole('tab', { name: 'Per-request (deprecated)' })
-  ).toHaveAttribute('aria-selected', 'true')
+    screen.queryByRole('tab', { name: 'Per-request (deprecated)' })
+  ).not.toBeInTheDocument()
+  expect(screen.getByText('Pending migration')).toBeVisible()
+  expect(screen.getByText('$0.25 / request')).toBeVisible()
   const user = userEvent.setup()
   await user.click(screen.getByRole('tab', { name: 'Alpha' }))
   await user.click(
     screen.getByRole('switch', { name: 'Set separately for this provider' })
   )
-  expect(screen.getByText('Use model-level pricing')).toBeVisible()
+  expect(screen.getByText('Use model-level expression')).toBeVisible()
   expect(await ref.current?.commitDraft()).toMatchObject({
-    billingMode: 'per-request',
-    price: '0.25',
+    billingMode: 'tiered_expr',
+    price: '',
     pluginBillingExpr: {},
   })
 })
@@ -404,10 +406,36 @@ it('opens task expression pricing when only provider metadata supplies a schema'
     }))
   )
   await waitFor(() =>
-    expect(screen.getByRole('tab', { name: 'Expression' })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Price table' })).toHaveAttribute(
       'aria-selected',
       'true'
     )
   )
   expect(screen.getByRole('textbox', { name: 'seconds' })).toBeVisible()
+})
+
+it('marks a task plugin variant incompatible when the model expression uses token variables', async () => {
+  render(
+    <TaskPluginPricingEditor
+      variants={[
+        {
+          plugin_key: 'alpha',
+          plugin_name: 'Alpha',
+          usage_schema: { seconds: { type: 'number', unit: 'second' } },
+          configured: '',
+          effective: 'tier("base", p * 2 + c * 4)',
+          compatible: false,
+        },
+      ]}
+      expressions={{}}
+      onChange={vi.fn()}
+      modelExpression='tier("base", p * 2 + c * 4)'
+      currency={USD_PRICING_CURRENCY}
+    >
+      <span>Default editor</span>
+    </TaskPluginPricingEditor>
+  )
+  expect(
+    screen.getByText('The model-level expression cannot be evaluated by: Alpha')
+  ).toBeVisible()
 })

@@ -132,5 +132,5 @@ func TestSunburstPricingProjectionDoesNotHideOtherModels(t *testing.T) {
 	assert.NotContains(t, pricing, sunburstPricingTestModel)
 	require.Contains(t, pricing, "unrelated-pricing-model")
 	assert.Equal(t, 0, pricing["unrelated-pricing-model"].QuotaType)
-	assert.Equal(t, 37.5, pricing["unrelated-pricing-model"].ModelRatio)
+	assert.Zero(t, pricing["unrelated-pricing-model"].ModelRatio)
 }

@@ -114,9 +114,12 @@ describe('model pricing entry', () => {
     expect(
       await screen.findByRole('button', { name: 'Save model prices' })
     ).toBeVisible()
-    const price = await screen.findByPlaceholderText('0.01')
-    await user.clear(price)
-    await user.type(price, '0')
+    expect(screen.getByText('Pending migration')).toBeVisible()
+    const inputPrice = await screen.findByRole('textbox', {
+      name: 'Input price',
+    })
+    await user.clear(inputPrice)
+    await user.type(inputPrice, '3')
     await user.click(screen.getByRole('button', { name: 'Save model prices' }))
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith('/api/option/model_pricing', {
@@ -124,14 +127,17 @@ describe('model pricing entry', () => {
           {
             model_name: 'channel-only',
             expected_version: 'v1',
-            pricing: { ModelPrice: 0, 'billing_setting.billing_mode': 'ratio' },
+            pricing: {
+              'billing_setting.billing_mode': 'tiered_expr',
+              'billing_setting.billing_expr': 'tier("base", p * 3 + c * 0)',
+            },
             reset: false,
           },
         ],
       })
     )
     expect(put).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+    await user.click(screen.getByRole('tab', { name: 'Channel groups' }))
     expect(
       screen.getByText(
         'Channel availability and group access are derived from enabled channels. Importing metadata does not create a callable channel.'
@@ -160,8 +166,16 @@ describe('model pricing entry', () => {
                 {
                   model_name: model.model_name,
                   version: 'v1',
-                  configured: { ModelRatio: 3.25, CompletionRatio: 27 / 6.5 },
-                  effective: { ModelRatio: 3.25, CompletionRatio: 27 / 6.5 },
+                  configured: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr':
+                      'tier("base", p * 6.5 + c * 27)',
+                  },
+                  effective: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr':
+                      'tier("base", p * 6.5 + c * 27)',
+                  },
                 },
               ],
               options: pricingOptions({}),
@@ -196,7 +210,7 @@ describe('model pricing entry', () => {
       screen.queryByRole('textbox', { name: 'Model name' })
     ).not.toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: 'Preview' })).toBeVisible()
-    for (const tab of ['Model metadata', 'Channels and groups', 'Pricing']) {
+    for (const tab of ['Model metadata', 'Channel groups', 'Pricing']) {
       expect(screen.getByRole('tab', { name: tab })).toHaveClass(
         'min-w-0',
         'whitespace-normal'
@@ -247,8 +261,16 @@ describe('model pricing entry', () => {
                 {
                   model_name: 'example-concrete',
                   version: 'v1',
-                  configured: { ModelPrice: 1.5 },
-                  effective: { ModelPrice: 1.5 },
+                  configured: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr':
+                      'tier("base", p * 1.5 + c * 3)',
+                  },
+                  effective: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr':
+                      'tier("base", p * 1.5 + c * 3)',
+                  },
                 },
               ],
               options: pricingOptions({}),
@@ -271,7 +293,7 @@ describe('model pricing entry', () => {
     await user.click(
       await screen.findByRole('option', { name: 'example-concrete' })
     )
-    const price = await screen.findByPlaceholderText('0.01')
+    const price = await screen.findByRole('textbox', { name: 'Input price' })
     await waitFor(() => expect(price).toHaveValue('1.5'))
     await user.clear(price)
     await user.type(price, '2')
@@ -443,7 +465,7 @@ describe('metadata editing', () => {
   it('keeps metadata drafts while saving pricing independently and preserves the price draft across tabs', async () => {
     useAuthStore.getState().auth.setUser({ id: 1, username: 'root', role: 100 })
     let version = 'v1'
-    let storedPrice = 1.5
+    let storedExpr = 'tier("base", p * 1.5 + c * 3)'
     const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/models/7') {
         return { data: { success: true, data: model } }
@@ -467,11 +489,22 @@ describe('metadata editing', () => {
                 {
                   model_name: model.model_name,
                   version,
-                  configured: { ModelPrice: storedPrice },
-                  effective: { ModelPrice: storedPrice },
+                  configured: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr': storedExpr,
+                  },
+                  effective: {
+                    'billing_setting.billing_mode': 'tiered_expr',
+                    'billing_setting.billing_expr': storedExpr,
+                  },
                 },
               ],
-              options: pricingOptions({ ModelPrice: '{"example-model":1.5}' }),
+              options: pricingOptions({
+                BillingMode: JSON.stringify({
+                  [model.model_name]: 'tiered_expr',
+                }),
+                BillingExpr: JSON.stringify({ [model.model_name]: storedExpr }),
+              }),
               empty_version: 'empty',
             },
           },
@@ -510,7 +543,7 @@ describe('metadata editing', () => {
     await user.clear(description)
     await user.type(description, 'Unsaved metadata draft')
     await user.click(screen.getByRole('tab', { name: 'Pricing' }))
-    const price = await screen.findByPlaceholderText('0.01')
+    const price = await screen.findByRole('textbox', { name: 'Input price' })
     await waitFor(() => expect(price).toHaveValue('1.5'))
     await user.clear(price)
     await user.type(price, '0')
@@ -519,7 +552,9 @@ describe('metadata editing', () => {
       'Unsaved metadata draft'
     )
     await user.click(screen.getByRole('tab', { name: 'Pricing' }))
-    expect(screen.getByPlaceholderText('0.01')).toHaveValue('0')
+    expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue(
+      '0'
+    )
     await user.click(screen.getByRole('button', { name: 'Save model prices' }))
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith('/api/option/model_pricing', {
@@ -527,22 +562,27 @@ describe('metadata editing', () => {
           {
             model_name: 'example-model',
             expected_version: 'v1',
-            pricing: { ModelPrice: 0, 'billing_setting.billing_mode': 'ratio' },
+            pricing: {
+              'billing_setting.billing_mode': 'tiered_expr',
+              'billing_setting.billing_expr': 'tier("base", p * 0 + c * 3)',
+            },
             reset: false,
           },
         ],
       })
     )
     version = 'v2'
-    storedPrice = 2
+    storedExpr = 'tier("base", p * 2 + c * 3)'
     await user.click(
       await screen.findByRole('button', { name: 'Reload pricing' })
     )
     await waitFor(() =>
-      expect(screen.getByPlaceholderText('0.01')).toHaveValue('2')
+      expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue(
+        '2'
+      )
     )
-    await user.clear(screen.getByPlaceholderText('0.01'))
-    await user.type(screen.getByPlaceholderText('0.01'), '0')
+    await user.clear(screen.getByRole('textbox', { name: 'Input price' }))
+    await user.type(screen.getByRole('textbox', { name: 'Input price' }), '0')
     await user.click(screen.getByRole('button', { name: 'Save model prices' }))
     await waitFor(() =>
       expect(patch).toHaveBeenLastCalledWith('/api/option/model_pricing', {
@@ -550,7 +590,10 @@ describe('metadata editing', () => {
           {
             model_name: 'example-model',
             expected_version: 'v2',
-            pricing: { ModelPrice: 0, 'billing_setting.billing_mode': 'ratio' },
+            pricing: {
+              'billing_setting.billing_mode': 'tiered_expr',
+              'billing_setting.billing_expr': 'tier("base", p * 0 + c * 3)',
+            },
             reset: false,
           },
         ],

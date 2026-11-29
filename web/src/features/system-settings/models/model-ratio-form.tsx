@@ -75,15 +75,7 @@ type ModelRatioFormProps = {
   variant?: 'default' | 'unset'
 }
 
-type ModelJsonFieldName =
-  | 'ModelPrice'
-  | 'ModelRatio'
-  | 'CacheRatio'
-  | 'CreateCacheRatio'
-  | 'CompletionRatio'
-  | 'ImageRatio'
-  | 'AudioRatio'
-  | 'AudioCompletionRatio'
+type ModelJsonFieldName = 'BillingMode' | 'BillingExpr' | 'PluginBillingExpr'
 
 const modelJsonFields: Array<{
   name: ModelJsonFieldName
@@ -91,48 +83,21 @@ const modelJsonFields: Array<{
   descriptionKey: string
 }> = [
   {
-    name: 'ModelPrice',
-    labelKey: 'Model fixed pricing',
+    name: 'BillingMode',
+    labelKey: 'Billing mode JSON',
     descriptionKey:
-      'JSON map of model → USD cost per request. Takes precedence over ratio based billing.',
+      'JSON map of model to billing mode. Set each configured model to tiered_expr.',
   },
   {
-    name: 'ModelRatio',
-    labelKey: 'Model ratio',
-    descriptionKey: 'JSON map of model → multiplier applied to quota billing.',
+    name: 'BillingExpr',
+    labelKey: 'Billing expression JSON',
+    descriptionKey: 'JSON map of model to tiered pricing expression in USD.',
   },
   {
-    name: 'CacheRatio',
-    labelKey: 'Prompt cache ratio',
-    descriptionKey: 'Optional ratio used when upstream cache hits occur.',
-  },
-  {
-    name: 'CreateCacheRatio',
-    labelKey: 'Create cache ratio',
+    name: 'PluginBillingExpr',
+    labelKey: 'Provider billing expression JSON',
     descriptionKey:
-      'Ratio applied when creating cache entries for supported models.',
-  },
-  {
-    name: 'CompletionRatio',
-    labelKey: 'Completion ratio',
-    descriptionKey:
-      'Applies to custom completion endpoints. JSON map of model → ratio.',
-  },
-  {
-    name: 'ImageRatio',
-    labelKey: 'Image ratio',
-    descriptionKey: 'Configure per-model ratio for image inputs or outputs.',
-  },
-  {
-    name: 'AudioRatio',
-    labelKey: 'Audio ratio',
-    descriptionKey:
-      'Ratio applied to audio inputs where supported by the upstream model.',
-  },
-  {
-    name: 'AudioCompletionRatio',
-    labelKey: 'Audio completion ratio',
-    descriptionKey: 'Ratio applied to audio completions for streaming models.',
+      'JSON map of provider::model overrides to task usage expressions.',
   },
 ]
 

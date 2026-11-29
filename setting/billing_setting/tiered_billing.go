@@ -13,7 +13,6 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/config"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/lo"
 )
 
@@ -51,17 +50,12 @@ func init() {
 
 func GetBillingMode(model string) string {
 	if mode, ok := billingSetting.BillingMode[model]; ok {
-		return mode
+		if mode == BillingModeTieredExpr {
+			return BillingModeTieredExpr
+		}
+		return BillingModeRatio
 	}
 	if _, ok := builtinBillingExpr[model]; ok {
-		// Existing administrator-configured legacy prices take precedence over
-		// a newly introduced built-in expression unless a mode was explicit.
-		if ratio_setting.HasConfiguredModelRatio(model) {
-			return BillingModeRatio
-		}
-		if _, configured := ratio_setting.GetModelPrice(model, false); configured {
-			return BillingModeRatio
-		}
 		return BillingModeTieredExpr
 	}
 	return BillingModeRatio
@@ -136,6 +130,9 @@ func TaskExprCompatible(expression string, schema map[string]jsplugin.UsageField
 	if _, err := billingexpr.CompileFromCache(expression); err != nil {
 		return false
 	}
+	if billingexpr.UsesTokenVars(expression) {
+		return false
+	}
 	for key := range billingexpr.UsedUsageKeys(expression) {
 		if _, exists := schema[key]; !exists {
 			return false
@@ -149,7 +146,12 @@ func GetBuiltinBillingExprCopy() map[string]string {
 }
 
 func GetBillingModeCopy() map[string]string {
-	modes := lo.Assign(billingSetting.BillingMode)
+	modes := make(map[string]string, len(billingSetting.BillingMode)+len(builtinBillingExpr))
+	for model, mode := range billingSetting.BillingMode {
+		if mode == BillingModeTieredExpr {
+			modes[model] = BillingModeTieredExpr
+		}
+	}
 	for model := range builtinBillingExpr {
 		if _, configured := modes[model]; !configured && GetBillingMode(model) == BillingModeTieredExpr {
 			modes[model] = BillingModeTieredExpr
@@ -237,6 +239,9 @@ func SmokeTestTaskExpr(exprStr string, schema map[string]jsplugin.UsageFieldSche
 	}
 	if billingexpr.UsesFixedPricing(exprStr) && !billingexpr.IsRequestScopedFixedPricing(exprStr) {
 		return fmt.Errorf("fixed pricing is not supported for task usage expressions")
+	}
+	if billingexpr.UsesTokenVars(exprStr) {
+		return fmt.Errorf("token pricing variables are not supported for task usage expressions")
 	}
 	for key := range billingexpr.UsedUsageKeys(exprStr) {
 		if _, declared := schema[key]; !declared {

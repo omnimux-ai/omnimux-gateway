@@ -5,12 +5,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIs720pResolution(t *testing.T) {
@@ -205,4 +208,78 @@ func TestBuildRequestBodySeedanceResolutionRouting(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "sd-2.5-720p-pro", reqBody["model"])
 	assert.Equal(t, "720p", reqBody["resolution"])
+}
+
+func TestExtractUsageFactsValidated_SeedanceAndRemix(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+
+	t.Run("explicit seconds resolution and input media", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Prompt:     "a cat",
+			Seconds:    "8",
+			Resolution: "720p",
+			Size:       "1280x720",
+			Image:      "https://example.com/ref.png",
+		})
+		facts, err := a.ExtractUsageFactsValidated(c, &relaycommon.RelayInfo{OriginModelName: "seedance-2-0"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{
+			"seconds":     float64(8),
+			"size":        "1280x720",
+			"resolution":  "720p",
+			"input_media": "with_input",
+		}, facts)
+	})
+
+	t.Run("omitted duration defaults to 4s 480p none", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{Prompt: "a cat"})
+		facts, err := a.ExtractUsageFactsValidated(c, &relaycommon.RelayInfo{OriginModelName: "seedance-2-0"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{
+			"seconds":     float64(4),
+			"size":        "720x1280",
+			"resolution":  "480p",
+			"input_media": "none",
+		}, facts)
+	})
+
+	for _, tc := range []struct {
+		name string
+		req  relaycommon.TaskSubmitReq
+	}{
+		{"negative duration", relaycommon.TaskSubmitReq{Duration: -1}},
+		{"oversized seconds", relaycommon.TaskSubmitReq{Seconds: strconv.Itoa(relaycommon.MaxTaskDurationSeconds + 1)}},
+	} {
+		t.Run("rejects/"+tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Set("task_request", tc.req)
+			_, err := a.ExtractUsageFactsValidated(c, &relaycommon.RelayInfo{OriginModelName: "seedance-2-0"})
+			require.Error(t, err)
+		})
+	}
+
+	t.Run("remix preserves origin_task_usage_facts", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("origin_task_usage_facts", map[string]any{
+			"seconds":     float64(8),
+			"size":        "1280x720",
+			"resolution":  "720p",
+			"input_media": "with_input",
+		})
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "seedance-2-0",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: constant.TaskActionRemix},
+		}
+		facts, err := a.ExtractUsageFactsValidated(c, info)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{
+			"seconds":     float64(8),
+			"size":        "1280x720",
+			"resolution":  "720p",
+			"input_media": "with_input",
+		}, facts)
+	})
 }

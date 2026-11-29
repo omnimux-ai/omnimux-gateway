@@ -72,6 +72,9 @@ import {
 } from './model-pricing-snapshots'
 import {
   buildModelRatioColumns,
+  getPricingModeFilterBucket,
+  LEGACY_MIGRATION_MODE_FILTER,
+  STANDARD_PRICING_MODE_FILTER,
   TASK_PRICING_MODE_FILTER,
 } from './model-ratio-table-columns'
 
@@ -312,25 +315,12 @@ const ModelRatioVisualEditorComponent = forwardRef<
 
   const modeCounts = useMemo(() => {
     const counts = {
-      'per-token': 0,
-      'per-request': 0,
-      tiered_expr: 0,
+      [STANDARD_PRICING_MODE_FILTER]: 0,
       [TASK_PRICING_MODE_FILTER]: 0,
+      [LEGACY_MIGRATION_MODE_FILTER]: 0,
     }
     for (const model of models) {
-      const mode =
-        model.billingMode === 'per-request' ||
-        model.billingMode === 'tiered_expr'
-          ? model.billingMode
-          : 'per-token'
-      counts[mode] += 1
-      if (
-        taskModelNames.has(model.name) &&
-        model.billingMode === 'tiered_expr' &&
-        Boolean(model.billingExpr)
-      ) {
-        counts[TASK_PRICING_MODE_FILTER] += 1
-      }
+      counts[getPricingModeFilterBucket(model, taskModelNames)] += 1
     }
     return counts
   }, [models, taskModelNames])
@@ -655,24 +645,19 @@ const ModelRatioVisualEditorComponent = forwardRef<
                 title: t('Mode'),
                 options: [
                   {
-                    label: 'Per-token (deprecated)',
-                    value: 'per-token',
-                    count: modeCounts['per-token'],
+                    label: 'Standard expression',
+                    value: STANDARD_PRICING_MODE_FILTER,
+                    count: modeCounts[STANDARD_PRICING_MODE_FILTER],
                   },
                   {
-                    label: 'Per-request (deprecated)',
-                    value: 'per-request',
-                    count: modeCounts['per-request'],
-                  },
-                  {
-                    label: 'Expression',
-                    value: 'tiered_expr',
-                    count: modeCounts.tiered_expr,
-                  },
-                  {
-                    label: 'Expression - Task pricing',
+                    label: 'Task expression',
                     value: TASK_PRICING_MODE_FILTER,
                     count: modeCounts[TASK_PRICING_MODE_FILTER],
+                  },
+                  {
+                    label: 'Pending migration',
+                    value: LEGACY_MIGRATION_MODE_FILTER,
+                    count: modeCounts[LEGACY_MIGRATION_MODE_FILTER],
                   },
                 ],
               },

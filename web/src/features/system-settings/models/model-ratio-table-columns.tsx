@@ -31,14 +31,24 @@ import {
   type ModelRow,
 } from './model-pricing-snapshots'
 
+export const STANDARD_PRICING_MODE_FILTER = 'tiered_expr_standard'
 export const TASK_PRICING_MODE_FILTER = 'tiered_expr_task'
+export const LEGACY_MIGRATION_MODE_FILTER = 'legacy_pending'
 
-const filterBySelectedValues = (
-  rowValue: unknown,
-  filterValue: unknown
-): boolean => {
-  if (!Array.isArray(filterValue) || filterValue.length === 0) return true
-  return filterValue.includes(String(rowValue))
+export type PricingModeFilterBucket =
+  | typeof STANDARD_PRICING_MODE_FILTER
+  | typeof TASK_PRICING_MODE_FILTER
+  | typeof LEGACY_MIGRATION_MODE_FILTER
+
+export const getPricingModeFilterBucket = (
+  row: Pick<ModelRow, 'name' | 'billingMode' | 'billingExpr'>,
+  taskModelNames?: Set<string>
+): PricingModeFilterBucket => {
+  if (row.billingMode !== 'tiered_expr') return LEGACY_MIGRATION_MODE_FILTER
+  if (Boolean(taskModelNames?.has(row.name)) && Boolean(row.billingExpr)) {
+    return TASK_PRICING_MODE_FILTER
+  }
+  return STANDARD_PRICING_MODE_FILTER
 }
 
 type BuildModelRatioColumnsOptions = {
@@ -93,7 +103,8 @@ export function buildModelRatioColumns({
         const showTaskPricingBadge = isTaskModel && hasConfiguredTaskPricing
         const showTieredBadge =
           row.original.billingMode === 'tiered_expr' && !isTaskModel
-        const showUnconfiguredTaskBadge = isTaskModel && !hasConfiguredTaskPricing
+        const showUnconfiguredTaskBadge =
+          isTaskModel && !hasConfiguredTaskPricing
 
         return (
           <div className='flex min-w-0 items-center gap-2 font-medium'>
@@ -140,24 +151,27 @@ export function buildModelRatioColumns({
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('Mode')} />
       ),
-      cell: ({ row }) => (
-        <StatusBadge
-          label={t(getModeLabel(row.original.billingMode))}
-          variant={getModeVariant(row.original.billingMode)}
-          copyable={false}
-          showDot={false}
-          className='-ml-1.5 px-0'
-        />
-      ),
-      filterFn: (row, id, value) => {
-        if (filterBySelectedValues(row.getValue(id), value)) return true
-        if (!Array.isArray(value) || !value.includes(TASK_PRICING_MODE_FILTER)) {
-          return false
-        }
+      cell: ({ row }) => {
+        const bucket = getPricingModeFilterBucket(row.original, taskModelNames)
         return (
-          Boolean(taskModelNames?.has(row.original.name)) &&
-          row.original.billingMode === 'tiered_expr' &&
-          Boolean(row.original.billingExpr)
+          <StatusBadge
+            label={t(
+              getModeLabel(
+                row.original.billingMode,
+                bucket === TASK_PRICING_MODE_FILTER
+              )
+            )}
+            variant={getModeVariant(row.original.billingMode)}
+            copyable={false}
+            showDot={false}
+            className='-ml-1.5 px-0'
+          />
+        )
+      },
+      filterFn: (row, _id, value) => {
+        if (!Array.isArray(value) || value.length === 0) return true
+        return value.includes(
+          getPricingModeFilterBucket(row.original, taskModelNames)
         )
       },
       meta: { label: t('Mode') },

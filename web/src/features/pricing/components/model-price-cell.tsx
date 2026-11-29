@@ -106,7 +106,7 @@ export function ModelPriceCell(props: {
             <span className='text-muted-foreground block text-xs'>
               {[providerCaption, unconfiguredCaption]
                 .filter(Boolean)
-                .join(' · ')}
+                .join(' / ')}
             </span>
           )}
           {props.showExpression !== false && (
@@ -151,21 +151,24 @@ export function ModelPriceCell(props: {
             <span className='block text-xs'>
               {[providerCaption, unconfiguredCaption]
                 .filter(Boolean)
-                .join(' · ')}
+                .join(' / ')}
             </span>
           )}
         </span>
       )
     }
     if (dynamic.isTaskUsage || hasRequestPrice) caption = currencyLabel
-    if (dynamic.isTimePricing) caption += ` · ${t('Current period price')}`
-    if (dynamic.isMixedBilling) {
-      caption += ` · ${t('Token or per-call pricing')}`
-    }
-    if (providerCaption) caption += ` · ${providerCaption}`
-    if (unconfiguredCaption) caption += ` · ${unconfiguredCaption}`
-    if (dynamic.tierCount > 1) {
-      caption += ` · ${t('{{count}} tiers', { count: dynamic.tierCount })}`
+    const captionExtras = [
+      dynamic.isTimePricing ? t('Current period price') : '',
+      dynamic.isMixedBilling ? t('Token or per-call pricing') : '',
+      providerCaption,
+      unconfiguredCaption,
+      dynamic.tierCount > 1
+        ? t('{{count}} tiers', { count: dynamic.tierCount })
+        : '',
+    ].filter(Boolean)
+    if (captionExtras.length > 0) {
+      caption = `${caption} (${captionExtras.join(' / ')})`
     }
   } else {
     if (isUnconfiguredTaskUsageModel(props.model)) {

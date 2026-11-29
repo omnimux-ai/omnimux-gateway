@@ -5,7 +5,9 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -333,4 +335,67 @@ func TestRedactQueryBodyForStorage(t *testing.T) {
 	assert.Contains(t, s, "taskId")
 	assert.NotContains(t, s, "clientId")
 	assert.NotContains(t, s, "consumeMoney")
+}
+
+func TestExtractUsageFactsAndCompletionSettlement(t *testing.T) {
+	a := &TaskAdaptor{}
+
+	_, err := a.ExtractUsageFactsValidated(nil, nil)
+	require.Error(t, err)
+
+	submitFacts, err := a.ExtractUsageFactsValidated(nil, &relaycommon.RelayInfo{OriginModelName: "zimage-makeup"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"stage":   "estimate",
+		"units":   float64(1),
+		"credits": float64(0),
+	}, submitFacts)
+
+	const expr = `u("stage") == "settled" ? u("credits") * 2 : u("units") * 0.05`
+	newSnap := func() *billingexpr.BillingSnapshot {
+		return &billingexpr.BillingSnapshot{
+			BillingMode:      "tiered_expr",
+			ModelName:        "zimage-makeup",
+			ExprString:       expr,
+			GroupRatio:       1,
+			QuotaPerUnit:     500000,
+			TaskUsageBilling: true,
+			UsageFacts:       submitFacts,
+		}
+	}
+
+	t.Run("money consumption emits settled usage facts", func(t *testing.T) {
+		body := []byte(`{"taskId":"1","status":"SUCCESS","consumeMoney":0.01,"thirdPartyConsumeMoney":0.02,"results":[{"url":"https://cdn.example.com/a.png"}]}`)
+		info, err := a.ParseTaskResult(&model.Task{}, nil, body)
+		require.NoError(t, err)
+		require.NotNil(t, info.UsageFacts)
+		assert.Equal(t, "settled", info.UsageFacts["stage"])
+		assert.InDelta(t, 0.03, info.UsageFacts["credits"], 1e-9)
+
+		res, merged, err := service.EvaluateTaskCompletionUsage(newSnap(), info.UsageFacts)
+		require.NoError(t, err)
+		assert.Equal(t, 30000, res.ActualQuotaAfterGroup)
+		assert.Equal(t, "settled", merged["stage"])
+	})
+
+	t.Run("coin consumption emits settled usage facts", func(t *testing.T) {
+		body := []byte(`{"taskId":"2","status":"SUCCESS","consumeCoins":17,"results":[{"url":"https://cdn.example.com/b.png"}]}`)
+		info, err := a.ParseTaskResult(&model.Task{}, nil, body)
+		require.NoError(t, err)
+		require.NotNil(t, info.UsageFacts)
+		assert.Equal(t, "settled", info.UsageFacts["stage"])
+		assert.InDelta(t, 17*usdPerRHCoin(), info.UsageFacts["credits"], 1e-9)
+	})
+
+	t.Run("missing upstream cost preserves pre-charge estimate", func(t *testing.T) {
+		body := []byte(`{"taskId":"3","status":"SUCCESS","results":[{"url":"https://cdn.example.com/c.png"}]}`)
+		info, err := a.ParseTaskResult(&model.Task{}, nil, body)
+		require.NoError(t, err)
+		assert.Nil(t, info.UsageFacts)
+
+		res, merged, err := service.EvaluateTaskCompletionUsage(newSnap(), info.UsageFacts)
+		require.NoError(t, err)
+		assert.Equal(t, common.QuotaRound(0.05*500000), res.ActualQuotaAfterGroup)
+		assert.Equal(t, "estimate", merged["stage"])
+	})
 }

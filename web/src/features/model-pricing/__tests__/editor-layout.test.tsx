@@ -37,7 +37,6 @@ import { useAuthStore } from '@/stores/auth-store'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 
 import { ModelPricingPanel } from '../model-pricing-panel'
-import type { PricingValues } from '../pricing'
 
 const clients: QueryClient[] = []
 const originalColumnVisibility = localStorage.getItem(
@@ -116,71 +115,47 @@ it.each(['none', 'standard', 'claude_ttl'] as const)(
     expect(within(billing).getByText('16')).toBeVisible()
     expect(within(billing).queryByText('Image input')).not.toBeInTheDocument()
     const preview = screen.getByRole('complementary', { name: 'Preview' })
-    expect(await within(preview).findByText('$16')).toBeVisible()
-    expect(
-      within(preview).queryByText('Image input price')
-    ).not.toBeInTheDocument()
-    expect(
-      within(preview).queryByText('Cache read price')
-    ).not.toBeInTheDocument()
+    expect(await within(preview).findByText('Expression')).toBeVisible()
     expect(
       within(billing).queryByText('Cache read price')
     ).not.toBeInTheDocument()
-    for (const panel of [billing, preview]) {
-      if (mode === 'none') {
+    expect(screen.getByText('Pending migration')).toBeVisible()
+    expect(
+      screen.queryByRole('tab', { name: 'Per-token (deprecated)' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('tab', { name: 'Per-request (deprecated)' })
+    ).not.toBeInTheDocument()
+    if (mode === 'none') {
+      expect(
+        within(billing).queryByText('Cache write price')
+      ).not.toBeInTheDocument()
+      expect(
+        within(billing).queryByText('Cache create (1h) price')
+      ).not.toBeInTheDocument()
+    } else {
+      expect(
+        within(billing).getByText(
+          mode === 'claude_ttl' ? 'Cache Creation (5m)' : 'Cache write price'
+        ).nextElementSibling
+      ).toHaveTextContent('$5')
+      if (mode === 'claude_ttl') {
         expect(
-          within(panel).queryByText('Cache write price')
-        ).not.toBeInTheDocument()
-        expect(
-          within(panel).queryByText('Cache create (1h) price')
-        ).not.toBeInTheDocument()
+          within(billing).getByText('Cache create (1h) price')
+            .nextElementSibling
+        ).toHaveTextContent('$8')
       } else {
         expect(
-          within(panel).getByText(
-            mode === 'claude_ttl' ? 'Cache Creation (5m)' : 'Cache write price'
-          ).nextElementSibling
-        ).toHaveTextContent('$5')
-        if (mode === 'claude_ttl') {
-          expect(
-            within(panel).getByText('Cache create (1h) price')
-              .nextElementSibling
-          ).toHaveTextContent('$8')
-        } else {
-          expect(
-            within(panel).queryByText('Cache create (1h) price')
-          ).not.toBeInTheDocument()
-        }
+          within(billing).queryByText('Cache create (1h) price')
+        ).not.toBeInTheDocument()
       }
     }
-    expect(
-      screen.getByRole('textbox', { name: 'Completion price' })
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('textbox', { name: 'Cache read price' })
-    ).toBeDisabled()
   }
 )
 
 function renderEditor(embedded = false) {
   vi.spyOn(api, 'get').mockResolvedValue({
     data: { success: true, data: [], vendors: [] },
-  })
-  vi.spyOn(api, 'post').mockImplementation(async (_url, request) => {
-    const pricing = (request as { pricing: PricingValues }).pricing
-    return {
-      data: {
-        success: true,
-        data: {
-          effective: {
-            ...pricing,
-            CompletionRatio: pricing.CompletionRatio ?? 1,
-            CacheRatio: pricing.CacheRatio ?? 1,
-            CreateCacheRatio: pricing.CreateCacheRatio ?? 1.25,
-            ImageRatio: pricing.ImageRatio ?? 1,
-          },
-        },
-      },
-    }
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -192,10 +167,8 @@ function renderEditor(embedded = false) {
         embedded={embedded}
         editData={{
           name: 'example-model',
-          billingMode: 'per-token',
-          ratio: '3.25',
-          completionRatio: '2',
-          cacheRatio: '0.2',
+          billingMode: 'tiered_expr',
+          billingExpr: 'tier("base", p * 6.5 + c * 13 + cr * 1.3)',
         }}
         onSave={() => {}}
       />
@@ -228,7 +201,12 @@ it('keeps the preview expanded and the save action outside the scrolling embedde
   expect(
     screen.queryByRole('textbox', { name: 'Model name' })
   ).not.toBeInTheDocument()
-  expect(screen.getAllByText(/USD price per 1M tokens\./)).toHaveLength(1)
+  expect(
+    screen.queryByRole('tab', { name: 'Per-token (deprecated)' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('tab', { name: 'Per-request (deprecated)' })
+  ).not.toBeInTheDocument()
 })
 
 it('retains the model identity and heading when the editor is used standalone', () => {
@@ -242,33 +220,17 @@ it('retains the model identity and heading when the editor is used standalone', 
   expect(screen.getByRole('textbox', { name: 'Model name' })).toBeDisabled()
 })
 
-it('updates the preview for explicit zero and disabled prices and explains dependent audio controls', async () => {
+it('updates the expression preview live when visual tier prices change', async () => {
   renderEditor(true)
   const user = userEvent.setup()
   const preview = screen.getByRole('complementary', { name: 'Preview' })
-  const cache = screen.getByRole('textbox', { name: 'Cache read price' })
-  await user.clear(cache)
-  await user.type(cache, '0')
-  expect(await within(preview).findByText('$0')).toBeVisible()
-  await user.click(screen.getByRole('switch', { name: 'Cache read price' }))
-  expect(cache).toBeDisabled()
-  expect(within(preview).queryByText('$0')).not.toBeInTheDocument()
-  await waitFor(() =>
-    expect(
-      within(preview).queryByText('Cache read price')
-    ).not.toBeInTheDocument()
-  )
-  const audio = screen.getByRole('switch', { name: 'Audio output price' })
-  expect(audio).toHaveAttribute('aria-disabled', 'true')
-  expect(audio).toHaveAccessibleDescription(
-    'Audio output price requires an audio input price.'
-  )
-  await user.click(screen.getByRole('switch', { name: 'Audio input price' }))
-  await user.type(
-    screen.getByRole('textbox', { name: 'Audio input price' }),
-    '1'
-  )
-  expect(audio).not.toHaveAttribute('aria-disabled', 'true')
+  const inputPrice = screen.getByRole('textbox', { name: 'Input price' })
+  expect(inputPrice).toHaveValue('6.5')
+  await user.clear(inputPrice)
+  await user.type(inputPrice, '8')
+  expect(
+    await within(preview).findByText('tier("base", p * 8 + c * 13 + cr * 1.3)')
+  ).toBeVisible()
 })
 
 function PricingFormFixture(props: {
@@ -363,6 +325,13 @@ it.each(['default', 'unset'] as const)(
       await user.click(toggle)
       expect(toggle).toBeChecked()
       await user.click(screen.getByRole('button', { name: 'Switch to JSON' }))
+      expect(screen.getByText('Billing mode JSON')).toBeInTheDocument()
+      expect(screen.getByText('Billing expression JSON')).toBeInTheDocument()
+      expect(
+        screen.getByText('Provider billing expression JSON')
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Model fixed pricing')).not.toBeInTheDocument()
+      expect(screen.queryByText('Model ratio')).not.toBeInTheDocument()
       expect(
         screen.getAllByRole('switch', { name: 'Expose ratio API' })
       ).toHaveLength(1)
@@ -376,12 +345,9 @@ it.each(['default', 'unset'] as const)(
       ).not.toBeInTheDocument()
     }
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    await user.click(
-      screen.getByRole('tab', { name: 'Per-request (deprecated)' })
-    )
-    const price = screen.getByRole('textbox', { name: 'Fixed price' })
-    await user.clear(price)
-    await user.type(price, '0.25')
+    const inputPrice = screen.getByRole('textbox', { name: 'Input price' })
+    await user.clear(inputPrice)
+    await user.type(inputPrice, '0.25')
     const region = screen.getByRole('region', { name: 'Edit model pricing' })
     const button = screen.getByRole('button', { name: 'Save model prices' })
     expect(region).not.toContainElement(button)

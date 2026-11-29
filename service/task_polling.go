@@ -738,78 +738,49 @@ func truncateBase64(s string) string {
 
 // settleTaskBillingOnComplete 任务完成时的统一计费调整。
 // 返回 true 表示用量结算路径已接管最终计费；失败任务仅在返回 false 时补做全额退款。
-// 优先级：1. tiered snapshot → 2. adaptor 调整 → 3. token 重算。
+// 仅保留计费表达式快照结算路径，不再回退旧版 adaptor 调整或 token 重算。
 //
 // 表达式求值失败会保留预扣额度，因此也视为已接管，避免错误全退。
-func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) bool {
+func settleTaskBillingOnComplete(ctx context.Context, _ TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) bool {
 	bc := task.PrivateData.BillingContext
-	if bc != nil && bc.TieredSnapshot != nil {
-		// 用量表达式结算只适用于成功任务；失败任务由调用方全额退款。
-		if task.Status == model.TaskStatusFailure {
-			return false
-		}
-		// fork: 请求域定价（按次）在提交时即已定死，没有可结算的用量事实，
-		// 与 PerCallBilling 同语义：保留预扣、跳过二次求值。
-		if billingexpr.IsRequestScopedFixedPricing(bc.TieredSnapshot.ExprString) {
-			logger.LogInfo(ctx, fmt.Sprintf("任务 %s 请求域定价，跳过差额结算", task.TaskID))
-			return false
-		}
-		if bc.AutoDurationBilling && !autoDurationCompletionFactsValid(bc.TieredSnapshot.UsageFacts, taskResult) {
-			logger.LogWarn(ctx, common.LogText("task %s auto-duration completion usage is invalid or exceeds reserved duration, keeping the pre-consumed quota", task.TaskID))
-			return true
-		}
-		var completionFacts map[string]any
-		if taskResult != nil {
-			completionFacts = taskResult.UsageFacts
-		}
-		result, usageFacts, err := EvaluateTaskCompletionUsage(bc.TieredSnapshot, completionFacts)
-		if err != nil {
-			logger.LogWarn(ctx, common.LogText("task %s expression settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
-			return true
-		}
-		if bc.AutoDurationBilling && result.ActualQuotaAfterGroup > task.Quota {
-			logger.LogWarn(ctx, common.LogText("task %s auto-duration settled quota %d exceeds pre-consumed quota %d, keeping the pre-consumed quota", task.TaskID, result.ActualQuotaAfterGroup, task.Quota))
-			return true
-		}
-		if result.Clamp != nil {
-			logger.LogWarn(ctx, common.LogText("task %s expression settlement quota was clamped: %+v", task.TaskID, result.Clamp))
-		}
-		bc.TieredSnapshot.UsageFacts = usageFacts
-		bc.TieredSnapshot.EstimatedTier = result.MatchedTier
-		RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
+	if bc == nil || bc.TieredSnapshot == nil {
+		logger.LogWarn(ctx, common.LogText("task %s has no tiered billing snapshot, keeping the pre-consumed quota", task.TaskID))
+		return false
+	}
+	// 用量表达式结算只适用于成功任务；失败任务由调用方全额退款。
+	if task.Status == model.TaskStatusFailure {
+		return false
+	}
+	// fork: 请求域定价（按次）在提交时即已定死，没有可结算的用量事实，
+	// 与 PerCallBilling 同语义：保留预扣、跳过二次求值。
+	if billingexpr.IsRequestScopedFixedPricing(bc.TieredSnapshot.ExprString) {
+		logger.LogInfo(ctx, fmt.Sprintf("任务 %s 请求域定价，跳过差额结算", task.TaskID))
+		return false
+	}
+	if bc.AutoDurationBilling && !autoDurationCompletionFactsValid(bc.TieredSnapshot.UsageFacts, taskResult) {
+		logger.LogWarn(ctx, common.LogText("task %s auto-duration completion usage is invalid or exceeds reserved duration, keeping the pre-consumed quota", task.TaskID))
 		return true
 	}
-	// 按次计费的成功任务默认保持预扣；仅自动时长预扣（AutoDurationBilling）允许进入适配器终态对账。
-	if bc != nil && bc.PerCallBilling && !bc.AutoDurationBilling {
-		logger.LogInfo(ctx, common.LogText("task %s is billed per request, skipping difference settlement", task.TaskID))
-		return false
+	var completionFacts map[string]any
+	if taskResult != nil {
+		completionFacts = taskResult.UsageFacts
 	}
-	if bc != nil && bc.AutoDurationBilling && task.Status == model.TaskStatusFailure {
-		return false
-	}
-	// 优先让 adaptor 决定最终额度。
-	if actualQuota := adaptor.AdjustBillingOnComplete(task, taskResult); actualQuota > 0 {
-		RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("Adjusted by the channel adaptor"))
+	result, usageFacts, err := EvaluateTaskCompletionUsage(bc.TieredSnapshot, completionFacts)
+	if err != nil {
+		logger.LogWarn(ctx, common.LogText("task %s expression settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
 		return true
 	}
-	// 按次计费与自动时长预扣未触发调整时保持预扣，不得回退到 token 重算。
-	if bc != nil && (bc.PerCallBilling || bc.AutoDurationBilling) {
-		return false
+	if bc.AutoDurationBilling && result.ActualQuotaAfterGroup > task.Quota {
+		logger.LogWarn(ctx, common.LogText("task %s auto-duration settled quota %d exceeds pre-consumed quota %d, keeping the pre-consumed quota", task.TaskID, result.ActualQuotaAfterGroup, task.Quota))
+		return true
 	}
-	// 2. Free / zero-ratio group: keep precharge (usually 0); never token-fallback charge.
-	if bc != nil && bc.GroupRatio <= 0 {
-		logger.LogInfo(ctx, fmt.Sprintf("任务 %s GroupRatio=%.4f，跳过 token 差额结算以保持免费/预扣", task.TaskID, bc.GroupRatio))
-		return false
+	if result.Clamp != nil {
+		logger.LogWarn(ctx, common.LogText("task %s expression settlement quota was clamped: %+v", task.TaskID, result.Clamp))
 	}
-	// 回退到 token 重算。
-	tokens := taskResult.TotalTokens
-	if tokens == 0 && taskResult.CompletionTokens > 0 {
-		tokens = taskResult.CompletionTokens
-	}
-	if tokens > 0 {
-		return RecalculateTaskQuotaByTokens(ctx, task, tokens)
-	}
-	return false
+	bc.TieredSnapshot.UsageFacts = usageFacts
+	bc.TieredSnapshot.EstimatedTier = result.MatchedTier
+	RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
+	return true
 }
 
 func autoDurationCompletionFactsValid(reservedFacts map[string]any, taskResult *relaycommon.TaskInfo) bool {
@@ -820,19 +791,19 @@ func autoDurationCompletionFactsValid(reservedFacts map[string]any, taskResult *
 	if !exists {
 		return true
 	}
-	reported, ok := parseBoundedTaskSeconds(reportedRaw)
+	reported, ok := ParseBoundedTaskSeconds(reportedRaw)
 	if !ok {
 		return false
 	}
 	if reservedRaw, hasReserved := reservedFacts["seconds"]; hasReserved {
-		if reserved, reservedOK := parseBoundedTaskSeconds(reservedRaw); reservedOK && reported > reserved {
+		if reserved, reservedOK := ParseBoundedTaskSeconds(reservedRaw); reservedOK && reported > reserved {
 			return false
 		}
 	}
 	return true
 }
 
-func parseBoundedTaskSeconds(v any) (float64, bool) {
+func ParseBoundedTaskSeconds(v any) (float64, bool) {
 	var sec float64
 	switch t := v.(type) {
 	case float64:

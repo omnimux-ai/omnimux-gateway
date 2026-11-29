@@ -354,8 +354,10 @@ export const STATIC_I18N_KEYS = [
   // Image cache billing and legacy price conversion.
   'Image cache input price',
   'Image Cache',
-  'Per-token (deprecated)',
-  'Per-request (deprecated)',
+  // Pricing mode labels and expression statuses.
+  'Standard expression',
+  'Task expression',
+  'Pending migration',
   'This model already uses an expression.',
   'Task pricing must be converted manually using the task usage schema.',
   'This model has provider-specific billing and must be converted manually.',
@@ -1652,4 +1654,11 @@ export const STATIC_I18N_KEYS = [
   'Urban Dance Trio',
   'Suit Piano Session',
   'Hypercar Showroom Swap',
+  // Expression-only JSON editor labels in system model pricing settings.
+  'Billing mode JSON',
+  'JSON map of model to billing mode. Set each configured model to tiered_expr.',
+  'Billing expression JSON',
+  'JSON map of model to tiered pricing expression in USD.',
+  'Provider billing expression JSON',
+  'JSON map of provider::model overrides to task usage expressions.',
 ] as const

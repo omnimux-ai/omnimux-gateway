@@ -70,11 +70,12 @@ export function ModelPricingPanel(props: {
   const editor = useRef<ModelPricingEditorPanelHandle>(null)
   const editData = useMemo(() => {
     if (!entry) return null
+    const effective = entry.effective ?? {}
     const values = { ...entry.configured }
-    if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
+    if (effective['billing_setting.billing_mode'] === 'tiered_expr') {
       values['billing_setting.billing_mode'] = 'tiered_expr'
       values['billing_setting.billing_expr'] =
-        entry.effective['billing_setting.billing_expr']
+        effective['billing_setting.billing_expr']
     }
     return pricingRow(entry.model_name, values)
   }, [entry])
@@ -136,7 +137,7 @@ export function ModelPricingPanel(props: {
     currencyPreference === 'site' && isValidPricingCurrency(siteCurrency)
       ? siteCurrency
       : USD_PRICING_CURRENCY
-  const current = pricingRow(entry.model_name, entry.effective)
+  const current = pricingRow(entry.model_name, entry.effective ?? {})
   const currentLanes = createInitialLaneState(current)
   const details = buildPreviewRows(
     current,

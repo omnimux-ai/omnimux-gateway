@@ -28,7 +28,7 @@ type ModelPricingConversion struct {
 // ModelPricingDescription is shared by previews, conversions and snapshot
 // entries. It describes effective prices without adding persisted settings.
 type ModelPricingDescription struct {
-	Effective      PricingValues        `json:"effective,omitempty"`
+	Effective      PricingValues        `json:"effective"`
 	CacheWriteMode CacheWriteMode       `json:"cache_write_mode,omitempty"`
 	BillingDetails LegacyBillingDetails `json:"billing_details"`
 }
@@ -224,6 +224,9 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 	if _, task := ResolveTaskModelAlias(generation, name); task {
 		return &ModelPricingConversion{UnsupportedReason: "Task pricing must be converted manually using the task usage schema."}, nil
 	}
+	if billing_setting.HasNativeTaskUsage(name) {
+		return &ModelPricingConversion{UnsupportedReason: "Task pricing must be converted manually using the task usage schema."}, nil
+	}
 
 	// Inspect non-secret routing metadata so aliases cannot disguise a special
 	// settlement path as an ordinary text model.
@@ -233,6 +236,7 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 		return nil, err
 	}
 	names := []string{name}
+	hasOpenAIVideo := false
 	for _, channel := range channels {
 		if !slices.Contains(channel.GetModels(), name) {
 			continue
@@ -241,7 +245,7 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 			return &ModelPricingConversion{UnsupportedReason: "Task pricing must be converted manually using the task usage schema."}, nil
 		}
 		if slices.Contains(common.GetEndpointTypesByChannelType(channel.Type, name), constant.EndpointTypeOpenAIVideo) {
-			return &ModelPricingConversion{UnsupportedReason: "Video pricing must be converted manually."}, nil
+			hasOpenAIVideo = true
 		}
 		if channel.Status == common.ChannelStatusEnabled && channel.Type == constant.ChannelTypeOpenRouter && strings.Contains(strings.ToLower(name), "claude") && !fixedPrice {
 			defaultRatio, hasDefault := ratio_setting.GetDefaultModelRatioMap()[name]
@@ -274,6 +278,14 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 				names = append(names, upstream)
 			}
 		}
+	}
+	for _, modelName := range names {
+		if billing_setting.HasNativeTaskUsage(modelName) {
+			return &ModelPricingConversion{UnsupportedReason: "Task pricing must be converted manually using the task usage schema."}, nil
+		}
+	}
+	if hasOpenAIVideo {
+		return &ModelPricingConversion{UnsupportedReason: "Video pricing must be converted manually."}, nil
 	}
 	for _, modelName := range names {
 		lower := strings.ToLower(modelName)

@@ -44,7 +44,6 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 	fetch := system_setting.GetFetchSetting()
 	previousFetch := *fetch
 	previousRedis, previousMemory, previousBatch, previousConsume := common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled
-	previousPrices := ratio_setting.ModelPrice2JSONString()
 	previousGroupRatios := ratio_setting.GroupRatio2JSONString()
 	previousAutoGroups := setting.AutoGroups2JsonString()
 	previousFreePreConsume := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
@@ -54,7 +53,6 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 		*fetch = previousFetch
 		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = previousRedis, previousMemory, previousBatch, previousConsume
 		operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = previousFreePreConsume
-		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatios))
 		require.NoError(t, setting.UpdateAutoGroupsByJsonString(previousAutoGroups))
 		require.NoError(t, sqlDB.Close())
@@ -64,10 +62,9 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 	model.DB, model.LOG_DB = db, db
 	common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = false, false, false, false
 	operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = false
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2.5":0}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"gpt-image-2.5-economy":1}`))
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-economy"]`))
-	withTieredBillingConfig(t, map[string]string{"gpt-image-2.5": "ratio"}, map[string]string{})
+	withTieredBillingConfig(t, map[string]string{"gpt-image-2.5": "tiered_expr"}, map[string]string{"gpt-image-2.5": `tier("base", fixed(0))`})
 	previousAddress, previousPublic, previousSecret := system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret
 	system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret = "https://gateway.example", "", "local-sheet-capability-secret"
 	t.Cleanup(func() {

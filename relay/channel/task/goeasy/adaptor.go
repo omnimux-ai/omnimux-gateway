@@ -21,9 +21,10 @@ import (
 )
 
 // TaskAdaptor implements GoEasyAPI async image generate/edit:
-//   POST /api/image-tasks/generations
-//   POST /api/image-tasks/edits
-//   GET  /api/image-tasks?ids=
+//
+//	POST /api/image-tasks/generations
+//	POST /api/image-tasks/edits
+//	GET  /api/image-tasks?ids=
 //
 // Docs: https://wpsyjp1606.apifox.cn/
 const taskActionEdit = "imageEdit"
@@ -87,13 +88,13 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	return nil
 }
 
-func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
+func (a *TaskAdaptor) isHDRequest(c *gin.Context) bool {
 	if c == nil {
-		return map[string]float64{"units": 1}
+		return false
 	}
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
-		return map[string]float64{"units": 1}
+		return false
 	}
 	size := strings.TrimSpace(req.Size)
 	size = strings.ReplaceAll(size, "×", "x")
@@ -101,18 +102,45 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	quality := extractQuality(c, req)
 	qLower := strings.ToLower(quality)
 
-	isHD := false
 	if strings.Contains(size, "2048") || strings.Contains(size, "4096") || strings.Contains(size, "2k") || strings.Contains(size, "4k") {
-		isHD = true
+		return true
 	}
-	if qLower == "hd" || qLower == "pro" || qLower == "high" {
-		isHD = true
-	}
-	if isHD {
+	return qLower == "hd" || qLower == "pro" || qLower == "high"
+}
+
+func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
+	if a.isHDRequest(c) {
 		return map[string]float64{"units": 3}
 	}
 	return map[string]float64{"units": 1}
 }
+
+func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) map[string]any {
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	if err != nil {
+		return nil
+	}
+	return facts
+}
+
+func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	if info == nil {
+		return nil, fmt.Errorf("relay info is required")
+	}
+	quality := "standard"
+	if a.isHDRequest(c) {
+		quality = "hd"
+	}
+	return map[string]any{
+		"image_count": float64(1),
+		"quality":     quality,
+	}, nil
+}
+
+var (
+	_ channel.TaskUsageFactsProvider          = (*TaskAdaptor)(nil)
+	_ channel.TaskValidatedUsageFactsProvider = (*TaskAdaptor)(nil)
+)
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
 	base := a.baseURL
@@ -370,9 +398,9 @@ type goeasyTaskItem struct {
 }
 
 type goeasyImageResult struct {
-	URL            string `json:"url"`
-	B64JSON        string `json:"b64_json"`
-	RevisedPrompt  string `json:"revised_prompt"`
+	URL           string `json:"url"`
+	B64JSON       string `json:"b64_json"`
+	RevisedPrompt string `json:"revised_prompt"`
 }
 
 func parseQueryToTaskInfo(respBody []byte) (*relaycommon.TaskInfo, error) {

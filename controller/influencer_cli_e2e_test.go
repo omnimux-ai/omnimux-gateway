@@ -99,10 +99,7 @@ func TestInfluencerCLIProcessRecoversAcceptedCharacterAndDownloadsNativeArtifact
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.5-sunburst-image":1,"gpt-image-2.5-sunburst-cli-e2e":1}`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","gpt-image-2.5-sunburst-image":"Original quote","gpt-image-2.5-sunburst-cli-e2e":"Fixture image route"}`))
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-sunburst-cli-e2e"]`))
-	withTieredBillingConfig(t, map[string]string{influencerImageModel: "ratio"}, map[string]string{})
-	oldModelPrice := ratio_setting.ModelPrice2JSONString()
-	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(oldModelPrice)) })
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2.5-sunburst":0.01}`))
+	withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr"}, map[string]string{influencerImageModel: `tier("image", fixed(0.01)) * image_count`})
 
 	// A genuine PNG at the reviewed canvas size protects the delivery contract.
 	imageBytes := influencerPresetTestPNG(t, 2048, 1152)

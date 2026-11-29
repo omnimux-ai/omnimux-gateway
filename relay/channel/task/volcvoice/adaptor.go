@@ -341,7 +341,27 @@ func validateCustomSpeakerID(id string) error {
 // 训练是按次固定计价：预扣即最终价，无需按量纲倍率调整，失败由任务框架的原生
 // 退款路径处理。因此本适配器直接复用 taskcommon.BaseBilling 的默认实现
 // （EstimateBilling/AdjustBillingOnSubmit 返回 nil，AdjustBillingOnComplete 返回 0），
-// 不引入任何本适配器私有的计费逻辑。
+// 并为计费表达式暴露统一的 units=1 用量事实。
+
+func (a *TaskAdaptor) ExtractUsageFacts(c *gin.Context, info *relaycommon.RelayInfo) map[string]any {
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	if err != nil {
+		return nil
+	}
+	return facts
+}
+
+func (a *TaskAdaptor) ExtractUsageFactsValidated(_ *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	if info == nil {
+		return nil, fmt.Errorf("relay info is required")
+	}
+	return map[string]any{"units": float64(1)}, nil
+}
+
+var (
+	_ channel.TaskUsageFactsProvider          = (*TaskAdaptor)(nil)
+	_ channel.TaskValidatedUsageFactsProvider = (*TaskAdaptor)(nil)
+)
 
 // ---------------------------------------------------------------------------
 // 提交

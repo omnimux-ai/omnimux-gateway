@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { BillingUsageSchema } from '@/features/pricing/types'
+
 import type { BrowserVideoMetadata } from './lib/browser-video-metadata'
 
 export interface InfluencerOption {
@@ -88,6 +90,7 @@ export interface PricingRow {
   model_price?: number
   billing_mode?: string
   billing_expr?: string
+  billing_usage_schema?: BillingUsageSchema
   enable_groups?: string[]
   supported_endpoint_types?: string[]
 }

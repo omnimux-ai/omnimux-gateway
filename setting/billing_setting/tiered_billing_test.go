@@ -119,3 +119,71 @@ func TestSmokeTestExprRejectsTaskUsageWithoutSchema(t *testing.T) {
 
 	require.NoError(t, SmokeTestExpr(`tier("base", p * 2 + c * 8)`))
 }
+
+func TestLookupNativeTaskUsageClonesAndMatchesCaseInsensitive(t *testing.T) {
+	assert.True(t, HasNativeTaskUsage(" MAGI-2 "))
+	assert.True(t, HasNativeTaskUsage("nano-banana-2-1"))
+	assert.False(t, HasNativeTaskUsage("gpt-image-2.5"))
+	assert.False(t, HasNativeTaskUsage("muse-image"))
+	assert.False(t, HasNativeTaskUsage("sora-2"))
+
+	schema, examples, ok := LookupNativeTaskUsage("  SEEDANCE-2-0 ")
+	require.True(t, ok)
+	require.Contains(t, schema, "seconds")
+	require.Contains(t, schema, "resolution")
+	require.Contains(t, schema, "input_media")
+	require.NotEmpty(t, examples)
+
+	// Mutating returned copies must not pollute future lookups.
+	schema["seconds"] = jsplugin.UsageFieldSchema{Type: "number", Unit: "token"}
+	delete(schema, "resolution")
+	examples[0].Label = "mutated"
+	examples[0].Facts["seconds"] = 99
+
+	freshSchema, freshExamples, ok := LookupNativeTaskUsage("seedance-2-0")
+	require.True(t, ok)
+	assert.Equal(t, "second", freshSchema["seconds"].Unit)
+	assert.Contains(t, freshSchema, "resolution")
+	assert.Equal(t, "480p 5s", freshExamples[0].Label)
+	assert.Equal(t, 5, freshExamples[0].Facts["seconds"])
+}
+
+func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
+	cases := []struct {
+		model string
+		expr  string
+	}{
+		{"magi-2", `u("seconds") * 0.11`},
+		{"seedance-2-5", `u("seconds") * 0.096`},
+		{"seedance-2-0", `(u("resolution") == "720p" ? 0.142 : 0.066) * u("seconds")`},
+		{"wan-3.0", `(u("resolution") == "1080p" ? 0.16 : 0.08) * u("seconds")`},
+		{"kling-v3", `(u("mode") == "pro-sound" ? 0.1344 : 0.0672) * u("seconds")`},
+		{"nano-banana-2-1", `(u("resolution") == "4K" ? 0.12 : u("resolution") == "2K" ? 0.08 : 0.05) * u("image_count")`},
+		{"seedream-5-5", `(u("size") == "2K" ? 0.035 : 0.02) * u("image_count")`},
+		{"nano-banana-2-lite", `u("image_count") * 0.03`},
+		{"gpt-image-2.5-async", `(u("quality") == "hd" ? 0.12 : 0.04) * u("image_count")`},
+		{"minimax/h3-max", `u("seconds") * 0.05`},
+		{"suno", `u("units") * 0.05`},
+		{"volc-voice-clone", `u("units") * 0.5`},
+		{"volc-voice-clone", `tier("clone", fixed(0.5))`},
+		{"zimage-makeup", `u("stage") == "settled" ? u("credits") * 2 : u("units") * 0.05`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.model+"/"+tc.expr, func(t *testing.T) {
+			schema, _, ok := LookupNativeTaskUsage(tc.model)
+			require.True(t, ok)
+			require.NoError(t, SmokeTestTaskExpr(tc.expr, schema))
+		})
+	}
+
+	magiSchema, _, ok := LookupNativeTaskUsage("magi-2")
+	require.True(t, ok)
+	err := SmokeTestTaskExpr(`u("bogus") * 1`, magiSchema)
+	require.ErrorContains(t, err, `usage key "bogus" is not declared`)
+
+	const tokenExpr = `tier("standard", p * 5 + c * 30)`
+	require.ErrorContains(t, SmokeTestTaskExpr(tokenExpr, magiSchema), "token pricing variables")
+	assert.False(t, TaskExprCompatible(tokenExpr, magiSchema))
+	assert.True(t, TaskExprCompatible(`u("seconds") * 0.11`, magiSchema))
+}

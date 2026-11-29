@@ -24,6 +24,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -122,4 +123,93 @@ it('keeps other rows mounted when a different model is opened for editing', asyn
     await screen.findByRole('region', { name: 'Edit model pricing' })
   ).toBeInTheDocument()
   expect(otherName).toBeInTheDocument()
+})
+
+it('filters models into Standard expression, Task expression, and Pending migration without deprecated options', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/pricing') {
+      return {
+        data: {
+          success: true,
+          data: [
+            {
+              model_name: 'magi-2',
+              quota_type: 0,
+              model_ratio: 1,
+              completion_ratio: 1,
+              enable_groups: ['default'],
+              billing_mode: 'tiered_expr',
+              billing_expr: 'tier("base", u("seconds") * 0.08)',
+              billing_usage_schema: {
+                seconds: { type: 'number', unit: 'second' },
+              },
+            },
+          ],
+          vendors: [],
+        },
+      }
+    }
+    return { data: { success: true, data: {} } }
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client = queryClient
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ModelRatioVisualEditor
+        savedModelPrice='{"legacy-model":0.11}'
+        savedModelRatio='{}'
+        savedCacheRatio='{}'
+        savedCreateCacheRatio='{}'
+        savedCompletionRatio='{}'
+        savedImageRatio='{}'
+        savedAudioRatio='{}'
+        savedAudioCompletionRatio='{}'
+        savedBillingMode='{"gpt-4.1-mini":"tiered_expr","magi-2":"tiered_expr"}'
+        savedBillingExpr='{"gpt-4.1-mini":"tier(\"base\", p * 0.4 + c * 1.6)","magi-2":"tier(\"base\", u(\"seconds\") * 0.08)"}'
+        modelPrice='{"legacy-model":0.11}'
+        modelRatio='{}'
+        cacheRatio='{}'
+        createCacheRatio='{}'
+        completionRatio='{}'
+        imageRatio='{}'
+        audioRatio='{}'
+        audioCompletionRatio='{}'
+        billingMode='{"gpt-4.1-mini":"tiered_expr","magi-2":"tiered_expr"}'
+        billingExpr='{"gpt-4.1-mini":"tier(\"base\", p * 0.4 + c * 1.6)","magi-2":"tier(\"base\", u(\"seconds\") * 0.08)"}'
+        onChange={vi.fn()}
+        onSave={vi.fn()}
+        isSaving={false}
+      />
+    </QueryClientProvider>
+  )
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  const user = userEvent.setup()
+  const modeFilter = screen
+    .getAllByRole('button', { name: 'Mode' })
+    .find((button) => button.getAttribute('aria-haspopup') === 'dialog')
+  if (!modeFilter) throw new Error('Expected Mode filter button')
+  await user.click(modeFilter)
+  expect(screen.queryByText('Per-token (deprecated)')).not.toBeInTheDocument()
+  expect(screen.queryByText('Per-request (deprecated)')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('option', { name: /Task expression/ }))
+  expect(screen.getByRole('row', { name: /magi-2/ })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('row', { name: /gpt-4\.1-mini/ })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('row', { name: /legacy-model/ })
+  ).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('option', { name: /Clear filters/ }))
+  await user.click(screen.getByRole('option', { name: /Pending migration/ }))
+  expect(screen.getByRole('row', { name: /legacy-model/ })).toBeInTheDocument()
+  expect(screen.queryByRole('row', { name: /magi-2/ })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('option', { name: /Clear filters/ }))
+  await user.click(screen.getByRole('option', { name: /Standard expression/ }))
+  expect(screen.getByRole('row', { name: /gpt-4\.1-mini/ })).toBeInTheDocument()
+  expect(screen.queryByRole('row', { name: /magi-2/ })).not.toBeInTheDocument()
 })

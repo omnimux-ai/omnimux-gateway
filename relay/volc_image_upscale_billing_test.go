@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -23,10 +25,10 @@ import (
 )
 
 type recordingBillingReservation struct {
-	held      int
-	settled   int
-	refunded  bool
-	limit     int
+	held     int
+	settled  int
+	refunded bool
+	limit    int
 }
 
 func (r *recordingBillingReservation) Reserve(quota int) error {
@@ -115,19 +117,26 @@ func TestVolcImageUpscale_Billing_ExactDeductionAtGroupRatio1(t *testing.T) {
 
 	// Model price: 0.006 CNY / 6.8 FX = 0.0008823529411764706 USD.
 	// 0.0008823529411764706 * 500000 = 441.17647... -> 441 quota.
-	modelPriceUSD := 0.006 / 6.8
+	expr := fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8)
 	reservation := &recordingBillingReservation{limit: 1000000}
 	info := &relaycommon.RelayInfo{
-		UserId:          1,
-		TokenId:         1,
-		RelayMode:       relayconstant.RelayModeImagesEdits,
-		OriginModelName: "volc-image-upscale",
-		Request:         &imgReq,
-		StartTime:       time.Now(),
-		Billing:         reservation,
+		UserId:              1,
+		TokenId:             1,
+		RelayMode:           relayconstant.RelayModeImagesEdits,
+		OriginModelName:     "volc-image-upscale",
+		Request:             &imgReq,
+		StartTime:           time.Now(),
+		Billing:             reservation,
+		BillingRequestInput: &billingexpr.RequestInput{Body: []byte(reqPayload), ImageCount: common.GetPointer(1)},
+		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+			BillingMode:         "tiered_expr",
+			ExprString:          expr,
+			ExprHash:            billingexpr.ExprHashString(expr),
+			GroupRatio:          1,
+			QuotaPerUnit:        common.QuotaPerUnit,
+			EstimatedImageCount: common.GetPointer(1),
+		},
 		PriceData: hosttypes.PriceData{
-			UsePrice:       true,
-			ModelPrice:     modelPriceUSD,
 			GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1.0},
 		},
 	}
@@ -168,18 +177,26 @@ func TestVolcImageUpscale_Billing_InsufficientQuotaBlocked403(t *testing.T) {
 	imgReq.N = common.GetPointer(uint(1))
 
 	// Limit is less than required 441 quota (e.g. user only has 100 quota)
+	expr := fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8)
 	reservation := &recordingBillingReservation{limit: 100}
 	info := &relaycommon.RelayInfo{
-		UserId:          1,
-		TokenId:         1,
-		RelayMode:       relayconstant.RelayModeImagesEdits,
-		OriginModelName: "volc-image-upscale",
-		Request:         &imgReq,
-		StartTime:       time.Now(),
-		Billing:         reservation,
+		UserId:              1,
+		TokenId:             1,
+		RelayMode:           relayconstant.RelayModeImagesEdits,
+		OriginModelName:     "volc-image-upscale",
+		Request:             &imgReq,
+		StartTime:           time.Now(),
+		Billing:             reservation,
+		BillingRequestInput: &billingexpr.RequestInput{Body: []byte(reqPayload), ImageCount: common.GetPointer(1)},
+		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+			BillingMode:         "tiered_expr",
+			ExprString:          expr,
+			ExprHash:            billingexpr.ExprHashString(expr),
+			GroupRatio:          1,
+			QuotaPerUnit:        common.QuotaPerUnit,
+			EstimatedImageCount: common.GetPointer(1),
+		},
 		PriceData: hosttypes.PriceData{
-			UsePrice:       true,
-			ModelPrice:     0.006 / 6.8,
 			GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1.0},
 		},
 	}
@@ -245,18 +262,26 @@ func TestVolcImageUpscale_Billing_UpstreamFailureRefundGuaranteed(t *testing.T) 
 			require.NoError(t, json.Unmarshal([]byte(reqPayload), &imgReq))
 			imgReq.N = common.GetPointer(uint(1))
 
+			expr := fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8)
 			reservation := &recordingBillingReservation{limit: 1000000}
 			info := &relaycommon.RelayInfo{
-				UserId:          1,
-				TokenId:         1,
-				RelayMode:       relayconstant.RelayModeImagesEdits,
-				OriginModelName: "volc-image-upscale",
-				Request:         &imgReq,
-				StartTime:       time.Now(),
-				Billing:         reservation,
+				UserId:              1,
+				TokenId:             1,
+				RelayMode:           relayconstant.RelayModeImagesEdits,
+				OriginModelName:     "volc-image-upscale",
+				Request:             &imgReq,
+				StartTime:           time.Now(),
+				Billing:             reservation,
+				BillingRequestInput: &billingexpr.RequestInput{Body: []byte(reqPayload), ImageCount: common.GetPointer(1)},
+				TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+					BillingMode:         "tiered_expr",
+					ExprString:          expr,
+					ExprHash:            billingexpr.ExprHashString(expr),
+					GroupRatio:          1,
+					QuotaPerUnit:        common.QuotaPerUnit,
+					EstimatedImageCount: common.GetPointer(1),
+				},
 				PriceData: hosttypes.PriceData{
-					UsePrice:       true,
-					ModelPrice:     0.006 / 6.8,
 					GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1.0},
 				},
 			}

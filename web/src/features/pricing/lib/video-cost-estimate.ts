@@ -106,18 +106,33 @@ export function getVideoEstimateRates(
   return BASE_ESTIMATE_RATES.map((base) => {
     const model = data.data?.find((row) => row.model_name === base.id)
     const billing = model?.contract?.billing
-    if (
-      model?.quota_type !== QUOTA_TYPE_VALUES.REQUEST ||
-      !model.enable_groups?.includes(selectedGroup) ||
-      billing?.unit !== 'per_second' ||
-      billing.pricing_basis !== 'duration_seconds'
-    ) {
+    if (!model || !model.enable_groups?.includes(selectedGroup)) {
       return base
     }
 
-    // The catalog model price is the unadjusted scalar. The ratio already
-    // incorporates the caller's membership, so apply it once.
-    const baseUsd = model.model_price ?? billing.unit_price_usd
+    let baseUsd: number | undefined
+    if (isDynamicPricingModel(model)) {
+      const summary = getDynamicPricingSummary(model, { tokenUnit: 'M' })
+      const secondPrices = (summary?.entries ?? [])
+        .filter((entry) => entry.unit === 'second')
+        .map((entry) => entry.minValue ?? entry.value)
+        .filter(
+          (price): price is number =>
+            typeof price === 'number' && Number.isFinite(price) && price > 0
+        )
+      if (secondPrices.length > 0) {
+        baseUsd = Math.min(...secondPrices)
+      }
+    } else if (
+      model.quota_type === QUOTA_TYPE_VALUES.REQUEST &&
+      billing?.unit === 'per_second' &&
+      billing.pricing_basis === 'duration_seconds'
+    ) {
+      // The catalog model price is the unadjusted scalar. The ratio already
+      // incorporates the caller's membership, so apply it once.
+      baseUsd = model.model_price ?? billing.unit_price_usd
+    }
+
     if (
       typeof baseUsd !== 'number' ||
       !Number.isFinite(baseUsd) ||
@@ -244,7 +259,9 @@ function resolveVideoOption(
     }
 
     const requestEntries =
-      summary?.entries.filter((entry) => entry.unit === 'request') ?? []
+      summary?.entries.filter(
+        (entry) => entry.unit === 'request' || entry.unit === 'count'
+      ) ?? []
     const requestBounds = requestEntries
       .map((entry) => ({
         min: entry.minValue ?? entry.value,

@@ -244,3 +244,30 @@ func TestProviderImageSizeContract(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractUsageFactsValidated(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+
+	_, err := a.ExtractUsageFactsValidated(nil, nil)
+	require.Error(t, err)
+
+	stdCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	stdCtx.Set("task_request", relaycommon.TaskSubmitReq{Prompt: "a cat", Size: "1024x1024"})
+	facts, err := a.ExtractUsageFactsValidated(stdCtx, &relaycommon.RelayInfo{OriginModelName: "gpt-image-2.5-async"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"image_count": float64(1), "quality": "standard"}, facts)
+
+	hdByQualityCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	hdByQualityCtx.Set("task_request", relaycommon.TaskSubmitReq{Prompt: "a cat"})
+	hdByQualityCtx.Set("task_quality", "hd")
+	facts, err = a.ExtractUsageFactsValidated(hdByQualityCtx, &relaycommon.RelayInfo{OriginModelName: "gpt-image-2.5-async"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"image_count": float64(1), "quality": "hd"}, facts)
+
+	hdBySizeCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	hdBySizeCtx.Set("task_request", relaycommon.TaskSubmitReq{Prompt: "a cat", Size: "2048x2048"})
+	facts, err = a.ExtractUsageFactsValidated(hdBySizeCtx, &relaycommon.RelayInfo{OriginModelName: "image2.5-pro-async"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"image_count": float64(1), "quality": "hd"}, facts)
+}

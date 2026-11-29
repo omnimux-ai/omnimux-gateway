@@ -27,14 +27,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
   formatPricingAmount,
@@ -50,6 +43,7 @@ import {
   getTaskUsagePriceUnitLabelKey,
   getTaskUsageQuantityUnitLabelKey,
 } from '@/features/pricing/lib/dynamic-price'
+import { validateTaskExpression } from '@/features/pricing/lib/plugin-pricing'
 import {
   createDefaultTaskMatrixConfig,
   evaluateTaskVisualConfig,
@@ -143,14 +137,11 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
     <div className='bg-muted/30 flex flex-col gap-3 rounded-md border p-3'>
       <div className='flex flex-col gap-1'>
         <h4 className='text-sm font-medium'>{t('Cost calculator')}</h4>
-        <p className='text-muted-foreground text-xs'>
-          {t(
-            'Enter sample usage to estimate the cost. Group and request multipliers are not included.'
-          )}
-          {props.requestRuleExpr ? (
-            <> {t('Request rules apply on top of this amount.')}</>
-          ) : null}
-        </p>
+        {props.requestRuleExpr ? (
+          <p className='text-muted-foreground text-xs'>
+            {t('Request rules apply on top of this amount.')}
+          </p>
+        ) : null}
       </div>
       {props.usageExamples && props.usageExamples.length > 0 ? (
         <Field className='gap-1.5'>
@@ -209,7 +200,7 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
           {numberFields.map(([field, definition]) => (
             <Field key={field} className='gap-1.5'>
               <FieldLabel>
-                {t('Usage · {{price}}', {
+                {t('Usage: {{price}}', {
                   price: taskPriceLabel(
                     definition.description,
                     field,
@@ -220,7 +211,7 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
               <div className='flex items-center gap-2'>
                 <Input
                   type='number'
-                  aria-label={t('Usage · {{price}}', {
+                  aria-label={t('Usage: {{price}}', {
                     price: taskPriceLabel(
                       definition.description,
                       field,
@@ -421,6 +412,49 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
       numberFields.every(([field]) => !(row.unitPrices[field] > 0))
   )
 
+  const rawValidation =
+    editorMode === 'raw'
+      ? validateTaskExpression(rawExpr, props.usageSchema)
+      : null
+  let rawValidationError = ''
+  if (rawValidation?.status === 'invalid') {
+    switch (rawValidation.issue.kind) {
+      case 'empty':
+        rawValidationError = t('Billing expression is required.')
+        break
+      case 'syntax':
+        rawValidationError = t(
+          'Invalid billing expression syntax: {{detail}}',
+          {
+            detail: rawValidation.issue.detail,
+          }
+        )
+        break
+      case 'token_variables':
+        rawValidationError = t(
+          'Task pricing expressions cannot use token variables ({{variables}}). Use u("...") usage fields instead.',
+          { variables: rawValidation.issue.variables.join(', ') }
+        )
+        break
+      case 'fixed_unsupported':
+        rawValidationError = t(
+          'Task pricing expressions cannot use fixed(). Use a constant or u("...") terms instead.'
+        )
+        break
+      case 'undeclared_usage':
+        rawValidationError = t(
+          'Unknown usage fields: {{fields}}. Allowed fields: {{allowed}}.',
+          {
+            fields: rawValidation.issue.keys.join(', '),
+            allowed: Object.keys(props.usageSchema)
+              .sort((left, right) => left.localeCompare(right))
+              .join(', '),
+          }
+        )
+        break
+    }
+  }
+
   return (
     <div className='space-y-5'>
       <ConfirmDialog
@@ -440,55 +474,21 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
         destructive={!rawMatrix}
         handleConfirm={handleConfirmVisualSwitch}
       />
-      <div className='grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end'>
-        <Field className='gap-2'>
-          <FieldLabel>{t('Editor mode')}</FieldLabel>
-          <Select
-            items={[
-              { value: 'visual', label: t('Visual editor') },
-              { value: 'raw', label: t('Expression editor') },
-            ]}
-            value={editorMode}
-            onValueChange={(value) =>
-              value !== null && handleModeChange(value as EditorMode)
-            }
-          >
-            <SelectTrigger
-              aria-label={t('Editor mode')}
-              className='w-full sm:w-56'
-              size='sm'
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectGroup>
-                <SelectItem value='visual'>{t('Visual editor')}</SelectItem>
-                <SelectItem value='raw'>{t('Expression editor')}</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-      </div>
+      <Tabs
+        value={editorMode}
+        onValueChange={(value) => handleModeChange(value as EditorMode)}
+      >
+        <TabsList aria-label={t('Editor mode')}>
+          <TabsTrigger value='visual'>{t('Price table')}</TabsTrigger>
+          <TabsTrigger value='raw'>{t('Expression')}</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-      <Alert>
-        <AlertDescription className='text-xs'>
-          {t(
-            'Prices are in {{currency}}, with units shown below. Use USD when editing expressions directly.',
-            { currency: (props.currency ?? USD_PRICING_CURRENCY).label }
-          )}
-        </AlertDescription>
-      </Alert>
-
-      <div className='bg-muted/30 space-y-3 rounded-md border p-3'>
+      <div className='space-y-4'>
         {editorMode === 'visual' ? (
           <>
             {enumFields.length > 0 ? (
               <div className='flex flex-col gap-3'>
-                <p className='text-muted-foreground text-xs'>
-                  {t(
-                    'Set prices for each set of conditions below. Cost = usage × unit price + additional charge. Token prices are per million tokens.'
-                  )}
-                </p>
                 <TaskPricingMatrix
                   currency={props.currency}
                   rows={matrixRows}
@@ -666,6 +666,10 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
             </Alert>
             <Textarea
               aria-label={t('Billing expression')}
+              aria-invalid={rawValidation?.status === 'invalid' || undefined}
+              data-billing-invalid={
+                rawValidation?.status === 'invalid' ? 'true' : undefined
+              }
               value={rawExpr}
               onChange={(event) => handleRawChange(event.target.value)}
               placeholder='tier("base", u("seconds") * 0.4)'
@@ -673,6 +677,14 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
               className='font-mono text-xs'
               spellCheck={false}
             />
+            {rawValidationError && (
+              <Alert variant='destructive' role='alert'>
+                <AlertTriangle aria-hidden='true' />
+                <AlertDescription className='text-xs'>
+                  {rawValidationError}
+                </AlertDescription>
+              </Alert>
+            )}
             <TaskBillingPreview
               currency={props.currency}
               config={previewConfig}

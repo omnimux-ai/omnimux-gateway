@@ -373,3 +373,13 @@ func TestMapUpstreamStatusIgnoresNonTerminal(t *testing.T) {
 	require.NotNil(t, info)
 	assert.Equal(t, string(model.TaskStatusSuccess), info.Status)
 }
+
+func TestExtractUsageFactsValidated(t *testing.T) {
+	a := &TaskAdaptor{}
+	_, err := a.ExtractUsageFactsValidated(nil, nil)
+	require.Error(t, err)
+
+	facts, err := a.ExtractUsageFactsValidated(nil, &relaycommon.RelayInfo{OriginModelName: "volc-voice-clone"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"units": float64(1)}, facts)
+}

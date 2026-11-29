@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -67,7 +68,7 @@ func newVideoTierGroupRouteHarness(t *testing.T) *videoTierGroupRouteHarness {
 	previousSessionSecret := common.SessionSecret
 	previousUsableGroups := setting.UserUsableGroups2JSONString()
 	previousGroupRatios := ratio_setting.GroupRatio2JSONString()
-	previousPrices := ratio_setting.ModelPrice2JSONString()
+	previousConfig := config.GlobalConfig.ExportAllConfigs()
 
 	common.SQLitePath = t.TempDir() + "/video-tier-group-router.db"
 	common.IsMasterNode = false
@@ -87,7 +88,10 @@ func newVideoTierGroupRouteHarness(t *testing.T) *videoTierGroupRouteHarness {
 		`{"default":"默认","wan-3.0-720p":"Wan 3.0 720p","wan-3.0-1080p":"Wan 3.0 1080p"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(
 		`{"default":1,"wan-3.0-720p":1.2,"wan-3.0-1080p":1.8}`))
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"wan-3.0":0.0543}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"wan-3.0":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"wan-3.0":"tier(\"base\", u(\"seconds\") * 0.0543)"}`,
+	}))
 
 	t.Cleanup(func() {
 		sqlDB, closeErr := database.DB()
@@ -102,7 +106,7 @@ func newVideoTierGroupRouteHarness(t *testing.T) *videoTierGroupRouteHarness {
 		common.SessionSecret = previousSessionSecret
 		_ = setting.UpdateUserUsableGroupsByJSONString(previousUsableGroups)
 		_ = ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatios)
-		_ = ratio_setting.UpdateModelPriceByJSONString(previousPrices)
+		_ = config.GlobalConfig.LoadFromDB(previousConfig)
 	})
 
 	require.NoError(t, database.Create(&model.User{

@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -663,5 +664,138 @@ func TestValidateImageMVPRejectsMultipart(t *testing.T) {
 				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
 			})
 		}
+	}
+}
+
+func TestExtractUsageFactsValidated_ImageAndVideoModels(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+
+	for _, tc := range []struct {
+		name      string
+		modelName string
+		body      string
+		wantFacts map[string]any
+		wantErr   bool
+	}{
+		{
+			name:      "nano-banana-2-1 omitted defaults to 2K",
+			modelName: "nano-banana-2-1",
+			body:      `{"model":"nano-banana-2-1","prompt":"a cat"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "resolution": "2K"},
+		},
+		{
+			name:      "nano-banana-2-1 1k normalized",
+			modelName: "nano-banana-2-1",
+			body:      `{"model":"nano-banana-2-1","prompt":"a cat","resolution":"1k"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "resolution": "1K"},
+		},
+		{
+			name:      "nano-banana-2-1 4K",
+			modelName: "nano-banana-2-1",
+			body:      `{"model":"nano-banana-2-1","prompt":"a cat","resolution":"4K"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "resolution": "4K"},
+		},
+		{
+			name:      "seedream-5-5 omitted defaults to 2K",
+			modelName: "seedream-5-5",
+			body:      `{"model":"seedream-5-5","prompt":"a cat"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "size": "2K"},
+		},
+		{
+			name:      "seedream-5-5 1.5k normalized",
+			modelName: "seedream-5-5",
+			body:      `{"model":"seedream-5-5","prompt":"a cat","size":"1.5k"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "size": "1.5K"},
+		},
+		{
+			name:      "seedream-5-5 1K",
+			modelName: "seedream-5-5",
+			body:      `{"model":"seedream-5-5","prompt":"a cat","size":"1K"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "size": "1K"},
+		},
+		{
+			name:      "nano-banana-2-lite omitted n defaults to 1",
+			modelName: "nano-banana-2-lite",
+			body:      `{"model":"nano-banana-2-lite","prompt":"a cat"}`,
+			wantFacts: map[string]any{"image_count": float64(1)},
+		},
+		{
+			name:      "nano-banana-2-lite explicit n=3",
+			modelName: "nano-banana-2-lite",
+			body:      `{"model":"nano-banana-2-lite","prompt":"a cat","n":3}`,
+			wantFacts: map[string]any{"image_count": float64(3)},
+		},
+		{
+			name:      "nano-banana-2-lite rejects oversized n",
+			modelName: "nano-banana-2-lite",
+			body:      `{"model":"nano-banana-2-lite","prompt":"a cat","n":999}`,
+			wantErr:   true,
+		},
+		{
+			name:      "grok-imagine-video-1-5 per unit",
+			modelName: "grok-imagine-video-1-5",
+			body:      `{"model":"grok-imagine-video-1-5","prompt":"a cat"}`,
+			wantFacts: map[string]any{"units": float64(1)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: tc.modelName,
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: tc.modelName}
+
+			if tc.modelName == "nano-banana-2-1" || tc.modelName == "seedream-5-5" {
+				require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			}
+
+			facts, err := a.ExtractUsageFactsValidated(c, info)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFacts, facts)
+		})
+	}
+
+	// Multipart form-data image_count bounds for grok/gemini async images.
+	for _, tc := range []struct {
+		name      string
+		rawN      string
+		wantCount float64
+		wantErr   bool
+	}{
+		{"multipart n=2", "2", 2, false},
+		{"multipart n=0 normalizes to 1", "0", 1, false},
+		{"multipart n=999 rejected", "999", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			require.NoError(t, mw.WriteField("model", "nano-banana-2-lite"))
+			require.NoError(t, mw.WriteField("prompt", "a cat"))
+			require.NoError(t, mw.WriteField("n", tc.rawN))
+			require.NoError(t, mw.Close())
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", &buf)
+			c.Request.Header.Set("Content-Type", mw.FormDataContentType())
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "nano-banana-2-lite",
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			facts, err := a.ExtractUsageFactsValidated(c, info)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"image_count": tc.wantCount}, facts)
+		})
 	}
 }

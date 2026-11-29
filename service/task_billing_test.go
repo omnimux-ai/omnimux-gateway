@@ -1586,7 +1586,7 @@ func TestSettle_RequestScopedFixedPricing_SkipsDifferentialSettlement(t *testing
 	assert.Equal(t, int64(0), countLogs(t))
 }
 
-func TestSettle_NonPerCallBilling_AppliesAdaptorAdjustment(t *testing.T) {
+func TestSettle_WithoutTieredSnapshot_KeepsPreConsumedCharge(t *testing.T) {
 	truncate(t)
 	ctx := context.Background()
 
@@ -1596,26 +1596,22 @@ func TestSettle_NonPerCallBilling_AppliesAdaptorAdjustment(t *testing.T) {
 	const tokenRemain = 8000
 
 	seedUser(t, userID, initQuota)
-	seedToken(t, tokenID, userID, "sk-nonpercall-adj", tokenRemain)
+	seedToken(t, tokenID, userID, "sk-no-tiered-snapshot", tokenRemain)
 	seedChannel(t, channelID)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
-	// PerCallBilling defaults to false
 
 	adaptor := &mockAdaptor{adjustReturn: adaptorQuota}
 	taskResult := &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}
 
 	settled := settleTaskBillingOnComplete(ctx, adaptor, task, taskResult)
 
-	// Non-per-call: adaptor adjustment applies (refund 2000)
-	assert.True(t, settled)
-	assert.Equal(t, initQuota+(preConsumed-adaptorQuota), getUserQuota(t, userID))
-	assert.Equal(t, tokenRemain+(preConsumed-adaptorQuota), getTokenRemainQuota(t, tokenID))
-	assert.Equal(t, adaptorQuota, task.Quota)
-
-	log := getLastLog(t)
-	require.NotNil(t, log)
-	assert.Equal(t, model.LogTypeRefund, log.Type)
+	// Phase 2 hard cutoff: tasks without a tiered snapshot keep their pre-consumed charge.
+	assert.False(t, settled)
+	assert.Equal(t, initQuota, getUserQuota(t, userID))
+	assert.Equal(t, tokenRemain, getTokenRemainQuota(t, tokenID))
+	assert.Equal(t, preConsumed, task.Quota)
+	assert.Equal(t, int64(0), countLogs(t))
 }
 
 // Free / special GroupRatio=0 must not fall through to TotalTokens token recalculation
@@ -1894,70 +1890,42 @@ func TestSettle_TieredSnapshotWriteBackUsesSettledFactsAndMatchedTier(t *testing
 	assert.NotContains(t, other, "seconds")
 }
 
-func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
+func TestSettle_LegacyTokenRecalcDisabledInPhase2(t *testing.T) {
 	previousRatios := ratio_setting.ModelRatio2JSONString()
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":1}`))
 	t.Cleanup(func() {
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios))
 	})
 
-	tests := []struct {
-		name             string
-		totalTokens      int
-		completionTokens int
-		wantSettled      bool
-		wantQuota        int
-	}{
-		{
-			name:             "total tokens still win when both are present",
-			totalTokens:      80,
-			completionTokens: 20,
-			wantSettled:      true,
-			wantQuota:        80,
-		},
-		{
-			name:             "completion tokens trigger recalc when total is zero",
-			totalTokens:      0,
-			completionTokens: 80,
-			wantSettled:      true,
-			wantQuota:        80,
-		},
-		{
-			name:        "neither token count skips recalc",
-			wantSettled: false,
-			wantQuota:   50,
-		},
-	}
+	truncate(t)
+	const userID, tokenID, channelID = 35, 35, 35
+	const initialQuota, preConsumed, tokenRemain = 10_000, 50, 8_000
+	seedUser(t, userID, initialQuota)
+	seedToken(t, tokenID, userID, "sk-completion-fallback", tokenRemain)
+	seedChannel(t, channelID)
 
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			truncate(t)
-			const userID, tokenID, channelID = 35, 35, 35
-			const initialQuota, preConsumed, tokenRemain = 10_000, 50, 8_000
-			seedUser(t, userID, initialQuota)
-			seedToken(t, tokenID, userID, "sk-completion-fallback", tokenRemain)
-			seedChannel(t, channelID)
+	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	assert.False(t, RecalculateTaskQuotaByTokens(context.Background(), task, 80))
 
-			task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
-			settled := settleTaskBillingOnComplete(
-				context.Background(),
-				&mockAdaptor{},
-				task,
-				&relaycommon.TaskInfo{
-					Status:           model.TaskStatusSuccess,
-					TotalTokens:      testCase.totalTokens,
-					CompletionTokens: testCase.completionTokens,
-				},
-			)
+	settled := settleTaskBillingOnComplete(
+		context.Background(),
+		&mockAdaptor{},
+		task,
+		&relaycommon.TaskInfo{
+			Status:           model.TaskStatusSuccess,
+			TotalTokens:      80,
+			CompletionTokens: 20,
+		},
+	)
 
-			assert.Equal(t, testCase.wantSettled, settled)
-			assert.Equal(t, testCase.wantQuota, task.Quota)
-		})
-	}
+	assert.False(t, settled)
+	assert.Equal(t, preConsumed, task.Quota)
+	assert.Equal(t, initialQuota, getUserQuota(t, userID))
+	assert.Equal(t, tokenRemain, getTokenRemainQuota(t, tokenID))
 }
 
-func TestSettle_PerCallAutoDurationBilling(t *testing.T) {
-	t.Run("success reconciles via adaptor adjustment and refunds delta", func(t *testing.T) {
+func TestSettle_LegacyAutoDurationWithoutTieredSnapshotKeepsPrechargeAndRefundsFailure(t *testing.T) {
+	t.Run("success without tiered snapshot retains pre-consumed charge", func(t *testing.T) {
 		truncate(t)
 		ctx := context.Background()
 
@@ -1975,21 +1943,16 @@ func TestSettle_PerCallAutoDurationBilling(t *testing.T) {
 		task.PrivateData.BillingContext.AutoDurationBilling = true
 		task.PrivateData.BillingContext.OtherRatios = map[string]float64{"seconds": 30}
 
-		adaptor := &mockAdaptor{adjustReturn: actualQuota}
-		settled := settleTaskBillingOnComplete(ctx, adaptor, task, &relaycommon.TaskInfo{
+		settled := settleTaskBillingOnComplete(ctx, &mockAdaptor{adjustReturn: actualQuota}, task, &relaycommon.TaskInfo{
 			Status:     string(model.TaskStatusSuccess),
 			UsageFacts: map[string]any{"seconds": float64(8)},
 		})
 
-		assert.True(t, settled)
-		assert.Equal(t, actualQuota, task.Quota)
-		assert.Equal(t, initQuota+(preConsumed-actualQuota), getUserQuota(t, userID))
-		assert.Equal(t, tokenRemain+(preConsumed-actualQuota), getTokenRemainQuota(t, tokenID))
-
-		log := getLastLog(t)
-		require.NotNil(t, log)
-		assert.Equal(t, model.LogTypeRefund, log.Type)
-		assert.Equal(t, preConsumed-actualQuota, log.Quota)
+		assert.False(t, settled)
+		assert.Equal(t, preConsumed, task.Quota)
+		assert.Equal(t, initQuota, getUserQuota(t, userID))
+		assert.Equal(t, tokenRemain, getTokenRemainQuota(t, tokenID))
+		assert.Equal(t, int64(0), countLogs(t))
 	})
 
 	t.Run("failure triggers full refund instead of differential settlement", func(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -104,6 +105,19 @@ func startRealtimeDebtRelay(t *testing.T, info *relaycommon.RelayInfo, setup ...
 	info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: "gpt-realtime"}
 	info.InputAudioFormat = "pcm16"
 	info.ClientWs, info.TargetWs = relayClient, relayTarget
+	if info.OriginModelName == "" {
+		info.OriginModelName = "token-realtime"
+	}
+	if info.TieredBillingSnapshot == nil && !info.PriceData.FreeModel {
+		const expr = `tier("base", p * 2 + c * 2)`
+		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+			BillingMode:  "tiered_expr",
+			ExprString:   expr,
+			ExprHash:     billingexpr.ExprHashString(expr),
+			GroupRatio:   1,
+			QuotaPerUnit: common.QuotaPerUnit,
+		}
+	}
 	if info.TokenId == 0 && !info.IsChannelTest && !info.IsPlayground {
 		info.TokenId, info.TokenKey = 1, "realtime-debt-token"
 		require.NoError(t, db.AutoMigrate(&model.Token{}))
@@ -139,11 +153,9 @@ func startRealtimeDebtRelay(t *testing.T, info *relaycommon.RelayInfo, setup ...
 }
 
 func TestOpenaiRealtimeFiniteTokenExhaustion(t *testing.T) {
-	oldModels, oldGroups := ratio_setting.ModelRatio2JSONString(), ratio_setting.GroupRatio2JSONString()
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"token-realtime":1}`))
+	oldGroups := ratio_setting.GroupRatio2JSONString()
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"token-test":1}`))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldModels))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
 	})
 	for _, tc := range []struct {
@@ -254,11 +266,9 @@ func TestOpenaiRealtimeFiniteTokenExhaustion(t *testing.T) {
 }
 
 func TestOpenaiRealtimeSettlementErrorReturnsObservedUsageOnce(t *testing.T) {
-	oldModels, oldGroups := ratio_setting.ModelRatio2JSONString(), ratio_setting.GroupRatio2JSONString()
-	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"token-realtime":1}`))
+	oldGroups := ratio_setting.GroupRatio2JSONString()
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"token-test":1}`))
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldModels))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
 	})
 	info := &relaycommon.RelayInfo{BillingSource: service.BillingSourceSubscription, SubscriptionId: 1, OriginModelName: "token-realtime", UsingGroup: "token-test", UserGroup: "token-test"}

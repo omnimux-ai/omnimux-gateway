@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"net/http"
 	"slices"
 	"sync/atomic"
 
@@ -214,16 +215,5 @@ func GetPricing(c *gin.Context) {
 }
 
 func ResetModelRatio(c *gin.Context) {
-	defaultStr := ratio_setting.DefaultModelRatio2JSONString()
-	err := model.UpdateOption("ModelRatio", defaultStr)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	err = ratio_setting.UpdateModelRatioByJSONString(defaultStr)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	common.ApiSuccessT(c, "Model ratios reset", nil)
+	common.ApiErrorStatus(c, http.StatusGone, common.NewMessage("Legacy model ratio reset is no longer supported; use billing expressions"))
 }

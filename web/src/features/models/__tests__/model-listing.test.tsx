@@ -222,7 +222,7 @@ it('requests channel models and distinguishes catalog policy from availability u
   expect(warning?.querySelector('svg')).toBeInTheDocument()
   expect(warning).not.toHaveClass('text-success')
   expect(screen.getAllByText('Missing metadata')).toHaveLength(2)
-  expect(screen.getAllByText('Channels 0 · Groups 0')).toHaveLength(3)
+  expect(screen.getAllByText('Channels 0 / Groups 0')).toHaveLength(3)
   expect(
     screen.queryByText(
       'No channel is configured. This model will not appear in the model square.'
@@ -251,7 +251,7 @@ it('requests channel models and distinguishes catalog policy from availability u
   )
   expect(trigger).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'catalog-only' }))
-  await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+  await user.click(screen.getByRole('tab', { name: 'Channel groups' }))
   expect(
     screen.getByText(
       'No channel is configured. This model will not appear in the model square.'
@@ -311,7 +311,7 @@ it('keeps long model names and translated channel labels truncated inside their 
     await i18n.changeLanguage('fr')
   })
   const label = screen.getAllByText(
-    i18n.t('Channels {{channels}} · Groups {{groups}}', {
+    i18n.t('Channels {{channels}} / Groups {{groups}}', {
       channels: 0,
       groups: 0,
     })
@@ -323,7 +323,7 @@ it('keeps long model names and translated channel labels truncated inside their 
   })
   expect(screen.getByText('缺元数据')).toBeVisible()
   expect(screen.getByText('已隐藏')).toBeVisible()
-  expect(screen.getAllByText('渠道 0 · 分组 0')).toHaveLength(2)
+  expect(screen.getAllByText('渠道 0 / 分组 0')).toHaveLength(2)
 })
 
 it('prefills and creates metadata only when the user explicitly saves it', async () => {
@@ -370,12 +370,12 @@ it('keeps prices and channel explanations readable in the mobile card and detail
   expect(within(price).getByText('USD / 1M tokens')).toHaveClass(
     'whitespace-normal'
   )
-  expect(screen.getByText('Channels 0 · Groups 0')).toHaveClass(
+  expect(screen.getByText('Channels 0 / Groups 0')).toHaveClass(
     'whitespace-normal'
   )
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'catalog-only' }))
-  await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+  await user.click(screen.getByRole('tab', { name: 'Channel groups' }))
   expect(
     screen.getByText(
       'No channel is configured. This model will not appear in the model square.'
@@ -793,7 +793,7 @@ it('keeps all columns while collapsing tags and connection counts', async () => 
       enable_groups: ['default', 'premium'],
     },
   ])
-  expect(screen.getByText('Channels 1 · Groups 2')).toBeVisible()
+  expect(screen.getByText('Channels 1 / Groups 2')).toBeVisible()
   expect(
     screen.getByRole('columnheader', { name: 'Sync policy' })
   ).toBeVisible()
