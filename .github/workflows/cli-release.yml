@@ -1,15 +1,3 @@
-# CLI binary + npm release.
-# Source of truth: monorepo cli/
-# Release surface: this repository's GitHub Releases (tag prefix cli-v*).
-#
-# Trigger: tag cli-vX.Y.Z (semver must match cli/package.json version).
-#
-# The binary job uses the built-in GITHUB_TOKEN with job-level contents:write;
-# the npm job uses npm Trusted Publishing (GitHub Actions OIDC via id-token: write),
-# so no PAT or static npm secret is required.
-# Optional fallback:
-#   NPM_TOKEN — fallback token if OIDC is not used (npm job fails visibly; does not roll back binaries)
-
 name: CLI Release
 
 on:
@@ -19,80 +7,329 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Semver without prefix (e.g. 0.3.0). Must match cli/package.json.'
-        required: true
+        description: 'CLI semver to release or rehearse (defaults to cli/package.json version when empty)'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Rehearsal only: run preflight, build, and smoke checks without staging Release or publishing to npm'
+        required: false
+        type: boolean
+        default: true
+      diagnose_npm_oidc:
+        description: 'Probe GitHub Actions OIDC -> npm token exchange only (never prints credentials)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: cli-release-${{ github.event_name == 'workflow_dispatch' && (inputs.diagnose_npm_oidc && 'oidc-probe' || inputs.version || 'manual') || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
-  binary:
-    name: Build and publish binaries
+  diagnose-oidc:
+    name: Diagnose npm OIDC exchange
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_npm_oidc }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
+      id-token: write
     steps:
-      - name: Checkout
+      - name: Probe GitHub OIDC token exchange for @omnimux/cli
+        env:
+          PKG_ENCODED: '%40omnimux%2Fcli'
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::GitHub OIDC request environment variables are missing"
+            exit 1
+          fi
+          AUDIENCE_URL="$(node -e '
+            const u = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+            u.searchParams.set("audience", "npm:registry.npmjs.org");
+            process.stdout.write(u.toString());
+          ')"
+          OIDC_JSON="$(curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$AUDIENCE_URL")"
+          ID_TOKEN="$(printf '%s' "$OIDC_JSON" | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!data.value) process.exit(1);
+            process.stdout.write(data.value);
+          ')"
+          BODY_FILE="$(mktemp)"
+          trap 'rm -f "$BODY_FILE"' EXIT
+          HTTP_CODE="$(curl -sS -o "$BODY_FILE" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${ID_TOKEN}" \
+            -H "Accept: application/json" \
+            -H "Content-Length: 0" \
+            "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${PKG_ENCODED}")"
+          echo "npm OIDC token exchange HTTP status: ${HTTP_CODE}"
+          if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
+            echo "::error::Expected HTTP 200 or 201 from npm OIDC token exchange, got ${HTTP_CODE}. Verify Trusted Publisher settings on npmjs.com (workflow: cli-release.yml)."
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (typeof data.token !== "string" || data.token.length === 0) {
+              console.error("npm OIDC token exchange response missing token field");
+              process.exit(1);
+            }
+          ' "$BODY_FILE"
+
+  preflight:
+    name: Release preflight
+    if: ${{ github.event_name == 'push' || !inputs.diagnose_npm_oidc }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.guard.outputs.version }}
+      tag: ${{ steps.guard.outputs.tag }}
+      channel: ${{ steps.guard.outputs.channel }}
+      npm_dist_tag: ${{ steps.guard.outputs.npm_dist_tag }}
+      is_prerelease: ${{ steps.guard.outputs.is_prerelease }}
+      source_sha: ${{ steps.guard.outputs.source_sha }}
+      publish_enabled: ${{ steps.guard.outputs.publish_enabled }}
+      artifact_name: ${{ steps.guard.outputs.artifact_name }}
+    steps:
+      - name: Checkout full history
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Resolve version
-        id: ver
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW="${{ inputs.version }}"
-          else
-            RAW="${GITHUB_REF_NAME}"
-          fi
-          # Accept cli-vX.Y.Z or X.Y.Z
-          SEMVER="${RAW#cli-}"
-          SEMVER="${SEMVER#v}"
-          if ! echo "$SEMVER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$'; then
-            echo "::error::invalid version: ${RAW}"
-            exit 1
-          fi
-          PKG="$(node -p "require('./cli/package.json').version")"
-          if [ "$PKG" != "$SEMVER" ]; then
-            echo "::error::cli/package.json version (${PKG}) != tag semver (${SEMVER}). Bump package.json first."
-            exit 1
-          fi
-          TAG="cli-v${SEMVER}"
-          echo "semver=${SEMVER}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved ${TAG} (package.json=${PKG})"
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          fetch-depth: 0
 
-      - name: Test
-        working-directory: cli
-        run: bun test
+      - name: Ensure origin/main ref is current
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 
-      - name: Build binaries
-        working-directory: cli
-        run: bun run build:binaries
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
 
-      - name: Checksums and stage assets
-        working-directory: cli
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum omnimux-* > SHA256SUMS
-          cp ../scripts/install.sh ./install.sh
-          cp ../scripts/install.ps1 ./install.ps1
-          ls -lh
-          cat SHA256SUMS
+      - name: Test CLI release guard
+        run: node --test scripts/ops/cli-release-guard.test.mjs
 
-      - name: Publish GitHub Release (this repository)
+      - name: Run release preflight guard
+        id: guard
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
-          SEMVER="${{ steps.ver.outputs.semver }}"
-          REPO="${GITHUB_REPOSITORY}"
-          BODY="omnimux CLI ${SEMVER}
+          if [ "$EVENT_NAME" = "push" ]; then
+            TARGET_RAW="$REF_NAME"
+            DRY_RUN="false"
+            PUBLISH_ENABLED="true"
+          else
+            PKG_VERSION="$(node -p "require('./cli/package.json').version")"
+            TARGET_RAW="${INPUT_VERSION:-$PKG_VERSION}"
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              DRY_RUN="true"
+              PUBLISH_ENABLED="false"
+            else
+              DRY_RUN="false"
+              PUBLISH_ENABLED="true"
+            fi
+          fi
+
+          OUT_JSON="$(mktemp)"
+          trap 'rm -f "$OUT_JSON"' EXIT
+          set +e
+          node scripts/ops/cli-release-guard.mjs preflight \
+            --version "$TARGET_RAW" \
+            --check-main-ancestry \
+            --event "$EVENT_NAME" \
+            --dry-run "$DRY_RUN" \
+            --json > "$OUT_JSON"
+          STATUS=$?
+          set -e
+          cat "$OUT_JSON"
+          if [ "$STATUS" -ne 0 ]; then
+            exit "$STATUS"
+          fi
+
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const lines = [
+              `version=${data.version}`,
+              `tag=${data.tag}`,
+              `channel=${data.channel}`,
+              `npm_dist_tag=${data.npmDistTag}`,
+              `is_prerelease=${data.isPrerelease ? "true" : "false"}`,
+              `source_sha=${data.sourceSha}`,
+              `publish_enabled=${process.argv[2]}`,
+              `artifact_name=cli-release-candidate-${process.env.GITHUB_RUN_ID}`,
+            ];
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
+          ' "$OUT_JSON" "$PUBLISH_ENABLED"
+
+  build-and-smoke:
+    name: Build, smoke, and freeze candidate
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+
+      - name: Test CLI under Bun and Node
+        working-directory: cli
+        run: |
+          set -euo pipefail
+          bun test
+          node --test test/*.test.js
+
+      - name: Build binaries and checksums
+        run: |
+          set -euo pipefail
+          (cd cli && bun run build:binaries)
+          cp cli/scripts/install.sh cli/scripts/install.ps1 cli/dist/
+          (
+            cd cli/dist
+            sha256sum omnimux-darwin-arm64 omnimux-darwin-x64 omnimux-linux-x64 omnimux-windows-x64.exe install.sh install.ps1 > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Smoke-test compiled Linux binary
+        env:
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          OMNIMUX_AUTO_UPDATE: '0'
+          OMNIMUX_NO_UPDATE_NOTIFIER: '1'
+          OMNIMUX_NO_SKILLS_NOTIFIER: '1'
+        run: |
+          set -euo pipefail
+          BIN="$(pwd)/cli/dist/omnimux-linux-x64"
+          chmod +x "$BIN"
+          SMOKE_HOME="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_HOME"' EXIT
+          export HOME="$SMOKE_HOME"
+          "$BIN" --version | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok || out.data?.version !== process.argv[1]) process.exit(1);
+          ' "$EXPECTED_VERSION"
+          "$BIN" help | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok) process.exit(1);
+          '
+          "$BIN" schema | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok) process.exit(1);
+          '
+
+      - name: Freeze and smoke-test exact npm tarball
+        env:
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          OMNIMUX_AUTO_UPDATE: '0'
+          OMNIMUX_NO_UPDATE_NOTIFIER: '1'
+          OMNIMUX_NO_SKILLS_NOTIFIER: '1'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          PACK_DIR="$(mktemp -d)"
+          SMOKE_PREFIX="$(mktemp -d)"
+          SMOKE_HOME="$(mktemp -d)"
+          trap 'rm -rf "$PACK_DIR" "$SMOKE_PREFIX" "$SMOKE_HOME"' EXIT
+
+          mkdir -p cli/release-candidate/assets cli/release-candidate/npm
+          cp cli/dist/omnimux-* cli/dist/SHA256SUMS cli/dist/install.sh cli/dist/install.ps1 cli/release-candidate/assets/
+          (cd cli && npm pack --pack-destination "$PACK_DIR")
+          tgzs=("$PACK_DIR/"*.tgz)
+          if [ "${#tgzs[@]}" -ne 1 ]; then
+            echo "::error::Expected 1 packed tarball in $PACK_DIR, found ${#tgzs[@]}"
+            exit 1
+          fi
+          TGZ_PATH="${tgzs[0]}"
+          TGZ_NAME="$(basename "$TGZ_PATH")"
+          cp "$TGZ_PATH" "cli/release-candidate/npm/${TGZ_NAME}"
+
+          npm install --prefix "$SMOKE_PREFIX" --no-audit --no-fund "cli/release-candidate/npm/${TGZ_NAME}"
+          NPX_BIN="$SMOKE_PREFIX/node_modules/.bin/omnimux"
+          export HOME="$SMOKE_HOME"
+          "$NPX_BIN" --version | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok || out.data?.version !== process.argv[1]) process.exit(1);
+          ' "$EXPECTED_VERSION"
+          "$NPX_BIN" schema | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok) process.exit(1);
+          '
+          "$NPX_BIN" skill list | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok || !Array.isArray(out.data?.catalog) || out.data.catalog.length < 17) process.exit(1);
+          '
+          "$NPX_BIN" skill read omnimux | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const content = String(out.data?.content || "");
+            const lines = content.split(/\r?\n/);
+            const closeIdx = lines.indexOf("---", 1);
+            const body = closeIdx > 1 ? lines.slice(closeIdx + 1).join("\n").trim() : "";
+            if (!out.ok || lines[0] !== "---" || closeIdx <= 1 || !body) process.exit(1);
+          '
+
+      - name: Upload verified release candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ needs.preflight.outputs.artifact_name }}
+          path: cli/release-candidate
+          retention-days: 7
+          if-no-files-found: error
+
+  stage-github-draft:
+    name: Stage Draft GitHub Release
+    needs: [preflight, build-and-smoke]
+    if: ${{ needs.preflight.outputs.publish_enabled == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      release_state: ${{ steps.stage.outputs.release_state }}
+    steps:
+      - name: Download verified release candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.preflight.outputs.artifact_name }}
+          path: release-candidate
+
+      - name: Create or update Draft GitHub Release
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$(mktemp)"
+          REL_ERR="$(mktemp)"
+          trap 'rm -f "$NOTES_FILE" "$REL_ERR"' EXIT
+          cat > "$NOTES_FILE" <<EOF
+          omnimux CLI ${VERSION}
 
           Install (macOS / Linux):
           \`\`\`bash
@@ -106,77 +343,272 @@ jobs:
 
           Or npm:
           \`\`\`bash
-          npm i -g @omnimux/cli@${SEMVER}
+          npm i -g @omnimux/cli@${VERSION}
           \`\`\`
 
-          Source: https://github.com/${GITHUB_REPOSITORY}/tree/main/cli
-          "
-          # Create or overwrite assets on existing tag release
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              cli/dist/omnimux-darwin-arm64 \
-              cli/dist/omnimux-darwin-x64 \
-              cli/dist/omnimux-linux-x64 \
-              cli/dist/omnimux-windows-x64.exe \
-              cli/dist/SHA256SUMS \
-              cli/dist/install.sh \
-              cli/dist/install.ps1 \
-              --repo "$REPO" \
-              --clobber
-          else
-            gh release create "$TAG" \
-              cli/dist/omnimux-darwin-arm64 \
-              cli/dist/omnimux-darwin-x64 \
-              cli/dist/omnimux-linux-x64 \
-              cli/dist/omnimux-windows-x64.exe \
-              cli/dist/SHA256SUMS \
-              cli/dist/install.sh \
-              cli/dist/install.ps1 \
-              --repo "$REPO" \
-              --title "omnimux CLI ${SEMVER}" \
-              --notes "$BODY"
-          fi
-          echo "Published ${TAG} → https://github.com/${REPO}/releases/tag/${TAG}"
+          Source: https://github.com/${GH_REPO}/tree/main/cli
+          EOF
 
-  npm:
-    name: Publish npm @omnimux/cli
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if REL_JSON="$(gh release view "$TAG" --json isDraft 2>"$REL_ERR")"; then
+            IS_DRAFT="$(printf '%s' "$REL_JSON" | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(String(Boolean(d.isDraft)));')"
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release upload "$TAG" ./release-candidate/assets/* --clobber
+              gh release edit "$TAG" --title "$TAG" --notes-file "$NOTES_FILE" --prerelease="$IS_PRERELEASE"
+              echo "release_state=draft" >> "$GITHUB_OUTPUT"
+            else
+              echo "GitHub Release ${TAG} is already public; keeping existing assets intact for channel recovery."
+              echo "release_state=already_public" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if ! grep -qiE 'release not found|HTTP 404' "$REL_ERR"; then
+              cat "$REL_ERR" >&2
+              exit 1
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" ./release-candidate/assets/* \
+              --draft \
+              ${PRERELEASE_FLAG} \
+              --target "$SOURCE_SHA" \
+              --title "$TAG" \
+              --notes-file "$NOTES_FILE"
+            echo "release_state=draft" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish-npm:
+    name: Publish @omnimux/cli to npm
+    needs: [preflight, build-and-smoke, stage-github-draft]
+    if: ${{ needs.preflight.outputs.publish_enabled == 'true' }}
     runs-on: ubuntu-latest
-    needs: binary
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Checkout
+      - name: Checkout guard script
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
 
-      - name: Setup Node
+      - name: Download verified release candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.preflight.outputs.artifact_name }}
+          path: release-candidate
+
+      - name: Set up Node 24 for npm Trusted Publishing
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: '24'
 
-      - name: Ensure npm supports Trusted Publishing
+      - name: Verify npm CLI supports OIDC Trusted Publishing (>= 11.5.1)
         run: |
           set -euo pipefail
-          npm --version
+          NPM_VER="$(npm --version)"
+          echo "npm version: ${NPM_VER}"
           node -e '
-            const [maj, min, pat] = require("child_process")
-              .execSync("npm --version", { encoding: "utf8" })
-              .trim()
-              .split(".")
-              .map(Number);
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
             const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
-            process.exit(ok ? 0 : 1);
-          ' || npm install -g npm@latest
-          npm --version
+            if (!ok) {
+              console.error(`npm >= 11.5.1 is required for OIDC Trusted Publishing, got ${process.argv[1]}`);
+              process.exit(1);
+            }
+          ' "$NPM_VER"
 
-      - name: Publish
-        working-directory: cli
+      - name: Evaluate npm policy and publish verified tarball
         env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
+          NPM_DIST_TAG: ${{ needs.preflight.outputs.npm_dist_tag }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            printf '%s\n' '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$RUNNER_TEMP/.npmrc"
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
+          shopt -s nullglob
+          tgzs=(release-candidate/npm/*.tgz)
+          if [ "${#tgzs[@]}" -ne 1 ]; then
+            echo "::error::Expected 1 verified .tgz tarball in release-candidate/npm, found ${#tgzs[@]}"
+            exit 1
           fi
-          npm publish --access public
+          TGZ_PATH="${tgzs[0]}"
+
+          NPMRC_TEMP=""
+          OIDC_NPM_PREFIX=""
+          POLICY_JSON="$(mktemp)"
+          cleanup() {
+            if [ -n "$NPMRC_TEMP" ] && [ -f "$NPMRC_TEMP" ]; then
+              rm -f "$NPMRC_TEMP"
+            fi
+            if [ -n "$OIDC_NPM_PREFIX" ] && [ -d "$OIDC_NPM_PREFIX" ]; then
+              rm -rf "$OIDC_NPM_PREFIX"
+            fi
+            rm -f "$POLICY_JSON"
+          }
+          trap cleanup EXIT
+
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            NPMRC_TEMP="$(mktemp)"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPMRC_TEMP"
+            chmod 600 "$NPMRC_TEMP"
+            export NPM_CONFIG_USERCONFIG="$NPMRC_TEMP"
+          fi
+
+          set +e
+          node scripts/ops/cli-release-guard.mjs npm-policy \
+            --tgz "$TGZ_PATH" \
+            --version "$VERSION" \
+            --channel "$CHANNEL" \
+            --json > "$POLICY_JSON"
+          POLICY_STATUS=$?
+          set -e
+          cat "$POLICY_JSON"
+          if [ "$POLICY_STATUS" -ne 0 ]; then
+            exit "$POLICY_STATUS"
+          fi
+
+          ACTION="$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(d.action);' "$POLICY_JSON")"
+          case "$ACTION" in
+            publish)
+              npm publish "$TGZ_PATH" --provenance --access public --tag "$NPM_DIST_TAG"
+              ;;
+            advance-tag)
+              DIST_TAG_BIN="npm"
+              if [ -z "${NPM_TOKEN:-}" ]; then
+                CURRENT_NPM="$(npm --version)"
+                HAS_OIDC_DIST_TAG="$(node -e '
+                  const [maj, min] = process.argv[1].split(".").map(Number);
+                  process.stdout.write(maj > 11 || (maj === 11 && min >= 21) ? "true" : "false");
+                ' "$CURRENT_NPM")"
+                if [ "$HAS_OIDC_DIST_TAG" != "true" ]; then
+                  OIDC_NPM_PREFIX="$(mktemp -d)"
+                  npm install --prefix "$OIDC_NPM_PREFIX" --no-audit --no-fund 'npm@^11.21.0'
+                  DIST_TAG_BIN="$OIDC_NPM_PREFIX/node_modules/.bin/npm"
+                fi
+              fi
+              if ! "$DIST_TAG_BIN" dist-tag add "@omnimux/cli@${VERSION}" "$NPM_DIST_TAG"; then
+                echo "::error::npm dist-tag add failed. In OIDC mode without NPM_TOKEN, Trusted Publishing requires npm >= 11.21.0 and \"Allow npm dist-tag\" enabled on npmjs.com (or supply NPM_TOKEN / bump a new patch)."
+                exit 1
+              fi
+              ;;
+            verify)
+              echo "Version @omnimux/cli@${VERSION} is already published with matching integrity and ${NPM_DIST_TAG} tag."
+              ;;
+            *)
+              echo "::error::Unexpected npm-policy action: ${ACTION}"
+              exit 1
+              ;;
+          esac
+
+          # npm provenance and registry indexing can take 1-3 minutes after publish;
+          # poll before failing so we do not falsely strand GitHub Release in Draft.
+          verified=0
+          for attempt in $(seq 1 18); do
+            VER_OUT="$(npm view "@omnimux/cli@${VERSION}" version --json --prefer-online 2>/dev/null || true)"
+            TAGS_OUT="$(npm view @omnimux/cli dist-tags --json --prefer-online 2>/dev/null || true)"
+            MATCH="$(node -e '
+              const ver = process.argv[1];
+              const tag = process.argv[2];
+              const action = process.argv[5];
+              try {
+                const gotVer = JSON.parse(process.argv[3] || "null");
+                const gotTags = JSON.parse(process.argv[4] || "{}");
+                const tagOk =
+                  action === "verify"
+                    ? typeof gotTags?.[tag] === "string" && gotTags[tag].length > 0
+                    : gotTags?.[tag] === ver;
+                if (gotVer === ver && tagOk) {
+                  process.stdout.write("true");
+                  process.exit(0);
+                }
+              } catch {}
+              process.stdout.write("false");
+            ' "$VERSION" "$NPM_DIST_TAG" "$VER_OUT" "$TAGS_OUT" "$ACTION")"
+            if [ "$MATCH" = "true" ]; then
+              echo "Verified npm visibility on attempt ${attempt}: @omnimux/cli@${VERSION} (${NPM_DIST_TAG}=${VERSION})"
+              verified=1
+              break
+            fi
+            if [ "$attempt" -lt 18 ]; then
+              echo "Waiting for npm registry indexing (attempt ${attempt}/18)..."
+              sleep 10
+            fi
+          done
+
+          if [ "$verified" -ne 1 ]; then
+            echo "::error::Timed out waiting for @omnimux/cli@${VERSION} (${NPM_DIST_TAG}) visibility on npm after publish."
+            npm view "@omnimux/cli@${VERSION}" version --json --prefer-online || true
+            npm view @omnimux/cli dist-tags --json --prefer-online || true
+            exit 1
+          fi
+
+  publish-github:
+    name: Publish GitHub Release
+    needs: [preflight, stage-github-draft, publish-npm]
+    if: ${{ needs.preflight.outputs.publish_enabled == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Undraft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_STATE: ${{ needs.stage-github-draft.outputs.release_state }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE_STATE" = "draft" ]; then
+            gh release edit "$TAG" --draft=false
+          else
+            echo "GitHub Release ${TAG} was already public."
+          fi
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,url --jq '{tagName, isDraft, isPrerelease, url}'
+
+  release-summary:
+    name: Release summary
+    if: always()
+    needs: [diagnose-oidc, preflight, build-and-smoke, stage-github-draft, publish-npm, publish-github]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Write workflow summary
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
+          PUBLISH_ENABLED: ${{ needs.preflight.outputs.publish_enabled }}
+          RES_OIDC: ${{ needs.diagnose-oidc.result }}
+          RES_PREFLIGHT: ${{ needs.preflight.result }}
+          RES_BUILD: ${{ needs.build-and-smoke.result }}
+          RES_DRAFT: ${{ needs.stage-github-draft.result }}
+          RES_NPM: ${{ needs.publish-npm.result }}
+          RES_GITHUB: ${{ needs.publish-github.result }}
+        run: |
+          {
+            echo "## CLI Release Summary"
+            echo ""
+            echo "- Event: \`${EVENT_NAME}\`"
+            echo "- Target: \`${TAG:-n/a}\` (version \`${VERSION:-n/a}\`, channel \`${CHANNEL:-n/a}\`, publish_enabled \`${PUBLISH_ENABLED:-false}\`)"
+            echo ""
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            echo "| diagnose-oidc | ${RES_OIDC} |"
+            echo "| preflight | ${RES_PREFLIGHT} |"
+            echo "| build-and-smoke | ${RES_BUILD} |"
+            echo "| stage-github-draft | ${RES_DRAFT} |"
+            echo "| publish-npm | ${RES_NPM} |"
+            echo "| publish-github | ${RES_GITHUB} |"
+            echo ""
+            if [ "${RES_NPM}" = "failure" ]; then
+              echo "> Recovery: \`stage-github-draft\` kept \`${TAG}\` as a GitHub Draft Release so no broken version was exposed publicly. Fix npm/OIDC configuration and click **Re-run failed jobs**."
+            elif [ "${RES_GITHUB}" = "failure" ]; then
+              echo "> Recovery: npm package is live; run **Re-run failed jobs** or undraft \`${TAG}\` manually on GitHub Releases."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
