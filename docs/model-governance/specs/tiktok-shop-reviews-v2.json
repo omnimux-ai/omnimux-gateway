@@ -41,7 +41,7 @@
    "retrieved_at": "2026-12-01"
   }
  ],
- "notes": "本档案依据本仓自有事实。对外入口 POST /v1/chat/completions（model + 非空 messages，业务字段 top-level）；渠道 tikhub id=29 type=58 以 upstream_method=GET 透传至 /api/v1/tiktok/shop/web/fetch_product_reviews_v2，主要字段 product_id。对外 vendor=TikTok。成功以 HTTP 2xx 为准。ModelPrice=0.002857。响应结构未在仓库结构化记录，故 response_fields 为空。",
+ "notes": "本档案依据本仓自有事实。对外入口 POST /v1/chat/completions（model + 非空 messages，业务字段 top-level）；网关 Advanced Custom 渠道 以 upstream_method=GET 透传至 /api/v1/tiktok/shop/web/fetch_product_reviews_v2，主要字段 product_id。对外 vendor=TikTok。成功以 HTTP 2xx 为准。ModelPrice=0.002857。响应结构未在仓库结构化记录，故 response_fields 为空。",
  "endpoints": [
   {
    "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
@@ -49,7 +49,7 @@
    "path": "/v1/chat/completions"
   },
   {
-   "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+   "name": "上游数据接口（上游数据服务，由网关透传）",
    "method": "GET",
    "path": "/api/v1/tiktok/shop/web/fetch_product_reviews_v2"
   }

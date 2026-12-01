@@ -100,7 +100,7 @@
   {
    "claim": "网关转换层 relaykit 支持将 application/pdf、audio/mp3、audio/wav、video/mp4 等转换为标准 Gemini inlineData",
    "url": "repo:relaykit/relayconvert/internal/shared/gemini/request.go",
-   "quote": "\"application/pdf\": true,",
+   "quote": "\"application/pdf\":           true,",
    "retrieved_at": "2026-09-16"
   },
   {

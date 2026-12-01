@@ -18,7 +18,7 @@
    "first_last_frame",
    "video_multi_ref"
   ],
-  "source_claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 minimax-h3 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref"
+  "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 minimax-h3 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref"
  },
  "status": "documented",
  "basis": "line_restricted",
@@ -67,9 +67,9 @@
    "retrieved_at": "2026-09-16"
   },
   {
-   "claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 minimax-h3 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref",
+   "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 minimax-h3 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref",
    "url": "repo:relay/channel/task/apimart/video_contract.go",
-   "quote": "\"minimax-h3\": { opTextToVideo: true, opFirstFrame: true, opEndFrame: true, opFirstLastFrame: true, opVideoMultiRef: true, },",
+   "quote": "\"minimax-h3\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opEndFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t},",
    "retrieved_at": "2026-11-08"
   }
  ],

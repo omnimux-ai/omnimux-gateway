@@ -119,6 +119,7 @@ function main() {
     const claims = sources
       .map((source) => `${source.claim ?? ''} ${source.quote ?? ''}`)
       .join(' ')
+    const normalizedClaims = claims.replace(/(?<=\d),(?=\d)/g, '')
 
     if (sources.length === 0) {
       unsupported.push(`${spec.model_id ?? file} declares ${enforceable.length} limits with no sources[]`)
@@ -126,9 +127,11 @@ function main() {
     }
 
     for (const limit of enforceable) {
+      const valueText = String(limit.value)
       const hasFieldClaim = typeof limit.sourceClaim === 'string' && limit.sourceClaim.length > 0
       const appearsInSource =
-        claims.includes(String(limit.value)) ||
+        claims.includes(valueText) ||
+        normalizedClaims.includes(valueText) ||
         (typeof limit.fieldName === 'string' && limit.fieldName !== '' && claims.includes(limit.fieldName))
       if (!hasFieldClaim && !appearsInSource) {
         untraced.push(`${spec.model_id ?? file}: ${limit.label} = ${limit.value}`)

@@ -112,5 +112,5 @@
   ],
   "audio_supported": true,
   "prompt_max_chars": 3072,
-  "notes": "快手可灵官方正式旗舰型号为 Kling 3.0 Omni（端点 /omni-video/kling-3.0-omni）。OmniMux 对外公开 ID kling-o3 系业内对 Kling 3.0 Omni 的通用缩写别名（类似 Kling O1，Omni 3.0 简写作 o3），上游中转渠道（Evolink 34 号）映射名即为 kling-o3-text-to-video。官方参数完整详尽，已全量核准归入 documented。"
+  "notes": "快手可灵官方正式旗舰型号为 Kling 3.0 Omni（端点 /omni-video/kling-3.0-omni）。OmniMux 对外公开 ID kling-o3 系业内对 Kling 3.0 Omni 的通用缩写别名（类似 Kling O1，Omni 3.0 简写作 o3），部分上游渠道映射名为 kling-o3-text-to-video。官方参数完整详尽，已全量核准归入 documented。"
 }

@@ -30,7 +30,7 @@
    "video_edit": "video_edit",
    "video_extend": "video_extend"
   },
-  "source_claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 seedance-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
+  "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
  },
  "status": "documented",
  "default_for": ["text_to_video"],
@@ -175,9 +175,9 @@
    "retrieved_at": "2026-09-14"
   },
   {
-   "claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 seedance-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend",
+   "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend",
    "url": "repo:relay/channel/task/apimart/video_contract.go",
-   "quote": "\"seedance-2-5\": { opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true, opVideoEdit: true, opVideoExtend: true, },",
+   "quote": "\"seedance-2-5\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t\topVideoEdit: true, opVideoExtend: true,\n\t\t},",
    "retrieved_at": "2026-11-08"
   }
  ],
@@ -261,27 +261,5 @@
    "zh": "按请求的视频时长计费，此金额为每秒钟的服务基准价；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。",
    "en": "Charged by the requested video duration. This amount is the per-second service base; the final quote includes group and membership multipliers; use the platform quote before submission."
   }
- },
- "routing": [
-  {
-   "group": "seedance-2-5-480p",
-   "upstream_model_id": "seedance2.5-stable-480p",
-   "channel_id": 77,
-   "channel_name": "[个人中转-维金] Seedance 2.5 480p 档专线",
-   "channel_type": 1,
-   "priority": 8,
-   "weight": 6,
-   "tier_note": "维金「特价稳定分组ONE」直采 480p 档（¥0.56/秒，分组倍率 0.291）；实测可用画幅 16:9/9:16/3:4（上游广告的 1:1 确定性 400，已剔除本档契约）；时长 4-30 秒按秒计费"
-  },
-  {
-   "group": "seedance-2-5-720p",
-   "upstream_model_id": "seedance2.5-stable-max-720p",
-   "channel_id": 78,
-   "channel_name": "[个人中转-维金] Seedance 2.5 720p 档专线",
-   "channel_type": 1,
-   "priority": 9,
-   "weight": 7,
-   "tier_note": "维金「特价稳定分组ONE」直采 720p 满血档（¥0.77/秒，分组倍率 0.400）；实测可用画幅 16:9/9:16/3:4；时长 4-30 秒按秒计费"
-  }
- ]
+ }
 }

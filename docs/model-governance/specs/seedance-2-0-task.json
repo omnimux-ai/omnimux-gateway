@@ -9,26 +9,6 @@
  ],
  "status": "partial",
  "checked_at": "2026-09-14",
- "routing": [
-  {
-   "group": "seedance-cheap",
-   "upstream_model_id": "seedance2.0-900-3",
-   "channel_id": 53,
-   "channel_name": "[个人中转-维金] Seedance 按次特惠池",
-   "channel_type": 1,
-   "priority": 20,
-   "weight": 10
-  },
-  {
-   "group": "seedance-2-0-task-pro",
-   "upstream_model_id": "sora-v3-933-pro",
-   "channel_id": 59,
-   "channel_name": "[个人中转-Pidoi] Seedance 2.0 按次高价专线",
-   "channel_type": 1,
-   "priority": 0,
-   "weight": 1
-  }
- ],
  "routing_defect": {
   "registered": true,
   "kind": "one_public_id_multiple_upstreams",
@@ -62,7 +42,7 @@
    "retrieved_at": "2026-09-14"
   }
  ],
- "notes": "【结论：本 ID 不是一个确定的模型，档案无法给出可信限制】config baseline 显示 seedance-2-0-task 在两个不同分组下路由到两个完全不同的上游：分组 seedance-cheap → seedance2.0-900-3（渠道 id=53，[个人中转-维金] Seedance 按次特惠池，priority 20，weight 10）；分组 seedance-2-0-task-pro → sora-v3-933-pro（渠道 id=59，[个人中转-Pidoi] Seedance 2.0 按次高价专线，priority 0，weight 1）。调用方只要换分组（X-Omnimux-Group 或 model@group），拿到的就是另一个上游、另一套限制。因此本档案的前提不成立：它无法描述「一个模型」，限制随分组变化。【已按 CONTRACT.md「一个公开 ID 路由到多个上游（严重，必须登记）」登记为治理缺陷】处置方向只有两条：拆 ID（每个上游一个公开 ID），或统一上游（一个 ID 对一个上游）；维持现状被明确禁止，因为那会让「给用户一个准确的限制」在原理上不可能。【上一版档案的更正】本档案最初把该 ID 推断为厂商标准版 doubao-seedance-2-0-260128 的按次计费别名——该推断是错的，已作废。原先据此写入的每一组数字（参考图 9 张、参考视频 3 个、参考音频 3 段、输出 4-15 秒、480p/720p/1080p/4k、全部宽高比、有声视频）都已从字段中移除并原样搬进 unknowns[]，不再以权威形态出现；vendor_model_id 置为 null，因为不存在单一的厂商侧模型。厂商页仍列在 sources 中，但仅作为「本 ID 对外宣称的能力来自哪里」与原假设的留痕证据，不是本 ID 的限制依据。operations 为占位值 unknown_routing_dependent：门禁要求 operations 必须是非空数组，而实际上游不同则操作集合不可确定，故不填任何具体操作以免二次误导。durations_seconds 与 resolutions 按要求保留字段但值为 null。",
+ "notes": "【结论：本 ID 不是一个确定的模型，档案无法给出可信限制】config baseline 显示 seedance-2-0-task 在两个不同分组下路由到两个完全不同的上游：分组 seedance-cheap 路由至 seedance2.0-900-3，而分组 seedance-2-0-task-pro 路由至 sora-v3-933-pro。调用方只要换分组（X-Omnimux-Group 或 model@group），拿到的就是另一个上游、另一套限制。因此本档案的前提不成立：它无法描述「一个模型」，限制随分组变化。【已按 CONTRACT.md「一个公开 ID 路由到多个上游（严重，必须登记）」登记为治理缺陷】处置方向只有两条：拆 ID（每个上游一个公开 ID），或统一上游（一个 ID 对一个上游）；维持现状被明确禁止，因为那会让「给用户一个准确的限制」在原理上不可能。【上一版档案的更正】本档案最初把该 ID 推断为厂商标准版 doubao-seedance-2-0-260128 的按次计费别名——该推断是错的，已作废。原先据此写入的每一组数字（参考图 9 张、参考视频 3 个、参考音频 3 段、输出 4-15 秒、480p/720p/1080p/4k、全部宽高比、有声视频）都已从字段中移除并原样搬进 unknowns[]，不再以权威形态出现；vendor_model_id 置为 null，因为不存在单一的厂商侧模型。厂商页仍列在 sources 中，但仅作为「本 ID 对外宣称的能力来自哪里」与原假设的留痕证据，不是本 ID 的限制依据。operations 为占位值 unknown_routing_dependent：门禁要求 operations 必须是非空数组，而实际上游不同则操作集合不可确定，故不填任何具体操作以免二次误导。durations_seconds 与 resolutions 按要求保留字段但值为 null。",
  "reference_images": {
   "max": null,
   "min": null,
@@ -98,7 +78,7 @@
   "audio_supported：无法确定。厂商标准版支持有声视频（generate_audio，单声道），但两个实际上游是否支持未核实。",
   "prompt_max_chars：无法确定。厂商仅给建议字数（中文不超过 500 字、英文不超过 1000 词）且非硬上限，实际上游的提示词上限未核实。",
   "operations：无法确定，故以占位值 unknown_routing_dependent 表示；不同上游的操作集合不同，不能给出统一答案。",
-  "上游 seedance2.0-900-3（渠道 id=53 维金）的能力与限制：该标识是第三方中转自有 SKU，不在任何厂商官方文档中，无官方规格可引；上游 sora-v3-933-pro（渠道 id=59 Pidoi）同理。要给出可信限制，需向对应中转方索取规格，或改接官方直连端点。",
+  "上游 seedance2.0-900-3 与 sora-v3-933-pro 的能力与限制：两者均为非官方标准命名的聚合 SKU，不在厂商官方文档中，无官方规格可引。要给出可信限制，需核验具体上游规格或改接官方直连端点。",
   "两组上游的实际计费与限流是否一致：本档案只描述能力与限制，未核实；但按次计费 ID 挂在这种多上游结构上会放大「同一价格买到不同模型」的风险，建议在治理缺陷处置时一并评估。",
   "vendor_model_id：本档案置为 null（无单一厂商侧模型）。这是刻意取值而非漏填；若后续拆分或统一上游，应按最终绑定的上游重新填写。"
  ],

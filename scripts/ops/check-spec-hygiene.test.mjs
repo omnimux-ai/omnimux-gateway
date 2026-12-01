@@ -167,3 +167,27 @@ test('reports advisory findings for missing reasoning_efforts and group-coupled 
     cleanup()
   }
 })
+
+test('exempts llm deep_thinking reasoning_efforts advisory when unknowns explicitly documents the gap', () => {
+  const { root, specsDir, cleanup } = setupFixture({
+    'documented-gap.json': {
+      model_id: 'documented-gap',
+      family: 'llm',
+      operations: ['chat_completion', 'deep_thinking'],
+      unknowns: ['reasoning_efforts：官方未单独公布 reasoning_effort 档位枚举。'],
+    },
+  })
+  try {
+    const strictRes = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['documented-gap.json']),
+      ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
+      strict: true,
+    })
+    assert.equal(strictRes.ok, true)
+    assert.deepEqual(strictRes.advisories, [])
+  } finally {
+    cleanup()
+  }
+})
