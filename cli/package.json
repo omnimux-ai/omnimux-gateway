@@ -3,6 +3,11 @@
   "version": "0.5.3",
   "description": "User-level OmniMux CLI (Agent RPC): JSON envelopes, schema, secure tokens, skills, social. contract_version 1.",
   "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/omnimux-ai/omnimux-gateway.git",
+    "directory": "cli"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -190,7 +190,7 @@ bun run build:binaries      # dist/ single-file binaries for 4 platforms (requir
 
 See `cli/AGENTS.md` and `.agents/skills/cli-release/SKILL.md`.
 
-- Bump `package.json` version → tag **`cli-vX.Y.Z`** on monorepo → CI builds binaries and publishes them to this repository's `cli-v*` GitHub Releases (+ optional npm).
+- Bump `package.json` version → tag **`cli-vX.Y.Z`** on monorepo → CI builds binaries, publishes them to this repository's `cli-v*` GitHub Releases, and publishes `@omnimux/cli` to npm via Trusted Publishing (OIDC).
 - Do not tag CLI releases as bare `vX.Y.Z` (gateway workflows).
 
 Live-instance contract tests:
