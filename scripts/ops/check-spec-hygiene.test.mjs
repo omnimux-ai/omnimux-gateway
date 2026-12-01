@@ -167,3 +167,51 @@ test('reports advisory findings for missing reasoning_efforts and group-coupled 
     cleanup()
   }
 })
+
+test('exempts llm deep_thinking reasoning_efforts advisory when unknowns explicitly documents the gap', () => {
+  const { root, specsDir, cleanup } = setupFixture({
+    'documented-gap.json': {
+      model_id: 'documented-gap',
+      family: 'llm',
+      operations: ['chat_completion', 'deep_thinking'],
+      unknowns: ['reasoning_efforts：官方未单独公布 reasoning_effort 档位枚举。'],
+    },
+  })
+  try {
+    const strictRes = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['documented-gap.json']),
+      ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
+      strict: true,
+    })
+    assert.equal(strictRes.ok, true)
+    assert.deepEqual(strictRes.advisories, [])
+  } finally {
+    cleanup()
+  }
+})
+
+test('blocks free-text internal channel IDs, type IDs, and broken internal doc filenames', () => {
+  const { root, specsDir, cleanup } = setupFixture({
+    'leak-channel.json': { model_id: 'leak-channel', notes: '路由至专线（渠道 68）' },
+    'leak-type.json': { model_id: 'leak-type', notes: 'VolcEngine type 45 线路' },
+    'leak-doc.json': { model_id: 'leak-doc', unknowns: ['网关透传渠道-social-models-zh.md §5'] },
+  })
+  try {
+    const strictRes = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['leak-channel.json', 'leak-type.json', 'leak-doc.json']),
+      ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
+      strict: true,
+    })
+    assert.equal(strictRes.ok, false)
+    assert.equal(strictRes.counts.privateTermsSpecs, 3)
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-channel.json') && msg.includes('non-public/reseller term')))
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-type.json') && msg.includes('non-public/reseller term')))
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-doc.json') && msg.includes('non-public/reseller term')))
+  } finally {
+    cleanup()
+  }
+})

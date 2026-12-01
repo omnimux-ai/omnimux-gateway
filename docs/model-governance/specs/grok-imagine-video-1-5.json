@@ -18,7 +18,7 @@
       "text_to_video",
       "video_multi_ref"
     ],
-    "source_claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 grok-imagine-video-1-5 允许 text_to_video / video_multi_ref"
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 grok-imagine-video-1-5 允许 text_to_video / video_multi_ref"
   },
   "status": "documented",
   "checked_at": "2026-09-14",
@@ -84,9 +84,9 @@
       "retrieved_at": "2026-09-14"
     },
     {
-      "claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 grok-imagine-video-1-5 允许 text_to_video / video_multi_ref",
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 grok-imagine-video-1-5 允许 text_to_video / video_multi_ref",
       "url": "repo:relay/channel/task/apimart/video_contract.go",
-      "quote": "\"grok-imagine-video-1-5\": { opTextToVideo: true, opVideoMultiRef: true, },",
+      "quote": "\"grok-imagine-video-1-5\": {\n\t\t\topTextToVideo: true, opVideoMultiRef: true,\n\t\t},",
       "retrieved_at": "2026-11-08"
     }
   ],

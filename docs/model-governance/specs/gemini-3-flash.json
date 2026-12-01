@@ -49,7 +49,7 @@
     {
       "claim": "reference_images 含 image/heif：网关转换层 SupportedMimeTypes 明确支持",
       "url": "repo:relaykit/relayconvert/internal/shared/gemini/request.go",
-      "quote": "\"image/heif\":      true,",
+      "quote": "\"image/heif\":                true,",
       "retrieved_at": "2026-09-17"
     },
     {
@@ -79,7 +79,7 @@
     {
       "claim": "网关转换层将 application/pdf 转为 Gemini inlineData",
       "url": "repo:relaykit/relayconvert/internal/shared/gemini/request.go",
-      "quote": "\"application/pdf\": true,",
+      "quote": "\"application/pdf\":           true,",
       "retrieved_at": "2026-09-17"
     }
   ],

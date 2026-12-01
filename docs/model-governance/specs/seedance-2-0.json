@@ -20,17 +20,11 @@
    "first_last_frame",
    "video_multi_ref"
   ],
-  "source_claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 seedance-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref"
+  "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref"
  },
  "status": "documented",
  "checked_at": "2026-09-14",
  "sources": [
-  {
-   "claim": "维金与 Pidoi 两条线路的公开文档均载明该模型最长 30 秒，此前契约只写到 15 秒，页面因此少给了能力",
-   "url": "https://www.weijinapi.top/docs/#available-models",
-   "quote": "seedance2.0 系列：4 - 30 秒",
-   "retrieved_at": "2026-09-15"
-  },
   {
    "claim": "Seedance 2.0 系列（Doubao Seedance 2.0）全模态参考生视频：参考图片 0-9 张 + 参考视频 0-3 个 + 参考音频 0-3 个 + 文本提示词",
    "url": "https://www.volcengine.com/docs/82379/1520757",
@@ -86,9 +80,9 @@
    "retrieved_at": "2026-09-14"
   },
   {
-   "claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 seedance-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref",
+   "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref",
    "url": "repo:relay/channel/task/apimart/video_contract.go",
-   "quote": "\"seedance-2-0\": { opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true, },",
+   "quote": "\"seedance-2-0\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t},",
    "retrieved_at": "2026-11-08"
   }
  ],
@@ -120,7 +114,7 @@
  },
  "durations_seconds": {
   "min": 4,
-  "max": 30
+  "max": 15
  },
  "resolutions": [
   "480p",
@@ -138,38 +132,6 @@
  ],
  "audio_supported": true,
  "prompt_max_chars": null,
- "routing": [
-  {
-   "group": "default",
-   "upstream_model_id": "seedance-2.0",
-   "channel_id": 32,
-   "channel_name": "[优选中转-APIMart] 多模态视频音乐专线",
-   "channel_type": 63,
-   "priority": 20,
-   "weight": 10,
-   "tier_note": "默认主力线路，支持原生 720p/1080p 输出"
-  },
-  {
-   "group": "default",
-   "upstream_model_id": "sd-2-vip-720",
-   "channel_id": 36,
-   "channel_name": "[个人中转-维金] Seedance 按秒专线",
-   "channel_type": 1,
-   "priority": 15,
-   "weight": 10,
-   "tier_note": "默认故障自动切换线路，对应 720p 原生输出"
-  },
-  {
-   "group": "seedance-standard",
-   "upstream_model_id": "seedace-2.0-480p",
-   "channel_id": 48,
-   "channel_name": "[个人中转-Pidoi] Seedance 按秒专线",
-   "channel_type": 1,
-   "priority": 10,
-   "weight": 10,
-   "tier_note": "特惠普惠档位（seedance-standard 分组），上游限制 480p 输出以提供更低计费折扣"
-  }
- ],
  "billing": {
   "unit": "per_second",
   "unit_label": {

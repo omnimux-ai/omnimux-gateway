@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "6d968bd7867ff421",
+  "version": "afbb3c3dc4bb9f20",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -5124,7 +5124,7 @@
     "indextts-2": {
       "model_id": "indextts-2",
       "schemaVersion": "2.0",
-      "contractVersion": "3fbc00d4730bf51a",
+      "contractVersion": "4df853409095188e",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "indextts",
@@ -5225,6 +5225,7 @@
         }
       ],
       "unknowns": [
+        "prompt_max_chars",
         "max_input_bytes",
         "max_input_seconds"
       ],
@@ -5243,7 +5244,6 @@
           "mp3"
         ]
       },
-      "prompt_max_chars": 2048,
       "billing": {
         "unit": "per_second",
         "unit_label": {
@@ -5261,7 +5261,7 @@
     "instagram-post": {
       "model_id": "instagram-post",
       "schemaVersion": "2.0",
-      "contractVersion": "3833fc33c14ad15b",
+      "contractVersion": "8d68cc1040b53c6a",
       "execution_status": "live",
       "family": "data",
       "brand_id": "instagram",
@@ -5294,7 +5294,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/instagram/v3/get_post_info"
         }
@@ -5317,7 +5317,7 @@
     "instagram-posts": {
       "model_id": "instagram-posts",
       "schemaVersion": "2.0",
-      "contractVersion": "6998e5f0cb4c73e6",
+      "contractVersion": "cc9c40f4e17ad841",
       "execution_status": "live",
       "family": "data",
       "brand_id": "instagram",
@@ -5350,7 +5350,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/instagram/v3/get_user_posts"
         }
@@ -5373,7 +5373,7 @@
     "instagram-search": {
       "model_id": "instagram-search",
       "schemaVersion": "2.0",
-      "contractVersion": "7d0b558bd6224100",
+      "contractVersion": "3a0305613364dddf",
       "execution_status": "live",
       "family": "data",
       "brand_id": "instagram",
@@ -5406,7 +5406,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/instagram/v3/general_search"
         }
@@ -5429,7 +5429,7 @@
     "instagram-user": {
       "model_id": "instagram-user",
       "schemaVersion": "2.0",
-      "contractVersion": "55427864d70ba010",
+      "contractVersion": "899f70fb1523c6ed",
       "execution_status": "live",
       "family": "data",
       "brand_id": "instagram",
@@ -5462,7 +5462,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/instagram/v3/get_user_profile"
         }
@@ -10182,7 +10182,7 @@
     "seedance-2-0": {
       "model_id": "seedance-2-0",
       "schemaVersion": "2.0",
-      "contractVersion": "094a1775ba021b2e",
+      "contractVersion": "59f907c575971882",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -10210,7 +10210,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10268,7 +10268,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10331,7 +10331,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10402,7 +10402,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10446,7 +10446,7 @@
       ],
       "durations_seconds": {
         "min": 4,
-        "max": 30
+        "max": 15
       },
       "resolutions": [
         "480p",
@@ -13145,7 +13145,7 @@
     "tiktok-creator-milestones": {
       "model_id": "tiktok-creator-milestones",
       "schemaVersion": "2.0",
-      "contractVersion": "7019fcce082a2101",
+      "contractVersion": "5ba01074f8d9f83d",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13178,7 +13178,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/analytics/fetch_creator_info_and_milestones"
         }
@@ -13201,7 +13201,7 @@
     "tiktok-creator-search-detail": {
       "model_id": "tiktok-creator-search-detail",
       "schemaVersion": "2.0",
-      "contractVersion": "9ebf02b31f03daf4",
+      "contractVersion": "656984a1618eb7e9",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13234,7 +13234,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_detail"
         }
@@ -13257,7 +13257,7 @@
     "tiktok-creator-search-insights": {
       "model_id": "tiktok-creator-search-insights",
       "schemaVersion": "2.0",
-      "contractVersion": "65c992d82621220e",
+      "contractVersion": "8a62a9ae00429dc2",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13290,7 +13290,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights"
         }
@@ -13313,7 +13313,7 @@
     "tiktok-creator-search-trend": {
       "model_id": "tiktok-creator-search-trend",
       "schemaVersion": "2.0",
-      "contractVersion": "7936524f2cd7bdc4",
+      "contractVersion": "79974f207ce4cf1a",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13346,7 +13346,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_trend"
         }
@@ -13369,7 +13369,7 @@
     "tiktok-creator-search-videos": {
       "model_id": "tiktok-creator-search-videos",
       "schemaVersion": "2.0",
-      "contractVersion": "d1199324c179c0dc",
+      "contractVersion": "647bc72d18774aed",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13402,7 +13402,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_videos"
         }
@@ -13425,7 +13425,7 @@
     "tiktok-live-room-id": {
       "model_id": "tiktok-live-room-id",
       "schemaVersion": "2.0",
-      "contractVersion": "4996cbf90ba00511",
+      "contractVersion": "8d0333beb3d36acc",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13458,7 +13458,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/web/get_live_room_id"
         }
@@ -13481,7 +13481,7 @@
     "tiktok-posts": {
       "model_id": "tiktok-posts",
       "schemaVersion": "2.0",
-      "contractVersion": "ff2c423609955ebf",
+      "contractVersion": "e8a94c01883a9f7e",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13514,7 +13514,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_user_post_videos"
         }
@@ -13538,7 +13538,7 @@
     "tiktok-search": {
       "model_id": "tiktok-search",
       "schemaVersion": "2.0",
-      "contractVersion": "96c53cb46b36d950",
+      "contractVersion": "b16d804d8bace0a6",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13571,7 +13571,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_video_search_result"
         }
@@ -13595,7 +13595,7 @@
     "tiktok-shop-categories": {
       "model_id": "tiktok-shop-categories",
       "schemaVersion": "2.0",
-      "contractVersion": "e666ea874ec30818",
+      "contractVersion": "4bc7b96dce04b0f8",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13628,7 +13628,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_products_category_list"
         }
@@ -13651,7 +13651,7 @@
     "tiktok-shop-category-products": {
       "model_id": "tiktok-shop-category-products",
       "schemaVersion": "2.0",
-      "contractVersion": "1eeb157b5484b151",
+      "contractVersion": "efa935f375a5701c",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13684,7 +13684,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_products_by_category_id"
         }
@@ -13707,7 +13707,7 @@
     "tiktok-shop-creator": {
       "model_id": "tiktok-shop-creator",
       "schemaVersion": "2.0",
-      "contractVersion": "cb51433d50f55ea5",
+      "contractVersion": "058aaaa8c2d32cff",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13740,7 +13740,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_creator_info"
         }
@@ -13763,7 +13763,7 @@
     "tiktok-shop-live-products": {
       "model_id": "tiktok-shop-live-products",
       "schemaVersion": "2.0",
-      "contractVersion": "b6850cbfa5d0f471",
+      "contractVersion": "860384c4f2872a55",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13796,7 +13796,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_live_room_product_list"
         }
@@ -13819,7 +13819,7 @@
     "tiktok-shop-live-products-v2": {
       "model_id": "tiktok-shop-live-products-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "d005b7f3ea3780e0",
+      "contractVersion": "a479c18d7d403518",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13852,7 +13852,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_live_room_product_list_v2"
         }
@@ -13875,7 +13875,7 @@
     "tiktok-shop-product": {
       "model_id": "tiktok-shop-product",
       "schemaVersion": "2.0",
-      "contractVersion": "190d19d46106ea5c",
+      "contractVersion": "0fcd2da2f116084e",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13908,7 +13908,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_product_detail"
         }
@@ -13931,7 +13931,7 @@
     "tiktok-shop-product-link": {
       "model_id": "tiktok-shop-product-link",
       "schemaVersion": "2.0",
-      "contractVersion": "ef5235d346415b82",
+      "contractVersion": "47f3c2c4afa71211",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13964,7 +13964,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_product_id_by_share_link"
         }
@@ -13987,7 +13987,7 @@
     "tiktok-shop-product-v3": {
       "model_id": "tiktok-shop-product-v3",
       "schemaVersion": "2.0",
-      "contractVersion": "dc80f9dda3bb9477",
+      "contractVersion": "f28f9ed986f85b38",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14020,7 +14020,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_product_detail_v3"
         }
@@ -14043,7 +14043,7 @@
     "tiktok-shop-reviews": {
       "model_id": "tiktok-shop-reviews",
       "schemaVersion": "2.0",
-      "contractVersion": "e7e8278829d5a1ba",
+      "contractVersion": "3809cde66c53d7c7",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14076,7 +14076,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_product_reviews"
         }
@@ -14099,7 +14099,7 @@
     "tiktok-shop-reviews-v2": {
       "model_id": "tiktok-shop-reviews-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "d8483fdad543d246",
+      "contractVersion": "e511630c7a9649b0",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14132,7 +14132,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_product_reviews_v2"
         }
@@ -14155,7 +14155,7 @@
     "tiktok-shop-search": {
       "model_id": "tiktok-shop-search",
       "schemaVersion": "2.0",
-      "contractVersion": "4b4cbcd71f89ef3f",
+      "contractVersion": "953e752b7dd2c864",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14188,7 +14188,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_search_products_list"
         }
@@ -14211,7 +14211,7 @@
     "tiktok-shop-search-suggest": {
       "model_id": "tiktok-shop-search-suggest",
       "schemaVersion": "2.0",
-      "contractVersion": "8e8b86f2b82922c2",
+      "contractVersion": "e5b60a1b85b9ec57",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14244,7 +14244,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_search_word_suggestion_v2"
         }
@@ -14267,7 +14267,7 @@
     "tiktok-shop-search-v2": {
       "model_id": "tiktok-shop-search-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "1d9ac498bb4115b2",
+      "contractVersion": "209febb0537265eb",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14300,7 +14300,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_search_products_list_v2"
         }
@@ -14323,7 +14323,7 @@
     "tiktok-shop-seller-products": {
       "model_id": "tiktok-shop-seller-products",
       "schemaVersion": "2.0",
-      "contractVersion": "fb264bbc33638cb7",
+      "contractVersion": "da1ab265d46cd0c3",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14356,7 +14356,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_seller_products_list"
         }
@@ -14379,7 +14379,7 @@
     "tiktok-shop-seller-products-v2": {
       "model_id": "tiktok-shop-seller-products-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "2013674593d3804f",
+      "contractVersion": "362274e095b8d053",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14412,7 +14412,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_seller_products_list_v2"
         }
@@ -14435,7 +14435,7 @@
     "tiktok-shop-shop-link": {
       "model_id": "tiktok-shop-shop-link",
       "schemaVersion": "2.0",
-      "contractVersion": "3e2892ba4b2676fe",
+      "contractVersion": "509a92603770e878",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14468,7 +14468,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/shop/web/fetch_shop_id_by_share_link"
         }
@@ -14491,7 +14491,7 @@
     "tiktok-user": {
       "model_id": "tiktok-user",
       "schemaVersion": "2.0",
-      "contractVersion": "af18e1d2f4e0145d",
+      "contractVersion": "5aceb4fe35f0821a",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14524,7 +14524,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/web/fetch_user_profile"
         }
@@ -14547,7 +14547,7 @@
     "tiktok-video": {
       "model_id": "tiktok-video",
       "schemaVersion": "2.0",
-      "contractVersion": "a683590a3373192d",
+      "contractVersion": "aeb1fea376c65dc6",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14580,7 +14580,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/tiktok/app/v3/fetch_one_video"
         }
@@ -15674,7 +15674,7 @@
     "x-posts": {
       "model_id": "x-posts",
       "schemaVersion": "2.0",
-      "contractVersion": "9c5bc9fc53e148d4",
+      "contractVersion": "8a143e55b99536cf",
       "execution_status": "live",
       "family": "data",
       "brand_id": "x",
@@ -15707,7 +15707,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/twitter/web/fetch_user_post_tweet"
         }
@@ -15731,7 +15731,7 @@
     "x-search": {
       "model_id": "x-search",
       "schemaVersion": "2.0",
-      "contractVersion": "9f59df0437741f49",
+      "contractVersion": "4e51019603f5c6ed",
       "execution_status": "live",
       "family": "data",
       "brand_id": "x",
@@ -15764,7 +15764,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/twitter/web/fetch_search_timeline"
         }
@@ -15788,7 +15788,7 @@
     "x-tweet": {
       "model_id": "x-tweet",
       "schemaVersion": "2.0",
-      "contractVersion": "bb7750708797b72e",
+      "contractVersion": "0a72ed956502bed8",
       "execution_status": "live",
       "family": "data",
       "brand_id": "x",
@@ -15821,7 +15821,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/twitter/web/fetch_tweet_detail"
         }
@@ -15844,7 +15844,7 @@
     "x-user": {
       "model_id": "x-user",
       "schemaVersion": "2.0",
-      "contractVersion": "9b90213e2a4f019a",
+      "contractVersion": "9df20d85902bce29",
       "execution_status": "live",
       "family": "data",
       "brand_id": "x",
@@ -15877,7 +15877,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/twitter/web/fetch_user_profile"
         }
@@ -15900,7 +15900,7 @@
     "youtube-posts": {
       "model_id": "youtube-posts",
       "schemaVersion": "2.0",
-      "contractVersion": "d91a6a109d98aa87",
+      "contractVersion": "3f4d6a5a10bea94c",
       "execution_status": "live",
       "family": "data",
       "brand_id": "youtube",
@@ -15933,7 +15933,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/youtube/web_v2/get_channel_videos"
         }
@@ -15957,7 +15957,7 @@
     "youtube-search": {
       "model_id": "youtube-search",
       "schemaVersion": "2.0",
-      "contractVersion": "c0ecd8484b1128f5",
+      "contractVersion": "99746bc93705fa71",
       "execution_status": "live",
       "family": "data",
       "brand_id": "youtube",
@@ -15990,7 +15990,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/youtube/web/search_video"
         }
@@ -16013,7 +16013,7 @@
     "youtube-user": {
       "model_id": "youtube-user",
       "schemaVersion": "2.0",
-      "contractVersion": "fdf815d432b4bbf7",
+      "contractVersion": "2cdb61e5c78fa290",
       "execution_status": "live",
       "family": "data",
       "brand_id": "youtube",
@@ -16046,7 +16046,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/youtube/web/get_channel_info"
         }
@@ -16069,7 +16069,7 @@
     "youtube-video": {
       "model_id": "youtube-video",
       "schemaVersion": "2.0",
-      "contractVersion": "ee8022fd7adbfbbc",
+      "contractVersion": "9132fdf05f15b205",
       "execution_status": "live",
       "family": "data",
       "brand_id": "youtube",
@@ -16102,7 +16102,7 @@
           "path": "/v1/chat/completions"
         },
         {
-          "name": "上游数据接口（TikHub https://api.tikhub.io，由渠道 tikhub 透传）",
+          "name": "上游数据接口（上游数据服务，由网关透传）",
           "method": "GET",
           "path": "/api/v1/youtube/web_v2/get_video_info"
         }

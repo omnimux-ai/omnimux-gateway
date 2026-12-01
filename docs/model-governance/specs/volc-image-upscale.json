@@ -55,7 +55,7 @@
       "retrieved_at": "2026-10-01"
     },
     {
-      "claim": "图片大小不超过 5MB，格式支持 JPG、JPEG、PNG、BMP",
+      "claim": "图片大小不超过 5MB（5242880 字节），格式支持 JPG、JPEG、PNG、BMP",
       "url": "https://docs.volcengine.com/docs/Largemodelofimagegeneration/CallingmethodV2-2?lang=zh",
       "quote": "图片大小不超过 5MB，格式支持 JPG、JPEG、PNG、BMP",
       "retrieved_at": "2026-10-01"

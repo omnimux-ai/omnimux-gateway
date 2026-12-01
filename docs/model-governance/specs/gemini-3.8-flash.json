@@ -100,7 +100,7 @@
   {
    "claim": "网关转换层 relaykit 支持将 application/pdf、audio/mp3、audio/wav、video/mp4 等转换为标准 Gemini inlineData",
    "url": "repo:relaykit/relayconvert/internal/shared/gemini/request.go",
-   "quote": "\"application/pdf\": true,",
+   "quote": "\"application/pdf\":           true,",
    "retrieved_at": "2026-09-16"
   },
   {
@@ -111,7 +111,7 @@
   }
  ],
  "unknowns": [],
- "notes": "官方模型页 https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash。针对下游客户端多模态接入规范：①PDF 文档：支持在 OpenAI 兼容端点以 image_url data URL（data:application/pdf;base64,...）传入，或在 Gemini 原生端点（/v1beta/models/...:generateContent）以 inlineData 传入；②音频与视频：支持标准 input_audio 或 image_url（data:audio/wav;base64,...）或原生 inlineData 传入；③专线保障：多模态复杂文件建议指定 X-Omnimux-Group: gemini-vertex 路由至官方 Vertex 直连专线（渠道 68），避免命中限制纯文本的第三方二手转接线。",
+ "notes": "官方模型页 https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash。针对下游客户端多模态接入规范：①PDF 文档：支持在 OpenAI 兼容端点以 image_url data URL（data:application/pdf;base64,...）传入，或在 Gemini 原生端点（/v1beta/models/...:generateContent）以 inlineData 传入；②音频与视频：支持标准 input_audio 或 image_url（data:audio/wav;base64,...）或原生 inlineData 传入；③专线保障：多模态复杂文件建议指定 X-Omnimux-Group: gemini-vertex 路由至官方 Vertex 多模态直连分组，确保完整的多模态输入解析能力。",
  "billing": {
   "unit": "per_token",
   "unit_label": {

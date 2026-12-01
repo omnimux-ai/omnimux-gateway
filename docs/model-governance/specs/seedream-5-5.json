@@ -11,16 +11,16 @@
   "checked_at": "2026-11-12",
   "sources": [
     {
-      "claim": "APIMart Seedream 5.5 产品页确认模型 ID 与 1K/1.5K/2K 档位及 Ext 按张计费",
-      "url": "https://apimart.ai/model/seedream-5-5",
-      "quote": "Seedream 5.5: 1K/1.5K/2K output tiers; Ext per-image route",
-      "retrieved_at": "2026-11-11"
+      "claim": "网关校验层强制 seedream-5-5 仅支持文生图（无参考图与图层拆分）且单次仅生成 1 张图片（n=1）",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "func validateSeedreamImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {\n\tvar raw map[string]any\n\tif err := common.UnmarshalBodyReusable(c, &raw); err != nil {\n\t\treturn service.TaskErrorWrapperLocal(err, \"invalid_request\", http.StatusBadRequest)\n\t}\n\tif taskErr := validateTextToImageMVPSurface(raw, req, seedreamImageModelName); taskErr != nil {\n\t\treturn taskErr\n\t}",
+      "retrieved_at": "2026-12-01"
     },
     {
-      "claim": "官方非促销锚：1K/1.5K $0.02、2K $0.035 每张",
-      "url": "https://apimart.ai/zh/pricing",
-      "quote": "APIMart pricing official anchor 1K/1.5K $0.02, 2K $0.035",
-      "retrieved_at": "2026-11-11"
+      "claim": "网关校验层限制 seedream-5-5 输出尺寸档位仅允许 1K、1.5K、2K",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "if size != \"\" {\n\t\tif _, ok := seedreamSupportedSizes[strings.ToLower(size)]; !ok {\n\t\t\treturn service.TaskErrorWrapperLocal(fmt.Errorf(\"seedream-5-5 size must be one of 1K, 1.5K, 2K\"), \"invalid_request\", http.StatusBadRequest)\n\t\t}\n\t}",
+      "retrieved_at": "2026-12-01"
     }
   ],
   "output_sizes": [
@@ -42,7 +42,7 @@
     "参考图/编辑/分层计费二期",
     "提示词字符上限未公布（上游以 token 计）"
   ],
-  "notes": "Seedream 5.5 经 APIMart 图像专线（type1，异步 POST /v1/images/generations → GET /v1/tasks/{id}）。单一公开 ID，size 档 1K/1.5K/2K。 已知限制：quality/seed/background 由模板默认提供，运行时未逐项校验；size 仅 1K/1.5K/2K，n 固定 1。",
+  "notes": "Seedream 5.5 通过异步图像任务接口提供文生图服务（POST /v1/images/generations → GET /v1/tasks/{id}）。单一公开 ID，size 档 1K/1.5K/2K。已知限制：quality/seed/background 由模板默认提供，运行时未逐项校验；size 仅 1K/1.5K/2K，n 固定 1。",
   "parameters": [
     {
       "name": "n",

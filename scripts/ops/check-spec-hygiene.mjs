@@ -24,10 +24,10 @@ import { fileURLToPath } from 'node:url'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
 
 export const BASELINE_CEILINGS = Object.freeze({
-  routingBlocks: 6,
-  privateTermsSpecs: 58,
+  routingBlocks: 0,
+  privateTermsSpecs: 0,
   danglingRepoSources: 0,
-  repoQuoteMismatches: 37,
+  repoQuoteMismatches: 0,
 })
 
 const EXTRA_SUPPLIER_TERMS = ['tikhub', 'geelark']
@@ -44,6 +44,10 @@ const PRIVATE_TERM_MATCHER = new RegExp(
     '个人中转',
     '优选中转',
     '大厂直供',
+    '渠道\\s*\\d+',
+    '\\btype\\s+\\d+',
+    '网关透传渠道-',
+    'social-models-zh\\.md',
   ].join('|'),
   'i',
 )
@@ -126,7 +130,15 @@ export function inspectSpecText({ fileName, rawText, rootDir }) {
   }
 
   const operations = Array.isArray(spec.operations) ? spec.operations : []
-  if (spec.family === 'llm' && operations.includes('deep_thinking') && !spec.reasoning_efforts) {
+  const unknownsText = Array.isArray(spec.unknowns)
+    ? spec.unknowns.filter((v) => typeof v === 'string').join('\n')
+    : ''
+  if (
+    spec.family === 'llm' &&
+    operations.includes('deep_thinking') &&
+    !spec.reasoning_efforts &&
+    !/reasoning_effort/i.test(unknownsText)
+  ) {
     advisory.push({
       kind: 'llm_thinking_missing_efforts',
       fileName,

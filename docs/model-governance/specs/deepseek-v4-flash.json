@@ -83,18 +83,6 @@
     "deepseek-v4-flash 兼容别名路由的保留期限（官方仅称 temporarily routed，未给出下线日期）",
     "退役前 V4 Flash 自身的原始上下文/输出规格未在现网官方文档中保留，本档案数值为现行路由目标 DeepSeek-V4.1-Flash 的规格"
   ],
-  "routing": [
-    {
-      "group": "default",
-      "upstream_model_id": "deepseek-v4-flash",
-      "channel_id": 13,
-      "channel_name": "[个人中转-ApiKeyFun] DeepSeek 系列",
-      "channel_type": 59,
-      "priority": 20,
-      "weight": 10,
-      "tier_note": "官方兼容过渡别名线路，透明路由至官方现网 deepseek-flash（DeepSeek-V4.1-Flash）"
-    }
-  ],
   "reference_images": {
     "formats": [
       "image/jpeg",

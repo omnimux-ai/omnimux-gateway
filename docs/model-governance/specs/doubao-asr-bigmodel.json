@@ -56,7 +56,7 @@
   "支持的语言清单：可读的官方页面未按本 ID 单独给出，故 languages 记 null",
   "该 ID 是否等价于 Seed ASR 资源 ID（volc.seedasr.auc / volc.bigasr.auc）之一未确认；本 ID 使用 bigmodel 这一模型名而非资源 ID 名"
  ],
- "notes": "结论先说：本模型**有**官方出处，但**没有可确证的数字**，所以数字全部留空并列入 unknowns，不拿同族兄弟模型的数值顶替。证据链：本 ID 挂在「官方直连-火山」线路（渠道 43，type 45 VolcEngine，upstream_id 与公开 ID 相同），与 seedasr-auc / bigasr-auc 同渠道；字节跳动官方国际站 BytePlus（Seed Speech）的录音文件识别接口用 model_name=bigmodel、路径 /api/v3/auc/bigmodel/*，与本 ID 的「asr-bigmodel」字面对应，故 vendor_model_id 记 bigmodel。但同一 bigmodel 命名下标准模式（异步 submit/query）与快速模式（单次请求响应）的限制完全不同，而 CN 官方页（docs.volcengine.com/docs/6561/1354868、1354869、2630027）是 JS 渲染页，本环境用 curl 只能拿到壳、拿不到正文，因此无法判定本 ID 属于哪一套。补证建议：在火山引擎控制台开通后按官方文档实测文件上限，或取得 CN 文档正文后再回填本档案。",
+ "notes": "结论先说：本模型**有**官方出处，但**没有可确证的数字**，所以数字全部留空并列入 unknowns，不拿同族兄弟模型的数值顶替。证据链：本 ID 接入火山引擎语音识别官方直连服务（upstream_id 与公开 ID 相同），与 seedasr-auc / bigasr-auc 同源；字节跳动官方国际站 BytePlus（Seed Speech）的录音文件识别接口用 model_name=bigmodel、路径 /api/v3/auc/bigmodel/*，与本 ID 的「asr-bigmodel」字面对应，故 vendor_model_id 记 bigmodel。但同一 bigmodel 命名下标准模式（异步 submit/query）与快速模式（单次请求响应）的限制完全不同，而 CN 官方页（docs.volcengine.com/docs/6561/1354868、1354869、2630027）是 JS 渲染页，本环境用 curl 只能拿到壳、拿不到正文，因此无法判定本 ID 属于哪一套。补证建议：在火山引擎控制台开通后按官方文档实测文件上限，或取得 CN 文档正文后再回填本档案。",
  "billing": {
   "unit": "per_token",
   "unit_label": {

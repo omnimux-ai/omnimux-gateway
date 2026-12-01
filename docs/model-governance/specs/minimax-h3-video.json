@@ -2,8 +2,8 @@
  "model_id": "minimax-h3-video",
  "family": "video",
  "vendor": "MiniMax",
- "vendor_model_id": "autodl-comfyui-h3-workflows",
- "capability": "MiniMax H3 ComfyUI 工作流原生视频生成（AutoDL 算力专线）",
+ "vendor_model_id": "comfyui-h3-workflows",
+ "capability": "MiniMax H3 ComfyUI 工作流原生视频生成",
  "operations": [
   "text_to_video",
   "first_last_frame",
@@ -18,14 +18,14 @@
    "video_multi_ref",
    "digital_human"
   ],
-  "source_claim": "网关执行档案：AutoDL task plugin 对 minimax-h3-video 提供 text-to-video / first-last-frame / image-reference / lip-sync 四种真实工作流形状，对应契约操作 text_to_video / first_last_frame / video_multi_ref / digital_human"
+  "source_claim": "网关执行档案：ComfyUI 工作流任务插件 对 minimax-h3-video 提供 text-to-video / first-last-frame / image-reference / lip-sync 四种真实工作流形状，对应契约操作 text_to_video / first_last_frame / video_multi_ref / digital_human"
  },
  "status": "documented",
  "basis": "line_restricted",
  "checked_at": "2026-09-16",
  "sources": [
   {
-   "claim": "本线由 AutoDL ComfyUI 工作流插件承载，插件公开的模型清单为 minimax-h3-video、wan-2-2-animate、indextts-2",
+   "claim": "本线由 ComfyUI 工作流插件承载，插件公开的模型清单为 minimax-h3-video、wan-2-2-animate、indextts-2",
    "url": "repo:plugins/tasks/autodl/plugin.js",
    "quote": "models: [\"minimax-h3-video\", \"wan-2-2-animate\", \"indextts-2\"],",
    "retrieved_at": "2026-09-16"
@@ -73,7 +73,7 @@
    "retrieved_at": "2026-09-16"
   },
   {
-   "claim": "AutoDL task plugin 的 ACTION_BY_SHAPE 定义真实执行形状与任务动作映射：text-to-video、first-last-frame、image-reference、lip-sync",
+   "claim": "ComfyUI 工作流插件 的 ACTION_BY_SHAPE 定义真实执行形状与任务动作映射：text-to-video、first-last-frame、image-reference、lip-sync",
    "url": "repo:plugins/tasks/autodl/plugin.js",
    "quote": "const ACTION_BY_SHAPE = {\n  \"text-to-video\": \"text_to_video\",\n  \"image-reference\": \"image_to_video\",\n  \"first-last-frame\": \"first_last_frame\",\n  \"image-audio\": \"image_audio\",\n  \"lip-sync\": \"lip_sync\",",
    "retrieved_at": "2026-11-08"
@@ -103,7 +103,7 @@
    "retrieved_at": "2026-11-08"
   }
  ],
- "notes": "本档案描述的是我方 AutoDL ComfyUI 线路实际接受的信封（basis: line_restricted），不是 MiniMax 厂商对 H3 公布的全量能力。差异集中在四处：①分辨率只到 768p，厂商的 2K 与本线无关，且本线另有厂商文档没有的 736p 档；②时长从 1 秒起（厂商为 4 秒起），上限 15 秒与厂商一致，但存在 12 秒与 10 秒的短上限工作流，故不声明 allowed 列表；③本线完全没有参考视频入口，厂商的「参考视频 ≤3 段」在本线不存在；④画面比例由工作流的分辨率朝向（横/竖/方形）表达，不是独立的比例参数。上一版档案把厂商 MiniMax-H3 的数字（768P/2K、4–15 秒、3 段参考视频）原样搬到本 ID 上，会让前端展示出本线根本不接受的档位与卡槽，属于与 seedance-2-5-task、minimax-h3-task 同一类缺陷，本次一并纠正。operations 用的是仓内统一的视频操作词表：首尾帧过渡记为 first_last_frame，参考图与图音驱动记为 video_multi_ref，对口型记为 digital_human。三档工作流（standard/fast/pro）共用本档案，档位差异只体现在价格与工作流选择上，不改变能力信封。",
+ "notes": "本档案描述的是我方 ComfyUI 工作流专线实际接受的信封（basis: line_restricted），不是 MiniMax 厂商对 H3 公布的全量能力。差异集中在四处：①分辨率只到 768p，厂商的 2K 与本线无关，且本线另有厂商文档没有的 736p 档；②时长从 1 秒起（厂商为 4 秒起），上限 15 秒与厂商一致，但存在 12 秒与 10 秒的短上限工作流，故不声明 allowed 列表；③本线完全没有参考视频入口，厂商的「参考视频 ≤3 段」在本线不存在；④画面比例由工作流的分辨率朝向（横/竖/方形）表达，不是独立的比例参数。上一版档案把厂商 MiniMax-H3 的数字（768P/2K、4–15 秒、3 段参考视频）原样搬到本 ID 上，会让前端展示出本线根本不接受的档位与卡槽，属于与 seedance-2-5-task、minimax-h3-task 同一类缺陷，本次一并纠正。operations 用的是仓内统一的视频操作词表：首尾帧过渡记为 first_last_frame，参考图与图音驱动记为 video_multi_ref，对口型记为 digital_human。三档工作流（standard/fast/pro）共用本档案，档位差异只体现在价格与工作流选择上，不改变能力信封。",
  "unknowns": [
   "输出视频是否携带音轨：本线存在图音驱动与对口型工作流（输出时长由输入音频决定），但仓内无明文声明输出带音轨，故 audio_supported 不声明",
   "输出文件格式（容器与编码）未在仓内记录",

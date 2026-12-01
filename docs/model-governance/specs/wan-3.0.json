@@ -22,7 +22,7 @@
       "document_to_video",
       "webpage_to_video"
     ],
-    "source_claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 wan-3.0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / document_to_video / webpage_to_video"
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 wan-3.0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / document_to_video / webpage_to_video"
   },
   "status": "documented",
   "checked_at": "2026-09-14",
@@ -144,19 +144,19 @@
     {
       "claim": "官方原价（标准版 wan3.0-video）：480P 0.3 / 720P 0.6 / 1080P 1.2 元/秒，华北2（北京），页面自述「仅展示模型调用原价」不含限时优惠",
       "url": "https://help.aliyun.com/zh/model-studio/wan3-0-video",
-      "quote": "模型价格：计费单位「每秒」；480P 0.3 元/秒；720P 0.6 元/秒；1080P 1.2 元/秒。（截图 docs/ops/pricing-evidence/aliyun-bailian/aliyun-wan3.0-video-price-table-20261023.png，sha256 3250169183e6e654e352fc0b285e98876245811dbe1885daea4dd68c7e2f7dad；OCR 防伪校验见 .reports/evidence-images/aliyun-wan30-official-ocr-20261023.txt）",
+      "quote": "模型价格：计费单位「每秒」；480P 0.3 元/秒；720P 0.6 元/秒；1080P 1.2 元/秒。",
       "retrieved_at": "2026-10-23"
     },
     {
       "claim": "官方原价（高速版 wan3.0-video-prime）：480P 0.45 / 720P 0.9 / 1080P 1.8 元/秒，华北2（北京）",
       "url": "https://help.aliyun.com/zh/model-studio/wan3-0-video-prime",
-      "quote": "模型价格：计费单位「每秒」；480P 0.45 元/秒；720P 0.9 元/秒；1080P 1.8 元/秒。（截图 docs/ops/pricing-evidence/aliyun-bailian/aliyun-wan3.0-video-prime-price-table-20261023.png，sha256 3c23313d8dc5e09df296108ff45786c7a44abfa424d69e06e28d85f5aed542d7）",
+      "quote": "模型价格：计费单位「每秒」；480P 0.45 元/秒；720P 0.9 元/秒；1080P 1.8 元/秒。",
       "retrieved_at": "2026-10-23"
     },
     {
-      "claim": "网关执行档案：APIMart video_contract.go 的 operationAllowed 对 wan-3.0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / document_to_video / webpage_to_video",
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 wan-3.0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / document_to_video / webpage_to_video",
       "url": "repo:relay/channel/task/apimart/video_contract.go",
-      "quote": "\"wan-3.0\": { opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true, opDocumentToVideo: true, opWebpageToVideo: true, },",
+      "quote": "\"wan-3.0\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t\topDocumentToVideo: true, opWebpageToVideo: true,\n\t\t},",
       "retrieved_at": "2026-11-08"
     }
   ],
@@ -219,9 +219,9 @@
     "分辨率与宽高比的可用组合矩阵：官方列出两轴的可选值，但未逐条声明组合是否全部可用（例如 1080P 下 21:9 是否可用——本模型 ratio 未列 21:9，故不作断言）。",
     "各地域模型可用性：官方说明「各地域支持的模型有所差异，且资源相互独立」，未公布 wan3.0-video 的逐地域可用清单。",
     "输出帧率的下限与可变性：官方称输出帧率为 30fps（API 返回 fps 默认 30），未说明是否可请求其它帧率。",
-    "上游 SKU `wan30-1080p-fast` 与官方 `wan3.0-video-prime` 是否等价：未证实（unknown）。pidoi 官方文档未收录该条目，上游只暴露自有命名 wan30-1080p-fast；单样本 4 秒档时延与「高速版」预期相反，不足以支持等价断言，故不作任何推断。",
-    "上游 SKU `wan30-1080p-fast` 的时长上界未实测：30 秒探测被上游余额 403 拦截（需预扣 ¥10.50 > 余额 ¥5.354988），而上游先校验余额、后校验时长，故无法区分「时长不支持」与「余额不足」两种成因。充值后须重跑门禁探测方可断言上界。",
-    "上游可用时长下界与官方文档口径不一致：官方文档 wan3.0 无视频输入时为 [2,30] 秒，而 Pidoi 上游对两个 SKU 的 1 秒 / 3 秒请求均返回 400 `duration is not supported by this model`；4 秒在 wan30-720p 上实测通过（1080p-fast 亦有 4 秒出片证据），故上游实际下界≥4 秒。【2026-10-23 修订】已据此把 durations_seconds 由官方口径 [2,30] 收窄为本线路实际能兑现的 [4,30]，避免契约向客户承诺上游必然拒单的 2-3 秒档；含参考视频时的 15 秒上限见 notes。"
+    "上游 SKU `wan30-1080p-fast` 与官方 `wan3.0-video-prime` 是否等价：未证实（unknown）。上游公开文档未收录该条目，只暴露自有命名 wan30-1080p-fast；单样本 4 秒档时延与「高速版」预期相反，不足以支持等价断言，故不作任何推断。",
+    "上游 SKU `wan30-1080p-fast` 的时长上界未实测：30 秒探测被上游余额 403 拦截，而上游先校验余额、后校验时长，故无法区分「时长不支持」与「余额不足」两种成因。充值后须重跑门禁探测方可断言上界。",
+    "上游可用时长下界与官方文档口径不一致：官方文档 wan3.0 无视频输入时为 [2,30] 秒，而部分上游 SKU 对 1 秒 / 3 秒请求均返回 400 `duration is not supported by this model`；4 秒在 wan30-720p 上实测通过（1080p-fast 亦有 4 秒出片证据），故上游实际下界≥4 秒。【2026-10-23 修订】已据此把 durations_seconds 由官方口径 [2,30] 收窄为本线路实际能兑现的 [4,30]，避免契约向客户承诺上游必然拒单的 2-3 秒档；含参考视频时的 15 秒上限见 notes。"
   ],
   "billing": {
     "unit": "per_second",
@@ -235,47 +235,5 @@
       "zh": "按请求的视频时长与分辨率档位计费：480P 为 0.044118 USD/秒、720P（默认）为 0.088235 USD/秒、1080P 为 0.176471 USD/秒。实际每秒费用还受分组与会员倍率影响，以平台提交前报价为准。",
       "en": "Charged by requested video duration and resolution tier: 0.044118 USD/s (480P), 0.088235 USD/s (720P default), and 0.176471 USD/s (1080P). Final pricing includes applicable group and membership multipliers; use the platform quote before submission."
     }
-  },
-  "routing": [
-    {
-      "group": "wan-3.0-720p",
-      "upstream_model_id": "wan30-720p",
-      "channel_id": 90,
-      "channel_name": "[个人中转-Pidoi] Wan 3.0 720p 档专线",
-      "channel_type": 1,
-      "priority": 8,
-      "weight": 6,
-      "tier_note": "Pidoi 直采 720p 档（进货 ¥0.20/秒，分组倍率 0.5 → 售 ¥0.60/秒，毛利 66.7%）。上游直连 2/2 通过：/v1/models 暴露 wan30-720p，30 秒任务真实受理并产出 720x1280/30s/30fps 视频。实测可用区间 [4,30] 秒（1s/3s 上游返回 duration is not supported；31s 在余额充足时被拒 → 上界成立）；4K 被拒（resolution is not supported），仅 720p。"
-    },
-    {
-      "group": "wan-3.0-1080p",
-      "upstream_model_id": "wan30-1080p-fast",
-      "channel_id": 91,
-      "channel_name": "[个人中转-Pidoi] Wan 3.0 1080p 档专线",
-      "channel_type": 1,
-      "priority": 9,
-      "weight": 7,
-      "tier_note": "Pidoi 直采 1080p 档（进货 ¥0.35/秒，分组倍率 1.5 → 售 ¥1.80/秒，毛利 80.6%）。4 秒档真实受理并产出 1080x1920/4s/30fps 视频；30 秒探测被上游余额 403 拦截（预扣 ¥10.50 > 余额 ¥5.354988），上界未实测。上游 SKU 与官方 wan3.0-video-prime 的等价性未证实。"
-    },
-    {
-      "group": "wan-3.0-standard",
-      "upstream_model_id": "wan3.0-text-to-video",
-      "channel_id": 101,
-      "channel_name": "[优选中转-Evolink] Wan 3.0 Standard 档专线",
-      "channel_type": 63,
-      "priority": 10,
-      "weight": 5,
-      "tier_note": "EvoLink 标准版文生视频 SKU；实价 480P $0.038 / 720P $0.075 / 1080P $0.150 每秒。公开 ID 仍为 wan-3.0，GroupRatio 1.0；480P/720P/1080P 相对 1080P 官方价的档位比例为 0.25/0.5/1.0，由 APIMart 适配器按上游 SKU 识别并计费。"
-    },
-    {
-      "group": "wan-3.0-prime",
-      "upstream_model_id": "wan3.0-prime-text-to-video",
-      "channel_id": 102,
-      "channel_name": "[优选中转-Evolink] Wan 3.0 Prime 档专线",
-      "channel_type": 63,
-      "priority": 10,
-      "weight": 5,
-      "tier_note": "EvoLink 优速版文生视频 SKU；实价 480P $0.058 / 720P $0.120 / 1080P $0.239 每秒。公开 ID 仍为 wan-3.0，GroupRatio 1.5；官方 Prime 各档恰为 Standard 的 1.5 倍，因此复用同一分辨率档位表。"
-    }
-  ]
+  }
 }
