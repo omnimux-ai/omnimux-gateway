@@ -7,8 +7,9 @@ Authoritative details remain in root `AGENTS.md` (which may truncate past 24 KB)
 - Never put `.reports/` strings (even redacted) or supplier reseller terms into spec files or PR bodies.
 
 ## 2. Worktree & Local Guardrails
-- Keep primary checkout on `main` clean. Always create a worktree via `./scripts/ops/worktree.sh new <task>` before editing tracked files.
-- Never bypass `scripts/ops/guard-worktree.mjs` or `scripts/ops/guard-ui-design.mjs`.
+- Keep primary checkout on `main` clean. Always create a worktree via `./scripts/ops/worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor]` before editing tracked files.
+- Never bypass `scripts/ops/guard-worktree.mjs` (blocks primary tracked writes, branch switch, `commit`, non-`ff-only` `merge`, and pushes to `upstream`/`main`) or `scripts/ops/guard-ui-design.mjs`.
+- Close out merged worktrees only with `./scripts/ops/worktree.sh ship <task> --pr <num>`. Use `./scripts/ops/worktree.sh rescue-primary` if unexpected dirty changes block primary `main` sync.
 
 ## 3. Model Capability Contract DoD
 - Always read `docs/model-governance/CONTRACT.md` before adding, updating, or reviewing a model spec or adaptor.
@@ -18,7 +19,9 @@ Authoritative details remain in root `AGENTS.md` (which may truncate past 24 KB)
 - **LLM thinking efforts**: `family: "llm"` with `deep_thinking` must check official thinking docs and declare `reasoning_efforts` + `default_reasoning_effort` with a verbatim official quote (or record the gap in `unknowns[]`).
 - After editing specs, run `go run ./modelcontracts/gen`, `make model-contract-check`, and `node scripts/ops/check-supplier-names.mjs`.
 
-## 4. PR, Review & Merge Queue Workflow
-- Use `.agents/github/PR.md`, match the user's language in every filled answer, and check drafts with `node scripts/ops/check-pr-body.mjs --file <path> [--contract-changed]`.
-- When contracts or public HTTP API payloads change, list the 4 cross-repo tracking items under `## Documentation impact` (affected pages, linked doc PR/task, current status, release verification criteria).
-- Run independent review (`research` subagent) on the exact head commit SHA and final PR body before opening a PR; wait for CI/merge queue only via `node scripts/ops/pr-wait.mjs ...`.
+## 4. PR, Review & Auto-Merge Closeout
+- Read `.agents/rules/lessons.md` before source edits or PR reviews.
+- Draft PRs with `.agents/github/PR.md` in the user's language and validate via `node scripts/ops/check-pr-body.mjs --file <path> [--contract-changed]`.
+- For contract or public HTTP API changes, fill the 4 cross-repo tracking items under `## Documentation impact`.
+- Run clean-context independent review (`node scripts/ops/review-packet.mjs` + `research` subagent) bound to the exact final 40-char `head SHA`.
+- Default auto-merge (no second confirmation) once scope and applicable `#surfaces-fork` HTML demo are confirmed: open PR -> `node scripts/ops/pr-wait.mjs --pr <n> --until checks --required --head <sha> --json` -> `node scripts/ops/pr-enqueue.mjs --pr <n> --head <sha> --wait --json` -> `./scripts/ops/worktree.sh ship <task> --pr <n>`. Do NOT loop-requeue after Merge Queue ejection.

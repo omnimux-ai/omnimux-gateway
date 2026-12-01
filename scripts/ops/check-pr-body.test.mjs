@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { REQUIRED_HEADINGS, validatePrBody } from './check-pr-body.mjs'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
+
+const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
 function makeValidPrBody({ extraDocs = '', filesLine = '| `README.md` | 更新说明 |' } = {}) {
   return REQUIRED_HEADINGS.map((h) => {
@@ -29,10 +34,11 @@ test('rejects missing headings and unreplaced placeholders', () => {
   assert.ok(res.failures.some((f) => f.includes('unreplaced template placeholder')))
 })
 
-test('rejects .reports/, host user paths, and supplier reseller leaks', () => {
+test('rejects internal report-dir paths, host user paths, and supplier reseller leaks', () => {
   const hostUserPrefix = ['', 'Users', ''].join('/')
+  const internalReportsPath = ['.reports', 'x.json'].join('/')
   const leaky = makeValidPrBody({
-    extraDocs: `检查 ${hostUserPrefix}demo/.reports/x.json 与 ${SUPPLIER_TERMS[3]} 配置`,
+    extraDocs: `检查 ${hostUserPrefix}demo/${internalReportsPath} 与 ${SUPPLIER_TERMS[3]} 配置`,
   })
   const res = validatePrBody(leaky)
   assert.equal(res.ok, false)
@@ -60,4 +66,21 @@ test('requires 4 cross-repo tracking items when contracts.json or specs are chan
   })
   const passRes = validatePrBody(withTracking, { contractChanged: true })
   assert.equal(passRes.ok, true)
+})
+
+test('fork-hard-gates.md and lessons.md stay within size and public-boundary budgets', () => {
+  const hardGatesPath = resolve(REPO_ROOT, '.agents/rules/fork-hard-gates.md')
+  const hardGatesBytes = Buffer.byteLength(readFileSync(hardGatesPath, 'utf8'), 'utf8')
+  assert.ok(hardGatesBytes < 4096, `fork-hard-gates.md must stay < 4096 bytes, got ${hardGatesBytes}`)
+
+  const lessonsPath = resolve(REPO_ROOT, '.agents/rules/lessons.md')
+  const lessonsText = readFileSync(lessonsPath, 'utf8')
+  const lessonsLines = lessonsText.split('\n').length
+  const lessonsBytes = Buffer.byteLength(lessonsText, 'utf8')
+  const hostUserPrefix = ['', 'Users', ''].join('/')
+  assert.ok(lessonsLines <= 200, `lessons.md must stay <= 200 lines, got ${lessonsLines}`)
+  assert.ok(lessonsBytes <= 16384, `lessons.md must stay <= 16384 bytes, got ${lessonsBytes}`)
+  assert.equal(lessonsText.includes('.reports/'), false)
+  assert.equal(lessonsText.includes(hostUserPrefix), false)
+  assert.equal(lessonsText.includes('\u00b7'), false)
 })

@@ -170,8 +170,31 @@ export function isWorktreePath(fullPath) {
   }
 }
 
-export function isEphemeralPath(fullPath) {
-  const parts = fullPath.split(/[\\/]/).filter(Boolean)
+export function isEphemeralPath(fullPath, cwd = '') {
+  let inspectPath = String(fullPath || '')
+  const detectedRoot = cwd ? gitRoot(cwd) : ''
+  if (detectedRoot) {
+    let canonicalRoot = detectedRoot
+    try {
+      canonicalRoot = realpathSync(detectedRoot)
+    } catch {
+      // fall back to raw gitRoot output when realpath fails
+    }
+    let candidatePath = inspectPath
+    try {
+      candidatePath = canonicalTarget(inspectPath)
+    } catch {
+      // fall back to raw path when canonicalTarget fails
+    }
+    const normalizedRoot = String(canonicalRoot).replace(/\\/g, '/').replace(/\/+$/, '')
+    const normalizedCandidate = String(candidatePath).replace(/\\/g, '/')
+    if (normalizedCandidate === normalizedRoot) {
+      inspectPath = ''
+    } else if (normalizedCandidate.startsWith(normalizedRoot + '/')) {
+      inspectPath = normalizedCandidate.slice(normalizedRoot.length + 1)
+    }
+  }
+  const parts = inspectPath.split(/[\\/]/).filter(Boolean)
   if (parts.some((part) => EPHEMERAL_DIR_NAMES.has(part))) return true
   const base = parts[parts.length - 1] || ''
   if (EPHEMERAL_BASENAMES.has(base)) return true
@@ -604,11 +627,12 @@ function readHeadBranch(gitDir) {
  * Classify the checkout a command runs in. `primary: false` means a linked
  * worktree, where switching branches is the normal workflow.
  * @param {string} cwd
+ * @param {string[]} [gitGlobalArgs]
  * @returns {{gitDir: string, common: string, primary: boolean, branch: string}}
  */
-function checkoutContext(cwd) {
+function checkoutContext(cwd, gitGlobalArgs = []) {
   const query = (args) => {
-    const res = git(args, cwd)
+    const res = git([...gitGlobalArgs, ...args], cwd)
     if (res.error || res.status !== 0) return ''
     return String(res.stdout || '').trim()
   }
@@ -655,8 +679,256 @@ export function isDestructiveResetCommand(command) {
   })
 }
 
+function skipEnvPrefixIndex(tokens) {
+  let idx = 0
+  while (idx < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx]) || tokens[idx] === 'env')) {
+    idx += 1
+  }
+  return idx
+}
+
+function resolveCdTarget(tokens, currentCwd) {
+  let idx = skipEnvPrefixIndex(tokens)
+  const cmdName = tokens[idx] ? tokens[idx].split('/').pop() : ''
+  if (cmdName !== 'cd') return null
+  idx += 1
+  while (idx < tokens.length && tokens[idx].startsWith('-')) {
+    if (tokens[idx] === '--') {
+      idx += 1
+      break
+    }
+    if (tokens[idx] === '-') return null
+    idx += 1
+  }
+  const dir = tokens[idx]
+  if (!dir || dir.includes('$')) return null
+  return resolveGitCwd(currentCwd, dir)
+}
+
+function resolveGitCwd(baseCwd, dir) {
+  const candidate = isAbsolute(dir) ? dir : resolve(baseCwd, dir)
+  try {
+    return canonicalTarget(candidate)
+  } catch {
+    return candidate
+  }
+}
+
+/**
+ * Split a command (excluding heredoc bodies) into segment token arrays with
+ * shell redirections stripped and sequential `cd` directories tracked,
+ * recursing into nested `bash -c` / `sh -c` invocations.
+ */
+function commandTokenSegments(command, cwd) {
+  const results = []
+  let segment = []
+  let runningCwd = cwd
+  let prevJoinOp = ''
+
+  const flush = (nextJoinOp) => {
+    const segCwd = runningCwd
+    if (segment.length) {
+      const cmdIdx = skipEnvPrefixIndex(segment)
+      const cmdName = segment[cmdIdx] ? segment[cmdIdx].split('/').pop() : ''
+      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
+        const scriptIdx = segment.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
+        if (scriptIdx !== -1 && segment[scriptIdx + 1]) {
+          results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
+        }
+      }
+      results.push({ tokens: segment, cwd: segCwd })
+      // Only top-level sequential joins (`;`, `&&`, `||`) change cwd for subsequent segments.
+      if (prevJoinOp !== '|' && nextJoinOp !== '|') {
+        const cdTarget = resolveCdTarget(segment, segCwd)
+        if (cdTarget) runningCwd = cdTarget
+      }
+    }
+    segment = []
+    prevJoinOp = nextJoinOp
+  }
+
+  const tokens = shellTokens(stripHeredocBodies(command))
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]
+    if (token === '>' || token === '>>') {
+      if (tokens[i + 1] === '&') {
+        i += /^\d+$/.test(tokens[i + 2] || '') ? 2 : 1
+      } else if (i + 1 < tokens.length) {
+        i += 1
+      }
+      continue
+    }
+    if (token === '&&' || token === '||' || token === ';' || token === '|' || token === '&') {
+      flush(token)
+      continue
+    }
+    segment.push(token)
+  }
+  flush('')
+  return results
+}
+
+const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'])
+const MERGE_VALUE_FLAGS = new Set(['-s', '--strategy', '-X', '--strategy-option', '-m', '-F', '--file', '--into-name', '--cleanup'])
+const PUSH_VALUE_FLAGS = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec'])
+
+function parseGitSegment(tokens, cwd) {
+  let idx = skipEnvPrefixIndex(tokens)
+  const cmdName = tokens[idx] ? tokens[idx].split('/').pop() : ''
+  if (cmdName.toLowerCase() !== 'git') return null
+  idx += 1
+
+  let effectiveCwd = cwd
+  const contextFlags = []
+  while (idx < tokens.length && tokens[idx].startsWith('-')) {
+    const flag = tokens[idx]
+    if (flag === '--') {
+      idx += 1
+      break
+    }
+    if (flag === '-C' && tokens[idx + 1]) {
+      effectiveCwd = resolveGitCwd(effectiveCwd, tokens[idx + 1])
+      idx += 2
+      continue
+    }
+    if (flag.startsWith('-C') && flag.length > 2) {
+      effectiveCwd = resolveGitCwd(effectiveCwd, flag.slice(2))
+      idx += 1
+      continue
+    }
+    if ((flag === '--git-dir' || flag === '--work-tree') && tokens[idx + 1]) {
+      contextFlags.push(flag, resolveGitCwd(effectiveCwd, tokens[idx + 1]))
+      idx += 2
+      continue
+    }
+    if (flag.startsWith('--git-dir=') || flag.startsWith('--work-tree=')) {
+      const [key, val] = [flag.slice(0, flag.indexOf('=')), flag.slice(flag.indexOf('=') + 1)]
+      contextFlags.push(`${key}=${resolveGitCwd(effectiveCwd, val)}`)
+      idx += 1
+      continue
+    }
+    if (flag.startsWith('-c') && flag.length > 2) {
+      idx += 1
+      continue
+    }
+    if (flag.includes('=')) {
+      idx += 1
+      continue
+    }
+    if (GIT_GLOBAL_VALUE_FLAGS.has(flag)) {
+      idx += 2
+      continue
+    }
+    idx += 1
+  }
+  const sub = String(tokens[idx] || '').toLowerCase()
+  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd, contextFlags }
+}
+
+function collectPositionalArgs(args, valueFlags) {
+  const positional = []
+  let stopFlags = false
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (!stopFlags && token === '--') {
+      stopFlags = true
+      continue
+    }
+    if (!stopFlags && token.startsWith('-')) {
+      if (valueFlags.has(token) && !token.includes('=')) i += 1
+      continue
+    }
+    positional.push(token)
+  }
+  return positional
+}
+
+function extractPushRepoFlags(args) {
+  const repos = []
+  let stopFlags = false
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (!stopFlags && token === '--') {
+      stopFlags = true
+      continue
+    }
+    if (!stopFlags && token.startsWith('--repo=')) {
+      repos.push(token.slice('--repo='.length))
+    } else if (!stopFlags && token === '--repo' && args[i + 1]) {
+      repos.push(args[i + 1])
+      i += 1
+    }
+  }
+  return repos
+}
+
+function isMainPushRefspec(spec, currentBranch = '') {
+  const cleaned = String(spec || '').replace(/^\+/, '')
+  const target = cleaned.includes(':') ? cleaned.split(':').pop() : cleaned
+  if (target === 'main' || target === 'refs/heads/main') return true
+  if (target === 'HEAD' && currentBranch === 'main') return true
+  return false
+}
+
+function decideGitMutationOrPush(command, cwd) {
+  for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
+    const gitCall = parseGitSegment(tokens, segCwd)
+    if (!gitCall || !gitCall.sub) continue
+
+    if (gitCall.sub === 'push') {
+      const explicitRepos = extractPushRepoFlags(gitCall.args)
+      const positional = collectPositionalArgs(gitCall.args, PUSH_VALUE_FLAGS)
+      const remote = positional[0] || ''
+      const refspecs = explicitRepos.length > 0 ? positional : positional.slice(1)
+      const upstreamCandidate = [...explicitRepos, remote].find(
+        (name) => name === 'upstream' || name.startsWith('upstream/'),
+      )
+      if (upstreamCandidate) {
+        return { decision: 'deny', reason: 'forbidden-upstream-push', target: upstreamCandidate }
+      }
+      if (gitCall.args.some((flag) => flag === '--all' || flag === '--mirror')) {
+        return { decision: 'deny', reason: 'forbidden-main-push', target: '--all/--mirror' }
+      }
+      const ctx = checkoutContext(gitCall.cwd, gitCall.contextFlags)
+      const mainRefspec = refspecs.find((spec) => isMainPushRefspec(spec, ctx.branch))
+      if (mainRefspec) {
+        return { decision: 'deny', reason: 'forbidden-main-push', target: mainRefspec }
+      }
+      if (refspecs.length === 0 && ctx.branch === 'main') {
+        return { decision: 'deny', reason: 'forbidden-main-push', target: 'main' }
+      }
+      continue
+    }
+
+    if (gitCall.sub === 'commit') {
+      if (checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) {
+        return { decision: 'deny', reason: 'forbidden-main-branch-commit' }
+      }
+      continue
+    }
+
+    if (gitCall.sub === 'merge') {
+      if (!checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) continue
+      const refs = collectPositionalArgs(gitCall.args, MERGE_VALUE_FLAGS)
+      const hasFfOnly = gitCall.args.includes('--ff-only')
+      const hasDisallowedFlag = gitCall.args.some((flag) => flag === '--no-ff' || flag === '--squash')
+      const allowsOriginMain =
+        hasFfOnly && !hasDisallowedFlag && refs.length > 0 && refs.every((r) => r === 'origin/main' || r === 'origin/master')
+      if (!allowsOriginMain) {
+        return { decision: 'deny', reason: 'forbidden-main-branch-merge', target: refs.join(' ') || '(merge)' }
+      }
+    }
+  }
+  return { decision: 'allow' }
+}
+
 export function decideBashCommand({ command, cwd }) {
   if (!command || typeof command !== 'string') return { decision: 'allow' }
+
+  const gitMutationDecision = decideGitMutationOrPush(command, cwd)
+  if (gitMutationDecision.decision === 'deny') {
+    return gitMutationDecision
+  }
 
   // The primary checkout mirrors origin/main: its HEAD may not leave main.
   // A linked worktree owns its own HEAD, so branch work is unrestricted there.
@@ -728,7 +1000,7 @@ export function decideWrite({ filePath, cwd, toolName }) {
   }
 
   // 2. Ephemeral and derived paths (node_modules, dist, tmp, coverage, *.log)
-  if (isEphemeralPath(fullPath)) {
+  if (isEphemeralPath(fullPath, cwd)) {
     return { decision: 'allow', fullPath, reason: 'ephemeral' }
   }
 
@@ -766,11 +1038,36 @@ function decisionJson(hookEventName, decision, reason, extra = {}) {
         `🚫【OmniMux 仓库 Hook】拦截破坏性重置：检测到当前本地分支存在尚未推送到远端 origin/main 的提交（共 ${extra.unpushedCount || 0} 个）！`,
         '📌 事故防范守则：执行 git reset --hard 会导致这些未同步的本地工作成果被永久抹去。',
         '👉 正确流程：',
-        '  1. 若成果有效：切到工作分支推送远端（./scripts/ops/worktree.sh ship <task> 或 git push 后提 PR）；',
+        '  1. 若成果有效：切到工作分支推送远端（git push 后提 PR，合入后再运行 ./scripts/ops/worktree.sh ship <task> --pr <num>）；',
         '  2. 若确需重置：先打备份标签（git tag backup/safety-$(date +%s)）后再安全处理。',
       ].join('\n')
     } else if (reason === 'primary-checkout-branch-pinned') {
       output.permissionDecisionReason = branchSwitchDenial(extra)
+    } else if (reason === 'forbidden-main-branch-commit') {
+      output.permissionDecisionReason = [
+        '🚫【OmniMux 仓库 Hook】严禁在主 checkout 直接执行 git commit！',
+        '📌 核心防线原则：主 checkout 是 origin/main 的只读镜像，所有开发提交必须在独立 worktree 完成并通过 PR + Merge Queue 合入。',
+        `👉 正确流程：请先运行 ${WORKTREE_COMMAND} 创建并切入独立工作树，再提交代码。`,
+      ].join('\n')
+    } else if (reason === 'forbidden-main-branch-merge') {
+      output.permissionDecisionReason = [
+        '🚫【OmniMux 仓库 Hook】严禁在主 checkout 执行非 origin/main 的 git merge！',
+        `🎯 被拦截的目标：${extra.target || '未知分支'}`,
+        '📌 核心防线原则：主 checkout 仅允许快进同步 origin/main（如 git pull --ff-only origin main），严禁本地合并特性分支。',
+        '👉 正确流程：请在工作树推送分支并开 PR，经独立评审与必需 CI 后由 pr-enqueue.mjs 入队 Merge Queue 合并。',
+      ].join('\n')
+    } else if (reason === 'forbidden-upstream-push') {
+      output.permissionDecisionReason = [
+        '🚫【OmniMux 仓库 Hook】严禁向 upstream 远端推送任何分支或提交！',
+        `🎯 被拦截目标：${extra.target || 'upstream'}`,
+        '👉 正确流程：仅向 origin 推送任务工作分支并走 PR 合并。',
+      ].join('\n')
+    } else if (reason === 'forbidden-main-push') {
+      output.permissionDecisionReason = [
+        '🚫【OmniMux 仓库 Hook】严禁直接推送或强推 main 分支！',
+        `🎯 被拦截目标：${extra.target || 'main'}`,
+        '👉 正确流程：推送任务分支（如 feat/*、fix/*）至 origin 并提交 PR，经 Merge Queue 自动合入 main。',
+      ].join('\n')
     } else if (reason === 'git-read-error') {
       output.permissionDecisionReason = '🚫【OmniMux 仓库 Hook】Git 状态读取失败，无法确认目标的版本管理状态；保守拒绝写入。请检查 Git 可用性、仓库元数据与读取权限，不要绕过门禁。'
     } else if (reason === 'unresolved-target') {

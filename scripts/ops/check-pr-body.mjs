@@ -37,10 +37,11 @@ export const REQUIRED_HEADINGS = [
 ]
 
 const PLACEHOLDER_PATTERNS = [/<TO BE FILLED/i, /<TO BE CONFIRMED/i, /<!--/]
+const HOST_USER_PREFIX = ['', 'Users', ''].join('/')
 const SUPPLIER_MATCHER = new RegExp(`\\b(?:${SUPPLIER_TERMS.join('|')})\\b`, 'i')
 
-function extractSection(body, heading) {
-  const lines = body.split('\n')
+export function extractSection(body, heading) {
+  const lines = String(body || '').split('\n')
   const start = lines.findIndex((l) => l.trim() === heading)
   if (start === -1) return ''
   const out = []
@@ -49,6 +50,22 @@ function extractSection(body, heading) {
     out.push(lines[i])
   }
   return out.join('\n')
+}
+
+export function checkPublicBoundary(body) {
+  const text = String(body || '')
+  const failures = []
+  if (text.includes('.reports/')) {
+    failures.push('public-boundary violation: contains ".reports/" path')
+  }
+  if (text.includes(HOST_USER_PREFIX)) {
+    failures.push(`public-boundary violation: contains local "${HOST_USER_PREFIX}" path`)
+  }
+  const supplierHit = text.match(SUPPLIER_MATCHER)
+  if (supplierHit) {
+    failures.push(`public-boundary violation: contains supplier term "${supplierHit[0]}"`)
+  }
+  return failures
 }
 
 export function validatePrBody(body, { contractChanged = false } = {}) {
@@ -73,16 +90,7 @@ export function validatePrBody(body, { contractChanged = false } = {}) {
     }
   }
 
-  if (text.includes('.reports/')) {
-    failures.push('public-boundary violation: contains ".reports/" path')
-  }
-  if (text.includes('/Users/')) {
-    failures.push('public-boundary violation: contains local "/Users/" path')
-  }
-  const supplierHit = text.match(SUPPLIER_MATCHER)
-  if (supplierHit) {
-    failures.push(`public-boundary violation: contains supplier term "${supplierHit[0]}"`)
-  }
+  failures.push(...checkPublicBoundary(text))
 
   const filesSection = extractSection(text, '## Files')
   const touchesContract =
