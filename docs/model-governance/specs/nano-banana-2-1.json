@@ -138,5 +138,18 @@
         "note": "模板默认项；运行时未校验 background（已知限制）"
       }
     }
-  ]
+  ],
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "unit_price_usd": 0.051,
+    "notes": {
+      "zh": "按实际生成的图片张数与分辨率档位计费：1K 每张 0.034 美元、2K（默认）每张 0.051 美元、4K 每张 0.114 美元",
+      "en": "Charged per generated image by resolution tier: USD 0.034 (1K), USD 0.051 (2K default), and USD 0.114 (4K)"
+    }
+  }
 }

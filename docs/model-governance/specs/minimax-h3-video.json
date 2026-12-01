@@ -25,12 +25,6 @@
  "checked_at": "2026-09-16",
  "sources": [
   {
-   "claim": "本公开 ID 由渠道 70、71、72 三条 AutoDL 线路供给，分别映射 standard、fast、pro 三档工作流池；三档共用同一个公开 ID",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"minimax-h3-video\": \"standard\"",
-   "retrieved_at": "2026-09-16"
-  },
-  {
    "claim": "本线由 AutoDL ComfyUI 工作流插件承载，插件公开的模型清单为 minimax-h3-video、wan-2-2-animate、indextts-2",
    "url": "repo:plugins/tasks/autodl/plugin.js",
    "quote": "models: [\"minimax-h3-video\", \"wan-2-2-animate\", \"indextts-2\"],",

@@ -90,5 +90,18 @@
       "image/webp"
     ],
     "source_claim": "官方视觉文档：Claude supports JPEG, PNG, GIF, and WebP images"
+  },
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 3,
+    "notes": {
+      "zh": "按上游返回的词元用量计费，每百万词元输入 3 美元、输出 15 美元、缓存读取 0.3 美元、缓存写入 3.75 美元",
+      "en": "Charged by reported token usage: USD 3 per 1M input tokens, USD 15 per 1M output tokens, USD 0.3 per 1M cached read tokens, and USD 3.75 per 1M cache write tokens"
+    }
   }
 }

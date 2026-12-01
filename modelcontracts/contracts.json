@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "49d5150bd4fa20b9",
+  "version": "396608ee897d750e",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -104,7 +104,7 @@
     "bigasr-auc": {
       "model_id": "bigasr-auc",
       "schemaVersion": "2.0",
-      "contractVersion": "145aa8fba5745e1f",
+      "contractVersion": "4207b89a1a4a927a",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -225,7 +225,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 3,
-        "model_ratio": 1.5,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported token usage; price is USD per 1M tokens",
@@ -638,7 +637,7 @@
     "claude-sonnet-4-6": {
       "model_id": "claude-sonnet-4-6",
       "schemaVersion": "2.0",
-      "contractVersion": "73bc366b03a97b93",
+      "contractVersion": "0c55acd5ddf53d4f",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -700,7 +699,20 @@
         ]
       },
       "context_window_tokens": 1000000,
-      "max_output_tokens": 128000
+      "max_output_tokens": 128000,
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 3,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported token usage: USD 3 per 1M input tokens, USD 15 per 1M output tokens, USD 0.3 per 1M cached read tokens, and USD 3.75 per 1M cache write tokens",
+          "zh": "按上游返回的词元用量计费，每百万词元输入 3 美元、输出 15 美元、缓存读取 0.3 美元、缓存写入 3.75 美元"
+        }
+      }
     },
     "claude-sonnet-5": {
       "model_id": "claude-sonnet-5",
@@ -772,7 +784,7 @@
     "deepseek-flash": {
       "model_id": "deepseek-flash",
       "schemaVersion": "2.0",
-      "contractVersion": "51725aa5b39b00ce",
+      "contractVersion": "97dd26248f457ed5",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "deepseek",
@@ -829,12 +841,6 @@
       },
       "context_window_tokens": 1048576,
       "max_output_tokens": 393216,
-      "reasoning_efforts": {
-        "high": "high",
-        "low": "low",
-        "max": "max"
-      },
-      "default_reasoning_effort": "high",
       "billing": {
         "unit": "per_token",
         "unit_label": {
@@ -842,11 +848,10 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 0.1470588235294118,
-        "model_ratio": 0.0735294117647059,
         "pricing_basis": "reported_tokens",
         "notes": {
-          "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8, output 4 CNY ÷ 6.8, cache hit 0.02 CNY ÷ 6.8). Peak hours (Beijing time Mon-Fri 09:00-12:00 and 14:00-18:00, excluding Chinese public holidays) double per official rules; cache hits are priced separately.",
-          "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8、输出 4 元 ÷ 6.8、缓存命中 0.02 元 ÷ 6.8）；高峰时段（北京时间工作日 09:00-12:00、14:00-18:00，不含法定节假日）按官方规则翻倍，缓存命中单独计价。"
+          "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8) and the model-specific group deepseek-flash-economy (0.6) scales it to the sell price. Peak hours double, cache hits priced separately.",
+          "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8），对外按模型专属分组 deepseek-flash-economy 倍率 0.6 折算出售价；高峰时段按官方规则翻倍，缓存命中单独计价。"
         }
       }
     },
@@ -955,7 +960,7 @@
     "doubao-asr-bigmodel": {
       "model_id": "doubao-asr-bigmodel",
       "schemaVersion": "2.0",
-      "contractVersion": "266ed9399c29b572",
+      "contractVersion": "01f639ff4533d1d4",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -999,7 +1004,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 3,
-        "model_ratio": 1.5,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported token usage; price is USD per 1M tokens",
@@ -1010,7 +1014,7 @@
     "gemini-2.5-flash": {
       "model_id": "gemini-2.5-flash",
       "schemaVersion": "2.0",
-      "contractVersion": "dc332d3caaa769e5",
+      "contractVersion": "9fbe790a91f2e63d",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1110,7 +1114,20 @@
         ]
       },
       "context_window_tokens": 1048576,
-      "max_output_tokens": 65536
+      "max_output_tokens": 65536,
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.3,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported token usage: USD 0.3 per 1M input tokens, USD 2.5 per 1M output tokens, and USD 0.03 per 1M cached read tokens",
+          "zh": "按上游返回的词元用量计费，每百万词元输入 0.3 美元、输出 2.5 美元、缓存读取 0.03 美元"
+        }
+      }
     },
     "gemini-2.5-flash-lite": {
       "model_id": "gemini-2.5-flash-lite",
@@ -1781,7 +1798,7 @@
     "gemini-3.1-flash-image": {
       "model_id": "gemini-3.1-flash-image",
       "schemaVersion": "2.0",
-      "contractVersion": "1dea91f13568829d",
+      "contractVersion": "092183cb6b817e8f",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -1976,6 +1993,19 @@
           "image/heif"
         ],
         "max_bytes_each": 7340032
+      },
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "unit_price_usd": 0.067,
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image at USD 0.067 per image",
+          "zh": "按实际生成的图片张数计费，每张 0.067 美元"
+        }
       }
     },
     "gemini-3.1-flash-lite": {
@@ -2758,7 +2788,7 @@
     "gemini-3.8-flash": {
       "model_id": "gemini-3.8-flash",
       "schemaVersion": "2.0",
-      "contractVersion": "fa417e0e596d457f",
+      "contractVersion": "90fe5aca1da22259",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2878,7 +2908,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 0.75,
-        "model_ratio": 0.375,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported token usage; price is USD per 1M tokens",
@@ -2889,7 +2918,7 @@
     "gemini-4-argon": {
       "model_id": "gemini-4-argon",
       "schemaVersion": "2.0",
-      "contractVersion": "df8ab751122c7086",
+      "contractVersion": "1d359f05133bc8a7",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2973,7 +3002,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
-        "model_ratio": 2,
+        "unit_price_usd": 1.7,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charges use reported usage: USD 1.7 per 1M input tokens, USD 8.5 per 1M output tokens and USD 0.086 per 1M cached input tokens, with a USD 0.01/68 minimum per request rounded to the gateway billing unit. The official input anchor is USD 4 per 1M tokens; model-specific billing rules determine the effective selling price. Input includes reported tool-use input; output includes reported thinking. Cached tokens are an input subset, counted once.",
@@ -2984,7 +3013,7 @@
     "gemini-4-carbon": {
       "model_id": "gemini-4-carbon",
       "schemaVersion": "2.0",
-      "contractVersion": "9d40bbb9b5330ce3",
+      "contractVersion": "7968f5e0281fdab6",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3104,7 +3133,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 4,
-        "model_ratio": 2,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Official standard paid pricing (effective 2026-12-01): USD 4.00 per 1M input tokens, USD 20.00 per 1M output tokens (including thinking tokens), and USD 0.20 per 1M implicit cached input tokens (promotional rate USD 2/10/0.10 through 2026-11-30); effective charges follow the gateway billing expression or operator overrides.",
@@ -3115,7 +3143,7 @@
     "gemini-4-hydrogen": {
       "model_id": "gemini-4-hydrogen",
       "schemaVersion": "2.0",
-      "contractVersion": "b02ed6e5abd5862c",
+      "contractVersion": "f9d5d8bcc822e55d",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3236,7 +3264,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 1.5,
-        "model_ratio": 0.75,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Official standard paid pricing: USD 1.50 per 1M input tokens, USD 7.50 per 1M output tokens (including thinking tokens), and USD 0.075 per 1M implicit cached input tokens; effective charges follow the gateway billing expression or operator overrides.",
@@ -3247,7 +3274,7 @@
     "gemini-4-neon": {
       "model_id": "gemini-4-neon",
       "schemaVersion": "2.0",
-      "contractVersion": "2eec14964a016d35",
+      "contractVersion": "f3c4c9340674601c",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3368,7 +3395,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 3,
-        "model_ratio": 1.5,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Official standard paid pricing: USD 3.00 per 1M input tokens, USD 15.00 per 1M output tokens (including thinking tokens), and USD 0.15 per 1M implicit cached input tokens; effective charges follow the gateway billing expression or operator overrides.",
@@ -5400,7 +5426,7 @@
     "jev": {
       "model_id": "jev",
       "schemaVersion": "2.0",
-      "contractVersion": "89447e39eb22b724",
+      "contractVersion": "98e7df0f9ac27da8",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -5448,6 +5474,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
+        "unit_price_usd": 0.042,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
@@ -5458,7 +5485,7 @@
     "jev-1.13.0": {
       "model_id": "jev-1.13.0",
       "schemaVersion": "2.0",
-      "contractVersion": "bbff31d1dd5a6ab7",
+      "contractVersion": "d034b7997c67c6c7",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -5506,6 +5533,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
+        "unit_price_usd": 0.042,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
@@ -5516,7 +5544,7 @@
     "jev-1.14.0": {
       "model_id": "jev-1.14.0",
       "schemaVersion": "2.0",
-      "contractVersion": "9ca0dd1ad58aaa58",
+      "contractVersion": "697883bbcd4fda2b",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -5564,6 +5592,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
+        "unit_price_usd": 0.042,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
@@ -5574,7 +5603,7 @@
     "jev-latest": {
       "model_id": "jev-latest",
       "schemaVersion": "2.0",
-      "contractVersion": "9864e402740e1f64",
+      "contractVersion": "413a2f67548f8e0f",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -5622,6 +5651,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
+        "unit_price_usd": 0.042,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
@@ -5632,7 +5662,7 @@
     "jev-preview": {
       "model_id": "jev-preview",
       "schemaVersion": "2.0",
-      "contractVersion": "e8e1c37b1b948487",
+      "contractVersion": "436ba8ab359a172c",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -5680,6 +5710,7 @@
           "en": "per 1M tokens",
           "zh": "每百万词元"
         },
+        "unit_price_usd": 0.042,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
@@ -6569,7 +6600,7 @@
     "magi-2": {
       "model_id": "magi-2",
       "schemaVersion": "2.0",
-      "contractVersion": "9a01fdc04d0bcc81",
+      "contractVersion": "a6c2f7ab5ee68084",
       "execution_status": "live",
       "family": "video",
       "brand_id": "sand-ai",
@@ -6954,11 +6985,11 @@
           "en": "per second",
           "zh": "每秒"
         },
-        "unit_price_usd": 0.08,
+        "unit_price_usd": 0.11,
         "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged by the requested video duration. The 1080p list rate is 0.08 USD/s with synchronized audio included at no extra charge; final pricing includes group and membership multipliers; use the platform quote before submission.",
-          "zh": "按请求的视频时长计费，1080p 单档官方标价 0.08 USD/秒（开启原生同步音频不另加价）；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
+          "en": "Charged by the requested video duration at 0.11 USD/s for 1080p with synchronized audio included at no extra charge; final pricing includes group and membership multipliers; use the platform quote before submission.",
+          "zh": "按请求的视频时长计费，1080p 单档现行基准单价 0.11 USD/秒（开启原生同步音频不另加价）；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
         }
       }
     },
@@ -7324,7 +7355,7 @@
     "minimax-h3-lip-sync": {
       "model_id": "minimax-h3-lip-sync",
       "schemaVersion": "2.0",
-      "contractVersion": "427f0b7e82dc5854",
+      "contractVersion": "c7e06d27f93cef84",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -7379,7 +7410,7 @@
       ],
       "durations_seconds": {
         "min": 5,
-        "max": 15,
+        "max": 900,
         "default": 5
       },
       "resolutions": [
@@ -7556,7 +7587,7 @@
     "minimax-h3-turbo": {
       "model_id": "minimax-h3-turbo",
       "schemaVersion": "2.0",
-      "contractVersion": "f7d36e6d9a9663ae",
+      "contractVersion": "04f69bdf1f14ee46",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -7699,16 +7730,16 @@
       },
       "prompt_max_chars": 50000,
       "billing": {
-        "unit": "per_usage",
+        "unit": "per_second",
         "unit_label": {
-          "en": "by reported usage",
-          "zh": "按实际用量"
+          "en": "per second",
+          "zh": "每秒"
         },
         "unit_price_usd": 0.035,
-        "pricing_basis": "reported_usage",
+        "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged by reported usage; the unit price varies with duration or resolution tier",
-          "zh": "按实际用量计费，单价随档位（时长/分辨率）变化"
+          "en": "Charged per second of requested video duration at USD 0.035/s",
+          "zh": "按请求的视频时长每秒计费，基准单价 0.035 USD/秒"
         }
       }
     },
@@ -9005,7 +9036,7 @@
     "nano-banana-2-1": {
       "model_id": "nano-banana-2-1",
       "schemaVersion": "2.0",
-      "contractVersion": "91f5731ae6dc97de",
+      "contractVersion": "d310b0517a334af8",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -9148,12 +9179,25 @@
       "reference_images": {
         "min": 0,
         "max": 0
+      },
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "unit_price_usd": 0.051,
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image by resolution tier: USD 0.034 (1K), USD 0.051 (2K default), and USD 0.114 (4K)",
+          "zh": "按实际生成的图片张数与分辨率档位计费：1K 每张 0.034 美元、2K（默认）每张 0.051 美元、4K 每张 0.114 美元"
+        }
       }
     },
     "nano-banana-2-lite": {
       "model_id": "nano-banana-2-lite",
       "schemaVersion": "2.0",
-      "contractVersion": "7fb0db18c27374d0",
+      "contractVersion": "d0cd0ef0cd33a1d5",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -9339,6 +9383,19 @@
           "image/heif"
         ],
         "max_bytes_each": 7340032
+      },
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "unit_price_usd": 0.0336,
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image at USD 0.0336 per image",
+          "zh": "按实际生成的图片张数计费，每张 0.0336 美元"
+        }
       }
     },
     "nano-banana-pro": {
@@ -9736,7 +9793,7 @@
     "seed-evolving": {
       "model_id": "seed-evolving",
       "schemaVersion": "2.0",
-      "contractVersion": "07a1e8893f7a73a3",
+      "contractVersion": "6d8ed260490604f1",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "bytedance",
@@ -9784,12 +9841,25 @@
       "streaming": true,
       "prompt_caching": true,
       "context_window_tokens": 1048576,
-      "max_output_tokens": 262144
+      "max_output_tokens": 262144,
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.8823529411764706,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported token usage: approximately USD 0.882353 per 1M input tokens, USD 4.411765 per 1M output tokens, and USD 0.176471 per 1M cached read tokens",
+          "zh": "按上游返回的词元用量计费，每百万词元输入约 0.882353 美元、输出约 4.411765 美元、缓存读取约 0.176471 美元"
+        }
+      }
     },
     "seed-tts-3.0": {
       "model_id": "seed-tts-3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "f7164da49a6b3acc",
+      "contractVersion": "e3d1f47dd3967553",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -10120,7 +10190,7 @@
           "en": "per 1M billable chars",
           "zh": "每百万计费字符"
         },
-        "unit_price_usd": 21,
+        "unit_price_usd": 22.058824,
         "pricing_basis": "input_chars",
         "notes": {
           "en": "Charged by input billable characters (2 per Han character, 1 per other character)",
@@ -11946,7 +12016,7 @@
     "seedance-2-5-flash": {
       "model_id": "seedance-2-5-flash",
       "schemaVersion": "2.0",
-      "contractVersion": "82e7cffef8bc7db0",
+      "contractVersion": "005e17afb0133162",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -12523,18 +12593,18 @@
           "en": "per second",
           "zh": "每秒"
         },
-        "unit_price_usd": 0.145588,
+        "unit_price_usd": 0.18,
         "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged by the requested video duration. The base rate anchors the official 720p list equivalent (¥0.99/s ÷ 6.8 = 0.145588 USD/s; official token pricing is 46 CNY/M tokens without video input and 28 CNY/M tokens with video input; 480p is approximately ¥0.44/s). Final pricing depends on resolution tier, group ratio, and membership multiplier; use the platform quote before submission.",
-          "zh": "按请求的视频时长计费，服务基准价锚定官方 720p 折合原价（¥0.99/秒 ÷ 6.8 = 0.145588 USD/秒；官方 token 计价为无参考视频 46 元/M tokens、含参考视频 28 元/M tokens，480p 折合约 ¥0.44/秒）。实际每秒费用受分辨率档位、分组和会员倍率影响，以平台提交前报价为准。"
+          "en": "Charged by requested video duration and resolution tier: USD 0.18/s (720p default) and USD 0.080056/s (480p). Final pricing depends on resolution tier, group ratio, and membership multiplier; use the platform quote before submission.",
+          "zh": "按请求的视频时长与分辨率档位计费：720p（默认）0.18 USD/秒、480p 0.080056 USD/秒；实际每秒费用受分辨率档位、分组和会员倍率影响，以平台提交前报价为准。"
         }
       }
     },
     "seedasr-auc": {
       "model_id": "seedasr-auc",
       "schemaVersion": "2.0",
-      "contractVersion": "cc72d5fcc688e8df",
+      "contractVersion": "94346dd133c3ca7d",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -12655,7 +12725,6 @@
           "zh": "每百万词元"
         },
         "unit_price_usd": 3,
-        "model_ratio": 1.5,
         "pricing_basis": "reported_tokens",
         "notes": {
           "en": "Charged by reported token usage; price is USD per 1M tokens",
@@ -12842,7 +12911,7 @@
     "seedream-5-5": {
       "model_id": "seedream-5-5",
       "schemaVersion": "2.0",
-      "contractVersion": "f924342c00710751",
+      "contractVersion": "f71ca11017d94c5a",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -12958,12 +13027,25 @@
       "reference_images": {
         "min": 0,
         "max": 0
+      },
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "unit_price_usd": 0.02,
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image by size tier: USD 0.02 (base default) and USD 0.035 (2K)",
+          "zh": "按实际生成的图片张数与分辨率档位计费：基础档（默认）每张 0.02 美元、2K 每张 0.035 美元"
+        }
       }
     },
     "suno": {
       "model_id": "suno",
       "schemaVersion": "2.0",
-      "contractVersion": "b6aa6196e9046ff6",
+      "contractVersion": "daa920efd4391f76",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -13006,12 +13088,25 @@
       "output_formats": [
         "mp3",
         "wav"
-      ]
+      ],
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per generation",
+          "zh": "每次生成"
+        },
+        "unit_price_usd": 0.075556,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per music generation task at USD 0.075556 per generation",
+          "zh": "按音乐生成任务次数计费，单次生成 0.075556 美元"
+        }
+      }
     },
     "suno-sounds": {
       "model_id": "suno-sounds",
       "schemaVersion": "2.0",
-      "contractVersion": "6ac863606c36699b",
+      "contractVersion": "094337a0b76187e5",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -13051,12 +13146,25 @@
       ],
       "output_formats": [
         "mp3"
-      ]
+      ],
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per generation",
+          "zh": "每次生成"
+        },
+        "unit_price_usd": 0.010667,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per sound effect generation task at USD 0.010667 per generation",
+          "zh": "按音效生成任务次数计费，单次生成 0.010667 美元"
+        }
+      }
     },
     "tiktok-creator-milestones": {
       "model_id": "tiktok-creator-milestones",
       "schemaVersion": "2.0",
-      "contractVersion": "11bd03ed2eb28733",
+      "contractVersion": "7019fcce082a2101",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13094,12 +13202,25 @@
           "path": "/api/v1/tiktok/analytics/fetch_creator_info_and_milestones"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-creator-search-detail": {
       "model_id": "tiktok-creator-search-detail",
       "schemaVersion": "2.0",
-      "contractVersion": "e00ed1b1d664c157",
+      "contractVersion": "9ebf02b31f03daf4",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13137,12 +13258,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_detail"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-creator-search-insights": {
       "model_id": "tiktok-creator-search-insights",
       "schemaVersion": "2.0",
-      "contractVersion": "a2a933b03e3f279e",
+      "contractVersion": "65c992d82621220e",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13180,12 +13314,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-creator-search-trend": {
       "model_id": "tiktok-creator-search-trend",
       "schemaVersion": "2.0",
-      "contractVersion": "f9428475c4b4f971",
+      "contractVersion": "7936524f2cd7bdc4",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13223,12 +13370,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_trend"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-creator-search-videos": {
       "model_id": "tiktok-creator-search-videos",
       "schemaVersion": "2.0",
-      "contractVersion": "77ccebc494a994db",
+      "contractVersion": "d1199324c179c0dc",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13266,12 +13426,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_videos"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-live-room-id": {
       "model_id": "tiktok-live-room-id",
       "schemaVersion": "2.0",
-      "contractVersion": "b35cc2c4d654ccc2",
+      "contractVersion": "4996cbf90ba00511",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13309,7 +13482,20 @@
           "path": "/api/v1/tiktok/web/get_live_room_id"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-posts": {
       "model_id": "tiktok-posts",
@@ -13428,7 +13614,7 @@
     "tiktok-shop-categories": {
       "model_id": "tiktok-shop-categories",
       "schemaVersion": "2.0",
-      "contractVersion": "cdb6685c76b74f17",
+      "contractVersion": "e666ea874ec30818",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13466,12 +13652,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_products_category_list"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-category-products": {
       "model_id": "tiktok-shop-category-products",
       "schemaVersion": "2.0",
-      "contractVersion": "e624cc20d9f5385e",
+      "contractVersion": "1eeb157b5484b151",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13509,12 +13708,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_products_by_category_id"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-creator": {
       "model_id": "tiktok-shop-creator",
       "schemaVersion": "2.0",
-      "contractVersion": "14844491eb76bf68",
+      "contractVersion": "cb51433d50f55ea5",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13552,12 +13764,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_creator_info"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-live-products": {
       "model_id": "tiktok-shop-live-products",
       "schemaVersion": "2.0",
-      "contractVersion": "3e0cc6a4468aa32b",
+      "contractVersion": "b6850cbfa5d0f471",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13595,12 +13820,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_live_room_product_list"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-live-products-v2": {
       "model_id": "tiktok-shop-live-products-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "a6b17181a46d9ef8",
+      "contractVersion": "d005b7f3ea3780e0",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13638,12 +13876,25 @@
           "path": "/api/v1/tiktok/app/v3/fetch_live_room_product_list_v2"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-product": {
       "model_id": "tiktok-shop-product",
       "schemaVersion": "2.0",
-      "contractVersion": "58659e2ce193976b",
+      "contractVersion": "190d19d46106ea5c",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13681,12 +13932,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_product_detail"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-product-link": {
       "model_id": "tiktok-shop-product-link",
       "schemaVersion": "2.0",
-      "contractVersion": "4f3a247d5d8691ef",
+      "contractVersion": "ef5235d346415b82",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13724,12 +13988,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_product_id_by_share_link"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-product-v3": {
       "model_id": "tiktok-shop-product-v3",
       "schemaVersion": "2.0",
-      "contractVersion": "27b3a16fd1976067",
+      "contractVersion": "dc80f9dda3bb9477",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13767,12 +14044,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_product_detail_v3"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-reviews": {
       "model_id": "tiktok-shop-reviews",
       "schemaVersion": "2.0",
-      "contractVersion": "805e8c1cf3550f09",
+      "contractVersion": "e7e8278829d5a1ba",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13810,12 +14100,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_product_reviews"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-reviews-v2": {
       "model_id": "tiktok-shop-reviews-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "f74d5347887eb720",
+      "contractVersion": "d8483fdad543d246",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13853,12 +14156,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_product_reviews_v2"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-search": {
       "model_id": "tiktok-shop-search",
       "schemaVersion": "2.0",
-      "contractVersion": "faaa4931ae7020af",
+      "contractVersion": "4b4cbcd71f89ef3f",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13896,12 +14212,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_search_products_list"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-search-suggest": {
       "model_id": "tiktok-shop-search-suggest",
       "schemaVersion": "2.0",
-      "contractVersion": "786d16581ae4581e",
+      "contractVersion": "8e8b86f2b82922c2",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13939,12 +14268,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_search_word_suggestion_v2"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-search-v2": {
       "model_id": "tiktok-shop-search-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "a9fad27b3a42777f",
+      "contractVersion": "1d9ac498bb4115b2",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -13982,12 +14324,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_search_products_list_v2"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-seller-products": {
       "model_id": "tiktok-shop-seller-products",
       "schemaVersion": "2.0",
-      "contractVersion": "2c57a0d868a21e9a",
+      "contractVersion": "fb264bbc33638cb7",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14025,12 +14380,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_seller_products_list"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-seller-products-v2": {
       "model_id": "tiktok-shop-seller-products-v2",
       "schemaVersion": "2.0",
-      "contractVersion": "70015a1e190e977c",
+      "contractVersion": "2013674593d3804f",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14068,12 +14436,25 @@
           "path": "/api/v1/tiktok/shop/web/fetch_seller_products_list_v2"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-shop-shop-link": {
       "model_id": "tiktok-shop-shop-link",
       "schemaVersion": "2.0",
-      "contractVersion": "3a4cf03bf431dae0",
+      "contractVersion": "3e2892ba4b2676fe",
       "execution_status": "live",
       "family": "data",
       "brand_id": "tiktok",
@@ -14111,7 +14492,20 @@
           "path": "/api/v1/tiktok/shop/web/fetch_shop_id_by_share_link"
         }
       ],
-      "auth": "bearer"
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002857,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与用量无关"
+        }
+      }
     },
     "tiktok-user": {
       "model_id": "tiktok-user",
@@ -14364,7 +14758,7 @@
     "wan-3.0": {
       "model_id": "wan-3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "e2ff354fe51d7c1d",
+      "contractVersion": "d4739533a6b7ee5c",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
@@ -14818,11 +15212,11 @@
           "en": "per second",
           "zh": "每秒"
         },
-        "unit_price_usd": 0.176471,
+        "unit_price_usd": 0.088235,
         "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged by the requested video duration. This amount is the per-second service base: 0.176471 USD/s = official wan3.0-video (standard) 1080P list price ¥1.20/s ÷ 6.8 (canonical FX). The final per-second price includes the group ratio: wan-3.0-720p ×0.5 = 0.0882355 USD/s = ¥0.60/s; wan-3.0-1080p ×1.5 = 0.2647065 USD/s = ¥1.80/s; Standard group wan-3.0-standard (×1.0) and Prime group wan-3.0-prime (×1.5) use the official 480P/720P/1080P ratios 0.25/0.5/1.0; use the platform quote before submission. Official list prices: standard https://help.aliyun.com/zh/model-studio/wan3-0-video (480P/720P/1080P = 0.3/0.6/1.2 CNY/s) and prime https://help.aliyun.com/zh/model-studio/wan3-0-video-prime (480P/720P/1080P = 0.45/0.9/1.8 CNY/s), cn-beijing list price excluding limited-time discounts.",
-          "zh": "按请求的视频时长计费，此金额为每秒钟的服务基准价：0.176471 USD/秒 = 官方 wan3.0-video（标准版）1080P 原价 ¥1.20/秒 ÷ 6.8（canonical FX）。实际每秒费用受分组倍率影响：wan-3.0-720p 档 ×0.5 = 0.0882355 USD/秒 = ¥0.60/秒；wan-3.0-1080p 档 ×1.5 = 0.2647065 USD/秒 = ¥1.80/秒；标准档 wan-3.0-standard（×1.0）与优速档 wan-3.0-prime（×1.5）按 480P/720P/1080P 官方档位比例 0.25/0.5/1.0 计费；以平台提交前报价为准。【官方价格来源】标准版 https://help.aliyun.com/zh/model-studio/wan3-0-video（480P/720P/1080P = 0.3/0.6/1.2 元/秒）、高速版 https://help.aliyun.com/zh/model-studio/wan3-0-video-prime（480P/720P/1080P = 0.45/0.9/1.8 元/秒），均为华北2（北京）官方原价、不含限时优惠。"
+          "en": "Charged by requested video duration and resolution tier: 0.044118 USD/s (480P), 0.088235 USD/s (720P default), and 0.176471 USD/s (1080P). Final pricing includes applicable group and membership multipliers; use the platform quote before submission.",
+          "zh": "按请求的视频时长与分辨率档位计费：480P 为 0.044118 USD/秒、720P（默认）为 0.088235 USD/秒、1080P 为 0.176471 USD/秒。实际每秒费用还受分组与会员倍率影响，以平台提交前报价为准。"
         }
       }
     },
@@ -15168,7 +15562,7 @@
     "whisper-1": {
       "model_id": "whisper-1",
       "schemaVersion": "2.0",
-      "contractVersion": "aa5135de7afbb730",
+      "contractVersion": "40ceb0f17e492eb4",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "openai",
@@ -15281,7 +15675,20 @@
       "max_input_bytes": 26214400,
       "output_formats": [
         "text"
-      ]
+      ],
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 30,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported token usage at USD 30 per 1M tokens",
+          "zh": "按上游返回的词元用量计费，单价为每百万词元 30 美元"
+        }
+      }
     },
     "x-posts": {
       "model_id": "x-posts",

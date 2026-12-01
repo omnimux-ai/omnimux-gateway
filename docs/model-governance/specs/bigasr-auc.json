@@ -147,7 +147,6 @@
    "en": "per 1M tokens"
   },
   "pricing_basis": "reported_tokens",
-  "model_ratio": 1.5,
   "notes": {
    "zh": "按上游返回的词元用量计费，单价为每百万词元美元价",
    "en": "Charged by reported token usage; price is USD per 1M tokens"

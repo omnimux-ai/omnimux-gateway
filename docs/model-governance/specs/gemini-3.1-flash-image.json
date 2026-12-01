@@ -106,5 +106,18 @@
     "output_sizes 是 Google 官方的分辨率档位名称（512/1K/2K/4K），官方未给出各档位的像素尺寸",
     "尺寸参数只接受比例值（auto 1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 1:4 4:1 1:8 8:1），不接受 1024x1024 这类像素尺寸；该约束由 Evolink 上游 400 报错实测确认"
   ],
-  "notes": "本档案由 nano-banana-2 更名而来，对外 ID 由社区昵称改为 Google 官方 GA ID。官方另有 3-1-flash-image-preview 预览版页，本档案对应 GA 版。Evolink 同时接受 gemini-3.1-flash-image 与 gemini-3.1-flash-image-preview，二者实测均通过；按「以官方命名为准」取 GA 版无后缀 ID。 2026-11-13 起该族对外 ID 统一改用产品名（见 specs/nano-banana-2-lite.json）；本档案 ID 不再对外，仅保留为未上架档案与上游映射参照。"
+  "notes": "本档案由 nano-banana-2 更名而来，对外 ID 由社区昵称改为 Google 官方 GA ID。官方另有 3-1-flash-image-preview 预览版页，本档案对应 GA 版。Evolink 同时接受 gemini-3.1-flash-image 与 gemini-3.1-flash-image-preview，二者实测均通过；按「以官方命名为准」取 GA 版无后缀 ID。 2026-11-13 起该族对外 ID 统一改用产品名（见 specs/nano-banana-2-lite.json）；本档案 ID 不再对外，仅保留为未上架档案与上游映射参照。",
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "unit_price_usd": 0.067,
+    "notes": {
+      "zh": "按实际生成的图片张数计费，每张 0.067 美元",
+      "en": "Charged per generated image at USD 0.067 per image"
+    }
+  }
 }

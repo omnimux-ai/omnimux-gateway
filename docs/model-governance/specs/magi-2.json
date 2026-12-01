@@ -163,10 +163,10 @@
       "en": "per second"
     },
     "pricing_basis": "duration_seconds",
-    "unit_price_usd": 0.08,
+    "unit_price_usd": 0.11,
     "notes": {
-      "zh": "按请求的视频时长计费，1080p 单档官方标价 0.08 USD/秒（开启原生同步音频不另加价）；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。",
-      "en": "Charged by the requested video duration. The 1080p list rate is 0.08 USD/s with synchronized audio included at no extra charge; final pricing includes group and membership multipliers; use the platform quote before submission."
+      "zh": "按请求的视频时长计费，1080p 单档现行基准单价 0.11 USD/秒（开启原生同步音频不另加价）；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。",
+      "en": "Charged by the requested video duration at 0.11 USD/s for 1080p with synchronized audio included at no extra charge; final pricing includes group and membership multipliers; use the platform quote before submission."
     }
   }
 }

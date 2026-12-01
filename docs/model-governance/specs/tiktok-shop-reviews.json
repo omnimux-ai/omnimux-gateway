@@ -23,40 +23,22 @@
    "retrieved_at": "2026-09-18"
   },
   {
-   "claim": "客户入口为 POST /v1/chat/completions，需 dummy messages + 业务字段 top-level",
-   "url": "repo:docs/ops/tikhub-tiktok-shop-models-zh.md",
-   "quote": "- 入口：`POST /v1/chat/completions`（dummy `messages` + 业务字段 top-level）",
-   "retrieved_at": "2026-09-18"
-  },
-  {
-   "claim": "上游为 TikHub api.tikhub.io，对外 vendor 为 TikTok",
-   "url": "repo:docs/ops/tikhub-tiktok-shop-models-zh.md",
-   "quote": "- 上游：`https://api.tikhub.io`；**对外 vendor = TikTok**",
-   "retrieved_at": "2026-09-18"
-  },
-  {
-   "claim": "tiktok-shop-reviews 上游 path 为 /api/v1/tiktok/shop/web/fetch_product_reviews，主要字段 product_id",
-   "url": "repo:docs/ops/tikhub-tiktok-shop-models-zh.md",
-   "quote": "| `tiktok-shop-reviews` |",
-   "retrieved_at": "2026-09-18"
-  },
-  {
-   "claim": "计费 ModelPrice = 0.002857 USD/次",
-   "url": "repo:docs/ops/tikhub-tiktok-shop-models-zh.md",
-   "quote": "- 售价：`ModelPrice = 0.002857` USD/次",
-   "retrieved_at": "2026-09-18"
-  },
-  {
-   "claim": "上游认证由 Advanced Custom route 的 auth 块：Bearer {api_key}",
-   "url": "repo:docs/ops/advanced-custom-upstream-get-zh.md",
-   "quote": "      \"auth\": {\n        \"type\": \"header\",\n        \"name\": \"Authorization\",\n        \"value\": \"Bearer {api_key}\"\n      }",
-   "retrieved_at": "2026-09-18"
-  },
-  {
    "claim": "路由在 router 层注册：POST /chat/completions 由 controller.Relay 以 OpenAI 格式处理",
    "url": "repo:router/relay-router.go",
    "quote": "\t\thttpRouter.POST(\"/chat/completions\", func(c *gin.Context) {\n\t\t\tcontroller.Relay(c, types.RelayFormatOpenAI)\n\t\t})",
    "retrieved_at": "2026-09-18"
+  },
+  {
+   "claim": "Advanced Custom 适配器按配置将 JSON 请求体字段映射为上游 GET 查询参数并清空请求体",
+   "url": "repo:relay/channel/advancedcustom/adaptor.go",
+   "quote": "if err := a.prepareUpstreamQuery(c); err != nil {\n\t\treturn nil, err\n\t}\n\tif method := a.route.EffectiveUpstreamMethod(); method != \"\" && info != nil {\n\t\tinfo.UpstreamRequestMethod = method\n\t}\n\tmethod := \"\"\n\tif info != nil {\n\t\tmethod = strings.ToUpper(strings.TrimSpace(info.UpstreamRequestMethod))\n\t}\n\tif method == http.MethodGet || method == http.MethodHead {\n\t\t// GET/HEAD: empty body; ContentLength/GetBody come from ReplayableBody when present.\n\t\trequestBody = http.NoBody\n\t}",
+   "retrieved_at": "2026-12-01"
+  },
+  {
+   "claim": "Advanced Custom 适配器支持通过 header 模板或默认 Authorization Bearer 方式向上游鉴权",
+   "url": "repo:relay/channel/advancedcustom/adaptor.go",
+   "quote": "if auth == nil {\n\t\theader.Set(\"Authorization\", \"Bearer \"+info.ApiKey)\n\t} else {\n\t\tswitch strings.TrimSpace(auth.Type) {\n\t\tcase dto.AdvancedCustomAuthTypeNone:\n\t\tcase dto.AdvancedCustomAuthTypeHeader:\n\t\t\theader.Set(strings.TrimSpace(auth.Name), applyAuthTemplate(auth.Value, info.ApiKey))",
+   "retrieved_at": "2026-12-01"
   }
  ],
  "notes": "本档案依据本仓自有事实。对外入口 POST /v1/chat/completions（model + 非空 messages，业务字段 top-level）；渠道 tikhub id=29 type=58 以 upstream_method=GET 透传至 /api/v1/tiktok/shop/web/fetch_product_reviews，主要字段 product_id。对外 vendor=TikTok。成功以 HTTP 2xx 为准。ModelPrice=0.002857。响应结构未在仓库结构化记录，故 response_fields 为空。",
@@ -79,5 +61,18 @@
  "unknowns": [
   "响应字段：仓库未记录结构化 response_fields。",
   "速率限制：未记录上游或网关侧针对该 model 的数值限额。"
- ]
+ ],
+ "billing": {
+  "unit": "per_request",
+  "unit_label": {
+   "zh": "每次",
+   "en": "per request"
+  },
+  "pricing_basis": "request_count",
+  "unit_price_usd": 0.002857,
+  "notes": {
+   "zh": "按请求次数计费，与用量无关",
+   "en": "Charged per request, independent of usage"
+  }
+ }
 }

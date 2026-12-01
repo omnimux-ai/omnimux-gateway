@@ -61,6 +61,7 @@
       "en": "per 1M tokens"
     },
     "pricing_basis": "reported_tokens",
+    "unit_price_usd": 0.042,
     "notes": {
       "zh": "按上游返回用量计费：输入词元 $0.042/百万词元，输出词元免费。",
       "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free."

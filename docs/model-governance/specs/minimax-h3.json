@@ -25,12 +25,6 @@
  "checked_at": "2026-09-16",
  "sources": [
   {
-   "claim": "本公开 ID 由渠道 44「[官方直连-fal.ai] MiniMax H3 视频」供给，渠道侧上游模型名为 minimax/h3-max",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"minimax-h3\": \"minimax/h3-max\"",
-   "retrieved_at": "2026-09-16"
-  },
-  {
    "claim": "本线提供三种操作：文生视频、首帧驱动图生视频、全能参考生视频；上游端点常量为 minimax/h3-max/text-to-video、minimax/h3-max/image-to-video 与 minimax/h3-max/reference-to-video",
    "url": "repo:relay/channel/task/fal/constants.go",
    "quote": "ModelMinimaxH3MaxReferenceToVideo  = \"minimax/h3-max/reference-to-video\"",

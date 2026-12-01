@@ -126,6 +126,12 @@
    "url": "https://developers.openai.com/api/docs/guides/image-generation",
    "quote": "The API lets you generate and edit images from text prompts using `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare`. Choose Sunburst for workflows where editing precision matters most, and Flare for fast, high-quality everyday image generation.",
    "retrieved_at": "2026-09-14"
+  },
+  {
+   "claim": "prompt_max_chars = 8192（同时校验 UTF-8 字节上限 16384）：网关标准图像请求校验层拒绝超过 8192 字符或 16384 UTF-8 字节的提示词",
+   "url": "repo:relay/helper/standard_image_request.go",
+   "quote": "utf8.RuneCountInString(prompt) > 8192 || len(prompt) > 16384",
+   "retrieved_at": "2026-12-01"
   }
  ],
  "reference_images": {
