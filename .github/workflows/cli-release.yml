@@ -5,9 +5,10 @@
 # Trigger: tag cli-vX.Y.Z (semver must match cli/package.json version).
 #
 # The binary job uses the built-in GITHUB_TOKEN with job-level contents:write;
-# no PAT or release secret is required.
-# Optional:
-#   NPM_TOKEN — publish @omnimux/cli (npm job fails independently; does not roll back binaries)
+# the npm job uses npm Trusted Publishing (GitHub Actions OIDC via id-token: write),
+# so no PAT or static npm secret is required.
+# Optional fallback:
+#   NPM_TOKEN — fallback token if OIDC is not used (npm job fails visibly; does not roll back binaries)
 
 name: CLI Release
 
@@ -141,26 +142,41 @@ jobs:
     name: Publish npm @omnimux/cli
     runs-on: ubuntu-latest
     needs: binary
-    # Binaries already published if this fails; keep visible failure for npm skew.
-    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
-          node-version: '20'
-          registry-url: 'https://registry.npmjs.org'
+          node-version: '24'
+
+      - name: Ensure npm supports Trusted Publishing
+        run: |
+          set -euo pipefail
+          npm --version
+          node -e '
+            const [maj, min, pat] = require("child_process")
+              .execSync("npm --version", { encoding: "utf8" })
+              .trim()
+              .split(".")
+              .map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' || npm install -g npm@latest
+          npm --version
 
       - name: Publish
         working-directory: cli
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "::warning::NPM_TOKEN not set; skipping npm publish"
-            exit 0
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            printf '%s\n' '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$RUNNER_TEMP/.npmrc"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
           fi
           npm publish --access public

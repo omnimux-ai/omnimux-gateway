@@ -85,7 +85,7 @@ bun run build:binaries     # dist/ binaries: darwin-arm64, darwin-x64, linux-x64
 1. `git fetch origin`; use a clean worktree; do not tag from a dirty primary checkout.
 2. Ensure `cli/package.json` version equals the target semver; otherwise open a version-bump PR first.
 3. Confirm `scripts/install.sh` has `OMNIMUX_RELEASE_REPO=omnimux-ai/omnimux-gateway`.
-4. No release secret is required: the binary job uses the built-in `GITHUB_TOKEN` with `contents: write`. `NPM_TOKEN` is optional.
+4. No release secret is required: the binary job uses the built-in `GITHUB_TOKEN` with `contents: write`, and the npm job uses npm Trusted Publishing (GitHub Actions OIDC via `id-token: write`) with `NPM_TOKEN` as an optional fallback.
 5. Optional local check: `cd cli && bun test && bun run build:binaries`.
 6. Verify explicit release authorization covers the target version and publication channels. Reuse matching approval across turns; ask only for missing scope, changed risk, or an explicitly requested final review gate. Then:
    - `git tag cli-vX.Y.Z`
