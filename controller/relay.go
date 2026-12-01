@@ -670,6 +670,7 @@ func executeTaskSubmissionWith(
 		if durable {
 			return
 		}
+		middleware.ReleaseTaskPluginIdempotency(c)
 		if queuedTask == nil {
 			if relayInfo.Billing != nil {
 				diagnostics.refund(stage)
@@ -1054,6 +1055,7 @@ func executeTaskSubmissionWith(
 		return nil, taskErr
 	}
 	durable = true
+	middleware.FinalizeTaskPluginIdempotency(c, task.TaskID)
 	if queuedTask == nil {
 		service.TrackFirstVideoStart(task, "api")
 	}

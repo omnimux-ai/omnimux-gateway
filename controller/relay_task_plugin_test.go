@@ -14,8 +14,10 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	builtinplugins "github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -744,4 +746,264 @@ func TestPresentTaskSubmissionHostFallback(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"id":"task_fallback_456"`)
 	assert.Contains(t, w.Body.String(), `"status":"queued"`)
+}
+
+func TestTaskPluginNativeIdempotencyReplayConflictAndRelease(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Channel{}, &model.Task{}, &model.Log{})
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+	oldRedis, oldConsume := common.RedisEnabled, common.LogConsumeEnabled
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(dialect, dialect)
+	common.RedisEnabled = false
+	common.LogConsumeEnabled = false
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.SetDatabaseTypes(oldMain, oldLog)
+		common.RedisEnabled = oldRedis
+		common.LogConsumeEnabled = oldConsume
+	})
+
+	source, err := builtinplugins.Source("x-tweet-writer")
+	require.NoError(t, err)
+	registry := pluginruntime.NewRegistry()
+	plugin, err := registry.RegisterFactory(source, pluginruntime.Options{Key: "x-tweet-writer"})
+	require.NoError(t, err)
+	generation := registry.Generation()
+	submitBinding, ok := generation.LookupDeclaredRoute(http.MethodPost, "/x-tweet-writer/v1/jobs")
+	require.True(t, ok)
+
+	submitCalls := 0
+	failNext := false
+	router := gin.New()
+	router.POST("/x-tweet-writer/v1/jobs",
+		func(c *gin.Context) {
+			common.SetContextKey(c, constant.ContextKeyUserId, 101)
+			c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: generation, Plugin: plugin})
+			c.Set(pluginruntime.ContextKeyPinnedRoute, pluginruntime.PinnedRoute{
+				Generation: generation,
+				Plugin:     submitBinding.Plugin,
+				Route:      submitBinding.Route,
+			})
+			c.Next()
+		},
+		middleware.PrepareTaskPluginRoute(),
+		func(c *gin.Context) {
+			submitCalls++
+			if failNext {
+				outcome, taskErr := executeTaskSubmissionWith(c, taskSubmissionRelayInfo(nil), func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+					return nil, service.TaskErrorWrapperLocal(errors.New("upstream unavailable"), "upstream_error", http.StatusBadGateway)
+				})
+				require.Nil(t, outcome)
+				respondTaskSubmissionError(c, taskErr)
+				return
+			}
+			info := taskSubmissionRelayInfo(nil)
+			info.UserId = 101
+			info.OriginModelName = "x-tweet-writer"
+			info.PublicTaskID = model.GenerateTaskID()
+			outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+				return &relay.TaskSubmitResult{
+					UpstreamTaskID: fmt.Sprintf("xtw_up_%d", submitCalls),
+					Platform:       constant.TaskPlatform("x-tweet-writer"),
+					TaskData:       []byte(fmt.Sprintf(`{"task_id":"xtw_up_%d","status":"queued","usage":{"item_count":0,"failed_count":0,"rank_enabled":true}}`, submitCalls)),
+				}, nil
+			})
+			require.Nil(t, taskErr)
+			presentTaskSubmission(c, outcome)
+		},
+	)
+
+	doPost := func(payload string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/x-tweet-writer/v1/jobs", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	payloadA := `{"idempotency_key":"idem-ctrl-1","items":[{"item_id":"t1","mode":"remake","lang":"en","source_text":"hello world"}]}`
+	w1 := doPost(payloadA)
+	require.Equal(t, http.StatusOK, w1.Code, w1.Body.String())
+	var body1 map[string]any
+	require.NoError(t, common.Unmarshal(w1.Body.Bytes(), &body1))
+	firstTaskID, _ := body1["task_id"].(string)
+	require.NotEmpty(t, firstTaskID)
+	assert.Equal(t, 1, submitCalls)
+
+	// Replay with same idempotency_key and identical payload returns same public task_id without calling downstream submit.
+	w2 := doPost(payloadA)
+	require.Equal(t, http.StatusOK, w2.Code, w2.Body.String())
+	var body2 map[string]any
+	require.NoError(t, common.Unmarshal(w2.Body.Bytes(), &body2))
+	assert.Equal(t, firstTaskID, body2["task_id"])
+	assert.Equal(t, 1, submitCalls)
+
+	// Reusing the same idempotency_key with a different payload returns 409 Conflict.
+	payloadConflict := `{"idempotency_key":"idem-ctrl-1","items":[{"item_id":"t1","mode":"reply","lang":"zh","source_text":"different body"}]}`
+	w3 := doPost(payloadConflict)
+	assert.Equal(t, http.StatusConflict, w3.Code)
+	assert.Equal(t, 1, submitCalls)
+
+	// Failed submission releases the pending lock so subsequent retry succeeds.
+	failNext = true
+	payloadRetry := `{"idempotency_key":"idem-fail-1","items":[{"item_id":"t2","mode":"remake","lang":"en","source_text":"retry me"}]}`
+	wFail := doPost(payloadRetry)
+	assert.Equal(t, http.StatusBadGateway, wFail.Code)
+	assert.Equal(t, 2, submitCalls)
+
+	failNext = false
+	wRetry := doPost(payloadRetry)
+	require.Equal(t, http.StatusOK, wRetry.Code, wRetry.Body.String())
+	assert.Equal(t, 3, submitCalls)
+}
+
+func TestXTweetWriterPartialFailedPollingRefund(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Channel{}, &model.Task{}, &model.Log{})
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+	oldRedis, oldMemory, oldBatch, oldConsume, oldExport := common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.DataExportEnabled
+	oldGetAdaptor := service.GetTaskAdaptorFunc
+	oldLimit := constant.TaskQueryLimit
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(dialect, dialect)
+	common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.DataExportEnabled = false, false, false, true, false
+	constant.TaskQueryLimit = 100
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		a := relay.GetTaskAdaptor(platform)
+		if a == nil {
+			return nil
+		}
+		return a
+	}
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.SetDatabaseTypes(oldMain, oldLog)
+		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.DataExportEnabled = oldRedis, oldMemory, oldBatch, oldConsume, oldExport
+		constant.TaskQueryLimit = oldLimit
+		service.GetTaskAdaptorFunc = oldGetAdaptor
+	})
+
+	const expr = `u("item_count") * (u("rank_enabled") ? 0.2 : 0.1)`
+	withTieredBillingConfig(t, map[string]string{"x-tweet-writer": "tiered_expr"}, map[string]string{"x-tweet-writer": expr})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/jobs" {
+			_, _ = w.Write([]byte(`{"task_id":"xtw_upstream_partial","status":"queued","created_at":1,"usage":{"item_count":0,"failed_count":0,"rank_enabled":true}}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/jobs/xtw_upstream_partial" {
+			_, _ = w.Write([]byte(`{"task_id":"xtw_upstream_partial","status":"partial_failed","created_at":1,"updated_at":2,"finished_at":2,"results":[{"item_id":"i1","mode":"remake","lang":"en","status":"succeeded","winner":"original tweet"},{"item_id":"i2","mode":"reply","lang":"zh","status":"failed","error":"upstream timeout"}],"usage":{"item_count":1,"failed_count":1,"rank_enabled":true}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	initial := int(10 * common.QuotaPerUnit)
+	user := model.User{Username: "xtw_partial_user", AffCode: "xtw_aff", Quota: initial}
+	require.NoError(t, db.Create(&user).Error)
+	ch := model.Channel{
+		Name:   "xtw-sidecar",
+		Type:   constant.ChannelTypeTaskPlugin,
+		Status: common.ChannelStatusEnabled,
+		Models: "x-tweet-writer",
+	}
+	baseURL := server.URL
+	ch.BaseURL = &baseURL
+	ch.Key = "sidecar-secret"
+	settingJSON := `{"task_plugin_key":"x-tweet-writer"}`
+	ch.Setting = &settingJSON
+	require.NoError(t, db.Create(&ch).Error)
+
+	generation := pluginruntime.DefaultRegistry.Generation()
+	plugin, found := generation.Get("x-tweet-writer")
+	require.True(t, found)
+
+	c := taskSubmissionTestContext()
+	c.Set("group", "default")
+	c.Set("username", user.Username)
+	c.Set("platform", "x-tweet-writer")
+	c.Set("task_plugin_key", "x-tweet-writer")
+	c.Set("expected_task_plugin_key", "x-tweet-writer")
+	c.Set("task_action", "orchestrate")
+	c.Set("task_request", map[string]any{
+		"defaults": map[string]any{"candidate_count": 3, "enable_rank": true},
+		"items": []any{
+			map[string]any{"item_id": "i1", "mode": "remake", "lang": "en", "source_text": "hello one"},
+			map[string]any{"item_id": "i2", "mode": "reply", "lang": "zh", "source_text": "你好两条"},
+		},
+	})
+	c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: generation, Plugin: plugin})
+	common.SetContextKey(c, constant.ContextKeyOriginalModel, "x-tweet-writer")
+	common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+	common.SetContextKey(c, constant.ContextKeyChannelId, ch.Id)
+	common.SetContextKey(c, constant.ContextKeyChannelType, ch.Type)
+	common.SetContextKey(c, constant.ContextKeyChannelKey, ch.Key)
+
+	info := taskSubmissionRelayInfo(nil)
+	info.UserId = user.Id
+	info.OriginModelName = "x-tweet-writer"
+	info.UserGroup = "default"
+	info.UsingGroup = "default"
+	info.IsPlayground = true
+	info.UserSetting.BillingPreference = "wallet_only"
+	info.PublicTaskID = model.GenerateTaskID()
+	info.LockedChannel = &ch
+	info.ChannelId = ch.Id
+	info.ChannelType = ch.Type
+	info.ChannelBaseUrl = server.URL
+	info.ApiKey = ch.Key
+
+	outcome, taskErr := executeTaskSubmission(c, info)
+	require.Nil(t, taskErr)
+	require.NotNil(t, outcome)
+	reservedQuota := common.QuotaRound(2 * 0.2 * common.QuotaPerUnit)
+	assert.Equal(t, reservedQuota, outcome.Task.Quota)
+
+	service.RunTaskPollingOnce(t.Context(), nil)
+
+	var stored model.Task
+	require.NoError(t, db.Where("task_id = ?", info.PublicTaskID).First(&stored).Error)
+	settledQuota := common.QuotaRound(1 * 0.2 * common.QuotaPerUnit)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), stored.Status)
+	assert.Equal(t, settledQuota, stored.Quota)
+
+	var updated model.User
+	require.NoError(t, db.First(&updated, user.Id).Error)
+	assert.Equal(t, initial-settledQuota, updated.Quota)
+
+	var refundLogs []model.Log
+	require.NoError(t, db.Where("user_id = ? AND type = ?", user.Id, model.LogTypeRefund).Find(&refundLogs).Error)
+	require.Len(t, refundLogs, 1)
+	assert.Equal(t, reservedQuota-settledQuota, refundLogs[0].Quota)
+
+	queryBinding, ok := generation.LookupDeclaredRoute(http.MethodGet, "/x-tweet-writer/v1/jobs/:task_id")
+	require.True(t, ok)
+	queryRouter := gin.New()
+	queryRouter.GET("/x-tweet-writer/v1/jobs/:task_id",
+		func(c *gin.Context) {
+			common.SetContextKey(c, constant.ContextKeyUserId, user.Id)
+			c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: generation, Plugin: plugin})
+			c.Set(pluginruntime.ContextKeyPinnedRoute, pluginruntime.PinnedRoute{
+				Generation: generation,
+				Plugin:     queryBinding.Plugin,
+				Route:      queryBinding.Route,
+			})
+			c.Next()
+		},
+		middleware.PrepareTaskPluginRoute(),
+	)
+	qw := httptest.NewRecorder()
+	qreq := httptest.NewRequest(http.MethodGet, "/x-tweet-writer/v1/jobs/"+info.PublicTaskID, nil)
+	queryRouter.ServeHTTP(qw, qreq)
+	require.Equal(t, http.StatusOK, qw.Code, qw.Body.String())
+	var qbody map[string]any
+	require.NoError(t, common.Unmarshal(qw.Body.Bytes(), &qbody))
+	assert.Equal(t, info.PublicTaskID, qbody["task_id"])
+	assert.Equal(t, "partial_failed", qbody["status"])
+	assert.EqualValues(t, 1, qbody["usage"].(map[string]any)["item_count"])
 }
