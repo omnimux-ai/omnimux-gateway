@@ -24,8 +24,8 @@ import { fileURLToPath } from 'node:url'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
 
 export const BASELINE_CEILINGS = Object.freeze({
-  routingBlocks: 7,
-  privateTermsSpecs: 59,
+  routingBlocks: 6,
+  privateTermsSpecs: 58,
   danglingRepoSources: 0,
   repoQuoteMismatches: 37,
 })
