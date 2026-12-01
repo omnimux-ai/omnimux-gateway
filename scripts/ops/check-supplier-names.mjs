@@ -35,7 +35,7 @@ const SCANNED_FILES = ['modelcontracts/contracts.json']
  * kling, vertex, openai, gemini, anthropic, deepseek) are deliberately absent:
  * those name the model itself, are public knowledge and appear on the model page.
  */
-const FORBIDDEN = [
+export const SUPPLIER_TERMS = [
   'autodl',
   'weijin',
   'pidoi',
@@ -46,6 +46,7 @@ const FORBIDDEN = [
   'runninghub',
   'gxgen',
 ]
+const FORBIDDEN = SUPPLIER_TERMS
 
 const MATCHER = new RegExp(FORBIDDEN.join('|'), 'i')
 const TEXT_EXTENSIONS = new Set([

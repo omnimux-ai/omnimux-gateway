@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+/**
+ * Model spec public-boundary and repo-source hygiene gate.
+ *
+ * Complements `check-spec-traceability.mjs` and `check-supplier-names.mjs`:
+ * - `check-supplier-names.mjs` scans `modelcontracts/contracts.json` (which strips
+ *   authoring fields like `routing`, `sources`, and `notes`).
+ * - `check-spec-traceability.mjs` checks that numeric limits have `sources[]`,
+ *   without checking whether `repo:` paths exist or whether quotes match verbatim.
+ *
+ * This gate inspects `docs/model-governance/specs/*.json` directly with two layers:
+ * 1. Global ratchet: legacy backlog counts (`BASELINE_CEILINGS`) may shrink but never grow.
+ * 2. Changed-spec gate: any spec added or modified relative to `--base` / `origin/main`
+ *    (or dirty in the working tree) must have zero blocking hygiene violations.
+ *
+ * Usage:
+ *   node scripts/ops/check-spec-hygiene.mjs [--strict] [--base <ref>] [--changed]
+ *     [--specs-dir <dir>] [--root <dir>]
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
+
+export const BASELINE_CEILINGS = Object.freeze({
+  routingBlocks: 7,
+  privateTermsSpecs: 59,
+  danglingRepoSources: 0,
+  repoQuoteMismatches: 37,
+})
+
+const EXTRA_SUPPLIER_TERMS = ['tikhub', 'geelark']
+const ALL_SUPPLIERS = [...SUPPLIER_TERMS, ...EXTRA_SUPPLIER_TERMS]
+const PRIVATE_TERM_MATCHER = new RegExp(
+  [
+    ...ALL_SUPPLIERS.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    '\\bops\\b',
+    '"channel_id"\\s*:',
+    '"channel_name"\\s*:',
+    'docs/ops/',
+    '\\.reports/',
+    '/Users/',
+    '个人中转',
+    '优选中转',
+    '大厂直供',
+  ].join('|'),
+  'i',
+)
+
+const GROUP_COUPLING_MATCHER = /economy|GroupRatio|discount|折/i
+
+function scrubRegisteredCodeRefs(rawText) {
+  return rawText
+    .replaceAll(
+      /"profile"\s*:\s*"(?:apimart_video|autodl_h3_video|fal_h3_video|fal_h3_lip_sync|openai_video)"/g,
+      '"profile": "<registered>"',
+    )
+    .replaceAll(
+      /repo:(?:relay\/channel\/task\/apimart|plugins\/tasks\/autodl)\/[^\s"]+/g,
+      'repo:<code-path>',
+    )
+}
+
+function resolveContainedRepoFile(rootDir, repoRelativePath) {
+  if (!repoRelativePath || repoRelativePath.startsWith('/') || repoRelativePath.includes('\\')) {
+    return null
+  }
+  const normalized = repoRelativePath.replace(/^\.\//, '')
+  const parts = normalized.split('/')
+  if (parts.some((p) => !p || p === '.' || p === '..')) {
+    return null
+  }
+  const abs = resolve(rootDir, normalized)
+  const rel = relative(rootDir, abs)
+  if (!rel || rel.startsWith(`..${sep}`) || rel === '..') {
+    return null
+  }
+  return abs
+}
+
+export function inspectSpecText({ fileName, rawText, rootDir }) {
+  const spec = JSON.parse(rawText)
+  const blocking = []
+  const advisory = []
+
+  if (Object.hasOwn(spec, 'routing')) {
+    blocking.push({ kind: 'routing_block', fileName, detail: 'top-level "routing" block must stay out of public specs' })
+  }
+
+  const scrubbed = scrubRegisteredCodeRefs(rawText)
+  const privateMatch = scrubbed.match(PRIVATE_TERM_MATCHER)
+  if (privateMatch) {
+    blocking.push({
+      kind: 'private_terms',
+      fileName,
+      detail: `contains non-public/reseller term ${JSON.stringify(privateMatch[0])}`,
+    })
+  }
+
+  const sources = Array.isArray(spec.sources) ? spec.sources : []
+  for (const source of sources) {
+    const url = typeof source?.url === 'string' ? source.url : ''
+    if (!url.startsWith('repo:')) continue
+    const repoPath = url.slice('repo:'.length)
+    const target = resolveContainedRepoFile(rootDir, repoPath)
+    if (!target || !existsSync(target) || !statSync(target).isFile()) {
+      blocking.push({
+        kind: 'dangling_repo_source',
+        fileName,
+        detail: `missing repo source target ${url}`,
+      })
+      continue
+    }
+    const quote = typeof source?.quote === 'string' ? source.quote : ''
+    if (quote) {
+      const targetContent = readFileSync(target, 'utf8')
+      if (!targetContent.includes(quote)) {
+        blocking.push({
+          kind: 'repo_quote_mismatch',
+          fileName,
+          detail: `quote not found verbatim in ${url}`,
+        })
+      }
+    }
+  }
+
+  const operations = Array.isArray(spec.operations) ? spec.operations : []
+  if (spec.family === 'llm' && operations.includes('deep_thinking') && !spec.reasoning_efforts) {
+    advisory.push({
+      kind: 'llm_thinking_missing_efforts',
+      fileName,
+      detail: 'family "llm" declares deep_thinking without reasoning_efforts',
+    })
+  }
+
+  const billingNotes = spec.billing?.notes
+  if (billingNotes && typeof billingNotes === 'object') {
+    const notesText = Object.values(billingNotes).filter((v) => typeof v === 'string').join('\n')
+    const groupMatch = notesText.match(GROUP_COUPLING_MATCHER)
+    if (groupMatch) {
+      advisory.push({
+        kind: 'billing_notes_group_coupling',
+        fileName,
+        detail: `billing.notes references mutable group/discount term ${JSON.stringify(groupMatch[0])}`,
+      })
+    }
+  }
+
+  return { fileName, blocking, advisory }
+}
+
+export function evaluateSpecHygiene({
+  specsDir,
+  rootDir,
+  changedFiles = null,
+  ceilings = BASELINE_CEILINGS,
+  strict = false,
+}) {
+  const files = readdirSync(specsDir)
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+
+  const counts = {
+    specs: files.length,
+    routingBlocks: 0,
+    privateTermsSpecs: 0,
+    danglingRepoSources: 0,
+    repoQuoteMismatches: 0,
+    llmThinkingMissingEfforts: 0,
+    billingNotesGroupCoupling: 0,
+  }
+
+  const results = []
+  for (const fileName of files) {
+    const rawText = readFileSync(join(specsDir, fileName), 'utf8')
+    const item = inspectSpecText({ fileName, rawText, rootDir })
+    results.push(item)
+
+    const kinds = new Set(item.blocking.map((f) => f.kind))
+    if (kinds.has('routing_block')) counts.routingBlocks += 1
+    if (kinds.has('private_terms')) counts.privateTermsSpecs += 1
+    for (const f of item.blocking) {
+      if (f.kind === 'dangling_repo_source') counts.danglingRepoSources += 1
+      if (f.kind === 'repo_quote_mismatch') counts.repoQuoteMismatches += 1
+    }
+    for (const f of item.advisory) {
+      if (f.kind === 'llm_thinking_missing_efforts') counts.llmThinkingMissingEfforts += 1
+      if (f.kind === 'billing_notes_group_coupling') counts.billingNotesGroupCoupling += 1
+    }
+  }
+
+  const failures = []
+  const ratchetChecks = [
+    ['routingBlocks', ceilings.routingBlocks, 'specs with routing block'],
+    ['privateTermsSpecs', ceilings.privateTermsSpecs, 'specs with non-public/reseller terms'],
+    ['danglingRepoSources', ceilings.danglingRepoSources, 'dangling repo: sources'],
+    ['repoQuoteMismatches', ceilings.repoQuoteMismatches, 'repo: quote mismatches'],
+  ]
+  for (const [key, ceiling, label] of ratchetChecks) {
+    if (counts[key] > ceiling) {
+      failures.push(`ratchet exceeded for ${label}: observed ${counts[key]} > baseline ceiling ${ceiling}`)
+    }
+  }
+
+  if (changedFiles && changedFiles.size > 0) {
+    for (const item of results) {
+      if (!changedFiles.has(item.fileName)) continue
+      for (const finding of item.blocking) {
+        failures.push(`changed spec ${item.fileName}: [${finding.kind}] ${finding.detail}`)
+      }
+      if (strict) {
+        for (const finding of item.advisory) {
+          failures.push(`changed spec ${item.fileName} (--strict): [${finding.kind}] ${finding.detail}`)
+        }
+      }
+    }
+  } else if (strict) {
+    for (const item of results) {
+      for (const finding of item.blocking) {
+        failures.push(`spec ${item.fileName} (--strict): [${finding.kind}] ${finding.detail}`)
+      }
+      for (const finding of item.advisory) {
+        failures.push(`spec ${item.fileName} (--strict): [${finding.kind}] ${finding.detail}`)
+      }
+    }
+  }
+
+  const advisories = results.flatMap((item) => item.advisory)
+  return { ok: failures.length === 0, counts, failures, advisories }
+}
+
+function detectChangedSpecs(rootDir, baseRef) {
+  const candidates = new Set()
+  const runGit = (args) =>
+    execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+
+  try {
+    runGit(['rev-parse', '--is-inside-work-tree'])
+  } catch {
+    return null
+  }
+
+  const refs = baseRef ? [baseRef] : ['origin/main', 'main']
+  for (const ref of refs) {
+    try {
+      runGit(['rev-parse', '--verify', ref])
+      const committed = runGit(['diff', '--name-only', `${ref}...HEAD`, '--', 'docs/model-governance/specs/'])
+      for (const line of committed.split('\n')) {
+        const trimmed = line.trim()
+        if (trimmed.endsWith('.json')) candidates.add(trimmed.split('/').pop())
+      }
+      break
+    } catch {
+      // Shallow clone or ref missing: fall through to working-tree diff only.
+    }
+  }
+
+  try {
+    const working = runGit(['status', '--porcelain', '--', 'docs/model-governance/specs/'])
+    for (const line of working.split('\n')) {
+      const pathPart = line.slice(3).trim().split(' -> ').pop()
+      if (pathPart && pathPart.endsWith('.json')) candidates.add(pathPart.split('/').pop())
+    }
+  } catch {
+    // Ignore git status failure outside normal worktrees.
+  }
+
+  return candidates
+}
+
+function parseCliArgs(argv) {
+  const getVal = (flag) => {
+    const idx = argv.indexOf(flag)
+    return idx !== -1 && argv[idx + 1] ? argv[idx + 1] : null
+  }
+  const rootDir = resolve(getVal('--root') || resolve(dirname(fileURLToPath(import.meta.url)), '../..'))
+  const specsDir = resolve(getVal('--specs-dir') || join(rootDir, 'docs/model-governance/specs'))
+  return {
+    rootDir,
+    specsDir,
+    baseRef: getVal('--base'),
+    changedOnly: argv.includes('--changed'),
+    strict: argv.includes('--strict'),
+  }
+}
+
+function main() {
+  const opts = parseCliArgs(process.argv.slice(2))
+  const changedFiles = detectChangedSpecs(opts.rootDir, opts.baseRef)
+  if (opts.changedOnly && (!changedFiles || changedFiles.size === 0)) {
+    console.log('spec hygiene: no changed spec files detected.')
+    return 0
+  }
+  const report = evaluateSpecHygiene({
+    specsDir: opts.specsDir,
+    rootDir: opts.rootDir,
+    changedFiles,
+    strict: opts.strict,
+  })
+  const c = report.counts
+  console.log(
+    `spec hygiene: ${c.specs} specs checked — ` +
+      `routing=${c.routingBlocks}/${BASELINE_CEILINGS.routingBlocks}, ` +
+      `privateTerms=${c.privateTermsSpecs}/${BASELINE_CEILINGS.privateTermsSpecs}, ` +
+      `danglingRepo=${c.danglingRepoSources}/${BASELINE_CEILINGS.danglingRepoSources}, ` +
+      `quoteMismatch=${c.repoQuoteMismatches}/${BASELINE_CEILINGS.repoQuoteMismatches}, ` +
+      `advisory(llmThinking=${c.llmThinkingMissingEfforts}, billingGroupNotes=${c.billingNotesGroupCoupling})`,
+  )
+  if (report.advisories.length > 0 && changedFiles && changedFiles.size > 0) {
+    for (const adv of report.advisories) {
+      if (changedFiles.has(adv.fileName)) {
+        console.log(`  WARN [${adv.kind}] ${adv.fileName}: ${adv.detail}`)
+      }
+    }
+  }
+  if (!report.ok) {
+    console.error(`spec hygiene: FAIL (${report.failures.length} violation(s))`)
+    for (const failure of report.failures) console.error(`  FAIL ${failure}`)
+    return 1
+  }
+  console.log('spec hygiene: PASS')
+  return 0
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  process.exit(main())
+}
