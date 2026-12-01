@@ -1,10 +1,10 @@
 {
   "schemaVersion": "2.0",
-  "version": "396608ee897d750e",
+  "version": "b12f2e486a325f18",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
-    "text_to_image": "gpt-image-2.5",
+    "text_to_image": "gpt-image-2.6",
     "text_to_music": "suno",
     "text_to_video": "seedance-2-5",
     "vision_chat": "gemini-3.8-flash"
@@ -3953,8 +3953,9 @@
     "gpt-image-2.5": {
       "model_id": "gpt-image-2.5",
       "schemaVersion": "2.0",
-      "contractVersion": "dc8457c7bc99e828",
-      "execution_status": "live",
+      "contractVersion": "95d7083d0e83a364",
+      "execution_status": "unavailable",
+      "execution_reason": "Superseded by gpt-image-2.6 in the public catalog; retained as unlisted for existing workflows and task recovery.",
       "family": "image",
       "brand_id": "openai",
       "brand_name": "OpenAI",
@@ -3968,84 +3969,9 @@
       "operations": [
         {
           "id": "text_to_image",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            }
-          ],
-          "parameters": [
-            {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布取值范围"
-              }
-            },
-            {
-              "name": "n",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1,
-              "default": 1,
-              "fixed": 1,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "本服务 service_notes：数量省略或为 1"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "medium"
-              ],
-              "default": "medium",
-              "fixed": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "本服务 service_notes：质量省略或为 medium"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "aspect_ratio",
-              "type": "enum",
-              "enum": [
-                "auto",
-                "1:1",
-                "3:2",
-                "2:3",
-                "16:9",
-                "9:16",
-                "4:3",
-                "3:4"
-              ],
-              "default": "1:1",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            }
-          ],
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
           "output": {
             "type": "image",
             "formats": [
@@ -4064,98 +3990,9 @@
         },
         {
           "id": "image_to_image",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
-            {
-              "slot": "reference_image",
-              "type": "image",
-              "role": "reference",
-              "required": false,
-              "min": 0,
-              "max": 1,
-              "allowedMimes": [
-                "jpeg",
-                "png",
-                "webp"
-              ],
-              "maxSizeMb": 5
-            }
-          ],
-          "parameters": [
-            {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布取值范围"
-              }
-            },
-            {
-              "name": "n",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1,
-              "default": 1,
-              "fixed": 1,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "本服务 service_notes：数量省略或为 1"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "medium"
-              ],
-              "default": "medium",
-              "fixed": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "本服务 service_notes：质量省略或为 medium"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "aspect_ratio",
-              "type": "enum",
-              "enum": [
-                "auto",
-                "1:1",
-                "3:2",
-                "2:3",
-                "16:9",
-                "9:16",
-                "4:3",
-                "3:4"
-              ],
-              "default": "1:1",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            }
-          ],
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
           "output": {
             "type": "image",
             "formats": [
@@ -4172,6 +4009,12 @@
             ]
           }
         }
+      ],
+      "unknowns": [
+        "operations.text_to_image.inputs",
+        "operations.text_to_image.parameters",
+        "operations.image_to_image.inputs",
+        "operations.image_to_image.parameters"
       ],
       "output_formats": [
         "png"
@@ -4214,8 +4057,9 @@
     "gpt-image-2.5-flare": {
       "model_id": "gpt-image-2.5-flare",
       "schemaVersion": "2.0",
-      "contractVersion": "dc977f63ea12095f",
-      "execution_status": "live",
+      "contractVersion": "e4deffeaa888aa6c",
+      "execution_status": "unavailable",
+      "execution_reason": "Superseded by gpt-image-2.6 in the public catalog.",
       "family": "image",
       "brand_id": "openai",
       "brand_name": "OpenAI",
@@ -4227,67 +4071,9 @@
       "operations": [
         {
           "id": "text_to_image",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            }
-          ],
-          "parameters": [
-            {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
-              "name": "n",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 4,
-              "step": 1,
-              "default": 1,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            }
-          ],
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
           "output": {
             "type": "image",
             "formats": [
@@ -4304,75 +4090,9 @@
         },
         {
           "id": "image_to_image",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
-            {
-              "slot": "reference_image",
-              "type": "image",
-              "role": "reference",
-              "required": false,
-              "min": 0,
-              "max": 16
-            }
-          ],
-          "parameters": [
-            {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
-              "name": "n",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 4,
-              "step": 1,
-              "default": 1,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            }
-          ],
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
           "output": {
             "type": "image",
             "formats": [
@@ -4389,7 +4109,11 @@
         }
       ],
       "unknowns": [
-        "reference_images.max_bytes_each"
+        "reference_images.max_bytes_each",
+        "operations.text_to_image.inputs",
+        "operations.text_to_image.parameters",
+        "operations.image_to_image.inputs",
+        "operations.image_to_image.parameters"
       ],
       "output_formats": [
         "png",
@@ -4620,6 +4344,335 @@
         "notes": {
           "en": "Charged per generated image through the service. The native unified image quote and applicable account tier determine the amount shown before submission; the first quote and fund reservation are retained through eligible failover. No undecided fixed sale amount or fixed official per-image procurement price is declared here.",
           "zh": "按本服务生成的一张图片计费。实际金额由平台原生图片统一报价及适用账户档位确定，以提交前报价为准；首次报价及费用预留沿故障迁移复用。此描述不提供尚未决定的固定销售金额，也不把供应商按用量采购费率称为固定每张官方价格。"
+        }
+      }
+    },
+    "gpt-image-2.6": {
+      "model_id": "gpt-image-2.6",
+      "schemaVersion": "2.0",
+      "contractVersion": "1df0b225b5db4dae",
+      "execution_status": "live",
+      "family": "image",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "标准服务使用 JSON 提交，每次生成 1 张静态图片（n 省略或为 1，输出格式支持 png、jpeg、webp）。通过 version（flare / sunburst，默认 flare）选择变体，resolution（1K / 2K / 4K，默认 1K）与比例 size / aspect_ratio（auto 或 1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、21:9）决定输出像素；支持 quality（auto / low / medium / high / xhigh / max）与 complexity（low / medium / high）。最多支持 16 张 JPEG、PNG 或 WebP 参考图（每张不超过 20 MiB，HTTP/HTTPS URL 或 image Data URL）。提示词不超过 32000 个 Unicode 字符。透明背景、遮罩编辑、标记引导编辑、GIF、SVG、像素宽高及 n\u003e1 均明确拒绝。",
+      "operation_ids": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "operations": [
+        {
+          "id": "text_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "version",
+              "type": "enum",
+              "enum": [
+                "flare",
+                "sunburst"
+              ],
+              "default": "flare",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "对应 OpenAI 官方 gpt-image-2.6-flare 与 gpt-image-2.6-sunburst 两个型号"
+              }
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Flare 与 Sunburst 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        },
+        {
+          "id": "image_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 16,
+              "allowedMimes": [
+                "jpeg",
+                "png",
+                "webp"
+              ],
+              "maxSizeMb": 20
+            }
+          ],
+          "parameters": [
+            {
+              "name": "version",
+              "type": "enum",
+              "enum": [
+                "flare",
+                "sunburst"
+              ],
+              "default": "flare",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "对应 OpenAI 官方 gpt-image-2.6-flare 与 gpt-image-2.6-sunburst 两个型号"
+              }
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Flare 与 Sunburst 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        }
+      ],
+      "output_formats": [
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "output_sizes": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 16,
+        "formats": [
+          "jpeg",
+          "png",
+          "webp"
+        ],
+        "max_bytes_each": 20971520
+      },
+      "prompt_max_chars": 32000,
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image; rates vary by version (flare / sunburst) and resolution tier (1K / 2K / 4K). Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission.",
+          "zh": "按生成图片张数计费，不同 version（flare / sunburst）与 resolution（1K / 2K / 4K）档位价格不同；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。"
         }
       }
     },
@@ -8382,7 +8435,7 @@
     "muse-image": {
       "model_id": "muse-image",
       "schemaVersion": "2.0",
-      "contractVersion": "b20197a892915a81",
+      "contractVersion": "bdddaf4a9bfde390",
       "execution_status": "live",
       "family": "image",
       "brand_id": "muse",
@@ -8406,18 +8459,6 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
@@ -8426,33 +8467,6 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "本服务 muse2api 的 ImageGenerationRequest 限制 n 为 1–4"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
               }
             },
             {
@@ -8507,18 +8521,6 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
@@ -8527,33 +8529,6 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "本服务 muse2api 的 ImageGenerationRequest 限制 n 为 1–4"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
               }
             },
             {

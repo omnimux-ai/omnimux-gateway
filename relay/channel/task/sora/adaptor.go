@@ -179,6 +179,17 @@ func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycomm
 	if info == nil {
 		return nil, fmt.Errorf("relay info is required")
 	}
+	if IsGPTImage26Model(info) {
+		params, err := resolveGPTImage26Params(c, info)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"image_count": float64(1),
+			"version":     params.Version,
+			"resolution":  strings.ToUpper(params.Resolution),
+		}, nil
+	}
 	if IsNanoBanana21ImageModel(info) {
 		return map[string]any{
 			"image_count": float64(1),
@@ -483,7 +494,7 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return fmt.Sprintf("%s/v1/videos/%s/remix", a.baseURL, info.OriginTaskID), nil
 	}
 	if IsGrokImagineImage(info) {
-		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) {
+		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsGPTImage26Model(info) {
 			return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 		}
 		return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
@@ -558,6 +569,13 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 				}
 			}
 			bodyMap["model"] = modelName
+			if IsGPTImage26Model(info) {
+				newBody, err := buildGPTImage26UpstreamBody(c, info, modelName, bodyMap)
+				if err != nil {
+					return nil, err
+				}
+				return bytes.NewReader(newBody), nil
+			}
 			if IsSeedreamImageModel(info) {
 				// Forward the same tier billing will charge, derived from the
 				// validated request (size, else resolution). Otherwise a

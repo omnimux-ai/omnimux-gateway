@@ -422,7 +422,7 @@ func testPricingGroups(t *testing.T, kind, dsn string) {
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"fixture-lime":1.17,"fixture-bronze":2.39}`))
 
 	const seedance = "seedance-2-5"
-	const image = "gpt-image-2.5"
+	const image = "gpt-image-2.6"
 	const wan = "wan-3.0"
 	const minimax = "minimax-h3-video"
 	const lime = "fixture-lime"

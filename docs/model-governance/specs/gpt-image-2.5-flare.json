@@ -9,7 +9,11 @@
   "image_to_image"
  ],
  "status": "documented",
- "checked_at": "2026-09-14",
+ "execution": {
+  "status": "unavailable",
+  "reason": "Superseded by gpt-image-2.6 in the public catalog."
+ },
+ "checked_at": "2026-11-29",
  "sources": [
   {
    "claim": "官方模型页确认 gpt-image-2.5-flare 是 OpenAI 自有模型 ID，默认快照为 gpt-image-2.5-flare-2026-09-08",

@@ -49,12 +49,25 @@ func TestSoraVideoContentPreservesAuthenticatedFallback(t *testing.T) {
 func TestSoraGatewayImageKeepsImageArtifact(t *testing.T) {
 	plugin := loadSoraPlugin(t)
 	adaptor := taskplugin.New(plugin)
-	task := &model.Task{TaskID: "image-task", Status: model.TaskStatusSuccess}
-	task.SetData(map[string]any{"object": "video", "model": "gpt-image-2.5", "results": []string{"https://cdn.example/image.png"}})
-	artifacts, err := adaptor.ListArtifacts(task)
-	require.NoError(t, err)
-	require.Len(t, artifacts, 1)
-	assert.Equal(t, "image", artifacts[0].Key)
+	for _, tc := range []struct {
+		url      string
+		wantMime string
+	}{
+		{"https://cdn.example/image.png", "image/png"},
+		{"https://cdn.example/image.webp?sig=1", "image/webp"},
+		{"https://cdn.example/image.jpg", "image/jpeg"},
+		{"https://cdn.example/artifact", "image/jpeg"},
+	} {
+		t.Run(tc.wantMime, func(t *testing.T) {
+			task := &model.Task{TaskID: "image-task", Status: model.TaskStatusSuccess}
+			task.SetData(map[string]any{"object": "video", "model": "gpt-image-2.6", "results": []string{tc.url}})
+			artifacts, err := adaptor.ListArtifacts(task)
+			require.NoError(t, err)
+			require.Len(t, artifacts, 1)
+			assert.Equal(t, "image", artifacts[0].Key)
+			assert.Equal(t, tc.wantMime, artifacts[0].MimeType)
+		})
+	}
 }
 
 func TestSoraCompletedVideoUsesPersistedDeliveryURL(t *testing.T) {

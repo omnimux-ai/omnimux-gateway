@@ -61,6 +61,33 @@
         { "status": "completed", "result": { "images": ["https://cdn.example/flat.jpg"] } }
       ],
       "expected": { "status": "SUCCESS", "url": "https://cdn.example/flat.jpg" }
+    },
+    {
+      "name": "gpt-image-2.6 completed nested envelope returns image url",
+      "hook": "parseTaskResult",
+      "args": [
+        { "model": "gpt-image-2.6", "upstreamModel": "gpt-image-2.6-ext" },
+        {
+          "code": 200,
+          "data": {
+            "id": "task_gpt26_done",
+            "status": "completed",
+            "progress": 100,
+            "result": { "images": [{ "url": ["https://cdn.example/gpt26.png"] }] }
+          }
+        }
+      ],
+      "expected": { "status": "SUCCESS", "url": "https://cdn.example/gpt26.png" }
+    },
+    {
+      "name": "gpt-image-2.6 extractUsageOnComplete ignores elapsed duration and size",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        { "model": "gpt-image-2.6", "upstreamModel": "gpt-image-2.6-ext" },
+        { "status": "SUCCESS", "url": "https://cdn.example/gpt26.png" },
+        { "id": "task_gpt26_done", "status": "completed", "duration": 14, "size": "1024x1792", "result": { "images": [{ "url": ["https://cdn.example/gpt26.png"] }] } }
+      ],
+      "expected": {}
     }
   ]
 }

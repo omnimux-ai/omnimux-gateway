@@ -1322,3 +1322,67 @@ func TestVersionIncludesDefaults(t *testing.T) {
 	}
 	require.NotEqual(t, Version(first), Version(second))
 }
+
+func TestGPTImage26ContractAnd25Delisting(t *testing.T) {
+	shipped := All()
+
+	contract26, ok := For("gpt-image-2.6")
+	require.True(t, ok, "gpt-image-2.6 contract must be published")
+	assert.Equal(t, ExecutionStatusLive, contract26.ExecutionStatus)
+	assert.True(t, contract26.IsLiveExecutable())
+	assert.Equal(t, lineRestrictedBasis, contract26.Basis)
+	assert.Equal(t, "openai", contract26.BrandID)
+	assert.Equal(t, "OpenAI", contract26.BrandName)
+	assert.Equal(t, []string{"text_to_image", "image_to_image"}, contract26.OperationIDs)
+	assert.Equal(t, []string{"png", "jpeg", "webp"}, contract26.OutputFormats)
+	assert.Equal(t, []string{"1K", "2K", "4K"}, contract26.OutputSizes)
+	require.NotNil(t, contract26.PromptMaxChars)
+	assert.Equal(t, 32000, *contract26.PromptMaxChars)
+	require.NotNil(t, contract26.ReferenceImages)
+	require.NotNil(t, contract26.ReferenceImages.Min)
+	require.NotNil(t, contract26.ReferenceImages.Max)
+	require.NotNil(t, contract26.ReferenceImages.MaxBytesEach)
+	assert.Equal(t, 0, *contract26.ReferenceImages.Min)
+	assert.Equal(t, 16, *contract26.ReferenceImages.Max)
+	assert.Equal(t, []string{"jpeg", "png", "webp"}, contract26.ReferenceImages.Formats)
+	assert.EqualValues(t, 20*1024*1024, *contract26.ReferenceImages.MaxBytesEach)
+
+	expectedParamNames := []string{"version", "resolution", "aspect_ratio", "quality", "complexity", "output_format", "n"}
+	for _, op := range contract26.Operations {
+		assert.True(t, op.Executable, op.ID)
+		var names []string
+		for _, p := range op.Parameters {
+			names = append(names, p.Name)
+		}
+		assert.Equal(t, expectedParamNames, names, op.ID)
+		assert.NotContains(t, names, "background", op.ID)
+		assert.NotContains(t, names, "seed", op.ID)
+		if op.ID == "image_to_image" {
+			require.Len(t, op.Inputs, 2)
+			ref := op.Inputs[1]
+			assert.Equal(t, "reference_image", ref.Slot)
+			require.NotNil(t, ref.Max)
+			assert.Equal(t, 16, *ref.Max)
+			require.NotNil(t, ref.MaxSizeMb)
+			assert.Equal(t, float64(20), *ref.MaxSizeMb)
+		}
+	}
+
+	assert.Equal(t, "gpt-image-2.6", shipped.Defaults["text_to_image"])
+
+	for _, delistedID := range []string{"gpt-image-2.5", "gpt-image-2.5-flare"} {
+		delisted, ok := For(delistedID)
+		require.True(t, ok, delistedID)
+		assert.Equal(t, "unavailable", delisted.ExecutionStatus)
+		assert.False(t, delisted.IsLiveExecutable())
+		assert.NotEmpty(t, delisted.ExecutionReason)
+		for _, op := range delisted.Operations {
+			assert.False(t, op.Executable, "%s.%s must not be executable", delistedID, op.ID)
+		}
+	}
+
+	sunburst, ok := For("gpt-image-2.5-sunburst")
+	require.True(t, ok)
+	assert.Equal(t, ExecutionStatusLive, sunburst.ExecutionStatus)
+	assert.True(t, sunburst.IsLiveExecutable())
+}

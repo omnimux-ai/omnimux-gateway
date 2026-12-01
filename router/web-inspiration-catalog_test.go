@@ -328,9 +328,9 @@ func TestInspirationModelCategoryHygieneAndCrossLinks(t *testing.T) {
 		},
 		{
 			slug:          "gpt-image-2",
-			wantContains:  []string{"Social media post", "Product marketing", "Poster &amp; flyer", "GPT Image 2.5 API Pricing"},
+			wantContains:  []string{"Social media post", "Product marketing", "Poster &amp; flyer", "GPT Image 2.6 API Pricing"},
 			wantAbsent:    []string{"\u00b7", "uncategorized", "社交媒体帖子", "产品营销", "Model Capabilities on OmniMux"},
-			wantPricing:   "https://omnimux.ai/pricing/gpt-image-2.5",
+			wantPricing:   "https://omnimux.ai/pricing/gpt-image-2.6",
 			wantBlogGuide: "https://omnimux.ai/blog/ecommerce-product-image-set-pdp-and-carousels",
 		},
 		{

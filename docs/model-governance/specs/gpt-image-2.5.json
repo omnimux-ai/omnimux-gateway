@@ -82,8 +82,11 @@
   }
  ],
  "status": "documented",
- "default_for": ["text_to_image"],
- "checked_at": "2026-09-14",
+ "execution": {
+  "status": "unavailable",
+  "reason": "Superseded by gpt-image-2.6 in the public catalog; retained as unlisted for existing workflows and task recovery."
+ },
+ "checked_at": "2026-11-29",
  "sources": [
   {
    "claim": "GPT image 系列模型单次最多 16 张参考图",
@@ -161,7 +164,7 @@
  "unknowns": [
   "供应商官方未发布裸型号；本服务通过内部线路选择对应官方型号，不要求用户选择供应商"
  ],
- "notes": "本 ID 是 OmniMux 的单一公开型号。sources 保留供应商更宽的官方能力资料，本服务适用 service_notes 和结构化字段中的较窄限制；独立 Flare / Sunburst 型号合同不受本服务范围影响。",
+ "notes": "本 ID 是 OmniMux 的单一公开型号。sources 保留供应商更宽的官方能力资料，本服务适用 service_notes 和结构化字段中的较窄限制；独立 Flare / Sunburst 型号合同不受本服务范围影响。 [2026-11-29 公开目录下架]: 公开目录由 gpt-image-2.6 接替，本 ID 标记为 unavailable 停止公开展示；角色工作台内部 gpt-image-2.5-sunburst 及历史任务恢复暂保留。",
  "billing": {
   "unit": "per_image",
   "unit_label": {

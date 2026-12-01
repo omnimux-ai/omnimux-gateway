@@ -316,12 +316,12 @@ func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	resetPricingEndpointTestTables(t)
 	require.NoError(t, DB.AutoMigrate(&Option{}))
 	insertPricingEndpointChannel(t, 940, constant.ChannelTypeSora, dto.ChannelOtherSettings{})
-	for _, m := range []string{"magi-2", "nano-banana-2-1", "gpt-image-2.5"} {
+	for _, m := range []string{"magi-2", "nano-banana-2-1", "gpt-image-2.5", "gpt-image-2.6"} {
 		insertPricingEndpointAbility(t, 940, m)
 	}
 	InitChannelCache()
 
-	snapshot, err := GetModelPricingSnapshot([]string{"magi-2", "nano-banana-2-1"})
+	snapshot, err := GetModelPricingSnapshot([]string{"magi-2", "nano-banana-2-1", "gpt-image-2.6"})
 	require.NoError(t, err)
 	entries := make(map[string]ModelPricingEntry, len(snapshot.Entries))
 	for _, entry := range snapshot.Entries {
@@ -329,19 +329,28 @@ func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	}
 	require.Contains(t, entries, "magi-2")
 	require.Contains(t, entries, "nano-banana-2-1")
+	require.Contains(t, entries, "gpt-image-2.6")
 	assert.Contains(t, entries["magi-2"].UsageSchema, "seconds")
 	assert.Contains(t, entries["nano-banana-2-1"].UsageSchema, "image_count")
 	assert.Contains(t, entries["nano-banana-2-1"].UsageSchema, "resolution")
+	assert.Contains(t, entries["gpt-image-2.6"].UsageSchema, "image_count")
+	assert.Contains(t, entries["gpt-image-2.6"].UsageSchema, "version")
+	assert.Contains(t, entries["gpt-image-2.6"].UsageSchema, "resolution")
 
 	InvalidatePricingCache()
 	pricing := pricingByModel(GetPricing())
 	require.Contains(t, pricing, "magi-2")
 	require.Contains(t, pricing, "nano-banana-2-1")
+	require.Contains(t, pricing, "gpt-image-2.6")
 	assert.Equal(t, "second", pricing["magi-2"].BillingUsageSchema["seconds"].Unit)
 	assert.NotEmpty(t, pricing["magi-2"].BillingUsageExamples)
 	assert.Equal(t, "count", pricing["nano-banana-2-1"].BillingUsageSchema["image_count"].Unit)
 	assert.Equal(t, []string{"1K", "2K", "4K"}, pricing["nano-banana-2-1"].BillingUsageSchema["resolution"].Enum)
 	assert.NotEmpty(t, pricing["nano-banana-2-1"].BillingUsageExamples)
+	assert.Equal(t, "count", pricing["gpt-image-2.6"].BillingUsageSchema["image_count"].Unit)
+	assert.Equal(t, []string{"flare", "sunburst"}, pricing["gpt-image-2.6"].BillingUsageSchema["version"].Enum)
+	assert.Equal(t, []string{"1K", "2K", "4K"}, pricing["gpt-image-2.6"].BillingUsageSchema["resolution"].Enum)
+	assert.NotEmpty(t, pricing["gpt-image-2.6"].BillingUsageExamples)
 
 	require.NoError(t, ValidateModelPricing("magi-2", PricingValues{
 		"billing_setting.billing_expr": `u("seconds") * 0.11`,
@@ -349,6 +358,12 @@ func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	require.NoError(t, ValidateModelPricing("nano-banana-2-1", PricingValues{
 		"billing_setting.billing_expr": `(u("resolution") == "4K" ? 0.12 : 0.08) * u("image_count")`,
 	}))
+	require.NoError(t, ValidateModelPricing("gpt-image-2.6", PricingValues{
+		"billing_setting.billing_expr": `(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.011)) * u("image_count")`,
+	}))
+	require.ErrorContains(t, ValidateModelPricing("gpt-image-2.6", PricingValues{
+		"billing_setting.billing_expr": `u("bogus") * 1`,
+	}), "not declared")
 	require.ErrorContains(t, ValidateModelPricing("magi-2", PricingValues{
 		"billing_setting.billing_expr": `u("bogus") * 1`,
 	}), "not declared")
