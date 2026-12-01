@@ -1,0 +1,160 @@
+{
+  "model_id": "jina-reader-v1",
+  "family": "data",
+  "vendor": "Jina",
+  "vendor_model_id": "jina-reader-v1",
+  "capability": "网页内容读取（URL 转 Markdown / JSON）",
+  "operations": [
+    "read_webpage"
+  ],
+  "parameters": [
+    {
+      "name": "return_format",
+      "type": "enum",
+      "enum": [
+        "markdown",
+        "json"
+      ],
+      "default": "markdown",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "网关 Jina Reader 适配器依据 return_format 选择 text/markdown 或 application/json"
+      }
+    },
+    {
+      "name": "retain_images",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Retain-Images 请求头（如 none 移除图片）"
+      }
+    },
+    {
+      "name": "with_links_summary",
+      "type": "boolean",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-With-Links-Summary 请求头"
+      }
+    },
+    {
+      "name": "with_images_summary",
+      "type": "boolean",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-With-Images-Summary 请求头"
+      }
+    },
+    {
+      "name": "with_generated_alt",
+      "type": "boolean",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-With-Generated-Alt 请求头"
+      }
+    },
+    {
+      "name": "no_cache",
+      "type": "boolean",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-No-Cache 请求头"
+      }
+    },
+    {
+      "name": "respond_with",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Respond-With 请求头（如 readerlm-v2）"
+      }
+    },
+    {
+      "name": "remove_selector",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Remove-Selector 请求头"
+      }
+    },
+    {
+      "name": "target_selector",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Target-Selector 请求头"
+      }
+    },
+    {
+      "name": "wait_for_selector",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Wait-For-Selector 请求头"
+      }
+    },
+    {
+      "name": "timeout",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "透传为 X-Timeout 请求头（秒）"
+      }
+    }
+  ],
+  "endpoints": [
+    {
+      "name": "网页读取（URL 转 Markdown / JSON）",
+      "method": "POST",
+      "path": "/v1/reader"
+    }
+  ],
+  "auth": "bearer",
+  "rate_limit": null,
+  "pagination": "none",
+  "status": "documented",
+  "checked_at": "2026-12-01",
+  "sources": [
+    {
+      "claim": "网关公开接口 POST /v1/reader 由 RelayFormatReader 路由处理器提供网页读取能力",
+      "url": "repo:router/relay-router.go",
+      "quote": "httpRouter.POST(\"/reader\", func(c *gin.Context) {\n\t\t\tcontroller.Relay(c, types.RelayFormatReader)\n\t\t})",
+      "retrieved_at": "2026-12-01"
+    },
+    {
+      "claim": "Jina 适配器注册模型 jina-reader-v1，独立转发至 https://r.jina.ai",
+      "url": "repo:relay/channel/jina/constant.go",
+      "quote": "const JinaReaderBaseURL = \"https://r.jina.ai\"\n\nvar ModelList = []string{\n\t\"jina-clip-v1\",\n\t\"jina-reranker-v2-base-multilingual\",\n\t\"jina-reranker-m0\",\n\t\"jina-reader-v1\",\n}",
+      "retrieved_at": "2026-12-01"
+    },
+    {
+      "claim": "ReaderRequest 支持 url 与 return_format（markdown/json），以及选择器和摘要等请求头透传参数",
+      "url": "repo:relaykit/dto/reader.go",
+      "quote": "type ReaderRequest struct {\n\t// Model 是 OmniMux 侧模型名（如 jina-reader-v1），用于渠道路由与计费。\n\tModel string `json:\"model\"`\n\t// Url 是要抓取的目标 URL（http/https），会拼在 r.jina.ai 之后。\n\tUrl string `json:\"url\"`\n\t// ReturnFormat 控制响应格式：markdown（默认）或 json。\n\tReturnFormat string `json:\"return_format,omitempty\"`",
+      "retrieved_at": "2026-12-01"
+    },
+    {
+      "claim": "Jina Reader 适配器校检 return_format 仅允许 markdown 或 json，并优先按上游返回的 usage.tokens 结算词元",
+      "url": "repo:relay/channel/jina/adaptor.go",
+      "quote": "switch readerReq.ReturnFormat {\n\tcase \"json\":\n\t\treq.Set(\"Accept\", \"application/json\")\n\tcase \"markdown\", \"\":\n\t\treq.Set(\"Accept\", \"text/markdown\")\n\tdefault:\n\t\treturn fmt.Errorf(\"unsupported return_format: %s\", readerReq.ReturnFormat)\n\t}",
+      "retrieved_at": "2026-12-01"
+    }
+  ],
+  "unknowns": [
+    "rate_limit（上游 r.jina.ai 按账户等级限制并发与速率，本档案不编造静态上限）"
+  ],
+  "notes": "OmniMux 通过 POST /v1/reader（Bearer Token 鉴权）将 URL 转发至 Jina Reader，支持返回 markdown（默认）或 json。预扣阶段按 URL 长度估算，最终按上游返回的 usage.tokens（缺失时本地估算输出内容词元）结算。",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 0.1,
+    "notes": {
+      "zh": "按上游返回的读取词元用量计费（每百万词元 0.10 美元，实际费用受分组与会员倍率影响，以平台提交前报价为准）。",
+      "en": "Charged by reported reader token usage (USD 0.10 per 1M tokens; final charges include group and membership multipliers; use the platform quote before submission)."
+    }
+  }
+}

@@ -61,6 +61,8 @@ func TestEveryShippedSpecHasValidCanonicalBrand(t *testing.T) {
 	assert.Equal(t, sandAIIconPath, shipped.Brands["sand-ai"].IconPath)
 	assert.Equal(t, "google", shipped.Models["nano-banana-2"].BrandID)
 	assert.Equal(t, "muse", shipped.Models["muse-image"].BrandID)
+	assert.Equal(t, "jina", shipped.Models["jina-reader-v1"].BrandID)
+	assert.Equal(t, "Jina", shipped.Models["jina-reader-v1"].BrandName)
 	assert.Equal(t, "indextts", shipped.Models["indextts-2"].BrandID)
 	assert.Equal(t, "Index TTS2", shipped.Models["indextts-2"].BrandName)
 	assert.Equal(t, "grok", shipped.Models["grok-4.6"].BrandID)
