@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "8bf3ebb8632061b5",
+  "version": "49d5150bd4fa20b9",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -772,7 +772,7 @@
     "deepseek-flash": {
       "model_id": "deepseek-flash",
       "schemaVersion": "2.0",
-      "contractVersion": "74e14496b1543935",
+      "contractVersion": "51725aa5b39b00ce",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "deepseek",
@@ -829,6 +829,12 @@
       },
       "context_window_tokens": 1048576,
       "max_output_tokens": 393216,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max"
+      },
+      "default_reasoning_effort": "high",
       "billing": {
         "unit": "per_token",
         "unit_label": {
@@ -839,8 +845,8 @@
         "model_ratio": 0.0735294117647059,
         "pricing_basis": "reported_tokens",
         "notes": {
-          "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8) and the model-specific group deepseek-flash-economy (0.6) scales it to the sell price. Peak hours double, cache hits priced separately.",
-          "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8），对外按模型专属分组 deepseek-flash-economy 倍率 0.6 折算出售价；高峰时段按官方规则翻倍，缓存命中单独计价。"
+          "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8, output 4 CNY ÷ 6.8, cache hit 0.02 CNY ÷ 6.8). Peak hours (Beijing time Mon-Fri 09:00-12:00 and 14:00-18:00, excluding Chinese public holidays) double per official rules; cache hits are priced separately.",
+          "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8、输出 4 元 ÷ 6.8、缓存命中 0.02 元 ÷ 6.8）；高峰时段（北京时间工作日 09:00-12:00、14:00-18:00，不含法定节假日）按官方规则翻倍，缓存命中单独计价。"
         }
       }
     },
