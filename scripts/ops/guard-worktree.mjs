@@ -170,8 +170,31 @@ export function isWorktreePath(fullPath) {
   }
 }
 
-export function isEphemeralPath(fullPath) {
-  const parts = fullPath.split(/[\\/]/).filter(Boolean)
+export function isEphemeralPath(fullPath, cwd = '') {
+  let inspectPath = String(fullPath || '')
+  const detectedRoot = cwd ? gitRoot(cwd) : ''
+  if (detectedRoot) {
+    let canonicalRoot = detectedRoot
+    try {
+      canonicalRoot = realpathSync(detectedRoot)
+    } catch {
+      // fall back to raw gitRoot output when realpath fails
+    }
+    let candidatePath = inspectPath
+    try {
+      candidatePath = canonicalTarget(inspectPath)
+    } catch {
+      // fall back to raw path when canonicalTarget fails
+    }
+    const normalizedRoot = String(canonicalRoot).replace(/\\/g, '/').replace(/\/+$/, '')
+    const normalizedCandidate = String(candidatePath).replace(/\\/g, '/')
+    if (normalizedCandidate === normalizedRoot) {
+      inspectPath = ''
+    } else if (normalizedCandidate.startsWith(normalizedRoot + '/')) {
+      inspectPath = normalizedCandidate.slice(normalizedRoot.length + 1)
+    }
+  }
+  const parts = inspectPath.split(/[\\/]/).filter(Boolean)
   if (parts.some((part) => EPHEMERAL_DIR_NAMES.has(part))) return true
   const base = parts[parts.length - 1] || ''
   if (EPHEMERAL_BASENAMES.has(base)) return true
@@ -977,7 +1000,7 @@ export function decideWrite({ filePath, cwd, toolName }) {
   }
 
   // 2. Ephemeral and derived paths (node_modules, dist, tmp, coverage, *.log)
-  if (isEphemeralPath(fullPath)) {
+  if (isEphemeralPath(fullPath, cwd)) {
     return { decision: 'allow', fullPath, reason: 'ephemeral' }
   }
 

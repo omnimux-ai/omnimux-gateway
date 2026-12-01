@@ -331,7 +331,20 @@ try {
   mkdirSync(join(isoPrimary, '.worktrees'))
   execFileSync('git', ['worktree', 'add', '-b', 'feat/task-a', isoWt, 'main'], { cwd: isoPrimary, encoding: 'utf8' })
 
+  const tmpHostedPrimary = join(fallbackTmp, 'tmp', 'iso-primary-under-tmp')
+  mkdirSync(tmpHostedPrimary, { recursive: true })
+  execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: tmpHostedPrimary, encoding: 'utf8' })
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpHostedPrimary, encoding: 'utf8' })
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpHostedPrimary, encoding: 'utf8' })
+  writeFileSync(join(tmpHostedPrimary, 'README.md'), 'init\n')
+  execFileSync('git', ['add', 'README.md'], { cwd: tmpHostedPrimary, encoding: 'utf8' })
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpHostedPrimary, encoding: 'utf8' })
+
   const isoCases = [
+    ['isolated primary under /tmp segment: tracked file write is refused', () => write('README.md', tmpHostedPrimary), 'deny'],
+    ['isolated primary under /tmp segment: ln into .agents/rules is refused', () => bash('ln -s /tmp/x .agents/rules/probe', tmpHostedPrimary), 'deny'],
+    ['isolated primary under /tmp segment: repo-relative tmp file stays allowed', () => write('tmp/scratch.txt', tmpHostedPrimary), 'allow'],
+    ['isolated primary under /tmp segment: repo-relative log file stays allowed', () => write('debug.log', tmpHostedPrimary), 'allow'],
     ['isolated primary: git commit is refused', () => bash('git commit -m "bad"', isoPrimary), 'deny'],
     ['isolated primary: compact -C primary git commit is refused', () => bash(`git -C${isoPrimary} commit -m "bad"`, isoWt), 'deny'],
     ['isolated primary: --git-dir primary git commit is refused', () => bash(`git --git-dir=${isoPrimary}/.git --work-tree=${isoPrimary} commit -m "bad"`, isoWt), 'deny'],
