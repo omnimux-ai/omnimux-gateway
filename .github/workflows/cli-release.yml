@@ -1,4 +1,4 @@
-# CLI binary + optional npm release.
+# CLI binary + npm release.
 # Source of truth: monorepo cli/
 # Release surface: this repository's GitHub Releases (tag prefix cli-v*).
 #
