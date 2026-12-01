@@ -64,7 +64,6 @@
       "en": "per 1M tokens"
     },
     "pricing_basis": "reported_tokens",
-    "model_ratio": 1.5,
     "unit_price_usd": 3,
     "notes": {
       "zh": "官方付费标准价：每百万词元输入 3 美元、输出（含思考）15 美元、隐式缓存读取 0.15 美元；实际结算遵循网关计费表达式或管理员覆盖配置。",

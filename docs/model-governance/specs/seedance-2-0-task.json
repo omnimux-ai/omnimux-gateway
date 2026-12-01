@@ -38,24 +38,6 @@
  },
  "sources": [
   {
-   "claim": "分组 seedance-cheap 下 seedance-2-0-task 的上游为 seedance2.0-900-3（渠道 id=53 [个人中转-维金] Seedance 按次特惠池）",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"seedance-2-0-task\": \"seedance2.0-900-3\"",
-   "retrieved_at": "2026-09-16"
-  },
-  {
-   "claim": "分组 seedance-2-0-task-pro 下 seedance-2-0-task 的上游为 sora-v3-933-pro（渠道 id=59 [个人中转-Pidoi] Seedance 2.0 按次高价专线）",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"seedance-2-0-task\": \"sora-v3-933-pro\"",
-   "retrieved_at": "2026-09-14"
-  },
-  {
-   "claim": "该 ID 确实存在按分组路由：渠道 59 的 group 为 seedance-2-0-task-pro，与渠道 53 的 group seedance-cheap 不同",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"group\": \"seedance-2-0-task-pro\"",
-   "retrieved_at": "2026-09-14"
-  },
-  {
    "claim": "命名所指的厂商模型存在性（仅用于说明本 ID 对外宣称的能力来自哪里，不代表任一实际上游）：标准版 Seedance 2.0 = doubao-seedance-2-0-260128",
    "url": "https://docs.volcengine.com/docs/82379/1330310?lang=zh",
    "quote": "doubao-seedance-2-0-260128",

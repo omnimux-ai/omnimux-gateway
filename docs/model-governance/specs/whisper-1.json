@@ -64,5 +64,18 @@
     "输出结果的具体载体格式（json / text / srt / vtt 等 response_format 取值）未在官方页面上找到可引用的枚举，故 output_formats 仅记 text",
     "音色：ASR 模型无音色概念，voices 记 null"
   ],
-  "notes": "官方口径（2026-09-14 核）：文件转写接口单文件 ≤ 25 MB，prompt ≤ 224 tokens，语音翻译端点 v1/audio/translations 明确指定 whisper-1，词/片段级时间戳仅 whisper-1 支持；定价 $0.006/分钟。官方现在把 gpt-transcribe 列为新项目首选（本档案不替它下结论），whisper-1 仍在官方模型目录中可用且在其独有场景（翻译、时间戳）仍被官方指引引用。本档案数字全部来自上列 platform.openai.com 官方页；音频时长上限官方未公布，不臆测。"
+  "notes": "官方口径（2026-09-14 核）：文件转写接口单文件 ≤ 25 MB，prompt ≤ 224 tokens，语音翻译端点 v1/audio/translations 明确指定 whisper-1，词/片段级时间戳仅 whisper-1 支持；定价 $0.006/分钟。官方现在把 gpt-transcribe 列为新项目首选（本档案不替它下结论），whisper-1 仍在官方模型目录中可用且在其独有场景（翻译、时间戳）仍被官方指引引用。本档案数字全部来自上列 platform.openai.com 官方页；音频时长上限官方未公布，不臆测。",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 30,
+    "notes": {
+      "zh": "按上游返回的词元用量计费，单价为每百万词元 30 美元",
+      "en": "Charged by reported token usage at USD 30 per 1M tokens"
+    }
+  }
 }

@@ -69,5 +69,18 @@
     "尺寸参数只接受比例值、不接受 1024x1024 这类像素尺寸；该约束由 Evolink 上游 400 报错实测确认",
     "该模型是否支持 0.5K / 2K / 4K：官方定价页只给出 1K 单价并称「仅 1K」，需以专属页确认是否完全不可更高档"
   ],
-  "notes": "该模型的官方定价与命名取自 https://ai.google.dev/gemini-api/docs/pricing 的「Gemini 3.1 Flash Lite Image (Nano Banana 2 Lite)」段。本档案为该模型的首次登记；此前仓库仅有 nano-banana-2 与 nano-banana-pro 两份同族档案。reference_images 与 output_sizes 中标注为「沿用同族」的字段属推断，不得当作官方结论。 2026-11-13 起对外 ID 由官方 GA ID gemini-3.1-flash-lite-image 改为产品名 nano-banana-2-lite，与该族在售的 nano-banana-2 / nano-banana-pro 命名一致；官方 GA ID 保留在 vendor_model_id 与渠道 model_mapping 中作为上游 SKU。改名时该公开 ID 的生产扣费记录为 0，故不保留兼容别名。"
+  "notes": "该模型的官方定价与命名取自 https://ai.google.dev/gemini-api/docs/pricing 的「Gemini 3.1 Flash Lite Image (Nano Banana 2 Lite)」段。本档案为该模型的首次登记；此前仓库仅有 nano-banana-2 与 nano-banana-pro 两份同族档案。reference_images 与 output_sizes 中标注为「沿用同族」的字段属推断，不得当作官方结论。 2026-11-13 起对外 ID 由官方 GA ID gemini-3.1-flash-lite-image 改为产品名 nano-banana-2-lite，与该族在售的 nano-banana-2 / nano-banana-pro 命名一致；官方 GA ID 保留在 vendor_model_id 与渠道 model_mapping 中作为上游 SKU。改名时该公开 ID 的生产扣费记录为 0，故不保留兼容别名。",
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "unit_price_usd": 0.0336,
+    "notes": {
+      "zh": "按实际生成的图片张数计费，每张 0.0336 美元",
+      "en": "Charged per generated image at USD 0.0336 per image"
+    }
+  }
 }

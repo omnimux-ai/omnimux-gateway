@@ -19,12 +19,6 @@
   "checked_at": "2026-09-19",
   "sources": [
     {
-      "claim": "本公开 ID 由渠道 44「[官方直连-fal.ai] MiniMax H3 视频」供给，渠道侧上游模型名为 minimax/h3-max/lip-sync/image-to-video",
-      "url": "repo:scripts/ops/config-baseline/channels.json",
-      "quote": "\"minimax-h3-lip-sync\": \"minimax/h3-max/lip-sync/image-to-video\"",
-      "retrieved_at": "2026-09-19"
-    },
-    {
       "claim": "本线提供对口型图生视频操作，上游端点常量为 minimax/h3-max/lip-sync/image-to-video",
       "url": "repo:relay/channel/task/fal/constants.go",
       "quote": "ModelMinimaxH3MaxLipSyncImageToVideo = \"minimax/h3-max/lip-sync/image-to-video\"",
@@ -41,12 +35,18 @@
       "url": "repo:relay/channel/task/fal/payload.go",
       "quote": "extractLipSyncResolution",
       "retrieved_at": "2026-09-19"
+    },
+    {
+      "claim": "durations_seconds min = 5、default = 5、max = 900（15 分钟）：fal.ai 官方 OpenAPI 规范声明输入音频至少 5 秒、最长支持 15 分钟（900 秒），输出视频时长与音频一致",
+      "url": "https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=minimax/h3-max/lip-sync/image-to-video",
+      "quote": "Audio to synchronize the mouth movements to, at least 5 seconds long. Supports up to 15 minutes. The output video matches the supplied audio duration.",
+      "retrieved_at": "2026-12-01"
     }
   ],
   "notes": "本档案描述的是 fal.ai 官方直连对口型图生视频模型（minimax/h3-max/lip-sync/image-to-video），由肖像图片和人声音频驱动生成口型与表情高度同步的带货视频。",
   "durations_seconds": {
     "min": 5,
-    "max": 15,
+    "max": 900,
     "default": 5
   },
   "resolutions": [

@@ -14,7 +14,7 @@
     "prompt_caching"
   ],
   "status": "documented",
-  "checked_at": "2026-12-01",
+  "checked_at": "2026-09-22",
   "context_window_tokens": 1048576,
   "max_output_tokens": 393216,
   "input_modalities": [
@@ -24,12 +24,6 @@
   "tool_calling": true,
   "streaming": true,
   "prompt_caching": true,
-  "reasoning_efforts": {
-    "low": "low",
-    "high": "high",
-    "max": "max"
-  },
-  "default_reasoning_effort": "high",
   "reference_images": {
     "formats": [
       "image/jpeg",
@@ -87,15 +81,21 @@
       "url": "https://api-docs.deepseek.com/api/create-chat-completion",
       "quote": "If set, partial message deltas will be sent. Tokens will be sent as data-only server-sent events (SSE) as they become available, with the stream terminated by a data: [DONE] message.",
       "retrieved_at": "2026-09-14"
-    },
-    {
-      "claim": "reasoning_efforts = low / high / max，默认 high（官方 Thinking Mode 指南）",
-      "url": "https://api-docs.deepseek.com/guides/thinking_mode",
-      "quote": "Thinking Effort Control (2) {\"reasoning_effort\": \"low/high/max\"} {\"output_config\": {\"effort\": \"low/high/max\"}} (1) Thinking mode is enabled by default, with the default effort being high",
-      "retrieved_at": "2026-12-01"
     }
   ],
-  "notes": "本档案描述官方现网正式 ID deepseek-flash（DeepSeek-V4.1-Flash，含 1M 上下文、384K 最大输出、图像理解与深度思考）。旧 ID deepseek-v4-flash 与 deepseek-v4-flash-vision-exp 官方已下线，仅作兼容路由并按其价格计费，见 specs/deepseek-v4-flash.json。官方定价按百万 token 计（空闲时段输入 1 元 / 缓存命中 0.02 元 / 输出 4 元，按 6.8 折算美元锚定基准价），高峰时段（北京时间周一至周五 9:00-12:00、14:00-18:00，不含法定节假日）价格翻倍；支持 reasoning_effort 档位 low / high / max（默认 high）。",
+  "notes": "本档案描述官方现网正式 ID deepseek-flash（DeepSeek-V4.1-Flash，含 1M 上下文与图像理解）。旧 ID deepseek-v4-flash 与 deepseek-v4-flash-vision-exp 官方已下线，仅作兼容路由并按其价格计费，见 specs/deepseek-v4-flash.json。定价口径：官方零售价按百万 token 计（空闲时段输入 1 元 / 缓存命中 0.02 元 / 输出 4 元），高峰时段（北京时间周一至周五 9:00-12:00、14:00-18:00，不含法定节假日）价格翻倍；结存表述以美元锚定，按 ops fx 6.8 折算。线路走 ApiKeyFun「DeepSeek（大厂直供）」5折档；对外售价 = 官方零售价 × 0.6（模型专属分组 deepseek-flash-economy），进价为官方 5 折。",
+  "routing": [
+    {
+      "group": "deepseek-flash-economy",
+      "upstream_model_id": "deepseek-flash",
+      "channel_id": 13,
+      "channel_name": "[个人中转-ApiKeyFun] DeepSeek 系列",
+      "channel_type": 59,
+      "priority": 20,
+      "weight": 10,
+      "tier_note": "上游 ApiKeyFun「DeepSeek（大厂直供）」5折档；对外售价 = 官方零售价 × 0.6（模型专属分组 deepseek-flash-economy，GroupRatio 0.6），同一分组内唯一供给渠道"
+    }
+  ],
   "billing": {
     "unit": "per_token",
     "unit_label": {
@@ -103,11 +103,10 @@
       "en": "per 1M tokens"
     },
     "pricing_basis": "reported_tokens",
-    "model_ratio": 0.0735294117647059,
     "unit_price_usd": 0.1470588235294118,
     "notes": {
-      "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8、输出 4 元 ÷ 6.8、缓存命中 0.02 元 ÷ 6.8）；高峰时段（北京时间工作日 09:00-12:00、14:00-18:00，不含法定节假日）按官方规则翻倍，缓存命中单独计价。",
-      "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8, output 4 CNY ÷ 6.8, cache hit 0.02 CNY ÷ 6.8). Peak hours (Beijing time Mon-Fri 09:00-12:00 and 14:00-18:00, excluding Chinese public holidays) double per official rules; cache hits are priced separately."
+      "zh": "按上游返回的词元用量计费；基准单价锚定官方零售价（美元/百万词元，空闲时段输入 1 元 ÷ 6.8），对外按模型专属分组 deepseek-flash-economy 倍率 0.6 折算出售价；高峰时段按官方规则翻倍，缓存命中单独计价。",
+      "en": "Charged by reported token usage; the base unit price anchors the official retail price (USD per 1M tokens, off-peak input 1 CNY ÷ 6.8) and the model-specific group deepseek-flash-economy (0.6) scales it to the sell price. Peak hours double, cache hits priced separately."
     }
   }
 }

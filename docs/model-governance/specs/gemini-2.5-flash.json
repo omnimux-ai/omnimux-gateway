@@ -118,5 +118,18 @@
       "video/flv"
     ],
     "source_claim": "官方视频理解文档与网关转换层共同支持的标准视频输入格式"
+  },
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 0.3,
+    "notes": {
+      "zh": "按上游返回的词元用量计费，每百万词元输入 0.3 美元、输出 2.5 美元、缓存读取 0.03 美元",
+      "en": "Charged by reported token usage: USD 0.3 per 1M input tokens, USD 2.5 per 1M output tokens, and USD 0.03 per 1M cached read tokens"
+    }
   }
 }

@@ -185,10 +185,10 @@
       "en": "per second"
     },
     "pricing_basis": "duration_seconds",
-    "unit_price_usd": 0.145588,
+    "unit_price_usd": 0.18,
     "notes": {
-      "zh": "按请求的视频时长计费，服务基准价锚定官方 720p 折合原价（¥0.99/秒 ÷ 6.8 = 0.145588 USD/秒；官方 token 计价为无参考视频 46 元/M tokens、含参考视频 28 元/M tokens，480p 折合约 ¥0.44/秒）。实际每秒费用受分辨率档位、分组和会员倍率影响，以平台提交前报价为准。",
-      "en": "Charged by the requested video duration. The base rate anchors the official 720p list equivalent (¥0.99/s ÷ 6.8 = 0.145588 USD/s; official token pricing is 46 CNY/M tokens without video input and 28 CNY/M tokens with video input; 480p is approximately ¥0.44/s). Final pricing depends on resolution tier, group ratio, and membership multiplier; use the platform quote before submission."
+      "zh": "按请求的视频时长与分辨率档位计费：720p（默认）0.18 USD/秒、480p 0.080056 USD/秒；实际每秒费用受分辨率档位、分组和会员倍率影响，以平台提交前报价为准。",
+      "en": "Charged by requested video duration and resolution tier: USD 0.18/s (720p default) and USD 0.080056/s (480p). Final pricing depends on resolution tier, group ratio, and membership multiplier; use the platform quote before submission."
     }
   }
 }

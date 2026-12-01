@@ -25,6 +25,12 @@
    "url": "https://autodl.art/docs/comfyui_api/",
    "quote": "根据生成音频的实际时长进行计费，最低计费￥0.010。高峰时段价格(08:00~24:00)：￥0.001 / 秒；空闲时段价格(00:00~08:00)：￥0.001 / 秒",
    "retrieved_at": "2026-09-18"
+  },
+  {
+   "claim": "prompt_max_chars = 2048：上游接口声明 prompt_text 字符串长度范围为 [1, 2048]",
+   "url": "https://autodl.art/docs/comfyui_api/",
+   "quote": "\"name\": \"prompt_text\", \"type\": \"string\", \"required\": true, \"length_range\": [1, 2048]",
+   "retrieved_at": "2026-12-01"
   }
  ],
  "audio_kind": "tts",

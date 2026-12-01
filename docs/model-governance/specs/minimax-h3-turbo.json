@@ -21,12 +21,6 @@
  "checked_at": "2026-09-16",
  "sources": [
   {
-   "claim": "本公开 ID 由渠道 44「[官方直连-fal.ai] MiniMax H3 视频」供给，渠道侧上游模型名为 minimax/h3-max-turbo",
-   "url": "repo:scripts/ops/config-baseline/channels.json",
-   "quote": "\"minimax-h3-turbo\": \"minimax/h3-max-turbo\"",
-   "retrieved_at": "2026-09-16"
-  },
-  {
    "claim": "本线只提供两种操作：文生视频与首帧驱动图生视频。上游端点常量只有 minimax/h3-max-turbo/text-to-video 与 minimax/h3-max-turbo/image-to-video 两条，不存在 reference-to-video",
    "url": "repo:relay/channel/task/fal/constants.go",
    "quote": "ModelMinimaxH3MaxTurboImageToVideo = \"minimax/h3-max-turbo/image-to-video\"",
@@ -98,16 +92,16 @@
  },
  "prompt_max_chars": 50000,
  "billing": {
-  "unit": "per_usage",
+  "unit": "per_second",
   "unit_label": {
-   "zh": "按实际用量",
-   "en": "by reported usage"
+   "zh": "每秒",
+   "en": "per second"
   },
-  "pricing_basis": "reported_usage",
+  "pricing_basis": "duration_seconds",
   "unit_price_usd": 0.035,
   "notes": {
-   "zh": "按实际用量计费，单价随档位（时长/分辨率）变化",
-   "en": "Charged by reported usage; the unit price varies with duration or resolution tier"
+   "zh": "按请求的视频时长每秒计费，基准单价 0.035 USD/秒",
+   "en": "Charged per second of requested video duration at USD 0.035/s"
   }
  }
 }

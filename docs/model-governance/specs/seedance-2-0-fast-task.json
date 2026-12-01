@@ -28,18 +28,6 @@
   "routing_group_dependent": false,
   "sources": [
     {
-      "claim": "seedance-2-0-fast-task 的实际路由上游为 sora-933-720P-fast（渠道 id=45 [个人中转-Pidoi] 视频与多模态专线，group=default）",
-      "url": "repo:scripts/ops/config-baseline/channels.json",
-      "quote": "\"seedance-2-0-fast-task\": \"sora-933-720P-fast\"",
-      "retrieved_at": "2026-09-14"
-    },
-    {
-      "claim": "该 ID 只挂在这一条渠道上，没有第二个分组或第二条分流的映射（单一上游，非分组路由）",
-      "url": "repo:scripts/ops/config-baseline/channels.json",
-      "quote": "[个人中转-Pidoi] 视频与多模态专线",
-      "retrieved_at": "2026-09-14"
-    },
-    {
       "claim": "厂商侧真实模型 ID 为 doubao-seedance-2-0-fast-260128",
       "url": "https://docs.volcengine.com/docs/82379/1330310?lang=zh",
       "quote": "doubao-seedance-2-0-fast-260128",

@@ -301,7 +301,7 @@
       "en": "per 1M billable chars"
     },
     "pricing_basis": "input_chars",
-    "unit_price_usd": 21.0,
+    "unit_price_usd": 22.058824,
     "notes": {
       "zh": "按输入计费字符数计费（汉字计 2 字符，其余计 1 字符，SSML 标签正常计费）",
       "en": "Charged by input billable characters (2 per Han character, 1 per other character)"
