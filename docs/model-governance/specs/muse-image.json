@@ -108,5 +108,6 @@
   ],
   "max_bytes_each": 41943040,
   "source_claim": "Muse2API 参考素材：每次最多 10 个，单个不超过 40 MiB，合计不超过 100 MiB；图片格式 jpg/png/gif/webp/heic/heif/avif"
- }
+ },
+ "output_sizes": null
 }

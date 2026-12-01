@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "bfa6695696e40560",
+  "version": "8bf3ebb8632061b5",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -41,6 +41,10 @@
     "instagram": {
       "id": "instagram",
       "name": "Instagram"
+    },
+    "jina": {
+      "id": "jina",
+      "name": "Jina"
     },
     "kimi": {
       "id": "kimi",
@@ -5677,6 +5681,152 @@
         }
       }
     },
+    "jina-reader-v1": {
+      "model_id": "jina-reader-v1",
+      "schemaVersion": "2.0",
+      "contractVersion": "ea3e578726862e9e",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "jina",
+      "brand_name": "Jina",
+      "status": "documented",
+      "operation_ids": [
+        "read_webpage"
+      ],
+      "operations": [
+        {
+          "id": "read_webpage",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "return_format",
+              "type": "enum",
+              "enum": [
+                "markdown",
+                "json"
+              ],
+              "default": "markdown",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "网关 Jina Reader 适配器依据 return_format 选择 text/markdown 或 application/json"
+              }
+            },
+            {
+              "name": "retain_images",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Retain-Images 请求头（如 none 移除图片）"
+              }
+            },
+            {
+              "name": "with_links_summary",
+              "type": "boolean",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-With-Links-Summary 请求头"
+              }
+            },
+            {
+              "name": "with_images_summary",
+              "type": "boolean",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-With-Images-Summary 请求头"
+              }
+            },
+            {
+              "name": "with_generated_alt",
+              "type": "boolean",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-With-Generated-Alt 请求头"
+              }
+            },
+            {
+              "name": "no_cache",
+              "type": "boolean",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-No-Cache 请求头"
+              }
+            },
+            {
+              "name": "respond_with",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Respond-With 请求头（如 readerlm-v2）"
+              }
+            },
+            {
+              "name": "remove_selector",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Remove-Selector 请求头"
+              }
+            },
+            {
+              "name": "target_selector",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Target-Selector 请求头"
+              }
+            },
+            {
+              "name": "wait_for_selector",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Wait-For-Selector 请求头"
+              }
+            },
+            {
+              "name": "timeout",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "透传为 X-Timeout 请求头（秒）"
+              }
+            }
+          ],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "网页读取（URL 转 Markdown / JSON）",
+          "method": "POST",
+          "path": "/v1/reader"
+        }
+      ],
+      "auth": "bearer",
+      "pagination": "none",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.1,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported reader token usage (USD 0.10 per 1M tokens; final charges include group and membership multipliers; use the platform quote before submission).",
+          "zh": "按上游返回的读取词元用量计费（每百万词元 0.10 美元，实际费用受分组与会员倍率影响，以平台提交前报价为准）。"
+        }
+      }
+    },
     "kimi-k2.6": {
       "model_id": "kimi-k2.6",
       "schemaVersion": "2.0",
@@ -8428,7 +8578,7 @@
     "muse-video": {
       "model_id": "muse-video",
       "schemaVersion": "2.0",
-      "contractVersion": "1bc98d8b0a3565eb",
+      "contractVersion": "c3076af072b40fa5",
       "execution_status": "live",
       "family": "video",
       "brand_id": "muse",
@@ -8633,16 +8783,16 @@
         ]
       },
       "billing": {
-        "unit": "per_video",
+        "unit": "per_second",
         "unit_label": {
-          "en": "per video",
-          "zh": "每条"
+          "en": "per second",
+          "zh": "每秒"
         },
         "unit_price_usd": 0.030882,
-        "pricing_basis": "request",
+        "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged per requested video; the final quote includes group and membership multipliers; use the platform quote before submission.",
-          "zh": "按请求的视频条数计费；实际费用受分组和会员倍率影响，以平台提交前报价为准。"
+          "en": "Charged by the requested video duration; the final per-second quote includes group and membership multipliers; use the platform quote before submission.",
+          "zh": "按请求的视频时长计费；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
         }
       }
     },

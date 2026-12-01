@@ -67,18 +67,19 @@
  ],
  "notes": "Muse 视频支持文生视频、单图首帧和多图参考。多图参考接受 2–10 张图并按请求顺序送达，未通过提示词指定时以第一张作为起始图。",
  "billing": {
-  "unit": "per_video",
+  "unit": "per_second",
   "unit_label": {
-   "zh": "每条",
-   "en": "per video"
+   "zh": "每秒",
+   "en": "per second"
   },
-  "pricing_basis": "request",
+  "pricing_basis": "duration_seconds",
   "unit_price_usd": 0.030882,
   "notes": {
-   "zh": "按请求的视频条数计费；实际费用受分组和会员倍率影响，以平台提交前报价为准。",
-   "en": "Charged per requested video; the final quote includes group and membership multipliers; use the platform quote before submission."
+   "zh": "按请求的视频时长计费；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。",
+   "en": "Charged by the requested video duration; the final per-second quote includes group and membership multipliers; use the platform quote before submission."
   }
  },
+ "resolutions": null,
  "reference_images": {
   "min": 2,
   "max": 10,
