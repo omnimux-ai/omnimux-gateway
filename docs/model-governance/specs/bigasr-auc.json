@@ -139,7 +139,7 @@
   "火山引擎 CN 站（docs.volcengine.com/docs/6561/1354868 等）为 JS 渲染，本环境无法读取正文，CN 侧口径未与 BytePlus 页面并列核对",
   "音色：ASR 模型无音色概念，voices 记 null"
  ],
- "notes": "本模型在目录里挂「官方直连-火山」线路（渠道 43，type 45 VolcEngine，upstream_id 与公开 ID 相同）。官方出处为字节跳动官方国际站 BytePlus（Seed Speech）文档：X-Api-Resource-Id 取值 `volc.bigasr.auc` 与本 ID「bigasr-auc」逐字对应（去掉点号），同一页面明确写它是 Seed ASR 1.0 模型，而 `volc.seedasr.auc` 是 2.0 —— 这条区分是本档案记 vendor_model_id 的依据，不要与 seedasr-auc 混用。文件上限 512MB / 时长上限 5 小时，官方表述为严格小于，本档案按上限值记录。",
+ "notes": "本模型接入火山引擎语音识别官方直连服务（upstream_id 与公开 ID 相同）。官方出处为字节跳动官方国际站 BytePlus（Seed Speech）文档：X-Api-Resource-Id 取值 `volc.bigasr.auc` 与本 ID「bigasr-auc」逐字对应（去掉点号），同一页面明确写它是 Seed ASR 1.0 模型，而 `volc.seedasr.auc` 是 2.0 —— 这条区分是本档案记 vendor_model_id 的依据，不要与 seedasr-auc 混用。文件上限 512MB / 时长上限 5 小时，官方表述为严格小于，本档案按上限值记录。",
  "billing": {
   "unit": "per_token",
   "unit_label": {

@@ -191,3 +191,27 @@ test('exempts llm deep_thinking reasoning_efforts advisory when unknowns explici
     cleanup()
   }
 })
+
+test('blocks free-text internal channel IDs, type IDs, and broken internal doc filenames', () => {
+  const { root, specsDir, cleanup } = setupFixture({
+    'leak-channel.json': { model_id: 'leak-channel', notes: '路由至专线（渠道 68）' },
+    'leak-type.json': { model_id: 'leak-type', notes: 'VolcEngine type 45 线路' },
+    'leak-doc.json': { model_id: 'leak-doc', unknowns: ['网关透传渠道-social-models-zh.md §5'] },
+  })
+  try {
+    const strictRes = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['leak-channel.json', 'leak-type.json', 'leak-doc.json']),
+      ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
+      strict: true,
+    })
+    assert.equal(strictRes.ok, false)
+    assert.equal(strictRes.counts.privateTermsSpecs, 3)
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-channel.json') && msg.includes('non-public/reseller term')))
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-type.json') && msg.includes('non-public/reseller term')))
+    assert.ok(strictRes.failures.some((msg) => msg.includes('leak-doc.json') && msg.includes('non-public/reseller term')))
+  } finally {
+    cleanup()
+  }
+})

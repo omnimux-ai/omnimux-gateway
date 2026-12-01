@@ -151,7 +151,7 @@
   "火山引擎 CN 站（docs.volcengine.com/docs/6561/1354868 等）为 JS 渲染，本环境无法读取正文，CN 侧口径未与 BytePlus 页面并列核对",
   "音色：ASR 模型无音色概念，voices 记 null"
  ],
- "notes": "本模型在目录里挂「官方直连-火山」线路（渠道 43，type 45 VolcEngine，upstream_id 与公开 ID 相同），四条音频模型里的一条。官方出处为字节跳动官方国际站 BytePlus（Seed Speech）文档：其 X-Api-Resource-Id 取值 `volc.seedasr.auc` 与本 ID「seedasr-auc」逐字对应（去掉分隔符与点号），因此本档案把该资源 ID 记入 vendor_model_id。文件上限 512MB / 时长上限 5 小时，官方表述为严格小于（\"smaller than 512 MB\", \"< 5 hours\"），本档案按上限值记录。语言列表共 55 条，逐条照抄该页 language 段落。",
+ "notes": "本模型接入火山引擎语音识别官方直连服务（upstream_id 与公开 ID 相同），属音频识别系列之一。官方出处为字节跳动官方国际站 BytePlus（Seed Speech）文档：其 X-Api-Resource-Id 取值 `volc.seedasr.auc` 与本 ID「seedasr-auc」逐字对应（去掉分隔符与点号），因此本档案把该资源 ID 记入 vendor_model_id。文件上限 512MB / 时长上限 5 小时，官方表述为严格小于（\"smaller than 512 MB\", \"< 5 hours\"），本档案按上限值记录。语言列表共 55 条，逐条照抄该页 language 段落。",
  "billing": {
   "unit": "per_token",
   "unit_label": {

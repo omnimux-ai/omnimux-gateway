@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "233caccfa2456b35",
+  "version": "afbb3c3dc4bb9f20",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -10182,7 +10182,7 @@
     "seedance-2-0": {
       "model_id": "seedance-2-0",
       "schemaVersion": "2.0",
-      "contractVersion": "094a1775ba021b2e",
+      "contractVersion": "59f907c575971882",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -10210,7 +10210,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10268,7 +10268,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10331,7 +10331,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10402,7 +10402,7 @@
               "name": "duration",
               "type": "integer",
               "minimum": 4,
-              "maximum": 30,
+              "maximum": 15,
               "step": 1
             },
             {
@@ -10446,7 +10446,7 @@
       ],
       "durations_seconds": {
         "min": 4,
-        "max": 30
+        "max": 15
       },
       "resolutions": [
         "480p",

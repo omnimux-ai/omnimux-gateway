@@ -44,6 +44,10 @@ const PRIVATE_TERM_MATCHER = new RegExp(
     '个人中转',
     '优选中转',
     '大厂直供',
+    '渠道\\s*\\d+',
+    '\\btype\\s+\\d+',
+    '网关透传渠道-',
+    'social-models-zh\\.md',
   ].join('|'),
   'i',
 )

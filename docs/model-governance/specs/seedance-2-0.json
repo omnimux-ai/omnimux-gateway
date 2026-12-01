@@ -114,7 +114,7 @@
  },
  "durations_seconds": {
   "min": 4,
-  "max": 30
+  "max": 15
  },
  "resolutions": [
   "480p",

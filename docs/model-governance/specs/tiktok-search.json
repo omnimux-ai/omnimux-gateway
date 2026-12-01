@@ -62,7 +62,7 @@
   "响应字段：仓库未记录这些数据接口的响应结构。已检索 docs/openapi/（relay.json 35 个 path 中无任何社交数据 path）、docs/channel/、router/、controller/ 与前端代码，均无 response_fields 说明，故 response_fields 为空数组。",
   "速率限制：仓库未记录上游或网关侧针对这些 model 的 rate_limit 数值；relay.json 仅对 /v1/chat/completions 给出通用 429「请求频率限制」响应定义，不是数值限额。",
   "分页：仓库仅记录请求侧分页参数 `offset`（未记录响应侧游标字段名、每页条数上限与终止条件），故 pagination 记为 \"offset\" 但响应侧口径仍未知。",
-  "网关透传渠道-social-models-zh.md §5 记录生产使用 app v3 `fetch_video_search_result`（web `fetch_search_video` 上游实测 4xx），但未记录单次返回条数上限与 `sort_type`/`region` 的取值枚举。"
+  "网关当前路由使用 app v3 `fetch_video_search_result` 端点，但未记录单次返回条数上限与 `sort_type`/`region` 的取值枚举。"
  ],
  "billing": {
   "unit": "per_request",

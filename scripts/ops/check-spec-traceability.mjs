@@ -90,6 +90,13 @@ function numericLimits(spec) {
   return limits
 }
 
+/** Normalize standard thousands-grouped commas (e.g. `1,048,576`) without joining lists like `1,2`. */
+export function normalizeThousandsSeparators(text) {
+  return String(text ?? '').replace(/(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])/g, (match) =>
+    match.replaceAll(',', ''),
+  )
+}
+
 function main() {
   let files
   try {
@@ -119,7 +126,7 @@ function main() {
     const claims = sources
       .map((source) => `${source.claim ?? ''} ${source.quote ?? ''}`)
       .join(' ')
-    const normalizedClaims = claims.replace(/(?<=\d),(?=\d)/g, '')
+    const normalizedClaims = normalizeThousandsSeparators(claims)
 
     if (sources.length === 0) {
       unsupported.push(`${spec.model_id ?? file} declares ${enforceable.length} limits with no sources[]`)
@@ -164,4 +171,6 @@ function main() {
   console.log(STRICT ? 'all numeric limits are traceable.' : 'no spec declares a limit without sources.')
 }
 
-main()
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  main()
+}
