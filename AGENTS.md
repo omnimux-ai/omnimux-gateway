@@ -204,8 +204,8 @@ This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux
 
 ### Hard bounds (git)
 
-- MUST NOT push to `upstream` or force-push published `main`. Primary checkout on `main` stays clean; product work goes through a worktree under `<repo>/.worktrees/<task>` (`scripts/ops/worktree.sh`). Remove task worktrees after verified remote merge/acceptance.
-- Agent write guards: [worktree guard](scripts/ops/guard-worktree.mjs) denies protected-dir new-file and primary tracked-file edits — through `edit`/`write` and through shell writes (`>`/`>>`, `tee`, `cp`/`mv`/`ln`/`mkdir`/`touch`, `dd of=`, `sed -i`, nested `bash -c`) — plus primary `git switch`/`checkout`; [design guard](scripts/ops/guard-ui-design.mjs) denies [DESIGN.md](DESIGN.md) violations. Guard configuration is local and not committed.
+- MUST NOT push to `upstream`, push directly to `main`, or force-push published `main`. Primary checkout on `main` stays clean; product work goes through a worktree under `<repo>/.worktrees/<task>` managed by `scripts/ops/worktree.sh` (`new <task> [base] [--type feat|fix|chore|docs|refactor]`, `ship <task> --pr <num>`, `rescue-primary`, `audit`, `clean`). Do NOT merge or push `main` locally; always deliver through PR + Merge Queue and remove task worktrees after verified merge and acceptance.
+- Agent write guards: [worktree guard](scripts/ops/guard-worktree.mjs) denies protected-dir new-file and primary tracked-file edits — through `edit`/`write` and through shell writes (`>`/`>>`, `tee`, `cp`/`mv`/`ln`/`mkdir`/`touch`, `dd of=`, `sed -i`, nested `bash -c`) — plus primary `git switch`/`checkout`/`commit`, non-`ff-only origin/main` `git merge`, and pushes to `upstream` or `main`; [design guard](scripts/ops/guard-ui-design.mjs) denies [DESIGN.md](DESIGN.md) violations. Guard configuration is local and not committed.
 
 ### Deployment and operations
 
@@ -243,7 +243,7 @@ This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux
 
 ### Surfaces (fork)
 
-- **前端更改强制确认**: 凡涉及前端更改（含新增、修复、优化、样式、文案与交互），必须先交付可直接打开的HTML高保真演示，清晰呈现"修改前／修改后"及受影响的关键交互，复用项目既定设计；新增界面以现有入口或空白状态作为修改前。用户明确确认具体演示方案前，仅可调查和制作、调整独立演示，禁止修改、提交或合并对应产品前端代码。确认后按已批准方案自主完成；超出确认范围必须重新演示确认。
+- **前端更改强制确认**: 凡涉及前端更改（含新增、修复、优化、样式、文案与交互），必须先交付可直接打开的HTML高保真演示，清晰呈现"修改前／修改后"及受影响的关键交互，复用项目既定设计；新增界面以现有入口或空白状态作为修改前。用户明确确认具体演示方案前，仅可调查和制作、调整独立演示，禁止修改、提交或合并对应产品前端代码。演示经用户明确确认后，Agent 按已批准方案自主完成实现、验证、自动合并与收尾，不再二次询问是否开 PR 或合并；超出确认范围必须重新演示确认。
 - Visual / UI: MUST follow [DESIGN.md](DESIGN.md) design tokens — brand colors, type scale, pill/radius geometry, shadows, dot matrix.
 - CLI: no admin/dev-machine logic — [cli/AGENTS.md](cli/AGENTS.md).
 
@@ -258,6 +258,13 @@ This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux
 - Update affected Agent and developer docs in the same PR when a change alters documented behavior or durable rules.
 - Public HTTP/catalog changes require smoke, `OmniMux-docs` zh+en, and a changelog.
 - Record and review [documentation impact](.agents/rules/development-workflow.md#文档影响) before opening a PR.
+
+### Auto-merge and closeout (fork)
+
+- **Default auto-merge (no second confirmation):** Once acceptance checks pass and the user did not explicitly constrain "local only", "PR only", or "pause" (and any frontend change has passed the `#surfaces-fork` HTML demo confirmation gate), the Agent MUST execute end-to-end delivery directly: `PR body preflight (node scripts/ops/check-pr-body.mjs) -> clean-room independent review (node scripts/ops/review-packet.mjs + clean-context subagent) -> push branch -> open PR -> wait required checks (node scripts/ops/pr-wait.mjs) -> atomic SHA-bound enqueue and confirm MERGED (node scripts/ops/pr-enqueue.mjs) -> fast-forward local main, run applicable post-merge verification, and remove worktree/branch (scripts/ops/worktree.sh ship <task> --pr <num>)`. Do NOT stop to ask the user whether to open the PR or merge.
+- **Enqueue eligibility (`BEHIND` vs `DIRTY`):** `BEHIND` does NOT trigger blind rebasing. When all required checks pass on the final `head SHA`, an independent review `APPROVE`/`PASS` bound to that exact 40-char `head SHA` is recorded in the PR body or PR comment, and `git merge-tree --write-tree origin/main <head>` is conflict-free, enqueue immediately via `pr-enqueue.mjs`. Only true conflicts (`DIRTY`) or code edits require updating the base and re-reviewing. If ejected from Merge Queue for a non-transient failure, stop and report instead of re-enqueueing in a loop.
+- **Tiered evidence and human gates:** Reports must separate (1) static/CI gates, (2) local build and unit tests, (3) isolated runtime verification, (4) real DB or live upstream verification, and (5) manual visual review. Item (5) is status-only and does NOT block auto-merge unless the user explicitly requested review-before-merge. Formal releases (tags, GitHub Release, npm/image publishing), production or operations writes, scope changes, and frontend HTML demo approval still require explicit human confirmation.
+- **Active incident ledger:** Read [.agents/rules/lessons.md](.agents/rules/lessons.md) (hard limit `<= 200 lines / 16 KB`) before editing source code or reviewing PRs.
 
 ### Wait and resume (fork)
 
@@ -280,7 +287,7 @@ Run the **narrowest rung covering what you touched**. Report only commands run.
 
 **Small-change fast lane:** non-behavioral changes run only their narrowest rung. Pure display copy/style in `web/` means no data, logic, API, schema, or shared-component change; run `cd web && bun run typecheck && bun run lint` plus directly affected test files, and skip `bun run build:check`, the full frontend suite, and `make test` locally. Docs/config-only changes run only the directly affected script test or diff/link/command consistency checks. Any shared-component, data-flow, API, schema, or backend change falls back to the full row. The fast lane NEVER bypasses the frontend HTML demo approval gate. Reuse evidence that is still valid for the same revision; do not rerun already-green checks just to commit or push.
 
-**Actual CI scope ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** CI runs `cli-installer-parity`, `cli` (`CLI test and pack smoke`), `supplier-name-gate`, `model-contract-gate`, `backend` (Go vet/build/`make test` + `backfill`/`pr-wait`/`required-pr-checks` script tests), `frontend-static` (`typecheck`, `lint -- --deny-warnings`, `i18n:check`, desktop landing/tool tests), and sharded `frontend-tests` (aggregated by `frontend`). CI does **NOT** run MySQL/PostgreSQL containers, `web/` production build, `guard-*.test.mjs`, OWASP security audits, or production smoke tests — keep running the local rung above for those surfaces, and for DB schema/query/migration changes without local MySQL/PostgreSQL verification, report the missing DB engines explicitly in PR `未验证项` rather than treating SQLite/CI green as three-database proof.
+**Actual CI scope ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** CI runs `cli-installer-parity`, `cli` (`CLI test and pack smoke`), `supplier-name-gate` (supplier-term scan plus incremental `gitleaks` commit scan via `.gitleaks.toml`), `model-contract-gate`, `backend` (Go vet/build/`make test` plus `backfill`/`pr-wait`/`required-pr-checks`/`check-spec-hygiene`/`check-pr-body`/`review-packet`/`pr-enqueue`/`worktree`/`guard-worktree` script tests), `frontend-static` (`typecheck`, `lint -- --deny-warnings`, `i18n:check`, desktop landing/tool tests), and sharded `frontend-tests` (aggregated by `frontend`). CI does **NOT** run MySQL/PostgreSQL containers, `web/` production build, `guard-ui-design.test.mjs`, OWASP security audits, or production smoke tests — keep running the local rung above for those surfaces, and for DB schema/query/migration changes without local MySQL/PostgreSQL verification, report the missing DB engines explicitly in PR `未验证项` rather than treating SQLite/CI green as three-database proof.
 
 ### Editing these instructions
 

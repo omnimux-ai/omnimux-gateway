@@ -6,8 +6,8 @@
  * Run: node scripts/ops/guard-worktree.test.mjs
  */
 
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -168,7 +168,7 @@ const cases = [
         ['append into a protected dir', () => bash('printf hi >> scripts/ops/probe.mjs'), 'deny'],
         ['cp into a protected dir', () => bash('cp /tmp/a.html docs/product/probe.html'), 'deny'],
         ['mkdir under a protected dir', () => bash('mkdir -p scripts/ops/probe-dir'), 'deny'],
-        ['ln into a protected dir', () => bash('ln -s /tmp/x .agents/skills/probe'), 'deny'],
+        ['ln into a protected dir', () => bash('ln -s /tmp/x .agents/rules/probe'), 'deny'],
         ['tee into a protected dir', () => bash('echo hi | tee docs/ops/probe.md'), 'deny'],
         ['touch a protected dir file', () => bash('touch deploy/geminix/probe.sh'), 'deny'],
         ['mv a tracked file into a protected dir', () => bash(`mv ${TRACKED_GO_FILE} docs/probe.go`), 'deny'],
@@ -185,7 +185,25 @@ const cases = [
   ['descriptor duplication is not a file', () => bash('make test 2>&1 | tail -5'), 'allow'],
   ['redirect outside the repository', () => bash('npm run build > /tmp/omnimux-build.log'), 'allow'],
   ['redirect into gitignored scratch', () => bash('cat > .scratch/probe.md <<EOF\nhi\nEOF'), 'allow'],
-  ['a > inside a commit message is not a redirect', () => bash('git commit -m "fix: a > b"'), 'allow'],
+  ['a > inside a quoted message is not a redirect', () => bash('echo "fix: a > b"'), 'allow'],
+  ['push to upstream is refused', () => bash('git push upstream feat/demo'), 'deny'],
+  ['push --force-with-lease to upstream is refused', () => bash('git push --force-with-lease upstream feat/demo'), 'deny'],
+  ['push --repo upstream is refused', () => bash('git push --repo upstream feat/demo'), 'deny'],
+  ['push --repo=upstream is refused', () => bash('git push --repo=upstream feat/demo'), 'deny'],
+  ['push --repo=origin main is refused', () => bash('git push --repo=origin main'), 'deny'],
+  ['push --repo origin HEAD:main is refused', () => bash('git push --repo origin HEAD:main'), 'deny'],
+  ['push --repo=origin feat/demo stays allowed', () => bash('git push --repo=origin feat/demo'), 'allow'],
+  ['push with redirect to upstream is refused', () => bash('git push >/dev/null upstream feat/demo'), 'deny'],
+  ['push to main is refused', () => bash('git push origin main'), 'deny'],
+  ['push --all is refused', () => bash('git push --all origin'), 'deny'],
+  ['push --mirror is refused', () => bash('git push --mirror origin'), 'deny'],
+  ['push --force-with-lease to main is refused', () => bash('git push --force-with-lease origin main'), 'deny'],
+  ['push --force-if-includes to main is refused', () => bash('git push --force-if-includes origin main'), 'deny'],
+  ['push --signed to main is refused', () => bash('git push --signed origin main'), 'deny'],
+  ['push HEAD:main is refused', () => bash('git push origin HEAD:main'), 'deny'],
+  ['force push to main is refused', () => bash('git push --force origin main'), 'deny'],
+  ['push feature branch to origin stays allowed', () => bash('git push -u origin feat/demo'), 'allow'],
+  ['push --force-with-lease feature branch stays allowed', () => bash('git push --force-with-lease origin feat/demo'), 'allow'],
   ['a quoted redirect mention is not a command', () => bash('echo "cat > docs/ops/probe.md"'), 'allow'],
   ['sed without -i only prints', () => bash(`sed 's/a/b/' ${TRACKED_GO_FILE}`), 'allow'],
   ['grep with a pattern containing > stays a read', () => bash('grep -n "=>" relay/common/relay_info.go'), 'allow'],
@@ -298,6 +316,52 @@ try {
     const ok = actual === expected
     if (!ok) failed += 1
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}: ${actual}`)
+  }
+
+  // --- isolated primary + linked worktree fixture (runs identically inside CI or a worktree) ---
+  const isoPrimary = join(fallbackTmp, 'iso-primary')
+  const isoWt = join(isoPrimary, '.worktrees', 'task-a')
+  mkdirSync(isoPrimary)
+  execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: isoPrimary, encoding: 'utf8' })
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: isoPrimary, encoding: 'utf8' })
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: isoPrimary, encoding: 'utf8' })
+  writeFileSync(join(isoPrimary, 'README.md'), 'init\n')
+  execFileSync('git', ['add', 'README.md'], { cwd: isoPrimary, encoding: 'utf8' })
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: isoPrimary, encoding: 'utf8' })
+  mkdirSync(join(isoPrimary, '.worktrees'))
+  execFileSync('git', ['worktree', 'add', '-b', 'feat/task-a', isoWt, 'main'], { cwd: isoPrimary, encoding: 'utf8' })
+
+  const isoCases = [
+    ['isolated primary: git commit is refused', () => bash('git commit -m "bad"', isoPrimary), 'deny'],
+    ['isolated primary: compact -C primary git commit is refused', () => bash(`git -C${isoPrimary} commit -m "bad"`, isoWt), 'deny'],
+    ['isolated primary: --git-dir primary git commit is refused', () => bash(`git --git-dir=${isoPrimary}/.git --work-tree=${isoPrimary} commit -m "bad"`, isoWt), 'deny'],
+    ['isolated primary: cd ../.. && git commit from worktree is refused', () => bash('cd ../.. && git commit -m "bad"', isoWt), 'deny'],
+    ['isolated primary: cd ../.. && git merge feat from worktree is refused', () => bash('cd ../.. && git merge feat/task-a', isoWt), 'deny'],
+    ['isolated primary: cd ../.. && git push origin HEAD from worktree is refused', () => bash('cd ../.. && git push origin HEAD', isoWt), 'deny'],
+    ['isolated primary: cd .worktrees/task-a && git commit is allowed', () => bash('cd .worktrees/task-a && git commit -m "ok"', isoPrimary), 'allow'],
+    ['isolated primary: cd .worktrees/task-a && git push -u origin HEAD is allowed', () => bash('cd .worktrees/task-a && git push -u origin HEAD', isoPrimary), 'allow'],
+    ['isolated worktree: env-prefixed nested bash -c push main is refused', () => bash('FOO=1 bash -c "git push origin main"', isoWt), 'deny'],
+    ['isolated primary: ln into .agents/rules is refused', () => bash('ln -s /tmp/x .agents/rules/probe', isoPrimary), 'deny'],
+    ['isolated primary: git merge feature branch is refused', () => bash('git merge feat/task-a', isoPrimary), 'deny'],
+    ['isolated primary: git merge origin/main without --ff-only is refused', () => bash('git merge origin/main', isoPrimary), 'deny'],
+    ['isolated primary: git merge --ff-only origin/main is allowed', () => bash('git merge --ff-only origin/main', isoPrimary), 'allow'],
+    ['isolated primary: git merge --ff-only origin/main >/dev/null is allowed', () => bash('git merge --ff-only origin/main >/dev/null', isoPrimary), 'allow'],
+    ['isolated primary: git merge --ff-only origin/main 2>&1 is allowed', () => bash('git merge --ff-only origin/main 2>&1', isoPrimary), 'allow'],
+    ['isolated primary: git pull --ff-only origin main is allowed', () => bash('git pull --ff-only origin main', isoPrimary), 'allow'],
+    ['isolated primary: bare git push on main is refused', () => bash('git push', isoPrimary), 'deny'],
+    ['isolated primary: git push >/dev/null on main is refused', () => bash('git push >/dev/null', isoPrimary), 'deny'],
+    ['isolated primary: git push origin HEAD on main is refused', () => bash('git push origin HEAD', isoPrimary), 'deny'],
+    ['isolated worktree: git commit with > in message stays allowed', () => bash('git commit -m "fix: a > b"', isoWt), 'allow'],
+    ['isolated worktree: nested bash -c push main is refused', () => bash('bash -c "git push origin main"', isoWt), 'deny'],
+  ]
+  for (const [name, fn, expected] of isoCases) {
+    total += 1
+    const result = fn()
+    const decision = result.permissionDecision
+    const ok = decision === expected
+    if (!ok) failed += 1
+    const reason = decision === 'deny' ? ` — ${String(result.permissionDecisionReason).split('\n')[0].slice(0, 60)}` : ''
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}: ${decision}${reason}`)
   }
 } finally {
   rmSync(fallbackTmp, { recursive: true, force: true })
