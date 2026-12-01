@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var expectedKeys = []string{"alibaba", "autodl", "doubao", "google", "hailuo", "jimeng", "kling", "sora", "sunoapi", "typesafe", "vertex-ai", "vidu", "xai"}
+var expectedKeys = []string{"alibaba", "autodl", "doubao", "google", "hailuo", "jimeng", "kling", "sora", "sunoapi", "typesafe", "vertex-ai", "vidu", "x-tweet-writer", "xai"}
 
 func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing.T) {
 	generation := jsplugin.DefaultRegistry.Generation()
@@ -43,6 +43,8 @@ func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing
 		{"GET", "/xai/v1/videos/:request_id", "xai", jsplugin.RouteTypeQuery, "", "videoStatus"},
 		{"POST", "/v1/systemone", "typesafe", jsplugin.RouteTypeSubmit, "", "renderSystemOne"},
 		{"POST", "/typesafe/v1/systemone", "typesafe", jsplugin.RouteTypeSubmit, "", "renderSystemOne"},
+		{"POST", "/x-tweet-writer/v1/jobs", "x-tweet-writer", jsplugin.RouteTypeSubmit, "", "jobCreated"},
+		{"GET", "/x-tweet-writer/v1/jobs/:task_id", "x-tweet-writer", jsplugin.RouteTypeQuery, "", "jobStatus"},
 	}
 	for _, expected := range routes {
 		t.Run(expected.method+" "+expected.path, func(t *testing.T) {
@@ -285,6 +287,16 @@ func TestBuiltInPluginsAddressNewAPIUpstreamOnNativeRoutes(t *testing.T) {
 			gatewaySubmit:    "/xai/v1/videos/generations",
 			vendorQuery:      "/v1/videos/tid",
 			gatewayQuery:     "/xai/v1/videos/tid",
+		},
+		{
+			key:              "x-tweet-writer",
+			driver:           map[string]any{"action": "orchestrate", "model": "x-tweet-writer", "upstreamModel": "x-tweet-writer", "requestBody": map[string]any{"items": []any{map[string]any{"item_id": "t1", "mode": "remake", "source_text": "a cat walking on the beach"}}}},
+			vendorKey:        "vendor-key",
+			vendorAuthPrefix: "Bearer vendor-key",
+			vendorSubmit:     "/v1/jobs",
+			gatewaySubmit:    "/x-tweet-writer/v1/jobs",
+			vendorQuery:      "/v1/jobs/tid",
+			gatewayQuery:     "/x-tweet-writer/v1/jobs/tid",
 		},
 	}
 	assert.True(t, func() bool {

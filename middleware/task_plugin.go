@@ -274,6 +274,10 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 				abortTaskPluginRouteErrorDetail(c, intentErr.StatusCode, intentErr.Message)
 				return
 			}
+			if handled, _ := handleTaskPluginSubmitIdempotency(c, pinned, requestContext, resolved, servedModel, action); handled {
+				return
+			}
+			defer ReleaseTaskPluginIdempotency(c)
 			_, bodyReplaced := resolved["requestBody"]
 			logger.LogDebug(
 				c,
