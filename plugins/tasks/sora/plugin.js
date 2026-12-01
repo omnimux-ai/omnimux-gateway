@@ -509,7 +509,8 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const facts = {};
   const payload = body || {};
   const taskUpstream = trimmed(task && (task.upstreamModel || task.upstream_model || (task.properties && task.properties.upstream_model_name)));
-  const taskOrigin = normalizedSeedanceModelId(task && (task.model || task.originModel || (task.properties && task.properties.origin_model_name)));
+  const rawTaskOrigin = trimmed(task && (task.model || task.originModel || (task.properties && task.properties.origin_model_name)));
+  const taskOrigin = normalizedSeedanceModelId(rawTaskOrigin);
   const payloadModel = trimmed(payload.model);
   if (
     isSeedanceOpenAIUpstream(payloadModel) ||
@@ -521,6 +522,22 @@ export function extractUsageOnComplete(task, taskResult, body) {
     // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
     const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
     if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
+    return facts;
+  }
+  const envelope = unwrapDataEnvelope(payload);
+  const hasVideoHint =
+    Boolean(artifactVideoUrl(envelope) || artifactVideoUrl(payload)) ||
+    rawTaskOrigin.toLowerCase().includes("video") ||
+    taskUpstream.toLowerCase().includes("video") ||
+    payloadModel.toLowerCase().includes("video");
+  if (
+    !hasVideoHint &&
+    (isImageTaskData(envelope) ||
+      isAsyncImageModel(rawTaskOrigin) ||
+      isAsyncImageModel(taskOrigin) ||
+      isAsyncImageModel(taskUpstream) ||
+      isAsyncImageModel(payloadModel))
+  ) {
     return facts;
   }
   const seconds = Number(payload.seconds || payload.duration || 0);
@@ -651,11 +668,19 @@ export function parseTaskResult(ctx, body) {
   return result;
 }
 
+function inferImageMimeType(url) {
+  const path = String(url || "").split(/[?#]/)[0].toLowerCase();
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".webp")) return "image/webp";
+  if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
+  return "image/jpeg";
+}
+
 export function listArtifacts(task) {
   if (task.status !== "SUCCESS") return [];
   const data = unwrapDataEnvelope(task.data);
   if (isImageTaskData(data)) {
-    return [{ key: "image", type: "image", mimeType: "image/jpeg" }];
+    return [{ key: "image", type: "image", mimeType: inferImageMimeType(artifactImageUrl(data)) }];
   }
   return [{ key: "video", type: "video" }];
 }

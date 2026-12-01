@@ -709,11 +709,36 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 	operations := make([]Operation, 0, len(spec.Operations))
 	var unknown []string
 	seen := map[string]bool{}
+	// fork: a delisted image model keeps its declared modes for reference but
+	// publishes none of them as executable, so execution.status=unavailable
+	// does not contradict its operation list.
+	unavailable := spec.Execution != nil && strings.TrimSpace(spec.Execution.Status) == "unavailable"
+	// fork: a line-restricted spec that declares its own parameters publishes
+	// exactly those; the platform template must not add unreviewed controls.
+	var base []Parameter
+	if spec.Basis != lineRestrictedBasis || len(spec.Parameters) == 0 {
+		base = imagePlatformParameters()
+	}
 	for _, operationID := range spec.Operations {
 		if operationID == "" || seen[operationID] {
 			continue
 		}
 		seen[operationID] = true
+		if unavailable {
+			operations = append(operations, Operation{
+				ID:         operationID,
+				Executable: false,
+				Inputs:     []Input{},
+				Parameters: []Parameter{},
+				Output: OperationOutput{
+					Type:    "image",
+					Formats: canonical(spec.OutputFormats),
+					Sizes:   canonical(spec.OutputSizes),
+				},
+			})
+			unknown = append(unknown, "operations."+operationID+".inputs", "operations."+operationID+".parameters")
+			continue
+		}
 		inputs := []Input{textPromptInput()}
 		switch operationID {
 		case operationTextToImage:
@@ -738,7 +763,7 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 			ID:         operationID,
 			Executable: true,
 			Inputs:     inputs,
-			Parameters: mergeParameters(imagePlatformParameters(), spec, operationID),
+			Parameters: mergeParameters(slices.Clone(base), spec, operationID),
 			Output: OperationOutput{
 				Type:    "image",
 				Formats: canonical(spec.OutputFormats),

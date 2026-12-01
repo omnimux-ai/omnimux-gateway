@@ -1301,6 +1301,13 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 				payload:   `{"id":"t4","status":"completed","model":"seedance-2.5","duration":150,"actual_duration":12,"video_url":"https://cdn.example/v.mp4"}`,
 				wantFacts: map[string]any{"seconds": float64(12)},
 			},
+			{
+				name:      "gpt-image-2.6 async image poll does not leak wall-clock duration or size into usage facts",
+				origin:    "gpt-image-2.6",
+				upstream:  "gpt-image-2.6-ext",
+				payload:   `{"code":200,"data":{"id":"t5","status":"completed","duration":18,"size":"1024x1792","result":{"images":[{"url":["https://cdn.example/out.webp"]}]}}}`,
+				wantFacts: nil,
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				adaptor := New(plugin)

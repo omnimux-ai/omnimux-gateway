@@ -2,6 +2,8 @@ package sora
 
 import (
 	"bytes"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
@@ -641,7 +644,7 @@ func TestNanoBanana21BuildRequestBodyMapsResolutionAndDisablesFallback(t *testin
 // file parts from the JSON validator, so a reference image uploaded as image /
 // input_reference / file must be rejected as a whole for both MVP image models.
 func TestValidateImageMVPRejectsMultipart(t *testing.T) {
-	for _, model := range []string{"nano-banana-2-1", "seedream-5-5"} {
+	for _, model := range []string{"nano-banana-2-1", "seedream-5-5", "gpt-image-2.6"} {
 		for _, field := range []string{"image", "input_reference", "file"} {
 			t.Run(model+"/"+field, func(t *testing.T) {
 				var buf bytes.Buffer
@@ -672,11 +675,13 @@ func TestExtractUsageFactsValidated_ImageAndVideoModels(t *testing.T) {
 	a := &TaskAdaptor{}
 
 	for _, tc := range []struct {
-		name      string
-		modelName string
-		body      string
-		wantFacts map[string]any
-		wantErr   bool
+		name          string
+		modelName     string
+		body          string
+		paramOverride map[string]any
+		skipValidate  bool
+		wantFacts     map[string]any
+		wantErr       bool
 	}{
 		{
 			name:      "nano-banana-2-1 omitted defaults to 2K",
@@ -738,6 +743,51 @@ func TestExtractUsageFactsValidated_ImageAndVideoModels(t *testing.T) {
 			body:      `{"model":"grok-imagine-video-1-5","prompt":"a cat"}`,
 			wantFacts: map[string]any{"units": float64(1)},
 		},
+		{
+			name:      "gpt-image-2.6 omitted defaults to flare 1K",
+			modelName: "gpt-image-2.6",
+			body:      `{"model":"gpt-image-2.6","prompt":"a cat"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "version": "flare", "resolution": "1K"},
+		},
+		{
+			name:      "gpt-image-2.6 sunburst 4k normalized",
+			modelName: "gpt-image-2.6",
+			body:      `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"4k"}`,
+			wantFacts: map[string]any{"image_count": float64(1), "version": "sunburst", "resolution": "4K"},
+		},
+		{
+			name:          "gpt-image-2.6 param override sunburst 2k",
+			modelName:     "gpt-image-2.6",
+			body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"1K"}`,
+			paramOverride: map[string]any{"version": "sunburst", "resolution": "2k"},
+			wantFacts:     map[string]any{"image_count": float64(1), "version": "sunburst", "resolution": "2K"},
+		},
+		{
+			name:         "gpt-image-2.6 direct fallback without pre-validation",
+			modelName:    "gpt-image-2.6",
+			body:         `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"2k"}`,
+			skipValidate: true,
+			wantFacts:    map[string]any{"image_count": float64(1), "version": "sunburst", "resolution": "2K"},
+		},
+		{
+			name:          "gpt-image-2.6 operations override sunburst 2k",
+			modelName:     "gpt-image-2.6",
+			body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"1K"}`,
+			paramOverride: map[string]any{"operations": []any{map[string]any{"path": "version", "mode": "set", "value": "sunburst"}, map[string]any{"path": "resolution", "mode": "set", "value": "2K"}}},
+			wantFacts:     map[string]any{"image_count": float64(1), "version": "sunburst", "resolution": "2K"},
+		},
+		{
+			name:      "gpt-image-2.6 rejects invalid version",
+			modelName: "gpt-image-2.6",
+			body:      `{"model":"gpt-image-2.6","prompt":"a cat","version":"pro"}`,
+			wantErr:   true,
+		},
+		{
+			name:      "gpt-image-2.6 rejects invalid resolution",
+			modelName: "gpt-image-2.6",
+			body:      `{"model":"gpt-image-2.6","prompt":"a cat","resolution":"8k"}`,
+			wantErr:   true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -748,8 +798,11 @@ func TestExtractUsageFactsValidated_ImageAndVideoModels(t *testing.T) {
 				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
 			}
 			info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: tc.modelName}
+			if tc.paramOverride != nil {
+				info.ParamOverride = tc.paramOverride
+			}
 
-			if tc.modelName == "nano-banana-2-1" || tc.modelName == "seedream-5-5" {
+			if !tc.skipValidate && !tc.wantErr && (tc.modelName == "nano-banana-2-1" || tc.modelName == "seedream-5-5" || tc.modelName == "gpt-image-2.6") {
 				require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 			}
 
@@ -798,4 +851,149 @@ func TestExtractUsageFactsValidated_ImageAndVideoModels(t *testing.T) {
 			assert.Equal(t, map[string]any{"image_count": tc.wantCount}, facts)
 		})
 	}
+}
+
+func TestGPTImage26ModelRecognitionAndRouting(t *testing.T) {
+	assert.True(t, IsAsyncImageModel("gpt-image-2.6"))
+	assert.True(t, IsAsyncImageModel("gpt-image-2.6-ext"))
+	assert.True(t, IsGrokImagineImage(&relaycommon.RelayInfo{OriginModelName: "gpt-image-2.6"}))
+	assert.True(t, IsGPTImage26Model(&relaycommon.RelayInfo{OriginModelName: "gpt-image-2.6"}))
+	assert.True(t, IsGPTImage26Model(&relaycommon.RelayInfo{
+		OriginModelName: "custom-alias",
+		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: "gpt-image-2.6-ext"},
+	}))
+	assert.False(t, IsGPTImage26Model(&relaycommon.RelayInfo{OriginModelName: "gpt-image-2.5"}))
+	assert.False(t, IsGPTImage26Model(nil))
+
+	adaptor := &TaskAdaptor{baseURL: "https://upstream.example"}
+	genURL, err := adaptor.BuildRequestURL(newImageRelayInfo("gpt-image-2.6", constant.TaskActionGenerate))
+	require.NoError(t, err)
+	assert.Equal(t, "https://upstream.example/v1/images/generations", genURL)
+
+	editURL, err := adaptor.BuildRequestURL(newImageRelayInfo("gpt-image-2.6", constant.TaskActionImageEdit))
+	require.NoError(t, err)
+	assert.Equal(t, "https://upstream.example/v1/images/generations", editURL)
+}
+
+func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
+	var sixteen []string
+	for i := range 16 {
+		sixteen = append(sixteen, fmt.Sprintf(`"https://cdn.example/%d.png"`, i+1))
+	}
+	seventeen := append(append([]string(nil), sixteen...), `"https://cdn.example/17.png"`)
+
+	cases := []struct {
+		name       string
+		path       string
+		body       string
+		wantReject bool
+		wantAction string
+	}{
+		{"t2i minimal defaults", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat"}`, false, constant.TaskActionGenerate},
+		{"t2i full valid", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"4K","aspect_ratio":"16:9","quality":"xhigh","complexity":"medium","output_format":"jpg","n":1,"size_mode":"ratio","background":"opaque"}`, false, constant.TaskActionGenerate},
+		{"i2i 1 ref alias + data url", "/pg/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,AAAA"]}`, false, constant.TaskActionImageEdit},
+		{"i2i jpeg and webp data urls", "/pg/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","image_urls":["data:image/jpeg;base64,AAAA","data:image/webp;base64,AAAA"]}`, false, constant.TaskActionImageEdit},
+		{"t2i top-level null image_urls ignored", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","image_urls":null}`, false, constant.TaskActionGenerate},
+		{"svg data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="]}`, true, ""},
+		{"gif data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/gif;base64,R0lGODlhAQABAAAAACw="]}`, true, ""},
+		{"malformed base64 data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,!!!"]}`, true, ""},
+		{"non-base64 data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png,raw"]}`, true, ""},
+		{"oversized 20 MiB data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,` + strings.Repeat("A", base64.StdEncoding.EncodedLen(gptImage26MaxReferenceBytes+1)) + `"]}`, true, ""},
+		{"nil inside image_urls array rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","image_urls":[null]}`, true, ""},
+		{"i2i 16 refs across aliases", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","image_urls":[` + strings.Join(sixteen[:14], ",") + `],"image":{"url":` + sixteen[14] + `},"input_reference":` + sixteen[15] + `}`, false, constant.TaskActionImageEdit},
+		{"17 refs rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"edit","image_urls":[` + strings.Join(seventeen, ",") + `]}`, true, ""},
+		{"edit path 0 refs rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit"}`, true, ""},
+		{"pixel size rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","size":"1024x1024"}`, true, ""},
+		{"size aspect_ratio mismatch rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","size":"1:1","aspect_ratio":"16:9"}`, true, ""},
+		{"invalid version rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","version":"pro"}`, true, ""},
+		{"invalid resolution rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","resolution":"8k"}`, true, ""},
+		{"invalid quality rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","quality":"ultra"}`, true, ""},
+		{"invalid complexity rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","complexity":"extreme"}`, true, ""},
+		{"gif output_format rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","output_format":"gif"}`, true, ""},
+		{"svg output_format rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","output_format":"svg"}`, true, ""},
+		{"svg object rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","svg":{"model":"gpt-5.4-mini"}}`, true, ""},
+		{"gif frame_count rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","frame_count":9}`, true, ""},
+		{"background transparent rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","background":"transparent"}`, true, ""},
+		{"mask_url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"mask_url":"https://cdn.example/m.png"}`, true, ""},
+		{"markup_url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"markup_url":"https://cdn.example/mk.png"}`, true, ""},
+		{"width rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","width":1024}`, true, ""},
+		{"n=2 rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","n":2}`, true, ""},
+		{"nested metadata n=2 rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","metadata":{"n":2}}`, true, ""},
+		{"nested parameters mask rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","parameters":{"mask":"https://cdn.example/m.png"}}`, true, ""},
+		{"prompt > 32000 chars rejected", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"` + strings.Repeat("a", 32001) + `"}`, true, ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := newJSONImageContext(t, tc.path, tc.body)
+			info := newImageRelayInfo("gpt-image-2.6", "")
+			info.UpstreamModelName = "gpt-image-2.6-ext"
+			taskErr := (&TaskAdaptor{}).ValidateRequestAndSetAction(ctx, info)
+			if tc.wantReject {
+				require.NotNil(t, taskErr)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+				return
+			}
+			require.Nil(t, taskErr)
+			assert.Equal(t, tc.wantAction, info.Action)
+		})
+	}
+
+	t.Run("upstream body normalization and stripped fields", func(t *testing.T) {
+		raw := `{"model":"gpt-image-2.6","prompt":"hello","version":"SUNBURST","resolution":"2K","aspect_ratio":"16:9","size_mode":"ratio","quality":"high","complexity":"low","output_format":"jpg","images":["https://cdn.example/a.png"],"image_url":{"url":"https://cdn.example/b.png"},"background":"opaque","seed":42,"nsfw_check":true,"group":"default","operation":"image_to_image","metadata":{"ignored":true}}`
+		ctx := newJSONImageContext(t, "/pg/images/edits", raw)
+		info := newImageRelayInfo("gpt-image-2.6", "")
+		info.UpstreamModelName = "gpt-image-2.6-ext"
+
+		adaptor := &TaskAdaptor{}
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+		reader, err := adaptor.BuildRequestBody(ctx, info)
+		require.NoError(t, err)
+		encoded, err := io.ReadAll(reader)
+		require.NoError(t, err)
+
+		var got map[string]any
+		require.NoError(t, common.Unmarshal(encoded, &got))
+		assert.Equal(t, "gpt-image-2.6-ext", got["model"])
+		assert.Equal(t, "sunburst", got["version"])
+		assert.Equal(t, "2k", got["resolution"])
+		assert.Equal(t, "16:9", got["size"])
+		assert.Equal(t, "high", got["quality"])
+		assert.Equal(t, "low", got["complexity"])
+		assert.Equal(t, "jpeg", got["output_format"])
+		assert.Equal(t, float64(1), got["n"])
+		assert.Equal(t, []any{"https://cdn.example/a.png", "https://cdn.example/b.png"}, got["image_urls"])
+		for _, stripped := range []string{"aspect_ratio", "size_mode", "group", "operation", "background", "seed", "nsfw_check", "images", "image_url", "metadata"} {
+			assert.NotContains(t, got, stripped, stripped)
+		}
+	})
+
+	t.Run("frozen billing input matches canonical version and resolution including override", func(t *testing.T) {
+		expr := `param("version") == "sunburst" ? (param("resolution") == "4K" ? tier("sb_4k", fixed(0.18)) : tier("sb_1k", fixed(0.06))) : (param("resolution") == "4K" ? tier("fl_4k", fixed(0.12)) : tier("fl_1k", fixed(0.03)))`
+
+		ctx := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","resolution":"4K"}`)
+		info := newImageRelayInfo("gpt-image-2.6", "")
+		info.UpstreamModelName = "gpt-image-2.6-ext"
+		info.ParamOverride = map[string]any{"operations": []any{map[string]any{"path": "version", "mode": "set", "value": "sunburst"}}}
+
+		adaptor := &TaskAdaptor{}
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+		require.NotNil(t, info.BillingRequestInput)
+		require.NotNil(t, info.BillingRequestInput.ImageCount)
+		assert.Equal(t, 1, *info.BillingRequestInput.ImageCount)
+
+		cost, trace, err := billingexpr.RunExprWithRequest(expr, billingexpr.TokenParams{}, *info.BillingRequestInput)
+		require.NoError(t, err)
+		assert.Equal(t, "sb_4k", trace.MatchedTier)
+		assert.InDelta(t, 0.18*1_000_000, cost, 1e-6)
+
+		reader, err := adaptor.BuildRequestBody(ctx, info)
+		require.NoError(t, err)
+		encoded, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		var upstream map[string]any
+		require.NoError(t, common.Unmarshal(encoded, &upstream))
+		assert.Equal(t, "sunburst", upstream["version"])
+		assert.Equal(t, "4k", upstream["resolution"])
+	})
 }

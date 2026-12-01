@@ -54,7 +54,8 @@ func pricingTestContract(modelID, brand string, ops ...string) *modelcontracts.C
 
 func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	seedanceContract := pricingTestContract("seedance-2-5", "ByteDance", "text_to_video")
-	gptImageContract := pricingTestContract("gpt-image-2.5", "OpenAI", "text_to_image")
+	gptImageContract := pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")
+	gptImage25Contract := pricingTestContract("gpt-image-2.5", "OpenAI", "text_to_image")
 	jevContract := pricingTestContract("jev", "TypeSafe AI", "chat")
 
 	rows := []model.Pricing{
@@ -67,11 +68,18 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 			Contract:    seedanceContract,
 		},
 		{
+			ModelName:   "gpt-image-2.6",
+			BrandName:   "OpenAI",
+			Description: "GPT Image 2.6 image service billed per request.",
+			EnableGroup: []string{"all"},
+			Contract:    gptImageContract,
+		},
+		{
 			ModelName:   "gpt-image-2.5",
 			BrandName:   "OpenAI",
 			Description: "GPT Image 2.5 image service billed per request.",
 			EnableGroup: []string{"all"},
-			Contract:    gptImageContract,
+			Contract:    gptImage25Contract,
 		},
 		{
 			ModelName:   "jev-1.13.0",
@@ -186,8 +194,14 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, missing.Code)
 	assert.Equal(t, "noindex, follow", missing.Header().Get("X-Robots-Tag"))
 
+	// Canonical gpt-image-2.6 pricing page indexes cleanly and cross-links prompt & guide hubs.
+	gpt26Resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.6", "omnimux.ai")
+	require.Equal(t, http.StatusOK, gpt26Resp.Code)
+	assert.Empty(t, gpt26Resp.Header().Get("X-Robots-Tag"))
+	assert.Contains(t, gpt26Resp.Body.String(), `https://omnimux.ai/inspiration/models/gpt-image-2.5`)
+
 	// api. subdomain never indexes public model pages.
-	apiResp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "api.omnimux.ai")
+	apiResp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.6", "api.omnimux.ai")
 	assert.Equal(t, http.StatusOK, apiResp.Code)
 	assert.Equal(t, "noindex, follow", apiResp.Header().Get("X-Robots-Tag"))
 	assert.Equal(t, middleware.PrivateHTMLCacheControl, apiResp.Header().Get("Cache-Control"))
@@ -202,7 +216,8 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	merged := string(renderDynamicSitemapWithModels(staticXML, "https://omnimux.ai", nil, indexablePricingModels()))
 	assert.Contains(t, merged, `xmlns:xhtml="http://www.w3.org/1999/xhtml"`)
 	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/seedance-2-5</loc><lastmod>2026-11-28</lastmod></url>`)
-	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/gpt-image-2.5</loc><lastmod>2026-11-28</lastmod></url>`)
+	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/gpt-image-2.6</loc><lastmod>2026-11-28</lastmod></url>`)
+	assert.NotContains(t, merged, "gpt-image-2.5")
 	assert.NotContains(t, merged, "jev-1.13.0")
 	assert.NotContains(t, merged, "jev-latest")
 	assert.NotContains(t, merged, "jev-preview")

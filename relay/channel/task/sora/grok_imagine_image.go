@@ -1,14 +1,19 @@
 package sora
 
 import (
+	"encoding/base64"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -34,7 +39,7 @@ func isGrokImagineImageName(name string) bool {
 	if strings.Contains(n, "grok-imagine-image") {
 		return true
 	}
-	if IsEvoLinkGPTImageModel(n) {
+	if IsEvoLinkGPTImageModel(n) || isGPTImage26ImageName(n) {
 		return true
 	}
 	switch n {
@@ -159,6 +164,8 @@ func rejectNonJSONImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", seedreamImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana21ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana21ImageModelName), "invalid_request", http.StatusBadRequest)
+	case isGPTImage26ImageName(modelName):
+		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", gptImage26ImageModelName), "invalid_request", http.StatusBadRequest)
 	}
 	return nil
 }
@@ -372,6 +379,527 @@ func IsEvoLinkGPTImageModel(modelName string) bool {
 	}
 }
 
+// gpt-image-2.6 standard per-image contract limits:
+// 1K/2K/4K resolution tiers, 10 aspect ratios + auto (no pixel sizes),
+// up to 16 reference images (20971520 bytes / 20 MiB each), n=1,
+// static output formats png/jpeg/webp, version flare/sunburst.
+const (
+	gptImage26ImageModelName    = "gpt-image-2.6"
+	gptImage26ExtUpstreamModel  = "gpt-image-2.6-ext"
+	gptImage26MaxReferences     = 16
+	gptImage26MaxReferenceBytes = 20 * 1024 * 1024 // 20971520 bytes (20 MiB)
+	gptImage26MaxPromptChars    = 32000
+	ctxKeyGPTImage26Params      = "gpt_image_26_params"
+)
+
+type gptImage26Params struct {
+	Prompt       string
+	Version      string
+	Resolution   string
+	Size         string
+	Quality      string
+	Complexity   string
+	OutputFormat string
+	ImageURLs    []string
+}
+
+var (
+	gptImage26SupportedVersions = map[string]struct{}{
+		"flare": {}, "sunburst": {},
+	}
+	gptImage26SupportedResolutions = map[string]struct{}{
+		"1k": {}, "2k": {}, "4k": {},
+	}
+	gptImage26SupportedSizes = map[string]struct{}{
+		"auto": {}, "1:1": {}, "3:2": {}, "2:3": {}, "4:3": {}, "3:4": {},
+		"5:4": {}, "4:5": {}, "16:9": {}, "9:16": {}, "21:9": {},
+	}
+	gptImage26SupportedQualities = map[string]struct{}{
+		"auto": {}, "low": {}, "medium": {}, "high": {}, "xhigh": {}, "max": {},
+	}
+	gptImage26SupportedComplexities = map[string]struct{}{
+		"low": {}, "medium": {}, "high": {},
+	}
+	gptImage26SupportedOutputFormats = map[string]string{
+		"png":  "png",
+		"jpeg": "jpeg",
+		"jpg":  "jpeg",
+		"webp": "webp",
+	}
+	gptImage26ReferenceAliases = []string{
+		"image_urls", "images", "image", "image_url", "input_reference", "input_image", "input_images",
+	}
+)
+
+func isGPTImage26ImageName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case gptImage26ImageModelName, gptImage26ExtUpstreamModel:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsGPTImage26Model reports whether the request targets gpt-image-2.6.
+func IsGPTImage26Model(info *relaycommon.RelayInfo) bool {
+	if info == nil {
+		return false
+	}
+	return isGPTImage26ImageName(info.OriginModelName) || isGPTImage26ImageName(info.GetUpstreamModelName())
+}
+
+func collectGPTImage26References(raw map[string]any) ([]string, error) {
+	var refs []string
+	var appendValue func(value any) error
+	appendValue = func(value any) error {
+		switch typed := value.(type) {
+		case string:
+			trimmed := strings.TrimSpace(typed)
+			if trimmed == "" {
+				return fmt.Errorf("image references must contain valid HTTP(S) or PNG/JPEG/WebP Base64 Data URLs")
+			}
+			refs = append(refs, trimmed)
+			return nil
+		case []any:
+			for _, item := range typed {
+				if err := appendValue(item); err != nil {
+					return err
+				}
+			}
+			return nil
+		case []string:
+			for _, item := range typed {
+				if err := appendValue(item); err != nil {
+					return err
+				}
+			}
+			return nil
+		case map[string]any:
+			for _, key := range []string{"url", "image_url"} {
+				if rawURL, ok := typed[key].(string); ok && strings.TrimSpace(rawURL) != "" {
+					refs = append(refs, strings.TrimSpace(rawURL))
+					return nil
+				}
+			}
+			return fmt.Errorf("image references must contain valid HTTP(S) or PNG/JPEG/WebP Base64 Data URLs")
+		default:
+			return fmt.Errorf("image references must contain valid HTTP(S) or PNG/JPEG/WebP Base64 Data URLs")
+		}
+	}
+	for _, m := range mvpPassthroughMaps(raw) {
+		for _, key := range gptImage26ReferenceAliases {
+			if value, exists := m[key]; exists && value != nil {
+				if err := appendValue(value); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	allowedDataMIME := map[string]struct{}{
+		"image/jpeg": {},
+		"image/jpg":  {},
+		"image/png":  {},
+		"image/webp": {},
+	}
+	for _, ref := range refs {
+		lower := strings.ToLower(ref)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			target, parseErr := url.Parse(ref)
+			if parseErr != nil || target.Hostname() == "" || target.User != nil {
+				return nil, fmt.Errorf("image references must contain valid HTTP(S) or PNG/JPEG/WebP Base64 Data URLs")
+			}
+			continue
+		}
+		if strings.HasPrefix(lower, "data:") {
+			header, payload, ok := strings.Cut(ref, ",")
+			if !ok || strings.TrimSpace(payload) == "" {
+				return nil, fmt.Errorf("image references must contain valid PNG, JPEG, or WebP Base64 Data URLs")
+			}
+			lowerHeader := strings.ToLower(strings.TrimSpace(header))
+			mime, isBase64 := strings.CutSuffix(lowerHeader, ";base64")
+			mime = strings.TrimSpace(strings.TrimPrefix(mime, "data:"))
+			if !isBase64 {
+				return nil, fmt.Errorf("image references must contain valid PNG, JPEG, or WebP Base64 Data URLs")
+			}
+			if _, ok := allowedDataMIME[mime]; !ok {
+				return nil, fmt.Errorf("gpt-image-2.6 reference images support only PNG, JPEG, and WebP")
+			}
+			if base64.StdEncoding.DecodedLen(len(payload)) > gptImage26MaxReferenceBytes+2 {
+				return nil, fmt.Errorf("gpt-image-2.6 reference image exceeds 20 MiB limit")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(payload)
+			if err != nil || len(decoded) == 0 {
+				return nil, fmt.Errorf("image references must contain valid PNG, JPEG, or WebP Base64 Data URLs")
+			}
+			if len(decoded) > gptImage26MaxReferenceBytes {
+				return nil, fmt.Errorf("gpt-image-2.6 reference image exceeds 20 MiB limit")
+			}
+			continue
+		}
+		return nil, fmt.Errorf("image references must contain valid HTTP(S) or PNG/JPEG/WebP Base64 Data URLs")
+	}
+	return refs, nil
+}
+
+func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) (gptImage26Params, error) {
+	if raw == nil {
+		return gptImage26Params{}, fmt.Errorf("request body must be a JSON object")
+	}
+	if info != nil && info.ChannelMeta != nil && len(info.ParamOverride) > 0 {
+		encoded, err := common.Marshal(raw)
+		if err != nil {
+			return gptImage26Params{}, err
+		}
+		overriddenBytes, err := relaycommon.ApplyParamOverrideWithRelayInfo(encoded, info)
+		if err != nil {
+			return gptImage26Params{}, err
+		}
+		var overridden map[string]any
+		if err := common.Unmarshal(overriddenBytes, &overridden); err != nil || overridden == nil {
+			if err == nil {
+				err = fmt.Errorf("request body must be a JSON object")
+			}
+			return gptImage26Params{}, err
+		}
+		raw = overridden
+	}
+	prompt, ok := raw["prompt"].(string)
+	if !ok {
+		prompt = req.Prompt
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return gptImage26Params{}, fmt.Errorf("prompt is required")
+	}
+	if !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > gptImage26MaxPromptChars {
+		return gptImage26Params{}, fmt.Errorf("prompt must contain at most 32000 Unicode characters")
+	}
+
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["n"]; exists && value != nil {
+			n, isNumber := value.(float64)
+			if !isNumber || n != 1 {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 requires n=1")
+			}
+		}
+		for _, dimKey := range []string{"width", "height"} {
+			if value, exists := m[dimKey]; exists && value != nil {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support width/height; use size or aspect_ratio with a supported ratio")
+			}
+		}
+		for _, markupKey := range []string{"markup", "markup_url"} {
+			if value, exists := m[markupKey]; exists && value != nil {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support markup editing on this route")
+			}
+		}
+		for _, maskKey := range []string{"mask", "mask_url"} {
+			if value, exists := m[maskKey]; exists && value != nil {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support mask editing on this route")
+			}
+		}
+		if value, exists := m["svg"]; exists && value != nil {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support SVG output on this route")
+		}
+		for _, gifKey := range []string{"frame_count", "frame_duration_ms"} {
+			if value, exists := m[gifKey]; exists && value != nil {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support GIF animation parameters on this route")
+			}
+		}
+		if enabled, ok := m["official_fallback"].(bool); ok && enabled {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support official_fallback on this fixed per-image route")
+		}
+		if enabled, ok := m["layer_decomposition"].(bool); ok && enabled {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support layer_decomposition")
+		}
+		if value, exists := m["model_params"]; exists && value != nil {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support model_params on this route")
+		}
+		if value, exists := m["background"]; exists && value != nil {
+			bg, isStr := value.(string)
+			if !isStr {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 background must be opaque or auto")
+			}
+			bg = strings.ToLower(strings.TrimSpace(bg))
+			if bg == "transparent" {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 does not support transparent backgrounds on this route")
+			}
+			if bg != "" && bg != "opaque" && bg != "auto" {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 background must be opaque or auto")
+			}
+		}
+	}
+
+	version := "flare"
+	if value, exists := raw["version"]; exists && value != nil {
+		rawVer, ok := value.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 version must be flare or sunburst")
+		}
+		ver := strings.ToLower(strings.TrimSpace(rawVer))
+		if ver != "" {
+			if _, ok := gptImage26SupportedVersions[ver]; !ok {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 version must be flare or sunburst")
+			}
+			version = ver
+		}
+	}
+
+	resolution := "1k"
+	rawResValue, hasRawRes := raw["resolution"]
+	if hasRawRes && rawResValue != nil {
+		rawRes, ok := rawResValue.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k")
+		}
+		res := strings.ToLower(strings.TrimSpace(rawRes))
+		if res != "" {
+			if _, ok := gptImage26SupportedResolutions[res]; !ok {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k")
+			}
+			resolution = res
+		}
+	} else if trimmed := strings.TrimSpace(req.Resolution); trimmed != "" {
+		res := strings.ToLower(trimmed)
+		if _, ok := gptImage26SupportedResolutions[res]; !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k")
+		}
+		resolution = res
+	}
+
+	var sizeParts [2]string
+	for idx, key := range []string{"size", "aspect_ratio"} {
+		value, exists := raw[key]
+		if !exists || value == nil {
+			continue
+		}
+		rawSize, ok := value.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 size/aspect_ratio must be auto or one of the 10 supported aspect ratios")
+		}
+		norm := strings.ToLower(strings.TrimSpace(rawSize))
+		if norm == "" {
+			continue
+		}
+		if _, ok := gptImage26SupportedSizes[norm]; !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 size/aspect_ratio must be auto or one of the 10 supported aspect ratios")
+		}
+		sizeParts[idx] = norm
+	}
+	if sizeParts[0] == "" && strings.TrimSpace(req.Size) != "" {
+		norm := strings.ToLower(strings.TrimSpace(req.Size))
+		if _, ok := gptImage26SupportedSizes[norm]; !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 size/aspect_ratio must be auto or one of the 10 supported aspect ratios")
+		}
+		sizeParts[0] = norm
+	}
+	if sizeParts[0] != "" && sizeParts[1] != "" && sizeParts[0] != sizeParts[1] {
+		return gptImage26Params{}, fmt.Errorf("size and aspect_ratio must match when both are provided")
+	}
+	size := sizeParts[0]
+	if size == "" {
+		size = sizeParts[1]
+	}
+	if size == "" {
+		size = "auto"
+	}
+
+	quality := ""
+	if value, exists := raw["quality"]; exists && value != nil {
+		rawQ, ok := value.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 quality must be one of auto, low, medium, high, xhigh, max")
+		}
+		q := strings.ToLower(strings.TrimSpace(rawQ))
+		if q != "" {
+			if _, ok := gptImage26SupportedQualities[q]; !ok {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 quality must be one of auto, low, medium, high, xhigh, max")
+			}
+			quality = q
+		}
+	}
+
+	complexity := ""
+	if value, exists := raw["complexity"]; exists && value != nil {
+		rawComp, ok := value.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 complexity must be one of low, medium, high")
+		}
+		comp := strings.ToLower(strings.TrimSpace(rawComp))
+		if comp != "" {
+			if _, ok := gptImage26SupportedComplexities[comp]; !ok {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 complexity must be one of low, medium, high")
+			}
+			complexity = comp
+		}
+	}
+
+	outputFormat := ""
+	if value, exists := raw["output_format"]; exists && value != nil {
+		rawFmt, ok := value.(string)
+		if !ok {
+			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 output_format must be one of png, jpeg, webp")
+		}
+		f := strings.ToLower(strings.TrimSpace(rawFmt))
+		if f != "" {
+			canonicalFmt, ok := gptImage26SupportedOutputFormats[f]
+			if !ok {
+				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 output_format must be one of png, jpeg, webp")
+			}
+			outputFormat = canonicalFmt
+		}
+	}
+
+	refs, err := collectGPTImage26References(raw)
+	if err != nil {
+		return gptImage26Params{}, err
+	}
+	if len(refs) == 0 && len(raw) == 0 {
+		refs = referenceImageURLs(req)
+	}
+	if len(refs) > gptImage26MaxReferences {
+		return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 supports at most 16 reference images")
+	}
+
+	return gptImage26Params{
+		Prompt:       prompt,
+		Version:      version,
+		Resolution:   resolution,
+		Size:         size,
+		Quality:      quality,
+		Complexity:   complexity,
+		OutputFormat: outputFormat,
+		ImageURLs:    refs,
+	}, nil
+}
+
+func resolveGPTImage26Params(c *gin.Context, info *relaycommon.RelayInfo) (gptImage26Params, error) {
+	if c != nil {
+		if cached, exists := c.Get(ctxKeyGPTImage26Params); exists {
+			if p, ok := cached.(gptImage26Params); ok {
+				return p, nil
+			}
+		}
+	}
+	if c == nil || c.Request == nil {
+		return gptImage26Params{}, fmt.Errorf("request body must be a JSON object")
+	}
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return gptImage26Params{}, err
+	}
+	req, _ := relaycommon.GetTaskRequest(c)
+	return parseGPTImage26Params(raw, info, req)
+}
+
+func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	params, err := parseGPTImage26Params(raw, info, req)
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	if isImageEditRequestPath(c) && len(params.ImageURLs) == 0 {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("images or image_urls is required for image edit"), "invalid_request", http.StatusBadRequest)
+	}
+	if info != nil && info.TaskRelayInfo != nil {
+		if isImageEditRequestPath(c) {
+			info.Action = constant.TaskActionImageEdit
+		} else {
+			info.Action = constant.TaskActionGenerate
+		}
+	}
+
+	billingModel := ""
+	var requestHeaders map[string]string
+	if info != nil {
+		billingModel = info.OriginModelName
+		requestHeaders = maps.Clone(info.RequestHeaders)
+	}
+	billingBody, err := common.Marshal(map[string]any{
+		"model":         billingModel,
+		"version":       params.Version,
+		"resolution":    strings.ToUpper(params.Resolution),
+		"size":          params.Size,
+		"quality":       params.Quality,
+		"complexity":    params.Complexity,
+		"output_format": params.OutputFormat,
+		"n":             1,
+	})
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	imageCount := 1
+	if info != nil {
+		info.BillingRequestInput = &billingexpr.RequestInput{
+			Body:       billingBody,
+			Headers:    requestHeaders,
+			ImageCount: &imageCount,
+		}
+	}
+
+	c.Set(ctxKeyGPTImage26Params, params)
+	c.Set("task_request", req)
+	return nil
+}
+
+func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
+	var params gptImage26Params
+	if c != nil {
+		if cached, exists := c.Get(ctxKeyGPTImage26Params); exists {
+			if p, ok := cached.(gptImage26Params); ok {
+				params = p
+			}
+		}
+	}
+	if params.Prompt == "" {
+		var req relaycommon.TaskSubmitReq
+		if c != nil {
+			req, _ = relaycommon.GetTaskRequest(c)
+		}
+		parsed, err := parseGPTImage26Params(raw, info, req)
+		if err != nil {
+			return nil, err
+		}
+		params = parsed
+	}
+	if strings.TrimSpace(modelName) == "" {
+		if info != nil {
+			modelName = strings.TrimSpace(info.GetUpstreamModelName())
+		}
+		if modelName == "" {
+			modelName = gptImage26ImageModelName
+		}
+	}
+	payload := map[string]any{
+		"model":      modelName,
+		"version":    params.Version,
+		"prompt":     params.Prompt,
+		"resolution": params.Resolution,
+		"size":       params.Size,
+		"n":          1,
+	}
+	if params.Quality != "" {
+		payload["quality"] = params.Quality
+	}
+	if params.Complexity != "" {
+		payload["complexity"] = params.Complexity
+	}
+	if params.OutputFormat != "" {
+		payload["output_format"] = params.OutputFormat
+	}
+	if len(params.ImageURLs) > 0 {
+		payload["image_urls"] = params.ImageURLs
+	}
+	return common.Marshal(payload)
+}
+
 // IsImageEditRequest reports whether this task was submitted as an image edit
 // rather than a plain text-to-image generation. Action is promoted through the
 // embedded TaskRelayInfo pointer, so the nil check has to come first.
@@ -554,6 +1082,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if IsNanoBanana21ImageModel(info) {
 		return validateNanoBanana21ImageRequest(c, info, req)
+	}
+	if IsGPTImage26Model(info) {
+		return validateGPTImage26ImageRequest(c, info, req)
 	}
 	refs := referenceImageURLs(req)
 	if IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) {

@@ -563,9 +563,9 @@ func inspirationZonePricingTarget(zone inspirationCatalogZone) inspirationPricin
 	case "wan-3.0":
 		return inspirationPricingTarget{ContractID: "wan-3.0", PricingID: "wan-3.0", Label: "Wan 3.0"}
 	case "gpt-image-2":
-		return inspirationPricingTarget{ContractID: "", PricingID: "gpt-image-2.5", Label: "GPT Image 2.5"}
-	case "gpt-image-2.5":
-		return inspirationPricingTarget{ContractID: "gpt-image-2.5", PricingID: "gpt-image-2.5", Label: "GPT Image 2.5"}
+		return inspirationPricingTarget{ContractID: "", PricingID: "gpt-image-2.6", Label: "GPT Image 2.6"}
+	case "gpt-image-2.5", "gpt-image-2.6":
+		return inspirationPricingTarget{ContractID: "gpt-image-2.6", PricingID: "gpt-image-2.6", Label: "GPT Image 2.6"}
 	case "nano-banana-pro":
 		return inspirationPricingTarget{ContractID: "nano-banana-pro", PricingID: "nano-banana-pro", Label: "Nano Banana Pro"}
 	default:
@@ -590,7 +590,7 @@ func inspirationZoneBlogGuides(zone inspirationCatalogZone) []inspirationGuideLi
 			{URL: "/blog/tiktok-shop-product-video-9-shot-framework", Label: "TikTok Shop 9-Shot Product Video Framework"},
 			{URL: "/blog/ai-video-upscaler-and-pre-publish-enhancement", Label: "AI Video Enhancement & Pre-Publish Pipeline"},
 		}
-	case "gpt-image-2", "gpt-image-2.5", "nano-banana-pro":
+	case "gpt-image-2", "gpt-image-2.5", "gpt-image-2.6", "nano-banana-pro":
 		return []inspirationGuideLink{
 			{URL: "/blog/ecommerce-product-image-set-pdp-and-carousels", Label: "Ecommerce Product Image Sets & Carousels"},
 			{URL: "/blog/seedream-5-5-vs-nano-banana-2-1-vs-gpt-image-2-5", Label: "Seedream 5.5 vs Nano Banana 2.1 vs GPT Image 2.5"},

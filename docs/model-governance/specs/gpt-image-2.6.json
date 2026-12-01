@@ -1,0 +1,242 @@
+{
+  "model_id": "gpt-image-2.6",
+  "family": "image",
+  "vendor": "OpenAI",
+  "vendor_model_id": "gpt-image-2.6-flare / gpt-image-2.6-sunburst",
+  "capability": "图像生成与多图参考编辑（GPT Image 2.6）",
+  "operations": [
+    "text_to_image",
+    "image_to_image"
+  ],
+  "parameters": [
+    {
+      "name": "version",
+      "type": "enum",
+      "enum": [
+        "flare",
+        "sunburst"
+      ],
+      "default": "flare",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "对应 OpenAI 官方 gpt-image-2.6-flare 与 gpt-image-2.6-sunburst 两个型号"
+      }
+    },
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "default": "1K",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+      }
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "1:1",
+        "3:2",
+        "2:3",
+        "4:3",
+        "3:4",
+        "5:4",
+        "4:5",
+        "16:9",
+        "9:16",
+        "21:9"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+      }
+    },
+    {
+      "name": "quality",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "OpenAI 官方文档确认 Flare 与 Sunburst 支持 auto / low / medium / high / xhigh / max"
+      }
+    },
+    {
+      "name": "complexity",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "high",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+      }
+    },
+    {
+      "name": "output_format",
+      "type": "enum",
+      "enum": [
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "default": "png",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+      }
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "fixed": 1,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+      }
+    }
+  ],
+  "status": "documented",
+  "basis": "line_restricted",
+  "default_for": [
+    "text_to_image"
+  ],
+  "checked_at": "2026-11-29",
+  "sources": [
+    {
+      "claim": "OpenAI 官方 2.6 模型页确认公开 ID gpt-image-2.6-flare",
+      "url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "quote": "Model ID: `gpt-image-2.6-flare`",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "OpenAI 官方 2.6 模型页确认公开 ID gpt-image-2.6-sunburst",
+      "url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+      "quote": "Model ID: `gpt-image-2.6-sunburst`",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "GPT-Image-2.6 支持 complexity 参数（low / medium / high，默认 high）",
+      "url": "https://developers.openai.com/api/docs/guides/image-generation",
+      "quote": "The supported complexity levels for Sunburst and Flare are `low`, `medium`, and `high`. If you omit `complexity`, both models use `high`.",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "Sunburst 和 Flare 在 GPT-Image-2.6 支持 low / medium / high / xhigh / max / auto 质量档位",
+      "url": "https://developers.openai.com/api/docs/guides/image-generation",
+      "quote": "Sunburst and Flare in GPT-Image-2.6 and GPT-Image-2.5 support `xhigh` and `max` quality settings and default to `auto`.",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "静图输出格式默认为 png，可选 jpeg / webp",
+      "url": "https://developers.openai.com/api/docs/guides/image-generation",
+      "quote": "The default format is `png`, but you can also request `jpeg` or `webp`.",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "GPT image 系列模型单次最多 16 张参考图",
+      "url": "https://developers.openai.com/api/reference/resources/images",
+      "quote": "For GPT image models, you can provide up to 16 images.",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "提示词最大 32000 字符",
+      "url": "https://developers.openai.com/api/reference/resources/images",
+      "quote": "A text description of the desired image(s). The maximum length is 32000 characters for the GPT image models",
+      "retrieved_at": "2026-11-29"
+    },
+    {
+      "claim": "本服务标准按张线路单次最多 16 张参考图、单张上限 20971520 字节（20 MiB），仅接受 JSON",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "// up to 16 reference images (20971520 bytes / 20 MiB each), n=1,",
+      "retrieved_at": "2026-11-29"
+    }
+  ],
+  "reference_images": {
+    "min": 0,
+    "max": 16,
+    "formats": [
+      "jpeg",
+      "png",
+      "webp"
+    ],
+    "max_bytes_each": 20971520,
+    "source_claim": "OpenAI GPT image 系列最多 16 张参考图；本服务标准按张线路单张参考图上限 20 MiB（20971520 字节），跨分辨率统一接受 JPEG/PNG/WebP"
+  },
+  "output_sizes": [
+    "1K",
+    "2K",
+    "4K"
+  ],
+  "output_formats": [
+    "png",
+    "jpeg",
+    "webp"
+  ],
+  "prompt_max_chars": 32000,
+  "unknowns": [
+    "供应商官方未发布裸型号；本服务以 version=flare|sunburst 在单一公开 ID 下选择对应官方变体"
+  ],
+  "notes": "本 ID 是 OmniMux 的 GPT Image 2.6 单一公开型号（basis: line_restricted），采用固定按张计费异步图像线路。请求参数与限制以 service_notes 与结构化字段为准；按 token 结算及 GIF / SVG / 遮罩 / 标记编辑 / 透明背景等未审能力不在此公开线路开放。",
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "notes": {
+      "zh": "按生成图片张数计费，不同 version（flare / sunburst）与 resolution（1K / 2K / 4K）档位价格不同；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。",
+      "en": "Charged per generated image; rates vary by version (flare / sunburst) and resolution tier (1K / 2K / 4K). Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission."
+    }
+  },
+  "service_notes": "标准服务使用 JSON 提交，每次生成 1 张静态图片（n 省略或为 1，输出格式支持 png、jpeg、webp）。通过 version（flare / sunburst，默认 flare）选择变体，resolution（1K / 2K / 4K，默认 1K）与比例 size / aspect_ratio（auto 或 1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、21:9）决定输出像素；支持 quality（auto / low / medium / high / xhigh / max）与 complexity（low / medium / high）。最多支持 16 张 JPEG、PNG 或 WebP 参考图（每张不超过 20 MiB，HTTP/HTTPS URL 或 image Data URL）。提示词不超过 32000 个 Unicode 字符。透明背景、遮罩编辑、标记引导编辑、GIF、SVG、像素宽高及 n>1 均明确拒绝。"
+}

@@ -66,6 +66,12 @@ func TestGetPricingPublishesCanonicalBrandMetadataAndPreservesVendors(t *testing
 		Status: 1,
 	}).Error)
 	require.NoError(t, db.Create(&model.Model{
+		ModelName: "gpt-image-2.6",
+		VendorID:  42,
+		Icon:      "OpenAI",
+		Status:    1,
+	}).Error)
+	require.NoError(t, db.Create(&model.Model{
 		ModelName: "gpt-image-2.5",
 		VendorID:  42,
 		Icon:      "OpenAI",
@@ -80,7 +86,7 @@ func TestGetPricingPublishesCanonicalBrandMetadataAndPreservesVendors(t *testing
 		Name:   "pricing-brand-test-channel",
 		Group:  "default",
 	}).Error)
-	for _, modelName := range []string{"seedance-2-5", "gpt-image-2.5"} {
+	for _, modelName := range []string{"seedance-2-5", "gpt-image-2.6", "gpt-image-2.5"} {
 		require.NoError(t, db.Create(&model.Ability{
 			Group:     "default",
 			Model:     modelName,
@@ -161,11 +167,12 @@ func TestGetPricingPublishesCanonicalBrandMetadataAndPreservesVendors(t *testing
 	assert.Equal(t, "bytedance", byModel["seedance-2-5"].contract.BrandID)
 	assert.Equal(t, "ByteDance", byModel["seedance-2-5"].contract.BrandName)
 
-	require.Contains(t, byModel, "gpt-image-2.5")
-	assert.Equal(t, 42, byModel["gpt-image-2.5"].vendorID, "legacy row vendor_id must remain intact")
-	assert.Equal(t, "OpenAI", byModel["gpt-image-2.5"].icon, "legacy row icon must remain intact")
-	assert.Equal(t, "openai", byModel["gpt-image-2.5"].brandID)
-	assert.Equal(t, "OpenAI", byModel["gpt-image-2.5"].brandName)
+	require.Contains(t, byModel, "gpt-image-2.6")
+	assert.Equal(t, 42, byModel["gpt-image-2.6"].vendorID, "legacy row vendor_id must remain intact")
+	assert.Equal(t, "OpenAI", byModel["gpt-image-2.6"].icon, "legacy row icon must remain intact")
+	assert.Equal(t, "openai", byModel["gpt-image-2.6"].brandID)
+	assert.Equal(t, "OpenAI", byModel["gpt-image-2.6"].brandName)
+	assert.NotContains(t, byModel, "gpt-image-2.5", "delisted gpt-image-2.5 must be hidden from /api/pricing")
 
 	require.Contains(t, payload.Brands, "bytedance")
 	require.Contains(t, payload.Brands, "openai")
