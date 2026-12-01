@@ -85,17 +85,18 @@ bun run build:binaries     # dist/ binaries: darwin-arm64, darwin-x64, linux-x64
 1. `git fetch origin`; use a clean worktree; do not tag from a dirty primary checkout.
 2. Ensure `cli/package.json` version equals the target semver; otherwise open a version-bump PR first.
 3. Confirm `scripts/install.sh` has `OMNIMUX_RELEASE_REPO=omnimux-ai/omnimux-gateway`.
-4. No release secret is required: the binary job uses the built-in `GITHUB_TOKEN` with `contents: write`, and the npm job uses npm Trusted Publishing (GitHub Actions OIDC via `id-token: write`) with `NPM_TOKEN` as an optional fallback.
+4. No release secret is required: the binary job uses the built-in `GITHUB_TOKEN` with `contents: write`, and the npm job uses npm Trusted Publishing (GitHub Actions OIDC via `id-token: write`) with `NPM_TOKEN` as an optional fallback. Keep OIDC invariants intact when editing `cli-release.yml` or `cli/package.json`: `cli/package.json` MUST keep exact case-matched `repository.url` (`git+https://github.com/omnimux-ai/omnimux-gateway.git`, `directory: "cli"`), `npm` job MUST use Node 24+ (`npm >= 11.5.1`), MUST omit `registry-url` on `actions/setup-node` when `NPM_TOKEN` is unset (avoids empty `_authToken` breaking OIDC), and MUST NOT mask npm publish failures with `continue-on-error: true` or `exit 0`.
 5. Optional local check: `cd cli && bun test && bun run build:binaries`.
 6. Verify explicit release authorization covers the target version and publication channels. Reuse matching approval across turns; ask only for missing scope, changed risk, or an explicitly requested final review gate. Then:
    - `git tag cli-vX.Y.Z`
    - `git push origin cli-vX.Y.Z`
 7. Monitor Actions: `CLI Release` succeeds; gateway `Release` workflow is **not** triggered.
-8. Verify public assets and `omnimux --version` via install path.
+8. Verify **both** channels before declaring release complete:
+   - GitHub Releases: `gh release view cli-vX.Y.Z` lists all 7 assets (`darwin-arm64`, `darwin-x64`, `linux-x64`, `windows-x64.exe`, `SHA256SUMS`, `install.sh`, `install.ps1`).
+   - npm registry: `npm view @omnimux/cli version dist-tags dist.attestations --json` reports `X.Y.Z` on `latest` (note: npm provenance indexing is asynchronous and can take 1–3 minutes after `+ @omnimux/cli@X.Y.Z`; wait and re-check before retrying).
+   - Verify `omnimux --version` via an install path.
 9. If npm job fails: report dual-channel skew; do not force-publish without human order.
 10. Agents MUST NOT run `npm publish` or `gh release create` locally unless explicit authorization covers that manual hotfix. Existing approval for the same hotfix persists across turns; a routine CI release request does not authorize a manual fallback.
-
-Release checklist skill: `.agents/skills/cli-release/SKILL.md`.
 
 ### Hard prohibitions
 
