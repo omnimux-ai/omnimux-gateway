@@ -84,6 +84,9 @@ jobs:
       - name: Declared limits carry evidence
         run: node scripts/ops/check-spec-traceability.mjs
 
+      - name: Specs satisfy public boundary and repo-source hygiene
+        run: node scripts/ops/check-spec-hygiene.mjs
+
   backend:
     name: Backend vet, build, and test
     runs-on: ubuntu-latest
@@ -173,7 +176,7 @@ jobs:
         run: node --test scripts/ops/image-thumbnails/backfill.test.mjs
 
       - name: Test PR readiness and merge receipts
-        run: node --test scripts/ops/pr-wait.test.mjs scripts/ops/required-pr-checks.test.mjs
+        run: node --test scripts/ops/pr-wait.test.mjs scripts/ops/required-pr-checks.test.mjs scripts/ops/check-spec-hygiene.test.mjs scripts/ops/check-pr-body.test.mjs
 
   frontend-static:
     name: Frontend typecheck and translation coverage

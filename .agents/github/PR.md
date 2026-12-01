@@ -50,6 +50,7 @@ question, answer the user and do not open a PR.
 Quote the request the user made to the agent as faithfully as possible.
 Keep the original language and line breaks. Do not rewrite, summarize,
 translate, or turn it into a PR description.
+（提示：所有填写内容必须与 User request 使用同一语言，例如中文请求全程用中文作答。）
 
 - Verbatim:
 - Later constraints or corrections from the user (quote, or none):
@@ -147,7 +148,11 @@ Open them. Do not write "already checked" without sources.
 Follow the [documentation impact rules](../rules/development-workflow.md#文档影响).
 
 - Changed behavior, updated docs, and evidence, or reason docs are unaffected:
-- Cross-repository task or PR, status, and release verification criteria, if applicable:
+- Cross-repository task or PR, status, and release verification criteria, if applicable（若涉及公开 HTTP API 响应字段或模型目录/契约变化，以下四项缺一不可；不涉及跨仓则写明原因）:
+  - 受影响页面（如公开文档仓具体中英文路径与 changelog 文件）:
+  - 关联文档 PR 或任务:
+  - 当前状态:
+  - 发布验收条件（如目标环境实测入口与中英文文档、更新日志核对）:
 
 ## Verification
 
@@ -180,4 +185,5 @@ Follow the [repository review process](../rules/development-workflow.md#agent-�
 
 - Single focused change: yes/no (if no, why):
 - Secrets included: no
+- Public boundary self-check（正文无非公开探测路径、无供应方名、无内部渠道号、无本机用户绝对路径、无私有仓库信息）: yes/no
 - Out of scope (Coding Plan / reverse-engineered channel / third-party wrapper / Codex / pass-through-only forwarding): no
