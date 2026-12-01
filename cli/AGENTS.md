@@ -78,19 +78,27 @@ bun run build:binaries     # dist/ binaries: darwin-arm64, darwin-x64, linux-x64
 3. Prefer commit prefix `cli:` or `fork(cli):` for packaging/distribution changes.
 4. Do not bump `package.json` version in unrelated gateway PRs.
 
+### Release criteria and versioning
+
+- **Immediate patch (P0):** broken install or runtime, security or secret-redaction bug, corrupt `cli/skill/` payload, or incompatibility with live gateway behavior.
+- **Batched release (P1):** user-facing changes under `cli/src/`, `cli/skill/`, `cli/scripts/`, `cli/docs/`, or `cli/package.json` merged to `main`, **after** any dependent gateway API change is deployed and verified live.
+- **No standalone release:** docs-only (`cli/AGENTS.md`, `cli/README.md`), test-only, or CI-only changes ride along with the next functional or fix release.
+- **Semver (`0.x.y`):** breaking flag/behavior change or new major command domain bumps `minor` (`0.(x+1).0`); backward-compatible fix, small capability, or skill update bumps `patch` (`0.x.(y+1)`); Agent RPC wire envelope change increments `contract_version`; pre-release validation uses `X.Y.Z-beta.N` (npm `beta` tag).
+- **Check before cutting:** run `node scripts/ops/cli-release-guard.mjs status` to inspect unreleased user-facing commits and GitHub/npm channel parity; rehearse with `gh workflow run cli-release.yml --ref main -f version=X.Y.Z -f dry_run=true` when changing release packaging.
+
 ### Agent release flow (human-gated)
 
 **Trigger:** human explicitly requests a CLI release (e.g. "release CLI 0.3.0" / "执行 cli release").
 
-1. `git fetch origin`; use a clean worktree; do not tag from a dirty primary checkout.
-2. Ensure `cli/package.json` version equals the target semver; otherwise open a version-bump PR first.
-3. Confirm `scripts/install.sh` has `OMNIMUX_RELEASE_REPO=omnimux-ai/omnimux-gateway`.
-4. No release secret is required: the binary job uses the built-in `GITHUB_TOKEN` with `contents: write`, and the npm job uses npm Trusted Publishing (GitHub Actions OIDC via `id-token: write`) with `NPM_TOKEN` as an optional fallback. Keep OIDC invariants intact when editing `cli-release.yml` or `cli/package.json`: `cli/package.json` MUST keep exact case-matched `repository.url` (`git+https://github.com/omnimux-ai/omnimux-gateway.git`, `directory: "cli"`), `npm` job MUST use Node 24+ (`npm >= 11.5.1`), MUST omit `registry-url` on `actions/setup-node` when `NPM_TOKEN` is unset (avoids empty `_authToken` breaking OIDC), and MUST NOT mask npm publish failures with `continue-on-error: true` or `exit 0`.
-5. Optional local check: `cd cli && bun test && bun run build:binaries`.
+1. Run `node scripts/ops/cli-release-guard.mjs status` from a clean worktree on `origin/main`; confirm there is no unresolved channel skew and review unreleased commits.
+2. Ensure `cli/package.json` version and a non-empty `cli/CHANGELOG.md` `## X.Y.Z` section match the target semver; otherwise open a version-bump PR first.
+3. Confirm `scripts/install.sh` has `OMNIMUX_RELEASE_REPO=omnimux-ai/omnimux-gateway` and matches `web/public/install.sh` (and `.ps1`).
+4. No release secret is required: `stage-github-draft` and `publish-github` use `GITHUB_TOKEN` with `contents: write`, and `publish-npm` uses npm Trusted Publishing (GitHub Actions OIDC via `id-token: write`) with `NPM_TOKEN` as an optional fallback. Keep OIDC invariants intact when editing `cli-release.yml` or `cli/package.json`: `cli/package.json` MUST keep exact case-matched `repository.url` (`git+https://github.com/omnimux-ai/omnimux-gateway.git`, `directory: "cli"`), `publish-npm` MUST use Node 24+ (`npm >= 11.5.1` for publish; OIDC `dist-tag add` recovery requires `npm >= 11.21.0` and npmjs.com **Allow npm dist-tag**, or `NPM_TOKEN`), MUST omit `registry-url` on `actions/setup-node` when `NPM_TOKEN` is unset (avoids empty `_authToken` breaking OIDC), and MUST NOT mask npm publish failures with `continue-on-error: true` or `exit 0`.
+5. Local preflight and smoke rehearsal: `node scripts/ops/cli-release-guard.mjs preflight --version X.Y.Z --check-main-ancestry && (cd cli && bun test && bun run build:binaries)`, or dispatch `cli-release.yml` with `dry_run=true` (and `diagnose_npm_oidc=true` if OIDC config changed).
 6. Verify explicit release authorization covers the target version and publication channels. Reuse matching approval across turns; ask only for missing scope, changed risk, or an explicitly requested final review gate. Then:
    - `git tag cli-vX.Y.Z`
    - `git push origin cli-vX.Y.Z`
-7. Monitor Actions: `CLI Release` succeeds; gateway `Release` workflow is **not** triggered.
+7. Monitor Actions: `CLI Release` passes `preflight` -> `build-and-smoke` -> `stage-github-draft` -> `publish-npm` -> `publish-github` (so GitHub Release stays Draft until npm succeeds); gateway `Release` workflow is **not** triggered.
 8. Verify **both** channels before declaring release complete:
    - GitHub Releases: `gh release view cli-vX.Y.Z` lists all 7 assets (`darwin-arm64`, `darwin-x64`, `linux-x64`, `windows-x64.exe`, `SHA256SUMS`, `install.sh`, `install.ps1`).
    - npm registry: `npm view @omnimux/cli version dist-tags dist.attestations --json` reports `X.Y.Z` on `latest` (note: npm provenance indexing is asynchronous and can take 1–3 minutes after `+ @omnimux/cli@X.Y.Z`; wait and re-check before retrying).

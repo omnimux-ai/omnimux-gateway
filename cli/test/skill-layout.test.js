@@ -44,8 +44,13 @@ test("package skill tree is flat with full P0-P2 catalog", () => {
     const dir = path.join(skillRoot, s.path);
     assert.ok(fs.existsSync(path.join(dir, "SKILL.md")), `${s.id} SKILL.md`);
     const body = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
-    assert.equal(body.split("\n")[0], "---", `${s.id} frontmatter`);
+    const lines = body.split(/\r?\n/);
+    assert.equal(lines[0], "---", `${s.id} frontmatter start`);
+    const closingIdx = lines.indexOf("---", 1);
+    assert.ok(closingIdx > 1, `${s.id} frontmatter closing delimiter`);
     assert.match(body, new RegExp(`^name:\\s*${s.id}\\s*$`, "m"));
+    const markdownBody = lines.slice(closingIdx + 1).join("\n").trim();
+    assert.ok(markdownBody.length > 0, `${s.id} non-empty body after frontmatter`);
   }
 });
 
