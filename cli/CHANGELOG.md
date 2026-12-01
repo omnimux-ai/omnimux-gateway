@@ -1,5 +1,15 @@
 # Changelog — `@omnimux/cli`
 
+## 0.5.3
+
+### Fixed
+
+- `putBinary`, `omnimux social post`, and `omnimux hosted` local file uploads now forward gateway-signed presigned PUT headers (including `If-None-Match`, stripping `Host` and retaining a `Content-Type` fallback) and optional `upload_method`.
+
+### Changed
+
+- `omnimux influencer video create` (input validation, `omnimux schema`, `cli/README.md`, and `cli/skill/omnimux/docs/actions-influencer.md`) now defaults to and requires `--resolution 1080p` (retiring `480p`/`720p`), accepts aspect ratios `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, and `21:9`, and limits total character and reference images (`--character` + `--image`) to 1–10.
+
 ## 0.5.2
 
 ### Added
