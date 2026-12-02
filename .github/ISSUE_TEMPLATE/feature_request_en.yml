@@ -1,5 +1,5 @@
 name: Feature Request
-description: Describe the new feature you would like to add with clear and detailed language
+description: Propose a new feature or improvement for OmniMux Gateway or @omnimux/cli
 labels:
   - enhancement
 body:
@@ -16,21 +16,20 @@ body:
       label: Read This First
       description: GitHub markdown instructions are not included in the submitted issue. This section is written into the issue body. Do not delete or clear it.
       value: |
-        - Docs: https://docs.newapi.ai/
-        - Usage questions first: https://deepwiki.com/QuantumNous/new-api
-        - Do not report issues when pass-through is enabled; pass-through sends content as-is and does not go through new-api processing logic.
-        - State facts and evidence concisely. Do not paste unfiltered AI-generated text in the issue body or in later comments.
-        - Reports about Coding Plan services, reverse-engineered channels, third-party API wrappers, or compatibility issues caused by exposing a Codex endpoint through a reverse proxy as a general-purpose API are not accepted. Protocols or behavior specific to the Codex API should not be treated as standard OpenAI API behavior; confirm such issues with the channel or API provider first.
-        - This project does not provide official hosting and does not support third-party hosting sites, relays, or API services; contact their operator instead.
-        - Warning: issues with this template removed, section headings deleted, or content cleared may be closed directly. Repeated submissions of unfiltered AI-generated text, or repeated abusive submissions, may result in a block.
+        - Repository README: https://github.com/omnimux-ai/omnimux-gateway#readme
+        - CLI Documentation: https://github.com/omnimux-ai/omnimux-gateway/blob/main/cli/README.md
+        - Model Capability Contract Spec: https://github.com/omnimux-ai/omnimux-gateway/blob/main/docs/model-governance/CONTRACT.md
+        - State requirements, use cases, and constraints concisely. Do not paste unfiltered AI-generated walls of text.
+        - Feature requests for Coding Plan services, reverse-engineered channels, third-party API wrappers, or Codex-specific behavior treated as standard OpenAI API behavior are not accepted.
+        - Warning: issues with this template removed, section headings deleted, or content cleared may be closed directly.
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: Your current newapi version
-      description: "Provide an exact version, commit, or image tag, for example `v1.0.0`. Values such as `latest` or `unknown` that cannot locate the code are not valid version information."
+      label: Current reference version or commit SHA
+      description: "Provide an exact commit SHA, release tag, or CLI version (e.g., `0.5.3`). Values such as `latest` or `unknown` are not valid."
     validations:
       required: true
 
@@ -39,21 +38,13 @@ body:
     attributes:
       label: Submission Checks
       options:
-        - label: "**Non-duplicate issue:** I have searched existing [Issues](https://github.com/QuantumNous/new-api/issues?q=is%3Aissue) and confirmed there are no similar issues."
+        - label: "**Non-duplicate issue:** I have searched existing [Issues](https://github.com/omnimux-ai/omnimux-gateway/issues?q=is%3Aissue) and confirmed there are no similar requests."
           required: true
-        - label: "**Read this first:** I have fully read the section above, reviewed the docs at https://docs.newapi.ai/ and the project README, and asked AI first, confirming this is not a usage, configuration, or integration question, and that the current version cannot meet my needs."
+        - label: "**Read this first:** I have reviewed the repository README and relevant documentation and confirmed this capability does not already exist."
           required: true
-        - label: "**Supported version:** I have provided an exact version, commit, or image tag (not `latest` or `unknown`) and confirm this feature request is for an unmodified, supported version from this repository."
+        - label: "**Channel and protocol boundary:** I confirm this request does not involve Coding Plan services, reverse-engineered channels, third-party wrappers, or Codex-specific behavior."
           required: true
-        - label: "**Not a third-party service:** I confirm that this request is not exclusive to a third-party hosting site, relay, API service, or fork that has not been verified against the unmodified repository. Third-party instance issues must be reported to their operator."
-          required: true
-        - label: "**Not pass-through:** I confirm this is not a forwarding report after enabling pass-through; pass-through sends content as-is and does not go through new-api processing logic."
-          required: true
-        - label: "**Channel and protocol boundary:** I confirm this is not a feature request for a Coding Plan service, reverse-engineered channel, third-party API wrapper, Codex reverse-proxy endpoint, or treating Codex API-specific behavior as standard OpenAI API behavior. If first observed through such an interface, I have based the request on a standard API protocol supported by this repository."
-          required: true
-        - label: "**Template intact:** I have not removed any guidance or section headings from this template and will complete it as requested."
-          required: true
-        - label: "**Maintainer time:** I understand that maintainers have limited time. Do not paste unfiltered AI-generated text in the issue body or in later comments; extract the points needed for review first. Submissions that do not follow this template, or that omit the necessary points and cannot be reviewed, may be ignored or closed. Repeated submissions of this kind may result in a block."
+        - label: "**Template intact & redacted:** I have kept all template headings and removed secrets or unfiltered AI-generated text."
           required: true
 
   - type: textarea
@@ -66,6 +57,6 @@ body:
   - type: textarea
     id: use-case
     attributes:
-      label: Use Case
+      label: Use Case and Expected Contract
     validations:
       required: true

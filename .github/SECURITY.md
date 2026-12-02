@@ -1,96 +1,69 @@
 # Security Policy
 
 > [!IMPORTANT]
-> **Bulk Reporting Policy:** If you need to submit multiple vulnerability reports in bulk, **you must contact us first** ([support@quantumnous.com](mailto:support@quantumnous.com)) to coordinate the submission process. Uncoordinated bulk submissions have caused significant disruption to our team, and we will take the following actions:
->
-> 1. **All uncoordinated bulk reports will be closed without review.**
-> 2. **Repeated offenders may be blocked** from further submissions.
->
-> We welcome thorough security research, but please reach out before submitting multiple reports.
+> **Bulk Reporting Policy:** If you need to submit multiple vulnerability reports in bulk, please open a single consolidated [GitHub Private Security Advisory](https://github.com/omnimux-ai/omnimux-gateway/security/advisories/new) first to coordinate review. Uncoordinated bulk submissions may be closed without review.
 
 ## Supported Versions
 
 We provide security updates for the following versions:
 
+| Version | Supported |
+| --- | --- |
+| Latest (`main` / latest release) | :white_check_mark: |
+| Older | :x: |
 
-| Version | Supported          |
-| ------- | ------------------ |
-| Latest  | :white_check_mark: |
-| Older   | :x:                |
-
-
-We strongly recommend that users always use the latest version for the best security and features.
+We strongly recommend running the latest release or `main` build for security fixes.
 
 ## Reporting a Vulnerability
 
-We take security vulnerability reports very seriously. If you discover a security issue, please follow the steps below for responsible disclosure.
+**Do NOT** report security vulnerabilities in public GitHub Issues.
 
 ### How to Report
 
-**Do NOT** report security vulnerabilities in public GitHub Issues.
+Please use GitHub Security Advisories to "[Open a draft security advisory](https://github.com/omnimux-ai/omnimux-gateway/security/advisories/new)" in `omnimux-ai/omnimux-gateway`. This provides a private communication channel for coordinating triage and fixes.
 
-To report a security issue, please use the GitHub Security Advisories tab to "[Open a draft security advisory](https://github.com/QuantumNous/new-api/security/advisories/new)". This is the preferred method as it provides a built-in private communication channel.
-
-Alternatively, you can report via email:
-
-- **Email:** [support@quantumnous.com](mailto:support@quantumnous.com)
-- **Subject:** `[SECURITY] Security Vulnerability Report`
+If a vulnerability originates solely in upstream [QuantumNous/new-api](https://github.com/QuantumNous/new-api), please mention that in the advisory so coordination with upstream can be arranged where appropriate.
 
 ### What to Include
 
-To help us understand and resolve the issue more quickly, please include the following information in your report:
+To help us investigate and resolve the issue quickly, please include:
 
-1. **Vulnerability Type** - Brief description of the vulnerability (e.g., SQL injection, XSS, authentication bypass, etc.)
-2. **Affected Component** - Affected file paths, endpoints, or functional modules
-3. **Reproduction Steps** - Detailed steps to reproduce
-4. **Impact Assessment** - Potential security impact and severity assessment
-5. **Proof of Concept** - If possible, provide proof of concept code or screenshots (do not test in production environments)
-6. **Suggested Fix** - If you have a fix suggestion, please provide it
-7. **Your Contact Information** - So we can communicate with you
+1. **Vulnerability Type** - Brief description (e.g., XSS, CSRF, auth bypass, secret leak, billing/quota bypass)
+2. **Affected Component** - File paths, CLI commands, endpoints, or modules
+3. **Reproduction Steps** - Minimal, redacted steps to reproduce
+4. **Impact Assessment** - Severity and potential blast radius
+5. **Proof of Concept** - Redacted PoC or logs (never test against production or third-party instances)
+6. **Suggested Fix** - Optional patch or mitigation ideas
 
 ## Response Process
 
-1. **Acknowledgment:** We will acknowledge receipt of your report within **48 hours**.
-2. **Initial Assessment:** We will complete an initial assessment and communicate with you within **7 days**.
-3. **Fix Development:** Based on the severity of the vulnerability, we will prioritize developing a fix.
-4. **Security Advisory:** After the fix is released, we will publish a security advisory (if applicable).
-5. **Credit:** If you wish, we will credit your contribution in the security advisory.
+1. **Acknowledgment:** We aim to acknowledge receipt of your report within **48 hours**.
+2. **Initial Assessment:** We will review reproduction and scope and communicate next steps within **7 days**.
+3. **Fix Development:** Fixes are prioritized by severity and verified with regression tests.
+4. **Security Advisory:** After a fix ships, we may publish a GitHub Security Advisory with credit if requested.
 
 ## Security Best Practices
 
-When deploying and using New API, we recommend following these security best practices:
+When deploying and using OmniMux Gateway (and `@omnimux/cli`), follow these practices:
 
 ### Deployment Security
 
-- **Use HTTPS:** Always serve over HTTPS to ensure transport layer security
-- **Firewall Configuration:** Only open necessary ports and restrict access to management interfaces
-- **Regular Updates:** Update to the latest version promptly to receive security patches
-- **Environment Isolation:** Use separate database and Redis instances in production
+- **Use HTTPS:** Serve the web console and APIs over HTTPS and set `SESSION_COOKIE_SECURE=true` with exact `SESSION_COOKIE_TRUSTED_URL` origins
+- **Network & Proxy Isolation:** Set `TRUSTED_PROXIES` explicitly (`none` or your reverse proxy CIDRs) and avoid exposing databases or Redis to the public internet
+- **Regular Updates:** Stay on current releases and review migration notes before upgrading
 
-### API Key Security
+### API Key & CLI Security
 
-- **Key Protection:** Do not expose API keys in client-side code or public repositories
-- **Least Privilege:** Create different API keys for different purposes, following the principle of least privilege
-- **Regular Rotation:** Rotate API keys regularly
-- **Monitor Usage:** Monitor API key usage and detect anomalies promptly
+- **Least Privilege & Isolation:** Scope API keys by group/quota and avoid printing raw `sk-` keys into logs or agent transcripts (`omnimux tokens apply` / `tokens exec` avoid exposing keys to stdout)
+- **Local Secrets Permissions:** Keep `~/.config/omnimux/secrets.json` restricted (`0600`) and rotate compromised credentials promptly
 
-### Database Security
+### Required Security Configuration
 
-- **Strong Passwords:** Use strong passwords to protect database access
-- **Network Isolation:** Database should not be directly exposed to the public internet
-- **Regular Backups:** Regularly backup the database and verify backup integrity
-- **Access Control:** Limit database user permissions, following the principle of least privilege
-
-## Security-Related Configuration
-
-Please ensure the following security-related environment variables and settings are properly configured:
-
-- `SESSION_SECRET` - Use a strong random string
-- `SQL_DSN` - Ensure database connection uses secure configuration
-- `REDIS_CONN_STRING` - If using Redis, ensure secure connection
-
-For detailed configuration instructions, please refer to the project documentation.
+- `SESSION_SECRET` - Persistent random secret (shared across all nodes)
+- `SQL_DSN` - Encrypted/authenticated database DSN
+- `REDIS_CONN_STRING` - Authenticated Redis connection string
+- `SESSION_COOKIE_SECURE` and `SESSION_COOKIE_TRUSTED_URL` - Required for HTTPS cookie/origin enforcement
 
 ## Disclaimer
 
-This project is provided "as is" without any express or implied warranty. Users should assess the security risks of using this software in their environment.
+This project is provided "as is" without any express or implied warranty under AGPL-3.0. Users are responsible for securing their own deployments.

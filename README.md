@@ -1,261 +1,124 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+<img src="./web/public/logo.png" alt="OmniMux" width="96" />
 
-# New API
+# OmniMux Gateway
 
-**An AI gateway for models, applications, and agents**
+**Open-source Go AI gateway, zero-leak Agent RPC CLI (`@omnimux/cli`), and citation-backed model capability contracts.**
+
+*Forked from [QuantumNous/new-api](https://github.com/QuantumNous/new-api) (`v1.0.0-rc.44` base, 277+ commits of independent engineering additions).*
 
 <p align="center">
-  <a href="./README.zh_CN.md">简体中文</a> |
-  <a href="./README.zh_TW.md">繁體中文</a> |
   <strong>English</strong> |
-  <a href="./README.fr.md">Français</a> |
-  <a href="./README.ja.md">日本語</a>
+  <a href="./README.zh_CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Calcium-Ion/new-api/main/LICENSE">
-    <img src="https://img.shields.io/github/license/Calcium-Ion/new-api?color=brightgreen" alt="license">
-  </a><!--
-  --><a href="https://github.com/Calcium-Ion/new-api/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Calcium-Ion/new-api?color=brightgreen&include_prereleases" alt="release">
-  </a><!--
-  --><a href="https://hub.docker.com/r/CalciumIon/new-api">
-    <img src="https://img.shields.io/badge/docker-dockerHub-blue" alt="docker">
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/omnimux-ai/omnimux-gateway?color=brightgreen" alt="AGPL-3.0 License">
   </a>
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/badge.svg"/>
+  <a href="https://www.npmjs.com/package/@omnimux/cli">
+    <img src="https://img.shields.io/npm/v/@omnimux/cli?label=%40omnimux%2Fcli&color=blue" alt="@omnimux/cli on npm">
   </a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/20180" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/20180" alt="QuantumNous%2Fnew-api | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>
+  <a href="https://github.com/omnimux-ai/omnimux-gateway/actions/workflows/ci.yml">
+    <img src="https://github.com/omnimux-ai/omnimux-gateway/actions/workflows/ci.yml/badge.svg" alt="CI Status">
   </a>
-  <br>
-  <a href="https://hellogithub.com/repository/QuantumNous/new-api" target="_blank">
-    <img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=539ac4217e69431684ad4a0bab768811&claim_uid=tbFPfKIDHpc4TzR" alt="Featured｜HelloGitHub" style="width: 250px; height: 54px;" width="250" height="54" />
-  </a><!--
-  -->
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/new_badge.svg" width="250" height="55" />
+  <a href="https://github.com/omnimux-ai/omnimux-gateway/releases">
+    <img src="https://img.shields.io/github/v/release/omnimux-ai/omnimux-gateway?include_prereleases&color=brightgreen" alt="Releases">
   </a>
 </p>
 
 <p align="center">
-  <a href="#screenshots">Screenshots</a> •
-  <a href="#capabilities">Capabilities</a> •
-  <a href="#quick-start">Quick start</a> •
-  <a href="#deployment">Deployment</a> •
-  <a href="#development">Development</a> •
-  <a href="#documentation">Documentation</a>
+  <a href="#whats-different-from-new-api">What's Different</a> |
+  <a href="#quick-start-and-verify">Quick Start & Verify</a> |
+  <a href="#capabilities-and-protocols">Capabilities</a> |
+  <a href="#configuration-and-storage">Configuration</a> |
+  <a href="#repository-map">Repository Map</a> |
+  <a href="#open-source-scope-and-license">License & Attribution</a>
 </p>
 
 </div>
 
 ---
 
-## 📝 Project Description
+**OmniMux Gateway** is the open-source backend and CLI core of OmniMux, built in Go (Gin + GORM) with an embedded React 19 web console. It connects upstream LLM, image, video, audio, and async task providers behind unified APIs while keeping user access, token isolation, capability contracts, and billing accounting auditable in code.
 
-New API is a self-hosted AI gateway for applications, agents, and teams. Connect upstream model services, expose a consistent API to your clients, and manage routing, access, usage, and costs in one place.
+<a id="whats-different-from-new-api"></a>
 
-Use it to share authorized model access across a team, switch providers without configuring every client again, or operate a private multi-model service with a web console. Upstreams include OpenAI, Anthropic, Google Gemini, Azure OpenAI, AWS Bedrock, Vertex AI, DeepSeek, Qwen, and other compatible services.
+## Upstream Relationship and What's Different From `new-api`
 
-> [!IMPORTANT]
-> - This project is intended solely for lawful and authorized AI API gateway, organization-level authentication, multi-model management, usage analytics, cost accounting, and private deployment scenarios.
-> - Users must lawfully obtain upstream API keys, accounts, model services, and interface permissions, and must comply with upstream terms of service and applicable laws and regulations.
-> - Users should ensure their use complies with upstream terms of service and applicable laws and regulations.
-> - When providing generative AI services to the public, users should comply with applicable regulatory requirements and fulfill all filing, licensing, content safety, real-name verification, log retention, tax, and upstream authorization obligations required by their jurisdiction.
+This repository is a transparent downstream fork of [QuantumNous/new-api](https://github.com/QuantumNous/new-api), branched from `v1.0.0-rc.44` with **277+ commits** of independent engineering additions while preserving upstream protocol compatibility and AGPLv3 attribution.
 
-<!-- -->
+| Component | Upstream `new-api` (`v1.0.0-rc.44`) | OmniMux Fork Additions | Source & Verification |
+| --- | --- | --- | --- |
+| **Zero-Leak Agent RPC CLI** | Web console and HTTP API only | User-level [`@omnimux/cli`](https://www.npmjs.com/package/@omnimux/cli) (`0.5.3`) with `contract_version: 1` JSON envelopes, typed exit codes, and strict key redaction (`sk-` keys never touch stdout/stderr) | [`cli/`](./cli/), [`ERROR_CONTRACT.md`](./cli/docs/ERROR_CONTRACT.md), [`no-admin.test.js`](./cli/test/no-admin.test.js) |
+| **Citation-Backed Model Contracts** | Database pricing/model metadata without machine-checked vendor citations | **137 checked-in JSON specs** compiled into `contracts.json`: **98 generative AI model specs** (`llm`: 49, `video`: 25, `image`: 16, `audio`: 8; 79 `documented`, 19 `partial`) with quoted vendor excerpts and retrieval dates, plus **39 repo-traced `family: "data"` specs** (1 `documented`, 38 `partial`) | [`docs/model-governance/`](./docs/model-governance/), [`modelcontracts/`](./modelcontracts/), [`claude-opus-4-6.json`](./docs/model-governance/specs/claude-opus-4-6.json) |
+| **Async JS Task Plugins** | Upstream `moejs` JS task plugin runtime ([Task Plugin API v1](./docs/plugin-api/v1.md)) | Extends the runtime with OmniMux additions and updates, including [`x-tweet-writer`](./plugins/tasks/x-tweet-writer/plugin.js) (native idempotency), [`typesafe`](./plugins/tasks/typesafe/plugin.js), and extended async media adaptors (`sora`, `kling`, `vidu`, `doubao`, `google`, `vertex-ai`, `alibaba`) | [`plugins/tasks/`](./plugins/tasks/), [`docs/plugin-api/v1.md`](./docs/plugin-api/v1.md) |
+| **Billing & CI Engineering Guardrails** | Core Go/frontend CI | Checked quota math and saturation guards, CLI installer copy-parity check, `model-contract-gate` (projection + traceability + public-spec hygiene), and incremental `gitleaks` scanning | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), [`AGENTS.md`](./AGENTS.md) |
 
-> [!WARNING]
-> When operating this project as a public generative AI service or API resale service, users should first complete all required filing, licensing, content safety, real-name verification, log retention, tax, payment, and upstream authorization obligations.
+### Key Architectural Highlights
 
----
+1. **Zero-Leak Agent CLI (`@omnimux/cli`)**
+   - Designed so AI coding agents can inspect pricing, manage quotas, and inject credentials into configs or child commands without ever seeing raw `sk-` keys.
+   - `omnimux tokens` and `tokens create` mask keys in output; `tokens copy` pipes the secret straight to the clipboard; `tokens apply <id> <file>` atomically replaces `__OMNIMUX_TOKEN_<id>__` placeholders on disk; `tokens exec <id> -- <cmd...>` substitutes `__OMNIMUX_TOKEN_<id>__` per `argv` element in-memory (without spawning a shell) and re-sanitizes child stdout/stderr.
+   - `access_token` is stored separately in `~/.config/omnimux/secrets.json` (`0600`), never in `config.json`.
+   - [`cli/test/no-admin.test.js`](./cli/test/no-admin.test.js) statically enforces that no admin route prefix enters the CLI package.
+2. **Citation-Backed Model Capability Contracts**
+   - Every generative model limit (context window, max output, reference images, durations, resolutions, MIME types) lives in [`docs/model-governance/specs/<model_id>.json`](./docs/model-governance/specs/) with `sources[]` containing the official URL, verbatim quote, and retrieval date.
+   - Explicitly separates `null` meaning **vendor undisclosed** (recorded in `unknowns[]`) from **explicitly unlimited** (noted in `notes`, excluded from `unknowns[]`) — no guessed defaults.
+   - Compiled via `go run ./modelcontracts/gen` into [`modelcontracts/contracts.json`](./modelcontracts/contracts.json) and enforced in CI by `GOWORK=off go test ./modelcontracts`, `scripts/ops/check-spec-traceability.mjs`, `scripts/ops/check-spec-hygiene.mjs`, and `contract-render-parity.test.ts` (bundled locally as `make model-contract-check`).
 
-<a id="screenshots"></a>
+<a id="quick-start-and-verify"></a>
 
-## Screenshots
+## Quick Start and 60-Second Verification
 
-Accounts, channels, plugin installation states, usage, prices, and costs shown below are simulated data. The marketplace displays the official plugin catalog. Click an image to view it at full size.
+### Path 1: Try `@omnimux/cli` (zero gateway deployment)
 
-| Usage dashboard | Plugin marketplace |
-| --- | --- |
-| [![Usage dashboard with simulated requests, costs, and performance metrics](assets/screenshots/dashboard.en.jpg)](assets/screenshots/dashboard.en.jpg) | [![Official plugin marketplace with simulated installation status](assets/screenshots/plugin-marketplace.en.jpg)](assets/screenshots/plugin-marketplace.en.jpg) |
-| **Model square** | **Usage logs** |
-| [![Model square with simulated model pricing and availability](assets/screenshots/models.en.jpg)](assets/screenshots/models.en.jpg) | [![Usage logs with simulated tokens, costs, and response times](assets/screenshots/usage-logs.en.jpg)](assets/screenshots/usage-logs.en.jpg) |
-
----
-
-## 🤝 Trusted Partners
-
-<p align="center">
-  <em>No particular order</em>
-</p>
-
-<p align="center">
-  <a href="https://www.cherry-ai.com/" target="_blank">
-    <img src="./docs/images/cherry-studio.png" alt="Cherry Studio" height="80" />
-  </a><!--
-  --><a href="https://github.com/iOfficeAI/AionUi/" target="_blank">
-    <img src="./docs/images/aionui.png" alt="Aion UI" height="80" />
-  </a><!--
-  --><a href="https://bda.pku.edu.cn/" target="_blank">
-    <img src="./docs/images/pku.png" alt="Peking University" height="80" />
-  </a><!--
-  --><a href="https://www.aliyun.com/" target="_blank">
-    <img src="./docs/images/aliyun.png" alt="Alibaba Cloud" height="80" />
-  </a><!--
-  --><a href="https://io.net/" target="_blank">
-    <img src="./docs/images/io-net.png" alt="IO.NET" height="80" />
-  </a>
-</p>
-
----
-
-## 🙏 Special Thanks
-
-<p align="center">
-  <a href="https://www.jetbrains.com/?from=new-api" target="_blank">
-    <img src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.png" alt="JetBrains Logo" width="120" />
-  </a>
-</p>
-
-<p align="center">
-  <strong>Thanks to <a href="https://www.jetbrains.com/?from=new-api">JetBrains</a> for providing free open-source development license for this project</strong>
-</p>
-
----
-
-<a id="capabilities"></a>
-
-## Capabilities
-
-| Area | What you can do |
-| --- | --- |
-| Model access | Use OpenAI Chat Completions, Responses, Anthropic Messages, and Gemini APIs; stream responses and use tools, reasoning, and multimodal inputs where supported |
-| Routing | Configure model mappings, channel priorities and weights, retries, channel affinity, and multiple upstream keys |
-| Usage and costs | Manage quotas, subscriptions, usage logs, cache accounting, and expression-based pricing for different usage tiers |
-| Access control | Manage users, groups, fine-grained permissions, and API key restrictions; use OAuth/OIDC, passkeys, two-factor authentication, and login session management |
-| Asynchronous tasks | Extend image, video, and other task APIs with JavaScript plugins, including task status and output retrieval |
-| Web console | Configure channels and models, inspect usage and audit logs, and try models in the playground; available in English, Simplified Chinese, Traditional Chinese, French, Japanese, Russian, and Vietnamese |
-
-### Protocols and endpoints
-
-| Interface | Common endpoints |
-| --- | --- |
-| OpenAI Chat / Responses | `POST /v1/chat/completions`, `POST /v1/responses` |
-| Anthropic Messages | `POST /v1/messages` |
-| Gemini | `POST /v1beta/models/{model}:generateContent`, `POST /v1beta/models/{model}:streamGenerateContent` |
-| Realtime / Responses WebSocket | `GET /v1/realtime`, `GET /v1/responses` (WebSocket upgrade) |
-| Images / audio | `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` |
-| Embeddings / rerank | `POST /v1/embeddings`, `POST /v1/rerank` |
-| Task plugins | `POST /v1/tasks/{pluginKey}`, `GET /v1/tasks/{taskId}`, plus routes declared by each plugin |
-
-[RelayKit](./relaykit/README.md) provides request, response, and streaming conversion between the four text protocols. Available features depend on the channel, upstream model, and conversion path; protocol-specific tools and fields may not map exactly. WebSocket support also requires a compatible upstream and channel configuration.
-
-This README describes the current source tree. Check the release notes for the version you deploy.
-
-<a id="quick-start"></a>
-
-## Quick start
-
-### Try locally with Docker
-
-This starts a single instance with SQLite and binds it to localhost:
+Install the published npm package (includes optional Agent skills; Node >= 18 or Bun):
 
 ```bash
-mkdir -p data
-docker run --name new-api -d --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 \
-  -e TZ=Asia/Shanghai \
-  -v "$(pwd)/data:/data" \
-  calciumion/new-api:latest
+npm install -g @omnimux/cli
+omnimux pricing --pretty      # public model price list, no token required
+omnimux schema                # inspect Agent RPC command schema
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and complete the setup wizard to create the administrator account. The `data` directory persists the SQLite database across container replacements.
-
-### Make your first request
-
-1. Add a channel with your upstream API key, available models, and group assignment; run a channel test.
-2. Configure model pricing and ensure the user has quota or a valid subscription.
-3. Create an API key in the console with access to the same group and models.
-4. Set your client's base URL to `http://localhost:3000/v1` for OpenAI-compatible clients and use the **New API-issued key**.
-
-Set `NEW_API_KEY` in your shell to that key. List the models accessible to it:
+Or install the standalone binary (macOS / Linux; omits optional Agent skills):
 
 ```bash
-curl --fail-with-body http://localhost:3000/v1/models \
-  -H "Authorization: Bearer ${NEW_API_KEY}"
+curl -fsSL https://omnimux.ai/install.sh | bash
 ```
 
-Then call Responses, replacing `your-enabled-model` with an enabled model that supports this interface:
+- **Target instance**: Defaults to `https://omnimux.ai`. Point to any self-hosted instance with `--base-url <url>`, `OMNIMUX_BASE_URL`, or `omnimux config set base_url <url>`.
+- **Auto-update disclosure**: On normal runs (outside `--dry-run`, `--version`, `update`/`upgrade`, and source checkouts), the CLI checks and runs self-update at most once per 24h before executing the command (5s fetch timeout; notices appear in `meta.notices.update` on `stdout` JSON, suppressible via `OMNIMUX_NO_UPDATE_NOTIFIER=1`). Disable auto-update permanently with `omnimux config set auto_update false`, via `export OMNIMUX_AUTO_UPDATE=0`, or per invocation with `--no-auto-update`. See [`cli/README.md`](./cli/README.md) for the full CLI manual.
+
+### Path 2: Self-Host the Gateway with Docker Compose (source build)
+
+The repository [`docker-compose.yml`](./docker-compose.yml) builds `omnimux-gateway` directly from [`Dockerfile`](./Dockerfile) (supporting both `linux/amd64` and `linux/arm64`) alongside PostgreSQL and Redis, with commented examples for MySQL and ClickHouse log storage.
 
 ```bash
-curl --fail-with-body http://localhost:3000/v1/responses \
-  -H "Authorization: Bearer ${NEW_API_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"your-enabled-model","input":"Hello!"}'
+git clone https://github.com/omnimux-ai/omnimux-gateway.git
+cd omnimux-gateway
 ```
 
-<a id="deployment"></a>
-
-## Deployment
-
-### Docker Compose
-
-The repository's [Compose configuration](./docker-compose.yml) starts **New API + PostgreSQL + Redis** by default. It also contains examples for MySQL and a separate ClickHouse log database.
+Before starting, edit [`docker-compose.yml`](./docker-compose.yml) to replace the example database/Redis passwords and set a persistent random `SESSION_SECRET` (`openssl rand -hex 32`). For HTTPS consoles, set `SESSION_COOKIE_SECURE=true` and `SESSION_COOKIE_TRUSTED_URL` to your exact HTTPS origin.
 
 ```bash
-git clone https://github.com/QuantumNous/new-api.git
-cd new-api
+docker compose up --build -d
+docker compose logs -f omnimux-gateway
 ```
 
-Before starting, edit `docker-compose.yml`: replace the database and Redis example passwords in both the services and connection strings, and set a persistent random `SESSION_SECRET` (generate one with `openssl rand -hex 32`). For an HTTPS console, configure `SESSION_COOKIE_SECURE=true` and `SESSION_COOKIE_TRUSTED_URL` with its exact public HTTPS origin.
+Open `http://localhost:7001`, complete the initial setup wizard, create a channel and API key, and verify with `curl`:
 
 ```bash
-docker compose up -d
-docker compose logs -f new-api
+curl --fail-with-body http://localhost:7001/v1/models \
+  -H "Authorization: Bearer ${OMNIMUX_API_KEY}"
 ```
 
-### Storage and configuration
+#### Build and run natively from source
 
-| Component | Options |
-| --- | --- |
-| Main database | SQLite, MySQL ≥ 5.7.8, or PostgreSQL ≥ 9.6 |
-| Separate log database | Configure with `LOG_SQL_DSN`; also supports ClickHouse |
-| Cache | Optional Redis plus in-memory caching; use shared Redis when application nodes need shared rate limits |
-| Container platforms | Linux amd64 / arm64 |
-
-| Variable | Purpose |
-| --- | --- |
-| `SQL_DSN` | Main database connection; unset uses SQLite |
-| `LOG_SQL_DSN` | Optional separate log database connection |
-| `REDIS_CONN_STRING` | Redis connection string |
-| `SESSION_SECRET` | Persistent authentication secret; all nodes must use the same value |
-| `CRYPTO_SECRET` | Defaults to `SESSION_SECRET`; nodes sharing Redis must use the same effective value |
-| `SESSION_COOKIE_SECURE` | Set to `true` for an HTTPS console; enables Secure refresh cookies and strict refresh/logout origin checks |
-| `SESSION_COOKIE_TRUSTED_URL` | Required in Secure mode: comma-separated exact HTTPS origins, without paths or wildcards; leave unset for local HTTP |
-| `TRUSTED_PROXIES` | Trusted reverse-proxy IPs/CIDRs, or `none`; explicitly configure for your network |
-
-See the [environment example](./.env.example), [environment reference](https://docs.newapi.ai/en/docs/installation/config-maintenance/environment-variables), and [authentication and session guide](./docs/authentication.md) for full configuration. Configure container variables in Compose's `environment` or `env_file`; copying `.env.example` alone does not inject variables into the container.
-
-For production, put the console behind HTTPS and configure your reverse proxy for streaming and WebSocket upgrades. Persist and back up the database and mounted data. Multi-node deployments must share the main database and authentication secrets; separate Redis instances or in-memory rate limiters count limits independently per node. The session guide describes propagation behavior for each topology.
-
-Pin an image version from [Releases](https://github.com/QuantumNous/new-api/releases), review its upgrade notes, and back up before upgrading. The `latest` tag follows published builds and can change; migrations and compatibility must be assessed for your existing installation.
-
-<a id="development"></a>
-
-## Development and extensions
-
-The backend uses Go and Gin. The web console uses React 19, TypeScript, Rsbuild, TanStack, and Tailwind CSS 4. Use Bun for frontend dependencies and scripts; see [go.mod](./go.mod) for the Go language baseline and [Dockerfile](./Dockerfile) for the container build toolchain.
-
-Build the frontend before starting the backend, which embeds `web/dist`:
+Build the React console first (embedded into the Go binary via `web/dist`):
 
 ```bash
-# Repository root
 cd web
 bun install --frozen-lockfile
 bun run build
@@ -263,99 +126,89 @@ cd ..
 go run .
 ```
 
-In a second terminal, start the frontend development server:
+In a second terminal for frontend development (proxies API requests to port `3000`):
 
 ```bash
 cd web
 bun run dev -- --port 5173
 ```
 
-Open [http://localhost:5173](http://localhost:5173); the development server proxies API requests to the backend on port 3000. For a containerized development backend, see [docker-compose.dev.yml](./docker-compose.dev.yml) and the `make dev` target in [makefile](./makefile).
+### Path 3: Run the Repo Verification Gates Locally
 
-| Location | Responsibility |
+Verify the CLI security/contract tests and the model capability contract projection locally (installs frontend test deps for the contract parity check):
+
+```bash
+cd cli && bun test
+cd ../web && bun install --frozen-lockfile
+cd .. && make model-contract-check
+```
+
+<a id="capabilities-and-protocols"></a>
+
+## Capabilities and Protocols
+
+| Interface | Common Endpoints | Notes |
+| --- | --- | --- |
+| OpenAI Chat / Responses | `POST /v1/chat/completions`, `POST /v1/responses` | Streaming, tool calling, reasoning, multimodal inputs |
+| Anthropic Messages | `POST /v1/messages` | Cross-protocol conversion via [RelayKit](./relaykit/README.md) |
+| Gemini | `POST /v1beta/models/{model}:generateContent`, `POST /v1beta/models/{model}:streamGenerateContent` | Native and adapted model routing |
+| Realtime / Responses WebSocket | `GET /v1/realtime`, `GET /v1/responses` | WebSocket upgrade (requires compatible upstream) |
+| Images & Audio | `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | Sync and task-backed adaptors |
+| Embeddings & Rerank | `POST /v1/embeddings`, `POST /v1/rerank` | Multi-provider routing |
+| Async Task Plugins | `POST /v1/tasks/{pluginKey}`, `GET /v1/tasks/{taskId}` | Extensible JavaScript plugins via `moejs` |
+
+- **Routing & Reliability**: Model mappings, weighted/prioritized channel selection, retries, channel affinity, and multi-key rotation.
+- **Usage & Billing**: Quota pre-consumption/settlement, expression-based tiered pricing, cache accounting, and refund tracking on failed tasks.
+- **Access Control**: Users, groups, fine-grained Casbin permissions, API key scoping, OAuth/OIDC, passkeys (WebAuthn), TOTP 2FA, and browser session controls.
+
+<a id="configuration-and-storage"></a>
+
+## Configuration and Storage
+
+| Component | Supported Options |
 | --- | --- |
-| `router/`, `middleware/`, `controller/` | HTTP routes, access checks, and API handlers |
-| `relay/` | Upstream adapters and request routing |
-| `service/`, `model/` | Business logic and persistence |
-| [relaykit/](./relaykit/README.md) | Independently buildable Go module for protocol DTOs and conversions |
-| [plugins/tasks/](./plugins/tasks/) | JavaScript task plugins; see [Task Plugin API v1](./docs/plugin-api/v1.md) for authoring and host boundaries |
-| `web/` | Web console; see [frontend conventions](./web/AGENTS.md) |
-| [electron/](./electron/README.md) | Desktop wrapper and packaging |
+| Main database | SQLite (default if `SQL_DSN` is unset), MySQL >= 5.7.8, PostgreSQL >= 9.6 |
+| Separate log database | `LOG_SQL_DSN` (PostgreSQL, MySQL, or ClickHouse) |
+| Cache | Optional Redis (`REDIS_CONN_STRING`) plus in-memory cache (required across multi-node instances for shared rate limits) |
 
-Read [AGENTS.md](./AGENTS.md) before contributing. Run checks appropriate to your change, including `make test` for the Go modules and `bun run typecheck`, `bun run lint`, `bun run test`, and `bun run build` in `web/` for frontend changes. Changes to RelayKit must also pass `GOWORK=off go build ./...` from `relaykit/`.
-
-<a id="documentation"></a>
-
-## Documentation and community
-
-| Resource | Link |
+| Key Variable | Purpose |
 | --- | --- |
-| Official documentation | [Guides](https://docs.newapi.ai/en/docs) · [Installation](https://docs.newapi.ai/en/docs/installation) · [API reference](https://docs.newapi.ai/en/docs/api) |
-| Project exploration | [DeepWiki](https://deepwiki.com/QuantumNous/new-api) |
-| Questions and discussion | [FAQ](https://docs.newapi.ai/en/docs/support/faq) · [Community](https://docs.newapi.ai/en/docs/support/community-interaction) |
-| Bugs and feature requests | [GitHub Issues](https://github.com/QuantumNous/new-api/issues) |
-| Security reports | Follow the [security policy](./.github/SECURITY.md) for private reporting |
+| `SQL_DSN` | Primary database DSN; omit to use SQLite |
+| `LOG_SQL_DSN` | Optional separate log database DSN |
+| `REDIS_CONN_STRING` | Redis connection string |
+| `SESSION_SECRET` | Persistent session secret (must match across all nodes) |
+| `CRYPTO_SECRET` | Defaults to `SESSION_SECRET`; must match across nodes sharing Redis |
+| `SESSION_COOKIE_SECURE` | Set `true` behind HTTPS to enforce Secure cookies and strict origin checks |
+| `SESSION_COOKIE_TRUSTED_URL` | Required exact comma-separated HTTPS origins when `SESSION_COOKIE_SECURE=true` |
+| `TRUSTED_PROXIES` | Trusted reverse-proxy CIDRs/IPs, or `none` |
 
-For bug reports, include the version, deployment method, reproduction steps, and redacted logs. Documentation, translations, provider integrations, and focused regression tests are all welcome contributions.
+See [`./.env.example`](./.env.example) and [`./docs/authentication.md`](./docs/authentication.md) for the complete variable reference and multi-node session guidance.
 
----
+<a id="repository-map"></a>
 
-## 🔗 Related Projects
+## Repository Map
 
-### Upstream Projects
+| Path | Responsibility |
+| --- | --- |
+| [`cli/`](./cli/) | `@omnimux/cli` Agent RPC CLI, zero-leak token helpers, and bundled Agent skills |
+| [`docs/model-governance/`](./docs/model-governance/) | Model capability specs (`specs/*.json`) and [`CONTRACT.md`](./docs/model-governance/CONTRACT.md) |
+| [`modelcontracts/`](./modelcontracts/) | Go generator and compiled [`contracts.json`](./modelcontracts/contracts.json) |
+| [`plugins/tasks/`](./plugins/tasks/) | JavaScript async task plugins ([`Task Plugin API v1`](./docs/plugin-api/v1.md)) |
+| [`router/`](./router/), [`middleware/`](./middleware/), [`controller/`](./controller/) | Gin routes, auth/Casbin checks, and management/relay handlers |
+| [`relay/`](./relay/), [`service/`](./service/), [`model/`](./model/) | Upstream adaptors, quota settlement, and GORM persistence |
+| [`relaykit/`](./relaykit/README.md) | Standalone Go module for protocol DTOs and conversions (`GOWORK=off go build ./...`) |
+| [`tokenkit/`](./tokenkit/README.md) | Standalone Go module for text/image token counting (`GOWORK=off go build ./...`) |
+| [`web/`](./web/AGENTS.md) | React 19 + TypeScript + Rsbuild + Tailwind CSS 4 web console and landing pages |
+| [`electron/`](./electron/README.md) | Desktop wrapper packaging |
 
-| Project | Description |
-|------|------|
-| [One API](https://github.com/songquanpeng/one-api) | Original project base |
-| [Midjourney-Proxy](https://github.com/novicezk/midjourney-proxy) | Midjourney interface support |
+Read [`AGENTS.md`](./AGENTS.md) before contributing. Issues and pull requests are tracked at [omnimux-ai/omnimux-gateway/issues](https://github.com/omnimux-ai/omnimux-gateway/issues); private vulnerability disclosures go through [GitHub Security Advisories](./.github/SECURITY.md).
 
-### Supporting Tools
+<a id="open-source-scope-and-license"></a>
 
-| Project | Description |
-|------|------|
-| [new-api-key-tool](https://github.com/Calcium-Ion/new-api-key-tool) | Key quota query tool |
-| [new-api-horizon](https://github.com/Calcium-Ion/new-api-horizon) | New API high-performance optimized version |
+## Open-Source Scope, Upstream Attribution, and License
 
----
-
-## 📜 License
-
-This project is licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](./LICENSE).
-
-Additional terms under AGPLv3 Section 7 apply. Modified versions must preserve
-the author attribution notice `Frontend design and development by New API
-contributors.` in the appropriate legal notices and in any prominent about,
-legal, footer, or attribution location presented by the user interface.
-
-Modified versions that present a user interface must also preserve a visible
-link to the original project: <https://github.com/QuantumNous/new-api>.
-
-This is an open-source project developed based on [One API](https://github.com/songquanpeng/one-api) (MIT License).
-
-If your organization's policies do not permit the use of AGPLv3-licensed software, or if you wish to avoid the open-source obligations of AGPLv3, please contact us at: [support@quantumnous.com](mailto:support@quantumnous.com)
-
-See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for attribution and dependency notices.
-
----
-
-## 🌟 Star History
-
-<div align="center">
-
-[![Star History Chart](https://api.star-history.com/svg?repos=Calcium-Ion/new-api&type=Date)](https://star-history.com/#Calcium-Ion/new-api&Date)
-
-</div>
-
----
-
-<div align="center">
-
-### 💖 Thank you for using New API
-
-If this project is helpful to you, welcome to give us a ⭐️ Star！
-
-**[Official Documentation](https://docs.newapi.ai/en/docs)** • **[Issue Feedback](https://github.com/Calcium-Ion/new-api/issues)** • **[Latest Release](https://github.com/Calcium-Ion/new-api/releases)**
-
-<sub>Built with ❤️ by QuantumNous</sub>
-
-</div>
+- **Open-source scope**: Public source code in `omnimux-ai/omnimux-gateway` and `omnimux-ai/omnimux-client` is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](./LICENSE). The hosted service (`omnimux.ai`), including its production deployment scripts, channel credentials, pricing ledger, and user data, is not open source.
+- **Upstream attribution (AGPLv3 Section 7)**:
+  - Forked from [New API](https://github.com/QuantumNous/new-api) by QuantumNous and contributors (AGPL-3.0), which builds on [One API](https://github.com/songquanpeng/one-api) (MIT License).
+  - Additional terms under AGPLv3 Section 7 apply. Modified versions must preserve the attribution notice `"Frontend design and development by New API contributors."` in appropriate legal notices and any prominent about, legal, footer, or attribution UI location, along with a visible link to `https://github.com/QuantumNous/new-api`.
+- **Full legal notices**: See [`./LICENSE`](./LICENSE), [`./NOTICE`](./NOTICE), and [`./THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md).
