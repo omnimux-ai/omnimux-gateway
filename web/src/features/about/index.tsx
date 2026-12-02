@@ -153,9 +153,12 @@ function DefaultAboutContent() {
           </a>
         </p>
         <p className='text-muted-foreground'>
+          Frontend design and development by New API contributors.
+        </p>
+        <p className='text-muted-foreground'>
           {t('This project must be used in compliance with the')}{' '}
           <a
-            href='https://github.com/QuantumNous/new-api/blob/main/LICENSE'
+            href='https://github.com/omnimux-ai/omnimux-gateway/blob/main/LICENSE'
             target='_blank'
             rel='noopener noreferrer'
             className='text-foreground underline underline-offset-4 hover:text-foreground/80'

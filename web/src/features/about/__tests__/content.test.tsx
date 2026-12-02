@@ -54,6 +54,21 @@ describe('about page content', () => {
     expect(
       screen.getByRole('link', { name: 'QuantumNous' })
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'New API' })).toHaveAttribute(
+      'href',
+      'https://github.com/QuantumNous/new-api'
+    )
+    expect(
+      screen.getByText(
+        'Frontend design and development by New API contributors.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'AGPL v3.0 License' })
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/omnimux-ai/omnimux-gateway/blob/main/LICENSE'
+    )
     expect(screen.queryByText('No About Content Set')).not.toBeInTheDocument()
   })
 
