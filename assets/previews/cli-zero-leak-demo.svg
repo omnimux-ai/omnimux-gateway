@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" preserveAspectRatio="xMidYMid meet" role="img" aria-label="OmniMux CLI Agent RPC schema and zero-leak token tests">
+  <defs>
+    <pattern id="dot-matrix" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="rgba(255,255,255,0.07)" />
+    </pattern>
+  </defs>
+  <rect width="960" height="700" fill="#09090B" />
+  <rect width="960" height="700" fill="url(#dot-matrix)" />
+
+  <rect x="24" y="24" width="912" height="652" rx="16" fill="#141416" stroke="rgba(255,255,255,0.10)" stroke-width="1" />
+  <rect x="25" y="25" width="910" height="44" rx="15" fill="#18181B" />
+  <line x1="24" y1="69" x2="936" y2="69" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+  <circle cx="48" cy="47" r="5" fill="#EF4444" fill-opacity="0.75" />
+  <circle cx="66" cy="47" r="5" fill="#F59E0B" fill-opacity="0.75" />
+  <circle cx="84" cy="47" r="5" fill="#10B981" fill-opacity="0.75" />
+
+  <text x="108" y="51" fill="#E4E4E7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600">omnimux-gateway / @omnimux/cli@0.5.3</text>
+  <rect x="706" y="34" width="212" height="24" rx="12" fill="rgba(121,97,242,0.16)" stroke="rgba(121,97,242,0.45)" stroke-width="1" />
+  <text x="812" y="50" text-anchor="middle" fill="#C4B5FD" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">AGENT RPC v1 | ZERO-LEAK</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5">
+    <text x="46" y="100" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">bun cli/src/bin.js schema tokens.exec --pretty</tspan></text>
+    <text x="46" y="121" fill="#A1A1AA">{</text>
+    <text x="62" y="139" fill="#A1A1AA">"ok": <tspan fill="#34D399">true</tspan>,</text>
+    <text x="62" y="157" fill="#A1A1AA">"data": {</text>
+    <text x="78" y="175" fill="#A1A1AA">"contract_version": <tspan fill="#9A88FA">1</tspan>,</text>
+    <text x="78" y="193" fill="#A1A1AA">"command": {</text>
+    <text x="94" y="211" fill="#A1A1AA">"name": <tspan fill="#E4E4E7">"tokens.exec"</tspan>,</text>
+    <text x="94" y="229" fill="#A1A1AA">"description": <tspan fill="#E4E4E7">"Run a command with a token placeholder substituted"</tspan>,</text>
+    <text x="94" y="247" fill="#A1A1AA">"auth": <tspan fill="#E4E4E7">"full"</tspan>,  "risk": <tspan fill="#FBBF24">"high-risk-write"</tspan>,  "dry_run": <tspan fill="#A1A1AA">false</tspan>,</text>
+    <text x="94" y="265" fill="#A1A1AA">"flags": [],  "examples": []</text>
+    <text x="78" y="283" fill="#A1A1AA">}</text>
+    <text x="62" y="301" fill="#A1A1AA">},</text>
+    <text x="62" y="319" fill="#A1A1AA">"meta": { "command": <tspan fill="#E4E4E7">"schema"</tspan>, "cli_version": <tspan fill="#E4E4E7">"0.5.3"</tspan>, "contract_version": <tspan fill="#9A88FA">1</tspan> }</text>
+    <text x="46" y="337" fill="#A1A1AA">}</text>
+
+    <line x1="46" y1="358" x2="914" y2="358" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+    <text x="46" y="384" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">(cd cli &amp;&amp; bun test test/no-admin.test.js test/tokens.test.js)</tspan></text>
+    <text x="46" y="405" fill="#71717A">bun test v1.3.11 (af24e281)</text>
+    <text x="46" y="425" fill="#D4D4D8">test/tokens.test.js:</text>
+    <text x="46" y="445" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">create uses data.id from the server response without a fallback call</tspan> <tspan fill="#71717A">[2.23ms]</tspan></text>
+    <text x="46" y="465" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">create falls back to a masked list call and picks the newest matching id</tspan> <tspan fill="#71717A">[0.19ms]</tspan></text>
+    <text x="46" y="485" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">create outputs token_id null and a list-guided next_step when the id cannot be resolved</tspan></text>
+    <text x="46" y="505" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec rejects a non-numeric --timeout with UsageError</tspan> <tspan fill="#71717A">[0.41ms]</tspan></text>
+    <text x="46" y="525" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec rejects a non-positive --timeout with UsageError</tspan> <tspan fill="#71717A">[0.05ms]</tspan></text>
+    <text x="46" y="545" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec defaults the child timeout to 300s</tspan> <tspan fill="#71717A">[0.14ms]</tspan></text>
+    <text x="46" y="565" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec --timeout=&lt;sec&gt; is passed to the child process in milliseconds</tspan> <tspan fill="#71717A">[0.06ms]</tspan></text>
+    <text x="46" y="585" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec substitutes placeholder per argv without shell-joining</tspan> <tspan fill="#71717A">[0.05ms]</tspan></text>
+    <text x="46" y="605" fill="#34D399">&#x2713; <tspan fill="#E4E4E7">exec never leaks the real key into child output</tspan> <tspan fill="#71717A">[0.08ms]</tspan></text>
+    <text x="46" y="627" fill="#D4D4D8">test/no-admin.test.js:  <tspan fill="#34D399">&#x2713;</tspan> <tspan fill="#E4E4E7">cli/src contains no admin endpoint prefixes</tspan> <tspan fill="#71717A">[1.60ms]</tspan></text>
+    <text x="46" y="652" fill="#34D399" font-weight="700">10 pass  |  0 fail  |  <tspan fill="#A1A1AA" font-weight="400">Ran 10 tests across 2 files. [28.00ms]</tspan></text>
+  </g>
+</svg>

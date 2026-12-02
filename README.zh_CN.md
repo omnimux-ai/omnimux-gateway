@@ -30,6 +30,7 @@
 
 <p align="center">
   <a href="#与上游-new-api-的差异">与上游差异</a> |
+  <a href="#终端与门禁实测展示">实测展示</a> |
   <a href="#快速开始与本地验证">快速开始与验证</a> |
   <a href="#核心能力与协议接口">核心能力</a> |
   <a href="#存储与配置">存储与配置</a> |
@@ -67,6 +68,16 @@
    - 生成式模型的所有能力上限（上下文窗口、最大输出、参考图张数、时长、分辨率、MIME 类型）全部落盘于 [`docs/model-governance/specs/<model_id>.json`](./docs/model-governance/specs/)，每条数值限制附带 `sources[]`（官方 URL、原文引述、核验日期）。
    - 严格区分两种 `null`：**厂商未公布**（写入 `unknowns[]`）与**官方明确无上限**（写入 `notes`、不进 `unknowns[]`），禁止猜测填空。
    - 通过 `go run ./modelcontracts/gen` 编译至 [`modelcontracts/contracts.json`](./modelcontracts/contracts.json)，并由 CI 中的 `GOWORK=off go test ./modelcontracts`、`scripts/ops/check-spec-traceability.mjs`、`scripts/ops/check-spec-hygiene.mjs` 与 `contract-render-parity.test.ts` 强制守卫（本地可通过 `make model-contract-check` 一键运行）。
+
+<a id="终端与门禁实测展示"></a>
+
+## 终端与门禁实测展示
+
+以下展示取自本仓库真实命令行与 CI 门禁执行结果（`bun cli/src/bin.js schema tokens.exec --pretty`、`cli` 安全测试、`go test ./modelcontracts` 及契约可溯源与公开卫生检查），点击图片可查看大图。
+
+| 零泄露 Agent RPC CLI（`@omnimux/cli@0.5.3`） | 模型能力契约与 CI 门禁（`137` 份规格） |
+| --- | --- |
+| [![CLI Agent RPC schema 与零泄露令牌测试输出](./assets/previews/cli-zero-leak-demo.svg)](./assets/previews/cli-zero-leak-demo.svg) | [![模型能力契约测试、可溯源性、卫生检查与 Claude Opus 4.6 引文节选](./assets/previews/model-contracts-gate.svg)](./assets/previews/model-contracts-gate.svg) |
 
 <a id="快速开始与本地验证"></a>
 

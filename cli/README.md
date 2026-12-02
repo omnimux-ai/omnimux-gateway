@@ -122,7 +122,7 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux tokens switch-group <id> <group>` | Move a token to another group |
 | `omnimux tokens copy <id>` | Copy the real key straight to the clipboard |
 | `omnimux tokens apply <id> <file>` | Replace `__OMNIMUX_TOKEN_<id>__` in a file with the real key, atomically |
-| `omnimux tokens exec <id> [--timeout=sec] -- <cmd...>` | Run a command with `__OMNIMUX_TOKEN_<id>__` substituted; output sanitized. Child timeout: 300s default, override with `--timeout=<sec>` |
+| `omnimux tokens exec <id> [--timeout=sec] -- <cmd...>` | Run a command with `__OMNIMUX_TOKEN_<id>__` substituted per `argv` element in-memory (no shell joining); child stdout/stderr sanitized. Child timeout: 300s default, override with `--timeout=<sec>` |
 | `omnimux login [--no-open]` | Browser device-code login; stores system access token |
 | `omnimux logout` | Clear stored access token and user_id |
 | `omnimux scan-config <file>` | Show a config file with secrets redacted (best-effort) |
@@ -135,15 +135,15 @@ Global flags: `--base-url <url>`, `--pretty`, `--version`, `--check` / `--force`
 
 ### Auto-update (default on)
 
-On normal command runs the CLI may self-update in the background (at most once per 24h):
+On normal command runs, the CLI checks and runs self-update before executing the command (at most once per 24h, 5s fetch timeout):
 
 - **Default:** enabled
 - **Disable permanently:** `omnimux config set auto_update false`
 - **Disable via env:** `export OMNIMUX_AUTO_UPDATE=0`
 - **Disable once:** `omnimux --no-auto-update <command>`
 - **Re-enable:** `omnimux config set auto_update true` or `omnimux config unset auto_update`
-- Notices go to **stderr** only (stdout stays JSON). The current process finishes on the old version; the next run uses the new one.
-- Skipped for `update`/`upgrade`, source checkouts, and when offline/throttled.
+- Update notices are attached to `meta.notices.update` inside the `stdout` JSON envelope (suppressible via `OMNIMUX_NO_UPDATE_NOTIFIER=1`). The current process finishes on the old version; the next run uses the new one.
+- Skipped for `--dry-run`, `--version`, `update`/`upgrade`, `source`/`unknown` install channels, and when offline, throttled, or disabled.
 
 ## Security
 

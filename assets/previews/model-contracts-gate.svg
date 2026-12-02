@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" preserveAspectRatio="xMidYMid meet" role="img" aria-label="OmniMux model capability contracts and CI hygiene verification">
+  <defs>
+    <pattern id="dot-matrix" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="rgba(255,255,255,0.07)" />
+    </pattern>
+  </defs>
+  <rect width="960" height="700" fill="#09090B" />
+  <rect width="960" height="700" fill="url(#dot-matrix)" />
+
+  <rect x="24" y="24" width="912" height="652" rx="16" fill="#141416" stroke="rgba(255,255,255,0.10)" stroke-width="1" />
+  <rect x="25" y="25" width="910" height="44" rx="15" fill="#18181B" />
+  <line x1="24" y1="69" x2="936" y2="69" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+  <circle cx="48" cy="47" r="5" fill="#EF4444" fill-opacity="0.75" />
+  <circle cx="66" cy="47" r="5" fill="#F59E0B" fill-opacity="0.75" />
+  <circle cx="84" cy="47" r="5" fill="#10B981" fill-opacity="0.75" />
+
+  <text x="108" y="51" fill="#E4E4E7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600">omnimux-gateway / model-contract-gate</text>
+  <rect x="688" y="34" width="230" height="24" rx="12" fill="rgba(121,97,242,0.16)" stroke="rgba(121,97,242,0.45)" stroke-width="1" />
+  <text x="803" y="50" text-anchor="middle" fill="#C4B5FD" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">137 SPECS | 386 QUOTED LIMITS</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5">
+    <text x="46" y="102" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">GOWORK=off go test ./modelcontracts</tspan></text>
+    <text x="46" y="124" fill="#34D399">ok  <tspan fill="#E4E4E7">github.com/QuantumNous/new-api/modelcontracts</tspan>  <tspan fill="#71717A">0.754s</tspan></text>
+
+    <text x="46" y="156" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">node scripts/ops/check-spec-traceability.mjs</tspan></text>
+    <text x="46" y="178" fill="#E4E4E7">spec traceability: <tspan fill="#34D399" font-weight="700">137 specs, 386 numeric limits, 0 without any source,</tspan></text>
+    <text x="190" y="198" fill="#34D399" font-weight="700">0 without a traceable claim</text>
+    <text x="46" y="218" fill="#A1A1AA">no spec declares a limit without sources.</text>
+
+    <text x="46" y="250" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">node scripts/ops/check-spec-hygiene.mjs</tspan></text>
+    <text x="46" y="272" fill="#E4E4E7">spec hygiene: 137 specs checked — routing=0/0, privateTerms=0/0,</text>
+    <text x="152" y="292" fill="#E4E4E7">danglingRepo=0/0, quoteMismatch=0/0,</text>
+    <text x="152" y="312" fill="#E4E4E7">advisory(llmThinking=0, billingGroupNotes=0)</text>
+    <text x="46" y="334" fill="#34D399" font-weight="700">spec hygiene: PASS</text>
+
+    <line x1="46" y1="360" x2="914" y2="360" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+    <text x="46" y="388" fill="#7961F2" font-weight="700">$ <tspan fill="#FAFAFA" font-weight="600">node -e '...' docs/model-governance/specs/claude-opus-4-6.json</tspan></text>
+    <text x="46" y="411" fill="#A1A1AA">{</text>
+    <text x="62" y="432" fill="#A1A1AA">"model_id": <tspan fill="#E4E4E7">"claude-opus-4-6"</tspan>,</text>
+    <text x="62" y="453" fill="#A1A1AA">"status": <tspan fill="#34D399">"documented"</tspan>,</text>
+    <text x="62" y="474" fill="#A1A1AA">"context_window_tokens": <tspan fill="#9A88FA">1000000</tspan>,</text>
+    <text x="62" y="495" fill="#A1A1AA">"max_output_tokens": <tspan fill="#9A88FA">128000</tspan>,</text>
+    <text x="62" y="516" fill="#A1A1AA">"source": {</text>
+    <text x="78" y="537" fill="#A1A1AA">"claim": <tspan fill="#E4E4E7">"context_window_tokens=1000000"</tspan>,</text>
+    <text x="78" y="558" fill="#A1A1AA">"url": <tspan fill="#9A88FA">"https://platform.claude.com/docs/en/models/opus-4-6/overview"</tspan>,</text>
+    <text x="78" y="579" fill="#A1A1AA">"quote": <tspan fill="#E4E4E7">"Context window 1M tokens"</tspan>,</text>
+    <text x="78" y="600" fill="#A1A1AA">"retrieved_at": <tspan fill="#E4E4E7">"2026-09-14"</tspan></text>
+    <text x="62" y="621" fill="#A1A1AA">}</text>
+    <text x="46" y="642" fill="#A1A1AA">}</text>
+  </g>
+</svg>
