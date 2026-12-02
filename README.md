@@ -30,6 +30,7 @@
 
 <p align="center">
   <a href="#whats-different-from-new-api">What's Different</a> |
+  <a href="#previews">Previews</a> |
   <a href="#quick-start-and-verify">Quick Start & Verify</a> |
   <a href="#capabilities-and-protocols">Capabilities</a> |
   <a href="#configuration-and-storage">Configuration</a> |
@@ -67,6 +68,16 @@ This repository is a transparent downstream fork of [QuantumNous/new-api](https:
    - Every generative model limit (context window, max output, reference images, durations, resolutions, MIME types) lives in [`docs/model-governance/specs/<model_id>.json`](./docs/model-governance/specs/) with `sources[]` containing the official URL, verbatim quote, and retrieval date.
    - Explicitly separates `null` meaning **vendor undisclosed** (recorded in `unknowns[]`) from **explicitly unlimited** (noted in `notes`, excluded from `unknowns[]`) — no guessed defaults.
    - Compiled via `go run ./modelcontracts/gen` into [`modelcontracts/contracts.json`](./modelcontracts/contracts.json) and enforced in CI by `GOWORK=off go test ./modelcontracts`, `scripts/ops/check-spec-traceability.mjs`, `scripts/ops/check-spec-hygiene.mjs`, and `contract-render-parity.test.ts` (bundled locally as `make model-contract-check`).
+
+<a id="previews"></a>
+
+## Terminal and Gate Previews
+
+Captured from actual commands run against this checkout (`bun cli/src/bin.js schema tokens.exec --pretty`, `cli` security tests, `go test ./modelcontracts`, and the spec traceability/hygiene gates). Click either preview to inspect full size.
+
+| Zero-leak Agent RPC CLI (`@omnimux/cli@0.5.3`) | Model capability contracts and CI gates (`137` specs) |
+| --- | --- |
+| [![CLI Agent RPC schema and zero-leak token tests](./assets/previews/cli-zero-leak-demo.svg)](./assets/previews/cli-zero-leak-demo.svg) | [![Model contract tests, traceability, hygiene gate, and quoted Claude Opus 4.6 spec](./assets/previews/model-contracts-gate.svg)](./assets/previews/model-contracts-gate.svg) |
 
 <a id="quick-start-and-verify"></a>
 
