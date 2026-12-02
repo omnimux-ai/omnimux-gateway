@@ -1,261 +1,124 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+<img src="./web/public/logo.png" alt="OmniMux" width="96" />
 
-# New API
+# OmniMux Gateway
 
-**连接模型、应用与 Agent 的 AI 网关**
+**开源 Go AI 网关、零泄露 Agent RPC CLI（`@omnimux/cli`）与带官方引文出处的模型能力契约。**
+
+*基于开源项目 [QuantumNous/new-api](https://github.com/QuantumNous/new-api)（`v1.0.0-rc.44` 基线，新增 277+ 个独立工程提交）。*
 
 <p align="center">
-  <strong>简体中文</strong> |
-  <a href="./README.zh_TW.md">繁體中文</a> |
   <a href="./README.md">English</a> |
-  <a href="./README.fr.md">Français</a> |
-  <a href="./README.ja.md">日本語</a>
+  <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Calcium-Ion/new-api/main/LICENSE">
-    <img src="https://img.shields.io/github/license/Calcium-Ion/new-api?color=brightgreen" alt="license">
-  </a><!--
-  --><a href="https://github.com/Calcium-Ion/new-api/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Calcium-Ion/new-api?color=brightgreen&include_prereleases" alt="release">
-  </a><!--
-  --><a href="https://hub.docker.com/r/CalciumIon/new-api">
-    <img src="https://img.shields.io/badge/docker-dockerHub-blue" alt="docker">
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/omnimux-ai/omnimux-gateway?color=brightgreen" alt="AGPL-3.0 License">
   </a>
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/badge.svg"/>
+  <a href="https://www.npmjs.com/package/@omnimux/cli">
+    <img src="https://img.shields.io/npm/v/@omnimux/cli?label=%40omnimux%2Fcli&color=blue" alt="@omnimux/cli on npm">
   </a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/20180" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/20180" alt="QuantumNous%2Fnew-api | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>
+  <a href="https://github.com/omnimux-ai/omnimux-gateway/actions/workflows/ci.yml">
+    <img src="https://github.com/omnimux-ai/omnimux-gateway/actions/workflows/ci.yml/badge.svg" alt="CI Status">
   </a>
-  <br>
-  <a href="https://hellogithub.com/repository/QuantumNous/new-api" target="_blank">
-    <img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=539ac4217e69431684ad4a0bab768811&claim_uid=tbFPfKIDHpc4TzR" alt="Featured｜HelloGitHub" style="width: 250px; height: 54px;" width="250" height="54" />
-  </a><!--
-  -->
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/new_badge.svg" width="250" height="55" />
+  <a href="https://github.com/omnimux-ai/omnimux-gateway/releases">
+    <img src="https://img.shields.io/github/v/release/omnimux-ai/omnimux-gateway?include_prereleases&color=brightgreen" alt="Releases">
   </a>
 </p>
 
 <p align="center">
-  <a href="#screenshots">项目截图</a> •
-  <a href="#capabilities">核心能力</a> •
-  <a href="#quick-start">快速开始</a> •
-  <a href="#deployment">部署运维</a> •
-  <a href="#development">开发扩展</a> •
-  <a href="#documentation">文档社区</a>
+  <a href="#与上游-new-api-的差异">与上游差异</a> |
+  <a href="#快速开始与本地验证">快速开始与验证</a> |
+  <a href="#核心能力与协议接口">核心能力</a> |
+  <a href="#存储与配置">存储与配置</a> |
+  <a href="#仓库结构">仓库结构</a> |
+  <a href="#开源边界上游署名与许可证">开源边界与许可证</a>
 </p>
 
 </div>
 
 ---
 
-## 📝 项目说明
+**OmniMux Gateway** 是 OmniMux 的开源网关与 CLI 核心仓库，后端采用 Go（Gin + GORM），内置 React 19 Web 控制台。它将多厂商大语言模型、图像、视频、音频及异步任务服务收敛为统一接口，并将用户鉴权、令牌隔离、模型能力契约与计费核算固化为可验证的源码与 CI 门禁。
 
-New API 是面向应用、Agent 和团队的自托管 AI 网关。将不同厂商的模型服务接入统一入口，在同一套控制台中管理渠道、访问权限、用量与成本。
+<a id="与上游-new-api-的差异"></a>
 
-你可以用它为团队分配已授权的模型资源，在切换上游时减少客户端改动，或搭建自己的多模型服务。支持接入 OpenAI、Anthropic、Google Gemini、Azure OpenAI、AWS Bedrock、Vertex AI、DeepSeek、通义千问及其他兼容服务。
+## 与上游 `new-api` 的关系与差异
 
-> [!IMPORTANT]
-> - 本项目仅面向合法授权的 AI API 网关、组织内部鉴权、多模型管理、用量统计、成本核算和私有化部署场景。
-> - 使用者必须合法取得上游 API Key、账号、模型服务或接口权限，并遵守上游服务条款及适用法律法规。
-> - 使用者应确保其使用方式符合上游服务条款及适用法律法规。
-> - 面向公众提供生成式人工智能服务时，使用者应遵守[《生成式人工智能服务管理暂行办法》](http://www.cac.gov.cn/2023-07/13/c_1690898327029107.htm)等监管要求，自行完成所在司法辖区要求的备案、许可、内容安全、实名、日志留存、税务和上游授权等合规义务。
+本仓库明确声明派生自 [QuantumNous/new-api](https://github.com/QuantumNous/new-api)（基于 `v1.0.0-rc.44`，在其之上累计 **277+ 个独立工程提交**），完整保留协议兼容能力与 AGPLv3 上游署名义务。
 
-<!-- -->
+| 模块 | 上游 `new-api`（`v1.0.0-rc.44`） | OmniMux Fork 核心增量 | 源码与验证入口 |
+| --- | --- | --- | --- |
+| **零泄露 Agent RPC CLI** | 仅提供 Web 控制台与 HTTP API | 用户级 [`@omnimux/cli`](https://www.npmjs.com/package/@omnimux/cli)（`0.5.3`）：固定 `contract_version: 1` JSON 信封与分类退出码，`sk-` 密钥硬性禁止输出到 stdout/stderr | [`cli/`](./cli/)、[`ERROR_CONTRACT.md`](./cli/docs/ERROR_CONTRACT.md)、[`no-admin.test.js`](./cli/test/no-admin.test.js) |
+| **带引文出处的模型能力契约** | 数据库定价与模型元数据，无机器校验的厂商原文引文 | **137 份落盘 JSON 契约**并编译为 `contracts.json`：其中 **98 份生成式模型契约**（`llm` 49、`video` 25、`image` 16、`audio` 8；79 份 `documented`、19 份 `partial`）均带官方原文引述与核验日期；另有 **39 份仓内源码自证 `family: "data"` 契约**（1 份 `documented`、38 份 `partial`） | [`docs/model-governance/`](./docs/model-governance/)、[`modelcontracts/`](./modelcontracts/)、[`claude-opus-4-6.json`](./docs/model-governance/specs/claude-opus-4-6.json) |
+| **JS 异步任务插件** | 上游 `moejs` JS 任务插件运行时（[Task Plugin API v1](./docs/plugin-api/v1.md)） | 在继承运行时基础上新增与扩展插件，包括 [`x-tweet-writer`](./plugins/tasks/x-tweet-writer/plugin.js)（原生幂等）、[`typesafe`](./plugins/tasks/typesafe/plugin.js) 及扩展的多媒体异步插件（`sora`、`kling`、`vidu`、`doubao`、`google`、`vertex-ai`、`alibaba`） | [`plugins/tasks/`](./plugins/tasks/)、[`docs/plugin-api/v1.md`](./docs/plugin-api/v1.md) |
+| **计费与 CI 工程门禁** | 基础 Go / 前端 CI | 溢出校验额度换算与饱和保护、CLI 安装脚本一致性门禁、`model-contract-gate`（投影一致性 + 数值溯源 + 公开卫生检查）及增量 `gitleaks` 扫描 | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)、[`AGENTS.md`](./AGENTS.md) |
 
-> [!WARNING]
-> 将本项目作为面向公众的生成式 AI 服务或 API 转售服务运营时，使用者应先完成备案、内容安全、实名、日志留存、税务、支付和上游授权等合规义务。
+### 关键工程设计
 
----
+1. **零泄露 Agent CLI（`@omnimux/cli`）**
+   - 面向 AI Coding Agent 设计：可查询公开价格、管理额度并把 API Key 注入配置文件或子进程，但 Agent 终端输出永远拿不到明文 `sk-` 密钥。
+   - `omnimux tokens` 与 `tokens create` 全程脱敏；`tokens copy` 通过管道直接写入剪贴板；`tokens apply <id> <file>` 原子替换配置文件中的 `__OMNIMUX_TOKEN_<id>__` 占位符；`tokens exec <id> -- <cmd...>` 在内存中按命令参数（`argv`）替换 `__OMNIMUX_TOKEN_<id>__` 占位符（不经过 shell 拼接），并二次脱敏子进程 stdout/stderr。
+   - `access_token` 独立存于 `~/.config/omnimux/secrets.json`（权限 `0600`），不混入 `config.json`。
+   - [`cli/test/no-admin.test.js`](./cli/test/no-admin.test.js) 在测试阶段静态拦截任何管理员路由前缀进入 CLI。
+2. **带引文出处的模型能力契约**
+   - 生成式模型的所有能力上限（上下文窗口、最大输出、参考图张数、时长、分辨率、MIME 类型）全部落盘于 [`docs/model-governance/specs/<model_id>.json`](./docs/model-governance/specs/)，每条数值限制附带 `sources[]`（官方 URL、原文引述、核验日期）。
+   - 严格区分两种 `null`：**厂商未公布**（写入 `unknowns[]`）与**官方明确无上限**（写入 `notes`、不进 `unknowns[]`），禁止猜测填空。
+   - 通过 `go run ./modelcontracts/gen` 编译至 [`modelcontracts/contracts.json`](./modelcontracts/contracts.json)，并由 CI 中的 `GOWORK=off go test ./modelcontracts`、`scripts/ops/check-spec-traceability.mjs`、`scripts/ops/check-spec-hygiene.mjs` 与 `contract-render-parity.test.ts` 强制守卫（本地可通过 `make model-contract-check` 一键运行）。
 
-<a id="screenshots"></a>
+<a id="快速开始与本地验证"></a>
 
-## 项目截图
+## 快速开始与本地验证
 
-以下账号、渠道、插件安装状态、用量、价格和费用均为模拟数据，插件市场展示官方目录。点击图片可查看原图。
+### 路径 1：免部署直接体验 `@omnimux/cli`
 
-| 数据看板 | 插件市场 |
-| --- | --- |
-| [![数据看板：模拟请求量、费用和性能指标](assets/screenshots/dashboard.zh-CN.jpg)](assets/screenshots/dashboard.zh-CN.jpg) | [![插件市场：官方插件目录与模拟安装状态](assets/screenshots/plugin-marketplace.zh-CN.jpg)](assets/screenshots/plugin-marketplace.zh-CN.jpg) |
-| **模型广场** | **使用日志** |
-| [![模型广场：模拟模型价格与可用状态](assets/screenshots/models.zh-CN.jpg)](assets/screenshots/models.zh-CN.jpg) | [![使用日志：模拟 Token 用量、费用和响应耗时](assets/screenshots/usage-logs.zh-CN.jpg)](assets/screenshots/usage-logs.zh-CN.jpg) |
-
----
-
-## 🤝 我们信任的合作伙伴
-
-<p align="center">
-  <em>排名不分先后</em>
-</p>
-
-<p align="center">
-  <a href="https://www.cherry-ai.com/" target="_blank">
-    <img src="./docs/images/cherry-studio.png" alt="Cherry Studio" height="80" />
-  </a><!--
-  --><a href="https://github.com/iOfficeAI/AionUi/" target="_blank">
-    <img src="./docs/images/aionui.png" alt="Aion UI" height="80" />
-  </a><!--
-  --><a href="https://bda.pku.edu.cn/" target="_blank">
-    <img src="./docs/images/pku.png" alt="北京大学" height="80" />
-  </a><!--
-  --><a href="https://www.aliyun.com/" target="_blank">
-    <img src="./docs/images/aliyun.png" alt="阿里云" height="80" />
-  </a><!--
-  --><a href="https://io.net/" target="_blank">
-    <img src="./docs/images/io-net.png" alt="IO.NET" height="80" />
-  </a>
-</p>
-
----
-
-## 🙏 特别鸣谢
-
-<p align="center">
-  <a href="https://www.jetbrains.com/?from=new-api" target="_blank">
-    <img src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.png" alt="JetBrains Logo" width="120" />
-  </a>
-</p>
-
-<p align="center">
-  <strong>感谢 <a href="https://www.jetbrains.com/?from=new-api">JetBrains</a> 为本项目提供免费的开源开发许可证</strong>
-</p>
-
----
-
-<a id="capabilities"></a>
-
-## 核心能力
-
-| 方向 | 可以做什么 |
-| --- | --- |
-| 模型接入 | 支持 OpenAI Chat Completions、Responses、Anthropic Messages 和 Gemini 协议，以及上游支持的流式输出、工具调用、推理与多模态输入 |
-| 渠道调度 | 配置模型映射、渠道优先级与权重、失败重试、渠道亲和性和多密钥管理 |
-| 用量与成本 | 管理额度、订阅套餐、用量日志、缓存计费，以及基于表达式的阶梯定价 |
-| 访问控制 | 管理用户、分组、细粒度权限和 API Key 限制；支持 OAuth/OIDC、通行密钥、两步验证与登录会话管理 |
-| 异步任务 | 通过 JavaScript 插件扩展图片、视频等任务 API，统一查询任务状态和获取产物 |
-| Web 控制台 | 配置渠道与模型、查看用量和审计日志、在 Playground 中调试模型；支持简体中文、繁体中文、英语、法语、日语、俄语和越南语 |
-
-### 协议与接口
-
-| 接口类型 | 常用入口 |
-| --- | --- |
-| OpenAI Chat / Responses | `POST /v1/chat/completions`、`POST /v1/responses` |
-| Anthropic Messages | `POST /v1/messages` |
-| Gemini | `POST /v1beta/models/{model}:generateContent`、`POST /v1beta/models/{model}:streamGenerateContent` |
-| Realtime / Responses WebSocket | `GET /v1/realtime`、`GET /v1/responses`（WebSocket 升级） |
-| 图片 / 音频 | `/v1/images/generations`、`/v1/images/edits`、`/v1/audio/speech`、`/v1/audio/transcriptions`、`/v1/audio/translations` |
-| 向量 / 重排 | `POST /v1/embeddings`、`POST /v1/rerank` |
-| 任务插件 | `POST /v1/tasks/{pluginKey}`、`GET /v1/tasks/{taskId}`，以及各插件声明的协议路由 |
-
-[RelayKit](./relaykit/README.md) 提供上述四种文本协议之间的请求、响应和流式转换。实际可用能力取决于渠道、上游模型和转换路径；协议特有的工具与字段可能无法完整映射。WebSocket 同样需要上游与渠道配置支持。
-
-本 README 描述当前源码的能力，部署时请同时查看所选版本的发布说明。
-
-<a id="quick-start"></a>
-
-## 快速开始
-
-### 使用 Docker 本地体验
-
-以下命令使用 SQLite 启动单实例，仅监听本机端口：
+通过 npm 安装完整包（附带可选 Agent skills，需 Node >= 18 或 Bun）：
 
 ```bash
-mkdir -p data
-docker run --name new-api -d --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 \
-  -e TZ=Asia/Shanghai \
-  -v "$(pwd)/data:/data" \
-  calciumion/new-api:latest
+npm install -g @omnimux/cli
+omnimux pricing --pretty      # 公开模型价目表，无需登录或令牌
+omnimux schema                # 查看 Agent RPC 命令 Schema
 ```
 
-打开 [http://localhost:3000](http://localhost:3000)，按初始化向导创建管理员账号。SQLite 数据库存放在挂载的 `data` 目录中，更换容器后仍会保留。
-
-### 发起第一次请求
-
-1. 新建渠道，填写上游 API Key、可用模型和所属分组，执行渠道测试。
-2. 配置模型价格，确保调用用户有可用额度或有效订阅。
-3. 在控制台创建 API Key，确保它能访问对应分组和模型。
-4. 对于 OpenAI 兼容客户端，将 Base URL 设为 `http://localhost:3000/v1`，密钥使用 **New API 签发的 Key**。
-
-在终端中将 `NEW_API_KEY` 环境变量设为该密钥，查询它可以访问的模型：
+或安装独立单文件二进制（macOS / Linux，不包含可选 Agent skills）：
 
 ```bash
-curl --fail-with-body http://localhost:3000/v1/models \
-  -H "Authorization: Bearer ${NEW_API_KEY}"
+curl -fsSL https://omnimux.ai/install.sh | bash
 ```
 
-然后调用 Responses，将 `your-enabled-model` 替换为已启用且支持该接口的模型名称：
+- **默认指向实例**：默认连接 `https://omnimux.ai`；接入自托管实例可通过 `--base-url <url>`、`OMNIMUX_BASE_URL` 或 `omnimux config set base_url <url>` 覆盖。
+- **自动更新说明**：常规命令（非 `--dry-run`、`--version`、`update`/`upgrade` 或源码直接运行场景）在执行命令前每 24 小时最多检查并执行一次自更新（网络超时 5 秒；更新提示附带在 `stdout` JSON 信封的 `meta.notices.update` 中，可通过 `OMNIMUX_NO_UPDATE_NOTIFIER=1` 关闭提示）。可通过 `omnimux config set auto_update false`、`export OMNIMUX_AUTO_UPDATE=0` 或单次参数 `--no-auto-update` 禁用自动更新。完整用法见 [`cli/README.md`](./cli/README.md)。
+
+### 路径 2：使用 Docker Compose 从源码自托管网关
+
+仓库根目录 [`docker-compose.yml`](./docker-compose.yml) 默认从本仓 [`Dockerfile`](./Dockerfile) 本地构建 `omnimux-gateway`（同时支持 `linux/amd64` 与 `linux/arm64`），并编排 PostgreSQL 与 Redis（内附 MySQL 与独立 ClickHouse 日志库示例）。
 
 ```bash
-curl --fail-with-body http://localhost:3000/v1/responses \
-  -H "Authorization: Bearer ${NEW_API_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"your-enabled-model","input":"Hello!"}'
+git clone https://github.com/omnimux-ai/omnimux-gateway.git
+cd omnimux-gateway
 ```
 
-<a id="deployment"></a>
-
-## 部署与运维
-
-### Docker Compose
-
-仓库的 [Compose 配置](./docker-compose.yml) 默认启动 **New API + PostgreSQL + Redis**，并提供 MySQL 和独立 ClickHouse 日志库的配置示例。
+启动前请先修改 [`docker-compose.yml`](./docker-compose.yml) 中的数据库/Redis 示例密码，并设置持久化随机 `SESSION_SECRET`（可用 `openssl rand -hex 32` 生成）。HTTPS 访问控制台时需开启 `SESSION_COOKIE_SECURE=true` 并配置精确的 `SESSION_COOKIE_TRUSTED_URL`。
 
 ```bash
-git clone https://github.com/QuantumNous/new-api.git
-cd new-api
+docker compose up --build -d
+docker compose logs -f omnimux-gateway
 ```
 
-启动前编辑 `docker-compose.yml`：同时替换数据库、Redis 服务及对应连接串中的示例密码，并设置固定的随机 `SESSION_SECRET`（可用 `openssl rand -hex 32` 生成）。通过 HTTPS 访问控制台时，设置 `SESSION_COOKIE_SECURE=true`，并在 `SESSION_COOKIE_TRUSTED_URL` 中填写控制台对外的精确 HTTPS Origin。
+访问 `http://localhost:7001` 完成初始化引导、配置渠道并创建 API Key 后验证接口：
 
 ```bash
-docker compose up -d
-docker compose logs -f new-api
+curl --fail-with-body http://localhost:7001/v1/models \
+  -H "Authorization: Bearer ${OMNIMUX_API_KEY}"
 ```
 
-### 存储与配置
+#### 本地源码直接编译运行
 
-| 组件 | 可选方案 |
-| --- | --- |
-| 主数据库 | SQLite、MySQL ≥ 5.7.8、PostgreSQL ≥ 9.6 |
-| 独立日志库 | 通过 `LOG_SQL_DSN` 配置，额外支持 ClickHouse |
-| 缓存 | 可选 Redis 与内存缓存；多节点需要共享限流额度时使用共享 Redis |
-| 容器平台 | Linux amd64 / arm64 |
-
-| 环境变量 | 用途 |
-| --- | --- |
-| `SQL_DSN` | 主数据库连接串；未设置时使用 SQLite |
-| `LOG_SQL_DSN` | 可选的独立日志数据库连接串 |
-| `REDIS_CONN_STRING` | Redis 连接串 |
-| `SESSION_SECRET` | 持久保存的鉴权密钥，所有节点必须一致 |
-| `CRYPTO_SECRET` | 默认使用 `SESSION_SECRET`；共享 Redis 的节点必须使用相同的有效值 |
-| `SESSION_COOKIE_SECURE` | HTTPS 控制台设为 `true`，启用 Secure 刷新 Cookie 和严格的刷新／退出来源校验 |
-| `SESSION_COOKIE_TRUSTED_URL` | Secure 模式必填：以逗号分隔的精确 HTTPS Origin，不含路径或通配符；本地 HTTP 模式不设置 |
-| `TRUSTED_PROXIES` | 可信反向代理 IP/CIDR，或 `none`；按实际网络显式配置 |
-
-完整配置见[环境变量示例](./.env.example)、[环境变量文档](https://docs.newapi.ai/zh/docs/installation/config-maintenance/environment-variables)和[鉴权与登录会话说明](./docs/authentication.md)。容器变量应通过 Compose 的 `environment` 或 `env_file` 注入；只复制 `.env.example` 不会自动将变量传入容器。
-
-正式部署时使用 HTTPS，并配置反向代理支持流式响应与 WebSocket 升级。持久化并备份数据库和挂载数据。多节点必须共用主数据库和鉴权密钥；独立 Redis 或内存限流器会按节点分别计数。不同拓扑下的会话传播行为见鉴权文档。
-
-从[发布页](https://github.com/QuantumNous/new-api/releases)选择明确的镜像版本，阅读升级说明并先备份再升级。`latest` 会随发布构建变化；已有实例应按实际版本评估迁移与兼容性。
-
-<a id="development"></a>
-
-## 开发与扩展
-
-后端使用 Go 和 Gin；控制台使用 React 19、TypeScript、Rsbuild、TanStack 与 Tailwind CSS 4。前端依赖和脚本使用 Bun；Go 语言基线见 [go.mod](./go.mod)，容器构建工具链见 [Dockerfile](./Dockerfile)。
-
-后端会嵌入 `web/dist`，首次启动前先构建前端：
+需先构建前端产物（嵌入 Go 二进制 `web/dist`）：
 
 ```bash
-# 仓库根目录
 cd web
 bun install --frozen-lockfile
 bun run build
@@ -263,93 +126,89 @@ cd ..
 go run .
 ```
 
-在另一个终端启动前端开发服务器：
+如需同时启动前端开发服务器（代理 API 至本地 `3000` 端口）：
 
 ```bash
 cd web
 bun run dev -- --port 5173
 ```
 
-访问 [http://localhost:5173](http://localhost:5173)，开发服务器会将 API 请求代理到 3000 端口的后端。需要容器化开发后端时，参阅 [docker-compose.dev.yml](./docker-compose.dev.yml) 和 [makefile](./makefile) 中的 `make dev`。
+### 路径 3：本地运行核心校验门禁
 
-| 目录 | 职责 |
+可在本地直接验证 CLI 安全测试与模型能力契约门禁（契约渲染一致性测试需先安装前端依赖）：
+
+```bash
+cd cli && bun test
+cd ../web && bun install --frozen-lockfile
+cd .. && make model-contract-check
+```
+
+<a id="核心能力与协议接口"></a>
+
+## 核心能力与协议接口
+
+| 协议接口 | 常用端点 | 说明 |
+| --- | --- | --- |
+| OpenAI Chat / Responses | `POST /v1/chat/completions`、`POST /v1/responses` | 支持流式输出、工具调用、推理与多模态输入 |
+| Anthropic Messages | `POST /v1/messages` | 通过 [RelayKit](./relaykit/README.md) 支撑跨协议互转 |
+| Gemini | `POST /v1beta/models/{model}:generateContent`、`POST /v1beta/models/{model}:streamGenerateContent` | 原生与多渠道模型路由 |
+| Realtime / Responses WebSocket | `GET /v1/realtime`、`GET /v1/responses` | WebSocket 升级转发（需上游与渠道支持） |
+| 图像与音频 | `/v1/images/generations`、`/v1/images/edits`、`/v1/audio/speech`、`/v1/audio/transcriptions`、`/v1/audio/translations` | 同步与任务化适配器 |
+| Embeddings 与 Rerank | `POST /v1/embeddings`、`POST /v1/rerank` | 多厂商统一路由 |
+| JS 异步任务插件 | `POST /v1/tasks/{pluginKey}`、`GET /v1/tasks/{taskId}` | 基于 `moejs` 的可扩展异步任务体系 |
+
+- **路由与高可用**：模型映射、渠道优先级与权重、失败重试、渠道亲和性及多上游密钥轮询。
+- **用量与计费**：额度预扣与结算、阶梯表达式计费、缓存核算及失败任务退款追踪。
+- **访问控制**：用户与分组管理、Casbin 细粒度权限、API Key 权限限制、OAuth/OIDC、Passkey（WebAuthn）、TOTP 双因素认证与会话管理。
+
+<a id="存储与配置"></a>
+
+## 存储与配置
+
+| 组件 | 支持选项 |
 | --- | --- |
-| `router/`、`middleware/`、`controller/` | HTTP 路由、访问校验与 API 处理 |
-| `relay/` | 上游适配与请求调度 |
-| `service/`、`model/` | 业务逻辑与持久化 |
-| [relaykit/](./relaykit/README.md) | 可独立构建的协议 DTO 与转换 Go 模块 |
-| [plugins/tasks/](./plugins/tasks/) | JavaScript 任务插件；编写方式与宿主边界见 [Task Plugin API v1](./docs/plugin-api/v1.md) |
-| `web/` | Web 控制台，参阅[前端开发约定](./web/AGENTS.md) |
-| [electron/](./electron/README.md) | 桌面封装与打包 |
+| 主数据库 | SQLite（未配置 `SQL_DSN` 时默认启用）、MySQL >= 5.7.8、PostgreSQL >= 9.6 |
+| 独立日志库 | 通过 `LOG_SQL_DSN` 配置，支持 PostgreSQL、MySQL 或 ClickHouse |
+| 缓存层 | 可选 Redis（`REDIS_CONN_STRING`）加内存缓存（多节点共享限流与会话必须启用 Redis） |
 
-贡献前请阅读 [AGENTS.md](./AGENTS.md)。按改动范围执行检查：Go 模块使用 `make test`；前端在 `web/` 下运行 `bun run typecheck`、`bun run lint`、`bun run test` 和 `bun run build`。修改 RelayKit 后还必须在 `relaykit/` 下执行 `GOWORK=off go build ./...`。
-
-<a id="documentation"></a>
-
-## 文档与社区
-
-| 资源 | 入口 |
+| 关键环境变量 | 用途说明 |
 | --- | --- |
-| 官方文档 | [使用指南](https://docs.newapi.ai/zh/docs) · [安装部署](https://docs.newapi.ai/zh/docs/installation) · [API 参考](https://docs.newapi.ai/zh/docs/api) |
-| 项目导读 | [DeepWiki](https://deepwiki.com/QuantumNous/new-api) |
-| 使用问题与交流 | [常见问题](https://docs.newapi.ai/zh/docs/support/faq) · [社区渠道](https://docs.newapi.ai/zh/docs/support/community-interaction) |
-| 缺陷与功能建议 | [GitHub Issues](https://github.com/QuantumNous/new-api/issues) |
-| 安全漏洞 | 按[安全政策](./.github/SECURITY.md)进行私下报告 |
+| `SQL_DSN` | 主数据库连接串；留空则使用本地 SQLite |
+| `LOG_SQL_DSN` | 可选的独立日志库连接串 |
+| `REDIS_CONN_STRING` | Redis 连接串 |
+| `SESSION_SECRET` | 会话加密密钥（多节点须保持一致） |
+| `CRYPTO_SECRET` | 默认回退 `SESSION_SECRET`；共享 Redis 的节点须一致 |
+| `SESSION_COOKIE_SECURE` | HTTPS 环境下设为 `true`，开启 Secure Cookie 与严格 Origin 校验 |
+| `SESSION_COOKIE_TRUSTED_URL` | `SESSION_COOKIE_SECURE=true` 时必填，逗号分隔精确 HTTPS Origin |
+| `TRUSTED_PROXIES` | 可信反向代理 IP/CIDR 列表或 `none` |
 
-反馈问题时请附上版本、部署方式、复现步骤及脱敏日志。欢迎贡献文档、翻译、渠道适配和有针对性的回归测试。
+完整变量与多节点会话说明见 [`./.env.example`](./.env.example) 与 [`./docs/authentication.md`](./docs/authentication.md)。
 
----
+<a id="仓库结构"></a>
 
-## 🔗 相关项目
+## 仓库结构
 
-### 上游项目
+| 目录 | 职责说明 |
+| --- | --- |
+| [`cli/`](./cli/) | `@omnimux/cli` Agent RPC CLI、密钥零泄露工具与内置 Agent Skills |
+| [`docs/model-governance/`](./docs/model-governance/) | 模型能力契约档案（`specs/*.json`）与 [`CONTRACT.md`](./docs/model-governance/CONTRACT.md) |
+| [`modelcontracts/`](./modelcontracts/) | Go 契约生成器与编译产物 [`contracts.json`](./modelcontracts/contracts.json) |
+| [`plugins/tasks/`](./plugins/tasks/) | JavaScript 异步任务插件（[`Task Plugin API v1`](./docs/plugin-api/v1.md)） |
+| [`router/`](./router/)、[`middleware/`](./middleware/)、[`controller/`](./controller/) | Gin HTTP 路由、鉴权与权限检查、管理与转发控制器 |
+| [`relay/`](./relay/)、[`service/`](./service/)、[`model/`](./model/) | 上游渠道适配、计费结算逻辑与 GORM 数据层 |
+| [`relaykit/`](./relaykit/README.md) | 可独立构建的协议转换 Go 子模块（`GOWORK=off go build ./...`） |
+| [`tokenkit/`](./tokenkit/README.md) | 可独立构建的 Token 计算 Go 子模块（`GOWORK=off go build ./...`） |
+| [`web/`](./web/AGENTS.md) | React 19 + TypeScript + Rsbuild + Tailwind CSS 4 Web 控制台与官网页面 |
+| [`electron/`](./electron/README.md) | Electron 桌面端打包壳层 |
 
-| 项目 | 说明 |
-|------|------|
-| [One API](https://github.com/songquanpeng/one-api) | 原版项目基础 |
-| [Midjourney-Proxy](https://github.com/novicezk/midjourney-proxy) | Midjourney 接口支持 |
+参与贡献前请阅读 [`AGENTS.md`](./AGENTS.md)。问题反馈与需求建议请提交至 [omnimux-ai/omnimux-gateway/issues](https://github.com/omnimux-ai/omnimux-gateway/issues)；安全漏洞请通过 [GitHub Security Advisories](./.github/SECURITY.md) 私密上报。
 
-### 配套工具
+<a id="开源边界上游署名与许可证"></a>
 
-| 项目 | 说明 |
-|------|------|
-| [new-api-key-tool](https://github.com/Calcium-Ion/new-api-key-tool) | Key 额度查询工具 |
-| [new-api-horizon](https://github.com/Calcium-Ion/new-api-horizon) | New API 高性能优化版 |
+## 开源边界、上游署名与许可证
 
----
-
-## 📜 许可证
-
-本项目采用 [GNU Affero 通用公共许可证 v3.0 (AGPLv3)](./LICENSE) 授权。
-
-根据 AGPLv3 第 7 条，本项目还适用[附加条款](./NOTICE)。修改版本必须在适当法律声明及界面中显著的关于、法律、页脚或署名位置保留作者署名 `Frontend design and development by New API contributors.`，并保留指向原项目 <https://github.com/QuantumNous/new-api> 的可见链接。
-
-本项目为开源项目，在 [One API](https://github.com/songquanpeng/one-api)（MIT 许可证）的基础上进行二次开发。
-
-如果您所在的组织政策不允许使用 AGPLv3 许可的软件，或您希望规避 AGPLv3 的开源义务，请发送邮件至：[support@quantumnous.com](mailto:support@quantumnous.com)
-
-署名及依赖声明见 [NOTICE](./NOTICE) 和[第三方许可证](./THIRD-PARTY-LICENSES.md)。
-
----
-
-## 🌟 Star History
-
-<div align="center">
-
-[![Star History Chart](https://api.star-history.com/svg?repos=Calcium-Ion/new-api&type=Date)](https://star-history.com/#Calcium-Ion/new-api&Date)
-
-</div>
-
----
-
-<div align="center">
-
-### 💖 感谢使用 New API
-
-如果这个项目对你有帮助，欢迎给我们一个 ⭐️ Star！
-
-**[官方文档](https://docs.newapi.ai/zh/docs)** • **[问题反馈](https://github.com/Calcium-Ion/new-api/issues)** • **[最新发布](https://github.com/Calcium-Ion/new-api/releases)**
-
-<sub>Built with ❤️ by QuantumNous</sub>
-
-</div>
+- **开源范围**：仅 `omnimux-ai/omnimux-gateway` 与 `omnimux-ai/omnimux-client` 两个公开仓库的源码基于 [GNU Affero General Public License v3.0（AGPL-3.0）](./LICENSE) 开源。托管服务（`omnimux.ai`）的生产配置、渠道凭据、定价账本与运维脚本不开源。
+- **上游署名义务（AGPLv3 Section 7）**：
+  - 本项目基于 QuantumNous 与贡献者维护的 [New API](https://github.com/QuantumNous/new-api)（AGPL-3.0）开发，后者派生自 [One API](https://github.com/songquanpeng/one-api)（MIT 协议）。
+  - 适用 AGPLv3 第 7 条附加条款：修改版本必须在适当法律声明及用户界面显著的关于、法律、页脚或署名位置保留声明 `"Frontend design and development by New API contributors."`，并保留指向 `https://github.com/QuantumNous/new-api` 的可见链接。
+- **完整法律声明**：请查阅 [`./LICENSE`](./LICENSE)、[`./NOTICE`](./NOTICE) 与 [`./THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md)。
