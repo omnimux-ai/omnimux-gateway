@@ -80,7 +80,7 @@ func AuthWithEnv(token, env string) gin.HandlerFunc {
 			return
 		}
 		h := c.GetHeader("Authorization")
-		if len(h) > 7 && (h[:7] == "Bearer " || h[:7] == "bearer ") {
+		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 			if subtle.ConstantTimeCompare([]byte(h[7:]), []byte(token)) == 1 {
 				c.Next()
 				return
@@ -122,14 +122,22 @@ func RateLimit(rps int) gin.HandlerFunc {
 				}
 			}
 			lastSweep = now
-			if len(buckets) >= rateLimitMaxBuckets {
-				clear(buckets)
-			}
 		}
 		w, ok := buckets[key]
-		if !ok || now.Sub(w.start) >= time.Second {
+		if !ok {
+			if len(buckets) >= rateLimitMaxBuckets {
+				mu.Unlock()
+				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+					"success": false, "code": "RATE_LIMITED", "message": "rate limited",
+					"request_id": c.GetString("request_id"),
+				})
+				return
+			}
 			w = &window{start: now}
 			buckets[key] = w
+		} else if now.Sub(w.start) >= time.Second {
+			w.start = now
+			w.count = 0
 		}
 		w.count++
 		over := w.count > rps

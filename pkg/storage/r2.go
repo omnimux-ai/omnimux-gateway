@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -127,6 +128,16 @@ func isActiveWebContentType(contentType string) bool {
 	}
 }
 
+func isActiveWebKeyExtension(key string) bool {
+	ext := strings.ToLower(path.Ext(strings.TrimSpace(key)))
+	switch ext {
+	case ".html", ".htm", ".xhtml", ".svg", ".svgz", ".js", ".mjs", ".cjs", ".xml", ".swf":
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *R2StorageDriver) Upload(ctx context.Context, key string, data []byte, contentType string) (string, error) {
 	cleanKey := strings.TrimPrefix(key, "/")
 	input := &s3.PutObjectInput{
@@ -134,15 +145,13 @@ func (r *R2StorageDriver) Upload(ctx context.Context, key string, data []byte, c
 		Key:    aws.String(cleanKey),
 		Body:   bytes.NewReader(data),
 	}
-	if contentType != "" {
-		if isActiveWebContentType(contentType) {
-			input.ContentType = aws.String("application/octet-stream")
+	if isActiveWebContentType(contentType) || isActiveWebKeyExtension(cleanKey) {
+		input.ContentType = aws.String("application/octet-stream")
+		input.ContentDisposition = aws.String("attachment")
+	} else if contentType != "" {
+		input.ContentType = aws.String(contentType)
+		if !isSafeInlineMediaContentType(contentType) {
 			input.ContentDisposition = aws.String("attachment")
-		} else {
-			input.ContentType = aws.String(contentType)
-			if !isSafeInlineMediaContentType(contentType) {
-				input.ContentDisposition = aws.String("attachment")
-			}
 		}
 	}
 
@@ -183,7 +192,7 @@ func (r *R2StorageDriver) PresignPut(ctx context.Context, key string, contentTyp
 		ContentLength: aws.Int64(contentLength),
 		IfNoneMatch:   aws.String("*"),
 	}
-	if !isSafeInlineMediaContentType(contentType) {
+	if !isSafeInlineMediaContentType(contentType) || isActiveWebKeyExtension(cleanKey) {
 		putInput.ContentDisposition = aws.String("attachment")
 	}
 	req, err := r.presign.PresignPutObject(ctx, putInput, func(o *s3.PresignOptions) {

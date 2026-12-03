@@ -463,12 +463,14 @@ func (cl *inspirationClient) proxyMedia(c *gin.Context, key string) {
 			c.Writer.Header().Add(name, value)
 		}
 	}
-	contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]))
-	if contentType == "image/svg+xml" || (!strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "video/") && !strings.HasPrefix(contentType, "audio/")) {
-		c.Writer.Header().Set("Content-Type", "application/octet-stream")
-		c.Writer.Header().Set("Content-Disposition", `attachment; filename="media"`)
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusBadRequest {
+		contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]))
+		if contentType == "image/svg+xml" || (!strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "video/") && !strings.HasPrefix(contentType, "audio/")) {
+			c.Writer.Header().Set("Content-Type", "application/octet-stream")
+			c.Writer.Header().Set("Content-Disposition", `attachment; filename="media"`)
+		}
+		c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	}
-	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Status(resp.StatusCode)

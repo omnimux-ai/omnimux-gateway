@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -478,4 +480,35 @@ func TestOpenaiRealtimeWalletPartialSettlementNoDoubleCharge(t *testing.T) {
 	assert.Equal(t, 80, user.Quota, "wallet must be charged exactly once (200 - 120 = 80)")
 	assert.Equal(t, 80, token.RemainQuota, "token must be charged exactly once (200 - 120 = 80)")
 	assert.Equal(t, 120, info.RealtimeConsumedQuota)
+}
+
+func TestOpenaiRealtimeHandlerRejectsOversizedFrame(t *testing.T) {
+	prevMaxMB := constant.MaxRequestBodyMB
+	constant.MaxRequestBodyMB = 1
+	t.Cleanup(func() { constant.MaxRequestBodyMB = prevMaxMB })
+
+	info := &relaycommon.RelayInfo{TokenUnlimited: true}
+	relay := startRealtimeDebtRelay(t, info)
+
+	const cancel = `{"type":"response.cancel"}`
+	require.NoError(t, relay.client.WriteMessage(websocket.TextMessage, []byte(cancel)))
+	assert.JSONEq(t, cancel, string(readRealtimeDebtMessage(t, relay.upstream)))
+
+	oversized := append([]byte(`{"type":"conversation.item.create","payload":"`), bytes.Repeat([]byte("a"), 1<<20)...)
+	oversized = append(oversized, '"', '}')
+	_ = relay.client.WriteMessage(websocket.TextMessage, oversized)
+
+	select {
+	case result := <-relay.result:
+		assert.Nil(t, result.err)
+		require.NotNil(t, result.usage)
+		assert.Zero(t, result.usage.TotalTokens)
+	case <-time.After(5 * time.Second):
+		t.Fatal("oversized websocket frame did not terminate relay")
+	}
+
+	require.NoError(t, relay.upstream.SetReadDeadline(time.Now().Add(5*time.Second)))
+	_, msg, err := relay.upstream.ReadMessage()
+	require.Error(t, err)
+	assert.Empty(t, msg)
 }

@@ -126,7 +126,7 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		return errors.New("realtime cumulative quota exceeds request limit")
 	}
 	actual := relayInfo.RealtimeConsumedQuota + quota
-	if session, ok := relayInfo.Billing.(*BillingSession); ok {
+	if session, ok := relayInfo.Billing.(*BillingSession); ok && session != nil {
 		if err := session.SettlePartial(actual); err != nil {
 			return err
 		}

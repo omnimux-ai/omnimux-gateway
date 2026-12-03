@@ -4,6 +4,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -16,6 +17,7 @@ import (
 
 	"omnimux-inspiration/internal/config"
 	"omnimux-inspiration/internal/media"
+	"omnimux-inspiration/internal/middleware"
 	"omnimux-inspiration/internal/model"
 	"omnimux-inspiration/internal/router"
 	"omnimux-inspiration/internal/service"
@@ -228,5 +230,47 @@ func TestUploadMedia(t *testing.T) {
 	unauthW := doReq(t, prodRouter, "GET", "/v1/inspirations", "", nil)
 	if unauthW.Code != http.StatusUnauthorized {
 		t.Fatalf("prod empty token status = %d, want 401", unauthW.Code)
+	}
+}
+
+func TestCaseInsensitiveBearerAndRateLimitBucketCap(t *testing.T) {
+	r := newTestServer(t)
+	req := httptest.NewRequest("GET", "/v1/inspirations", nil)
+	req.Header.Set("Authorization", "BEARER test-token")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("uppercase BEARER status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+
+	gin.SetMode(gin.TestMode)
+	rlRouter := gin.New()
+	rlRouter.Use(middleware.RateLimit(1))
+	rlRouter.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	for i := range 10000 {
+		hit := httptest.NewRequest("GET", "/ping", nil)
+		hit.RemoteAddr = fmt.Sprintf("10.%d.%d.%d:1234", (i>>16)&0xff, (i>>8)&0xff, i&0xff)
+		rec := httptest.NewRecorder()
+		rlRouter.ServeHTTP(rec, hit)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("seed ip %d status = %d, want 200", i, rec.Code)
+		}
+	}
+
+	repeat := httptest.NewRequest("GET", "/ping", nil)
+	repeat.RemoteAddr = "10.0.0.0:1234"
+	repeatRec := httptest.NewRecorder()
+	rlRouter.ServeHTTP(repeatRec, repeat)
+	if repeatRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("existing limited ip after bucket saturation = %d, want 429", repeatRec.Code)
+	}
+
+	overflow := httptest.NewRequest("GET", "/ping", nil)
+	overflow.RemoteAddr = "192.0.2.99:1234"
+	overflowRec := httptest.NewRecorder()
+	rlRouter.ServeHTTP(overflowRec, overflow)
+	if overflowRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("new ip at bucket cap = %d, want 429 (fail-closed)", overflowRec.Code)
 	}
 }

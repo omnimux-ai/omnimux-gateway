@@ -333,6 +333,7 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 	}
 	referenceURL, allowed := resolveInfluencerVideoReferenceSource(c, video, userID)
 	if !allowed {
+		c.Abort()
 		return nil, nil, nil, false
 	}
 	seconds, _, err := influencerBrowserVideoOutput(req, resolution)

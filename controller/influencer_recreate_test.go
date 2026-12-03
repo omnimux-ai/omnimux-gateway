@@ -799,3 +799,58 @@ func TestInfluencerRecreateWorkerBodyFeedsAPIMartPrompt(t *testing.T) {
 	assert.NotContains(t, providerBody, "video_urls")
 	assert.NotContains(t, providerBody, "videos")
 }
+
+func TestInfluencerRecreateRejectsUnownedReferenceAndAbortsMiddleware(t *testing.T) {
+	settings := system_setting.GetFetchSetting()
+	previousSettings := *settings
+	settings.ApplyIPFilterForDomain = false
+	t.Cleanup(func() { *settings = previousSettings })
+
+	db, user, _ := generationCorrectionFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	const unownedURL = "https://8.8.4.4/user-uploads/foreign-reference.mp4"
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+	require.NoError(t, db.Create(&model.File{
+		FileName:  "foreign-reference.mp4",
+		FileUrl:   unownedURL,
+		UserId:    user.Id + 1,
+		Status:    model.FileStatusActive,
+		ExpiresAt: time.Now().Add(time.Hour),
+	}).Error)
+
+	gin.SetMode(gin.TestMode)
+	nextCalled := false
+	engine := gin.New()
+	engine.POST("/pg/influencer/motion", func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", "default")
+		c.Next()
+	}, PrepareInfluencerMotion, func(c *gin.Context) {
+		nextCalled = true
+		c.Status(http.StatusNoContent)
+	})
+
+	body := map[string]any{
+		"mode":               "recreate",
+		"prompt":             "keep the hook but make it mine",
+		"subject_image_urls": []string{motionTestImage},
+		"video_url":          unownedURL,
+		"duration_sec":       4,
+		"resolution":         "1080p",
+		"video_metadata": service.InfluencerVideoMetadata{
+			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
+		},
+	}
+	raw, err := common.Marshal(body)
+	require.NoError(t, err)
+	request := httptest.NewRequest(http.MethodPost, "/pg/influencer/motion", strings.NewReader(string(raw)))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+
+	assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	assert.Contains(t, recorder.Body.String(), "reference_video_forbidden")
+	assert.False(t, nextCalled, "rejected recreate reference must abort middleware chain")
+}

@@ -1257,7 +1257,7 @@ func FileConfirmUpload(c *gin.Context) {
 		return
 	}
 
-	finalMimeType := strings.TrimSpace(storedMimeType)
+	finalMimeType := strings.ToLower(strings.TrimSpace(strings.SplitN(storedMimeType, ";", 2)[0]))
 	if finalMimeType != record.MimeType || isDisallowedPublicUploadType(finalMimeType, record.FileName) {
 		rejectUpload("实际上传类型与声明不一致，请重新上传")
 		return

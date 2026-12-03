@@ -2,11 +2,15 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
@@ -96,4 +100,52 @@ func TestRealtimeGenerationQuotaLimitIncreaseNeedsNewConnection(t *testing.T) {
 	ctx.Set("token_quota", 2000)
 	info.RealtimeConsumedQuota = 0
 	assert.Nil(t, CheckRealtimeGenerationQuota(ctx, info))
+}
+
+func TestPreWssConsumeQuota_RejectsMaxQuotaOverflow(t *testing.T) {
+	oldModels, oldGroups := ratio_setting.ModelRatio2JSONString(), ratio_setting.GroupRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"maxquota-realtime":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"maxquota-test":1}`))
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldModels))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
+	})
+
+	usage := &dto.RealtimeUsage{InputTokens: 80, TotalTokens: 80}
+	usage.InputTokenDetails.TextTokens = 80
+	const expr = `tier("base", p * 2 + c * 2)`
+
+	for _, tc := range []struct {
+		name       string
+		wallet     int
+		total      int64
+		preference string
+	}{
+		{name: "wallet billing", wallet: 100000, total: 0, preference: "wallet_only"},
+		{name: "subscription billing", wallet: 0, total: 1000, preference: "subscription_only"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, info := setupSubscriptionDebtBilling(t, tc.wallet, tc.total)
+			info.UserSetting.BillingPreference = tc.preference
+			info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 1, UpstreamModelName: "maxquota-realtime"}
+			info.OriginModelName = "maxquota-realtime"
+			info.UserGroup, info.UsingGroup = "maxquota-test", "maxquota-test"
+			info.StartTime = time.Now()
+			info.PriceData.GroupRatioInfo.GroupRatio = 1
+			info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+				BillingMode:  "tiered_expr",
+				ExprString:   expr,
+				ExprHash:     billingexpr.ExprHashString(expr),
+				GroupRatio:   1,
+				QuotaPerUnit: common.QuotaPerUnit,
+			}
+			require.Nil(t, PreConsumeBilling(ctx, 100, info))
+			info.RealtimeConsumedQuota = common.MaxQuota - 10
+
+			err := PreWssConsumeQuota(ctx, info, usage)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "exceeds request limit")
+			assert.Equal(t, common.MaxQuota-10, info.RealtimeConsumedQuota)
+		})
+	}
 }

@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -97,4 +99,52 @@ func TestPresignPut_RejectsUnusableArguments(t *testing.T) {
 	_, err = driver.PresignPut(context.Background(), "/", "video/mp4", 128, time.Minute)
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "key"))
+}
+
+func TestR2UploadAndPresignDowngradeActiveWebKeyExtensions(t *testing.T) {
+	var gotContentType, gotDisposition string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotContentType = r.Header.Get("Content-Type")
+		gotDisposition = r.Header.Get("Content-Disposition")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	driver, err := NewR2StorageDriver(server.URL, "files", "key", "secret", "")
+	require.NoError(t, err)
+
+	cases := []struct {
+		key         string
+		contentType string
+	}{
+		{key: "pages/index.html", contentType: ""},
+		{key: "pages/index.html", contentType: "image/png"},
+		{key: "assets/diagram.SVG", contentType: "image/svg+xml"},
+		{key: "scripts/app.js", contentType: "text/plain"},
+		{key: "feeds/rss.xml", contentType: "text/xml; charset=utf-8"},
+		{key: "assets/embed.swf", contentType: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.key+"_"+tc.contentType, func(t *testing.T) {
+			gotContentType, gotDisposition = "", ""
+			_, uploadErr := driver.Upload(context.Background(), tc.key, []byte("payload"), tc.contentType)
+			require.NoError(t, uploadErr)
+			assert.Equal(t, "application/octet-stream", gotContentType)
+			assert.Equal(t, "attachment", gotDisposition)
+
+			ticket, presignErr := driver.PresignPut(context.Background(), tc.key, tc.contentType, 128, time.Minute)
+			require.NoError(t, presignErr)
+			assert.Equal(t, "attachment", ticket.Headers["Content-Disposition"])
+		})
+	}
+
+	gotContentType, gotDisposition = "", ""
+	_, err = driver.Upload(context.Background(), "images/photo.png", []byte("png"), "image/png")
+	require.NoError(t, err)
+	assert.Equal(t, "image/png", gotContentType)
+	assert.Empty(t, gotDisposition)
+
+	ticket, err := driver.PresignPut(context.Background(), "images/photo.png", "image/png", 128, time.Minute)
+	require.NoError(t, err)
+	assert.Empty(t, ticket.Headers["Content-Disposition"])
 }
