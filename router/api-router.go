@@ -241,7 +241,8 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			socialRoute.GET("/status", controller.SocialStatus)
 			// fork: tiktok-direct — one-time browser launch entry and OAuth callback (state + browser cookie bound).
-			socialRoute.GET("/oauth/tiktok/start", middleware.CriticalRateLimit(), controller.SocialTikTokOAuthStart)
+			socialRoute.GET("/oauth/tiktok/start", middleware.CriticalRateLimit(), middleware.TryUserAuth(), controller.SocialTikTokOAuthStart)
+			socialRoute.POST("/oauth/tiktok/start", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TryUserAuth(), controller.SocialTikTokOAuthStart)
 			socialRoute.GET("/oauth/tiktok/callback", controller.SocialTikTokCallback)
 			socialRoute.POST("/oauth/tiktok/callback", controller.SocialTikTokCallback)
 			// fork: tiktok-webhooks — public signed webhook receiver (fail-closed when TIKTOK_WEBHOOK_ENABLED=false).

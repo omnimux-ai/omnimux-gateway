@@ -1092,10 +1092,14 @@ func FilePresignUpload(c *gin.Context) {
 		Status:        model.FileStatusUploadPending,
 		VideoMetadata: videoMetadata,
 	}
-	if err := model.CreateFile(record); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
+	if err := model.CreatePendingFileWithinQuota(record); err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "配额已耗尽") {
+			status = http.StatusTooManyRequests
+		}
+		c.JSON(status, gin.H{
 			"success": false,
-			"code":    http.StatusInternalServerError,
+			"code":    status,
 			"msg":     "记录上传凭证失败: " + err.Error(),
 		})
 		return
@@ -1198,12 +1202,19 @@ func FileConfirmUpload(c *gin.Context) {
 		})
 		return
 	}
-	if err := checkQuota(userId); err != nil {
+	if otherCount, countErr := model.CountOtherActiveUserFiles(userId, record.Id); countErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"code":    http.StatusInternalServerError,
+			"msg":     "检查文件配额失败",
+		})
+		return
+	} else if otherCount >= model.DefaultUserMaxFiles {
 		_, _ = model.RejectPendingFileUpload(record.Id)
 		c.JSON(http.StatusTooManyRequests, gin.H{
 			"success": false,
 			"code":    http.StatusTooManyRequests,
-			"msg":     err.Error(),
+			"msg":     fmt.Sprintf("文件配额已耗尽，每个用户最多存储 %d 个文件", model.DefaultUserMaxFiles),
 		})
 		return
 	}
