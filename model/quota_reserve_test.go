@@ -3,6 +3,7 @@ package model
 import (
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -411,7 +411,7 @@ func (legacySubscriptionOrderRow) TableName() string { return "subscription_orde
 
 func verifySecurityMigrationOnDB(t *testing.T, openDB func() (*gorm.DB, func()), dbType common.DatabaseType) {
 	t.Helper()
-	models := []any{&User{}, &TopUp{}, &SubscriptionOrder{}, &Task{}, &VoiceClone{}}
+	models := []any{&User{}, &TopUp{}, &SubscriptionOrder{}, &Task{}, &VoiceClone{}, &File{}, &HostedAccount{}, &HostedEntitlement{}, &SocialOAuthState{}}
 
 	t.Run("fresh_and_idempotent", func(t *testing.T) {
 		db, cleanup := openDB()
@@ -448,6 +448,49 @@ func verifySecurityMigrationOnDB(t *testing.T, openDB func() (*gorm.DB, func()),
 			var u User
 			return lockForUpdate(tx).Where("id = ?", 11).First(&u).Error
 		}))
+
+		// Phase 3 DB-backed guards across SQLite / PostgreSQL / MySQL:
+		// 1) Pending file quota slot reservation + direct confirm + NULL upload_path scoping.
+		now := time.Now()
+		pendingFile := &File{
+			FileId: "mig_pending_1", UserId: 11, FileName: "clip.mp4", FileSize: 16,
+			MimeType: "video/mp4", StorageKey: "videos/mig_pending_1.mp4", UploadPath: "videos",
+			FileUrl: "https://files.example/videos/mig_pending_1.mp4", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+		}
+		require.NoError(t, CreatePendingFileWithinQuota(pendingFile))
+		count, err := CountActiveUserFiles(11)
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, count)
+		otherCount, err := CountOtherActiveUserFiles(11, pendingFile.Id)
+		require.NoError(t, err)
+		assert.EqualValues(t, 0, otherCount)
+		require.NoError(t, ConfirmDirectFileUpload(pendingFile.Id, 11, 16, "video/mp4", now.Add(DefaultFileExpireDuration)))
+
+		// 2) Hosted access guard.
+		hasAccess, err := HasActiveHostedAccess(11)
+		require.NoError(t, err)
+		assert.False(t, hasAccess)
+		require.NoError(t, db.Create(&HostedEntitlement{
+			UserID: 11, SkuID: 1, Quantity: 1, ExpireAt: common.GetTimestamp() + 3600, Status: "active",
+		}).Error)
+		hasAccess, err = HasActiveHostedAccess(11)
+		require.NoError(t, err)
+		assert.True(t, hasAccess)
+
+		// 3) Single-use TikTok OAuth state lifecycle.
+		oauthState := &SocialOAuthState{
+			State: "mig_state_1", UserId: 11, Provider: "tiktok",
+			ExpiresAt: now.UTC().Add(SocialOAuthStateTTL), CreatedAt: now.UTC(),
+		}
+		require.NoError(t, CreateSocialOAuthState(oauthState))
+		peeked, err := PeekSocialOAuthState("mig_state_1", "tiktok")
+		require.NoError(t, err)
+		assert.Equal(t, 11, peeked.UserId)
+		consumed, err := ConsumeSocialOAuthState("mig_state_1", "tiktok")
+		require.NoError(t, err)
+		assert.Equal(t, 11, consumed.UserId)
+		_, err = ConsumeSocialOAuthState("mig_state_1", "tiktok")
+		require.Error(t, err)
 	})
 
 	t.Run("upgrade_from_legacy_schema", func(t *testing.T) {
@@ -525,12 +568,25 @@ func TestSecuritySchemaMigrationFreshUpgradeAndIdempotency(t *testing.T) {
 	if pgDSN := os.Getenv("SECURITY_VERIFY_PG_DSN"); pgDSN != "" {
 		t.Run("postgres", func(t *testing.T) {
 			verifySecurityMigrationOnDB(t, func() (*gorm.DB, func()) {
-				adminDB, err := gorm.Open(postgres.Open(pgDSN), &gorm.Config{})
+				adminDB, err := gorm.Open(postgresMigrationDialector{postgres.Dialector{Config: &postgres.Config{
+					DSN:                  pgDSN,
+					PreferSimpleProtocol: true,
+				}}}, newGormConfig(false))
 				require.NoError(t, err)
-				schema := "sec_mig_" + common.GetRandomString(8)
+				schema := "sec_mig_" + strings.ToLower(common.GetRandomString(8))
 				require.NoError(t, adminDB.Exec("CREATE SCHEMA "+schema).Error)
-				dsnWithSchema := pgDSN + " search_path=" + schema
-				db, err := gorm.Open(postgres.Open(dsnWithSchema), &gorm.Config{})
+				sep := " "
+				if strings.HasPrefix(pgDSN, "postgres://") || strings.HasPrefix(pgDSN, "postgresql://") {
+					sep = "?"
+					if strings.Contains(pgDSN, "?") {
+						sep = "&"
+					}
+				}
+				dsnWithSchema := pgDSN + sep + "search_path=" + schema
+				db, err := gorm.Open(postgresMigrationDialector{postgres.Dialector{Config: &postgres.Config{
+					DSN:                  dsnWithSchema,
+					PreferSimpleProtocol: true,
+				}}}, newGormConfig(false))
 				require.NoError(t, err)
 				sqlDB, err := db.DB()
 				require.NoError(t, err)
@@ -552,13 +608,13 @@ func TestSecuritySchemaMigrationFreshUpgradeAndIdempotency(t *testing.T) {
 				require.NoError(t, err)
 				adminCfg := *cfg
 				adminCfg.DBName = ""
-				adminDB, err := gorm.Open(gormmysql.Open(adminCfg.FormatDSN()), &gorm.Config{})
+				adminDB, _, err := OpenDatabaseDSN(adminCfg.FormatDSN(), false)
 				require.NoError(t, err)
-				dbName := "sec_mig_" + common.GetRandomString(8)
+				dbName := "sec_mig_" + strings.ToLower(common.GetRandomString(8))
 				require.NoError(t, adminDB.Exec("CREATE DATABASE `"+dbName+"` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").Error)
 				testCfg := *cfg
 				testCfg.DBName = dbName
-				db, err := gorm.Open(gormmysql.Open(testCfg.FormatDSN()), &gorm.Config{})
+				db, _, err := OpenDatabaseDSN(testCfg.FormatDSN(), false)
 				require.NoError(t, err)
 				sqlDB, err := db.DB()
 				require.NoError(t, err)
