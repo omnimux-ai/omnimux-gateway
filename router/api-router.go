@@ -376,7 +376,7 @@ func SetApiRouter(router *gin.Engine) {
 				hostedAuthed.POST("/tasks/batch", middleware.CriticalRateLimit(), controller.HostedBatchTasks)
 				hostedAuthed.GET("/tasks/:id", controller.HostedGetTask)
 				hostedAuthed.POST("/tasks/:id/cancel", middleware.CriticalRateLimit(), controller.HostedCancelTask)
-				hostedAuthed.POST("/media/presign", middleware.CriticalRateLimit(), controller.HostedPresignMedia)
+				hostedAuthed.POST("/media/presign", middleware.CriticalRateLimit(), middleware.UploadRateLimit(), controller.HostedPresignMedia)
 			}
 		}
 		// fork: hosted-admin-api
@@ -430,6 +430,7 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
 			optionRoute.POST("/rest_model_ratio", controller.ResetModelRatio)
 			optionRoute.GET("/waffo-pancake/catalog", controller.ListWaffoPancakeCatalog)
+			optionRoute.POST("/waffo-pancake/catalog", controller.ListWaffoPancakeCatalog)
 			optionRoute.POST("/waffo-pancake/pair", controller.CreateWaffoPancakePair)
 			optionRoute.POST("/waffo-pancake/save", controller.SaveWaffoPancake)
 			optionRoute.POST("/waffo-pancake/subscription-product", controller.CreateWaffoPancakeSubscriptionProduct)

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -560,4 +561,44 @@ func TestSendEmailExplicitStartTLSRejectsUntrustedCertificateByDefault(t *testin
 	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
 	require.Error(t, err)
 	require.Contains(t, fmt.Sprint(err), "certificate")
+}
+
+func TestConsumeAndVerifyCodeWithKey_ReplayLockoutAndExpiry(t *testing.T) {
+	replayKey := "owasp-replay@example.com"
+	lockoutKey := "owasp-lockout@example.com"
+	expiredKey := "owasp-expired@example.com"
+	t.Cleanup(func() {
+		DeleteKey(replayKey, EmailVerificationPurpose)
+		DeleteKey(lockoutKey, PasswordResetPurpose)
+		DeleteKey(expiredKey, EmailVerificationPurpose)
+	})
+
+	// Single-use consume rejects empty code and second replay.
+	RegisterVerificationCodeWithKey(replayKey, "123456", EmailVerificationPurpose)
+	assert.False(t, ConsumeCodeWithKey(replayKey, "", EmailVerificationPurpose))
+	assert.True(t, VerifyCodeWithKey(replayKey, "123456", EmailVerificationPurpose))
+	assert.True(t, ConsumeCodeWithKey(replayKey, "123456", EmailVerificationPurpose))
+	assert.False(t, ConsumeCodeWithKey(replayKey, "123456", EmailVerificationPurpose))
+	assert.False(t, VerifyCodeWithKey(replayKey, "123456", EmailVerificationPurpose))
+
+	// Brute-force wrong attempts invalidate key at maxVerificationAttempts.
+	RegisterVerificationCodeWithKey(lockoutKey, "654321", PasswordResetPurpose)
+	for range maxVerificationAttempts {
+		assert.False(t, ConsumeCodeWithKey(lockoutKey, "000000", PasswordResetPurpose))
+	}
+	assert.False(t, ConsumeCodeWithKey(lockoutKey, "654321", PasswordResetPurpose))
+
+	// Expired code fails and is evicted.
+	RegisterVerificationCodeWithKey(expiredKey, "999999", EmailVerificationPurpose)
+	verificationMutex.Lock()
+	entry := verificationMap[EmailVerificationPurpose+expiredKey]
+	entry.time = time.Now().Add(-time.Duration(VerificationValidMinutes+1) * time.Minute)
+	verificationMap[EmailVerificationPurpose+expiredKey] = entry
+	verificationMutex.Unlock()
+
+	assert.False(t, ConsumeCodeWithKey(expiredKey, "999999", EmailVerificationPurpose))
+	verificationMutex.Lock()
+	_, stillPresent := verificationMap[EmailVerificationPurpose+expiredKey]
+	verificationMutex.Unlock()
+	assert.False(t, stillPresent)
 }

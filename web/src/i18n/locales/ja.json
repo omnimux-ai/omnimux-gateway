@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "課金式 JSON",
     "JSON map of model to tiered pricing expression in USD.": "モデルとドル建て課金式の JSON マップ。",
     "Provider billing expression JSON": "プロバイダー課金式 JSON",
-    "JSON map of provider::model overrides to task usage expressions.": "provider::model 上書きとタスク使用量式の JSON マップ。"
+    "JSON map of provider::model overrides to task usage expressions.": "provider::model 上書きとタスク使用量式の JSON マップ。",
+    "Private key must be sent in a POST request body": "秘密鍵は POST リクエストボディで送信する必要があります",
+    "Cross-site login request rejected": "クロスサイトログインリクエストが拒否されました",
+    "Invalid Discovery URL: {{error}}": "無効な Discovery URL です: {{error}}"
   }
 }
