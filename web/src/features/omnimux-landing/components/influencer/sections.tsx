@@ -109,8 +109,10 @@ function StepMock(props: { kind: MockKind }) {
       <div className='inf-mock-body'>
         <span className='inf-mock-label'>{t('influencer_landing.step1.title')}</span>
         <div className='inf-mock-tabs'>
-          <span className='inf-mock-tab is-active'>{t('influencer_landing.mock.tabDesc')}</span>
-          <span className='inf-mock-tab'>
+          <span className='inf-mock-tab is-active inline-flex items-center justify-center gap-1'>
+            {t('influencer_landing.mock.tabDesc')}
+          </span>
+          <span className='inf-mock-tab inline-flex items-center justify-center gap-1'>
             <ImagePlus className='size-3.5 shrink-0' aria-hidden='true' />
             {t('influencer_landing.mock.tabPhoto')}
           </span>

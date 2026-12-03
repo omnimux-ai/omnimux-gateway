@@ -131,7 +131,7 @@ export function LandingFooter(props: { containerClassName?: string } = {}) {
             <div
               role='group'
               aria-label={t('Change language')}
-              className='flex shrink-0 items-center gap-1 self-start rounded-full border border-white/10 p-1 lg:self-auto'
+              className='flex max-w-full flex-wrap items-center gap-1 self-start rounded-2xl border border-white/10 p-1 sm:flex-nowrap sm:rounded-full lg:self-auto'
             >
               {INTERFACE_LANGUAGE_OPTIONS.map((option) => {
                 const active = option.code === currentLanguage

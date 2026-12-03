@@ -133,7 +133,10 @@ export function InfluencerPricing() {
         </Reveal>
 
         <Reveal className='inf-ladder-cta' delay={360}>
-          <Link to={walletDestination} className='omx-btn-primary min-h-11 sm:min-h-10'>
+          <Link
+            to={walletDestination}
+            className='omx-btn-primary min-h-11 sm:min-h-10'
+          >
             {t('Top up credits')}
           </Link>
         </Reveal>
