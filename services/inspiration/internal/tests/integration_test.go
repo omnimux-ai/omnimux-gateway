@@ -4,6 +4,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -16,6 +17,7 @@ import (
 
 	"omnimux-inspiration/internal/config"
 	"omnimux-inspiration/internal/media"
+	"omnimux-inspiration/internal/middleware"
 	"omnimux-inspiration/internal/model"
 	"omnimux-inspiration/internal/router"
 	"omnimux-inspiration/internal/service"
@@ -189,7 +191,7 @@ func TestUploadMedia(t *testing.T) {
 		t.Fatalf("unexpected res data: %+v", res.Data)
 	}
 
-	// 3. GET /media/:key 可以读出来
+	// 3. GET /media/:key 可以读出来并带安全隔离响应头
 	getReq := httptest.NewRequest("GET", res.Data.URL, nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
@@ -198,5 +200,77 @@ func TestUploadMedia(t *testing.T) {
 	}
 	if getW.Body.Len() != len(fakeJPEG) {
 		t.Fatalf("uploaded bytes mismatch: %d != %d", getW.Body.Len(), len(fakeJPEG))
+	}
+	if got := getW.Header().Get("Content-Security-Policy"); got != "sandbox; default-src 'none'" {
+		t.Fatalf("missing sandbox CSP on media response: %q", got)
+	}
+	if got := getW.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("missing nosniff header on media response: %q", got)
+	}
+
+	// 4. 目录访问必须拒绝，不允许列目录
+	dirW := httptest.NewRecorder()
+	r.ServeHTTP(dirW, httptest.NewRequest("GET", "/media/covers", nil))
+	if dirW.Code != http.StatusNotFound {
+		t.Fatalf("directory access status = %d, want 404", dirW.Code)
+	}
+
+	// 5. 非 dev 环境空 token 必须 Fail-Closed (401)
+	db, err := store.Open("file::memory:?cache=shared")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	prodRouter := router.New(&config.Config{
+		Env:            "prod",
+		Token:          "",
+		MediaDir:       t.TempDir(),
+		MediaURLPrefix: "/media",
+		MaxBodyMB:      8,
+	}, db, slog.New(slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{})), "test")
+	unauthW := doReq(t, prodRouter, "GET", "/v1/inspirations", "", nil)
+	if unauthW.Code != http.StatusUnauthorized {
+		t.Fatalf("prod empty token status = %d, want 401", unauthW.Code)
+	}
+}
+
+func TestCaseInsensitiveBearerAndRateLimitBucketCap(t *testing.T) {
+	r := newTestServer(t)
+	req := httptest.NewRequest("GET", "/v1/inspirations", nil)
+	req.Header.Set("Authorization", "BEARER test-token")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("uppercase BEARER status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+
+	gin.SetMode(gin.TestMode)
+	rlRouter := gin.New()
+	rlRouter.Use(middleware.RateLimit(1))
+	rlRouter.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	for i := range 10000 {
+		hit := httptest.NewRequest("GET", "/ping", nil)
+		hit.RemoteAddr = fmt.Sprintf("10.%d.%d.%d:1234", (i>>16)&0xff, (i>>8)&0xff, i&0xff)
+		rec := httptest.NewRecorder()
+		rlRouter.ServeHTTP(rec, hit)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("seed ip %d status = %d, want 200", i, rec.Code)
+		}
+	}
+
+	repeat := httptest.NewRequest("GET", "/ping", nil)
+	repeat.RemoteAddr = "10.0.0.0:1234"
+	repeatRec := httptest.NewRecorder()
+	rlRouter.ServeHTTP(repeatRec, repeat)
+	if repeatRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("existing limited ip after bucket saturation = %d, want 429", repeatRec.Code)
+	}
+
+	overflow := httptest.NewRequest("GET", "/ping", nil)
+	overflow.RemoteAddr = "192.0.2.99:1234"
+	overflowRec := httptest.NewRecorder()
+	rlRouter.ServeHTTP(overflowRec, overflow)
+	if overflowRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("new ip at bucket cap = %d, want 429 (fail-closed)", overflowRec.Code)
 	}
 }

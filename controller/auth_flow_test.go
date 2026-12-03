@@ -1288,3 +1288,101 @@ func TestOAuthBindIgnoresLegacyGitHubUsernames(t *testing.T) {
 		})
 	}
 }
+
+func TestWeChatAuth_RejectsCrossSiteRequests(t *testing.T) {
+	origEnabled := common.WeChatAuthEnabled
+	common.WeChatAuthEnabled = true
+	t.Cleanup(func() {
+		common.WeChatAuthEnabled = origEnabled
+	})
+
+	cases := []struct {
+		name    string
+		headers map[string]string
+	}{
+		{
+			name:    "sec-fetch-site cross-site",
+			headers: map[string]string{"Sec-Fetch-Site": "cross-site"},
+		},
+		{
+			name:    "sec-fetch-dest image",
+			headers: map[string]string{"Sec-Fetch-Dest": "image"},
+		},
+		{
+			name:    "mismatched origin header",
+			headers: map[string]string{"Origin": "https://attacker.example"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			req := httptest.NewRequest(http.MethodGet, "/api/oauth/wechat?code=test-code", nil)
+			req.Host = "app.example"
+			req.Header.Set("Accept-Language", "en")
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			c.Request = req
+
+			WeChatAuth(c)
+
+			assert.Equal(t, http.StatusForbidden, rec.Code)
+			var body struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+			assert.False(t, body.Success)
+			assert.Contains(t, body.Message, "Cross-site login request rejected")
+		})
+	}
+}
+
+func TestFetchCustomOAuthDiscovery_RejectsSSRF(t *testing.T) {
+	cases := []struct {
+		name     string
+		payload  string
+		wantText string
+	}{
+		{
+			name:     "loopback well-known blocked",
+			payload:  `{"well_known_url":"http://127.0.0.1/.well-known/openid-configuration"}`,
+			wantText: "Invalid Discovery URL:",
+		},
+		{
+			name:     "link-local metadata issuer blocked",
+			payload:  `{"issuer_url":"http://169.254.169.254"}`,
+			wantText: "Invalid Discovery URL:",
+		},
+		{
+			name:     "non-http scheme blocked",
+			payload:  `{"well_known_url":"file:///etc/passwd"}`,
+			wantText: "Invalid Discovery URL. Only http and https are supported",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			req := httptest.NewRequest(http.MethodPost, "/api/custom-oauth-provider/discovery", strings.NewReader(tc.payload))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept-Language", "en")
+			c.Request = req
+
+			FetchCustomOAuthDiscovery(c)
+
+			var body struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+			assert.False(t, body.Success)
+			assert.Contains(t, body.Message, tc.wantText)
+		})
+	}
+}

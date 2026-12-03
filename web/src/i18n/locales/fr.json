@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "Expressions de facturation (JSON)",
     "JSON map of model to tiered pricing expression in USD.": "Table JSON associant chaque modèle à son expression tarifaire en USD.",
     "Provider billing expression JSON": "Expressions par fournisseur (JSON)",
-    "JSON map of provider::model overrides to task usage expressions.": "Table JSON des surcharges provider::model vers des expressions d'usage de tâche."
+    "JSON map of provider::model overrides to task usage expressions.": "Table JSON des surcharges provider::model vers des expressions d'usage de tâche.",
+    "Private key must be sent in a POST request body": "La clé privée doit être envoyée dans le corps d'une requête POST",
+    "Cross-site login request rejected": "Requête de connexion intersite rejetée",
+    "Invalid Discovery URL: {{error}}": "URL Discovery non valide : {{error}}"
   }
 }

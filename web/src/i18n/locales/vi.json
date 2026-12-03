@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "JSON biểu thức tính phí",
     "JSON map of model to tiered pricing expression in USD.": "Bảng ánh xạ JSON từ mô hình sang biểu thức giá theo USD.",
     "Provider billing expression JSON": "JSON biểu thức theo nhà cung cấp",
-    "JSON map of provider::model overrides to task usage expressions.": "Bảng ánh xạ JSON các ghi đè provider::model sang biểu thức mức dùng tác vụ."
+    "JSON map of provider::model overrides to task usage expressions.": "Bảng ánh xạ JSON các ghi đè provider::model sang biểu thức mức dùng tác vụ.",
+    "Private key must be sent in a POST request body": "Khóa riêng phải được gửi trong nội dung yêu cầu POST",
+    "Cross-site login request rejected": "Yêu cầu đăng nhập liên trang đã bị từ chối",
+    "Invalid Discovery URL: {{error}}": "URL Discovery không hợp lệ: {{error}}"
   }
 }

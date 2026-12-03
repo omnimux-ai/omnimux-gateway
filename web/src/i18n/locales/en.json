@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "Billing expression JSON",
     "JSON map of model to tiered pricing expression in USD.": "JSON map of model to tiered pricing expression in USD.",
     "Provider billing expression JSON": "Provider billing expression JSON",
-    "JSON map of provider::model overrides to task usage expressions.": "JSON map of provider::model overrides to task usage expressions."
+    "JSON map of provider::model overrides to task usage expressions.": "JSON map of provider::model overrides to task usage expressions.",
+    "Private key must be sent in a POST request body": "Private key must be sent in a POST request body",
+    "Cross-site login request rejected": "Cross-site login request rejected",
+    "Invalid Discovery URL: {{error}}": "Invalid Discovery URL: {{error}}"
   }
 }

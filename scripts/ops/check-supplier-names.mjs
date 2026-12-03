@@ -46,9 +46,32 @@ export const SUPPLIER_TERMS = [
   'runninghub',
   'gxgen',
 ]
-const FORBIDDEN = SUPPLIER_TERMS
 
-const MATCHER = new RegExp(FORBIDDEN.join('|'), 'i')
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function loadExtraForbiddenNames() {
+  let raw = process.env.SUPPLIER_NAME_BLOCKLIST || ''
+  if (!raw.trim()) {
+    const filePath = process.env.SUPPLIER_NAME_BLOCKLIST_FILE || join(ROOT, '.supplier-blocklist')
+    if (existsSync(filePath)) {
+      try {
+        raw = readFileSync(filePath, 'utf8')
+      } catch {
+        raw = ''
+      }
+    }
+  }
+  return raw
+    .split(/[\n,]+/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry && !entry.startsWith('#'))
+}
+
+const FORBIDDEN = [...new Set([...SUPPLIER_TERMS, ...loadExtraForbiddenNames()])]
+
+const MATCHER = new RegExp(FORBIDDEN.map(escapeRegExp).join('|'), 'i')
 const TEXT_EXTENSIONS = new Set([
   '.md',
   '.mdx',

@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "Выражения тарификации (JSON)",
     "JSON map of model to tiered pricing expression in USD.": "JSON-карта соответствия модели и тарифного выражения в USD.",
     "Provider billing expression JSON": "Выражения провайдеров (JSON)",
-    "JSON map of provider::model overrides to task usage expressions.": "JSON-карта переопределений provider::model для выражений использования задач."
+    "JSON map of provider::model overrides to task usage expressions.": "JSON-карта переопределений provider::model для выражений использования задач.",
+    "Private key must be sent in a POST request body": "Приватный ключ должен передаваться в теле POST-запроса",
+    "Cross-site login request rejected": "Межсайтовый запрос на вход отклонен",
+    "Invalid Discovery URL: {{error}}": "Недопустимый URL Discovery: {{error}}"
   }
 }

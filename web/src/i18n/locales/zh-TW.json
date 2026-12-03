@@ -9556,6 +9556,9 @@
     "Billing expression JSON": "計費表達式 JSON",
     "JSON map of model to tiered pricing expression in USD.": "模型到計費表達式（美元）的 JSON 映射。",
     "Provider billing expression JSON": "供應商計費表達式 JSON",
-    "JSON map of provider::model overrides to task usage expressions.": "供應商與模型（provider::model）到任務用量表達式的 JSON 映射。"
+    "JSON map of provider::model overrides to task usage expressions.": "供應商與模型（provider::model）到任務用量表達式的 JSON 映射。",
+    "Private key must be sent in a POST request body": "私鑰必須透過 POST 請求主體提交",
+    "Cross-site login request rejected": "已拒絕跨站登入請求",
+    "Invalid Discovery URL: {{error}}": "無效的 Discovery URL: {{error}}"
   }
 }
