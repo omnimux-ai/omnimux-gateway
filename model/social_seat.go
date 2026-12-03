@@ -84,6 +84,28 @@ func SocialUSDToQuota(amountUSD float64) (int, error) {
 	return quota, nil
 }
 
+// ChargeSocialSeatWithCacheTx reserves Redis wallet quota (when enabled) and
+// deducts the user's SQL balance inside tx. Callers must call releaseCache() if
+// the enclosing transaction rolls back, or SyncSocialSeatDebitCache after commit
+// when cacheReserved is false.
+func ChargeSocialSeatWithCacheTx(tx *gorm.DB, userId int, quota int) (bool, func(), error) {
+	if quota < 0 {
+		return false, func() {}, errors.New("invalid social seat quota")
+	}
+	cacheReserved, releaseCache, cacheErr := ReserveWalletForDirectPurchaseTx(tx, userId, quota)
+	if cacheErr != nil {
+		if errors.Is(cacheErr, ErrInsufficientWalletQuota) {
+			return false, func() {}, ErrSocialSeatQuota
+		}
+		return false, func() {}, cacheErr
+	}
+	if err := ChargeSocialSeatTx(tx, userId, quota); err != nil {
+		releaseCache()
+		return false, func() {}, err
+	}
+	return cacheReserved, releaseCache, nil
+}
+
 // ChargeSocialSeatTx locks the user row and subtracts raw quota.
 // Mirrors chargeHostedBalanceTx; does not touch hosted_orders.
 func ChargeSocialSeatTx(tx *gorm.DB, userId int, quota int) error {
@@ -470,9 +492,11 @@ func ExpireGraceElapsedSeatTx(tx *gorm.DB, userId int, seatID int64, graceDays i
 
 // RenewSocialSeatResult reports the committed seat, deducted raw quota, and log action.
 type RenewSocialSeatResult struct {
-	Seat         *SocialSeat
-	ChargedQuota int
-	Action       string
+	Seat          *SocialSeat
+	ChargedQuota  int
+	Action        string
+	CacheReserved bool
+	ReleaseCache  func()
 }
 
 // RenewOrActivateSeatTx manually renews an occupied seat or activates an unactivated account.
@@ -560,7 +584,8 @@ func RenewOrActivateSeatTx(
 			}
 			return nil, ErrSocialSeatCap
 		}
-		if cerr := ChargeSocialSeatTx(tx, userId, priceQuota); cerr != nil {
+		cacheReserved, releaseCache, cerr := ChargeSocialSeatWithCacheTx(tx, userId, priceQuota)
+		if cerr != nil {
 			return nil, cerr
 		}
 
@@ -575,6 +600,7 @@ func RenewOrActivateSeatTx(
 				"grandfather_until": nil,
 				"updated_at":        now,
 			}).Error; uerr != nil {
+				releaseCache()
 				return nil, uerr
 			}
 			seat.ExpiresAt = next
@@ -586,28 +612,35 @@ func RenewOrActivateSeatTx(
 			sid := seat.ID
 			if uerr := tx.Model(&SocialAccount{}).Where("id = ? AND user_id = ?", accountID, userId).
 				Updates(map[string]any{"seat_id": sid, "updated_at": now}).Error; uerr != nil {
+				releaseCache()
 				return nil, uerr
 			}
 			return &RenewSocialSeatResult{
-				Seat:         &seat,
-				ChargedQuota: priceQuota,
-				Action:       SocialSeatActionActivate,
+				Seat:          &seat,
+				ChargedQuota:  priceQuota,
+				Action:        SocialSeatActionActivate,
+				CacheReserved: cacheReserved,
+				ReleaseCache:  releaseCache,
 			}, nil
 		}
 
 		created, oerr := OpenOccupiedSeatTx(tx, userId, accountID, priceQuota, now, nil)
 		if oerr != nil {
+			releaseCache()
 			return nil, oerr
 		}
 		sid := created.ID
 		if uerr := tx.Model(&SocialAccount{}).Where("id = ? AND user_id = ?", accountID, userId).
 			Updates(map[string]any{"seat_id": sid, "updated_at": now}).Error; uerr != nil {
+			releaseCache()
 			return nil, uerr
 		}
 		return &RenewSocialSeatResult{
-			Seat:         created,
-			ChargedQuota: priceQuota,
-			Action:       SocialSeatActionActivate,
+			Seat:          created,
+			ChargedQuota:  priceQuota,
+			Action:        SocialSeatActionActivate,
+			CacheReserved: cacheReserved,
+			ReleaseCache:  releaseCache,
 		}, nil
 	}
 
@@ -630,7 +663,8 @@ func RenewOrActivateSeatTx(
 	if next.After(now.Add(time.Duration(maxValidityDays) * 24 * time.Hour)) {
 		return nil, ErrSocialSeatRenewLimit
 	}
-	if cerr := ChargeSocialSeatTx(tx, userId, priceQuota); cerr != nil {
+	cacheReserved, releaseCache, cerr := ChargeSocialSeatWithCacheTx(tx, userId, priceQuota)
+	if cerr != nil {
 		return nil, cerr
 	}
 	accID := accountID
@@ -642,6 +676,7 @@ func RenewOrActivateSeatTx(
 		"last_account_id":   accID,
 		"updated_at":        now,
 	}).Error; uerr != nil {
+		releaseCache()
 		return nil, uerr
 	}
 	seat.ExpiresAt = next
@@ -653,12 +688,15 @@ func RenewOrActivateSeatTx(
 	sid := seat.ID
 	if uerr := tx.Model(&SocialAccount{}).Where("id = ? AND user_id = ?", accountID, userId).
 		Updates(map[string]any{"seat_id": sid, "updated_at": now}).Error; uerr != nil {
+		releaseCache()
 		return nil, uerr
 	}
 	return &RenewSocialSeatResult{
-		Seat:         &seat,
-		ChargedQuota: priceQuota,
-		Action:       SocialSeatActionRenew,
+		Seat:          &seat,
+		ChargedQuota:  priceQuota,
+		Action:        SocialSeatActionRenew,
+		CacheReserved: cacheReserved,
+		ReleaseCache:  releaseCache,
 	}, nil
 }
 

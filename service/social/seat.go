@@ -328,9 +328,12 @@ func (s *Service) RenewAccountSeat(ctx context.Context, userId int, provider str
 		return e
 	})
 	if txErr != nil {
+		if res != nil && res.ReleaseCache != nil {
+			res.ReleaseCache()
+		}
 		return nil, txErr
 	}
-	if res.ChargedQuota > 0 {
+	if res.ChargedQuota > 0 && !res.CacheReserved {
 		model.SyncSocialSeatDebitCache(userId, res.ChargedQuota, res.Action)
 	}
 	model.RecordSocialSeatLog(userId, res.Action, res.Seat.ID, res.ChargedQuota, fmt.Sprintf("account_id=%d", acc.ID))
@@ -560,7 +563,11 @@ func (s *Service) applySeatGate(ctx context.Context, userId int, draft ingestDra
 	var result *model.SocialAccount
 	var logAfter *pendingLog
 	chargedQuota := 0
+	cacheReserved := false
+	releaseCache := func() {}
 	txErr := model.DB.Transaction(func(tx *gorm.DB) error {
+		cacheReserved = false
+		releaseCache = func() {}
 		if err := model.LockSocialSeatUserTx(tx, userId); err != nil {
 			return err
 		}
@@ -673,7 +680,8 @@ func (s *Service) applySeatGate(ctx context.Context, userId int, draft ingestDra
 			}
 			return ErrSeatCap
 		}
-		if e := model.ChargeSocialSeatTx(tx, userId, price); e != nil {
+		cacheReserved, releaseCache, e = model.ChargeSocialSeatWithCacheTx(tx, userId, price)
+		if e != nil {
 			return e
 		}
 		if staleFrozenSeat != nil {
@@ -704,9 +712,10 @@ func (s *Service) applySeatGate(ctx context.Context, userId int, draft ingestDra
 		return nil
 	})
 	if txErr != nil {
+		releaseCache()
 		return nil, txErr
 	}
-	if chargedQuota > 0 {
+	if chargedQuota > 0 && !cacheReserved {
 		model.SyncSocialSeatDebitCache(userId, chargedQuota, model.SocialSeatActionOpen)
 	}
 	if logAfter != nil {
