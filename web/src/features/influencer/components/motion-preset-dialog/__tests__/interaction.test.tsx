@@ -294,6 +294,10 @@ describe('inspiration video preview', () => {
     )
     const applyButton = screen.getByRole('button', { name: 'Use this motion' })
     expect(applyButton).toBeDisabled()
+    expect(applyButton).toHaveClass(
+      'disabled:pointer-events-auto',
+      'disabled:cursor-not-allowed'
+    )
     expect(applyButton).toHaveAttribute(
       'title',
       'Video pixel count must be between 407696 and 8295044.'

@@ -155,7 +155,7 @@ function MotionPreview(props: Props & { preset: MotionExplorePreset }) {
           ) : null}
           <Button
             type='button'
-            className='inf-cta h-10 flex-1 basis-auto'
+            className='inf-cta h-10 flex-1 basis-auto disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45'
             disabled={applying || Boolean(blockedReason)}
             aria-busy={applying}
             title={blockedReason || undefined}

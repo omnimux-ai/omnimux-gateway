@@ -21,20 +21,31 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppQueryClient } from '@/lib/query-client'
 
 import { InfluencerWorkbench } from '../index'
+import { readBrowserVideoMetadata } from '../lib/browser-video-metadata'
 import { usablePresets } from '../lib/presets'
 import type { InfluencerTaxonomy } from '../types'
+import { mockReferenceLayout } from './reference-layout-fixture'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('@/lib/api', () => ({ api: { get, post: vi.fn() } }))
+vi.mock('../lib/browser-video-metadata', () => ({
+  readBrowserVideoMetadata: vi.fn(),
+}))
 vi.mock('@tanstack/react-router', () => ({
   useSearch: () => ({}),
   useNavigate: () => vi.fn(),
@@ -125,6 +136,14 @@ describe('InfluencerWorkbench Explore / History', () => {
     get.mockImplementation((url: string) => Promise.resolve(routeByUrl(url)))
     localStorage.clear()
     vi.mocked(toast.success).mockClear()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
   })
 
   it('opens on Explore and leaves out the history-only view switch', async () => {
@@ -235,5 +254,97 @@ describe('InfluencerWorkbench Explore / History', () => {
       screen.getByRole('radio', { name: 'Character design' })
     ).toHaveAttribute('aria-checked', 'true')
     expect(selectedOptionCount()).toBe(picks.length)
+  })
+
+  it('applies Night Fuel Drive via Use this motion without browser inspection, keeps Desert Duo disabled in style picker, and never cancels sidebar uploads on preview close', async () => {
+    const user = userEvent.setup()
+    vi.mocked(readBrowserVideoMetadata).mockReset()
+    renderWorkbench()
+
+    await user.click(
+      await screen.findByRole('radio', { name: 'Community trends' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Night Fuel Drive' }))
+    const preview = await screen.findByRole('dialog', {
+      name: 'Night Fuel Drive',
+    })
+    await user.click(
+      within(preview).getByRole('button', { name: 'Use this motion' })
+    )
+
+    expect(readBrowserVideoMetadata).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole('radio', { name: 'Motion video' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    )
+    const sidebar = screen.getByRole('complementary', { name: 'Create' })
+    expect(within(sidebar).getByText('24s')).toBeInTheDocument()
+    expect(within(sidebar).getByText('Night Fuel Drive')).toBeInTheDocument()
+    await user.click(within(sidebar).getByRole('switch', { name: 'Prompt' }))
+    expect(
+      within(sidebar).getByRole('textbox', { name: 'Prompt' }).textContent
+    ).toBe(
+      'A person fuels up a luxury sports car at a neon-lit station before entering the vehicle to drive off into the night.'
+    )
+
+    // Desert Duo has unsupported 5:4 aspect ratio at 1080p and stays disabled in Style preset picker.
+    await user.click(screen.getByRole('radio', { name: 'Object swap' }))
+    await user.click(screen.getByRole('button', { name: /Style preset/ }))
+    const styleDialog = await screen.findByRole('dialog', {
+      name: 'Choose a style',
+    })
+    const desertDuo = within(styleDialog).getByRole('option', {
+      name: 'Desert Duo',
+    })
+    expect(desertDuo).toBeDisabled()
+    expect(desertDuo).toHaveAccessibleDescription(
+      'The current service cannot preserve this reference frame at the selected resolution. Choose another video or resolution.'
+    )
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+
+    // Opening and closing MotionPresetDialog while a local video upload is being read must not abort the sidebar read.
+    let rejectPendingRead!: (err: unknown) => void
+    vi.mocked(readBrowserVideoMetadata).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectPendingRead = reject
+        })
+    )
+    mockReferenceLayout()
+    await user.click(
+      within(sidebar).getByRole('button', {
+        name: 'Add a reference video to extract motion',
+      })
+    )
+    const videoInput = document.querySelector(
+      'input[accept="video/mp4,video/quicktime,.mp4,.mov"]'
+    ) as HTMLInputElement
+    expect(videoInput).not.toBeNull()
+    await user.upload(
+      videoInput,
+      new File(['local'], 'clip.mp4', { type: 'video/mp4' })
+    )
+    expect(readBrowserVideoMetadata).toHaveBeenCalledTimes(1)
+    const abortSignal = vi.mocked(readBrowserVideoMetadata).mock.calls[0]?.[1]
+    expect(abortSignal?.aborted).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Night Fuel Drive' }))
+    await screen.findByRole('dialog', { name: 'Night Fuel Drive' })
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    expect(abortSignal?.aborted).toBe(false)
+
+    rejectPendingRead(
+      Object.assign(new Error('test cleanup'), { name: 'AbortError' })
+    )
+    await Promise.resolve()
   })
 })

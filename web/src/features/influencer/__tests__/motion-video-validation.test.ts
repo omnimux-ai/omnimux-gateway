@@ -482,7 +482,10 @@ describe('motion form metadata gates', () => {
       )
     })
     act(() => {
-      result.current.addCharacter({ url: '/motion-face.png', fileName: 'face.png' })
+      result.current.addCharacter({
+        url: '/motion-face.png',
+        fileName: 'face.png',
+      })
       result.current.setPrompt('motion draft')
     })
     expect(result.current.characters).toHaveLength(1)

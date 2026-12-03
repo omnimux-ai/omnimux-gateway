@@ -361,6 +361,7 @@ export function InfluencerWorkbench() {
   const [publishing, setPublishing] = useState(false)
   const recreateHandled = useRef(false)
   const motionApplyRequest = useRef(0)
+  const applyingCatalogMotion = useRef(false)
   /** 窄屏下左侧面板在 Explore 之上，套用预设后需要把它滚回视野。 */
   const builderRef = useRef<HTMLElement | null>(null)
   const assetsRef = useRef<HTMLElement>(null)
@@ -741,24 +742,34 @@ export function InfluencerWorkbench() {
   const onApplyMotion = useCallback(
     async (preset: MotionExplorePreset) => {
       const applyId = ++motionApplyRequest.current
-      const accepted = await motion.setRemoteVideo(
-        preset.referenceVideoUrl ?? preset.videoUrl,
-        preset.title,
-        preset.videoUrl,
-        preset.mode,
-        preset.videoMetadata
-      )
-      if (!accepted || applyId !== motionApplyRequest.current) return
-      motion.setMode(preset.mode, false)
-      motion.setPrompt(preset.description ?? preset.title)
-      setPreviewMotion(null)
-      setMobileCreating(true)
-      if (workbenchMode !== 'video') {
-        setWorkbenchMode('video')
-        writeWorkbenchMode('video')
+      applyingCatalogMotion.current = true
+      try {
+        const accepted = await motion.setRemoteVideo(
+          preset.referenceVideoUrl ?? preset.videoUrl,
+          preset.title,
+          preset.videoUrl,
+          preset.mode,
+          preset.videoMetadata
+        )
+        if (!accepted || applyId !== motionApplyRequest.current) return
+        motion.setMode(preset.mode, false)
+        motion.setPrompt(preset.description ?? preset.title)
+        setPreviewMotion(null)
+        setMobileCreating(true)
+        if (workbenchMode !== 'video') {
+          setWorkbenchMode('video')
+          writeWorkbenchMode('video')
+        }
+        toast.success(t('Motion preset applied to the sidebar'))
+        builderRef.current?.scrollIntoView({
+          block: 'start',
+          behavior: 'smooth',
+        })
+      } finally {
+        if (applyId === motionApplyRequest.current) {
+          applyingCatalogMotion.current = false
+        }
       }
-      toast.success(t('Motion preset applied to the sidebar'))
-      builderRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     },
     [motion, workbenchMode, t]
   )
@@ -1578,8 +1589,9 @@ export function InfluencerWorkbench() {
           previewMotion ? motionApplyBlockedReason(previewMotion) : undefined
         }
         onClose={() => {
-          if (motion.isVideoPreparing()) {
+          if (applyingCatalogMotion.current) {
             motionApplyRequest.current += 1
+            applyingCatalogMotion.current = false
             motion.cancelVideoSelection()
           }
           setPreviewMotion(null)

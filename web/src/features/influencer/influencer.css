@@ -323,10 +323,6 @@
   color: var(--inf-txt);
   border-color: var(--inf-line-2);
 }
-.influencer-page .inf-abtn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
 /* ========================================================
    失败任务卡片：默认仅一枚图标的简洁深色渐变占位，悬停/聚焦揭示原因详情

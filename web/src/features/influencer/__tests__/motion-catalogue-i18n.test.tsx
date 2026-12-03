@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -131,5 +131,62 @@ describe('motion catalogue title localization', () => {
       .click(screen.getByRole('button', { name: i18n.t('Use this motion') }))
     expect(onApply).toHaveBeenCalledWith(original)
     expect(preset).toEqual(original)
+  })
+
+  it('guards ExploreMotionGrid card Use button during async apply and disables incompatible presets without breaking idle opacity-0 hiding', async () => {
+    const i18n = createInstance()
+    await i18n.init({ lng: 'en', fallbackLng: 'en', resources: { en, zh } })
+    const valid = communityTrendPresets().find(
+      (item) => item.title === 'Night Fuel Drive'
+    )
+    const incompatible = communityTrendPresets().find(
+      (item) => item.title === 'Seaside Couple Recast'
+    )
+    if (!valid || !incompatible) {
+      throw new Error('Expected Night Fuel Drive and Seaside Couple Recast')
+    }
+    let settle!: () => void
+    const onApply = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve
+        })
+    )
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ExploreMotionGrid
+          presets={[valid, incompatible]}
+          onPreview={vi.fn()}
+          onApply={onApply}
+        />
+      </I18nextProvider>
+    )
+    const user = userEvent.setup()
+    const useButtons = screen.getAllByRole('button', { name: 'Use' })
+    const validUse = useButtons[0]
+    const blockedUse = useButtons[1]
+
+    expect(blockedUse).toBeDisabled()
+    expect(blockedUse).toHaveClass('opacity-0', 'disabled:cursor-not-allowed')
+    expect(blockedUse).toHaveAttribute(
+      'title',
+      'Video pixel count must be between 407696 and 8295044.'
+    )
+    expect(blockedUse).toHaveAccessibleDescription(
+      'Video pixel count must be between 407696 and 8295044.'
+    )
+    await user.click(blockedUse)
+    expect(onApply).not.toHaveBeenCalled()
+
+    await user.click(validUse)
+    expect(validUse).toBeDisabled()
+    expect(validUse).toHaveAttribute('aria-busy', 'true')
+    await user.click(validUse)
+    expect(onApply).toHaveBeenCalledOnce()
+    settle()
+    await waitFor(() => {
+      expect(validUse).toBeEnabled()
+      expect(validUse).toHaveAttribute('aria-busy', 'false')
+    })
   })
 })

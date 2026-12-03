@@ -124,7 +124,7 @@ function ExploreMotionCard(props: CardProps) {
     const el = videoRef.current
     if (!el) return
     if (playing) {
-      void el.play().catch(() => undefined)
+      void el.play()?.catch(() => undefined)
     } else {
       el.pause()
       el.currentTime = 0
@@ -200,7 +200,10 @@ function ExploreMotionCard(props: CardProps) {
         title={blockedReason || undefined}
         aria-describedby={blockedReason ? blockedId : undefined}
         onClick={() => void apply()}
-        className='inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100'
+        className={cn(
+          'inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 disabled:cursor-not-allowed group-focus-within/motion:disabled:opacity-45 group-hover/motion:disabled:opacity-45 max-md:opacity-100 max-md:disabled:opacity-45 [@media(hover:none)]:opacity-100 [@media(hover:none)]:disabled:opacity-45',
+          applying && 'opacity-100 disabled:opacity-75'
+        )}
       >
         {applying ? (
           <Loader2 className='h-3.5 w-3.5 animate-spin' aria-hidden='true' />

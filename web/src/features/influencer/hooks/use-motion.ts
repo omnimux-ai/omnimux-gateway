@@ -35,6 +35,7 @@ import {
   validateMotionReference,
   motionVideoFailureMessage,
   motionModeMeta,
+  type VideoValidationSuccess,
 } from '../lib/motion'
 import { readMotionMode, writeMotionMode } from '../lib/motion-mode'
 import { combineStylePrompt } from '../lib/motion-style'
@@ -462,6 +463,25 @@ export function useMotion() {
     [pickVideoSelection]
   )
 
+  const resolvePrecheckedMetadata = useCallback(
+    (
+      rawMetadata: BrowserVideoMetadata | undefined,
+      targetMode: MotionMode
+    ):
+      | { ok: true; metadata: VideoValidationSuccess | undefined }
+      | { ok: false } => {
+      if (!rawMetadata) return { ok: true, metadata: undefined }
+      const checked = validateBrowserMotionMetadata(rawMetadata, targetMode)
+      if (!checked.ok) {
+        const message = t(motionVideoFailureMessage(checked.reason, targetMode))
+        handleServerError(new Error(message), message, { title: message })
+        return { ok: false }
+      }
+      return { ok: true, metadata: checked }
+    },
+    [t]
+  )
+
   /** Visual styles are text; replacement templates must pass the same input check. */
   const applyStyle = useCallback(
     (preset: MotionStyleChoice | null) => {
@@ -475,40 +495,25 @@ export function useMotion() {
         return
       }
       cancelVideoSelection()
-      let precheckedMetadata:
-        | Extract<
-            ReturnType<typeof validateBrowserMotionMetadata>,
-            { ok: true }
-          >
-        | undefined
-      if (preset.videoMetadata) {
-        const checked = validateBrowserMotionMetadata(
-          preset.videoMetadata,
-          preset.mode
-        )
-        if (!checked.ok) {
-          const message = t(
-            motionVideoFailureMessage(checked.reason, preset.mode)
-          )
-          handleServerError(new Error(message), message, { title: message })
-          return Promise.resolve()
-        }
-        precheckedMetadata = checked
-      }
+      const prechecked = resolvePrecheckedMetadata(
+        preset.videoMetadata,
+        preset.mode
+      )
+      if (!prechecked.ok) return Promise.resolve()
       return pickRemoteVideo(
         {
           kind: 'remote',
           url: preset.referenceVideoUrl ?? preset.videoUrl,
           previewUrl: preset.videoUrl,
           name: preset.nameKey,
-          ...(precheckedMetadata ? { metadata: precheckedMetadata } : {}),
+          ...(prechecked.metadata ? { metadata: prechecked.metadata } : {}),
         },
         preset.mode
       ).then((accepted) => {
         if (accepted) setStyles((current) => ({ ...current, replace: preset }))
       })
     },
-    [mode, cancelVideoSelection, pickRemoteVideo, t]
+    [mode, cancelVideoSelection, pickRemoteVideo, resolvePrecheckedMetadata]
   )
 
   /** Commit a preset only after its full-quality original passes the browser checks. */
@@ -522,35 +527,20 @@ export function useMotion() {
     ) => {
       cancelVideoSelection()
       const targetMode = modeOverride ?? currentMode.current
-      let precheckedMetadata:
-        | Extract<
-            ReturnType<typeof validateBrowserMotionMetadata>,
-            { ok: true }
-          >
-        | undefined
-      if (rawMetadata) {
-        const checked = validateBrowserMotionMetadata(rawMetadata, targetMode)
-        if (!checked.ok) {
-          const message = t(
-            motionVideoFailureMessage(checked.reason, targetMode)
-          )
-          handleServerError(new Error(message), message, { title: message })
-          return false
-        }
-        precheckedMetadata = checked
-      }
+      const prechecked = resolvePrecheckedMetadata(rawMetadata, targetMode)
+      if (!prechecked.ok) return false
       return pickRemoteVideo(
         {
           kind: 'remote',
           url,
           name,
           previewUrl,
-          ...(precheckedMetadata ? { metadata: precheckedMetadata } : {}),
+          ...(prechecked.metadata ? { metadata: prechecked.metadata } : {}),
         },
         modeOverride
       )
     },
-    [cancelVideoSelection, pickRemoteVideo, t]
+    [cancelVideoSelection, pickRemoteVideo, resolvePrecheckedMetadata]
   )
 
   const clearCharacter = useCallback(() => {
