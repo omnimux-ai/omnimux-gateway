@@ -365,6 +365,7 @@ func migrateDB() error {
 		&TopUp{},
 		&QuotaData{},
 		&Task{},
+		&VoiceClone{},
 		&InfluencerGenerationRequest{},
 		&TaskPlugin{},
 		&Model{},
@@ -436,6 +437,9 @@ func migrateDB() error {
 	}
 	if err := BackfillInfluencerVideoReferences(); err != nil {
 		return fmt.Errorf("backfill influencer video references: %w", err)
+	}
+	if err := BackfillVoiceClones(); err != nil {
+		return fmt.Errorf("backfill voice clones: %w", err)
 	}
 	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
 		if err := ensureSubscriptionPlanTableSQLite(); err != nil {
