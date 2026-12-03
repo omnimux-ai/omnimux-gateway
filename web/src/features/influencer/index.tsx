@@ -1586,7 +1586,7 @@ export function InfluencerWorkbench() {
       <MotionPresetDialog
         preset={previewMotion}
         applyBlockedReason={
-          previewMotion ? motionApplyBlockedReason(previewMotion) : undefined
+          previewMotion ? (motionApplyBlockedReason(previewMotion) ?? '') : ''
         }
         onClose={() => {
           if (applyingCatalogMotion.current) {

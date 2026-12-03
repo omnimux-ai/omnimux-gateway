@@ -181,6 +181,11 @@ describe('motion catalogue title localization', () => {
     await user.click(validUse)
     expect(validUse).toBeDisabled()
     expect(validUse).toHaveAttribute('aria-busy', 'true')
+    expect(validUse).toHaveClass('opacity-100', 'disabled:opacity-75')
+    expect(validUse).not.toHaveClass(
+      'group-hover/motion:disabled:opacity-45',
+      'max-md:disabled:opacity-45'
+    )
     await user.click(validUse)
     expect(onApply).toHaveBeenCalledOnce()
     settle()

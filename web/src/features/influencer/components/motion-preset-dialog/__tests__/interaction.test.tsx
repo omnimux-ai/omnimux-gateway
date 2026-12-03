@@ -308,4 +308,25 @@ describe('inspiration video preview', () => {
     await userEvent.click(applyButton)
     expect(onApply).not.toHaveBeenCalled()
   })
+
+  it('respects an explicit empty applyBlockedReason override when caller allows the preset via live capabilities', async () => {
+    const onApply = vi.fn()
+    const preset = communityTrendPresets().find(
+      (item) => item.title === 'Seaside Couple Recast'
+    )
+    if (!preset) throw new Error('Missing Seaside Couple Recast fixture')
+    render(
+      <MotionPresetDialog
+        preset={preset}
+        applyBlockedReason=''
+        onClose={vi.fn()}
+        onApply={onApply}
+      />
+    )
+    const applyButton = screen.getByRole('button', { name: 'Use this motion' })
+    expect(applyButton).toBeEnabled()
+    expect(applyButton).not.toHaveAttribute('title')
+    await userEvent.click(applyButton)
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(preset)
+  })
 })

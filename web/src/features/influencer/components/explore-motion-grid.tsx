@@ -201,8 +201,10 @@ function ExploreMotionCard(props: CardProps) {
         aria-describedby={blockedReason ? blockedId : undefined}
         onClick={() => void apply()}
         className={cn(
-          'inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 disabled:cursor-not-allowed group-focus-within/motion:disabled:opacity-45 group-hover/motion:disabled:opacity-45 max-md:opacity-100 max-md:disabled:opacity-45 [@media(hover:none)]:opacity-100 [@media(hover:none)]:disabled:opacity-45',
-          applying && 'opacity-100 disabled:opacity-75'
+          'inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 transition-opacity duration-150 disabled:cursor-not-allowed',
+          applying
+            ? 'opacity-100 disabled:opacity-75'
+            : 'opacity-0 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 group-focus-within/motion:disabled:opacity-45 group-hover/motion:disabled:opacity-45 max-md:opacity-100 max-md:disabled:opacity-45 [@media(hover:none)]:opacity-100 [@media(hover:none)]:disabled:opacity-45'
         )}
       >
         {applying ? (
