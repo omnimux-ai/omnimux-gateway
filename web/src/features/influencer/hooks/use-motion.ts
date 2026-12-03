@@ -27,6 +27,7 @@ import {
 } from '@/stores/motion-preferences-store'
 
 import type { MotionSubmitBody } from '../api'
+import type { BrowserVideoMetadata } from '../lib/browser-video-metadata'
 import { toastInfluencerError } from '../lib/error-copy'
 import {
   canSubmitMotion,
@@ -474,19 +475,40 @@ export function useMotion() {
         return
       }
       cancelVideoSelection()
+      let precheckedMetadata:
+        | Extract<
+            ReturnType<typeof validateBrowserMotionMetadata>,
+            { ok: true }
+          >
+        | undefined
+      if (preset.videoMetadata) {
+        const checked = validateBrowserMotionMetadata(
+          preset.videoMetadata,
+          preset.mode
+        )
+        if (!checked.ok) {
+          const message = t(
+            motionVideoFailureMessage(checked.reason, preset.mode)
+          )
+          handleServerError(new Error(message), message, { title: message })
+          return Promise.resolve()
+        }
+        precheckedMetadata = checked
+      }
       return pickRemoteVideo(
         {
           kind: 'remote',
           url: preset.referenceVideoUrl ?? preset.videoUrl,
           previewUrl: preset.videoUrl,
           name: preset.nameKey,
+          ...(precheckedMetadata ? { metadata: precheckedMetadata } : {}),
         },
         preset.mode
       ).then((accepted) => {
         if (accepted) setStyles((current) => ({ ...current, replace: preset }))
       })
     },
-    [mode, cancelVideoSelection, pickRemoteVideo]
+    [mode, cancelVideoSelection, pickRemoteVideo, t]
   )
 
   /** Commit a preset only after its full-quality original passes the browser checks. */
@@ -495,15 +517,40 @@ export function useMotion() {
       url: string,
       name: string,
       previewUrl?: string,
-      modeOverride?: MotionMode
+      modeOverride?: MotionMode,
+      rawMetadata?: BrowserVideoMetadata
     ) => {
       cancelVideoSelection()
+      const targetMode = modeOverride ?? currentMode.current
+      let precheckedMetadata:
+        | Extract<
+            ReturnType<typeof validateBrowserMotionMetadata>,
+            { ok: true }
+          >
+        | undefined
+      if (rawMetadata) {
+        const checked = validateBrowserMotionMetadata(rawMetadata, targetMode)
+        if (!checked.ok) {
+          const message = t(
+            motionVideoFailureMessage(checked.reason, targetMode)
+          )
+          handleServerError(new Error(message), message, { title: message })
+          return false
+        }
+        precheckedMetadata = checked
+      }
       return pickRemoteVideo(
-        { kind: 'remote', url, name, previewUrl },
+        {
+          kind: 'remote',
+          url,
+          name,
+          previewUrl,
+          ...(precheckedMetadata ? { metadata: precheckedMetadata } : {}),
+        },
         modeOverride
       )
     },
-    [cancelVideoSelection, pickRemoteVideo]
+    [cancelVideoSelection, pickRemoteVideo, t]
   )
 
   const clearCharacter = useCallback(() => {

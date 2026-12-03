@@ -915,4 +915,56 @@ describe('browser-only reference eligibility', () => {
       })
     }
   )
+  it('commits a catalog preset with pre-verified metadata without reading in browser and keeps prior mode untouched on rejection', async () => {
+    const { communityTrendPresets } = await import('../lib/motion-explore')
+    const nightFuel = communityTrendPresets().find(
+      (item) => item.title === 'Night Fuel Drive'
+    )
+    const seaside = communityTrendPresets().find(
+      (item) => item.title === 'Seaside Couple Recast'
+    )
+    if (!nightFuel?.videoMetadata || !seaside?.videoMetadata) {
+      throw new Error('Expected catalog videoMetadata fixtures')
+    }
+    const { result } = renderHook(() => useMotion())
+    await act(async () => {
+      const accepted = await result.current.setRemoteVideo(
+        nightFuel.referenceVideoUrl ?? nightFuel.videoUrl,
+        nightFuel.title,
+        nightFuel.videoUrl,
+        nightFuel.mode,
+        nightFuel.videoMetadata
+      )
+      expect(accepted).toBe(true)
+    })
+    expect(readBrowserVideoMetadata).not.toHaveBeenCalled()
+    expect(result.current.durationSec).toBe(24)
+    expect(result.current.outputAspect).toBe('16:9')
+    expect(result.current.video).toMatchObject({
+      kind: 'remote',
+      url: nightFuel.referenceVideoUrl,
+      name: nightFuel.title,
+    })
+
+    const priorVideo = result.current.video
+    await act(async () => {
+      const accepted = await result.current.setRemoteVideo(
+        seaside.videoUrl,
+        seaside.title,
+        seaside.videoUrl,
+        'replace',
+        seaside.videoMetadata
+      )
+      expect(accepted).toBe(false)
+    })
+    expect(readBrowserVideoMetadata).not.toHaveBeenCalled()
+    expect(result.current.mode).toBe('motion')
+    expect(result.current.video).toBe(priorVideo)
+    expect(toast.error).toHaveBeenCalledWith(
+      'Video pixel count must be between 407696 and 8295044.'
+    )
+
+    act(() => result.current.setMode('replace'))
+    expect(result.current.video).toBeNull()
+  })
 })

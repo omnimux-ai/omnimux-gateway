@@ -34,6 +34,7 @@ import type { ToolHandoffState } from '../hooks/use-tool-handoff'
 import { toastInfluencerError } from '../lib/error-copy'
 import { getAvailableMentions } from '../lib/mention'
 import { MOTION_MODES, presetsForMode } from '../lib/motion'
+import { motionPresetApplyBlockedKey } from '../lib/motion-explore'
 import { MOTION_PRESETS } from '../lib/motion-presets'
 import { MOTION_VISUAL_STYLES } from '../lib/motion-visual-styles'
 import { motionVideoCaption } from '../lib/video-caption'
@@ -382,6 +383,15 @@ export function MotionPanel(props: Props) {
             selectedId={motion.style?.id ?? null}
             onOpenChange={setStylePickerOpen}
             onApply={motion.applyStyle}
+            presetDisabledReason={(choice) => {
+              if ('summaryKey' in choice) return undefined
+              const key = motionPresetApplyBlockedKey(
+                choice,
+                motion.resolution,
+                motion.outputCapabilities
+              )
+              return key ? t(key) : undefined
+            }}
           />
 
           {/* 4. 提示词：默认关闭，仅呈现单行标题 + 开关；

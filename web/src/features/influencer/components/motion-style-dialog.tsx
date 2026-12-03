@@ -34,6 +34,7 @@ interface Props {
   selectedId: string | null
   onOpenChange: (open: boolean) => void
   onApply: (preset: MotionStyleChoice | null) => void
+  presetDisabledReason?: (preset: MotionStyleChoice) => string | undefined
 }
 
 interface ClipProps {
@@ -137,6 +138,7 @@ export function MotionStyleDialog(props: Props) {
 
   const apply = () => {
     const picked = props.presets.find((preset) => preset.id === staged) ?? null
+    if (picked && props.presetDisabledReason?.(picked)) return
     props.onApply(picked)
     props.onOpenChange(false)
   }
@@ -169,7 +171,7 @@ export function MotionStyleDialog(props: Props) {
         onKeyDown={(event) => {
           const options = [
             ...(grid.current?.querySelectorAll<HTMLButtonElement>(
-              '[role="option"]'
+              '[role="option"]:not(:disabled)'
             ) ?? []),
           ]
           const index = options.indexOf(event.target as HTMLButtonElement)
@@ -227,6 +229,7 @@ export function MotionStyleDialog(props: Props) {
 
         {props.presets.map((preset) => {
           const visualStyle = 'summaryKey' in preset
+          const blockedReason = props.presetDisabledReason?.(preset)
           const thumbUrl = visualStyle
             ? preset.previewImageUrl
             : preset.thumbUrl
@@ -242,12 +245,17 @@ export function MotionStyleDialog(props: Props) {
               role='option'
               aria-label={t(preset.nameKey)}
               aria-selected={staged === preset.id}
+              aria-disabled={Boolean(blockedReason)}
+              disabled={Boolean(blockedReason)}
+              title={blockedReason || undefined}
               tabIndex={validTabStop === preset.id ? 0 : -1}
               className={cn(
                 'inf-style-card h-auto whitespace-normal p-0',
-                staged === preset.id && 'sel'
+                staged === preset.id && 'sel',
+                Boolean(blockedReason) && 'cursor-not-allowed opacity-45'
               )}
               onClick={() => {
+                if (blockedReason) return
                 setStaged(preset.id)
                 setHovered(null)
                 setFocused(null)

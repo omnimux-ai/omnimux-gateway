@@ -249,4 +249,59 @@ describe('inspiration video preview', () => {
       'false'
     )
   })
+
+  it('disables Use this motion with busy feedback while async apply is pending and ignores duplicate clicks', async () => {
+    let settle!: () => void
+    const onApply = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve
+        })
+    )
+    const preset = communityTrendPresets().find(
+      (item) => item.title === 'Night Fuel Drive'
+    )
+    if (!preset) throw new Error('Missing Night Fuel Drive preset')
+    render(
+      <MotionPresetDialog preset={preset} onClose={vi.fn()} onApply={onApply} />
+    )
+    const user = userEvent.setup()
+    const applyButton = screen.getByRole('button', { name: 'Use this motion' })
+    await user.click(applyButton)
+    expect(applyButton).toBeDisabled()
+    expect(applyButton).toHaveAttribute('aria-busy', 'true')
+    await user.click(applyButton)
+    expect(onApply).toHaveBeenCalledOnce()
+    settle()
+    await waitFor(() => {
+      expect(applyButton).toBeEnabled()
+      expect(applyButton).toHaveAttribute('aria-busy', 'false')
+    })
+  })
+
+  it('disables Use this motion with localized title and description for incompatible catalog presets', async () => {
+    const onApply = vi.fn()
+    const incompatible = communityTrendPresets().find(
+      (item) => item.title === 'Seaside Couple Recast'
+    )
+    if (!incompatible) throw new Error('Missing Seaside Couple Recast fixture')
+    render(
+      <MotionPresetDialog
+        preset={incompatible}
+        onClose={vi.fn()}
+        onApply={onApply}
+      />
+    )
+    const applyButton = screen.getByRole('button', { name: 'Use this motion' })
+    expect(applyButton).toBeDisabled()
+    expect(applyButton).toHaveAttribute(
+      'title',
+      'Video pixel count must be between 407696 and 8295044.'
+    )
+    expect(applyButton).toHaveAccessibleDescription(
+      'Video pixel count must be between 407696 and 8295044.'
+    )
+    await userEvent.click(applyButton)
+    expect(onApply).not.toHaveBeenCalled()
+  })
 })

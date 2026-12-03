@@ -21,7 +21,18 @@
       "thumbKey": "ca33413469f4b566.webp",
       "durationSec": 14,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/8459f2e9-c287-50e6-9d75-75ae25a467fc.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/8459f2e9-c287-50e6-9d75-75ae25a467fc.mp4",
+      "videoMetadata": {
+        "duration": 14.041667,
+        "video_duration": 14.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 20097909
+      }
     },
     {
       "id": "735fdf1a-e36a-4f2c-be5e-eb3064f53ede",
@@ -34,7 +45,18 @@
       "thumbKey": "23547425f8ad3d8b.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/9349e2ab-a532-5620-bb87-0e3c4a3cba8d.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/9349e2ab-a532-5620-bb87-0e3c4a3cba8d.mp4",
+      "videoMetadata": {
+        "duration": 9.708333,
+        "video_duration": 9.708333,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 17145459
+      }
     },
     {
       "id": "f8112d7a-5f01-4752-bba7-dfffd3c5ef09",
@@ -47,7 +69,18 @@
       "thumbKey": "f5e28a4cbc3b6fd9.webp",
       "durationSec": 13,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/019d0569-a1a3-55b5-b39a-eee845d0ee84.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/019d0569-a1a3-55b5-b39a-eee845d0ee84.mp4",
+      "videoMetadata": {
+        "duration": 12.708333,
+        "video_duration": 12.708333,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 66847788
+      }
     },
     {
       "id": "93e97a97-d364-4682-816d-7e11697bb289",
@@ -59,7 +92,18 @@
       "thumbKey": "aeeaea6171a3f513.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/8e9bed91-594a-500f-8503-ba8bef23fec3.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/8e9bed91-594a-500f-8503-ba8bef23fec3.mp4",
+      "videoMetadata": {
+        "duration": 10.041667,
+        "video_duration": 10.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 11754016
+      }
     },
     {
       "id": "5fcd3deb-8a52-4a31-b660-14df5408b54a",
@@ -71,7 +115,18 @@
       "thumbKey": "929ec359b5b83766.webp",
       "durationSec": 7,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/4d05185e-528c-5459-a9f6-f3ee3f9e884b.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/4d05185e-528c-5459-a9f6-f3ee3f9e884b.mp4",
+      "videoMetadata": {
+        "duration": 7.041667,
+        "video_duration": 7.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 12607028
+      }
     },
     {
       "id": "c0709c7a-e057-401f-8a0f-ee9cfec4d8ed",
@@ -84,7 +139,18 @@
       "thumbKey": "30846767d80929a8.webp",
       "durationSec": 6,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/fedc369f-110d-54ea-9d0a-a65a4479f715.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/fedc369f-110d-54ea-9d0a-a65a4479f715.mp4",
+      "videoMetadata": {
+        "duration": 5.708333,
+        "video_duration": 5.708333,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 26334897
+      }
     },
     {
       "id": "ea73209c-6010-41fd-b368-be9b515b47a6",
@@ -97,7 +163,18 @@
       "thumbKey": "c673387eafce050d.webp",
       "durationSec": 11,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/cdf4755e-54a1-5233-802a-4f304e28e82d.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/cdf4755e-54a1-5233-802a-4f304e28e82d.mp4",
+      "videoMetadata": {
+        "duration": 11.041667,
+        "video_duration": 11.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 20697614
+      }
     },
     {
       "id": "b4e5ab10-b5fa-469b-a7f9-4c8b17ad58a8",
@@ -109,7 +186,18 @@
       "thumbKey": "a2450d679ffe17e3.webp",
       "durationSec": 22,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/7db21a0d-bf36-567e-bead-e9ad382ac80f.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/7db21a0d-bf36-567e-bead-e9ad382ac80f.mp4",
+      "videoMetadata": {
+        "duration": 22.041667,
+        "video_duration": 22.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 51899014
+      }
     },
     {
       "id": "24d7ae76-1bd8-46ff-b637-e1bb5b31d6b6",
@@ -121,7 +209,18 @@
       "thumbKey": "942498628014b074.webp",
       "durationSec": 17,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/54982d1d-5762-5e8c-b83d-e27d6761aeee.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/54982d1d-5762-5e8c-b83d-e27d6761aeee.mp4",
+      "videoMetadata": {
+        "duration": 17.041667,
+        "video_duration": 17.041667,
+        "width": 1664,
+        "height": 1248,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 31264022
+      }
     },
     {
       "id": "14aeef88-284f-4a50-83b3-979893207ab6",
@@ -134,7 +233,18 @@
       "thumbKey": "0efbf46ebb915dc0.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/55e656fb-4b00-5b62-bc1f-8098221211a8.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/55e656fb-4b00-5b62-bc1f-8098221211a8.mp4",
+      "videoMetadata": {
+        "duration": 9.708333,
+        "video_duration": 9.708333,
+        "width": 1610,
+        "height": 1288,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 17308358
+      }
     },
     {
       "id": "0086596a-f988-4aa7-9dcf-b4eb09ff4891",
@@ -146,7 +256,18 @@
       "thumbKey": "7f4b5b4e34cb45a9.webp",
       "durationSec": 7,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/d3cd9d39-926a-5b4b-943f-89de1e34a066.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/d3cd9d39-926a-5b4b-943f-89de1e34a066.mp4",
+      "videoMetadata": {
+        "duration": 7.041667,
+        "video_duration": 7.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 8071976
+      }
     },
     {
       "id": "2749d6b3-863a-46cb-8ea2-24cb81357974",
@@ -159,7 +280,18 @@
       "thumbKey": "403d67ba0b06485b.webp",
       "durationSec": 9,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/6ee88449-0be8-5853-800e-11efed2d316b.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/6ee88449-0be8-5853-800e-11efed2d316b.mp4",
+      "videoMetadata": {
+        "duration": 9.375,
+        "video_duration": 9.375,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 14932564
+      }
     },
     {
       "id": "09331738-7cbf-4231-a64c-c56ee80b16e7",
@@ -171,7 +303,18 @@
       "thumbKey": "e7181deee35251b2.webp",
       "durationSec": 13,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/094dcaea-bdc4-5e26-b705-7c9a64b60ae5.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/094dcaea-bdc4-5e26-b705-7c9a64b60ae5.mp4",
+      "videoMetadata": {
+        "duration": 13.041667,
+        "video_duration": 13.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 31781661
+      }
     },
     {
       "id": "35533f73-a948-416a-8c40-9bcfc047bbe3",
@@ -183,7 +326,18 @@
       "thumbKey": "924f5cc418d6bbf9.webp",
       "durationSec": 12,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/081ff335-d7d1-569c-a07c-cc53a6d38609.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/081ff335-d7d1-569c-a07c-cc53a6d38609.mp4",
+      "videoMetadata": {
+        "duration": 12.041667,
+        "video_duration": 12.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 27834657
+      }
     },
     {
       "id": "132dfd2f-e05a-4643-9eae-df7bf5530b88",
@@ -196,7 +350,18 @@
       "thumbKey": "51da872c0a964e9b.webp",
       "durationSec": 14,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/e0f17a1d-ae68-5e09-8eeb-ce33aee786d7.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/e0f17a1d-ae68-5e09-8eeb-ce33aee786d7.mp4",
+      "videoMetadata": {
+        "duration": 14.041667,
+        "video_duration": 14.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 34049639
+      }
     },
     {
       "id": "c3bbb1b7-1e34-4210-a7fa-b03600a77543",
@@ -208,7 +373,18 @@
       "thumbKey": "6c394d5d3a74c43c.webp",
       "durationSec": 17,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/102a33b9-89cf-56ec-87aa-1d38ae1f3e11.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/102a33b9-89cf-56ec-87aa-1d38ae1f3e11.mp4",
+      "videoMetadata": {
+        "duration": 17.041667,
+        "video_duration": 17.041667,
+        "width": 1664,
+        "height": 1248,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 23615827
+      }
     },
     {
       "id": "921847b5-ee14-4075-be9a-b3d6de70ba50",
@@ -221,7 +397,18 @@
       "thumbKey": "36997f94fbd4260b.webp",
       "durationSec": 27,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/3154ab60-2bc6-5019-8386-c14e9a34afee.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/3154ab60-2bc6-5019-8386-c14e9a34afee.mp4",
+      "videoMetadata": {
+        "duration": 27.375,
+        "video_duration": 27.375,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 40970780
+      }
     },
     {
       "id": "2dd8d321-74f8-4ae2-8dcf-5ded711d7299",
@@ -234,7 +421,18 @@
       "thumbKey": "8de54dd0f649c2a1.webp",
       "durationSec": 19,
       "jobSetType": "hf_mult_replace_object",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/904fe693-8118-505c-9d53-7b5cd09ad54a.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/904fe693-8118-505c-9d53-7b5cd09ad54a.mp4",
+      "videoMetadata": {
+        "duration": 19.041667,
+        "video_duration": 19.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 37796078
+      }
     },
     {
       "id": "ffe99d9d-7211-4410-b764-94716a0caaec",
@@ -246,7 +444,18 @@
       "thumbKey": "ac85692d82e78f0e.webp",
       "durationSec": 9,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260829_211313_833da188-02cb-452a-8725-e17d1aa0ba35.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260829_211313_833da188-02cb-452a-8725-e17d1aa0ba35.mp4",
+      "videoMetadata": {
+        "duration": 9.042,
+        "video_duration": 9.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 20681448
+      }
     },
     {
       "id": "db44da87-362b-48b9-b71a-28aa1b6a144d",
@@ -258,7 +467,18 @@
       "thumbKey": "4f87590c711801cf.webp",
       "durationSec": 23,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/79161b44-0435-41b9-8f80-cb18b0ffbbf4.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/79161b44-0435-41b9-8f80-cb18b0ffbbf4.mp4",
+      "videoMetadata": {
+        "duration": 23.057007,
+        "video_duration": 23.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 6869184
+      }
     },
     {
       "id": "5670a83d-cf1a-4038-9676-853e40279695",
@@ -270,7 +490,18 @@
       "thumbKey": "f96c61857967fa78.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/680333f3-c56a-465b-b674-0eac1167aa65.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/680333f3-c56a-465b-b674-0eac1167aa65.mp4",
+      "videoMetadata": {
+        "duration": 10.048,
+        "video_duration": 10.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2358584
+      }
     },
     {
       "id": "ca9ee0b7-5d88-444c-b562-e373a3be79eb",
@@ -282,7 +513,18 @@
       "thumbKey": "4162f01ec1a04683.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_180120_2171451c-a497-47f8-9862-999a029d4988.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_180120_2171451c-a497-47f8-9862-999a029d4988.mp4",
+      "videoMetadata": {
+        "duration": 10.042,
+        "video_duration": 10.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 20600952
+      }
     },
     {
       "id": "8082f578-5d63-43c0-ae93-559e8e381880",
@@ -294,7 +536,18 @@
       "thumbKey": "0e27e97692663491.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_190046_dc87bef3-7489-4525-b8a5-61a400cc7a42.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_190046_dc87bef3-7489-4525-b8a5-61a400cc7a42.mp4",
+      "videoMetadata": {
+        "duration": 10.042,
+        "video_duration": 10.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 19967572
+      }
     },
     {
       "id": "e5f6fcc0-53dd-4c02-a172-57d37b2ca727",
@@ -306,7 +559,18 @@
       "thumbKey": "992ef31750cce5b6.webp",
       "durationSec": 8,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260829_222244_1f721366-60f8-40ad-b71f-d9e219e07b89.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260829_222244_1f721366-60f8-40ad-b71f-d9e219e07b89.mp4",
+      "videoMetadata": {
+        "duration": 8.042,
+        "video_duration": 8.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 13191210
+      }
     },
     {
       "id": "55840397-8f78-4df7-b6fc-1dd6da21d538",
@@ -318,7 +582,18 @@
       "thumbKey": "6ebf1d24e2cae6de.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/07/generation-01/8afa93b0-7113-41da-a166-c1731bc0d8a3.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/07/generation-01/8afa93b0-7113-41da-a166-c1731bc0d8a3.mp4",
+      "videoMetadata": {
+        "duration": 10.048,
+        "video_duration": 10.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2261779
+      }
     },
     {
       "id": "868e53b0-7093-4fe6-9dce-ec30f07e0009",
@@ -330,7 +605,18 @@
       "thumbKey": "3a4e083fbfde71a2.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/08/generation-01/81ecf13e-f6e4-4c6f-8274-3421f5457eb2.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/08/generation-01/81ecf13e-f6e4-4c6f-8274-3421f5457eb2.mp4",
+      "videoMetadata": {
+        "duration": 10.005,
+        "video_duration": 10,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3427226
+      }
     },
     {
       "id": "f93150c5-4018-43c4-b4fa-4bd83c0c62e0",
@@ -342,7 +628,18 @@
       "thumbKey": "54b30a1f45ed7938.webp",
       "durationSec": 8,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/09/generation-01/2b7ccd46-eb76-4192-b0e5-f6ed1a86a8ee.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/09/generation-01/2b7ccd46-eb76-4192-b0e5-f6ed1a86a8ee.mp4",
+      "videoMetadata": {
+        "duration": 8.064,
+        "video_duration": 8.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2757469
+      }
     },
     {
       "id": "84024aa7-f6df-42cf-b703-76057842aa87",
@@ -354,7 +651,18 @@
       "thumbKey": "e0d8195cb9aad911.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_231228_7f44830d-46b4-409b-b017-29768875ed93.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260829_231228_7f44830d-46b4-409b-b017-29768875ed93.mp4",
+      "videoMetadata": {
+        "duration": 10.042,
+        "video_duration": 10.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 22449329
+      }
     },
     {
       "id": "aea2047f-e12f-4a30-ab3a-184bca69d777",
@@ -366,7 +674,18 @@
       "thumbKey": "f312626a724ba361.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260831_175709_8ae995a0-1b2f-4d87-89e4-a1686001c116.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3HBBqUL3N7zkGsMu9UdbSI5yqe4/hf_20260831_175709_8ae995a0-1b2f-4d87-89e4-a1686001c116.mp4",
+      "videoMetadata": {
+        "duration": 10.042,
+        "video_duration": 10.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 24934612
+      }
     },
     {
       "id": "38f851a5-3442-4e9b-924b-27df270cb36d",
@@ -378,7 +697,18 @@
       "thumbKey": "131cb7b695af7f17.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/12/generation-01/9a3916c6-72ec-462c-a211-a4c95de60deb.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/12/generation-01/9a3916c6-72ec-462c-a211-a4c95de60deb.mp4",
+      "videoMetadata": {
+        "duration": 10.048,
+        "video_duration": 10.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2952431
+      }
     },
     {
       "id": "6cf7151e-4fd6-45f4-b7a8-7e5e5d3fb028",
@@ -390,7 +720,18 @@
       "thumbKey": "85d41961abd61d55.webp",
       "durationSec": 8,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/13/generation-01/c5a29446-7151-4da4-93c2-bdddcadd5b4a.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/genjutsu/video-explore/13/generation-01/c5a29446-7151-4da4-93c2-bdddcadd5b4a.mp4",
+      "videoMetadata": {
+        "duration": 8.064,
+        "video_duration": 8.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2250702
+      }
     },
     {
       "id": "8f83d23c-23d1-43db-9794-e5ee075ecfb1",
@@ -402,7 +743,18 @@
       "thumbKey": "4b7ea3d34fe11d64.webp",
       "durationSec": 7,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260831_175042_b94b23de-ca29-4a74-bd87-908dd05d3c73.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260831_175042_b94b23de-ca29-4a74-bd87-908dd05d3c73.mp4",
+      "videoMetadata": {
+        "duration": 7.041995,
+        "video_duration": 7.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 12040258
+      }
     },
     {
       "id": "69ab11fa-d5cb-4a73-a172-fccf12e50978",
@@ -414,7 +766,18 @@
       "thumbKey": "5cc94ded8d03d543.webp",
       "durationSec": 9,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260831_135942_756dfb3c-cc99-4d96-a7fc-3754fd1210cb.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260831_135942_756dfb3c-cc99-4d96-a7fc-3754fd1210cb.mp4",
+      "videoMetadata": {
+        "duration": 9.042,
+        "video_duration": 9.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 18413309
+      }
     },
     {
       "id": "50ec927b-bdb0-46f8-8da1-6b4ffc1d524d",
@@ -426,7 +789,18 @@
       "thumbKey": "2e46fa51b87fe399.webp",
       "durationSec": 10,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/3cd733cd-5c11-444a-8503-d2453dbae3ad.mp4"
+      "referenceVideoUrl": "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/3cd733cd-5c11-444a-8503-d2453dbae3ad.mp4",
+      "videoMetadata": {
+        "duration": 10.048,
+        "video_duration": 10.041667,
+        "width": 1280,
+        "height": 720,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3344087
+      }
     },
     {
       "id": "70c37652-58ae-41d0-9a72-d2877cd0a2d3",
@@ -438,7 +812,18 @@
       "thumbKey": "292744bc95257b9b.webp",
       "durationSec": 8,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260828_234608_19cc2cdc-7028-4d04-a7a9-7e56c001a7e4.mp4"
+      "referenceVideoUrl": "https://d29nkk4626dxhc.cloudfront.net/user_3Bu5JuVtOLeUf9Tqr2GbRxGUfPp/hf_20260828_234608_19cc2cdc-7028-4d04-a7a9-7e56c001a7e4.mp4",
+      "videoMetadata": {
+        "duration": 8.042,
+        "video_duration": 8.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 26430044
+      }
     }
   ],
   "community": [
@@ -451,7 +836,18 @@
       "thumbPath": "/influencer-motion/8b22b4de253e0ffa.webp",
       "thumbKey": "8b22b4de253e0ffa.webp",
       "durationSec": 28,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 28.047823,
+        "video_duration": 28.041667,
+        "width": 600,
+        "height": 450,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2484017
+      }
     },
     {
       "id": "8aaaf361-77c4-4cd5-9956-cde2233274da",
@@ -462,7 +858,18 @@
       "thumbPath": "/influencer-motion/e963a04f3601524f.webp",
       "thumbKey": "e963a04f3601524f.webp",
       "durationSec": 9,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 9.041667,
+        "video_duration": 9.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 872663
+      }
     },
     {
       "id": "d7739fbb-1733-47a4-b76b-74bbcd66221d",
@@ -474,7 +881,18 @@
       "thumbKey": "8478c38ebbc90e1c.webp",
       "durationSec": 13,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/99bb8459-bbd9-4125-a292-1db8471a38fd/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/99bb8459-bbd9-4125-a292-1db8471a38fd/generation.mp4",
+      "videoMetadata": {
+        "duration": 13.041667,
+        "video_duration": 13.041667,
+        "width": 720,
+        "height": 1280,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 26685501
+      }
     },
     {
       "id": "31d92121-698b-4170-9414-e51b99c6bd49",
@@ -486,7 +904,18 @@
       "thumbKey": "021719bd1d377eaf.webp",
       "durationSec": 15,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/49d46998-1b15-4150-8a01-801b59207d33/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/49d46998-1b15-4150-8a01-801b59207d33/generation.mp4",
+      "videoMetadata": {
+        "duration": 15.041667,
+        "video_duration": 15.041667,
+        "width": 720,
+        "height": 1280,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 17303888
+      }
     },
     {
       "id": "e348b6e4-b5e0-4c13-8840-0a11a1941dd0",
@@ -497,7 +926,18 @@
       "thumbPath": "/influencer-motion/f484c1eff763f940.webp",
       "thumbKey": "f484c1eff763f940.webp",
       "durationSec": 10,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 10.050998,
+        "video_duration": 10.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1466575
+      }
     },
     {
       "id": "964af097-9775-4d30-8fc9-2661b963bf05",
@@ -508,7 +948,18 @@
       "thumbPath": "/influencer-motion/fa44219842d736ef.webp",
       "thumbKey": "fa44219842d736ef.webp",
       "durationSec": 29,
-      "jobSetType": "hf_mult_replace_object"
+      "jobSetType": "hf_mult_replace_object",
+      "videoMetadata": {
+        "duration": 28.713,
+        "video_duration": 28.708333,
+        "width": 600,
+        "height": 1068,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 6242667
+      }
     },
     {
       "id": "b494f897-2d61-4d57-8cf3-3c4d1a78e784",
@@ -519,7 +970,18 @@
       "thumbPath": "/influencer-motion/230dfbcfcc2370af.webp",
       "thumbKey": "230dfbcfcc2370af.webp",
       "durationSec": 28,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 28.041995,
+        "video_duration": 28.041667,
+        "width": 600,
+        "height": 450,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3359954
+      }
     },
     {
       "id": "e33a4d8c-3850-4003-89e4-6e8a67d7ca5d",
@@ -531,7 +993,18 @@
       "thumbKey": "d193d390712f43f5.webp",
       "durationSec": 7,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/790fbe2e-a77d-4d3b-ba41-2221a7e0fbc9/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/790fbe2e-a77d-4d3b-ba41-2221a7e0fbc9/generation.mp4",
+      "videoMetadata": {
+        "duration": 7.041667,
+        "video_duration": 7.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 14685769
+      }
     },
     {
       "id": "c9e47e98-8a4b-4f94-902a-655d0b6b0dd2",
@@ -542,7 +1015,18 @@
       "thumbPath": "/influencer-motion/d91aea042cc32e0b.webp",
       "thumbKey": "d91aea042cc32e0b.webp",
       "durationSec": 20,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 20.041667,
+        "video_duration": 20.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3069399
+      }
     },
     {
       "id": "32c8064b-325f-4145-b9b0-ed2e9eb24eb3",
@@ -553,7 +1037,18 @@
       "thumbPath": "/influencer-motion/ba114b4ed0255168.webp",
       "thumbKey": "ba114b4ed0255168.webp",
       "durationSec": 11,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 11.044444,
+        "video_duration": 11.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1930986
+      }
     },
     {
       "id": "984adfbe-282d-41b3-b247-45e04f0eaf64",
@@ -564,7 +1059,18 @@
       "thumbPath": "/influencer-motion/b317b0f4454c828c.webp",
       "thumbKey": "b317b0f4454c828c.webp",
       "durationSec": 20,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 20.041667,
+        "video_duration": 20.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "",
+        "container": "mp4",
+        "size_bytes": 5008225
+      }
     },
     {
       "id": "016532fa-cb9e-4473-9bc4-f623a2ef340b",
@@ -575,7 +1081,18 @@
       "thumbPath": "/influencer-motion/54cc714ca0b3d25d.webp",
       "thumbKey": "54cc714ca0b3d25d.webp",
       "durationSec": 18,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 18.041995,
+        "video_duration": 18.041667,
+        "width": 600,
+        "height": 338,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1154140
+      }
     },
     {
       "id": "648456fb-f990-4083-9ba4-53bb05785de6",
@@ -587,7 +1104,18 @@
       "thumbKey": "dc58b59933cd6a91.webp",
       "durationSec": 24,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/ffab8a60-784d-46b2-a3f0-e76a1c6ec022/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/ffab8a60-784d-46b2-a3f0-e76a1c6ec022/generation.mp4",
+      "videoMetadata": {
+        "duration": 24.053991,
+        "video_duration": 24.041667,
+        "width": 1920,
+        "height": 1080,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 41963918
+      }
     },
     {
       "id": "6c1344ca-cda1-4161-9fa3-441c68d20b42",
@@ -599,7 +1127,18 @@
       "thumbKey": "8fbf4656031420de.webp",
       "durationSec": 11,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/cd3a84cc-72a2-4468-b866-075b5cf36816/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/cd3a84cc-72a2-4468-b866-075b5cf36816/generation.mp4",
+      "videoMetadata": {
+        "duration": 11.050998,
+        "video_duration": 11.041667,
+        "width": 1112,
+        "height": 834,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 9174281
+      }
     },
     {
       "id": "6bc8a600-91bc-4e8f-85b7-8dd4f87b9c5a",
@@ -611,7 +1150,18 @@
       "thumbKey": "47ebee6bcb776306.webp",
       "durationSec": 8,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/8bad8b1f-a706-4150-a28f-4afa6bc67e12/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/8bad8b1f-a706-4150-a28f-4afa6bc67e12/generation.mp4",
+      "videoMetadata": {
+        "duration": 8.041667,
+        "video_duration": 8.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 15131316
+      }
     },
     {
       "id": "f7a7dde4-8e52-4ade-9a17-8357344cf819",
@@ -622,7 +1172,18 @@
       "thumbPath": "/influencer-motion/a7991c3f5a96c169.webp",
       "thumbKey": "a7991c3f5a96c169.webp",
       "durationSec": 15,
-      "jobSetType": "hf_mult_replace_object"
+      "jobSetType": "hf_mult_replace_object",
+      "videoMetadata": {
+        "duration": 14.719569,
+        "video_duration": 14.708333,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3216225
+      }
     },
     {
       "id": "b71b1918-4e62-4b0d-8e99-2c09c3589bd4",
@@ -634,7 +1195,18 @@
       "thumbKey": "60a5a8c637b87e7f.webp",
       "durationSec": 15,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/b1a43a80-c2c6-4e32-83a7-667da06be516/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/b1a43a80-c2c6-4e32-83a7-667da06be516/generation.mp4",
+      "videoMetadata": {
+        "duration": 15.041667,
+        "video_duration": 15.041667,
+        "width": 1080,
+        "height": 1920,
+        "frame_rate": 24,
+        "video_codec": "hevc",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 22910701
+      }
     },
     {
       "id": "b41c470c-6a0c-43d0-8530-65ae30d8d69c",
@@ -645,7 +1217,18 @@
       "thumbPath": "/influencer-motion/a26b2a1bdecfab06.webp",
       "thumbKey": "a26b2a1bdecfab06.webp",
       "durationSec": 29,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 29.045941,
+        "video_duration": 29.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 8475777
+      }
     },
     {
       "id": "e286b3fd-ca08-4bc1-a797-4163757380a5",
@@ -656,7 +1239,18 @@
       "thumbPath": "/influencer-motion/81494984db817509.webp",
       "thumbKey": "81494984db817509.webp",
       "durationSec": 10,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 10.041667,
+        "video_duration": 10.041667,
+        "width": 600,
+        "height": 800,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1582117
+      }
     },
     {
       "id": "073430de-79f7-4d81-91f1-5853ece953c1",
@@ -668,7 +1262,18 @@
       "thumbKey": "3d0dfe4d92a208c1.webp",
       "durationSec": 15,
       "jobSetType": "hf_mult_motion_control",
-      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/4eaf57db-0fae-4df0-be14-7ab68703e42d/generation.mp4"
+      "referenceVideoUrl": "https://d8j0ntlcm91z4.cloudfront.net/community-presets/4eaf57db-0fae-4df0-be14-7ab68703e42d/generation.mp4",
+      "videoMetadata": {
+        "duration": 15.041667,
+        "video_duration": 15.041667,
+        "width": 720,
+        "height": 1280,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 19188282
+      }
     },
     {
       "id": "d94c0edb-a0b8-4d42-9597-b283947997d3",
@@ -679,7 +1284,18 @@
       "thumbPath": "/influencer-motion/3c7bbd1b1a6cf10e.webp",
       "thumbKey": "3c7bbd1b1a6cf10e.webp",
       "durationSec": 12,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 12.041667,
+        "video_duration": 12.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1935104
+      }
     },
     {
       "id": "e5a74aa6-cacd-4da6-98f8-a967c86abdc0",
@@ -690,7 +1306,18 @@
       "thumbPath": "/influencer-motion/edd390bc8be4135a.webp",
       "thumbKey": "edd390bc8be4135a.webp",
       "durationSec": 24,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 24.041667,
+        "video_duration": 24.041667,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 3742648
+      }
     },
     {
       "id": "8dae4939-0d27-4c1f-807e-255ab025a89a",
@@ -701,7 +1328,18 @@
       "thumbPath": "/influencer-motion/a1924de3d77cca8c.webp",
       "thumbKey": "a1924de3d77cca8c.webp",
       "durationSec": 30,
-      "jobSetType": "hf_mult_motion_control"
+      "jobSetType": "hf_mult_motion_control",
+      "videoMetadata": {
+        "duration": 30.041667,
+        "video_duration": 30.041667,
+        "width": 600,
+        "height": 450,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 1971530
+      }
     },
     {
       "id": "e5a9725a-d0fe-45cf-a58b-644bfa48c504",
@@ -712,7 +1350,18 @@
       "thumbPath": "/influencer-motion/be7c66c8f81a28ef.webp",
       "thumbKey": "be7c66c8f81a28ef.webp",
       "durationSec": 13,
-      "jobSetType": "hf_mult_replace_object"
+      "jobSetType": "hf_mult_replace_object",
+      "videoMetadata": {
+        "duration": 12.7155,
+        "video_duration": 12.708333,
+        "width": 600,
+        "height": 1066,
+        "frame_rate": 24,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container": "mp4",
+        "size_bytes": 2122767
+      }
     }
   ]
 }
