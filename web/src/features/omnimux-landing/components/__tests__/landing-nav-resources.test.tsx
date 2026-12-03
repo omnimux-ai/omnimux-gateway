@@ -109,4 +109,24 @@ describe('landing nav resources menu', () => {
     expect(within(navRow).queryByRole('link', { name: '博客' })).toBeNull()
     expect(within(navRow).queryByRole('link', { name: '开发文档' })).toBeNull()
   })
+
+  it('routes pricing in the mobile sheet through Link and closes desktop menus when opening the sheet', async () => {
+    renderNav()
+    const navRow = screen.getByRole('navigation', { name: '主导航' })
+    const toolsTrigger = within(navRow).getByRole('button', { name: /工具/ })
+    fireEvent.mouseDown(toolsTrigger, { button: 0 })
+    fireEvent.click(toolsTrigger)
+    expect(await screen.findByRole('menu', {}, { timeout: 2000 })).toBeTruthy()
+
+    const sheetTrigger = screen.getByRole('button', { name: /菜单|展开菜单/ })
+    fireEvent.click(sheetTrigger)
+
+    expect(screen.queryByRole('menu')).toBeNull()
+    const sheet = document.querySelector('#cn-sheet') as HTMLElement
+    expect(sheet).toBeTruthy()
+    expect(within(sheet).getByRole('link', { name: '价格' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
+  })
 })

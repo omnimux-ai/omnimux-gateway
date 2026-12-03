@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Download, ImagePlus, Sparkles, Upload } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -109,7 +110,10 @@ function StepMock(props: { kind: MockKind }) {
         <span className='inf-mock-label'>{t('influencer_landing.step1.title')}</span>
         <div className='inf-mock-tabs'>
           <span className='inf-mock-tab is-active'>{t('influencer_landing.mock.tabDesc')}</span>
-          <span className='inf-mock-tab'>📸 {t('influencer_landing.mock.tabPhoto')}</span>
+          <span className='inf-mock-tab'>
+            <ImagePlus className='size-3.5 shrink-0' aria-hidden='true' />
+            {t('influencer_landing.mock.tabPhoto')}
+          </span>
         </div>
         <div className='inf-mock-input'>
           <span>{t('influencer_landing.mock.promptSample')}</span>
@@ -117,7 +121,8 @@ function StepMock(props: { kind: MockKind }) {
         </div>
         <div className='inf-mock-cta-bar'>
           <span className='omx-btn-primary inf-mock-btn-action'>
-            ✨ {t('influencer_landing.mock.createBtn')}
+            <Sparkles className='size-3.5 shrink-0' aria-hidden='true' />
+            {t('influencer_landing.mock.createBtn')}
           </span>
         </div>
       </div>
@@ -169,7 +174,9 @@ function StepMock(props: { kind: MockKind }) {
             <span className='inf-mock-vid-tag'>{t('influencer_landing.mock.clipSpeech')}</span>
           </div>
           <div className='inf-mock-vid-card inf-mock-vid-upload'>
-            <span className='inf-mock-upload-sym' aria-hidden='true'>⬆️</span>
+            <span className='inf-mock-upload-sym' aria-hidden='true'>
+              <Upload className='size-5' />
+            </span>
             <span className='inf-mock-vid-tag'>{t('influencer_landing.mock.uploadClip')}</span>
           </div>
         </div>
@@ -193,7 +200,8 @@ function StepMock(props: { kind: MockKind }) {
       </div>
       <div className='inf-mock-actions-row'>
         <span className='omx-btn-secondary inf-mock-action-btn'>
-          ⬇️ {t('influencer_landing.mock.downloadBtn')}
+          <Download className='size-3.5 shrink-0' aria-hidden='true' />
+          {t('influencer_landing.mock.downloadBtn')}
         </span>
 
       </div>

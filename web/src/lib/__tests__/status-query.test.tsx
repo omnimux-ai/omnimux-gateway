@@ -262,4 +262,11 @@ describe('module guard status freshness', () => {
       })
     }
   )
+
+  test('disables background status error toasts and full-page error banners', () => {
+    expect(statusQueryOptions.meta).toEqual({
+      errorToast: false,
+      fullPageError: false,
+    })
+  })
 })

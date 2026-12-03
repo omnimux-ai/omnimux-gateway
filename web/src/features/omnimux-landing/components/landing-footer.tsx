@@ -143,13 +143,13 @@ export function LandingFooter(props: { containerClassName?: string } = {}) {
                     key={option.code}
                     type='button'
                     title={option.label}
-                    aria-label={`${shortLabel} · ${option.label}`}
+                    aria-label={`${shortLabel} ${option.label}`}
                     aria-pressed={active}
                     onClick={() => {
                       void changeLanguage(option.code)
                     }}
                     className={cn(
-                      'rounded-full px-2.5 py-1 text-[12px] font-semibold transition-colors duration-150',
+                      'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 text-[12px] font-semibold transition-colors duration-150 sm:min-h-9',
                       active
                         ? 'bg-white text-[#0C0C0E]'
                         : 'text-white/60 hover:text-white'
@@ -177,15 +177,14 @@ export function LandingFooter(props: { containerClassName?: string } = {}) {
               'Create your own AI influencer'
             )}
           </p>
-          <p className='text-[14px] text-white/60'>
-            © {new Date().getFullYear()} OmniMux ·{' '}
-            {t('footer.defaultCopyright', 'All rights reserved.')}
-            {' · '}
+          <p className='flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-white/60'>
+            <span>© {new Date().getFullYear()} OmniMux</span>
+            <span>{t('footer.defaultCopyright', 'All rights reserved.')}</span>
             <a
               href='https://github.com/QuantumNous/new-api'
               target='_blank'
               rel='noopener noreferrer'
-              className='transition-colors duration-150 hover:text-white'
+              className='inline-flex min-h-9 items-center transition-colors duration-150 hover:text-white'
             >
               {t('omnimux_landing.footer.attributionPrefix', '基于')} New API
             </a>

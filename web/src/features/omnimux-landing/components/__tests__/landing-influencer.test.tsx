@@ -295,4 +295,32 @@ describe('Influencer landing copy contracts', () => {
       'subscription checkout routing must be gone now that plans are disabled'
     )
   })
+
+  test('influencer hero/work labels avoid middle dots across all locales and step mockups use vector icons', () => {
+    const noMiddleDotKeys = [
+      'influencer_landing.example.a',
+      'influencer_landing.example.b',
+      'influencer_landing.example.c',
+      'influencer_landing.hero.eyebrow',
+      'influencer_landing.work.a',
+      'influencer_landing.work.b',
+      'influencer_landing.work.c',
+      'influencer_landing.work.d',
+    ]
+    for (const locale of ['en', 'zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi']) {
+      const map = JSON.parse(
+        readFileSync(path.join(localeDir, `${locale}.json`), 'utf-8')
+      ).translation as TranslationMap
+      for (const key of noMiddleDotKeys) {
+        assert.ok(
+          !String(map[key]).includes('·'),
+          `${locale} ${key} still contains middle dot: ${map[key]}`
+        )
+      }
+    }
+    const sectionsSrc = readSrc('components/influencer/sections.tsx')
+    assert.doesNotMatch(sectionsSrc, /📸|✨|⬆️|⬇️/)
+    const footerSrc = readSrc('components/landing-footer.tsx')
+    assert.ok(!footerSrc.includes('·'), 'LandingFooter must not render middle dots')
+  })
 })

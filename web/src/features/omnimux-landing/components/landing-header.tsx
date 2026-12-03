@@ -44,9 +44,13 @@ export function LandingHeader() {
   return (
     <header className='sticky top-0 z-50 border-b border-white/8 bg-[#09090B]/85 backdrop-blur-md'>
       <nav className='omx-shell flex h-[60px] items-center justify-between sm:h-[72px]'>
-        <a href='#' className='flex items-center' aria-label='OmniMux'>
+        <Link
+          to='/'
+          className='flex min-h-11 items-center sm:min-h-9'
+          aria-label='OmniMux'
+        >
           <BrandWordmark onDark className='h-6 sm:h-7' />
-        </a>
+        </Link>
 
         {/* Desktop right cluster: nav links + Auth/CTA, all right-aligned.
             No language control here: the public page follows the visitor's
@@ -57,7 +61,7 @@ export function LandingHeader() {
               <Link
                 key={link.href}
                 to={link.href}
-                className='rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
+                className='inline-flex min-h-9 items-center rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
               >
                 {link.label}
               </Link>
@@ -65,7 +69,7 @@ export function LandingHeader() {
               <a
                 key={link.href}
                 href={link.href}
-                className='rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
+                className='inline-flex min-h-9 items-center rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
               >
                 {link.label}
               </a>
@@ -79,7 +83,7 @@ export function LandingHeader() {
             <>
               <Link
                 to='/sign-in'
-                className='rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
+                className='inline-flex min-h-9 items-center rounded px-3 py-1.5 text-[14px] font-medium text-white/70 transition-colors duration-150 hover:text-white'
               >
                 {t('omnimux_landing.nav.login', '登录')}
               </Link>
@@ -94,7 +98,7 @@ export function LandingHeader() {
         <div className='flex items-center gap-2 lg:hidden'>
           <button
             type='button'
-            className='flex size-9 items-center justify-center rounded border border-white/10 text-white/70'
+            className='flex size-11 items-center justify-center rounded border border-white/10 text-white/70'
             aria-label={t('Toggle navigation menu', '切换菜单')}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((open) => !open)}
@@ -126,7 +130,7 @@ export function LandingHeader() {
                 <Link
                   key={link.href}
                   to={link.href}
-                  className='rounded px-2 py-2.5 text-sm font-medium text-white/70'
+                  className='inline-flex min-h-11 items-center rounded px-2 py-2.5 text-sm font-medium text-white/70'
                   onClick={() => setMobileOpen(false)}
                 >
                   {link.label}
@@ -135,7 +139,7 @@ export function LandingHeader() {
                 <a
                   key={link.href}
                   href={link.href}
-                  className='rounded px-2 py-2.5 text-sm font-medium text-white/70'
+                  className='inline-flex min-h-11 items-center rounded px-2 py-2.5 text-sm font-medium text-white/70'
                   onClick={() => setMobileOpen(false)}
                 >
                   {link.label}
@@ -146,7 +150,7 @@ export function LandingHeader() {
               {isAuthenticated ? (
                 <Link
                   to='/influencer'
-                  className='omx-btn-primary'
+                  className='omx-btn-primary min-h-11'
                   onClick={() => setMobileOpen(false)}
                 >
                   {t('Start')}
@@ -155,14 +159,14 @@ export function LandingHeader() {
                 <>
                   <Link
                     to='/sign-in'
-                    className='omx-btn-secondary'
+                    className='omx-btn-secondary min-h-11'
                     onClick={() => setMobileOpen(false)}
                   >
                     {t('omnimux_landing.nav.login', '登录')}
                   </Link>
                   <Link
                     to='/sign-up'
-                    className='omx-btn-primary'
+                    className='omx-btn-primary min-h-11'
                     onClick={() => setMobileOpen(false)}
                   >
                     {t('Start')}
