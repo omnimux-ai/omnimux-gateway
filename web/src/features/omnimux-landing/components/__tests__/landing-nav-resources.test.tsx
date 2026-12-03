@@ -17,22 +17,42 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CnNav } from '../../desktop/components/cn/nav'
 import { LandingLangProvider } from '../../desktop/i18n'
 
-// Forward the props Base UI puts on the rendered element (role, tabIndex) so
-// the menu item behaves the same here as it does with the real Link.
+// Forward the props Base UI puts on the rendered element (role, tabIndex) plus
+// className and onClick so tests can distinguish router Link from raw <a>.
 vi.mock('@tanstack/react-router', () => ({
   Link: (props: {
     to: string
     children: React.ReactNode
     role?: string
     tabIndex?: number
+    className?: string
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>
   }) => (
-    <a href={props.to} role={props.role} tabIndex={props.tabIndex}>
+    <a
+      href={props.to}
+      role={props.role}
+      tabIndex={props.tabIndex}
+      className={props.className}
+      data-router-link='true'
+      onClick={(event) => {
+        event.preventDefault()
+        props.onClick?.(event)
+      }}
+    >
       {props.children}
     </a>
   ),
@@ -44,6 +64,11 @@ vi.mock('@/stores/auth-store', () => ({
 vi.mock('@/hooks/use-sidebar-config', () => ({
   useIsSidebarModuleVisible: () => false,
 }))
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 function renderNav() {
   const queryClient = new QueryClient({
@@ -108,5 +133,76 @@ describe('landing nav resources menu', () => {
     expect(within(navRow).queryByRole('link', { name: '灵感社区' })).toBeNull()
     expect(within(navRow).queryByRole('link', { name: '博客' })).toBeNull()
     expect(within(navRow).queryByRole('link', { name: '开发文档' })).toBeNull()
+  })
+
+  it('routes pricing in the mobile sheet through Link and closes desktop menus when opening the sheet', async () => {
+    renderNav()
+    const navRow = screen.getByRole('navigation', { name: '主导航' })
+    const toolsTrigger = within(navRow).getByRole('button', { name: /工具/ })
+    fireEvent.mouseDown(toolsTrigger, { button: 0 })
+    fireEvent.click(toolsTrigger)
+    expect(await screen.findByRole('menu', {}, { timeout: 2000 })).toBeTruthy()
+
+    const sheetTrigger = screen.getByRole('button', { name: /菜单|展开菜单/ })
+    fireEvent.click(sheetTrigger)
+
+    expect(screen.queryByRole('menu')).toBeNull()
+    const sheet = document.querySelector('#cn-sheet') as HTMLElement
+    expect(sheet).toBeTruthy()
+    expect(sheet).toHaveClass('open')
+    const pricingLink = within(sheet).getByRole('link', { name: '价格' })
+    expect(pricingLink).toHaveAttribute('href', '/pricing')
+    expect(pricingLink).toHaveAttribute('data-router-link', 'true')
+
+    fireEvent.click(pricingLink)
+    expect(sheet).not.toHaveClass('open')
+  })
+
+  it('closes an open desktop menu when viewport enters mobile breakpoint', async () => {
+    let matches = false
+    const listeners = new Set<EventListener>()
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          get matches() {
+            return query === '(max-width: 1020px)'
+              ? matches
+              : query.includes('prefers-reduced-motion')
+          },
+          media: query,
+          onchange: null,
+          addEventListener: (_type: string, listener: EventListener) => {
+            if (query === '(max-width: 1020px)') {
+              listeners.add(listener)
+            }
+          },
+          removeEventListener: (_type: string, listener: EventListener) => {
+            if (query === '(max-width: 1020px)') {
+              listeners.delete(listener)
+            }
+          },
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList
+    )
+
+    renderNav()
+    const navRow = screen.getByRole('navigation', { name: '主导航' })
+    const toolsTrigger = within(navRow).getByRole('button', { name: /工具/ })
+    fireEvent.mouseDown(toolsTrigger, { button: 0 })
+    fireEvent.click(toolsTrigger)
+    expect(await screen.findByRole('menu', {}, { timeout: 2000 })).toBeTruthy()
+
+    act(() => {
+      matches = true
+      for (const listener of listeners) {
+        listener(new Event('change'))
+      }
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
   })
 })

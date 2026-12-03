@@ -81,6 +81,8 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
   }
   const [scrolled, setScrolled] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [resourcesOpen, setResourcesOpen] = useState(false)
   const [signOutOpen, setSignOutOpen] = useState(false)
   const { open, downloadDirect, release } = useDownload()
   const user = useAuthStore((state) => state.auth.user)
@@ -174,6 +176,24 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+  useEffect(() => {
+    if (!sheetOpen) return
+    setToolsOpen(false)
+    setResourcesOpen(false)
+  }, [sheetOpen])
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 1020px)')
+    const syncDesktopMenus = () => {
+      if (mq.matches) {
+        setToolsOpen(false)
+        setResourcesOpen(false)
+      }
+    }
+    syncDesktopMenus()
+    mq.addEventListener('change', syncDesktopMenus)
+    return () => mq.removeEventListener('change', syncDesktopMenus)
+  }, [])
 
   return (
     <>
@@ -199,7 +219,12 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               }
               if (link.key === 'tools') {
                 return (
-                  <MenuPrimitive.Root key={link.key} modal={false}>
+                  <MenuPrimitive.Root
+                    key={link.key}
+                    modal={false}
+                    open={toolsOpen}
+                    onOpenChange={setToolsOpen}
+                  >
                     <MenuPrimitive.Trigger
                       render={
                         <button
@@ -259,7 +284,12 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               }
               if (link.key === 'resources') {
                 return (
-                  <MenuPrimitive.Root key={link.key} modal={false}>
+                  <MenuPrimitive.Root
+                    key={link.key}
+                    modal={false}
+                    open={resourcesOpen}
+                    onOpenChange={setResourcesOpen}
+                  >
                     <MenuPrimitive.Trigger render={<button type='button' />}>
                       {linkLabel(link.key)}
                       <svg
@@ -404,6 +434,17 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
                   )
                 )}
               </div>
+            )
+          }
+          if (link.route) {
+            return (
+              <Link
+                key={link.key}
+                to='/pricing'
+                onClick={() => setSheetOpen(false)}
+              >
+                {linkLabel(link.key)}
+              </Link>
             )
           }
           if (link.key !== 'tools') {

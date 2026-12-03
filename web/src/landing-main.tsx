@@ -140,7 +140,7 @@ function AppHandoff() {
   useEffect(() => {
     loadEntry('app')
   }, [])
-  return <div className='min-h-screen bg-[#0C0B11]' />
+  return <div className='min-h-screen bg-[#09090B]' />
 }
 
 const rootRoute = createRootRoute({ component: LandingRoot })

@@ -19,11 +19,29 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, test } from 'vitest'
 import { fileURLToPath } from 'node:url'
+
+import { QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
+import { api } from '@/lib/api'
+import { createAppQueryClient } from '@/lib/query-client'
+
+import { InfluencerPricing } from '../influencer/pricing-faq-final'
+import { InfluencerSteps } from '../influencer/sections'
+import { LandingFooter } from '../landing-footer'
 
 type TranslationMap = Record<string, string | string[]>
 const enMap = en.translation as unknown as TranslationMap
@@ -294,5 +312,100 @@ describe('Influencer landing copy contracts', () => {
       !src.includes('/wallet?plan='),
       'subscription checkout routing must be gone now that plans are disabled'
     )
+  })
+
+  test('influencer hero/work labels avoid middle dots across all locales and step mockups use vector icons', () => {
+    const noMiddleDotKeys = [
+      'influencer_landing.example.a',
+      'influencer_landing.example.b',
+      'influencer_landing.example.c',
+      'influencer_landing.hero.eyebrow',
+      'influencer_landing.work.a',
+      'influencer_landing.work.b',
+      'influencer_landing.work.c',
+      'influencer_landing.work.d',
+    ]
+    for (const locale of ['en', 'zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi']) {
+      const map = JSON.parse(
+        readFileSync(path.join(localeDir, `${locale}.json`), 'utf-8')
+      ).translation as TranslationMap
+      for (const key of noMiddleDotKeys) {
+        assert.ok(
+          !String(map[key]).includes('·'),
+          `${locale} ${key} still contains middle dot: ${map[key]}`
+        )
+      }
+    }
+    const sectionsSrc = readSrc('components/influencer/sections.tsx')
+    assert.doesNotMatch(sectionsSrc, /📸|✨|⬆️|⬇️/)
+    const footerSrc = readSrc('components/landing-footer.tsx')
+    assert.ok(!footerSrc.includes('·'), 'LandingFooter must not render middle dots')
+  })
+})
+
+describe('Influencer landing rendered guards', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  async function renderInLandingShell(node: React.ReactNode) {
+    const i18n = createInstance()
+    await i18n.init({ lng: 'en', resources: { en } })
+    const queryClient = createAppQueryClient()
+    const root = createRootRoute({
+      component: () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>{node}</I18nextProvider>
+        </QueryClientProvider>
+      ),
+    })
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ['/ai-influencer-studio'] }),
+    })
+    await router.load()
+    const rendered = render(<RouterProvider router={router} />)
+    return { ...rendered, queryClient }
+  }
+
+  test('StepMock aligns icon tabs inline with flex classes and renders vector icons instead of emojis', async () => {
+    const { container } = await renderInLandingShell(<InfluencerSteps />)
+    const tabs = [...container.querySelectorAll('.inf-mock-tab')]
+    expect(tabs).toHaveLength(2)
+    for (const tab of tabs) {
+      expect(tab.className).toContain('inline-flex')
+      expect(tab.className).toContain('items-center')
+    }
+    expect(tabs[1]?.querySelector('svg')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/📸|✨|⬆️|⬇️/)
+  })
+
+  test('LandingFooter wraps its language switcher within mobile bounds and omits middle dots', async () => {
+    const { container } = await renderInLandingShell(<LandingFooter />)
+    const langGroup = screen.getByRole('group', { name: 'Change language' })
+    expect(langGroup.className).toContain('flex-wrap')
+    expect(langGroup.className).toContain('max-w-full')
+    expect(container.textContent).not.toContain('·')
+    for (const btn of langGroup.querySelectorAll('button')) {
+      expect(btn.getAttribute('aria-label')).not.toContain('·')
+    }
+  })
+
+  test('InfluencerPricing suppresses error toast and falls back silently when pricing fetch fails', async () => {
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('err-toast')
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('Pricing unavailable'))
+
+    const { queryClient } = await renderInLandingShell(<InfluencerPricing />)
+
+    await waitFor(() => {
+      const state = queryClient.getQueryState(['influencer', 'pricing'])
+      expect(state?.status).toBe('error')
+    })
+    expect(
+      screen.getByText(String(enMap['influencer_landing.pricing.fallback']))
+    ).toBeTruthy()
+    expect(notify).not.toHaveBeenCalled()
+    queryClient.clear()
   })
 })

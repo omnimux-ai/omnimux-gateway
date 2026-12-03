@@ -156,6 +156,7 @@ export const statusQueryOptions = queryOptions({
   staleTime: 5 * 60 * 1000,
   // Cache expires after 30 minutes
   gcTime: 30 * 60 * 1000,
+  meta: { errorToast: false, fullPageError: false },
 })
 
 /**
