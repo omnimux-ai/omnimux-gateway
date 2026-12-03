@@ -17,8 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Download, Info, Wand2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Download, Info, Loader2, Wand2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -26,7 +26,10 @@ import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 
-import { motionExploreModeLabel } from '../lib/motion-explore'
+import {
+  motionExploreModeLabel,
+  motionPresetApplyBlockedKey,
+} from '../lib/motion-explore'
 import type { MotionExplorePreset } from '../types'
 import { FullscreenPreviewDialog } from './fullscreen-preview-dialog'
 import { PreviewDetails } from './preview-details'
@@ -35,7 +38,8 @@ import { TaskMediaPreview } from './task-media-preview'
 interface Props {
   preset: MotionExplorePreset | null
   onClose: () => void
-  onApply: (preset: MotionExplorePreset) => void
+  onApply: (preset: MotionExplorePreset) => void | Promise<unknown>
+  applyBlockedReason?: string
 }
 
 export function MotionPresetDialog(props: Props) {
@@ -49,9 +53,36 @@ function MotionPreview(props: Props & { preset: MotionExplorePreset }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const preset = props.preset
+  const applyBlockedId = useId()
+  const [applying, setApplying] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const mounted = useRef(true)
   const downloadRequest = useRef<AbortController | null>(null)
-  useEffect(() => () => downloadRequest.current?.abort(), [])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      downloadRequest.current?.abort()
+    }
+  }, [])
+
+  const fallbackBlockedKey =
+    props.applyBlockedReason === undefined
+      ? motionPresetApplyBlockedKey(preset)
+      : undefined
+  const blockedReason =
+    props.applyBlockedReason ??
+    (fallbackBlockedKey ? t(fallbackBlockedKey) : '')
+
+  const apply = async (): Promise<void> => {
+    if (applying || blockedReason) return
+    setApplying(true)
+    try {
+      await props.onApply(preset)
+    } finally {
+      if (mounted.current) setApplying(false)
+    }
+  }
 
   const download = async (): Promise<void> => {
     if (downloadRequest.current) return
@@ -117,12 +148,25 @@ function MotionPreview(props: Props & { preset: MotionExplorePreset }) {
       }
       actions={
         <div className='flex flex-wrap gap-2'>
+          {blockedReason ? (
+            <span id={applyBlockedId} className='sr-only'>
+              {blockedReason}
+            </span>
+          ) : null}
           <Button
             type='button'
-            className='inf-cta h-10 flex-1 basis-auto'
-            onClick={() => props.onApply(preset)}
+            className='inf-cta h-10 flex-1 basis-auto disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45'
+            disabled={applying || Boolean(blockedReason)}
+            aria-busy={applying}
+            title={blockedReason || undefined}
+            aria-describedby={blockedReason ? applyBlockedId : undefined}
+            onClick={() => void apply()}
           >
-            <Wand2 className='size-4' aria-hidden='true' />
+            {applying ? (
+              <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+            ) : (
+              <Wand2 className='size-4' aria-hidden='true' />
+            )}
             <span>{t('Use this motion')}</span>
           </Button>
           <Button

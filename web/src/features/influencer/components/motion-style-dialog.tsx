@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Clapperboard, Palette } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -34,6 +34,7 @@ interface Props {
   selectedId: string | null
   onOpenChange: (open: boolean) => void
   onApply: (preset: MotionStyleChoice | null) => void
+  presetDisabledReason?: (preset: MotionStyleChoice) => string | undefined
 }
 
 interface ClipProps {
@@ -110,6 +111,7 @@ function StyleCover(props: { src?: string }) {
  */
 export function MotionStyleDialog(props: Props) {
   const { t } = useTranslation()
+  const blockedIdPrefix = useId()
   const [staged, setStaged] = useState<string | null>(props.selectedId)
   const [hovered, setHovered] = useState<string | null>(null)
   const [focused, setFocused] = useState<string | null>(null)
@@ -131,12 +133,15 @@ export function MotionStyleDialog(props: Props) {
   }
 
   const activeId = props.open ? (hovered ?? focused ?? staged) : null
-  const validTabStop = props.presets.some((preset) => preset.id === tabStop)
+  const validTabStop = props.presets.some(
+    (preset) => preset.id === tabStop && !props.presetDisabledReason?.(preset)
+  )
     ? tabStop
     : null
 
   const apply = () => {
     const picked = props.presets.find((preset) => preset.id === staged) ?? null
+    if (picked && props.presetDisabledReason?.(picked)) return
     props.onApply(picked)
     props.onOpenChange(false)
   }
@@ -169,7 +174,7 @@ export function MotionStyleDialog(props: Props) {
         onKeyDown={(event) => {
           const options = [
             ...(grid.current?.querySelectorAll<HTMLButtonElement>(
-              '[role="option"]'
+              '[role="option"]:not(:disabled)'
             ) ?? []),
           ]
           const index = options.indexOf(event.target as HTMLButtonElement)
@@ -227,6 +232,10 @@ export function MotionStyleDialog(props: Props) {
 
         {props.presets.map((preset) => {
           const visualStyle = 'summaryKey' in preset
+          const blockedReason = props.presetDisabledReason?.(preset)
+          const blockedId = blockedReason
+            ? `${blockedIdPrefix}-${preset.id}`
+            : undefined
           const thumbUrl = visualStyle
             ? preset.previewImageUrl
             : preset.thumbUrl
@@ -242,12 +251,19 @@ export function MotionStyleDialog(props: Props) {
               role='option'
               aria-label={t(preset.nameKey)}
               aria-selected={staged === preset.id}
+              aria-disabled={Boolean(blockedReason)}
+              aria-describedby={blockedId}
+              disabled={Boolean(blockedReason)}
+              title={blockedReason || undefined}
               tabIndex={validTabStop === preset.id ? 0 : -1}
               className={cn(
                 'inf-style-card h-auto whitespace-normal p-0',
-                staged === preset.id && 'sel'
+                staged === preset.id && 'sel',
+                Boolean(blockedReason) &&
+                  'cursor-not-allowed opacity-45 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45'
               )}
               onClick={() => {
+                if (blockedReason) return
                 setStaged(preset.id)
                 setHovered(null)
                 setFocused(null)
@@ -265,6 +281,11 @@ export function MotionStyleDialog(props: Props) {
               }}
               onBlur={() => setFocused((id) => (id === preset.id ? null : id))}
             >
+              {blockedReason && blockedId ? (
+                <span id={blockedId} className='sr-only'>
+                  {blockedReason}
+                </span>
+              ) : null}
               <span className='inf-style-card-art'>
                 <StyleCover src={thumbUrl} />
                 {videoUrl && activeId === preset.id ? (

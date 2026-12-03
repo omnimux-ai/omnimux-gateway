@@ -17,13 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { DEFAULT_MOTION_RESOLUTION } from '@/stores/motion-preferences-store'
+
 import snapshot from '../data/motion-explore.json'
 import type {
   InfluencerExploreTab,
+  MotionAspectRatio,
   MotionExplorePreset,
   MotionMode,
   MotionPreset,
 } from '../types'
+import {
+  motionVideoFailureMessage,
+  validateBrowserMotionMetadata,
+  validateMotionReference,
+} from './motion'
 
 interface MotionExploreSnapshot {
   version: number
@@ -65,8 +73,37 @@ export function exploreToMotionPreset(item: MotionExplorePreset): MotionPreset {
     thumbUrl: item.thumbPath,
     videoUrl: item.videoUrl,
     referenceVideoUrl: item.referenceVideoUrl,
+    videoMetadata: item.videoMetadata,
     durationSec: item.durationSec,
   }
+}
+
+/**
+ * Returns the i18n key explaining why a catalog clip cannot be applied at the
+ * active resolution/output capabilities, or undefined when eligible (or when
+ * no pre-verified metadata is attached and runtime inspection is needed).
+ */
+export function motionPresetApplyBlockedKey(
+  preset: Pick<MotionExplorePreset, 'mode' | 'videoMetadata'>,
+  resolution: string = DEFAULT_MOTION_RESOLUTION,
+  outputCapabilities?: Record<string, MotionAspectRatio[]>
+): string | undefined {
+  if (!preset.videoMetadata) return undefined
+  const checked = validateBrowserMotionMetadata(
+    preset.videoMetadata,
+    preset.mode
+  )
+  const result = checked.ok
+    ? validateMotionReference(
+        checked,
+        preset.mode,
+        resolution,
+        outputCapabilities
+      )
+    : checked
+  return result.ok
+    ? undefined
+    : motionVideoFailureMessage(result.reason, preset.mode)
 }
 
 /** The sidebar template pack, mirrored from the official preset shelf. */

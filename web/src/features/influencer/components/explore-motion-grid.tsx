@@ -17,13 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Clapperboard, Play, Wand2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Clapperboard, Loader2, Play, Wand2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
 import { cn } from '@/lib/utils'
 
+import { motionPresetApplyBlockedKey } from '../lib/motion-explore'
 import type { MotionExplorePreset } from '../types'
 
 interface Props {
@@ -31,7 +32,8 @@ interface Props {
   /** Opens the enlarged preview dialog for this preset. */
   onPreview: (preset: MotionExplorePreset) => void
   /** Fills the video form straight from the card, skipping the dialog. */
-  onApply: (preset: MotionExplorePreset) => void
+  onApply: (preset: MotionExplorePreset) => void | Promise<unknown>
+  applyBlockedReason?: (preset: MotionExplorePreset) => string | undefined
 }
 
 /**
@@ -60,6 +62,7 @@ export function ExploreMotionGrid(props: Props) {
           preset={preset}
           onPreview={props.onPreview}
           onApply={props.onApply}
+          applyBlockedReason={props.applyBlockedReason}
         />
       ))}
     </div>
@@ -69,7 +72,8 @@ export function ExploreMotionGrid(props: Props) {
 interface CardProps {
   preset: MotionExplorePreset
   onPreview: (preset: MotionExplorePreset) => void
-  onApply: (preset: MotionExplorePreset) => void
+  onApply: (preset: MotionExplorePreset) => void | Promise<unknown>
+  applyBlockedReason?: (preset: MotionExplorePreset) => string | undefined
 }
 
 function ExploreMotionCard(props: CardProps) {
@@ -77,7 +81,35 @@ function ExploreMotionCard(props: CardProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const mounted = useRef(true)
+  const blockedId = useId()
   const preset = props.preset
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  let blockedReason = ''
+  if (props.applyBlockedReason) {
+    blockedReason = props.applyBlockedReason(preset) ?? ''
+  } else {
+    const blockedKey = motionPresetApplyBlockedKey(preset)
+    if (blockedKey) blockedReason = t(blockedKey)
+  }
+
+  const apply = async (): Promise<void> => {
+    if (applying || blockedReason) return
+    setApplying(true)
+    try {
+      await props.onApply(preset)
+    } finally {
+      if (mounted.current) setApplying(false)
+    }
+  }
 
   const isTouch =
     typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
@@ -92,7 +124,7 @@ function ExploreMotionCard(props: CardProps) {
     const el = videoRef.current
     if (!el) return
     if (playing) {
-      void el.play().catch(() => undefined)
+      void el.play()?.catch(() => undefined)
     } else {
       el.pause()
       el.currentTime = 0
@@ -156,12 +188,30 @@ function ExploreMotionCard(props: CardProps) {
         </div>
       </button>
 
+      {blockedReason ? (
+        <span id={blockedId} className='sr-only'>
+          {blockedReason}
+        </span>
+      ) : null}
       <button
         type='button'
-        onClick={() => props.onApply(preset)}
-        className='inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100'
+        disabled={applying || Boolean(blockedReason)}
+        aria-busy={applying}
+        title={blockedReason || undefined}
+        aria-describedby={blockedReason ? blockedId : undefined}
+        onClick={() => void apply()}
+        className={cn(
+          'inf-abtn absolute right-2 bottom-2 inline-flex items-center gap-1.5 transition-opacity duration-150 disabled:cursor-not-allowed',
+          applying
+            ? 'opacity-100 disabled:opacity-75'
+            : 'opacity-0 group-focus-within/motion:opacity-100 group-hover/motion:opacity-100 group-focus-within/motion:disabled:opacity-45 group-hover/motion:disabled:opacity-45 max-md:opacity-100 max-md:disabled:opacity-45 [@media(hover:none)]:opacity-100 [@media(hover:none)]:disabled:opacity-45'
+        )}
       >
-        <Wand2 className='h-3.5 w-3.5' aria-hidden='true' />
+        {applying ? (
+          <Loader2 className='h-3.5 w-3.5 animate-spin' aria-hidden='true' />
+        ) : (
+          <Wand2 className='h-3.5 w-3.5' aria-hidden='true' />
+        )}
         <span>{t('Use')}</span>
       </button>
     </article>

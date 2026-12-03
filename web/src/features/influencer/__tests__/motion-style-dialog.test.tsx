@@ -437,4 +437,44 @@ describe('MotionStyleDialog clip preview', () => {
     )
     expect(onApply).not.toHaveBeenCalled()
   })
+
+  it('exposes disabled reason via title and aria-describedby, skips disabled items on keyboard navigation, and avoids making a disabled item the initial tab stop', async () => {
+    const user = userEvent.setup()
+    const onApply = vi.fn()
+    const blockedReason = 'Blocked because output ratio is unsupported.'
+    render(
+      <MotionStyleDialog
+        open
+        presets={presets}
+        selectedId={presets[0].id}
+        onOpenChange={vi.fn()}
+        onApply={onApply}
+        presetDisabledReason={(item) =>
+          item.id === presets[0].id ? blockedReason : undefined
+        }
+      />
+    )
+    const noStyle = screen.getByRole('option', { name: 'No style' })
+    const blockedOption = screen.getByRole('option', {
+      name: presets[0].nameKey,
+    })
+    const enabledOption = screen.getByRole('option', {
+      name: presets[1].nameKey,
+    })
+
+    expect(noStyle).toHaveAttribute('tabindex', '0')
+    expect(blockedOption).toBeDisabled()
+    expect(blockedOption).toHaveAttribute('aria-disabled', 'true')
+    expect(blockedOption).toHaveAttribute('title', blockedReason)
+    expect(blockedOption).toHaveAccessibleDescription(blockedReason)
+    expect(blockedOption).toHaveClass('disabled:pointer-events-auto')
+    expect(blockedOption).toHaveAttribute('tabindex', '-1')
+
+    await user.click(screen.getByRole('button', { name: 'Apply style' }))
+    expect(onApply).not.toHaveBeenCalled()
+
+    act(() => noStyle.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(enabledOption).toHaveFocus()
+  })
 })

@@ -192,6 +192,7 @@ export interface MotionExplorePreset {
   mode: MotionMode
   videoUrl: string
   referenceVideoUrl?: string
+  videoMetadata?: BrowserVideoMetadata
   thumbPath: string
   durationSec: number
   jobSetType: string
@@ -294,6 +295,7 @@ export interface MotionPreset {
   videoUrl?: string
   /** Full-quality generation input; videoUrl remains the lightweight preview. */
   referenceVideoUrl?: string
+  videoMetadata?: BrowserVideoMetadata
   durationSec: number
 }
 

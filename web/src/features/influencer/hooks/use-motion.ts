@@ -27,6 +27,7 @@ import {
 } from '@/stores/motion-preferences-store'
 
 import type { MotionSubmitBody } from '../api'
+import type { BrowserVideoMetadata } from '../lib/browser-video-metadata'
 import { toastInfluencerError } from '../lib/error-copy'
 import {
   canSubmitMotion,
@@ -34,6 +35,7 @@ import {
   validateMotionReference,
   motionVideoFailureMessage,
   motionModeMeta,
+  type VideoValidationSuccess,
 } from '../lib/motion'
 import { readMotionMode, writeMotionMode } from '../lib/motion-mode'
 import { combineStylePrompt } from '../lib/motion-style'
@@ -461,6 +463,25 @@ export function useMotion() {
     [pickVideoSelection]
   )
 
+  const resolvePrecheckedMetadata = useCallback(
+    (
+      rawMetadata: BrowserVideoMetadata | undefined,
+      targetMode: MotionMode
+    ):
+      | { ok: true; metadata: VideoValidationSuccess | undefined }
+      | { ok: false } => {
+      if (!rawMetadata) return { ok: true, metadata: undefined }
+      const checked = validateBrowserMotionMetadata(rawMetadata, targetMode)
+      if (!checked.ok) {
+        const message = t(motionVideoFailureMessage(checked.reason, targetMode))
+        handleServerError(new Error(message), message, { title: message })
+        return { ok: false }
+      }
+      return { ok: true, metadata: checked }
+    },
+    [t]
+  )
+
   /** Visual styles are text; replacement templates must pass the same input check. */
   const applyStyle = useCallback(
     (preset: MotionStyleChoice | null) => {
@@ -474,19 +495,25 @@ export function useMotion() {
         return
       }
       cancelVideoSelection()
+      const prechecked = resolvePrecheckedMetadata(
+        preset.videoMetadata,
+        preset.mode
+      )
+      if (!prechecked.ok) return Promise.resolve()
       return pickRemoteVideo(
         {
           kind: 'remote',
           url: preset.referenceVideoUrl ?? preset.videoUrl,
           previewUrl: preset.videoUrl,
           name: preset.nameKey,
+          ...(prechecked.metadata ? { metadata: prechecked.metadata } : {}),
         },
         preset.mode
       ).then((accepted) => {
         if (accepted) setStyles((current) => ({ ...current, replace: preset }))
       })
     },
-    [mode, cancelVideoSelection, pickRemoteVideo]
+    [mode, cancelVideoSelection, pickRemoteVideo, resolvePrecheckedMetadata]
   )
 
   /** Commit a preset only after its full-quality original passes the browser checks. */
@@ -495,15 +522,25 @@ export function useMotion() {
       url: string,
       name: string,
       previewUrl?: string,
-      modeOverride?: MotionMode
+      modeOverride?: MotionMode,
+      rawMetadata?: BrowserVideoMetadata
     ) => {
       cancelVideoSelection()
+      const targetMode = modeOverride ?? currentMode.current
+      const prechecked = resolvePrecheckedMetadata(rawMetadata, targetMode)
+      if (!prechecked.ok) return false
       return pickRemoteVideo(
-        { kind: 'remote', url, name, previewUrl },
+        {
+          kind: 'remote',
+          url,
+          name,
+          previewUrl,
+          ...(prechecked.metadata ? { metadata: prechecked.metadata } : {}),
+        },
         modeOverride
       )
     },
-    [cancelVideoSelection, pickRemoteVideo]
+    [cancelVideoSelection, pickRemoteVideo, resolvePrecheckedMetadata]
   )
 
   const clearCharacter = useCallback(() => {

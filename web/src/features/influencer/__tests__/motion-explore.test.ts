@@ -23,6 +23,7 @@ import {
   communityTrendPresets,
   exploreToMotionPreset,
   motionExplorePresets,
+  motionPresetApplyBlockedKey,
   motionTemplatePresets,
 } from '../lib/motion-explore'
 
@@ -60,5 +61,59 @@ describe('motion template generation instructions', () => {
     assert(motion, 'The motion template fixture must exist')
 
     expect(exploreToMotionPreset(motion).prompt).toBe(motion.description)
+  })
+
+  it('embeds verified video metadata across all 59 catalog entries and matches 1080p apply eligibility', () => {
+    const all = [...motionExplorePresets(), ...communityTrendPresets()]
+    expect(all).toHaveLength(59)
+    const blocked: { id: string; key: string }[] = []
+    for (const item of all) {
+      const meta = item.videoMetadata
+      assert(meta, `${item.title} must carry embedded videoMetadata`)
+      expect(Number.isFinite(meta.duration) && meta.duration > 0).toBe(true)
+      expect(
+        Number.isFinite(meta.video_duration) && meta.video_duration > 0
+      ).toBe(true)
+      expect(Number.isInteger(meta.width) && meta.width > 0).toBe(true)
+      expect(Number.isInteger(meta.height) && meta.height > 0).toBe(true)
+      expect(Number.isInteger(meta.size_bytes) && meta.size_bytes > 0).toBe(
+        true
+      )
+      expect(exploreToMotionPreset(item).videoMetadata).toEqual(meta)
+      const key = motionPresetApplyBlockedKey(item)
+      if (key) blocked.push({ id: item.id, key })
+    }
+
+    const nightFuel = all.find((item) => item.title === 'Night Fuel Drive')
+    assert(nightFuel, 'Night Fuel Drive must be present in catalog')
+    expect(motionPresetApplyBlockedKey(nightFuel)).toBeUndefined()
+    for (const item of all.filter((entry) =>
+      entry.referenceVideoUrl?.includes('cloudfront.net')
+    )) {
+      expect(motionPresetApplyBlockedKey(item), item.title).toBeUndefined()
+    }
+
+    expect(blocked).toEqual([
+      {
+        id: '14aeef88-284f-4a50-83b3-979893207ab6',
+        key: 'The current service cannot preserve this reference frame at the selected resolution. Choose another video or resolution.',
+      },
+      {
+        id: 'e3e35192-5570-488e-bb55-dc2073a84e62',
+        key: 'Video pixel count must be between 407696 and 8295044.',
+      },
+      {
+        id: 'b494f897-2d61-4d57-8cf3-3c4d1a78e784',
+        key: 'Video pixel count must be between 407696 and 8295044.',
+      },
+      {
+        id: '016532fa-cb9e-4473-9bc4-f623a2ef340b',
+        key: 'Video pixel count must be between 407696 and 8295044.',
+      },
+      {
+        id: '8dae4939-0d27-4c1f-807e-255ab025a89a',
+        key: 'Video duration must be between 2 and 30 seconds.',
+      },
+    ])
   })
 })

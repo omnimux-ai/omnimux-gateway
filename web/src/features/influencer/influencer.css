@@ -269,8 +269,8 @@
   transition: background 0.15s ease, transform 0.15s ease;
 }
 .influencer-page .inf-cta.inf-history-primary { flex: none; }
-.influencer-page .inf-cta:hover { background: var(--inf-ink-hover); }
-.influencer-page .inf-cta:active { transform: translateY(1px); }
+.influencer-page .inf-cta:hover:not(:disabled) { background: var(--inf-ink-hover); }
+.influencer-page .inf-cta:active:not(:disabled) { transform: translateY(1px); }
 .influencer-page .inf-cta:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -319,9 +319,12 @@
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.influencer-page .inf-abtn:hover {
+.influencer-page .inf-abtn:hover:not(:disabled) {
   color: var(--inf-txt);
   border-color: var(--inf-line-2);
+}
+.influencer-page .inf-abtn:disabled {
+  cursor: not-allowed;
 }
 
 /* ========================================================
@@ -1060,8 +1063,11 @@
   cursor: pointer;
   transition: border-color 0.15s ease;
 }
-.influencer-page .inf-style-card:hover {
+.influencer-page .inf-style-card:hover:not(:disabled) {
   border-color: var(--inf-line-2);
+}
+.influencer-page .inf-style-card:disabled {
+  cursor: not-allowed;
 }
 .influencer-page .inf-style-card.sel {
   border-color: var(--inf-brand);

@@ -107,6 +107,7 @@ import {
 import {
   communityTrendPresets,
   motionExplorePresets,
+  motionPresetApplyBlockedKey,
 } from './lib/motion-explore'
 import {
   canDeriveMultiView,
@@ -359,6 +360,8 @@ export function InfluencerWorkbench() {
   const [publishTask, setPublishTask] = useState<TaskRecord | null>(null)
   const [publishing, setPublishing] = useState(false)
   const recreateHandled = useRef(false)
+  const motionApplyRequest = useRef(0)
+  const applyingCatalogMotion = useRef(false)
   /** 窄屏下左侧面板在 Explore 之上，套用预设后需要把它滚回视野。 */
   const builderRef = useRef<HTMLElement | null>(null)
   const assetsRef = useRef<HTMLElement>(null)
@@ -718,6 +721,18 @@ export function InfluencerWorkbench() {
     [builder, taxonomy, notifyRemovedPicks, isGuest, t, onWorkbenchModeChange]
   )
 
+  const motionApplyBlockedReason = useCallback(
+    (preset: MotionExplorePreset): string | undefined => {
+      const key = motionPresetApplyBlockedKey(
+        preset,
+        motion.resolution,
+        motion.outputCapabilities
+      )
+      return key ? t(key) : undefined
+    },
+    [motion.resolution, motion.outputCapabilities, t]
+  )
+
   /**
    * Applies a motion preset or community trend to the video form: the clip's
    * public URL fills the driving-video slot, the preset's own mode switches
@@ -726,23 +741,35 @@ export function InfluencerWorkbench() {
    */
   const onApplyMotion = useCallback(
     async (preset: MotionExplorePreset) => {
-      motion.setMode(preset.mode, false)
-      const accepted = await motion.setRemoteVideo(
-        preset.referenceVideoUrl ?? preset.videoUrl,
-        preset.title,
-        preset.videoUrl,
-        preset.mode
-      )
-      if (!accepted) return
-      motion.setPrompt(preset.description ?? preset.title)
-      setPreviewMotion(null)
-      setMobileCreating(true)
-      if (workbenchMode !== 'video') {
-        setWorkbenchMode('video')
-        writeWorkbenchMode('video')
+      const applyId = ++motionApplyRequest.current
+      applyingCatalogMotion.current = true
+      try {
+        const accepted = await motion.setRemoteVideo(
+          preset.referenceVideoUrl ?? preset.videoUrl,
+          preset.title,
+          preset.videoUrl,
+          preset.mode,
+          preset.videoMetadata
+        )
+        if (!accepted || applyId !== motionApplyRequest.current) return
+        motion.setMode(preset.mode, false)
+        motion.setPrompt(preset.description ?? preset.title)
+        setPreviewMotion(null)
+        setMobileCreating(true)
+        if (workbenchMode !== 'video') {
+          setWorkbenchMode('video')
+          writeWorkbenchMode('video')
+        }
+        toast.success(t('Motion preset applied to the sidebar'))
+        builderRef.current?.scrollIntoView({
+          block: 'start',
+          behavior: 'smooth',
+        })
+      } finally {
+        if (applyId === motionApplyRequest.current) {
+          applyingCatalogMotion.current = false
+        }
       }
-      toast.success(t('Motion preset applied to the sidebar'))
-      builderRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     },
     [motion, workbenchMode, t]
   )
@@ -798,6 +825,7 @@ export function InfluencerWorkbench() {
         presets={exploreTab === 'presets' ? motionPresets : trendPresets}
         onPreview={setPreviewMotion}
         onApply={onApplyMotion}
+        applyBlockedReason={motionApplyBlockedReason}
       />
     )
   }
@@ -1557,7 +1585,17 @@ export function InfluencerWorkbench() {
       {/* 动作预设预览：视频自动播放 + 一键套用到视频表单 */}
       <MotionPresetDialog
         preset={previewMotion}
-        onClose={() => setPreviewMotion(null)}
+        applyBlockedReason={
+          previewMotion ? (motionApplyBlockedReason(previewMotion) ?? '') : ''
+        }
+        onClose={() => {
+          if (applyingCatalogMotion.current) {
+            motionApplyRequest.current += 1
+            applyingCatalogMotion.current = false
+            motion.cancelVideoSelection()
+          }
+          setPreviewMotion(null)
+        }}
         onApply={onApplyMotion}
       />
 
