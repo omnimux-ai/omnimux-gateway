@@ -164,17 +164,22 @@ describe('landing nav resources menu', () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
       (query: string) =>
         ({
-          matches:
-            query === '(max-width: 1020px)'
+          get matches() {
+            return query === '(max-width: 1020px)'
               ? matches
-              : query.includes('prefers-reduced-motion'),
+              : query.includes('prefers-reduced-motion')
+          },
           media: query,
           onchange: null,
           addEventListener: (_type: string, listener: EventListener) => {
-            listeners.add(listener)
+            if (query === '(max-width: 1020px)') {
+              listeners.add(listener)
+            }
           },
           removeEventListener: (_type: string, listener: EventListener) => {
-            listeners.delete(listener)
+            if (query === '(max-width: 1020px)') {
+              listeners.delete(listener)
+            }
           },
           addListener: () => {},
           removeListener: () => {},
