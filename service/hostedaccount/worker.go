@@ -2,6 +2,7 @@ package hostedaccount
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/hostedgateway"
+	"gorm.io/gorm"
 )
 
 func RegisterWorkers() {
@@ -121,13 +123,24 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 	if !s.GatewayReady() {
 		return 0, ErrGatewayUnavailable
 	}
-	page, err := s.gw.PhoneList(ctx, 1, 50)
-	if err != nil {
-		return 0, err
+	const pageSize = 50
+	observedAt := common.GetTimestamp()
+	var items []map[string]any
+	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
+		page, err := s.gw.PhoneList(ctx, pageNumber, pageSize)
+		if err != nil {
+			return 0, err
+		}
+		if pageNumber == 1 && page.Total > 0 {
+			lastPage = (page.Total-1)/pageSize + 1
+		}
+		if len(page.Items) == 0 {
+			break
+		}
+		items = append(items, page.Items...)
 	}
-	now := common.GetTimestamp()
 	n := 0
-	for _, item := range page.Items {
+	for _, item := range items {
 		phoneID, _ := item["id"].(string)
 		if phoneID == "" {
 			if v, ok := item["envId"].(string); ok {
@@ -138,31 +151,22 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 			continue
 		}
 		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
-		// fork: Keep personal phone groups out of customer stock, including stock moved into the group later.
-		if groupName != "" && DoNotAllocate("group:"+groupName) {
-			result := model.DB.Model(&model.HostedAccount{}).
-				Where("phone_id = ? AND assigned_user_id = ? AND allocatable = ?", phoneID, 0, true).
-				Updates(map[string]any{"allocatable": false, "updated_at": now})
-			if result.Error != nil {
-				return n, result.Error
-			}
-			n += int(result.RowsAffected)
-			continue
-		}
+		// fork: Personal phone groups take precedence over the region's eligibility.
+		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable
-		if !mapped {
+		if !mapped || excludedGroup {
 			status = model.HostedAccountProcuring
 		}
-		allocatable := mapped && !DoNotAllocate(phoneID)
+		allocatable := mapped && !excludedGroup && !DoNotAllocate(phoneID)
 		tags := ""
 		if raw, ok := item["tags"].(string); ok {
 			tags = raw
 		}
 		var existing model.HostedAccount
-		qerr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
-		if qerr != nil {
+		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			acc := &model.HostedAccount{
 				PhoneID:     phoneID,
 				Platform:    platform,
@@ -170,31 +174,46 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 				Status:      status,
 				Allocatable: allocatable,
 				Tags:        tags,
-				LastSyncAt:  now,
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				LastSyncAt:  observedAt,
+				CreatedAt:   observedAt,
+				UpdatedAt:   observedAt,
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
+				continue
+			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
+				return n, err
 			}
-			continue
+		} else if err != nil {
+			return n, err
 		}
 		updates := map[string]any{
 			"tags":         tags,
-			"last_sync_at": now,
-			"updated_at":   now,
+			"last_sync_at": observedAt,
+			"updated_at":   observedAt,
 		}
+		query := model.DB.Model(&existing)
+		latestAllowedSync := observedAt
 		if existing.AssignedUserID == 0 {
+			query = query.Where("assigned_user_id = ?", 0)
+			if status == model.HostedAccountAvailable {
+				// An overlapping sync cannot make stock eligible again with an older
+				// snapshot. When both reads start in one second, exclusions win.
+				latestAllowedSync--
+			}
 			updates["platform"] = platform
 			updates["region"] = region
 			updates["allocatable"] = allocatable
-			if existing.Status == model.HostedAccountProcuring && mapped {
-				updates["status"] = model.HostedAccountAvailable
+			if existing.Status == model.HostedAccountProcuring && status == model.HostedAccountAvailable ||
+				existing.Status == model.HostedAccountAvailable && excludedGroup {
+				updates["status"] = status
 			}
 		}
-		if err := model.DB.Model(&existing).Updates(updates).Error; err == nil {
-			n++
+		result := query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync).Updates(updates)
+		if result.Error != nil {
+			return n, result.Error
 		}
+		n += int(result.RowsAffected)
 	}
 	return n, nil
 }

@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -78,16 +80,28 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	require.NoError(t, model.DB.Create(&moved).Error)
 	require.NoError(t, model.DB.Create(&assigned).Error)
 
+	firstPage := make([]json.RawMessage, 50)
+	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
+	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"}}`)
+	lastPage := []json.RawMessage{
+		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
+		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
+		json.RawMessage(`{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"current"}`),
+	}
 	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/phone/list", r.URL.Path)
-		const phones = `{"items":[
-			{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
-			{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
-			{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
-			{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}},
-			{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"}}
-		]}`
-		envelopeOK(w, json.RawMessage(phones))
+		var req struct {
+			Page int `json:"page"`
+		}
+		if !assert.NoError(t, common.DecodeJson(r.Body, &req)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		items := firstPage
+		if req.Page == 2 {
+			items = lastPage
+		}
+		envelopeOK(w, map[string]any{"total": len(firstPage) + len(lastPage), "items": items})
 	})))
 	_, err := svc.SyncPhones(context.Background())
 	require.NoError(t, err)
@@ -98,19 +112,75 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	for _, account := range accounts {
 		byPhone[account.PhoneID] = account
 	}
-	assert.NotContains(t, byPhone, "new-private-phone")
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["new-private-phone"].Status)
+	assert.False(t, byPhone["new-private-phone"].Allocatable)
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["moved-phone"].Status)
 	assert.False(t, byPhone["moved-phone"].Allocatable)
 	assert.Equal(t, model.HostedAccountActive, byPhone["assigned-phone"].Status)
 	assert.Equal(t, 42, byPhone["assigned-phone"].AssignedUserID)
+	assert.Equal(t, "current", byPhone["assigned-phone"].Tags)
 	assert.True(t, byPhone["public-phone"].Allocatable)
 	assert.Contains(t, byPhone, "reserved-phone")
 	assert.False(t, byPhone["reserved-phone"].Allocatable)
 
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
+	// Model a later read without waiting for the clock to tick.
+	require.NoError(t, model.DB.Model(&moved).Update("last_sync_at", 0).Error)
 	_, err = svc.SyncPhones(context.Background())
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&moved, moved.ID).Error)
+	assert.Equal(t, model.HostedAccountAvailable, moved.Status)
 	assert.True(t, moved.Allocatable)
+}
+
+func TestSyncPhonesOlderSnapshotCannotReenableExcludedStock(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	stock := model.HostedAccount{PhoneID: "previous-stock", Status: model.HostedAccountAvailable, Allocatable: true}
+	require.NoError(t, model.DB.Create(&stock).Error)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	old := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		envelopeOK(w, json.RawMessage(`{"items":[
+			{"id":"previous-stock","equipmentInfo":{"countryName":"USA"}},
+			{"id":"new-stock","equipmentInfo":{"countryName":"USA"}}
+		]}`))
+	})))
+	fresh := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		envelopeOK(w, json.RawMessage(`{"items":[
+			{"id":"previous-stock","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"new-stock","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}
+		]}`))
+	})))
+	t.Cleanup(unblock)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := old.SyncPhones(ctx)
+		finished <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("older stock request did not reach the gateway")
+	}
+	_, err := fresh.SyncPhones(ctx)
+	require.NoError(t, err)
+	unblock()
+	require.NoError(t, <-finished)
+
+	var accounts []model.HostedAccount
+	require.NoError(t, model.DB.Find(&accounts).Error)
+	require.Len(t, accounts, 2)
+	for _, account := range accounts {
+		assert.Equal(t, model.HostedAccountProcuring, account.Status, account.PhoneID)
+		assert.False(t, account.Allocatable, account.PhoneID)
+	}
 }
 
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {
