@@ -228,6 +228,8 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			updates["region"] = region
 			updates["allocatable"] = allocatable
 			if excludedGroup {
+				updates["last_sync_at"] = gorm.Expr("CASE WHEN last_sync_at > ? THEN last_sync_at ELSE ? END",
+					observedAt, observedAt)
 				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
 					model.HostedAccountAvailable, model.HostedAccountProcuring)
 			} else if status == model.HostedAccountAvailable {
@@ -235,7 +237,12 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 					model.HostedAccountProcuring, model.HostedAccountAvailable)
 			}
 		}
-		result := query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync).Updates(updates)
+		// Exclusions revoke eligibility even when a legacy row has a future
+		// application-clock timestamp written before synchronization used DB time.
+		if !excludedGroup || existing.AssignedUserID != 0 {
+			query = query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync)
+		}
+		result := query.Updates(updates)
 		if result.Error != nil {
 			syncErr = errors.Join(syncErr, result.Error)
 			continue

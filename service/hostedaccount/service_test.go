@@ -225,7 +225,8 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
 	clearHosted(t)
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
-	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: 11}
+	// Older versions wrote this timestamp using the application clock.
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: 13}
 	require.NoError(t, model.DB.Create(&phone).Error)
 	items := []map[string]any{{"id": phone.PhoneID, "group": map[string]any{"name": "Personal recovery"}}}
 
@@ -234,7 +235,19 @@ func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
-	assert.EqualValues(t, 12, phone.LastSyncAt)
+	assert.EqualValues(t, 13, phone.LastSyncAt)
+
+	ordinary := []map[string]any{{"id": phone.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
+	_, err = syncPhoneInventoryPage(ordinary, 13, 13)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.False(t, phone.Allocatable)
+
+	_, err = syncPhoneInventoryPage(ordinary, 14, 14)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
+	assert.True(t, phone.Allocatable)
 }
 
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {
