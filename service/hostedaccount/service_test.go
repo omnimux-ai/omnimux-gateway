@@ -235,7 +235,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	clearHosted(t)
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
-	observedAt, err := model.ReadDBTimestamp()
+	observedAt, err := model.ReadDBTimestamp(model.DB)
 	require.NoError(t, err)
 	observedAt -= 10
 	// Older versions wrote this timestamp using the application clock.

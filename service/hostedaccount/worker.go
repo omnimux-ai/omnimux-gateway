@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/hostedgateway"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func RegisterWorkers() {
@@ -127,7 +128,7 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 	n := 0
 	var syncErr error
 	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
-		requestedAt, err := model.ReadDBTimestamp()
+		requestedAt, err := model.ReadDBTimestamp(model.DB)
 		if err != nil {
 			return n, errors.Join(syncErr, err)
 		}
@@ -174,69 +175,61 @@ func syncPhoneInventoryPage(items []map[string]any, observedAt int64) (int, erro
 		allocatable := mapped && !excluded
 		tags, _ := item["tags"].(string)
 		var existing model.HostedAccount
-		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			acc := &model.HostedAccount{
-				PhoneID:     phoneID,
-				Platform:    platform,
-				Region:      region,
-				Status:      status,
-				Allocatable: allocatable,
-				LastSyncAt:  observedAt,
-				CreatedAt:   observedAt,
-				UpdatedAt:   observedAt,
+		var affected int64
+		accepted := false
+		err := model.DB.Transaction(func(tx *gorm.DB) error {
+			// Insert a non-allocatable row only if absent. This also avoids a
+			// lookup/insert race and obtains SQLite's write lock first.
+			seed := model.HostedAccount{PhoneID: phoneID, Status: model.HostedAccountProcuring, CreatedAt: observedAt}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "phone_id"}}, DoNothing: true,
+			}).Create(&seed).Error; err != nil {
+				return err
 			}
-			if err := model.DB.Create(acc).Error; err == nil {
-				n++
-				syncInventoryTags(acc, observedAt, tags)
-				continue
-			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
-				syncErr = errors.Join(syncErr, err)
-				continue
+			if err := model.LockForUpdate(tx).Where("phone_id = ?", phoneID).First(&existing).Error; err != nil {
+				return err
 			}
-		} else if err != nil {
+			dbNow, err := model.ReadDBTimestamp(tx)
+			if err != nil {
+				return err
+			}
+			// After locking the row, any timestamp ahead of the DB clock is
+			// an older application-clock value, not a newer DB observation.
+			if existing.LastSyncAt <= dbNow {
+				if observedAt < existing.LastSyncAt {
+					return nil
+				}
+				alreadyEligible := existing.Status == model.HostedAccountAvailable && existing.Allocatable
+				if observedAt == existing.LastSyncAt && existing.AssignedUserID == 0 && allocatable && !alreadyEligible {
+					return nil
+				}
+			}
+			updates := map[string]any{"last_sync_at": observedAt, "updated_at": observedAt}
+			if existing.AssignedUserID == 0 {
+				existing.Allocatable = allocatable
+				existing.Platform = platform
+				existing.Region = region
+				updates["platform"] = platform
+				updates["region"] = region
+				updates["allocatable"] = allocatable
+				if excluded && existing.Status == model.HostedAccountAvailable ||
+					status == model.HostedAccountAvailable && existing.Status == model.HostedAccountProcuring {
+					updates["status"] = status
+				}
+			}
+			result := tx.Model(&existing).Updates(updates)
+			affected = result.RowsAffected
+			accepted = result.Error == nil
+			return result.Error
+		})
+		if err != nil {
 			syncErr = errors.Join(syncErr, err)
 			continue
 		}
-		updates := map[string]any{
-			"last_sync_at": observedAt,
-			"updated_at":   observedAt,
+		n += int(affected)
+		if accepted {
+			syncInventoryTags(&existing, observedAt, tags)
 		}
-		query := model.DB.Model(&existing)
-		latestAllowedSync := observedAt
-		if existing.AssignedUserID == 0 {
-			query = query.Where("assigned_user_id = ?", 0)
-			if status == model.HostedAccountAvailable {
-				// An overlapping sync cannot make stock eligible again with an older
-				// snapshot. When both reads start in one second, exclusions win.
-				latestAllowedSync--
-			}
-			updates["platform"] = platform
-			updates["region"] = region
-			updates["allocatable"] = allocatable
-			if excluded {
-				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
-					model.HostedAccountAvailable, model.HostedAccountProcuring)
-			} else if status == model.HostedAccountAvailable {
-				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
-					model.HostedAccountProcuring, model.HostedAccountAvailable)
-			}
-		}
-		// Keep newer stored observations, but allow the first refresh of legacy
-		// rows timestamped ahead of the database by an application server.
-		result := query.Where("(COALESCE(last_sync_at, 0) <= ? OR last_sync_at > ?)",
-			latestAllowedSync, model.DBTimestampExpression()).Updates(updates)
-		if result.Error != nil {
-			syncErr = errors.Join(syncErr, result.Error)
-			continue
-		}
-		n += int(result.RowsAffected)
-		if existing.AssignedUserID == 0 {
-			existing.Allocatable = allocatable
-			existing.Platform = platform
-			existing.Region = region
-		}
-		syncInventoryTags(&existing, observedAt, tags)
 	}
 	return n, syncErr
 }
