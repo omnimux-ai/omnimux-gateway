@@ -198,9 +198,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
-				if !excludedGroup {
-					syncInventoryTags(acc.ID, observedAt, tags)
-				}
+				syncInventoryTags(acc.ID, observedAt, tags)
 				continue
 			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
 				syncErr = errors.Join(syncErr, err)
@@ -251,7 +249,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			continue
 		}
 		n += int(result.RowsAffected)
-		if result.RowsAffected > 0 && (!excludedGroup || existing.AssignedUserID != 0) {
+		if result.RowsAffected > 0 {
 			syncInventoryTags(existing.ID, observedAt, tags)
 		}
 	}

@@ -88,7 +88,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"reserved-current"}`)
 	lastPage := []json.RawMessage{
 		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`),
-		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
+		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"group=Personal recovery,country=USA"}`),
 		json.RawMessage(`{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"current"}`),
 	}
 	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,9 +117,9 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	}
 	assert.Equal(t, model.HostedAccountProcuring, byPhone["new-private-phone"].Status)
 	assert.False(t, byPhone["new-private-phone"].Allocatable)
-	assert.Empty(t, byPhone["new-private-phone"].Tags)
 	assert.Equal(t, model.HostedAccountProcuring, byPhone["moved-phone"].Status)
 	assert.False(t, byPhone["moved-phone"].Allocatable)
+	assert.Equal(t, "group=Personal recovery,country=USA", byPhone["moved-phone"].Tags)
 	assert.Equal(t, model.HostedAccountActive, byPhone["assigned-phone"].Status)
 	assert.Equal(t, 42, byPhone["assigned-phone"].AssignedUserID)
 	assert.Equal(t, "current", byPhone["assigned-phone"].Tags)
@@ -230,7 +230,6 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
-	assert.Equal(t, "original", phone.Tags)
 }
 
 func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {

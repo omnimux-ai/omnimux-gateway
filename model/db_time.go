@@ -10,7 +10,7 @@ import (
 // GetDBTimestamp returns a UNIX timestamp from database time.
 // Falls back to application time on error.
 func GetDBTimestamp() int64 {
-	ts, err := ReadDBTimestamp()
+	ts, err := readDBTimestamp(dbTimestampExpression(false))
 	if err != nil {
 		return common.GetTimestamp()
 	}
@@ -19,8 +19,12 @@ func GetDBTimestamp() int64 {
 
 // ReadDBTimestamp returns database time or an error for callers that compare observations across nodes.
 func ReadDBTimestamp() (int64, error) {
+	return readDBTimestamp(DBTimestampExpression())
+}
+
+func readDBTimestamp(expression clause.Expr) (int64, error) {
 	var ts int64
-	if err := DB.Raw("SELECT ?", DBTimestampExpression()).Scan(&ts).Error; err != nil {
+	if err := DB.Raw("SELECT ?", expression).Scan(&ts).Error; err != nil {
 		return 0, err
 	}
 	if ts <= 0 {
@@ -29,14 +33,25 @@ func ReadDBTimestamp() (int64, error) {
 	return ts, nil
 }
 
-// DBTimestampExpression returns the database's current UNIX time as a SQL expression.
+// DBTimestampExpression reads the database clock when the expression executes,
+// including when an update started waiting before a newer row was committed.
 func DBTimestampExpression() clause.Expr {
+	return dbTimestampExpression(true)
+}
+
+func dbTimestampExpression(realtime bool) clause.Expr {
 	switch {
 	case common.UsingMainDatabase(common.DatabaseTypePostgreSQL):
+		if realtime {
+			return clause.Expr{SQL: "EXTRACT(EPOCH FROM clock_timestamp())::bigint"}
+		}
 		return clause.Expr{SQL: "EXTRACT(EPOCH FROM NOW())::bigint"}
 	case common.UsingMainDatabase(common.DatabaseTypeSQLite):
 		return clause.Expr{SQL: "CAST(strftime('%s','now') AS INTEGER)"}
 	default:
+		if realtime {
+			return clause.Expr{SQL: "UNIX_TIMESTAMP(SYSDATE())"}
+		}
 		return clause.Expr{SQL: "UNIX_TIMESTAMP()"}
 	}
 }
