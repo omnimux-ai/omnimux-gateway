@@ -243,7 +243,7 @@ func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	require.NoError(t, model.DB.Create(&phone).Error)
 	items := []map[string]any{{"id": phone.PhoneID, "group": map[string]any{"name": "Personal recovery"}}}
 
-	_, err = syncPhoneInventoryPage(items, observedAt-2, observedAt)
+	_, err = syncPhoneInventoryPage(items, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
@@ -251,20 +251,25 @@ func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	assert.Equal(t, observedAt, phone.LastSyncAt)
 
 	ordinary := []map[string]any{{"id": phone.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
-	_, err = syncPhoneInventoryPage(ordinary, observedAt, observedAt)
+	_, err = syncPhoneInventoryPage(ordinary, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.False(t, phone.Allocatable)
 
-	_, err = syncPhoneInventoryPage(ordinary, observedAt+1, observedAt+1)
+	_, err = syncPhoneInventoryPage(ordinary, observedAt+1)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
 	assert.True(t, phone.Allocatable)
+	ordinary[0]["tags"] = "current ordinary tags"
+	_, err = syncPhoneInventoryPage(ordinary, observedAt+1)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, "current ordinary tags", phone.Tags)
 	ordinaryStock := phone
 
 	// A delayed older exclusion cannot clear a later ordinary observation.
-	_, err = syncPhoneInventoryPage(items, observedAt-2, observedAt)
+	_, err = syncPhoneInventoryPage(items, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.True(t, phone.Allocatable)
@@ -272,17 +277,22 @@ func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	// An exclusion in the same second still wins, including over a delayed
 	// optional tags write from the ordinary observation.
 	items[0]["tags"] = "current private tags"
-	_, err = syncPhoneInventoryPage(items, observedAt, observedAt+1)
+	_, err = syncPhoneInventoryPage(items, observedAt+1)
 	require.NoError(t, err)
 	syncInventoryTags(&ordinaryStock, observedAt+1, "stale ordinary tags")
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.False(t, phone.Allocatable)
 	assert.Equal(t, "current private tags", phone.Tags)
+	items[0]["tags"] = "updated private tags"
+	_, err = syncPhoneInventoryPage(items, observedAt+1)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, "updated private tags", phone.Tags)
 
 	legacy := model.HostedAccount{PhoneID: "formerly-reserved", Status: model.HostedAccountAvailable, LastSyncAt: observedAt + 120}
 	require.NoError(t, model.DB.Create(&legacy).Error)
 	formerlyReserved := []map[string]any{{"id": legacy.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
-	_, err = syncPhoneInventoryPage(formerlyReserved, observedAt, observedAt)
+	_, err = syncPhoneInventoryPage(formerlyReserved, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&legacy, legacy.ID).Error)
 	assert.True(t, legacy.Allocatable)

@@ -141,18 +141,14 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		if len(page.Items) == 0 {
 			break
 		}
-		receivedAt, err := model.ReadDBTimestamp()
-		if err != nil {
-			return n, errors.Join(syncErr, err)
-		}
-		count, err := syncPhoneInventoryPage(page.Items, requestedAt, receivedAt)
+		count, err := syncPhoneInventoryPage(page.Items, requestedAt)
 		n += count
 		syncErr = errors.Join(syncErr, err)
 	}
 	return n, syncErr
 }
 
-func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int64) (int, error) {
+func syncPhoneInventoryPage(items []map[string]any, observedAt int64) (int, error) {
 	n := 0
 	var syncErr error
 	for _, item := range items {
@@ -169,12 +165,6 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		// fork: Personal phone groups take precedence over the region's eligibility.
 		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
 		excluded := excludedGroup || DoNotAllocate(phoneID)
-		observedAt := requestedAt
-		if excluded {
-			// Apply explicit exclusions when observed, even if another sync reached
-			// this phone while the request was in flight.
-			observedAt = receivedAt
-		}
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable
@@ -241,14 +231,12 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			continue
 		}
 		n += int(result.RowsAffected)
-		if result.RowsAffected > 0 {
-			if existing.AssignedUserID == 0 {
-				existing.Allocatable = allocatable
-				existing.Platform = platform
-				existing.Region = region
-			}
-			syncInventoryTags(&existing, observedAt, tags)
+		if existing.AssignedUserID == 0 {
+			existing.Allocatable = allocatable
+			existing.Platform = platform
+			existing.Region = region
 		}
+		syncInventoryTags(&existing, observedAt, tags)
 	}
 	return n, syncErr
 }
