@@ -181,10 +181,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			status = model.HostedAccountProcuring
 		}
 		allocatable := mapped && !excludedGroup && !DoNotAllocate(phoneID)
-		rawTags, _ := item["tags"].(string)
-		// Keep upstream display metadata within the column limit even on byte-counting databases.
-		tags := strings.ReplaceAll(rawTags, "\x00", "")
-		tags = strings.ToValidUTF8(tags[:min(len(tags), 255)], "")
+		tags, _ := item["tags"].(string)
 		var existing model.HostedAccount
 		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -194,10 +191,12 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 				Region:      region,
 				Status:      status,
 				Allocatable: allocatable,
-				Tags:        tags,
 				LastSyncAt:  observedAt,
 				CreatedAt:   observedAt,
 				UpdatedAt:   observedAt,
+			}
+			if !excludedGroup {
+				acc.Tags = tags
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
@@ -211,9 +210,13 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			continue
 		}
 		updates := map[string]any{
-			"tags":         tags,
 			"last_sync_at": observedAt,
 			"updated_at":   observedAt,
+		}
+		// Revoking unassigned stock must not depend on optional provider tags
+		// fitting the database column and character set.
+		if !excludedGroup || existing.AssignedUserID != 0 {
+			updates["tags"] = tags
 		}
 		query := model.DB.Model(&existing)
 		latestAllowedSync := observedAt

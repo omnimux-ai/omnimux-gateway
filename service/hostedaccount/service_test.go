@@ -84,7 +84,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
 	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"}}`)
 	lastPage := []json.RawMessage{
-		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
+		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠"}`),
 		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
 		json.RawMessage(`{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"current"}`),
 	}
@@ -114,6 +114,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	}
 	assert.Equal(t, model.HostedAccountProcuring, byPhone["new-private-phone"].Status)
 	assert.False(t, byPhone["new-private-phone"].Allocatable)
+	assert.Empty(t, byPhone["new-private-phone"].Tags)
 	assert.Equal(t, model.HostedAccountProcuring, byPhone["moved-phone"].Status)
 	assert.False(t, byPhone["moved-phone"].Allocatable)
 	assert.Equal(t, model.HostedAccountActive, byPhone["assigned-phone"].Status)
@@ -186,7 +187,7 @@ func TestSyncPhonesOlderSnapshotCannotReenableExcludedStock(t *testing.T) {
 func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	clearHosted(t)
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
-	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true}
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, Tags: "original"}
 	require.NoError(t, model.DB.Create(&phone).Error)
 	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -203,7 +204,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 		items := make([]json.RawMessage, 50)
 		row, err := common.Marshal(map[string]any{
 			"id": "moved-phone", "group": map[string]string{"name": "Personal recovery"},
-			"tags": strings.Repeat("标", 260) + "\x00",
+			"tags": strings.Repeat("标", 260) + "🏠\x00",
 		})
 		if !assert.NoError(t, err) {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -219,7 +220,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
-	assert.Equal(t, strings.Repeat("标", 255/len("标")), phone.Tags)
+	assert.Equal(t, "original", phone.Tags)
 }
 
 func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
