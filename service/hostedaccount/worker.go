@@ -167,8 +167,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
 		// fork: Personal phone groups take precedence over the region's eligibility.
-		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
-		excluded := excludedGroup || DoNotAllocate(phoneID)
+		excluded := DoNotAllocate(phoneID) || groupName != "" && DoNotAllocate("group:"+groupName)
 		observedAt := requestedAt
 		if excluded {
 			// Apply explicit exclusions when observed, even if another sync reached
@@ -178,7 +177,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable
-		if !mapped || excludedGroup {
+		if !mapped || excluded {
 			status = model.HostedAccountProcuring
 		}
 		allocatable := mapped && !excluded
@@ -196,11 +195,11 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 				CreatedAt:   observedAt,
 				UpdatedAt:   observedAt,
 			}
-			if !excluded {
-				acc.Tags = tags
-			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
+				if !excluded {
+					syncInventoryTags(acc.ID, observedAt, tags)
+				}
 				continue
 			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
 				syncErr = errors.Join(syncErr, err)
@@ -214,16 +213,11 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			"last_sync_at": observedAt,
 			"updated_at":   observedAt,
 		}
-		// Revoking unassigned stock must not depend on optional provider tags
-		// fitting the database column and character set.
-		if !excluded || existing.AssignedUserID != 0 {
-			updates["tags"] = tags
-		}
 		query := model.DB.Model(&existing)
 		latestAllowedSync := observedAt
 		if existing.AssignedUserID == 0 {
 			query = query.Where("assigned_user_id = ?", 0)
-			if status == model.HostedAccountAvailable && !excluded {
+			if status == model.HostedAccountAvailable {
 				// An overlapping sync cannot make stock eligible again with an older
 				// snapshot. When both reads start in one second, exclusions win.
 				latestAllowedSync--
@@ -232,10 +226,11 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			updates["region"] = region
 			updates["allocatable"] = allocatable
 			if excluded {
-				updates["last_sync_at"] = gorm.Expr("CASE WHEN last_sync_at > ? THEN last_sync_at ELSE ? END",
-					observedAt, observedAt)
-			}
-			if excludedGroup {
+				// Retain newer database-clock observations. A timestamp ahead of
+				// the database can be a legacy value from an application clock.
+				updates["last_sync_at"] = gorm.Expr(
+					"CASE WHEN last_sync_at > ? AND last_sync_at <= ? THEN last_sync_at ELSE ? END",
+					observedAt, model.DBTimestampExpression(), observedAt)
 				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
 					model.HostedAccountAvailable, model.HostedAccountProcuring)
 			} else if status == model.HostedAccountAvailable {
@@ -254,8 +249,20 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			continue
 		}
 		n += int(result.RowsAffected)
+		if result.RowsAffected > 0 && (!excluded || existing.AssignedUserID != 0) {
+			syncInventoryTags(existing.ID, observedAt, tags)
+		}
 	}
 	return n, syncErr
+}
+
+func syncInventoryTags(accountID, observedAt int64, tags string) {
+	// Optional metadata is independent of the eligibility write. Older MySQL
+	// charsets and column length limits can reject otherwise valid provider text.
+	if err := model.DB.Model(&model.HostedAccount{}).
+		Where("id = ? AND last_sync_at = ?", accountID, observedAt).UpdateColumn("tags", tags).Error; err != nil {
+		logger.LogWarn(context.Background(), "hosted account inventory tags were not synchronized")
+	}
 }
 
 func (s *Service) PollGatewayJobs(ctx context.Context) (int, error) {

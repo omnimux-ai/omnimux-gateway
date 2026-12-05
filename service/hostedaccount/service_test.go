@@ -87,7 +87,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
 	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`)
 	lastPage := []json.RawMessage{
-		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠"}`),
+		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`),
 		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
 		json.RawMessage(`{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"current"}`),
 	}
@@ -125,17 +125,23 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	assert.Equal(t, "current", byPhone["assigned-phone"].Tags)
 	assert.True(t, byPhone["public-phone"].Allocatable)
 	assert.Contains(t, byPhone, "reserved-phone")
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["reserved-phone"].Status)
 	assert.False(t, byPhone["reserved-phone"].Allocatable)
 	assert.Equal(t, "reserved-original", byPhone["reserved-phone"].Tags)
 
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
 	// Model a later read without waiting for the clock to tick.
-	require.NoError(t, model.DB.Model(&moved).Update("last_sync_at", 0).Error)
+	require.NoError(t, model.DB.Model(&model.HostedAccount{}).
+		Where("phone_id IN ?", []string{"moved-phone", "new-private-phone"}).Update("last_sync_at", 0).Error)
 	_, err = svc.SyncPhones(context.Background())
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&moved, moved.ID).Error)
 	assert.Equal(t, model.HostedAccountAvailable, moved.Status)
 	assert.True(t, moved.Allocatable)
+	var previouslyPrivate model.HostedAccount
+	require.NoError(t, model.DB.Where("phone_id = ?", "new-private-phone").First(&previouslyPrivate).Error)
+	assert.Equal(t, model.HostedAccountAvailable, previouslyPrivate.Status)
+	assert.True(t, previouslyPrivate.Allocatable)
 }
 
 func TestSyncPhonesOlderSnapshotCannotReenableExcludedStock(t *testing.T) {
@@ -230,25 +236,27 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
 	clearHosted(t)
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	observedAt, err := model.ReadDBTimestamp()
+	require.NoError(t, err)
 	// Older versions wrote this timestamp using the application clock.
-	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: 13}
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: observedAt + 120}
 	require.NoError(t, model.DB.Create(&phone).Error)
 	items := []map[string]any{{"id": phone.PhoneID, "group": map[string]any{"name": "Personal recovery"}}}
 
-	_, err := syncPhoneInventoryPage(items, 10, 12)
+	_, err = syncPhoneInventoryPage(items, observedAt-2, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
-	assert.EqualValues(t, 13, phone.LastSyncAt)
+	assert.Equal(t, observedAt, phone.LastSyncAt)
 
 	ordinary := []map[string]any{{"id": phone.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
-	_, err = syncPhoneInventoryPage(ordinary, 13, 13)
+	_, err = syncPhoneInventoryPage(ordinary, observedAt, observedAt)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.False(t, phone.Allocatable)
 
-	_, err = syncPhoneInventoryPage(ordinary, 14, 14)
+	_, err = syncPhoneInventoryPage(ordinary, observedAt+1, observedAt+1)
 	require.NoError(t, err)
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
