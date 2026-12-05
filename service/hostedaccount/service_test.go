@@ -85,7 +85,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 
 	firstPage := make([]json.RawMessage, 50)
 	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
-	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`)
+	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"reserved-current"}`)
 	lastPage := []json.RawMessage{
 		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`),
 		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
@@ -127,7 +127,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	assert.Contains(t, byPhone, "reserved-phone")
 	assert.Equal(t, model.HostedAccountProcuring, byPhone["reserved-phone"].Status)
 	assert.False(t, byPhone["reserved-phone"].Allocatable)
-	assert.Equal(t, "reserved-original", byPhone["reserved-phone"].Tags)
+	assert.Equal(t, "reserved-current", byPhone["reserved-phone"].Tags)
 
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
 	// Model a later read without waiting for the clock to tick.
@@ -233,7 +233,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	assert.Equal(t, "original", phone.Tags)
 }
 
-func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
+func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	clearHosted(t)
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
 	observedAt, err := model.ReadDBTimestamp()
@@ -261,6 +261,15 @@ func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
 	assert.True(t, phone.Allocatable)
+
+	legacy := model.HostedAccount{PhoneID: "formerly-reserved", Status: model.HostedAccountAvailable, LastSyncAt: observedAt + 120}
+	require.NoError(t, model.DB.Create(&legacy).Error)
+	formerlyReserved := []map[string]any{{"id": legacy.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
+	_, err = syncPhoneInventoryPage(formerlyReserved, observedAt, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&legacy, legacy.ID).Error)
+	assert.True(t, legacy.Allocatable)
+	assert.Equal(t, observedAt, legacy.LastSyncAt)
 }
 
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {

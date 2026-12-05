@@ -167,7 +167,8 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
 		// fork: Personal phone groups take precedence over the region's eligibility.
-		excluded := DoNotAllocate(phoneID) || groupName != "" && DoNotAllocate("group:"+groupName)
+		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
+		excluded := excludedGroup || DoNotAllocate(phoneID)
 		observedAt := requestedAt
 		if excluded {
 			// Apply explicit exclusions when observed, even if another sync reached
@@ -197,7 +198,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
-				if !excluded {
+				if !excludedGroup {
 					syncInventoryTags(acc.ID, observedAt, tags)
 				}
 				continue
@@ -241,7 +242,8 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		// Exclusions revoke eligibility even when a legacy row has a future
 		// application-clock timestamp written before synchronization used DB time.
 		if !excluded || existing.AssignedUserID != 0 {
-			query = query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync)
+			query = query.Where("(COALESCE(last_sync_at, 0) <= ? OR last_sync_at > ?)",
+				latestAllowedSync, model.DBTimestampExpression())
 		}
 		result := query.Updates(updates)
 		if result.Error != nil {
@@ -249,7 +251,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			continue
 		}
 		n += int(result.RowsAffected)
-		if result.RowsAffected > 0 && (!excluded || existing.AssignedUserID != 0) {
+		if result.RowsAffected > 0 && (!excludedGroup || existing.AssignedUserID != 0) {
 			syncInventoryTags(existing.ID, observedAt, tags)
 		}
 	}
