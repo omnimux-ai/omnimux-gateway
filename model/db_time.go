@@ -43,7 +43,7 @@ func dbTimestampExpression(realtime bool) clause.Expr {
 	switch {
 	case common.UsingMainDatabase(common.DatabaseTypePostgreSQL):
 		if realtime {
-			return clause.Expr{SQL: "EXTRACT(EPOCH FROM clock_timestamp())::bigint"}
+			return clause.Expr{SQL: "FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::bigint"}
 		}
 		return clause.Expr{SQL: "EXTRACT(EPOCH FROM NOW())::bigint"}
 	case common.UsingMainDatabase(common.DatabaseTypeSQLite):
