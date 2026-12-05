@@ -125,11 +125,12 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 	}
 	const pageSize = 50
 	n := 0
+	var syncErr error
 	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
 		requestedAt := common.GetTimestamp()
 		page, err := s.gw.PhoneList(ctx, pageNumber, pageSize)
 		if err != nil {
-			return n, err
+			return n, errors.Join(syncErr, err)
 		}
 		if pageNumber == 1 && page.Total > 0 {
 			lastPage = (page.Total-1)/pageSize + 1
@@ -139,15 +140,14 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		}
 		count, err := syncPhoneInventoryPage(page.Items, requestedAt, common.GetTimestamp())
 		n += count
-		if err != nil {
-			return n, err
-		}
+		syncErr = errors.Join(syncErr, err)
 	}
-	return n, nil
+	return n, syncErr
 }
 
 func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int64) (int, error) {
 	n := 0
+	var syncErr error
 	for _, item := range items {
 		phoneID, _ := item["id"].(string)
 		if phoneID == "" {
@@ -174,10 +174,10 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			status = model.HostedAccountProcuring
 		}
 		allocatable := mapped && !excludedGroup && !DoNotAllocate(phoneID)
-		tags := ""
-		if raw, ok := item["tags"].(string); ok {
-			tags = raw
-		}
+		rawTags, _ := item["tags"].(string)
+		// Keep upstream display metadata within the column's character limit.
+		tagChars := []rune(strings.ReplaceAll(rawTags, "\x00", ""))
+		tags := string(tagChars[:min(len(tagChars), 255)])
 		var existing model.HostedAccount
 		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -196,10 +196,12 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 				n++
 				continue
 			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
-				return n, err
+				syncErr = errors.Join(syncErr, err)
+				continue
 			}
 		} else if err != nil {
-			return n, err
+			syncErr = errors.Join(syncErr, err)
+			continue
 		}
 		updates := map[string]any{
 			"tags":         tags,
@@ -228,11 +230,12 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		result := query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync).Updates(updates)
 		if result.Error != nil {
-			return n, result.Error
+			syncErr = errors.Join(syncErr, result.Error)
+			continue
 		}
 		n += int(result.RowsAffected)
 	}
-	return n, nil
+	return n, syncErr
 }
 
 func (s *Service) PollGatewayJobs(ctx context.Context) (int, error) {

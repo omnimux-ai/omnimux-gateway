@@ -201,7 +201,15 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 			return
 		}
 		items := make([]json.RawMessage, 50)
-		items[0] = json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"}}`)
+		row, err := common.Marshal(map[string]any{
+			"id": "moved-phone", "group": map[string]string{"name": "Personal recovery"},
+			"tags": strings.Repeat("标", 260) + "\x00",
+		})
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		items[0] = json.RawMessage(row)
 		envelopeOK(w, map[string]any{"total": 51, "items": items})
 	})))
 
@@ -211,6 +219,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
+	assert.Equal(t, strings.Repeat("标", 255), phone.Tags)
 }
 
 func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
