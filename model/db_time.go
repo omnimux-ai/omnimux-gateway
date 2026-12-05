@@ -1,10 +1,23 @@
 package model
 
-import "github.com/QuantumNous/new-api/common"
+import (
+	"errors"
+
+	"github.com/QuantumNous/new-api/common"
+)
 
 // GetDBTimestamp returns a UNIX timestamp from database time.
 // Falls back to application time on error.
 func GetDBTimestamp() int64 {
+	ts, err := ReadDBTimestamp()
+	if err != nil {
+		return common.GetTimestamp()
+	}
+	return ts
+}
+
+// ReadDBTimestamp returns database time or an error for callers that compare observations across nodes.
+func ReadDBTimestamp() (int64, error) {
 	var ts int64
 	var err error
 	switch {
@@ -15,8 +28,11 @@ func GetDBTimestamp() int64 {
 	default:
 		err = DB.Raw("SELECT UNIX_TIMESTAMP()").Scan(&ts).Error
 	}
-	if err != nil || ts <= 0 {
-		return common.GetTimestamp()
+	if err != nil {
+		return 0, err
 	}
-	return ts
+	if ts <= 0 {
+		return 0, errors.New("database returned an invalid timestamp")
+	}
+	return ts, nil
 }

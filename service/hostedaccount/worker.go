@@ -127,7 +127,10 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 	n := 0
 	var syncErr error
 	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
-		requestedAt := common.GetTimestamp()
+		requestedAt, err := model.ReadDBTimestamp()
+		if err != nil {
+			return n, errors.Join(syncErr, err)
+		}
 		page, err := s.gw.PhoneList(ctx, pageNumber, pageSize)
 		if err != nil {
 			return n, errors.Join(syncErr, err)
@@ -138,7 +141,11 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		if len(page.Items) == 0 {
 			break
 		}
-		count, err := syncPhoneInventoryPage(page.Items, requestedAt, common.GetTimestamp())
+		receivedAt, err := model.ReadDBTimestamp()
+		if err != nil {
+			return n, errors.Join(syncErr, err)
+		}
+		count, err := syncPhoneInventoryPage(page.Items, requestedAt, receivedAt)
 		n += count
 		syncErr = errors.Join(syncErr, err)
 	}
