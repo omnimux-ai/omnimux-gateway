@@ -183,6 +183,51 @@ func TestSyncPhonesOlderSnapshotCannotReenableExcludedStock(t *testing.T) {
 	}
 }
 
+func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true}
+	require.NoError(t, model.DB.Create(&phone).Error)
+	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Page int `json:"page"`
+		}
+		if !assert.NoError(t, common.DecodeJson(r.Body, &req)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if req.Page > 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		items := make([]json.RawMessage, 50)
+		items[0] = json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"}}`)
+		envelopeOK(w, map[string]any{"total": 51, "items": items})
+	})))
+
+	count, err := svc.SyncPhones(t.Context())
+	require.Error(t, err)
+	assert.Equal(t, 1, count)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
+	assert.False(t, phone.Allocatable)
+}
+
+func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: 11}
+	require.NoError(t, model.DB.Create(&phone).Error)
+	items := []map[string]any{{"id": phone.PhoneID, "group": map[string]any{"name": "Personal recovery"}}}
+
+	_, err := syncPhoneInventoryPage(items, 10, 12)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
+	assert.False(t, phone.Allocatable)
+	assert.EqualValues(t, 12, phone.LastSyncAt)
+}
+
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {
 	clearHosted(t)
 	u, sku := seedUserSKU(t, 100000000)

@@ -124,12 +124,12 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		return 0, ErrGatewayUnavailable
 	}
 	const pageSize = 50
-	observedAt := common.GetTimestamp()
-	var items []map[string]any
+	n := 0
 	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
+		requestedAt := common.GetTimestamp()
 		page, err := s.gw.PhoneList(ctx, pageNumber, pageSize)
 		if err != nil {
-			return 0, err
+			return n, err
 		}
 		if pageNumber == 1 && page.Total > 0 {
 			lastPage = (page.Total-1)/pageSize + 1
@@ -137,8 +137,16 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		if len(page.Items) == 0 {
 			break
 		}
-		items = append(items, page.Items...)
+		count, err := syncPhoneInventoryPage(page.Items, requestedAt, common.GetTimestamp())
+		n += count
+		if err != nil {
+			return n, err
+		}
 	}
+	return n, nil
+}
+
+func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int64) (int, error) {
 	n := 0
 	for _, item := range items {
 		phoneID, _ := item["id"].(string)
@@ -153,6 +161,12 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
 		// fork: Personal phone groups take precedence over the region's eligibility.
 		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
+		observedAt := requestedAt
+		if excludedGroup {
+			// Apply explicit exclusions when observed, even if another sync reached
+			// this phone while the request was in flight.
+			observedAt = receivedAt
+		}
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable
@@ -204,9 +218,12 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 			updates["platform"] = platform
 			updates["region"] = region
 			updates["allocatable"] = allocatable
-			if existing.Status == model.HostedAccountProcuring && status == model.HostedAccountAvailable ||
-				existing.Status == model.HostedAccountAvailable && excludedGroup {
-				updates["status"] = status
+			if excludedGroup {
+				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
+					model.HostedAccountAvailable, model.HostedAccountProcuring)
+			} else if status == model.HostedAccountAvailable {
+				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
+					model.HostedAccountProcuring, model.HostedAccountAvailable)
 			}
 		}
 		result := query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync).Updates(updates)
