@@ -77,12 +77,15 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone, group:Personal recovery")
 	moved := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true}
 	assigned := model.HostedAccount{PhoneID: "assigned-phone", Status: model.HostedAccountActive, AssignedUserID: 42}
+	reserved := model.HostedAccount{PhoneID: "reserved-phone", Status: model.HostedAccountAvailable, Allocatable: true,
+		LastSyncAt: common.GetTimestamp() + 120, Tags: "reserved-original"}
 	require.NoError(t, model.DB.Create(&moved).Error)
 	require.NoError(t, model.DB.Create(&assigned).Error)
+	require.NoError(t, model.DB.Create(&reserved).Error)
 
 	firstPage := make([]json.RawMessage, 50)
 	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
-	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"}}`)
+	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`)
 	lastPage := []json.RawMessage{
 		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠"}`),
 		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}`),
@@ -123,6 +126,7 @@ func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
 	assert.True(t, byPhone["public-phone"].Allocatable)
 	assert.Contains(t, byPhone, "reserved-phone")
 	assert.False(t, byPhone["reserved-phone"].Allocatable)
+	assert.Equal(t, "reserved-original", byPhone["reserved-phone"].Tags)
 
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
 	// Model a later read without waiting for the clock to tick.

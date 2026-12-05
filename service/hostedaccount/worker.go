@@ -168,8 +168,9 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
 		// fork: Personal phone groups take precedence over the region's eligibility.
 		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
+		excluded := excludedGroup || DoNotAllocate(phoneID)
 		observedAt := requestedAt
-		if excludedGroup {
+		if excluded {
 			// Apply explicit exclusions when observed, even if another sync reached
 			// this phone while the request was in flight.
 			observedAt = receivedAt
@@ -180,7 +181,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		if !mapped || excludedGroup {
 			status = model.HostedAccountProcuring
 		}
-		allocatable := mapped && !excludedGroup && !DoNotAllocate(phoneID)
+		allocatable := mapped && !excluded
 		tags, _ := item["tags"].(string)
 		var existing model.HostedAccount
 		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
@@ -195,7 +196,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 				CreatedAt:   observedAt,
 				UpdatedAt:   observedAt,
 			}
-			if !excludedGroup {
+			if !excluded {
 				acc.Tags = tags
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
@@ -215,14 +216,14 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		// Revoking unassigned stock must not depend on optional provider tags
 		// fitting the database column and character set.
-		if !excludedGroup || existing.AssignedUserID != 0 {
+		if !excluded || existing.AssignedUserID != 0 {
 			updates["tags"] = tags
 		}
 		query := model.DB.Model(&existing)
 		latestAllowedSync := observedAt
 		if existing.AssignedUserID == 0 {
 			query = query.Where("assigned_user_id = ?", 0)
-			if status == model.HostedAccountAvailable {
+			if status == model.HostedAccountAvailable && !excluded {
 				// An overlapping sync cannot make stock eligible again with an older
 				// snapshot. When both reads start in one second, exclusions win.
 				latestAllowedSync--
@@ -230,9 +231,11 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			updates["platform"] = platform
 			updates["region"] = region
 			updates["allocatable"] = allocatable
-			if excludedGroup {
+			if excluded {
 				updates["last_sync_at"] = gorm.Expr("CASE WHEN last_sync_at > ? THEN last_sync_at ELSE ? END",
 					observedAt, observedAt)
+			}
+			if excludedGroup {
 				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
 					model.HostedAccountAvailable, model.HostedAccountProcuring)
 			} else if status == model.HostedAccountAvailable {
@@ -242,7 +245,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		// Exclusions revoke eligibility even when a legacy row has a future
 		// application-clock timestamp written before synchronization used DB time.
-		if !excludedGroup || existing.AssignedUserID != 0 {
+		if !excluded || existing.AssignedUserID != 0 {
 			query = query.Where("COALESCE(last_sync_at, 0) <= ?", latestAllowedSync)
 		}
 		result := query.Updates(updates)
