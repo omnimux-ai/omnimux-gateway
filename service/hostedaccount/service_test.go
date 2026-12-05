@@ -237,6 +237,7 @@ func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
 	observedAt, err := model.ReadDBTimestamp()
 	require.NoError(t, err)
+	observedAt -= 10
 	// Older versions wrote this timestamp using the application clock.
 	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: observedAt + 120}
 	require.NoError(t, model.DB.Create(&phone).Error)
@@ -260,6 +261,23 @@ func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
 	assert.True(t, phone.Allocatable)
+	ordinaryStock := phone
+
+	// A delayed older exclusion cannot clear a later ordinary observation.
+	_, err = syncPhoneInventoryPage(items, observedAt-2, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.True(t, phone.Allocatable)
+
+	// An exclusion in the same second still wins, including over a delayed
+	// optional tags write from the ordinary observation.
+	items[0]["tags"] = "current private tags"
+	_, err = syncPhoneInventoryPage(items, observedAt, observedAt+1)
+	require.NoError(t, err)
+	syncInventoryTags(&ordinaryStock, observedAt+1, "stale ordinary tags")
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.False(t, phone.Allocatable)
+	assert.Equal(t, "current private tags", phone.Tags)
 
 	legacy := model.HostedAccount{PhoneID: "formerly-reserved", Status: model.HostedAccountAvailable, LastSyncAt: observedAt + 120}
 	require.NoError(t, model.DB.Create(&legacy).Error)

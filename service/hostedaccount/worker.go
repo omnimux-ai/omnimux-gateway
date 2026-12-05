@@ -198,7 +198,7 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			}
 			if err := model.DB.Create(acc).Error; err == nil {
 				n++
-				syncInventoryTags(acc.ID, observedAt, tags)
+				syncInventoryTags(acc, observedAt, tags)
 				continue
 			} else if lookupErr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error; lookupErr != nil {
 				syncErr = errors.Join(syncErr, err)
@@ -225,11 +225,6 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 			updates["region"] = region
 			updates["allocatable"] = allocatable
 			if excluded {
-				// Retain newer database-clock observations. A timestamp ahead of
-				// the database can be a legacy value from an application clock.
-				updates["last_sync_at"] = gorm.Expr(
-					"CASE WHEN last_sync_at > ? AND last_sync_at <= ? THEN last_sync_at ELSE ? END",
-					observedAt, model.DBTimestampExpression(), observedAt)
 				updates["status"] = gorm.Expr("CASE WHEN status = ? THEN ? ELSE status END",
 					model.HostedAccountAvailable, model.HostedAccountProcuring)
 			} else if status == model.HostedAccountAvailable {
@@ -237,30 +232,36 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 					model.HostedAccountProcuring, model.HostedAccountAvailable)
 			}
 		}
-		// Exclusions revoke eligibility even when a legacy row has a future
-		// application-clock timestamp written before synchronization used DB time.
-		if !excluded || existing.AssignedUserID != 0 {
-			query = query.Where("(COALESCE(last_sync_at, 0) <= ? OR last_sync_at > ?)",
-				latestAllowedSync, model.DBTimestampExpression())
-		}
-		result := query.Updates(updates)
+		// Keep newer stored observations, but allow the first refresh of legacy
+		// rows timestamped ahead of the database by an application server.
+		result := query.Where("(COALESCE(last_sync_at, 0) <= ? OR last_sync_at > ?)",
+			latestAllowedSync, model.DBTimestampExpression()).Updates(updates)
 		if result.Error != nil {
 			syncErr = errors.Join(syncErr, result.Error)
 			continue
 		}
 		n += int(result.RowsAffected)
 		if result.RowsAffected > 0 {
-			syncInventoryTags(existing.ID, observedAt, tags)
+			if existing.AssignedUserID == 0 {
+				existing.Allocatable = allocatable
+				existing.Platform = platform
+				existing.Region = region
+			}
+			syncInventoryTags(&existing, observedAt, tags)
 		}
 	}
 	return n, syncErr
 }
 
-func syncInventoryTags(accountID, observedAt int64, tags string) {
+func syncInventoryTags(account *model.HostedAccount, observedAt int64, tags string) {
 	// Optional metadata is independent of the eligibility write. Older MySQL
 	// charsets and column length limits can reject otherwise valid provider text.
-	if err := model.DB.Model(&model.HostedAccount{}).
-		Where("id = ? AND last_sync_at = ?", accountID, observedAt).UpdateColumn("tags", tags).Error; err != nil {
+	query := model.DB.Model(&model.HostedAccount{}).
+		Where("id = ? AND last_sync_at = ? AND assigned_user_id = ?", account.ID, observedAt, account.AssignedUserID)
+	if account.AssignedUserID == 0 {
+		query = query.Where("allocatable = ? AND platform = ? AND region = ?", account.Allocatable, account.Platform, account.Region)
+	}
+	if err := query.UpdateColumn("tags", tags).Error; err != nil {
 		logger.LogWarn(context.Background(), "hosted account inventory tags were not synchronized")
 	}
 }
