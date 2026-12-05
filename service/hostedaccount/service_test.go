@@ -3,9 +3,12 @@ package hostedaccount
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -67,6 +70,233 @@ func TestFSMTransitions(t *testing.T) {
 	assert.ErrorIs(t, ChannelUserFacingBlocked(model.HostedAccountWarmingUp), ErrChannelNotReady)
 	assert.ErrorIs(t, ChannelUserFacingBlocked(model.HostedAccountSuspended), ErrChannelSuspended)
 	assert.NoError(t, ChannelUserFacingBlocked(model.HostedAccountReady))
+}
+
+func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone, group:Personal recovery")
+	moved := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true}
+	assigned := model.HostedAccount{PhoneID: "assigned-phone", Status: model.HostedAccountActive, AssignedUserID: 42}
+	reserved := model.HostedAccount{PhoneID: "reserved-phone", Status: model.HostedAccountAvailable, Allocatable: true,
+		LastSyncAt: common.GetTimestamp() + 120, Tags: "reserved-original"}
+	require.NoError(t, model.DB.Create(&moved).Error)
+	require.NoError(t, model.DB.Create(&assigned).Error)
+	require.NoError(t, model.DB.Create(&reserved).Error)
+
+	firstPage := make([]json.RawMessage, 50)
+	firstPage[0] = json.RawMessage(`{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}}`)
+	firstPage[1] = json.RawMessage(`{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"},"tags":"reserved-current"}`)
+	lastPage := []json.RawMessage{
+		json.RawMessage(`{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"🏠\u0000"}`),
+		json.RawMessage(`{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"group=Personal recovery,country=USA"}`),
+		json.RawMessage(`{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"},"tags":"current"}`),
+	}
+	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/phone/list", r.URL.Path)
+		var req struct {
+			Page int `json:"page"`
+		}
+		if !assert.NoError(t, common.DecodeJson(r.Body, &req)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		items := firstPage
+		if req.Page == 2 {
+			items = lastPage
+		}
+		envelopeOK(w, map[string]any{"total": len(firstPage) + len(lastPage), "items": items})
+	})))
+	_, err := svc.SyncPhones(context.Background())
+	require.NoError(t, err)
+
+	var accounts []model.HostedAccount
+	require.NoError(t, model.DB.Find(&accounts).Error)
+	byPhone := make(map[string]model.HostedAccount, len(accounts))
+	for _, account := range accounts {
+		byPhone[account.PhoneID] = account
+	}
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["new-private-phone"].Status)
+	assert.False(t, byPhone["new-private-phone"].Allocatable)
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["moved-phone"].Status)
+	assert.False(t, byPhone["moved-phone"].Allocatable)
+	assert.Equal(t, "group=Personal recovery,country=USA", byPhone["moved-phone"].Tags)
+	assert.Equal(t, model.HostedAccountActive, byPhone["assigned-phone"].Status)
+	assert.Equal(t, 42, byPhone["assigned-phone"].AssignedUserID)
+	assert.Equal(t, "current", byPhone["assigned-phone"].Tags)
+	assert.True(t, byPhone["public-phone"].Allocatable)
+	assert.Contains(t, byPhone, "reserved-phone")
+	assert.Equal(t, model.HostedAccountProcuring, byPhone["reserved-phone"].Status)
+	assert.False(t, byPhone["reserved-phone"].Allocatable)
+	assert.Equal(t, "reserved-current", byPhone["reserved-phone"].Tags)
+
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
+	// Model a later read without waiting for the clock to tick.
+	require.NoError(t, model.DB.Model(&model.HostedAccount{}).
+		Where("phone_id IN ?", []string{"moved-phone", "new-private-phone"}).Update("last_sync_at", 0).Error)
+	_, err = svc.SyncPhones(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&moved, moved.ID).Error)
+	assert.Equal(t, model.HostedAccountAvailable, moved.Status)
+	assert.True(t, moved.Allocatable)
+	var previouslyPrivate model.HostedAccount
+	require.NoError(t, model.DB.Where("phone_id = ?", "new-private-phone").First(&previouslyPrivate).Error)
+	assert.Equal(t, model.HostedAccountAvailable, previouslyPrivate.Status)
+	assert.True(t, previouslyPrivate.Allocatable)
+}
+
+func TestSyncPhonesOlderSnapshotCannotReenableExcludedStock(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	stock := model.HostedAccount{PhoneID: "previous-stock", Status: model.HostedAccountAvailable, Allocatable: true}
+	require.NoError(t, model.DB.Create(&stock).Error)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	old := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		envelopeOK(w, json.RawMessage(`{"items":[
+			{"id":"previous-stock","equipmentInfo":{"countryName":"USA"}},
+			{"id":"new-stock","equipmentInfo":{"countryName":"USA"}}
+		]}`))
+	})))
+	fresh := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		envelopeOK(w, json.RawMessage(`{"items":[
+			{"id":"previous-stock","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"new-stock","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}}
+		]}`))
+	})))
+	t.Cleanup(unblock)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := old.SyncPhones(ctx)
+		finished <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("older stock request did not reach the gateway")
+	}
+	_, err := fresh.SyncPhones(ctx)
+	require.NoError(t, err)
+	unblock()
+	require.NoError(t, <-finished)
+
+	var accounts []model.HostedAccount
+	require.NoError(t, model.DB.Find(&accounts).Error)
+	require.Len(t, accounts, 2)
+	for _, account := range accounts {
+		assert.Equal(t, model.HostedAccountProcuring, account.Status, account.PhoneID)
+		assert.False(t, account.Allocatable, account.PhoneID)
+	}
+}
+
+func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, Tags: "original"}
+	require.NoError(t, model.DB.Create(&phone).Error)
+	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Page int `json:"page"`
+		}
+		if !assert.NoError(t, common.DecodeJson(r.Body, &req)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if req.Page > 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		items := make([]json.RawMessage, 50)
+		row, err := common.Marshal(map[string]any{
+			"id": "moved-phone", "group": map[string]string{"name": "Personal recovery"},
+			"tags": strings.Repeat("标", 260) + "🏠\x00",
+		})
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		items[0] = json.RawMessage(row)
+		envelopeOK(w, map[string]any{"total": 51, "items": items})
+	})))
+
+	count, err := svc.SyncPhones(t.Context())
+	require.Error(t, err)
+	assert.Equal(t, 1, count)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
+	assert.False(t, phone.Allocatable)
+}
+
+func TestSyncPhoneInventoryUsesDatabaseClockForLegacyRows(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "group:Personal recovery")
+	observedAt, err := model.ReadDBTimestamp(model.DB)
+	require.NoError(t, err)
+	observedAt -= 10
+	// Older versions wrote this timestamp using the application clock.
+	phone := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true, LastSyncAt: observedAt + 120}
+	require.NoError(t, model.DB.Create(&phone).Error)
+	items := []map[string]any{{"id": phone.PhoneID, "group": map[string]any{"name": "Personal recovery"}}}
+
+	_, err = syncPhoneInventoryPage(items, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
+	assert.False(t, phone.Allocatable)
+	assert.Equal(t, observedAt, phone.LastSyncAt)
+
+	ordinary := []map[string]any{{"id": phone.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
+	_, err = syncPhoneInventoryPage(ordinary, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.False(t, phone.Allocatable)
+
+	_, err = syncPhoneInventoryPage(ordinary, observedAt+1)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, model.HostedAccountAvailable, phone.Status)
+	assert.True(t, phone.Allocatable)
+	ordinary[0]["tags"] = "current ordinary tags"
+	_, err = syncPhoneInventoryPage(ordinary, observedAt+1)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, "current ordinary tags", phone.Tags)
+	ordinaryStock := phone
+
+	// A delayed older exclusion cannot clear a later ordinary observation.
+	_, err = syncPhoneInventoryPage(items, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.True(t, phone.Allocatable)
+
+	// An exclusion in the same second still wins, including over a delayed
+	// optional tags write from the ordinary observation.
+	items[0]["tags"] = "current private tags"
+	_, err = syncPhoneInventoryPage(items, observedAt+1)
+	require.NoError(t, err)
+	syncInventoryTags(&ordinaryStock, observedAt+1, "stale ordinary tags")
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.False(t, phone.Allocatable)
+	assert.Equal(t, "current private tags", phone.Tags)
+	items[0]["tags"] = "updated private tags"
+	_, err = syncPhoneInventoryPage(items, observedAt+1)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
+	assert.Equal(t, "updated private tags", phone.Tags)
+
+	legacy := model.HostedAccount{PhoneID: "formerly-reserved", Status: model.HostedAccountAvailable, LastSyncAt: observedAt + 120}
+	require.NoError(t, model.DB.Create(&legacy).Error)
+	formerlyReserved := []map[string]any{{"id": legacy.PhoneID, "equipmentInfo": map[string]any{"countryName": "USA"}}}
+	_, err = syncPhoneInventoryPage(formerlyReserved, observedAt)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&legacy, legacy.ID).Error)
+	assert.True(t, legacy.Allocatable)
+	assert.Equal(t, observedAt, legacy.LastSyncAt)
 }
 
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {

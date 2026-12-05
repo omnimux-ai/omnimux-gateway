@@ -2,6 +2,7 @@ package hostedaccount
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/hostedgateway"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func RegisterWorkers() {
@@ -107,13 +110,10 @@ func MapRegion(groupName, countryName string) (platform, region string, ok bool)
 	return "", "", false
 }
 
-func DoNotAllocate(phoneID string) bool {
-	raw := strings.TrimSpace(os.Getenv("HOSTED_DO_NOT_ALLOCATE"))
-	if raw == "" {
-		return false
-	}
-	for _, id := range strings.Split(raw, ",") {
-		if strings.TrimSpace(id) == phoneID {
+// DoNotAllocate matches a phone ID or an exact group:<name> selector.
+func DoNotAllocate(selector string) bool {
+	for entry := range strings.SplitSeq(os.Getenv("HOSTED_DO_NOT_ALLOCATE"), ",") {
+		if selector != "" && strings.TrimSpace(entry) == selector {
 			return true
 		}
 	}
@@ -124,13 +124,35 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 	if !s.GatewayReady() {
 		return 0, ErrGatewayUnavailable
 	}
-	page, err := s.gw.PhoneList(ctx, 1, 50)
-	if err != nil {
-		return 0, err
-	}
-	now := common.GetTimestamp()
+	const pageSize = 50
 	n := 0
-	for _, item := range page.Items {
+	var syncErr error
+	for pageNumber, lastPage := 1, 1; pageNumber <= lastPage; pageNumber++ {
+		requestedAt, err := model.ReadDBTimestamp(model.DB)
+		if err != nil {
+			return n, errors.Join(syncErr, err)
+		}
+		page, err := s.gw.PhoneList(ctx, pageNumber, pageSize)
+		if err != nil {
+			return n, errors.Join(syncErr, err)
+		}
+		if pageNumber == 1 && page.Total > 0 {
+			lastPage = (page.Total-1)/pageSize + 1
+		}
+		if len(page.Items) == 0 {
+			break
+		}
+		count, err := syncPhoneInventoryPage(page.Items, requestedAt)
+		n += count
+		syncErr = errors.Join(syncErr, err)
+	}
+	return n, syncErr
+}
+
+func syncPhoneInventoryPage(items []map[string]any, observedAt int64) (int, error) {
+	n := 0
+	var syncErr error
+	for _, item := range items {
 		phoneID, _ := item["id"].(string)
 		if phoneID == "" {
 			if v, ok := item["envId"].(string); ok {
@@ -140,55 +162,89 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		if phoneID == "" {
 			continue
 		}
-		groupName := nestedString(item, "group", "name")
+		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
+		// fork: Personal phone groups take precedence over the region's eligibility.
+		excludedGroup := groupName != "" && DoNotAllocate("group:"+groupName)
+		excluded := excludedGroup || DoNotAllocate(phoneID)
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable
-		if !mapped {
+		if !mapped || excluded {
 			status = model.HostedAccountProcuring
 		}
-		allocatable := mapped && !DoNotAllocate(phoneID)
-		tags := ""
-		if raw, ok := item["tags"].(string); ok {
-			tags = raw
-		}
+		allocatable := mapped && !excluded
+		tags, _ := item["tags"].(string)
 		var existing model.HostedAccount
-		qerr := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
-		if qerr != nil {
-			acc := &model.HostedAccount{
-				PhoneID:     phoneID,
-				Platform:    platform,
-				Region:      region,
-				Status:      status,
-				Allocatable: allocatable,
-				Tags:        tags,
-				LastSyncAt:  now,
-				CreatedAt:   now,
-				UpdatedAt:   now,
+		var affected int64
+		accepted := false
+		err := model.DB.Transaction(func(tx *gorm.DB) error {
+			// Insert a non-allocatable row only if absent. This also avoids a
+			// lookup/insert race and obtains SQLite's write lock first.
+			seed := model.HostedAccount{PhoneID: phoneID, Status: model.HostedAccountProcuring, CreatedAt: observedAt}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "phone_id"}}, DoNothing: true,
+			}).Create(&seed).Error; err != nil {
+				return err
 			}
-			if err := model.DB.Create(acc).Error; err == nil {
-				n++
+			if err := model.LockForUpdate(tx).Where("phone_id = ?", phoneID).First(&existing).Error; err != nil {
+				return err
 			}
+			dbNow, err := model.ReadDBTimestamp(tx)
+			if err != nil {
+				return err
+			}
+			// After locking the row, any timestamp ahead of the DB clock is
+			// an older application-clock value, not a newer DB observation.
+			if existing.LastSyncAt <= dbNow {
+				if observedAt < existing.LastSyncAt {
+					return nil
+				}
+				alreadyEligible := existing.Status == model.HostedAccountAvailable && existing.Allocatable
+				if observedAt == existing.LastSyncAt && existing.AssignedUserID == 0 && allocatable && !alreadyEligible {
+					return nil
+				}
+			}
+			updates := map[string]any{"last_sync_at": observedAt, "updated_at": observedAt}
+			if existing.AssignedUserID == 0 {
+				existing.Allocatable = allocatable
+				existing.Platform = platform
+				existing.Region = region
+				updates["platform"] = platform
+				updates["region"] = region
+				updates["allocatable"] = allocatable
+				if excluded && existing.Status == model.HostedAccountAvailable ||
+					status == model.HostedAccountAvailable && existing.Status == model.HostedAccountProcuring {
+					updates["status"] = status
+				}
+			}
+			result := tx.Model(&existing).Updates(updates)
+			affected = result.RowsAffected
+			accepted = result.Error == nil
+			return result.Error
+		})
+		if err != nil {
+			syncErr = errors.Join(syncErr, err)
 			continue
 		}
-		updates := map[string]any{
-			"tags":         tags,
-			"last_sync_at": now,
-			"updated_at":   now,
-		}
-		if existing.AssignedUserID == 0 {
-			updates["platform"] = platform
-			updates["region"] = region
-			updates["allocatable"] = allocatable
-			if existing.Status == model.HostedAccountProcuring && mapped {
-				updates["status"] = model.HostedAccountAvailable
-			}
-		}
-		if err := model.DB.Model(&existing).Updates(updates).Error; err == nil {
-			n++
+		n += int(affected)
+		if accepted {
+			syncInventoryTags(&existing, observedAt, tags)
 		}
 	}
-	return n, nil
+	return n, syncErr
+}
+
+func syncInventoryTags(account *model.HostedAccount, observedAt int64, tags string) {
+	// Optional metadata is independent of the eligibility write. Older MySQL
+	// charsets and column length limits can reject otherwise valid provider text.
+	query := model.DB.Model(&model.HostedAccount{}).
+		Where("id = ? AND last_sync_at = ? AND assigned_user_id = ?", account.ID, observedAt, account.AssignedUserID)
+	if account.AssignedUserID == 0 {
+		query = query.Where("allocatable = ? AND platform = ? AND region = ?", account.Allocatable, account.Platform, account.Region)
+	}
+	if err := query.UpdateColumn("tags", tags).Error; err != nil {
+		logger.LogWarn(context.Background(), "hosted account inventory tags were not synchronized")
+	}
 }
 
 func (s *Service) PollGatewayJobs(ctx context.Context) (int, error) {
