@@ -107,13 +107,10 @@ func MapRegion(groupName, countryName string) (platform, region string, ok bool)
 	return "", "", false
 }
 
-func DoNotAllocate(phoneID string) bool {
-	raw := strings.TrimSpace(os.Getenv("HOSTED_DO_NOT_ALLOCATE"))
-	if raw == "" {
-		return false
-	}
-	for _, id := range strings.Split(raw, ",") {
-		if strings.TrimSpace(id) == phoneID {
+// DoNotAllocate matches a phone ID or an exact group:<name> selector.
+func DoNotAllocate(selector string) bool {
+	for entry := range strings.SplitSeq(os.Getenv("HOSTED_DO_NOT_ALLOCATE"), ",") {
+		if selector != "" && strings.TrimSpace(entry) == selector {
 			return true
 		}
 	}
@@ -140,7 +137,18 @@ func (s *Service) SyncPhones(ctx context.Context) (int, error) {
 		if phoneID == "" {
 			continue
 		}
-		groupName := nestedString(item, "group", "name")
+		groupName := strings.TrimSpace(nestedString(item, "group", "name"))
+		// fork: Keep personal phone groups out of customer stock, including stock moved into the group later.
+		if groupName != "" && DoNotAllocate("group:"+groupName) {
+			result := model.DB.Model(&model.HostedAccount{}).
+				Where("phone_id = ? AND assigned_user_id = ? AND allocatable = ?", phoneID, 0, true).
+				Updates(map[string]any{"allocatable": false, "updated_at": now})
+			if result.Error != nil {
+				return n, result.Error
+			}
+			n += int(result.RowsAffected)
+			continue
+		}
 		country := nestedString(item, "equipmentInfo", "countryName")
 		platform, region, mapped := MapRegion(groupName, country)
 		status := model.HostedAccountAvailable

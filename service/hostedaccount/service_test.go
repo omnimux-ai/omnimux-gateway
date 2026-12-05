@@ -3,6 +3,7 @@ package hostedaccount
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -67,6 +68,49 @@ func TestFSMTransitions(t *testing.T) {
 	assert.ErrorIs(t, ChannelUserFacingBlocked(model.HostedAccountWarmingUp), ErrChannelNotReady)
 	assert.ErrorIs(t, ChannelUserFacingBlocked(model.HostedAccountSuspended), ErrChannelSuspended)
 	assert.NoError(t, ChannelUserFacingBlocked(model.HostedAccountReady))
+}
+
+func TestSyncPhonesExcludesConfiguredGroups(t *testing.T) {
+	clearHosted(t)
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone, group:Personal recovery")
+	moved := model.HostedAccount{PhoneID: "moved-phone", Status: model.HostedAccountAvailable, Allocatable: true}
+	assigned := model.HostedAccount{PhoneID: "assigned-phone", Status: model.HostedAccountActive, AssignedUserID: 42}
+	require.NoError(t, model.DB.Create(&moved).Error)
+	require.NoError(t, model.DB.Create(&assigned).Error)
+
+	svc := NewService(gwClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/phone/list", r.URL.Path)
+		const phones = `{"items":[
+			{"id":"new-private-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"moved-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"assigned-phone","group":{"name":"Personal recovery"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"public-phone","group":{"name":"Personal recovery stock"},"equipmentInfo":{"countryName":"USA"}},
+			{"id":"reserved-phone","equipmentInfo":{"countryName":"USA"}}
+		]}`
+		envelopeOK(w, json.RawMessage(phones))
+	})))
+	_, err := svc.SyncPhones(context.Background())
+	require.NoError(t, err)
+
+	var accounts []model.HostedAccount
+	require.NoError(t, model.DB.Find(&accounts).Error)
+	byPhone := make(map[string]model.HostedAccount, len(accounts))
+	for _, account := range accounts {
+		byPhone[account.PhoneID] = account
+	}
+	assert.NotContains(t, byPhone, "new-private-phone")
+	assert.False(t, byPhone["moved-phone"].Allocatable)
+	assert.Equal(t, model.HostedAccountActive, byPhone["assigned-phone"].Status)
+	assert.Equal(t, 42, byPhone["assigned-phone"].AssignedUserID)
+	assert.True(t, byPhone["public-phone"].Allocatable)
+	assert.Contains(t, byPhone, "reserved-phone")
+	assert.False(t, byPhone["reserved-phone"].Allocatable)
+
+	t.Setenv("HOSTED_DO_NOT_ALLOCATE", "reserved-phone")
+	_, err = svc.SyncPhones(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, model.DB.First(&moved, moved.ID).Error)
+	assert.True(t, moved.Allocatable)
 }
 
 func TestCreateOrderDeliversAvailablePhone(t *testing.T) {
