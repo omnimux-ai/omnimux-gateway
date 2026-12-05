@@ -219,7 +219,7 @@ func TestSyncPhonesRetainsExclusionWhenLaterPageFails(t *testing.T) {
 	require.NoError(t, model.DB.First(&phone, phone.ID).Error)
 	assert.Equal(t, model.HostedAccountProcuring, phone.Status)
 	assert.False(t, phone.Allocatable)
-	assert.Equal(t, strings.Repeat("标", 255), phone.Tags)
+	assert.Equal(t, strings.Repeat("标", 255/len("标")), phone.Tags)
 }
 
 func TestSyncPhoneInventoryUsesExclusionReceiptTime(t *testing.T) {

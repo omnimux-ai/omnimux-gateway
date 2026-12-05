@@ -175,9 +175,9 @@ func syncPhoneInventoryPage(items []map[string]any, requestedAt, receivedAt int6
 		}
 		allocatable := mapped && !excludedGroup && !DoNotAllocate(phoneID)
 		rawTags, _ := item["tags"].(string)
-		// Keep upstream display metadata within the column's character limit.
-		tagChars := []rune(strings.ReplaceAll(rawTags, "\x00", ""))
-		tags := string(tagChars[:min(len(tagChars), 255)])
+		// Keep upstream display metadata within the column limit even on byte-counting databases.
+		tags := strings.ReplaceAll(rawTags, "\x00", "")
+		tags = strings.ToValidUTF8(tags[:min(len(tags), 255)], "")
 		var existing model.HostedAccount
 		err := model.DB.Where("phone_id = ?", phoneID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
