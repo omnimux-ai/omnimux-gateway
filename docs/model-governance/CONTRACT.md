@@ -664,7 +664,7 @@ PY
 
 | 字段 | 含义 |
 | --- | --- |
-| `kind` | 报价类型：`fixed`（按次固定价）、`linear`（单一数量轴纯线性单价）、`tiered`（按离散维度枚举分档的纯线性单价）、`token`（按每百万 token 费率）或 `dynamic`（含时间/请求探针、阈值分支、混合最低消费、非线性函数或多插件分歧，无法静态枚举）。 |
+| `kind` | 报价类型：`fixed`（按次固定价）、`linear`（单一数量轴纯线性单价）、`tiered`（按离散维度枚举分档的纯线性单价）、`token`（按每百万 token 费率）或 `dynamic`（含时间/请求探针、阈值分支、混合最低消费、非线性函数或插件变体分歧，无法静态枚举）。 |
 | `unit` | 基准单位，如 `request`、`second`、`image`、`count`、`credit`、`1m_tokens`。 |
 | `quantity_field` | 数量字段名（如 `seconds`、`image_count`、`units`、`credits`、`input_tokens`；请求按次或按 `p`/`c` 等 token 变量计费时可省略）。 |
 | `base_usd` | 组倍率为 `1` 时的基础单价（USD）；当表达式显式声明 `fixed(0)` 时序列化为 `0`（不省略）。 |

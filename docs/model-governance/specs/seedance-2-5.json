@@ -49,12 +49,6 @@
    "retrieved_at": "2026-09-14"
   },
   {
-   "claim": "参考图片数量：Seedance 2.5 全模态参考生视频 1-30 张",
-   "url": "https://docs.volcengine.com/docs/82379/1520757?lang=zh",
-   "quote": "Seedance 2.5 全模态参考生视频：1-30 张",
-   "retrieved_at": "2026-09-14"
-  },
-  {
    "claim": "单张图片格式与大小：jpeg/png/webp/bmp/tiff/gif，Seedance 2.5 额外支持 heic/heif，单张图片小于 30 MB",
    "url": "https://docs.volcengine.com/docs/82379/1520757?lang=zh",
    "quote": "格式：jpeg、png、webp、bmp、tiff、gif。其中，Seedance 1.5 pro 及以上模型版本额外支持 heic、heif。宽高比（宽/高）：[0.4, 2.5] 宽高长度（px）：[300, 6000] 大小：单张图片小于 30 MB。请求体大小不超过 64 MB。",

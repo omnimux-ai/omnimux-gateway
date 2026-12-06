@@ -324,6 +324,22 @@ func TestPricingSharedPluginVariantsUseEachSchemaAndExpression(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), "billing_plugin_variants")
 	assert.Contains(t, string(encoded), "billing_expr")
+
+	// When a single active plugin overrides a non-empty top-level tiered expression,
+	// GetPricing retains both expressions and BillingQuoteForGroups falls back to dynamic.
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":          `{"pricing-usage-model":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"pricing-usage-model":"tier(\"credits\", u(\"credits\") * 0.4)"}`,
+		billing_setting.PluginBillingExprOption: `{"pricing-beta::pricing-usage-model":"tier(\"beta\", u(\"credits\") * 2)"}`,
+	}))
+	InvalidatePricingCache()
+	overridden := pricingByModel(GetPricing())["pricing-usage-model"]
+	require.Len(t, overridden.BillingPluginVariants, 1)
+	assert.Equal(t, `tier("credits", u("credits") * 0.4)`, overridden.BillingExpr)
+	assert.Equal(t, `tier("beta", u("credits") * 2)`, overridden.BillingPluginVariants[0].BillingExpr)
+	overriddenQuote := overridden.BillingQuoteForGroups(map[string]float64{"default": 1})
+	require.NotNil(t, overriddenQuote)
+	assert.Equal(t, BillingQuoteKindDynamic, overriddenQuote.Kind)
 }
 
 func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
@@ -675,6 +691,28 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 					BillingPluginVariants: []PricingPluginVariant{
 						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("a", u("seconds") * 0.1)`},
 						{PluginKey: "p2", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("b", u("seconds") * 0.2)`},
+					},
+				},
+			},
+			{
+				name: "single-plugin override conflicting with top-level expression",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("a", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingPluginVariants: []PricingPluginVariant{
+						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("b", u("seconds") * 0.2)`},
+					},
+				},
+			},
+			{
+				name: "single-plugin cleared expression alongside top-level expression",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("a", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingPluginVariants: []PricingPluginVariant{
+						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: ""},
 					},
 				},
 			},

@@ -1310,6 +1310,51 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 			taskErr := a.ValidateRequestAndSetAction(ctx, inf)
 			require.NotNil(t, taskErr, bad)
 		}
+
+		// Direct fixed-res route also maps req.image -> input_reference and blocks invalid/conflicting image fields.
+		imgAd, imgCtx, imgInfo := newSeedance25Context("sd-2.5-1080p-plus", `{
+			"model":"seedance-2-5",
+			"prompt":"direct first frame",
+			"duration":6,
+			"image":"  https://cdn.example/first.png  "
+		}`)
+		require.Nil(t, imgAd.ValidateRequestAndSetAction(imgCtx, imgInfo))
+		imgReader, err := imgAd.BuildRequestBody(imgCtx, imgInfo)
+		require.NoError(t, err)
+		imgBytes, err := io.ReadAll(imgReader)
+		require.NoError(t, err)
+		var imgSent map[string]any
+		require.NoError(t, common.Unmarshal(imgBytes, &imgSent))
+		assert.Equal(t, "https://cdn.example/first.png", imgSent["input_reference"])
+		assert.NotContains(t, imgSent, "image")
+
+		for _, tc := range []struct {
+			name        string
+			payload     string
+			wantContain string
+		}{
+			{
+				name:        "non-string image on fixed-res route",
+				payload:     `{"model":"seedance-2-5","prompt":"x","duration":6,"image":["https://cdn.example/a.png"]}`,
+				wantContain: "image must be a URL string",
+			},
+			{
+				name:        "image conflicts with input_reference on fixed-res route",
+				payload:     `{"model":"seedance-2-5","prompt":"x","duration":6,"image":"https://cdn.example/a.png","input_reference":"https://cdn.example/b.png"}`,
+				wantContain: "at most one first_frame image is allowed",
+			},
+			{
+				name:        "image conflicts with image_with_roles first_frame on fixed-res route",
+				payload:     `{"model":"seedance-2-5","prompt":"x","duration":6,"image":"https://cdn.example/a.png","image_with_roles":[{"url":"https://cdn.example/b.png","role":"first_frame"}]}`,
+				wantContain: "at most one first_frame image is allowed",
+			},
+		} {
+			a, ctx, inf := newSeedance25Context("sd-2.5-1080p-plus", tc.payload)
+			taskErr := a.ValidateRequestAndSetAction(ctx, inf)
+			require.NotNil(t, taskErr, tc.name)
+			assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+			assert.Contains(t, taskErr.Message, tc.wantContain)
+		}
 	})
 
 	t.Run("extractUsageOnComplete ignores wall-clock payload.duration across known SKUs, unlisted runtime SKUs, and echoed model", func(t *testing.T) {

@@ -197,7 +197,7 @@ func visibleQuoteGroups(enableGroups []string, groupRatios map[string]float64) m
 }
 
 func hasConflictingPluginVariants(trimmedTopExpr string, variants []PricingPluginVariant) bool {
-	if len(variants) < 2 {
+	if len(variants) == 0 {
 		return false
 	}
 	return slices.ContainsFunc(variants, func(variant PricingPluginVariant) bool {
