@@ -461,6 +461,8 @@ func TestFiveVideoGroups(t *testing.T) {
 		assert.NotEmpty(t, view["version"])
 		published := view["groups"].(map[string]any)
 		assert.NotContains(t, published, "fixture-hidden")
+		assert.NotContains(t, row["enable_groups"], "fixture-hidden")
+		assert.NotContains(t, row["group_order"], "fixture-hidden")
 		var wantGroups []string
 		for _, group := range groups {
 			if group.model != name {
@@ -919,6 +921,8 @@ func assertNativeGroupedVideoRoutes(t *testing.T, h *videoCapabilityRouteHarness
 		groups := data["effective_video"].(map[string]any)["groups"].(map[string]any)
 		require.Len(t, groups, 2)
 		assert.NotContains(t, groups, "fixture-hidden")
+		assert.NotContains(t, row["enable_groups"], "fixture-hidden")
+		assert.NotContains(t, row["group_order"], "fixture-hidden")
 		for groupName, expected := range map[string]map[string]float64{"default": {"480p": 4, "720p": 2}, "narrow": {"720p": 2}} {
 			require.Contains(t, groups, groupName)
 			variants := groups[groupName].([]any)

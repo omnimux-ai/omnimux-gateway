@@ -98,6 +98,20 @@ func filterPricingBrands(pricing []model.Pricing, brands map[string]modelcontrac
 	return filtered
 }
 
+func filterVisiblePricingGroups(groups []string, usableGroup map[string]string) []string {
+	visible := make([]string, 0, len(groups))
+	for _, group := range groups {
+		if group == "all" {
+			visible = append(visible, group)
+			continue
+		}
+		if _, ok := usableGroup[group]; ok {
+			visible = append(visible, group)
+		}
+	}
+	return visible
+}
+
 func pricingGroupView(c *gin.Context) (string, map[string]string, map[string]float64) {
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	var group string
@@ -182,14 +196,18 @@ func GetPricing(c *gin.Context) {
 		if entry.DefaultGroup == "" || !hasOrder {
 			fallbackRows++
 		}
+		visibleGroups := filterVisiblePricingGroups(item.EnableGroup, usableGroup)
+		slices.Sort(visibleGroups)
+		visibleOrder := filterVisiblePricingGroups(order, usableGroup)
+		item.EnableGroup = visibleGroups
 		if videoManaged {
 			item.EffectiveVideo = item.VideoCapabilitiesForGroups(groupRatio)
 		}
 		item.BillingQuote = item.BillingQuoteForGroups(groupRatio)
 		rows = append(rows, pricingResponseRow{
 			Pricing:      item,
-			DefaultGroup: pricingDefaultGroup(entry.DefaultGroup, group, item.EnableGroup, order, usableGroup),
-			GroupOrder:   order,
+			DefaultGroup: pricingDefaultGroup(entry.DefaultGroup, group, visibleGroups, visibleOrder, usableGroup),
+			GroupOrder:   visibleOrder,
 		})
 	}
 	if fallbackRows > 0 {

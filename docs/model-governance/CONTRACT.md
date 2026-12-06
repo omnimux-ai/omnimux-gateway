@@ -483,16 +483,16 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 
 #### 定价目录的模型分组
 
-`GET /api/pricing` 的每个模型行返回以下展示字段。`enable_groups` 按组名升序排列。模型行依次按更新时间、创建时间和元数据 ID 倒序排列，三项相同时按模型名升序排列。
+`GET /api/pricing` 的每个模型行返回以下展示字段。模型行依次按更新时间、创建时间和元数据 ID 倒序排列，三项相同时按模型名升序排列。行内 `enable_groups` 与 `group_order` 按当前调用者的 `usable_group` 裁剪（保留 `"all"` 通配项，若存在），不再向无权或匿名调用方暴露不可选的私有或未映射分组；`enable_groups` 按组名升序排列。两者受 `usable_group`（及 `"all"`）约束；`billing_quote.groups` 与 `effective_video.groups` 则进一步要求分组存在于当前账号的 `group_ratio` 且不包含 `"auto"`（`billing_quote.groups` 还会将 `"all"` 展开为各计费分组）。
 
 | 字段 | 含义 |
 | --- | --- |
-| `group_order` | 模型级在售分组顺序。与该行 `enable_groups` 集合相同，每组恰好出现一次。登记有效时保持跨请求和重启稳定。下线或未知的配置项不会加入目录。 |
-| `default_group` | 该模型登记的默认组。组名须同时属于该行 `enable_groups` 和调用者的 `usable_group`，否则返回空字符串。模型全局只售一组时，顺序仅含该组，该组对调用者可用且登记有效时也就是默认组。 |
+| `group_order` | 当前调用者可见的模型级在售分组顺序。与该行裁剪后的 `enable_groups` 集合相同，每组恰好出现一次。服务端先基于全量目录 `enable_groups` 校验 `ModelPricingGroups` 登记顺序的完整性，再按调用者的 `usable_group` 过滤并保留既定相对顺序；下线、未映射或当前账号不可选的分组不会出现。 |
+| `default_group` | 该模型登记的默认组。组名须同时属于该行调用者可见的 `enable_groups` 和 `usable_group`，否则返回空字符串。模型对当前账号只售一组时，顺序仅含该组，该组对调用者可用且登记有效时也就是默认组。 |
 
 `auto_groups` 是当前账号用于自动路由的有序候选。`group_order` 用于模型的线路展示。旧客户端可继续读取原字段。顶层 `pricing_version` 标识接口字段版本，运营编辑展示配置时保持该字段版本。
 
-配置顺序有效时，`group_order` 按配置返回。配置顺序缺失或失效时，`group_order` 沿用该行已按组名升序排列的 `enable_groups`。只在默认组缺配置时，依次取 `user.Group`、`default`、`group_order` 中第一个可用组。每一步都检查模型启用组和调用者可用组，找不到则返回空字符串。配置读取失败按缺配置处理。已登记的默认组因权限或目录变更变得不可用时返回空字符串。
+`ModelPricingGroups` 配置校验（`GET /api/option/?key=ModelPricingGroups`、`PUT /api/option/`）仍以全量目录 `enable_groups` 为准。当配置顺序对全量目录有效时，`/api/pricing` 按配置顺序过滤输出；配置顺序缺失或失效时，`/api/pricing` 回落为调用者可见的升序 `enable_groups`。只在默认组缺配置时，依次取 `user.Group`、`default`、`group_order` 中第一个可用组。每一步都检查可见启用组和调用者可用组，找不到则返回空字符串。配置读取失败按缺配置处理。已登记的默认组因权限或目录变更变得不可用时返回空字符串。
 
 **维护与发布检查**
 
