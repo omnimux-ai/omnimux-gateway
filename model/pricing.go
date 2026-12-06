@@ -83,6 +83,10 @@ type Pricing struct {
 	// settlement. See FORK_CUSTOMIZATIONS.md.
 	Contract       *modelcontracts.Contract `json:"contract,omitempty"`
 	EffectiveVideo *EffectiveVideo          `json:"effective_video,omitempty"`
+	// BillingQuote publishes a read-only structured price projection derived
+	// solely from BillingExpr, BillingUsageSchema, and the caller's group ratios.
+	// Strictly presentational; never feeds quota, precharge, or settlement.
+	BillingQuote *BillingQuote `json:"billing_quote,omitempty"`
 
 	// The shared pricing cache keeps channel variants for all served groups.
 	// Only the caller-scoped projection is serialized.
@@ -710,6 +714,17 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 					BillingExpr: expression, BillingMode: mode,
 					BillingUsageSchema: jsplugin.CloneUsageSchema(schema), BillingUsageExamples: jsplugin.CloneUsageExamples(examples),
 				})
+			}
+		}
+		if pricing.BillingExpr == "" && len(pricing.BillingPluginVariants) == 1 {
+			sole := pricing.BillingPluginVariants[0]
+			if sole.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(sole.BillingExpr) != "" {
+				pricing.BillingMode = sole.BillingMode
+				pricing.BillingExpr = sole.BillingExpr
+				if len(pricing.BillingUsageSchema) == 0 && len(sole.BillingUsageSchema) > 0 {
+					pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(sole.BillingUsageSchema)
+					pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(sole.BillingUsageExamples)
+				}
 			}
 		}
 		rows = append(rows, pricing)

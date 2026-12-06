@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "afbb3c3dc4bb9f20",
+  "version": "69d9b209c85c57b8",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -11414,7 +11414,7 @@
     "seedance-2-5": {
       "model_id": "seedance-2-5",
       "schemaVersion": "2.0",
-      "contractVersion": "7bd90e0916f978da",
+      "contractVersion": "117adbf3af54dff7",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -11682,7 +11682,7 @@
               "type": "image",
               "role": "reference",
               "required": false,
-              "min": 1,
+              "min": 0,
               "max": 30,
               "allowedMimes": [
                 "image/jpeg",
@@ -11948,7 +11948,7 @@
         "mov"
       ],
       "reference_images": {
-        "min": 1,
+        "min": 0,
         "max": 30,
         "formats": [
           "image/jpeg",

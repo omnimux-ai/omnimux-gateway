@@ -656,6 +656,23 @@ PY
 
 同一超管响应提供本实例自启动以来的 `pricing_group_fallback_rows` 和 `pricing_group_read_failures`。前者按触发防御行为的模型响应行计数，后者按读取或解码配置失败的请求计数。
 
+#### 结构化报价投影（`billing_quote`）
+
+当模型配置了 `billing_mode: "tiered_expr"`（包括仅启用单个插件变体且该变体为非空 `tiered_expr` 时由服务端提升到顶层的情况），`GET /api/pricing` 的对应模型行可附带只读字段 `billing_quote`；未配置 `tiered_expr` 的模型省略该字段。
+
+`billing_quote` 严格从编译后的 `billing_expr`、插件或内置 `billing_usage_schema` 及当前调用者的 `group_ratio` / `enable_groups` 推导，绝不读取 `modelcontracts`、`contract` 或 `effective_video`，也不回写数据库或参与预扣、结算与退款。
+
+| 字段 | 含义 |
+| --- | --- |
+| `kind` | 报价类型：`fixed`（按次固定价）、`linear`（单一数量轴纯线性单价）、`tiered`（按离散维度枚举分档的纯线性单价）、`token`（按每百万 token 费率）或 `dynamic`（含时间/请求探针、阈值分支、混合最低消费、非线性函数或多插件分歧，无法静态枚举）。 |
+| `unit` | 基准单位，如 `request`、`second`、`image`、`count`、`credit`、`1m_tokens`。 |
+| `quantity_field` | 数量字段名（如 `seconds`、`image_count`、`units`、`credits`、`input_tokens`；请求按次或按 `p`/`c` 等 token 变量计费时可省略）。 |
+| `base_usd` | 组倍率为 `1` 时的基础单价（USD）；当表达式显式声明 `fixed(0)` 时序列化为 `0`（不省略）。 |
+| `dimensions` | `tiered` 模式参与分档判断且受表达式引用的维度名（按字典序排列）。 |
+| `tiers` | `tiered` 模式的离散分档数组，每项包含 `tier`、`when`（维度取值组合）与 `base_usd`；默认不超过 64 个维度组合，超出回落为 `dynamic`。 |
+| `token_rates` | `token` 模式的基准每百万 token USD 费率（如 `input_usd_per_1m`、`output_usd_per_1m`、`cache_read_usd_per_1m` 等）。 |
+| `groups` | 按调用者可见分组裁剪后的分组报价字典（不含 `auto` 及调用者不可见或无效负倍率组），每组携带 `ratio` 及高精度十进制乘算后的 `unit_usd` / `tiers` / `token_rates`（`dynamic` 仅携带 `ratio`）。 |
+
 ### 6.9 视频分组的有效能力
 
 `/api/pricing` 的模型行和 `/api/model_contract/:model` 的 `data` 可在 `contract` 同级返回
@@ -694,7 +711,8 @@ PY
 
 `seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约。
 对外协议为 `openai_video`。`seedance25_openai_video` 的 `video_multi_ref` 变体发布 `modeKind: "image_reference"`，用 `reference_images` 槽承载一张无首尾帧角色的图片 URL。
-调用方使用 `images` 或 `image_urls`，二选一。明确传入 `duration`（也接受 `seconds`）和 `aspect_ratio: "9:16"`。
+`seedance_openai_video` 在 `POST /v1/videos` 上接受字段：`prompt`、`duration` / `seconds`（4–30 秒整数）、`resolution`（单一固定分辨率分组可省略或传入同值）、`aspect_ratio` / `size`、首帧 `input_reference` 或单图 `image` 别名（二者互斥；也可用 `image_with_roles` 的 `first` / `first_frame` 角色）、尾帧 `last_frame`（或 `image_with_roles` 的 `last` / `last_frame` 角色）、以及多模态参考数组 `images` / `image_urls` / `reference_image_urls`、`video_urls` / `reference_video_urls`、`audio_urls` / `reference_audio_urls`（与首/尾帧互斥）。
+`seedance25_openai_video` 调用方使用 `images` 或 `image_urls`，二选一。明确传入 `duration`（也接受 `seconds`）和 `aspect_ratio: "9:16"`。
 同组只有一个已核验的经济档分辨率时，目录和网关采用该值作为 `resolution` 的默认值。
 同组有多个经济档分辨率时，各经济档变体要求调用方显式传入 `resolution`，目录省略默认值。
 原生创建入口的无协议头请求在选定仅含 `seedance25_openai_video` 或 `seedance_openai_video` 渠道的具体组时，也会分别走对应的 Sora OpenAI 解码器；混合协议组和 `auto` 在该入口沿用原生默认值（其中 `seedance-2-5-flash` 未显式指定分组时由 `SelectVideoTierGroup` 选入原生分辨率分档组）。
@@ -705,10 +723,9 @@ PY
 设置 `OMNIMUX_TEST_FIVE_GROUP_CATALOG` 为输出路径，可导出实测目录供客户端离线复验。
 
 从 #68 双模型试点扩展到复用已核验解码器的验收记录见 [#74](https://github.com/omnimux-ai/omnimux-gateway/issues/74)。
-调用方可使用由两个目录入口实际生成的[同协议样例](../../router/testdata/issue-74/catalog.json)
-和[混合协议样例](../../router/testdata/issue-74/mixed-catalog.json)。样例仅包含各自的合成模型及用于选组的响应字段。
+调用方可使用由两个目录入口实际生成的[同协议样例](../../router/testdata/issue-74/catalog.json)、[混合协议样例](../../router/testdata/issue-74/mixed-catalog.json)和 [Seedance OpenAI 协议样例](../../router/testdata/issue-74/seedance-openai-catalog.json)。样例仅包含各自的合成模型及用于选组与报价的响应字段。
 普通测试核对保存的样例，重新生成时运行
-`OMNIMUX_UPDATE_GROUPED_VIDEO_FIXTURES=1 go test ./router -run '^TestRegisteredVideoProtocolCatalogAndRoutes$' -count=1`。
+`OMNIMUX_UPDATE_GROUPED_VIDEO_FIXTURES=1 go test ./router -run '^(TestRegisteredVideoProtocolCatalogAndRoutes|TestSeedance25AndFlashMultiGroupCapabilities)$' -count=1`。
 
 ## Field: `basis`
 

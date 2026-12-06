@@ -1020,6 +1020,53 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		assert.NotContains(t, sent, "image_with_roles")
 	})
 
+	t.Run("CA Flash accepts image as single first_frame alias and rejects non-string or conflicting image", func(t *testing.T) {
+		payload := `{
+			"model":"seedance-2-5-flash",
+			"operation":"first_frame",
+			"prompt":"animate portrait",
+			"duration":5,
+			"resolution":"480p",
+			"image":"https://cdn.example/first.png"
+		}`
+		adaptor, c, info := newJSONContext("sd2.5-ca-flash-480p", payload)
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+		reader, err := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &sent))
+		assert.Equal(t, "https://cdn.example/first.png", sent["input_reference"])
+		assert.NotContains(t, sent, "image")
+
+		for _, tc := range []struct {
+			name        string
+			payload     string
+			wantContain string
+		}{
+			{
+				name:        "non-string image",
+				payload:     `{"model":"seedance-2-5-flash","prompt":"x","duration":5,"image":["https://cdn.example/a.png"]}`,
+				wantContain: "image must be a URL string",
+			},
+			{
+				name:        "image conflicts with input_reference",
+				payload:     `{"model":"seedance-2-5-flash","prompt":"x","duration":5,"image":"https://cdn.example/a.png","input_reference":"https://cdn.example/b.png"}`,
+				wantContain: "at most one first_frame image is allowed",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, ctx, inf := newJSONContext("sd2.5-ca-flash-480p", tc.payload)
+				taskErr := a.ValidateRequestAndSetAction(ctx, inf)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+				assert.Contains(t, taskErr.Message, tc.wantContain)
+			})
+		}
+	})
+
 	t.Run("CA Flash normalizes pixel size 854x480 and rejects invalid payloads end-to-end", func(t *testing.T) {
 		adaptor, c, info := newJSONContext("sd2.5-ca-flash-480p", `{"model":"seedance-2-5-flash","prompt":"waves","duration":5,"size":"854x480"}`)
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))

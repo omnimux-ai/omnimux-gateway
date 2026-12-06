@@ -2,6 +2,7 @@ package billingexpr
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -110,12 +111,28 @@ func usesRequestProbe(node ast.Node) bool {
 }
 
 type cachedEntry struct {
-	prog          *vm.Program
-	usedVars      map[string]bool
-	usedUsageKeys map[string]bool
-	requestRules  []RequestRuleTrace
-	version       int
-	fixedPricing  bool
+	prog                 *vm.Program
+	usedVars             map[string]bool
+	usedUsageKeys        map[string]bool
+	conditionalUsageKeys map[string]bool
+	requestRules         []RequestRuleTrace
+	version              int
+	fixedPricing         bool
+	usesRequestProbes    bool
+	hasConditionals      bool
+	hasDynamicUsageKey   bool
+}
+
+// ExprFeatures describes read-only AST properties of a compiled billing expression.
+type ExprFeatures struct {
+	FixedPricing         bool
+	UsesTokenVars        bool
+	UsesRequestProbes    bool
+	HasConditionals      bool
+	HasDynamicUsageKey   bool
+	UsedVars             map[string]bool
+	UsedUsageKeys        map[string]bool
+	ConditionalUsageKeys map[string]bool
 }
 
 var (
@@ -217,13 +234,18 @@ func compileEntryFromCacheByHash(exprStr, hash string) (*cachedEntry, error) {
 		return nil, fmt.Errorf("expr compile error: %w", err)
 	}
 
+	syntaxFeatures := inspectSyntaxFeatures(tree.Node)
 	entry := &cachedEntry{
-		prog:          prog,
-		usedVars:      extractUsedVars(prog),
-		usedUsageKeys: extractUsedUsageKeys(prog),
-		requestRules:  patcher.requestRules,
-		version:       version,
-		fixedPricing:  fixedPricing,
+		prog:                 prog,
+		usedVars:             extractUsedVars(prog),
+		usedUsageKeys:        extractUsedUsageKeys(prog),
+		conditionalUsageKeys: syntaxFeatures.conditionalUsageKeys,
+		requestRules:         patcher.requestRules,
+		version:              version,
+		fixedPricing:         fixedPricing,
+		usesRequestProbes:    syntaxFeatures.usesRequestProbes,
+		hasConditionals:      syntaxFeatures.hasConditionals,
+		hasDynamicUsageKey:   syntaxFeatures.hasDynamicUsageKey,
 	}
 	cacheMu.Lock()
 	if len(cache) >= maxCacheSize {
@@ -268,22 +290,72 @@ func extractUsedVars(prog *vm.Program) map[string]bool {
 	return vars
 }
 
+func extractLiteralUsageKey(call *ast.CallNode) (key string, isUsageCall bool, ok bool) {
+	callee, okCallee := call.Callee.(*ast.IdentifierNode)
+	if !okCallee || callee.Value != "u" {
+		return "", false, false
+	}
+	if len(call.Arguments) != 1 {
+		return "", true, false
+	}
+	literal, okLit := call.Arguments[0].(*ast.StringNode)
+	if !okLit {
+		return "", true, false
+	}
+	trimmed := strings.TrimSpace(literal.Value)
+	if trimmed == "" {
+		return "", true, false
+	}
+	return trimmed, true, true
+}
+
+func inspectSyntaxFeatures(root ast.Node) struct {
+	usesRequestProbes    bool
+	hasConditionals      bool
+	hasDynamicUsageKey   bool
+	conditionalUsageKeys map[string]bool
+} {
+	info := struct {
+		usesRequestProbes    bool
+		hasConditionals      bool
+		hasDynamicUsageKey   bool
+		conditionalUsageKeys map[string]bool
+	}{
+		usesRequestProbes:    usesRequestProbe(root),
+		conditionalUsageKeys: make(map[string]bool),
+	}
+	ast.Find(root, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.ConditionalNode:
+			info.hasConditionals = true
+			ast.Find(n.Cond, func(sub ast.Node) bool {
+				if call, ok := sub.(*ast.CallNode); ok {
+					if key, isU, literalOK := extractLiteralUsageKey(call); isU && literalOK {
+						info.conditionalUsageKeys[key] = true
+					}
+				}
+				return false
+			})
+		case *ast.CallNode:
+			if _, isU, literalOK := extractLiteralUsageKey(n); isU && !literalOK {
+				info.hasDynamicUsageKey = true
+			}
+		}
+		return false
+	})
+	return info
+}
+
 func extractUsedUsageKeys(prog *vm.Program) map[string]bool {
 	keys := make(map[string]bool)
 	ast.Find(prog.Node(), func(node ast.Node) bool {
 		call, ok := node.(*ast.CallNode)
-		if !ok || len(call.Arguments) != 1 {
-			return false
-		}
-		callee, ok := call.Callee.(*ast.IdentifierNode)
-		if !ok || callee.Value != "u" {
-			return false
-		}
-		literal, ok := call.Arguments[0].(*ast.StringNode)
 		if !ok {
 			return false
 		}
-		keys[strings.TrimSpace(literal.Value)] = true
+		if key, isU, literalOK := extractLiteralUsageKey(call); isU && literalOK {
+			keys[key] = true
+		}
 		return false
 	})
 	return keys
@@ -320,18 +392,45 @@ func UsedVarsByHash(exprStr, hash string) map[string]bool {
 	return nil
 }
 
-// UsesTokenVars reports whether an expression references any token-count
-// variable (p, c, len, cr, cc, cc1h, img, img_cr, img_o, ai, ao).
-// Task billing paths pass an empty TokenParams{} and must reject such
-// expressions rather than evaluating them to zero.
-func UsesTokenVars(exprStr string) bool {
-	used := UsedVars(exprStr)
-	for _, name := range []string{"p", "c", "len", "cr", "cc", "cc1h", "img", "img_cr", "img_o", "ai", "ao"} {
+var tokenVarNames = [...]string{"p", "c", "len", "cr", "cc", "cc1h", "img", "img_cr", "img_o", "ai", "ao"}
+
+func hasTokenVars(used map[string]bool) bool {
+	for _, name := range tokenVarNames {
 		if used[name] {
 			return true
 		}
 	}
 	return false
+}
+
+// UsesTokenVars reports whether an expression references any token-count
+// variable (p, c, len, cr, cc, cc1h, img, img_cr, img_o, ai, ao).
+// Task billing paths pass an empty TokenParams{} and must reject such
+// expressions rather than evaluating them to zero.
+func UsesTokenVars(exprStr string) bool {
+	return hasTokenVars(UsedVars(exprStr))
+}
+
+// InspectExpr compiles (via cache) and returns cloned read-only AST metadata
+// describing which pricing primitives the expression references.
+func InspectExpr(exprStr string) (ExprFeatures, error) {
+	if strings.TrimSpace(exprStr) == "" {
+		return ExprFeatures{}, fmt.Errorf("expr compile error: empty expression")
+	}
+	entry, err := compileEntryFromCacheByHash(exprStr, ExprHashString(exprStr))
+	if err != nil {
+		return ExprFeatures{}, err
+	}
+	return ExprFeatures{
+		FixedPricing:         entry.fixedPricing,
+		UsesTokenVars:        hasTokenVars(entry.usedVars),
+		UsesRequestProbes:    entry.usesRequestProbes,
+		HasConditionals:      entry.hasConditionals,
+		HasDynamicUsageKey:   entry.hasDynamicUsageKey,
+		UsedVars:             maps.Clone(entry.usedVars),
+		UsedUsageKeys:        maps.Clone(entry.usedUsageKeys),
+		ConditionalUsageKeys: maps.Clone(entry.conditionalUsageKeys),
+	}, nil
 }
 
 // UsedUsageKeys returns literal keys referenced by u("...") calls. Calls with

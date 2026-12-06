@@ -288,6 +288,24 @@
     },
     "data": [
       {
+        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.001)",
+        "billing_mode": "tiered_expr",
+        "billing_quote": {
+          "base_usd": 0.001,
+          "groups": {
+            "default": {
+              "ratio": 1,
+              "unit_usd": 0.001
+            },
+            "narrow": {
+              "ratio": 1,
+              "unit_usd": 0.001
+            }
+          },
+          "kind": "linear",
+          "quantity_field": "seconds",
+          "unit": "second"
+        },
         "billing_usage_schema": {
           "seconds": {
             "description": {
@@ -602,8 +620,6 @@
           },
           "version": "58cff3fa201d19bf"
         },
-        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.001)",
-        "billing_mode": "tiered_expr",
         "enable_groups": [
           "default",
           "narrow"

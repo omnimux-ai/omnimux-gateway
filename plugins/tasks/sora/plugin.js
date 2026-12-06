@@ -268,10 +268,18 @@ function extractSeedanceMediaInputs(req, hasUploadedFiles) {
   if (req.input_reference !== undefined && req.input_reference !== null && typeof req.input_reference !== "string") {
     throw new Error("input_reference must be a URL string");
   }
+  if (req.image !== undefined && req.image !== null && typeof req.image !== "string") {
+    throw new Error("image must be a URL string");
+  }
   if (req.last_frame !== undefined && req.last_frame !== null && typeof req.last_frame !== "string") {
     throw new Error("last_frame must be a URL string");
   }
   let firstFrame = trimmed(req.input_reference);
+  const imageFirstFrame = trimmed(req.image);
+  if (firstFrame && imageFirstFrame) {
+    throw new Error("at most one first_frame image is allowed");
+  }
+  if (!firstFrame) firstFrame = imageFirstFrame;
   let lastFrame = trimmed(req.last_frame);
   if (req.image_with_roles !== undefined && req.image_with_roles !== null) {
     if (!Array.isArray(req.image_with_roles)) throw new Error("image_with_roles must be an array");
@@ -359,6 +367,7 @@ function buildSeedanceFlashCABody(req, upstreamModel, skuResolution, files) {
     "reference_video_urls",
     "reference_audio_urls",
     "input_reference",
+    "image",
     "last_frame",
     "output_format",
     "watermark",
