@@ -19,6 +19,16 @@
   - 反例：`scripts/ops/guard-worktree.test.mjs` 原先用 `.agents/skills/probe` 测受保护目录拦截，在本机因 `.git/info/exclude` 忽略 `.agents/skills/` 导致 `ln` 守卫测试误放行失败。
   - 正例：探测路径改用稳定受版本控制约束且不被本地 exclude 放行的目录（如 `.agents/rules/probe`），脚本坚持 POSIX/Bash 3.2 语法并在临时隔离仓库验证。
 
+- **只读报价投影遇到单插件或多插件覆盖分歧必须回落 `dynamic`，任务插件多路由兼容字段须经共享解析函数覆盖全部同级构造器**（`seen 1` | 最近 `2026-12-06`）
+  - 为什么：只对 `len(variants) > 1` 检查冲突会漏掉单插件 `plugin_billing_expr` 覆盖顶层表达式的场景，导致目录静默报出被覆盖的旧单价；在多路由任务插件里只改其中一个请求构造器，会让未改到的同级直连路由继续直接透传或未按预期校验与转换兼容字段。
+  - 反例：PR #190 首轮实现中 `hasConflictingPluginVariants` 跳过单变体分支，且 `plugins/tasks/sora/plugin.js` 仅在 `buildSeedanceFlashCABody` 支持 `req.image` 首帧别名而遗漏同级直连路由构造器 `buildSeedanceFixedResBody`，被独立评审阻断。
+  - 正例：任意插件变体表达式与顶层表达式冲突时统一回落 `dynamic`；将首帧兼容解析抽成共享 `resolveSeedanceFirstFrame` 供全部同级构造器复用并补齐表驱动回归测试。
+
+- **修改模型治理规格时须保证 `specs/*.json` 限制值与 `modelcontracts/contracts.json` 产物 `required` 语义一致，且同步清理相互矛盾的 `sources[].quote` 条目（不得篡改已有引文原文）**（`seen 1` | 最近 `2026-12-06`）
+  - 为什么：`docs/model-governance/specs/*.json` 声明 `min` 等数值限制，而 `modelcontracts/operations.go` 为可选引用槽位固定生成 `contracts.json` 的 `inputs[].required: false`；若 spec 中 `min >= 1` 与之冲突会让生成产物前后矛盾；更新 spec 数值时若保留与其矛盾的旧 `sources[].quote` 条目，会破坏可溯源审计，且历史引文只应核实后删改冗余条目而非改写原文。
+  - 反例：PR #190 前的 `docs/model-governance/specs/seedance-2-5.json` 将可选 `reference_images.min` 设为 `1`，导致 `modelcontracts/contracts.json` 中 `video_multi_ref.inputs[reference_images]` 同时出现 `required: false` 与 `min: 1`；首轮提交 `4e50b23fe` 修正为 `min: 0` 后仍遗留内容为 `1-30 张` 的冗余旧 `sources[]` 条目。
+  - 正例：在次轮提交 `8044e8bd2` 删除与主权威来源 `0-30 张` 矛盾的旧 `sources[]` 条目（保持其余 `sources[].quote` 原文不变），维持 `reference_images.min: 0` 与产物 `required: false` 一致，并重跑 `go run ./modelcontracts/gen` 与 `make model-contract-check`。
+
 ### 审查、入队与收尾
 
 - **分支启用 Merge Queue 后禁止本地直合并或无头 SHA 绑定的自动合并；入队与清理必须严格绑定最终 `head SHA` 与远端 `MERGED` 回执**（`seen 1` | 最近 `2026-12-01`）
