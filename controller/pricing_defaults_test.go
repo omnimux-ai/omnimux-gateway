@@ -59,6 +59,30 @@ func TestFilterPricingDefaultsReturnsNilWhenNoRecommendationIsVisible(t *testing
 	assert.Nil(t, filterPricingDefaults(pricing, nil))
 }
 
+func TestFilterVisiblePricingGroupsPreservesAllAndUsableSubset(t *testing.T) {
+	usable := map[string]string{"default": "Default"}
+	for _, tc := range []struct {
+		name   string
+		groups []string
+		usable map[string]string
+		want   []string
+	}{
+		{"preserves all wildcard and visible", []string{"all", "private", "default"}, usable, []string{"all", "default"}},
+		{"drops hidden groups", []string{"private"}, usable, []string{}},
+		{"preserves all when usable empty", []string{"all"}, map[string]string{}, []string{"all"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, filterVisiblePricingGroups(tc.groups, tc.usable))
+		})
+	}
+	rows := filterPricingByUsableGroups([]model.Pricing{
+		{ModelName: "wildcard-model", EnableGroup: []string{"all", "private"}},
+		{ModelName: "hidden-model", EnableGroup: []string{"private"}},
+	}, usable)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "wildcard-model", rows[0].ModelName)
+}
+
 func TestPricingEndpointPublishesOnlyLiveExecutableContracts(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	db := setupModelListControllerTestDB(t)
@@ -352,16 +376,20 @@ func TestPricingFallbackOrderAcrossCacheRefresh(t *testing.T) {
 		return payload.Data, recorder.Body.String()
 	}
 
-	groupsWithDefault := []string{"basic", "default", "member"}
-	groupsWithoutDefault := []string{"aaa-private", "basic", "zeta"}
-	for _, caller := range []struct{ name, bearer, defaultWithGroup string }{
-		{"anonymous", "", "default"},
-		{"signed_in", session.AccessToken, "member"},
+	for _, caller := range []struct {
+		name             string
+		bearer           string
+		withDefault      []string
+		withoutDefault   []string
+		defaultWithGroup string
+	}{
+		{"anonymous", "", []string{"basic", "default"}, []string{"basic", "zeta"}, "default"},
+		{"signed_in", session.AccessToken, []string{"basic", "default", "member"}, []string{"basic", "zeta"}, "member"},
 	} {
 		t.Run(caller.name, func(t *testing.T) {
 			want := []groupRow{
-				{withDefault, groupsWithDefault, groupsWithDefault, caller.defaultWithGroup},
-				{withoutDefault, groupsWithoutDefault, groupsWithoutDefault, "basic"},
+				{withDefault, caller.withDefault, caller.withDefault, caller.defaultWithGroup},
+				{withoutDefault, caller.withoutDefault, caller.withoutDefault, "basic"},
 			}
 			var firstBody string
 			for refresh := range 20 {
@@ -388,7 +416,8 @@ func TestPricingFallbackOrderAcrossCacheRefresh(t *testing.T) {
 		rows, _ := read(t, "")
 		idxInResponse := slices.IndexFunc(rows, func(row groupRow) bool { return row.ModelName == withoutDefault })
 		require.NotEqual(t, -1, idxInResponse)
-		assert.Equal(t, groupsWithoutDefault, rows[idxInResponse].GroupOrder)
+		assert.Equal(t, []string{"basic", "zeta"}, rows[idxInResponse].EnableGroups)
+		assert.Equal(t, []string{"basic", "zeta"}, rows[idxInResponse].GroupOrder)
 		assert.Equal(t, "basic", rows[idxInResponse].DefaultGroup)
 		assert.Equal(t, []string{"zeta", "basic", "aaa-private"}, cached[idx].EnableGroup)
 	})
@@ -543,8 +572,13 @@ func testPricingGroups(t *testing.T, kind, dsn string) {
 		assert.NotEqual(t, "a42d372ccf0b5dd13ecf71203521f9d2", payload.PricingVersion)
 		rows := make(map[string]pricingResponseRow)
 		for _, row := range payload.Data {
+			for _, groupName := range row.EnableGroup {
+				assert.Contains(t, payload.Usable, groupName)
+			}
 			if compareLegacy {
-				assert.Equal(t, legacyGroups[row.ModelName], row.EnableGroup)
+				wantVisible := filterVisiblePricingGroups(legacyGroups[row.ModelName], payload.Usable)
+				slices.Sort(wantVisible)
+				assert.Equal(t, wantVisible, row.EnableGroup)
 			}
 			assert.ElementsMatch(t, row.EnableGroup, row.GroupOrder)
 			if row.DefaultGroup != "" {
@@ -576,6 +610,8 @@ func testPricingGroups(t *testing.T, kind, dsn string) {
 	assert.NotContains(t, anon, minimax)
 	assert.Equal(t, lime, anon[image].DefaultGroup)
 	assert.Equal(t, []string{lime}, anon[image].GroupOrder)
+	assert.Equal(t, []string{lime}, anon[seedance].EnableGroup)
+	assert.Equal(t, []string{lime}, anon[seedance].GroupOrder)
 	rows := readPricing(member, true)
 	require.Len(t, rows, 4)
 	for name, order := range expectedOrders {
@@ -702,4 +738,73 @@ func testPricingGroups(t *testing.T, kind, dsn string) {
 		assert.NotNil(t, empty.Issues)
 		assert.Empty(t, empty.Issues)
 	}
+}
+
+func TestGetPricingPreservesConfiguredRelativeOrderAfterCallerScoping(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	withSelfUseModeDisabled(t)
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.UserSession{}))
+	oldUsable := setting.UserUsableGroups2JSONString()
+	oldRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios))
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"fixture-lime":"Lime","fixture-zeta":"Zeta"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"fixture-bronze":1,"fixture-lime":1,"fixture-zeta":1}`))
+
+	const modelID = "seedance-2-5"
+	for _, groupName := range []string{"fixture-bronze", "fixture-lime", "fixture-zeta"} {
+		ch := model.Channel{
+			Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+			Group: groupName, Key: "fixture", Models: modelID,
+		}
+		require.NoError(t, db.Create(&ch).Error)
+		require.NoError(t, ch.AddAbilities(nil))
+	}
+	model.InvalidatePricingCache()
+
+	configValue, err := common.Marshal(model.PricingGroupConfig{
+		Version: 0,
+		Models: map[string]model.PricingGroupEntry{
+			modelID: {
+				DefaultGroup: "fixture-zeta",
+				GroupOrder:   []string{"fixture-zeta", "fixture-bronze", "fixture-lime"},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, model.UpdateOption(model.PricingGroupConfigKey, string(configValue)))
+
+	beforeCheck, _, err := model.CheckPricingGroupConfig(t.Context())
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, beforeCheck.Version)
+	beforeFallbacks := pricingGroupFallbackRows.Load()
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	GetPricing(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	var payload struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			ModelName    string   `json:"model_name"`
+			EnableGroups []string `json:"enable_groups"`
+			GroupOrder   []string `json:"group_order"`
+			DefaultGroup string   `json:"default_group"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.True(t, payload.Success)
+	require.Len(t, payload.Data, 1)
+	assert.Equal(t, modelID, payload.Data[0].ModelName)
+	assert.Equal(t, []string{"fixture-lime", "fixture-zeta"}, payload.Data[0].EnableGroups)
+	assert.Equal(t, []string{"fixture-zeta", "fixture-lime"}, payload.Data[0].GroupOrder)
+	assert.Equal(t, "fixture-zeta", payload.Data[0].DefaultGroup)
+	assert.Equal(t, beforeFallbacks, pricingGroupFallbackRows.Load())
 }
