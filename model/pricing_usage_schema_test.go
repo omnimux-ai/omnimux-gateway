@@ -307,21 +307,51 @@ func TestPricingSharedPluginVariantsUseEachSchemaAndExpression(t *testing.T) {
 	require.Len(t, single.BillingPluginVariants, 1)
 	assert.Equal(t, "pricing-beta", single.BillingPluginVariants[0].PluginKey)
 	assert.Equal(t, `tier("beta", u("credits") * 2)`, single.BillingPluginVariants[0].BillingExpr)
+	assert.Equal(t, billing_setting.BillingModeTieredExpr, single.BillingMode)
+	assert.Equal(t, `tier("beta", u("credits") * 2)`, single.BillingExpr)
+	quote := single.BillingQuoteForGroups(map[string]float64{"default": 0.5, "auto": 1})
+	require.NotNil(t, quote)
+	assert.Equal(t, BillingQuoteKindLinear, quote.Kind)
+	assert.Equal(t, "credit", quote.Unit)
+	assert.Equal(t, "credits", quote.QuantityField)
+	require.NotNil(t, quote.BaseUSD)
+	assert.Equal(t, float64(2), *quote.BaseUSD)
+	require.Contains(t, quote.Groups, "default")
+	assert.NotContains(t, quote.Groups, "auto")
+	require.NotNil(t, quote.Groups["default"].UnitUSD)
+	assert.Equal(t, float64(1), *quote.Groups["default"].UnitUSD)
 	encoded, err := common.Marshal(single)
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), "billing_plugin_variants")
+	assert.Contains(t, string(encoded), "billing_expr")
+
+	// When a single active plugin overrides a non-empty top-level tiered expression,
+	// GetPricing retains both expressions and BillingQuoteForGroups falls back to dynamic.
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":          `{"pricing-usage-model":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"pricing-usage-model":"tier(\"credits\", u(\"credits\") * 0.4)"}`,
+		billing_setting.PluginBillingExprOption: `{"pricing-beta::pricing-usage-model":"tier(\"beta\", u(\"credits\") * 2)"}`,
+	}))
+	InvalidatePricingCache()
+	overridden := pricingByModel(GetPricing())["pricing-usage-model"]
+	require.Len(t, overridden.BillingPluginVariants, 1)
+	assert.Equal(t, `tier("credits", u("credits") * 0.4)`, overridden.BillingExpr)
+	assert.Equal(t, `tier("beta", u("credits") * 2)`, overridden.BillingPluginVariants[0].BillingExpr)
+	overriddenQuote := overridden.BillingQuoteForGroups(map[string]float64{"default": 1})
+	require.NotNil(t, overriddenQuote)
+	assert.Equal(t, BillingQuoteKindDynamic, overriddenQuote.Kind)
 }
 
 func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	resetPricingEndpointTestTables(t)
 	require.NoError(t, DB.AutoMigrate(&Option{}))
 	insertPricingEndpointChannel(t, 940, constant.ChannelTypeSora, dto.ChannelOtherSettings{})
-	for _, m := range []string{"magi-2", "nano-banana-2-1", "gpt-image-2.5", "gpt-image-2.6"} {
+	for _, m := range []string{"magi-2", "nano-banana-2-1", "gpt-image-2.5", "gpt-image-2.6", "seedance-2-5-flash"} {
 		insertPricingEndpointAbility(t, 940, m)
 	}
 	InitChannelCache()
 
-	snapshot, err := GetModelPricingSnapshot([]string{"magi-2", "nano-banana-2-1", "gpt-image-2.6"})
+	snapshot, err := GetModelPricingSnapshot([]string{"magi-2", "nano-banana-2-1", "gpt-image-2.6", "seedance-2-5-flash"})
 	require.NoError(t, err)
 	entries := make(map[string]ModelPricingEntry, len(snapshot.Entries))
 	for _, entry := range snapshot.Entries {
@@ -351,6 +381,8 @@ func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	assert.Equal(t, []string{"flare", "sunburst"}, pricing["gpt-image-2.6"].BillingUsageSchema["version"].Enum)
 	assert.Equal(t, []string{"1K", "2K", "4K"}, pricing["gpt-image-2.6"].BillingUsageSchema["resolution"].Enum)
 	assert.NotEmpty(t, pricing["gpt-image-2.6"].BillingUsageExamples)
+	require.Contains(t, pricing, "seedance-2-5-flash")
+	assert.Equal(t, []string{"480p", "720p"}, pricing["seedance-2-5-flash"].BillingUsageSchema["resolution"].Enum)
 
 	require.NoError(t, ValidateModelPricing("magi-2", PricingValues{
 		"billing_setting.billing_expr": `u("seconds") * 0.11`,
@@ -370,4 +402,354 @@ func TestNativeTaskUsageSchemaInPricingSnapshotAndValidation(t *testing.T) {
 	require.NoError(t, ValidateModelPricing("gpt-image-2.5", PricingValues{
 		"billing_setting.billing_expr": `tier("image", fixed(0.013072)) * image_count`,
 	}))
+}
+
+func TestPricingBillingQuoteForGroups(t *testing.T) {
+	flashSpec, _, ok := billing_setting.LookupNativeTaskUsage("seedance-2-5-flash")
+	require.True(t, ok)
+	seedance20Spec, _, ok := billing_setting.LookupNativeTaskUsage("seedance-2-0")
+	require.True(t, ok)
+	gptImageSpec, _, ok := billing_setting.LookupNativeTaskUsage("gpt-image-2.6")
+	require.True(t, ok)
+
+	t.Run("unconfigured or ratio returns nil", func(t *testing.T) {
+		assert.Nil(t, (Pricing{EnableGroup: []string{"default"}}).BillingQuoteForGroups(map[string]float64{"default": 1}))
+		assert.Nil(t, (Pricing{BillingMode: billing_setting.BillingModeRatio, EnableGroup: []string{"default"}}).BillingQuoteForGroups(map[string]float64{"default": 1}))
+	})
+
+	t.Run("fixed per request and explicit zero", func(t *testing.T) {
+		q := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("request", fixed(0.002857))`,
+			EnableGroup: []string{"default", "vip"},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1, "vip": 0.5})
+		require.NotNil(t, q)
+		assert.Equal(t, BillingQuoteKindFixed, q.Kind)
+		assert.Equal(t, "request", q.Unit)
+		require.NotNil(t, q.BaseUSD)
+		assert.InDelta(t, 0.002857, *q.BaseUSD, 1e-12)
+		assert.InDelta(t, 0.0014285, *q.Groups["vip"].UnitUSD, 1e-12)
+
+		free := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("free", fixed(0))`,
+			EnableGroup: []string{"default"},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1})
+		require.NotNil(t, free)
+		assert.Equal(t, BillingQuoteKindFixed, free.Kind)
+		require.NotNil(t, free.BaseUSD)
+		assert.Equal(t, float64(0), *free.BaseUSD)
+		require.NotNil(t, free.Groups["default"].UnitUSD)
+		assert.Equal(t, float64(0), *free.Groups["default"].UnitUSD)
+		raw, err := common.Marshal(free)
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), `"base_usd":0`)
+		assert.Contains(t, string(raw), `"unit_usd":0`)
+	})
+
+	t.Run("fixed image count produces linear image quote", func(t *testing.T) {
+		q := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("image", fixed(0.005147)) * image_count`,
+			EnableGroup: []string{"default", "vip"},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1, "vip": 0.5})
+		require.NotNil(t, q)
+		assert.Equal(t, BillingQuoteKindLinear, q.Kind)
+		assert.Equal(t, "image", q.Unit)
+		assert.Equal(t, "image_count", q.QuantityField)
+		require.NotNil(t, q.BaseUSD)
+		assert.InDelta(t, 0.005147, *q.BaseUSD, 1e-12)
+		assert.InDelta(t, 0.0025735, *q.Groups["vip"].UnitUSD, 1e-12)
+	})
+
+	t.Run("linear task with decimal precision and caller-scoped group filtering", func(t *testing.T) {
+		q := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("base", u("seconds") * 0.8)`,
+			EnableGroup: []string{"auto", "hidden", "seedance-2-5-480p", "seedance-2-5-720p"},
+			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+				"seconds": {Type: "number", Unit: "second"},
+			},
+		}).BillingQuoteForGroups(map[string]float64{
+			"auto":              1,
+			"seedance-2-5-480p": 0.145,
+			"seedance-2-5-720p": 0.25,
+		})
+		require.NotNil(t, q)
+		assert.Equal(t, BillingQuoteKindLinear, q.Kind)
+		assert.Equal(t, "second", q.Unit)
+		assert.Equal(t, "seconds", q.QuantityField)
+		assert.Equal(t, float64(0.8), *q.BaseUSD)
+		assert.Len(t, q.Groups, 2)
+		assert.NotContains(t, q.Groups, "auto")
+		assert.NotContains(t, q.Groups, "hidden")
+		assert.Equal(t, 0.116, *q.Groups["seedance-2-5-480p"].UnitUSD)
+		assert.Equal(t, 0.2, *q.Groups["seedance-2-5-720p"].UnitUSD)
+	})
+
+	t.Run("schema-less single-key task fallback and all group expansion", func(t *testing.T) {
+		q := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("duration", u("seconds") * 0.001)`,
+			EnableGroup: []string{"all"},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1, "narrow": 0.5, "auto": 1})
+		require.NotNil(t, q)
+		assert.Equal(t, BillingQuoteKindLinear, q.Kind)
+		assert.Equal(t, "second", q.Unit)
+		assert.Equal(t, "seconds", q.QuantityField)
+		assert.Len(t, q.Groups, 2)
+		assert.NotContains(t, q.Groups, "auto")
+		assert.InDelta(t, 0.0005, *q.Groups["narrow"].UnitUSD, 1e-12)
+	})
+
+	t.Run("tiered image and video schemas ignore unused enum axes", func(t *testing.T) {
+		imgQuote := (Pricing{
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("resolution") == "4K" ? tier("4k", u("image_count") * 0.052) : u("resolution") == "2K" ? tier("2k", u("image_count") * 0.039) : tier("1k", u("image_count") * 0.011)`,
+			EnableGroup:        []string{"default"},
+			BillingUsageSchema: gptImageSpec,
+		}).BillingQuoteForGroups(map[string]float64{"default": 1})
+		require.NotNil(t, imgQuote)
+		assert.Equal(t, BillingQuoteKindTiered, imgQuote.Kind)
+		assert.Equal(t, "image", imgQuote.Unit)
+		assert.Equal(t, "image_count", imgQuote.QuantityField)
+		assert.Equal(t, []string{"resolution"}, imgQuote.Dimensions)
+		require.Len(t, imgQuote.Tiers, 3)
+		assert.Equal(t, "1k", imgQuote.Tiers[0].Tier)
+		assert.Equal(t, map[string]any{"resolution": "1K"}, imgQuote.Tiers[0].When)
+		assert.Equal(t, 0.052, imgQuote.Tiers[2].BaseUSD)
+
+		flashQuote := (Pricing{
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.080056) : tier("720p", u("seconds") * 0.18)`,
+			EnableGroup:        []string{"default"},
+			BillingUsageSchema: flashSpec,
+		}).BillingQuoteForGroups(map[string]float64{"default": 0.5})
+		require.NotNil(t, flashQuote)
+		assert.Equal(t, BillingQuoteKindTiered, flashQuote.Kind)
+		assert.Equal(t, []string{"resolution"}, flashQuote.Dimensions)
+		require.Len(t, flashQuote.Tiers, 2)
+		assert.Equal(t, "480p", flashQuote.Tiers[0].When["resolution"])
+		assert.Equal(t, "720p", flashQuote.Tiers[1].When["resolution"])
+		assert.Equal(t, 0.09, flashQuote.Groups["default"].Tiers[1].UnitUSD)
+
+		s20Quote := (Pricing{
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("resolution") == "4k" ? (u("input_media") == "with_input" ? tier("4k_input", u("seconds") * 0.653689) : tier("4k", u("seconds") * 1.062215)) : u("resolution") == "1080p" ? (u("input_media") == "with_input" ? tier("1080p_input", u("seconds") * 0.317311) : tier("1080p", u("seconds") * 0.5214)) : u("resolution") == "720p" ? (u("input_media") == "with_input" ? tier("720p_input", u("seconds") * 0.126289) : tier("720p", u("seconds") * 0.208912)) : (u("input_media") == "with_input" ? tier("480p_input", u("seconds") * 0.058848) : tier("480p", u("seconds") * 0.0971))`,
+			EnableGroup:        []string{"default"},
+			BillingUsageSchema: seedance20Spec,
+		}).BillingQuoteForGroups(map[string]float64{"default": 1})
+		require.NotNil(t, s20Quote)
+		assert.Equal(t, BillingQuoteKindTiered, s20Quote.Kind)
+		assert.Equal(t, []string{"input_media", "resolution"}, s20Quote.Dimensions)
+		require.Len(t, s20Quote.Tiers, 8)
+		assert.Equal(t, "480p", s20Quote.Tiers[0].Tier)
+		assert.Equal(t, "4k_input", s20Quote.Tiers[7].Tier)
+		assert.Equal(t, 0.653689, s20Quote.Tiers[7].BaseUSD)
+	})
+
+	t.Run("tiered boolean dimension", func(t *testing.T) {
+		q := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `u("hd") == true ? tier("hd", u("seconds") * 0.2) : tier("sd", u("seconds") * 0.1)`,
+			EnableGroup: []string{"default"},
+			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+				"hd":      {Type: "boolean"},
+				"seconds": {Type: "number", Unit: "second"},
+			},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1})
+		require.NotNil(t, q)
+		assert.Equal(t, BillingQuoteKindTiered, q.Kind)
+		assert.Equal(t, []string{"hd"}, q.Dimensions)
+		require.Len(t, q.Tiers, 2)
+		assert.Equal(t, map[string]any{"hd": false}, q.Tiers[0].When)
+		assert.Equal(t, 0.1, q.Tiers[0].BaseUSD)
+		assert.Equal(t, map[string]any{"hd": true}, q.Tiers[1].When)
+		assert.Equal(t, 0.2, q.Tiers[1].BaseUSD)
+	})
+
+	t.Run("token LLM and task input_tokens", func(t *testing.T) {
+		llm := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("standard", p * 4 + c * 20 + cr * 0.2)`,
+			EnableGroup: []string{"default", "half"},
+		}).BillingQuoteForGroups(map[string]float64{"default": 1, "half": 0.5})
+		require.NotNil(t, llm)
+		assert.Equal(t, BillingQuoteKindToken, llm.Kind)
+		assert.Equal(t, "1m_tokens", llm.Unit)
+		require.NotNil(t, llm.TokenRates)
+		assert.Equal(t, float64(4), *llm.TokenRates.InputUSDPer1M)
+		assert.Equal(t, float64(20), *llm.TokenRates.OutputUSDPer1M)
+		assert.Equal(t, 0.2, *llm.TokenRates.CacheReadUSDPer1M)
+		assert.Nil(t, llm.TokenRates.AudioInputUSDPer1M)
+		assert.Equal(t, float64(2), *llm.Groups["half"].TokenRates.InputUSDPer1M)
+
+		taskTok := (Pricing{
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `tier("base", u("input_tokens") * 0.042 / 1000000)`,
+			EnableGroup: []string{"default"},
+			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+				"input_tokens": {Type: "number", Unit: "token"},
+			},
+		}).BillingQuoteForGroups(map[string]float64{"default": 2})
+		require.NotNil(t, taskTok)
+		assert.Equal(t, BillingQuoteKindToken, taskTok.Kind)
+		assert.Equal(t, "1m_tokens", taskTok.Unit)
+		assert.Equal(t, "input_tokens", taskTok.QuantityField)
+		assert.InDelta(t, 0.042, *taskTok.TokenRates.InputUSDPer1M, 1e-12)
+		assert.InDelta(t, 0.084, *taskTok.Groups["default"].TokenRates.InputUSDPer1M, 1e-12)
+	})
+
+	t.Run("dynamic fallbacks keep visible group ratios", func(t *testing.T) {
+		bigEnum := make([]string, 65)
+		for i := range bigEnum {
+			bigEnum[i] = fmt.Sprintf("v%d", i)
+		}
+		for _, tc := range []struct {
+			name    string
+			pricing Pricing
+		}{
+			{
+				name: "mixed token and fixed floor",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `p * 1.7 + c * 8.5 + cr * 0.086 < 10000.0 / 68 ? tier("min", fixed(0.000147)) : tier("tok", p * 1.7 + c * 8.5 + cr * 0.086)`,
+					EnableGroup: []string{"default"},
+				},
+			},
+			{
+				name: "time of day probe",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `hour("Asia/Shanghai") >= 9 ? tier("peak", p * 2) : tier("off", p * 1)`,
+					EnableGroup: []string{"default"},
+				},
+			},
+			{
+				name: "request body param probe",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `param("service_tier") == "flex" ? tier("flex", p * 1) : tier("std", p * 2)`,
+					EnableGroup: []string{"default"},
+				},
+			},
+			{
+				name: "header probe",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `header("x-tier") == "fast" ? tier("fast", p * 2) : tier("std", p * 1)`,
+					EnableGroup: []string{"default"},
+				},
+			},
+			{
+				name: "quantity threshold conditional",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `u("seconds") > 10 ? tier("long", u("seconds") * 0.2) : tier("short", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+						"seconds": {Type: "number", Unit: "second"},
+					},
+				},
+			},
+			{
+				name: "non-linear max floor",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("base", max(u("seconds") * 0.1, 0.5))`,
+					EnableGroup: []string{"default"},
+					BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+						"seconds": {Type: "number", Unit: "second"},
+					},
+				},
+			},
+			{
+				name: "non-linear ceil",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("base", ceil(u("seconds")) * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+						"seconds": {Type: "number", Unit: "second"},
+					},
+				},
+			},
+			{
+				name: "non-additive token max",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("base", max(p * 1, c * 2))`,
+					EnableGroup: []string{"default"},
+				},
+			},
+			{
+				name: "conflicting multi-plugin variants",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("a", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingPluginVariants: []PricingPluginVariant{
+						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("a", u("seconds") * 0.1)`},
+						{PluginKey: "p2", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("b", u("seconds") * 0.2)`},
+					},
+				},
+			},
+			{
+				name: "single-plugin override conflicting with top-level expression",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("a", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingPluginVariants: []PricingPluginVariant{
+						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: `tier("b", u("seconds") * 0.2)`},
+					},
+				},
+			},
+			{
+				name: "single-plugin cleared expression alongside top-level expression",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("a", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingPluginVariants: []PricingPluginVariant{
+						{PluginKey: "p1", BillingMode: billing_setting.BillingModeTieredExpr, BillingExpr: ""},
+					},
+				},
+			},
+			{
+				name: "exceeds 64 tiers",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `u("mode") == "v0" ? tier("v0", u("seconds") * 0.2) : tier("rest", u("seconds") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+						"mode":    {Enum: bigEnum},
+						"seconds": {Type: "number", Unit: "second"},
+					},
+				},
+			},
+			{
+				name: "undeclared usage dimension",
+				pricing: Pricing{
+					BillingMode: billing_setting.BillingModeTieredExpr,
+					BillingExpr: `tier("base", u("unknown_dim") * 0.1)`,
+					EnableGroup: []string{"default"},
+					BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+						"seconds": {Type: "number", Unit: "second"},
+					},
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				q := tc.pricing.BillingQuoteForGroups(map[string]float64{"default": 0.75, "auto": 1})
+				require.NotNil(t, q)
+				assert.Equal(t, BillingQuoteKindDynamic, q.Kind)
+				assert.Len(t, q.Groups, 1)
+				assert.Equal(t, 0.75, q.Groups["default"].Ratio)
+				assert.Nil(t, q.Groups["default"].UnitUSD)
+				assert.Nil(t, q.Groups["default"].Tiers)
+				assert.Nil(t, q.Groups["default"].TokenRates)
+			})
+		}
+	})
 }

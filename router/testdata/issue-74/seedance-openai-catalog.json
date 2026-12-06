@@ -1,0 +1,2715 @@
+{
+  "/api/model_contract/seedance-2-5": {
+    "data": {
+      "contract": {
+        "aspect_ratios": [
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16",
+          "21:9",
+          "adaptive"
+        ],
+        "audio_supported": true,
+        "billing": {
+          "notes": {
+            "en": "Charged by the requested video duration. This amount is the per-second service base; the final quote includes group and membership multipliers; use the platform quote before submission.",
+            "zh": "按请求的视频时长计费，此金额为每秒钟的服务基准价；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
+          },
+          "pricing_basis": "duration_seconds",
+          "unit": "per_second",
+          "unit_label": {
+            "en": "per second",
+            "zh": "每秒"
+          },
+          "unit_price_usd": 0.8
+        },
+        "brand_id": "bytedance",
+        "brand_name": "ByteDance",
+        "contractVersion": "117adbf3af54dff7",
+        "durations_seconds": {
+          "max": 30,
+          "min": 4
+        },
+        "execution_status": "live",
+        "family": "video",
+        "model_id": "seedance-2-5",
+        "operation_ids": [
+          "text_to_video",
+          "first_frame",
+          "first_last_frame",
+          "video_multi_ref",
+          "video_edit",
+          "video_extend"
+        ],
+        "operations": [
+          {
+            "executable": true,
+            "id": "text_to_video",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              }
+            ],
+            "modeKind": "text_to_video",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "maximum": 30,
+                "minimum": 4,
+                "name": "duration",
+                "step": 1,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "21:9",
+                  "adaptive"
+                ],
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "executable": true,
+            "id": "first_frame",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              },
+              {
+                "allowedMimes": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/bmp",
+                  "image/tiff",
+                  "image/gif",
+                  "image/heic",
+                  "image/heif"
+                ],
+                "max": 1,
+                "maxSizeMb": 30,
+                "min": 1,
+                "required": true,
+                "role": "first_frame",
+                "slot": "first_frame",
+                "type": "image"
+              }
+            ],
+            "modeKind": "first_frame",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "maximum": 30,
+                "minimum": 4,
+                "name": "duration",
+                "step": 1,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "default": "adaptive",
+                "enum": [
+                  "adaptive"
+                ],
+                "fixed": "adaptive",
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "executable": true,
+            "id": "first_last_frame",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              },
+              {
+                "allowedMimes": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/bmp",
+                  "image/tiff",
+                  "image/gif",
+                  "image/heic",
+                  "image/heif"
+                ],
+                "max": 1,
+                "maxSizeMb": 30,
+                "min": 1,
+                "required": true,
+                "role": "first_frame",
+                "slot": "first_frame",
+                "type": "image"
+              },
+              {
+                "allowedMimes": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/bmp",
+                  "image/tiff",
+                  "image/gif",
+                  "image/heic",
+                  "image/heif"
+                ],
+                "max": 1,
+                "maxSizeMb": 30,
+                "min": 1,
+                "required": true,
+                "role": "last_frame",
+                "slot": "last_frame",
+                "type": "image"
+              }
+            ],
+            "modeKind": "first_last_frame",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "maximum": 30,
+                "minimum": 4,
+                "name": "duration",
+                "step": 1,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "default": "adaptive",
+                "enum": [
+                  "adaptive"
+                ],
+                "fixed": "adaptive",
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "executable": true,
+            "id": "video_multi_ref",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              },
+              {
+                "allowedMimes": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/bmp",
+                  "image/tiff",
+                  "image/gif",
+                  "image/heic",
+                  "image/heif"
+                ],
+                "max": 30,
+                "maxSizeMb": 30,
+                "min": 0,
+                "required": false,
+                "role": "reference",
+                "slot": "reference_images",
+                "type": "image"
+              },
+              {
+                "allowedMimes": [
+                  "video/mp4",
+                  "video/quicktime"
+                ],
+                "max": 10,
+                "maxSizeMb": 200,
+                "min": 0,
+                "required": false,
+                "role": "reference",
+                "slot": "reference_videos",
+                "type": "video"
+              },
+              {
+                "allowedMimes": [
+                  "audio/wav",
+                  "audio/mpeg"
+                ],
+                "max": 10,
+                "maxSizeMb": 15,
+                "min": 0,
+                "required": false,
+                "role": "reference",
+                "slot": "reference_audios",
+                "type": "audio"
+              }
+            ],
+            "modeKind": "multimodal_reference",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "maximum": 30,
+                "minimum": 4,
+                "name": "duration",
+                "step": 1,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16",
+                  "21:9",
+                  "adaptive"
+                ],
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "executable": true,
+            "id": "video_edit",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              },
+              {
+                "allowedMimes": [
+                  "video/mp4",
+                  "video/quicktime"
+                ],
+                "max": 1,
+                "maxSizeMb": 200,
+                "min": 1,
+                "required": true,
+                "role": "source",
+                "slot": "source_videos",
+                "type": "video"
+              }
+            ],
+            "modeKind": "video_edit",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "default": -1,
+                "fixed": -1,
+                "maximum": -1,
+                "minimum": -1,
+                "name": "duration",
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "default": "adaptive",
+                "enum": [
+                  "adaptive"
+                ],
+                "fixed": "adaptive",
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          },
+          {
+            "executable": true,
+            "id": "video_extend",
+            "inputs": [
+              {
+                "required": true,
+                "slot": "prompt",
+                "type": "text"
+              },
+              {
+                "allowedMimes": [
+                  "video/mp4",
+                  "video/quicktime"
+                ],
+                "max": 1,
+                "maxSizeMb": 200,
+                "min": 1,
+                "required": true,
+                "role": "source",
+                "slot": "source_videos",
+                "type": "video"
+              }
+            ],
+            "modeKind": "video_extend",
+            "output": {
+              "formats": [
+                "mp4",
+                "mov"
+              ],
+              "type": "video"
+            },
+            "parameters": [
+              {
+                "maximum": 30,
+                "minimum": 4,
+                "name": "duration",
+                "step": 1,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ],
+                "name": "resolution",
+                "type": "enum"
+              },
+              {
+                "default": "adaptive",
+                "enum": [
+                  "adaptive"
+                ],
+                "fixed": "adaptive",
+                "name": "aspect_ratio",
+                "type": "enum"
+              },
+              {
+                "enum": [
+                  "mp4",
+                  "mov"
+                ],
+                "name": "output_format",
+                "type": "enum"
+              },
+              {
+                "default": false,
+                "name": "generate_audio",
+                "type": "boolean"
+              }
+            ]
+          }
+        ],
+        "output_formats": [
+          "mp4",
+          "mov"
+        ],
+        "reference_audios": {
+          "formats": [
+            "audio/wav",
+            "audio/mpeg"
+          ],
+          "max": 10,
+          "max_bytes_each": 15728640,
+          "min": 0
+        },
+        "reference_images": {
+          "formats": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/bmp",
+            "image/tiff",
+            "image/gif",
+            "image/heic",
+            "image/heif"
+          ],
+          "max": 30,
+          "max_bytes_each": 31457280,
+          "min": 0
+        },
+        "reference_videos": {
+          "formats": [
+            "video/mp4",
+            "video/quicktime"
+          ],
+          "max": 10,
+          "max_bytes_each": 209715200,
+          "min": 0
+        },
+        "resolutions": [
+          "480p",
+          "720p",
+          "1080p"
+        ],
+        "schemaVersion": "2.0",
+        "status": "documented",
+        "unknowns": [
+          "prompt_max_chars"
+        ]
+      },
+      "effective_video": {
+        "groups": {
+          "seedance-2-5-1080p-plus": [
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "1080p",
+                  "enum": [
+                    "1080p"
+                  ],
+                  "fixed": "1080p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_last_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "last_frame",
+                  "slot": "last_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_last_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "1080p",
+                  "enum": [
+                    "1080p"
+                  ],
+                  "fixed": "1080p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "text_to_video",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                }
+              ],
+              "modeKind": "text_to_video",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "1080p",
+                  "enum": [
+                    "1080p"
+                  ],
+                  "fixed": "1080p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "video_multi_ref",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "reference",
+                  "slot": "reference_images",
+                  "type": "image"
+                },
+                {
+                  "max": 10,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_videos",
+                  "type": "video"
+                },
+                {
+                  "max": 10,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_audios",
+                  "type": "audio"
+                }
+              ],
+              "modeKind": "multimodal_reference",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "1080p",
+                  "enum": [
+                    "1080p"
+                  ],
+                  "fixed": "1080p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            }
+          ],
+          "seedance-2-5-480p-eco": [
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "480p",
+                  "enum": [
+                    "480p"
+                  ],
+                  "fixed": "480p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_last_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "last_frame",
+                  "slot": "last_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_last_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "480p",
+                  "enum": [
+                    "480p"
+                  ],
+                  "fixed": "480p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "text_to_video",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                }
+              ],
+              "modeKind": "text_to_video",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "480p",
+                  "enum": [
+                    "480p"
+                  ],
+                  "fixed": "480p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "video_multi_ref",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "reference",
+                  "slot": "reference_images",
+                  "type": "image"
+                },
+                {
+                  "max": 10,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_audios",
+                  "type": "audio"
+                }
+              ],
+              "modeKind": "multimodal_reference",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "480p",
+                  "enum": [
+                    "480p"
+                  ],
+                  "fixed": "480p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            }
+          ],
+          "seedance-2-5-720p": [
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "720p",
+                  "enum": [
+                    "720p"
+                  ],
+                  "fixed": "720p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "first_last_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                },
+                {
+                  "max": 1,
+                  "min": 1,
+                  "required": true,
+                  "role": "last_frame",
+                  "slot": "last_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_last_frame",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "720p",
+                  "enum": [
+                    "720p"
+                  ],
+                  "fixed": "720p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "text_to_video",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                }
+              ],
+              "modeKind": "text_to_video",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "720p",
+                  "enum": [
+                    "720p"
+                  ],
+                  "fixed": "720p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "gateway_protocol": "openai_video",
+              "id": "video_multi_ref",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "max": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "reference",
+                  "slot": "reference_images",
+                  "type": "image"
+                },
+                {
+                  "max": 10,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_audios",
+                  "type": "audio"
+                }
+              ],
+              "modeKind": "multimodal_reference",
+              "output": {
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 5,
+                  "name": "duration",
+                  "required": true,
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "default": "720p",
+                  "enum": [
+                    "720p"
+                  ],
+                  "fixed": "720p",
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9"
+                  ],
+                  "name": "aspect_ratio",
+                  "required": true,
+                  "type": "enum"
+                }
+              ]
+            }
+          ]
+        },
+        "version": "1c4981b19962c99a"
+      },
+      "version": "69d9b209c85c57b8"
+    },
+    "message": "",
+    "success": true
+  },
+  "/api/pricing": {
+    "auto_groups": [
+      "default"
+    ],
+    "brands": {
+      "bytedance": {
+        "id": "bytedance",
+        "name": "ByteDance"
+      },
+      "muse": {
+        "id": "muse",
+        "name": "Muse"
+      }
+    },
+    "data": [
+      {
+        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.283)",
+        "billing_mode": "tiered_expr",
+        "billing_quote": {
+          "base_usd": 0.283,
+          "groups": {
+            "seedance-2-5-1080p-plus": {
+              "ratio": 1.05,
+              "unit_usd": 0.29715
+            },
+            "seedance-2-5-480p-eco": {
+              "ratio": 0.2,
+              "unit_usd": 0.0566
+            },
+            "seedance-2-5-720p": {
+              "ratio": 0.55,
+              "unit_usd": 0.15565
+            }
+          },
+          "kind": "linear",
+          "quantity_field": "seconds",
+          "unit": "second"
+        },
+        "billing_usage_examples": [
+          {
+            "facts": {
+              "input_media": "none",
+              "resolution": "480p",
+              "seconds": 5
+            },
+            "label": "480p 5s"
+          }
+        ],
+        "billing_usage_schema": {
+          "input_media": {
+            "description": {
+              "en": "Reference media input",
+              "zh": "参考媒体输入"
+            },
+            "enum": [
+              "none",
+              "with_input"
+            ],
+            "enumLabels": {
+              "none": {
+                "en": "No reference media",
+                "zh": "无参考媒体"
+              },
+              "with_input": {
+                "en": "With reference media",
+                "zh": "含参考媒体"
+              }
+            }
+          },
+          "resolution": {
+            "description": {
+              "en": "Output video resolution",
+              "zh": "输出视频分辨率"
+            },
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "enumLabels": {
+              "1080p": {
+                "en": "1080p",
+                "zh": "1080p"
+              },
+              "480p": {
+                "en": "480p",
+                "zh": "480p"
+              },
+              "720p": {
+                "en": "720p",
+                "zh": "720p"
+              }
+            }
+          },
+          "seconds": {
+            "description": {
+              "en": "Video generation unit price",
+              "zh": "视频生成单价"
+            },
+            "type": "number",
+            "unit": "second"
+          }
+        },
+        "brand_id": "bytedance",
+        "brand_name": "ByteDance",
+        "completion_ratio": 0,
+        "contract": {
+          "aspect_ratios": [
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "21:9",
+            "adaptive"
+          ],
+          "audio_supported": true,
+          "billing": {
+            "notes": {
+              "en": "Charged by the requested video duration. This amount is the per-second service base; the final quote includes group and membership multipliers; use the platform quote before submission.",
+              "zh": "按请求的视频时长计费，此金额为每秒钟的服务基准价；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
+            },
+            "pricing_basis": "duration_seconds",
+            "unit": "per_second",
+            "unit_label": {
+              "en": "per second",
+              "zh": "每秒"
+            },
+            "unit_price_usd": 0.8
+          },
+          "brand_id": "bytedance",
+          "brand_name": "ByteDance",
+          "contractVersion": "117adbf3af54dff7",
+          "durations_seconds": {
+            "max": 30,
+            "min": 4
+          },
+          "execution_status": "live",
+          "family": "video",
+          "model_id": "seedance-2-5",
+          "operation_ids": [
+            "text_to_video",
+            "first_frame",
+            "first_last_frame",
+            "video_multi_ref",
+            "video_edit",
+            "video_extend"
+          ],
+          "operations": [
+            {
+              "executable": true,
+              "id": "text_to_video",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                }
+              ],
+              "modeKind": "text_to_video",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 4,
+                  "name": "duration",
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9",
+                    "adaptive"
+                  ],
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "id": "first_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "allowedMimes": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/bmp",
+                    "image/tiff",
+                    "image/gif",
+                    "image/heic",
+                    "image/heif"
+                  ],
+                  "max": 1,
+                  "maxSizeMb": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_frame",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 4,
+                  "name": "duration",
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "id": "first_last_frame",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "allowedMimes": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/bmp",
+                    "image/tiff",
+                    "image/gif",
+                    "image/heic",
+                    "image/heif"
+                  ],
+                  "max": 1,
+                  "maxSizeMb": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "first_frame",
+                  "slot": "first_frame",
+                  "type": "image"
+                },
+                {
+                  "allowedMimes": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/bmp",
+                    "image/tiff",
+                    "image/gif",
+                    "image/heic",
+                    "image/heif"
+                  ],
+                  "max": 1,
+                  "maxSizeMb": 30,
+                  "min": 1,
+                  "required": true,
+                  "role": "last_frame",
+                  "slot": "last_frame",
+                  "type": "image"
+                }
+              ],
+              "modeKind": "first_last_frame",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 4,
+                  "name": "duration",
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "id": "video_multi_ref",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "allowedMimes": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/bmp",
+                    "image/tiff",
+                    "image/gif",
+                    "image/heic",
+                    "image/heif"
+                  ],
+                  "max": 30,
+                  "maxSizeMb": 30,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_images",
+                  "type": "image"
+                },
+                {
+                  "allowedMimes": [
+                    "video/mp4",
+                    "video/quicktime"
+                  ],
+                  "max": 10,
+                  "maxSizeMb": 200,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_videos",
+                  "type": "video"
+                },
+                {
+                  "allowedMimes": [
+                    "audio/wav",
+                    "audio/mpeg"
+                  ],
+                  "max": 10,
+                  "maxSizeMb": 15,
+                  "min": 0,
+                  "required": false,
+                  "role": "reference",
+                  "slot": "reference_audios",
+                  "type": "audio"
+                }
+              ],
+              "modeKind": "multimodal_reference",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 4,
+                  "name": "duration",
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "16:9",
+                    "4:3",
+                    "1:1",
+                    "3:4",
+                    "9:16",
+                    "21:9",
+                    "adaptive"
+                  ],
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "id": "video_edit",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "allowedMimes": [
+                    "video/mp4",
+                    "video/quicktime"
+                  ],
+                  "max": 1,
+                  "maxSizeMb": 200,
+                  "min": 1,
+                  "required": true,
+                  "role": "source",
+                  "slot": "source_videos",
+                  "type": "video"
+                }
+              ],
+              "modeKind": "video_edit",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "default": -1,
+                  "fixed": -1,
+                  "maximum": -1,
+                  "minimum": -1,
+                  "name": "duration",
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            },
+            {
+              "executable": true,
+              "id": "video_extend",
+              "inputs": [
+                {
+                  "required": true,
+                  "slot": "prompt",
+                  "type": "text"
+                },
+                {
+                  "allowedMimes": [
+                    "video/mp4",
+                    "video/quicktime"
+                  ],
+                  "max": 1,
+                  "maxSizeMb": 200,
+                  "min": 1,
+                  "required": true,
+                  "role": "source",
+                  "slot": "source_videos",
+                  "type": "video"
+                }
+              ],
+              "modeKind": "video_extend",
+              "output": {
+                "formats": [
+                  "mp4",
+                  "mov"
+                ],
+                "type": "video"
+              },
+              "parameters": [
+                {
+                  "maximum": 30,
+                  "minimum": 4,
+                  "name": "duration",
+                  "step": 1,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "480p",
+                    "720p",
+                    "1080p"
+                  ],
+                  "name": "resolution",
+                  "type": "enum"
+                },
+                {
+                  "default": "adaptive",
+                  "enum": [
+                    "adaptive"
+                  ],
+                  "fixed": "adaptive",
+                  "name": "aspect_ratio",
+                  "type": "enum"
+                },
+                {
+                  "enum": [
+                    "mp4",
+                    "mov"
+                  ],
+                  "name": "output_format",
+                  "type": "enum"
+                },
+                {
+                  "default": false,
+                  "name": "generate_audio",
+                  "type": "boolean"
+                }
+              ]
+            }
+          ],
+          "output_formats": [
+            "mp4",
+            "mov"
+          ],
+          "reference_audios": {
+            "formats": [
+              "audio/wav",
+              "audio/mpeg"
+            ],
+            "max": 10,
+            "max_bytes_each": 15728640,
+            "min": 0
+          },
+          "reference_images": {
+            "formats": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/bmp",
+              "image/tiff",
+              "image/gif",
+              "image/heic",
+              "image/heif"
+            ],
+            "max": 30,
+            "max_bytes_each": 31457280,
+            "min": 0
+          },
+          "reference_videos": {
+            "formats": [
+              "video/mp4",
+              "video/quicktime"
+            ],
+            "max": 10,
+            "max_bytes_each": 209715200,
+            "min": 0
+          },
+          "resolutions": [
+            "480p",
+            "720p",
+            "1080p"
+          ],
+          "schemaVersion": "2.0",
+          "status": "documented",
+          "unknowns": [
+            "prompt_max_chars"
+          ]
+        },
+        "default_group": "seedance-2-5-1080p-plus",
+        "effective_video": {
+          "groups": {
+            "seedance-2-5-1080p-plus": [
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "1080p",
+                    "enum": [
+                      "1080p"
+                    ],
+                    "fixed": "1080p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_last_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "last_frame",
+                    "slot": "last_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_last_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "1080p",
+                    "enum": [
+                      "1080p"
+                    ],
+                    "fixed": "1080p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "text_to_video",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  }
+                ],
+                "modeKind": "text_to_video",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "1080p",
+                    "enum": [
+                      "1080p"
+                    ],
+                    "fixed": "1080p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "video_multi_ref",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 30,
+                    "min": 1,
+                    "required": true,
+                    "role": "reference",
+                    "slot": "reference_images",
+                    "type": "image"
+                  },
+                  {
+                    "max": 10,
+                    "min": 0,
+                    "required": false,
+                    "role": "reference",
+                    "slot": "reference_videos",
+                    "type": "video"
+                  },
+                  {
+                    "max": 10,
+                    "min": 0,
+                    "required": false,
+                    "role": "reference",
+                    "slot": "reference_audios",
+                    "type": "audio"
+                  }
+                ],
+                "modeKind": "multimodal_reference",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "1080p",
+                    "enum": [
+                      "1080p"
+                    ],
+                    "fixed": "1080p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              }
+            ],
+            "seedance-2-5-480p-eco": [
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "480p",
+                    "enum": [
+                      "480p"
+                    ],
+                    "fixed": "480p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_last_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "last_frame",
+                    "slot": "last_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_last_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "480p",
+                    "enum": [
+                      "480p"
+                    ],
+                    "fixed": "480p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "text_to_video",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  }
+                ],
+                "modeKind": "text_to_video",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "480p",
+                    "enum": [
+                      "480p"
+                    ],
+                    "fixed": "480p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "video_multi_ref",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 30,
+                    "min": 1,
+                    "required": true,
+                    "role": "reference",
+                    "slot": "reference_images",
+                    "type": "image"
+                  },
+                  {
+                    "max": 10,
+                    "min": 0,
+                    "required": false,
+                    "role": "reference",
+                    "slot": "reference_audios",
+                    "type": "audio"
+                  }
+                ],
+                "modeKind": "multimodal_reference",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "480p",
+                    "enum": [
+                      "480p"
+                    ],
+                    "fixed": "480p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              }
+            ],
+            "seedance-2-5-720p": [
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "720p",
+                    "enum": [
+                      "720p"
+                    ],
+                    "fixed": "720p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "first_last_frame",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "first_frame",
+                    "slot": "first_frame",
+                    "type": "image"
+                  },
+                  {
+                    "max": 1,
+                    "min": 1,
+                    "required": true,
+                    "role": "last_frame",
+                    "slot": "last_frame",
+                    "type": "image"
+                  }
+                ],
+                "modeKind": "first_last_frame",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "720p",
+                    "enum": [
+                      "720p"
+                    ],
+                    "fixed": "720p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "default": "adaptive",
+                    "enum": [
+                      "adaptive"
+                    ],
+                    "fixed": "adaptive",
+                    "name": "aspect_ratio",
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "text_to_video",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  }
+                ],
+                "modeKind": "text_to_video",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "720p",
+                    "enum": [
+                      "720p"
+                    ],
+                    "fixed": "720p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              },
+              {
+                "executable": true,
+                "gateway_protocol": "openai_video",
+                "id": "video_multi_ref",
+                "inputs": [
+                  {
+                    "required": true,
+                    "slot": "prompt",
+                    "type": "text"
+                  },
+                  {
+                    "max": 30,
+                    "min": 1,
+                    "required": true,
+                    "role": "reference",
+                    "slot": "reference_images",
+                    "type": "image"
+                  },
+                  {
+                    "max": 10,
+                    "min": 0,
+                    "required": false,
+                    "role": "reference",
+                    "slot": "reference_audios",
+                    "type": "audio"
+                  }
+                ],
+                "modeKind": "multimodal_reference",
+                "output": {
+                  "type": "video"
+                },
+                "parameters": [
+                  {
+                    "maximum": 30,
+                    "minimum": 5,
+                    "name": "duration",
+                    "required": true,
+                    "step": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "default": "720p",
+                    "enum": [
+                      "720p"
+                    ],
+                    "fixed": "720p",
+                    "name": "resolution",
+                    "type": "enum"
+                  },
+                  {
+                    "enum": [
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16",
+                      "21:9"
+                    ],
+                    "name": "aspect_ratio",
+                    "required": true,
+                    "type": "enum"
+                  }
+                ]
+              }
+            ]
+          },
+          "version": "1c4981b19962c99a"
+        },
+        "enable_groups": [
+          "seedance-2-5-1080p-plus",
+          "seedance-2-5-480p-eco",
+          "seedance-2-5-720p"
+        ],
+        "group_order": [
+          "seedance-2-5-1080p-plus",
+          "seedance-2-5-480p-eco",
+          "seedance-2-5-720p"
+        ],
+        "model_name": "seedance-2-5",
+        "model_price": 0,
+        "model_ratio": 0,
+        "owner_by": "",
+        "quota_type": 0,
+        "supported_endpoint_types": [
+          "openai"
+        ]
+      }
+    ],
+    "defaults": {
+      "text_to_video": "seedance-2-5"
+    },
+    "group_ratio": {
+      "default": 1,
+      "seedance-2-5-1080p-plus": 1.05,
+      "seedance-2-5-480p-eco": 0.2,
+      "seedance-2-5-720p": 0.55,
+      "seedance-2-5-flash-480p": 0.75,
+      "seedance-2-5-flash-480p-eco": 0.25,
+      "seedance-2-5-flash-720p-eco": 0.4
+    },
+    "pricing_version": "model-group-display-v1",
+    "success": true,
+    "supported_endpoint": {
+      "openai": {
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      }
+    },
+    "usable_group": {
+      "default": "Default",
+      "seedance-2-5-1080p-plus": "seedance-2-5-1080p-plus",
+      "seedance-2-5-480p-eco": "seedance-2-5-480p-eco",
+      "seedance-2-5-720p": "seedance-2-5-720p",
+      "seedance-2-5-flash-480p": "seedance-2-5-flash-480p",
+      "seedance-2-5-flash-480p-eco": "seedance-2-5-flash-480p-eco",
+      "seedance-2-5-flash-720p-eco": "seedance-2-5-flash-720p-eco"
+    },
+    "vendors": []
+  }
+}

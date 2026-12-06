@@ -460,6 +460,24 @@
     },
     "data": [
       {
+        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.001)",
+        "billing_mode": "tiered_expr",
+        "billing_quote": {
+          "base_usd": 0.001,
+          "groups": {
+            "default": {
+              "ratio": 1,
+              "unit_usd": 0.001
+            },
+            "narrow": {
+              "ratio": 1,
+              "unit_usd": 0.001
+            }
+          },
+          "kind": "linear",
+          "quantity_field": "seconds",
+          "unit": "second"
+        },
         "brand_id": "example",
         "brand_name": "Example",
         "completion_ratio": 0,
@@ -906,8 +924,6 @@
           },
           "version": "e086f5bb6394f409"
         },
-        "billing_expr": "tier(\"duration\", u(\"seconds\") * 0.001)",
-        "billing_mode": "tiered_expr",
         "enable_groups": [
           "default",
           "fixture-hidden",

@@ -185,6 +185,7 @@ func GetPricing(c *gin.Context) {
 		if videoManaged {
 			item.EffectiveVideo = item.VideoCapabilitiesForGroups(groupRatio)
 		}
+		item.BillingQuote = item.BillingQuoteForGroups(groupRatio)
 		rows = append(rows, pricingResponseRow{
 			Pricing:      item,
 			DefaultGroup: pricingDefaultGroup(entry.DefaultGroup, group, item.EnableGroup, order, usableGroup),

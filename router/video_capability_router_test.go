@@ -2035,7 +2035,8 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 		pricingResp, contractResp := h.syntheticCatalogResponses(t, tc.modelID)
 		data := contractResp["data"].(map[string]any)
 		view := data["effective_video"].(map[string]any)
-		assert.Equal(t, view, pricingResp["data"].([]map[string]any)[0]["effective_video"])
+		row := pricingResp["data"].([]map[string]any)[0]
+		assert.Equal(t, view, row["effective_video"])
 		published := view["groups"].(map[string]any)
 		assert.ElementsMatch(t, tc.allGroups, slices.Collect(maps.Keys(published)))
 		for groupName, wantRes := range tc.openAIGroup {
@@ -2048,12 +2049,59 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 				assert.NotContains(t, resParam, "required", groupName)
 			}
 		}
-		encoded, err := common.Marshal(view)
-		require.NoError(t, err)
-		for _, private := range []string{"BT-2.5-480p", "sd-2.5-720p-pro", "sd-2.5-1080p-plus", "jiuyue-sd25-flash-", h.upstreamURL} {
-			assert.NotContains(t, string(encoded), private)
+		for _, payload := range []any{view, pricingResp, contractResp} {
+			encoded, err := common.Marshal(payload)
+			require.NoError(t, err)
+			for _, private := range []string{"BT-2.5-480p", "sd-2.5-720p-pro", "sd-2.5-1080p-plus", "jiuyue-sd25-flash-", h.upstreamURL} {
+				assert.NotContains(t, string(encoded), private)
+			}
+		}
+		if tc.modelID == "seedance-2-5" {
+			quote, ok := row["billing_quote"].(map[string]any)
+			require.True(t, ok, "seedance-2-5 should publish billing_quote")
+			assert.Equal(t, "linear", quote["kind"])
+			assert.Equal(t, "second", quote["unit"])
+			assert.Equal(t, "seconds", quote["quantity_field"])
+			assert.Equal(t, 0.283, quote["base_usd"])
+			quoteGroups := quote["groups"].(map[string]any)
+			assert.Len(t, quoteGroups, 3)
+			assert.NotContains(t, quoteGroups, "auto")
+			assert.Equal(t, 0.0566, quoteGroups["seedance-2-5-480p-eco"].(map[string]any)["unit_usd"])
+			assert.Equal(t, 0.15565, quoteGroups["seedance-2-5-720p"].(map[string]any)["unit_usd"])
+			assert.Equal(t, 0.29715, quoteGroups["seedance-2-5-1080p-plus"].(map[string]any)["unit_usd"])
+			writeGroupedVideoCatalogFixture(t, "seedance-openai-catalog.json", map[string]any{
+				"/api/pricing":                     pricingResp,
+				"/api/model_contract/seedance-2-5": contractResp,
+			})
 		}
 	}
+
+	t.Run("seedance-2-5-flash resolution-tiered billing_quote emits only 480p and 720p tiers", func(t *testing.T) {
+		prevExpr := config.GlobalConfig.ExportAllConfigs()["billing_setting.billing_expr"]
+		t.Cleanup(func() {
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_expr": prevExpr,
+			}))
+			model.InvalidatePricingCache()
+		})
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)","seedance-2-5-flash":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.080056) : tier(\"720p\", u(\"seconds\") * 0.18)"}`,
+		}))
+		model.InvalidatePricingCache()
+		pricingResp, _ := h.syntheticCatalogResponses(t, "seedance-2-5-flash")
+		quote := pricingResp["data"].([]map[string]any)[0]["billing_quote"].(map[string]any)
+		assert.Equal(t, "tiered", quote["kind"])
+		assert.Equal(t, "second", quote["unit"])
+		assert.Equal(t, []any{"resolution"}, quote["dimensions"])
+		tiers := quote["tiers"].([]any)
+		require.Len(t, tiers, 2)
+		assert.Equal(t, "480p", tiers[0].(map[string]any)["when"].(map[string]any)["resolution"])
+		assert.Equal(t, 0.080056, tiers[0].(map[string]any)["base_usd"])
+		assert.Equal(t, "720p", tiers[1].(map[string]any)["when"].(map[string]any)["resolution"])
+		assert.Equal(t, 0.18, tiers[1].(map[string]any)["base_usd"])
+		eco720 := quote["groups"].(map[string]any)["seedance-2-5-flash-720p-eco"].(map[string]any)["tiers"].([]any)
+		assert.Equal(t, 0.072, eco720[1].(map[string]any)["unit_usd"])
+	})
 
 	const refImage = "https://media.example/reference.png"
 	const refVideo = "https://media.example/clip.mp4"
@@ -2117,6 +2165,47 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 		assert.EqualValues(t, 8, attempts[0].body["seconds"])
 		assert.Equal(t, []any{refVideo}, attempts[0].body["video_urls"])
 		assert.Equal(t, []any{refAudio}, attempts[0].body["audio_urls"])
+	})
+
+	t.Run("seedance-2-5 720p accepts image alias for first_frame on /v1/videos", func(t *testing.T) {
+		before := h.attemptCount()
+		resp := h.submit(t, "/v1/videos", "", map[string]any{
+			"model":        "seedance-2-5@seedance-2-5-720p",
+			"operation":    "first_frame",
+			"prompt":       "animate frame",
+			"duration":     6,
+			"aspect_ratio": "adaptive",
+			"image":        refImage,
+		})
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		attempts := h.attemptsFrom(before)
+		require.Len(t, attempts, 1)
+		assert.Equal(t, "s25-720p", attempts[0].key)
+		assert.Equal(t, "/v1/videos", attempts[0].path)
+		assert.Equal(t, "sd-2.5-720p-pro", attempts[0].body["model"])
+		assert.Equal(t, "720p", attempts[0].body["resolution"])
+		assert.EqualValues(t, 6, attempts[0].body["seconds"])
+		assert.Equal(t, refImage, attempts[0].body["input_reference"])
+		assert.NotContains(t, attempts[0].body, "image")
+	})
+
+	t.Run("seedance-2-5 720p rejects conflicting image and input_reference with zero upstream calls", func(t *testing.T) {
+		start := h.attemptCount()
+		beforeBal, err := h.readBalances("/v1/videos", "")
+		require.NoError(t, err)
+		resp := h.submit(t, "/v1/videos", "", map[string]any{
+			"model":           "seedance-2-5@seedance-2-5-720p",
+			"operation":       "first_frame",
+			"prompt":          "conflict",
+			"duration":        6,
+			"image":           refImage,
+			"input_reference": refImage,
+		})
+		require.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
+		assert.Equal(t, start, h.attemptCount())
+		afterBal, err := h.readBalances("/v1/videos", "")
+		require.NoError(t, err)
+		assert.Equal(t, beforeBal, afterBal)
 	})
 
 	t.Run("seedance-2-5-flash without explicit group selects tier group on /v1/video/generations", func(t *testing.T) {

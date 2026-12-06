@@ -49,12 +49,6 @@
    "retrieved_at": "2026-09-14"
   },
   {
-   "claim": "参考图片数量：Seedance 2.5 全模态参考生视频 1-30 张",
-   "url": "https://docs.volcengine.com/docs/82379/1520757?lang=zh",
-   "quote": "Seedance 2.5 全模态参考生视频：1-30 张",
-   "retrieved_at": "2026-09-14"
-  },
-  {
    "claim": "单张图片格式与大小：jpeg/png/webp/bmp/tiff/gif，Seedance 2.5 额外支持 heic/heif，单张图片小于 30 MB",
    "url": "https://docs.volcengine.com/docs/82379/1520757?lang=zh",
    "quote": "格式：jpeg、png、webp、bmp、tiff、gif。其中，Seedance 1.5 pro 及以上模型版本额外支持 heic、heif。宽高比（宽/高）：[0.4, 2.5] 宽高长度（px）：[300, 6000] 大小：单张图片小于 30 MB。请求体大小不超过 64 MB。",
@@ -181,10 +175,10 @@
    "retrieved_at": "2026-11-08"
   }
  ],
- "notes": "火山方舟（Volcengine Ark）官方文档已完整核验，关键限制全部有出处：docs/82379/1520757（创建视频生成任务 API）与 docs/82379/1330310（模型列表）。厂商侧真实 ID = doubao-seedance-2-5-260628。素材口径说明：Ark 规定「全模态参考生视频 / 图生视频-首帧 / 图生视频-首尾帧」为三种互斥场景，参考素材（图+视频+音频）只在全模态参考模式下可用；上图/video/audio 的 max 均取自该模式的官方上限。reference_images.min=1 依据官方「Seedance 2.5 全模态参考生视频：1-30 张」；而厂商能力的 0 张起点指「可不传参考图」（此时改用首帧/文生视频等其它模式），故 min 以参考模式的 1 为准。max_bytes_each 按官方表述「单张图片小于 30 MB」「单个音频不超过 15 MB」「单个视频不超过 200 MB」换算为字节（30 MB=31457280、200 MB=209715200、15 MB=15728640）；图片与视频为「小于/不超过」，音频与视频为「不超过」。prompt_max_chars 记为 null：官方仅给出建议字数（中文≤500 字、英文≤1000 词），未公布硬性字符上限，本档案不把建议值当上限。durations_seconds 为「输出」视频时长（[4,30] 秒，可设 -1 智能选择），与参考素材时长（单视频 [2,30] s）不是同一口径，勿混用。视频编辑任务额外要求 duration=-1 且输入视频时长须在 [4,30]s。aspect_ratios 列官方全部可选值，但编辑/延长/首尾帧任务官方只允许 adaptive。输出格式官方支持 mp4（默认）与 mov（仅 Seedance 2.5）；1080p 输出为 10bit 位深 + H.265/HEVC。",
+ "notes": "火山方舟（Volcengine Ark）官方文档已完整核验，关键限制全部有出处：docs/82379/1520757（创建视频生成任务 API）与 docs/82379/1330310（模型列表）。厂商侧真实 ID = doubao-seedance-2-5-260628。素材口径说明：Ark 规定「全模态参考生视频 / 图生视频-首帧 / 图生视频-首尾帧」为三种互斥场景，参考素材（图+视频+音频）只在全模态参考模式下可用；上图/video/audio 的 max 均取自该模式的官方上限。reference_images.min=0 依据官方「全模态参考生视频：输入参考图片（0-30 张）...支持仅传入音频」，与 seedance-2-5-flash 保持一致。max_bytes_each 按官方表述「单张图片小于 30 MB」「单个音频不超过 15 MB」「单个视频不超过 200 MB」换算为字节（30 MB=31457280、200 MB=209715200、15 MB=15728640）；图片与视频为「小于/不超过」，音频与视频为「不超过」。prompt_max_chars 记为 null：官方仅给出建议字数（中文≤500 字、英文≤1000 词），未公布硬性字符上限，本档案不把建议值当上限。durations_seconds 为「输出」视频时长（[4,30] 秒，可设 -1 智能选择），与参考素材时长（单视频 [2,30] s）不是同一口径，勿混用。视频编辑任务额外要求 duration=-1 且输入视频时长须在 [4,30]s。aspect_ratios 列官方全部可选值，但编辑/延长/首尾帧任务官方只允许 adaptive。输出格式官方支持 mp4（默认）与 mov（仅 Seedance 2.5）；1080p 输出为 10bit 位深 + H.265/HEVC。",
  "reference_images": {
   "max": 30,
-  "min": 1,
+  "min": 0,
   "formats": [
    "image/jpeg",
    "image/png",
@@ -196,7 +190,7 @@
    "image/heif"
   ],
   "max_bytes_each": 31457280,
-  "source_claim": "Seedance 2.5 全模态参考生视频：1-30 张；单张图片小于 30 MB"
+  "source_claim": "Seedance 2.5 全模态参考生视频：参考图片 0-30 张、支持仅传入音频；单张图片小于 30 MB"
  },
  "reference_videos": {
   "max": 10,

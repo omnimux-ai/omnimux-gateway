@@ -252,6 +252,21 @@ function buildSeedanceFlashMultipartParts(values, files) {
   return parts;
 }
 
+function resolveSeedanceFirstFrame(req) {
+  if (req.input_reference !== undefined && req.input_reference !== null && typeof req.input_reference !== "string") {
+    throw new Error("input_reference must be a URL string");
+  }
+  if (req.image !== undefined && req.image !== null && typeof req.image !== "string") {
+    throw new Error("image must be a URL string");
+  }
+  const firstFrame = trimmed(req.input_reference);
+  const imageFirstFrame = trimmed(req.image);
+  if (firstFrame && imageFirstFrame) {
+    throw new Error("at most one first_frame image is allowed");
+  }
+  return { firstFrame: firstFrame || imageFirstFrame, fromImageAlias: !firstFrame && Boolean(imageFirstFrame) };
+}
+
 function extractSeedanceMediaInputs(req, hasUploadedFiles) {
   const imageSources = ["reference_image_urls", "image_urls", "images"].filter((k) => req[k] !== undefined && req[k] !== null);
   if (imageSources.length > 1) throw new Error("supply only one reference image array");
@@ -265,13 +280,10 @@ function extractSeedanceMediaInputs(req, hasUploadedFiles) {
   if (audioSources.length > 1) throw new Error("supply only one reference audio array");
   const refAudios = audioSources.length ? parseUrlList(req[audioSources[0]], audioSources[0]) : [];
 
-  if (req.input_reference !== undefined && req.input_reference !== null && typeof req.input_reference !== "string") {
-    throw new Error("input_reference must be a URL string");
-  }
   if (req.last_frame !== undefined && req.last_frame !== null && typeof req.last_frame !== "string") {
     throw new Error("last_frame must be a URL string");
   }
-  let firstFrame = trimmed(req.input_reference);
+  let { firstFrame } = resolveSeedanceFirstFrame(req);
   let lastFrame = trimmed(req.last_frame);
   if (req.image_with_roles !== undefined && req.image_with_roles !== null) {
     if (!Array.isArray(req.image_with_roles)) throw new Error("image_with_roles must be an array");
@@ -359,6 +371,7 @@ function buildSeedanceFlashCABody(req, upstreamModel, skuResolution, files) {
     "reference_video_urls",
     "reference_audio_urls",
     "input_reference",
+    "image",
     "last_frame",
     "output_format",
     "watermark",
@@ -403,6 +416,14 @@ function buildSeedanceFixedResBody(req, upstreamModel, skuResolution) {
   if (ratio && !allowedRatios.includes(ratio)) {
     throw new Error("aspect_ratio " + ratio + " is not supported on this route");
   }
+  const { firstFrame, fromImageAlias } = resolveSeedanceFirstFrame(req);
+  if (
+    fromImageAlias &&
+    Array.isArray(req.image_with_roles) &&
+    req.image_with_roles.some((row) => row && typeof row === "object" && ["first", "first_frame"].includes(trimmed(row.role).toLowerCase()))
+  ) {
+    throw new Error("at most one first_frame image is allowed");
+  }
 
   const body = requestValues(req, upstreamModel);
   for (const key of [
@@ -411,6 +432,7 @@ function buildSeedanceFixedResBody(req, upstreamModel, skuResolution) {
     "duration",
     "quality",
     "size",
+    "image",
     "output_format",
     "watermark",
     "return_last_frame",
@@ -423,6 +445,7 @@ function buildSeedanceFixedResBody(req, upstreamModel, skuResolution) {
   }
   body.seconds = seconds;
   body.resolution = skuResolution;
+  if (fromImageAlias) body.input_reference = firstFrame;
   if (ratio) body.aspect_ratio = ratio;
   else delete body.aspect_ratio;
   return body;
