@@ -429,7 +429,7 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 
 	for modelName, groups := range operationsByModel {
 		for group, operations := range groups {
-			if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) {
+			if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) || rules.HasWanOpenAI(modelName) {
 				projectSeedanceEconomyResolution(operations)
 			}
 			unique := make(map[string]modelcontracts.Operation, len(operations))

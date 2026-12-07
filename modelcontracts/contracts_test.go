@@ -653,6 +653,7 @@ func TestOpenAIVideoProfileExpandsExecutableOperations(t *testing.T) {
 	multi := operationByID(t, muse, "video_multi_ref")
 	assert.Equal(t, "image_reference", multi.ModeKind)
 	assert.Equal(t, multi.ModeKind, twoReferences.ModeKind)
+	assert.Empty(t, multi.InputGroups, "required single-slot image_reference needs no cross-slot inputGroups")
 	require.Len(t, multi.Inputs, 2)
 	input := multi.Inputs[1]
 	assert.Equal(t, "reference_images", input.Slot)
@@ -668,6 +669,10 @@ func TestOpenAIVideoProfileExpandsExecutableOperations(t *testing.T) {
 	assert.Equal(t, []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref"}, seedance.OperationIDs)
 	seedanceReferences := operationByID(t, seedance, "video_multi_ref")
 	assert.Equal(t, "multimodal_reference", seedanceReferences.ModeKind)
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_videos", "reference_audios"},
+		MinTotal: 1,
+	}}, seedanceReferences.InputGroups)
 	assert.Equal(t, []string{"mp4", "mov"}, seedanceReferences.Output.Formats)
 	assert.Contains(t, seedanceReferences.Parameters, Parameter{Name: "output_format", Type: "enum", Enum: []any{"mp4", "mov"}})
 	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame"} {
@@ -682,6 +687,23 @@ func TestOpenAIVideoProfileExpandsExecutableOperations(t *testing.T) {
 	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend"} {
 		assert.True(t, operationByID(t, seedanceFlash, operationID).Executable)
 	}
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_videos", "reference_audios"},
+		MinTotal: 1,
+	}}, operationByID(t, seedanceFlash, "video_multi_ref").InputGroups)
+
+	wan := shipped.Models["wan-3.0"]
+	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame", "document_to_video", "webpage_to_video"} {
+		op := operationByID(t, wan, operationID)
+		assert.True(t, op.Executable)
+		assert.Equal(t, operationID, op.ModeKind)
+	}
+	wanRefs := operationByID(t, wan, "video_multi_ref")
+	assert.Equal(t, "multimodal_reference", wanRefs.ModeKind)
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_videos", "reference_audios"},
+		MinTotal: 1,
+	}}, wanRefs.InputGroups)
 }
 
 func TestMuseImagePublishesReferenceEditing(t *testing.T) {
@@ -757,7 +779,17 @@ func TestAutoDLH3VideoProfileExpandsItsOwnWorkflows(t *testing.T) {
 	// supply, not the fal profile that was once recorded by mistake.
 	shipped, err := Build(specDir)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"text_to_video", "first_last_frame", "video_multi_ref", "digital_human"}, shipped.Models["minimax-h3-video"].OperationIDs)
+	h3 := shipped.Models["minimax-h3-video"]
+	assert.Equal(t, []string{"text_to_video", "first_last_frame", "video_multi_ref", "digital_human"}, h3.OperationIDs)
+	assert.Equal(t, "text_to_video", operationByID(t, h3, "text_to_video").ModeKind)
+	assert.Equal(t, "first_last_frame", operationByID(t, h3, "first_last_frame").ModeKind)
+	h3Refs := operationByID(t, h3, "video_multi_ref")
+	assert.Equal(t, "multimodal_reference", h3Refs.ModeKind)
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_audios"},
+		MinTotal: 1,
+	}}, h3Refs.InputGroups)
+	assert.Equal(t, "digital_human", operationByID(t, h3, "digital_human").ModeKind)
 }
 
 func TestFalH3LipSyncProfileExpandsImageAndAudioOnly(t *testing.T) {

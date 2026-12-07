@@ -32,7 +32,10 @@ import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import { useGeneration } from '../hooks/use-generation'
 import { usePlaygroundHistory } from '../hooks/use-playground-history'
-import { operationInputs } from '../lib/contract-schema'
+import {
+  operationInputGroups,
+  operationInputs,
+} from '../lib/contract-schema'
 import {
   intentSuffix,
   needsIntentHint,
@@ -440,7 +443,8 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     ? validateOperationMedia(
         operationInputs(props.model.contract, operation),
         params,
-        operation
+        operation,
+        operationInputGroups(props.model.contract, operation)
       )
     : null
 

@@ -808,3 +808,45 @@ func TestGetPricingPreservesConfiguredRelativeOrderAfterCallerScoping(t *testing
 	assert.Equal(t, "fixture-zeta", payload.Data[0].DefaultGroup)
 	assert.Equal(t, beforeFallbacks, pricingGroupFallbackRows.Load())
 }
+
+func TestGetPricingPrunesOrphanGroupsFromTopLevelMaps(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	withSelfUseModeDisabled(t)
+	db := modelManagementDB(t, "sqlite", "")
+	oldUsable := setting.UserUsableGroups2JSONString()
+	oldRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios))
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","orphan-label":"Orphan Label","shared-ratio-orphan":"Shared"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"shared-ratio-orphan":2.5,"orphan-ratio":3}`))
+
+	ch := model.Channel{
+		Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Group: "default", Key: "fixture", Models: "seedance-2-5",
+	}
+	require.NoError(t, db.Create(&ch).Error)
+	require.NoError(t, ch.AddAbilities(nil))
+	model.InvalidatePricingCache()
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	GetPricing(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	var payload struct {
+		Success bool               `json:"success"`
+		Usable  map[string]string  `json:"usable_group"`
+		Ratio   map[string]float64 `json:"group_ratio"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.True(t, payload.Success)
+	assert.Equal(t, map[string]string{"default": "Default"}, payload.Usable)
+	assert.Equal(t, map[string]float64{"default": 1}, payload.Ratio)
+	assert.Contains(t, setting.GetUserUsableGroupsCopy(), "orphan-label")
+	assert.Contains(t, ratio_setting.GetGroupRatioCopy(), "orphan-ratio")
+}

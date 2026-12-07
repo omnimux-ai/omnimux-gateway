@@ -26,10 +26,17 @@ const (
 	// SeedanceMultimodalOpenAIDecoder selects the multimodal fixed-resolution
 	// Seedance OpenAI decoder in the factory Sora plugin.
 	SeedanceMultimodalOpenAIDecoder = "seedance-multimodal-openai-decoder"
+	// WanOpenAIDecoder selects the fixed-resolution Wan 3.0 OpenAI decoder in
+	// the factory Sora plugin.
+	WanOpenAIDecoder = "wan-openai-decoder"
 )
 
 func IsFactorySoraVideoPlugin(plugin *jsplugin.LoadedPlugin) bool {
 	return plugin != nil && plugin.IsFactory() && plugin.Meta.Key == "sora"
+}
+
+func IsFactoryAutoDLVideoPlugin(plugin *jsplugin.LoadedPlugin) bool {
+	return plugin != nil && plugin.IsFactory() && plugin.Meta.Key == "autodl"
 }
 
 // Seedance25VideoGroupProfile identifies the request protocol, fixed resolution,
@@ -59,6 +66,8 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 				profileDecoder = Seedance25OpenAIDecoder
 			case modelcontracts.VideoProfileSeedanceOpenAI:
 				profileDecoder = SeedanceMultimodalOpenAIDecoder
+			case modelcontracts.VideoProfileWanOpenAI:
+				profileDecoder = WanOpenAIDecoder
 			}
 			if profileDecoder != "" {
 				ambiguousDecoder = ambiguousDecoder || (decoder != "" && decoder != profileDecoder)
@@ -185,7 +194,23 @@ func videoChannelQualified(rules *modelcontracts.VideoCapabilities, generation *
 	case modelcontracts.VideoProtocolGenerations:
 		return ch.Type == constant.ChannelTypeApiMart
 	case modelcontracts.VideoProtocolOpenAI:
-		if identity.Profile == modelcontracts.VideoProfileSeedance25OpenAI || identity.Profile == modelcontracts.VideoProfileSeedanceOpenAI {
+		if identity.Profile == modelcontracts.VideoProfileAutoDLH3Video {
+			if ch.Type != constant.ChannelTypeTaskPlugin {
+				return false
+			}
+			var settings kitdto.ChannelSettings
+			if ch.Setting != nil && *ch.Setting != "" && common.UnmarshalJsonStr(*ch.Setting, &settings) != nil {
+				return false
+			}
+			plugin, ok := generation.Get("autodl")
+			return ok && IsFactoryAutoDLVideoPlugin(plugin) && settings.TaskPluginKey == "autodl" &&
+				slices.ContainsFunc(generation.LookupEndpointCandidates(http.MethodPost, "/v1/videos", modelName), func(candidate jsplugin.ProtocolBinding) bool {
+					return candidate.Plugin == plugin && candidate.Protocol == identity.Protocol
+				})
+		}
+		if identity.Profile == modelcontracts.VideoProfileSeedance25OpenAI ||
+			identity.Profile == modelcontracts.VideoProfileSeedanceOpenAI ||
+			identity.Profile == modelcontracts.VideoProfileWanOpenAI {
 			owner, _ := generation.GetByChannelType(ch.Type)
 			return ch.Type == constant.ChannelTypeOpenAI && IsFactorySoraVideoPlugin(owner) &&
 				slices.ContainsFunc(generation.LookupEndpointCandidates(http.MethodPost, "/v1/videos", SoraVideoBindingModel), func(candidate jsplugin.ProtocolBinding) bool {

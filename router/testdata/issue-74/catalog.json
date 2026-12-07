@@ -8,7 +8,7 @@
         ],
         "brand_id": "example",
         "brand_name": "Example",
-        "contractVersion": "d9bff40815cc5e32",
+        "contractVersion": "780bb5f4862adc4a",
         "durations_seconds": {
           "max": 6,
           "min": 4
@@ -88,6 +88,14 @@
           {
             "executable": true,
             "id": "video_multi_ref",
+            "inputGroups": [
+              {
+                "minTotal": 1,
+                "slots": [
+                  "reference_images"
+                ]
+              }
+            ],
             "inputs": [
               {
                 "required": true,
@@ -441,9 +449,9 @@
             }
           ]
         },
-        "version": "e086f5bb6394f409"
+        "version": "a2be2be47c895eb1"
       },
-      "version": "f9923009828afa50"
+      "version": "0d1fa98c5a997dfa"
     },
     "message": "",
     "success": true
@@ -488,7 +496,7 @@
           ],
           "brand_id": "example",
           "brand_name": "Example",
-          "contractVersion": "d9bff40815cc5e32",
+          "contractVersion": "780bb5f4862adc4a",
           "durations_seconds": {
             "max": 6,
             "min": 4
@@ -568,6 +576,14 @@
             {
               "executable": true,
               "id": "video_multi_ref",
+              "inputGroups": [
+                {
+                  "minTotal": 1,
+                  "slots": [
+                    "reference_images"
+                  ]
+                }
+              ],
               "inputs": [
                 {
                   "required": true,
@@ -922,7 +938,7 @@
               }
             ]
           },
-          "version": "e086f5bb6394f409"
+          "version": "a2be2be47c895eb1"
         },
         "enable_groups": [
           "default",
@@ -955,7 +971,6 @@
       }
     },
     "usable_group": {
-      "auto": "Automatic",
       "default": "Default",
       "narrow": "Narrow"
     },

@@ -2,6 +2,7 @@ const SORA_MODELS = ["sora-2", "sora-2-pro"];
 const MUSE_VIDEO_MODEL = "muse-video";
 const SEEDANCE_VIDEO_DECODER = "seedance-2-5-openai-decoder";
 const SEEDANCE_MULTIMODAL_DECODER = "seedance-multimodal-openai-decoder";
+const WAN_OPENAI_DECODER = "wan-openai-decoder";
 const SEEDANCE_FLASH_CA_RESOLUTIONS = {
   "sd2.5-ca-flash-480p": "480p",
   "sd2.5-ca-flash-720p": "720p",
@@ -1003,10 +1004,85 @@ function decodeSeedanceMultimodalVideo(ctx) {
   return { kind: "submit", model: ctx.model, action: operation, requestBody };
 }
 
+function decodeWanOpenAIVideo(ctx) {
+  const request = ctx.body?.value;
+  if (ctx.body?.kind !== "json" || !request || typeof request !== "object" || Array.isArray(request)) {
+    throw new Error("Wan video requires a JSON object");
+  }
+  if (request.stream !== undefined && request.stream !== false) {
+    throw new Error("Unsupported field for this Wan video route");
+  }
+  if (typeof request.prompt !== "string" || !request.prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  const seconds = parseSeedanceFlashSeconds(request, true);
+
+  const resText = trimmed(request.resolution).toLowerCase();
+  const qualText = trimmed(request.quality).toLowerCase();
+  if (resText && qualText && resText !== qualText) {
+    throw new Error("resolution and quality must match when both are provided");
+  }
+  const declared = resText || qualText;
+  const rawSize = trimmed(request.size);
+  const pixel = parsePixelSize(rawSize);
+  if (rawSize && isPixelSizeText(rawSize) && !pixel) {
+    throw new Error("size " + rawSize + " is not supported on this route");
+  }
+  if (declared && pixel && declared !== pixel.resolution) {
+    throw new Error("size resolution " + pixel.resolution + " does not match " + declared);
+  }
+  const resolution = declared || (pixel ? pixel.resolution : "");
+  if (!["720p", "1080p"].includes(resolution)) {
+    throw new Error("Select a Wan 3.0 resolution group or specify resolution as 720p or 1080p");
+  }
+
+  const rawAspect = trimmed(request.aspect_ratio) || trimmed(request.ratio);
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio) {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+  const allowedRatios = ["16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"];
+  if (aspectRatio && !allowedRatios.includes(aspectRatio)) {
+    throw new Error("aspect_ratio " + aspectRatio + " is not supported on this route");
+  }
+
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, totalRefs } = extractSeedanceMediaInputs(request, false);
+  if (lastFrame) {
+    throw new Error("first_last_frame is not supported on this Wan 3.0 OpenAI route");
+  }
+  if (refImages.length > 10 || refVideos.length > 5 || refAudios.length > 5) {
+    throw new Error("reference media exceeds 10 images / 5 videos / 5 audios");
+  }
+  const inferredOp = firstFrame ? "first_frame" : totalRefs > 0 ? "video_multi_ref" : "text_to_video";
+  let operation = inferredOp;
+  if (request.operation !== undefined && request.operation !== null && trimmed(request.operation) !== "") {
+    const explicitOp = trimmed(request.operation);
+    if (!["text_to_video", "first_frame", "video_multi_ref"].includes(explicitOp) || explicitOp !== inferredOp) {
+      throw new Error("operation " + explicitOp + " conflicts with the supplied media inputs");
+    }
+    operation = explicitOp;
+  }
+
+  const requestBody = {
+    model: ctx.model,
+    prompt: request.prompt,
+    seconds: seconds,
+    resolution: resolution,
+  };
+  if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
+  if (firstFrame) requestBody.input_reference = firstFrame;
+  if (refImages.length) requestBody.images = refImages;
+  if (refVideos.length) requestBody.video_urls = refVideos;
+  if (refAudios.length) requestBody.audio_urls = refAudios;
+  return { kind: "submit", model: ctx.model, action: operation, requestBody };
+}
+
 protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (ctx.upstreamModel === SEEDANCE_VIDEO_DECODER) return decodeSeedanceVideo(ctx);
     if (ctx.upstreamModel === SEEDANCE_MULTIMODAL_DECODER) return decodeSeedanceMultimodalVideo(ctx);
+    if (ctx.upstreamModel === WAN_OPENAI_DECODER) return decodeWanOpenAIVideo(ctx);
     if (ctx.model === MUSE_VIDEO_MODEL || ctx.upstreamModel === MUSE_VIDEO_MODEL) return decodeMuseVideo(ctx);
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {

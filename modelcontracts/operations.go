@@ -18,6 +18,12 @@ const SchemaVersion = "2.0"
 // with. A live contract carries at least one executable gateway operation.
 const ExecutionStatusLive = "live"
 
+// InputGroup constrains the combined count across optional input slots.
+type InputGroup struct {
+	Slots    []string `json:"slots"`
+	MinTotal int      `json:"minTotal"`
+}
+
 // Operation is one mode a model can actually execute through this gateway.
 //
 // Executable is the honesty bit: an operation listed from vendor documentation
@@ -29,6 +35,7 @@ type Operation struct {
 	ModeKind        string          `json:"modeKind,omitempty"`
 	Executable      bool            `json:"executable"`
 	Inputs          []Input         `json:"inputs"`
+	InputGroups     []InputGroup    `json:"inputGroups,omitempty"`
 	Parameters      []Parameter     `json:"parameters"`
 	Output          OperationOutput `json:"output"`
 	GatewayProtocol string          `json:"gateway_protocol,omitempty"`
@@ -283,6 +290,7 @@ var gatewayProfiles = map[string]gatewayProfile{
 			if ok && operationID == operationVideoMultiRef {
 				operation.Inputs[1].Required = true
 				operation.Inputs[1].FirstItemRole = "first_frame"
+				operation.InputGroups = deriveOperationInputGroups(operation)
 			}
 			return operation, unknowns, ok
 		},
@@ -373,7 +381,7 @@ func projectGatewayOperations(spec specFile) ([]Operation, []string, error) {
 			operation.ModeKind = modeKind
 		}
 		if spec.Gateway.RequestModel != "" {
-			if err := validateManagedVideoOperation(&operation, VideoProtocolGenerations, spec.Gateway.RequestModel, spec.ModelID == seedance25VideoRequestModel); err != nil {
+			if err := validateManagedVideoOperation(&operation, VideoProtocolGenerations, spec.Gateway.RequestModel, isAPIMartManagedRequestModel(spec.ModelID), spec.ModelID == seedance25VideoRequestModel); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -517,13 +525,15 @@ func buildVideoOperation(spec specFile, operationID string) (Operation, []string
 	if operationID == operationVideoMultiRef && len(inputs) == 1 {
 		unknown = append(unknown, "inputs.reference_media")
 	}
-	return Operation{
+	op := Operation{
 		ID:         operationID,
 		Executable: true,
 		Inputs:     inputs,
 		Parameters: parameters,
 		Output:     OperationOutput{Type: "video", Formats: canonical(spec.OutputFormats)},
-	}, unknown, true
+	}
+	op.InputGroups = deriveOperationInputGroups(op)
+	return op, unknown, true
 }
 
 // buildFalH3LipSyncOperation expands the fal H3 lip-sync route. It consumes a
@@ -581,13 +591,35 @@ func buildAutoDLH3VideoOperation(spec specFile, operationID string) (Operation, 
 		return Operation{}, nil, false
 	}
 	parameters, unknown := videoParameters(spec, operationID)
-	return Operation{
+	op := Operation{
 		ID:         operationID,
 		Executable: true,
 		Inputs:     inputs,
 		Parameters: parameters,
 		Output:     OperationOutput{Type: "video", Formats: canonical(spec.OutputFormats)},
-	}, unknown, true
+	}
+	op.InputGroups = deriveOperationInputGroups(op)
+	return op, unknown, true
+}
+
+func deriveOperationInputGroups(operation Operation) []InputGroup {
+	if operation.ID != operationVideoMultiRef {
+		return nil
+	}
+	var refSlots []string
+	for _, input := range operation.Inputs {
+		if input.Role != "reference" {
+			continue
+		}
+		if input.Required && (input.Min == nil || *input.Min >= 1) {
+			return nil
+		}
+		refSlots = append(refSlots, input.Slot)
+	}
+	if len(refSlots) == 0 {
+		return nil
+	}
+	return []InputGroup{{Slots: refSlots, MinTotal: 1}}
 }
 
 // videoParameters expands the model-level envelopes into operation parameters.

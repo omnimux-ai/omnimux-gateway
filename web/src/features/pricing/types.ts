@@ -237,11 +237,18 @@ export type ContractOperationOutput = {
   sizes?: string[]
 }
 
+/** Combined minimum requirement across optional input slots. */
+export type ContractInputGroup = {
+  slots: string[]
+  minTotal: number
+}
+
 /** One mode a model can actually execute through the gateway. */
 export type ContractOperation = {
   id: string
   executable: boolean
   inputs: ContractInput[]
+  inputGroups?: ContractInputGroup[]
   parameters: ContractParameter[]
   output: ContractOperationOutput
 }

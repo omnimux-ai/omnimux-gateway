@@ -143,13 +143,15 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "wan-3.0" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
-	draft := raw["draft"]
-	draftTaskID := raw["draft_task_id"]
-	if (draft != nil && draft != false) || (draftTaskID != nil && draftTaskID != "") {
-		return nil, phaseOneMedia{}, fmt.Errorf("draft and draft_task_id are unavailable for compatible routing")
+	if modelID != "wan-3.0" {
+		draft := raw["draft"]
+		draftTaskID := raw["draft_task_id"]
+		if (draft != nil && draft != false) || (draftTaskID != nil && draftTaskID != "") {
+			return nil, phaseOneMedia{}, fmt.Errorf("draft and draft_task_id are unavailable for compatible routing")
+		}
 	}
 	normalized, media, err := normalizePhaseOneVideoRequest(modelID, raw)
 	if err != nil {
@@ -157,18 +159,20 @@ func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[
 	}
 
 	operation := asString(normalized["operation"])
-	taskType := strings.TrimSpace(asString(normalized["omni_reference_task_type"]))
-	requiredTaskType := seedanceTaskType(operation)
-	if requiredTaskType == "" && taskType != "" && taskType != "auto" {
-		return nil, phaseOneMedia{}, fmt.Errorf("omni_reference_task_type %q conflicts with %s", taskType, operation)
-	}
-	if requiredTaskType != "" && taskType == "" && (operation != opVideoMultiRef || len(media.videos) > 0) {
-		// BuildRequestBody strips operation. Only an explicit operation can
-		// resolve ambiguous provider auto detection of video references.
-		if strings.TrimSpace(asString(raw["operation"])) == "" {
-			return nil, phaseOneMedia{}, fmt.Errorf("set operation to video_multi_ref, video_edit, or video_extend when supplying a reference video")
+	if modelID != "wan-3.0" {
+		taskType := strings.TrimSpace(asString(normalized["omni_reference_task_type"]))
+		requiredTaskType := seedanceTaskType(operation)
+		if requiredTaskType == "" && taskType != "" && taskType != "auto" {
+			return nil, phaseOneMedia{}, fmt.Errorf("omni_reference_task_type %q conflicts with %s", taskType, operation)
 		}
-		normalized["omni_reference_task_type"] = requiredTaskType
+		if requiredTaskType != "" && taskType == "" && (operation != opVideoMultiRef || len(media.videos) > 0) {
+			// BuildRequestBody strips operation. Only an explicit operation can
+			// resolve ambiguous provider auto detection of video references.
+			if strings.TrimSpace(asString(raw["operation"])) == "" {
+				return nil, phaseOneMedia{}, fmt.Errorf("set operation to video_multi_ref, video_edit, or video_extend when supplying a reference video")
+			}
+			normalized["omni_reference_task_type"] = requiredTaskType
+		}
 	}
 
 	audio, hasAudio := normalized["audio"].(bool)
@@ -192,16 +196,25 @@ func VideoRoutingRequest(requestModel string, raw map[string]any) (modelcontract
 	if operation == opVideoEdit || operation == opVideoExtend {
 		videoSlot = "source_videos"
 	}
+	slots := map[string]int{
+		"first_frame":      media.roles.first,
+		"last_frame":       media.roles.last,
+		"reference_images": len(media.images) + media.roles.reference,
+		videoSlot:          len(media.videos),
+		"reference_audios": len(media.audios),
+	}
+	if strings.TrimSpace(asString(normalized["prompt"])) != "" {
+		slots["prompt"] = 1
+	}
+	if media.hasFile {
+		slots["file"] = 1
+	}
+	if media.hasLink {
+		slots["url"] = 1
+	}
 	request := modelcontracts.VideoRequest{
-		Operation: operation,
-		Slots: map[string]int{
-			"prompt":           1,
-			"first_frame":      media.roles.first,
-			"last_frame":       media.roles.last,
-			"reference_images": len(media.images) + media.roles.reference,
-			videoSlot:          len(media.videos),
-			"reference_audios": len(media.audios),
-		},
+		Operation:  operation,
+		Slots:      slots,
 		Parameters: map[string]any{},
 	}
 	for slot, count := range request.Slots {

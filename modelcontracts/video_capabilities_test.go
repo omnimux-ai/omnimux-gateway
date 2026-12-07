@@ -191,7 +191,7 @@ func TestVideoCapabilitiesRejectUnverifiedClaims(t *testing.T) {
 		{"redundant format override", strings.Replace(museFixture, `"id":"video_multi_ref"`, `"id":"video_multi_ref","output":{"formats":["mp4"]}`, 1), "unrecognized field"},
 		{"reference variant accepts zero assets", testVideoRuleDocument("seedance-2-5", 7, "apimart_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"}]}`), "requires a reference slot"},
 		{"single optional reference slot rejected", testVideoRuleDocument("seedance-2-5", 7, "apimart_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":2}]}`), "requires a reference slot"},
-		{"unsupported model protocol", `{"models":{"wan-3.0":[]}}`, "no verified video protocol"},
+		{"unsupported model protocol", `{"models":{"grok-imagine-video-1-5":[]}}`, "no verified video protocol"},
 		{"non-video model", `{"models":{"gemini-3-flash":[]}}`, "no live video contract"},
 		{"stub model", `{"models":{"kling-v3":[]}}`, "no live video contract"},
 		{"unknown model", `{"models":{"unknown-video":[]}}`, "no live video contract"},
@@ -529,5 +529,93 @@ func TestVideoCapabilitiesSeedanceMultimodalOpenAIAndFlash(t *testing.T) {
 			_, err := ReadVideoCapabilities(strings.NewReader(tc.doc))
 			require.ErrorContains(t, err, tc.wantErr)
 		})
+	}
+}
+
+func TestVideoCapabilitiesInputGroupsAndMultiVideoProfiles(t *testing.T) {
+	// 1. Optional multimodal slots emit inputGroups and reject 0-media requests,
+	// whereas a required single reference slot omits inputGroups.
+	seedanceDoc := fmt.Sprintf(`{"models":{"seedance-2-5":[
+		{"channel_id":98,"channel_type":%d,"profile":%q,"upstream_model":"sd-2.5-720p-plus","base_url":"https://example.com/openai","evidence":"e","operations":[
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10},{"slot":"reference_audios","max":10}],
+			 "parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio"}]}
+		]},
+		{"channel_id":79,"channel_type":%d,"profile":%q,"upstream_model":"sd-2.5-480p-pro","base_url":"https://example.com/openai","evidence":"e","operations":[
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true,"min":1,"max":30},{"slot":"reference_audios","max":10}],
+			 "parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio"}]}
+		]}
+	]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI, constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI)
+	seedanceRules, err := ReadVideoCapabilities(strings.NewReader(seedanceDoc))
+	require.NoError(t, err)
+
+	plusRule, ok := seedanceRules.ChannelRule("seedance-2-5", 98)
+	require.True(t, ok)
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_videos", "reference_audios"},
+		MinTotal: 1,
+	}}, plusRule.Operations[0].InputGroups)
+	assert.False(t, seedanceRules.Accepts("seedance-2-5", 98, VideoRequest{
+		Operation: "video_multi_ref", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1}, Parameters: map[string]any{"duration": 5, "resolution": "720p"},
+	}))
+	assert.True(t, seedanceRules.Accepts("seedance-2-5", 98, VideoRequest{
+		Operation: "video_multi_ref", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1, "reference_videos": 1}, Parameters: map[string]any{"duration": 5, "resolution": "720p"},
+	}))
+
+	proRule, ok := seedanceRules.ChannelRule("seedance-2-5", 79)
+	require.True(t, ok)
+	assert.Empty(t, proRule.Operations[0].InputGroups)
+
+	// 2. wan-3.0 compiles both wan_openai_video and native apimart_video (including
+	// file/url slots), while minimax-h3-video compiles autodl_h3_video (including
+	// promptless digital_human).
+	multiDoc := fmt.Sprintf(`{"models":{
+		"wan-3.0":[
+			{"channel_id":90,"channel_type":%d,"profile":%q,"upstream_model":"wan30-720p","base_url":"https://example.com/openai","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],
+				 "parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}
+			]},
+			{"channel_id":101,"channel_type":%d,"profile":"apimart_video","upstream_model":"wan3.0-text-to-video","base_url":"https://example.com/native","evidence":"e","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"},
+				{"id":"video_multi_ref"},
+				{"id":"document_to_video"},
+				{"id":"webpage_to_video"}
+			]}
+		],
+		"minimax-h3-video":[
+			{"channel_id":104,"channel_type":%d,"profile":%q,"upstream_model":"minimax_h3_image_audio_to_video","base_url":"https://example.com/autodl","evidence":"e","operations":[
+				{"id":"digital_human","parameters":[{"name":"duration","minimum":1,"maximum":15},{"name":"resolution","enum":["480p","768p"]},{"name":"aspect_ratio","enum":["16:9","9:16"]}]}
+			]}
+		]
+	}}`, constant.ChannelTypeOpenAI, VideoProfileWanOpenAI, constant.ChannelTypeApiMart, constant.ChannelTypeTaskPlugin, VideoProfileAutoDLH3Video)
+
+	multiRules, err := ReadVideoCapabilities(strings.NewReader(multiDoc))
+	require.NoError(t, err)
+	assert.True(t, multiRules.HasWanOpenAI("wan-3.0"))
+	assert.True(t, multiRules.HasAutoDLH3Video("minimax-h3-video"))
+	assert.Equal(t, "wan-3.0", multiRules.NativeRequestModel("wan-3.0"))
+	assert.True(t, multiRules.Accepts("wan-3.0", 101, VideoRequest{
+		Operation: "document_to_video", Protocol: VideoProtocolGenerations,
+		Slots: map[string]int{"prompt": 1, "file": 1}, Parameters: map[string]any{"resolution": "720P", "duration": 5},
+	}))
+	assert.True(t, multiRules.Accepts("minimax-h3-video", 104, VideoRequest{
+		Operation: "digital_human", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"reference_image": 1, "reference_audio": 1}, Parameters: map[string]any{"resolution": "480p", "aspect_ratio": "9:16"},
+	}))
+	h3Rule, ok := multiRules.ChannelRule("minimax-h3-video", 104)
+	require.True(t, ok)
+	assert.Equal(t, VideoProtocolOpenAI, h3Rule.Operations[0].GatewayProtocol)
+
+	for _, badDoc := range []string{
+		fmt.Sprintf(`{"models":{"wan-3.0":[{"channel_id":90,"channel_type":%d,"profile":%q,"upstream_model":"wan30-720p","base_url":"https://example.com","evidence":"e","operations":[{"id":"first_last_frame","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720P"],"fixed":"720P"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileWanOpenAI),
+		fmt.Sprintf(`{"models":{"minimax-h3-video":[{"channel_id":104,"channel_type":%d,"profile":%q,"upstream_model":"x","base_url":"https://example.com","evidence":"e","operations":[{"id":"digital_human","parameters":[{"name":"resolution","enum":["1080p"]}]}]}]}}`, constant.ChannelTypeTaskPlugin, VideoProfileAutoDLH3Video),
+	} {
+		_, err := ReadVideoCapabilities(strings.NewReader(badDoc))
+		require.Error(t, err)
 	}
 }

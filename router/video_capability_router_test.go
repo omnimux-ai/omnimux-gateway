@@ -2100,7 +2100,12 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 		assert.Equal(t, "720p", tiers[1].(map[string]any)["when"].(map[string]any)["resolution"])
 		assert.Equal(t, 0.18, tiers[1].(map[string]any)["base_usd"])
 		eco720 := quote["groups"].(map[string]any)["seedance-2-5-flash-720p-eco"].(map[string]any)["tiers"].([]any)
-		assert.Equal(t, 0.072, eco720[1].(map[string]any)["unit_usd"])
+		require.Len(t, eco720, 1)
+		assert.Equal(t, "720p", eco720[0].(map[string]any)["when"].(map[string]any)["resolution"])
+		assert.Equal(t, 0.072, eco720[0].(map[string]any)["unit_usd"])
+		eco480 := quote["groups"].(map[string]any)["seedance-2-5-flash-480p-eco"].(map[string]any)["tiers"].([]any)
+		require.Len(t, eco480, 1)
+		assert.Equal(t, "480p", eco480[0].(map[string]any)["when"].(map[string]any)["resolution"])
 	})
 
 	const refImage = "https://media.example/reference.png"
@@ -2420,4 +2425,263 @@ func TestSeedance25MixedProtocolGroupSelectsMultimodalDecoder(t *testing.T) {
 		assert.Equal(t, "16:9", got[0].body["aspect_ratio"])
 		assert.EqualValues(t, 6, got[0].body["seconds"])
 	}
+}
+
+func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
+	h := newVideoCapabilityRouteHarness(t)
+	autodlSource, err := builtinplugins.Source("autodl")
+	require.NoError(t, err)
+	_, err = jsplugin.DefaultRegistry.RegisterFactory(autodlSource, jsplugin.Options{Key: "autodl"})
+	require.NoError(t, err)
+
+	var autodlMu sync.Mutex
+	var autodlPaths []string
+	autodlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		autodlMu.Lock()
+		autodlPaths = append(autodlPaths, r.URL.Path)
+		autodlMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"autodl-task-1","status":"QUEUED"}}`)
+	}))
+	t.Cleanup(autodlServer.Close)
+
+	require.NoError(t, model.DB.Where("model IN ?", []string{"seedance-2-5-flash", "wan-3.0", "minimax-h3-video"}).Delete(&model.Ability{}).Error)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr","seedance-2-5-flash":"tiered_expr","wan-3.0":"tiered_expr","minimax-h3-video":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)","seedance-2-5-flash":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.080056) : tier(\"720p\", u(\"seconds\") * 0.18)","wan-3.0":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.044118) : u(\"resolution\") == \"1080p\" ? tier(\"1080p\", u(\"seconds\") * 0.176471) : tier(\"720p\", u(\"seconds\") * 0.088235)","minimax-h3-video":"u(\"resolution\") == \"1440p\" ? tier(\"1440p\", u(\"seconds\") * 0.035) : u(\"resolution\") == \"1088p\" ? tier(\"1088p\", u(\"seconds\") * 0.03) : u(\"resolution\") == \"768p\" ? tier(\"768p\", u(\"seconds\") * 0.025) : u(\"resolution\") == \"736p\" ? tier(\"736p\", u(\"seconds\") * 0.025) : tier(\"480p\", u(\"seconds\") * 0.025)"}`,
+	}))
+	groupRatioMap := map[string]float64{
+		"default":                        1,
+		"seedance-2-5-flash-480p":        0.45,
+		"wan-3.0-720p":                   1,
+		"wan-3.0-1080p":                  1.5,
+		"wan-3.0-standard":               1,
+		"minimax-h3-video-creative":      1,
+		"minimax-h3-video-digital-human": 1,
+		"minimax-h3-video-short-drama":   1,
+	}
+	usableGroupMap := map[string]string{
+		"default":                        "Default",
+		"seedance-2-5-flash-480p":        "Seedance 2.5 Flash 480p 档",
+		"wan-3.0-720p":                   "Wan 3.0 720p 档",
+		"wan-3.0-1080p":                  "Wan 3.0 1080p 档",
+		"wan-3.0-standard":               "Wan 3.0 标准档",
+		"minimax-h3-video-creative":      "H3 文生创意",
+		"minimax-h3-video-digital-human": "H3 数字人口播",
+		"minimax-h3-video-short-drama":   "H3 短剧分镜",
+	}
+	ratioBytes, err := common.Marshal(groupRatioMap)
+	require.NoError(t, err)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(ratioBytes)))
+	usableBytes, err := common.Marshal(usableGroupMap)
+	require.NoError(t, err)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(string(usableBytes)))
+
+	chFlashDefault := h.addSyntheticChannel(t, "flash-default", "seedance-2-5-flash", "default", "seedance-2-5-flash", constant.ChannelTypeApiMart, 10)
+	chFlash480 := h.addSyntheticChannel(t, "flash-tier-480", "seedance-2-5-flash", "seedance-2-5-flash-480p", "jiuyue-sd25-flash-480p", constant.ChannelTypeOpenAI, 10)
+	chWan720 := h.addSyntheticChannel(t, "wan-720", "wan-3.0", "wan-3.0-720p", "wan30-720p", constant.ChannelTypeOpenAI, 10)
+	chWan1080 := h.addSyntheticChannel(t, "wan-1080", "wan-3.0", "wan-3.0-1080p", "wan30-1080p-fast", constant.ChannelTypeOpenAI, 10)
+	chWanStd := h.addSyntheticChannel(t, "wan-std", "wan-3.0", "wan-3.0-standard", "wan3.0-text-to-video", constant.ChannelTypeApiMart, 10)
+
+	addAutoDLChannel := func(key, group, workflow string) int {
+		mapping, err := common.Marshal(map[string]string{"minimax-h3-video": workflow})
+		require.NoError(t, err)
+		pluginSetting := `{"task_plugin_key":"autodl"}`
+		priority := int64(10)
+		ch := model.Channel{
+			Type: constant.ChannelTypeTaskPlugin, Key: key, Name: key, Models: "minimax-h3-video", Group: group,
+			BaseURL: &autodlServer.URL, Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: common.GetPointer(0),
+			ModelMapping: common.GetPointer(string(mapping)), Setting: &pluginSetting,
+		}
+		require.NoError(t, model.DB.Create(&ch).Error)
+		require.NoError(t, ch.AddAbilities(nil))
+		return ch.Id
+	}
+	chH3Creative := addAutoDLChannel("h3-creative", "minimax-h3-video-creative", "minimax_h3_lightx2v_no_pic")
+	chH3Digital := addAutoDLChannel("h3-digital", "minimax-h3-video-digital-human", "minimax_h3_image_audio_to_video")
+	chH3Drama := addAutoDLChannel("h3-drama", "minimax-h3-video-short-drama", "minimax_h3_802")
+
+	rulesDoc := fmt.Sprintf(`{"models":{
+		"seedance-2-5-flash":[
+			{"channel_id":%[4]d,"channel_type":%[3]d,"profile":"apimart_video","request_model":"seedance-2-5-flash","upstream_model":"seedance-2-5-flash","base_url":%[1]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video"},{"id":"video_edit","parameters":[{"name":"duration","fixed":-1},{"name":"resolution"},{"name":"aspect_ratio"}]}
+			]},
+			{"channel_id":%[5]d,"channel_type":%[2]d,"profile":"seedance_openai_video","upstream_model":"jiuyue-sd25-flash-480p","base_url":%[1]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16","1:1"]}]}
+			]}
+		],
+		"wan-3.0":[
+			{"channel_id":%[6]d,"channel_type":%[2]d,"profile":"wan_openai_video","upstream_model":"wan30-720p","base_url":%[1]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}
+			]},
+			{"channel_id":%[7]d,"channel_type":%[2]d,"profile":"wan_openai_video","upstream_model":"wan30-1080p-fast","base_url":%[1]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["1080P"],"fixed":"1080P"},{"name":"aspect_ratio"}]}
+			]},
+			{"channel_id":%[8]d,"channel_type":%[3]d,"profile":"apimart_video","upstream_model":"wan3.0-text-to-video","base_url":%[1]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video"},{"id":"first_last_frame"}
+			]}
+		],
+		"minimax-h3-video":[
+			{"channel_id":%[10]d,"channel_type":%[9]d,"profile":"autodl_h3_video","upstream_model":"minimax_h3_lightx2v_no_pic","base_url":%[13]q,"evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":1,"maximum":15},{"name":"resolution","type":"enum","enum":["480p","768p"]},{"name":"aspect_ratio"}]}
+			]},
+			{"channel_id":%[11]d,"channel_type":%[9]d,"profile":"autodl_h3_video","upstream_model":"minimax_h3_image_audio_to_video","base_url":%[13]q,"evidence":"fixture","operations":[
+				{"id":"digital_human","parameters":[{"name":"duration","minimum":1,"maximum":15},{"name":"resolution","type":"enum","enum":["480p","768p"]},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]},
+			{"channel_id":%[12]d,"channel_type":%[9]d,"profile":"autodl_h3_video","upstream_model":"minimax_h3_802","base_url":%[13]q,"evidence":"fixture","operations":[
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":9}],"parameters":[{"name":"duration","minimum":1,"maximum":15},{"name":"resolution","type":"enum","enum":["480p","768p","1088p","1440p"]},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		]
+	}}`, h.upstreamURL, constant.ChannelTypeOpenAI, constant.ChannelTypeApiMart,
+		chFlashDefault, chFlash480, chWan720, chWan1080, chWanStd,
+		constant.ChannelTypeTaskPlugin, chH3Creative, chH3Digital, chH3Drama, autodlServer.URL)
+
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	flashPricingResp, wanContractResp := h.syntheticCatalogResponses(t, "wan-3.0")
+	wanRow := flashPricingResp["data"].([]map[string]any)[0]
+	for _, row := range flashPricingResp["data"].([]map[string]any) {
+		switch row["model_name"] {
+		case "seedance-2-5-flash":
+			flashQuoteGroups := row["billing_quote"].(map[string]any)["groups"].(map[string]any)
+			assert.Len(t, flashQuoteGroups["seedance-2-5-flash-480p"].(map[string]any)["tiers"].([]any), 1)
+			assert.Len(t, flashQuoteGroups["default"].(map[string]any)["tiers"].([]any), 2)
+		case "wan-3.0":
+			wanRow = row
+		}
+	}
+	wanQuoteGroups := wanRow["billing_quote"].(map[string]any)["groups"].(map[string]any)
+	assert.Len(t, wanQuoteGroups["wan-3.0-720p"].(map[string]any)["tiers"].([]any), 1)
+	assert.Len(t, wanQuoteGroups["wan-3.0-1080p"].(map[string]any)["tiers"].([]any), 1)
+	assert.Len(t, wanQuoteGroups["wan-3.0-standard"].(map[string]any)["tiers"].([]any), 3)
+	wanView := wanContractResp["data"].(map[string]any)["effective_video"].(map[string]any)
+	wanGroups := wanView["groups"].(map[string]any)
+	assert.ElementsMatch(t, []string{"wan-3.0-720p", "wan-3.0-1080p", "wan-3.0-standard"}, slices.Collect(maps.Keys(wanGroups)))
+
+	h3PricingResp, h3ContractResp := h.syntheticCatalogResponses(t, "minimax-h3-video")
+	var h3Row map[string]any
+	for _, row := range h3PricingResp["data"].([]map[string]any) {
+		if row["model_name"] == "minimax-h3-video" {
+			h3Row = row
+			break
+		}
+	}
+	require.NotNil(t, h3Row)
+	h3View := h3ContractResp["data"].(map[string]any)["effective_video"].(map[string]any)
+	assert.Equal(t, h3View, h3Row["effective_video"])
+	h3Groups := h3View["groups"].(map[string]any)
+	assert.Equal(t, modelcontracts.VideoProtocolOpenAI, h3Groups["minimax-h3-video-creative"].([]any)[0].(map[string]any)["gateway_protocol"])
+	h3QuoteGroups := h3Row["billing_quote"].(map[string]any)["groups"].(map[string]any)
+	assert.Len(t, h3QuoteGroups["minimax-h3-video-creative"].(map[string]any)["tiers"].([]any), 2)
+	assert.Len(t, h3QuoteGroups["minimax-h3-video-short-drama"].(map[string]any)["tiers"].([]any), 4)
+
+	// Flash without explicit group + resolution 480p routes automatically to OpenAI 480p tier.
+	start := h.attemptCount()
+	flashResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":        "seedance-2-5-flash",
+		"operation":    "text_to_video",
+		"prompt":       "flash tier",
+		"duration":     5,
+		"resolution":   "480p",
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, flashResp.Code, flashResp.Body.String())
+	attempts := h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "flash-tier-480", attempts[0].key)
+	assert.Equal(t, "/v1/videos", attempts[0].path)
+
+	// Wan 3.0 auto-tier routes 720p on /v1/video/generations and 1080p on /v1/videos to OpenAI.
+	start = h.attemptCount()
+	wan720Resp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":      "wan-3.0",
+		"prompt":     "wan 720",
+		"duration":   5,
+		"resolution": "720p",
+	})
+	require.Equal(t, http.StatusOK, wan720Resp.Code, wan720Resp.Body.String())
+	attempts = h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "wan-720", attempts[0].key)
+	assert.Equal(t, "/v1/videos", attempts[0].path)
+
+	start = h.attemptCount()
+	wanStdResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":            "wan-3.0@wan-3.0-standard",
+		"operation":        "first_last_frame",
+		"prompt":           "morph",
+		"duration":         5,
+		"resolution":       "480p",
+		"image_with_roles": []any{map[string]any{"url": "https://media.example/1.png", "role": "first"}, map[string]any{"url": "https://media.example/2.png", "role": "last"}},
+	})
+	require.Equal(t, http.StatusOK, wanStdResp.Code, wanStdResp.Body.String())
+	attempts = h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "wan-std", attempts[0].key)
+	assert.Equal(t, "/v1/videos/generations", attempts[0].path)
+
+	// OpenAI Wan 3.0 720p decoder rejects last_frame, while 1080p fails capability filtering on first_frame.
+	wanLastFrameResp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":           "wan-3.0@wan-3.0-720p",
+		"prompt":          "bad frames",
+		"duration":        5,
+		"input_reference": "https://media.example/1.png",
+		"last_frame":      "https://media.example/2.png",
+	})
+	require.Equal(t, http.StatusBadRequest, wanLastFrameResp.Code, wanLastFrameResp.Body.String())
+	assert.Contains(t, wanLastFrameResp.Body.String(), "first_last_frame is not supported on this Wan 3.0 OpenAI route")
+
+	h.requireMismatch(t, "/v1/videos", "", map[string]any{
+		"model":           "wan-3.0@wan-3.0-1080p",
+		"prompt":          "first frame unsupported on 1080p fixture",
+		"duration":        5,
+		"input_reference": "https://media.example/1.png",
+	})
+
+	// MiniMax H3 AutoDL routes text_to_video and promptless digital_human, and rejects
+	// mismatched capabilities or wrong protocol headers before calling upstream.
+	h3CreativeResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":      "minimax-h3-video@minimax-h3-video-creative",
+		"prompt":     "lantern night",
+		"duration":   5,
+		"resolution": "768p",
+	})
+	require.Equal(t, http.StatusOK, h3CreativeResp.Code, h3CreativeResp.Body.String())
+
+	h3DigitalResp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "minimax-h3-video@minimax-h3-video-digital-human",
+		"ref_image_0":  "https://media.example/portrait.png",
+		"ref_audio_0":  "https://media.example/voice.mp3",
+		"resolution":   "480p",
+		"aspect_ratio": "9:16",
+		"seconds":      5,
+	})
+	require.Equal(t, http.StatusOK, h3DigitalResp.Code, h3DigitalResp.Body.String())
+
+	autodlMu.Lock()
+	recordedPaths := slices.Clone(autodlPaths)
+	autodlMu.Unlock()
+	require.Len(t, recordedPaths, 2)
+	assert.Contains(t, recordedPaths[0], "minimax_h3_lightx2v_no_pic")
+	assert.Contains(t, recordedPaths[1], "minimax_h3_image_audio_to_video")
+
+	h.requireMismatch(t, "/v1/video/generations", "", map[string]any{
+		"model":      "minimax-h3-video@minimax-h3-video-creative",
+		"prompt":     "too high res",
+		"duration":   5,
+		"resolution": "1088p",
+	})
+
+	h3WrongProtoResp := h.submitWithProtocol(t, "/v1/video/generations", "", modelcontracts.VideoProtocolGenerations, map[string]any{
+		"model":      "minimax-h3-video@minimax-h3-video-creative",
+		"prompt":     "wrong proto header",
+		"duration":   5,
+		"resolution": "768p",
+	})
+	require.Equal(t, http.StatusServiceUnavailable, h3WrongProtoResp.Code, h3WrongProtoResp.Body.String())
 }

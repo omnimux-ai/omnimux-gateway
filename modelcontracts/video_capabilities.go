@@ -23,12 +23,20 @@ const (
 
 	VideoProfileSeedance25OpenAI     = "seedance25_openai_video"
 	VideoProfileSeedanceOpenAI       = "seedance_openai_video"
+	VideoProfileWanOpenAI            = "wan_openai_video"
+	VideoProfileAutoDLH3Video        = "autodl_h3_video"
 	seedance25VideoRequestModel      = "seedance-2-5"
 	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
+	wan30VideoRequestModel           = "wan-3.0"
+	minimaxH3VideoModel              = "minimax-h3-video"
 )
 
 func isSeedanceNativeRequestModel(modelID string) bool {
 	return modelID == seedance25VideoRequestModel || modelID == seedance25FlashVideoRequestModel
+}
+
+func isAPIMartManagedRequestModel(modelID string) bool {
+	return isSeedanceNativeRequestModel(modelID) || modelID == wan30VideoRequestModel
 }
 
 // VideoRequest describes the operation and inputs already normalized by the
@@ -79,6 +87,8 @@ type videoModelRules struct {
 	nativeRequestModel       string
 	seedance25OpenAI         bool
 	seedanceMultimodalOpenAI bool
+	wanOpenAI                bool
+	autodlH3Video            bool
 }
 
 var activeVideoCapabilities atomic.Pointer[VideoCapabilities]
@@ -124,6 +134,16 @@ func (rules *VideoCapabilities) HasSeedance25OpenAI(modelID string) bool {
 // HasSeedanceMultimodalOpenAI reports whether this public model has the multimodal OpenAI decoder.
 func (rules *VideoCapabilities) HasSeedanceMultimodalOpenAI(modelID string) bool {
 	return rules.rulesForModel(modelID).seedanceMultimodalOpenAI
+}
+
+// HasWanOpenAI reports whether this public model has the Wan OpenAI decoder.
+func (rules *VideoCapabilities) HasWanOpenAI(modelID string) bool {
+	return rules.rulesForModel(modelID).wanOpenAI
+}
+
+// HasAutoDLH3Video reports whether this public model runs through the AutoDL H3 workflow plugin.
+func (rules *VideoCapabilities) HasAutoDLH3Video(modelID string) bool {
+	return rules.rulesForModel(modelID).autodlH3Video
 }
 
 func (rules *VideoCapabilities) ChannelIDs() []int {
@@ -196,6 +216,13 @@ func cloneVideoOperation(operation Operation) Operation {
 		input.MinDurationSec = cloneVideoPointer(input.MinDurationSec)
 		input.MaxDurationSec = cloneVideoPointer(input.MaxDurationSec)
 	}
+	if len(operation.InputGroups) > 0 {
+		groups := slices.Clone(operation.InputGroups)
+		for index := range groups {
+			groups[index].Slots = slices.Clone(groups[index].Slots)
+		}
+		operation.InputGroups = groups
+	}
 	operation.Parameters = slices.Clone(operation.Parameters)
 	for index := range operation.Parameters {
 		parameter := &operation.Parameters[index]
@@ -244,8 +271,9 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 		if rawChannels == nil || rules.Managed(contract.ModelID) {
 			return nil, fmt.Errorf("video capabilities: model %q needs one channel array", name)
 		}
-		legacyNative := isSeedanceNativeRequestModel(contract.ModelID)
-		if contract.GatewayProtocol != VideoProtocolOpenAI && contract.GatewayProtocol != VideoProtocolGenerations && !legacyNative {
+		seedanceAuto := isSeedanceNativeRequestModel(contract.ModelID)
+		managedNative := isAPIMartManagedRequestModel(contract.ModelID)
+		if contract.GatewayProtocol != VideoProtocolOpenAI && contract.GatewayProtocol != VideoProtocolGenerations && !managedNative && contract.ModelID != minimaxH3VideoModel {
 			return nil, fmt.Errorf("video capabilities: model %q has no verified video protocol", name)
 		}
 
@@ -254,7 +282,7 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 			protocols: make(map[string]struct{}),
 		}
 		for index, raw := range rawChannels {
-			channel, err := compileVideoChannelRule(raw, contract, legacyNative)
+			channel, err := compileVideoChannelRule(raw, contract, managedNative, seedanceAuto)
 			if err != nil {
 				return nil, fmt.Errorf("video capabilities: model %q channel %d: %w", contract.ModelID, index+1, err)
 			}
@@ -271,6 +299,8 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 			model.protocols[channel.Protocol] = struct{}{}
 			model.seedance25OpenAI = model.seedance25OpenAI || channel.Profile == VideoProfileSeedance25OpenAI
 			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI
+			model.wanOpenAI = model.wanOpenAI || channel.Profile == VideoProfileWanOpenAI
+			model.autodlH3Video = model.autodlH3Video || channel.Profile == VideoProfileAutoDLH3Video
 		}
 		for _, channel := range model.channels {
 			if len(model.protocols) > 1 || channel.Protocol != contract.GatewayProtocol {
@@ -284,7 +314,7 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 	return rules, nil
 }
 
-func compileVideoChannelRule(raw common.RawMessage, contract Contract, legacyNative bool) (VideoChannelRule, error) {
+func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNative, seedanceAuto bool) (VideoChannelRule, error) {
 	var spec struct {
 		VideoChannelRule
 		Operations []common.RawMessage `json:"operations"`
@@ -298,13 +328,13 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, legacyNat
 	case profileAPIMartVideo:
 		channel.Protocol = VideoProtocolGenerations
 		if channel.RequestModel == "" {
-			if isSeedanceNativeRequestModel(contract.ModelID) {
+			if isAPIMartManagedRequestModel(contract.ModelID) {
 				channel.RequestModel = contract.ModelID
 			} else if contract.GatewayProtocol == VideoProtocolGenerations {
 				channel.RequestModel = seedance25VideoRequestModel
 			}
 		}
-		if !isSeedanceNativeRequestModel(channel.RequestModel) {
+		if !isAPIMartManagedRequestModel(channel.RequestModel) {
 			return VideoChannelRule{}, fmt.Errorf("request_model must name a verified native request dialect")
 		}
 		validType = channel.ChannelType == constant.ChannelTypeApiMart
@@ -320,8 +350,16 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, legacyNat
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
 	case VideoProfileSeedanceOpenAI:
 		channel.Protocol = VideoProtocolOpenAI
-		validType = legacyNative && contract.GatewayProtocol != VideoProtocolOpenAI &&
+		validType = seedanceAuto && contract.GatewayProtocol != VideoProtocolOpenAI &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
+	case VideoProfileWanOpenAI:
+		channel.Protocol = VideoProtocolOpenAI
+		validType = contract.ModelID == wan30VideoRequestModel && contract.GatewayProtocol != VideoProtocolOpenAI &&
+			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
+	case VideoProfileAutoDLH3Video:
+		channel.Protocol = VideoProtocolOpenAI
+		validType = contract.ModelID == minimaxH3VideoModel && channel.ChannelType == constant.ChannelTypeTaskPlugin &&
+			channel.RequestModel == ""
 	}
 	if channel.ChannelID < 1 || !validType || strings.TrimSpace(channel.UpstreamModel) != channel.UpstreamModel || channel.UpstreamModel == "" {
 		return VideoChannelRule{}, fmt.Errorf("channel_id, channel_type, profile and upstream_model must identify a verified video route")
@@ -338,18 +376,18 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, legacyNat
 	}
 	channel.Operations = make([]Operation, 0, len(spec.Operations))
 	for _, rawOperation := range spec.Operations {
-		operation, err := compileVideoOperationRule(rawOperation, contract, channel.Protocol, channel.Profile, channel.RequestModel, legacyNative)
+		operation, err := compileVideoOperationRule(rawOperation, contract, channel.Protocol, channel.Profile, channel.RequestModel, managedNative, seedanceAuto)
 		if err != nil {
 			return VideoChannelRule{}, err
 		}
-		if channel.Profile == VideoProfileSeedance25OpenAI || channel.Profile == VideoProfileSeedanceOpenAI {
+		if channel.Profile == VideoProfileSeedance25OpenAI || channel.Profile == VideoProfileSeedanceOpenAI || channel.Profile == VideoProfileWanOpenAI {
 			for _, parameter := range operation.Parameters {
 				if parameter.Name != "resolution" {
 					continue
 				}
 				resolution, _ := parameter.Fixed.(string)
 				if channel.fixedResolution != "" && channel.fixedResolution != resolution {
-					return VideoChannelRule{}, fmt.Errorf("Seedance OpenAI variants on one channel must use the same fixed resolution")
+					return VideoChannelRule{}, fmt.Errorf("fixed-resolution OpenAI variants on one channel must use the same fixed resolution")
 				}
 				channel.fixedResolution = resolution
 			}
@@ -359,7 +397,7 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, legacyNat
 	return channel, nil
 }
 
-func compileVideoOperationRule(raw common.RawMessage, contract Contract, protocol, profile, nativeRequestModel string, legacyNative bool) (Operation, error) {
+func compileVideoOperationRule(raw common.RawMessage, contract Contract, protocol, profile, nativeRequestModel string, managedNative, seedanceAuto bool) (Operation, error) {
 	var spec struct {
 		ID         string              `json:"id"`
 		Executable *bool               `json:"executable"`
@@ -392,7 +430,7 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		operation.Inputs = inputs
 	}
 	for _, input := range operation.Inputs {
-		if input.Type != "text" && (input.Min == nil || input.Max == nil) {
+		if input.Type != "text" && input.Type != "file" && input.Type != "url" && (input.Min == nil || input.Max == nil) {
 			return Operation{}, fmt.Errorf("operation %q requires count bounds for slot %q", operation.ID, input.Slot)
 		}
 	}
@@ -409,13 +447,14 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 			return Operation{}, fmt.Errorf("operation %q requires a reference slot in each variant", operation.ID)
 		}
 	}
+	operation.InputGroups = deriveOperationInputGroups(operation)
 	// A static default can be a UI recommendation. Publish an effective
 	// default only when the channel rule establishes it.
 	for i := range operation.Parameters {
 		operation.Parameters[i].Default = nil
 	}
 	if spec.Parameters != nil {
-		parameters, err := compileVideoParameterRules(spec.Parameters, operation.Parameters, protocol == VideoProtocolGenerations && legacyNative)
+		parameters, err := compileVideoParameterRules(spec.Parameters, operation.Parameters, protocol == VideoProtocolGenerations && seedanceAuto)
 		if err != nil {
 			return Operation{}, fmt.Errorf("operation %q: %w", operation.ID, err)
 		}
@@ -429,6 +468,16 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		return operation, nil
 	case VideoProfileSeedanceOpenAI:
 		if err := validateSeedanceOpenAIVideoOperation(&operation, contract.ModelID); err != nil {
+			return Operation{}, err
+		}
+		return operation, nil
+	case VideoProfileWanOpenAI:
+		if err := validateWanOpenAIVideoOperation(&operation); err != nil {
+			return Operation{}, err
+		}
+		return operation, nil
+	case VideoProfileAutoDLH3Video:
+		if err := validateAutoDLH3VideoOperation(&operation); err != nil {
 			return Operation{}, err
 		}
 		return operation, nil
@@ -466,7 +515,7 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		operation.Output.Formats = formats
 		break
 	}
-	if err := validateManagedVideoOperation(&operation, protocol, nativeRequestModel, legacyNative); err != nil {
+	if err := validateManagedVideoOperation(&operation, protocol, nativeRequestModel, managedNative, seedanceAuto); err != nil {
 		return Operation{}, err
 	}
 	return operation, nil
@@ -665,10 +714,250 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) 
 	return nil
 }
 
+func validateWanOpenAIVideoOperation(operation *Operation) error {
+	switch operation.ID {
+	case operationTextToVideo, operationFirstFrame, operationVideoMultiRef:
+	default:
+		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, VideoProfileWanOpenAI)
+	}
+	inputLimits := map[string]int{
+		"first_frame": 1, "reference_images": 10, "reference_videos": 5, "reference_audios": 5,
+	}
+	hasPrompt, hasFirst, refSlots := false, false, 0
+	for _, input := range operation.Inputs {
+		if input.Slot == "prompt" {
+			if !input.Required {
+				return fmt.Errorf("%s requires a prompt input", VideoProfileWanOpenAI)
+			}
+			hasPrompt = true
+			continue
+		}
+		limit, known := inputLimits[input.Slot]
+		if !known || input.FirstItemRole != "" || input.Min == nil || input.Max == nil ||
+			*input.Min < 0 || *input.Max < 1 || *input.Max > limit || *input.Min > *input.Max {
+			return fmt.Errorf("operation %q slot %q has incompatible media semantics for %s", operation.ID, input.Slot, VideoProfileWanOpenAI)
+		}
+		if input.Slot == "first_frame" {
+			hasFirst = true
+		} else {
+			refSlots++
+		}
+	}
+	if !hasPrompt {
+		return fmt.Errorf("%s requires a prompt input", VideoProfileWanOpenAI)
+	}
+	switch operation.ID {
+	case operationTextToVideo:
+		if hasFirst || refSlots > 0 {
+			return fmt.Errorf("text_to_video accepts only prompt input")
+		}
+	case operationFirstFrame:
+		if !hasFirst || refSlots > 0 {
+			return fmt.Errorf("first_frame requires prompt and first_frame only")
+		}
+	case operationVideoMultiRef:
+		if hasFirst || refSlots == 0 {
+			return fmt.Errorf("video_multi_ref requires at least one reference media slot")
+		}
+	}
+	allowedRatios := []string{"16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"}
+	allowedRes := []string{"720P", "1080P"}
+	hasDuration, hasResolution, hasRefMedia := false, false, false
+	for _, input := range operation.Inputs {
+		if input.Slot == "reference_videos" || input.Slot == "reference_audios" {
+			hasRefMedia = true
+			break
+		}
+	}
+	for i := range operation.Parameters {
+		parameter := &operation.Parameters[i]
+		switch parameter.Name {
+		case "duration":
+			if !validIntegerParameterRange(*parameter, 4, 30) || parameter.Default != nil {
+				return fmt.Errorf("%s requires an explicit integer duration from 4 to 30 seconds", VideoProfileWanOpenAI)
+			}
+			parameter.Required = true
+			hasDuration = true
+		case "resolution":
+			resolution, ok := parameter.Fixed.(string)
+			if parameter.Type != "enum" || !ok || !slices.Contains(allowedRes, resolution) {
+				return fmt.Errorf("%s requires one fixed resolution in %v", VideoProfileWanOpenAI, allowedRes)
+			}
+			parameter.Default = nil
+			parameter.Required = true
+			hasResolution = true
+		case "aspect_ratio":
+			if !validStringEnumParameter(*parameter, allowedRatios) {
+				return fmt.Errorf("%s aspect_ratio is invalid or conflicts with its enum", VideoProfileWanOpenAI)
+			}
+		default:
+			return fmt.Errorf("parameter %q is unavailable for %s", parameter.Name, VideoProfileWanOpenAI)
+		}
+	}
+	if !hasDuration || !hasResolution {
+		return fmt.Errorf("%s requires duration and fixed resolution parameters", VideoProfileWanOpenAI)
+	}
+	stripMediaPresentationLimits(operation)
+	if operation.ID == operationVideoMultiRef {
+		if hasRefMedia {
+			operation.ModeKind = "multimodal_reference"
+		} else {
+			operation.ModeKind = "image_reference"
+		}
+	} else {
+		operation.ModeKind = operation.ID
+	}
+	return nil
+}
+
+func validateAutoDLH3VideoOperation(operation *Operation) error {
+	switch operation.ID {
+	case operationTextToVideo, operationFirstLastFrame, operationVideoMultiRef, operationDigitalHuman:
+	default:
+		return fmt.Errorf("operation %q is not supported by the verified %s profile", operation.ID, VideoProfileAutoDLH3Video)
+	}
+	hasPrompt, hasFirst, hasLast, hasPortrait, hasPortraitAudio := false, false, false, false, false
+	refSlots, hasRefAudio := 0, false
+	for _, input := range operation.Inputs {
+		switch input.Slot {
+		case "prompt":
+			if !input.Required {
+				return fmt.Errorf("%s prompt slot must be required", VideoProfileAutoDLH3Video)
+			}
+			hasPrompt = true
+		case "first_frame":
+			if input.Min == nil || input.Max == nil || *input.Min != 1 || *input.Max != 1 {
+				return fmt.Errorf("first_frame must require exactly 1 image")
+			}
+			hasFirst = true
+		case "last_frame":
+			if input.Min == nil || input.Max == nil || *input.Min != 1 || *input.Max != 1 {
+				return fmt.Errorf("last_frame must require exactly 1 image")
+			}
+			hasLast = true
+		case "reference_images":
+			if input.Min == nil || input.Max == nil || *input.Min < 0 || *input.Max < 1 || *input.Max > 9 || *input.Min > *input.Max {
+				return fmt.Errorf("reference_images count exceeds H3 bounds")
+			}
+			refSlots++
+		case "reference_audios":
+			if input.Min == nil || input.Max == nil || *input.Min < 0 || *input.Max < 1 || *input.Max > 3 || *input.Min > *input.Max {
+				return fmt.Errorf("reference_audios count exceeds H3 bounds")
+			}
+			refSlots++
+			hasRefAudio = true
+		case "reference_image":
+			if !input.Required || input.Min == nil || input.Max == nil || *input.Min != 1 || *input.Max != 1 {
+				return fmt.Errorf("digital_human requires 1 reference_image")
+			}
+			hasPortrait = true
+		case "reference_audio":
+			if !input.Required || input.Min == nil || input.Max == nil || *input.Min != 1 || *input.Max != 1 {
+				return fmt.Errorf("digital_human requires 1 reference_audio")
+			}
+			hasPortraitAudio = true
+		default:
+			return fmt.Errorf("operation %q slot %q is unsupported for %s", operation.ID, input.Slot, VideoProfileAutoDLH3Video)
+		}
+	}
+	switch operation.ID {
+	case operationTextToVideo:
+		if !hasPrompt || hasFirst || hasLast || refSlots > 0 || hasPortrait || hasPortraitAudio {
+			return fmt.Errorf("text_to_video accepts prompt only")
+		}
+	case operationFirstLastFrame:
+		if !hasPrompt || !hasFirst || !hasLast || refSlots > 0 || hasPortrait || hasPortraitAudio {
+			return fmt.Errorf("first_last_frame requires prompt, first_frame and last_frame")
+		}
+	case operationVideoMultiRef:
+		if !hasPrompt || hasFirst || hasLast || refSlots == 0 || hasPortrait || hasPortraitAudio {
+			return fmt.Errorf("video_multi_ref requires prompt and reference media")
+		}
+	case operationDigitalHuman:
+		if hasPrompt || hasFirst || hasLast || refSlots > 0 || !hasPortrait || !hasPortraitAudio {
+			return fmt.Errorf("digital_human requires reference_image and reference_audio only")
+		}
+	}
+	allowedRes := []string{"480p", "736p", "768p", "1088p", "1440p"}
+	allowedRatios := []string{"16:9", "9:16", "1:1", "adaptive"}
+	hasResolution := false
+	for _, parameter := range operation.Parameters {
+		switch parameter.Name {
+		case "duration":
+			if !validIntegerParameterRange(parameter, 1, 15) {
+				return fmt.Errorf("%s duration must stay within 1 to 15 seconds", VideoProfileAutoDLH3Video)
+			}
+		case "resolution":
+			if !validStringEnumParameter(parameter, allowedRes) {
+				return fmt.Errorf("%s resolution is invalid or conflicts with its enum", VideoProfileAutoDLH3Video)
+			}
+			hasResolution = true
+		case "aspect_ratio":
+			if !validStringEnumParameter(parameter, allowedRatios) {
+				return fmt.Errorf("%s aspect_ratio is invalid or conflicts with its enum", VideoProfileAutoDLH3Video)
+			}
+		default:
+			return fmt.Errorf("parameter %q is unavailable for %s", parameter.Name, VideoProfileAutoDLH3Video)
+		}
+	}
+	if !hasResolution {
+		return fmt.Errorf("%s requires resolution parameter choices", VideoProfileAutoDLH3Video)
+	}
+	if operation.ID == operationVideoMultiRef {
+		if hasRefAudio {
+			operation.ModeKind = "multimodal_reference"
+		} else {
+			operation.ModeKind = "image_reference"
+		}
+	} else {
+		operation.ModeKind = operation.ID
+	}
+	return nil
+}
+
+func validIntegerParameterRange(parameter Parameter, minVal, maxVal float64) bool {
+	valid := parameter.Type == "integer" &&
+		(len(parameter.Enum) > 0 || parameter.Minimum != nil && parameter.Maximum != nil) &&
+		(parameter.Minimum == nil || *parameter.Minimum >= minVal) &&
+		(parameter.Maximum == nil || *parameter.Maximum <= maxVal) &&
+		(parameter.Minimum == nil || parameter.Maximum == nil || *parameter.Minimum <= *parameter.Maximum)
+	for _, choice := range parameter.Enum {
+		value, numeric := videoNumber(choice)
+		valid = valid && numeric && math.Trunc(value) == value && value >= minVal && value <= maxVal
+	}
+	return valid &&
+		(parameter.Default == nil || videoParameterAccepts(parameter, parameter.Default)) &&
+		(parameter.Fixed == nil || videoParameterAccepts(parameter, parameter.Fixed))
+}
+
+func validStringEnumParameter(parameter Parameter, allowed []string) bool {
+	if parameter.Type != "enum" || len(parameter.Enum) == 0 {
+		return false
+	}
+	for _, choice := range parameter.Enum {
+		value, ok := choice.(string)
+		if !ok || !slices.Contains(allowed, value) {
+			return false
+		}
+	}
+	return (parameter.Default == nil || videoParameterAccepts(parameter, parameter.Default)) &&
+		(parameter.Fixed == nil || videoParameterAccepts(parameter, parameter.Fixed))
+}
+
+func stripMediaPresentationLimits(operation *Operation) {
+	for i := range operation.Inputs {
+		operation.Inputs[i].AllowedMimes = nil
+		operation.Inputs[i].MaxSizeMb = nil
+		operation.Inputs[i].MinDurationSec = nil
+		operation.Inputs[i].MaxDurationSec = nil
+	}
+	operation.Output.Formats = nil
+}
+
 // The managed codecs retain different request fields and media semantics.
 // Keep these boundaries in parity with decodeMuseVideo in the built-in
 // plugin and normalizeManagedVideoRequest in the native video adapter.
-func validateManagedVideoOperation(operation *Operation, protocol, nativeRequestModel string, legacyNative bool) error {
+func validateManagedVideoOperation(operation *Operation, protocol, nativeRequestModel string, managedNative, seedanceAuto bool) error {
 	native := protocol == VideoProtocolGenerations
 	allowedOperations := openAIVideoOperations
 	inputLimits := map[string]int{"first_frame": 1, "reference_images": 10}
@@ -682,7 +971,18 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			nativeRequestModel = seedance25VideoRequestModel
 		}
 		allowedOperations = apimartVideoOperations[nativeRequestModel]
-		if nativeRequestModel == seedance25FlashVideoRequestModel {
+		switch nativeRequestModel {
+		case wan30VideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 10,
+				"reference_videos": 5, "reference_audios": 5,
+			}
+			enums = map[string][]string{
+				"aspect_ratio": {"16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"},
+				"resolution":   {"480P", "720P", "1080P"},
+			}
+			minDuration, maxDuration = 4, 30
+		case seedance25FlashVideoRequestModel:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 10,
 				"reference_videos": 5, "reference_audios": 5, "source_videos": 5,
@@ -692,7 +992,8 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"output_format": {"mp4", "mov"},
 				"resolution":    {"480p", "720p"},
 			}
-		} else {
+			minDuration, maxDuration = 4, 30
+		default:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 30,
 				"reference_videos": 10, "reference_audios": 10, "source_videos": 10,
@@ -702,17 +1003,22 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"output_format": {"mp4", "mov"},
 				"resolution":    {"480p", "720p", "1080p"},
 			}
+			minDuration, maxDuration = 4, 30
 		}
 		if operation.ID == operationVideoEdit || operation.ID == operationVideoExtend {
 			enums["aspect_ratio"] = []string{"adaptive"}
 		}
-		minDuration, maxDuration = 4, 30
 	}
-	if !slices.Contains(allowedOperations, operation.ID) || operation.ID == operationVideoEdit && !legacyNative {
+	if !slices.Contains(allowedOperations, operation.ID) || operation.ID == operationVideoEdit && !seedanceAuto {
 		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, protocol)
 	}
 	for _, input := range operation.Inputs {
 		if input.Slot == "prompt" {
+			continue
+		}
+		if native && nativeRequestModel == wan30VideoRequestModel &&
+			((input.Slot == "file" && input.Type == "file") || (input.Slot == "url" && input.Type == "url")) &&
+			input.FirstItemRole == "" && input.Min == nil && input.Max == nil {
 			continue
 		}
 		limit, known := inputLimits[input.Slot]
@@ -726,7 +1032,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			return fmt.Errorf("operation %q slot %q has incompatible media semantics for the %s decoder", operation.ID, input.Slot, protocol)
 		}
 	}
-	if native && !legacyNative {
+	if native && !managedNative {
 		duration := slices.IndexFunc(operation.Parameters, func(parameter Parameter) bool {
 			return parameter.Name == "duration"
 		})
@@ -742,7 +1048,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 		valid := false
 		switch parameter.Name {
 		case "duration":
-			if native && legacyNative && equalVideoValue(parameter.Fixed, -1) {
+			if native && seedanceAuto && equalVideoValue(parameter.Fixed, -1) {
 				valid = parameter.Type == "integer" &&
 					parameter.Minimum != nil && *parameter.Minimum == -1 &&
 					parameter.Maximum != nil && *parameter.Maximum == -1
@@ -983,7 +1289,7 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 			}
 			continue
 		}
-		if count < 0 || input.Min != nil && count < *input.Min || input.Max != nil && count > *input.Max || input.Type == "text" && count != 1 {
+		if count < 0 || input.Min != nil && count < *input.Min || input.Max != nil && count > *input.Max || (input.Type == "text" || input.Type == "file" || input.Type == "url") && count != 1 {
 			return false
 		}
 	}
@@ -992,7 +1298,16 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 			return false
 		}
 	}
-	if operation.ID == operationVideoMultiRef {
+	for _, group := range operation.InputGroups {
+		total := 0
+		for _, slot := range group.Slots {
+			total += request.Slots[slot]
+		}
+		if total < group.MinTotal {
+			return false
+		}
+	}
+	if len(operation.InputGroups) == 0 && operation.ID == operationVideoMultiRef {
 		totalRefs := 0
 		for _, input := range operation.Inputs {
 			if input.Role == "reference" {
