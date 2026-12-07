@@ -48,6 +48,7 @@ import {
   formatCurrencyFromUSD,
   formatLocalCurrencyAmount,
 } from '@/lib/currency'
+import { sanitizeExternalHttpUrl } from '@/lib/safe-url'
 import { cn } from '@/lib/utils'
 import { useAuthStore, type AuthUser } from '@/stores/auth-store'
 
@@ -130,6 +131,8 @@ function PaywallDialog(props: Props) {
     props.resumeGeneration !== false && canResumeAfterPayment
   const [checkingBalance, setCheckingBalance] = useState(true)
   const [paying, setPaying] = useState(false)
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
+  const [popupBlocked, setPopupBlocked] = useState(false)
   const [addedCredits, setAddedCredits] = useState<number | null>(null)
   const [selectedUsd, setSelectedUsd] = useState<number | null>(null)
 
@@ -309,33 +312,59 @@ function PaywallDialog(props: Props) {
   const startPayment = useCallback(async () => {
     if (!selected || paying || checkingBalance) return
     setPaying(true)
+    setCheckoutUrl(null)
+    setPopupBlocked(false)
+    // Open synchronously inside the user gesture before awaiting the API call;
+    // avoid 'noopener' here because spec returns null and prevents navigation.
+    const popup = window.open('', '_blank')
+    let navigatedPopup = false
     try {
       const response = await requestStripePayment({
         amount: Math.floor(selected.preset.value),
         payment_method: 'stripe',
       })
-      const payLink = isApiSuccess(response)
+      const rawPayLink = isApiSuccess(response)
         ? response.data?.pay_link
         : undefined
+      const safePayLink = sanitizeExternalHttpUrl(rawPayLink)
       if (
         !mountedRef.current ||
         useAuthStore.getState().auth.user?.id !== accountId
       ) {
         return
       }
-      if (payLink) {
+      if (safePayLink) {
         baselineRef.current = quotaRef.current
         stripePurchase.current = selected
-        window.open(payLink, '_blank', 'noopener')
+        setCheckoutUrl(safePayLink)
+        if (popup && !popup.closed) {
+          popup.opener = null
+          popup.location.href = safePayLink
+          navigatedPopup = true
+          toast.success(t('Payment page opened'))
+        } else {
+          setPopupBlocked(true)
+        }
         setPhase('awaiting')
-        toast.success(t('Payment page opened'))
+      } else if (rawPayLink) {
+        toast.error(t('Invalid payment redirect URL'))
       } else {
         toastInfluencerError(t, undefined, 'Payment request failed')
       }
     } catch (error) {
-      toastInfluencerError(t, error, 'Payment request failed')
+      if (
+        mountedRef.current &&
+        useAuthStore.getState().auth.user?.id === accountId
+      ) {
+        toastInfluencerError(t, error, 'Payment request failed')
+      }
     } finally {
-      setPaying(false)
+      if (!navigatedPopup && popup && !popup.closed) {
+        popup.close()
+      }
+      if (mountedRef.current) {
+        setPaying(false)
+      }
     }
   }, [accountId, checkingBalance, selected, paying, t])
 
@@ -401,6 +430,8 @@ function PaywallDialog(props: Props) {
             onSelectUsd={setSelectedUsd}
             paying={paying}
             awaiting={phase === 'awaiting'}
+            checkoutUrl={checkoutUrl}
+            popupBlocked={popupBlocked}
             payLabel={payLabel}
             canPay={!!selected && !paying && !checkingBalance}
             onPay={() => void startPayment()}
@@ -478,6 +509,8 @@ type PaywallBodyProps = {
   onSelectUsd: (v: number) => void
   paying: boolean
   awaiting: boolean
+  checkoutUrl: string | null
+  popupBlocked: boolean
   payLabel: string
   canPay: boolean
   onPay: () => void
@@ -557,6 +590,8 @@ function renderPaywallBody(props: PaywallBodyProps, t: TFunction) {
       onSelectUsd={props.onSelectUsd}
       paying={props.paying}
       awaiting={props.awaiting}
+      checkoutUrl={props.checkoutUrl}
+      popupBlocked={props.popupBlocked}
       payLabel={props.payLabel}
       canPay={props.canPay}
       onPay={props.onPay}
@@ -619,6 +654,8 @@ function LadderBody({
   onSelectUsd,
   paying,
   awaiting,
+  checkoutUrl,
+  popupBlocked,
   payLabel,
   canPay,
   onPay,
@@ -631,6 +668,8 @@ function LadderBody({
   onSelectUsd: (v: number) => void
   paying: boolean
   awaiting: boolean
+  checkoutUrl: string | null
+  popupBlocked: boolean
   payLabel: string
   canPay: boolean
   onPay: () => void
@@ -733,6 +772,16 @@ function LadderBody({
             {t(
               'Complete the payment in the new tab. This page continues automatically.',
             )}
+            {popupBlocked && checkoutUrl ? (
+              <a
+                href={checkoutUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='ml-1.5 font-semibold text-foreground underline underline-offset-4'
+              >
+                {t('Open payment page')}
+              </a>
+            ) : null}
             <button
               type='button'
               onClick={onCheckManually}

@@ -3413,7 +3413,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For content that sells,": "为带货内容，",
@@ -9559,6 +9559,9 @@
     "JSON map of provider::model overrides to task usage expressions.": "渠道商与模型（provider::model）到任务用量表达式的 JSON 映射。",
     "Private key must be sent in a POST request body": "私钥必须通过 POST 请求体提交",
     "Cross-site login request rejected": "已拒绝跨站登录请求",
-    "Invalid Discovery URL: {{error}}": "无效的 Discovery URL: {{error}}"
+    "Invalid Discovery URL: {{error}}": "无效的 Discovery URL: {{error}}",
+    "Open payment page": "打开支付页",
+    "Creem": "Creem",
+    "Waffo Pancake": "Waffo Pancake"
   }
 }

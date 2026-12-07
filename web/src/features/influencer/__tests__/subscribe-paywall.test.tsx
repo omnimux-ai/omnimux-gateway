@@ -132,11 +132,30 @@ function refreshWithQuota(quota: number) {
   })
 }
 
+interface MockPopup {
+  closed: boolean
+  opener: Window | null
+  location: { href: string }
+  close: ReturnType<typeof vi.fn>
+}
+
+let mockPopup: MockPopup
+
+function createMockPopup(): MockPopup {
+  return {
+    closed: false,
+    opener: window,
+    location: { href: '' },
+    close: vi.fn(),
+  }
+}
+
 beforeEach(() => {
   useAuthStore.getState().auth.setUser(account)
   mockTopupInfo()
   refreshWithQuota(0)
-  vi.spyOn(window, 'open').mockReturnValue(null)
+  mockPopup = createMockPopup()
+  vi.spyOn(window, 'open').mockReturnValue(mockPopup as unknown as Window)
 })
 
 afterEach(() => {
@@ -223,11 +242,16 @@ describe('top-up paywall', () => {
         amount: 10,
         payment_method: 'stripe',
       })
-      expect(window.open).toHaveBeenCalledWith(
-        'https://checkout.stripe.test/session',
-        '_blank',
-        'noopener'
+      expect(window.open).toHaveBeenCalledWith('', '_blank')
+      expect(mockPopup.opener).toBeNull()
+      expect(mockPopup.location.href).toBe(
+        'https://checkout.stripe.test/session'
       )
+      expect(mockPopup.close).not.toHaveBeenCalled()
+      expect(toast.success).toHaveBeenCalledWith('Payment page opened')
+      expect(
+        screen.queryByRole('link', { name: 'Open payment page' })
+      ).not.toBeInTheDocument()
       const confirm = screen.getByRole('button', {
         name: 'I have completed the payment',
       })
@@ -277,7 +301,7 @@ describe('top-up paywall', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('reports a failed Stripe request through the shared toast path', async () => {
+  it('reports a failed Stripe request through the shared toast path and closes the pre-opened tab', async () => {
     vi.mocked(requestStripePayment).mockResolvedValue({
       success: false,
       message: 'insufficient funds',
@@ -288,7 +312,57 @@ describe('top-up paywall', () => {
       await screen.findByRole('button', { name: 'Pay $10 with Stripe' })
     )
     expect(toast.error).toHaveBeenCalled()
-    expect(window.open).not.toHaveBeenCalled()
+    expect(window.open).toHaveBeenCalledWith('', '_blank')
+    expect(mockPopup.close).toHaveBeenCalledTimes(1)
+    expect(mockPopup.location.href).toBe('')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('shows a direct payment link without duplicating the order when the browser blocks the popup', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    vi.mocked(requestStripePayment).mockResolvedValue({
+      success: true,
+      message: 'success',
+      data: { pay_link: 'https://checkout.stripe.test/session' },
+    })
+    await renderPaywall()
+    const payButton = await screen.findByRole('button', {
+      name: 'Pay $10 with Stripe',
+    })
+    await userEvent.click(payButton)
+
+    expect(requestStripePayment).toHaveBeenCalledTimes(1)
+    expect(toast.success).not.toHaveBeenCalled()
+    const openLink = await screen.findByRole('link', {
+      name: 'Open payment page',
+    })
+    expect(openLink).toHaveAttribute(
+      'href',
+      'https://checkout.stripe.test/session'
+    )
+    expect(openLink).toHaveAttribute('target', '_blank')
+    expect(openLink).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(payButton).toBeDisabled()
+  })
+
+  it('rejects an unsafe pay_link and closes the pre-opened tab', async () => {
+    vi.mocked(requestStripePayment).mockResolvedValue({
+      success: true,
+      message: 'success',
+      data: { pay_link: 'javascript:alert(1)' },
+    })
+    await renderPaywall()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Pay $10 with Stripe' })
+    )
+
+    expect(mockPopup.close).toHaveBeenCalledTimes(1)
+    expect(mockPopup.location.href).toBe('')
+    expect(toast.error).toHaveBeenCalledWith('Invalid payment redirect URL')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'I have completed the payment' })
+    ).not.toBeInTheDocument()
   })
 
   it('falls back to Wallet top-up when Stripe top-up is disabled', async () => {

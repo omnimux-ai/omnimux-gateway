@@ -46,13 +46,23 @@ export const STATUS_CONFIG: Record<TopupStatus, StatusConfig> = {
     variant: 'danger',
     label: 'Expired',
   },
+  failed: {
+    variant: 'danger',
+    label: 'Failed',
+  },
 }
 
 /**
  * Get status badge configuration
  */
-export function getStatusConfig(status: TopupStatus): StatusConfig {
-  return STATUS_CONFIG[status] || STATUS_CONFIG.pending
+export function getStatusConfig(status: string): StatusConfig {
+  if (Object.hasOwn(STATUS_CONFIG, status)) {
+    return STATUS_CONFIG[status as TopupStatus]
+  }
+  return {
+    variant: 'neutral',
+    label: status,
+  }
 }
 
 /**
@@ -60,9 +70,12 @@ export function getStatusConfig(status: TopupStatus): StatusConfig {
  */
 export const PAYMENT_METHOD_NAMES: Record<string, string> = {
   stripe: 'Stripe',
+  creem: 'Creem',
   alipay: 'Alipay',
   wxpay: 'WeChat Pay',
   waffo: 'Waffo',
+  waffo_pancake: 'Waffo Pancake',
+  balance: 'Balance',
 }
 
 /**
@@ -72,7 +85,9 @@ export function getPaymentMethodName(
   method: string,
   t?: (key: string) => string
 ): string {
-  const name = PAYMENT_METHOD_NAMES[method] || method
+  const name = Object.hasOwn(PAYMENT_METHOD_NAMES, method)
+    ? PAYMENT_METHOD_NAMES[method]
+    : method
   return t ? t(name) : name
 }
 
