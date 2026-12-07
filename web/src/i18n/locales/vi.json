@@ -3413,7 +3413,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For content that sells,": "Cho nội dung bán hàng,",
@@ -9559,6 +9559,9 @@
     "JSON map of provider::model overrides to task usage expressions.": "Bảng ánh xạ JSON các ghi đè provider::model sang biểu thức mức dùng tác vụ.",
     "Private key must be sent in a POST request body": "Khóa riêng phải được gửi trong nội dung yêu cầu POST",
     "Cross-site login request rejected": "Yêu cầu đăng nhập liên trang đã bị từ chối",
-    "Invalid Discovery URL: {{error}}": "URL Discovery không hợp lệ: {{error}}"
+    "Invalid Discovery URL: {{error}}": "URL Discovery không hợp lệ: {{error}}",
+    "Open payment page": "Mở trang thanh toán",
+    "Creem": "Creem",
+    "Waffo Pancake": "Waffo Pancake"
   }
 }

@@ -41,19 +41,25 @@ beforeEach(async () => {
   })
 })
 
-it('translates billing history statuses and updates them when the language changes', async () => {
+it('translates billing history statuses and payment methods cleanly across languages', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({
     data: {
       success: true,
       data: {
-        total: 3,
-        items: ['success', 'pending', 'expired'].map((status, id) => ({
+        total: 5,
+        items: [
+          { status: 'success', payment_method: 'stripe' },
+          { status: 'pending', payment_method: 'creem' },
+          { status: 'expired', payment_method: 'waffo_pancake' },
+          { status: 'failed', payment_method: 'balance' },
+          { status: 'refunded', payment_method: 'alipay' },
+        ].map(({ status, payment_method }, id) => ({
           id,
           status,
           amount: 10,
           money: 10,
           trade_no: `order-${id}`,
-          payment_method: 'stripe',
+          payment_method,
           create_time: 1,
         })),
       },
@@ -65,13 +71,38 @@ it('translates billing history statuses and updates them when the language chang
     </I18nextProvider>
   )
   await screen.findByText('order-0')
-  for (const label of ['成功', '待确认', '已过期']) {
+  for (const label of [
+    '成功',
+    '待确认',
+    '已过期',
+    '失败',
+    'refunded',
+    'Stripe',
+    'Creem',
+    'Waffo Pancake',
+    '余额',
+    '支付宝',
+  ]) {
     expect(screen.getByText(label)).toBeVisible()
   }
+  expect(screen.getAllByText('待确认')).toHaveLength(1)
+
   await act(() => i18n.changeLanguage('en'))
-  for (const label of ['Success', 'Pending', 'Expired']) {
+  for (const label of [
+    'Success',
+    'Pending',
+    'Expired',
+    'Failed',
+    'refunded',
+    'Stripe',
+    'Creem',
+    'Waffo Pancake',
+    'Balance',
+    'Alipay',
+  ]) {
     expect(screen.getByText(label)).toBeVisible()
   }
+  expect(screen.getAllByText('Pending')).toHaveLength(1)
 })
 
 it.each([{ priceRatio: 7.3 }, { priceRatio: 0.000123 }])(

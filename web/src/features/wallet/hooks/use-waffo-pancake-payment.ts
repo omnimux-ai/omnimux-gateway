@@ -21,7 +21,7 @@ import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
-import { sanitizeExternalHttpUrl } from '@/lib/safe-url'
+import { redirectToSafeExternalUrl } from '@/lib/safe-url'
 
 import { requestWaffoPancakePayment, isApiSuccess } from '../api'
 import { getPaymentErrorTranslation } from '../lib'
@@ -71,13 +71,11 @@ export function useWaffoPancakePayment() {
           const checkoutUrl = getCheckoutUrl(response.data)
 
           if (checkoutUrl) {
-            const safeCheckoutUrl = sanitizeExternalHttpUrl(checkoutUrl)
-            if (!safeCheckoutUrl) {
+            if (!redirectToSafeExternalUrl(checkoutUrl)) {
               toast.error(i18next.t('Invalid payment redirect URL'))
               return false
             }
             toast.success(i18next.t('Redirecting to payment page...'))
-            window.location.href = safeCheckoutUrl
             return true
           }
         }

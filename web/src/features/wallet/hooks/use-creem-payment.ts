@@ -21,7 +21,7 @@ import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
-import { openSafeExternalUrl } from '@/lib/safe-url'
+import { redirectToSafeExternalUrl } from '@/lib/safe-url'
 
 import { requestCreemPayment, isApiSuccess } from '../api'
 
@@ -40,7 +40,7 @@ export function useCreemPayment() {
       })
 
       if (isApiSuccess(response) && response.data?.checkout_url) {
-        if (!openSafeExternalUrl(response.data.checkout_url)) {
+        if (!redirectToSafeExternalUrl(response.data.checkout_url)) {
           toast.error(i18next.t('Invalid payment redirect URL'))
           return false
         }

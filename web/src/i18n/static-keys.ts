@@ -1661,4 +1661,8 @@ export const STATIC_I18N_KEYS = [
   'JSON map of model to tiered pricing expression in USD.',
   'Provider billing expression JSON',
   'JSON map of provider::model overrides to task usage expressions.',
+  // Billing history payment methods resolved dynamically via PAYMENT_METHOD_NAMES.
+  'Creem',
+  'Waffo Pancake',
+  'Balance',
 ] as const

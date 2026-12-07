@@ -27,6 +27,7 @@ import { api } from '@/lib/api'
 import {
   isSafeExternalHttpUrl,
   openSafeExternalUrl,
+  redirectToSafeExternalUrl,
   sanitizeExternalHttpUrl,
   sanitizeSafeHref,
 } from '@/lib/safe-url'
@@ -95,6 +96,30 @@ describe('safe-url helpers', () => {
       '_blank',
       'noopener,noreferrer'
     )
+  })
+
+  test('redirectToSafeExternalUrl enforces protocol check and navigates the current tab', () => {
+    const originalLocation = window.location
+    const mockLocation = { href: 'https://app.omnimux.test/wallet' }
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: mockLocation,
+    })
+
+    try {
+      expect(redirectToSafeExternalUrl('javascript:alert(1)')).toBe(false)
+      expect(mockLocation.href).toBe('https://app.omnimux.test/wallet')
+
+      expect(
+        redirectToSafeExternalUrl('https://checkout.stripe.com/c/pay/cs_1')
+      ).toBe(true)
+      expect(mockLocation.href).toBe('https://checkout.stripe.com/c/pay/cs_1')
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+    }
   })
 })
 

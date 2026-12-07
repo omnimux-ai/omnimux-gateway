@@ -102,3 +102,18 @@ export function openSafeExternalUrl(value: unknown): boolean {
   window.open(safeUrl, '_blank', 'noopener,noreferrer')
   return true
 }
+
+/**
+ * Navigate the current browsing context to a validated external http(s) URL.
+ * Prefer this over openSafeExternalUrl after async payment requests, where
+ * browsers drop user activation and block popups. Returns false when rejected.
+ */
+export function redirectToSafeExternalUrl(value: unknown): boolean {
+  const safeUrl = sanitizeExternalHttpUrl(value)
+  if (!safeUrl) {
+    return false
+  }
+
+  window.location.href = safeUrl
+  return true
+}

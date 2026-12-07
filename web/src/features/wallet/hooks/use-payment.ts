@@ -21,7 +21,7 @@ import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
-import { openSafeExternalUrl } from '@/lib/safe-url'
+import { redirectToSafeExternalUrl } from '@/lib/safe-url'
 
 import {
   calculateAmount,
@@ -134,7 +134,7 @@ export function usePayment() {
 
         // Handle Stripe payment
         if (isStripe && response.data?.pay_link) {
-          if (!openSafeExternalUrl(response.data.pay_link)) {
+          if (!redirectToSafeExternalUrl(response.data.pay_link)) {
             toast.error(i18next.t('Invalid payment redirect URL'))
             return false
           }
