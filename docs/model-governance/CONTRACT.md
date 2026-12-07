@@ -234,6 +234,12 @@ the keys in `reasoning_efforts`.
   3. 若提供 `brand_icon_path`，须以 `M`/`m` 开头、仅含 `^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]+$` 字符且 ≤ 4096 字节，严禁原始 `<svg>`、脚本或外链 URL。
 - **执行哈希解耦**：`brand_id`、`brand_name` 与 `brands` 字典严格属于只读展示元数据，**不参与计费、路由、`contractVersion` 或 `effective_video.version` 计算**，纯展示品牌调整不会触发客户端能力指纹失效。
 
+### 3.8 跨端模型展示名称（`display_name`）
+
+- 每个模型治理档案可在顶层声明只读展示名称 `"display_name"`（例如 `"Seedance 2.5"`、`"Wan 3.0"`）。`ValidateDisplayName` 校验非空时不得包含首尾空白、控制字符或中点 `·`，且长度不超过 128 字节。
+- `modelcontracts.Build` 将其投影到契约对象 `contract.display_name` 与 `/api/pricing` 模型行 `display_name`；`modelcontracts/brands_test.go` 中的 `TestEveryShippedSpecHasValidCanonicalBrand` 要求所有内置模型契约都提供合法非空 `display_name`。
+- **执行哈希解耦**：与 `brand_id`/`brand_name` 一样，`display_name` 严格属于只读展示元数据，不参与计费、路由、`contractVersion` 或 `effective_video.version` 计算。
+
 ## 四、门禁约定（机器校验）
 
 公开仓从根目录运行以下检查：
@@ -281,8 +287,8 @@ make model-contract-check
 
 - `schemaVersion`：字符串 `"2.0"`，同时出现在发布文档根与每个契约对象上。它只描述**发布契约**的
   解析版本；治理 spec 文件本身没有该字段也是合法的（视为 v1 作者输入）。
-- `contractVersion`：每个模型独立计算的 16 位十六进制能力内容哈希，计算时排除该字段自身及只读品牌展示字段
-  （`brand_id`、`brand_name`）。任何能力或操作级字段变化都会改变它，而纯展示品牌元数据调整不会使其失效；
+- `contractVersion`：每个模型独立计算的 16 位十六进制能力内容哈希，计算时排除该字段自身及只读展示字段
+  （`brand_id`、`brand_name`、`display_name`）。任何能力或操作级字段变化都会改变它，而纯展示元数据调整不会使其失效；
   文档根 `version` 仍跟踪顶层 `brands` 与全部投影元数据变化。
 - `operation_ids`：字符串数组，是已发布 `operations[]` 的字符串视图。其内容统一按网关 operation
   词表规范化，因此旧客户端得到的列表与历史 spec 的原始字符串可能不完全相同；需要旧语义的客户端
@@ -487,6 +493,9 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 
 | 字段 | 含义 |
 | --- | --- |
+| `display_name` | 模型的只读规范展示名称，投影自治理规格。仅用于跨端 UI 展示，不参与计费、路由或契约版本哈希。 |
+| `brand_id` | 模型的只读品牌 slug（对应顶层 `brands` 字典键）。 |
+| `brand_name` | 模型的只读规范品牌名。 |
 | `group_order` | 当前调用者可见的模型级在售分组顺序。与该行裁剪后的 `enable_groups` 集合相同，每组恰好出现一次。服务端先基于全量目录 `enable_groups` 校验 `ModelPricingGroups` 登记顺序的完整性，再按调用者的 `usable_group` 过滤并保留既定相对顺序；下线、未映射或当前账号不可选的分组不会出现。 |
 | `default_group` | 该模型登记的默认组。组名须同时属于该行调用者可见的 `enable_groups` 和 `usable_group`，否则返回空字符串。模型对当前账号只售一组时，顺序仅含该组，该组对调用者可用且登记有效时也就是默认组。 |
 
@@ -710,6 +719,7 @@ PY
 `duration`，范围不含 5 秒时调用方须显式传值。新增原生公开 ID 的变体要求调用方显式填写正时长。
 
 `seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约。
+当某个多模态 `video_multi_ref` 变体声明了至少两个不同参考槽位（例如同时开放 `reference_images` 与 `reference_videos` / `reference_audios`）时，允许单类参考槽声明为可选（`required: false`、`min: 0`），而路由匹配阶段（`VideoOperationAccepts`）仍强制该变体全部 `role: "reference"` 槽位总计数至少为 1。
 对外协议为 `openai_video`。`seedance25_openai_video` 的 `video_multi_ref` 变体发布 `modeKind: "image_reference"`，用 `reference_images` 槽承载一张无首尾帧角色的图片 URL。
 `seedance_openai_video` 在 `POST /v1/videos` 上接受字段：`prompt`、`duration` / `seconds`（4–30 秒整数）、`resolution`（单一固定分辨率分组可省略或传入同值）、`aspect_ratio` / `size`、首帧 `input_reference` 或单图 `image` 别名（二者互斥；也可用 `image_with_roles` 的 `first` / `first_frame` 角色）、尾帧 `last_frame`（或 `image_with_roles` 的 `last` / `last_frame` 角色）、以及多模态参考数组 `images` / `image_urls` / `reference_image_urls`、`video_urls` / `reference_video_urls`、`audio_urls` / `reference_audio_urls`（与首/尾帧互斥）。
 `seedance25_openai_video` 调用方使用 `images` 或 `image_urls`，二选一。明确传入 `duration`（也接受 `seconds`）和 `aspect_ratio: "9:16"`。

@@ -1,5 +1,6 @@
 {
   "model_id": "deepseek-v4-pro",
+  "display_name": "DeepSeek V4 Pro",
   "family": "llm",
   "vendor": "DeepSeek",
   "vendor_model_id": "deepseek-v4-pro",

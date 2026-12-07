@@ -1,5 +1,6 @@
 {
  "model_id": "tiktok-search",
+ "display_name": "TikTok Search",
  "family": "data",
  "vendor": "TikTok",
  "vendor_model_id": "/api/v1/tiktok/app/v3/fetch_video_search_result",

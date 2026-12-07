@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -663,12 +664,23 @@ func TestOpenAIVideoProfileExpandsExecutableOperations(t *testing.T) {
 	assert.Equal(t, "first_frame", input.FirstItemRole)
 
 	seedance := shipped.Models["seedance-2-5"]
+	assert.Equal(t, "Seedance 2.5", seedance.DisplayName)
+	assert.Equal(t, []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref"}, seedance.OperationIDs)
 	seedanceReferences := operationByID(t, seedance, "video_multi_ref")
 	assert.Equal(t, "multimodal_reference", seedanceReferences.ModeKind)
 	assert.Equal(t, []string{"mp4", "mov"}, seedanceReferences.Output.Formats)
 	assert.Contains(t, seedanceReferences.Parameters, Parameter{Name: "output_format", Type: "enum", Enum: []any{"mp4", "mov"}})
-	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame", "video_edit", "video_extend"} {
+	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame"} {
 		assert.Equal(t, operationID, operationByID(t, seedance, operationID).ModeKind)
+	}
+	for _, excludedID := range []string{"video_edit", "video_extend"} {
+		assert.False(t, slices.ContainsFunc(seedance.Operations, func(op Operation) bool { return op.ID == excludedID }))
+	}
+
+	seedanceFlash := shipped.Models["seedance-2-5-flash"]
+	assert.Equal(t, "Seedance 2.5 Flash", seedanceFlash.DisplayName)
+	for _, operationID := range []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend"} {
+		assert.True(t, operationByID(t, seedanceFlash, operationID).Executable)
 	}
 }
 

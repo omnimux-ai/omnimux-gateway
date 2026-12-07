@@ -1,5 +1,6 @@
 {
  "model_id": "instagram-post",
+ "display_name": "Instagram Post",
  "family": "data",
  "vendor": "Instagram",
  "vendor_model_id": "/api/v1/instagram/v3/get_post_info",

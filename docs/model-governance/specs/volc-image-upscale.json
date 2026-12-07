@@ -1,5 +1,6 @@
 {
   "model_id": "volc-image-upscale",
+  "display_name": "Volc Image Upscale",
   "family": "image",
   "vendor": "Volcengine",
   "vendor_model_id": "lens_vida_nnsr",

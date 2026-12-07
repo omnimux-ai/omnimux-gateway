@@ -1,5 +1,6 @@
 {
  "model_id": "minimax-h3-task",
+ "display_name": "MiniMax H3 Task",
  "basis": "line_restricted",
  "family": "video",
  "vendor": "MiniMax",

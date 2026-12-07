@@ -1,5 +1,6 @@
 {
  "model_id": "seedance-2-5",
+ "display_name": "Seedance 2.5",
  "family": "video",
  "vendor": "Volcengine",
  "vendor_model_id": "doubao-seedance-2-5-260628",
@@ -18,19 +19,15 @@
    "text_to_video",
    "first_frame",
    "first_last_frame",
-   "video_multi_ref",
-   "video_edit",
-   "video_extend"
+   "video_multi_ref"
   ],
   "mode_kinds": {
    "text_to_video": "text_to_video",
    "first_frame": "first_frame",
    "first_last_frame": "first_last_frame",
-   "video_multi_ref": "multimodal_reference",
-   "video_edit": "video_edit",
-   "video_extend": "video_extend"
+   "video_multi_ref": "multimodal_reference"
   },
-  "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
+  "source_claim": "网关执行档案：当前公开契约对 seedance-2-5 仅发布已核验的 text_to_video / first_frame / first_last_frame / video_multi_ref（video_contract.go 保留完整映射）"
  },
  "status": "documented",
  "default_for": ["text_to_video"],

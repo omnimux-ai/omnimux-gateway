@@ -1,5 +1,6 @@
 {
  "model_id": "tiktok-shop-search-v2",
+ "display_name": "TikTok Shop Search V2",
  "family": "data",
  "vendor": "TikTok",
  "vendor_model_id": "/api/v1/tiktok/shop/web/fetch_search_products_list_v2",

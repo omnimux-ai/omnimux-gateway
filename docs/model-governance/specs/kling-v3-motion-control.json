@@ -1,5 +1,6 @@
 {
   "model_id": "kling-v3-motion-control",
+  "display_name": "Kling V3 Motion Control",
   "family": "video",
   "vendor": "Kuaishou（可灵 Kling）",
   "vendor_model_id": "kling-3.0-motion-control",

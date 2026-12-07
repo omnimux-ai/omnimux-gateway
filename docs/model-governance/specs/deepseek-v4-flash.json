@@ -1,5 +1,6 @@
 {
   "model_id": "deepseek-v4-flash",
+  "display_name": "DeepSeek V4 Flash",
   "family": "llm",
   "vendor": "DeepSeek",
   "vendor_model_id": "deepseek-v4-flash",

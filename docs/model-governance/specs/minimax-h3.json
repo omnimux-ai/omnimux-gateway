@@ -1,5 +1,6 @@
 {
  "model_id": "minimax-h3",
+ "display_name": "MiniMax H3",
  "family": "video",
  "vendor": "MiniMax",
  "vendor_model_id": "minimax/h3-max",

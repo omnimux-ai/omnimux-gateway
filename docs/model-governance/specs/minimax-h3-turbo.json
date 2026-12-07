@@ -1,5 +1,6 @@
 {
  "model_id": "minimax-h3-turbo",
+ "display_name": "MiniMax H3 Turbo",
  "family": "video",
  "vendor": "MiniMax",
  "vendor_model_id": "minimax/h3-max-turbo",

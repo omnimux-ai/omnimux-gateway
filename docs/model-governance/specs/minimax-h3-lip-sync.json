@@ -1,5 +1,6 @@
 {
   "model_id": "minimax-h3-lip-sync",
+  "display_name": "MiniMax H3 Lip Sync",
   "family": "video",
   "vendor": "MiniMax",
   "vendor_model_id": "minimax/h3-max/lip-sync/image-to-video",

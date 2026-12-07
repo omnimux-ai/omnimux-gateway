@@ -1,5 +1,6 @@
 {
   "model_id": "seed-tts-3.0",
+  "display_name": "Seed TTS 3.0",
   "family": "audio",
   "vendor": "火山引擎",
   "brand_id": "bytedance",

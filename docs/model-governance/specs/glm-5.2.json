@@ -1,5 +1,6 @@
 {
   "model_id": "glm-5.2",
+  "display_name": "GLM 5.2",
   "family": "llm",
   "vendor": "智谱",
   "vendor_model_id": "glm-5.2",

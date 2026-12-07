@@ -1,5 +1,6 @@
 {
   "model_id": "suno-sounds",
+  "display_name": "Suno Sounds",
   "family": "audio",
   "vendor": "Suno",
   "vendor_model_id": "suno",

@@ -396,10 +396,18 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 			return Operation{}, fmt.Errorf("operation %q requires count bounds for slot %q", operation.ID, input.Slot)
 		}
 	}
-	if operation.ID == operationVideoMultiRef && !slices.ContainsFunc(operation.Inputs, func(input Input) bool {
-		return input.Role == "reference" && input.Required
-	}) {
-		return Operation{}, fmt.Errorf("operation %q requires a reference slot in each variant", operation.ID)
+	if operation.ID == operationVideoMultiRef {
+		refSlots := 0
+		hasRequiredRef := false
+		for _, input := range operation.Inputs {
+			if input.Role == "reference" {
+				refSlots++
+				hasRequiredRef = hasRequiredRef || input.Required
+			}
+		}
+		if refSlots == 0 || (refSlots == 1 && !hasRequiredRef) {
+			return Operation{}, fmt.Errorf("operation %q requires a reference slot in each variant", operation.ID)
+		}
 	}
 	// A static default can be a UI recommendation. Publish an effective
 	// default only when the channel rule establishes it.
@@ -981,6 +989,17 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 	}
 	for name, count := range request.Slots {
 		if count < 0 || count > 0 && !slices.ContainsFunc(operation.Inputs, func(input Input) bool { return input.Slot == name }) {
+			return false
+		}
+	}
+	if operation.ID == operationVideoMultiRef {
+		totalRefs := 0
+		for _, input := range operation.Inputs {
+			if input.Role == "reference" {
+				totalRefs += request.Slots[input.Slot]
+			}
+		}
+		if totalRefs == 0 {
 			return false
 		}
 	}

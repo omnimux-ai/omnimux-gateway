@@ -1,5 +1,6 @@
 {
  "model_id": "x-tweet",
+ "display_name": "X Tweet",
  "family": "data",
  "vendor": "X",
  "vendor_model_id": "/api/v1/twitter/web/fetch_tweet_detail",

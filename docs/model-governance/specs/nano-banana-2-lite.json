@@ -1,5 +1,6 @@
 {
   "model_id": "nano-banana-2-lite",
+  "display_name": "Nano Banana 2 Lite",
   "family": "image",
   "vendor": "Google",
   "vendor_model_id": "gemini-3.1-flash-lite-image",

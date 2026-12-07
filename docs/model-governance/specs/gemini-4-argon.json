@@ -1,5 +1,6 @@
 {
   "model_id": "gemini-4-argon",
+  "display_name": "Gemini 4 Argon",
   "family": "llm",
   "vendor": "Google",
   "vendor_model_id": "gemini-4-argon",

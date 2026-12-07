@@ -1,5 +1,6 @@
 {
   "model_id": "gpt-5.5",
+  "display_name": "GPT 5.5",
   "family": "llm",
   "vendor": "OpenAI",
   "vendor_model_id": "gpt-5.5",

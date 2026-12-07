@@ -1,5 +1,6 @@
 {
   "model_id": "jev-preview",
+  "display_name": "Jev Preview",
   "family": "llm",
   "vendor": "TypeSafe AI",
   "vendor_model_id": "jev-1.14.0",

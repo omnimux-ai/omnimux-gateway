@@ -1,5 +1,6 @@
 {
  "model_id": "youtube-posts",
+ "display_name": "YouTube Posts",
  "family": "data",
  "vendor": "YouTube",
  "vendor_model_id": "/api/v1/youtube/web_v2/get_channel_videos",

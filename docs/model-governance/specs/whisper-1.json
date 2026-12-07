@@ -1,5 +1,6 @@
 {
   "model_id": "whisper-1",
+  "display_name": "Whisper 1",
   "family": "audio",
   "vendor": "OpenAI",
   "vendor_model_id": "whisper-1",

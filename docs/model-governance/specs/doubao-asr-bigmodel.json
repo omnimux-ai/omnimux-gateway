@@ -1,5 +1,6 @@
 {
  "model_id": "doubao-asr-bigmodel",
+ "display_name": "Doubao ASR BigModel",
  "family": "audio",
  "vendor": "火山引擎",
  "vendor_model_id": "bigmodel",

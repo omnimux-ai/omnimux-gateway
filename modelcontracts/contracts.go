@@ -55,13 +55,18 @@ type MediaLimits struct {
 // default of its own.
 type Contract struct {
 	ModelID string `json:"model_id"`
+	// DisplayName publishes the canonical user-facing model title across
+	// clients. It is purely presentational and is excluded from ContractVersion
+	// so display-only wording adjustments never invalidate execution hashes.
+	DisplayName string `json:"display_name,omitempty"`
 	// SchemaVersion names the shape of this contract ("2.0"). It is repeated on
 	// every contract so a caller holding one object can parse it without the
 	// enclosing document.
 	SchemaVersion string `json:"schemaVersion"`
 	// ContractVersion is a deterministic 16-hex content hash of this contract's
-	// capability envelope, computed with ContractVersion and display-only brand
-	// fields (BrandID, BrandName) excluded. Any capability/operation change moves it.
+	// capability envelope, computed with ContractVersion and display-only
+	// metadata fields (DisplayName, BrandID, BrandName) excluded. Any capability
+	// or operation change moves it.
 	ContractVersion string `json:"contractVersion,omitempty"`
 	// ExecutionStatus states whether this model has a verified executable
 	// gateway path. `live` requires at least one executable operation; `stub`
@@ -183,6 +188,7 @@ type Document struct {
 // Only explicitly authored service_notes are published as customer guidance.
 type specFile struct {
 	ModelID                string            `json:"model_id"`
+	DisplayName            string            `json:"display_name,omitempty"`
 	Family                 string            `json:"family"`
 	Vendor                 string            `json:"vendor,omitempty"`
 	BrandID                string            `json:"brand_id,omitempty"`
@@ -380,8 +386,14 @@ func projectContract(spec specFile) (Contract, error) {
 	if err != nil {
 		return Contract{}, err
 	}
+	if spec.DisplayName != "" {
+		if err := ValidateDisplayName(spec.DisplayName); err != nil {
+			return Contract{}, err
+		}
+	}
 	contract := Contract{
 		ModelID:                spec.ModelID,
+		DisplayName:            spec.DisplayName,
 		SchemaVersion:          SchemaVersion,
 		ExecutionStatus:        executionStatus,
 		ExecutionReason:        executionReason,
@@ -620,11 +632,32 @@ func addMediaUnknowns(list *unknownList, limits *MediaLimits, path string) {
 	}
 }
 
+// ValidateDisplayName ensures a user-facing model title is bounded, free of
+// leading/trailing whitespace, control characters, and middle dots.
+func ValidateDisplayName(name string) error {
+	if name == "" {
+		return fmt.Errorf("display_name must not be empty")
+	}
+	if strings.TrimSpace(name) != name {
+		return fmt.Errorf("display_name %q must not have leading or trailing whitespace", name)
+	}
+	if len(name) > 128 {
+		return fmt.Errorf("display_name %q exceeds 128 bytes", name)
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '\u00b7' {
+			return fmt.Errorf("display_name %q contains disallowed control or separator character", name)
+		}
+	}
+	return nil
+}
+
 // contractVersion hashes the contract with its own version field and purely
-// presentational brand fields excluded, so the capability hash stays stable
-// when display-only brand metadata changes.
+// presentational metadata fields (DisplayName, BrandID, BrandName) excluded, so
+// the capability hash stays stable when display-only metadata changes.
 func contractVersion(contract Contract) (string, error) {
 	contract.ContractVersion = ""
+	contract.DisplayName = ""
 	contract.BrandID = ""
 	contract.BrandName = ""
 	body, err := common.Marshal(contract)
