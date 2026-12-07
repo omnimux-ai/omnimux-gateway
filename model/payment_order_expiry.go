@@ -29,7 +29,7 @@ func agedPendingPaymentOrders(db *gorm.DB, subscription bool, cutoff int64) *gor
 	}
 	return db.Model(order).
 		Where("status = ? AND create_time > 0 AND create_time <= ? AND trade_no <> ''", common.TopUpStatusPending, cutoff).
-		Where("payment_provider IN ?", []string{PaymentProviderWaffo, PaymentProviderWaffoPancake})
+		Where("payment_provider IN ?", []string{PaymentProviderWaffo, PaymentProviderWaffoPancake, PaymentProviderStripe})
 }
 
 func ListPaymentOrderExpiryCandidates(ctx context.Context, subscription bool, afterID int, cutoff int64, limit int) ([]PaymentOrderExpiryCandidate, error) {
@@ -74,7 +74,7 @@ func ExpireConfirmedUnpaidOrder(ctx context.Context, taskID, runnerID string, su
 			return nil
 		}
 		// MySQL's collation can match differently cased values in the SQL filter.
-		if current.PaymentProvider != PaymentProviderWaffo && current.PaymentProvider != PaymentProviderWaffoPancake {
+		if current.PaymentProvider != PaymentProviderWaffo && current.PaymentProvider != PaymentProviderWaffoPancake && current.PaymentProvider != PaymentProviderStripe {
 			return nil
 		}
 		result := orderQuery.Updates(map[string]any{"status": common.TopUpStatusExpired, "complete_time": now})

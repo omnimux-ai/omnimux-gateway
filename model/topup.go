@@ -249,6 +249,7 @@ func Recharge(referenceId string, customerId string, callerIp string, payment ..
 	}
 
 	var quota int
+	var alreadyDone bool
 	topUp := &TopUp{}
 
 	refCol := "`trade_no`"
@@ -257,17 +258,24 @@ func Recharge(referenceId string, customerId string, callerIp string, payment ..
 	}
 
 	err = DB.Transaction(func(tx *gorm.DB) error {
-		err := lockForUpdate(tx).Where(refCol+" = ?", referenceId).First(topUp).Error
-		if err != nil {
-			return errors.New("top-up order not found")
+		if err := lockForUpdate(tx).Where(refCol+" = ?", referenceId).First(topUp).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrTopUpNotFound
+			}
+			return err
 		}
 
 		if topUp.PaymentProvider != PaymentProviderStripe {
 			return ErrPaymentMethodMismatch
 		}
 
+		if topUp.Status == common.TopUpStatusSuccess {
+			alreadyDone = true
+			return nil
+		}
+
 		if topUp.Status != common.TopUpStatusPending {
-			return errors.New("invalid top-up order status")
+			return ErrTopUpStatusInvalid
 		}
 
 		topUp.CompleteTime = common.GetTimestamp()
@@ -289,8 +297,13 @@ func Recharge(referenceId string, customerId string, callerIp string, payment ..
 	})
 
 	if err != nil {
-		common.SysError(common.LogText("topup failed: %s", err.Error()))
-		return errors.New("top-up failed")
+		if !errors.Is(err, ErrTopUpNotFound) && !errors.Is(err, ErrPaymentMethodMismatch) && !errors.Is(err, ErrTopUpStatusInvalid) {
+			common.SysError(common.LogText("stripe topup failed: %s", err.Error()))
+		}
+		return err
+	}
+	if alreadyDone {
+		return nil
 	}
 	syncCreditUserQuotaCache(topUp.UserId, quota, common.LogText("stripe topup"))
 
@@ -298,6 +311,60 @@ func Recharge(referenceId string, customerId string, callerIp string, payment ..
 	trackTopUpPaid(topUp, payment...)
 
 	return nil
+}
+
+// BackfillPaymentProvider fills missing payment_provider values on legacy
+// top-up and subscription orders from unambiguous payment_method / trade_no
+// markers. Stripe and Creem share the ref_ prefix, so ambiguous rows remain
+// empty rather than guessing.
+func BackfillPaymentProvider() error {
+	if DB == nil {
+		return nil
+	}
+
+	methodMappings := []struct {
+		method   string
+		provider string
+	}{
+		{PaymentMethodStripe, PaymentProviderStripe},
+		{PaymentMethodCreem, PaymentProviderCreem},
+		{PaymentMethodWaffo, PaymentProviderWaffo},
+		{PaymentMethodWaffoPancake, PaymentProviderWaffoPancake},
+		{PaymentMethodBalance, PaymentProviderBalance},
+	}
+	nonEpayMethods := []string{
+		"",
+		PaymentMethodStripe,
+		PaymentMethodCreem,
+		PaymentMethodWaffo,
+		PaymentMethodWaffoPancake,
+		PaymentMethodBalance,
+	}
+	targets := []struct {
+		model       any
+		epayPattern string
+	}{
+		{&TopUp{}, "USR%NO%"},
+		{&SubscriptionOrder{}, "SUBUSR%NO%"},
+	}
+
+	return DB.Transaction(func(tx *gorm.DB) error {
+		for _, target := range targets {
+			for _, mapping := range methodMappings {
+				if err := tx.Model(target.model).
+					Where("(payment_provider = ? OR payment_provider IS NULL) AND payment_method = ?", "", mapping.method).
+					Update("payment_provider", mapping.provider).Error; err != nil {
+					return err
+				}
+			}
+			if err := tx.Model(target.model).
+				Where("(payment_provider = ? OR payment_provider IS NULL) AND payment_method NOT IN ? AND trade_no LIKE ?", "", nonEpayMethods, target.epayPattern).
+				Update("payment_provider", PaymentProviderEpay).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // topUpQueryWindowSeconds 限制充值记录查询的时间窗口（秒）。
