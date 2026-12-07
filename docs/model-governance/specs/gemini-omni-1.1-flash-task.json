@@ -1,5 +1,6 @@
 {
   "model_id": "gemini-omni-1.1-flash-task",
+  "display_name": "Gemini Omni 1.1 Flash",
   "family": "video",
   "vendor": "Google",
   "vendor_model_id": "gemini-omni-1.1-flash",

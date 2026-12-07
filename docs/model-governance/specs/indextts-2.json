@@ -1,5 +1,6 @@
 {
  "model_id": "indextts-2",
+ "display_name": "Index TTS2",
  "family": "audio",
  "vendor": "Bilibili",
  "brand_id": "indextts",

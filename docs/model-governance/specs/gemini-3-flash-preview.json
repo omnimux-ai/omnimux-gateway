@@ -1,5 +1,6 @@
 {
   "model_id": "gemini-3-flash-preview",
+  "display_name": "Gemini 3 Flash Preview",
   "family": "llm",
   "vendor": "Google",
   "vendor_model_id": "gemini-3-flash-preview",

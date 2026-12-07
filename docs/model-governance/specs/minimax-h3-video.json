@@ -1,5 +1,6 @@
 {
  "model_id": "minimax-h3-video",
+ "display_name": "MiniMax H3 Video",
  "family": "video",
  "vendor": "MiniMax",
  "vendor_model_id": "comfyui-h3-workflows",

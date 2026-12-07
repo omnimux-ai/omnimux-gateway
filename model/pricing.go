@@ -43,6 +43,7 @@ type Pricing struct {
 	Id                    int                    `json:"id,omitempty"`
 	BillingPluginVariants []PricingPluginVariant `json:"billing_plugin_variants,omitempty"`
 	ModelName             string                 `json:"model_name"`
+	DisplayName           string                 `json:"display_name,omitempty"`
 	Description           string                 `json:"description,omitempty"`
 	Icon                  string                 `json:"icon,omitempty"`
 	Tags                  string                 `json:"tags,omitempty"`
@@ -626,6 +627,7 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 		// which leaves the row byte-identical to before this field existed.
 		if contract, ok := modelcontracts.For(model); ok {
 			pricing.Contract = &contract
+			pricing.DisplayName = contract.DisplayName
 			pricing.BrandID = contract.BrandID
 			pricing.BrandName = contract.BrandName
 		}

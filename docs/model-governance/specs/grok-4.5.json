@@ -1,5 +1,6 @@
 {
   "model_id": "grok-4.5",
+  "display_name": "Grok 4.5",
   "family": "llm",
   "vendor": "xAI",
   "vendor_model_id": "grok-4.5",

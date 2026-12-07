@@ -27,7 +27,8 @@
         },
         "brand_id": "bytedance",
         "brand_name": "ByteDance",
-        "contractVersion": "117adbf3af54dff7",
+        "contractVersion": "71b1d448b14760a7",
+        "display_name": "Seedance 2.5",
         "durations_seconds": {
           "max": 30,
           "min": 4
@@ -39,9 +40,7 @@
           "text_to_video",
           "first_frame",
           "first_last_frame",
-          "video_multi_ref",
-          "video_edit",
-          "video_extend"
+          "video_multi_ref"
         ],
         "operations": [
           {
@@ -389,151 +388,6 @@
                 "type": "boolean"
               }
             ]
-          },
-          {
-            "executable": true,
-            "id": "video_edit",
-            "inputs": [
-              {
-                "required": true,
-                "slot": "prompt",
-                "type": "text"
-              },
-              {
-                "allowedMimes": [
-                  "video/mp4",
-                  "video/quicktime"
-                ],
-                "max": 1,
-                "maxSizeMb": 200,
-                "min": 1,
-                "required": true,
-                "role": "source",
-                "slot": "source_videos",
-                "type": "video"
-              }
-            ],
-            "modeKind": "video_edit",
-            "output": {
-              "formats": [
-                "mp4",
-                "mov"
-              ],
-              "type": "video"
-            },
-            "parameters": [
-              {
-                "default": -1,
-                "fixed": -1,
-                "maximum": -1,
-                "minimum": -1,
-                "name": "duration",
-                "type": "integer"
-              },
-              {
-                "enum": [
-                  "480p",
-                  "720p",
-                  "1080p"
-                ],
-                "name": "resolution",
-                "type": "enum"
-              },
-              {
-                "default": "adaptive",
-                "enum": [
-                  "adaptive"
-                ],
-                "fixed": "adaptive",
-                "name": "aspect_ratio",
-                "type": "enum"
-              },
-              {
-                "enum": [
-                  "mp4",
-                  "mov"
-                ],
-                "name": "output_format",
-                "type": "enum"
-              },
-              {
-                "default": false,
-                "name": "generate_audio",
-                "type": "boolean"
-              }
-            ]
-          },
-          {
-            "executable": true,
-            "id": "video_extend",
-            "inputs": [
-              {
-                "required": true,
-                "slot": "prompt",
-                "type": "text"
-              },
-              {
-                "allowedMimes": [
-                  "video/mp4",
-                  "video/quicktime"
-                ],
-                "max": 1,
-                "maxSizeMb": 200,
-                "min": 1,
-                "required": true,
-                "role": "source",
-                "slot": "source_videos",
-                "type": "video"
-              }
-            ],
-            "modeKind": "video_extend",
-            "output": {
-              "formats": [
-                "mp4",
-                "mov"
-              ],
-              "type": "video"
-            },
-            "parameters": [
-              {
-                "maximum": 30,
-                "minimum": 4,
-                "name": "duration",
-                "step": 1,
-                "type": "integer"
-              },
-              {
-                "enum": [
-                  "480p",
-                  "720p",
-                  "1080p"
-                ],
-                "name": "resolution",
-                "type": "enum"
-              },
-              {
-                "default": "adaptive",
-                "enum": [
-                  "adaptive"
-                ],
-                "fixed": "adaptive",
-                "name": "aspect_ratio",
-                "type": "enum"
-              },
-              {
-                "enum": [
-                  "mp4",
-                  "mov"
-                ],
-                "name": "output_format",
-                "type": "enum"
-              },
-              {
-                "default": false,
-                "name": "generate_audio",
-                "type": "boolean"
-              }
-            ]
           }
         ],
         "output_formats": [
@@ -759,8 +613,8 @@
                 },
                 {
                   "max": 30,
-                  "min": 1,
-                  "required": true,
+                  "min": 0,
+                  "required": false,
                   "role": "reference",
                   "slot": "reference_images",
                   "type": "image"
@@ -1273,9 +1127,9 @@
             }
           ]
         },
-        "version": "1c4981b19962c99a"
+        "version": "51948bd3481a0279"
       },
-      "version": "69d9b209c85c57b8"
+      "version": "ebce2155af251fd5"
     },
     "message": "",
     "success": true
@@ -1412,7 +1266,8 @@
           },
           "brand_id": "bytedance",
           "brand_name": "ByteDance",
-          "contractVersion": "117adbf3af54dff7",
+          "contractVersion": "71b1d448b14760a7",
+          "display_name": "Seedance 2.5",
           "durations_seconds": {
             "max": 30,
             "min": 4
@@ -1424,9 +1279,7 @@
             "text_to_video",
             "first_frame",
             "first_last_frame",
-            "video_multi_ref",
-            "video_edit",
-            "video_extend"
+            "video_multi_ref"
           ],
           "operations": [
             {
@@ -1774,151 +1627,6 @@
                   "type": "boolean"
                 }
               ]
-            },
-            {
-              "executable": true,
-              "id": "video_edit",
-              "inputs": [
-                {
-                  "required": true,
-                  "slot": "prompt",
-                  "type": "text"
-                },
-                {
-                  "allowedMimes": [
-                    "video/mp4",
-                    "video/quicktime"
-                  ],
-                  "max": 1,
-                  "maxSizeMb": 200,
-                  "min": 1,
-                  "required": true,
-                  "role": "source",
-                  "slot": "source_videos",
-                  "type": "video"
-                }
-              ],
-              "modeKind": "video_edit",
-              "output": {
-                "formats": [
-                  "mp4",
-                  "mov"
-                ],
-                "type": "video"
-              },
-              "parameters": [
-                {
-                  "default": -1,
-                  "fixed": -1,
-                  "maximum": -1,
-                  "minimum": -1,
-                  "name": "duration",
-                  "type": "integer"
-                },
-                {
-                  "enum": [
-                    "480p",
-                    "720p",
-                    "1080p"
-                  ],
-                  "name": "resolution",
-                  "type": "enum"
-                },
-                {
-                  "default": "adaptive",
-                  "enum": [
-                    "adaptive"
-                  ],
-                  "fixed": "adaptive",
-                  "name": "aspect_ratio",
-                  "type": "enum"
-                },
-                {
-                  "enum": [
-                    "mp4",
-                    "mov"
-                  ],
-                  "name": "output_format",
-                  "type": "enum"
-                },
-                {
-                  "default": false,
-                  "name": "generate_audio",
-                  "type": "boolean"
-                }
-              ]
-            },
-            {
-              "executable": true,
-              "id": "video_extend",
-              "inputs": [
-                {
-                  "required": true,
-                  "slot": "prompt",
-                  "type": "text"
-                },
-                {
-                  "allowedMimes": [
-                    "video/mp4",
-                    "video/quicktime"
-                  ],
-                  "max": 1,
-                  "maxSizeMb": 200,
-                  "min": 1,
-                  "required": true,
-                  "role": "source",
-                  "slot": "source_videos",
-                  "type": "video"
-                }
-              ],
-              "modeKind": "video_extend",
-              "output": {
-                "formats": [
-                  "mp4",
-                  "mov"
-                ],
-                "type": "video"
-              },
-              "parameters": [
-                {
-                  "maximum": 30,
-                  "minimum": 4,
-                  "name": "duration",
-                  "step": 1,
-                  "type": "integer"
-                },
-                {
-                  "enum": [
-                    "480p",
-                    "720p",
-                    "1080p"
-                  ],
-                  "name": "resolution",
-                  "type": "enum"
-                },
-                {
-                  "default": "adaptive",
-                  "enum": [
-                    "adaptive"
-                  ],
-                  "fixed": "adaptive",
-                  "name": "aspect_ratio",
-                  "type": "enum"
-                },
-                {
-                  "enum": [
-                    "mp4",
-                    "mov"
-                  ],
-                  "name": "output_format",
-                  "type": "enum"
-                },
-                {
-                  "default": false,
-                  "name": "generate_audio",
-                  "type": "boolean"
-                }
-              ]
             }
           ],
           "output_formats": [
@@ -1970,6 +1678,7 @@
           ]
         },
         "default_group": "seedance-2-5-1080p-plus",
+        "display_name": "Seedance 2.5",
         "effective_video": {
           "groups": {
             "seedance-2-5-1080p-plus": [
@@ -2145,8 +1854,8 @@
                   },
                   {
                     "max": 30,
-                    "min": 1,
-                    "required": true,
+                    "min": 0,
+                    "required": false,
                     "role": "reference",
                     "slot": "reference_images",
                     "type": "image"
@@ -2659,7 +2368,7 @@
               }
             ]
           },
-          "version": "1c4981b19962c99a"
+          "version": "51948bd3481a0279"
         },
         "enable_groups": [
           "seedance-2-5-1080p-plus",

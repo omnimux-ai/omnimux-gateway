@@ -1,5 +1,6 @@
 {
  "model_id": "gpt-image-2.5-sunburst",
+ "display_name": "GPT Image 2.5 Sunburst",
  "family": "image",
  "vendor": "OpenAI",
  "vendor_model_id": "gpt-image-2.5-sunburst",

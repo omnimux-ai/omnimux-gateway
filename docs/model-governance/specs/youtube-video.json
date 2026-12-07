@@ -1,5 +1,6 @@
 {
  "model_id": "youtube-video",
+ "display_name": "YouTube Video",
  "family": "data",
  "vendor": "YouTube",
  "vendor_model_id": "/api/v1/youtube/web_v2/get_video_info",

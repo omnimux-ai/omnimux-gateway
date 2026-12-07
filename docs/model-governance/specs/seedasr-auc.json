@@ -1,5 +1,6 @@
 {
  "model_id": "seedasr-auc",
+ "display_name": "Seed ASR 2.0",
  "family": "audio",
  "vendor": "火山引擎",
  "vendor_model_id": "volc.seedasr.auc",

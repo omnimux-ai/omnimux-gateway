@@ -1,5 +1,6 @@
 {
   "model_id": "claude-opus-5",
+  "display_name": "Claude Opus 5",
   "family": "llm",
   "vendor": "Anthropic",
   "vendor_model_id": "claude-opus-5",

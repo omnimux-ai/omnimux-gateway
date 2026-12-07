@@ -1,5 +1,6 @@
 {
  "model_id": "tiktok-creator-milestones",
+ "display_name": "TikTok Creator Milestones",
  "family": "data",
  "vendor": "TikTok",
  "vendor_model_id": "/api/v1/tiktok/analytics/fetch_creator_info_and_milestones",

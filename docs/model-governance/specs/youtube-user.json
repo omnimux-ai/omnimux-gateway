@@ -1,5 +1,6 @@
 {
  "model_id": "youtube-user",
+ "display_name": "YouTube User",
  "family": "data",
  "vendor": "YouTube",
  "vendor_model_id": "/api/v1/youtube/web/get_channel_info",

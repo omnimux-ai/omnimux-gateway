@@ -1,5 +1,6 @@
 {
   "model_id": "gemini-4-neon",
+  "display_name": "Gemini 4 Neon",
   "family": "llm",
   "vendor": "Google",
   "vendor_model_id": "gemini-4-neon",

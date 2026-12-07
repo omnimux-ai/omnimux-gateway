@@ -41,6 +41,8 @@ func TestEveryShippedSpecHasValidCanonicalBrand(t *testing.T) {
 		require.NotEmpty(t, contract.BrandID, "model %s must resolve a canonical brand_id", id)
 		require.NotEmpty(t, contract.BrandName, "model %s must resolve a canonical brand_name", id)
 		require.NoError(t, ValidateBrandID(contract.BrandID), "model %s has invalid brand_id", id)
+		require.NotEmpty(t, contract.DisplayName, "model %s must declare a display_name", id)
+		require.NoError(t, ValidateDisplayName(contract.DisplayName), "model %s has invalid display_name", id)
 
 		meta, ok := shipped.Brands[contract.BrandID]
 		require.True(t, ok, "brand %q referenced by %s missing from document brands map", contract.BrandID, id)
@@ -51,6 +53,12 @@ func TestEveryShippedSpecHasValidCanonicalBrand(t *testing.T) {
 
 	assert.Equal(t, "openai", shipped.Models["gpt-image-2.5"].BrandID)
 	assert.Equal(t, "OpenAI", shipped.Models["gpt-image-2.5"].BrandName)
+	assert.Equal(t, "Seedance 2.5", shipped.Models["seedance-2-5"].DisplayName)
+	assert.Equal(t, "Seedance 2.5 Flash", shipped.Models["seedance-2-5-flash"].DisplayName)
+	assert.Equal(t, "Magi 2", shipped.Models["magi-2"].DisplayName)
+	assert.Equal(t, "Wan 3.0", shipped.Models["wan-3.0"].DisplayName)
+	assert.Equal(t, "GPT Image 2.6", shipped.Models["gpt-image-2.6"].DisplayName)
+	assert.Equal(t, "MiniMax H3 Video", shipped.Models["minimax-h3-video"].DisplayName)
 	assert.Equal(t, "bytedance", shipped.Models["seedream-5-5"].BrandID)
 	assert.Equal(t, "ByteDance", shipped.Models["seedream-5-5"].BrandName)
 	assert.Equal(t, "bytedance", shipped.Models["seedance-2-5"].BrandID)
@@ -94,9 +102,15 @@ func TestBrandFieldsDoNotChangeContractVersion(t *testing.T) {
 
 	renamed := withBrand
 	renamed.BrandName = "Acme AI Labs"
+	renamed.DisplayName = "Probe Model Pro"
 	v2, err := contractVersion(renamed)
 	require.NoError(t, err)
-	assert.Equal(t, v0, v2, "renaming brand_name must not move capability ContractVersion")
+	assert.Equal(t, v0, v2, "adding or renaming brand_name/display_name must not move capability ContractVersion")
+
+	for _, bad := range []string{"", " ", " Probe", "Probe ", "Probe\nModel", "Probe\u00b7Model", strings.Repeat("a", 129)} {
+		assert.Error(t, ValidateDisplayName(bad), "expected invalid display_name: %q", bad)
+	}
+	assert.NoError(t, ValidateDisplayName("Seedance 2.5"))
 }
 
 func TestValidateBrandIDAndIconPath(t *testing.T) {

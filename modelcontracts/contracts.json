@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "69d9b209c85c57b8",
+  "version": "ebce2155af251fd5",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -103,6 +103,7 @@
   "models": {
     "bigasr-auc": {
       "model_id": "bigasr-auc",
+      "display_name": "BigASR AUC",
       "schemaVersion": "2.0",
       "contractVersion": "4207b89a1a4a927a",
       "execution_status": "live",
@@ -234,6 +235,7 @@
     },
     "claude-fable-5": {
       "model_id": "claude-fable-5",
+      "display_name": "Claude Fable 5",
       "schemaVersion": "2.0",
       "contractVersion": "94f37ed6f90edfcb",
       "execution_status": "live",
@@ -301,6 +303,7 @@
     },
     "claude-haiku-4-5": {
       "model_id": "claude-haiku-4-5",
+      "display_name": "Claude Haiku 4.5",
       "schemaVersion": "2.0",
       "contractVersion": "47ae63ad06368d5b",
       "execution_status": "live",
@@ -368,6 +371,7 @@
     },
     "claude-opus-4-6": {
       "model_id": "claude-opus-4-6",
+      "display_name": "Claude Opus 4.6",
       "schemaVersion": "2.0",
       "contractVersion": "531aff253e3a6d1c",
       "execution_status": "live",
@@ -435,6 +439,7 @@
     },
     "claude-opus-4-7": {
       "model_id": "claude-opus-4-7",
+      "display_name": "Claude Opus 4.7",
       "schemaVersion": "2.0",
       "contractVersion": "46f9f7c6504ecf0d",
       "execution_status": "live",
@@ -502,6 +507,7 @@
     },
     "claude-opus-4-8": {
       "model_id": "claude-opus-4-8",
+      "display_name": "Claude Opus 4.8",
       "schemaVersion": "2.0",
       "contractVersion": "e56b0043a044c598",
       "execution_status": "live",
@@ -569,6 +575,7 @@
     },
     "claude-opus-5": {
       "model_id": "claude-opus-5",
+      "display_name": "Claude Opus 5",
       "schemaVersion": "2.0",
       "contractVersion": "f9c7d86e2ded89b1",
       "execution_status": "live",
@@ -636,6 +643,7 @@
     },
     "claude-sonnet-4-6": {
       "model_id": "claude-sonnet-4-6",
+      "display_name": "Claude Sonnet 4.6",
       "schemaVersion": "2.0",
       "contractVersion": "0c55acd5ddf53d4f",
       "execution_status": "live",
@@ -716,6 +724,7 @@
     },
     "claude-sonnet-5": {
       "model_id": "claude-sonnet-5",
+      "display_name": "Claude Sonnet 5",
       "schemaVersion": "2.0",
       "contractVersion": "cf84f979b0d5f7b8",
       "execution_status": "live",
@@ -783,6 +792,7 @@
     },
     "deepseek-flash": {
       "model_id": "deepseek-flash",
+      "display_name": "DeepSeek Flash",
       "schemaVersion": "2.0",
       "contractVersion": "5cddedc0f60d7282",
       "execution_status": "live",
@@ -863,6 +873,7 @@
     },
     "deepseek-v4-flash": {
       "model_id": "deepseek-v4-flash",
+      "display_name": "DeepSeek V4 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "923780d82e86499c",
       "execution_status": "live",
@@ -924,6 +935,7 @@
     },
     "deepseek-v4-pro": {
       "model_id": "deepseek-v4-pro",
+      "display_name": "DeepSeek V4 Pro",
       "schemaVersion": "2.0",
       "contractVersion": "b630b6e66f5873c1",
       "execution_status": "live",
@@ -965,6 +977,7 @@
     },
     "doubao-asr-bigmodel": {
       "model_id": "doubao-asr-bigmodel",
+      "display_name": "Doubao ASR BigModel",
       "schemaVersion": "2.0",
       "contractVersion": "01f639ff4533d1d4",
       "execution_status": "live",
@@ -1019,6 +1032,7 @@
     },
     "gemini-2.5-flash": {
       "model_id": "gemini-2.5-flash",
+      "display_name": "Gemini 2.5 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "9fbe790a91f2e63d",
       "execution_status": "live",
@@ -1137,6 +1151,7 @@
     },
     "gemini-2.5-flash-lite": {
       "model_id": "gemini-2.5-flash-lite",
+      "display_name": "Gemini 2.5 Flash Lite",
       "schemaVersion": "2.0",
       "contractVersion": "6bb0ab5c88b1cb29",
       "execution_status": "live",
@@ -1248,6 +1263,7 @@
     },
     "gemini-2.5-pro": {
       "model_id": "gemini-2.5-pro",
+      "display_name": "Gemini 2.5 Pro",
       "schemaVersion": "2.0",
       "contractVersion": "b0c94941555d4dbc",
       "execution_status": "live",
@@ -1359,6 +1375,7 @@
     },
     "gemini-3-flash": {
       "model_id": "gemini-3-flash",
+      "display_name": "Gemini 3 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "ff096a6a34b82ad1",
       "execution_status": "live",
@@ -1470,6 +1487,7 @@
     },
     "gemini-3-flash-preview": {
       "model_id": "gemini-3-flash-preview",
+      "display_name": "Gemini 3 Flash Preview",
       "schemaVersion": "2.0",
       "contractVersion": "e8a9b9f9ba9d0576",
       "execution_status": "live",
@@ -1581,6 +1599,7 @@
     },
     "gemini-3-pro": {
       "model_id": "gemini-3-pro",
+      "display_name": "Gemini 3 Pro",
       "schemaVersion": "2.0",
       "contractVersion": "07b8294f1b59ae07",
       "execution_status": "live",
@@ -1692,6 +1711,7 @@
     },
     "gemini-3-pro-preview": {
       "model_id": "gemini-3-pro-preview",
+      "display_name": "Gemini 3 Pro Preview",
       "schemaVersion": "2.0",
       "contractVersion": "aa5b9b8c14adcaba",
       "execution_status": "live",
@@ -1803,6 +1823,7 @@
     },
     "gemini-3.1-flash-image": {
       "model_id": "gemini-3.1-flash-image",
+      "display_name": "Gemini 3.1 Flash Image",
       "schemaVersion": "2.0",
       "contractVersion": "092183cb6b817e8f",
       "execution_status": "live",
@@ -2016,6 +2037,7 @@
     },
     "gemini-3.1-flash-lite": {
       "model_id": "gemini-3.1-flash-lite",
+      "display_name": "Gemini 3.1 Flash Lite",
       "schemaVersion": "2.0",
       "contractVersion": "87a5e10f670a9be1",
       "execution_status": "live",
@@ -2127,6 +2149,7 @@
     },
     "gemini-3.1-flash-lite-preview": {
       "model_id": "gemini-3.1-flash-lite-preview",
+      "display_name": "Gemini 3.1 Flash Lite Preview",
       "schemaVersion": "2.0",
       "contractVersion": "273710d23339de05",
       "execution_status": "live",
@@ -2238,6 +2261,7 @@
     },
     "gemini-3.1-pro": {
       "model_id": "gemini-3.1-pro",
+      "display_name": "Gemini 3.1 Pro",
       "schemaVersion": "2.0",
       "contractVersion": "0977a6c3062ac761",
       "execution_status": "live",
@@ -2349,6 +2373,7 @@
     },
     "gemini-3.1-pro-preview": {
       "model_id": "gemini-3.1-pro-preview",
+      "display_name": "Gemini 3.1 Pro Preview",
       "schemaVersion": "2.0",
       "contractVersion": "06b9ba51572b1bbb",
       "execution_status": "live",
@@ -2460,6 +2485,7 @@
     },
     "gemini-3.5-flash": {
       "model_id": "gemini-3.5-flash",
+      "display_name": "Gemini 3.5 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "f61010cc5e7501f0",
       "execution_status": "live",
@@ -2571,6 +2597,7 @@
     },
     "gemini-3.6-flash": {
       "model_id": "gemini-3.6-flash",
+      "display_name": "Gemini 3.6 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "1467310d5639eadb",
       "execution_status": "live",
@@ -2682,6 +2709,7 @@
     },
     "gemini-3.7-flash": {
       "model_id": "gemini-3.7-flash",
+      "display_name": "Gemini 3.7 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "84e75c1b37c61d38",
       "execution_status": "live",
@@ -2793,6 +2821,7 @@
     },
     "gemini-3.8-flash": {
       "model_id": "gemini-3.8-flash",
+      "display_name": "Gemini 3.8 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "90fe5aca1da22259",
       "execution_status": "live",
@@ -2923,6 +2952,7 @@
     },
     "gemini-4-argon": {
       "model_id": "gemini-4-argon",
+      "display_name": "Gemini 4 Argon",
       "schemaVersion": "2.0",
       "contractVersion": "1d359f05133bc8a7",
       "execution_status": "live",
@@ -3018,6 +3048,7 @@
     },
     "gemini-4-carbon": {
       "model_id": "gemini-4-carbon",
+      "display_name": "Gemini 4 Carbon",
       "schemaVersion": "2.0",
       "contractVersion": "7968f5e0281fdab6",
       "execution_status": "live",
@@ -3148,6 +3179,7 @@
     },
     "gemini-4-hydrogen": {
       "model_id": "gemini-4-hydrogen",
+      "display_name": "Gemini 4 Hydrogen",
       "schemaVersion": "2.0",
       "contractVersion": "f9d5d8bcc822e55d",
       "execution_status": "live",
@@ -3279,6 +3311,7 @@
     },
     "gemini-4-neon": {
       "model_id": "gemini-4-neon",
+      "display_name": "Gemini 4 Neon",
       "schemaVersion": "2.0",
       "contractVersion": "f3c4c9340674601c",
       "execution_status": "live",
@@ -3410,6 +3443,7 @@
     },
     "gemini-omni-1.1-flash-task": {
       "model_id": "gemini-omni-1.1-flash-task",
+      "display_name": "Gemini Omni 1.1 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "f7dd23caa0418bdc",
       "execution_status": "stub",
@@ -3530,6 +3564,7 @@
     },
     "glm-5.1": {
       "model_id": "glm-5.1",
+      "display_name": "GLM 5.1",
       "schemaVersion": "2.0",
       "contractVersion": "f3c6e9b3096ad521",
       "execution_status": "live",
@@ -3571,6 +3606,7 @@
     },
     "glm-5.2": {
       "model_id": "glm-5.2",
+      "display_name": "GLM 5.2",
       "schemaVersion": "2.0",
       "contractVersion": "d3ab4a0388a48b91",
       "execution_status": "live",
@@ -3612,6 +3648,7 @@
     },
     "glm-5.3": {
       "model_id": "glm-5.3",
+      "display_name": "GLM 5.3",
       "schemaVersion": "2.0",
       "contractVersion": "4867b28b8a9de98c",
       "execution_status": "live",
@@ -3653,6 +3690,7 @@
     },
     "gpt-5.4": {
       "model_id": "gpt-5.4",
+      "display_name": "GPT 5.4",
       "schemaVersion": "2.0",
       "contractVersion": "6926d5df87315e38",
       "execution_status": "live",
@@ -3714,6 +3752,7 @@
     },
     "gpt-5.5": {
       "model_id": "gpt-5.5",
+      "display_name": "GPT 5.5",
       "schemaVersion": "2.0",
       "contractVersion": "99e28ba6ca54ed9c",
       "execution_status": "live",
@@ -3775,6 +3814,7 @@
     },
     "gpt-5.6-luna": {
       "model_id": "gpt-5.6-luna",
+      "display_name": "GPT 5.6 Luna",
       "schemaVersion": "2.0",
       "contractVersion": "6488e7260f885fa6",
       "execution_status": "live",
@@ -3836,6 +3876,7 @@
     },
     "gpt-5.6-sol": {
       "model_id": "gpt-5.6-sol",
+      "display_name": "GPT 5.6 Sol",
       "schemaVersion": "2.0",
       "contractVersion": "7bb5055dc4143366",
       "execution_status": "live",
@@ -3897,6 +3938,7 @@
     },
     "gpt-5.6-terra": {
       "model_id": "gpt-5.6-terra",
+      "display_name": "GPT 5.6 Terra",
       "schemaVersion": "2.0",
       "contractVersion": "7d0ea89c9bae037e",
       "execution_status": "live",
@@ -3958,6 +4000,7 @@
     },
     "gpt-image-2.5": {
       "model_id": "gpt-image-2.5",
+      "display_name": "GPT Image 2.5",
       "schemaVersion": "2.0",
       "contractVersion": "95d7083d0e83a364",
       "execution_status": "unavailable",
@@ -4062,6 +4105,7 @@
     },
     "gpt-image-2.5-flare": {
       "model_id": "gpt-image-2.5-flare",
+      "display_name": "GPT Image 2.5 Flare",
       "schemaVersion": "2.0",
       "contractVersion": "e4deffeaa888aa6c",
       "execution_status": "unavailable",
@@ -4152,6 +4196,7 @@
     },
     "gpt-image-2.5-sunburst": {
       "model_id": "gpt-image-2.5-sunburst",
+      "display_name": "GPT Image 2.5 Sunburst",
       "schemaVersion": "2.0",
       "contractVersion": "df27d56c6a965ba6",
       "execution_status": "live",
@@ -4355,6 +4400,7 @@
     },
     "gpt-image-2.6": {
       "model_id": "gpt-image-2.6",
+      "display_name": "GPT Image 2.6",
       "schemaVersion": "2.0",
       "contractVersion": "1df0b225b5db4dae",
       "execution_status": "live",
@@ -4684,6 +4730,7 @@
     },
     "grok-4.5": {
       "model_id": "grok-4.5",
+      "display_name": "Grok 4.5",
       "schemaVersion": "2.0",
       "contractVersion": "72f235637dcada26",
       "execution_status": "live",
@@ -4747,6 +4794,7 @@
     },
     "grok-4.6": {
       "model_id": "grok-4.6",
+      "display_name": "Grok 4.6",
       "schemaVersion": "2.0",
       "contractVersion": "90ee578d9f6d982e",
       "execution_status": "live",
@@ -4811,6 +4859,7 @@
     },
     "grok-imagine-video-1-5": {
       "model_id": "grok-imagine-video-1-5",
+      "display_name": "Grok Imagine Video 1.5",
       "schemaVersion": "2.0",
       "contractVersion": "130eeee5c6c09056",
       "execution_status": "live",
@@ -4993,6 +5042,7 @@
     },
     "grok-imagine-video-1-5-task": {
       "model_id": "grok-imagine-video-1-5-task",
+      "display_name": "Grok Imagine Video 1.5 Task",
       "schemaVersion": "2.0",
       "contractVersion": "dbd7569e068baa42",
       "execution_status": "stub",
@@ -5123,6 +5173,7 @@
     },
     "indextts-2": {
       "model_id": "indextts-2",
+      "display_name": "Index TTS2",
       "schemaVersion": "2.0",
       "contractVersion": "4df853409095188e",
       "execution_status": "live",
@@ -5260,6 +5311,7 @@
     },
     "instagram-post": {
       "model_id": "instagram-post",
+      "display_name": "Instagram Post",
       "schemaVersion": "2.0",
       "contractVersion": "8d68cc1040b53c6a",
       "execution_status": "live",
@@ -5316,6 +5368,7 @@
     },
     "instagram-posts": {
       "model_id": "instagram-posts",
+      "display_name": "Instagram Posts",
       "schemaVersion": "2.0",
       "contractVersion": "cc9c40f4e17ad841",
       "execution_status": "live",
@@ -5372,6 +5425,7 @@
     },
     "instagram-search": {
       "model_id": "instagram-search",
+      "display_name": "Instagram Search",
       "schemaVersion": "2.0",
       "contractVersion": "3a0305613364dddf",
       "execution_status": "live",
@@ -5428,6 +5482,7 @@
     },
     "instagram-user": {
       "model_id": "instagram-user",
+      "display_name": "Instagram User",
       "schemaVersion": "2.0",
       "contractVersion": "899f70fb1523c6ed",
       "execution_status": "live",
@@ -5484,6 +5539,7 @@
     },
     "jev": {
       "model_id": "jev",
+      "display_name": "Jev",
       "schemaVersion": "2.0",
       "contractVersion": "98e7df0f9ac27da8",
       "execution_status": "live",
@@ -5543,6 +5599,7 @@
     },
     "jev-1.13.0": {
       "model_id": "jev-1.13.0",
+      "display_name": "Jev 1.13.0",
       "schemaVersion": "2.0",
       "contractVersion": "d034b7997c67c6c7",
       "execution_status": "live",
@@ -5602,6 +5659,7 @@
     },
     "jev-1.14.0": {
       "model_id": "jev-1.14.0",
+      "display_name": "Jev 1.14.0",
       "schemaVersion": "2.0",
       "contractVersion": "697883bbcd4fda2b",
       "execution_status": "live",
@@ -5661,6 +5719,7 @@
     },
     "jev-latest": {
       "model_id": "jev-latest",
+      "display_name": "Jev Latest",
       "schemaVersion": "2.0",
       "contractVersion": "413a2f67548f8e0f",
       "execution_status": "live",
@@ -5720,6 +5779,7 @@
     },
     "jev-preview": {
       "model_id": "jev-preview",
+      "display_name": "Jev Preview",
       "schemaVersion": "2.0",
       "contractVersion": "436ba8ab359a172c",
       "execution_status": "live",
@@ -5779,6 +5839,7 @@
     },
     "jina-reader-v1": {
       "model_id": "jina-reader-v1",
+      "display_name": "Jina Reader V1",
       "schemaVersion": "2.0",
       "contractVersion": "ea3e578726862e9e",
       "execution_status": "live",
@@ -5925,6 +5986,7 @@
     },
     "kimi-k2.6": {
       "model_id": "kimi-k2.6",
+      "display_name": "Kimi K2.6",
       "schemaVersion": "2.0",
       "contractVersion": "e8bbc0b63e34ca59",
       "execution_status": "live",
@@ -6022,6 +6084,7 @@
     },
     "kimi-k2.7-code": {
       "model_id": "kimi-k2.7-code",
+      "display_name": "Kimi K2.7 Code",
       "schemaVersion": "2.0",
       "contractVersion": "f3acd9dd65a28e6c",
       "execution_status": "live",
@@ -6119,6 +6182,7 @@
     },
     "kimi-k3": {
       "model_id": "kimi-k3",
+      "display_name": "Kimi K3",
       "schemaVersion": "2.0",
       "contractVersion": "71a0b854bd290e7d",
       "execution_status": "live",
@@ -6216,6 +6280,7 @@
     },
     "kling-o3": {
       "model_id": "kling-o3",
+      "display_name": "Kling O3",
       "schemaVersion": "2.0",
       "contractVersion": "d2972104f4113350",
       "execution_status": "stub",
@@ -6347,6 +6412,7 @@
     },
     "kling-v2-6": {
       "model_id": "kling-v2-6",
+      "display_name": "Kling V2.6",
       "schemaVersion": "2.0",
       "contractVersion": "e9652bf737656657",
       "execution_status": "stub",
@@ -6454,6 +6520,7 @@
     },
     "kling-v3": {
       "model_id": "kling-v3",
+      "display_name": "Kling V3",
       "schemaVersion": "2.0",
       "contractVersion": "07418b5d47de8ef4",
       "execution_status": "stub",
@@ -6597,6 +6664,7 @@
     },
     "kling-v3-motion-control": {
       "model_id": "kling-v3-motion-control",
+      "display_name": "Kling V3 Motion Control",
       "schemaVersion": "2.0",
       "contractVersion": "224e30aea5e54be8",
       "execution_status": "stub",
@@ -6658,6 +6726,7 @@
     },
     "magi-2": {
       "model_id": "magi-2",
+      "display_name": "Magi 2",
       "schemaVersion": "2.0",
       "contractVersion": "a6c2f7ab5ee68084",
       "execution_status": "live",
@@ -7054,6 +7123,7 @@
     },
     "minimax-h3": {
       "model_id": "minimax-h3",
+      "display_name": "MiniMax H3",
       "schemaVersion": "2.0",
       "contractVersion": "c9e428fb61dfc4b1",
       "execution_status": "live",
@@ -7413,6 +7483,7 @@
     },
     "minimax-h3-lip-sync": {
       "model_id": "minimax-h3-lip-sync",
+      "display_name": "MiniMax H3 Lip Sync",
       "schemaVersion": "2.0",
       "contractVersion": "c7e06d27f93cef84",
       "execution_status": "live",
@@ -7502,6 +7573,7 @@
     },
     "minimax-h3-task": {
       "model_id": "minimax-h3-task",
+      "display_name": "MiniMax H3 Task",
       "schemaVersion": "2.0",
       "contractVersion": "ecbba1b6f6b7b53e",
       "execution_status": "stub",
@@ -7645,6 +7717,7 @@
     },
     "minimax-h3-turbo": {
       "model_id": "minimax-h3-turbo",
+      "display_name": "MiniMax H3 Turbo",
       "schemaVersion": "2.0",
       "contractVersion": "04f69bdf1f14ee46",
       "execution_status": "live",
@@ -7804,6 +7877,7 @@
     },
     "minimax-h3-video": {
       "model_id": "minimax-h3-video",
+      "display_name": "MiniMax H3 Video",
       "schemaVersion": "2.0",
       "contractVersion": "7a5bbd1bf6ab65a0",
       "execution_status": "live",
@@ -8078,6 +8152,7 @@
     },
     "mj-v7": {
       "model_id": "mj-v7",
+      "display_name": "Midjourney 7",
       "schemaVersion": "2.0",
       "contractVersion": "8ca133eeca53d5fc",
       "execution_status": "live",
@@ -8259,6 +8334,7 @@
     },
     "mj-v8-1": {
       "model_id": "mj-v8-1",
+      "display_name": "Midjourney 8.1",
       "schemaVersion": "2.0",
       "contractVersion": "ecb415d0ea1dad97",
       "execution_status": "live",
@@ -8440,6 +8516,7 @@
     },
     "muse-image": {
       "model_id": "muse-image",
+      "display_name": "Muse Image",
       "schemaVersion": "2.0",
       "contractVersion": "bdddaf4a9bfde390",
       "execution_status": "live",
@@ -8595,6 +8672,7 @@
     },
     "muse-video": {
       "model_id": "muse-video",
+      "display_name": "Muse Video",
       "schemaVersion": "2.0",
       "contractVersion": "c3076af072b40fa5",
       "execution_status": "live",
@@ -8816,6 +8894,7 @@
     },
     "nano-banana-2": {
       "model_id": "nano-banana-2",
+      "display_name": "Nano Banana 2",
       "schemaVersion": "2.0",
       "contractVersion": "834c6396049d7315",
       "execution_status": "live",
@@ -9016,6 +9095,7 @@
     },
     "nano-banana-2-1": {
       "model_id": "nano-banana-2-1",
+      "display_name": "Nano Banana 2.1",
       "schemaVersion": "2.0",
       "contractVersion": "d310b0517a334af8",
       "execution_status": "live",
@@ -9177,6 +9257,7 @@
     },
     "nano-banana-2-lite": {
       "model_id": "nano-banana-2-lite",
+      "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
       "contractVersion": "d0cd0ef0cd33a1d5",
       "execution_status": "live",
@@ -9381,6 +9462,7 @@
     },
     "nano-banana-pro": {
       "model_id": "nano-banana-pro",
+      "display_name": "Nano Banana Pro",
       "schemaVersion": "2.0",
       "contractVersion": "4f330e19066f9e75",
       "execution_status": "live",
@@ -9578,6 +9660,7 @@
     },
     "qwen-image-3-0": {
       "model_id": "qwen-image-3-0",
+      "display_name": "Qwen Image 3.0",
       "schemaVersion": "2.0",
       "contractVersion": "98bd4b2d5dcf9e5b",
       "execution_status": "live",
@@ -9773,6 +9856,7 @@
     },
     "seed-evolving": {
       "model_id": "seed-evolving",
+      "display_name": "Seed Evolving",
       "schemaVersion": "2.0",
       "contractVersion": "6d8ed260490604f1",
       "execution_status": "live",
@@ -9839,6 +9923,7 @@
     },
     "seed-tts-3.0": {
       "model_id": "seed-tts-3.0",
+      "display_name": "Seed TTS 3.0",
       "schemaVersion": "2.0",
       "contractVersion": "e3d1f47dd3967553",
       "execution_status": "live",
@@ -10181,6 +10266,7 @@
     },
     "seedance-2-0": {
       "model_id": "seedance-2-0",
+      "display_name": "Seedance 2.0",
       "schemaVersion": "2.0",
       "contractVersion": "59f907c575971882",
       "execution_status": "live",
@@ -10491,6 +10577,7 @@
     },
     "seedance-2-0-fast": {
       "model_id": "seedance-2-0-fast",
+      "display_name": "Seedance 2.0 Fast",
       "schemaVersion": "2.0",
       "contractVersion": "867cdf19a2393079",
       "execution_status": "live",
@@ -10853,6 +10940,7 @@
     },
     "seedance-2-0-fast-task": {
       "model_id": "seedance-2-0-fast-task",
+      "display_name": "Seedance 2.0 Fast Task",
       "schemaVersion": "2.0",
       "contractVersion": "7dfdb8422199ec1d",
       "execution_status": "stub",
@@ -10994,6 +11082,7 @@
     },
     "seedance-2-0-mini": {
       "model_id": "seedance-2-0-mini",
+      "display_name": "Seedance 2.0 Mini",
       "schemaVersion": "2.0",
       "contractVersion": "571c315b44e7b1b6",
       "execution_status": "live",
@@ -11356,6 +11445,7 @@
     },
     "seedance-2-0-task": {
       "model_id": "seedance-2-0-task",
+      "display_name": "Seedance 2.0 Task",
       "schemaVersion": "2.0",
       "contractVersion": "110e481793042c59",
       "execution_status": "stub",
@@ -11413,8 +11503,9 @@
     },
     "seedance-2-5": {
       "model_id": "seedance-2-5",
+      "display_name": "Seedance 2.5",
       "schemaVersion": "2.0",
-      "contractVersion": "117adbf3af54dff7",
+      "contractVersion": "71b1d448b14760a7",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -11424,9 +11515,7 @@
         "text_to_video",
         "first_frame",
         "first_last_frame",
-        "video_multi_ref",
-        "video_edit",
-        "video_extend"
+        "video_multi_ref"
       ],
       "operations": [
         {
@@ -11774,151 +11863,6 @@
               "mov"
             ]
           }
-        },
-        {
-          "id": "video_edit",
-          "modeKind": "video_edit",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
-            {
-              "slot": "source_videos",
-              "type": "video",
-              "role": "source",
-              "required": true,
-              "min": 1,
-              "max": 1,
-              "allowedMimes": [
-                "video/mp4",
-                "video/quicktime"
-              ],
-              "maxSizeMb": 200
-            }
-          ],
-          "parameters": [
-            {
-              "name": "duration",
-              "type": "integer",
-              "minimum": -1,
-              "maximum": -1,
-              "default": -1,
-              "fixed": -1
-            },
-            {
-              "name": "resolution",
-              "type": "enum",
-              "enum": [
-                "480p",
-                "720p",
-                "1080p"
-              ]
-            },
-            {
-              "name": "aspect_ratio",
-              "type": "enum",
-              "enum": [
-                "adaptive"
-              ],
-              "default": "adaptive",
-              "fixed": "adaptive"
-            },
-            {
-              "name": "output_format",
-              "type": "enum",
-              "enum": [
-                "mp4",
-                "mov"
-              ]
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
-            }
-          ],
-          "output": {
-            "type": "video",
-            "formats": [
-              "mp4",
-              "mov"
-            ]
-          }
-        },
-        {
-          "id": "video_extend",
-          "modeKind": "video_extend",
-          "executable": true,
-          "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
-            {
-              "slot": "source_videos",
-              "type": "video",
-              "role": "source",
-              "required": true,
-              "min": 1,
-              "max": 1,
-              "allowedMimes": [
-                "video/mp4",
-                "video/quicktime"
-              ],
-              "maxSizeMb": 200
-            }
-          ],
-          "parameters": [
-            {
-              "name": "duration",
-              "type": "integer",
-              "minimum": 4,
-              "maximum": 30,
-              "step": 1
-            },
-            {
-              "name": "resolution",
-              "type": "enum",
-              "enum": [
-                "480p",
-                "720p",
-                "1080p"
-              ]
-            },
-            {
-              "name": "aspect_ratio",
-              "type": "enum",
-              "enum": [
-                "adaptive"
-              ],
-              "default": "adaptive",
-              "fixed": "adaptive"
-            },
-            {
-              "name": "output_format",
-              "type": "enum",
-              "enum": [
-                "mp4",
-                "mov"
-              ]
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
-            }
-          ],
-          "output": {
-            "type": "video",
-            "formats": [
-              "mp4",
-              "mov"
-            ]
-          }
         }
       ],
       "unknowns": [
@@ -11996,6 +11940,7 @@
     },
     "seedance-2-5-flash": {
       "model_id": "seedance-2-5-flash",
+      "display_name": "Seedance 2.5 Flash",
       "schemaVersion": "2.0",
       "contractVersion": "005e17afb0133162",
       "execution_status": "live",
@@ -12584,6 +12529,7 @@
     },
     "seedasr-auc": {
       "model_id": "seedasr-auc",
+      "display_name": "Seed ASR 2.0",
       "schemaVersion": "2.0",
       "contractVersion": "94346dd133c3ca7d",
       "execution_status": "live",
@@ -12715,6 +12661,7 @@
     },
     "seedream-5-0-pro": {
       "model_id": "seedream-5-0-pro",
+      "display_name": "Seedream 5.0 Pro",
       "schemaVersion": "2.0",
       "contractVersion": "24706650c285e18f",
       "execution_status": "live",
@@ -12891,6 +12838,7 @@
     },
     "seedream-5-5": {
       "model_id": "seedream-5-5",
+      "display_name": "Seedream 5.5",
       "schemaVersion": "2.0",
       "contractVersion": "f71ca11017d94c5a",
       "execution_status": "live",
@@ -13025,6 +12973,7 @@
     },
     "suno": {
       "model_id": "suno",
+      "display_name": "Suno",
       "schemaVersion": "2.0",
       "contractVersion": "daa920efd4391f76",
       "execution_status": "live",
@@ -13086,6 +13035,7 @@
     },
     "suno-sounds": {
       "model_id": "suno-sounds",
+      "display_name": "Suno Sounds",
       "schemaVersion": "2.0",
       "contractVersion": "094337a0b76187e5",
       "execution_status": "live",
@@ -13144,6 +13094,7 @@
     },
     "tiktok-creator-milestones": {
       "model_id": "tiktok-creator-milestones",
+      "display_name": "TikTok Creator Milestones",
       "schemaVersion": "2.0",
       "contractVersion": "5ba01074f8d9f83d",
       "execution_status": "live",
@@ -13200,6 +13151,7 @@
     },
     "tiktok-creator-search-detail": {
       "model_id": "tiktok-creator-search-detail",
+      "display_name": "TikTok Creator Search Detail",
       "schemaVersion": "2.0",
       "contractVersion": "656984a1618eb7e9",
       "execution_status": "live",
@@ -13256,6 +13208,7 @@
     },
     "tiktok-creator-search-insights": {
       "model_id": "tiktok-creator-search-insights",
+      "display_name": "TikTok Creator Search Insights",
       "schemaVersion": "2.0",
       "contractVersion": "8a62a9ae00429dc2",
       "execution_status": "live",
@@ -13312,6 +13265,7 @@
     },
     "tiktok-creator-search-trend": {
       "model_id": "tiktok-creator-search-trend",
+      "display_name": "TikTok Creator Search Trend",
       "schemaVersion": "2.0",
       "contractVersion": "79974f207ce4cf1a",
       "execution_status": "live",
@@ -13368,6 +13322,7 @@
     },
     "tiktok-creator-search-videos": {
       "model_id": "tiktok-creator-search-videos",
+      "display_name": "TikTok Creator Search Videos",
       "schemaVersion": "2.0",
       "contractVersion": "647bc72d18774aed",
       "execution_status": "live",
@@ -13424,6 +13379,7 @@
     },
     "tiktok-live-room-id": {
       "model_id": "tiktok-live-room-id",
+      "display_name": "TikTok Live Room ID",
       "schemaVersion": "2.0",
       "contractVersion": "8d0333beb3d36acc",
       "execution_status": "live",
@@ -13480,6 +13436,7 @@
     },
     "tiktok-posts": {
       "model_id": "tiktok-posts",
+      "display_name": "TikTok Posts",
       "schemaVersion": "2.0",
       "contractVersion": "e8a94c01883a9f7e",
       "execution_status": "live",
@@ -13537,6 +13494,7 @@
     },
     "tiktok-search": {
       "model_id": "tiktok-search",
+      "display_name": "TikTok Search",
       "schemaVersion": "2.0",
       "contractVersion": "b16d804d8bace0a6",
       "execution_status": "live",
@@ -13594,6 +13552,7 @@
     },
     "tiktok-shop-categories": {
       "model_id": "tiktok-shop-categories",
+      "display_name": "TikTok Shop Categories",
       "schemaVersion": "2.0",
       "contractVersion": "4bc7b96dce04b0f8",
       "execution_status": "live",
@@ -13650,6 +13609,7 @@
     },
     "tiktok-shop-category-products": {
       "model_id": "tiktok-shop-category-products",
+      "display_name": "TikTok Shop Category Products",
       "schemaVersion": "2.0",
       "contractVersion": "efa935f375a5701c",
       "execution_status": "live",
@@ -13706,6 +13666,7 @@
     },
     "tiktok-shop-creator": {
       "model_id": "tiktok-shop-creator",
+      "display_name": "TikTok Shop Creator",
       "schemaVersion": "2.0",
       "contractVersion": "058aaaa8c2d32cff",
       "execution_status": "live",
@@ -13762,6 +13723,7 @@
     },
     "tiktok-shop-live-products": {
       "model_id": "tiktok-shop-live-products",
+      "display_name": "TikTok Shop Live Products",
       "schemaVersion": "2.0",
       "contractVersion": "860384c4f2872a55",
       "execution_status": "live",
@@ -13818,6 +13780,7 @@
     },
     "tiktok-shop-live-products-v2": {
       "model_id": "tiktok-shop-live-products-v2",
+      "display_name": "TikTok Shop Live Products V2",
       "schemaVersion": "2.0",
       "contractVersion": "a479c18d7d403518",
       "execution_status": "live",
@@ -13874,6 +13837,7 @@
     },
     "tiktok-shop-product": {
       "model_id": "tiktok-shop-product",
+      "display_name": "TikTok Shop Product",
       "schemaVersion": "2.0",
       "contractVersion": "0fcd2da2f116084e",
       "execution_status": "live",
@@ -13930,6 +13894,7 @@
     },
     "tiktok-shop-product-link": {
       "model_id": "tiktok-shop-product-link",
+      "display_name": "TikTok Shop Product Link",
       "schemaVersion": "2.0",
       "contractVersion": "47f3c2c4afa71211",
       "execution_status": "live",
@@ -13986,6 +13951,7 @@
     },
     "tiktok-shop-product-v3": {
       "model_id": "tiktok-shop-product-v3",
+      "display_name": "TikTok Shop Product V3",
       "schemaVersion": "2.0",
       "contractVersion": "f28f9ed986f85b38",
       "execution_status": "live",
@@ -14042,6 +14008,7 @@
     },
     "tiktok-shop-reviews": {
       "model_id": "tiktok-shop-reviews",
+      "display_name": "TikTok Shop Reviews",
       "schemaVersion": "2.0",
       "contractVersion": "3809cde66c53d7c7",
       "execution_status": "live",
@@ -14098,6 +14065,7 @@
     },
     "tiktok-shop-reviews-v2": {
       "model_id": "tiktok-shop-reviews-v2",
+      "display_name": "TikTok Shop Reviews V2",
       "schemaVersion": "2.0",
       "contractVersion": "e511630c7a9649b0",
       "execution_status": "live",
@@ -14154,6 +14122,7 @@
     },
     "tiktok-shop-search": {
       "model_id": "tiktok-shop-search",
+      "display_name": "TikTok Shop Search",
       "schemaVersion": "2.0",
       "contractVersion": "953e752b7dd2c864",
       "execution_status": "live",
@@ -14210,6 +14179,7 @@
     },
     "tiktok-shop-search-suggest": {
       "model_id": "tiktok-shop-search-suggest",
+      "display_name": "TikTok Shop Search Suggest",
       "schemaVersion": "2.0",
       "contractVersion": "e5b60a1b85b9ec57",
       "execution_status": "live",
@@ -14266,6 +14236,7 @@
     },
     "tiktok-shop-search-v2": {
       "model_id": "tiktok-shop-search-v2",
+      "display_name": "TikTok Shop Search V2",
       "schemaVersion": "2.0",
       "contractVersion": "209febb0537265eb",
       "execution_status": "live",
@@ -14322,6 +14293,7 @@
     },
     "tiktok-shop-seller-products": {
       "model_id": "tiktok-shop-seller-products",
+      "display_name": "TikTok Shop Seller Products",
       "schemaVersion": "2.0",
       "contractVersion": "da1ab265d46cd0c3",
       "execution_status": "live",
@@ -14378,6 +14350,7 @@
     },
     "tiktok-shop-seller-products-v2": {
       "model_id": "tiktok-shop-seller-products-v2",
+      "display_name": "TikTok Shop Seller Products V2",
       "schemaVersion": "2.0",
       "contractVersion": "362274e095b8d053",
       "execution_status": "live",
@@ -14434,6 +14407,7 @@
     },
     "tiktok-shop-shop-link": {
       "model_id": "tiktok-shop-shop-link",
+      "display_name": "TikTok Shop Link",
       "schemaVersion": "2.0",
       "contractVersion": "509a92603770e878",
       "execution_status": "live",
@@ -14490,6 +14464,7 @@
     },
     "tiktok-user": {
       "model_id": "tiktok-user",
+      "display_name": "TikTok User",
       "schemaVersion": "2.0",
       "contractVersion": "5aceb4fe35f0821a",
       "execution_status": "live",
@@ -14546,6 +14521,7 @@
     },
     "tiktok-video": {
       "model_id": "tiktok-video",
+      "display_name": "TikTok Video",
       "schemaVersion": "2.0",
       "contractVersion": "aeb1fea376c65dc6",
       "execution_status": "live",
@@ -14602,6 +14578,7 @@
     },
     "volc-image-upscale": {
       "model_id": "volc-image-upscale",
+      "display_name": "Volc Image Upscale",
       "schemaVersion": "2.0",
       "contractVersion": "23387ef1743594de",
       "execution_status": "live",
@@ -14738,6 +14715,7 @@
     },
     "wan-3.0": {
       "model_id": "wan-3.0",
+      "display_name": "Wan 3.0",
       "schemaVersion": "2.0",
       "contractVersion": "d4739533a6b7ee5c",
       "execution_status": "live",
@@ -15203,6 +15181,7 @@
     },
     "wan-3.0-prime": {
       "model_id": "wan-3.0-prime",
+      "display_name": "Wan 3.0 Prime",
       "schemaVersion": "2.0",
       "contractVersion": "f45a684224381190",
       "execution_status": "stub",
@@ -15340,6 +15319,7 @@
     },
     "wan-3.0-prime-ref": {
       "model_id": "wan-3.0-prime-ref",
+      "display_name": "Wan 3.0 Prime Ref",
       "schemaVersion": "2.0",
       "contractVersion": "1462f30ac59503cd",
       "execution_status": "stub",
@@ -15441,6 +15421,7 @@
     },
     "wan-3.0-ref": {
       "model_id": "wan-3.0-ref",
+      "display_name": "Wan 3.0 Ref",
       "schemaVersion": "2.0",
       "contractVersion": "543c1265583df9f9",
       "execution_status": "stub",
@@ -15542,6 +15523,7 @@
     },
     "whisper-1": {
       "model_id": "whisper-1",
+      "display_name": "Whisper 1",
       "schemaVersion": "2.0",
       "contractVersion": "40ceb0f17e492eb4",
       "execution_status": "live",
@@ -15673,6 +15655,7 @@
     },
     "x-posts": {
       "model_id": "x-posts",
+      "display_name": "X Posts",
       "schemaVersion": "2.0",
       "contractVersion": "8a143e55b99536cf",
       "execution_status": "live",
@@ -15730,6 +15713,7 @@
     },
     "x-search": {
       "model_id": "x-search",
+      "display_name": "X Search",
       "schemaVersion": "2.0",
       "contractVersion": "4e51019603f5c6ed",
       "execution_status": "live",
@@ -15787,6 +15771,7 @@
     },
     "x-tweet": {
       "model_id": "x-tweet",
+      "display_name": "X Tweet",
       "schemaVersion": "2.0",
       "contractVersion": "0a72ed956502bed8",
       "execution_status": "live",
@@ -15843,6 +15828,7 @@
     },
     "x-user": {
       "model_id": "x-user",
+      "display_name": "X User",
       "schemaVersion": "2.0",
       "contractVersion": "9df20d85902bce29",
       "execution_status": "live",
@@ -15899,6 +15885,7 @@
     },
     "youtube-posts": {
       "model_id": "youtube-posts",
+      "display_name": "YouTube Posts",
       "schemaVersion": "2.0",
       "contractVersion": "3f4d6a5a10bea94c",
       "execution_status": "live",
@@ -15956,6 +15943,7 @@
     },
     "youtube-search": {
       "model_id": "youtube-search",
+      "display_name": "YouTube Search",
       "schemaVersion": "2.0",
       "contractVersion": "99746bc93705fa71",
       "execution_status": "live",
@@ -16012,6 +16000,7 @@
     },
     "youtube-user": {
       "model_id": "youtube-user",
+      "display_name": "YouTube User",
       "schemaVersion": "2.0",
       "contractVersion": "2cdb61e5c78fa290",
       "execution_status": "live",
@@ -16068,6 +16057,7 @@
     },
     "youtube-video": {
       "model_id": "youtube-video",
+      "display_name": "YouTube Video",
       "schemaVersion": "2.0",
       "contractVersion": "9132fdf05f15b205",
       "execution_status": "live",

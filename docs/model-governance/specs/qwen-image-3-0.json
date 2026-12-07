@@ -1,5 +1,6 @@
 {
   "model_id": "qwen-image-3-0",
+  "display_name": "Qwen Image 3.0",
   "family": "image",
   "vendor": "Alibaba",
   "vendor_model_id": "qwen-image-3.0",

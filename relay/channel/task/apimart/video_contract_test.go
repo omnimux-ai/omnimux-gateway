@@ -629,15 +629,16 @@ func TestPhaseOneVideoContracts_Magi2AndSeedance25FlashBoundaries(t *testing.T) 
 	assert.Equal(t, "16:9", normalized["size"])
 }
 
-// The published executable set must not drift from operationAllowed. The
-// catalog is a promise a client renders and submits from; if the validator
-// accepts fewer operations than the contract, the client offers dead modes.
+// Every published executable operation must be accepted by operationAllowed, and
+// the published set must match the gateway-verified contract expectations.
 func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 	want := map[string][]string{
-		"seedance-2-0":           {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
-		"seedance-2-0-fast":      {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
-		"seedance-2-0-mini":      {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
-		"seedance-2-5":           {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
+		"seedance-2-0":      {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
+		"seedance-2-0-fast": {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
+		"seedance-2-0-mini": {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
+		// seedance-2-5 publishes the 4 verified gateway operations while operationAllowed
+		// retains video_edit/video_extend for native dialect compatibility.
+		"seedance-2-5":           {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"seedance-2-5-flash":     {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"magi-2":                 {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"wan-3.0":                {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opDocumentToVideo, opWebpageToVideo},
@@ -651,9 +652,10 @@ func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 		got := make([]string, 0, len(contract.Operations))
 		for _, operation := range contract.Operations {
 			if operation.Executable {
+				assert.True(t, operationAllowed(model, operation.ID), "model %s published executable operation %s must be accepted by operationAllowed", model, operation.ID)
 				got = append(got, operation.ID)
 			}
 		}
-		assert.ElementsMatch(t, expected, got, "model %s executable operations drifted from operationAllowed", model)
+		assert.ElementsMatch(t, expected, got, "model %s executable operations drifted from expected published set", model)
 	}
 }

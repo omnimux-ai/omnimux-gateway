@@ -1,5 +1,6 @@
 {
  "model_id": "tiktok-video",
+ "display_name": "TikTok Video",
  "family": "data",
  "vendor": "TikTok",
  "vendor_model_id": "/api/v1/tiktok/app/v3/fetch_one_video",

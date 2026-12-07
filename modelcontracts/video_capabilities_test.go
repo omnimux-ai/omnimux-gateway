@@ -189,7 +189,8 @@ func TestVideoCapabilitiesRejectUnverifiedClaims(t *testing.T) {
 		{"line MIME restriction cannot be enforced at selection", strings.Replace(museFixture, `"max":2`, `"max":2,"allowedMimes":["image/jpeg"]`, 1), "media semantics"},
 		{"incompatible operation meaning", strings.Replace(museFixture, `"id":"video_multi_ref"`, `"id":"video_multi_ref","modeKind":"first_frame"`, 1), "conflicts with its model contract"},
 		{"redundant format override", strings.Replace(museFixture, `"id":"video_multi_ref"`, `"id":"video_multi_ref","output":{"formats":["mp4"]}`, 1), "unrecognized field"},
-		{"reference variant accepts zero assets", testVideoRuleDocument("seedance-2-5", 7, "apimart_video", `{"id":"video_multi_ref"}`), "requires a reference slot"},
+		{"reference variant accepts zero assets", testVideoRuleDocument("seedance-2-5", 7, "apimart_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"}]}`), "requires a reference slot"},
+		{"single optional reference slot rejected", testVideoRuleDocument("seedance-2-5", 7, "apimart_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":2}]}`), "requires a reference slot"},
 		{"unsupported model protocol", `{"models":{"wan-3.0":[]}}`, "no verified video protocol"},
 		{"non-video model", `{"models":{"gemini-3-flash":[]}}`, "no live video contract"},
 		{"stub model", `{"models":{"kling-v3":[]}}`, "no live video contract"},
@@ -392,7 +393,7 @@ func TestVideoCapabilitiesSeedanceMultimodalOpenAIAndFlash(t *testing.T) {
 			multiRefInputs, duration, resParam, ratios)
 	}
 
-	const plusRefs = `[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30},{"slot":"reference_videos","max":10},{"slot":"reference_audios","max":10}]`
+	const plusRefs = `[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10},{"slot":"reference_audios","max":10}]`
 	const imgOnlyRefs = `[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30}]`
 	doc := fmt.Sprintf(`{"models":{"seedance-2-5":[%s,%s,%s,%s]}}`,
 		seedanceOpenAIRule(101, "BT-2.5-480p", "480p", "", ""),
@@ -440,6 +441,24 @@ func TestVideoCapabilitiesSeedanceMultimodalOpenAIAndFlash(t *testing.T) {
 		Slots:      map[string]int{"prompt": 1, "reference_images": 3, "reference_videos": 2, "reference_audios": 1},
 		Parameters: map[string]any{"duration": 12, "resolution": "1080p", "aspect_ratio": "16:9"},
 	}))
+	assert.True(t, rules.Accepts("seedance-2-5", 103, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_videos": 1},
+		Parameters: map[string]any{"duration": 12, "resolution": "1080p", "aspect_ratio": "16:9"},
+	}), "multimodal plus variant must accept pure-video reference without images")
+	assert.True(t, rules.Accepts("seedance-2-5", 103, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 1},
+		Parameters: map[string]any{"duration": 12, "resolution": "1080p", "aspect_ratio": "16:9"},
+	}), "multimodal plus variant must accept pure-image reference without video/audio")
+	assert.False(t, rules.Accepts("seedance-2-5", 103, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"duration": 12, "resolution": "1080p", "aspect_ratio": "16:9"},
+	}), "multimodal variant must still reject zero reference assets")
 
 	// Mixed native + OpenAI Flash configuration, including omitted vs explicit request_model.
 	flashRefs := `[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":10},{"slot":"reference_audios","max":5}]`
@@ -468,9 +487,9 @@ func TestVideoCapabilitiesSeedanceMultimodalOpenAIAndFlash(t *testing.T) {
 		name, doc, wantErr string
 	}{
 		{
-			"video_edit unsupported on OpenAI profile",
+			"video_edit non-executable on seedance-2-5",
 			fmt.Sprintf(`{"models":{"seedance-2-5":[{"channel_id":1,"channel_type":%d,"profile":%q,"upstream_model":"x","base_url":"https://example.com","evidence":"e","operations":[{"id":"video_edit","parameters":[{"name":"duration","type":"integer","fixed":-1},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI),
-			"is not supported",
+			"is not executable",
 		},
 		{
 			"duration fixed -1 rejected on OpenAI profile",

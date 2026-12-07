@@ -353,6 +353,9 @@
                         "required": ["model_name", "enable_groups", "default_group", "group_order"],
                         "properties": {
                           "model_name": { "type": "string" },
+                          "display_name": { "type": "string", "description": "模型只读规范展示名称，投影自模型治理规格。" },
+                          "brand_id": { "type": "string", "description": "模型只读品牌标识 slug（对应顶层 brands 字典）。" },
+                          "brand_name": { "type": "string", "description": "模型只读规范品牌名称。" },
                           "enable_groups": { "type": "array", "items": { "type": "string" }, "description": "当前调用者可用（存在于 usable_group 中，或通配项 all）的模型启用分组，按组名升序排列；无权或未映射的私有分组会被裁剪。" },
                           "default_group": {
                             "type": "string",

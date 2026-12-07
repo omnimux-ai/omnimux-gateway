@@ -1,5 +1,6 @@
 {
   "model_id": "suno",
+  "display_name": "Suno",
   "family": "audio",
   "vendor": "Suno",
   "vendor_model_id": "suno-v6",

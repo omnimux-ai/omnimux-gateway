@@ -1,5 +1,6 @@
 {
   "model_id": "nano-banana-pro",
+  "display_name": "Nano Banana Pro",
   "family": "image",
   "vendor": "Google",
   "vendor_model_id": "gemini-3-pro-image",

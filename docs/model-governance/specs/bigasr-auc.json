@@ -1,5 +1,6 @@
 {
  "model_id": "bigasr-auc",
+ "display_name": "BigASR AUC",
  "family": "audio",
  "vendor": "火山引擎",
  "vendor_model_id": "volc.bigasr.auc",

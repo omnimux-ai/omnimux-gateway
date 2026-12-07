@@ -1,5 +1,6 @@
 {
  "model_id": "tiktok-creator-search-detail",
+ "display_name": "TikTok Creator Search Detail",
  "family": "data",
  "vendor": "TikTok",
  "vendor_model_id": "/api/v1/tiktok/app/v3/fetch_creator_search_insights_detail",

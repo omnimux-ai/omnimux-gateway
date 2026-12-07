@@ -254,16 +254,6 @@ func TestVideoCapabilityRoutesSelectAndRetryCompatibleChannels(t *testing.T) {
 							media: map[string]any{"images": referenceImages, "video_urls": referenceVideos},
 							want:  map[string]any{"image_urls": []any{referenceImages[0]}, "video_urls": []any{referenceVideos[0]}},
 						},
-						{
-							mode: "video_edit", taskType: "edit", resolution: "720p", duration: -1,
-							media: map[string]any{"video_urls": referenceVideos},
-							want:  map[string]any{"video_urls": []any{referenceVideos[0]}},
-						},
-						{
-							mode: "video_extend", taskType: "extend", resolution: "720p", duration: 5,
-							media: map[string]any{"video_urls": referenceVideos},
-							want:  map[string]any{"video_urls": []any{referenceVideos[0]}},
-						},
 					} {
 						t.Run(path+"/"+tc.mode, func(t *testing.T) {
 							before := h.attemptCount()
@@ -1445,7 +1435,7 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 		],
 		"seedance-2-5":[
 			{"channel_id":%[5]d,"channel_type":%[7]d,"profile":"apimart_video","upstream_model":"seedance-2-5","base_url":%[1]q,"evidence":"synthetic upstream",
-			 "operations":[{"id":"first_last_frame"},{"id":"video_edit"},{"id":"video_extend"},
+			 "operations":[{"id":"first_last_frame"},
 				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true}],
 				 "parameters":[{"name":"duration"},{"name":"resolution","enum":["720p"]},{"name":"aspect_ratio"},{"name":"generate_audio"}]},
 				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true},{"slot":"reference_videos","min":1,"required":true}],
@@ -1968,7 +1958,7 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 		res := fmt.Sprintf(`{"name":"resolution","type":"enum","enum":[%q],"fixed":%q}`, resolution, resolution)
 		multiRef := `[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30},{"slot":"reference_audios","max":10}]`
 		if allowVideos {
-			multiRef = `[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30},{"slot":"reference_videos","max":10},{"slot":"reference_audios","max":10}]`
+			multiRef = `[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10},{"slot":"reference_audios","max":10}]`
 		}
 		return fmt.Sprintf(`[
 			{"id":"text_to_video","parameters":[%s,%s,{"name":"aspect_ratio","type":"enum","enum":%s}]},
@@ -2061,6 +2051,8 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 			}
 		}
 		if tc.modelID == "seedance-2-5" {
+			assert.Equal(t, "Seedance 2.5", row["display_name"])
+			assert.Equal(t, "Seedance 2.5", data["contract"].(map[string]any)["display_name"])
 			quote, ok := row["billing_quote"].(map[string]any)
 			require.True(t, ok, "seedance-2-5 should publish billing_quote")
 			assert.Equal(t, "linear", quote["kind"])
@@ -2077,6 +2069,10 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 				"/api/pricing":                     pricingResp,
 				"/api/model_contract/seedance-2-5": contractResp,
 			})
+		}
+		if tc.modelID == "seedance-2-5-flash" {
+			assert.Equal(t, "Seedance 2.5 Flash", row["display_name"])
+			assert.Equal(t, "Seedance 2.5 Flash", data["contract"].(map[string]any)["display_name"])
 		}
 	}
 
@@ -2169,6 +2165,68 @@ func TestSeedance25AndFlashMultiGroupCapabilities(t *testing.T) {
 		assert.EqualValues(t, 8, attempts[0].body["seconds"])
 		assert.Equal(t, []any{refVideo}, attempts[0].body["video_urls"])
 		assert.Equal(t, []any{refAudio}, attempts[0].body["audio_urls"])
+	})
+
+	t.Run("seedance-2-5 1080p-plus forwards pure video_urls without images and rejects zero references", func(t *testing.T) {
+		before := h.attemptCount()
+		resp := h.submit(t, "/v1/videos", "", map[string]any{
+			"model":        "seedance-2-5@seedance-2-5-1080p-plus",
+			"operation":    "video_multi_ref",
+			"prompt":       "recolor jacket blue",
+			"duration":     5,
+			"aspect_ratio": "9:16",
+			"video_urls":   []string{refVideo},
+		})
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		attempts := h.attemptsFrom(before)
+		require.Len(t, attempts, 1)
+		assert.Equal(t, "s25-1080p-plus", attempts[0].key)
+		assert.Equal(t, []any{refVideo}, attempts[0].body["video_urls"])
+		assert.NotContains(t, attempts[0].body, "images")
+
+		start := h.attemptCount()
+		beforeBal, err := h.readBalances("/v1/videos", "")
+		require.NoError(t, err)
+		emptyResp := h.submit(t, "/v1/videos", "", map[string]any{
+			"model":        "seedance-2-5@seedance-2-5-1080p-plus",
+			"operation":    "video_multi_ref",
+			"prompt":       "empty ref",
+			"duration":     5,
+			"aspect_ratio": "9:16",
+		})
+		require.Equal(t, http.StatusBadRequest, emptyResp.Code, emptyResp.Body.String())
+		assert.Equal(t, start, h.attemptCount())
+		afterBal, err := h.readBalances("/v1/videos", "")
+		require.NoError(t, err)
+		assert.Equal(t, beforeBal, afterBal)
+	})
+
+	t.Run("seedance-2-5-flash native 480p route executes video_edit and video_extend", func(t *testing.T) {
+		for _, tc := range []struct {
+			op, taskType string
+			dur          int
+		}{
+			{"video_edit", "edit", -1},
+			{"video_extend", "extend", 5},
+		} {
+			before := h.attemptCount()
+			resp := h.submit(t, "/v1/video/generations", "", map[string]any{
+				"model":      "seedance-2-5-flash@seedance-2-5-flash-480p",
+				"operation":  tc.op,
+				"prompt":     tc.op + " source clip",
+				"duration":   tc.dur,
+				"resolution": "480p",
+				"video_urls": []string{refVideo},
+			})
+			require.Equal(t, http.StatusOK, resp.Code, "%s: %s", tc.op, resp.Body.String())
+			attempts := h.attemptsFrom(before)
+			require.Len(t, attempts, 1)
+			assert.Equal(t, "flash-480p-native", attempts[0].key)
+			assert.Equal(t, "/v1/videos/generations", attempts[0].path)
+			assert.Equal(t, tc.taskType, attempts[0].body["omni_reference_task_type"])
+			assert.EqualValues(t, tc.dur, attempts[0].body["duration"])
+			assert.Equal(t, []any{refVideo}, attempts[0].body["video_urls"])
+		}
 	})
 
 	t.Run("seedance-2-5 720p accepts image alias for first_frame on /v1/videos", func(t *testing.T) {

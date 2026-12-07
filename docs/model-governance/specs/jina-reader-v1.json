@@ -1,5 +1,6 @@
 {
   "model_id": "jina-reader-v1",
+  "display_name": "Jina Reader V1",
   "family": "data",
   "vendor": "Jina",
   "vendor_model_id": "jina-reader-v1",
