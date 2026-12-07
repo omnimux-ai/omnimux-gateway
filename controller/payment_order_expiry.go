@@ -9,13 +9,17 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/shopspring/decimal"
+	"github.com/stripe/stripe-go/v81"
+	"github.com/stripe/stripe-go/v81/checkout/session"
 	waffo "github.com/waffo-com/waffo-go"
 	"github.com/waffo-com/waffo-go/core"
 	waffonet "github.com/waffo-com/waffo-go/net"
@@ -23,9 +27,18 @@ import (
 )
 
 const (
-	paymentOrderExpiryBatchSize = 50
-	paymentOrderInquiryTimeout  = 10 * time.Second
+	paymentOrderExpiryBatchSize     = 50
+	paymentOrderInquiryTimeout      = 10 * time.Second
+	stripeExpiryLookupBeforeSeconds = 300
+	stripeExpiryLookupAfterSeconds  = 60
+	stripeExpiryLookupPageLimit     = 100
+	stripeExpiryLookupMaxScanned    = 500
 )
+
+func isStripeOrderInquiryConfigured() bool {
+	key := strings.TrimSpace(setting.StripeApiSecret)
+	return strings.HasPrefix(key, "sk_") || strings.HasPrefix(key, "rk_")
+}
 
 type paymentOrderExpiryHandler struct{}
 
@@ -84,13 +97,27 @@ func (h paymentOrderExpiryHandler) Run(ctx context.Context, task *model.SystemTa
 		}
 	}
 
+	var stripeClient *session.Client
+	if isStripeOrderInquiryConfigured() {
+		stripeBackend := stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{
+			HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			}},
+			MaxNetworkRetries: stripe.Int64(0),
+		})
+		stripeClient = &session.Client{
+			B:   stripeBackend,
+			Key: strings.TrimSpace(setting.StripeApiSecret),
+		}
+	}
+
 	cutoff := paymentOrderExpiryCutoff(common.GetTimestamp())
 	for _, subscription := range []bool{false, true} {
 		counts := &result.TopUps
 		if subscription {
 			counts = &result.Subscriptions
 		}
-		if err := reconcileAgedPaymentOrders(ctx, task, runnerID, subscription, cutoff, waffoClient, counts); err != nil {
+		if err := reconcileAgedPaymentOrders(ctx, task, runnerID, subscription, cutoff, waffoClient, stripeClient, counts); err != nil {
 			finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, result, err)
 			return
 		}
@@ -98,7 +125,7 @@ func (h paymentOrderExpiryHandler) Run(ctx context.Context, task *model.SystemTa
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, result, nil)
 }
 
-func reconcileAgedPaymentOrders(ctx context.Context, task *model.SystemTask, runnerID string, subscription bool, cutoff int64, waffoClient *waffo.Waffo, counts *paymentOrderExpiryCounts) error {
+func reconcileAgedPaymentOrders(ctx context.Context, task *model.SystemTask, runnerID string, subscription bool, cutoff int64, waffoClient *waffo.Waffo, stripeClient *session.Client, counts *paymentOrderExpiryCounts) error {
 	var afterID int
 	for {
 		orders, err := model.ListPaymentOrderExpiryCandidates(ctx, subscription, afterID, cutoff, paymentOrderExpiryBatchSize)
@@ -122,6 +149,10 @@ func reconcileAgedPaymentOrders(ctx context.Context, task *model.SystemTask, run
 				}
 			case model.PaymentProviderWaffoPancake:
 				closed, queryErr = service.QueryCanceledWaffoPancakeOrder(queryCtx, candidate.TradeNo, candidate.UserID, subscription)
+			case model.PaymentProviderStripe:
+				if stripeClient != nil {
+					closed, queryErr = inquireExpiredStripeOrder(queryCtx, stripeClient, candidate)
+				}
 			}
 			cancel()
 			if queryErr != nil {
@@ -145,6 +176,49 @@ func reconcileAgedPaymentOrders(ctx context.Context, task *model.SystemTask, run
 			return ctx.Err()
 		}
 	}
+}
+
+func inquireExpiredStripeOrder(ctx context.Context, client *session.Client, candidate model.PaymentOrderExpiryCandidate) (bool, error) {
+	if client == nil || candidate.TradeNo == "" || candidate.CreateTime <= 0 {
+		return false, nil
+	}
+	gte := max(candidate.CreateTime-stripeExpiryLookupBeforeSeconds, 0)
+	lte := candidate.CreateTime + stripeExpiryLookupAfterSeconds
+	params := &stripe.CheckoutSessionListParams{
+		CreatedRange: &stripe.RangeQueryParams{
+			GreaterThanOrEqual: gte,
+			LesserThanOrEqual:  lte,
+		},
+	}
+	params.Context = ctx
+	params.Limit = stripe.Int64(stripeExpiryLookupPageLimit)
+
+	iter := client.List(params)
+	scanned := 0
+	for scanned < stripeExpiryLookupMaxScanned && iter.Next() {
+		scanned++
+		sess := iter.CheckoutSession()
+		if sess == nil || sess.ClientReferenceID != candidate.TradeNo {
+			continue
+		}
+		if sess.Status == stripe.CheckoutSessionStatusExpired &&
+			sess.PaymentStatus == stripe.CheckoutSessionPaymentStatusUnpaid {
+			return true, nil
+		}
+		if sess.Status == stripe.CheckoutSessionStatusComplete &&
+			sess.PaymentStatus == stripe.CheckoutSessionPaymentStatusPaid {
+			logger.LogWarn(ctx, common.LogText(
+				"Stripe pending order is already paid upstream; manual review required trade_no=%s session_id=%s",
+				candidate.TradeNo, sess.ID,
+			))
+			return false, nil
+		}
+		return false, nil
+	}
+	if err := iter.Err(); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 func inquireClosedWaffoOrder(ctx context.Context, client *waffo.Waffo, candidate model.PaymentOrderExpiryCandidate) (bool, error) {

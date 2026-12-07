@@ -149,7 +149,10 @@ func RequestWaffoAmount(c *gin.Context) {
 
 // RequestWaffoPay 创建 Waffo 支付订单
 func RequestWaffoPay(c *gin.Context) {
-	if !setting.WaffoEnabled {
+	if !requirePaymentCompliance(c) {
+		return
+	}
+	if !isWaffoTopUpEnabled() {
 		paymentError(c, common.NewMessage("Waffo payment is not enabled"))
 		return
 	}
