@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestWebUmamiInjectionPreservesSingleScriptAndAttribution(t *testing.T) {
@@ -20,30 +22,141 @@ func TestWebUmamiInjectionPreservesSingleScriptAndAttribution(t *testing.T) {
 		"legacy fallback":       `legacy dashboard`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			body := injectWebUmami([]byte(document), "website-id", "")
-			body = injectWebUmami(body, "website-id", "")
-			assert.Equal(t, 1, strings.Count(string(body), `src="https://analytics.umami.is/script.js"`))
-			assert.Equal(t, 1, strings.Count(string(body), `data-website-id="website-id"`))
-			assert.Equal(t, 1, strings.Count(string(body), "<!--Umami QuantumNous-->"))
-			assert.NotContains(t, string(body), "<!--umami-->")
+			body := injectWebUmami([]byte(document), "website-id", "", "")
+			body = injectWebUmami(body, "website-id", "", "")
+			html := string(body)
+			assert.Equal(t, 1, strings.Count(html, `src="https://analytics.umami.is/script.js"`))
+			assert.Equal(t, 1, strings.Count(html, `data-website-id="website-id"`))
+			assert.Equal(t, 1, strings.Count(html, `data-before-send="__omnimuxUmamiBeforeSend"`))
+			assert.Equal(t, 1, strings.Count(html, "window.__omnimuxUmamiBeforeSend"))
+			assert.NotContains(t, html, `data-domains=`)
+			assert.Equal(t, 1, strings.Count(html, "<!--Umami QuantumNous-->"))
+			assert.NotContains(t, html, "<!--umami-->")
+			inlineIdx := strings.Index(html, "window.__omnimuxUmamiBeforeSend")
+			umamiIdx := strings.Index(html, `src="https://analytics.umami.is/script.js"`)
+			assert.Greater(t, umamiIdx, inlineIdx)
 		})
 	}
-	body := string(injectWebUmami([]byte(`<head><!--umami--></head>`), "", "https://ignored.example/script.js"))
+	body := string(injectWebUmami([]byte(`<head><!--umami--></head>`), "", "https://ignored.example/script.js", "example.com"))
 	assert.NotContains(t, body, "<script")
 	assert.Contains(t, body, "<!--Umami QuantumNous-->")
+}
+
+func TestWebUmamiDomainsNormalizationAndInjection(t *testing.T) {
+	cases := []struct {
+		name        string
+		rawDomains  string
+		wantDomains string
+	}{
+		{
+			name:        "single domain",
+			rawDomains:  "omnimux.example",
+			wantDomains: "omnimux.example",
+		},
+		{
+			name:        "multiple normalized and deduplicated",
+			rawDomains:  " OmniMux.Example , docs.omnimux.example., omnimux.example ",
+			wantDomains: "omnimux.example,docs.omnimux.example",
+		},
+		{
+			name:        "strips invalid entries and keeps valid ones",
+			rawDomains:  `https://bad.example, bad.example/path, bad.example:443, bad"onclick=x, valid.example`,
+			wantDomains: "valid.example",
+		},
+		{
+			name:        "all invalid omits attribute",
+			rawDomains:  `https://bad.example, bad.example/path, bad.example:443, bad"onclick=x`,
+			wantDomains: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			html := string(injectWebUmami([]byte(`<head><!--umami--></head>`), "website-id", "https://analytics.example/script.js", tc.rawDomains))
+			if tc.wantDomains == "" {
+				assert.NotContains(t, html, `data-domains=`)
+			} else {
+				assert.Contains(t, html, fmt.Sprintf(`data-domains="%s"`, tc.wantDomains))
+			}
+			assert.Contains(t, html, `data-before-send="__omnimuxUmamiBeforeSend"`)
+		})
+	}
 }
 
 func TestWebRouterUmamiIncludesManifestFailureAndGuide503(t *testing.T) {
 	t.Setenv("UMAMI_WEBSITE_ID", "fallback-website-id")
 	t.Setenv("UMAMI_SCRIPT_URL", "https://analytics.example/script.js")
+	t.Setenv("UMAMI_DOMAINS", "gateway.example, docs.gateway.example")
 	outer := gin.New()
 	SetWebRouter(outer, WebAssets{IndexPage: []byte(searchPageTestShell)}, func(c *gin.Context) { c.Next() })
 	for path, status := range map[string]int{"/influencer": http.StatusOK, "/guides": http.StatusServiceUnavailable} {
 		response := performPluginRequest(outer, http.MethodGet, path)
 		assert.Equal(t, status, response.Code)
 		assert.Equal(t, "noindex, follow", response.Header().Get("X-Robots-Tag"))
-		assert.Equal(t, 1, strings.Count(response.Body.String(), `data-website-id="fallback-website-id"`))
-		assert.Equal(t, 1, strings.Count(response.Body.String(), "<!--Umami QuantumNous-->"))
+		body := response.Body.String()
+		assert.Equal(t, 1, strings.Count(body, `data-website-id="fallback-website-id"`))
+		assert.Equal(t, 1, strings.Count(body, `data-domains="gateway.example,docs.gateway.example"`))
+		assert.Equal(t, 1, strings.Count(body, `data-before-send="__omnimuxUmamiBeforeSend"`))
+		assert.Equal(t, 1, strings.Count(body, "<!--Umami QuantumNous-->"))
+	}
+}
+
+func TestWebAppRoutes404OmitsUmamiScript(t *testing.T) {
+	prevPricingExists := webPricingModelExists
+	t.Cleanup(func() { webPricingModelExists = prevPricingExists })
+	webPricingModelExists = func(name string) bool { return name == "seedance-2-5" }
+
+	prevShareLookup := inspirationShareLookup
+	t.Cleanup(func() { inspirationShareLookup = prevShareLookup })
+	inspirationShareLookup = func(string) (*model.InspirationShare, error) {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	pages, err := buildWebSearchPages([]byte(searchPageTestShell), searchPageTestManifest(t))
+	require.NoError(t, err)
+	pages.injectUmami("test-website-id", "https://analytics.example/script.js", "gateway.example")
+	pages.injectChatwoot("https://chat.example.com", "cw-public-token", "dark")
+	routes, err := buildWebAppRoutes([]byte(appRouteTestManifest))
+	require.NoError(t, err)
+
+	outer := gin.New()
+	outer.NoRoute(routes.serve(pages))
+
+	pagesOnly := gin.New()
+	pagesOnly.NoRoute(pages.serve)
+
+	for _, tc := range []struct {
+		name   string
+		engine *gin.Engine
+		path   string
+	}{
+		{name: "unknown app route", engine: outer, path: "/does-not-exist-404"},
+		{name: "missing pricing model", engine: outer, path: "/pricing/missing-model-audit"},
+		{name: "missing share page", engine: outer, path: "/s/missing-share-audit"},
+		{name: "missing inspiration model", engine: pagesOnly, path: "/inspiration/models/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			notFoundResp := performPluginRequest(tc.engine, http.MethodGet, tc.path)
+			require.Equal(t, http.StatusNotFound, notFoundResp.Code)
+			notFoundBody := notFoundResp.Body.String()
+			assert.NotContains(t, notFoundBody, "https://analytics.example/script.js")
+			assert.NotContains(t, notFoundBody, "window.__omnimuxUmamiBeforeSend")
+			assert.NotContains(t, notFoundBody, "data-before-send=")
+			assert.NotContains(t, notFoundBody, "data-domains=")
+			assert.NotContains(t, notFoundBody, `data-website-id="test-website-id"`)
+			assert.NotContains(t, notFoundBody, "<!--umami-->")
+			assert.Contains(t, notFoundBody, "<!--Umami QuantumNous-->")
+			assert.Equal(t, 1, strings.Count(notFoundBody, `id="omnimux-chatwoot-config"`))
+		})
+	}
+
+	for _, okPath := range []string{"/pricing", "/influencer"} {
+		okResp := performPluginRequest(outer, http.MethodGet, okPath)
+		require.Equal(t, http.StatusOK, okResp.Code, okPath)
+		okBody := okResp.Body.String()
+		assert.Equal(t, 1, strings.Count(okBody, `data-website-id="test-website-id"`), okPath)
+		assert.Equal(t, 1, strings.Count(okBody, `data-domains="gateway.example"`), okPath)
+		assert.Equal(t, 1, strings.Count(okBody, `data-before-send="__omnimuxUmamiBeforeSend"`), okPath)
+		assert.Equal(t, 1, strings.Count(okBody, `id="omnimux-chatwoot-config"`), okPath)
 	}
 }
 

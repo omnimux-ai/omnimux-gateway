@@ -26,7 +26,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 	searchManifest, manifestErr := assets.BuildFS.ReadFile("web/dist/search-pages.json")
 	staticSitemap, _ := assets.BuildFS.ReadFile("web/dist/sitemap.xml")
 	searchPages, pageErr := buildWebSearchPages(assets.IndexPage, searchManifest)
-	searchPages.injectUmami(os.Getenv("UMAMI_WEBSITE_ID"), os.Getenv("UMAMI_SCRIPT_URL"))
+	searchPages.injectUmami(os.Getenv("UMAMI_WEBSITE_ID"), os.Getenv("UMAMI_SCRIPT_URL"), os.Getenv("UMAMI_DOMAINS"))
 	searchPages.injectChatwoot(
 		os.Getenv("CHATWOOT_BASE_URL"),
 		os.Getenv("CHATWOOT_WEBSITE_TOKEN"),
