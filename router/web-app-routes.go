@@ -215,6 +215,6 @@ func (routes webAppRoutes) serve(pages webSearchPages) gin.HandlerFunc {
 			c.Writer.WriteHeaderNow()
 			return
 		}
-		c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.private)
+		c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.notFoundPage())
 	}
 }

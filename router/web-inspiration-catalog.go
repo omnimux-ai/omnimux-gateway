@@ -856,7 +856,7 @@ func (pages webSearchPages) serveInspirationModelNotFound(c *gin.Context) {
 		c.Writer.WriteHeaderNow()
 		return
 	}
-	c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.private)
+	c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.notFoundPage())
 }
 
 func (pages webSearchPages) serveInspirationModelPrivateOK(c *gin.Context) {

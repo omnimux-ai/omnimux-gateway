@@ -50,6 +50,7 @@ services:
 #      - GOOGLE_ANALYTICS_ID=G-XXXXXXXXXX # Google Analytics Measurement ID
 #      - UMAMI_WEBSITE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx # Umami Website ID
 #      - UMAMI_SCRIPT_URL=https://analytics.umami.is/script.js # Umami Script URL, defaults to official URL
+#      - UMAMI_DOMAINS=example.com # Optional comma-separated hostnames allowed for Web Umami tracking
 #      - CHATWOOT_BASE_URL=https://app.chatwoot.com # Chatwoot instance base URL
 #      - CHATWOOT_WEBSITE_TOKEN=xxxxxxxxxxxx # Chatwoot Website Inbox token
 #      - CHATWOOT_IDENTITY_HMAC_SECRET= # Optional: Chatwoot Identity Validation HMAC secret

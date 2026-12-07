@@ -226,7 +226,7 @@ func TestWebSearchPagesUmamiIsInjectedAfterEveryPageAssembly(t *testing.T) {
 			if configured {
 				siteID = "test-website-id"
 			}
-			pages.injectUmami(siteID, "https://analytics.example/script.js")
+			pages.injectUmami(siteID, "https://analytics.example/script.js", "")
 			outer := gin.New()
 			outer.NoRoute(pages.serve)
 			for _, path := range []string{"/", "/pricing", "/guides", "/guides/create-ai-character", "/influencer", "/unknown"} {

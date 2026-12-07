@@ -41,13 +41,21 @@ var inspirationShareLookup = model.GetInspirationShareByShareId
 type webSearchPages struct {
 	public      map[string][]byte
 	private     []byte
+	notFound    []byte
 	unavailable []byte
 	catalog     *inspirationCatalogStore
 }
 
+func (pages webSearchPages) notFoundPage() []byte {
+	if len(pages.notFound) > 0 {
+		return pages.notFound
+	}
+	return pages.private
+}
+
 func buildWebSearchPages(indexPage, manifestData []byte) (webSearchPages, error) {
 	pages := webSearchPages{
-		public: make(map[string][]byte), private: indexPage,
+		public: make(map[string][]byte), private: indexPage, notFound: indexPage,
 		catalog: newInspirationCatalogStore(),
 		unavailable: []byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Guide temporarily unavailable | OmniMux</title><meta name="robots" content="noindex,follow"><!--umami-->
 </head><body><main><h1>Guide temporarily unavailable</h1><p>Please try again later.</p><a href="/">Back to OmniMux</a></main></body></html>`),
@@ -62,6 +70,7 @@ func buildWebSearchPages(indexPage, manifestData []byte) (webSearchPages, error)
 		problems = append(problems, err.Error())
 	} else {
 		pages.private = privatePage
+		pages.notFound = privatePage
 	}
 	var manifest webSearchManifest
 	if err := common.Unmarshal(manifestData, &manifest); err != nil {
@@ -73,6 +82,7 @@ func buildWebSearchPages(indexPage, manifestData []byte) (webSearchPages, error)
 			return pages, err
 		}
 		pages.private = privatePage
+		pages.notFound = privatePage
 	}
 	for _, path := range publicSearchPagePaths {
 		page, ok := manifest.Pages[path]
@@ -126,6 +136,7 @@ func buildWebSearchPages(indexPage, manifestData []byte) (webSearchPages, error)
 	// fork: `d.omnimux.ai` is retired and redirects here, so the request host no
 	// longer selects a surface; the private shell gets the same marker.
 	pages.private = desktopSurfaceShell(pages.private)
+	pages.notFound = pages.private
 	return pages, nil
 }
 
@@ -290,7 +301,7 @@ func (pages webSearchPages) serveSharePage(c *gin.Context, index string) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
-		c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.private)
+		c.Data(http.StatusNotFound, "text/html; charset=utf-8", pages.notFoundPage())
 		return
 	}
 	if err != nil || !inspirationShareIndexable(share) {

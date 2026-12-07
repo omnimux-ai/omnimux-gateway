@@ -17,6 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AnalyticsEvent, AnalyticsTracker } from '../analytics-bootstrap'
@@ -689,5 +692,217 @@ describe('desktop download click', () => {
       href
     )
     expect(track).toHaveBeenCalledTimes(2)
+  })
+})
+
+type UmamiBeforeSendPayload = Record<string, unknown> & {
+  url?: string
+  referrer?: string
+  name?: string
+  data?: Record<string, unknown>
+}
+
+type UmamiBeforeSendFn = (
+  type: string,
+  payload: UmamiBeforeSendPayload | null | undefined
+) => UmamiBeforeSendPayload | false
+
+function installBeforeSendFilter(): UmamiBeforeSendFn {
+  const scriptPath = resolve(process.cwd(), '../router/umami-before-send.js')
+  const source = readFileSync(scriptPath, 'utf8')
+  expect(source).not.toContain('</script>')
+  new Function(source)()
+  return (window as Window & { __omnimuxUmamiBeforeSend?: UmamiBeforeSendFn })
+    .__omnimuxUmamiBeforeSend as UmamiBeforeSendFn
+}
+
+describe('Umami beforeSend filter', () => {
+  afterEach(() => {
+    window.history.pushState({}, '', '/')
+    delete (window as Window & { __omnimuxUmamiBeforeSend?: UmamiBeforeSendFn })
+      .__omnimuxUmamiBeforeSend
+  })
+
+  it('drops admin, setup, and error routes while allowing user routes', () => {
+    const beforeSend = installBeforeSendFilter()
+
+    for (const excluded of [
+      '/system-settings/site/system-info',
+      '/system-info',
+      '/hosted-admin/orders',
+      '/channels',
+      '/users',
+      '/USERS/',
+      '/models/metadata',
+      '/redemption-codes',
+      '/subscriptions',
+      '/task-plugins',
+      '/dashboard/users',
+      '/console/models',
+      '/console/deployment',
+      '/console/subscription',
+      '/console/channel',
+      '/console/redemption',
+      '/console/user',
+      '/console/setting',
+      '/setup',
+      '/errors/404',
+      '/forbidden',
+      '/401',
+      '/403',
+      '/404',
+      '/500',
+      '/503',
+      '///users',
+      '/dashboard//users',
+      '/console//models',
+      '/console//setting',
+    ]) {
+      expect(
+        beforeSend('event', {
+          url: `${window.location.origin}${excluded}?pageSize=100`,
+          referrer: `${window.location.origin}/dashboard/overview`,
+        }),
+        excluded
+      ).toBe(false)
+    }
+
+    expect(
+      beforeSend('event', {
+        url: '///users',
+        referrer: '',
+      })
+    ).toBe(false)
+
+    window.history.pushState({}, '', '/system-settings/site/system-info')
+    expect(
+      beforeSend('event', {
+        url: '/',
+        name: 'custom_click',
+        data: { ok: true },
+      })
+    ).toBe(false)
+
+    window.history.pushState({}, '', '/')
+    for (const allowedPath of [
+      '/',
+      '/pricing',
+      '/pricing/seedance-2-5',
+      '/user-agreement',
+      '/dashboard/overview',
+      '/dashboard/models',
+      '/dashboard/flow',
+      '/influencer',
+      '/wallet',
+      '/keys',
+      '/cli/login',
+      '/usage-logs/common',
+      '/usage-logs/audit',
+    ]) {
+      expect(
+        beforeSend('event', {
+          url: `${window.location.origin}${allowedPath}`,
+          referrer: '',
+        }),
+        allowedPath
+      ).toMatchObject({
+        url: `${window.location.origin}${allowedPath}`,
+        referrer: '',
+      })
+    }
+  })
+
+  it('sanitizes url query and hash while preserving attribution params and safe section hashes', () => {
+    const beforeSend = installBeforeSendFilter()
+    const oversizedRef = 'a'.repeat(129)
+
+    expect(
+      beforeSend('event', {
+        url: `${window.location.origin}/pricing?prompt=secret+text&code=oauth123&state=xyz&pageSize=100&redirect=%2Fwallet&utm_source=chatgpt.com&utm_medium=organic&utm_campaign=launch&utm_content=hero&utm_term=video&ref=producthunt&aff=CT3x#estimator`,
+        referrer: '',
+      })
+    ).toMatchObject({
+      url: `${window.location.origin}/pricing?utm_source=chatgpt.com&utm_medium=organic&utm_campaign=launch&utm_content=hero&utm_term=video&ref=producthunt&aff=CT3x#estimator`,
+      referrer: '',
+    })
+
+    expect(
+      beforeSend('event', {
+        url: `/wallet?ref=${oversizedRef}&prompt=sensitive#access_token=secret&token_type=bearer`,
+        name: 'pricing_topup_click',
+        data: { amount_usd: 100 },
+      })
+    ).toMatchObject({
+      url: '/wallet',
+      name: 'pricing_topup_click',
+      data: { amount_usd: 100 },
+    })
+
+    expect(
+      beforeSend('event', {
+        url: '/#models',
+        referrer: '',
+      })
+    ).toMatchObject({
+      url: '/#models',
+      referrer: '',
+    })
+  })
+
+  it('strips query and hash from referrer and clears same-origin excluded referrers', () => {
+    const beforeSend = installBeforeSendFilter()
+
+    expect(
+      beforeSend('event', {
+        url: `${window.location.origin}/pricing`,
+        referrer: `${window.location.origin}/influencer?prompt=secret#frag`,
+      })
+    ).toMatchObject({
+      url: `${window.location.origin}/pricing`,
+      referrer: `${window.location.origin}/influencer`,
+    })
+
+    expect(
+      beforeSend('event', {
+        url: `${window.location.origin}/dashboard/overview`,
+        referrer: `${window.location.origin}/system-settings/site/system-info?tab=1`,
+      })
+    ).toMatchObject({
+      url: `${window.location.origin}/dashboard/overview`,
+      referrer: '',
+    })
+
+    for (const excludedReferrer of [
+      `${window.location.origin}/dashboard//users?tab=1`,
+      `${window.location.origin}/console//models`,
+    ]) {
+      expect(
+        beforeSend('event', {
+          url: `${window.location.origin}/dashboard/overview`,
+          referrer: excludedReferrer,
+        }),
+        excludedReferrer
+      ).toMatchObject({
+        url: `${window.location.origin}/dashboard/overview`,
+        referrer: '',
+      })
+    }
+
+    expect(
+      beforeSend('event', {
+        url: `${window.location.origin}/`,
+        referrer: 'https://www.google.com/search?q=omnimux#top',
+      })
+    ).toMatchObject({
+      url: `${window.location.origin}/`,
+      referrer: 'https://www.google.com/search',
+    })
+  })
+
+  it('fails closed on invalid payloads', () => {
+    const beforeSend = installBeforeSendFilter()
+
+    expect(beforeSend('event', null)).toBe(false)
+    expect(beforeSend('event', undefined)).toBe(false)
   })
 })
