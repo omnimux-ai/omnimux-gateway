@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "ebce2155af251fd5",
+  "version": "031749fdfd6746c2",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -4861,7 +4861,7 @@
       "model_id": "grok-imagine-video-1-5",
       "display_name": "Grok Imagine Video 1.5",
       "schemaVersion": "2.0",
-      "contractVersion": "130eeee5c6c09056",
+      "contractVersion": "e069f38b974ffdce",
       "execution_status": "live",
       "family": "video",
       "brand_id": "grok",
@@ -4952,6 +4952,15 @@
               "min": 0,
               "max": 3,
               "maxDurationSec": 15
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -6728,7 +6737,7 @@
       "model_id": "magi-2",
       "display_name": "Magi 2",
       "schemaVersion": "2.0",
-      "contractVersion": "a6c2f7ab5ee68084",
+      "contractVersion": "dc61dfcd08ee3c55",
       "execution_status": "live",
       "family": "video",
       "brand_id": "sand-ai",
@@ -7012,6 +7021,16 @@
               "maxDurationSec": 30
             }
           ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
           "parameters": [
             {
               "name": "duration",
@@ -7125,7 +7144,7 @@
       "model_id": "minimax-h3",
       "display_name": "MiniMax H3",
       "schemaVersion": "2.0",
-      "contractVersion": "c9e428fb61dfc4b1",
+      "contractVersion": "51c46ec6b1a50741",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -7388,6 +7407,16 @@
               "required": false,
               "min": 0,
               "max": 3
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -7879,7 +7908,7 @@
       "model_id": "minimax-h3-video",
       "display_name": "MiniMax H3 Video",
       "schemaVersion": "2.0",
-      "contractVersion": "7a5bbd1bf6ab65a0",
+      "contractVersion": "a261aa31e7266696",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -7895,6 +7924,7 @@
       "operations": [
         {
           "id": "text_to_video",
+          "modeKind": "text_to_video",
           "executable": true,
           "inputs": [
             {
@@ -7938,6 +7968,7 @@
         },
         {
           "id": "first_last_frame",
+          "modeKind": "first_last_frame",
           "executable": true,
           "inputs": [
             {
@@ -7997,6 +8028,7 @@
         },
         {
           "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
           "executable": true,
           "inputs": [
             {
@@ -8019,6 +8051,15 @@
               "required": false,
               "min": 0,
               "max": 3
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -8056,6 +8097,7 @@
         },
         {
           "id": "digital_human",
+          "modeKind": "digital_human",
           "executable": true,
           "inputs": [
             {
@@ -10268,7 +10310,7 @@
       "model_id": "seedance-2-0",
       "display_name": "Seedance 2.0",
       "schemaVersion": "2.0",
-      "contractVersion": "59f907c575971882",
+      "contractVersion": "d92036155d938f04",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -10483,6 +10525,16 @@
               "max": 3
             }
           ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
           "parameters": [
             {
               "name": "duration",
@@ -10579,7 +10631,7 @@
       "model_id": "seedance-2-0-fast",
       "display_name": "Seedance 2.0 Fast",
       "schemaVersion": "2.0",
-      "contractVersion": "867cdf19a2393079",
+      "contractVersion": "173cbdd652e3b6a3",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -10841,6 +10893,16 @@
                 "audio/mpeg"
               ],
               "maxSizeMb": 15
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -11084,7 +11146,7 @@
       "model_id": "seedance-2-0-mini",
       "display_name": "Seedance 2.0 Mini",
       "schemaVersion": "2.0",
-      "contractVersion": "571c315b44e7b1b6",
+      "contractVersion": "285b4fe42de8c9ab",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -11348,6 +11410,16 @@
               "maxSizeMb": 15
             }
           ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
           "parameters": [
             {
               "name": "duration",
@@ -11505,7 +11577,7 @@
       "model_id": "seedance-2-5",
       "display_name": "Seedance 2.5",
       "schemaVersion": "2.0",
-      "contractVersion": "71b1d448b14760a7",
+      "contractVersion": "163d251c44e1b6df",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -11812,6 +11884,16 @@
               "maxSizeMb": 15
             }
           ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
           "parameters": [
             {
               "name": "duration",
@@ -11942,7 +12024,7 @@
       "model_id": "seedance-2-5-flash",
       "display_name": "Seedance 2.5 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "005e17afb0133162",
+      "contractVersion": "7d1388fd681f8387",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -12251,6 +12333,16 @@
               ],
               "maxSizeMb": 15,
               "maxDurationSec": 30
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -14717,7 +14809,7 @@
       "model_id": "wan-3.0",
       "display_name": "Wan 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "d4739533a6b7ee5c",
+      "contractVersion": "d8b0f6998fb5f4bb",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
@@ -14734,6 +14826,7 @@
       "operations": [
         {
           "id": "text_to_video",
+          "modeKind": "text_to_video",
           "executable": true,
           "inputs": [
             {
@@ -14783,6 +14876,7 @@
         },
         {
           "id": "first_frame",
+          "modeKind": "first_frame",
           "executable": true,
           "inputs": [
             {
@@ -14844,6 +14938,7 @@
         },
         {
           "id": "first_last_frame",
+          "modeKind": "first_last_frame",
           "executable": true,
           "inputs": [
             {
@@ -14920,6 +15015,7 @@
         },
         {
           "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
           "executable": true,
           "inputs": [
             {
@@ -14969,6 +15065,16 @@
               "maxSizeMb": 15
             }
           ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
           "parameters": [
             {
               "name": "duration",
@@ -15010,6 +15116,7 @@
         },
         {
           "id": "document_to_video",
+          "modeKind": "document_to_video",
           "executable": true,
           "inputs": [
             {
@@ -15064,6 +15171,7 @@
         },
         {
           "id": "webpage_to_video",
+          "modeKind": "webpage_to_video",
           "executable": true,
           "inputs": [
             {

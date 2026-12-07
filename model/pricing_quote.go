@@ -1,12 +1,14 @@
 package model
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/shopspring/decimal"
@@ -404,15 +406,35 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 		})
 	}
 
+	allowedByGroup := make(map[string]map[string]map[string]struct{}, len(visible))
+	for group := range visible {
+		if allowed := effectiveVideoAllowedDimensionValues(p.EffectiveVideo, group, dimKeys); len(allowed) > 0 {
+			allowedByGroup[group] = allowed
+		}
+	}
+
 	groups := make(map[string]BillingQuoteGroup, len(visible))
 	for group, ratio := range visible {
+		allowed := allowedByGroup[group]
 		groupTiers := make([]BillingQuoteGroupTier, 0, len(tiers))
 		for _, tier := range tiers {
+			if !tierMatchesDimensionValues(tier.When, allowed) {
+				continue
+			}
 			groupTiers = append(groupTiers, BillingQuoteGroupTier{
 				Tier:    tier.Tier,
 				When:    maps.Clone(tier.When),
 				UnitUSD: multiplyQuoteUSD(tier.BaseUSD, ratio),
 			})
+		}
+		if len(groupTiers) == 0 && len(allowed) > 0 {
+			for _, tier := range tiers {
+				groupTiers = append(groupTiers, BillingQuoteGroupTier{
+					Tier:    tier.Tier,
+					When:    maps.Clone(tier.When),
+					UnitUSD: multiplyQuoteUSD(tier.BaseUSD, ratio),
+				})
+			}
 		}
 		groups[group] = BillingQuoteGroup{
 			Ratio: ratio,
@@ -428,6 +450,62 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 		Tiers:         tiers,
 		Groups:        groups,
 	}
+}
+
+func effectiveVideoAllowedDimensionValues(ev *EffectiveVideo, group string, dimKeys []string) map[string]map[string]struct{} {
+	if ev == nil || len(dimKeys) == 0 {
+		return nil
+	}
+	variants := ev.Groups[group]
+	if len(variants) == 0 {
+		return nil
+	}
+	allowedByDim := make(map[string]map[string]struct{})
+	for _, dimKey := range dimKeys {
+		values := make(map[string]struct{})
+		allConstrained := true
+		for _, variant := range variants {
+			paramIndex := slices.IndexFunc(variant.Parameters, func(param modelcontracts.Parameter) bool {
+				return param.Name == dimKey
+			})
+			if paramIndex < 0 {
+				allConstrained = false
+				break
+			}
+			param := variant.Parameters[paramIndex]
+			if param.Fixed != nil {
+				values[strings.ToLower(strings.TrimSpace(fmt.Sprint(param.Fixed)))] = struct{}{}
+				continue
+			}
+			if len(param.Enum) == 0 {
+				allConstrained = false
+				break
+			}
+			for _, choice := range param.Enum {
+				values[strings.ToLower(strings.TrimSpace(fmt.Sprint(choice)))] = struct{}{}
+			}
+		}
+		if allConstrained && len(values) > 0 {
+			allowedByDim[dimKey] = values
+		}
+	}
+	return allowedByDim
+}
+
+func tierMatchesDimensionValues(when map[string]any, allowed map[string]map[string]struct{}) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for dimKey, validSet := range allowed {
+		val, present := when[dimKey]
+		if !present {
+			return false
+		}
+		if _, ok := validSet[strings.ToLower(strings.TrimSpace(fmt.Sprint(val)))]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyKey, unit string, dimValues map[string][]any, ok bool) {

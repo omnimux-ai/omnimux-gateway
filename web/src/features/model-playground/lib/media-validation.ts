@@ -16,7 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ContractInput, ModelContract } from '@/features/pricing/types'
+import type {
+  ContractInput,
+  ContractInputGroup,
+  ModelContract,
+} from '@/features/pricing/types'
 
 import type { PlaygroundOperation, PlaygroundParams } from '../types'
 
@@ -94,7 +98,8 @@ function mediaInputs(inputs: ContractInput[]): ContractInput[] {
 export function validateOperationMedia(
   inputs: ContractInput[],
   params: PlaygroundParams,
-  operation?: PlaygroundOperation
+  operation?: PlaygroundOperation,
+  inputGroups?: ContractInputGroup[]
 ): MediaIssue | null {
   const media = mediaInputs(inputs)
 
@@ -113,6 +118,19 @@ export function validateOperationMedia(
     // left to the required check above.
     if (input.min !== undefined && count > 0 && count < input.min) {
       return { code: 'too_few', slotKey: input.slot, min: input.min }
+    }
+  }
+
+  for (const group of inputGroups ?? []) {
+    const total = group.slots.reduce(
+      (sum, slot) => sum + filled(params, slot).length,
+      0
+    )
+    if (total < group.minTotal) {
+      return {
+        code: 'missing_required',
+        slotKey: group.slots[0] ?? 'reference_images',
+      }
     }
   }
 
@@ -153,9 +171,10 @@ export function validateOperationMedia(
 export function hasBlockingMediaIssue(
   inputs: ContractInput[],
   params: PlaygroundParams,
-  operation?: PlaygroundOperation
+  operation?: PlaygroundOperation,
+  inputGroups?: ContractInputGroup[]
 ): boolean {
-  return validateOperationMedia(inputs, params, operation) !== null
+  return validateOperationMedia(inputs, params, operation, inputGroups) !== null
 }
 
 /** The slot rules the form itself can enforce, taken from the control. */

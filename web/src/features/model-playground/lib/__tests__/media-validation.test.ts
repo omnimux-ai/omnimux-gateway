@@ -211,4 +211,33 @@ describe('validateOperationMedia', () => {
     })
     expect(validate(inputs, { url: 'https://example.com' })).toBeNull()
   })
+
+  test('enforces cross-slot inputGroups when all reference slots are optional', () => {
+    const groups = [
+      {
+        slots: ['reference_images', 'reference_videos', 'reference_audios'],
+        minTotal: 1,
+      },
+    ]
+    const inputs: ContractInput[] = [
+      PROMPT,
+      ...VIDEO_MULTI_REF.slice(1).map((input) => ({
+        ...input,
+        required: false,
+        min: 0,
+      })),
+    ]
+    expect(validateOperationMedia(inputs, {}, undefined, groups)).toEqual({
+      code: 'missing_required',
+      slotKey: 'reference_images',
+    })
+    expect(
+      validateOperationMedia(
+        inputs,
+        { reference_videos: ['https://cdn/v.mp4'] },
+        undefined,
+        groups
+      )
+    ).toBeNull()
+  })
 })

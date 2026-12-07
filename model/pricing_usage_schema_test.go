@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
@@ -751,5 +752,56 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 				assert.Nil(t, q.Groups["default"].TokenRates)
 			})
 		}
+	})
+
+	t.Run("effective_video prunes per-group tiers and falls back on empty", func(t *testing.T) {
+		p := Pricing{
+			ModelName:   "wan-3.0",
+			BillingMode: billing_setting.BillingModeTieredExpr,
+			BillingExpr: `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.044118) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.176471) : tier("720p", u("seconds") * 0.088235)`,
+			EnableGroup: []string{"wan-3.0-720p", "wan-3.0-standard", "wan-3.0-empty-mismatch"},
+			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
+				"seconds":    {Type: "number", Unit: "second"},
+				"resolution": {Type: "string", Enum: []string{"480p", "720p", "1080p"}},
+			},
+			EffectiveVideo: &EffectiveVideo{
+				Groups: map[string][]modelcontracts.Operation{
+					"wan-3.0-720p": {{
+						ID: "text_to_video",
+						Parameters: []modelcontracts.Parameter{{
+							Name: "resolution", Type: "enum", Enum: []any{"720P"}, Fixed: "720P",
+						}},
+					}},
+					"wan-3.0-standard": {{
+						ID: "text_to_video",
+						Parameters: []modelcontracts.Parameter{{
+							Name: "resolution", Type: "enum", Enum: []any{"480P", "720P", "1080P"},
+						}},
+					}},
+					"wan-3.0-empty-mismatch": {{
+						ID: "text_to_video",
+						Parameters: []modelcontracts.Parameter{{
+							Name: "resolution", Type: "enum", Enum: []any{"2K"}, Fixed: "2K",
+						}},
+					}},
+				},
+			},
+		}
+		q := p.BillingQuoteForGroups(map[string]float64{
+			"wan-3.0-720p":           1,
+			"wan-3.0-standard":       1,
+			"wan-3.0-empty-mismatch": 1,
+		})
+		require.NotNil(t, q)
+		require.Equal(t, BillingQuoteKindTiered, q.Kind)
+		require.Len(t, q.Tiers, 3)
+
+		group720 := q.Groups["wan-3.0-720p"]
+		require.Len(t, group720.Tiers, 1)
+		assert.Equal(t, "720p", group720.Tiers[0].When["resolution"])
+		assert.Equal(t, 0.088235, group720.Tiers[0].UnitUSD)
+
+		assert.Len(t, q.Groups["wan-3.0-standard"].Tiers, 3)
+		assert.Len(t, q.Groups["wan-3.0-empty-mismatch"].Tiers, 3, "empty intersection safely falls back to all tiers")
 	})
 }

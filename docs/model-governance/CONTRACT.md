@@ -411,6 +411,7 @@ make model-contract-check
 - `inputs[]`：`slot`（输入槽名）、`type`（text/image/video/audio/file/url 等）、`role`（可选，如
   `first_frame` / `last_frame`）、`required`、`min` / `max`（数量约束）、`allowedMimes`、
   `maxSizeMb`、`minDurationSec` / `maxDurationSec`。未确立的轴省略，不得用 0 或默认值代替。
+- `inputGroups[]`：可选跨槽组合约束 `{ slots, minTotal }`。当多个 `role: "reference"` 槽位均为可选且无单槽强制下限时，表示这些参考槽位的总提交数量至少达到 `minTotal`。
 - `firstItemRole`：可选字段。值为 `first_frame` 时，有序参考图列表的第一项默认作为起始画面，其余作为参考。首帧独立输入槽仍使用 `role: first_frame`。
 - `gateway_protocol` 是可选的模型默认协议。逐组有效操作也可提供同名字段来指定该操作变体的协议，见 §6.9。
 - `parameters[]`：从 6.3 的 `parameters` 与 profile 模板展开；`enum` / `minimum` / `maximum` /
@@ -489,7 +490,7 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 
 #### 定价目录的模型分组
 
-`GET /api/pricing` 的每个模型行返回以下展示字段。模型行依次按更新时间、创建时间和元数据 ID 倒序排列，三项相同时按模型名升序排列。行内 `enable_groups` 与 `group_order` 按当前调用者的 `usable_group` 裁剪（保留 `"all"` 通配项，若存在），不再向无权或匿名调用方暴露不可选的私有或未映射分组；`enable_groups` 按组名升序排列。两者受 `usable_group`（及 `"all"`）约束；`billing_quote.groups` 与 `effective_video.groups` 则进一步要求分组存在于当前账号的 `group_ratio` 且不包含 `"auto"`（`billing_quote.groups` 还会将 `"all"` 展开为各计费分组）。
+`GET /api/pricing` 的每个模型行返回以下展示字段。模型行依次按更新时间、创建时间和元数据 ID 倒序排列，三项相同时按模型名升序排列。行内 `enable_groups` 与 `group_order` 按当前调用者的 `usable_group` 裁剪（保留 `"all"` 通配项，若存在），不再向无权或匿名调用方暴露不可选的私有或未映射分组；`enable_groups` 按组名升序排列；当所有可见模型行均未使用 `"all"` 通配项时，响应顶层的 `usable_group` 与 `group_ratio` 仅保留被可见模型行实际引用的分组键。两者受 `usable_group`（及 `"all"`）约束；`billing_quote.groups` 与 `effective_video.groups` 则进一步要求分组存在于当前账号的 `group_ratio` 且不包含 `"auto"`（`billing_quote.groups` 还会将 `"all"` 展开为各计费分组）。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -669,7 +670,7 @@ PY
 
 当模型配置了 `billing_mode: "tiered_expr"`（包括仅启用单个插件变体且该变体为非空 `tiered_expr` 时由服务端提升到顶层的情况），`GET /api/pricing` 的对应模型行可附带只读字段 `billing_quote`；未配置 `tiered_expr` 的模型省略该字段。
 
-`billing_quote` 严格从编译后的 `billing_expr`、插件或内置 `billing_usage_schema` 及当前调用者的 `group_ratio` / `enable_groups` 推导，绝不读取 `modelcontracts`、`contract` 或 `effective_video`，也不回写数据库或参与预扣、结算与退款。
+顶层 `billing_quote`（`kind`、`unit`、`quantity_field`、`base_usd`、`dimensions`、`tiers`、`token_rates`）严格从编译后的 `billing_expr`、插件或内置 `billing_usage_schema` 及当前调用者的 `group_ratio` / `enable_groups` 推导，不读取 `modelcontracts` 或 `contract`，也不回写数据库或参与预扣、结算与退款；对于同时发布 `effective_video` 的 `tiered` 模型，`billing_quote.groups[g].tiers` 仅做只读展示裁剪，按 `effective_video.groups[g]` 各变体允许的参数枚举或固定值过滤 `when` 维度组合（若裁剪后为空则回退保留全部分档）。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -680,7 +681,7 @@ PY
 | `dimensions` | `tiered` 模式参与分档判断且受表达式引用的维度名（按字典序排列）。 |
 | `tiers` | `tiered` 模式的离散分档数组，每项包含 `tier`、`when`（维度取值组合）与 `base_usd`；默认不超过 64 个维度组合，超出回落为 `dynamic`。 |
 | `token_rates` | `token` 模式的基准每百万 token USD 费率（如 `input_usd_per_1m`、`output_usd_per_1m`、`cache_read_usd_per_1m` 等）。 |
-| `groups` | 按调用者可见分组裁剪后的分组报价字典（不含 `auto` 及调用者不可见或无效负倍率组），每组携带 `ratio` 及高精度十进制乘算后的 `unit_usd` / `tiers` / `token_rates`（`dynamic` 仅携带 `ratio`）。 |
+| `groups` | 按调用者可见分组裁剪后的分组报价字典（不含 `auto` 及调用者不可见或无效负倍率组），每组携带 `ratio` 及高精度十进制乘算后的 `unit_usd` / `tiers` / `token_rates`（`dynamic` 仅携带 `ratio`）；`tiered` 组还会按同名 `effective_video` 分组允许的参数范围只读裁剪 `tiers`。 |
 
 ### 6.9 视频分组的有效能力
 
@@ -718,8 +719,8 @@ PY
 新公开 ID 由渠道模型映射到该解码器的既有目标。Muse 解码器补齐 5 秒默认时长，变体声明 `parameters` 时需包含
 `duration`，范围不含 5 秒时调用方须显式传值。新增原生公开 ID 的变体要求调用方显式填写正时长。
 
-`seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约。
-当某个多模态 `video_multi_ref` 变体声明了至少两个不同参考槽位（例如同时开放 `reference_images` 与 `reference_videos` / `reference_audios`）时，允许单类参考槽声明为可选（`required: false`、`min: 0`），而路由匹配阶段（`VideoOperationAccepts`）仍强制该变体全部 `role: "reference"` 槽位总计数至少为 1。
+`seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约；`wan_openai_video` 支持 `wan-3.0` 固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `video_multi_ref`），`apimart_video` 亦支持 `wan-3.0` 原生渠道（6 项操作含 `document_to_video` / `webpage_to_video`）；`autodl_h3_video` 通过 `autodl` 任务插件以 `openai_video` 协议（`POST /v1/videos` / `GET /v1/videos/:task_id`，并在未携带协议头时兼容 `POST /v1/video/generations` 与 `/pg/video/generations` 绑定该插件）支持 `minimax-h3-video` 的插件渠道（`text_to_video` / `first_last_frame` / `video_multi_ref` / `digital_human`）。
+当某个 `video_multi_ref` 变体无单个 `required: true` 且 `min >= 1` 的参考槽位时，操作对象附加 `inputGroups: [{ slots: [...], minTotal: 1 }]`，且路由匹配阶段（`VideoOperationAccepts`）强制跨槽总计数满足 `minTotal`。
 对外协议为 `openai_video`。`seedance25_openai_video` 的 `video_multi_ref` 变体发布 `modeKind: "image_reference"`，用 `reference_images` 槽承载一张无首尾帧角色的图片 URL。
 `seedance_openai_video` 在 `POST /v1/videos` 上接受字段：`prompt`、`duration` / `seconds`（4–30 秒整数）、`resolution`（单一固定分辨率分组可省略或传入同值）、`aspect_ratio` / `size`、首帧 `input_reference` 或单图 `image` 别名（二者互斥；也可用 `image_with_roles` 的 `first` / `first_frame` 角色）、尾帧 `last_frame`（或 `image_with_roles` 的 `last` / `last_frame` 角色）、以及多模态参考数组 `images` / `image_urls` / `reference_image_urls`、`video_urls` / `reference_video_urls`、`audio_urls` / `reference_audio_urls`（与首/尾帧互斥）。
 `seedance25_openai_video` 调用方使用 `images` 或 `image_urls`，二选一。明确传入 `duration`（也接受 `seconds`）和 `aspect_ratio: "9:16"`。

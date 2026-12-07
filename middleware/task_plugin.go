@@ -373,11 +373,30 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		rules := modelcontracts.ActiveVideoCapabilities()
 		seedanceEconomyOpenAI := rules.HasSeedance25OpenAI(claimedModel)
 		seedanceMultimodalOpenAI := rules.HasSeedanceMultimodalOpenAI(claimedModel)
+		wanOpenAI := rules.HasWanOpenAI(claimedModel)
 		seedanceOpenAI := seedanceEconomyOpenAI || seedanceMultimodalOpenAI
-		if seedanceOpenAI && videoProtocol != "" {
+		managedOpenAI := seedanceOpenAI || wanOpenAI
+		if managedOpenAI && videoProtocol != "" {
 			// Use the same explicit-group authorization and precedence as distribution.
 			if !applyPerRequestModelGroup(c, modelRequest) {
 				return
+			}
+			explicitGroup := modelRequest.Group != "" ||
+				strings.TrimSpace(c.GetHeader("X-Omnimux-Group")) != "" ||
+				strings.TrimSpace(c.GetHeader("New-Api-Group")) != ""
+			if c.GetHeader(modelcontracts.VideoProtocolHeader) == "" && !explicitGroup {
+				if _, isTierModel := videoTierGroups[claimedModel]; isTierModel {
+					tierGroup, tierErr := selectVideoTierGroup(c)
+					if tierErr != nil {
+						abortWithOpenAiMessage(c, http.StatusBadRequest, tierErr.Error(), types.ErrorCodeInvalidRequest)
+						return
+					}
+					if tierGroup != "" {
+						c.Request.Header.Set("X-Omnimux-Group", tierGroup)
+						common.SetContextKey(c, constant.ContextKeyUsingGroup, tierGroup)
+						common.SetContextKey(c, constant.ContextKeyTokenGroup, tierGroup)
+					}
+				}
 			}
 			if videoProtocol == modelcontracts.VideoProtocolOpenAI || c.GetHeader(modelcontracts.VideoProtocolHeader) == "" {
 				group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
@@ -401,7 +420,7 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		pinModel := claimedModel
 		mappedModel := ""
 		rewriteTo := ""
-		if declared, ok := generation.CanonicalModel(claimedModel); ok && videoProtocol == "" {
+		if declared, ok := generation.CanonicalModel(claimedModel); ok && (videoProtocol == "" || rules.HasAutoDLH3Video(claimedModel)) {
 			lookupModel = declared
 			pinModel = declared
 			if claimedModel != declared {
@@ -410,11 +429,13 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		} else if videoProtocol == modelcontracts.VideoProtocolOpenAI && rules.HasProtocol(claimedModel, videoProtocol) {
 			// The verified profile supplies its decoder identity independently of the vendor model mapping.
 			lookupModel = model.MuseVideoDecoderModel
-			if seedanceOpenAI {
+			if managedOpenAI {
 				lookupModel = model.SoraVideoBindingModel
 				mappedModel = c.GetString(contextKeySeedanceVideoDecoder)
 				if mappedModel == "" {
-					if seedanceMultimodalOpenAI && !seedanceEconomyOpenAI {
+					if wanOpenAI {
+						mappedModel = model.WanOpenAIDecoder
+					} else if seedanceMultimodalOpenAI && !seedanceEconomyOpenAI {
 						mappedModel = model.SeedanceMultimodalOpenAIDecoder
 					} else {
 						mappedModel = model.Seedance25OpenAIDecoder
@@ -520,11 +541,17 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			candidates = []pluginruntime.ProtocolBinding{binding}
 		}
 		if videoProtocol == modelcontracts.VideoProtocolOpenAI {
-			owner, _ := generation.GetByChannelType(constant.ChannelTypeOpenAI)
-			candidates = slices.DeleteFunc(candidates, func(candidate pluginruntime.ProtocolBinding) bool {
-				return !model.IsFactorySoraVideoPlugin(candidate.Plugin) || candidate.Protocol != videoProtocol ||
-					seedanceOpenAI && candidate.Plugin != owner
-			})
+			if rules.HasAutoDLH3Video(claimedModel) {
+				candidates = slices.DeleteFunc(candidates, func(candidate pluginruntime.ProtocolBinding) bool {
+					return !model.IsFactoryAutoDLVideoPlugin(candidate.Plugin) || candidate.Protocol != videoProtocol
+				})
+			} else {
+				owner, _ := generation.GetByChannelType(constant.ChannelTypeOpenAI)
+				candidates = slices.DeleteFunc(candidates, func(candidate pluginruntime.ProtocolBinding) bool {
+					return !model.IsFactorySoraVideoPlugin(candidate.Plugin) || candidate.Protocol != videoProtocol ||
+						managedOpenAI && candidate.Plugin != owner
+				})
+			}
 			if len(candidates) == 0 {
 				c.Next()
 				return
@@ -734,8 +761,11 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 		if bodyKind == string(pluginruntime.BodyJSON) {
 			requestBody, _ := bodyObject["value"].(map[string]any)
 			if resolution := c.GetString(contextKeySeedanceVideoResolution); resolution != "" &&
-				requestBody != nil && (pinned.MappedModel == model.Seedance25OpenAIDecoder || pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder) {
-				if _, provided := requestBody["resolution"]; !provided {
+				requestBody != nil && (pinned.MappedModel == model.Seedance25OpenAIDecoder || pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder || pinned.MappedModel == model.WanOpenAIDecoder) {
+				_, hasResolution := requestBody["resolution"]
+				_, hasQuality := requestBody["quality"]
+				rawSize, _ := requestBody["size"].(string)
+				if !hasResolution && (pinned.MappedModel != model.WanOpenAIDecoder || (!hasQuality && videoTierFromText(rawSize) == "")) {
 					// Use the same prepared JSON for filtering and the adaptor's retry decoder.
 					requestBody["resolution"] = resolution
 					requestContext.BodyText = nil

@@ -3,6 +3,7 @@ package middleware
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -49,7 +50,8 @@ func managedVideoProtocol(c *gin.Context, modelName string) (string, error) {
 		}
 		return "", errors.New("unsupported video request protocol for this endpoint")
 	}
-	if path == "/v1/videos" || contract.GatewayProtocol == modelcontracts.VideoProtocolOpenAI {
+	if path == "/v1/videos" || contract.GatewayProtocol == modelcontracts.VideoProtocolOpenAI ||
+		modelcontracts.ActiveVideoCapabilities().HasAutoDLH3Video(modelName) {
 		return modelcontracts.VideoProtocolOpenAI, nil
 	}
 	return modelcontracts.VideoProtocolGenerations, nil
@@ -68,13 +70,30 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 
 	var intent modelcontracts.VideoRequest
 	rules := modelcontracts.ActiveVideoCapabilities()
+	if rules.HasAutoDLH3Video(modelName) {
+		if protocol != modelcontracts.VideoProtocolOpenAI {
+			return videoCapabilityUnavailable(c, modelName)
+		}
+		value, _ := c.Get(jsplugin.ContextKeyPinnedEndpoint)
+		pinned, _ := value.(jsplugin.PinnedEndpoint)
+		if pinned.Protocol != protocol || !model.IsFactoryAutoDLVideoPlugin(pinned.Plugin) {
+			return videoCapabilityUnavailable(c, modelName)
+		}
+		intent, err = autodlH3VideoIntent(c)
+		if err != nil {
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
+		intent.Protocol = modelcontracts.VideoProtocolOpenAI
+		service.GetChannelConstraints(c).AddFilter(dto.ChannelFilter{Kind: dto.FilterVideoCapability, VideoRequest: &intent})
+		return nil
+	}
 	if protocol == modelcontracts.VideoProtocolOpenAI {
 		value, _ := c.Get(jsplugin.ContextKeyPinnedEndpoint)
 		pinned, _ := value.(jsplugin.PinnedEndpoint)
 		if pinned.Protocol != protocol || !model.IsFactorySoraVideoPlugin(pinned.Plugin) {
 			return videoCapabilityUnavailable(c, modelName)
 		}
-		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) {
+		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) || rules.HasWanOpenAI(modelName) {
 			if pinned.Model != modelName {
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -83,6 +102,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				intent, err = seedanceSingleImageVideoIntent(c)
 			case model.SeedanceMultimodalOpenAIDecoder:
 				intent, err = seedanceMultimodalOpenAIVideoIntent(c)
+			case model.WanOpenAIDecoder:
+				intent, err = wanOpenAIVideoIntent(c)
 			default:
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -154,6 +175,189 @@ func seedanceMultimodalOpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRe
 		"resolution": body["resolution"],
 	}
 	if ratio, ok := body["aspect_ratio"].(string); ok && ratio != "" {
+		params["aspect_ratio"] = ratio
+	}
+	return modelcontracts.VideoRequest{
+		Operation:  operation,
+		Slots:      slots,
+		Parameters: params,
+	}, nil
+}
+
+func wanOpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
+	intent, err := seedanceMultimodalOpenAIVideoIntent(c)
+	if err != nil {
+		return modelcontracts.VideoRequest{}, errors.New("the Wan 3.0 video request could not be normalized")
+	}
+	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
+		intent.Parameters["resolution"] = strings.ToUpper(strings.TrimSpace(res))
+	}
+	return intent, nil
+}
+
+func autodlH3VideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
+	var body map[string]any
+	if value, exists := c.Get("task_request"); exists {
+		body, _ = value.(map[string]any)
+	} else if err := common.UnmarshalBodyReusable(c, &body); err != nil {
+		return modelcontracts.VideoRequest{}, err
+	}
+	if body == nil {
+		return modelcontracts.VideoRequest{}, errors.New("JSON object required")
+	}
+	metadata, _ := body["metadata"].(map[string]any)
+	sources := []map[string]any{body, metadata}
+	firstValue := func(names ...string) any {
+		for _, name := range names {
+			for _, src := range sources {
+				if src == nil {
+					continue
+				}
+				if v, ok := src[name]; ok && v != nil && v != "" {
+					return v
+				}
+			}
+		}
+		return nil
+	}
+	countMediaValue := func(v any) int {
+		switch typed := v.(type) {
+		case []any:
+			n := 0
+			for _, item := range typed {
+				if item != nil && item != "" {
+					n++
+				}
+			}
+			return n
+		case []string:
+			n := 0
+			for _, item := range typed {
+				if strings.TrimSpace(item) != "" {
+					n++
+				}
+			}
+			return n
+		case string:
+			if strings.TrimSpace(typed) != "" {
+				return 1
+			}
+		case map[string]any:
+			if len(typed) > 0 {
+				return 1
+			}
+		}
+		return 0
+	}
+	countPrefixSlots := func(prefix string) int {
+		seen := make(map[string]struct{})
+		for _, src := range sources {
+			if src == nil {
+				continue
+			}
+			for key, val := range src {
+				if suffix, ok := strings.CutPrefix(key, prefix); ok && suffix != "" && countMediaValue(val) > 0 {
+					if _, err := strconv.Atoi(suffix); err == nil {
+						seen[key] = struct{}{}
+					}
+				}
+			}
+		}
+		return len(seen)
+	}
+
+	prompt, _ := firstValue("prompt", "prompt_text", "input").(string)
+	hasPrompt := strings.TrimSpace(prompt) != ""
+	firstFrameCount := countMediaValue(firstValue("first_frame", "first_frame_image"))
+	lastFrameCount := countMediaValue(firstValue("last_frame", "last_frame_image"))
+	imageCount := countPrefixSlots("ref_image_")
+	if v := firstValue("ref_image", "image"); v != nil {
+		imageCount += countMediaValue(v)
+	}
+	if v := firstValue("images"); v != nil {
+		imageCount += countMediaValue(v)
+	}
+	audioCount := countPrefixSlots("ref_audio_")
+	if v := firstValue("ref_audio", "audio"); v != nil {
+		audioCount += countMediaValue(v)
+	}
+	if v := firstValue("audios"); v != nil {
+		audioCount += countMediaValue(v)
+	}
+	refVideoCount := countMediaValue(firstValue("ref_video", "video"))
+
+	operation := ""
+	switch {
+	case refVideoCount > 0:
+		operation = "motion"
+	case firstFrameCount > 0 && lastFrameCount > 0:
+		operation = "first_last_frame"
+	case !hasPrompt && imageCount == 1 && audioCount == 1:
+		operation = "digital_human"
+	case imageCount > 0 || audioCount > 0:
+		operation = "video_multi_ref"
+	default:
+		operation = "text_to_video"
+	}
+	if rawOp, ok := body["operation"].(string); ok && strings.TrimSpace(rawOp) != "" {
+		explicit := strings.TrimSpace(rawOp)
+		if explicit == "lip_sync" {
+			explicit = "digital_human"
+		}
+		operation = explicit
+	}
+
+	slots := make(map[string]int, 6)
+	if hasPrompt {
+		slots["prompt"] = 1
+	}
+	if refVideoCount > 0 {
+		slots["reference_videos"] = refVideoCount
+	}
+	if firstFrameCount > 0 {
+		slots["first_frame"] = firstFrameCount
+	}
+	if lastFrameCount > 0 {
+		slots["last_frame"] = lastFrameCount
+	}
+	switch operation {
+	case "digital_human":
+		if imageCount > 0 {
+			slots["reference_image"] = imageCount
+		}
+		if audioCount > 0 {
+			slots["reference_audio"] = audioCount
+		}
+	default:
+		if imageCount > 0 {
+			slots["reference_images"] = imageCount
+		}
+		if audioCount > 0 {
+			slots["reference_audios"] = audioCount
+		}
+	}
+
+	params := make(map[string]any, 3)
+	if duration := firstValue("duration", "seconds", "audio_duration"); duration != nil {
+		params["duration"] = duration
+	}
+	if resRaw := firstValue("resolution", "size"); resRaw != nil {
+		if resText, ok := resRaw.(string); ok {
+			resLower := strings.ToLower(strings.TrimSpace(resText))
+			for _, candidate := range []string{"480p", "736p", "768p", "1088p", "1440p"} {
+				if strings.HasPrefix(resLower, candidate) {
+					params["resolution"] = candidate
+					break
+				}
+			}
+			if _, exists := params["resolution"]; !exists && resLower != "" {
+				params["resolution"] = resText
+			}
+		} else {
+			params["resolution"] = resRaw
+		}
+	}
+	if ratio := firstValue("aspect_ratio"); ratio != nil {
 		params["aspect_ratio"] = ratio
 	}
 	return modelcontracts.VideoRequest{

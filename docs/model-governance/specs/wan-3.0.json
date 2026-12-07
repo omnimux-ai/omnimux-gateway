@@ -23,6 +23,14 @@
       "document_to_video",
       "webpage_to_video"
     ],
+    "mode_kinds": {
+      "text_to_video": "text_to_video",
+      "first_frame": "first_frame",
+      "first_last_frame": "first_last_frame",
+      "video_multi_ref": "multimodal_reference",
+      "document_to_video": "document_to_video",
+      "webpage_to_video": "webpage_to_video"
+    },
     "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 wan-3.0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / document_to_video / webpage_to_video"
   },
   "status": "documented",

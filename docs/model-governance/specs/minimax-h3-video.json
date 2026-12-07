@@ -19,6 +19,12 @@
    "video_multi_ref",
    "digital_human"
   ],
+  "mode_kinds": {
+   "text_to_video": "text_to_video",
+   "first_last_frame": "first_last_frame",
+   "video_multi_ref": "multimodal_reference",
+   "digital_human": "digital_human"
+  },
   "source_claim": "网关执行档案：ComfyUI 工作流任务插件 对 minimax-h3-video 提供 text-to-video / first-last-frame / image-reference / lip-sync 四种真实工作流形状，对应契约操作 text_to_video / first_last_frame / video_multi_ref / digital_human"
  },
  "status": "documented",

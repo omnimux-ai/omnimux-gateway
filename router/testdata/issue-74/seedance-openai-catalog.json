@@ -27,7 +27,7 @@
         },
         "brand_id": "bytedance",
         "brand_name": "ByteDance",
-        "contractVersion": "71b1d448b14760a7",
+        "contractVersion": "163d251c44e1b6df",
         "display_name": "Seedance 2.5",
         "durations_seconds": {
           "max": 30,
@@ -284,6 +284,16 @@
           {
             "executable": true,
             "id": "video_multi_ref",
+            "inputGroups": [
+              {
+                "minTotal": 1,
+                "slots": [
+                  "reference_images",
+                  "reference_videos",
+                  "reference_audios"
+                ]
+              }
+            ],
             "inputs": [
               {
                 "required": true,
@@ -605,6 +615,16 @@
               "executable": true,
               "gateway_protocol": "openai_video",
               "id": "video_multi_ref",
+              "inputGroups": [
+                {
+                  "minTotal": 1,
+                  "slots": [
+                    "reference_images",
+                    "reference_videos",
+                    "reference_audios"
+                  ]
+                }
+              ],
               "inputs": [
                 {
                   "required": true,
@@ -1127,9 +1147,9 @@
             }
           ]
         },
-        "version": "51948bd3481a0279"
+        "version": "17bfe1be11b502a5"
       },
-      "version": "ebce2155af251fd5"
+      "version": "031749fdfd6746c2"
     },
     "message": "",
     "success": true
@@ -1266,7 +1286,7 @@
           },
           "brand_id": "bytedance",
           "brand_name": "ByteDance",
-          "contractVersion": "71b1d448b14760a7",
+          "contractVersion": "163d251c44e1b6df",
           "display_name": "Seedance 2.5",
           "durations_seconds": {
             "max": 30,
@@ -1523,6 +1543,16 @@
             {
               "executable": true,
               "id": "video_multi_ref",
+              "inputGroups": [
+                {
+                  "minTotal": 1,
+                  "slots": [
+                    "reference_images",
+                    "reference_videos",
+                    "reference_audios"
+                  ]
+                }
+              ],
               "inputs": [
                 {
                   "required": true,
@@ -1846,6 +1876,16 @@
                 "executable": true,
                 "gateway_protocol": "openai_video",
                 "id": "video_multi_ref",
+                "inputGroups": [
+                  {
+                    "minTotal": 1,
+                    "slots": [
+                      "reference_images",
+                      "reference_videos",
+                      "reference_audios"
+                    ]
+                  }
+                ],
                 "inputs": [
                   {
                     "required": true,
@@ -2368,7 +2408,7 @@
               }
             ]
           },
-          "version": "51948bd3481a0279"
+          "version": "17bfe1be11b502a5"
         },
         "enable_groups": [
           "seedance-2-5-1080p-plus",

@@ -90,6 +90,14 @@ export function operationInputs(
   return findContractOperation(contract, operationId)?.inputs ?? []
 }
 
+/** Cross-slot minimum constraints declared on one operation. */
+export function operationInputGroups(
+  contract: ModelContract | undefined,
+  operationId: string
+): NonNullable<ContractOperation['inputGroups']> {
+  return findContractOperation(contract, operationId)?.inputGroups ?? []
+}
+
 /** Parameters one operation accepts. */
 export function operationParameters(
   contract: ModelContract | undefined,

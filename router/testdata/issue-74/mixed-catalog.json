@@ -652,7 +652,6 @@
       }
     },
     "usable_group": {
-      "auto": "Automatic",
       "default": "Default",
       "narrow": "Narrow"
     },

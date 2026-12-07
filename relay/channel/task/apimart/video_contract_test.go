@@ -659,3 +659,37 @@ func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 		assert.ElementsMatch(t, expected, got, "model %s executable operations drifted from expected published set", model)
 	}
 }
+
+func TestWan30VideoRoutingRequest(t *testing.T) {
+	req, err := VideoRoutingRequest("wan-3.0", map[string]any{
+		"prompt":     "city",
+		"duration":   5,
+		"resolution": "720p",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opTextToVideo, req.Operation)
+	assert.Equal(t, 1, req.Slots["prompt"])
+	assert.Equal(t, "720P", req.Parameters["resolution"])
+
+	docReq, err := VideoRoutingRequest("wan-3.0", map[string]any{
+		"prompt":     "summarize pdf",
+		"duration":   6,
+		"resolution": "1080p",
+		"file_url":   "https://example.com/brief.pdf",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opDocumentToVideo, docReq.Operation)
+	assert.Equal(t, 1, docReq.Slots["file"])
+	assert.Equal(t, "1080P", docReq.Parameters["resolution"])
+
+	webReq, err := VideoRoutingRequest("wan-3.0", map[string]any{
+		"prompt":     "summarize page",
+		"duration":   6,
+		"resolution": "480p",
+		"link_url":   "https://example.com/post",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opWebpageToVideo, webReq.Operation)
+	assert.Equal(t, 1, webReq.Slots["url"])
+	assert.Equal(t, "480P", webReq.Parameters["resolution"])
+}

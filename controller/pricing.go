@@ -112,6 +112,31 @@ func filterVisiblePricingGroups(groups []string, usableGroup map[string]string) 
 	return visible
 }
 
+func filterPricingGroupMaps(rows []pricingResponseRow, usableGroup map[string]string, groupRatio map[string]float64) (map[string]string, map[string]float64) {
+	referenced := make(map[string]struct{})
+	for _, row := range rows {
+		for _, groupName := range row.EnableGroup {
+			if groupName == "all" {
+				return usableGroup, groupRatio
+			}
+			referenced[groupName] = struct{}{}
+		}
+	}
+	filteredUsable := make(map[string]string, len(referenced))
+	for groupName, label := range usableGroup {
+		if _, ok := referenced[groupName]; ok {
+			filteredUsable[groupName] = label
+		}
+	}
+	filteredRatio := make(map[string]float64, len(referenced))
+	for groupName, ratio := range groupRatio {
+		if _, ok := referenced[groupName]; ok {
+			filteredRatio[groupName] = ratio
+		}
+	}
+	return filteredUsable, filteredRatio
+}
+
 func pricingGroupView(c *gin.Context) (string, map[string]string, map[string]float64) {
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	var group string
@@ -213,6 +238,7 @@ func GetPricing(c *gin.Context) {
 	if fallbackRows > 0 {
 		pricingGroupFallbackRows.Add(fallbackRows)
 	}
+	usableGroup, groupRatio = filterPricingGroupMaps(rows, usableGroup, groupRatio)
 
 	response := gin.H{
 		"success":            true,
