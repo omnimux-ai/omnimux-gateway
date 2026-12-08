@@ -341,8 +341,8 @@ make model-contract-check
   生成契约只公开 `gateway_protocol: "video_generations"`。已有档案沿用原发布字段。
 - 操作 ID 使用网关统一词表（视频类 `text_to_video`、`first_frame`、`end_frame`、
   `first_last_frame`、`video_multi_ref`、`video_edit`、`video_extend`、`document_to_video`、
-  `webpage_to_video`；图像类 `text_to_image`、`image_to_image`、`multi_reference`；文本类 `chat`；
-  音频类 `speech_to_text`、`text_to_speech`、`voice_clone`、`text_to_music` 等）。spec 的
+  `webpage_to_video`；图像类 `text_to_image`、`image_to_image`、`multi_reference`；文本类 `chat`、`judgment`（非聊天流式的结构化判定）；
+  音频类 `speech_to_text`、`text_to_speech`、`voice_clone`、`text_to_music`、`sound_effect_generation` 等）。spec 的
   `operations` 与 `gateway.operations` 允许不一致——前者是厂商口径，后者是本网关实际可执行的较窄
   集合。
 

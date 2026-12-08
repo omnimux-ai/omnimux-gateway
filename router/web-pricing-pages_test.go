@@ -82,6 +82,12 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 			Contract:    gptImage25Contract,
 		},
 		{
+			ModelName:   "jev",
+			BrandName:   "TypeSafe AI",
+			EnableGroup: []string{"default"},
+			Contract:    jevContract,
+		},
+		{
 			ModelName:   "jev-1.13.0",
 			BrandName:   "TypeSafe AI",
 			EnableGroup: []string{"default"},
@@ -193,6 +199,12 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	missing := performHostRequest(outer, http.MethodGet, "/pricing/no-such-model", "omnimux.ai")
 	assert.Equal(t, http.StatusNotFound, missing.Code)
 	assert.Equal(t, "noindex, follow", missing.Header().Get("X-Robots-Tag"))
+
+	// Canonical jev model renders Structured Judgment capability label cleanly.
+	jevResp := performHostRequest(outer, http.MethodGet, "/pricing/jev", "omnimux.ai")
+	require.Equal(t, http.StatusOK, jevResp.Code)
+	assert.Empty(t, jevResp.Header().Get("X-Robots-Tag"))
+	assert.Contains(t, jevResp.Body.String(), "Structured Judgment")
 
 	// Canonical gpt-image-2.6 pricing page indexes cleanly and cross-links prompt & guide hubs.
 	gpt26Resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.6", "omnimux.ai")
