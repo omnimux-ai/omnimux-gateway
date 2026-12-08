@@ -158,7 +158,8 @@ const (
 	operationDigitalHuman    = "digital_human"
 	operationLipSync         = "lip_sync"
 
-	operationChat = "chat"
+	operationChat     = "chat"
+	operationJudgment = "judgment"
 
 	operationTextToImage    = "text_to_image"
 	operationImageToImage   = "image_to_image"
@@ -320,7 +321,21 @@ func projectOperations(spec specFile) ([]Operation, []string, error) {
 		operations, unknown := buildImageOperations(spec)
 		return operations, unknown, nil
 	case "llm":
-		return []Operation{buildChatOperation(spec)}, nil, nil
+		opID := operationChat
+		hasChat := slices.ContainsFunc(spec.Operations, func(op string) bool {
+			switch strings.TrimSpace(op) {
+			case "chat", "chat_completion", "llm_chat":
+				return true
+			default:
+				return false
+			}
+		})
+		if !hasChat && slices.ContainsFunc(spec.Operations, func(op string) bool {
+			return strings.TrimSpace(op) == operationJudgment
+		}) {
+			opID = operationJudgment
+		}
+		return []Operation{buildLLMOperation(spec, opID)}, nil, nil
 	case "audio":
 		operations, unknown := buildAudioOperations(spec)
 		return operations, unknown, nil
@@ -846,7 +861,7 @@ func imagePlatformParameters() []Parameter {
 	}
 }
 
-func buildChatOperation(spec specFile) Operation {
+func buildLLMOperation(spec specFile, operationID string) Operation {
 	inputs := []Input{textPromptInput()}
 	seen := map[string]bool{"text": true}
 	addSlot := func(slot, slotType string, media *MediaLimits) {
@@ -884,10 +899,10 @@ func buildChatOperation(spec specFile) Operation {
 		addSlot("audio", "audio", spec.ReferenceAudios)
 	}
 	return Operation{
-		ID:         operationChat,
+		ID:         operationID,
 		Executable: true,
 		Inputs:     inputs,
-		Parameters: mergeParameters(nil, spec, operationChat),
+		Parameters: mergeParameters(nil, spec, operationID),
 		Output:     OperationOutput{Type: "text"},
 	}
 }

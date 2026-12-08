@@ -56,7 +56,7 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	seedanceContract := pricingTestContract("seedance-2-5", "ByteDance", "text_to_video")
 	gptImageContract := pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")
 	gptImage25Contract := pricingTestContract("gpt-image-2.5", "OpenAI", "text_to_image")
-	jevContract := pricingTestContract("jev", "TypeSafe AI", "chat")
+	jevContract := pricingTestContract("jev", "TypeSafe AI", "judgment")
 
 	rows := []model.Pricing{
 		{
@@ -217,6 +217,8 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Contains(t, merged, `xmlns:xhtml="http://www.w3.org/1999/xhtml"`)
 	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/seedance-2-5</loc><lastmod>2026-11-28</lastmod></url>`)
 	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/gpt-image-2.6</loc><lastmod>2026-11-28</lastmod></url>`)
+	assert.Equal(t, "Structured Judgment", formatPricingOperationLabel("judgment"))
+	assert.Equal(t, "Sound Effects", formatPricingOperationLabel("sound_effect_generation"))
 	assert.NotContains(t, merged, "gpt-image-2.5")
 	assert.NotContains(t, merged, "jev-1.13.0")
 	assert.NotContains(t, merged, "jev-latest")

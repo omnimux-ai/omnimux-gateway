@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "031749fdfd6746c2",
+  "version": "32e7c35a69817953",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -2954,14 +2954,14 @@
       "model_id": "gemini-4-argon",
       "display_name": "Gemini 4 Argon",
       "schemaVersion": "2.0",
-      "contractVersion": "1d359f05133bc8a7",
+      "contractVersion": "fb628507b92d4933",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
       "brand_name": "Google",
       "status": "partial",
       "basis": "line_restricted",
-      "service_notes": "使用 Gemini 原生内容接口，输出为文字或结构化结果。支持独立系统指令、PNG 单图与多图、MP4 视频、视频与图片联合输入、PDF、结构化结果、流式返回、低思考档和单轮函数调用请求。函数调用结果由调用方执行。短素材示例不代表最大容量；音频准确性、其他格式、长素材、最大上下文和最大输出未建立服务承诺。",
+      "service_notes": "使用 Gemini 原生内容接口，输出为文字或结构化结果。支持独立系统指令、PNG 单图与多图、MP4 视频、视频与图片联合输入、PDF、结构化结果、流式返回、低思考档和单轮函数调用请求。函数调用结果由调用方执行。短素材示例不代表最大容量；音频准确性、其他格式和长素材未建立服务承诺。",
       "operation_ids": [
         "chat"
       ],
@@ -3004,9 +3004,7 @@
         }
       ],
       "unknowns": [
-        "prompt_max_chars",
-        "context_window_tokens",
-        "max_output_tokens"
+        "prompt_max_chars"
       ],
       "input_modalities": [
         "text",
@@ -3026,6 +3024,8 @@
           "video/mp4"
         ]
       },
+      "context_window_tokens": 1048576,
+      "max_output_tokens": 65536,
       "reasoning_efforts": {
         "high": "high",
         "low": "low",
@@ -5550,18 +5550,18 @@
       "model_id": "jev",
       "display_name": "Jev",
       "schemaVersion": "2.0",
-      "contractVersion": "98e7df0f9ac27da8",
+      "contractVersion": "5a6a19d5de5ffd98",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
       "brand_name": "TypeSafe AI",
       "status": "partial",
       "operation_ids": [
-        "chat"
+        "judgment"
       ],
       "operations": [
         {
-          "id": "chat",
+          "id": "judgment",
           "executable": true,
           "inputs": [
             {
@@ -5610,18 +5610,18 @@
       "model_id": "jev-1.13.0",
       "display_name": "Jev 1.13.0",
       "schemaVersion": "2.0",
-      "contractVersion": "d034b7997c67c6c7",
+      "contractVersion": "820beb65f5343bb5",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
       "brand_name": "TypeSafe AI",
       "status": "partial",
       "operation_ids": [
-        "chat"
+        "judgment"
       ],
       "operations": [
         {
-          "id": "chat",
+          "id": "judgment",
           "executable": true,
           "inputs": [
             {
@@ -5670,18 +5670,18 @@
       "model_id": "jev-1.14.0",
       "display_name": "Jev 1.14.0",
       "schemaVersion": "2.0",
-      "contractVersion": "697883bbcd4fda2b",
+      "contractVersion": "538f267e47ad978f",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
       "brand_name": "TypeSafe AI",
       "status": "partial",
       "operation_ids": [
-        "chat"
+        "judgment"
       ],
       "operations": [
         {
-          "id": "chat",
+          "id": "judgment",
           "executable": true,
           "inputs": [
             {
@@ -5730,18 +5730,18 @@
       "model_id": "jev-latest",
       "display_name": "Jev Latest",
       "schemaVersion": "2.0",
-      "contractVersion": "413a2f67548f8e0f",
+      "contractVersion": "bc021c7c97aa0e06",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
       "brand_name": "TypeSafe AI",
       "status": "partial",
       "operation_ids": [
-        "chat"
+        "judgment"
       ],
       "operations": [
         {
-          "id": "chat",
+          "id": "judgment",
           "executable": true,
           "inputs": [
             {
@@ -5790,18 +5790,18 @@
       "model_id": "jev-preview",
       "display_name": "Jev Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "436ba8ab359a172c",
+      "contractVersion": "43ed47cd9365e68e",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
       "brand_name": "TypeSafe AI",
       "status": "partial",
       "operation_ids": [
-        "chat"
+        "judgment"
       ],
       "operations": [
         {
-          "id": "chat",
+          "id": "judgment",
           "executable": true,
           "inputs": [
             {
