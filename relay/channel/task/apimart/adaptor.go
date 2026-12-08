@@ -310,7 +310,9 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if kind == kindVideo {
 		operation := strings.TrimSpace(asString(out["operation"]))
 		delete(out, "operation")
-		if isEvoLinkWanUpstream(upstream) {
+		if isHappyWanUpstreamOrOrigin(info.OriginModelName, upstream) {
+			normalizeHappyWanRequestBody(out, operation)
+		} else if isEvoLinkWanUpstream(upstream) {
 			normalizeEvoLinkWanRequestBody(out)
 		} else if isEvoLinkMagi2Upstream(upstream) {
 			normalizeEvoLinkMagi2RequestBody(out, operation)
@@ -396,6 +398,70 @@ func isEvoLinkMagi2Upstream(name string) bool {
 
 func isEvoLinkSeedance25FlashUpstream(name string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "seedance-2.5-flash")
+}
+
+func isHappyWanUpstreamOrOrigin(origin, upstream string) bool {
+	for _, candidate := range []string{origin, upstream} {
+		if canonical, ok := canonicalPhaseOneVideoModel(candidate); ok && canonical == "happywan" {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeHappyWanRequestBody(body map[string]any, operation string) {
+	delete(body, "output_format")
+	if value, ok := body["size"]; ok {
+		if _, exists := body["aspect_ratio"]; !exists && value != nil {
+			if size := strings.TrimSpace(fmt.Sprint(value)); size != "" {
+				body["aspect_ratio"] = size
+			}
+		}
+		delete(body, "size")
+	}
+	if value, ok := body["generate_audio"]; ok {
+		if _, exists := body["audio"]; !exists && value != nil {
+			body["audio"] = value
+		}
+		delete(body, "generate_audio")
+	}
+	if operation == "" {
+		operation = inferEvoLinkOperationFromBody(body)
+	}
+	if operation == opVideoMultiRef || operation == opVideoEdit || operation == opVideoExtend {
+		if strings.TrimSpace(asString(body["omni_reference_task_type"])) == "" {
+			body["omni_reference_task_type"] = seedanceTaskType(operation)
+		}
+		if operation == opVideoMultiRef && strings.TrimSpace(asString(body["generation_type"])) == "" {
+			hasReferenceImage := len(stringSliceValue(body["image_urls"])) > 0
+			if !hasReferenceImage {
+				if rawRoles, exists := body["image_with_roles"]; exists && rawRoles != nil {
+					var rows []map[string]any
+					switch typed := rawRoles.(type) {
+					case []any:
+						for _, item := range typed {
+							if m, ok := item.(map[string]any); ok {
+								rows = append(rows, m)
+							}
+						}
+					case []map[string]any:
+						rows = typed
+					}
+					for _, row := range rows {
+						role := strings.ToLower(strings.TrimSpace(asString(row["role"])))
+						if (role == "reference" || role == "reference_image") && strings.TrimSpace(asString(row["url"])) != "" {
+							hasReferenceImage = true
+							break
+						}
+					}
+				}
+			}
+			if hasReferenceImage {
+				// APIMart rejects reference image calls without generation_type="reference".
+				body["generation_type"] = "reference"
+			}
+		}
+	}
 }
 
 // flattenEvoLinkRoleImages translates gateway `image_with_roles` entries into
@@ -517,6 +583,9 @@ func inferEvoLinkOperationFromBody(body map[string]any) string {
 		}
 		if hasFirst {
 			return opFirstFrame
+		}
+		if hasLast {
+			return opEndFrame
 		}
 		if hasRef {
 			return opVideoMultiRef
@@ -721,28 +790,38 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 	var envelope struct {
 		Code int `json:"code"`
 		Data *struct {
-			ID             string         `json:"id"`
-			Status         string         `json:"status"`
-			Progress       int            `json:"progress"`
-			Result         map[string]any `json:"result"`
-			Usage          map[string]any `json:"usage"`
-			ActualDuration any            `json:"actual_duration"`
-			VideoDuration  any            `json:"video_duration"`
-			Error          *struct {
+			ID                  string         `json:"id"`
+			Status              string         `json:"status"`
+			Progress            int            `json:"progress"`
+			Result              map[string]any `json:"result"`
+			Usage               map[string]any `json:"usage"`
+			ActualDuration      any            `json:"actual_duration"`
+			VideoDuration       any            `json:"video_duration"`
+			BilledDuration      any            `json:"billed_duration"`
+			BillableDuration    any            `json:"billable_duration"`
+			TotalDuration       any            `json:"total_duration"`
+			InputVideoDuration  any            `json:"input_video_duration"`
+			OutputVideoDuration any            `json:"output_video_duration"`
+			Error               *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		} `json:"data"`
 		// Flat fallbacks (EvoLink and other flat task status payloads)
-		Status         string         `json:"status"`
-		ID             string         `json:"id"`
-		Progress       any            `json:"progress"`
-		Error          any            `json:"error"`
-		Result         map[string]any `json:"result"`
-		Results        []any          `json:"results"`
-		ResultData     []any          `json:"result_data"`
-		Usage          map[string]any `json:"usage"`
-		ActualDuration any            `json:"actual_duration"`
-		VideoDuration  any            `json:"video_duration"`
+		Status              string         `json:"status"`
+		ID                  string         `json:"id"`
+		Progress            any            `json:"progress"`
+		Error               any            `json:"error"`
+		Result              map[string]any `json:"result"`
+		Results             []any          `json:"results"`
+		ResultData          []any          `json:"result_data"`
+		Usage               map[string]any `json:"usage"`
+		ActualDuration      any            `json:"actual_duration"`
+		VideoDuration       any            `json:"video_duration"`
+		BilledDuration      any            `json:"billed_duration"`
+		BillableDuration    any            `json:"billable_duration"`
+		TotalDuration       any            `json:"total_duration"`
+		InputVideoDuration  any            `json:"input_video_duration"`
+		OutputVideoDuration any            `json:"output_video_duration"`
 	}
 	if err := common.Unmarshal(respBody, &envelope); err != nil {
 		return nil, errors.Wrap(err, "unmarshal apimart task")
@@ -767,8 +846,13 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		}
 		dataUsage = envelope.Data.Usage
 		dataDirect = map[string]any{
-			"actual_duration": envelope.Data.ActualDuration,
-			"video_duration":  envelope.Data.VideoDuration,
+			"actual_duration":       envelope.Data.ActualDuration,
+			"video_duration":        envelope.Data.VideoDuration,
+			"billed_duration":       envelope.Data.BilledDuration,
+			"billable_duration":     envelope.Data.BillableDuration,
+			"total_duration":        envelope.Data.TotalDuration,
+			"input_video_duration":  envelope.Data.InputVideoDuration,
+			"output_video_duration": envelope.Data.OutputVideoDuration,
 		}
 	} else {
 		switch p := envelope.Progress.(type) {
@@ -828,10 +912,22 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		info.Progress = taskcommon.ProgressComplete
 		if !isNonVideoResult(task, resultMap) {
 			flatDirect := map[string]any{
-				"actual_duration": envelope.ActualDuration,
-				"video_duration":  envelope.VideoDuration,
+				"actual_duration":       envelope.ActualDuration,
+				"video_duration":        envelope.VideoDuration,
+				"billed_duration":       envelope.BilledDuration,
+				"billable_duration":     envelope.BillableDuration,
+				"total_duration":        envelope.TotalDuration,
+				"input_video_duration":  envelope.InputVideoDuration,
+				"output_video_duration": envelope.OutputVideoDuration,
 			}
-			if sec, ok := extractActualVideoDuration(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect); ok {
+			var sec float64
+			var ok bool
+			if isHappyWanTask(task) {
+				sec, ok = extractHappyWanActualDuration(task, resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+			} else {
+				sec, ok = extractActualVideoDuration(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+			}
+			if ok {
 				info.UsageFacts = map[string]any{"seconds": sec}
 			}
 		}
@@ -1027,6 +1123,95 @@ func extractActualVideoDuration(result, dataUsage, dataDirect, flatUsage, flatDi
 	return 0, false
 }
 
+var totalBilledDurationKeys = []string{"billed_duration", "billable_duration", "total_duration"}
+
+func isHappyWanTask(task *model.Task) bool {
+	if task == nil {
+		return false
+	}
+	for _, name := range []string{task.Properties.OriginModelName, task.Properties.UpstreamModelName} {
+		if canonical, ok := canonicalPhaseOneVideoModel(name); ok && canonical == "happywan" {
+			return true
+		}
+	}
+	if bc := task.PrivateData.BillingContext; bc != nil {
+		if canonical, ok := canonicalPhaseOneVideoModel(bc.OriginModelName); ok && canonical == "happywan" {
+			return true
+		}
+	}
+	return false
+}
+
+func isHappyWanVideoInputTask(task *model.Task) bool {
+	if !isHappyWanTask(task) || task == nil || task.PrivateData.BillingContext == nil {
+		return false
+	}
+	bc := task.PrivateData.BillingContext
+	if sec, ok := bc.OtherRatios["seconds"]; ok && sec > happywanMaxDurationSeconds {
+		return true
+	}
+	if bc.TieredSnapshot != nil {
+		if sec, ok := parseBoundedPositiveSeconds(bc.TieredSnapshot.UsageFacts["seconds"]); ok && sec > happywanMaxDurationSeconds {
+			return true
+		}
+	}
+	return false
+}
+
+func extractHappyWanActualDuration(task *model.Task, result, dataUsage, dataDirect, flatUsage, flatDirect map[string]any) (float64, bool) {
+	var resultUsage map[string]any
+	if result != nil {
+		resultUsage, _ = result["usage"].(map[string]any)
+	}
+	isVideoInput := isHappyWanVideoInputTask(task)
+	if sec, found, valid := extractTotalBilledVideoDuration(isVideoInput, dataUsage, resultUsage, flatUsage, dataDirect, flatDirect, result); found {
+		return sec, valid
+	}
+	if isVideoInput {
+		// Fail closed to the conservative pre-charge rather than refunding from
+		// an output-only video duration when total billed seconds are absent.
+		return 0, false
+	}
+	for _, usageMap := range []map[string]any{dataUsage, resultUsage, flatUsage} {
+		if sec, found, valid := extractDurationFromMap(usageMap, mediaDurationKeys); found {
+			return sec, valid
+		}
+	}
+	return extractActualVideoDuration(result, dataUsage, dataDirect, flatUsage, flatDirect)
+}
+
+func extractTotalBilledVideoDuration(requirePositiveInput bool, candidates ...map[string]any) (seconds float64, found bool, valid bool) {
+	for _, m := range candidates {
+		if m == nil {
+			continue
+		}
+		inRaw, hasIn := m["input_video_duration"]
+		outRaw, hasOut := m["output_video_duration"]
+		if hasIn && hasOut && inRaw != nil && outRaw != nil {
+			var inSec float64
+			var inOK bool
+			if requirePositiveInput {
+				inSec, inOK = parseBoundedPositiveSeconds(inRaw)
+				if inSec > happywanMaxDurationSeconds {
+					inOK = false
+				}
+			} else {
+				inSec, inOK = parseNonNegativeBoundedSeconds(inRaw, happywanMaxDurationSeconds)
+			}
+			outSec, outOK := parseBoundedPositiveSeconds(outRaw)
+			if !inOK || !outOK || outSec > happywanMaxDurationSeconds {
+				return 0, true, false
+			}
+			total, totalOK := parseBoundedPositiveSeconds(inSec + outSec)
+			return total, true, totalOK
+		}
+		if sec, keyFound, keyValid := extractDurationFromMap(m, totalBilledDurationKeys); keyFound {
+			return sec, true, keyValid
+		}
+	}
+	return 0, false, false
+}
+
 func extractMediaURL(result map[string]any) string {
 	if result == nil {
 		return ""
@@ -1108,6 +1293,7 @@ func (a *TaskAdaptor) GetModelList() []string {
 		"seedance-2-5-flash",
 		"magi-2",
 		"wan-3.0",
+		"happywan",
 		"minimax-h3",
 		"grok-imagine-video-1-5",
 		"midjourney",

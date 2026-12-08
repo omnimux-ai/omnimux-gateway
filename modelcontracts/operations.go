@@ -213,6 +213,10 @@ var apimartVideoOperations = map[string][]string{
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 		operationDocumentToVideo, operationWebpageToVideo,
 	},
+	happywanVideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationEndFrame, operationFirstLastFrame,
+		operationVideoMultiRef, operationVideoEdit, operationVideoExtend,
+	},
 	"minimax-h3": {
 		operationTextToVideo, operationFirstFrame, operationEndFrame, operationFirstLastFrame, operationVideoMultiRef,
 	},
@@ -396,7 +400,7 @@ func projectGatewayOperations(spec specFile) ([]Operation, []string, error) {
 			operation.ModeKind = modeKind
 		}
 		if spec.Gateway.RequestModel != "" {
-			if err := validateManagedVideoOperation(&operation, VideoProtocolGenerations, spec.Gateway.RequestModel, isAPIMartManagedRequestModel(spec.ModelID), spec.ModelID == seedance25VideoRequestModel); err != nil {
+			if err := validateManagedVideoOperation(&operation, VideoProtocolGenerations, spec.Gateway.RequestModel, isAPIMartManagedRequestModel(spec.ModelID), supportsAutoDurationNativeModel(spec.ModelID)); err != nil {
 				return nil, nil, err
 			}
 		}

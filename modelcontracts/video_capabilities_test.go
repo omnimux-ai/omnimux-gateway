@@ -619,3 +619,66 @@ func TestVideoCapabilitiesInputGroupsAndMultiVideoProfiles(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestVideoCapabilitiesHappyWanRules(t *testing.T) {
+	// Non-video-input rollout subset and full 7-operation rule both compile under apimart_video.
+	subsetDoc := fmt.Sprintf(`{"models":{"happywan":[
+		{"channel_id":201,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com/native","evidence":"initial rollout without video inputs","operations":[
+			{"id":"text_to_video"},
+			{"id":"first_frame"},
+			{"id":"end_frame"},
+			{"id":"first_last_frame"},
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":0,"max":50},{"slot":"reference_audios","min":0,"max":10}]}
+		]}
+	]}}`, constant.ChannelTypeApiMart)
+	subsetRules, err := ReadVideoCapabilities(strings.NewReader(subsetDoc))
+	require.NoError(t, err)
+	assert.Equal(t, "happywan", subsetRules.NativeRequestModel("happywan"))
+	assert.True(t, subsetRules.Accepts("happywan", 201, VideoRequest{
+		Operation:  "end_frame",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "last_frame": 1},
+		Parameters: map[string]any{"duration": 45, "resolution": "1080P", "aspect_ratio": "16:9", "generate_audio": true},
+	}))
+	assert.False(t, subsetRules.Accepts("happywan", 201, VideoRequest{
+		Operation: "video_multi_ref",
+		Protocol:  VideoProtocolGenerations,
+		Slots:     map[string]int{"prompt": 1, "reference_videos": 1},
+	}))
+
+	fullDoc := fmt.Sprintf(`{"models":{"happywan":[
+		{"channel_id":202,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com/native","evidence":"full 7-op fixture","operations":[
+			{"id":"text_to_video"},
+			{"id":"first_frame"},
+			{"id":"end_frame"},
+			{"id":"first_last_frame"},
+			{"id":"video_multi_ref"},
+			{"id":"video_edit","parameters":[{"name":"duration","fixed":-1},{"name":"resolution"},{"name":"aspect_ratio"},{"name":"generate_audio"}]},
+			{"id":"video_extend"}
+		]}
+	]}}`, constant.ChannelTypeApiMart)
+	fullRules, err := ReadVideoCapabilities(strings.NewReader(fullDoc))
+	require.NoError(t, err)
+	assert.True(t, fullRules.Accepts("happywan", 202, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 50},
+		Parameters: map[string]any{"duration": 45, "resolution": "480P", "aspect_ratio": "adaptive"},
+	}))
+	assert.True(t, fullRules.Accepts("happywan", 202, VideoRequest{
+		Operation:  "video_edit",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "source_videos": 1},
+		Parameters: map[string]any{"duration": -1, "aspect_ratio": "adaptive"},
+	}))
+
+	for _, badDoc := range []string{
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":203,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["1080p"],"fixed":"1080p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI),
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":203,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":1,"maximum":45}]}]}]}}`, constant.ChannelTypeApiMart),
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":203,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":2,"maximum":46}]}]}]}}`, constant.ChannelTypeApiMart),
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":203,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com","evidence":"e","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","max":51}]}]}]}}`, constant.ChannelTypeApiMart),
+	} {
+		_, err := ReadVideoCapabilities(strings.NewReader(badDoc))
+		require.Error(t, err)
+	}
+}

@@ -1,0 +1,243 @@
+{
+  "model_id": "happywan",
+  "display_name": "HappyWan",
+  "family": "video",
+  "vendor": "Alibaba",
+  "vendor_model_id": "happywan",
+  "capability": "视频生成（文生视频 / 图生视频-首帧、尾帧、首尾帧 / 全模态参考生视频 / 视频编辑 / 视频延长，原生有声）",
+  "operations": [
+    "text_to_video",
+    "image_to_video",
+    "end_frame",
+    "first_last_frame_to_video",
+    "reference_to_video",
+    "video_edit",
+    "video_extend"
+  ],
+  "gateway": {
+    "profile": "apimart_video",
+    "operations": [
+      "text_to_video",
+      "first_frame",
+      "end_frame",
+      "first_last_frame",
+      "video_multi_ref",
+      "video_edit",
+      "video_extend"
+    ],
+    "mode_kinds": {
+      "text_to_video": "text_to_video",
+      "first_frame": "first_frame",
+      "end_frame": "end_frame",
+      "first_last_frame": "first_last_frame",
+      "video_multi_ref": "multimodal_reference",
+      "video_edit": "video_edit",
+      "video_extend": "video_extend"
+    },
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 happywan 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
+  },
+  "status": "documented",
+  "checked_at": "2026-12-08",
+  "sources": [
+    {
+      "claim": "厂商侧标准版模型 ID 为 happywan，支持文生视频、图生视频（首帧/尾帧/首尾帧）、参考生视频和视频延长，支持 480P/720P/1080P，最长生成 45 秒视频",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan",
+      "quote": "HappyWan 是全能参考（All-in-One）视频生成模型（标准版），支持文生视频、图生视频（首帧/尾帧/首尾帧）、参考生视频和视频延长。支持 480P、720P 和 1080P 分辨率输出，最长可生成 45 秒视频。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "全能参考能力上限：最多支持 70 个参考输入，包括 50 张图片、10 个视频和 10 个音频；输出默认帧率为 24 fps，最长 45 秒",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "HappyWan 是全能参考（All-in-One）视频生成模型，支持文生视频、图生视频（首帧/尾帧/首尾帧）和参考生视频。最长可生成 45 秒视频，默认输出帧率为 24 fps。最多支持 70 个参考输入，包括 50 张图片、10 个视频和 10 个音频。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "参考素材类型与单请求上限：reference_image 最多 50 张（min=0），reference_video 最多 10 段（min=0，总时长 ≤ 45 秒），reference_audio 最多 10 段（min=0，总时长 ≤ 45 秒）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "reference_image ：参考图像。最多 50 张。 reference_video ：参考视频。最多 10 段，总时长不超过 45 秒。 reference_audio ：参考音频。最多 10 段，总时长不超过 45 秒。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "参考图像限制：JPEG/JPG/PNG/BMP/WEBP/HEIC/HEIF/TIFF/GIF，单边 [240, 8000] 像素，长宽比 ≤ 8:1，单文件不超过 30 MB（31457280 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "格式：JPEG、JPG、PNG（不建议传入透明图）、BMP、WEBP、HEIC、HEIF、TIFF、GIF。GIF 作为首尾帧图像时，仅取第一帧画面。 分辨率：单边 [240, 8000] 像素。 长宽比：不超过 8:1。 文件大小：不超过 30 MB。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "参考视频限制：mp4/mov，单个 [2, 45] 秒且总时长不超过 45 秒，帧率 [24, 60] fps，单边 [240, 4096] 像素，长宽比 ≤ 8:1，单文件不超过 200 MB（209715200 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "格式：mp4、mov。 mp4：视频编码为 H.264/AVC、H.265/HEVC；音频编码为 AAC、MP3。 mov：视频编码为 H.264/AVC、H.265/HEVC；音频编码为 AAC、MP3、PCM。 时长：单个 [2, 45] 秒，总时长不超过 45 秒。 帧率：[24, 60] fps。支持可变帧率（VFR），按平均帧率校验，支持最高 60 fps。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "参考视频单文件大小不超过 200 MB（209715200 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "单文件大小：不超过 200 MB。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "参考音频限制：wav/mp3，单个 [2, 45] 秒且总时长不超过 45 秒，单文件不超过 15 MB（15728640 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "格式：wav、mp3。 时长：单个 [2, 45] 秒，总时长不超过 45 秒。 单文件大小：不超过 15 MB。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "输出分辨率可选 1080P/720P/480P（默认 1080P）；宽高比可选 adaptive（默认）/21:9/16:9/4:3/1:1/3:4/9:16；视频编辑和延长仅支持 adaptive",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "resolution string （可选） 生成视频的分辨率档位。默认值为 1080P 。可选值： 1080P 720P 480P",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "输出宽高比列表与编辑/延长限制：仅支持 adaptive，且视频延长输入素材仅限 reference_video",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "edit ：视频编辑任务， ratio 必须为 adaptive ， duration 必须为 -1 。 extend ：视频延长任务， ratio 必须为 adaptive ；输入素材仅限视频， media.type 必须为 reference_video 。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "输出时长取值 [2, 45] 整数秒或 -1（智能时长，范围同为 [2, 45] 秒）；视频编辑 duration 必须为 -1",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "duration integer （可选） 生成视频的时长，单位为秒。默认值为 -1 。传具体秒数时，取值范围为 [2, 45] 的整数。 传 -1 时启用智能时长模式，模型根据 prompt 和媒体素材自动确定生成视频的时长，时长范围同样为 [2, 45] 秒。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "默认输出包含音轨（audio 默认 true，开关声音同价）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "audio boolean （可选） 输出视频是否包含音频。默认值为 true 。可选值： true ：输出视频包含声音。 false ：输出视频不包含音轨。 开关声音价格相同。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "官方计费口径：输入视频时长与输出视频时长均按输出视频分辨率对应秒数单价计费（happywan 标准版输入/输出同价：480P 0.3 / 720P 0.6 / 1080P 1.2 元/秒）",
+      "url": "https://help.aliyun.com/zh/model-studio/model-pricing",
+      "quote": "计费公式： 费用 = 输入视频时长 × 输入单价 + 输出视频时长 × 输出单价 。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "官方 API 提示词上限为 25000 个字符（超过自动截断）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "不超过 25000 个字符，每个汉字或字母占一个字符，超过部分会自动截断。",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 对 happywan 收窄提示词上限为 20000 字符（严于官方 25000 字符上限）",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "case \"happywan\":\n\t\tif length > 20000 {\n\t\t\treturn fmt.Errorf(\"prompt exceeds the 20000-character limit for happywan\")\n\t\t}",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 happywan 允许 text_to_video / first_frame / end_frame / first_last_frame / video_multi_ref / video_edit / video_extend",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\"happywan\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opEndFrame: true, opFirstLastFrame: true,\n\t\t\topVideoMultiRef: true, opVideoEdit: true, opVideoExtend: true,\n\t\t},",
+      "retrieved_at": "2026-12-08"
+    }
+  ],
+  "notes": "阿里云百炼官方参考（happywan / happywan-video-generation-api-reference / model-pricing）已核验。厂商侧模型名 happywan（标准版）。【输入上限】参考图最多 50 张（单张 ≤ 30 MB）、参考视频最多 10 段（单段 2–45s、合计 ≤ 45s、单文件 ≤ 200 MB）、参考音频最多 10 段（单段 2–45s、合计 ≤ 45s、单文件 ≤ 15 MB），多模态参考合计 ≤ 70 个。video_extend 仅接受视频输入，video_edit 仅允许 duration=-1 且 ratio=adaptive。【参数口径】resolution 可选 480P / 720P / 1080P（默认 1080P）；duration 官方默认 -1（智能时长，范围 [2, 45] 秒；网关对省略 duration 的请求统一按 -1 保守预扣 45s/90s 并于完成时按实际时长调账）；aspect_ratio 默认 adaptive（官方规定视频编辑/视频延长仅支持 adaptive，网关契约策略 videoLocksAspectRatio 同时将首帧/首尾帧固定为 adaptive）；generate_audio 默认 true；当前视频通道约定提示词上限收窄为 20000 字符。",
+  "reference_images": {
+    "max": 50,
+    "min": 0,
+    "formats": [
+      "image/jpeg",
+      "image/png",
+      "image/bmp",
+      "image/webp",
+      "image/heic",
+      "image/heif",
+      "image/tiff",
+      "image/gif"
+    ],
+    "max_bytes_each": 31457280,
+    "source_claim": "reference_image：参考图像。最多 50 张；单文件大小不超过 30 MB（31457280 字节）"
+  },
+  "reference_videos": {
+    "max": 10,
+    "min": 0,
+    "formats": [
+      "video/mp4",
+      "video/quicktime"
+    ],
+    "max_bytes_each": 209715200,
+    "source_claim": "reference_video：参考视频。最多 10 段，总时长不超过 45 秒；单文件大小不超过 200 MB（209715200 字节）"
+  },
+  "reference_audios": {
+    "max": 10,
+    "min": 0,
+    "formats": [
+      "audio/wav",
+      "audio/mpeg"
+    ],
+    "max_bytes_each": 15728640,
+    "source_claim": "reference_audio：参考音频。最多 10 段，总时长不超过 45 秒；单文件大小不超过 15 MB（15728640 字节）"
+  },
+  "durations_seconds": {
+    "min": 2,
+    "max": 45
+  },
+  "resolutions": [
+    "480P",
+    "720P",
+    "1080P"
+  ],
+  "aspect_ratios": [
+    "adaptive",
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
+  ],
+  "audio_supported": true,
+  "prompt_max_chars": 20000,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "480P",
+        "720P",
+        "1080P"
+      ],
+      "default": "1080P"
+    },
+    {
+      "name": "generate_audio",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "adaptive",
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "default": "adaptive",
+      "applies_to": [
+        "text_to_video",
+        "end_frame",
+        "video_multi_ref"
+      ]
+    }
+  ],
+  "unknowns": [
+    "输出音频采样率、声道布局与编码规格：官方未公布详细音频编码参数，仅说明默认包含音轨且开关声音同价。",
+    "真实通道异步轮询响应中的输入视频结算时长字段形态仍待首次线上联调实测核验。",
+    "各部署地域的实时可用性矩阵：官方仅说明不同地域支持的模型与配额相互独立，未公布完整逐地域清单。"
+  ],
+  "billing": {
+    "unit": "per_second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "duration_seconds",
+    "notes": {
+      "zh": "按输入视频时长与输出视频时长之和乘以输出分辨率档位单价计费：480P 比例为 0.25、720P 为 0.5、1080P（默认）为 1.0；开关音轨同价，实际费用以平台提交前实时报价为准。",
+      "en": "Charged on the sum of input video duration and output video duration at the output resolution tier (480P at 0.25x, 720P at 0.5x, 1080P default at 1.0x; audio toggle carries no surcharge). Check the live platform quote before submission."
+    }
+  }
+}

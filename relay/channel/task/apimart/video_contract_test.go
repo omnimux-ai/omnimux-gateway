@@ -238,6 +238,48 @@ func validPhaseOneCases() []struct {
 			operation string
 			body      map[string]any
 		}{"grok/reference", "grok-imagine-video-1-5", opVideoMultiRef, request(opVideoMultiRef, map[string]any{"prompt": "reference", "image_urls": []any{"https://cdn.example.com/a.png", "https://cdn.example.com/a.png"}})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/text", "happywan", opTextToVideo, request(opTextToVideo, map[string]any{"prompt": "city", "duration": 45, "resolution": "1080p", "aspect_ratio": "21:9", "generate_audio": true})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/first", "happywan", opFirstFrame, request(opFirstFrame, map[string]any{"aspect_ratio": "adaptive", "image_with_roles": []any{roleImage("first")}})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/end", "happywan", opEndFrame, request(opEndFrame, map[string]any{"image_with_roles": []any{roleImage("last")}})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/first-last", "happywan", opFirstLastFrame, request(opFirstLastFrame, map[string]any{"aspect_ratio": "adaptive", "image_with_roles": []any{roleImage("first"), roleImage("last")}})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/reference", "happywan", opVideoMultiRef, request(opVideoMultiRef, map[string]any{"prompt": "combine 图1 and 音频1", "image_urls": []any{"https://cdn.example.com/a.png"}, "audio_url": "https://cdn.example.com/voice.mp3", "generation_type": "reference", "omni_reference_task_type": "reference"})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/edit", "happywan", opVideoEdit, request(opVideoEdit, map[string]any{"prompt": "clay style", "video_urls": []any{"https://cdn.example.com/source.mp4"}, "aspect_ratio": "adaptive", "omni_reference_task_type": "edit"})},
+		struct {
+			name      string
+			model     string
+			operation string
+			body      map[string]any
+		}{"happywan/extend", "happywan", opVideoExtend, request(opVideoExtend, map[string]any{"prompt": "extend forward", "video_urls": []any{"https://cdn.example.com/source.mp4"}, "aspect_ratio": "adaptive", "duration": 2, "omni_reference_task_type": "extend"})},
 	)
 	return cases
 }
@@ -642,6 +684,7 @@ func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 		"seedance-2-5-flash":     {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"magi-2":                 {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"wan-3.0":                {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opDocumentToVideo, opWebpageToVideo},
+		"happywan":               {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"minimax-h3":             {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef},
 		"grok-imagine-video-1-5": {opTextToVideo, opVideoMultiRef},
 	}
@@ -692,4 +735,124 @@ func TestWan30VideoRoutingRequest(t *testing.T) {
 	assert.Equal(t, opWebpageToVideo, webReq.Operation)
 	assert.Equal(t, 1, webReq.Slots["url"])
 	assert.Equal(t, "480P", webReq.Parameters["resolution"])
+}
+
+func TestPhaseOneVideoContracts_HappyWanBoundariesAndRouting(t *testing.T) {
+	// Aliases and defaults: quality->resolution, size->aspect_ratio, audio_url->audio_urls,
+	// generate_audio->audio, output_format:"mp4" stripped, seed:-1 allowed, video_edit omits duration->-1.
+	normalized, err := validatePhaseOneVideoRequest("happywan", map[string]any{
+		"prompt":         "scene",
+		"quality":        "720p",
+		"size":           "16:9",
+		"generate_audio": false,
+		"output_format":  "MP4",
+		"seed":           -1,
+		"audio_url":      "https://cdn.example.com/bgm.mp3",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opVideoMultiRef, normalized["operation"])
+	assert.Equal(t, "720P", normalized["resolution"])
+	assert.Equal(t, "16:9", normalized["aspect_ratio"])
+	assert.NotContains(t, normalized, "size")
+	assert.Equal(t, false, normalized["audio"])
+	assert.NotContains(t, normalized, "generate_audio")
+	assert.Equal(t, []string{"https://cdn.example.com/bgm.mp3"}, normalized["audio_urls"])
+	assert.NotContains(t, normalized, "audio_url")
+	assert.NotContains(t, normalized, "output_format")
+
+	editNorm, err := validatePhaseOneVideoRequest("happywan", request(opVideoEdit, map[string]any{
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, -1, editNorm["duration"])
+
+	endNorm, err := validatePhaseOneVideoRequest("happywan", map[string]any{
+		"prompt":           "end here",
+		"audio_url":        nil,
+		"image_with_roles": []any{roleImage("last_frame")},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opEndFrame, endNorm["operation"])
+	assert.NotContains(t, endNorm, "audio_url")
+
+	fiftyImages := make([]any, 50)
+	for i := range fiftyImages {
+		fiftyImages[i] = fmt.Sprintf("https://cdn.example.com/%d.png", i)
+	}
+	_, err = validatePhaseOneVideoRequest("happywan", request(opVideoMultiRef, map[string]any{
+		"image_urls": fiftyImages,
+	}))
+	require.NoError(t, err)
+
+	invalidCases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"mixed image_urls and roles", request(opVideoMultiRef, map[string]any{"image_urls": []any{"https://a/1.png"}, "image_with_roles": []any{roleImage("reference")}}), "cannot both be set"},
+		{"prompt over 20000 runes", request(opTextToVideo, map[string]any{"prompt": strings.Repeat("画", 20001)}), "20000"},
+		{"duration below 2", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 1}), "2 to 45"},
+		{"duration above 45", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 46}), "2 to 45"},
+		{"aspect_ratio vs size mismatch", request(opTextToVideo, map[string]any{"prompt": "x", "aspect_ratio": "16:9", "size": "9:16"}), "must match"},
+		{"audio_url vs audio_urls conflict", request(opVideoMultiRef, map[string]any{"audio_url": "https://a/1.mp3", "audio_urls": []any{"https://a/2.mp3"}}), "cannot both be set"},
+		{"generate_audio vs audio conflict", request(opTextToVideo, map[string]any{"prompt": "x", "generate_audio": true, "audio": false}), "must agree"},
+		{"51 reference images", request(opVideoMultiRef, map[string]any{"image_urls": append(append([]any(nil), fiftyImages...), "https://cdn.example.com/50.png")}), "50 reference images"},
+		{"video_extend rejects images", request(opVideoExtend, map[string]any{"video_urls": []any{"https://a/v.mp4"}, "image_urls": []any{"https://a/i.png"}}), "only accepts video inputs"},
+		{"video_extend rejects audio", request(opVideoExtend, map[string]any{"video_urls": []any{"https://a/v.mp4"}, "audio_urls": []any{"https://a/a.mp3"}}), "only accepts video inputs"},
+		{"file_url rejected", request(opTextToVideo, map[string]any{"prompt": "x", "file_url": "https://a/b.pdf"}), "file_url"},
+		{"link_url rejected", request(opTextToVideo, map[string]any{"prompt": "x", "link_url": "https://example.com"}), "link_url"},
+		{"prompt_extend rejected", request(opTextToVideo, map[string]any{"prompt": "x", "prompt_extend": true}), "prompt_extend"},
+		{"draft rejected", request(opTextToVideo, map[string]any{"prompt": "x", "draft": true}), "draft"},
+		{"draft_task_id rejected", request(opTextToVideo, map[string]any{"prompt": "x", "draft_task_id": "t1"}), "draft_task_id"},
+		{"tools rejected", request(opTextToVideo, map[string]any{"prompt": "x", "tools": []any{map[string]any{"type": "web_search"}}}), "tools"},
+		{"output_format mov rejected", request(opTextToVideo, map[string]any{"prompt": "x", "output_format": "mov"}), "only supports mp4"},
+		{"non-minus-one seed rejected", request(opTextToVideo, map[string]any{"prompt": "x", "seed": 42}), "seed"},
+		{"first_frame non-adaptive aspect_ratio", request(opFirstFrame, map[string]any{"prompt": "x", "aspect_ratio": "16:9", "image_with_roles": []any{roleImage("first")}}), "requires aspect_ratio adaptive"},
+		{"first_last_frame non-adaptive aspect_ratio", request(opFirstLastFrame, map[string]any{"prompt": "x", "size": "16:9", "image_with_roles": []any{roleImage("first"), roleImage("last")}}), "requires aspect_ratio adaptive"},
+		{"video_edit non-adaptive aspect_ratio", request(opVideoEdit, map[string]any{"video_urls": []any{"https://a/v.mp4"}, "aspect_ratio": "16:9"}), "adaptive"},
+		{"video_extend non-adaptive aspect_ratio", request(opVideoExtend, map[string]any{"video_urls": []any{"https://a/v.mp4"}, "aspect_ratio": "16:9"}), "adaptive"},
+		{"video_edit positive duration", request(opVideoEdit, map[string]any{"video_urls": []any{"https://a/v.mp4"}, "duration": 5}), "duration -1"},
+		{"text_to_video reference task type conflict", request(opTextToVideo, map[string]any{"prompt": "x", "omni_reference_task_type": "reference"}), "conflicts with"},
+		{"first_frame reference generation_type conflict", request(opFirstFrame, map[string]any{"image_with_roles": []any{roleImage("first")}, "generation_type": "reference"}), "generation_type frame"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest("happywan", tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	routeReq, err := VideoRoutingRequest("happywan", map[string]any{
+		"operation":        opEndFrame,
+		"prompt":           "final pose",
+		"duration":         10,
+		"resolution":       "480p",
+		"aspect_ratio":     "9:16",
+		"generate_audio":   true,
+		"output_format":    "mp4",
+		"image_with_roles": []any{roleImage("last")},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opEndFrame, routeReq.Operation)
+	assert.Equal(t, map[string]int{"prompt": 1, "last_frame": 1}, routeReq.Slots)
+	assert.Equal(t, map[string]any{
+		"duration":       10,
+		"resolution":     "480P",
+		"aspect_ratio":   "9:16",
+		"generate_audio": true,
+	}, routeReq.Parameters)
+
+	editRouteReq, err := VideoRoutingRequest("happywan", request(opVideoEdit, map[string]any{
+		"prompt":     "edit style",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"prompt": 1, "source_videos": 1}, editRouteReq.Slots)
+	assert.Equal(t, -1, editRouteReq.Parameters["duration"])
+
+	_, err = VideoRoutingRequest("happywan", map[string]any{
+		"prompt":     "ambiguous video",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.ErrorContains(t, err, "set operation")
 }

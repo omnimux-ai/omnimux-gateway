@@ -16,7 +16,10 @@ import (
 //
 // Rate tables: APIMart pricing page after_discount USD/s (2026-08-09).
 
-const defaultVideoSeconds = 5
+const (
+	defaultVideoSeconds        = 5
+	happywanMaxDurationSeconds = 45
+)
 
 // seedance-2-0 base = 480P cost 0.066 → sell ModelPrice = 0.066/0.7
 // seedance-2-0-fast base = 480P cost 0.05312
@@ -97,6 +100,14 @@ var wan30Rates = map[string]float64{
 	"1080p": 1.0,
 }
 
+// happywan Standard bills input and output video seconds symmetrically at
+// output resolution rates in 0.25 : 0.5 : 1.0 (default 1080P = 1.0).
+var happywanRates = map[string]float64{
+	"480p":  0.25,
+	"720p":  0.5,
+	"1080p": 1.0,
+}
+
 // EstimateVideoBilling exposes the adapter's own duration and resolution tier
 // factors so a product surface can show the same amount the pre-charge will use
 // instead of duplicating the rate tables. It does not mutate billing state.
@@ -129,18 +140,34 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 	}
 	autoDuration := false
 	canonical, hasCanonical := canonicalPhaseOneVideoModel(modelName)
+	isHappyWan := hasCanonical && canonical == "happywan"
+	if isHappyWan && sec == 0 {
+		// HappyWan's documented upstream default when duration is omitted is -1
+		// (smart duration up to 45s), so omitted-duration requests hold the 45s
+		// cap (or 90s with video input) with AutoDurationBilling enabled.
+		sec = -1
+	}
 	if sec == -1 {
-		if !hasCanonical || (canonical != "seedance-2-5" && canonical != "seedance-2-5-flash" && canonical != "wan-3.0") {
+		if !hasCanonical || (canonical != "seedance-2-5" && canonical != "seedance-2-5-flash" && canonical != "wan-3.0" && canonical != "happywan") {
 			return nil, false, fmt.Errorf("duration -1 is not supported by %s", modelName)
 		}
-		// Both official APIs pre-authorize their documented 30-second cap and
-		// settle to the actual output duration when the task completes.
-		sec = 30
+		// Seedance/Wan pre-authorize their documented 30s cap; HappyWan caps output at 45s.
+		if isHappyWan {
+			sec = happywanMaxDurationSeconds
+		} else {
+			sec = 30
+		}
 		autoDuration = true
 	} else if sec <= 0 {
 		sec = defaultVideoSeconds
+	} else if isHappyWan && (sec < 2 || sec > happywanMaxDurationSeconds) {
+		return nil, false, fmt.Errorf("duration must be -1 or an integer from 2 to %d for %s", happywanMaxDurationSeconds, modelName)
 	} else if hasCanonical && canonical == "magi-2" && (sec < 4 || sec > 30) {
 		return nil, false, fmt.Errorf("duration must be an integer from 4 to 30 for %s", modelName)
+	}
+	if isHappyWan && hasVideoInput(raw) {
+		sec += happywanMaxDurationSeconds
+		autoDuration = true
 	}
 	if sec > relaycommon.MaxTaskDurationSeconds {
 		return nil, false, fmt.Errorf("duration must be -1 or between 1 and %d", relaycommon.MaxTaskDurationSeconds)
@@ -211,37 +238,50 @@ func anyToInt(v any) (int, error) {
 	}
 }
 
-// parseBoundedPositiveSeconds parses a completion-reported duration in seconds
-// and accepts only finite values in (0, relaycommon.MaxTaskDurationSeconds].
-func parseBoundedPositiveSeconds(v any) (float64, bool) {
-	var sec float64
+func parseFiniteSeconds(v any) (float64, bool) {
 	switch t := v.(type) {
 	case float64:
-		sec = t
+		if !math.IsNaN(t) && !math.IsInf(t, 0) {
+			return t, true
+		}
 	case float32:
-		sec = float64(t)
+		f := float64(t)
+		if !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f, true
+		}
 	case int:
-		sec = float64(t)
+		return float64(t), true
 	case int64:
-		sec = float64(t)
+		return float64(t), true
 	case uint:
-		sec = float64(t)
+		return float64(t), true
 	case uint64:
-		sec = float64(t)
+		return float64(t), true
 	case string:
 		s := strings.TrimSpace(t)
 		if s == "" {
 			return 0, false
 		}
-		parsed, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return 0, false
+		if parsed, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
+			return parsed, true
 		}
-		sec = parsed
-	default:
+	}
+	return 0, false
+}
+
+// parseBoundedPositiveSeconds parses a completion-reported duration in seconds
+// and accepts only finite values in (0, relaycommon.MaxTaskDurationSeconds].
+func parseBoundedPositiveSeconds(v any) (float64, bool) {
+	sec, ok := parseFiniteSeconds(v)
+	if !ok || sec <= 0 || sec > float64(relaycommon.MaxTaskDurationSeconds) {
 		return 0, false
 	}
-	if math.IsNaN(sec) || math.IsInf(sec, 0) || sec <= 0 || sec > float64(relaycommon.MaxTaskDurationSeconds) {
+	return sec, true
+}
+
+func parseNonNegativeBoundedSeconds(v any, maxSec float64) (float64, bool) {
+	sec, ok := parseFiniteSeconds(v)
+	if !ok || sec < 0 || sec > maxSec {
 		return 0, false
 	}
 	return sec, true
@@ -268,6 +308,8 @@ func resolveTierRatio(modelName string, raw map[string]any) (float64, error) {
 		return klingTierRatio(klingV3Rates, "default", raw)
 	case strings.Contains(m, "wan3.0") || strings.Contains(m, "wan-3.0"):
 		return wan30TierRatio(raw)
+	case m == "happywan":
+		return happywanTierRatio(raw)
 	default:
 		// Unknown video model: charge duration only (tier=1). Safer than inventing rates.
 		return 1, nil
@@ -352,6 +394,20 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
 		}
 		facts["resolution"] = res
+	case modelID == "happywan" || fallback == "happywan":
+		if res == "" {
+			res = "1080p"
+		}
+		switch res {
+		case "480p":
+			facts["resolution"] = "480P"
+		case "720p":
+			facts["resolution"] = "720P"
+		case "1080p":
+			facts["resolution"] = "1080P"
+		default:
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
 	case matchFamily("kling-v2-6", "kling-v2.6"):
 		mode := parseKlingMode(raw)
 		if mode == "sound" {
@@ -393,6 +449,23 @@ func wan30TierRatio(raw map[string]any) (float64, error) {
 			return 0, fmt.Errorf("unsupported resolution %q for this model", resolution)
 		}
 		rate = wan30Rates["720p"]
+	}
+	return rate, nil
+}
+
+func happywanTierRatio(raw map[string]any) (float64, error) {
+	resolution, explicit := parseResolution(raw)
+	key := resolution
+	if key == "" {
+		// Official HappyWan defaults omitted resolution to 1080P.
+		key = "1080p"
+	}
+	rate, ok := happywanRates[key]
+	if !ok {
+		if explicit {
+			return 0, fmt.Errorf("unsupported resolution %q for this model", resolution)
+		}
+		rate = happywanRates["1080p"]
 	}
 	return rate, nil
 }

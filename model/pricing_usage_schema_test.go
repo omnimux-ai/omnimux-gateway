@@ -804,4 +804,36 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		assert.Len(t, q.Groups["wan-3.0-standard"].Tiers, 3)
 		assert.Len(t, q.Groups["wan-3.0-empty-mismatch"].Tiers, 3, "empty intersection safely falls back to all tiers")
 	})
+
+	t.Run("happywan projects uppercase resolution tiers and prunes with effective_video", func(t *testing.T) {
+		schema, _, ok := billing_setting.LookupNativeTaskUsage("happywan")
+		require.True(t, ok)
+		p := Pricing{
+			ModelName:          "happywan",
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("resolution") == "480P" ? tier("480P", u("seconds") * 0.06) : u("resolution") == "720P" ? tier("720P", u("seconds") * 0.12) : tier("1080P", u("seconds") * 0.24)`,
+			EnableGroup:        []string{"default", "happywan-720p"},
+			BillingUsageSchema: schema,
+			EffectiveVideo: &EffectiveVideo{
+				Groups: map[string][]modelcontracts.Operation{
+					"default": {{
+						ID:         "text_to_video",
+						Parameters: []modelcontracts.Parameter{{Name: "resolution", Type: "enum", Enum: []any{"480P", "720P", "1080P"}}},
+					}},
+					"happywan-720p": {{
+						ID:         "text_to_video",
+						Parameters: []modelcontracts.Parameter{{Name: "resolution", Type: "enum", Enum: []any{"720P"}, Fixed: "720P"}},
+					}},
+				},
+			},
+		}
+		q := p.BillingQuoteForGroups(map[string]float64{"default": 1, "happywan-720p": 1})
+		require.NotNil(t, q)
+		require.Equal(t, BillingQuoteKindTiered, q.Kind)
+		require.Len(t, q.Tiers, 3)
+		require.Len(t, q.Groups["default"].Tiers, 3)
+		require.Len(t, q.Groups["happywan-720p"].Tiers, 1)
+		assert.Equal(t, "720P", q.Groups["happywan-720p"].Tiers[0].When["resolution"])
+		assert.Equal(t, 0.12, q.Groups["happywan-720p"].Tiers[0].UnitUSD)
+	})
 }

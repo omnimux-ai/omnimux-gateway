@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "32e7c35a69817953",
+  "version": "39d84bd1dad4a253",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -5178,6 +5178,602 @@
         "min": 0,
         "max": 3,
         "max_seconds_each": 15
+      }
+    },
+    "happywan": {
+      "model_id": "happywan",
+      "display_name": "HappyWan",
+      "schemaVersion": "2.0",
+      "contractVersion": "0c393b9137124dc8",
+      "execution_status": "live",
+      "family": "video",
+      "brand_id": "alibaba",
+      "brand_name": "Alibaba",
+      "status": "documented",
+      "operation_ids": [
+        "text_to_video",
+        "first_frame",
+        "end_frame",
+        "first_last_frame",
+        "video_multi_ref",
+        "video_edit",
+        "video_extend"
+      ],
+      "operations": [
+        {
+          "id": "text_to_video",
+          "modeKind": "text_to_video",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "default": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_frame",
+          "modeKind": "first_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/bmp",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/tiff",
+                "image/gif"
+              ],
+              "maxSizeMb": 30
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "end_frame",
+          "modeKind": "end_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "last_frame",
+              "type": "image",
+              "role": "last_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/bmp",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/tiff",
+                "image/gif"
+              ],
+              "maxSizeMb": 30
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "default": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_last_frame",
+          "modeKind": "first_last_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/bmp",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/tiff",
+                "image/gif"
+              ],
+              "maxSizeMb": 30
+            },
+            {
+              "slot": "last_frame",
+              "type": "image",
+              "role": "last_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/bmp",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/tiff",
+                "image/gif"
+              ],
+              "maxSizeMb": 30
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_images",
+              "type": "image",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 50,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/bmp",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/tiff",
+                "image/gif"
+              ],
+              "maxSizeMb": 30
+            },
+            {
+              "slot": "reference_videos",
+              "type": "video",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10,
+              "allowedMimes": [
+                "video/mp4",
+                "video/quicktime"
+              ],
+              "maxSizeMb": 200
+            },
+            {
+              "slot": "reference_audios",
+              "type": "audio",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10,
+              "allowedMimes": [
+                "audio/wav",
+                "audio/mpeg"
+              ],
+              "maxSizeMb": 15
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive",
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16"
+              ],
+              "default": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "video_edit",
+          "modeKind": "video_edit",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "source_videos",
+              "type": "video",
+              "role": "source",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "video/mp4",
+                "video/quicktime"
+              ],
+              "maxSizeMb": 200
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": -1,
+              "maximum": -1,
+              "default": -1,
+              "fixed": -1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "video_extend",
+          "modeKind": "video_extend",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "source_videos",
+              "type": "video",
+              "role": "source",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "video/mp4",
+                "video/quicktime"
+              ],
+              "maxSizeMb": 200
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480P",
+                "720P",
+                "1080P"
+              ],
+              "default": "1080P"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "durations_seconds": {
+        "min": 2,
+        "max": 45
+      },
+      "resolutions": [
+        "480P",
+        "720P",
+        "1080P"
+      ],
+      "aspect_ratios": [
+        "adaptive",
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "audio_supported": true,
+      "reference_images": {
+        "min": 0,
+        "max": 50,
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/bmp",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "image/tiff",
+          "image/gif"
+        ],
+        "max_bytes_each": 31457280
+      },
+      "reference_videos": {
+        "min": 0,
+        "max": 10,
+        "formats": [
+          "video/mp4",
+          "video/quicktime"
+        ],
+        "max_bytes_each": 209715200
+      },
+      "reference_audios": {
+        "min": 0,
+        "max": 10,
+        "formats": [
+          "audio/wav",
+          "audio/mpeg"
+        ],
+        "max_bytes_each": 15728640
+      },
+      "prompt_max_chars": 20000,
+      "billing": {
+        "unit": "per_second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "pricing_basis": "duration_seconds",
+        "notes": {
+          "en": "Charged on the sum of input video duration and output video duration at the output resolution tier (480P at 0.25x, 720P at 0.5x, 1080P default at 1.0x; audio toggle carries no surcharge). Check the live platform quote before submission.",
+          "zh": "按输入视频时长与输出视频时长之和乘以输出分辨率档位单价计费：480P 比例为 0.25、720P 为 0.5、1080P（默认）为 1.0；开关音轨同价，实际费用以平台提交前实时报价为准。"
+        }
       }
     },
     "indextts-2": {
