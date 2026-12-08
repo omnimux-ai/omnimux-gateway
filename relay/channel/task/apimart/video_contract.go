@@ -32,6 +32,7 @@ var phaseOneWireModels = map[string]string{
 	"seedance-2-5-flash":     "seedance-2-5-flash",
 	"magi-2":                 "magi-2-text-to-video",
 	"wan-3.0":                "wan3.0-video",
+	"happywan":               "happywan",
 	"minimax-h3":             "MiniMax-H3",
 	"grok-imagine-video-1-5": "grok-imagine-video-1.5",
 }
@@ -52,6 +53,8 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "magi-2", true
 	case "wan-3.0", "wan3.0-video":
 		return "wan-3.0", true
+	case "happywan":
+		return "happywan", true
 	case "minimax-h3":
 		return "minimax-h3", true
 	case "grok-imagine-video-1-5", "grok-imagine-video-1.5":
@@ -143,7 +146,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "wan-3.0" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "wan-3.0" && modelID != "happywan" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -227,7 +230,9 @@ func VideoRoutingRequest(requestModel string, raw map[string]any) (modelcontract
 			request.Parameters[name] = value
 		}
 	}
-	if size, exists := normalized["size"]; exists {
+	if ratio, exists := normalized["aspect_ratio"]; exists {
+		request.Parameters["aspect_ratio"] = ratio
+	} else if size, exists := normalized["size"]; exists {
 		request.Parameters["aspect_ratio"] = size
 	}
 	if value, exists := normalized["generate_audio"]; exists {
@@ -254,7 +259,7 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 	}
 	delete(out, "seconds")
 	switch modelID {
-	case "seedance-2-5-flash", "magi-2", "wan-3.0":
+	case "seedance-2-5-flash", "magi-2", "wan-3.0", "happywan":
 		resVal, hasRes, err := optionalString(out, "resolution")
 		if err != nil {
 			return err
@@ -291,6 +296,52 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 			}
 		}
 		delete(out, "size")
+	case "happywan":
+		ratioVal, hasRatio, err := optionalString(out, "aspect_ratio")
+		if err != nil {
+			return err
+		}
+		sizeVal, hasSize, err := optionalString(out, "size")
+		if err != nil {
+			return err
+		}
+		if hasRatio && hasSize && ratioVal != sizeVal {
+			return fmt.Errorf("aspect_ratio and size must match when both are provided")
+		}
+		if !hasRatio && hasSize {
+			out["aspect_ratio"] = sizeVal
+		}
+		delete(out, "size")
+		if rawAudioURL, exists := out["audio_url"]; exists {
+			if rawAudioURL != nil {
+				audioURL, _, err := optionalString(out, "audio_url")
+				if err != nil {
+					return err
+				}
+				if audioURL != "" {
+					if val, hasAudioURLs := out["audio_urls"]; hasAudioURLs && val != nil {
+						return fmt.Errorf("audio_url and audio_urls cannot both be set for happywan")
+					}
+					out["audio_urls"] = []string{audioURL}
+				}
+			}
+			delete(out, "audio_url")
+		}
+		if err := validateOptionalBool(out, "generate_audio"); err != nil {
+			return err
+		}
+		if err := validateOptionalBool(out, "audio"); err != nil {
+			return err
+		}
+		genAudio, hasGenAudio := out["generate_audio"].(bool)
+		audio, hasAudio := out["audio"].(bool)
+		if hasGenAudio && hasAudio && genAudio != audio {
+			return fmt.Errorf("generate_audio and audio must agree for happywan")
+		}
+		if hasGenAudio && !hasAudio {
+			out["audio"] = genAudio
+		}
+		delete(out, "generate_audio")
 	}
 	return nil
 }
@@ -371,6 +422,10 @@ func operationAllowed(modelID, operation string) bool {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 			opDocumentToVideo: true, opWebpageToVideo: true,
 		},
+		"happywan": {
+			opTextToVideo: true, opFirstFrame: true, opEndFrame: true, opFirstLastFrame: true,
+			opVideoMultiRef: true, opVideoEdit: true, opVideoExtend: true,
+		},
 		"minimax-h3": {
 			opTextToVideo: true, opFirstFrame: true, opEndFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 		},
@@ -401,7 +456,7 @@ func inferPhaseOneOperation(modelID string, out map[string]any, media phaseOneMe
 	if media.roles.first > 0 {
 		return opFirstFrame
 	}
-	if media.roles.last > 0 && modelID == "minimax-h3" {
+	if media.roles.last > 0 && (modelID == "minimax-h3" || modelID == "happywan") {
 		return opEndFrame
 	}
 	if len(media.images)+len(media.videos)+len(media.audios)+media.roles.reference > 0 {
@@ -482,6 +537,14 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 					}
 				}
 			}
+		}
+	}
+	if modelID == "happywan" {
+		if media.hasFile || media.hasLink {
+			return media, fmt.Errorf("file_url and link_url are not supported by happywan")
+		}
+		if len(media.images) > 0 && media.roles.first+media.roles.last+media.roles.reference > 0 {
+			return media, fmt.Errorf("image_urls and image_with_roles cannot both be set for happywan")
 		}
 	}
 	return media, nil
@@ -588,7 +651,8 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		modelID == "seedance-2-5-flash" ||
 		(modelID == "magi-2" && operation == opTextToVideo) ||
 		(strings.HasPrefix(modelID, "seedance-2-0") && operation == opTextToVideo) ||
-		(modelID == "wan-3.0" && operation == opTextToVideo)
+		(modelID == "wan-3.0" && operation == opTextToVideo) ||
+		(modelID == "happywan" && operation == opTextToVideo)
 	if required && (!exists || strings.TrimSpace(prompt) == "") {
 		return fmt.Errorf("prompt is required for %s %s", modelID, operation)
 	}
@@ -607,6 +671,10 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 	case "wan-3.0":
 		if length > 20000 {
 			return fmt.Errorf("prompt exceeds APIMart's 20000-character boundary")
+		}
+	case "happywan":
+		if length > 20000 {
+			return fmt.Errorf("prompt exceeds the 20000-character limit for happywan")
 		}
 	case "minimax-h3":
 		if length > 7000 {
@@ -716,6 +784,52 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		if err := validateEnum(out, "generation_type", []string{"frame", "reference"}, false); err != nil {
 			return err
 		}
+	case "happywan":
+		for _, unsupported := range []string{"file_url", "link_url", "prompt_extend", "tools"} {
+			if value, exists := out[unsupported]; exists && value != nil {
+				return fmt.Errorf("%s is not supported by happywan", unsupported)
+			}
+		}
+		if draft, exists := out["draft"]; exists && draft != nil && draft != false {
+			return fmt.Errorf("draft is not supported by happywan")
+		}
+		if draftID, exists := out["draft_task_id"]; exists && draftID != nil {
+			text, ok := draftID.(string)
+			if !ok || strings.TrimSpace(text) != "" {
+				return fmt.Errorf("draft_task_id is not supported by happywan")
+			}
+		}
+		if fmtVal, hasFmt, err := optionalString(out, "output_format"); err != nil {
+			return err
+		} else if hasFmt {
+			if !strings.EqualFold(fmtVal, "mp4") {
+				return fmt.Errorf("output_format only supports mp4 for happywan")
+			}
+			delete(out, "output_format")
+		}
+		if operation == opVideoEdit {
+			if _, exists := out["duration"]; !exists || out["duration"] == nil {
+				out["duration"] = -1
+			}
+		}
+		if err := validateDuration(out, 2, 45, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "resolution", []string{"480P", "720P", "1080P"}, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "aspect_ratio", []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}, false); err != nil {
+			return err
+		}
+		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["aspect_ratio"]) != "" && asString(out["aspect_ratio"]) != "adaptive" {
+			return fmt.Errorf("happywan %s requires aspect_ratio adaptive", operation)
+		}
+		if err := validateEnum(out, "generation_type", []string{"frame", "reference"}, false); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "omni_reference_task_type", []string{"auto", "reference", "edit", "extend"}, false); err != nil {
+			return err
+		}
 	case "minimax-h3":
 		if err := validateDuration(out, 4, 15, false); err != nil {
 			return err
@@ -755,6 +869,9 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		if err != nil {
 			return fmt.Errorf("seed must be an integer")
 		}
+		if modelID == "happywan" && seed != -1 {
+			return fmt.Errorf("seed is not supported by happywan (only -1 is accepted)")
+		}
 		if modelID == "wan-3.0" && (seed < 0 || seed > 2147483647) {
 			return fmt.Errorf("seed must be between 0 and 2147483647")
 		}
@@ -776,18 +893,24 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		}
 	}
 	if operation == opVideoEdit {
-		if asString(out["size"]) != "" && asString(out["size"]) != "adaptive" {
-			return fmt.Errorf("Seedance 2.5 video_edit requires size adaptive")
+		for _, field := range []string{"size", "aspect_ratio"} {
+			if val := asString(out[field]); val != "" && val != "adaptive" {
+				return fmt.Errorf("%s video_edit requires %s adaptive", modelID, field)
+			}
 		}
 		if value, exists := out["duration"]; exists && value != nil {
 			duration, _ := strictInteger(value)
 			if duration != -1 {
-				return fmt.Errorf("Seedance 2.5 video_edit requires duration -1")
+				return fmt.Errorf("%s video_edit requires duration -1", modelID)
 			}
 		}
 	}
-	if operation == opVideoExtend && asString(out["size"]) != "" && asString(out["size"]) != "adaptive" {
-		return fmt.Errorf("Seedance 2.5 video_extend requires size adaptive")
+	if operation == opVideoExtend {
+		for _, field := range []string{"size", "aspect_ratio"} {
+			if val := asString(out[field]); val != "" && val != "adaptive" {
+				return fmt.Errorf("%s video_extend requires %s adaptive", modelID, field)
+			}
+		}
 	}
 	return nil
 }
@@ -863,25 +986,36 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 {
 			return fmt.Errorf("Wan 3.0 accepts at most 10 reference images, 5 reference videos, and 5 reference audios")
 		}
+	case "happywan":
+		if referenceImageCount > 50 || len(media.videos) > 10 || len(media.audios) > 10 {
+			return fmt.Errorf("happywan accepts at most 50 reference images, 10 reference videos, and 10 reference audios")
+		}
+		if operation == opVideoExtend && (referenceImageCount > 0 || len(media.audios) > 0) {
+			return fmt.Errorf("happywan video_extend only accepts video inputs")
+		}
 	case "grok-imagine-video-1-5":
 		// APIMart publishes no image_urls count ceiling for Grok 1.5.
 		if len(media.videos) > 0 || len(media.audios) > 0 || frameCount > 0 {
 			return fmt.Errorf("Grok 1.5 generation only accepts image_urls references")
 		}
 	}
-	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" {
+	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "happywan" {
 		taskType := strings.TrimSpace(asString(out["omni_reference_task_type"]))
 		expected := seedanceTaskType(operation)
+		if expected == "" && modelID == "happywan" && taskType != "" && taskType != "auto" {
+			return fmt.Errorf("omni_reference_task_type %q conflicts with %s", taskType, operation)
+		}
 		if expected != "" && taskType != "" && taskType != expected {
 			return fmt.Errorf("%s requires omni_reference_task_type %s", operation, expected)
 		}
 	}
-	if modelID == "wan-3.0" {
+	if modelID == "wan-3.0" || modelID == "happywan" {
 		generationType := strings.TrimSpace(asString(out["generation_type"]))
 		expected := ""
-		if operation == opFirstFrame || operation == opFirstLastFrame {
+		switch operation {
+		case opFirstFrame, opEndFrame, opFirstLastFrame:
 			expected = "frame"
-		} else if operation == opVideoMultiRef {
+		case opVideoMultiRef, opVideoEdit, opVideoExtend:
 			expected = "reference"
 		}
 		if expected != "" && generationType != "" && generationType != expected {

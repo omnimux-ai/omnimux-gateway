@@ -1113,6 +1113,18 @@ func TestExtractUsageFactsValidated_NativeModels(t *testing.T) {
 			wantFacts: map[string]any{"seconds": float64(5), "resolution": "720p"},
 		},
 		{
+			name:      "happywan defaults 1080P",
+			modelName: "happywan",
+			rawBody:   map[string]any{"duration": 5},
+			wantFacts: map[string]any{"seconds": float64(5), "resolution": "1080P"},
+		},
+		{
+			name:      "happywan normalizes lowercase resolution and reserves 50s for video input",
+			modelName: "happywan",
+			rawBody:   map[string]any{"duration": 5, "resolution": "480p", "video_urls": []string{"https://example.com/in.mp4"}},
+			wantFacts: map[string]any{"seconds": float64(50), "resolution": "480P"},
+		},
+		{
 			name:      "kling-v2-6 sound normalizes to pro-sound",
 			modelName: "kling-v2-6",
 			rawBody:   map[string]any{"duration": 5, "mode": "sound"},
@@ -1240,4 +1252,173 @@ func TestExtractUsageFactsValidated_AutoDurationAndCompletionSettlement(t *testi
 		"resolution":  "720p",
 		"input_media": "none",
 	}, merged)
+}
+
+func TestBuildRequestBody_HappyWan(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := &TaskAdaptor{}
+	assert.Contains(t, a.GetModelList(), "happywan")
+
+	cases := []struct {
+		name    string
+		payload string
+		check   func(t *testing.T, sent map[string]any)
+	}{
+		{
+			name:    "pure-image video_multi_ref auto-injects generation_type and omni_reference_task_type",
+			payload: `{"model":"happywan","operation":"video_multi_ref","prompt":"use 图1","image_urls":["https://cdn.example.com/a.png"],"size":"9:16","generate_audio":false,"output_format":"mp4"}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "happywan", sent["model"])
+				assert.Equal(t, "reference", sent["generation_type"])
+				assert.Equal(t, "reference", sent["omni_reference_task_type"])
+				assert.Equal(t, "9:16", sent["aspect_ratio"])
+				assert.Equal(t, false, sent["audio"])
+				assert.NotContains(t, sent, "operation")
+				assert.NotContains(t, sent, "size")
+				assert.NotContains(t, sent, "generate_audio")
+				assert.NotContains(t, sent, "output_format")
+			},
+		},
+		{
+			name:    "pure-image image_with_roles video_multi_ref also injects generation_type",
+			payload: `{"model":"happywan","operation":"video_multi_ref","prompt":"use role ref","image_with_roles":[{"url":"https://cdn.example.com/a.png","role":"reference"}]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "reference", sent["generation_type"])
+				assert.Equal(t, "reference", sent["omni_reference_task_type"])
+			},
+		},
+		{
+			name:    "video_edit injects edit task type and defaults duration -1",
+			payload: `{"model":"happywan","operation":"video_edit","prompt":"clay","video_urls":["https://cdn.example.com/in.mp4"]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "edit", sent["omni_reference_task_type"])
+				assert.Equal(t, float64(-1), sent["duration"])
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+		{
+			name:    "video_extend injects extend task type",
+			payload: `{"model":"happywan","operation":"video_extend","prompt":"continue","duration":6,"video_urls":["https://cdn.example.com/in.mp4"]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "extend", sent["omni_reference_task_type"])
+				assert.Equal(t, float64(6), sent["duration"])
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "happywan",
+				ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: false},
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			tc.check(t, sent)
+		})
+	}
+}
+
+func TestParseTaskResultAndSettle_HappyWan(t *testing.T) {
+	a := &TaskAdaptor{}
+
+	// 1. Non-video-input auto duration (reserved 45s) refunds to actual output duration (12s).
+	nonVideoTask := &model.Task{
+		TaskID: "hw_auto_45",
+		Status: model.TaskStatusSuccess,
+		Quota:  45 * 5000,
+		Properties: model.Properties{
+			OriginModelName: "happywan",
+		},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OriginModelName:     "happywan",
+				ModelPrice:          0.01,
+				GroupRatio:          1,
+				OtherRatios:         map[string]float64{"seconds": 45},
+				PerCallBilling:      true,
+				AutoDurationBilling: true,
+			},
+		},
+	}
+	info, err := a.ParseTaskResult(nonVideoTask, nil, []byte(`{
+		"code":200,
+		"data":{"id":"hw_1","status":"completed","result":{"videos":[{"url":"https://cdn.example/out.mp4","duration":12}]}}
+	}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(12)}, info.UsageFacts)
+	assert.Equal(t, 12*5000, a.AdjustBillingOnComplete(nonVideoTask, info))
+
+	// 2. Video-input task (reserved 50s > 45s) settles on input+output duration or billed_duration,
+	//    and refuses to refund when poll response only returns output-only videos[0].duration.
+	videoInputTask := &model.Task{
+		TaskID: "hw_video_50",
+		Status: model.TaskStatusSuccess,
+		Quota:  50 * 5000,
+		Properties: model.Properties{
+			OriginModelName: "happywan",
+		},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OriginModelName:     "happywan",
+				ModelPrice:          0.01,
+				GroupRatio:          1,
+				OtherRatios:         map[string]float64{"seconds": 50},
+				PerCallBilling:      true,
+				AutoDurationBilling: true,
+			},
+		},
+	}
+
+	outputOnly, err := a.ParseTaskResult(videoInputTask, nil, []byte(`{
+		"code":200,
+		"data":{"id":"hw_2","status":"completed","result":{"videos":[{"url":"https://cdn.example/out.mp4","duration":5}]}}
+	}`))
+	require.NoError(t, err)
+	assert.Nil(t, outputOnly.UsageFacts, "output-only duration must not trigger refund on video-input happywan tasks")
+	assert.Equal(t, 0, a.AdjustBillingOnComplete(videoInputTask, outputOnly))
+
+	zeroInputPayload, err := a.ParseTaskResult(videoInputTask, nil, []byte(`{
+		"code":200,
+		"data":{
+			"id":"hw_zero_in","status":"completed",
+			"usage":{"input_video_duration":0,"output_video_duration":5},
+			"result":{"videos":[{"url":"https://cdn.example/out.mp4","duration":5}]}
+		}
+	}`))
+	require.NoError(t, err)
+	assert.Nil(t, zeroInputPayload.UsageFacts, "zero input_video_duration on video-input happywan task must fail closed")
+	assert.Equal(t, 0, a.AdjustBillingOnComplete(videoInputTask, zeroInputPayload))
+
+	sumPayload, err := a.ParseTaskResult(videoInputTask, nil, []byte(`{
+		"code":200,
+		"data":{
+			"id":"hw_3","status":"completed",
+			"usage":{"input_video_duration":8,"output_video_duration":5},
+			"result":{"videos":[{"url":"https://cdn.example/out.mp4","duration":5}]}
+		}
+	}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(13)}, sumPayload.UsageFacts)
+	assert.Equal(t, 13*5000, a.AdjustBillingOnComplete(videoInputTask, sumPayload))
+
+	billedPayload, err := a.ParseTaskResult(videoInputTask, nil, []byte(`{
+		"code":200,
+		"data":{
+			"id":"hw_4","status":"completed",
+			"usage":{"billed_duration":18},
+			"result":{"videos":[{"url":"https://cdn.example/out.mp4","duration":5}]}
+		}
+	}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(18)}, billedPayload.UsageFacts)
+	assert.Equal(t, 18*5000, a.AdjustBillingOnComplete(videoInputTask, billedPayload))
 }

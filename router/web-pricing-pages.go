@@ -43,6 +43,7 @@ var pricingWordDisplayMap = map[string]string{
 	"bigmodel": "BigModel",
 	"gpt":      "GPT",
 	"h3":       "H3",
+	"happywan": "HappyWan",
 	"indextts": "IndexTTS",
 	"jev":      "JEV",
 	"llm":      "LLM",
@@ -54,6 +55,7 @@ var pricingWordDisplayMap = map[string]string{
 var pricingOperationDisplayMap = map[string]string{
 	"text_to_video":           "Text-to-Video",
 	"first_frame":             "Image-to-Video (First Frame)",
+	"end_frame":               "Image-to-Video (End Frame)",
 	"first_last_frame":        "First & Last Frame Video",
 	"video_multi_ref":         "Multi-Reference Video",
 	"video_edit":              "Video Editing",
@@ -319,7 +321,7 @@ func pricingModelModality(row model.Pricing) (label, appCategory string) {
 	if row.Contract != nil {
 		for _, op := range row.Contract.Operations {
 			switch op.ID {
-			case "text_to_video", "first_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend", "document_to_video", "webpage_to_video":
+			case "text_to_video", "first_frame", "end_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend", "document_to_video", "webpage_to_video":
 				return "Video Generation", "MultimediaApplication"
 			case "text_to_image", "image_to_image":
 				return "Image Generation", "MultimediaApplication"

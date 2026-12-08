@@ -122,7 +122,14 @@ func TestSmokeTestExprRejectsTaskUsageWithoutSchema(t *testing.T) {
 
 func TestLookupNativeTaskUsageClonesAndMatchesCaseInsensitive(t *testing.T) {
 	assert.True(t, HasNativeTaskUsage(" MAGI-2 "))
+	assert.True(t, HasNativeTaskUsage("happywan"))
 	assert.True(t, HasNativeTaskUsage("nano-banana-2-1"))
+
+	hwSchema, hwExamples, ok := LookupNativeTaskUsage("HAPPYwan")
+	require.True(t, ok)
+	assert.Equal(t, []string{"480P", "720P", "1080P"}, hwSchema["resolution"].Enum)
+	require.NotEmpty(t, hwExamples)
+	assert.Equal(t, "1080P 5s", hwExamples[0].Label)
 	assert.False(t, HasNativeTaskUsage("gpt-image-2.5"))
 	assert.False(t, HasNativeTaskUsage("muse-image"))
 	assert.False(t, HasNativeTaskUsage("sora-2"))
@@ -157,6 +164,7 @@ func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
 		{"seedance-2-5", `u("seconds") * 0.096`},
 		{"seedance-2-0", `(u("resolution") == "720p" ? 0.142 : 0.066) * u("seconds")`},
 		{"wan-3.0", `(u("resolution") == "1080p" ? 0.16 : 0.08) * u("seconds")`},
+		{"happywan", `(u("resolution") == "480P" ? 0.06 : u("resolution") == "720P" ? 0.12 : 0.24) * u("seconds")`},
 		{"kling-v3", `(u("mode") == "pro-sound" ? 0.1344 : 0.0672) * u("seconds")`},
 		{"nano-banana-2-1", `(u("resolution") == "4K" ? 0.12 : u("resolution") == "2K" ? 0.08 : 0.05) * u("image_count")`},
 		{"seedream-5-5", `(u("size") == "2K" ? 0.035 : 0.02) * u("image_count")`},

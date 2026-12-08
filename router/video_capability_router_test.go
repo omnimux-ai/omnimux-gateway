@@ -2685,3 +2685,107 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	})
 	require.Equal(t, http.StatusServiceUnavailable, h3WrongProtoResp.Code, h3WrongProtoResp.Body.String())
 }
+
+func TestHappyWanManagedCapabilityRoutingAndPricingDisplay(t *testing.T) {
+	h := newVideoCapabilityRouteHarness(t)
+	// Raise fixture balance so the 90s conservative video_edit pre-consume ($21.60 at 1080P $0.24/s) succeeds.
+	const richQuota = 50000000
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", h.userID).Update("quota", richQuota).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", h.userID).Update("remain_quota", richQuota).Error)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"happywan":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"happywan":"u(\"resolution\") == \"480P\" ? tier(\"480P\", u(\"seconds\") * 0.06) : u(\"resolution\") == \"720P\" ? tier(\"720P\", u(\"seconds\") * 0.12) : tier(\"1080P\", u(\"seconds\") * 0.24)"}`,
+	}))
+	chID := h.addSyntheticChannel(t, "happywan-native", "happywan", "default", "happywan", constant.ChannelTypeApiMart, 20)
+
+	rulesDoc := fmt.Sprintf(`{"models":{"happywan":[
+		{"channel_id":%d,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":%q,"evidence":"happywan route fixture","operations":[
+			{"id":"text_to_video"},
+			{"id":"end_frame"},
+			{"id":"video_edit","parameters":[{"name":"duration","fixed":-1},{"name":"resolution"},{"name":"aspect_ratio"},{"name":"generate_audio"}]}
+		]}
+	]}}`, chID, constant.ChannelTypeApiMart, h.upstreamURL)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	start := h.attemptCount()
+	endFrameResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":            "happywan",
+		"prompt":           "arrive at harbor",
+		"duration":         5,
+		"resolution":       "720p",
+		"aspect_ratio":     "9:16",
+		"generate_audio":   false,
+		"image_with_roles": []any{map[string]any{"url": "https://media.example/end.png", "role": "last"}},
+	})
+	require.Equal(t, http.StatusOK, endFrameResp.Code, endFrameResp.Body.String())
+	attempts := h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "happywan-native", attempts[0].key)
+	assert.Equal(t, "/v1/videos/generations", attempts[0].path)
+	assert.Equal(t, "happywan", attempts[0].body["model"])
+	assert.Equal(t, "720P", attempts[0].body["resolution"])
+	assert.Equal(t, "9:16", attempts[0].body["aspect_ratio"])
+	assert.Equal(t, false, attempts[0].body["audio"])
+	assert.NotContains(t, attempts[0].body, "operation")
+
+	// Omitted duration on text_to_video holds the 45s smart-duration cap with AutoDurationBilling enabled.
+	start = h.attemptCount()
+	omittedDurResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":      "happywan",
+		"prompt":     "slow cloud drift",
+		"resolution": "480P",
+	})
+	require.Equal(t, http.StatusOK, omittedDurResp.Code, omittedDurResp.Body.String())
+	attempts = h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.NotContains(t, attempts[0].body, "duration")
+	omittedTask := h.latestTask(t)
+	assert.Equal(t, 45*30000, omittedTask.Quota)
+	require.NotNil(t, omittedTask.PrivateData.BillingContext)
+	assert.True(t, omittedTask.PrivateData.BillingContext.AutoDurationBilling)
+	require.NotNil(t, omittedTask.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, float64(45), omittedTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts["seconds"])
+	assert.Equal(t, "480P", omittedTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
+
+	start = h.attemptCount()
+	editResp := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":      "happywan",
+		"operation":  "video_edit",
+		"prompt":     "watercolor look",
+		"video_urls": []any{"https://media.example/src.mp4"},
+	})
+	require.Equal(t, http.StatusOK, editResp.Code, editResp.Body.String())
+	attempts = h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "edit", attempts[0].body["omni_reference_task_type"])
+	assert.Equal(t, float64(-1), attempts[0].body["duration"])
+	editTask := h.latestTask(t)
+	assert.Equal(t, 90*120000, editTask.Quota)
+	require.NotNil(t, editTask.PrivateData.BillingContext)
+	assert.True(t, editTask.PrivateData.BillingContext.AutoDurationBilling)
+	require.NotNil(t, editTask.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, float64(90), editTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts["seconds"])
+	assert.Equal(t, "1080P", editTask.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
+
+	// Excluded operations (first_frame is absent in this channel rule) must fail capability routing.
+	h.requireMismatch(t, "/v1/video/generations", "", map[string]any{
+		"model":            "happywan",
+		"prompt":           "first frame",
+		"image_with_roles": []any{map[string]any{"url": "https://media.example/first.png", "role": "first"}},
+	})
+
+	assert.Equal(t, "HappyWan", pricingModelDisplayName(model.Pricing{ModelName: "happywan"}))
+	assert.Equal(t, "Image-to-Video (End Frame)", formatPricingOperationLabel("end_frame"))
+	modality, category := pricingModelModality(model.Pricing{
+		ModelName: "happywan",
+		Contract: &modelcontracts.Contract{
+			Operations: []modelcontracts.Operation{{ID: "end_frame"}},
+		},
+	})
+	assert.Equal(t, "Video Generation", modality)
+	assert.Equal(t, "MultimediaApplication", category)
+}

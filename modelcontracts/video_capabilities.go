@@ -28,6 +28,7 @@ const (
 	seedance25VideoRequestModel      = "seedance-2-5"
 	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
 	wan30VideoRequestModel           = "wan-3.0"
+	happywanVideoRequestModel        = "happywan"
 	minimaxH3VideoModel              = "minimax-h3-video"
 )
 
@@ -36,7 +37,11 @@ func isSeedanceNativeRequestModel(modelID string) bool {
 }
 
 func isAPIMartManagedRequestModel(modelID string) bool {
-	return isSeedanceNativeRequestModel(modelID) || modelID == wan30VideoRequestModel
+	return isSeedanceNativeRequestModel(modelID) || modelID == wan30VideoRequestModel || modelID == happywanVideoRequestModel
+}
+
+func supportsAutoDurationNativeModel(modelID string) bool {
+	return isSeedanceNativeRequestModel(modelID) || modelID == happywanVideoRequestModel
 }
 
 // VideoRequest describes the operation and inputs already normalized by the
@@ -448,13 +453,14 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		}
 	}
 	operation.InputGroups = deriveOperationInputGroups(operation)
+	autoDuration := supportsAutoDurationNativeModel(contract.ModelID)
 	// A static default can be a UI recommendation. Publish an effective
 	// default only when the channel rule establishes it.
 	for i := range operation.Parameters {
 		operation.Parameters[i].Default = nil
 	}
 	if spec.Parameters != nil {
-		parameters, err := compileVideoParameterRules(spec.Parameters, operation.Parameters, protocol == VideoProtocolGenerations && seedanceAuto)
+		parameters, err := compileVideoParameterRules(spec.Parameters, operation.Parameters, protocol == VideoProtocolGenerations && autoDuration)
 		if err != nil {
 			return Operation{}, fmt.Errorf("operation %q: %w", operation.ID, err)
 		}
@@ -515,7 +521,7 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		operation.Output.Formats = formats
 		break
 	}
-	if err := validateManagedVideoOperation(&operation, protocol, nativeRequestModel, managedNative, seedanceAuto); err != nil {
+	if err := validateManagedVideoOperation(&operation, protocol, nativeRequestModel, managedNative, autoDuration); err != nil {
 		return Operation{}, err
 	}
 	return operation, nil
@@ -957,7 +963,7 @@ func stripMediaPresentationLimits(operation *Operation) {
 // The managed codecs retain different request fields and media semantics.
 // Keep these boundaries in parity with decodeMuseVideo in the built-in
 // plugin and normalizeManagedVideoRequest in the native video adapter.
-func validateManagedVideoOperation(operation *Operation, protocol, nativeRequestModel string, managedNative, seedanceAuto bool) error {
+func validateManagedVideoOperation(operation *Operation, protocol, nativeRequestModel string, managedNative, autoDuration bool) error {
 	native := protocol == VideoProtocolGenerations
 	allowedOperations := openAIVideoOperations
 	inputLimits := map[string]int{"first_frame": 1, "reference_images": 10}
@@ -982,6 +988,16 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"resolution":   {"480P", "720P", "1080P"},
 			}
 			minDuration, maxDuration = 4, 30
+		case happywanVideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 50,
+				"reference_videos": 10, "reference_audios": 10, "source_videos": 10,
+			}
+			enums = map[string][]string{
+				"aspect_ratio": {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"},
+				"resolution":   {"480P", "720P", "1080P"},
+			}
+			minDuration, maxDuration = 2, 45
 		case seedance25FlashVideoRequestModel:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 10,
@@ -1009,7 +1025,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			enums["aspect_ratio"] = []string{"adaptive"}
 		}
 	}
-	if !slices.Contains(allowedOperations, operation.ID) || operation.ID == operationVideoEdit && !seedanceAuto {
+	if !slices.Contains(allowedOperations, operation.ID) || operation.ID == operationVideoEdit && !autoDuration {
 		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, protocol)
 	}
 	for _, input := range operation.Inputs {
@@ -1048,7 +1064,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 		valid := false
 		switch parameter.Name {
 		case "duration":
-			if native && seedanceAuto && equalVideoValue(parameter.Fixed, -1) {
+			if native && autoDuration && equalVideoValue(parameter.Fixed, -1) {
 				valid = parameter.Type == "integer" &&
 					parameter.Minimum != nil && *parameter.Minimum == -1 &&
 					parameter.Maximum != nil && *parameter.Maximum == -1

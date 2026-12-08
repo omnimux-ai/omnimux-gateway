@@ -1453,3 +1453,71 @@ func TestGemini4ArgonLimitsAndJevJudgmentContracts(t *testing.T) {
 		assert.Equal(t, "judgment", contract.Operations[0].ID, id)
 	}
 }
+
+func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T) {
+	contract, ok := For("happywan")
+	require.True(t, ok, "happywan contract must be published")
+	assert.Equal(t, ExecutionStatusLive, contract.ExecutionStatus)
+	assert.True(t, contract.IsLiveExecutable())
+	assert.Equal(t, "HappyWan", contract.DisplayName)
+	assert.Equal(t, "alibaba", contract.BrandID)
+	assert.Equal(t, "Alibaba", contract.BrandName)
+	assert.Empty(t, contract.Basis)
+	assert.Empty(t, contract.GatewayProtocol)
+	assert.Equal(t, []string{"480P", "720P", "1080P"}, contract.Resolutions)
+	assert.Equal(t, []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}, contract.AspectRatios)
+	require.NotNil(t, contract.AudioSupported)
+	assert.True(t, *contract.AudioSupported)
+	require.NotNil(t, contract.PromptMaxChars)
+	assert.Equal(t, 20000, *contract.PromptMaxChars)
+	require.NotNil(t, contract.DurationsSeconds)
+	require.NotNil(t, contract.DurationsSeconds.Min)
+	require.NotNil(t, contract.DurationsSeconds.Max)
+	assert.Nil(t, contract.DurationsSeconds.Default)
+	assert.Equal(t, 2.0, *contract.DurationsSeconds.Min)
+	assert.Equal(t, 45.0, *contract.DurationsSeconds.Max)
+
+	require.NotNil(t, contract.ReferenceImages)
+	assert.Equal(t, 0, *contract.ReferenceImages.Min)
+	assert.Equal(t, 50, *contract.ReferenceImages.Max)
+	assert.EqualValues(t, 30*1024*1024, *contract.ReferenceImages.MaxBytesEach)
+	assert.Len(t, contract.ReferenceImages.Formats, 8)
+	require.NotNil(t, contract.ReferenceVideos)
+	assert.Equal(t, 10, *contract.ReferenceVideos.Max)
+	assert.EqualValues(t, 200*1024*1024, *contract.ReferenceVideos.MaxBytesEach)
+	require.NotNil(t, contract.ReferenceAudios)
+	assert.Equal(t, 10, *contract.ReferenceAudios.Max)
+	assert.EqualValues(t, 15*1024*1024, *contract.ReferenceAudios.MaxBytesEach)
+
+	require.NotNil(t, contract.Billing)
+	assert.Equal(t, "per_second", contract.Billing.Unit)
+	assert.Nil(t, contract.Billing.UnitPriceUSD, "tiered resolution prices must stay off static contract fields")
+
+	wantOps := []string{"text_to_video", "first_frame", "end_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend"}
+	assert.Equal(t, wantOps, contract.OperationIDs)
+	require.Len(t, contract.Operations, len(wantOps))
+	for _, op := range contract.Operations {
+		assert.True(t, op.Executable, op.ID)
+		params := make(map[string]Parameter, len(op.Parameters))
+		for _, p := range op.Parameters {
+			params[p.Name] = p
+		}
+		assert.Equal(t, "1080P", params["resolution"].Default, op.ID)
+		assert.Equal(t, true, params["generate_audio"].Default, op.ID)
+		switch op.ID {
+		case "text_to_video", "end_frame", "video_multi_ref":
+			assert.Equal(t, "adaptive", params["aspect_ratio"].Default, op.ID)
+			assert.Nil(t, params["aspect_ratio"].Fixed, op.ID)
+		case "first_frame", "first_last_frame", "video_edit", "video_extend":
+			assert.Equal(t, "adaptive", params["aspect_ratio"].Fixed, op.ID)
+		}
+		if op.ID == "video_edit" {
+			assert.EqualValues(t, -1, params["duration"].Fixed)
+		} else {
+			assert.Nil(t, params["duration"].Default, op.ID)
+		}
+		if op.ID == "video_multi_ref" {
+			assert.Equal(t, "multimodal_reference", op.ModeKind)
+		}
+	}
+}

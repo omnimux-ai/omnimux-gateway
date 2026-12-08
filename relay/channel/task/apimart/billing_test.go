@@ -417,3 +417,98 @@ func TestParseBoundedPositiveSeconds(t *testing.T) {
 		assert.False(t, ok, "%v", invalid)
 	}
 }
+
+func TestEstimateVideoBilling_HappyWan(t *testing.T) {
+	// Default resolution is 1080P (tier=1.0), 720p is 0.5, 480P is 0.25.
+	for _, tc := range []struct {
+		res      string
+		wantTier float64
+	}{
+		{"", 1},
+		{"1080P", 1},
+		{"720p", 0.5},
+		{"480P", 0.25},
+	} {
+		body := map[string]any{"duration": 5}
+		if tc.res != "" {
+			body["resolution"] = tc.res
+		}
+		r, err := estimateVideoBilling("happywan", body)
+		require.NoError(t, err, tc.res)
+		assert.Equal(t, 5.0, r["seconds"])
+		tier := 1.0
+		if v, ok := r["tier"]; ok {
+			tier = v
+		}
+		assert.InDelta(t, tc.wantTier, tier, 1e-9, tc.res)
+	}
+
+	// Valid duration range [2, 45], auto -1 -> 45s hold, omitted duration on any op -> -1 auto hold (45s or 90s with video input).
+	for _, sec := range []int{2, 45} {
+		r, auto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{"duration": sec})
+		require.NoError(t, err)
+		assert.False(t, auto)
+		assert.Equal(t, float64(sec), r["seconds"])
+	}
+	for _, bad := range []int{1, 46} {
+		_, _, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{"duration": bad})
+		require.Error(t, err)
+	}
+
+	autoRes, autoFlag, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{"duration": -1})
+	require.NoError(t, err)
+	assert.True(t, autoFlag)
+	assert.Equal(t, 45.0, autoRes["seconds"])
+
+	omittedNoVideo, omittedNoVideoAuto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{
+		"operation": opTextToVideo,
+		"prompt":    "omitted duration defaults to upstream -1 smart duration",
+	})
+	require.NoError(t, err)
+	assert.True(t, omittedNoVideoAuto)
+	assert.Equal(t, 45.0, omittedNoVideo["seconds"])
+
+	omittedWithVideo, omittedWithVideoAuto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{
+		"operation":  opVideoExtend,
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, omittedWithVideoAuto)
+	assert.Equal(t, 90.0, omittedWithVideo["seconds"])
+
+	// Conservative video-input pre-consume adds 45s input ceiling; image/audio inputs do not.
+	videoExplicit, videoAuto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{
+		"duration":   5,
+		"resolution": "480P",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, videoAuto)
+	assert.Equal(t, 50.0, videoExplicit["seconds"])
+	assert.InDelta(t, 0.25, videoExplicit["tier"], 1e-9)
+
+	videoEditHold, editAuto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "happywan", "happywan", map[string]any{
+		"operation":  opVideoEdit,
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, editAuto)
+	assert.Equal(t, map[string]float64{"seconds": 90}, videoEditHold)
+
+	imgOnly, imgAuto, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan", "happywan", map[string]any{
+		"duration":   5,
+		"image_urls": []any{"https://cdn.example.com/ref.png"},
+		"audio_urls": []any{"https://cdn.example.com/a.mp3"},
+	})
+	require.NoError(t, err)
+	assert.False(t, imgAuto)
+	assert.Equal(t, 5.0, imgOnly["seconds"])
+
+	// happywan-prime must not collide with happywan's symmetric tier or usage schema tables.
+	primeRatios, _, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyPreset, "happywan-prime", "happywan-prime", map[string]any{
+		"duration":   5,
+		"resolution": "480P",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]float64{"seconds": 5}, primeRatios)
+}
