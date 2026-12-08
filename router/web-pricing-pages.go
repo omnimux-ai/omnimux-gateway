@@ -52,21 +52,23 @@ var pricingWordDisplayMap = map[string]string{
 }
 
 var pricingOperationDisplayMap = map[string]string{
-	"text_to_video":     "Text-to-Video",
-	"first_frame":       "Image-to-Video (First Frame)",
-	"first_last_frame":  "First & Last Frame Video",
-	"video_multi_ref":   "Multi-Reference Video",
-	"video_edit":        "Video Editing",
-	"video_extend":      "Video Extension",
-	"document_to_video": "Document-to-Video",
-	"webpage_to_video":  "Webpage-to-Video",
-	"text_to_image":     "Text-to-Image",
-	"image_to_image":    "Image-to-Image",
-	"chat":              "Chat & Reasoning",
-	"vision_chat":       "Vision Chat",
-	"text_to_music":     "Music Generation",
-	"text_to_speech":    "Text-to-Speech",
-	"speech_to_text":    "Speech-to-Text",
+	"text_to_video":           "Text-to-Video",
+	"first_frame":             "Image-to-Video (First Frame)",
+	"first_last_frame":        "First & Last Frame Video",
+	"video_multi_ref":         "Multi-Reference Video",
+	"video_edit":              "Video Editing",
+	"video_extend":            "Video Extension",
+	"document_to_video":       "Document-to-Video",
+	"webpage_to_video":        "Webpage-to-Video",
+	"text_to_image":           "Text-to-Image",
+	"image_to_image":          "Image-to-Image",
+	"chat":                    "Chat & Reasoning",
+	"judgment":                "Structured Judgment",
+	"vision_chat":             "Vision Chat",
+	"text_to_music":           "Music Generation",
+	"sound_effect_generation": "Sound Effects",
+	"text_to_speech":          "Text-to-Speech",
+	"speech_to_text":          "Speech-to-Text",
 }
 
 var pricingToInspirationZoneMap = map[string][]struct {

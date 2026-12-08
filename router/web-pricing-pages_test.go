@@ -56,7 +56,7 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	seedanceContract := pricingTestContract("seedance-2-5", "ByteDance", "text_to_video")
 	gptImageContract := pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")
 	gptImage25Contract := pricingTestContract("gpt-image-2.5", "OpenAI", "text_to_image")
-	jevContract := pricingTestContract("jev", "TypeSafe AI", "chat")
+	jevContract := pricingTestContract("jev", "TypeSafe AI", "judgment")
 
 	rows := []model.Pricing{
 		{
@@ -80,6 +80,12 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 			Description: "GPT Image 2.5 image service billed per request.",
 			EnableGroup: []string{"all"},
 			Contract:    gptImage25Contract,
+		},
+		{
+			ModelName:   "jev",
+			BrandName:   "TypeSafe AI",
+			EnableGroup: []string{"default"},
+			Contract:    jevContract,
 		},
 		{
 			ModelName:   "jev-1.13.0",
@@ -194,6 +200,12 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, missing.Code)
 	assert.Equal(t, "noindex, follow", missing.Header().Get("X-Robots-Tag"))
 
+	// Canonical jev model renders Structured Judgment capability label cleanly.
+	jevResp := performHostRequest(outer, http.MethodGet, "/pricing/jev", "omnimux.ai")
+	require.Equal(t, http.StatusOK, jevResp.Code)
+	assert.Empty(t, jevResp.Header().Get("X-Robots-Tag"))
+	assert.Contains(t, jevResp.Body.String(), "Structured Judgment")
+
 	// Canonical gpt-image-2.6 pricing page indexes cleanly and cross-links prompt & guide hubs.
 	gpt26Resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.6", "omnimux.ai")
 	require.Equal(t, http.StatusOK, gpt26Resp.Code)
@@ -217,6 +229,8 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Contains(t, merged, `xmlns:xhtml="http://www.w3.org/1999/xhtml"`)
 	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/seedance-2-5</loc><lastmod>2026-11-28</lastmod></url>`)
 	assert.Contains(t, merged, `<url><loc>https://omnimux.ai/pricing/gpt-image-2.6</loc><lastmod>2026-11-28</lastmod></url>`)
+	assert.Equal(t, "Structured Judgment", formatPricingOperationLabel("judgment"))
+	assert.Equal(t, "Sound Effects", formatPricingOperationLabel("sound_effect_generation"))
 	assert.NotContains(t, merged, "gpt-image-2.5")
 	assert.NotContains(t, merged, "jev-1.13.0")
 	assert.NotContains(t, merged, "jev-latest")

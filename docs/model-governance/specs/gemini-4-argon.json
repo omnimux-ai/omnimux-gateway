@@ -10,9 +10,9 @@
   ],
   "status": "partial",
   "basis": "line_restricted",
-  "checked_at": "2026-10-18",
-  "context_window_tokens": null,
-  "max_output_tokens": null,
+  "checked_at": "2026-12-08",
+  "context_window_tokens": 1048576,
+  "max_output_tokens": 65536,
   "input_modalities": [
     "text",
     "image",
@@ -37,7 +37,7 @@
     "high": "high"
   },
   "default_reasoning_effort": "medium",
-  "service_notes": "使用 Gemini 原生内容接口，输出为文字或结构化结果。支持独立系统指令、PNG 单图与多图、MP4 视频、视频与图片联合输入、PDF、结构化结果、流式返回、低思考档和单轮函数调用请求。函数调用结果由调用方执行。短素材示例不代表最大容量；音频准确性、其他格式、长素材、最大上下文和最大输出未建立服务承诺。",
+  "service_notes": "使用 Gemini 原生内容接口，输出为文字或结构化结果。支持独立系统指令、PNG 单图与多图、MP4 视频、视频与图片联合输入、PDF、结构化结果、流式返回、低思考档和单轮函数调用请求。函数调用结果由调用方执行。短素材示例不代表最大容量；音频准确性、其他格式和长素材未建立服务承诺。",
   "billing": {
     "unit": "per_token",
     "unit_label": {
@@ -81,13 +81,24 @@
       "url": "https://aistudio.google.com/docs/whats-new-gemini-4-argon.md",
       "quote": "tunable thinking levels (`low`, `medium`, `high`) ... Default thinking level `medium`",
       "retrieved_at": "2026-11-10"
+    },
+    {
+      "claim": "context_window_tokens = 1048576（官方模型页统一输入输出上下文上限）",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini-4-argon",
+      "quote": "**Context window (unified input and output token limit)** 1,048,576",
+      "retrieved_at": "2026-12-08"
+    },
+    {
+      "claim": "max_output_tokens = 65536（官方模型页默认同步输出上限，配合 long decode 可达 1048576）",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini-4-argon",
+      "quote": "**Max output** 65,536 (default synchronous) / up to 1,048,576 (with [long decode](/docs/long-decode))",
+      "retrieved_at": "2026-12-08"
     }
   ],
   "unknowns": [
-    "context_window_tokens 与 max_output_tokens 的本站有效上限尚未实测确认，不将供应商公布的上限当作本站承诺。",
     "音频输入准确性、其他图片/视频格式、长素材、大文件、逐帧理解和多轮工具执行不在当前服务承诺范围。",
     "显式缓存创建与复用尚未验收；只有上游实际报告的缓存读取用量进入对应计费项。",
     "供应商报告的 modelVersion 不能独立证明后台模型权重身份。"
   ],
-  "notes": "本档案记录原生服务的已验证共同能力子集。实测包含完整短视频及多张 PNG 的同次输入，不把测试素材的时长、大小或输出预算编成生产上限。官方输入/输出/缓存参考基准为每百万词元 4/20/0.2 美元；实际售价遵循本模型专属计费规则。运行时可用性以公开目录和真实调用为准。"
+  "notes": "本档案记录原生服务的已验证共同能力子集。实测包含完整短视频及多张 PNG 的同次输入，不把测试素材的时长、大小或输出预算编成生产上限；context_window_tokens（1,048,576）与 max_output_tokens（默认同步 65,536）沿用 Google 官方模型文档上限（与 gemini-4-carbon / neon / hydrogen 一致；Google 官方另标注 gemini-4-argon 将于 2026-12-15 起停用并自动路由至 gemini-4-carbon）。官方输入/输出/缓存参考基准为每百万词元 4/20/0.2 美元；实际售价遵循本模型专属计费规则。运行时可用性以公开目录和真实调用为准。"
 }

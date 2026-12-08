@@ -1430,3 +1430,26 @@ func TestGPTImage26ContractAnd25Delisting(t *testing.T) {
 	assert.Equal(t, ExecutionStatusLive, sunburst.ExecutionStatus)
 	assert.True(t, sunburst.IsLiveExecutable())
 }
+
+func TestGemini4ArgonLimitsAndJevJudgmentContracts(t *testing.T) {
+	argon, ok := For("gemini-4-argon")
+	require.True(t, ok, "gemini-4-argon contract must be published")
+	require.NotNil(t, argon.ContextWindowTokens)
+	require.NotNil(t, argon.MaxOutputTokens)
+	assert.Equal(t, 1048576, *argon.ContextWindowTokens)
+	assert.Equal(t, 65536, *argon.MaxOutputTokens)
+	assert.NotContains(t, argon.Unknowns, "context_window_tokens")
+	assert.NotContains(t, argon.Unknowns, "max_output_tokens")
+
+	carbon, ok := For("gemini-4-carbon")
+	require.True(t, ok)
+	assert.Equal(t, []string{"chat"}, carbon.OperationIDs)
+
+	for _, id := range []string{"jev", "jev-1.13.0", "jev-1.14.0", "jev-latest", "jev-preview"} {
+		contract, ok := For(id)
+		require.True(t, ok, id)
+		assert.Equal(t, []string{"judgment"}, contract.OperationIDs, id)
+		require.Len(t, contract.Operations, 1, id)
+		assert.Equal(t, "judgment", contract.Operations[0].ID, id)
+	}
+}
