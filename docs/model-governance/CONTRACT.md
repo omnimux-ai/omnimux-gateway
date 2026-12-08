@@ -45,8 +45,8 @@
 ```
 
 - `status` 语义：
-  - `documented` —— 关键限制都有官方出处。
-  - `partial` —— 部分有出处，其余明确标注为未知（写进 `unknowns[]`）。
+  - `documented` —— 关键限制与核心能力均按厂商官方口径确立（不适用因网关 MVP/分期裁剪而暂未开放的核心能力）。
+  - `partial` —— 部分有出处，或因网关/线路阶段性裁剪暂未开放全部核心能力，其余明确标注为未知或二期项（写进 `unknowns[]`；若属于线路/MVP 裁剪，须同时设置 `"basis": "line_restricted"` 与客户可读的 `"service_notes"`）。
   - `unverified` —— 未找到任何官方出处；**此状态必须在档案里写明原因**。
 - 未知项写进 `unknowns: ["..."]`，不要省略。
 
@@ -456,7 +456,10 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 2. 选择已注册 profile；新 profile 必须同时补 `modelcontracts/operations.go` 的模板与 adapter parity 测试。
 3. 运行 `go run ./modelcontracts/gen`，确认 `contractVersion` 变化且 `execution_status` 正确。
 4. 运行 `make model-contract-check`。在目标测试环境从目录入口验证展示、提交和结果，异步任务使用查询入口取得最终结果。按下文记录本次实测。上线前另由部署维护者运行依赖目录基线的检查。
-5. 公开目录/模型页变更同步双语公开文档、changelog 与模型页验收。涉及前端代码时按 [Surfaces](../../AGENTS.md#surfaces-fork) 的 HTML 演示确认规则执行。
+5. 核心能力底线检查：若在售模型窄于同家族常规核心能力（例如 `family: "image"` 的文生图模型缺少 `image_to_image` / `reference_images.max == 0`，常规 `text_to_video` 视频模型缺少图生视频 `first_frame` / `first_last_frame` / `video_multi_ref`，或 `chat` 文本模型缺少正数 `context_window_tokens` 与 `max_output_tokens`），必须满足其一：
+   - 属**厂商原生限制**：`sources[]` 中含 `https://` 厂商官方出处原文佐证且标注 `basis: "vendor_official"`；
+   - 属**网关或线路阶段性 MVP 裁剪**：设置 `status: "partial"`、`basis: "line_restricted"` 与明确说明受限范围的客户可读 `service_notes`，并在发布前登记二期补齐跟踪项。
+6. 公开目录/模型页变更同步双语公开文档、changelog 与模型页验收。涉及前端代码时按 [Surfaces](../../AGENTS.md#surfaces-fork) 的 HTML 演示确认规则执行。
 
 没有 `gateway` / `parameters` 的历史档案不受 v2 结构本身影响，但只有 `stub`/`unavailable` 状态可以保留；
 `status=1` 的在售模型必须完成上述 Definition of Done。
@@ -756,3 +759,18 @@ Classification proceeds model by model; an absent value means "not yet
 classified", never "no restriction". The field is projected into the published
 contract (`contracts.json` → `basis`), so a client can tell the two apart without
 reading this document.
+
+### 网关 MVP / 分期裁剪规范（Gateway MVP / Phased Capability Cropping）
+
+当某个在售模型因网关 MVP 一期策略、上游适配分期开放或线路安全校验，故意关闭了厂商原本支持的核心能力（例如图像生成仅开放纯文生图、将参考图/图像编辑/图层拆分推迟到二期，或对 `reference_images.max = 0` 等核心裁剪只引用本仓 `repo:` 校验代码）：
+
+1. **必须标记 `"basis": "line_restricted"`**：明确区分这是本服务线路的阶段性限制，而非厂商模型能力天花板。
+2. **禁止标记 `"status": "documented"`**：核心能力尚处于分期暂缓状态时，必须使用 `"status": "partial"`。
+3. **必须提供非空 `"service_notes"`**：用面向用户的准确语言说明当前公开线路边界（例如仅接受 `application/json` 而不支持 `multipart/form-data`、固定 `n=1`、允许的分辨率或画幅枚举，以及参考图/图像编辑/图层拆分尚未开放等），避免调用方与客户端误判为模型原生不支持。
+4. **`repo:` 引文仅证明网关自身行为**：`repo:` 自引来源可核实网关运行时确实执行了该拦截，但不足以替代厂商官方 `https://` 出处，因此不能单独将分期裁剪档案标为 `"status": "documented"`，也不能省略 `"basis": "line_restricted"` 与 `"service_notes"`。
+
+判据自检：
+
+- **依据**：公开档案既要忠实反映网关当前可提交集合，也要让客户端和终端用户在不阅读私有或内部注释的前提下分辨“模型原生不支持”与“本服务当前 MVP 线路未开放”。
+- **反例**：厂商官方页面明确说明仅支持单一能力且带有 `https://` 原文出处的窄能力模型（如纯音效生成、仅结构化判定模型、官方明确声明纯文生图的模型），或已在公开 `service_notes` 与 `status: "partial"` + `basis: "line_restricted"` 诚实披露受限边界的线路档案，不视为违规。
+- **受害者**：下游多模态客户端与终端调用方（界面未提示“仅文生图 MVP”而静默缺失上传卡槽，或提交参考图后直接遭遇网关 `400 invalid_request` 报错）。

@@ -28,6 +28,7 @@ export const BASELINE_CEILINGS = Object.freeze({
   privateTermsSpecs: 0,
   danglingRepoSources: 0,
   repoQuoteMismatches: 0,
+  undisclosedMvpRestrictions: 0,
 })
 
 const EXTRA_SUPPLIER_TERMS = ['tikhub', 'geelark']
@@ -53,6 +54,7 @@ const PRIVATE_TERM_MATCHER = new RegExp(
 )
 
 const GROUP_COUPLING_MATCHER = /economy|GroupRatio|discount|折/i
+const MVP_PHASE_CROP_MATCHER = /\bMVP\b|一期|二期|phase\s*(?:1|2|one|two)\b|text-to-image\s+only|仅(?:支持)?文生图/i
 
 function scrubRegisteredCodeRefs(rawText) {
   return rawText
@@ -159,6 +161,59 @@ export function inspectSpecText({ fileName, rawText, rootDir }) {
     }
   }
 
+  if (spec.status !== 'retired') {
+    const authorialText = [
+      spec.capability,
+      spec.notes,
+      ...(Array.isArray(spec.unknowns) ? spec.unknowns : []),
+      spec.reference_images?.source_claim,
+      spec.reference_videos?.source_claim,
+      spec.reference_audios?.source_claim,
+      ...sources
+        .filter((s) => typeof s?.url === 'string' && s.url.startsWith('repo:'))
+        .flatMap((s) => [s.claim, s.quote]),
+    ]
+      .filter((v) => typeof v === 'string')
+      .join('\n')
+
+    const mvpMatch = authorialText.match(MVP_PHASE_CROP_MATCHER)
+    const hasOfficialHttpSource = sources.some(
+      (s) => typeof s?.url === 'string' && /^https?:\/\//.test(s.url),
+    )
+    const isSelfCitedImageT2IOnly =
+      spec.family === 'image' &&
+      !hasOfficialHttpSource &&
+      (spec.reference_images?.max === 0 ||
+        (operations.length > 0 && operations.every((op) => op === 'text_to_image')))
+
+    if (mvpMatch || isSelfCitedImageT2IOnly) {
+      const triggerReason = mvpMatch
+        ? `MVP/phased restriction (${JSON.stringify(mvpMatch[0])})`
+        : 'repo-only image text-to-image/zero-reference restriction'
+      if (spec.status === 'documented') {
+        blocking.push({
+          kind: 'undisclosed_mvp_restriction',
+          fileName,
+          detail: `${triggerReason} must not keep status="documented" (use "partial")`,
+        })
+      }
+      if (spec.basis !== 'line_restricted') {
+        blocking.push({
+          kind: 'undisclosed_mvp_restriction',
+          fileName,
+          detail: `${triggerReason} must declare basis="line_restricted"`,
+        })
+      }
+      if (typeof spec.service_notes !== 'string' || spec.service_notes.trim() === '') {
+        blocking.push({
+          kind: 'undisclosed_mvp_restriction',
+          fileName,
+          detail: `${triggerReason} must declare non-empty customer-facing service_notes`,
+        })
+      }
+    }
+  }
+
   return { fileName, blocking, advisory }
 }
 
@@ -169,6 +224,7 @@ export function evaluateSpecHygiene({
   ceilings = BASELINE_CEILINGS,
   strict = false,
 }) {
+  const effectiveCeilings = { ...BASELINE_CEILINGS, ...ceilings }
   const files = readdirSync(specsDir)
     .filter((name) => name.endsWith('.json'))
     .sort()
@@ -179,6 +235,7 @@ export function evaluateSpecHygiene({
     privateTermsSpecs: 0,
     danglingRepoSources: 0,
     repoQuoteMismatches: 0,
+    undisclosedMvpRestrictions: 0,
     llmThinkingMissingEfforts: 0,
     billingNotesGroupCoupling: 0,
   }
@@ -192,6 +249,7 @@ export function evaluateSpecHygiene({
     const kinds = new Set(item.blocking.map((f) => f.kind))
     if (kinds.has('routing_block')) counts.routingBlocks += 1
     if (kinds.has('private_terms')) counts.privateTermsSpecs += 1
+    if (kinds.has('undisclosed_mvp_restriction')) counts.undisclosedMvpRestrictions += 1
     for (const f of item.blocking) {
       if (f.kind === 'dangling_repo_source') counts.danglingRepoSources += 1
       if (f.kind === 'repo_quote_mismatch') counts.repoQuoteMismatches += 1
@@ -204,10 +262,15 @@ export function evaluateSpecHygiene({
 
   const failures = []
   const ratchetChecks = [
-    ['routingBlocks', ceilings.routingBlocks, 'specs with routing block'],
-    ['privateTermsSpecs', ceilings.privateTermsSpecs, 'specs with non-public/reseller terms'],
-    ['danglingRepoSources', ceilings.danglingRepoSources, 'dangling repo: sources'],
-    ['repoQuoteMismatches', ceilings.repoQuoteMismatches, 'repo: quote mismatches'],
+    ['routingBlocks', effectiveCeilings.routingBlocks, 'specs with routing block'],
+    ['privateTermsSpecs', effectiveCeilings.privateTermsSpecs, 'specs with non-public/reseller terms'],
+    ['danglingRepoSources', effectiveCeilings.danglingRepoSources, 'dangling repo: sources'],
+    ['repoQuoteMismatches', effectiveCeilings.repoQuoteMismatches, 'repo: quote mismatches'],
+    [
+      'undisclosedMvpRestrictions',
+      effectiveCeilings.undisclosedMvpRestrictions,
+      'specs with undisclosed MVP/phased restrictions',
+    ],
   ]
   for (const [key, ceiling, label] of ratchetChecks) {
     if (counts[key] > ceiling) {
@@ -317,6 +380,7 @@ function main() {
       `privateTerms=${c.privateTermsSpecs}/${BASELINE_CEILINGS.privateTermsSpecs}, ` +
       `danglingRepo=${c.danglingRepoSources}/${BASELINE_CEILINGS.danglingRepoSources}, ` +
       `quoteMismatch=${c.repoQuoteMismatches}/${BASELINE_CEILINGS.repoQuoteMismatches}, ` +
+      `undisclosedMvp=${c.undisclosedMvpRestrictions}/${BASELINE_CEILINGS.undisclosedMvpRestrictions}, ` +
       `advisory(llmThinking=${c.llmThinkingMissingEfforts}, billingGroupNotes=${c.billingNotesGroupCoupling})`,
   )
   if (report.advisories.length > 0 && changedFiles && changedFiles.size > 0) {

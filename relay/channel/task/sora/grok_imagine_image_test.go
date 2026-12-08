@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -667,6 +668,60 @@ func TestValidateImageMVPRejectsMultipart(t *testing.T) {
 				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
 			})
 		}
+	}
+}
+
+func TestRestrictedImageModelsMatchPublishedContracts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	jsonOnlyModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, gptImage26ImageModelName}
+	for _, modelID := range jsonOnlyModels {
+		t.Run("json-only/"+modelID, func(t *testing.T) {
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			require.NoError(t, mw.WriteField("model", modelID))
+			require.NoError(t, mw.WriteField("prompt", "a cat"))
+			require.NoError(t, mw.Close())
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", &buf)
+			c.Request.Header.Set("Content-Type", mw.FormDataContentType())
+			info := &relaycommon.RelayInfo{OriginModelName: modelID}
+			info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: modelID}
+
+			taskErr := rejectNonJSONImageRequest(c, info)
+			require.NotNil(t, taskErr, "runtime guard must reject multipart requests for %s", modelID)
+			assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+
+			contract, ok := modelcontracts.For(modelID)
+			require.True(t, ok, "missing published contract for %s", modelID)
+			assert.Equal(t, "line_restricted", contract.Basis)
+			assert.NotEmpty(t, strings.TrimSpace(contract.ServiceNotes))
+			assert.Contains(t, strings.ToLower(contract.ServiceNotes), "json")
+		})
+	}
+
+	textToImageMVPModels := []string{seedreamImageModelName, nanoBanana21ImageModelName}
+	for _, modelID := range textToImageMVPModels {
+		t.Run("text-to-image-mvp/"+modelID, func(t *testing.T) {
+			taskErr := validateTextToImageMVPSurface(
+				map[string]any{"image_urls": []any{"https://example.com/ref.png"}},
+				relaycommon.TaskSubmitReq{},
+				modelID,
+			)
+			require.NotNil(t, taskErr, "runtime guard must reject reference images for %s", modelID)
+			assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+
+			contract, ok := modelcontracts.For(modelID)
+			require.True(t, ok, "missing published contract for %s", modelID)
+			assert.Equal(t, "partial", contract.Status)
+			assert.Equal(t, "line_restricted", contract.Basis)
+			assert.Equal(t, []string{"text_to_image"}, contract.OperationIDs)
+			require.NotNil(t, contract.ReferenceImages)
+			require.NotNil(t, contract.ReferenceImages.Max)
+			assert.Equal(t, 0, *contract.ReferenceImages.Max)
+			assert.Contains(t, contract.ServiceNotes, "参考图")
+		})
 	}
 }
 

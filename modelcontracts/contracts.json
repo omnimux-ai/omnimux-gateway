@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "39d84bd1dad4a253",
+  "version": "02c80f1ed05c4c44",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -9735,12 +9735,14 @@
       "model_id": "nano-banana-2-1",
       "display_name": "Nano Banana 2.1",
       "schemaVersion": "2.0",
-      "contractVersion": "d310b0517a334af8",
+      "contractVersion": "5328978b6fbffce5",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
       "brand_name": "Google",
-      "status": "documented",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅提供文生图 MVP 服务：仅接受 application/json 提交（不支持 multipart/form-data 文件上传），每次生成 1 张图片（n 省略或固定为 1），分辨率支持 1K、2K、4K（默认 2K），画幅比例支持 auto 及 14 种预设比例。参考图输入、图像编辑与图层拆分（layer_decomposition）当前线路尚未开放，携带 image_urls/images/layer_decomposition 或 n\u003e1 将被网关直接拒绝。",
       "operation_ids": [
         "text_to_image"
       ],
@@ -9757,18 +9759,6 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
@@ -9778,33 +9768,6 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "运行时 validateTextToImageMVPSurface 强制 n=1"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "1K",
-                "2K",
-                "4K"
-              ],
-              "default": "2K",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "内部传输别名：上游以 quality 承载分辨率；客户端请使用 resolution（已知限制）"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque"
-              ],
-              "default": "opaque",
-              "fixed": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "模板默认项；运行时未校验 background（已知限制）"
               }
             },
             {
@@ -9845,6 +9808,33 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "网关允许 auto 或 14 宽高比"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "2K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "内部传输别名：上游以 quality 承载分辨率；客户端请使用 resolution（已知限制）"
+              }
+            },
+            {
+              "name": "background",
+              "type": "enum",
+              "enum": [
+                "opaque"
+              ],
+              "default": "opaque",
+              "fixed": "opaque",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "模板默认项；运行时未校验 background（已知限制）"
               }
             }
           ],
@@ -13528,12 +13518,14 @@
       "model_id": "seedream-5-5",
       "display_name": "Seedream 5.5",
       "schemaVersion": "2.0",
-      "contractVersion": "f71ca11017d94c5a",
+      "contractVersion": "e1d43e0eccba50bf",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
-      "status": "documented",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅提供文生图 MVP 服务：仅接受 application/json 提交（不支持 multipart/form-data 文件上传），每次生成 1 张图片（n 省略或固定为 1），输出尺寸支持 1K、1.5K、2K（默认 2K）。参考图输入、图像编辑与图层拆分（layer_decomposition）当前线路尚未开放，携带 image_urls/images/layer_decomposition 或 n\u003e1 将被网关直接拒绝。",
       "operation_ids": [
         "text_to_image"
       ],
@@ -13550,18 +13542,6 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
@@ -13571,32 +13551,6 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "运行时 validateTextToImageMVPSurface 强制 n=1"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "medium"
-              ],
-              "default": "medium",
-              "fixed": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "模板默认项；运行时未校验 quality（已知限制）"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
               }
             },
             {
@@ -13611,6 +13565,19 @@
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "网关允许 1K/1.5K/2K；未传默认 2K"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "medium"
+              ],
+              "default": "medium",
+              "fixed": "medium",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "模板默认项；运行时未校验 quality（已知限制）"
               }
             }
           ],
