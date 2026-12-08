@@ -215,3 +215,90 @@ test('blocks free-text internal channel IDs, type IDs, and broken internal doc f
     cleanup()
   }
 })
+
+test('blocks MVP or phased-restricted specs unless partial, line_restricted, and service_notes are all set', () => {
+  const { root, specsDir, cleanup } = setupFixture(
+    {
+      'mvp-documented.json': {
+        model_id: 'mvp-documented',
+        family: 'image',
+        capability: '图像生成（文生图 MVP）',
+        operations: ['text_to_image'],
+        status: 'documented',
+        unknowns: ['参考图二期'],
+        reference_images: { min: 0, max: 0, source_claim: 'MVP 文生图' },
+      },
+      'repo-t2i-no-keyword.json': {
+        model_id: 'repo-t2i-no-keyword',
+        family: 'image',
+        operations: ['text_to_image'],
+        status: 'documented',
+        reference_images: { min: 0, max: 0 },
+        sources: [{ claim: 'JSON validator', url: 'repo:relay/mvp.go', quote: 'func validateMVP() {}' }],
+      },
+      'mvp-compliant.json': {
+        model_id: 'mvp-compliant',
+        family: 'image',
+        capability: '图像生成（文生图 MVP）',
+        operations: ['text_to_image'],
+        status: 'partial',
+        basis: 'line_restricted',
+        service_notes: '当前公开线路仅提供文生图 MVP，暂未开放参考图输入。',
+        reference_images: { min: 0, max: 0, source_claim: 'MVP 文生图，参考图二期' },
+        sources: [{ claim: 'MVP limit', url: 'repo:relay/mvp.go', quote: 'func validateMVP() {}' }],
+      },
+    },
+    { 'relay/mvp.go': 'package relay\nfunc validateMVP() {}\n' },
+  )
+  try {
+    const res = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['mvp-documented.json', 'repo-t2i-no-keyword.json', 'mvp-compliant.json']),
+    })
+    assert.equal(res.ok, false)
+    assert.equal(res.counts.undisclosedMvpRestrictions, 2)
+    assert.ok(res.failures.some((msg) => msg.includes('mvp-documented.json') && msg.includes('status="documented"')))
+    assert.ok(res.failures.some((msg) => msg.includes('mvp-documented.json') && msg.includes('basis="line_restricted"')))
+    assert.ok(res.failures.some((msg) => msg.includes('mvp-documented.json') && msg.includes('service_notes')))
+    assert.ok(res.failures.some((msg) => msg.includes('repo-t2i-no-keyword.json') && msg.includes('undisclosed_mvp_restriction')))
+    assert.ok(!res.failures.some((msg) => msg.includes('mvp-compliant.json')))
+  } finally {
+    cleanup()
+  }
+})
+
+test('does not false-positive on vendor-native official narrow specs or official https quotes', () => {
+  const { root, specsDir, cleanup } = setupFixture({
+    'vendor-t2i.json': {
+      model_id: 'vendor-t2i',
+      family: 'image',
+      capability: 'Pure text-to-image vendor model',
+      operations: ['text_to_image'],
+      status: 'documented',
+      basis: 'vendor_official',
+      reference_images: { min: 0, max: 0, source_claim: 'Vendor docs specify 0 reference images' },
+      sources: [
+        {
+          claim: 'Vendor docs confirm Phase 1 text-only scope; 暂不支持参考图',
+          url: 'https://example.com/docs/vendor-t2i',
+          quote: 'Phase 1 supports text input only; 暂不支持参考图',
+          retrieved_at: '2026-12-08',
+        },
+      ],
+    },
+  })
+  try {
+    const res = evaluateSpecHygiene({
+      specsDir,
+      rootDir: root,
+      changedFiles: new Set(['vendor-t2i.json']),
+      strict: true,
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.counts.undisclosedMvpRestrictions, 0)
+    assert.deepEqual(res.failures, [])
+  } finally {
+    cleanup()
+  }
+})

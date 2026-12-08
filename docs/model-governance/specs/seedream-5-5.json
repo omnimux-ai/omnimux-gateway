@@ -8,8 +8,10 @@
   "operations": [
     "text_to_image"
   ],
-  "status": "documented",
-  "checked_at": "2026-11-12",
+  "status": "partial",
+  "basis": "line_restricted",
+  "checked_at": "2026-12-08",
+  "service_notes": "当前公开线路仅提供文生图 MVP 服务：仅接受 application/json 提交（不支持 multipart/form-data 文件上传），每次生成 1 张图片（n 省略或固定为 1），输出尺寸支持 1K、1.5K、2K（默认 2K）。参考图输入、图像编辑与图层拆分（layer_decomposition）当前线路尚未开放，携带 image_urls/images/layer_decomposition 或 n>1 将被网关直接拒绝。",
   "sources": [
     {
       "claim": "网关校验层强制 seedream-5-5 仅支持文生图（无参考图与图层拆分）且单次仅生成 1 张图片（n=1）",
