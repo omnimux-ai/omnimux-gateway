@@ -113,7 +113,7 @@ func redactTaskArtifactAccessQuery() gin.HandlerFunc {
 		path := c.Request.URL.Path
 		isArtifactContent := strings.HasPrefix(path, "/v1/tasks/") &&
 			strings.Contains(path, "/artifacts/") &&
-			strings.HasSuffix(path, "/content")
+			(strings.HasSuffix(path, "/content") || strings.HasSuffix(path, "/content.wav"))
 		isLegacyVideoContent := strings.HasPrefix(path, "/v1/videos/") &&
 			strings.HasSuffix(path, "/content")
 		if !isArtifactContent && !isLegacyVideoContent {

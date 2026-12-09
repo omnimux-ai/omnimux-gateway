@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2894,4 +2896,405 @@ func TestTaskAdaptorChainsSunoBatchFetchThroughNewAPIUpstream(t *testing.T) {
 	require.Contains(t, results, "task_up_public")
 	assert.Equal(t, "SUCCESS", results["task_up_public"].TaskInfo.Status)
 	assert.Equal(t, []string{"POST /suno/submit/MUSIC", "POST /suno/fetch"}, seen)
+}
+
+func TestAutodlWAVAudioNormalizationAndSubmit400Classification(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.InitHttpClient()
+
+	source, err := plugins.Source("autodl")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: "autodl"})
+	require.NoError(t, err)
+
+	wavSample := []byte("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x00\x00\x00\x00")
+	oversizedWAV := append([]byte(nil), wavSample...)
+	oversizedWAV = append(oversizedWAV, make([]byte, maxAutoDLInlineWAVBytes+16)...)
+	mp3Sample := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), make([]byte, 64)...)
+
+	var fetchedPaths []string
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetchedPaths = append(fetchedPaths, r.URL.Path)
+		switch r.URL.Path {
+		case "/ext/small-wav":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(wavSample)
+		case "/ext/large-wav":
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(oversizedWAV)
+		case "/ext/mp3-noext":
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write(mp3Sample)
+		case "/ext/already.wav", "/ext/already.mp3":
+			t.Fatalf("unexpected HTTP fetch for URL with known audio extension: %s", r.URL.Path)
+		case "/v1/tasks/task_cross_wav_noext/artifacts/audio/content":
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(wavSample)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mediaServer.Close()
+
+	prevSecret := common.CryptoSecret
+	common.CryptoSecret = "autodl-wav-normalization-test-secret"
+	t.Cleanup(func() { common.CryptoSecret = prevSecret })
+
+	prevTaskPublicAddress := system_setting.TaskPublicAddress
+	system_setting.TaskPublicAddress = mediaServer.URL
+	t.Cleanup(func() { system_setting.TaskPublicAddress = prevTaskPublicAddress })
+
+	signArtifact := func(taskID, artifactKey string) string {
+		sig, signErr := service.IssueTaskArtifactAccess(taskID, artifactKey)
+		require.NoError(t, signErr)
+		return mediaServer.URL + "/v1/tasks/" + taskID + "/artifacts/" + artifactKey + "/content?access=" + url.QueryEscape(sig)
+	}
+
+	fixedNow := time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC)
+	freshTOS := "https://bucket.tos-cn-beijing.volces.com/clip.wav?X-Tos-Date=20261209T134718Z&X-Tos-Expires=86400"
+	expiredTOS := "https://bucket.tos-cn-beijing.volces.com/old.wav?X-Tos-Date=20261208T100000Z&X-Tos-Expires=3600"
+
+	tasksByID := map[string]*model.Task{
+		"task_autodl_fresh": {
+			TaskID: "task_autodl_fresh", Platform: constant.TaskPlatform("autodl"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-10 * time.Minute).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: freshTOS},
+		},
+		"task_autodl_expired": {
+			TaskID: "task_autodl_expired", Platform: constant.TaskPlatform("autodl"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-24 * time.Hour).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: expiredTOS},
+		},
+		"task_cross_wav_noext": {
+			TaskID: "task_cross_wav_noext", Platform: constant.TaskPlatform("sunoapi"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-5 * time.Minute).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://cdn.example/opaque-audio"},
+		},
+		"task_cross_mp3": {
+			TaskID: "task_cross_mp3", Platform: constant.TaskPlatform("sunoapi"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-5 * time.Minute).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://cdn.example/clip.mp3"},
+		},
+		"task_multi_artifact": {
+			TaskID: "task_multi_artifact", Platform: constant.TaskPlatform("sunoapi"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-5 * time.Minute).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://cdn.example/primary.wav"},
+		},
+		"task_video_with_wav": {
+			TaskID: "task_video_with_wav", Platform: constant.TaskPlatform("sunoapi"),
+			Status: model.TaskStatusSuccess, FinishTime: fixedNow.Add(-5 * time.Minute).Unix(),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://cdn.example/primary.mp4"},
+		},
+	}
+	artifactsByKey := map[string]*service.StoredArtifactRef{
+		"task_multi_artifact:mp3_part": {MimeType: "audio/mpeg"},
+		"task_video_with_wav:wav_part": {MimeType: "audio/wav"},
+	}
+
+	buildAndReadAudioField := func(t *testing.T, rawAudio string) string {
+		t.Helper()
+		fetchedPaths = nil
+		adaptor := New(plugin)
+		adaptor.autoDLHTTPClient = func(_ string, _ dto.ChannelSettings) (*http.Client, error) {
+			return mediaServer.Client(), nil
+		}
+		adaptor.autoDLTaskLookup = func(taskID string) (*model.Task, bool, error) {
+			task, ok := tasksByID[taskID]
+			return task, ok, nil
+		}
+		adaptor.autoDLResolveArt = func(task *model.Task, artifactKey string) (*service.StoredArtifactRef, error) {
+			if task == nil {
+				return nil, nil
+			}
+			return artifactsByKey[task.TaskID+":"+artifactKey], nil
+		}
+		adaptor.autoDLNow = func() time.Time { return fixedNow }
+
+		info := &relaycommon.RelayInfo{
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://autodl.art", UpstreamModelName: "minimax_h3_image_audio_to_video"},
+			OriginModelName: "minimax-h3-video",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		adaptor.Init(info)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, mediaServer.URL+"/v1/videos", nil)
+		c.Set("task_request", map[string]any{
+			"model":      "minimax-h3-video",
+			"duration":   5,
+			"resolution": "768p",
+			"images":     []string{"https://cdn.example/portrait.jpg"},
+			"audios":     []string{rawAudio},
+		})
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+		bodyReader, buildErr := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, buildErr)
+		bodyBytes, readErr := io.ReadAll(bodyReader)
+		require.NoError(t, readErr)
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &out))
+		got, _ := out["ref_audio_0"].(string)
+		return got
+	}
+
+	t.Run("fresh own-gateway autodl wav rewrites directly to upstream TOS URL", func(t *testing.T) {
+		got := buildAndReadAudioField(t, signArtifact("task_autodl_fresh", "audio"))
+		assert.Equal(t, freshTOS, got)
+		assert.Empty(t, fetchedPaths)
+	})
+
+	t.Run("expired own-gateway autodl wav falls back to content.wav keeping access query", func(t *testing.T) {
+		signed := signArtifact("task_autodl_expired", "audio")
+		got := buildAndReadAudioField(t, signed)
+		assert.Equal(t, strings.Replace(signed, "/content?", "/content.wav?", 1), got)
+		assert.Empty(t, fetchedPaths)
+	})
+
+	t.Run("cross-provider extensionless wav sniffs wave and rewrites to content.wav", func(t *testing.T) {
+		signed := signArtifact("task_cross_wav_noext", "audio")
+		got := buildAndReadAudioField(t, signed)
+		assert.Equal(t, strings.Replace(signed, "/content?", "/content.wav?", 1), got)
+		assert.Equal(t, []string{"/v1/tasks/task_cross_wav_noext/artifacts/audio/content"}, fetchedPaths)
+	})
+
+	t.Run("cross-provider mp3 artifact stays content without wav extension", func(t *testing.T) {
+		signed := signArtifact("task_cross_mp3", "audio")
+		got := buildAndReadAudioField(t, signed)
+		assert.Equal(t, signed, got)
+		assert.Empty(t, fetchedPaths)
+	})
+
+	t.Run("multi-artifact lookup prioritizes artifact MimeType over task ResultURL extension", func(t *testing.T) {
+		mp3Signed := signArtifact("task_multi_artifact", "mp3_part")
+		assert.Equal(t, mp3Signed, buildAndReadAudioField(t, mp3Signed))
+		assert.Empty(t, fetchedPaths)
+
+		wavSigned := signArtifact("task_video_with_wav", "wav_part")
+		assert.Equal(t, strings.Replace(wavSigned, "/content?", "/content.wav?", 1), buildAndReadAudioField(t, wavSigned))
+		assert.Empty(t, fetchedPaths)
+	})
+
+	t.Run("emo_ref_audio on indextts2-v1 is also WAV-normalized", func(t *testing.T) {
+		fetchedPaths = nil
+		adaptor := New(plugin)
+		adaptor.autoDLHTTPClient = func(_ string, _ dto.ChannelSettings) (*http.Client, error) {
+			return mediaServer.Client(), nil
+		}
+		adaptor.autoDLTaskLookup = func(taskID string) (*model.Task, bool, error) {
+			task, ok := tasksByID[taskID]
+			return task, ok, nil
+		}
+		adaptor.autoDLResolveArt = func(_ *model.Task, _ string) (*service.StoredArtifactRef, error) {
+			return nil, nil
+		}
+		adaptor.autoDLNow = func() time.Time { return fixedNow }
+
+		signedPrompt := signArtifact("task_autodl_expired", "audio")
+		signedEmo := signArtifact("task_autodl_fresh", "audio")
+		info := &relaycommon.RelayInfo{
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://autodl.art", UpstreamModelName: "indextts2-v1"},
+			OriginModelName: "indextts-2",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		adaptor.Init(info)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+		c.Set("task_request", map[string]any{
+			"model":         "indextts-2",
+			"prompt":        "hello",
+			"prompt_simple": signedPrompt,
+			"emo_ref_audio": signedEmo,
+		})
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+		bodyReader, buildErr := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, buildErr)
+		bodyBytes, readErr := io.ReadAll(bodyReader)
+		require.NoError(t, readErr)
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &out))
+		assert.Equal(t, strings.Replace(signedPrompt, "/content?", "/content.wav?", 1), out["prompt_simple"])
+		assert.Equal(t, freshTOS, out["emo_ref_audio"])
+	})
+
+	t.Run("external URLs with audio extension skip HTTP fetch", func(t *testing.T) {
+		for _, ext := range []string{"already.wav", "already.mp3"} {
+			urlStr := mediaServer.URL + "/ext/" + ext
+			assert.Equal(t, urlStr, buildAndReadAudioField(t, urlStr))
+			assert.Empty(t, fetchedPaths)
+		}
+	})
+
+	t.Run("external URLs with userinfo or fragment or private SSRF targets are not fetched", func(t *testing.T) {
+		for _, rawURL := range []string{
+			"https://user:pass@cdn.example/noext",
+			"https://cdn.example/noext#frag",
+		} {
+			assert.Equal(t, rawURL, buildAndReadAudioField(t, rawURL))
+			assert.Empty(t, fetchedPaths)
+		}
+
+		// Exercise the real (non-stubbed) SSRF guard against loopback mediaServer.
+		fetchedPaths = nil
+		adaptor := New(plugin)
+		info := &relaycommon.RelayInfo{
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://autodl.art", UpstreamModelName: "minimax_h3_image_audio_to_video"},
+			OriginModelName: "minimax-h3-video",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		adaptor.Init(info)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+		loopbackURL := mediaServer.URL + "/ext/small-wav"
+		c.Set("task_request", map[string]any{
+			"model":      "minimax-h3-video",
+			"duration":   5,
+			"resolution": "768p",
+			"images":     []string{"https://cdn.example/portrait.jpg"},
+			"audios":     []string{loopbackURL},
+		})
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+		bodyReader, buildErr := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, buildErr)
+		bodyBytes, readErr := io.ReadAll(bodyReader)
+		require.NoError(t, readErr)
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &out))
+		assert.Equal(t, loopbackURL, out["ref_audio_0"])
+		assert.Empty(t, fetchedPaths)
+	})
+
+	t.Run("external extensionless WAV <= 128KiB is inlined and oversized/MP3 are untouched", func(t *testing.T) {
+		smallGot := buildAndReadAudioField(t, mediaServer.URL+"/ext/small-wav")
+		assert.Equal(t, "data:audio/wav;base64,"+base64.StdEncoding.EncodeToString(wavSample), smallGot)
+		assert.Equal(t, []string{"/ext/small-wav"}, fetchedPaths)
+
+		largeURL := mediaServer.URL + "/ext/large-wav"
+		assert.Equal(t, largeURL, buildAndReadAudioField(t, largeURL))
+
+		mp3URL := mediaServer.URL + "/ext/mp3-noext"
+		assert.Equal(t, mp3URL, buildAndReadAudioField(t, mp3URL))
+	})
+
+	t.Run("parseSubmitResponse maps deterministic RequestParameterIsWrong to 400 and keeps timeouts 502", func(t *testing.T) {
+		nonFactorySource := strings.Replace(
+			mockPlugin,
+			"export function parseSubmitResponse(ctx, resp) {\n  return {\n    taskId: resp.body.id,\n    taskData: {accepted: true, status: resp.statusCode},\n  };\n}",
+			"export function parseSubmitResponse(ctx, resp) { const err = new Error(\"bad parameter\"); err.statusCode = 400; throw err; }",
+			1,
+		)
+		nonFactoryPlugin, regErr := pluginruntime.NewRegistry().Register(nonFactorySource, pluginruntime.Options{})
+		require.NoError(t, regErr)
+
+		for _, tc := range []struct {
+			name              string
+			plug              *pluginruntime.LoadedPlugin
+			modelName         string
+			upstreamModel     string
+			baseURL           string
+			reqBody           map[string]any
+			body              string
+			wantStatus        int
+			wantNoRetry       bool
+			wantLocal         bool
+			wantNoTaskCreated bool
+		}{
+			{
+				name:      "media mime error becomes 400 non-retryable and marks NoTaskCreated without setting NoRetry",
+				plug:      plugin,
+				modelName: "minimax-h3-video", upstreamModel: "minimax_h3_image_audio_to_video", baseURL: "https://autodl.art",
+				reqBody: map[string]any{
+					"model": "minimax-h3-video", "duration": 5, "resolution": "768p",
+					"images": []string{"https://cdn.example/portrait.jpg"},
+					"audios": []string{"https://cdn.example/a.mp3"},
+				},
+				body:              `{"code":"RequestParameterIsWrong","msg":"URL地址文件类型不正确，当前类型为 audio/wave"}`,
+				wantStatus:        http.StatusBadRequest,
+				wantNoRetry:       false,
+				wantLocal:         true,
+				wantNoTaskCreated: true,
+			},
+			{
+				name:      "url download timeout stays retryable 502",
+				plug:      plugin,
+				modelName: "minimax-h3-video", upstreamModel: "minimax_h3_image_audio_to_video", baseURL: "https://autodl.art",
+				reqBody: map[string]any{
+					"model": "minimax-h3-video", "duration": 5, "resolution": "768p",
+					"images": []string{"https://cdn.example/portrait.jpg"},
+					"audios": []string{"https://cdn.example/a.mp3"},
+				},
+				body:              `{"code":"RequestParameterIsWrong","msg":"下载 ref_audio_0 URL失败: http2: timeout awaiting response headers"}`,
+				wantStatus:        http.StatusBadGateway,
+				wantNoRetry:       false,
+				wantLocal:         false,
+				wantNoTaskCreated: false,
+			},
+			{
+				name:      "chinese timeout stays retryable 502",
+				plug:      plugin,
+				modelName: "minimax-h3-video", upstreamModel: "minimax_h3_image_audio_to_video", baseURL: "https://autodl.art",
+				reqBody: map[string]any{
+					"model": "minimax-h3-video", "duration": 5, "resolution": "768p",
+					"images": []string{"https://cdn.example/portrait.jpg"},
+					"audios": []string{"https://cdn.example/a.mp3"},
+				},
+				body:              `{"code":"RequestParameterIsWrong","msg":"读取音频超时，请稍后重试"}`,
+				wantStatus:        http.StatusBadGateway,
+				wantNoRetry:       false,
+				wantLocal:         false,
+				wantNoTaskCreated: false,
+			},
+			{
+				name:      "context deadline exceeded stays retryable 502",
+				plug:      plugin,
+				modelName: "minimax-h3-video", upstreamModel: "minimax_h3_image_audio_to_video", baseURL: "https://autodl.art",
+				reqBody: map[string]any{
+					"model": "minimax-h3-video", "duration": 5, "resolution": "768p",
+					"images": []string{"https://cdn.example/portrait.jpg"},
+					"audios": []string{"https://cdn.example/a.mp3"},
+				},
+				body:              `{"code":"RequestParameterIsWrong","msg":"Get https://example.com/a.wav: context deadline exceeded"}`,
+				wantStatus:        http.StatusBadGateway,
+				wantNoRetry:       false,
+				wantLocal:         false,
+				wantNoTaskCreated: false,
+			},
+			{
+				name:      "non-factory plugin 400 keeps NoTaskCreated false",
+				plug:      nonFactoryPlugin,
+				modelName: "mock-v1", upstreamModel: "mock-upstream", baseURL: "https://example.invalid",
+				reqBody:           map[string]any{"model": "mock-v1", "prompt": "hi"},
+				body:              `{"ok":false}`,
+				wantStatus:        http.StatusBadRequest,
+				wantNoRetry:       false,
+				wantLocal:         true,
+				wantNoTaskCreated: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				adaptor := New(tc.plug)
+				info := &relaycommon.RelayInfo{
+					ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: tc.baseURL, UpstreamModelName: tc.upstreamModel},
+					OriginModelName: tc.modelName,
+					TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+				}
+				adaptor.Init(info)
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+				c.Set("task_request", tc.reqBody)
+				require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+				resp := &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+				}
+				parsed, taskErr := adaptor.ParseResponse(c, resp, info)
+				assert.Nil(t, parsed)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, tc.wantStatus, taskErr.StatusCode)
+				assert.Equal(t, tc.wantNoRetry, taskErr.NoRetry)
+				assert.Equal(t, tc.wantLocal, taskErr.LocalError)
+				assert.Equal(t, tc.wantNoTaskCreated, taskErr.NoTaskCreated)
+			})
+		}
+	})
 }

@@ -1517,7 +1517,13 @@ export function buildSubmitRequest(ctx) {
 export function parseSubmitResponse(ctx, response) {
   const body = isPlainObject(response.body) ? response.body : {};
   const failure = envelopeError(body);
-  if (failure) throw new Error(failure);
+  if (failure) {
+    const err = new Error(failure);
+    if (rawEnvelopeCode(body) === "RequestParameterIsWrong" && !/超时|timeout|deadline exceeded|connection reset|connection refused|unexpected eof|\beof\b|context canceled|temporary failure|network is unreachable/i.test(failure)) {
+      err.statusCode = 400;
+    }
+    throw err;
+  }
   const data = payload(body);
   const taskId = trimmed(data.task_id);
   if (!taskId) {
