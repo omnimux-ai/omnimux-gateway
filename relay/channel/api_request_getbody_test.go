@@ -15,6 +15,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -590,4 +591,66 @@ func TestUpstreamGetBody_HTTP2CannotRetryWithoutGetBody(t *testing.T) {
 	assert.Equal(t, 1, srv.streamCount)
 	require.Len(t, srv.attemptBodies, 1)
 	assert.Equal(t, payload, srv.attemptBodies[0])
+}
+
+func TestTaskTimeoutPolicyScopedToDoTaskApiRequest(t *testing.T) {
+	service.InitHttpClient()
+	sharedClient := service.GetHttpClient()
+	require.NotNil(t, sharedClient)
+	previousTimeout := sharedClient.Timeout
+	sharedClient.Timeout = 20 * time.Millisecond
+	t.Cleanup(func() {
+		sharedClient.Timeout = previousTimeout
+	})
+
+	done := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-done:
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	// Register close(done) after server.Close so LIFO cleanup unblocks active handlers before waiting for server shutdown.
+	t.Cleanup(func() {
+		close(done)
+	})
+
+	gin.SetMode(gin.TestMode)
+
+	t.Run("DoFormRequest keeps HTTP 500 on client timeout", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions", nil)
+		ctx.Request.Header.Set("Content-Type", "multipart/form-data; boundary=test")
+		info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+
+		resp, err := DoFormRequest(&contextAPIAdaptor{url: server.URL + "/v1/audio/transcriptions"}, ctx, info, bytes.NewReader([]byte("form")))
+		if resp != nil {
+			resp.Body.Close()
+		}
+		require.Error(t, err)
+		var apiErr *relaytypes.NewAPIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+		assert.NotContains(t, err.Error(), server.URL)
+	})
+
+	t.Run("DoTaskApiRequest maps client timeout to HTTP 504", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+		info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+
+		resp, err := DoTaskApiRequest(&stubTaskAdaptor{baseURL: server.URL}, ctx, info, bytes.NewReader([]byte(`{}`)))
+		if resp != nil {
+			resp.Body.Close()
+		}
+		require.Error(t, err)
+		var apiErr *relaytypes.NewAPIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusGatewayTimeout, apiErr.StatusCode)
+		assert.NotContains(t, err.Error(), server.URL)
+	})
 }

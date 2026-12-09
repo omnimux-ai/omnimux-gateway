@@ -3298,3 +3298,43 @@ func TestAutodlWAVAudioNormalizationAndSubmit400Classification(t *testing.T) {
 		}
 	})
 }
+
+type failingReadCloser struct{}
+
+func (failingReadCloser) Read([]byte) (int, error) { return 0, errors.New("unexpected EOF") }
+func (failingReadCloser) Close() error             { return nil }
+
+func TestTaskAdaptorParseResponseReadFailureSetsNoRetryOnJSONSubmit(t *testing.T) {
+	plugin, err := pluginruntime.CompilePlugin(`
+export const meta = {apiVersion:1,key:"json-read-fail",name:"JSON Read Fail",version:"1.0.0",author:{name:"Test"},models:["video-model"],fetchMode:"per_task"};
+export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",method:"POST",body:{model:ctx.model}};}
+export function parseSubmitResponse(ctx,resp){return {taskId:resp.body.id};}
+export function buildQueryRequest(ctx){return {url:ctx.baseUrl+"/query"};}
+export function parseTaskResult(){return {status:"SUCCESS"};}
+`, pluginruntime.Options{})
+	require.NoError(t, err)
+
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "video-model",
+		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: "video-model", ChannelBaseUrl: "https://provider.example"},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "public-video"},
+	}
+	adaptor := New(plugin)
+	adaptor.Init(info)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	c.Set("task_request", map[string]any{"prompt": "hello"})
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       failingReadCloser{},
+	}
+	parsed, taskErr := adaptor.ParseResponse(c, resp, info)
+	assert.Nil(t, parsed)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "read_response_body_failed", taskErr.Code)
+	assert.Equal(t, http.StatusBadGateway, taskErr.StatusCode)
+	assert.True(t, taskErr.NoRetry)
+}

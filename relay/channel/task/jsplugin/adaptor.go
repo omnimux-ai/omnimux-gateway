@@ -1027,7 +1027,9 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 	}
 	if err != nil {
 		failure := service.TaskErrorWrapper(err, "read_response_body_failed", http.StatusBadGateway)
-		failure.NoRetry = streaming
+		// fork: ParseResponse only runs after an upstream 2xx response; a broken
+		// response read must not retry and create duplicate upstream work.
+		failure.NoRetry = true
 		return nil, failure
 	}
 	headers := make(map[string][]string, len(resp.Header))
