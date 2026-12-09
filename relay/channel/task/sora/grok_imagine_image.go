@@ -41,7 +41,7 @@ func isGrokImagineImageName(name string) bool {
 	if strings.Contains(n, "grok-imagine-image") {
 		return true
 	}
-	if IsEvoLinkGPTImageModel(n) || isGPTImage26ImageName(n) || isNanoBanana3ImageName(n) {
+	if IsEvoLinkGPTImageModel(n) || isGPTImage26ImageName(n) || isNanoBanana3ImageName(n) || isMJV82ImageName(n) {
 		return true
 	}
 	switch n {
@@ -170,6 +170,8 @@ func rejectNonJSONImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", gptImage26ImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana3ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana3ImageModelName), "invalid_request", http.StatusBadRequest)
+	case isMJV82ImageName(modelName):
+		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", mjV82ImageModelName), "invalid_request", http.StatusBadRequest)
 	}
 	return nil
 }
@@ -1438,6 +1440,201 @@ func buildNanoBanana3UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, m
 	return common.Marshal(payload)
 }
 
+const (
+	mjV82ImageModelName     = "mj-v8-2"
+	mjV82UpstreamModelName  = "midjourney-mj-v8.2"
+	mjV82DefaultAspectRatio = "1:1"
+	mjV82Resolution         = "1080p"
+	ctxKeyMJV82Params       = "mj_v8_2_params"
+)
+
+type mjV82Params struct {
+	Prompt      string
+	AspectRatio string
+	Resolution  string
+}
+
+var mjV82SupportedAspectRatios = map[string]struct{}{
+	"1:1": {}, "16:9": {}, "9:16": {}, "4:3": {}, "3:4": {}, "21:9": {},
+}
+
+func isMJV82ImageName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case mjV82ImageModelName, mjV82UpstreamModelName:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsMJV82ImageModel reports whether the request targets mj-v8-2.
+func IsMJV82ImageModel(info *relaycommon.RelayInfo) bool {
+	if info == nil {
+		return false
+	}
+	return isMJV82ImageName(info.OriginModelName) || isMJV82ImageName(info.GetUpstreamModelName())
+}
+
+func parseMJV82Params(raw map[string]any, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) (mjV82Params, error) {
+	if raw == nil {
+		return mjV82Params{}, fmt.Errorf("request body must be a JSON object")
+	}
+	overridden, err := applyTaskParamOverride(raw, info)
+	if err != nil {
+		return mjV82Params{}, err
+	}
+	raw = overridden
+
+	if taskErr := validateTextToImageMVPSurface(raw, req, mjV82ImageModelName); taskErr != nil {
+		return mjV82Params{}, fmt.Errorf("%s", taskErr.Message)
+	}
+	for _, m := range mvpPassthroughMaps(raw) {
+		for _, dimKey := range []string{"width", "height"} {
+			if value, exists := m[dimKey]; exists && value != nil {
+				return mjV82Params{}, fmt.Errorf("mj-v8-2 does not support width/height; use size or aspect_ratio")
+			}
+		}
+		for _, blocked := range []string{"mask", "mask_url", "markup", "markup_url", "model_params", "task", "generation_type"} {
+			if value, exists := m[blocked]; exists && value != nil {
+				return mjV82Params{}, fmt.Errorf("mj-v8-2 does not support %s", blocked)
+			}
+		}
+	}
+
+	prompt := req.Prompt
+	if rawPrompt, exists := raw["prompt"]; exists && rawPrompt != nil {
+		s, ok := rawPrompt.(string)
+		if !ok {
+			return mjV82Params{}, fmt.Errorf("prompt must be a string")
+		}
+		prompt = s
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return mjV82Params{}, fmt.Errorf("prompt is required")
+	}
+	if !utf8.ValidString(prompt) {
+		return mjV82Params{}, fmt.Errorf("prompt must be valid UTF-8")
+	}
+
+	var ratioParts [2]string
+	for idx, key := range []string{"size", "aspect_ratio"} {
+		value, exists := raw[key]
+		if !exists || value == nil {
+			continue
+		}
+		s, ok := value.(string)
+		if !ok {
+			return mjV82Params{}, fmt.Errorf("mj-v8-2 %s must be one of 1:1, 16:9, 9:16, 4:3, 3:4, 21:9", key)
+		}
+		norm := strings.TrimSpace(s)
+		if norm == "" {
+			continue
+		}
+		if _, ok := mjV82SupportedAspectRatios[norm]; !ok {
+			return mjV82Params{}, fmt.Errorf("mj-v8-2 %s must be one of 1:1, 16:9, 9:16, 4:3, 3:4, 21:9", key)
+		}
+		ratioParts[idx] = norm
+	}
+	if ratioParts[0] == "" && strings.TrimSpace(req.Size) != "" {
+		norm := strings.TrimSpace(req.Size)
+		if _, ok := mjV82SupportedAspectRatios[norm]; !ok {
+			return mjV82Params{}, fmt.Errorf("mj-v8-2 size must be one of 1:1, 16:9, 9:16, 4:3, 3:4, 21:9")
+		}
+		ratioParts[0] = norm
+	}
+	if ratioParts[0] != "" && ratioParts[1] != "" && ratioParts[0] != ratioParts[1] {
+		return mjV82Params{}, fmt.Errorf("size and aspect_ratio must match when both are provided")
+	}
+	aspectRatio := ratioParts[0]
+	if aspectRatio == "" {
+		aspectRatio = ratioParts[1]
+	}
+	if aspectRatio == "" {
+		aspectRatio = mjV82DefaultAspectRatio
+	}
+
+	rawResolution := ""
+	if value, exists := raw["resolution"]; exists && value != nil {
+		s, ok := value.(string)
+		if !ok {
+			return mjV82Params{}, fmt.Errorf("mj-v8-2 resolution must be 1080p")
+		}
+		rawResolution = strings.TrimSpace(s)
+	} else if trimmed := strings.TrimSpace(req.Resolution); trimmed != "" {
+		rawResolution = trimmed
+	}
+	if rawResolution != "" && !strings.EqualFold(rawResolution, mjV82Resolution) {
+		return mjV82Params{}, fmt.Errorf("mj-v8-2 resolution must be 1080p")
+	}
+
+	return mjV82Params{
+		Prompt:      prompt,
+		AspectRatio: aspectRatio,
+		Resolution:  mjV82Resolution,
+	}, nil
+}
+
+func validateMJV82ImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if isImageEditRequestPath(c) {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("mj-v8-2 currently supports text-to-image only; image edits are not supported"), "invalid_request", http.StatusBadRequest)
+	}
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	params, err := parseMJV82Params(raw, info, req)
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	if info != nil && info.TaskRelayInfo != nil {
+		info.Action = constant.TaskActionGenerate
+	}
+	c.Set(ctxKeyMJV82Params, params)
+	c.Set("task_request", req)
+	return nil
+}
+
+func buildMJV82UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
+	var params mjV82Params
+	hasCached := false
+	if c != nil {
+		if cached, exists := c.Get(ctxKeyMJV82Params); exists {
+			if p, ok := cached.(mjV82Params); ok {
+				params = p
+				hasCached = true
+			}
+		}
+	}
+	if !hasCached {
+		var req relaycommon.TaskSubmitReq
+		if c != nil {
+			req, _ = relaycommon.GetTaskRequest(c)
+		}
+		parsed, err := parseMJV82Params(raw, info, req)
+		if err != nil {
+			return nil, err
+		}
+		params = parsed
+	}
+	upstreamModel := strings.TrimSpace(modelName)
+	if upstreamModel == "" && info != nil {
+		upstreamModel = strings.TrimSpace(info.GetUpstreamModelName())
+	}
+	if upstreamModel == "" {
+		upstreamModel = mjV82ImageModelName
+	}
+	payload := map[string]any{
+		"model":        upstreamModel,
+		"prompt":       params.Prompt,
+		"aspect_ratio": params.AspectRatio,
+		"resolution":   params.Resolution,
+	}
+	return common.Marshal(payload)
+}
+
 func countImageURLsInList(val any) int {
 	switch list := val.(type) {
 	case []any:
@@ -1702,6 +1899,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	if IsNanoBanana3Model(info) {
 		return validateNanoBanana3ImageRequest(c, info, req)
 	}
+	if IsMJV82ImageModel(info) {
+		return validateMJV82ImageRequest(c, info, req)
+	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("prompt is required"), "invalid_request", http.StatusBadRequest)
 	}
@@ -1815,17 +2015,14 @@ func rewriteSyncImageResponse(body []byte, publicTaskID string) ([]byte, string,
 	return rewritten, originalURL, nil
 }
 
-// looksLikeAsyncImageSubmit checks if the upstream response matches {code:200, data:[{status:"submitted", task_id:...}]}
-// or {task_id:...} / {id:...} with status queued|submitted|pending|processing.
+// looksLikeAsyncImageSubmit checks if the upstream response matches
+// {code:200, data:[{status:"submitted", task_id:...}]},
+// {code:"success", data:{status:"IN_PROGRESS", task_id:...}},
+// or {task_id:...} / {id:...} with status queued|submitted|pending|processing|in_progress.
 func looksLikeAsyncImageSubmit(body []byte) (taskID string, ok bool) {
 	var envelope struct {
-		Code int `json:"code"`
-		Data []struct {
-			ID      string `json:"id"`
-			TaskID  string `json:"task_id"`
-			Status  string `json:"status"`
-			Message string `json:"message"`
-		} `json:"data"`
+		Code      any    `json:"code"`
+		Data      any    `json:"data"`
 		ID        string `json:"id"`
 		TaskID    string `json:"task_id"`
 		RequestID string `json:"request_id"`
@@ -1834,14 +2031,37 @@ func looksLikeAsyncImageSubmit(body []byte) (taskID string, ok bool) {
 	if err := common.Unmarshal(body, &envelope); err != nil {
 		return "", false
 	}
-	if len(envelope.Data) > 0 {
-		first := envelope.Data[0]
-		st := strings.ToLower(strings.TrimSpace(first.Status))
-		id := strings.TrimSpace(first.TaskID)
-		if id == "" {
-			id = strings.TrimSpace(first.ID)
+	codeOK := isAsyncImageCodeSuccess(envelope.Code)
+	extractItem := func(obj map[string]any) (string, bool) {
+		st := ""
+		if rawStatus, exists := obj["status"].(string); exists {
+			st = strings.ToLower(strings.TrimSpace(rawStatus))
 		}
-		if id != "" && (st == "" || isAsyncStatus(st) || envelope.Code == 200) {
+		id := ""
+		if rawTaskID, exists := obj["task_id"].(string); exists {
+			id = strings.TrimSpace(rawTaskID)
+		}
+		if id == "" {
+			if rawID, exists := obj["id"].(string); exists {
+				id = strings.TrimSpace(rawID)
+			}
+		}
+		if id != "" && (isAsyncStatus(st) || (st == "" && codeOK)) {
+			return id, true
+		}
+		return "", false
+	}
+	switch d := envelope.Data.(type) {
+	case []any:
+		if len(d) > 0 {
+			if obj, isObj := d[0].(map[string]any); isObj {
+				if id, matched := extractItem(obj); matched {
+					return id, true
+				}
+			}
+		}
+	case map[string]any:
+		if id, matched := extractItem(d); matched {
 			return id, true
 		}
 	}
@@ -1859,6 +2079,20 @@ func looksLikeAsyncImageSubmit(body []byte) (taskID string, ok bool) {
 	return "", false
 }
 
+func isAsyncImageCodeSuccess(code any) bool {
+	switch v := code.(type) {
+	case nil:
+		return true
+	case float64:
+		return v == 200
+	case string:
+		s := strings.TrimSpace(v)
+		return s == "" || s == "200" || strings.EqualFold(s, "success")
+	default:
+		return false
+	}
+}
+
 func isAsyncStatus(st string) bool {
 	switch st {
 	case "submitted", "queued", "pending", "processing", "in_progress", "running", "done", "completed", "success":
@@ -1868,34 +2102,68 @@ func isAsyncStatus(st string) bool {
 	}
 }
 
+func isImagePollStatus(st string) bool {
+	if isAsyncStatus(st) {
+		return true
+	}
+	switch st {
+	case "failed", "error", "failure", "cancelled", "canceled", "expired":
+		return true
+	default:
+		return false
+	}
+}
+
+func formatTaskProgress(val any) string {
+	switch p := val.(type) {
+	case float64:
+		if p > 0 && p < 100 {
+			return fmt.Sprintf("%d%%", int(p))
+		}
+	case string:
+		return strings.TrimSpace(p)
+	}
+	return ""
+}
+
 // looksLikeImageTaskPoll checks whether the polling response matches Apimart / Evolink / generic image task poll shape.
 func looksLikeImageTaskPoll(body []byte) bool {
 	var envelope struct {
-		Code int `json:"code"`
+		Code any `json:"code"`
 		Data *struct {
-			ID     string         `json:"id"`
-			TaskID string         `json:"task_id"`
-			Status string         `json:"status"`
-			Result map[string]any `json:"result"`
-			Images []any          `json:"images"`
+			ID         string         `json:"id"`
+			TaskID     string         `json:"task_id"`
+			Status     string         `json:"status"`
+			FailReason string         `json:"fail_reason"`
+			ResultURL  string         `json:"result_url"`
+			Error      any            `json:"error"`
+			Result     map[string]any `json:"result"`
+			Images     []any          `json:"images"`
 		} `json:"data"`
-		Status  string `json:"status"`
-		ID      string `json:"id"`
-		TaskID  string `json:"task_id"`
-		Images  []any  `json:"images"`
-		Results any    `json:"results"`
+		Status     string `json:"status"`
+		ID         string `json:"id"`
+		TaskID     string `json:"task_id"`
+		ResultURL  string `json:"result_url"`
+		FailReason string `json:"fail_reason"`
+		Images     []any  `json:"images"`
+		Results    any    `json:"results"`
 	}
 	if err := common.Unmarshal(body, &envelope); err != nil {
 		return false
 	}
 	if envelope.Data != nil {
 		st := strings.ToLower(strings.TrimSpace(envelope.Data.Status))
-		if isAsyncStatus(st) || envelope.Data.Result != nil || len(envelope.Data.Images) > 0 {
+		if isImagePollStatus(st) ||
+			envelope.Data.Result != nil ||
+			len(envelope.Data.Images) > 0 ||
+			strings.TrimSpace(envelope.Data.ResultURL) != "" ||
+			strings.TrimSpace(envelope.Data.FailReason) != "" ||
+			envelope.Data.Error != nil {
 			return true
 		}
 	}
 	st := strings.ToLower(strings.TrimSpace(envelope.Status))
-	if isAsyncStatus(st) && (envelope.ID != "" || envelope.TaskID != "" || len(envelope.Images) > 0 || envelope.Results != nil) {
+	if isImagePollStatus(st) && (envelope.ID != "" || envelope.TaskID != "" || len(envelope.Images) > 0 || envelope.Results != nil || strings.TrimSpace(envelope.ResultURL) != "") {
 		return true
 	}
 	return false
@@ -1904,25 +2172,29 @@ func looksLikeImageTaskPoll(body []byte) bool {
 // parseImageTaskPoll parses Apimart, Evolink, and generic image task polling response bodies into TaskInfo.
 func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 	var envelope struct {
-		Code int `json:"code"`
+		Code any `json:"code"`
 		Data *struct {
-			ID       string         `json:"id"`
-			TaskID   string         `json:"task_id"`
-			Status   string         `json:"status"`
-			Progress int            `json:"progress"`
-			Result   map[string]any `json:"result"`
-			Images   []any          `json:"images"`
-			Error    *struct {
+			ID         string         `json:"id"`
+			TaskID     string         `json:"task_id"`
+			Status     string         `json:"status"`
+			Progress   any            `json:"progress"`
+			FailReason string         `json:"fail_reason"`
+			ResultURL  string         `json:"result_url"`
+			Result     map[string]any `json:"result"`
+			Images     []any          `json:"images"`
+			Error      *struct {
 				Message string `json:"message"`
 				Code    string `json:"code"`
 			} `json:"error"`
 		} `json:"data"`
 		// Flat format support (Evolink / other upstream variants)
-		ID       string `json:"id"`
-		TaskID   string `json:"task_id"`
-		Status   string `json:"status"`
-		Progress any    `json:"progress"`
-		Error    *struct {
+		ID         string `json:"id"`
+		TaskID     string `json:"task_id"`
+		Status     string `json:"status"`
+		Progress   any    `json:"progress"`
+		FailReason string `json:"fail_reason"`
+		ResultURL  string `json:"result_url"`
+		Error      *struct {
 			Message string `json:"message"`
 			Code    string `json:"code"`
 		} `json:"error"`
@@ -1940,6 +2212,7 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 	var rawID string
 	var rawProgress string
 	var rawErr string
+	var fallbackResultURL string
 	var mediaResult map[string]any
 	var imageList []any
 
@@ -1949,12 +2222,13 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 			rawID = strings.TrimSpace(envelope.Data.ID)
 		}
 		rawStatus = envelope.Data.Status
-		if envelope.Data.Progress > 0 && envelope.Data.Progress < 100 {
-			rawProgress = fmt.Sprintf("%d%%", envelope.Data.Progress)
-		}
+		rawProgress = formatTaskProgress(envelope.Data.Progress)
 		if envelope.Data.Error != nil && strings.TrimSpace(envelope.Data.Error.Message) != "" {
 			rawErr = strings.TrimSpace(envelope.Data.Error.Message)
+		} else if strings.TrimSpace(envelope.Data.FailReason) != "" {
+			rawErr = strings.TrimSpace(envelope.Data.FailReason)
 		}
+		fallbackResultURL = strings.TrimSpace(envelope.Data.ResultURL)
 		mediaResult = envelope.Data.Result
 		imageList = envelope.Data.Images
 	} else {
@@ -1963,14 +2237,13 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 			rawID = strings.TrimSpace(envelope.ID)
 		}
 		rawStatus = envelope.Status
-		if p, ok := envelope.Progress.(float64); ok && p > 0 && p < 100 {
-			rawProgress = fmt.Sprintf("%d%%", int(p))
-		} else if ps, ok := envelope.Progress.(string); ok && ps != "" {
-			rawProgress = ps
-		}
+		rawProgress = formatTaskProgress(envelope.Progress)
 		if envelope.Error != nil && strings.TrimSpace(envelope.Error.Message) != "" {
 			rawErr = strings.TrimSpace(envelope.Error.Message)
+		} else if strings.TrimSpace(envelope.FailReason) != "" {
+			rawErr = strings.TrimSpace(envelope.FailReason)
 		}
+		fallbackResultURL = strings.TrimSpace(envelope.ResultURL)
 		mediaResult = envelope.Result
 		imageList = envelope.Images
 		// Evolink flat shape: results: ["https://..."], result_data: [{"url": "..."}]
@@ -1997,6 +2270,9 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 
 	// Extract URL — only fill if not already set by flat results/result_data above.
 	url := extractImageMediaURL(mediaResult, imageList)
+	if url == "" {
+		url = fallbackResultURL
+	}
 	if info.Url == "" && url != "" {
 		info.Url = url
 		info.RemoteUrl = url

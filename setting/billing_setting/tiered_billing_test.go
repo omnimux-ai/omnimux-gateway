@@ -125,6 +125,8 @@ func TestLookupNativeTaskUsageClonesAndMatchesCaseInsensitive(t *testing.T) {
 	assert.True(t, HasNativeTaskUsage("happywan"))
 	assert.True(t, HasNativeTaskUsage("nano-banana-2-1"))
 	assert.True(t, HasNativeTaskUsage("nano-banana-3"))
+	assert.True(t, HasNativeTaskUsage("mj-v8-2"))
+	assert.True(t, HasNativeTaskUsage("midjourney-mj-v8.2"))
 	assert.True(t, HasGroupRouteDimension("nano-banana-3"))
 	assert.False(t, HasGroupRouteDimension("gpt-image-2.6"))
 	assert.Equal(t, "ext", NanoBanana3RouteForUpstreamModel("nano-banana-3-ext"))
@@ -175,6 +177,7 @@ func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
 		{"nano-banana-2-1", `(u("resolution") == "4K" ? 0.12 : u("resolution") == "2K" ? 0.08 : 0.05) * u("image_count")`},
 		{"nano-banana-3", `u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)`},
 		{"seedream-5-5", `(u("size") == "2K" ? 0.035 : 0.02) * u("image_count")`},
+		{"mj-v8-2", `tier("image", u("image_count") * 0.025)`},
 		{"nano-banana-2-lite", `u("image_count") * 0.03`},
 		{"gpt-image-2.5-async", `(u("quality") == "hd" ? 0.12 : 0.04) * u("image_count")`},
 		{"minimax/h3-max", `u("seconds") * 0.05`},

@@ -1,0 +1,144 @@
+{
+  "model_id": "mj-v8-2",
+  "display_name": "Midjourney 8.2",
+  "family": "image",
+  "vendor": "Midjourney",
+  "vendor_model_id": "Midjourney V8.2",
+  "capability": "图像生成（Midjourney 8.2，文生图）",
+  "operations": [
+    "text_to_image"
+  ],
+  "status": "partial",
+  "basis": "line_restricted",
+  "checked_at": "2026-12-09",
+  "service_notes": "当前公开线路仅提供文生图服务：仅接受 application/json 提交（不支持 multipart/form-data 文件上传），每次生成 1 张图片（n 省略或固定为 1），输出画幅支持 1:1（默认）、16:9、9:16、4:3、3:4、21:9，输出分辨率固定为 1080p。参考图输入、图像编辑（/v1/images/edits）与 model_params 当前线路尚未开放，携带参考图或编辑参数将被网关直接拒绝。",
+  "sources": [
+    {
+      "claim": "V8.2 于 2026-07-24 发布并成为 Midjourney 默认版本，重点强化美学表现、画质与个性化",
+      "url": "https://docs.midjourney.com/hc/en-us/articles/32199405667853-Version",
+      "quote": "V8.2 released as the default version on July 24, 2026. V8.2 is an update focused on aesthetics, image quality, and Personalization.",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "网关校验层限制 mj-v8-2 仅支持文生图（n=1，禁止参考图），画幅支持 1:1、16:9、9:16、4:3、3:4、21:9，分辨率固定为 1080p",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "var mjV82SupportedAspectRatios = map[string]struct{}{\n\t\"1:1\": {}, \"16:9\": {}, \"9:16\": {}, \"4:3\": {}, \"3:4\": {}, \"21:9\": {},\n}",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "网关校验层拦截 mj-v8-2 图像编辑入口并强制 text-to-image MVP 校验",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "func validateMJV82ImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {\n\tif isImageEditRequestPath(c) {\n\t\treturn service.TaskErrorWrapperLocal(fmt.Errorf(\"mj-v8-2 currently supports text-to-image only; image edits are not supported\"), \"invalid_request\", http.StatusBadRequest)\n\t}",
+      "retrieved_at": "2026-12-09"
+    }
+  ],
+  "output_sizes": [
+    "1:1",
+    "16:9",
+    "9:16",
+    "4:3",
+    "3:4",
+    "21:9"
+  ],
+  "output_formats": [
+    "png"
+  ],
+  "reference_images": {
+    "max": 0,
+    "min": 0,
+    "formats": [],
+    "source_claim": "当前公开线路仅支持文生图（参考图数量上限为 0）"
+  },
+  "prompt_max_chars": null,
+  "unknowns": [
+    "提示词字符数上限未见官方公开数值",
+    "Midjourney 无公开官方 API；当前线路仅开放文生图（1080p）与 6 种画幅比例，参考图与后处理动作未开放"
+  ],
+  "notes": "Midjourney 8.2 通过统一图像生成接口提供异步文生图服务，支持 1:1（默认）、16:9、9:16、4:3、3:4、21:9 共 6 种画幅比例，输出 1080p PNG 图片，固定每次生成 1 张。",
+  "parameters": [
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "fixed": 1,
+      "applies_to": [
+        "text_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "运行时 validateTextToImageMVPSurface 强制 n=1"
+      }
+    },
+    {
+      "name": "size",
+      "type": "enum",
+      "enum": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "default": "1:1",
+      "applies_to": [
+        "text_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "网关允许 6 种预设画幅比例；与 aspect_ratio 等价，默认 1:1"
+      }
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "default": "1:1",
+      "applies_to": [
+        "text_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "网关允许 6 种预设画幅比例；未传默认 1:1"
+      }
+    },
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1080p"
+      ],
+      "default": "1080p",
+      "fixed": "1080p",
+      "applies_to": [
+        "text_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "当前线路固定输出 1080p"
+      }
+    }
+  ],
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "unit_price_usd": 0.025,
+    "notes": {
+      "zh": "按实际生成的图片张数计费，每张 0.025 美元",
+      "en": "Charged per generated image at USD 0.025 per image"
+    }
+  }
+}

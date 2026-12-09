@@ -674,7 +674,7 @@ func TestValidateImageMVPRejectsMultipart(t *testing.T) {
 func TestRestrictedImageModelsMatchPublishedContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	jsonOnlyModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, gptImage26ImageModelName, nanoBanana3ImageModelName}
+	jsonOnlyModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, gptImage26ImageModelName, nanoBanana3ImageModelName, mjV82ImageModelName}
 	for _, modelID := range jsonOnlyModels {
 		t.Run("json-only/"+modelID, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -701,7 +701,7 @@ func TestRestrictedImageModelsMatchPublishedContracts(t *testing.T) {
 		})
 	}
 
-	textToImageMVPModels := []string{seedreamImageModelName, nanoBanana21ImageModelName}
+	textToImageMVPModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, mjV82ImageModelName}
 	for _, modelID := range textToImageMVPModels {
 		t.Run("text-to-image-mvp/"+modelID, func(t *testing.T) {
 			taskErr := validateTextToImageMVPSurface(
@@ -1203,5 +1203,146 @@ func TestNanoBanana3ContractAndBilling(t *testing.T) {
 		assert.Equal(t, string(model.TaskStatusSuccess), parsed.Status)
 		assert.Equal(t, "https://cdn.example/out1.png", parsed.Url)
 		assert.Equal(t, map[string]any{"image_count": float64(3)}, parsed.UsageFacts)
+	})
+}
+
+func TestMJV82TextToImageMVP(t *testing.T) {
+	assert.True(t, IsAsyncImageModel("mj-v8-2"))
+	assert.True(t, IsAsyncImageModel("midjourney-mj-v8.2"))
+	assert.True(t, IsMJV82ImageModel(&relaycommon.RelayInfo{OriginModelName: "mj-v8-2"}))
+	assert.False(t, IsMJV82ImageModel(&relaycommon.RelayInfo{OriginModelName: "mj-v8-1"}))
+
+	t.Run("validation enforces text-to-image 1080p and 6 ratios", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			path    string
+			body    string
+			wantErr bool
+		}{
+			{"minimal defaults", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"editorial vase"}`, false},
+			{"aspect_ratio 16:9 and 1080p", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"editorial vase","aspect_ratio":"16:9","resolution":"1080P"}`, false},
+			{"size 21:9 matching aspect_ratio", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"editorial vase","size":"21:9","aspect_ratio":"21:9","n":1}`, false},
+			{"edits path rejected", "/v1/images/edits", `{"model":"mj-v8-2","prompt":"edit vase"}`, true},
+			{"reference images rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","images":["https://cdn.example/1.png"]}`, true},
+			{"nested metadata image_urls rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","metadata":{"image_urls":["https://cdn.example/1.png"]}}`, true},
+			{"n!=1 rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","n":2}`, true},
+			{"unsupported ratio rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","aspect_ratio":"1:4"}`, true},
+			{"size and aspect_ratio mismatch rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","size":"1:1","aspect_ratio":"16:9"}`, true},
+			{"unsupported resolution rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","resolution":"2K"}`, true},
+			{"model_params rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"edit","model_params":{"operation":"upscale"}}`, true},
+			{"empty prompt rejected", "/v1/images/generations", `{"model":"mj-v8-2","prompt":"   "}`, true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				adaptor := &TaskAdaptor{}
+				info := newImageRelayInfo("mj-v8-2", "default")
+				info.UpstreamModelName = "midjourney-mj-v8.2"
+				c := newJSONImageContext(t, tc.path, tc.body)
+				taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+				if tc.wantErr {
+					require.NotNil(t, taskErr, tc.name)
+					assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+					return
+				}
+				require.Nil(t, taskErr, tc.name)
+				assert.Equal(t, constant.TaskActionGenerate, info.Action)
+			})
+		}
+	})
+
+	t.Run("multipart request is rejected", func(t *testing.T) {
+		gin.SetMode(gin.TestMode)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		require.NoError(t, mw.WriteField("model", "mj-v8-2"))
+		require.NoError(t, mw.WriteField("prompt", "hello"))
+		require.NoError(t, mw.Close())
+		req := httptest.NewRequest(http.MethodPost, "/v1/images/generations", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		c.Request = req
+		adaptor := &TaskAdaptor{}
+		info := newImageRelayInfo("mj-v8-2", "default")
+		taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+	})
+
+	t.Run("submit URL, allowlisted body, usage facts, poll URL, and async envelope parsing", func(t *testing.T) {
+		var seenPollPath string
+		pollServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seenPollPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":"success","data":{"task_id":"task_mj_1","status":"SUCCESS","progress":"100%","images":[{"url":"https://img.example/mj.png"}],"result_url":"https://img.example/mj.png"}}`))
+		}))
+		defer pollServer.Close()
+
+		adaptor := &TaskAdaptor{baseURL: pollServer.URL}
+		info := newImageRelayInfo("mj-v8-2", "default")
+		info.UpstreamModelName = "midjourney-mj-v8.2"
+		c := newJSONImageContext(t, "/v1/images/generations", `{"model":"mj-v8-2","prompt":"ceramic vase","size":"4:3","quality":"hd"}`)
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+		reqURL, err := adaptor.BuildRequestURL(info)
+		require.NoError(t, err)
+		assert.Equal(t, pollServer.URL+"/v1/image/generations", reqURL)
+
+		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"image_count": float64(1)}, facts)
+
+		bodyReader, err := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		rawBody, err := io.ReadAll(bodyReader)
+		require.NoError(t, err)
+		var upstreamPayload map[string]any
+		require.NoError(t, common.Unmarshal(rawBody, &upstreamPayload))
+		assert.Equal(t, map[string]any{
+			"model":        "midjourney-mj-v8.2",
+			"prompt":       "ceramic vase",
+			"aspect_ratio": "4:3",
+			"resolution":   "1080p",
+		}, upstreamPayload)
+
+		// Submit response with string code and object data
+		submitResp := &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"code":"success","data":{"task_id":"task_mj_1","status":"IN_PROGRESS","progress":"0%"}}`)),
+		}
+		upstreamID, _, taskErr := adaptor.DoResponse(c, submitResp, info)
+		require.Nil(t, taskErr)
+		assert.Equal(t, "task_mj_1", upstreamID)
+
+		// Poll hits singular /v1/image/generations/{task_id}
+		pollResp, err := adaptor.FetchTaskMap(pollServer.URL, "k", map[string]any{
+			"task_id":      "task_mj_1",
+			"origin_model": "mj-v8-2",
+		}, "")
+		require.NoError(t, err)
+		defer pollResp.Body.Close()
+		assert.Equal(t, "/v1/image/generations/task_mj_1", seenPollPath)
+
+		pollBytes, err := io.ReadAll(pollResp.Body)
+		require.NoError(t, err)
+		parsedSuccess, err := adaptor.ParseTaskResultBody(pollBytes)
+		require.NoError(t, err)
+		assert.Equal(t, "task_mj_1", parsedSuccess.TaskID)
+		assert.Equal(t, string(model.TaskStatusSuccess), parsedSuccess.Status)
+		assert.Equal(t, "https://img.example/mj.png", parsedSuccess.Url)
+		assert.Equal(t, "100%", parsedSuccess.Progress)
+
+		// In-progress poll with "0%" string progress
+		parsedProgress, err := adaptor.ParseTaskResultBody([]byte(`{"code":"success","data":{"task_id":"task_mj_2","status":"IN_PROGRESS","progress":"0%"}}`))
+		require.NoError(t, err)
+		assert.Equal(t, string(model.TaskStatusInProgress), parsedProgress.Status)
+		assert.Equal(t, "0%", parsedProgress.Progress)
+
+		// Failure poll with error.message / fail_reason
+		parsedFailure, err := adaptor.ParseTaskResultBody([]byte(`{"code":"success","data":{"task_id":"task_mj_3","status":"FAILURE","fail_reason":"task failed","error":{"code":"task_failed","message":"upstream rejected"}}}`))
+		require.NoError(t, err)
+		assert.Equal(t, string(model.TaskStatusFailure), parsedFailure.Status)
+		assert.Equal(t, "upstream rejected", parsedFailure.Reason)
 	})
 }

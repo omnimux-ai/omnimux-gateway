@@ -193,6 +193,9 @@ func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycomm
 	if IsNanoBanana3Model(info) {
 		return nanoBanana3UsageFacts(c, info)
 	}
+	if IsMJV82ImageModel(info) {
+		return map[string]any{"image_count": float64(1)}, nil
+	}
 	if IsNanoBanana21ImageModel(info) {
 		return map[string]any{
 			"image_count": float64(1),
@@ -496,6 +499,9 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	if info != nil && info.TaskRelayInfo != nil && info.Action == constant.TaskActionRemix {
 		return fmt.Sprintf("%s/v1/videos/%s/remix", a.baseURL, info.OriginTaskID), nil
 	}
+	if IsMJV82ImageModel(info) {
+		return fmt.Sprintf("%s/v1/image/generations", strings.TrimRight(a.baseURL, "/")), nil
+	}
 	if IsGrokImagineImage(info) {
 		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsGPTImage26Model(info) && !IsNanoBanana3Model(info) {
 			return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
@@ -581,6 +587,13 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			}
 			if IsNanoBanana3Model(info) {
 				newBody, err := buildNanoBanana3UpstreamBody(c, info, modelName, bodyMap)
+				if err != nil {
+					return nil, err
+				}
+				return bytes.NewReader(newBody), nil
+			}
+			if IsMJV82ImageModel(info) {
+				newBody, err := buildMJV82UpstreamBody(c, info, modelName, bodyMap)
 				if err != nil {
 					return nil, err
 				}
@@ -881,9 +894,10 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, task *model.Task, proxy str
 		return nil, fmt.Errorf("invalid task")
 	}
 	body := map[string]any{
-		"task_id":      task.GetUpstreamTaskID(),
-		"action":       task.Action,
-		"origin_model": task.Properties.OriginModelName,
+		"task_id":        task.GetUpstreamTaskID(),
+		"action":         task.Action,
+		"origin_model":   task.Properties.OriginModelName,
+		"upstream_model": task.Properties.UpstreamModelName,
 	}
 	return a.FetchTaskMap(baseUrl, key, body, proxy)
 }
@@ -908,6 +922,11 @@ func (a *TaskAdaptor) FetchTaskMap(baseUrl, key string, body map[string]any, pro
 	if m, ok := body["origin_model"].(string); ok {
 		originModel = strings.TrimSpace(m)
 	}
+	upstreamModel := ""
+	if m, ok := body["upstream_model"].(string); ok {
+		upstreamModel = strings.TrimSpace(m)
+	}
+	isMJV82 := isMJV82ImageName(originModel) || isMJV82ImageName(upstreamModel)
 	isVideo := strings.Contains(strings.ToLower(originModel), "grok-imagine-video") ||
 		strings.Contains(strings.ToLower(originModel), "video")
 	isImage := strings.Contains(strings.ToLower(originModel), "image") || IsAsyncImageModel(originModel)
@@ -917,7 +936,12 @@ func (a *TaskAdaptor) FetchTaskMap(baseUrl, key string, body map[string]any, pro
 	// Prefer the first response whose status is 200 or a well-formed 4xx/5xx error from the
 	// endpoint that actually owns the task; only fall back when the endpoint is absent.
 	candidateURLs := make([]string, 0, 3)
-	if isImage {
+	if isMJV82 {
+		candidateURLs = []string{
+			fmt.Sprintf("%s/v1/image/generations/%s", baseUrl, taskID),
+			fmt.Sprintf("%s/v1/tasks/%s", baseUrl, taskID),
+		}
+	} else if isImage {
 		// Async image: unified task endpoint first (Apimart / Evolink), then image-task fallback.
 		candidateURLs = []string{
 			fmt.Sprintf("%s/v1/tasks/%s", baseUrl, taskID),

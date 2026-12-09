@@ -549,19 +549,21 @@ export function extractUsageOnComplete(task, taskResult, body) {
     return facts;
   }
   const envelope = unwrapDataEnvelope(payload);
-  const hasVideoHint =
-    Boolean(artifactVideoUrl(envelope) || artifactVideoUrl(payload)) ||
+  const hasVideoField = Boolean(firstUrl(envelope.video_url) || firstUrl(payload.video_url));
+  const hasImageModelHint =
+    isAsyncImageModel(rawTaskOrigin) ||
+    isAsyncImageModel(taskOrigin) ||
+    isAsyncImageModel(taskUpstream) ||
+    isAsyncImageModel(payloadModel);
+  const hasVideoModelHint =
     rawTaskOrigin.toLowerCase().includes("video") ||
     taskUpstream.toLowerCase().includes("video") ||
     payloadModel.toLowerCase().includes("video");
-  if (
-    !hasVideoHint &&
-    (isImageTaskData(envelope) ||
-      isAsyncImageModel(rawTaskOrigin) ||
-      isAsyncImageModel(taskOrigin) ||
-      isAsyncImageModel(taskUpstream) ||
-      isAsyncImageModel(payloadModel))
-  ) {
+  const hasVideoHint =
+    hasVideoField ||
+    hasVideoModelHint ||
+    (!hasImageModelHint && Boolean(artifactVideoUrl(envelope) || artifactVideoUrl(payload)));
+  if (!hasVideoHint && (isImageTaskData(envelope) || hasImageModelHint)) {
     return facts;
   }
   const seconds = Number(payload.seconds || payload.duration || 0);
@@ -571,13 +573,19 @@ export function extractUsageOnComplete(task, taskResult, body) {
   return facts;
 }
 
+function isMJV82Model(model) {
+  const m = String(model || "").trim().toLowerCase();
+  return m === "mj-v8-2" || m === "midjourney-mj-v8.2";
+}
+
 function isAsyncImageModel(model) {
-  const m = String(model || "").toLowerCase();
+  const m = String(model || "").trim().toLowerCase();
   return (
     m.includes("image") ||
     m.includes("seedream") ||
     m.includes("banana") ||
     m.includes("dall-e") ||
+    isMJV82Model(m) ||
     [
       "nano-banana-pro",
       "nano-banana-2",
@@ -613,9 +621,10 @@ function firstUrl(value) {
   return "";
 }
 
-function artifactImageUrl(data) {
+function artifactImageUrl(data, allowResultURL) {
   if (!data) return "";
   const candidates = [data.results, data.result_data, data.result && data.result.images, data.images, data.data && data.data.images, data.data];
+  if (allowResultURL) candidates.push(data.result_url);
   for (const candidate of candidates) {
     const url = firstUrl(candidate);
     if (url) return url;
@@ -653,6 +662,9 @@ function isImageTaskData(data) {
 }
 
 export function buildQueryRequest(ctx) {
+  if (isMJV82Model(ctx.model) || isMJV82Model(ctx.upstreamModel)) {
+    return { url: ctx.baseUrl + "/v1/image/generations/" + ctx.taskId, method: "GET", headers: { Authorization: "Bearer " + ctx.apiKey } };
+  }
   if (!isSeedanceEconomyVideo(ctx) && (isAsyncImageModel(ctx.model) || isAsyncImageModel(ctx.upstreamModel))) {
     return { url: ctx.baseUrl + "/v1/tasks/" + ctx.taskId, method: "GET", headers: { Authorization: "Bearer " + ctx.apiKey } };
   }
@@ -668,23 +680,35 @@ export function parseTaskResult(ctx, body) {
     in_progress: "IN_PROGRESS",
     completed: "SUCCESS",
     succeeded: "SUCCESS",
+    success: "SUCCESS",
+    done: "SUCCESS",
     failed: "FAILURE",
+    failure: "FAILURE",
     error: "FAILURE",
     cancelled: "FAILURE",
+    expired: "FAILURE",
   };
   const envelope = unwrapDataEnvelope(body);
   const rawStatus = envelope.status !== undefined ? envelope.status : body && body.status;
   const mapped = statuses[String(rawStatus || "").toLowerCase()];
   const result = { status: mapped || "UNKNOWN" };
   if (!mapped) result.reason = "unrecognized status: " + String(rawStatus || "");
-  const progress = Number(envelope.progress !== undefined ? envelope.progress : body && body.progress);
+  const rawProgress = envelope.progress !== undefined ? envelope.progress : body && body.progress;
+  const progress = rawProgress !== undefined && rawProgress !== null && String(rawProgress).trim() !== ""
+    ? Number(String(rawProgress).replace("%", "").trim())
+    : NaN;
   if (Number.isFinite(progress) && progress > 0 && progress < 100) result.progress = progress + "%";
   if (result.status === "FAILURE") {
     const err = (envelope && envelope.error) || (body && body.error);
-    result.reason = err && err.message ? err.message : "task failed";
+    const failReason = (envelope && envelope.fail_reason) || (body && body.fail_reason);
+    const trimmedFail = typeof failReason === "string" ? failReason.trim() : "";
+    result.reason = (err && err.message) || trimmedFail || "task failed";
   }
   if (result.status === "SUCCESS") {
-    const rawUrl = artifactVideoUrl(envelope) || artifactVideoUrl(body) || artifactImageUrl(envelope) || artifactImageUrl(body);
+    const isImageCtx = isAsyncImageModel(ctx && ctx.model) || isAsyncImageModel(ctx && ctx.upstreamModel) || isImageTaskData(envelope) || isImageTaskData(body);
+    const rawUrl = isImageCtx
+      ? artifactImageUrl(envelope, true) || artifactImageUrl(body, true) || artifactVideoUrl(envelope) || artifactVideoUrl(body)
+      : artifactVideoUrl(envelope) || artifactVideoUrl(body) || artifactImageUrl(envelope) || artifactImageUrl(body);
     if (rawUrl) {
       result.url = rawUrl;
     }
@@ -700,19 +724,33 @@ function inferImageMimeType(url) {
   return "image/jpeg";
 }
 
+function hasImageDataPayload(raw) {
+  if (!raw || typeof raw !== "object") return false;
+  const envelope = unwrapDataEnvelope(raw);
+  if (isImageTaskData(envelope)) return true;
+  if (!raw.data && isImageTaskData(raw)) return true;
+  const modelHint = envelope.model || raw.model;
+  if (!isAsyncImageModel(modelHint) && !isMJV82Model(modelHint)) return false;
+  if (firstUrl(envelope.video_url) || firstUrl(raw.video_url)) return false;
+  return Boolean(artifactImageUrl(envelope, true) || firstUrl(raw.images) || firstUrl(raw.results) || firstUrl(raw.result_data) || firstUrl(raw.result_url));
+}
+
 export function listArtifacts(task) {
   if (task.status !== "SUCCESS") return [];
-  const data = unwrapDataEnvelope(task.data);
-  if (isImageTaskData(data)) {
-    return [{ key: "image", type: "image", mimeType: inferImageMimeType(artifactImageUrl(data)) }];
+  const raw = task.data;
+  const envelope = unwrapDataEnvelope(raw);
+  if (hasImageDataPayload(raw)) {
+    const imgUrl = artifactImageUrl(envelope, true) || artifactImageUrl(raw, true);
+    return [{ key: "image", type: "image", mimeType: inferImageMimeType(imgUrl) }];
   }
   return [{ key: "video", type: "video" }];
 }
 
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey === "image") {
-    const data = unwrapDataEnvelope(ctx.data);
-    const imgUrl = artifactImageUrl(data);
+    const raw = ctx.data;
+    const envelope = unwrapDataEnvelope(raw);
+    const imgUrl = artifactImageUrl(envelope, true) || artifactImageUrl(raw, true);
     if (!imgUrl) throw new Error("artifact_not_found");
     return { url: imgUrl, method: ctx.clientRequest.method, credentialless: true };
   }
