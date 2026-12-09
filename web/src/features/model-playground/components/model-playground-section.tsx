@@ -32,10 +32,7 @@ import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import { useGeneration } from '../hooks/use-generation'
 import { usePlaygroundHistory } from '../hooks/use-playground-history'
-import {
-  operationInputGroups,
-  operationInputs,
-} from '../lib/contract-schema'
+import { operationInputGroups, operationInputs } from '../lib/contract-schema'
 import {
   intentSuffix,
   needsIntentHint,
@@ -214,18 +211,25 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     [params, props.model]
   )
 
+  const activePlaygroundGroup = tierGroup ?? props.selectedGroup
+
   const currentGroupRatio = useMemo(() => {
-    const group = tierGroup ?? props.selectedGroup
-    if (!group || !props.groupRatio) return 1
-    return getConfiguredGroupRatio(props.groupRatio, group)
-  }, [props.groupRatio, props.selectedGroup, tierGroup])
+    if (!activePlaygroundGroup || !props.groupRatio) return 1
+    return getConfiguredGroupRatio(props.groupRatio, activePlaygroundGroup)
+  }, [activePlaygroundGroup, props.groupRatio])
 
   const resolveEstimate = useCallback(
     (next: PlaygroundParams) => {
-      const quote = estimateQuote(props.model, next, schema, currentGroupRatio)
+      const quote = estimateQuote(
+        props.model,
+        next,
+        schema,
+        currentGroupRatio,
+        activePlaygroundGroup
+      )
       return quote ? quote.usd : null
     },
-    [currentGroupRatio, props.model, schema]
+    [activePlaygroundGroup, currentGroupRatio, props.model, schema]
   )
 
   const generation = useGeneration({ transport, resolveEstimate })
@@ -245,20 +249,50 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
    * belongs to the footer.
    */
   const modePrice = useCallback((): ModePriceLine | null => {
+    const groupTiers = activePlaygroundGroup
+      ? props.model.billing_quote?.groups?.[activePlaygroundGroup]?.tiers
+      : undefined
+    const groupUnitPrices = (groupTiers ?? [])
+      .map((tier) => Number(tier.unit_usd))
+      .filter((value) => Number.isFinite(value) && value > 0)
+    if (groupUnitPrices.length > 0) {
+      const effectiveUsd = Math.min(...groupUnitPrices)
+      const unit =
+        schema.modality === 'image' ? t('per request') : t('per second')
+      return {
+        amount: `${t('from')} ~$${formatUsd(effectiveUsd)} / ${unit}`,
+        credits: `${formatCredits(usdToCredits(effectiveUsd))} ${t('credits')}`,
+      }
+    }
     const entry = priceLadder(props.model, 1).at(0)
     if (!entry) return null
     const effectiveUsd = entry.usd * currentGroupRatio
     const unit =
-      entry.label === 'per_request' ? t('per request') : t('per second')
+      schema.modality === 'image' || entry.label === 'per_request'
+        ? t('per request')
+        : t('per second')
     return {
       amount: `${t('from')} ~$${formatUsd(effectiveUsd)} / ${unit}`,
       credits: `${formatCredits(usdToCredits(effectiveUsd))} ${t('credits')}`,
     }
-  }, [currentGroupRatio, props.model, t])
+  }, [
+    activePlaygroundGroup,
+    currentGroupRatio,
+    props.model,
+    schema.modality,
+    t,
+  ])
 
   const quote = useMemo(
-    () => estimateQuote(props.model, params, schema, currentGroupRatio),
-    [currentGroupRatio, params, props.model, schema]
+    () =>
+      estimateQuote(
+        props.model,
+        params,
+        schema,
+        currentGroupRatio,
+        activePlaygroundGroup
+      ),
+    [activePlaygroundGroup, currentGroupRatio, params, props.model, schema]
   )
 
   // Resolved at paint time so the message follows a language switch. The server
@@ -377,7 +411,12 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
       const nextSchema = buildOperationSchema(props.model, next)
       const rebuilt = defaultParams(nextSchema)
       const prompt = promptOf(params)
-      if (prompt) rebuilt.prompt = prompt
+      if (
+        prompt &&
+        nextSchema.controls.some((control) => control.key === 'prompt')
+      ) {
+        rebuilt.prompt = prompt
+      }
 
       const nextOrderedReference = nextSchema.controls.find(
         (control) => control.firstItemRole === 'first_frame'

@@ -264,7 +264,31 @@ describeContractParity(
     it('renders every image operation parameter with its contract value', () => {
       for (const contract of formSubjects()) {
         if (contract.family !== 'image') continue
-        const schema = buildParamSchema(modelFor(contract))
+        const subject = modelFor(contract)
+        const modes = operationsFor(subject)
+        if (modes.length > 0) {
+          const executable = executableOperations(contract)
+            .filter((operation) => operation.output.type === 'image')
+            .map((operation) => operation.id)
+          expect(modes, contract.model_id).toEqual(executable)
+          for (const operation of executableOperations(contract)) {
+            const schema = buildOperationSchema(
+              subject,
+              operation.id as Parameters<typeof buildOperationSchema>[1]
+            )
+            for (const parameter of operation.parameters ?? []) {
+              expectParameterRendered(
+                schema.controls.find(
+                  (control) => control.key === parameter.name
+                ),
+                parameter,
+                `${contract.model_id}.${operation.id}`
+              )
+            }
+          }
+          continue
+        }
+        const schema = buildParamSchema(subject)
         for (const operation of executableOperations(contract)) {
           for (const parameter of operation.parameters ?? []) {
             expectParameterRendered(

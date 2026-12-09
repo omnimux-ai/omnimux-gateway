@@ -267,6 +267,27 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	register(NativeTaskUsageSpec{
 		Schema: map[string]jsplugin.UsageFieldSchema{
 			"image_count": imageCountField(),
+			"resolution":  resolutionEnumField("Output image resolution", "输出图片分辨率", "1K", "2K", "4K", "8K"),
+			"route": {
+				Enum: []string{"ext", "official"},
+				Description: jsplugin.LocalizedText{
+					"en": "Serving route",
+					"zh": "服务线路",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"ext":      {"en": "Standard", "zh": "标准档"},
+					"official": {"en": "Official", "zh": "官方档"},
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Standard 1K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "1K", "route": "ext"}},
+			{Label: "Official 2K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "2K", "route": "official"}},
+		},
+	}, "nano-banana-3", "nano-banana-3-ext", "gemini-nano-banana-3")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
 			"version": {
 				Enum: []string{"flare", "sunburst"},
 				Description: jsplugin.LocalizedText{
@@ -357,4 +378,20 @@ func LookupNativeTaskUsage(model string) (map[string]jsplugin.UsageFieldSchema, 
 func HasNativeTaskUsage(model string) bool {
 	_, ok := nativeTaskUsageSpecs[strings.ToLower(strings.TrimSpace(model))]
 	return ok
+}
+
+// HasGroupRouteDimension reports whether model scopes its billing route
+// dimension per enabled group via channel model mapping.
+func HasGroupRouteDimension(model string) bool {
+	return strings.EqualFold(strings.TrimSpace(model), "nano-banana-3")
+}
+
+// NanoBanana3RouteForUpstreamModel maps an upstream model name onto the canonical
+// billing route dimension for nano-banana-3.
+func NanoBanana3RouteForUpstreamModel(upstreamModel string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(upstreamModel))
+	if trimmed == "nano-banana-3-ext" || strings.HasSuffix(trimmed, "-ext") {
+		return "ext"
+	}
+	return "official"
 }

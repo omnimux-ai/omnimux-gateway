@@ -164,6 +164,7 @@ const (
 	operationTextToImage    = "text_to_image"
 	operationImageToImage   = "image_to_image"
 	operationMultiReference = "multi_reference"
+	operationImageUpscale   = "image_upscale"
 
 	operationSpeechToText      = "speech_to_text"
 	operationTextToSpeech      = "text_to_speech"
@@ -791,6 +792,7 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 			continue
 		}
 		inputs := []Input{textPromptInput()}
+		sizes := canonical(spec.OutputSizes)
 		switch operationID {
 		case operationTextToImage:
 		case operationImageToImage, operationMultiReference:
@@ -798,6 +800,32 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 				unknown = append(unknown, "operations."+operationID+".inputs.reference_image")
 			} else if mediaAllowsAny(spec.ReferenceImages.Max) {
 				inputs = append(inputs, referenceInput("reference_image", "image", spec.ReferenceImages))
+			}
+		case operationImageUpscale:
+			if spec.ReferenceImages == nil {
+				unknown = append(unknown, "operations."+operationID+".inputs.reference_image")
+				inputs = []Input{}
+			} else if mediaAllowsAny(spec.ReferenceImages.Max) {
+				ref := referenceInput("reference_image", "image", spec.ReferenceImages)
+				ref.Required = true
+				ref.Min = intPointer(1)
+				inputs = []Input{ref}
+			} else {
+				inputs = []Input{}
+			}
+			for _, declared := range spec.Parameters {
+				if declared.Name == "resolution" && parameterAppliesTo(declared, operationID) && len(declared.Enum) > 0 {
+					filtered := make([]string, 0, len(declared.Enum))
+					for _, item := range declared.Enum {
+						if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+							filtered = append(filtered, s)
+						}
+					}
+					if len(filtered) > 0 {
+						sizes = filtered
+					}
+					break
+				}
 			}
 		default:
 			operations = append(operations, Operation{
@@ -818,7 +846,7 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 			Output: OperationOutput{
 				Type:    "image",
 				Formats: canonical(spec.OutputFormats),
-				Sizes:   canonical(spec.OutputSizes),
+				Sizes:   sizes,
 			},
 		})
 	}

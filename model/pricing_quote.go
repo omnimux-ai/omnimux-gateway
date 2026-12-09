@@ -408,7 +408,22 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 
 	allowedByGroup := make(map[string]map[string]map[string]struct{}, len(visible))
 	for group := range visible {
-		if allowed := effectiveVideoAllowedDimensionValues(p.EffectiveVideo, group, dimKeys); len(allowed) > 0 {
+		allowed := effectiveVideoAllowedDimensionValues(p.EffectiveVideo, group, dimKeys)
+		if groupDims := p.groupBillingDimensions[group]; len(groupDims) > 0 {
+			if allowed == nil {
+				allowed = make(map[string]map[string]struct{}, len(dimKeys))
+			}
+			for _, dimKey := range dimKeys {
+				if values := groupDims[dimKey]; len(values) > 0 {
+					merged := make(map[string]struct{}, len(values))
+					for value := range values {
+						merged[strings.ToLower(strings.TrimSpace(value))] = struct{}{}
+					}
+					allowed[dimKey] = merged
+				}
+			}
+		}
+		if len(allowed) > 0 {
 			allowedByGroup[group] = allowed
 		}
 	}

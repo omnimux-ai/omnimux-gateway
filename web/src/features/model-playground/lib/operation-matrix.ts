@@ -24,6 +24,9 @@ import { isDeclared } from './model-id'
 
 /** i18n keys for the mode list; values never reach the wire. */
 export const OPERATION_LABEL_KEYS: Record<PlaygroundOperation, string> = {
+  text_to_image: 'Text to image',
+  image_to_image: 'Image to image',
+  image_upscale: 'Upscale',
   text_to_video: 'Text to video',
   first_frame: 'First frame',
   first_last_frame: 'First & last frame',
@@ -57,6 +60,28 @@ function isPlaygroundOperation(id: string): id is PlaygroundOperation {
  * contracts existed.
  */
 export function operationsFor(model: PricingModel): PlaygroundOperation[] {
+  if (model.contract?.family === 'image') {
+    const imageOps: PlaygroundOperation[] = []
+    const imageContractOps = []
+    for (const operation of contractOperations(model.contract)) {
+      if (!operation.executable) continue
+      if (operation.output.type !== 'image') continue
+      if (!isPlaygroundOperation(operation.id)) continue
+      if (imageOps.includes(operation.id)) continue
+      imageOps.push(operation.id)
+      imageContractOps.push(operation)
+    }
+    if (imageOps.length <= 1) return []
+    const hasCustomImageOp = imageOps.some(
+      (id) => id !== 'text_to_image' && id !== 'image_to_image'
+    )
+    const firstParams = JSON.stringify(imageContractOps[0]?.parameters ?? [])
+    const hasDivergentParams = imageContractOps.some(
+      (op) => JSON.stringify(op.parameters ?? []) !== firstParams
+    )
+    return hasCustomImageOp || hasDivergentParams ? imageOps : []
+  }
+
   const operations: PlaygroundOperation[] = []
   for (const operation of contractOperations(model.contract)) {
     if (!operation.executable) continue

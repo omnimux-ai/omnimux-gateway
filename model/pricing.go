@@ -92,6 +92,7 @@ type Pricing struct {
 	// The shared pricing cache keeps channel variants for all served groups.
 	// Only the caller-scoped projection is serialized.
 	videoOperationsByGroup map[string][]modelcontracts.Operation
+	groupBillingDimensions map[string]map[string]map[string]struct{}
 }
 
 type EffectiveVideo struct {
@@ -449,6 +450,72 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	return operationsByModel, nil
 }
 
+// loadPricingGroupDimensions extracts channel-level route dimensions per group
+// for models whose billing expression varies by group-mapped upstream route.
+// Lock order matches loadPricingVideoOperations: updatePricingLock -> channelSyncLock.
+func loadPricingGroupDimensions(db *gorm.DB, enableAbilities []AbilityWithChannel, useCache bool) (map[string]map[string]map[string]map[string]struct{}, error) {
+	var routeAbilities []AbilityWithChannel
+	channelIDs := make(map[int]struct{})
+	for _, ability := range enableAbilities {
+		if billing_setting.HasGroupRouteDimension(ability.Model) {
+			routeAbilities = append(routeAbilities, ability)
+			channelIDs[ability.ChannelId] = struct{}{}
+		}
+	}
+	if len(routeAbilities) == 0 {
+		return nil, nil
+	}
+
+	var channelsByID map[int]*Channel
+	if useCache {
+		channelSyncLock.RLock()
+		channelsByID = channelsIDM
+		defer channelSyncLock.RUnlock()
+	} else {
+		var channels []*Channel
+		if err := db.Select("id", "status", "model_mapping").
+			Where("id IN ? AND status = ?", slices.Collect(maps.Keys(channelIDs)), common.ChannelStatusEnabled).Find(&channels).Error; err != nil {
+			return nil, err
+		}
+		channelsByID = make(map[int]*Channel, len(channels))
+		for _, channel := range channels {
+			channelsByID[channel.Id] = channel
+		}
+	}
+
+	dimsByModel := make(map[string]map[string]map[string]map[string]struct{})
+	for _, ability := range routeAbilities {
+		channel := channelsByID[ability.ChannelId]
+		if channel == nil || channel.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		if useCache && !slices.Contains(group2model2channels[ability.Group][ability.Model], ability.ChannelId) {
+			continue
+		}
+		mappedModel := ability.Model
+		if rawMapping := strings.TrimSpace(channel.GetModelMapping()); rawMapping != "" {
+			var mapping map[string]string
+			if common.UnmarshalJsonStr(rawMapping, &mapping) == nil {
+				if candidate := strings.TrimSpace(mapping[ability.Model]); candidate != "" {
+					mappedModel = candidate
+				}
+			}
+		}
+		route := billing_setting.NanoBanana3RouteForUpstreamModel(mappedModel)
+		if dimsByModel[ability.Model] == nil {
+			dimsByModel[ability.Model] = make(map[string]map[string]map[string]struct{})
+		}
+		if dimsByModel[ability.Model][ability.Group] == nil {
+			dimsByModel[ability.Model][ability.Group] = make(map[string]map[string]struct{})
+		}
+		if dimsByModel[ability.Model][ability.Group]["route"] == nil {
+			dimsByModel[ability.Model][ability.Group]["route"] = make(map[string]struct{})
+		}
+		dimsByModel[ability.Model][ability.Group]["route"][route] = struct{}{}
+	}
+	return dimsByModel, nil
+}
+
 func appendPricingEndpoint(endpoints []string, endpoint string) []string {
 	if endpoint == "" || common.StringsContains(endpoints, endpoint) {
 		return endpoints
@@ -528,6 +595,13 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 			return pricingSnapshot{}, fmt.Errorf("load channels for video capabilities: %w", err)
 		}
 		common.SysLog(common.LogText("Could not load channels for video capabilities: %v", err))
+	}
+	groupDimensionsByModel, err := loadPricingGroupDimensions(db, enableAbilities, common.MemoryCacheEnabled && !requireComplete)
+	if err != nil {
+		if requireComplete {
+			return pricingSnapshot{}, fmt.Errorf("load channels for group billing dimensions: %w", err)
+		}
+		common.SysLog(common.LogText("Could not load channels for group billing dimensions: %v", err))
 	}
 
 	// 先根据已有能力填充原生端点
@@ -620,6 +694,7 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 			EnableGroup:            enabledGroups,
 			SupportedEndpointTypes: endpointTypes[model],
 			videoOperationsByGroup: videoOperationsByModel[model],
+			groupBillingDimensions: groupDimensionsByModel[model],
 		}
 
 		// fork: OmniMux — publish the declared capability contract next to the

@@ -332,6 +332,130 @@ describe('estimateQuote', () => {
         buildParamSchema(seedream)
       )?.usd
     ).toBeCloseTo(0.09, 6)
+
+    const nb3 = model({
+      model_name: 'nano-banana-3',
+      tags: 'Image Generation,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)',
+      billing_usage_schema: {
+        image_count: { type: 'number', unit: 'count' },
+        resolution: { enum: ['1K', '2K', '4K', '8K'] },
+        route: { enum: ['ext', 'official'] },
+      },
+      billing_quote: {
+        kind: 'tiered',
+        unit: 'image',
+        quantity_field: 'image_count',
+        dimensions: ['resolution', 'route'],
+        tiers: [
+          {
+            tier: 'ext_1k',
+            when: { resolution: '1K', route: 'ext' },
+            base_usd: 0.016,
+          },
+          {
+            tier: 'ext_8k',
+            when: { resolution: '8K', route: 'ext' },
+            base_usd: 0.028,
+          },
+          {
+            tier: 'official_2k',
+            when: { resolution: '2K', route: 'official' },
+            base_usd: 0.06,
+          },
+          {
+            tier: 'official_8k',
+            when: { resolution: '8K', route: 'official' },
+            base_usd: 0.36,
+          },
+        ],
+        groups: {
+          'nano-banana-3-ext': {
+            ratio: 1,
+            tiers: [
+              {
+                tier: 'ext_1k',
+                when: { resolution: '1K', route: 'ext' },
+                unit_usd: 0.016,
+              },
+              {
+                tier: 'ext_8k',
+                when: { resolution: '8K', route: 'ext' },
+                unit_usd: 0.028,
+              },
+            ],
+          },
+          'nano-banana-3-official': {
+            ratio: 1,
+            tiers: [
+              {
+                tier: 'official_2k',
+                when: { resolution: '2K', route: 'official' },
+                unit_usd: 0.06,
+              },
+              {
+                tier: 'official_8k',
+                when: { resolution: '8K', route: 'official' },
+                unit_usd: 0.36,
+              },
+            ],
+          },
+        },
+      },
+    })
+    const nb3Schema = buildParamSchema(nb3)
+    expect(
+      estimateQuote(nb3, {}, nb3Schema, 1, 'nano-banana-3-ext')?.usd
+    ).toBeCloseTo(0.016, 6)
+    expect(
+      estimateQuote(
+        nb3,
+        { resolution: '8K' },
+        nb3Schema,
+        1,
+        'nano-banana-3-ext'
+      )?.usd
+    ).toBeCloseTo(0.028, 6)
+    expect(
+      estimateQuote(
+        nb3,
+        { resolution: '2K' },
+        nb3Schema,
+        1,
+        'nano-banana-3-official'
+      )?.usd
+    ).toBeCloseTo(0.06, 6)
+    expect(
+      estimateQuote(
+        nb3,
+        { resolution: '8K' },
+        nb3Schema,
+        0.9,
+        'nano-banana-3-official'
+      )?.usd
+    ).toBeCloseTo(0.324, 6)
+    const nb3UpscaleSchema = {
+      ...nb3Schema,
+      operation: 'image_upscale' as const,
+    }
+    expect(
+      estimateQuote(
+        nb3,
+        {
+          resolution: '2K',
+          reference_image: [
+            'https://cdn.example/1.png',
+            'https://cdn.example/2.png',
+            'https://cdn.example/3.png',
+          ],
+        },
+        nb3UpscaleSchema,
+        1,
+        'nano-banana-3-ext'
+      )?.usd
+    ).toBeCloseTo(0.057, 6)
   })
 
   test('returns null for auto/non-positive duration on tiered_expr video models', () => {

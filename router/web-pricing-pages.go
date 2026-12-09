@@ -91,6 +91,7 @@ var pricingToInspirationZoneMap = map[string][]struct {
 	},
 	"nano-banana-2-1":    {{Slug: "nano-banana-pro", Label: "Nano Banana Pro Prompts"}},
 	"nano-banana-2-lite": {{Slug: "nano-banana-pro", Label: "Nano Banana Pro Prompts"}},
+	"nano-banana-3":      {{Slug: "nano-banana-pro", Label: "Nano Banana Pro Prompts"}},
 }
 
 type pricingGuideLink struct {
@@ -142,6 +143,10 @@ var pricingToBlogGuidesMap = map[string][]pricingGuideLink{
 	"nano-banana-2-lite": {
 		{URL: "/blog/seedream-5-5-vs-nano-banana-2-1-vs-gpt-image-2-5", Label: "Seedream 5.5 vs Nano Banana 2.1 vs GPT Image 2.5"},
 		{URL: "/blog/ecommerce-product-image-set-pdp-and-carousels", Label: "Ecommerce Product Image Sets & Carousels"},
+	},
+	"nano-banana-3": {
+		{URL: "/blog/ecommerce-product-image-set-pdp-and-carousels", Label: "Ecommerce Product Image Sets & Carousels"},
+		{URL: "/blog/seedream-5-5-vs-nano-banana-2-1-vs-gpt-image-2-5", Label: "Seedream 5.5 vs Nano Banana 2.1 vs GPT Image 2.5"},
 	},
 	"seedream-5-5": {
 		{URL: "/blog/seedream-5-5-vs-nano-banana-2-1-vs-gpt-image-2-5", Label: "Seedream 5.5 vs Nano Banana 2.1 vs GPT Image 2.5"},

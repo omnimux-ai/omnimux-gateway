@@ -40,6 +40,9 @@ export type PlaygroundModality = 'image' | 'video'
  * operations from `contract.operations`.
  */
 export type PlaygroundOperation =
+  | 'text_to_image'
+  | 'image_to_image'
+  | 'image_upscale'
   | 'text_to_video'
   | 'first_frame'
   | 'first_last_frame'
@@ -232,5 +235,6 @@ export type PlaygroundModel = Pick<
   | 'output_modalities'
   | 'billing_usage_schema'
   | 'billing_usage_examples'
+  | 'billing_quote'
   | 'contract'
 >

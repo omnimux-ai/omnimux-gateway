@@ -674,7 +674,7 @@ func TestValidateImageMVPRejectsMultipart(t *testing.T) {
 func TestRestrictedImageModelsMatchPublishedContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	jsonOnlyModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, gptImage26ImageModelName}
+	jsonOnlyModels := []string{seedreamImageModelName, nanoBanana21ImageModelName, gptImage26ImageModelName, nanoBanana3ImageModelName}
 	for _, modelID := range jsonOnlyModels {
 		t.Run("json-only/"+modelID, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -1050,5 +1050,158 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 		require.NoError(t, common.Unmarshal(encoded, &upstream))
 		assert.Equal(t, "sunburst", upstream["version"])
 		assert.Equal(t, "4k", upstream["resolution"])
+	})
+}
+
+func TestNanoBanana3ContractAndBilling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	fourteen := make([]string, 14)
+	fifteen := make([]string, 15)
+	for i := range fourteen {
+		fourteen[i] = fmt.Sprintf(`"https://cdn.example/ref-%d.png"`, i)
+		fifteen[i] = fmt.Sprintf(`"https://cdn.example/ref-%d.png"`, i)
+	}
+	fifteen[14] = `"https://cdn.example/ref-14.png"`
+
+	oversizedRef := "data:image/png;base64," + strings.Repeat("A", base64.StdEncoding.EncodedLen(nanoBanana3MaxReferenceBytes+1))
+
+	for _, tc := range []struct {
+		name       string
+		path       string
+		body       string
+		wantErr    bool
+		wantAction string
+	}{
+		{"t2i minimal defaults", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat"}`, false, constant.TaskActionGenerate},
+		{"t2i 8k transparent png high thinking", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","resolution":"8k","size":"1:8","background":"transparent","thinking_level":"HIGH"}`, false, constant.TaskActionGenerate},
+		{"t2i mime_type image/jpeg matches jpg", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","output_format":"jpg","mime_type":"image/jpeg"}`, false, constant.TaskActionGenerate},
+		{"i2i 14 refs via edits path", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"merge","image_urls":[` + strings.Join(fourteen, ",") + `],"media_resolution":"medium"}`, false, constant.TaskActionImageEdit},
+		{"upscale 2 images default 2K", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","image_urls":["https://cdn.example/1.png","https://cdn.example/2.jpg"]}`, false, constant.TaskActionGenerate},
+		{"upscale via generation_type 8K", "/v1/images/generations", `{"model":"nano-banana-3","generation_type":"upscale","resolution":"8K","output_format":"png","image_urls":["https://cdn.example/1.png"]}`, false, constant.TaskActionGenerate},
+		{"15 refs rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"edit","image_urls":[` + strings.Join(fifteen, ",") + `]}`, true, ""},
+		{"oversized ref >10MiB rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"edit","image_urls":["` + oversizedRef + `"]}`, true, ""},
+		{"edit path 0 refs rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"edit"}`, true, ""},
+		{"upscale on edits path rejected", "/v1/images/edits", `{"model":"nano-banana-3","task":"upscale","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale 1K rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","resolution":"1K","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale non-empty prompt rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","prompt":"make sharper","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale 0 refs rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale"}`, true, ""},
+		{"upscale thinking_level rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","thinking_level":"high","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale media_resolution rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","media_resolution":"low","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale non-auto aspect_ratio rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","aspect_ratio":"16:9","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"upscale opaque background rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","background":"opaque","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"n=2 rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","n":2}`, true, ""},
+		{"nested metadata n=2 rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","metadata":{"n":2}}`, true, ""},
+		{"mask_url rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"mask_url":"https://cdn.example/m.png"}`, true, ""},
+		{"nested parameters layer_decomposition rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"parameters":{"layer_decomposition":true}}`, true, ""},
+		{"task svg rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"svg","prompt":"fox"}`, true, ""},
+		{"google_search rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"weather","google_search":true}`, true, ""},
+		{"image_search rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"tower","image_search":true}`, true, ""},
+		{"nsfw_check rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","nsfw_check":true}`, true, ""},
+		{"media_resolution ultra_high rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"edit","image_urls":["https://cdn.example/1.png"],"media_resolution":"ultra_high"}`, true, ""},
+		{"transparent jpeg rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"icon","background":"transparent","output_format":"jpeg"}`, true, ""},
+		{"conflicting output_format and mime_type rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"icon","output_format":"png","mime_type":"image/jpeg"}`, true, ""},
+		{"conflicting task and generation_type rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","generation_type":"other","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"conflicting size and aspect_ratio rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","size":"1:1","aspect_ratio":"16:9"}`, true, ""},
+		{"pixel size rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","size":"1024x1024"}`, true, ""},
+		{"width rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","width":1024}`, true, ""},
+		{"prompt > 32000 chars rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"` + strings.Repeat("a", 32001) + `"}`, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := newJSONImageContext(t, tc.path, tc.body)
+			info := newImageRelayInfo("nano-banana-3", "")
+			info.UpstreamModelName = "nano-banana-3-ext"
+			adaptor := &TaskAdaptor{}
+			reqURL, err := adaptor.BuildRequestURL(info)
+			require.NoError(t, err)
+			assert.True(t, strings.HasSuffix(reqURL, "/v1/images/generations"))
+
+			taskErr := adaptor.ValidateRequestAndSetAction(ctx, info)
+			if tc.wantErr {
+				require.NotNil(t, taskErr, tc.name)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+				return
+			}
+			require.Nil(t, taskErr)
+			assert.Equal(t, tc.wantAction, info.Action)
+		})
+	}
+
+	t.Run("dual route upstream serialization and usage facts", func(t *testing.T) {
+		adaptor := &TaskAdaptor{}
+
+		// Ext generate/edit translates size->aspect_ratio and omits n
+		rawGen := `{"model":"nano-banana-3","prompt":"edit vase","size":"16:9","resolution":"4k","background":"transparent","mime_type":"image/png","thinking_level":"HIGH","media_resolution":"LOW","images":["https://cdn.example/a.png"],"metadata":{"ignored":true}}`
+		ctxExt := newJSONImageContext(t, "/v1/images/edits", rawGen)
+		infoExt := newImageRelayInfo("nano-banana-3", "nano-banana-3-ext")
+		infoExt.UpstreamModelName = "nano-banana-3-ext"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxExt, infoExt))
+
+		factsExt, err := adaptor.ExtractUsageFactsValidated(ctxExt, infoExt)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"image_count": float64(1), "resolution": "4K", "route": "ext"}, factsExt)
+
+		rExt, err := adaptor.BuildRequestBody(ctxExt, infoExt)
+		require.NoError(t, err)
+		bExt, err := io.ReadAll(rExt)
+		require.NoError(t, err)
+		var gotExt map[string]any
+		require.NoError(t, common.Unmarshal(bExt, &gotExt))
+		assert.Equal(t, "nano-banana-3-ext", gotExt["model"])
+		assert.Equal(t, "16:9", gotExt["aspect_ratio"])
+		assert.Equal(t, "4K", gotExt["resolution"])
+		assert.Equal(t, "transparent", gotExt["background"])
+		assert.Equal(t, "png", gotExt["output_format"])
+		assert.Equal(t, "high", gotExt["thinking_level"])
+		assert.Equal(t, "low", gotExt["media_resolution"])
+		assert.Equal(t, []any{"https://cdn.example/a.png"}, gotExt["image_urls"])
+		assert.NotContains(t, gotExt, "n")
+		assert.NotContains(t, gotExt, "size")
+		assert.NotContains(t, gotExt, "images")
+		assert.NotContains(t, gotExt, "mime_type")
+		assert.NotContains(t, gotExt, "metadata")
+
+		// Official upscale translates generation_type->task, adds n=1, and counts image_urls for billing
+		rawUp := `{"model":"nano-banana-3","generation_type":"upscale","image_urls":["https://cdn.example/1.png","https://cdn.example/2.png","https://cdn.example/3.png"],"output_format":"jpg"}`
+		ctxOff := newJSONImageContext(t, "/v1/images/generations", rawUp)
+		infoOff := newImageRelayInfo("nano-banana-3", "nano-banana-3-official")
+		infoOff.UpstreamModelName = "gemini-nano-banana-3"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxOff, infoOff))
+
+		factsOff, err := adaptor.ExtractUsageFactsValidated(ctxOff, infoOff)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"image_count": float64(3), "resolution": "2K", "route": "official"}, factsOff)
+
+		rOff, err := adaptor.BuildRequestBody(ctxOff, infoOff)
+		require.NoError(t, err)
+		bOff, err := io.ReadAll(rOff)
+		require.NoError(t, err)
+		var gotOff map[string]any
+		require.NoError(t, common.Unmarshal(bOff, &gotOff))
+		assert.Equal(t, "gemini-nano-banana-3", gotOff["model"])
+		assert.Equal(t, "upscale", gotOff["task"])
+		assert.Equal(t, "2K", gotOff["resolution"])
+		assert.Equal(t, float64(1), gotOff["n"])
+		assert.Equal(t, "jpeg", gotOff["output_format"])
+		assert.NotContains(t, gotOff, "generation_type")
+		assert.NotContains(t, gotOff, "prompt")
+		assert.NotContains(t, gotOff, "thinking_level")
+		assert.NotContains(t, gotOff, "media_resolution")
+		assert.NotContains(t, gotOff, "background")
+	})
+
+	t.Run("completion poll counts multi-image outputs for settlement", func(t *testing.T) {
+		adaptor := &TaskAdaptor{}
+		task := &model.Task{
+			TaskID:     "task_nb3_1",
+			Properties: model.Properties{OriginModelName: "nano-banana-3"},
+		}
+		pollBody := []byte(`{"code":200,"data":{"id":"up_1","status":"completed","progress":100,"result":{"images":[{"url":["https://cdn.example/out1.png"]},{"url":["https://cdn.example/out2.png"]},{"url":["https://cdn.example/out3.png"]}]}}}`)
+		parsed, err := adaptor.ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK}, pollBody)
+		require.NoError(t, err)
+		require.NotNil(t, parsed)
+		assert.Equal(t, string(model.TaskStatusSuccess), parsed.Status)
+		assert.Equal(t, "https://cdn.example/out1.png", parsed.Url)
+		assert.Equal(t, map[string]any{"image_count": float64(3)}, parsed.UsageFacts)
 	})
 }

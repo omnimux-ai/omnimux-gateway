@@ -1,0 +1,260 @@
+{
+  "model_id": "nano-banana-3",
+  "display_name": "Nano Banana 3",
+  "family": "image",
+  "vendor": "Google",
+  "vendor_model_id": "gemini-nano-banana-3",
+  "capability": "图像生成、多参考图编辑与批量超分（Nano Banana 3）",
+  "operations": [
+    "text_to_image",
+    "image_to_image",
+    "image_upscale"
+  ],
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1K",
+        "2K",
+        "4K",
+        "8K"
+      ],
+      "default": "1K",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "Google 官方文档确认文生图与参考图编辑支持 1K、2K、4K 与 8K，默认 1K"
+      }
+    },
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "2K",
+        "4K",
+        "8K"
+      ],
+      "default": "2K",
+      "applies_to": [
+        "image_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "Google 官方文档确认超分放大支持 2K、4K 与 8K，默认 2K"
+      }
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "1:1",
+        "2:3",
+        "3:2",
+        "3:4",
+        "4:3",
+        "4:5",
+        "5:4",
+        "9:16",
+        "16:9",
+        "21:9",
+        "1:4",
+        "4:1",
+        "1:8",
+        "8:1"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "官方支持 auto 及 14 种预设宽高比（请求层兼容 size 与 aspect_ratio）"
+      }
+    },
+    {
+      "name": "background",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "opaque",
+        "transparent"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "Google 官方文档确认 background 支持 auto、opaque 与 transparent"
+      }
+    },
+    {
+      "name": "output_format",
+      "type": "enum",
+      "enum": [
+        "png",
+        "jpeg"
+      ],
+      "default": "png",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image",
+        "image_upscale"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务标准静态图输出限定为 png 与 jpeg，透明背景需选 png，暂未开放 svg"
+      }
+    },
+    {
+      "name": "thinking_level",
+      "type": "enum",
+      "enum": [
+        "minimal",
+        "medium",
+        "high"
+      ],
+      "default": "medium",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "Google 官方文档确认思考级别支持 minimal、medium（默认）与 high"
+      }
+    },
+    {
+      "name": "media_resolution",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "high",
+      "applies_to": [
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务参考图输入精度开放 low / medium / high（默认 high），暂不开放 ultra_high"
+      }
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "fixed": 1,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务生成与参考图编辑每次固定产出 1 张主图（n 省略或为 1）"
+      }
+    }
+  ],
+  "status": "documented",
+  "basis": "line_restricted",
+  "checked_at": "2026-12-09",
+  "sources": [
+    {
+      "claim": "Google 官方文档确认 gemini-nano-banana-3 支持 1K(默认)/2K/4K/8K、background 与 configurable thinking (minimal/medium/high)",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3",
+      "quote": "Native alpha transparency for RGBA PNG generation and alpha-preserving edits with the `response_format.background` field (`\"auto\"`, `\"opaque\"`, or `\"transparent\"`)",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "Google 官方模型卡确认思考档位与 1K-8K 输出分辨率",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3",
+      "quote": "`1K` (default), `2K`, `4K`, and `8K` output resolutions",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "Google 官方模型卡确认思考档位取值 minimal / medium / high",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3",
+      "quote": "Configurable Thinking levels (`minimal`, `medium` default, and `high`)",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "Google 官方图像生成文档确认最多 14 张参考图与批量超分 1 到 14 张（2K/4K/8K，默认 2K）",
+      "url": "https://ai.google.dev/gemini-api/docs/image-generation",
+      "quote": "Up to 14 reference images",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "Google 官方图像生成文档确认直接超分支持 1 到 14 张与 2K/4K/8K 默认 2K",
+      "url": "https://ai.google.dev/gemini-api/docs/image-generation",
+      "quote": "upscale 1 to 14 existing images while preserving their composition",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "Google 官方图像生成文档确认 1:4 / 4:1 / 1:8 / 8:1 等扩展宽高比",
+      "url": "https://ai.google.dev/gemini-api/docs/image-generation",
+      "quote": "Gemini Nano Banana 3, Gemini Nano Banana 2.1, and Gemini 3.1 Flash Image add 1:4, 4:1, 1:8, and 8:1",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "网关代码限制仅接受 application/json 请求，不接受 multipart 上传",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "return service.TaskErrorWrapperLocal(fmt.Errorf(\"%s only accepts application/json requests\", nanoBanana3ImageModelName), \"invalid_request\", http.StatusBadRequest)",
+      "retrieved_at": "2026-12-09"
+    },
+    {
+      "claim": "reference_images max = 14 与 max_bytes_each = 10485760，prompt_max_chars = 32000：网关双线保守校验上限",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "nanoBanana3MaxReferences     = 14\n\tnanoBanana3MaxReferenceBytes = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)\n\tnanoBanana3MaxPromptChars    = 32000",
+      "retrieved_at": "2026-12-09"
+    }
+  ],
+  "reference_images": {
+    "min": 0,
+    "max": 14,
+    "formats": [
+      "jpeg",
+      "png",
+      "webp"
+    ],
+    "max_bytes_each": 10485760,
+    "source_claim": "Google 官方文档确认最多支持 14 张参考图；网关按双线统一保守上限限制单张不超过 10485760 字节（10 MiB）"
+  },
+  "output_sizes": [
+    "1K",
+    "2K",
+    "4K",
+    "8K"
+  ],
+  "output_formats": [
+    "png",
+    "jpeg"
+  ],
+  "prompt_max_chars": 32000,
+  "unknowns": [
+    "遮罩编辑、独立图层分解（layer_decomposition）、分层 SVG 与联网搜图暂未在本服务公开线路开放"
+  ],
+  "notes": "本 ID 是 OmniMux 的 Nano Banana 3 单一公开型号（basis: line_restricted），通过双对称分组提供标准按张与官方原厂两条异步图像线路。请求能力与拒绝边界以 service_notes 与结构化字段为准；蒙版编辑、layer_decomposition、分层 SVG、Google 网页/图片搜索、media_resolution=ultra_high、nsfw_check 与 n>1 均明确拒绝，完成态按实际交付图片张数结算。",
+  "billing": {
+    "unit": "per_image",
+    "unit_label": {
+      "zh": "每张",
+      "en": "per image"
+    },
+    "pricing_basis": "image_count",
+    "notes": {
+      "zh": "按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。不同线路分组执行对应阶梯价，具体以 /api/pricing 实时报价与提交前估算为准。",
+      "en": "Charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Rates vary by serving route and group in /api/pricing shown before submission."
+    }
+  },
+  "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）以及 1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词）。输出格式支持 png 与 jpeg（透明背景须选 png），单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、layer_decomposition、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n>1 均明确拒绝。"
+}

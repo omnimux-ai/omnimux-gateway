@@ -1521,3 +1521,39 @@ func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T
 		}
 	}
 }
+
+func TestNanoBanana3ContractPublishesThreeExecutableOperations(t *testing.T) {
+	c, ok := For("nano-banana-3")
+	require.True(t, ok, "nano-banana-3 contract must be published")
+	assert.Equal(t, ExecutionStatusLive, c.ExecutionStatus)
+	assert.Equal(t, "Nano Banana 3", c.DisplayName)
+	assert.Equal(t, "google", c.BrandID)
+	assert.Equal(t, lineRestrictedBasis, c.Basis)
+	assert.Equal(t, []string{"text_to_image", "image_to_image", "image_upscale"}, c.OperationIDs)
+	require.Len(t, c.Operations, 3)
+
+	for _, op := range c.Operations {
+		assert.True(t, op.Executable, op.ID)
+		params := make(map[string]Parameter, len(op.Parameters))
+		for _, p := range op.Parameters {
+			params[p.Name] = p
+		}
+		if op.ID == "image_upscale" {
+			require.Len(t, op.Inputs, 1)
+			assert.Equal(t, "reference_image", op.Inputs[0].Slot)
+			assert.True(t, op.Inputs[0].Required)
+			assert.Equal(t, []any{"2K", "4K", "8K"}, params["resolution"].Enum)
+			assert.Equal(t, "2K", params["resolution"].Default)
+			assert.Equal(t, []string{"2K", "4K", "8K"}, op.Output.Sizes)
+			assert.NotContains(t, params, "thinking_level")
+			assert.NotContains(t, params, "background")
+		} else {
+			assert.Equal(t, []any{"1K", "2K", "4K", "8K"}, params["resolution"].Enum)
+			assert.Equal(t, "1K", params["resolution"].Default)
+			assert.Equal(t, []string{"1K", "2K", "4K", "8K"}, op.Output.Sizes)
+			assert.Contains(t, params, "thinking_level")
+			assert.Contains(t, params, "background")
+			assert.EqualValues(t, 1, params["n"].Fixed)
+		}
+	}
+}

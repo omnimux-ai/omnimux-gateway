@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "02c80f1ed05c4c44",
+  "version": "f80f6bed7c6c7146",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -10085,6 +10085,388 @@
         "notes": {
           "en": "Charged per generated image at USD 0.0336 per image",
           "zh": "按实际生成的图片张数计费，每张 0.0336 美元"
+        }
+      }
+    },
+    "nano-banana-3": {
+      "model_id": "nano-banana-3",
+      "display_name": "Nano Banana 3",
+      "schemaVersion": "2.0",
+      "contractVersion": "61c4951ddac85032",
+      "execution_status": "live",
+      "family": "image",
+      "brand_id": "google",
+      "brand_name": "Google",
+      "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）以及 1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词）。输出格式支持 png 与 jpeg（透明背景须选 png），单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、layer_decomposition、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n\u003e1 均明确拒绝。",
+      "operation_ids": [
+        "text_to_image",
+        "image_to_image",
+        "image_upscale"
+      ],
+      "operations": [
+        {
+          "id": "text_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K",
+                "8K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认文生图与参考图编辑支持 1K、2K、4K 与 8K，默认 1K"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "2:3",
+                "3:2",
+                "3:4",
+                "4:3",
+                "4:5",
+                "5:4",
+                "9:16",
+                "16:9",
+                "21:9",
+                "1:4",
+                "4:1",
+                "1:8",
+                "8:1"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "官方支持 auto 及 14 种预设宽高比（请求层兼容 size 与 aspect_ratio）"
+              }
+            },
+            {
+              "name": "background",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "opaque",
+                "transparent"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认 background 支持 auto、opaque 与 transparent"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务标准静态图输出限定为 png 与 jpeg，透明背景需选 png，暂未开放 svg"
+              }
+            },
+            {
+              "name": "thinking_level",
+              "type": "enum",
+              "enum": [
+                "minimal",
+                "medium",
+                "high"
+              ],
+              "default": "medium",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认思考级别支持 minimal、medium（默认）与 high"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务生成与参考图编辑每次固定产出 1 张主图（n 省略或为 1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K",
+              "8K"
+            ]
+          }
+        },
+        {
+          "id": "image_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 14,
+              "allowedMimes": [
+                "jpeg",
+                "png",
+                "webp"
+              ],
+              "maxSizeMb": 10
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K",
+                "8K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认文生图与参考图编辑支持 1K、2K、4K 与 8K，默认 1K"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "2:3",
+                "3:2",
+                "3:4",
+                "4:3",
+                "4:5",
+                "5:4",
+                "9:16",
+                "16:9",
+                "21:9",
+                "1:4",
+                "4:1",
+                "1:8",
+                "8:1"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "官方支持 auto 及 14 种预设宽高比（请求层兼容 size 与 aspect_ratio）"
+              }
+            },
+            {
+              "name": "background",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "opaque",
+                "transparent"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认 background 支持 auto、opaque 与 transparent"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务标准静态图输出限定为 png 与 jpeg，透明背景需选 png，暂未开放 svg"
+              }
+            },
+            {
+              "name": "thinking_level",
+              "type": "enum",
+              "enum": [
+                "minimal",
+                "medium",
+                "high"
+              ],
+              "default": "medium",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认思考级别支持 minimal、medium（默认）与 high"
+              }
+            },
+            {
+              "name": "media_resolution",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务参考图输入精度开放 low / medium / high（默认 high），暂不开放 ultra_high"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务生成与参考图编辑每次固定产出 1 张主图（n 省略或为 1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K",
+              "8K"
+            ]
+          }
+        },
+        {
+          "id": "image_upscale",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "role": "reference",
+              "required": true,
+              "min": 1,
+              "max": 14,
+              "allowedMimes": [
+                "jpeg",
+                "png",
+                "webp"
+              ],
+              "maxSizeMb": 10
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "2K",
+                "4K",
+                "8K"
+              ],
+              "default": "2K",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "Google 官方文档确认超分放大支持 2K、4K 与 8K，默认 2K"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务标准静态图输出限定为 png 与 jpeg，透明背景需选 png，暂未开放 svg"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg"
+            ],
+            "sizes": [
+              "2K",
+              "4K",
+              "8K"
+            ]
+          }
+        }
+      ],
+      "output_formats": [
+        "png",
+        "jpeg"
+      ],
+      "output_sizes": [
+        "1K",
+        "2K",
+        "4K",
+        "8K"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 14,
+        "formats": [
+          "jpeg",
+          "png",
+          "webp"
+        ],
+        "max_bytes_each": 10485760
+      },
+      "prompt_max_chars": 32000,
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Rates vary by serving route and group in /api/pricing shown before submission.",
+          "zh": "按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。不同线路分组执行对应阶梯价，具体以 /api/pricing 实时报价与提交前估算为准。"
         }
       }
     },

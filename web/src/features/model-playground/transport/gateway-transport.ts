@@ -17,7 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
-import { createServerError, requireServerSuccess } from '@/lib/server-error-message'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import type {
   GenerationTask,
@@ -49,6 +52,9 @@ const UPLOAD_PATH = '/api/v1/files/upload/stream'
  * Without a reference the generate path is untouched.
  */
 function imageSubmitPath(params: PlaygroundParams): string {
+  if (params.operation === 'image_upscale') {
+    return IMAGE_SUBMIT_PATH
+  }
   const references = params.images
   if (Array.isArray(references) && references.length > 0) {
     return IMAGE_EDIT_SUBMIT_PATH
@@ -134,7 +140,9 @@ function toParams(source: unknown): PlaygroundParams {
   if (!source || typeof source !== 'object') return {}
 
   const params: PlaygroundParams = {}
-  for (const [key, value] of Object.entries(source as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(
+    source as Record<string, unknown>
+  )) {
     if (
       typeof value === 'string' ||
       typeof value === 'number' ||
@@ -143,7 +151,10 @@ function toParams(source: unknown): PlaygroundParams {
       params[key] = value
       continue
     }
-    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    if (
+      Array.isArray(value) &&
+      value.every((item) => typeof item === 'string')
+    ) {
       params[key] = value
     }
   }
