@@ -2,10 +2,12 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,6 +30,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -35,6 +38,8 @@ import (
 	"github.com/expr-lang/expr/ast"
 	"github.com/gin-gonic/gin"
 )
+
+const maxTaskErrorBodyBytes = 64 << 10
 
 type TaskSubmitResult struct {
 	UpstreamTaskID string
@@ -558,9 +563,22 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 9. 发送请求
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
-		failure := service.TaskErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 		var notSent *channel.TaskRequestNotSentError
-		failure.NoTaskCreated = errors.As(err, &notSent)
+		isNotSent := errors.As(err, &notSent)
+		// fork: map sent upstream timeouts to 504 so decideTaskRetry stops
+		// non-idempotent POST submissions via system_retry_exclusion instead of
+		// risking duplicate upstream jobs, while preserving pre-send retries.
+		statusCode := http.StatusInternalServerError
+		if !isNotSent {
+			var apiErr *relaytypes.NewAPIError
+			var netErr net.Error
+			if (errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusGatewayTimeout) ||
+				errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+				statusCode = http.StatusGatewayTimeout
+			}
+		}
+		failure := service.TaskErrorWrapper(err, "do_request_failed", statusCode)
+		failure.NoTaskCreated = isNotSent
 		return nil, failure
 	}
 	if resp == nil {
@@ -571,8 +589,24 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// or 202 Accepted, and parseSubmitResponse receives the exact status code.
 	if resp.StatusCode/100 != 2 {
 		info.TaskSubmitHTTPStatus = resp.StatusCode
-		responseBody, _ := io.ReadAll(resp.Body)
-		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode)
+		responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxTaskErrorBodyBytes))
+		errMsg := string(responseBody)
+		// fork: sanitize raw 5xx HTML gateway pages and empty bodies so callers do
+		// not receive edge HTML error pages while keeping JSON/text errors intact.
+		if resp.StatusCode >= http.StatusInternalServerError {
+			trimmed := strings.TrimSpace(errMsg)
+			lowerTrimmed := strings.ToLower(trimmed)
+			contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+			if trimmed == "" || strings.Contains(contentType, "text/html") ||
+				strings.HasPrefix(lowerTrimmed, "<!doctype html") || strings.HasPrefix(lowerTrimmed, "<html") {
+				if statusText := http.StatusText(resp.StatusCode); statusText != "" {
+					errMsg = fmt.Sprintf("upstream gateway error (HTTP %d %s)", resp.StatusCode, statusText)
+				} else {
+					errMsg = fmt.Sprintf("upstream gateway error (HTTP %d)", resp.StatusCode)
+				}
+			}
+		}
+		return nil, service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
 	}
 
 	// 10. Parse only. The controller presents the response after the durable

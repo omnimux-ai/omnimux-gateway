@@ -1,11 +1,13 @@
 package relay
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -780,4 +782,156 @@ func TestPrepareTaskSubmissionPriceNonFiniteAndClampedFreeGuard(t *testing.T) {
 			assert.Equal(t, tc.wantQuotaVal, info.PriceData.Quota)
 		})
 	}
+}
+
+func TestRelayTaskSubmitUpstreamErrorClassificationAndHTMLSanitization(t *testing.T) {
+	service.InitHttpClient()
+	const source = `
+export const meta = {apiVersion:1,key:"err-probe",name:"Error Probe",version:"1.0.0",author:{name:"Test"},models:["declared-model"],fetchMode:"per_task"};
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl+"/submit", method:"POST", body:{model: ctx.model}, action:"text_to_video"}; }
+export function parseSubmitResponse(ctx, response) { return {taskId: response.body.id}; }
+export function buildQueryRequest(ctx) { return {url: ctx.baseUrl+"/query"}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+`
+
+	for _, tc := range []struct {
+		name            string
+		status          int
+		contentType     string
+		body            string
+		wantMessage     string
+		forbidSubstring string
+	}{
+		{
+			name:            "html 502 gateway page is sanitized",
+			status:          http.StatusBadGateway,
+			contentType:     "text/html; charset=utf-8",
+			body:            "<html><head><title>502 Bad Gateway</title></head><body>edge html</body></html>",
+			wantMessage:     "upstream gateway error (HTTP 502 Bad Gateway)",
+			forbidSubstring: "<html",
+		},
+		{
+			name:        "empty 503 body gets concise gateway message",
+			status:      http.StatusServiceUnavailable,
+			contentType: "application/json",
+			body:        "   \n",
+			wantMessage: "upstream gateway error (HTTP 503 Service Unavailable)",
+		},
+		{
+			name:            "oversized doctype html 502 is bounded and sanitized",
+			status:          http.StatusBadGateway,
+			contentType:     "text/plain",
+			body:            "<!DOCTYPE html><html><body>" + strings.Repeat("x", maxTaskErrorBodyBytes*2) + "</body></html>",
+			wantMessage:     "upstream gateway error (HTTP 502 Bad Gateway)",
+			forbidSubstring: "<!DOCTYPE",
+		},
+		{
+			name:        "json 502 body stays intact",
+			status:      http.StatusBadGateway,
+			contentType: "application/json",
+			body:        `{"error":"upstream json failure"}`,
+			wantMessage: `{"error":"upstream json failure"}`,
+		},
+		{
+			name:        "plain text 500 body stays intact",
+			status:      http.StatusInternalServerError,
+			contentType: "text/plain",
+			body:        "upstream database down",
+			wantMessage: "upstream database down",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saveBillingConfig(t)
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode": `{"declared-model":"tiered_expr"}`,
+				"billing_setting.billing_expr": `{"declared-model":"tier(\"flat\", 3)"}`,
+			}))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.contentType != "" {
+					w.Header().Set("Content-Type", tc.contentType)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+
+			c, info := newTaskSubmitContext(t, "declared-model", "")
+			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+			c.Set("group", "default")
+			info.UserGroup, info.UsingGroup = "default", "default"
+			info.OriginModelName = "declared-model"
+			info.Billing = &imageReservation{limit: 1 << 30}
+			pinMappingOrderPlugin(t, c, source)
+
+			result, taskErr := RelayTaskSubmit(c, info)
+			assert.Nil(t, result)
+			require.NotNil(t, taskErr)
+			assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
+			assert.Equal(t, tc.status, taskErr.StatusCode)
+			assert.Equal(t, tc.wantMessage, taskErr.Message)
+			if tc.forbidSubstring != "" {
+				assert.NotContains(t, taskErr.Message, tc.forbidSubstring)
+			}
+		})
+	}
+
+	t.Run("sent upstream timeout maps to 504 with NoTaskCreated false", func(t *testing.T) {
+		saveBillingConfig(t)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode": `{"declared-model":"tiered_expr"}`,
+			"billing_setting.billing_expr": `{"declared-model":"tier(\"flat\", 3)"}`,
+		}))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		c, info := newTaskSubmitContext(t, "declared-model", "")
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+		c.Set("group", "default")
+		info.UserGroup, info.UsingGroup = "default", "default"
+		info.OriginModelName = "declared-model"
+		info.Billing = &imageReservation{limit: 1 << 30}
+		info.BeforeTaskSend = func(constant.TaskPlatform) error {
+			expiredCtx, cancel := context.WithDeadline(c.Request.Context(), time.Now().Add(-time.Second))
+			t.Cleanup(cancel)
+			c.Request = c.Request.WithContext(expiredCtx)
+			return nil
+		}
+		pinMappingOrderPlugin(t, c, source)
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		assert.Nil(t, result)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "do_request_failed", taskErr.Code)
+		assert.Equal(t, http.StatusGatewayTimeout, taskErr.StatusCode)
+		assert.False(t, taskErr.NoTaskCreated)
+		assert.NotContains(t, taskErr.Message, server.URL)
+	})
+
+	t.Run("pre-send TaskRequestNotSentError preserves 500 and NoTaskCreated true", func(t *testing.T) {
+		saveBillingConfig(t)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode": `{"declared-model":"tiered_expr"}`,
+			"billing_setting.billing_expr": `{"declared-model":"tier(\"flat\", 3)"}`,
+		}))
+		c, info := newTaskSubmitContext(t, "declared-model", "")
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, "https://provider.example")
+		c.Set("group", "default")
+		info.UserGroup, info.UsingGroup = "default", "default"
+		info.OriginModelName = "declared-model"
+		info.Billing = &imageReservation{limit: 1 << 30}
+		pinMappingOrderPlugin(t, c, source)
+		info.BeforeTaskSend = func(constant.TaskPlatform) error {
+			info.ChannelBaseUrl = "https://other.example"
+			return nil
+		}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		assert.Nil(t, result)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "do_request_failed", taskErr.Code)
+		assert.Equal(t, http.StatusInternalServerError, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+	})
 }

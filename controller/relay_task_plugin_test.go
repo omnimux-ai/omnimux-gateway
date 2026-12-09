@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -21,6 +22,8 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -626,6 +629,362 @@ export function buildQueryRequest(){throw new Error("completed submissions must 
 func TestAcceptedSubmitStreamNeverRetries(t *testing.T) {
 	c := taskSubmissionTestContext()
 	assert.Equal(t, service.PolicyDecision{Action: "stop", Reason: "task_accepted", Source: "system"}, decideTaskRetry(c, &dto.TaskError{StatusCode: 502, LocalError: true, NoRetry: true}, 3))
+}
+
+func TestExecuteTaskSubmissionSameChannelBackoffAndTimeoutHandling(t *testing.T) {
+	setupRetryState := func(t *testing.T, retries int) *[]time.Duration {
+		t.Helper()
+		oldRetries := common.RetryTimes
+		oldErrorLog := constant.ErrorLogEnabled
+		oldLogConsume := common.LogConsumeEnabled
+		oldWait := taskSameChannelRetryWait
+		common.RetryTimes = retries
+		constant.ErrorLogEnabled = false
+		common.LogConsumeEnabled = false
+		var waits []time.Duration
+		taskSameChannelRetryWait = func(ctx context.Context, delay time.Duration) error {
+			waits = append(waits, delay)
+			return ctx.Err()
+		}
+		t.Cleanup(func() {
+			common.RetryTimes = oldRetries
+			constant.ErrorLogEnabled = oldErrorLog
+			common.LogConsumeEnabled = oldLogConsume
+			taskSameChannelRetryWait = oldWait
+		})
+		return &waits
+	}
+
+	t.Run("same-channel 502 backs off and recovers", func(t *testing.T) {
+		events := make([]string, 0, 4)
+		setupTaskSubmissionDatabase(t, true, &events)
+		waits := setupRetryState(t, 3)
+		billing := &taskSubmissionTestBilling{events: &events}
+		c := taskSubmissionTestContext()
+		info := taskSubmissionRelayInfo(billing)
+		attempts := 0
+
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			attempts++
+			if attempts <= 2 {
+				return nil, service.TaskErrorWrapper(errors.New("upstream gateway error (HTTP 502 Bad Gateway)"), "fail_to_fetch_task", http.StatusBadGateway)
+			}
+			return &relay.TaskSubmitResult{
+				UpstreamTaskID: "upstream_recovered",
+				Platform:       constant.TaskPlatform("plugin"),
+			}, nil
+		})
+
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, 3, attempts)
+		assert.Equal(t, []time.Duration{300 * time.Millisecond, 600 * time.Millisecond}, *waits)
+		assert.Equal(t, []string{"reserve", "insert", "settle"}, events)
+		assert.Zero(t, billing.refunds)
+	})
+
+	t.Run("same-channel 502 exhaustion refunds quota and persists zero tasks", func(t *testing.T) {
+		events := make([]string, 0, 2)
+		db := setupTaskSubmissionDatabase(t, true, &events)
+		waits := setupRetryState(t, 2)
+		billing := &taskSubmissionTestBilling{events: &events}
+		c := taskSubmissionTestContext()
+		info := taskSubmissionRelayInfo(billing)
+		attempts := 0
+
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			attempts++
+			return nil, service.TaskErrorWrapper(errors.New("upstream gateway error (HTTP 502 Bad Gateway)"), "fail_to_fetch_task", http.StatusBadGateway)
+		})
+
+		assert.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusBadGateway, taskErr.StatusCode)
+		assert.Equal(t, 3, attempts)
+		assert.Equal(t, []time.Duration{300 * time.Millisecond, 600 * time.Millisecond}, *waits)
+		assert.Equal(t, []string{"refund"}, events)
+		assert.Equal(t, 1, billing.refunds)
+		var count int64
+		require.NoError(t, db.Model(&model.Task{}).Count(&count).Error)
+		assert.Zero(t, count)
+	})
+
+	t.Run("context cancellation during backoff stops immediately and refunds", func(t *testing.T) {
+		events := make([]string, 0, 2)
+		setupTaskSubmissionDatabase(t, true, &events)
+		waits := setupRetryState(t, 3)
+		billing := &taskSubmissionTestBilling{events: &events}
+		c := taskSubmissionTestContext()
+		ctx, cancel := context.WithCancel(c.Request.Context())
+		c.Request = c.Request.WithContext(ctx)
+		taskSameChannelRetryWait = func(ctx context.Context, delay time.Duration) error {
+			*waits = append(*waits, delay)
+			cancel()
+			return ctx.Err()
+		}
+		info := taskSubmissionRelayInfo(billing)
+		attempts := 0
+
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			attempts++
+			return nil, service.TaskErrorWrapper(errors.New("upstream gateway error (HTTP 502 Bad Gateway)"), "fail_to_fetch_task", http.StatusBadGateway)
+		})
+
+		assert.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "request_cancelled", taskErr.Code)
+		assert.Equal(t, http.StatusRequestTimeout, taskErr.StatusCode)
+		assert.Equal(t, 1, attempts)
+		assert.Equal(t, []time.Duration{300 * time.Millisecond}, *waits)
+		assert.Equal(t, []string{"refund"}, events)
+		assert.Equal(t, 1, billing.refunds)
+	})
+
+	t.Run("cross-channel failover skips backoff", func(t *testing.T) {
+		require.NoError(t, i18n.Init())
+		events := make([]string, 0, 4)
+		db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{}, &model.Log{})
+		oldDB, oldLogDB := model.DB, model.LOG_DB
+		oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+		oldMemory, oldRedis := common.MemoryCacheEnabled, common.RedisEnabled
+		model.DB, model.LOG_DB = db, db
+		common.SetDatabaseTypes(dialect, dialect)
+		t.Setenv("LOG_SQL_DSN", "")
+		oldMaster := common.IsMasterNode
+		common.IsMasterNode = false
+		require.NoError(t, model.InitLogDB())
+		common.IsMasterNode = oldMaster
+		common.MemoryCacheEnabled, common.RedisEnabled = false, false
+		t.Cleanup(func() {
+			model.DB, model.LOG_DB = oldDB, oldLogDB
+			common.SetDatabaseTypes(oldMain, oldLog)
+			common.MemoryCacheEnabled, common.RedisEnabled = oldMemory, oldRedis
+		})
+		waits := setupRetryState(t, 1)
+
+		primary := model.Channel{Id: 101, Name: "primary", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "key-1", Group: "default", Models: "plugin-model", Priority: common.GetPointer(int64(20)), AutoBan: common.GetPointer(0)}
+		backup := model.Channel{Id: 102, Name: "backup", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "key-2", Group: "default", Models: "plugin-model", Priority: common.GetPointer(int64(10)), AutoBan: common.GetPointer(0)}
+		require.NoError(t, db.Create(&primary).Error)
+		require.NoError(t, db.Create(&backup).Error)
+		for _, ch := range []model.Channel{primary, backup} {
+			require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "plugin-model", ChannelId: ch.Id, Enabled: true, Priority: ch.Priority}).Error)
+		}
+
+		c := taskSubmissionTestContext()
+		require.Nil(t, middleware.SetupContextForSelectedChannel(c, &primary, "plugin-model"))
+		billing := &taskSubmissionTestBilling{events: &events}
+		info := &relaycommon.RelayInfo{
+			UserId:          1,
+			UserGroup:       "default",
+			UsingGroup:      "default",
+			TokenGroup:      "default",
+			OriginModelName: "plugin-model",
+			Billing:         billing,
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_failover"},
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: primary.Id, ChannelType: primary.Type},
+		}
+		var triedChannels []int
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(ctx *gin.Context, _ *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			chID := common.GetContextKeyInt(ctx, constant.ContextKeyChannelId)
+			triedChannels = append(triedChannels, chID)
+			if chID == primary.Id {
+				return nil, service.TaskErrorWrapper(errors.New("upstream gateway error (HTTP 502 Bad Gateway)"), "fail_to_fetch_task", http.StatusBadGateway)
+			}
+			return &relay.TaskSubmitResult{
+				UpstreamTaskID: "upstream_backup",
+				Platform:       constant.TaskPlatform("plugin"),
+			}, nil
+		})
+
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, []int{101, 102}, triedChannels)
+		assert.Empty(t, *waits)
+		assert.Zero(t, billing.refunds)
+	})
+
+	t.Run("upstream 504 timeout stops immediately without retry", func(t *testing.T) {
+		events := make([]string, 0, 2)
+		setupTaskSubmissionDatabase(t, true, &events)
+		waits := setupRetryState(t, 3)
+		billing := &taskSubmissionTestBilling{events: &events}
+		c := taskSubmissionTestContext()
+		info := taskSubmissionRelayInfo(billing)
+		attempts := 0
+
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			attempts++
+			return nil, service.TaskErrorWrapper(errors.New("upstream error: do request failed"), "do_request_failed", http.StatusGatewayTimeout)
+		})
+
+		assert.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusGatewayTimeout, taskErr.StatusCode)
+		assert.Equal(t, 1, attempts)
+		assert.Empty(t, *waits)
+		assert.Equal(t, []string{"refund"}, events)
+		assert.Equal(t, 1, billing.refunds)
+		policyEvents := service.RequestPolicy(c).Events()
+		require.NotEmpty(t, policyEvents)
+		assert.Equal(t, service.PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}, policyEvents[len(policyEvents)-1].Decision)
+	})
+
+	t.Run("auto cross-group retry backs off same channel and resets on group switch", func(t *testing.T) {
+		require.NoError(t, i18n.Init())
+		events := make([]string, 0, 4)
+		db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{}, &model.Log{})
+		oldDB, oldLogDB := model.DB, model.LOG_DB
+		oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+		oldMemory, oldRedis := common.MemoryCacheEnabled, common.RedisEnabled
+		oldGroups, oldUsable := ratio_setting.GroupRatio2JSONString(), setting.UserUsableGroups2JSONString()
+		model.DB, model.LOG_DB = db, db
+		common.SetDatabaseTypes(dialect, dialect)
+		t.Setenv("LOG_SQL_DSN", "")
+		oldMaster := common.IsMasterNode
+		common.IsMasterNode = false
+		require.NoError(t, model.InitLogDB())
+		common.IsMasterNode = oldMaster
+		common.MemoryCacheEnabled, common.RedisEnabled = false, false
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"group-a":1,"group-b":1}`))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","group-a":"Group A","group-b":"Group B"}`))
+		t.Cleanup(func() {
+			model.DB, model.LOG_DB = oldDB, oldLogDB
+			common.SetDatabaseTypes(oldMain, oldLog)
+			common.MemoryCacheEnabled, common.RedisEnabled = oldMemory, oldRedis
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
+		})
+		waits := setupRetryState(t, 1)
+
+		chA := model.Channel{Id: 201, Name: "group-a-primary", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "key-a", Group: "group-a", Models: "plugin-model", Priority: common.GetPointer(int64(20)), AutoBan: common.GetPointer(0)}
+		chB := model.Channel{Id: 202, Name: "group-b-backup", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "key-b", Group: "group-b", Models: "plugin-model", Priority: common.GetPointer(int64(10)), AutoBan: common.GetPointer(0)}
+		require.NoError(t, db.Create(&chA).Error)
+		require.NoError(t, db.Create(&chB).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: "group-a", Model: "plugin-model", ChannelId: chA.Id, Enabled: true, Priority: chA.Priority}).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: "group-b", Model: "plugin-model", ChannelId: chB.Id, Enabled: true, Priority: chB.Priority}).Error)
+
+		c := taskSubmissionTestContext()
+		common.SetContextKey(c, constant.ContextKeyTokenAutoGroups, []string{"group-a", "group-b"})
+		common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, true)
+		common.SetContextKey(c, constant.ContextKeyAutoGroupIndex, 0)
+		common.SetContextKey(c, constant.ContextKeyAutoGroup, "group-a")
+		require.Nil(t, middleware.SetupContextForSelectedChannel(c, &chA, "plugin-model"))
+		billing := &taskSubmissionTestBilling{events: &events}
+		info := &relaycommon.RelayInfo{
+			UserId:          1,
+			UserGroup:       "default",
+			UsingGroup:      "group-a",
+			TokenGroup:      "auto",
+			OriginModelName: "plugin-model",
+			Billing:         billing,
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_auto_cross_group"},
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: chA.Id, ChannelType: chA.Type},
+		}
+
+		var triedChannels []int
+		attempts := 0
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(ctx *gin.Context, _ *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			attempts++
+			chID := common.GetContextKeyInt(ctx, constant.ContextKeyChannelId)
+			triedChannels = append(triedChannels, chID)
+			if attempts <= 3 {
+				return nil, service.TaskErrorWrapper(errors.New("upstream gateway error (HTTP 502 Bad Gateway)"), "fail_to_fetch_task", http.StatusBadGateway)
+			}
+			return &relay.TaskSubmitResult{
+				UpstreamTaskID: "upstream_group_b",
+				Platform:       constant.TaskPlatform("plugin"),
+			}, nil
+		})
+
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, []int{201, 201, 202, 202}, triedChannels)
+		assert.Equal(t, []time.Duration{300 * time.Millisecond, 300 * time.Millisecond}, *waits, "same-channel retries back off even when auto-group resets Retry, and group switch resets the backoff counter")
+		assert.Zero(t, billing.refunds)
+	})
+
+	t.Run("non-5xx key rotation on same channel skips backoff", func(t *testing.T) {
+		require.NoError(t, i18n.Init())
+		events := make([]string, 0, 4)
+		db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{}, &model.Log{})
+		oldDB, oldLogDB := model.DB, model.LOG_DB
+		oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+		oldMemory, oldRedis := common.MemoryCacheEnabled, common.RedisEnabled
+		model.DB, model.LOG_DB = db, db
+		common.SetDatabaseTypes(dialect, dialect)
+		t.Setenv("LOG_SQL_DSN", "")
+		oldMaster := common.IsMasterNode
+		common.IsMasterNode = false
+		require.NoError(t, model.InitLogDB())
+		common.IsMasterNode = oldMaster
+		common.MemoryCacheEnabled, common.RedisEnabled = false, false
+		t.Cleanup(func() {
+			model.DB, model.LOG_DB = oldDB, oldLogDB
+			common.SetDatabaseTypes(oldMain, oldLog)
+			common.MemoryCacheEnabled, common.RedisEnabled = oldMemory, oldRedis
+		})
+		waits := setupRetryState(t, 1)
+
+		multiCh := model.Channel{
+			Id:      301,
+			Name:    "multi-key-polling",
+			Type:    constant.ChannelTypeTaskPlugin,
+			Status:  common.ChannelStatusEnabled,
+			Key:     "key-a\nkey-b",
+			Group:   "default",
+			Models:  "plugin-model",
+			AutoBan: common.GetPointer(0),
+			ChannelInfo: model.ChannelInfo{
+				IsMultiKey:   true,
+				MultiKeyMode: constant.MultiKeyModePolling,
+			},
+		}
+		require.NoError(t, db.Create(&multiCh).Error)
+		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "plugin-model", ChannelId: multiCh.Id, Enabled: true}).Error)
+
+		c := taskSubmissionTestContext()
+		require.Nil(t, middleware.SetupContextForSelectedChannel(c, &multiCh, "plugin-model"))
+		billing := &taskSubmissionTestBilling{events: &events}
+		info := &relaycommon.RelayInfo{
+			UserId:          1,
+			UserGroup:       "default",
+			UsingGroup:      "default",
+			TokenGroup:      "default",
+			OriginModelName: "plugin-model",
+			Billing:         billing,
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{
+				PublicTaskID:  "task_multikey",
+				LockedChannel: &multiCh,
+			},
+			ChannelMeta: &relaycommon.ChannelMeta{ChannelId: multiCh.Id, ChannelType: multiCh.Type},
+		}
+
+		var usedKeys []string
+		outcome, taskErr := executeTaskSubmissionWith(c, info, func(ctx *gin.Context, _ *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			key := common.GetContextKeyString(ctx, constant.ContextKeyChannelKey)
+			usedKeys = append(usedKeys, key)
+			if len(usedKeys) == 1 {
+				return nil, service.TaskErrorWrapper(errors.New("rate limited"), "too_many_requests", http.StatusTooManyRequests)
+			}
+			return &relay.TaskSubmitResult{
+				UpstreamTaskID: "upstream_key_b",
+				Platform:       constant.TaskPlatform("plugin"),
+			}, nil
+		})
+
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, []string{"key-a", "key-b"}, usedKeys)
+		assert.Empty(t, *waits)
+		assert.Zero(t, billing.refunds)
+	})
+
+	t.Run("waitTaskSameChannelRetry exits immediately on canceled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := waitTaskSameChannelRetry(ctx, time.Second)
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }
 
 // Local task rejections carry a message but no cause; the response and the

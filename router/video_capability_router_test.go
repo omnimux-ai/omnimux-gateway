@@ -2434,12 +2434,32 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	_, err = jsplugin.DefaultRegistry.RegisterFactory(autodlSource, jsplugin.Options{Key: "autodl"})
 	require.NoError(t, err)
 
+	type stubAutodlResponse struct {
+		status      int
+		contentType string
+		body        string
+	}
 	var autodlMu sync.Mutex
 	var autodlPaths []string
+	var autodlQueue []stubAutodlResponse
 	autodlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		autodlMu.Lock()
 		autodlPaths = append(autodlPaths, r.URL.Path)
+		var next *stubAutodlResponse
+		if len(autodlQueue) > 0 {
+			item := autodlQueue[0]
+			autodlQueue = autodlQueue[1:]
+			next = &item
+		}
 		autodlMu.Unlock()
+		if next != nil {
+			if next.contentType != "" {
+				w.Header().Set("Content-Type", next.contentType)
+			}
+			w.WriteHeader(next.status)
+			_, _ = io.WriteString(w, next.body)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"code":0,"data":{"task_id":"autodl-task-1","status":"QUEUED"}}`)
 	}))
@@ -2684,6 +2704,67 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 		"resolution": "768p",
 	})
 	require.Equal(t, http.StatusServiceUnavailable, h3WrongProtoResp.Code, h3WrongProtoResp.Body.String())
+
+	// Digital-human transient HTML 502 recovers on retry and charges once.
+	beforeRecoverBal, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	autodlMu.Lock()
+	autodlPaths = nil
+	autodlQueue = []stubAutodlResponse{
+		{status: http.StatusBadGateway, contentType: "text/html; charset=utf-8", body: "<html><body><h1>502 Bad Gateway</h1>cloudflare</body></html>"},
+		{status: http.StatusOK, contentType: "application/json", body: `{"code":0,"data":{"task_id":"autodl-task-recovered","status":"QUEUED"}}`},
+	}
+	autodlMu.Unlock()
+	recoveredResp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "minimax-h3-video@minimax-h3-video-digital-human",
+		"ref_image_0":  "https://media.example/portrait.png",
+		"ref_audio_0":  "https://media.example/voice.mp3",
+		"resolution":   "480p",
+		"aspect_ratio": "9:16",
+		"seconds":      5,
+	})
+	require.Equal(t, http.StatusOK, recoveredResp.Code, recoveredResp.Body.String())
+	autodlMu.Lock()
+	assert.Len(t, autodlPaths, 2)
+	autodlMu.Unlock()
+	afterRecoverBal, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	expectedH3Charge := common.QuotaRound(5 * 0.025 * common.QuotaPerUnit)
+	assert.Equal(t, beforeRecoverBal.wallet-expectedH3Charge, afterRecoverBal.wallet)
+	assert.Equal(t, beforeRecoverBal.tokenRemaining-expectedH3Charge, afterRecoverBal.tokenRemaining)
+
+	// Persistent HTML 502 returns a sanitized gateway error and refunds the pre-consumed quota.
+	var tasksBefore502 int64
+	require.NoError(t, model.DB.Model(&model.Task{}).Where("user_id = ?", h.userID).Count(&tasksBefore502).Error)
+	autodlMu.Lock()
+	autodlPaths = nil
+	autodlQueue = []stubAutodlResponse{
+		{status: http.StatusBadGateway, contentType: "text/html; charset=utf-8", body: "<html><body><h1>502 Bad Gateway</h1>cloudflare</body></html>"},
+		{status: http.StatusBadGateway, contentType: "text/html; charset=utf-8", body: "<html><body><h1>502 Bad Gateway</h1>cloudflare</body></html>"},
+	}
+	autodlMu.Unlock()
+	failed502Resp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "minimax-h3-video@minimax-h3-video-digital-human",
+		"ref_image_0":  "https://media.example/portrait.png",
+		"ref_audio_0":  "https://media.example/voice.mp3",
+		"resolution":   "480p",
+		"aspect_ratio": "9:16",
+		"seconds":      5,
+	})
+	require.Equal(t, http.StatusBadGateway, failed502Resp.Code, failed502Resp.Body.String())
+	assert.Contains(t, failed502Resp.Body.String(), "upstream gateway error (HTTP 502 Bad Gateway)")
+	assert.NotContains(t, failed502Resp.Body.String(), "<html")
+	assert.NotContains(t, failed502Resp.Body.String(), "cloudflare")
+	autodlMu.Lock()
+	assert.Len(t, autodlPaths, 2)
+	autodlMu.Unlock()
+	require.Eventually(t, func() bool {
+		afterFailBal, balErr := h.readBalances("/v1/videos", "")
+		return balErr == nil && afterFailBal == afterRecoverBal
+	}, 2*time.Second, 10*time.Millisecond, "failed 502 submission must refund pre-consumed wallet and token quota")
+	var tasksAfter502 int64
+	require.NoError(t, model.DB.Model(&model.Task{}).Where("user_id = ?", h.userID).Count(&tasksAfter502).Error)
+	assert.Equal(t, tasksBefore502, tasksAfter502)
 }
 
 func TestHappyWanManagedCapabilityRoutingAndPricingDisplay(t *testing.T) {

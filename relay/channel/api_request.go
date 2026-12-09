@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -326,6 +327,7 @@ type apiRequestErrorPolicy uint8
 
 const (
 	preserveAPIRequestErrors apiRequestErrorPolicy = iota
+	preserveTaskRequestTimeouts
 	privateAPIRequestErrors
 )
 
@@ -591,7 +593,7 @@ func doRequestWithErrorPolicy(c *gin.Context, req *http.Request, info *common.Re
 	// transparent stream retries.
 	relayClient := *client
 	relayClient.CheckRedirect = keepUpstreamRedirectResponse
-	if errorPolicy == preserveAPIRequestErrors && common2.DebugEnabled && req != nil && req.URL != nil {
+	if errorPolicy != privateAPIRequestErrors && common2.DebugEnabled && req != nil && req.URL != nil {
 		policy := service.NormalizeHTTPTransportPolicy(info.ChannelSetting)
 		logger.LogDebug(c, "http transport select: host=%s protocol=%s shards=%d policy=%s",
 			req.URL.Host,
@@ -628,12 +630,19 @@ func doRequestWithErrorPolicy(c *gin.Context, req *http.Request, info *common.Re
 			return nil, types.NewError(errors.New(localFailure), types.ErrorCodeDoRequestFailed, types.ErrOptionWithHideErrMsg("upstream error: do request failed"))
 		}
 		logger.LogError(c, common2.LogText("do request failed: %s", err.Error()))
-		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithHideErrMsg("upstream error: do request failed"))
+		opts := []types.NewAPIErrorOptions{types.ErrOptionWithHideErrMsg("upstream error: do request failed")}
+		if errorPolicy == preserveTaskRequestTimeouts {
+			var netErr net.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+				opts = append(opts, types.ErrOptionWithStatusCode(http.StatusGatewayTimeout))
+			}
+		}
+		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, opts...)
 	}
 	if resp == nil {
 		return nil, errors.New("resp is nil")
 	}
-	if errorPolicy == preserveAPIRequestErrors && common2.DebugEnabled {
+	if errorPolicy != privateAPIRequestErrors && common2.DebugEnabled {
 		policy := service.NormalizeHTTPTransportPolicy(info.ChannelSetting)
 		logger.LogDebug(c, "http transport negotiated: host=%s protocol=%s shards=%d policy=%s negotiated=%s",
 			req.URL.Host,
@@ -679,7 +688,7 @@ func DoTaskApiRequest(a TaskAdaptor, c *gin.Context, info *common.RelayInfo, req
 	if err != nil {
 		return nil, &TaskRequestNotSentError{Err: fmt.Errorf("setup request header failed: %w", err)}
 	}
-	resp, err := doRequest(c, req, info)
+	resp, err := doRequestWithErrorPolicy(c, req, info, preserveTaskRequestTimeouts)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
 	}

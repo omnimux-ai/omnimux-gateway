@@ -583,6 +583,39 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 
 type taskSubmitAttempt func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *taskdto.TaskError)
 
+const (
+	taskSameChannelRetryBaseDelay = 300 * time.Millisecond
+	taskSameChannelRetryMaxDelay  = 2 * time.Second
+)
+
+// fork: test seam for deterministic same-channel retry backoff verification.
+var taskSameChannelRetryWait = waitTaskSameChannelRetry
+
+func taskSameChannelRetryDelay(attempt int) time.Duration {
+	if attempt <= 1 {
+		return taskSameChannelRetryBaseDelay
+	}
+	shift := min(attempt-1, 4)
+	return min(taskSameChannelRetryBaseDelay<<shift, taskSameChannelRetryMaxDelay)
+}
+
+func waitTaskSameChannelRetry(ctx context.Context, delay time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func executeTaskSubmissionWith(
 	c *gin.Context,
 	relayInfo *relaycommon.RelayInfo,
@@ -753,6 +786,10 @@ func executeTaskSubmissionWith(
 		PreserveRetryBudget: routing != nil,
 	}
 	rawImageAttempts := 0
+	lastFailedChannelID := 0
+	lastFailedChannelKey := ""
+	lastFailedStatusCode := 0
+	sameChannelRetries := 0
 
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
 		if strictRawImage && rawImageAttempts >= 2 {
@@ -797,6 +834,23 @@ func executeTaskSubmissionWith(
 			}
 		}
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
+		// fork: back off only when retrying the same channel (or after a 5xx
+		// failure on it); cross-channel failover and non-5xx key rotation run immediately.
+		if lastFailedChannelID != 0 {
+			currentKey := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+			sameChannel := channel.Id == lastFailedChannelID
+			keyRotatedOnNon5xx := lastFailedStatusCode/100 != 5 && currentKey != "" && lastFailedChannelKey != "" && currentKey != lastFailedChannelKey
+			if sameChannel && !keyRotatedOnNon5xx {
+				sameChannelRetries++
+				if waitErr := taskSameChannelRetryWait(c.Request.Context(), taskSameChannelRetryDelay(sameChannelRetries)); waitErr != nil {
+					diagnostics.cancelled("retry_backoff", retryParam.GetRetry()+1)
+					taskErr = service.TaskErrorWrapperLocal(waitErr, "request_cancelled", http.StatusRequestTimeout)
+					break
+				}
+			} else {
+				sameChannelRetries = 0
+			}
+		}
 
 		service.AppendUsedChannel(c, channel.Id)
 		bodyStorage, bodyErr := common.GetBodyStorage(c)
@@ -887,6 +941,9 @@ func executeTaskSubmissionWith(
 		if !willRetry {
 			break
 		}
+		lastFailedChannelID = channel.Id
+		lastFailedChannelKey = common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+		lastFailedStatusCode = taskErr.StatusCode
 	}
 
 	useChannel := c.GetStringSlice("use_channel")
