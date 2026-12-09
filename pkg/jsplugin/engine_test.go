@@ -1008,3 +1008,36 @@ func TestValidateRequestURL(t *testing.T) {
 		})
 	}
 }
+
+func TestEngineCapturesExceptionStatusCode(t *testing.T) {
+	t.Parallel()
+	engine, err := Compile(`
+export function fail(mode) {
+  const err = new Error("bad parameter");
+  if (mode === "client") err.statusCode = 400;
+  if (mode === "float") err.statusCode = 422.5;
+  if (mode === "oob") err.statusCode = 99;
+  throw err;
+}`, Options{Key: "status-test", Version: "1.0.0"})
+	require.NoError(t, err)
+
+	cases := []struct {
+		mode     string
+		wantCode int
+	}{
+		{"client", 400},
+		{"plain", 0},
+		{"float", 0},
+		{"oob", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.mode, func(t *testing.T) {
+			_, callErr := engine.Call(t.Context(), "fail", tc.mode)
+			require.Error(t, callErr)
+			var hookErr *HookError
+			require.ErrorAs(t, callErr, &hookErr)
+			assert.Equal(t, "bad parameter", hookErr.Message)
+			assert.Equal(t, tc.wantCode, hookErr.StatusCode)
+		})
+	}
+}

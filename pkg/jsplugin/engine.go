@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"reflect"
 	"regexp"
@@ -34,9 +35,10 @@ const hookErrorMessageLimit = 512
 // is the sanitized JS error message with engine prefixes stripped; it is safe
 // to surface to API callers.
 type HookError struct {
-	Hook    string
-	Message string
-	wrapped error
+	Hook       string
+	Message    string
+	StatusCode int
+	wrapped    error
 }
 
 func (e *HookError) Error() string {
@@ -68,7 +70,7 @@ func (e *ResultError) Unwrap() error {
 	return e.err
 }
 
-func newHookError(hook, rawMessage string, wrapped error) *HookError {
+func newHookError(hook, rawMessage string, statusCode int, wrapped error) *HookError {
 	var b strings.Builder
 	b.Grow(len(rawMessage))
 	count := 0
@@ -86,7 +88,28 @@ func newHookError(hook, rawMessage string, wrapped error) *HookError {
 	if message == "" {
 		message = "plugin hook failed"
 	}
-	return &HookError{Hook: hook, Message: message, wrapped: wrapped}
+	return &HookError{Hook: hook, Message: message, StatusCode: statusCode, wrapped: wrapped}
+}
+
+func exceptionStatusCode(runtime *moejs.Runtime, exception *moejs.Exception) int {
+	if runtime == nil || exception == nil || !exception.Value.IsObject() {
+		return 0
+	}
+	value, found := exception.Value.AsObject().GetOwnDataValue(runtime.Realm().KeyFromGoString("statusCode"))
+	if !found || !value.IsNumber() {
+		return 0
+	}
+	if code, ok := value.IsInt32(); ok {
+		if code >= 100 && code <= 599 {
+			return int(code)
+		}
+		return 0
+	}
+	f := value.AsNumber()
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f || f < 100 || f > 599 {
+		return 0
+	}
+	return int(f)
 }
 
 var forbiddenSyntax = regexp.MustCompile(`(?m)(^|[^A-Za-z0-9_$])(async|await|import)([^A-Za-z0-9_$]|$)`)
@@ -512,7 +535,7 @@ func (e *Engine) call(ctx context.Context, opts callOptions, exportName string, 
 		return nil, nil, fmt.Errorf("plugin %s@%s hook %s failed: %w", e.key, e.version, hook.Name(), interruptCause(interrupted))
 	case errors.As(err, &exception):
 		wrapped := fmt.Errorf("plugin %s@%s hook %s failed: %w%s", e.key, e.version, hook.Name(), err, thrownAt(instance.runtime, exception))
-		return nil, nil, newHookError(hook.Name(), exception.Message(), wrapped)
+		return nil, nil, newHookError(hook.Name(), exception.Message(), exceptionStatusCode(instance.runtime, exception), wrapped)
 	}
 	reusable = false
 	return nil, nil, fmt.Errorf("plugin %s@%s hook %s failed: %w", e.key, e.version, hook.Name(), err)

@@ -628,7 +628,7 @@ func isTaskMediaProxyPath(path string) bool {
 	}
 	return strings.HasPrefix(path, "/v1/tasks/") &&
 		strings.Contains(path, "/artifacts/") &&
-		strings.HasSuffix(path, "/content")
+		(strings.HasSuffix(path, "/content") || strings.HasSuffix(path, "/content.wav"))
 }
 
 func isTaskMediaFallbackLoop(rawURL, taskID string) bool {
@@ -644,7 +644,7 @@ func isTaskMediaFallbackLoop(rawURL, taskID string) bool {
 		return true
 	}
 	artifactPrefix := "/v1/tasks/" + taskID + "/artifacts/"
-	return strings.HasPrefix(path, artifactPrefix) && strings.HasSuffix(path, "/content")
+	return strings.HasPrefix(path, artifactPrefix) && (strings.HasSuffix(path, "/content") || strings.HasSuffix(path, "/content.wav"))
 }
 
 func copyTaskMediaResponseHeaders(destination, source http.Header) {

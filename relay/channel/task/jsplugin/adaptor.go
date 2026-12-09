@@ -12,12 +12,15 @@ import (
 	"math"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,6 +36,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -120,6 +124,11 @@ type TaskAdaptor struct {
 	// requestBodyText is the decoded requestBody as JSON text, which hooks
 	// of a plugin that preserves JSON order receive instead.
 	requestBodyText json.RawMessage
+	// Optional seams for deterministic unit tests without live DB or network.
+	autoDLHTTPClient func(proxy string, setting kitdto.ChannelSettings) (*http.Client, error)
+	autoDLTaskLookup func(taskID string) (*model.Task, bool, error)
+	autoDLResolveArt func(task *model.Task, artifactKey string) (*service.StoredArtifactRef, error)
+	autoDLNow        func() time.Time
 }
 
 func New(plugin *pluginruntime.LoadedPlugin) *TaskAdaptor { return &TaskAdaptor{plugin: plugin} }
@@ -505,11 +514,352 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if err != nil {
 		return nil, err
 	}
+	if a.plugin != nil && a.plugin.Meta.Key == "autodl" {
+		if bodyMap, ok := inlined.(map[string]any); ok {
+			inlined = a.normalizeAutoDLWAVAudioInputs(c, info, bodyMap)
+		}
+	}
 	body, err := common.Marshal(inlined)
 	if err != nil {
 		return nil, err
 	}
 	return bytes.NewReader(body), nil
+}
+
+const (
+	maxAutoDLInlineWAVBytes     = 128 << 10
+	autoDLAudioFetchTimeout     = 10 * time.Second
+	autoDLUpstreamFreshWindow   = 20 * time.Hour
+	autoDLTosExpirySafetyBuffer = 5 * time.Minute
+)
+
+// normalizeAutoDLWAVAudioInputs rewrites extensionless WAV audio URLs (such as
+// OmniMux signed /artifacts/audio/content links) so AutoDL does not sniff RIFF
+// bytes via Go's http.DetectContentType as "audio/wave" and reject them against
+// its [audio/mpeg audio/wav audio/flac] allowlist.
+func (a *TaskAdaptor) normalizeAutoDLWAVAudioInputs(c *gin.Context, info *relaycommon.RelayInfo, bodyMap map[string]any) map[string]any {
+	if len(bodyMap) == 0 {
+		return bodyMap
+	}
+	cloned := maps.Clone(bodyMap)
+	cache := make(map[string]string, 4)
+	for _, field := range []string{"ref_audio_0", "ref_audio_1", "ref_audio_2", "prompt_simple", "emo_ref_audio"} {
+		raw, ok := cloned[field].(string)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		lower := strings.ToLower(trimmed)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			continue
+		}
+		if cached, hit := cache[trimmed]; hit {
+			cloned[field] = cached
+			continue
+		}
+		resolved := a.normalizeAutoDLWAVAudioURL(c, info, trimmed)
+		cache[trimmed] = resolved
+		cloned[field] = resolved
+	}
+	return cloned
+}
+
+func (a *TaskAdaptor) normalizeAutoDLWAVAudioURL(c *gin.Context, info *relaycommon.RelayInfo, rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed == nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return rawURL
+	}
+	if hasKnownAutoDLAudioExtension(path.Ext(parsed.Path)) {
+		return rawURL
+	}
+
+	if taskID, artifactKey, matched := matchOwnGatewayArtifactContentURL(parsed); matched {
+		task, exists, err := a.lookupTaskForAutoDL(taskID)
+		if err != nil || !exists || task == nil || task.Status != model.TaskStatusSuccess || !task.ResultRetrievable() {
+			return rawURL
+		}
+		rawUpstream := strings.TrimSpace(task.GetRawUpstreamURL())
+		upstreamParsed, upstreamErr := url.Parse(rawUpstream)
+		now := a.currentTime()
+		if task.Platform == constant.TaskPlatform(a.plugin.Meta.Key) && upstreamErr == nil && isFreshAutoDLUpstreamAudioURL(upstreamParsed, task, now) {
+			return rawUpstream
+		}
+		return a.resolveOwnGatewayWAVAlias(c, info, parsed, task, artifactKey, upstreamParsed, upstreamErr == nil)
+	}
+
+	return a.inlineSmallExternalWAV(c, info, rawURL)
+}
+
+func hasKnownAutoDLAudioExtension(ext string) bool {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
+	case ".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *TaskAdaptor) currentTime() time.Time {
+	if a.autoDLNow != nil {
+		return a.autoDLNow()
+	}
+	return time.Now()
+}
+
+func (a *TaskAdaptor) lookupTaskForAutoDL(taskID string) (*model.Task, bool, error) {
+	if a.autoDLTaskLookup != nil {
+		return a.autoDLTaskLookup(taskID)
+	}
+	if model.DB == nil {
+		return nil, false, nil
+	}
+	task, exists, err := model.GetUniqueByOnlyTaskId(taskID)
+	if err != nil || !exists || task == nil {
+		return task, exists, err
+	}
+	owner, err := model.GetUserCache(task.UserId)
+	if err != nil || owner == nil || owner.Status != common.UserStatusEnabled {
+		return nil, false, err
+	}
+	return task, true, nil
+}
+
+func (a *TaskAdaptor) resolveArtifactForAutoDL(task *model.Task, artifactKey string) (*service.StoredArtifactRef, error) {
+	if a.autoDLResolveArt != nil {
+		return a.autoDLResolveArt(task, artifactKey)
+	}
+	return service.GetTaskArtifactStore().Resolve(task, artifactKey)
+}
+
+func (a *TaskAdaptor) httpClientForAutoDL(info *relaycommon.RelayInfo) (*http.Client, error) {
+	var proxy string
+	var setting kitdto.ChannelSettings
+	if info != nil {
+		setting = info.ChannelSetting
+		proxy = strings.TrimSpace(setting.Proxy)
+	}
+	if a.autoDLHTTPClient != nil {
+		return a.autoDLHTTPClient(proxy, setting)
+	}
+	return service.GetSSRFProtectedHTTPClientWithProxySettings(proxy, setting)
+}
+
+func matchOwnGatewayArtifactContentURL(candidate *url.URL) (string, string, bool) {
+	if candidate == nil || candidate.Host == "" || candidate.User != nil || candidate.Opaque != "" || candidate.Fragment != "" {
+		return "", "", false
+	}
+	if !strings.EqualFold(candidate.Scheme, "http") && !strings.EqualFold(candidate.Scheme, "https") {
+		return "", "", false
+	}
+	for _, rawBase := range ownGatewayOriginCandidates() {
+		base, err := url.Parse(strings.TrimSpace(rawBase))
+		if err != nil || base == nil || base.Host == "" || base.User != nil || base.Opaque != "" {
+			continue
+		}
+		if !strings.EqualFold(candidate.Scheme, base.Scheme) {
+			continue
+		}
+		if !strings.EqualFold(normalizeGatewayHostPort(candidate.Scheme, candidate.Host), normalizeGatewayHostPort(base.Scheme, base.Host)) {
+			continue
+		}
+		prefix := strings.TrimRight(base.EscapedPath(), "/")
+		escapedPath := candidate.EscapedPath()
+		if prefix != "" && prefix != "/" {
+			if !strings.HasPrefix(escapedPath, prefix+"/") {
+				continue
+			}
+			escapedPath = strings.TrimPrefix(escapedPath, prefix)
+		}
+		parts := strings.Split(strings.TrimPrefix(escapedPath, "/"), "/")
+		if len(parts) != 6 || parts[0] != "v1" || parts[1] != "tasks" || parts[3] != "artifacts" || parts[5] != "content" {
+			continue
+		}
+		taskID, err1 := url.PathUnescape(parts[2])
+		artifactKey, err2 := url.PathUnescape(parts[4])
+		query, err3 := url.ParseQuery(candidate.RawQuery)
+		accessValues := query[service.TaskArtifactAccessQueryParameter]
+		if err1 != nil || err2 != nil || err3 != nil || len(accessValues) != 1 {
+			continue
+		}
+		if !service.VerifyTaskArtifactAccess(accessValues[0], taskID, artifactKey) {
+			continue
+		}
+		return taskID, artifactKey, true
+	}
+	return "", "", false
+}
+
+func ownGatewayOriginCandidates() []string {
+	candidates := make([]string, 0, 2)
+	if v := strings.TrimSpace(system_setting.TaskPublicAddress); v != "" {
+		candidates = append(candidates, v)
+	}
+	if v := strings.TrimSpace(system_setting.ServerAddress); v != "" {
+		candidates = append(candidates, v)
+	}
+	return candidates
+}
+
+func normalizeGatewayHostPort(scheme, host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	hostname, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return strings.TrimSuffix(host, ".")
+	}
+	hostname = strings.TrimSuffix(strings.ToLower(hostname), ".")
+	if (strings.EqualFold(scheme, "http") && port == "80") || (strings.EqualFold(scheme, "https") && port == "443") {
+		return hostname
+	}
+	return net.JoinHostPort(hostname, port)
+}
+
+func isFreshAutoDLUpstreamAudioURL(parsed *url.URL, task *model.Task, now time.Time) bool {
+	if parsed == nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return false
+	}
+	switch strings.ToLower(path.Ext(parsed.Path)) {
+	case ".wav", ".mp3", ".flac":
+	default:
+		return false
+	}
+	q := parsed.Query()
+	if rawDate, rawExpires := q.Get("X-Tos-Date"), q.Get("X-Tos-Expires"); rawDate != "" && rawExpires != "" {
+		signedAt, err := time.Parse("20060102T150405Z", rawDate)
+		expiresSecs, expErr := strconv.ParseInt(rawExpires, 10, 64)
+		if err != nil || expErr != nil || expiresSecs <= 0 {
+			return false
+		}
+		expiresAt := signedAt.Add(time.Duration(expiresSecs) * time.Second).Add(-autoDLTosExpirySafetyBuffer)
+		return now.Before(expiresAt)
+	}
+	if task == nil {
+		return false
+	}
+	ts := task.FinishTime
+	if ts <= 0 {
+		ts = task.UpdatedAt
+	}
+	return ts > 0 && now.Sub(time.Unix(ts, 0)) < autoDLUpstreamFreshWindow
+}
+
+func (a *TaskAdaptor) resolveOwnGatewayWAVAlias(
+	c *gin.Context,
+	info *relaycommon.RelayInfo,
+	parsed *url.URL,
+	task *model.Task,
+	artifactKey string,
+	upstreamParsed *url.URL,
+	hasUpstreamURL bool,
+) string {
+	if ref, err := a.resolveArtifactForAutoDL(task, artifactKey); err == nil && ref != nil {
+		mimeHead, _, _ := strings.Cut(ref.MimeType, ";")
+		mimeType := strings.ToLower(strings.TrimSpace(mimeHead))
+		if mimeType == "audio/wav" || mimeType == "audio/wave" || mimeType == "audio/x-wav" {
+			return withContentWAVExtension(parsed)
+		}
+		if strings.HasPrefix(mimeType, "audio/") || strings.HasPrefix(mimeType, "video/") || strings.HasPrefix(mimeType, "image/") {
+			return parsed.String()
+		}
+	}
+	if hasUpstreamURL && upstreamParsed != nil {
+		ext := strings.ToLower(path.Ext(upstreamParsed.Path))
+		if ext == ".wav" {
+			return withContentWAVExtension(parsed)
+		}
+		if hasKnownAutoDLAudioExtension(ext) {
+			return parsed.String()
+		}
+	}
+	if strings.Contains(strings.ToLower(artifactKey), "audio") && a.sniffURLIsWave(c, info, parsed.String()) {
+		return withContentWAVExtension(parsed)
+	}
+	return parsed.String()
+}
+
+func withContentWAVExtension(parsed *url.URL) string {
+	cloned := *parsed
+	if cloned.RawPath != "" && strings.HasSuffix(cloned.RawPath, "/content") {
+		cloned.RawPath += ".wav"
+	}
+	if strings.HasSuffix(cloned.Path, "/content") {
+		cloned.Path += ".wav"
+	}
+	return cloned.String()
+}
+
+func (a *TaskAdaptor) sniffURLIsWave(c *gin.Context, info *relaycommon.RelayInfo, targetURL string) bool {
+	data, _, ok := a.fetchBoundedURLForAutoDL(c, info, targetURL, 512, true)
+	return ok && strings.HasPrefix(strings.ToLower(http.DetectContentType(data)), "audio/wave")
+}
+
+func (a *TaskAdaptor) inlineSmallExternalWAV(c *gin.Context, info *relaycommon.RelayInfo, rawURL string) string {
+	data, truncated, ok := a.fetchBoundedURLForAutoDL(c, info, rawURL, maxAutoDLInlineWAVBytes, false)
+	if !ok || truncated || len(data) == 0 {
+		return rawURL
+	}
+	return "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+func (a *TaskAdaptor) fetchBoundedURLForAutoDL(c *gin.Context, info *relaycommon.RelayInfo, rawURL string, maxBytes int64, headOnly bool) ([]byte, bool, bool) {
+	if a.autoDLHTTPClient == nil {
+		proxy := ""
+		if info != nil {
+			proxy = strings.TrimSpace(info.ChannelSetting.Proxy)
+		}
+		if proxy == "" {
+			if err := service.ValidateSSRFProtectedFetchURL(rawURL); err != nil {
+				return nil, false, false
+			}
+		}
+	}
+	client, err := a.httpClientForAutoDL(info)
+	if err != nil || client == nil {
+		return nil, false, false
+	}
+	baseCtx := context.Background()
+	if c != nil && c.Request != nil {
+		baseCtx = c.Request.Context()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, autoDLAudioFetchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, false, false
+	}
+	if headOnly {
+		req.Header.Set("Range", "bytes=0-511")
+	}
+	resp, err := client.Do(req)
+	if err != nil || resp == nil {
+		return nil, false, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return nil, false, false
+	}
+	var head [512]byte
+	n, err := io.ReadFull(resp.Body, head[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, false, false
+	}
+	if !strings.HasPrefix(strings.ToLower(http.DetectContentType(head[:n])), "audio/wave") {
+		return nil, false, false
+	}
+	if headOnly || maxBytes <= int64(n) {
+		return append([]byte(nil), head[:n]...), false, true
+	}
+	remainingCap := maxBytes - int64(n)
+	tail, err := io.ReadAll(io.LimitReader(resp.Body, remainingCap+1))
+	if err != nil {
+		return nil, false, false
+	}
+	if int64(len(tail)) > remainingCap {
+		return nil, true, false
+	}
+	data := make([]byte, 0, n+len(tail))
+	data = append(data, head[:n]...)
+	data = append(data, tail...)
+	return data, false, true
 }
 
 func maxInlineFileBytes() int64 {
@@ -691,6 +1041,14 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 			resp.StatusCode,
 			time.Since(started).Milliseconds(),
 		)
+		var hookErr *pluginruntime.HookError
+		if errors.As(err, &hookErr) && hookErr.StatusCode >= 400 && hookErr.StatusCode < 500 && hookErr.StatusCode != http.StatusTooManyRequests {
+			failure := service.TaskErrorWrapperLocal(errors.New(hookErr.Message), "invalid_request", hookErr.StatusCode)
+			if !acceptedStream && a.plugin.IsFactory() {
+				failure.NoTaskCreated = true
+			}
+			return nil, failure
+		}
 		return nil, service.TaskErrorWrapper(err, "plugin_submit_response_failed", http.StatusBadGateway)
 	}
 	if object, ok := value.(map[string]any); ok {

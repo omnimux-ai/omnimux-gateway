@@ -27,26 +27,33 @@ func TestTaskArtifactAccessIsRedactedAndVerifiedBeforeHandler(t *testing.T) {
 
 	router := gin.New()
 	router.Use(redactTaskArtifactAccessQuery())
-	router.GET(
+	for _, pathPattern := range []string{
 		"/v1/tasks/:key/artifacts/:artifact_key/content",
-		TokenOrTaskArtifactAccessAuth("key", "artifact_key"),
-		func(c *gin.Context) {
-			assert.True(t, IsTaskArtifactAccess(c))
-			assert.NotContains(t, c.Request.URL.RawQuery, service.TaskArtifactAccessQueryParameter)
-			assert.Equal(t, "kept", c.Query("keep"))
-			c.Status(http.StatusNoContent)
-		},
-	)
-	request := httptest.NewRequest(
-		http.MethodGet,
-		"/v1/tasks/task-1/artifacts/video-main/content?access="+urlQueryEscape(access)+"&keep=kept",
-		nil,
-	)
-	request.RemoteAddr = "192.0.2.1:1234"
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
+		"/v1/tasks/:key/artifacts/:artifact_key/content.wav",
+	} {
+		router.GET(
+			pathPattern,
+			TokenOrTaskArtifactAccessAuth("key", "artifact_key"),
+			func(c *gin.Context) {
+				assert.True(t, IsTaskArtifactAccess(c))
+				assert.NotContains(t, c.Request.URL.RawQuery, service.TaskArtifactAccessQueryParameter)
+				assert.Equal(t, "kept", c.Query("keep"))
+				c.Status(http.StatusNoContent)
+			},
+		)
+	}
+	for _, suffix := range []string{"/content", "/content.wav"} {
+		request := httptest.NewRequest(
+			http.MethodGet,
+			"/v1/tasks/task-1/artifacts/video-main"+suffix+"?access="+urlQueryEscape(access)+"&keep=kept",
+			nil,
+		)
+		request.RemoteAddr = "192.0.2.1:1234"
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
 
-	assert.Equal(t, http.StatusNoContent, recorder.Code)
+		assert.Equal(t, http.StatusNoContent, recorder.Code, suffix)
+	}
 }
 
 func TestTaskArtifactAccessRejectsTamperedAndEmptyCapabilitiesAsNotFound(t *testing.T) {
@@ -142,14 +149,24 @@ func TestSetUpLoggerNeverWritesTaskArtifactAccess(t *testing.T) {
 	router.GET("/v1/tasks/:key/artifacts/:artifact_key/content", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
+	router.GET("/v1/tasks/:key/artifacts/:artifact_key/content.wav", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
 	request := httptest.NewRequest(
 		http.MethodGet,
 		"/v1/tasks/task-1/artifacts/video/content?access=never-log-this&keep=ok",
 		nil,
 	)
 	router.ServeHTTP(httptest.NewRecorder(), request)
+	wavRequest := httptest.NewRequest(
+		http.MethodGet,
+		"/v1/tasks/task-1/artifacts/audio/content.wav?access=never-log-wav-secret&keep=ok",
+		nil,
+	)
+	router.ServeHTTP(httptest.NewRecorder(), wavRequest)
 
 	assert.False(t, strings.Contains(output.String(), "never-log-this"))
+	assert.False(t, strings.Contains(output.String(), "never-log-wav-secret"))
 }
 
 func urlQueryEscape(value string) string {

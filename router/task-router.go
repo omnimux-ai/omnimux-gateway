@@ -33,5 +33,7 @@ func SetTaskRouter(router *gin.Engine) {
 	{
 		taskContentRouter.GET("/:key/artifacts/:artifact_key/content", controller.TaskArtifactContent)
 		taskContentRouter.HEAD("/:key/artifacts/:artifact_key/content", controller.TaskArtifactContent)
+		taskContentRouter.GET("/:key/artifacts/:artifact_key/content.wav", controller.TaskArtifactContent)
+		taskContentRouter.HEAD("/:key/artifacts/:artifact_key/content.wav", controller.TaskArtifactContent)
 	}
 }
