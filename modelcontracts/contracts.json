@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "f80f6bed7c6c7146",
+  "version": "56a85c0eee13315f",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -9150,6 +9150,142 @@
           "jpg",
           "jpeg"
         ]
+      }
+    },
+    "mj-v8-2": {
+      "model_id": "mj-v8-2",
+      "display_name": "Midjourney 8.2",
+      "schemaVersion": "2.0",
+      "contractVersion": "a4783650004f64ab",
+      "execution_status": "live",
+      "family": "image",
+      "brand_id": "midjourney",
+      "brand_name": "Midjourney",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅提供文生图服务：仅接受 application/json 提交（不支持 multipart/form-data 文件上传），每次生成 1 张图片（n 省略或固定为 1），输出画幅支持 1:1（默认）、16:9、9:16、4:3、3:4、21:9，输出分辨率固定为 1080p。参考图输入、图像编辑（/v1/images/edits）与 model_params 当前线路尚未开放，携带参考图或编辑参数将被网关直接拒绝。",
+      "operation_ids": [
+        "text_to_image"
+      ],
+      "operations": [
+        {
+          "id": "text_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "运行时 validateTextToImageMVPSurface 强制 n=1"
+              }
+            },
+            {
+              "name": "size",
+              "type": "enum",
+              "enum": [
+                "1:1",
+                "16:9",
+                "9:16",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "1:1",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "网关允许 6 种预设画幅比例；与 aspect_ratio 等价，默认 1:1"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "1:1",
+                "16:9",
+                "9:16",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "1:1",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "网关允许 6 种预设画幅比例；未传默认 1:1"
+              }
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1080p"
+              ],
+              "default": "1080p",
+              "fixed": "1080p",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "当前线路固定输出 1080p"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png"
+            ],
+            "sizes": [
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "21:9"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "reference_images.max_bytes_each"
+      ],
+      "output_formats": [
+        "png"
+      ],
+      "output_sizes": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 0
+      },
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "unit_price_usd": 0.025,
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image at USD 0.025 per image",
+          "zh": "按实际生成的图片张数计费，每张 0.025 美元"
+        }
       }
     },
     "muse-image": {

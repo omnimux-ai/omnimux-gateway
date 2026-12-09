@@ -88,6 +88,72 @@
         { "id": "task_gpt26_done", "status": "completed", "duration": 14, "size": "1024x1792", "result": { "images": [{ "url": ["https://cdn.example/gpt26.png"] }] } }
       ],
       "expected": {}
+    },
+    {
+      "name": "mj-v8-2 in-progress string-code envelope with 0% progress",
+      "hook": "parseTaskResult",
+      "args": [
+        { "model": "mj-v8-2", "upstreamModel": "midjourney-mj-v8.2" },
+        { "code": "success", "data": { "task_id": "task_mj_run", "status": "IN_PROGRESS", "progress": "0%" }, "message": "" }
+      ],
+      "expected": { "status": "IN_PROGRESS" }
+    },
+    {
+      "name": "mj-v8-2 completed envelope returns png url from images/result_url",
+      "hook": "parseTaskResult",
+      "args": [
+        { "model": "mj-v8-2", "upstreamModel": "midjourney-mj-v8.2" },
+        {
+          "code": "success",
+          "data": {
+            "task_id": "task_mj_done",
+            "status": "SUCCESS",
+            "progress": "100%",
+            "images": [{ "url": "https://img.example/file/videos/mj-out.png" }],
+            "result_url": "https://img.example/file/videos/mj-out.png"
+          },
+          "message": ""
+        }
+      ],
+      "expected": { "status": "SUCCESS", "url": "https://img.example/file/videos/mj-out.png" }
+    },
+    {
+      "name": "mj-v8-2 FAILURE envelope reads fail_reason and error message",
+      "hook": "parseTaskResult",
+      "args": [
+        { "model": "mj-v8-2", "upstreamModel": "midjourney-mj-v8.2" },
+        {
+          "code": "success",
+          "data": {
+            "task_id": "task_mj_fail",
+            "status": "FAILURE",
+            "progress": "100%",
+            "fail_reason": "task failed",
+            "error": { "code": "task_failed", "message": "upstream rejected", "status_code": 502 }
+          },
+          "message": ""
+        }
+      ],
+      "expected": { "status": "FAILURE", "reason": "upstream rejected" }
+    },
+    {
+      "name": "mj-v8-2 extractUsageOnComplete ignores result_url containing /videos/ and duration",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        { "model": "mj-v8-2", "upstreamModel": "midjourney-mj-v8.2" },
+        { "status": "SUCCESS", "url": "https://img.example/file/videos/mj-out.png" },
+        {
+          "code": "success",
+          "duration": 84,
+          "data": {
+            "task_id": "task_mj_done",
+            "status": "SUCCESS",
+            "images": [{ "url": "https://img.example/file/videos/mj-out.png" }],
+            "result_url": "https://img.example/file/videos/mj-out.png"
+          }
+        }
+      ],
+      "expected": {}
     }
   ]
 }

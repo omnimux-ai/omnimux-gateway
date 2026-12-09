@@ -325,6 +325,8 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 		"grok-imagine-image-pro",
 		"grok-imagine-image-2-0",
 		"grok-imagine-image-lite",
+		"mj-v8-2",
+		"midjourney-mj-v8.2",
 	)
 	register(NativeTaskUsageSpec{
 		Schema: map[string]jsplugin.UsageFieldSchema{

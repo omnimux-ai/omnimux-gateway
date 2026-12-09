@@ -1557,3 +1557,26 @@ func TestNanoBanana3ContractPublishesThreeExecutableOperations(t *testing.T) {
 		}
 	}
 }
+
+func TestMJV82ContractPublishesTextToImageOnly(t *testing.T) {
+	c, ok := For("mj-v8-2")
+	require.True(t, ok, "mj-v8-2 contract must be published")
+	assert.Equal(t, ExecutionStatusLive, c.ExecutionStatus)
+	assert.Equal(t, "Midjourney 8.2", c.DisplayName)
+	assert.Equal(t, "midjourney", c.BrandID)
+	assert.Equal(t, lineRestrictedBasis, c.Basis)
+	assert.Equal(t, []string{"text_to_image"}, c.OperationIDs)
+	require.Len(t, c.Operations, 1)
+
+	op := c.Operations[0]
+	assert.True(t, op.Executable)
+	params := make(map[string]Parameter, len(op.Parameters))
+	for _, p := range op.Parameters {
+		params[p.Name] = p
+	}
+	assert.EqualValues(t, 1, params["n"].Fixed)
+	assert.Equal(t, []any{"1:1", "16:9", "9:16", "4:3", "3:4", "21:9"}, params["aspect_ratio"].Enum)
+	assert.Equal(t, "1:1", params["aspect_ratio"].Default)
+	assert.Equal(t, []any{"1080p"}, params["resolution"].Enum)
+	assert.Equal(t, "1080p", params["resolution"].Fixed)
+}

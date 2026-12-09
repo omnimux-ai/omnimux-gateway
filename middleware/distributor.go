@@ -450,7 +450,7 @@ func rejectStandardImageGenerationMultipart(c *gin.Context) bool {
 	// be rebuilt and forwarded upstream, so reject the whole request before any
 	// channel distribution or billing.
 	switch request.Model {
-	case "seedream-5-5", "nano-banana-2-1", "gpt-image-2.6", "nano-banana-3":
+	case "seedream-5-5", "nano-banana-2-1", "gpt-image-2.6", "nano-banana-3", "mj-v8-2":
 		abortWithOpenAiMessage(c, http.StatusBadRequest, request.Model+" only accepts application/json requests; multipart uploads are not supported", types.ErrorCodeInvalidRequest)
 		return true
 	}
