@@ -39,6 +39,23 @@
   - 反例：PR #196 收口 `seedance-2-5` `*-plus` 多模态槽位时一度遗漏跨槽至少 1 项约束（后在 PR #197 补齐 `inputGroups`）；PR #198 前 `jev*` 被无条件投影为 `chat` 且 `gemini-4-argon` 缺失上下文与输出上限。
   - 正例：调整 `modelcontracts/operations.go` 或规格操作/槽位后，对照已生成的 `operations[]`、`inputs[]`、`inputGroups`、家族数值轴与客户端消费规则补齐表驱动回归测试。
 
+### 中继、重试与测试隔离
+
+- **传输错误分类必须在 `ErrOptionWithHideErrMsg` 覆盖 `e.Err` 之前完成，且策略作用域须严格隔离并附反向回归测试**（`seen 1` | 最近 `2026-12-09`）
+  - 为什么：`relaykit/types/error.go` 的 `ErrOptionWithHideErrMsg` 会用脱敏占位文本替换 `NewAPIError.Err`，导致下游（如 `RelayTaskSubmit`）直接用 `errors.Is(err, context.DeadlineExceeded)` 或 `net.Error.Timeout()` 判断永远失效；同时 `DoTaskApiRequest` 与非任务入口 `DoFormRequest` 同处 `relay/channel/api_request.go`，误将任务专属 504 策略套用到 `DoFormRequest` 会让音频转写与表单修图超时命中 `system_retry_exclusion` 而停止重试。
+  - 反例：PR #204 初版在 `relay/relay_task.go` 直接解包超时仍返回 500；改为新增 `preserveTaskRequestTimeouts` 后又因未限定上下文意外替换了 `DoFormRequest` 的 `doRequest` 调用，被首轮独立评审阻断。
+  - 正例：在 `doRequestWithErrorPolicy` 覆盖 `e.Err` 前按任务专用策略检测超时并附带 HTTP 504 状态码，仅由 `DoTaskApiRequest` 启用，并在 `relay/channel/api_request_getbody_test.go` 补充 `DoFormRequest` 保持 500 与 `DoTaskApiRequest` 映射 504 的双向回归测试。
+
+- **任务与中继重试循环禁止在 `getChannel` 返回后以 `retryParam.GetRetry() > 0` 判断是否为重试或跨渠道切换，须显式追踪前次失败状态**（`seen 1` | 最近 `2026-12-09`）
+  - 为什么：`service/channel_select.go` 的 `CacheGetRandomSatisfiedChannel` 在 `TokenGroup == "auto"` 且开启 `crossGroupRetry` 时，会在当前分组耗尽重试额度（含 `RetryTimes == 1`）返回渠道前或跨组推进时原地执行 `param.SetRetry(0)` 与 `param.ResetRetryNextTry()`；若外层循环用 `retryParam.GetRetry() > 0` 保护退避与计数清零分支，会漏掉同渠道最后一次退避并把前组退避计数带入下一分组。
+  - 反例：PR #204 初版在 `controller/relay.go` 使用 `if retryParam.GetRetry() > 0 && lastFailedChannelID != 0`，在 `auto` 跨分组重试下漏退避且泄漏 `sameChannelRetries`，被首轮独立评审阻断。
+  - 正例：改用 `lastFailedChannelID != 0` 识别失败后的后续尝试，同渠道继续重试递增退避、跨渠道或跨组切换立即清零计数，并在 `controller/relay_task_plugin_test.go` 补齐 `auto` + `crossGroupRetry` 回归用例。
+
+- **非 `model` 包数据库单测必须自包含初始化方言列名（`model.InitLogDB()`）与 `i18n.Init()`，并以单用例 `-run '^TestName$' -count=1` 独立验收**（`seen 1` | 最近 `2026-12-09`）
+  - 为什么：`model` 包保留字列名（如 `commonGroupCol`）在 `initCol()` 执行前为空字符串，`i18n.T` 在未调用 `i18n.Init()` 时会空指针 panic；整包或 `make test` 执行可能依赖前置测试残留的全局状态假性通过，独立运行单测即触发 SQL 语法错误与 panic。
+  - 反例：PR #204 新增 `cross-channel failover skips backoff` 在全量 `make test` 中通过，但单独运行 `go test ./controller -run TestExecuteTaskSubmissionSameChannelBackoffAndTimeoutHandling -count=1` 时因 `commonGroupCol == ""` 拼出 `WHERE  = "default"` 并在 `i18n.T` 触发 panic。
+  - 正例：凡在 `controller/` 等包内查询 `abilities`/`channels`/`users` 或调用 `getChannel` 的测试，均在各自夹具内显式设置 `common.SetDatabaseTypes`、`LOG_SQL_DSN=""`、`common.IsMasterNode=false` + `model.InitLogDB()` 及 `i18n.Init()`，并执行单用例 `-count=1` 复核。
+
 ### 审查、入队与收尾
 
 - **分支启用 Merge Queue 后禁止本地直合并或无头 SHA 绑定的自动合并；入队与清理必须严格绑定最终 `head SHA` 与远端 `MERGED` 回执**（`seen 1` | 最近 `2026-12-01`）
