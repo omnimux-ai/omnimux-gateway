@@ -40,6 +40,49 @@ export type BillingUsageFieldSchema = {
 
 export type BillingUsageSchema = Record<string, BillingUsageFieldSchema>
 
+export type BillingQuoteTier = {
+  tier?: string
+  when: Record<string, unknown>
+  base_usd: number
+}
+
+export type BillingQuoteTokenRates = {
+  input_usd_per_1m?: number
+  output_usd_per_1m?: number
+  cache_read_usd_per_1m?: number
+  cache_creation_usd_per_1m?: number
+  cache_creation_1h_usd_per_1m?: number
+  image_input_usd_per_1m?: number
+  image_cache_read_usd_per_1m?: number
+  image_output_usd_per_1m?: number
+  audio_input_usd_per_1m?: number
+  audio_output_usd_per_1m?: number
+}
+
+export type BillingQuoteGroupTier = {
+  tier?: string
+  when: Record<string, unknown>
+  unit_usd: number
+}
+
+export type BillingQuoteGroup = {
+  ratio: number
+  unit_usd?: number
+  tiers?: BillingQuoteGroupTier[]
+  token_rates?: BillingQuoteTokenRates
+}
+
+export type BillingQuote = {
+  kind: 'fixed' | 'linear' | 'tiered' | 'token' | 'dynamic' | string
+  unit?: string
+  quantity_field?: string
+  base_usd?: number
+  dimensions?: string[]
+  tiers?: BillingQuoteTier[]
+  token_rates?: BillingQuoteTokenRates
+  groups: Record<string, BillingQuoteGroup>
+}
+
 export type BillingUsageExample = {
   label: string
   facts: Record<string, string | number>
@@ -94,6 +137,8 @@ export type PricingModel = {
   billing_usage_schema?: BillingUsageSchema
   /** Display-only labeled usage vectors for pricing examples. */
   billing_usage_examples?: BillingUsageExample[]
+  /** Machine-readable pre-computed quote derived from billing expression and groups. */
+  billing_quote?: BillingQuote
   /** Pricing version returned by backend, useful for cache busting */
   pricing_version?: string
   /**

@@ -131,6 +131,64 @@ describe('operationsFor', () => {
     expect(hasOperations(model([operation('first_frame')]))).toBe(true)
     expect(hasOperations(model(undefined))).toBe(false)
   })
+
+  test('enables image modes for divergent multi-operation contracts and keeps flat form for uniform ones', () => {
+    const imageModel = (
+      operations: ContractOperation[],
+      modelName = 'image-model'
+    ): PricingModel => ({
+      id: 2,
+      model_name: modelName,
+      quota_type: 1,
+      model_ratio: 0,
+      completion_ratio: 0,
+      enable_groups: ['default'],
+      tags: 'Image Generation',
+      contract: { model_id: modelName, family: 'image', operations },
+    })
+
+    const param = (name: string) => ({
+      name,
+      type: 'enum' as const,
+      enum: ['1K', '2K'],
+      default: '1K',
+    })
+
+    const uniform = imageModel([
+      operation('text_to_image', {
+        output: { type: 'image' },
+        parameters: [param('resolution')],
+      }),
+      operation('image_to_image', {
+        output: { type: 'image' },
+        parameters: [param('resolution')],
+      }),
+    ])
+    expect(operationsFor(uniform)).toEqual([])
+
+    const divergent = imageModel(
+      [
+        operation('text_to_image', {
+          output: { type: 'image' },
+          parameters: [param('resolution')],
+        }),
+        operation('image_to_image', {
+          output: { type: 'image' },
+          parameters: [param('resolution'), param('media_resolution')],
+        }),
+        operation('image_upscale', {
+          output: { type: 'image' },
+          parameters: [{ name: 'resolution', type: 'enum', enum: ['2K'] }],
+        }),
+      ],
+      'nano-banana-3'
+    )
+    expect(operationsFor(divergent)).toEqual([
+      'text_to_image',
+      'image_to_image',
+      'image_upscale',
+    ])
+  })
 })
 
 describe('vendorSubTaskFields', () => {

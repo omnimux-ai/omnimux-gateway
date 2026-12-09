@@ -39,7 +39,9 @@ function respondWith(
       return { data: { success: true, data: { items } } }
     }
     if (url.endsWith('/artifacts')) {
-      return { data: { success: true, data: { artifacts, ...extraArtifactData } } }
+      return {
+        data: { success: true, data: { artifacts, ...extraArtifactData } },
+      }
     }
     throw new Error(`unexpected GET ${url}`)
   })
@@ -134,6 +136,37 @@ describe('GatewayTransport submission', () => {
       { skipErrorHandler: true }
     )
   })
+
+  test('routes image_upscale with images to /pg/images/generations instead of /pg/images/edits', async () => {
+    post.mockResolvedValue({ data: { task_id: 'task_upscale' } })
+
+    await expect(
+      transport.submit({
+        modelId: 'nano-banana-3',
+        modality: 'image',
+        group: 'nano-banana-3-ext',
+        params: {
+          operation: 'image_upscale',
+          resolution: '2K',
+          images: ['https://cdn.example/input.png'],
+        },
+      })
+    ).resolves.toEqual({ taskId: 'task_upscale' })
+
+    expect(post).toHaveBeenCalledWith(
+      '/pg/images/generations',
+      {
+        model: 'nano-banana-3',
+        operation: 'image_upscale',
+        resolution: '2K',
+        images: ['https://cdn.example/input.png'],
+      },
+      {
+        skipErrorHandler: true,
+        headers: { 'X-Omnimux-Group': 'nano-banana-3-ext' },
+      }
+    )
+  })
 })
 
 describe('GatewayTransport status mapping', () => {
@@ -171,7 +204,8 @@ describe('GatewayTransport status mapping', () => {
 
   test('carries legacy_content_url as playable video media when artifacts array is empty', async () => {
     respondWith([taskRecord()], [], {
-      legacy_content_url: 'https://gateway.example/v1/tasks/task_1/artifacts/video/content',
+      legacy_content_url:
+        'https://gateway.example/v1/tasks/task_1/artifacts/video/content',
     })
 
     const task = await transport.getTask('task_1')
@@ -297,7 +331,8 @@ describe('GatewayTransport history', () => {
                   key: 'image',
                   type: 'image',
                   mime_type: 'image/png',
-                  content_url: 'https://gateway.example/v1/tasks/task_img_1/artifacts/image/content',
+                  content_url:
+                    'https://gateway.example/v1/tasks/task_img_1/artifacts/image/content',
                 },
               ],
             },
@@ -350,7 +385,9 @@ describe('GatewayTransport history', () => {
   })
 
   test('skips the media projection for a task that has not succeeded', async () => {
-    respondWith([taskRecord({ status: 'FAILURE', fail_reason: 'upstream 500' })])
+    respondWith([
+      taskRecord({ status: 'FAILURE', fail_reason: 'upstream 500' }),
+    ])
 
     const history = await transport.listHistory(MODEL_ID)
 

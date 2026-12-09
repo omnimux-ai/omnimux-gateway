@@ -190,6 +190,9 @@ func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycomm
 			"resolution":  strings.ToUpper(params.Resolution),
 		}, nil
 	}
+	if IsNanoBanana3Model(info) {
+		return nanoBanana3UsageFacts(c, info)
+	}
 	if IsNanoBanana21ImageModel(info) {
 		return map[string]any{
 			"image_count": float64(1),
@@ -494,7 +497,7 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return fmt.Sprintf("%s/v1/videos/%s/remix", a.baseURL, info.OriginTaskID), nil
 	}
 	if IsGrokImagineImage(info) {
-		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsGPTImage26Model(info) {
+		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsGPTImage26Model(info) && !IsNanoBanana3Model(info) {
 			return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 		}
 		return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
@@ -571,6 +574,13 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			bodyMap["model"] = modelName
 			if IsGPTImage26Model(info) {
 				newBody, err := buildGPTImage26UpstreamBody(c, info, modelName, bodyMap)
+				if err != nil {
+					return nil, err
+				}
+				return bytes.NewReader(newBody), nil
+			}
+			if IsNanoBanana3Model(info) {
+				newBody, err := buildNanoBanana3UpstreamBody(c, info, modelName, bodyMap)
 				if err != nil {
 					return nil, err
 				}
@@ -996,6 +1006,14 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 	if versionedImageContract && result != nil && result.Status == model.TaskStatusSuccess {
 		if err := validateExplicitImageTaskPollResult(respBody, result.Url); err != nil {
 			return nil, err
+		}
+	}
+	if task != nil && isNanoBanana3ImageName(task.Properties.OriginModelName) && result != nil && result.Status == model.TaskStatusSuccess {
+		if delivered := countImageTaskPollOutputs(respBody); delivered > 0 {
+			if result.UsageFacts == nil {
+				result.UsageFacts = make(map[string]any, 1)
+			}
+			result.UsageFacts["image_count"] = float64(delivered)
 		}
 	}
 	return result, nil

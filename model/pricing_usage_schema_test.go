@@ -836,4 +836,77 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		assert.Equal(t, "720P", q.Groups["happywan-720p"].Tiers[0].When["resolution"])
 		assert.Equal(t, 0.12, q.Groups["happywan-720p"].Tiers[0].UnitUSD)
 	})
+
+	t.Run("nano-banana-3 filters route tiers per group", func(t *testing.T) {
+		schema, _, ok := billing_setting.LookupNativeTaskUsage("nano-banana-3")
+		require.True(t, ok)
+		p := Pricing{
+			ModelName:          "nano-banana-3",
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)`,
+			EnableGroup:        []string{"nano-banana-3-ext", "nano-banana-3-official"},
+			BillingUsageSchema: schema,
+			groupBillingDimensions: map[string]map[string]map[string]struct{}{
+				"nano-banana-3-ext":      {"route": {"ext": {}}},
+				"nano-banana-3-official": {"route": {"official": {}}},
+			},
+		}
+		q := p.BillingQuoteForGroups(map[string]float64{"nano-banana-3-ext": 1, "nano-banana-3-official": 1})
+		require.NotNil(t, q)
+		require.Equal(t, BillingQuoteKindTiered, q.Kind)
+		require.Len(t, q.Tiers, 8)
+
+		extTiers := q.Groups["nano-banana-3-ext"].Tiers
+		require.Len(t, extTiers, 4)
+		for _, tier := range extTiers {
+			assert.Equal(t, "ext", tier.When["route"])
+		}
+		assert.Equal(t, "ext_1k", extTiers[0].Tier)
+		assert.Equal(t, 0.016, extTiers[0].UnitUSD)
+
+		officialTiers := q.Groups["nano-banana-3-official"].Tiers
+		require.Len(t, officialTiers, 4)
+		for _, tier := range officialTiers {
+			assert.Equal(t, "official", tier.When["route"])
+		}
+		assert.Equal(t, "official_8k", officialTiers[3].Tier)
+		assert.Equal(t, 0.36, officialTiers[3].UnitUSD)
+	})
+}
+
+func TestPricingLoadGroupDimensionsFromChannels(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	require.NoError(t, DB.Create(&Channel{
+		Id: 941, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Group: "nano-banana-3-ext", Key: "k941", Name: "ch-ext",
+		Models: "nano-banana-3", ModelMapping: common.GetPointer(`{"nano-banana-3":"nano-banana-3-ext"}`),
+	}).Error)
+	insertPricingEndpointAbilityWithGroup(t, 941, "nano-banana-3", "nano-banana-3-ext")
+
+	require.NoError(t, DB.Create(&Channel{
+		Id: 942, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Group: "nano-banana-3-official", Key: "k942", Name: "ch-off",
+		Models: "nano-banana-3", ModelMapping: common.GetPointer(`{"nano-banana-3":"gemini-nano-banana-3"}`),
+	}).Error)
+	insertPricingEndpointAbilityWithGroup(t, 942, "nano-banana-3", "nano-banana-3-official")
+
+	abilities, err := getAllEnableAbilityWithChannels(DB)
+	require.NoError(t, err)
+	dims, err := loadPricingGroupDimensions(DB, abilities, false)
+	require.NoError(t, err)
+	require.Contains(t, dims, "nano-banana-3")
+	assert.Contains(t, dims["nano-banana-3"]["nano-banana-3-ext"]["route"], "ext")
+	assert.NotContains(t, dims["nano-banana-3"]["nano-banana-3-ext"]["route"], "official")
+	assert.Contains(t, dims["nano-banana-3"]["nano-banana-3-official"]["route"], "official")
+	assert.NotContains(t, dims["nano-banana-3"]["nano-banana-3-official"]["route"], "ext")
+}
+
+func insertPricingEndpointAbilityWithGroup(t *testing.T, channelID int, modelName, groupName string) {
+	t.Helper()
+	require.NoError(t, DB.Create(&Ability{
+		Group:     groupName,
+		Model:     modelName,
+		ChannelId: channelID,
+		Enabled:   true,
+	}).Error)
 }

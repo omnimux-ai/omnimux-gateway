@@ -16,7 +16,9 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/pkg/errors"
 )
@@ -39,7 +41,7 @@ func isGrokImagineImageName(name string) bool {
 	if strings.Contains(n, "grok-imagine-image") {
 		return true
 	}
-	if IsEvoLinkGPTImageModel(n) || isGPTImage26ImageName(n) {
+	if IsEvoLinkGPTImageModel(n) || isGPTImage26ImageName(n) || isNanoBanana3ImageName(n) {
 		return true
 	}
 	switch n {
@@ -166,6 +168,8 @@ func rejectNonJSONImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana21ImageModelName), "invalid_request", http.StatusBadRequest)
 	case isGPTImage26ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", gptImage26ImageModelName), "invalid_request", http.StatusBadRequest)
+	case isNanoBanana3ImageName(modelName):
+		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana3ImageModelName), "invalid_request", http.StatusBadRequest)
 	}
 	return nil
 }
@@ -449,6 +453,10 @@ func IsGPTImage26Model(info *relaycommon.RelayInfo) bool {
 }
 
 func collectGPTImage26References(raw map[string]any) ([]string, error) {
+	return collectValidatedImageReferences(raw, gptImage26ImageModelName, gptImage26MaxReferenceBytes)
+}
+
+func collectValidatedImageReferences(raw map[string]any, modelLabel string, maxBytesEach int) ([]string, error) {
 	var refs []string
 	var appendValue func(value any) error
 	appendValue = func(value any) error {
@@ -522,17 +530,17 @@ func collectGPTImage26References(raw map[string]any) ([]string, error) {
 				return nil, fmt.Errorf("image references must contain valid PNG, JPEG, or WebP Base64 Data URLs")
 			}
 			if _, ok := allowedDataMIME[mime]; !ok {
-				return nil, fmt.Errorf("gpt-image-2.6 reference images support only PNG, JPEG, and WebP")
+				return nil, fmt.Errorf("%s reference images support only PNG, JPEG, and WebP", modelLabel)
 			}
-			if base64.StdEncoding.DecodedLen(len(payload)) > gptImage26MaxReferenceBytes+2 {
-				return nil, fmt.Errorf("gpt-image-2.6 reference image exceeds 20 MiB limit")
+			if base64.StdEncoding.DecodedLen(len(payload)) > maxBytesEach+2 {
+				return nil, fmt.Errorf("%s reference image exceeds %d MiB limit", modelLabel, maxBytesEach/(1024*1024))
 			}
 			decoded, err := base64.StdEncoding.DecodeString(payload)
 			if err != nil || len(decoded) == 0 {
 				return nil, fmt.Errorf("image references must contain valid PNG, JPEG, or WebP Base64 Data URLs")
 			}
-			if len(decoded) > gptImage26MaxReferenceBytes {
-				return nil, fmt.Errorf("gpt-image-2.6 reference image exceeds 20 MiB limit")
+			if len(decoded) > maxBytesEach {
+				return nil, fmt.Errorf("%s reference image exceeds %d MiB limit", modelLabel, maxBytesEach/(1024*1024))
 			}
 			continue
 		}
@@ -545,24 +553,11 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 	if raw == nil {
 		return gptImage26Params{}, fmt.Errorf("request body must be a JSON object")
 	}
-	if info != nil && info.ChannelMeta != nil && len(info.ParamOverride) > 0 {
-		encoded, err := common.Marshal(raw)
-		if err != nil {
-			return gptImage26Params{}, err
-		}
-		overriddenBytes, err := relaycommon.ApplyParamOverrideWithRelayInfo(encoded, info)
-		if err != nil {
-			return gptImage26Params{}, err
-		}
-		var overridden map[string]any
-		if err := common.Unmarshal(overriddenBytes, &overridden); err != nil || overridden == nil {
-			if err == nil {
-				err = fmt.Errorf("request body must be a JSON object")
-			}
-			return gptImage26Params{}, err
-		}
-		raw = overridden
+	overridden, err := applyTaskParamOverride(raw, info)
+	if err != nil {
+		return gptImage26Params{}, err
 	}
+	raw = overridden
 	prompt, ok := raw["prompt"].(string)
 	if !ok {
 		prompt = req.Prompt
@@ -900,6 +895,636 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 	return common.Marshal(payload)
 }
 
+// nanoBanana3ImageModelName is the single public id for Google Gemini Nano
+// Banana 3 across standard per-image and official token-settled routes.
+// Shared dual-route limits enforce 1K/2K/4K/8K generation & reference editing
+// (plus 2K/4K/8K batch upscale), up to 14 reference images (10 MiB each),
+// application/json only, n=1 on generation/editing, and 32000-rune prompts.
+const (
+	nanoBanana3ImageModelName    = "nano-banana-3"
+	nanoBanana3ExtUpstreamModel  = "nano-banana-3-ext"
+	nanoBanana3OfficialUpstream  = "gemini-nano-banana-3"
+	nanoBanana3MaxReferences     = 14
+	nanoBanana3MaxReferenceBytes = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)
+	nanoBanana3MaxPromptChars    = 32000
+	ctxKeyNanoBanana3Params      = "nano_banana_3_params"
+)
+
+type nanoBanana3Params struct {
+	Mode            string // "" (generate/edit) or "upscale"
+	Prompt          string
+	Resolution      string // canonical uppercase: 1K/2K/4K/8K
+	Size            string // "auto" or ratio
+	Background      string // "auto", "opaque", "transparent"
+	OutputFormat    string // "", "png", "jpeg"
+	ThinkingLevel   string // "minimal", "medium", "high"
+	MediaResolution string // "low", "medium", "high"
+	ImageURLs       []string
+}
+
+var (
+	nanoBanana3SupportedResolutions = map[string]string{
+		"1k": "1K", "2k": "2K", "4k": "4K", "8k": "8K",
+	}
+	nanoBanana3UpscaleResolutions = map[string]string{
+		"2k": "2K", "4k": "4K", "8k": "8K",
+	}
+	nanoBanana3SupportedBackgrounds = map[string]struct{}{
+		"auto": {}, "opaque": {}, "transparent": {},
+	}
+	nanoBanana3SupportedThinkingLevels = map[string]struct{}{
+		"minimal": {}, "medium": {}, "high": {},
+	}
+	nanoBanana3SupportedMediaResolutions = map[string]struct{}{
+		"low": {}, "medium": {}, "high": {},
+	}
+	nanoBanana3SupportedOutputFormats = map[string]string{
+		"png":  "png",
+		"jpeg": "jpeg",
+		"jpg":  "jpeg",
+	}
+	nanoBanana3SupportedMimeTypes = map[string]string{
+		"image/png":  "png",
+		"image/jpeg": "jpeg",
+	}
+)
+
+func isNanoBanana3ImageName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case nanoBanana3ImageModelName, nanoBanana3ExtUpstreamModel, nanoBanana3OfficialUpstream:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsNanoBanana3Model reports whether the request targets nano-banana-3.
+func IsNanoBanana3Model(info *relaycommon.RelayInfo) bool {
+	if info == nil {
+		return false
+	}
+	return isNanoBanana3ImageName(info.OriginModelName) || isNanoBanana3ImageName(info.GetUpstreamModelName())
+}
+
+func applyTaskParamOverride(raw map[string]any, info *relaycommon.RelayInfo) (map[string]any, error) {
+	if info == nil || info.ChannelMeta == nil || len(info.ParamOverride) == 0 {
+		return raw, nil
+	}
+	encoded, err := common.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	overriddenBytes, err := relaycommon.ApplyParamOverrideWithRelayInfo(encoded, info)
+	if err != nil {
+		return nil, err
+	}
+	var overridden map[string]any
+	if err := common.Unmarshal(overriddenBytes, &overridden); err != nil || overridden == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return nil, err
+	}
+	return overridden, nil
+}
+
+func parseNanoBanana3ModeField(m map[string]any, key string) (string, error) {
+	value, exists := m[key]
+	if !exists || value == nil {
+		return "", nil
+	}
+	rawStr, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("nano-banana-3 %s must be upscale when set", key)
+	}
+	norm := strings.ToLower(strings.TrimSpace(rawStr))
+	if norm == "" {
+		return "", nil
+	}
+	if norm != "upscale" {
+		return "", fmt.Errorf("nano-banana-3 does not support %s=%q", key, norm)
+	}
+	return norm, nil
+}
+
+func parseNanoBanana3Params(raw map[string]any, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq, isEditPath bool) (nanoBanana3Params, error) {
+	if raw == nil {
+		return nanoBanana3Params{}, fmt.Errorf("request body must be a JSON object")
+	}
+	overridden, err := applyTaskParamOverride(raw, info)
+	if err != nil {
+		return nanoBanana3Params{}, err
+	}
+	raw = overridden
+
+	var taskMode, genMode string
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["n"]; exists && value != nil {
+			n, isNumber := value.(float64)
+			if !isNumber || n != 1 {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 requires n=1")
+			}
+		}
+		for _, dimKey := range []string{"width", "height"} {
+			if value, exists := m[dimKey]; exists && value != nil {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 does not support width/height; use size or aspect_ratio")
+			}
+		}
+		for _, maskKey := range []string{"mask", "mask_url", "markup", "markup_url"} {
+			if value, exists := m[maskKey]; exists && value != nil {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 mask editing is not supported yet")
+			}
+		}
+		for _, unsupportedKey := range []string{"svg", "frame_count", "frame_duration_ms", "model_params"} {
+			if value, exists := m[unsupportedKey]; exists && value != nil {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 does not support %s on this route", unsupportedKey)
+			}
+		}
+		for _, boolKey := range []string{"layer_decomposition", "google_search", "google_image_search", "image_search", "official_fallback", "nsfw_check"} {
+			if value, exists := m[boolKey]; exists && value != nil {
+				enabled, ok := value.(bool)
+				if !ok || enabled {
+					return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 does not support %s=true on this route", boolKey)
+				}
+			}
+		}
+		if t, err := parseNanoBanana3ModeField(m, "task"); err != nil {
+			return nanoBanana3Params{}, err
+		} else if t != "" {
+			taskMode = t
+		}
+		if g, err := parseNanoBanana3ModeField(m, "generation_type"); err != nil {
+			return nanoBanana3Params{}, err
+		} else if g != "" {
+			genMode = g
+		}
+	}
+	if taskMode != "" && genMode != "" && taskMode != genMode {
+		return nanoBanana3Params{}, fmt.Errorf("task and generation_type must match when both are provided")
+	}
+	mode := taskMode
+	if mode == "" {
+		mode = genMode
+	}
+	if mode == "" {
+		if op, ok := raw["operation"].(string); ok && strings.EqualFold(strings.TrimSpace(op), "image_upscale") {
+			mode = "upscale"
+		}
+	}
+	if isEditPath && mode == "upscale" {
+		return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale is only accepted on /v1/images/generations")
+	}
+
+	prompt, ok := raw["prompt"].(string)
+	if !ok {
+		prompt = req.Prompt
+	}
+
+	var sizeParts [2]string
+	for idx, key := range []string{"size", "aspect_ratio"} {
+		value, exists := raw[key]
+		if !exists || value == nil {
+			continue
+		}
+		rawSize, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 %s must be auto or one of the 14 supported aspect ratios", key)
+		}
+		norm := strings.ToLower(strings.TrimSpace(rawSize))
+		if norm == "" {
+			continue
+		}
+		if _, ok := nanoBanana21SupportedSizes[norm]; !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 %s must be auto or a supported aspect ratio", key)
+		}
+		sizeParts[idx] = norm
+	}
+	if sizeParts[0] == "" && strings.TrimSpace(req.Size) != "" {
+		norm := strings.ToLower(strings.TrimSpace(req.Size))
+		if _, ok := nanoBanana21SupportedSizes[norm]; !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 size must be auto or a supported aspect ratio")
+		}
+		sizeParts[0] = norm
+	}
+	if sizeParts[0] != "" && sizeParts[1] != "" && sizeParts[0] != sizeParts[1] {
+		return nanoBanana3Params{}, fmt.Errorf("size and aspect_ratio must match when both are provided")
+	}
+	size := sizeParts[0]
+	if size == "" {
+		size = sizeParts[1]
+	}
+
+	rawOutputFmt := ""
+	if value, exists := raw["output_format"]; exists && value != nil {
+		rawFmt, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 output_format must be png or jpeg")
+		}
+		f := strings.ToLower(strings.TrimSpace(rawFmt))
+		if f != "" {
+			canonicalFmt, ok := nanoBanana3SupportedOutputFormats[f]
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 output_format must be png or jpeg")
+			}
+			rawOutputFmt = canonicalFmt
+		}
+	}
+	rawMimeType := ""
+	if value, exists := raw["mime_type"]; exists && value != nil {
+		rawMime, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 mime_type must be image/png or image/jpeg")
+		}
+		mt := strings.ToLower(strings.TrimSpace(rawMime))
+		if mt != "" {
+			canonicalMime, ok := nanoBanana3SupportedMimeTypes[mt]
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 mime_type must be image/png or image/jpeg")
+			}
+			rawMimeType = canonicalMime
+		}
+	}
+	if rawOutputFmt != "" && rawMimeType != "" && rawOutputFmt != rawMimeType {
+		return nanoBanana3Params{}, fmt.Errorf("output_format and mime_type must match when both are provided")
+	}
+	outputFormat := rawOutputFmt
+	if outputFormat == "" {
+		outputFormat = rawMimeType
+	}
+
+	rawBackground := ""
+	if value, exists := raw["background"]; exists && value != nil {
+		s, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 background must be auto, opaque, or transparent")
+		}
+		bg := strings.ToLower(strings.TrimSpace(s))
+		if bg != "" {
+			if _, ok := nanoBanana3SupportedBackgrounds[bg]; !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 background must be auto, opaque, or transparent")
+			}
+			rawBackground = bg
+		}
+	}
+
+	rawThinking := ""
+	if value, exists := raw["thinking_level"]; exists && value != nil {
+		s, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 thinking_level must be minimal, medium, or high")
+		}
+		tl := strings.ToLower(strings.TrimSpace(s))
+		if tl != "" {
+			if _, ok := nanoBanana3SupportedThinkingLevels[tl]; !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 thinking_level must be minimal, medium, or high")
+			}
+			rawThinking = tl
+		}
+	}
+
+	rawMediaRes := ""
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["media_resolution"]; exists && value != nil {
+			s, ok := value.(string)
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 media_resolution must be low, medium, or high")
+			}
+			mr := strings.ToLower(strings.TrimSpace(s))
+			if mr != "" {
+				if _, ok := nanoBanana3SupportedMediaResolutions[mr]; !ok {
+					return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 media_resolution must be low, medium, or high")
+				}
+				rawMediaRes = mr
+			}
+		}
+	}
+
+	rawResolution := ""
+	if value, exists := raw["resolution"]; exists && value != nil {
+		s, ok := value.(string)
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 resolution must be one of 1K, 2K, 4K, 8K")
+		}
+		rawResolution = strings.ToLower(strings.TrimSpace(s))
+	} else if trimmed := strings.TrimSpace(req.Resolution); trimmed != "" {
+		rawResolution = strings.ToLower(trimmed)
+	}
+
+	refs, err := collectValidatedImageReferences(raw, nanoBanana3ImageModelName, nanoBanana3MaxReferenceBytes)
+	if err != nil {
+		return nanoBanana3Params{}, err
+	}
+	if len(refs) == 0 && len(raw) == 0 {
+		refs = referenceImageURLs(req)
+	}
+	if len(refs) > nanoBanana3MaxReferences {
+		return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 supports at most 14 reference images")
+	}
+
+	if mode == "upscale" {
+		if len(refs) == 0 {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale requires 1 to 14 input images")
+		}
+		if strings.TrimSpace(prompt) != "" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale does not accept a prompt")
+		}
+		if size != "" && size != "auto" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale preserves input aspect ratio and does not accept size/aspect_ratio")
+		}
+		if rawBackground != "" && rawBackground != "auto" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale does not accept background")
+		}
+		if rawThinking != "" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale does not support thinking_level")
+		}
+		if rawMediaRes != "" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale does not support media_resolution")
+		}
+		resolution := "2K"
+		if rawResolution != "" {
+			canonicalRes, ok := nanoBanana3UpscaleResolutions[rawResolution]
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale resolution must be one of 2K, 4K, 8K")
+			}
+			resolution = canonicalRes
+		}
+		return nanoBanana3Params{
+			Mode:         "upscale",
+			Resolution:   resolution,
+			OutputFormat: outputFormat,
+			ImageURLs:    refs,
+		}, nil
+	}
+
+	if strings.TrimSpace(prompt) == "" {
+		return nanoBanana3Params{}, fmt.Errorf("prompt is required")
+	}
+	if !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > nanoBanana3MaxPromptChars {
+		return nanoBanana3Params{}, fmt.Errorf("prompt must contain at most 32000 Unicode characters")
+	}
+	if isEditPath && len(refs) == 0 {
+		return nanoBanana3Params{}, fmt.Errorf("images or image_urls is required for image edit")
+	}
+
+	resolution := "1K"
+	if rawResolution != "" {
+		canonicalRes, ok := nanoBanana3SupportedResolutions[rawResolution]
+		if !ok {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 resolution must be one of 1K, 2K, 4K, 8K")
+		}
+		resolution = canonicalRes
+	}
+	if size == "" {
+		size = "auto"
+	}
+	background := rawBackground
+	if background == "" {
+		background = "auto"
+	}
+	if background == "transparent" && outputFormat == "jpeg" {
+		return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 transparent background requires png output_format")
+	}
+	thinking := rawThinking
+	if thinking == "" {
+		thinking = "medium"
+	}
+	mediaRes := rawMediaRes
+	if mediaRes == "" && len(refs) > 0 {
+		mediaRes = "high"
+	}
+
+	return nanoBanana3Params{
+		Prompt:          prompt,
+		Resolution:      resolution,
+		Size:            size,
+		Background:      background,
+		OutputFormat:    outputFormat,
+		ThinkingLevel:   thinking,
+		MediaResolution: mediaRes,
+		ImageURLs:       refs,
+	}, nil
+}
+
+func resolveNanoBanana3Params(c *gin.Context, info *relaycommon.RelayInfo) (nanoBanana3Params, error) {
+	if c != nil {
+		if cached, exists := c.Get(ctxKeyNanoBanana3Params); exists {
+			if p, ok := cached.(nanoBanana3Params); ok {
+				return p, nil
+			}
+		}
+	}
+	if c == nil || c.Request == nil {
+		return nanoBanana3Params{}, fmt.Errorf("request body must be a JSON object")
+	}
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return nanoBanana3Params{}, err
+	}
+	req, _ := relaycommon.GetTaskRequest(c)
+	return parseNanoBanana3Params(raw, info, req, isImageEditRequestPath(c))
+}
+
+func validateNanoBanana3ImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = fmt.Errorf("request body must be a JSON object")
+		}
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	params, err := parseNanoBanana3Params(raw, info, req, isImageEditRequestPath(c))
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	if info != nil && info.TaskRelayInfo != nil {
+		if isImageEditRequestPath(c) {
+			info.Action = constant.TaskActionImageEdit
+		} else {
+			info.Action = constant.TaskActionGenerate
+		}
+	}
+	c.Set(ctxKeyNanoBanana3Params, params)
+	c.Set("task_request", req)
+	return nil
+}
+
+func nanoBanana3UsageFacts(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error) {
+	params, err := resolveNanoBanana3Params(c, info)
+	if err != nil {
+		return nil, err
+	}
+	count := 1
+	if params.Mode == "upscale" {
+		count = max(1, len(params.ImageURLs))
+	}
+	upstreamModel := ""
+	if info != nil {
+		upstreamModel = info.GetUpstreamModelName()
+	}
+	return map[string]any{
+		"image_count": float64(count),
+		"resolution":  strings.ToUpper(params.Resolution),
+		"route":       billing_setting.NanoBanana3RouteForUpstreamModel(upstreamModel),
+	}, nil
+}
+
+func buildNanoBanana3UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
+	var params nanoBanana3Params
+	hasCached := false
+	if c != nil {
+		if cached, exists := c.Get(ctxKeyNanoBanana3Params); exists {
+			if p, ok := cached.(nanoBanana3Params); ok {
+				params = p
+				hasCached = true
+			}
+		}
+	}
+	if !hasCached {
+		var req relaycommon.TaskSubmitReq
+		if c != nil {
+			req, _ = relaycommon.GetTaskRequest(c)
+		}
+		parsed, err := parseNanoBanana3Params(raw, info, req, isImageEditRequestPath(c))
+		if err != nil {
+			return nil, err
+		}
+		params = parsed
+	}
+	if strings.TrimSpace(modelName) == "" {
+		if info != nil {
+			modelName = strings.TrimSpace(info.GetUpstreamModelName())
+		}
+		if modelName == "" {
+			modelName = nanoBanana3ImageModelName
+		}
+	}
+	isExt := billing_setting.NanoBanana3RouteForUpstreamModel(modelName) == "ext"
+	payload := map[string]any{
+		"model":      modelName,
+		"resolution": strings.ToUpper(params.Resolution),
+	}
+	if params.Mode == "upscale" {
+		payload["image_urls"] = params.ImageURLs
+		if isExt {
+			payload["generation_type"] = "upscale"
+		} else {
+			payload["task"] = "upscale"
+			payload["n"] = 1
+		}
+		if params.OutputFormat != "" {
+			payload["output_format"] = params.OutputFormat
+		}
+		return common.Marshal(payload)
+	}
+	payload["prompt"] = params.Prompt
+	payload["background"] = params.Background
+	payload["thinking_level"] = params.ThinkingLevel
+	if isExt {
+		payload["aspect_ratio"] = params.Size
+	} else {
+		payload["size"] = params.Size
+		payload["n"] = 1
+	}
+	if len(params.ImageURLs) > 0 {
+		payload["image_urls"] = params.ImageURLs
+		payload["media_resolution"] = params.MediaResolution
+	}
+	if params.OutputFormat != "" {
+		payload["output_format"] = params.OutputFormat
+	}
+	return common.Marshal(payload)
+}
+
+func countImageURLsInList(val any) int {
+	switch list := val.(type) {
+	case []any:
+		count := 0
+		for _, item := range list {
+			switch v := item.(type) {
+			case string:
+				if strings.TrimSpace(v) != "" {
+					count++
+				}
+			case map[string]any:
+				itemCount := 0
+				for _, k := range []string{"url", "image_url", "image"} {
+					if s, ok := v[k].(string); ok && strings.TrimSpace(s) != "" {
+						itemCount++
+						break
+					}
+					if subCount := countImageURLsInList(v[k]); subCount > 0 {
+						itemCount += subCount
+						break
+					}
+				}
+				count += itemCount
+			}
+		}
+		return count
+	case []string:
+		count := 0
+		for _, s := range list {
+			if strings.TrimSpace(s) != "" {
+				count++
+			}
+		}
+		return count
+	default:
+		return 0
+	}
+}
+
+func countImageTaskPollOutputs(respBody []byte) int {
+	var envelope struct {
+		Data *struct {
+			Result map[string]any `json:"result"`
+			Images []any          `json:"images"`
+		} `json:"data"`
+		Result     map[string]any `json:"result"`
+		Images     []any          `json:"images"`
+		Results    []any          `json:"results"`
+		ResultData []any          `json:"result_data"`
+	}
+	if err := common.Unmarshal(respBody, &envelope); err != nil {
+		return 0
+	}
+	var count int
+	if envelope.Data != nil {
+		if n := countImageURLsInList(envelope.Data.Images); n > 0 {
+			count = n
+		} else if envelope.Data.Result != nil {
+			if n := countImageURLsInList(envelope.Data.Result["images"]); n > 0 {
+				count = n
+			} else if n := countImageURLsInList(envelope.Data.Result["image_urls"]); n > 0 {
+				count = n
+			}
+		}
+	} else {
+		switch {
+		case countImageURLsInList(envelope.Images) > 0:
+			count = countImageURLsInList(envelope.Images)
+		case envelope.Result != nil && countImageURLsInList(envelope.Result["images"]) > 0:
+			count = countImageURLsInList(envelope.Result["images"])
+		case envelope.Result != nil && countImageURLsInList(envelope.Result["image_urls"]) > 0:
+			count = countImageURLsInList(envelope.Result["image_urls"])
+		case countImageURLsInList(envelope.Results) > 0:
+			count = countImageURLsInList(envelope.Results)
+		case countImageURLsInList(envelope.ResultData) > 0:
+			count = countImageURLsInList(envelope.ResultData)
+		}
+	}
+	if count == 0 && extractImageMediaURL(envelope.Result, envelope.Images) != "" {
+		count = 1
+	}
+	if count == 0 && envelope.Data != nil && extractImageMediaURL(envelope.Data.Result, envelope.Data.Images) != "" {
+		count = 1
+	}
+	return min(count, kitdto.MaxImageN)
+}
+
 // IsImageEditRequest reports whether this task was submitted as an image edit
 // rather than a plain text-to-image generation. Action is promoted through the
 // embedded TaskRelayInfo pointer, so the nil check has to come first.
@@ -1073,6 +1698,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if strings.TrimSpace(info.OriginModelName) == "" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("model is required"), "invalid_request", http.StatusBadRequest)
+	}
+	if IsNanoBanana3Model(info) {
+		return validateNanoBanana3ImageRequest(c, info, req)
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("prompt is required"), "invalid_request", http.StatusBadRequest)

@@ -57,6 +57,7 @@ const REFERENCE_MEDIA_PARAM_KEYS = [
 
 const NATIVE_DEFAULT_TIER_BY_MODEL: Record<string, string> = {
   'nano-banana-2-1': '2K',
+  'nano-banana-3': '1K',
   'seedream-5-5': '2K',
   'seedance-2-0': '480p',
   'seedance-2.0': '480p',
@@ -128,6 +129,24 @@ function resolveTierDefault(
   return undefined
 }
 
+function resolveGroupDimensionDefault(
+  model: PlaygroundModel,
+  field: string,
+  selectedGroup?: string
+): string | undefined {
+  if (!selectedGroup) return undefined
+  const groupTiers = model.billing_quote?.groups?.[selectedGroup]?.tiers
+  if (!groupTiers?.length) return undefined
+  const values = new Set<string>()
+  for (const tier of groupTiers) {
+    const raw = tier.when?.[field]
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      values.add(raw.trim())
+    }
+  }
+  return values.size === 1 ? [...values][0] : undefined
+}
+
 /**
  * Projects form parameters onto the billing usage schema, mapping playground
  * control keys (`duration`, `n`, `size`, reference media) to gateway task
@@ -137,8 +156,10 @@ function buildUsageFacts(
   params: PlaygroundParams,
   usageSchema: BillingUsageSchema,
   schema: PlaygroundParamSchema,
-  modelName: string
+  model: PlaygroundModel,
+  selectedGroup?: string
 ): Record<string, string | number> | null {
+  const modelName = model.model_name
   const facts: Record<string, string | number> = {}
   for (const [field, definition] of Object.entries(usageSchema)) {
     const raw = params[field]
@@ -189,6 +210,16 @@ function buildUsageFacts(
     }
 
     if (field === 'image_count') {
+      if (schema.operation === 'image_upscale') {
+        const refs = Array.isArray(params.reference_image)
+          ? params.reference_image.filter(
+              (item): item is string =>
+                typeof item === 'string' && item.trim() !== ''
+            )
+          : []
+        facts[field] = Math.max(1, refs.length)
+        continue
+      }
       const countRaw = params.n ?? params.count
       if (isAbsentValue(countRaw)) {
         facts[field] = 1
@@ -253,6 +284,16 @@ function buildUsageFacts(
       continue
     }
 
+    const groupDefault = resolveGroupDimensionDefault(
+      model,
+      field,
+      selectedGroup
+    )
+    if (groupDefault !== undefined) {
+      facts[field] = groupDefault
+      continue
+    }
+
     if (definition.enum?.length === 1) {
       facts[field] = definition.enum[0]
     }
@@ -271,7 +312,8 @@ export function estimateQuote(
   model: PlaygroundModel,
   params: PlaygroundParams,
   schema: PlaygroundParamSchema,
-  groupRatio = 1
+  groupRatio = 1,
+  selectedGroup?: string
 ): PlaygroundQuote | null {
   const ratioMultiplier =
     Number.isFinite(groupRatio) && groupRatio > 0 ? groupRatio : 1
@@ -285,7 +327,13 @@ export function estimateQuote(
     Object.keys(usageSchema).length > 0
   ) {
     const { billingExpr } = splitBillingExprAndRequestRules(expression)
-    const facts = buildUsageFacts(params, usageSchema, schema, model.model_name)
+    const facts = buildUsageFacts(
+      params,
+      usageSchema,
+      schema,
+      model,
+      selectedGroup
+    )
     if (!facts) return null
     const config = tryParseTaskVisualConfig(billingExpr, usageSchema)
     if (config) {
