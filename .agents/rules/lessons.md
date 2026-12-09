@@ -29,6 +29,16 @@
   - 反例：PR #190 前的 `docs/model-governance/specs/seedance-2-5.json` 将可选 `reference_images.min` 设为 `1`，导致 `modelcontracts/contracts.json` 中 `video_multi_ref.inputs[reference_images]` 同时出现 `required: false` 与 `min: 1`；首轮提交 `4e50b23fe` 修正为 `min: 0` 后仍遗留内容为 `1-30 张` 的冗余旧 `sources[]` 条目。
   - 正例：在次轮提交 `8044e8bd2` 删除与主权威来源 `0-30 张` 矛盾的旧 `sources[]` 条目（保持其余 `sources[].quote` 原文不变），维持 `reference_images.min: 0` 与产物 `required: false` 一致，并重跑 `go run ./modelcontracts/gen` 与 `make model-contract-check`。
 
+- **重生成 `modelcontracts/contracts.json` 后必须逐行核对参数投影差异并同步刷新 `router/testdata/issue-74/seedance-openai-catalog.json` 根版本号**（`seen 3` | 最近 `2026-12-08`）
+  - 为什么：根 `version` 哈希变更会使 `./router` 的 `TestSeedance25AndFlashMultiGroupCapabilities` 失败；此外在带自声明 `parameters[]` 的生图规格上新增 `basis: "line_restricted"` 会关闭 `modelcontracts/operations.go` 的 `imagePlatformParameters()` 兜底注入（移除未审 `seed`/`background`），仅跑 `go test ./modelcontracts` 不会暴露 `./router` 漂移或参数集收窄的下游影响。
+  - 反例：PR #198、#199、#200 均在首次运行 `./router` 时因金标准第 1152 行根契约 `version` 失配失败；PR #200 为 `seedream-5-5`/`nano-banana-2-1` 增加 `basis: "line_restricted"` 时同步触发了模板默认参数退场。
+  - 正例：每次 `go run ./modelcontracts/gen` 后核对 `git diff modelcontracts/contracts.json` 确认参数集与运行时一致，用 `OMNIMUX_UPDATE_GROUPED_VIDEO_FIXTURES=1 GOWORK=off go test ./router -run '^(TestRegisteredVideoProtocolCatalogAndRoutes|TestSeedance25AndFlashMultiGroupCapabilities)$' -count=1` 刷新样例并确认仅 `version` 行变更，随后实跑 `./router` 与 `contract-render-parity.test.ts`。
+
+- **调整能力投影、参考槽下限或家族默认操作时，必须端到端核对跨槽约束（`inputGroups`）、非默认操作与必填数值轴**（`seen 2` | 最近 `2026-12-08`）
+  - 为什么：把多模态参考槽单槽下限从 `min: 1` 改为 `min: 0` 而缺少跨槽 `inputGroups` 约束，会让客户端放行空素材提交并在网关运行时报错；对 `family: "llm"` 一刀切投影 `chat` 或留空 `context_window_tokens`/`max_output_tokens`，会让下游客户端把在售模型标为不可选或操作失真。
+  - 反例：PR #196 收口 `seedance-2-5` `*-plus` 多模态槽位时一度遗漏跨槽至少 1 项约束（后在 PR #197 补齐 `inputGroups`）；PR #198 前 `jev*` 被无条件投影为 `chat` 且 `gemini-4-argon` 缺失上下文与输出上限。
+  - 正例：调整 `modelcontracts/operations.go` 或规格操作/槽位后，对照已生成的 `operations[]`、`inputs[]`、`inputGroups`、家族数值轴与客户端消费规则补齐表驱动回归测试。
+
 ### 审查、入队与收尾
 
 - **分支启用 Merge Queue 后禁止本地直合并或无头 SHA 绑定的自动合并；入队与清理必须严格绑定最终 `head SHA` 与远端 `MERGED` 回执**（`seen 1` | 最近 `2026-12-01`）
@@ -43,3 +53,5 @@
 | PR 正文结构、占位符与公开仓边界预检（PR #176） | `scripts/ops/check-pr-body.mjs` 与 `scripts/ops/check-pr-body.test.mjs` |
 | 模型规格公开卫生与可溯源棘轮门禁（PR #176 / #178） | `scripts/ops/check-spec-hygiene.mjs` 与 `scripts/ops/check-spec-traceability.mjs` |
 | 必需检查跨分页、App 来源与 Head SHA 绑定校验 | `scripts/ops/required-pr-checks.mjs` 与 `scripts/ops/pr-wait.mjs` |
+| 多模态参考跨槽最小总数约束与有效分组报价裁剪（PR #197） | `modelcontracts/operations.go`（`deriveOperationInputGroups`）与 `model/pricing_quote.go` |
+| MVP / 分期裁剪披露与自引纯文生图拦截及运行时一致校验（PR #200） | `scripts/ops/check-spec-hygiene.mjs`（`undisclosed_mvp_restriction`）与 `relay/channel/task/sora/grok_imagine_image_test.go` |
