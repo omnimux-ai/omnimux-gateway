@@ -1,5 +1,19 @@
 # Changelog — `@omnimux/cli`
 
+## 0.6.0
+
+### Added
+
+- `omnimux research` read-only command domain (`transcript`, `search`, `channel`, `comments`) registered in `omnimux schema` (`auth: "full"`, `risk: "read"`, server-side `--dry-run`, `90s` non-retrying POST requests), standardized error subtypes (`unsupported_platform`, `rate_limited`, `upstream_blocked`, `upstream_unavailable`, `insufficient_balance`), and signed CDN media URL / secret redaction.
+
+### Security
+
+- Hardened browser URL opening (`src/lib/open-url.js`) and skill installation path/layout validation (`src/lib/skill.js`).
+
+### Changed
+
+- Configured `@omnimux/cli` package repository metadata for npm Trusted Publishing (OIDC) provenance.
+
 ## 0.5.3
 
 ### Fixed
