@@ -9562,6 +9562,9 @@
     "Invalid Discovery URL: {{error}}": "無效的 Discovery URL: {{error}}",
     "Open payment page": "開啟支付頁",
     "Creem": "Creem",
-    "Waffo Pancake": "Waffo Pancake"
+    "Waffo Pancake": "Waffo Pancake",
+    "Research": "內容調研",
+    "Run read-only multi-platform research queries and extract public captions.": "執行唯讀多平台調研查詢並提取公開字幕。",
+    "research query ({{model}})": "內容調研查詢 ({{model}})"
   }
 }

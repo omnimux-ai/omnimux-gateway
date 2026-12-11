@@ -594,7 +594,7 @@ func deviceLoginScopes() []string {
 	return []string{
 		"api_key:read", "api_key:reveal", "api_key:write", "files:read", "files:write",
 		"hosted:read", "hosted:write", "influencer_creation:read", "influencer_creation:write",
-		"inspiration:read", "inspiration:write", "profile:read",
+		"inspiration:read", "inspiration:write", "profile:read", "research:read",
 		"social:read", "social:write",
 	}
 }

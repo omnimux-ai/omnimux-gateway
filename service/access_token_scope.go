@@ -98,6 +98,9 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenView("View your characters, reference-video creations, and their task history."),
 		accessTokenEdit("Create characters and videos using your account credits or subscription allowance."),
 	}},
+	{Resource: "research", LabelKey: "Research", group: AccessTokenGroupPersonal, minRole: common.RoleCommonUser, Actions: []authz.ActionDefinition{
+		accessTokenView("Run read-only multi-platform research queries and extract public captions."),
+	}},
 	{Resource: "inspiration_admin", LabelKey: "Inspiration management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenEdit("Create, edit, and delete library inspirations, tags, and media."),
 	}},

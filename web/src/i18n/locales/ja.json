@@ -9562,6 +9562,9 @@
     "Invalid Discovery URL: {{error}}": "無効な Discovery URL です: {{error}}",
     "Open payment page": "支払いページを開く",
     "Creem": "Creem",
-    "Waffo Pancake": "Waffo Pancake"
+    "Waffo Pancake": "Waffo Pancake",
+    "Research": "リサーチ",
+    "Run read-only multi-platform research queries and extract public captions.": "読み取り専用のマルチプラットフォーム調査クエリを実行し、公開字幕を抽出します。",
+    "research query ({{model}})": "リサーチクエリ ({{model}})"
   }
 }

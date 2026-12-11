@@ -14,7 +14,9 @@
  * @property {AuthLevel} auth
  * @property {RiskLevel} risk
  * @property {boolean} dryRun
+ * @property {{ name: string, type: string, required?: boolean, description?: string }[]} [args]
  * @property {{ name: string, type: string, required?: boolean, description?: string }[]} [flags]
+ * @property {Record<string, any>} [output]
  * @property {string[]} [examples]
  */
 
@@ -432,6 +434,125 @@ LEAVES.push(
   { name: "influencer.task.wait", description: "Wait for actual generation success without resubmitting; timeout does not cancel the cloud task", auth: "full", risk: "read", dryRun: false, flags: [influencerFlag("--timeout", "integer", "Maximum wait in seconds, default 600; 1-86400")], examples: ["omnimux influencer task wait <task_id> --timeout 600"] },
   { name: "influencer.task.download", description: "Stream a verified owned artifact to a local file; signed links and credentials are never printed", auth: "full", risk: "read", dryRun: false, flags: [influencerFlag("--output", "file", "Destination file; parent directory must exist", true), influencerFlag("--overwrite", "boolean", "Explicitly permit replacing an existing file")], examples: ["omnimux influencer task download <task_id> --output ./result.mp4"] },
   { name: "influencer.request.get", description: "Recover the original generation by client request ID; never starts a new task", auth: "full", risk: "read", dryRun: false, examples: ["omnimux influencer request get video-001"] },
+  {
+    name: "research.transcript",
+    description: "Extract opening captions (hook) and millisecond timestamps from TikTok or YouTube URLs",
+    auth: "full",
+    risk: "read",
+    dryRun: true,
+    dryRunMode: "server",
+    args: [
+      { name: "url", type: "string", required: true, description: "TikTok or YouTube video URL" },
+    ],
+    flags: [
+      { name: "head-sec", type: "number", description: "Opening window in seconds (default 15, 1-120)" },
+      { name: "head-chars", type: "number", description: "Maximum opening characters (default 240, 20-4000)" },
+      { name: "lang", type: "string", description: "Preferred caption language or auto (default auto)" },
+      { name: "asr-fallback", type: "boolean", description: "Enable paid head-only audio ASR fallback when no platform captions exist (default false)" },
+    ],
+    output: {
+      fields: [
+        "platform",
+        "video_id",
+        "url",
+        "has_captions",
+        "reason",
+        "language",
+        "source_tier",
+        "opening_text",
+        "segments",
+        "full_text_chars",
+        "cost_usd",
+      ],
+      source_tier_enum: ["web_direct", "upstream_caption", "asr_head", "none"],
+    },
+    examples: [
+      "omnimux research transcript https://www.tiktok.com/@mason.automate/video/7717060767236902158 --pretty",
+      "omnimux research transcript https://www.youtube.com/watch?v=dQw4w9WgXcQ --head-sec=15 --dry-run",
+    ],
+  },
+  {
+    name: "research.search",
+    description: "Search public trending posts across yt, tt, rd, x, xhs, and dy with normalized engagement fields",
+    auth: "full",
+    risk: "read",
+    dryRun: true,
+    dryRunMode: "server",
+    flags: [
+      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | rd | x | xhs | dy" },
+      { name: "query", type: "string", required: true, description: "Keyword query or Reddit subreddit (e.g. r/GeminiAI)" },
+      { name: "range", type: "string", description: "Time window: 7d (default) | 30d | all" },
+      { name: "sort", type: "string", description: "Sort order: views (default) | likes | recent" },
+      { name: "limit", type: "number", description: "Maximum items to return (default 20, 1-50)" },
+    ],
+    output: {
+      fields: ["platform", "query", "range", "sort", "items", "warnings", "cost_usd"],
+      item_fields: [
+        "platform",
+        "id",
+        "url",
+        "title",
+        "author_handle",
+        "author_name",
+        "published_at",
+        "duration_sec",
+        "views",
+        "likes",
+        "comments",
+        "shares",
+        "collects",
+        "thumbnail_url",
+        "signals",
+      ],
+    },
+    examples: [
+      "omnimux research search --platform=yt --query='Nano Banana' --range=30d --limit=10 --pretty",
+      "omnimux research search --platform=dy --query='Nano Banana' --dry-run",
+    ],
+  },
+  {
+    name: "research.channel",
+    description: "Fetch recent works for a creator handle or ID with engagement medians and duration split",
+    auth: "full",
+    risk: "read",
+    dryRun: true,
+    dryRunMode: "server",
+    flags: [
+      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | x | dy | xhs" },
+      { name: "handle", type: "string", required: true, description: "Creator handle or channel ID" },
+      { name: "limit", type: "number", description: "Maximum items to return (default 20, 1-50)" },
+      { name: "include-retweets", type: "boolean", description: "Include retweets when platform is x (default false)" },
+    ],
+    output: {
+      fields: ["platform", "handle", "fallback_used", "items", "stats", "warnings", "cost_usd"],
+      stats_fields: ["primary_metric", "count", "max_metric", "median_metric", "duration_split"],
+    },
+    examples: [
+      "omnimux research channel --platform=yt --handle=@TheoreticallyMedia --limit=10 --pretty",
+    ],
+  },
+  {
+    name: "research.comments",
+    description: "Fetch top liked comments for a TikTok, YouTube, or Reddit URL",
+    auth: "full",
+    risk: "read",
+    dryRun: true,
+    dryRunMode: "server",
+    args: [
+      { name: "url", type: "string", required: true, description: "TikTok, YouTube, or Reddit post URL" },
+    ],
+    flags: [
+      { name: "limit", type: "number", description: "Candidate comments to fetch before ranking (default 20, 1-100)" },
+      { name: "top", type: "number", description: "Top comments sorted by likes descending (default 6, 1-50)" },
+    ],
+    output: {
+      fields: ["platform", "target_id", "url", "comments", "cost_usd"],
+      comment_fields: ["comment_id", "author", "text", "likes", "reply_count", "published_at"],
+    },
+    examples: [
+      "omnimux research comments https://www.tiktok.com/@mason.automate/video/7717060767236902158 --top=6 --pretty",
+    ],
+  },
 );
 
 /**
@@ -462,6 +583,22 @@ function listLeaves() {
   return LEAVES.slice();
 }
 
+function formatLeafSchema(l) {
+  const entry = {
+    name: l.name,
+    description: l.description,
+    auth: l.auth,
+    risk: l.risk,
+    dry_run: Boolean(l.dryRun),
+  };
+  if (l.dryRunMode) entry.dry_run_mode = l.dryRunMode;
+  if (l.args) entry.args = l.args;
+  entry.flags = l.flags || [];
+  if (l.output) entry.output = l.output;
+  entry.examples = l.examples || [];
+  return entry;
+}
+
 /**
  * Schema payload for agents.
  * @param {string} [name]
@@ -470,30 +607,14 @@ function schemaPayload(name) {
   if (!name) {
     return {
       contract_version: require("./errors").CONTRACT_VERSION,
-      commands: LEAVES.map((l) => ({
-        name: l.name,
-        description: l.description,
-        auth: l.auth,
-        risk: l.risk,
-        dry_run: Boolean(l.dryRun),
-        flags: l.flags || [],
-        examples: l.examples || [],
-      })),
+      commands: LEAVES.map(formatLeafSchema),
     };
   }
   const leaf = getLeaf(name);
   if (!leaf) return null;
   return {
     contract_version: require("./errors").CONTRACT_VERSION,
-    command: {
-      name: leaf.name,
-      description: leaf.description,
-      auth: leaf.auth,
-      risk: leaf.risk,
-      dry_run: Boolean(leaf.dryRun),
-      flags: leaf.flags || [],
-      examples: leaf.examples || [],
-    },
+    command: formatLeafSchema(leaf),
   };
 }
 

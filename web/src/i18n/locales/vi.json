@@ -9562,6 +9562,9 @@
     "Invalid Discovery URL: {{error}}": "URL Discovery không hợp lệ: {{error}}",
     "Open payment page": "Mở trang thanh toán",
     "Creem": "Creem",
-    "Waffo Pancake": "Waffo Pancake"
+    "Waffo Pancake": "Waffo Pancake",
+    "Research": "Nghiên cứu",
+    "Run read-only multi-platform research queries and extract public captions.": "Thực hiện truy vấn nghiên cứu đa nền tảng chỉ đọc và trích xuất phụ đề công khai.",
+    "research query ({{model}})": "truy vấn nghiên cứu ({{model}})"
   }
 }

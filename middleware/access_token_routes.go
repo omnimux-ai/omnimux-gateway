@@ -400,6 +400,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/influencer/v1/tasks/:task_id":                 accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/tasks/:task_id/artifacts":       accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/requests/:request_id":           accessTokenScopeRule("influencer_creation:read"),
+	"POST /api/research/v1/transcript":                      accessTokenScopeRule("research:read"),
+	"POST /api/research/v1/search":                          accessTokenScopeRule("research:read"),
+	"POST /api/research/v1/channel":                         accessTokenScopeRule("research:read"),
+	"POST /api/research/v1/comments":                        accessTokenScopeRule("research:read"),
 
 	// router/relay-router.go: PATs never bridge playground billing.
 	"POST /pg/chat/completions":            accessTokenSessionRule,

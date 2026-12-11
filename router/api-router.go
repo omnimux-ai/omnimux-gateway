@@ -56,6 +56,14 @@ func SetApiRouter(router *gin.Engine) {
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())
 		controller.RegisterInfluencerCLIRoutes(influencerCLI)
+		// fork: multi-platform read-only research & transcript extraction
+		researchRoute := apiRouter.Group("/research/v1", middleware.UserAuth(), middleware.DisableCache())
+		{
+			researchRoute.POST("/transcript", controller.ResearchTranscript)
+			researchRoute.POST("/search", controller.ResearchSearch)
+			researchRoute.POST("/channel", controller.ResearchChannel)
+			researchRoute.POST("/comments", controller.ResearchComments)
+		}
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
 		perfMetricsRoute.Use(middleware.HeaderNavModulePublicOrUserAuth("pricing"))
 		{

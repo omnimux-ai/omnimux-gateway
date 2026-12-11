@@ -182,6 +182,11 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	other.SetPublic("stream_status", streamInfo)
 }
 
+// AppendBillingInfo attaches billing source and active subscription metadata to a consume log.
+func AppendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
+	appendBillingInfo(relayInfo, other)
+}
+
 func appendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
 	if relayInfo == nil || other == nil {
 		return

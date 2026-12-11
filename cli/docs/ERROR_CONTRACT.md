@@ -82,6 +82,7 @@ Suppress: `OMNIMUX_NO_UPDATE_NOTIFIER=1`, `OMNIMUX_NO_SKILLS_NOTIFIER=1`.
 | `operation_id` | creation/recovery | Client creation request ID; preserve for reconciliation |
 | `task_id` | creation/wait/download | Original generation task; preserve instead of resubmitting |
 | `action` / `risk` | confirmation | high-risk gate |
+| `retry_after_sec` | `api/rate_limited` | server-supplied retry delay in seconds |
 | `status` | when known | HTTP status |
 
 **Never serialized:** `cause`, stack traces, headers, raw response bodies, tokens.
@@ -124,7 +125,7 @@ Suppress: `OMNIMUX_NO_UPDATE_NOTIFIER=1`, `OMNIMUX_NO_SKILLS_NOTIFIER=1`.
 | `--dry-run` | No side effects when supported; success `data.dry_run: true` + preview. Unsupported leaves → `usage/dry_run_unsupported` (fail closed). Suppresses background auto-update. |
 | `--yes` | Required for `high-risk-write` leaves (`tokens.apply`, `tokens.exec`, `update` install, `influencer.character.create`, `influencer.character.multiview`, `influencer.video.create`). Without it → exit **10** `confirmation/confirmation_required`. |
 
-Supported dry-run leaves (see `omnimux schema`): `tokens.create`, `tokens.switch-group`, `tokens.apply`, `update` (check-only), `influencer.character.create`, `influencer.character.multiview`, `influencer.video.create`.
+Supported dry-run leaves (see `omnimux schema`): `tokens.create`, `tokens.switch-group`, `tokens.apply`, `update` (check-only), `influencer.character.create`, `influencer.character.multiview`, `influencer.video.create`, `research.transcript`, `research.search`, `research.channel`, `research.comments` (research leaves query server preview with zero external upstream calls and zero charges).
 
 Agents **must not** append `--yes` without explicit human approval covering the target action and risk. Matching approval persists across turns; a confirmation error does not itself require a second approval. New side effects or an explicitly reserved final approval step require confirmation. Human-only payments remain human-only.
 
@@ -184,3 +185,15 @@ Creation dry-run is offline, performs no secret lookup/upload/journal/update, an
 Artifact capabilities are private credentials. Ordinary influencer outputs recursively retain only artifact `key`, `type` and `mime_type`; they do not expose content/download URLs, including nested multiview and recovered-task results. Signed media URLs are also redacted from free text and early confirmation recovery arguments. Public unsigned option imagery remains available. Use `influencer task download` to save an artifact; its internal URL is never printed or journaled.
 
 Download requires a complete HTTP 200 response without `Content-Range`; HTTP 206, other non-complete success responses and any explicit partial-range response produce `api/artifact_invalid` before writing media. A valid container prefix or a length matching only one fragment cannot establish successful download.
+
+## Research (`omnimux research`)
+
+`omnimux research` exposes four read-only commands (`research.transcript`, `research.search`, `research.channel`, `research.comments`). Success envelopes carry `meta.cost_usd` (`0` for free direct paths and `--dry-run`).
+
+| Subtype (`api`) | Retryable | Meaning |
+|---|---|---|
+| `unsupported_platform` | `false` | URL or platform argument is unsupported |
+| `rate_limited` | `true` | Upstream rate limit hit; inspect `retry_after_sec` |
+| `upstream_blocked` | `false` | Target platform triggered verification or anti-bot block |
+| `upstream_unavailable` | `true` | Upstream failed after gateway transient retry |
+| `insufficient_balance` | `false` | HTTP 402; account balance insufficient for paid upstream |
