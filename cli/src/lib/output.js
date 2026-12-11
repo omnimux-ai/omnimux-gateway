@@ -165,6 +165,7 @@ module.exports = {
   setActiveMeta,
   getActiveMeta,
   buildMeta,
+  sanitizeDeep,
   ok,
   fail,
   createOut,

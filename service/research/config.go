@@ -75,6 +75,8 @@ type Config struct {
 	PathDouyinUserPosts     string
 	PathXHSSearch           string
 	PathXHSUserNotes        string
+	PathInstagramSearch     string
+	PathInstagramUserPosts  string
 	PathRedditSearch        string
 	PathRedditSubredditFeed string
 }
@@ -124,6 +126,8 @@ func LoadConfig() Config {
 		PathDouyinUserPosts:     common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_USER_POSTS", "/api/v1/douyin/app/v3/fetch_user_post_videos"),
 		PathXHSSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_SEARCH", "/api/v1/xiaohongshu/app_v2/search_notes"),
 		PathXHSUserNotes:        common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_USER_NOTES", "/api/v1/xiaohongshu/app_v2/get_user_posted_notes"),
+		PathInstagramSearch:     common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_SEARCH", "/api/v1/instagram/v3/general_search"),
+		PathInstagramUserPosts:  common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_USER_POSTS", "/api/v1/instagram/v3/get_user_posts"),
 		PathRedditSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SEARCH", "/api/v1/reddit/app/fetch_dynamic_search"),
 		PathRedditSubredditFeed: common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SUBREDDIT", "/api/v1/reddit/app/fetch_subreddit_feed"),
 	}
@@ -216,20 +220,38 @@ func (s *Service) defaultResolveUpstream(modelHint string) (*ManagedUpstream, er
 		}
 	}
 
-	if model.DB != nil && s.Config.DataGroup != "" {
-		if modelHint != "" {
-			if ch, err := model.GetRandomSatisfiedChannel(s.Config.DataGroup, modelHint, 0, nil); err == nil && ch != nil && ch.Status == common.ChannelStatusEnabled {
-				if resolved := buildManagedUpstreamFromChannel(ch, modelHint); resolved != nil {
-					return resolved, nil
-				}
+	if model.DB != nil {
+		var candidateGroups []string
+		for _, g := range []string{s.Config.DataGroup, "default", "auto"} {
+			g = strings.TrimSpace(g)
+			if g != "" && !slices.Contains(candidateGroups, g) {
+				candidateGroups = append(candidateGroups, g)
 			}
 		}
-		if channels, err := model.GetChannelsByType(0, 50, false, constant.ChannelTypeAdvancedCustom); err == nil {
+		var channels []*model.Channel
+		loadedChannels := false
+		for _, groupName := range candidateGroups {
+			if groupName != s.Config.DataGroup && modelHint == "" {
+				continue
+			}
+			if modelHint != "" {
+				if ch, err := model.GetRandomSatisfiedChannel(groupName, modelHint, 0, nil); err == nil && ch != nil && ch.Status == common.ChannelStatusEnabled {
+					if resolved := buildManagedUpstreamFromChannel(ch, modelHint); resolved != nil {
+						return resolved, nil
+					}
+				}
+			}
+			if !loadedChannels {
+				if list, err := model.GetChannelsByType(0, 50, false, constant.ChannelTypeAdvancedCustom); err == nil {
+					channels = list
+				}
+				loadedChannels = true
+			}
 			for _, candidate := range channels {
 				if candidate == nil || candidate.Status != common.ChannelStatusEnabled {
 					continue
 				}
-				if !slices.Contains(candidate.GetGroups(), s.Config.DataGroup) {
+				if !slices.Contains(candidate.GetGroups(), groupName) {
 					continue
 				}
 				full, fullErr := model.GetChannelById(candidate.Id, true)
@@ -274,10 +296,12 @@ func channelSupportsModelHint(models []string, modelHint string) bool {
 	switch modelHint {
 	case "youtube-channel-id":
 		return slices.Contains(models, "youtube-user") || slices.Contains(models, "youtube-posts")
-	case "youtube-subtitles":
-		return slices.Contains(models, "youtube-video")
-	case "tiktok-comments-web":
-		return slices.Contains(models, "tiktok-comments")
+	case "youtube-subtitles", "youtube-comments":
+		return slices.Contains(models, "youtube-video") || slices.Contains(models, "youtube-posts")
+	case "tiktok-comments", "tiktok-comments-web":
+		return slices.Contains(models, "tiktok-comments") || slices.Contains(models, "tiktok-video") || slices.Contains(models, "tiktok-posts")
+	case "instagram-posts":
+		return slices.Contains(models, "instagram-user")
 	default:
 		return false
 	}

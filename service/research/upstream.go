@@ -60,6 +60,8 @@ func (s *Service) Search(ctx context.Context, req SearchRequest, charge ChargeCa
 		items, warnings, rErr = s.searchX(ctx, req)
 	case PlatformXiaohongshu:
 		items, warnings, rErr = s.searchXiaohongshu(ctx, req)
+	case PlatformInstagram:
+		items, warnings, rErr = s.searchInstagram(ctx, req)
 	default:
 		rErr = newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported search platform", false)
 	}
@@ -141,6 +143,8 @@ func searchModelHint(platform string) string {
 		return "douyin-search"
 	case PlatformXiaohongshu:
 		return "xiaohongshu-search"
+	case PlatformInstagram:
+		return "instagram-search"
 	case PlatformReddit:
 		return "reddit-search"
 	default:
@@ -669,6 +673,88 @@ func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
 	}, true
 }
 
+func (s *Service) searchInstagram(ctx context.Context, req SearchRequest) ([]ResearchItem, []string, *ResearchError) {
+	warnings := []string{}
+	if req.Range != "all" {
+		warnings = append(warnings, "Instagram search upstream does not natively filter by time window; returned items reflect top upstream ranking")
+	}
+	raw, rErr := s.doManagedGET(ctx, "instagram-search", s.Config.PathInstagramSearch, map[string]string{
+		"query": req.Query,
+	})
+	if rErr != nil {
+		return nil, nil, rErr
+	}
+	parsed := gjson.ParseBytes(raw)
+	entries := firstArrayResult(parsed, "data.items", "data.medias", "data.media", "data.data.items", "data.posts", "items")
+	items := make([]ResearchItem, 0, len(entries))
+	for _, entry := range entries {
+		media := entry.Get("media")
+		if !media.IsObject() {
+			media = entry
+		}
+		if item, ok := mapInstagramMediaItem(media); ok {
+			items = append(items, item)
+		}
+	}
+	return items, warnings, nil
+}
+
+func mapInstagramMediaItem(media gjson.Result) (ResearchItem, bool) {
+	code := firstStringField(media, "code", "shortcode")
+	id := firstStringField(media, "pk", "id", "media_id")
+	if id == "" {
+		id = code
+	}
+	if id == "" {
+		return ResearchItem{}, false
+	}
+	postURL := firstStringField(media, "url", "permalink")
+	if postURL == "" {
+		if code != "" {
+			postURL = "https://www.instagram.com/p/" + code + "/"
+		} else {
+			postURL = "https://www.instagram.com/p/" + id + "/"
+		}
+	}
+	title := firstStringField(media, "caption.text", "edge_media_to_caption.edges.0.node.text", "title", "desc")
+	authorHandle := firstStringField(media, "user.username", "owner.username", "username")
+	authorName := firstStringField(media, "user.full_name", "owner.full_name", "full_name")
+	if authorName == "" {
+		authorName = authorHandle
+	}
+
+	var views *int64
+	if v := optInt64(media, "play_count", "video_play_count", "ig_play_count", "view_count", "video_view_count", "views"); v != nil && *v > 0 {
+		views = v
+	}
+	likes := optInt64(media, "like_count", "likes", "edge_liked_by.count", "edge_media_preview_like.count")
+	comments := optInt64(media, "comment_count", "comments", "edge_media_to_comment.count")
+
+	published := unixToRFC3339Ptr(media.Get("taken_at").Int())
+	if published == nil {
+		published = unixToRFC3339Ptr(media.Get("taken_at_timestamp").Int())
+	}
+	if published == nil {
+		published = parseTimeStringToRFC3339Ptr(firstNonEmpty(media.Get("published_at").String(), media.Get("created_at").String()))
+	}
+
+	return ResearchItem{
+		Platform:     PlatformInstagram,
+		ID:           id,
+		URL:          postURL,
+		Title:        title,
+		AuthorHandle: authorHandle,
+		AuthorName:   authorName,
+		PublishedAt:  published,
+		DurationSec:  optInt(media, "video_duration", "duration"),
+		Views:        views,
+		Likes:        likes,
+		Comments:     comments,
+		ThumbnailURL: firstStringPtr(media.Get("image_versions2.candidates.0.url"), media.Get("display_url"), media.Get("thumbnail_url"), media.Get("thumbnail_src")),
+		Signals:      []string{},
+	}, true
+}
+
 func (s *Service) searchReddit(ctx context.Context, req SearchRequest, charge ChargeCallback) (*SearchResponse, *DryRunPreview, *ResearchError) {
 	sub, isSubreddit := parseSubredditQuery(req.Query)
 	directURL := buildRedditDirectURL(sub, isSubreddit, req)
@@ -973,6 +1059,8 @@ func (s *Service) Channel(ctx context.Context, req ChannelRequest, charge Charge
 		items, warnings, callsMade, rErr = s.channelDouyin(ctx, req)
 	case PlatformXiaohongshu:
 		items, warnings, callsMade, rErr = s.channelXiaohongshu(ctx, req)
+	case PlatformInstagram:
+		items, warnings, callsMade, rErr = s.channelInstagram(ctx, req)
 	default:
 		rErr = newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported channel platform", false)
 	}
@@ -1030,6 +1118,8 @@ func channelModelHint(platform string) string {
 		return "douyin-posts"
 	case PlatformXiaohongshu:
 		return "xiaohongshu-posts"
+	case PlatformInstagram:
+		return "instagram-posts"
 	default:
 		return ""
 	}
@@ -1216,6 +1306,30 @@ func (s *Service) channelXiaohongshu(ctx context.Context, req ChannelRequest) ([
 	items := make([]ResearchItem, 0, len(entries))
 	for _, note := range entries {
 		if item, ok := mapXHSNoteItem(note); ok {
+			items = append(items, item)
+		}
+	}
+	return items, nil, 1, nil
+}
+
+func (s *Service) channelInstagram(ctx context.Context, req ChannelRequest) ([]ResearchItem, []string, int, *ResearchError) {
+	clean := strings.TrimPrefix(strings.TrimSpace(req.Handle), "@")
+	raw, rErr := s.doManagedGET(ctx, "instagram-posts", s.Config.PathInstagramUserPosts, map[string]string{
+		"username": clean,
+		"count":    strconv.Itoa(req.Limit),
+	})
+	if rErr != nil {
+		return nil, nil, 1, rErr
+	}
+	parsed := gjson.ParseBytes(raw)
+	entries := firstArrayResult(parsed, "data.items", "data.medias", "data.posts", "data.data.items", "items")
+	items := make([]ResearchItem, 0, len(entries))
+	for _, entry := range entries {
+		media := entry.Get("media")
+		if !media.IsObject() {
+			media = entry
+		}
+		if item, ok := mapInstagramMediaItem(media); ok {
 			items = append(items, item)
 		}
 	}

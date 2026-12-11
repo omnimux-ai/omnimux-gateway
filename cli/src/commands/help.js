@@ -29,7 +29,7 @@ Commands:
   login status [--verify]           Login/config status (no secrets)
   logout                            Clear stored access token and user_id
   scan-config <file>                Show a config file with secrets redacted (best-effort)
-  config [status|get|set|unset]     View/set base_url, user_id, access_token, auto_update
+  config [status|get|set|unset]     View/set base_url, user_id, access_token, default_token_id, auto_update
   update [--check] [--force]        Self-update CLI (npm or binary); syncs registered skills
   upgrade                           Alias for update
   skill status|list                 Flat skill catalog + user/project installs + drift
@@ -49,9 +49,18 @@ Commands:
   influencer task list|get|wait|download
                                     Recover progress and download a completed artifact
   influencer request get <id>       Restore a creation by its stable request ID
+  discover [-q <kw>]                Search CLI commands and gateway models with health & pricing
+  inspect <model>                   Inspect model contract, pricing, and measured health
+  read <url> [--format=markdown]    Extract public webpage as Markdown/JSON via /v1/reader
+  run <model> [-i '<json>']         Invoke /v1/* model endpoint (auto key, optional --wait)
+  files quota|upload|upload-url     Inspect file quota or upload media assets
+  runs list|get|artifacts|usage     List async tasks, poll/fetch artifacts, inspect usage logs
+  whoami                            Signed-in profile, groups, quota USD & default_token_id
+  wallet info|history|subscriptions|plans|redeem|topup
+                                    Top-up options, vouchers, plans & hosted checkout URL
   research transcript <url>         Extract opening captions (hook) & timestamps (TikTok / YouTube)
   research search --platform=<p> --query=<q>
-                                    Search yt | tt | rd | x | xhs | dy with normalized metrics
+                                    Search yt | tt | rd | x | xhs | dy | ig with normalized metrics
   research channel --platform=<p> --handle=<h>
                                     Fetch creator recent works, engagement medians & duration split
   research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
@@ -77,6 +86,8 @@ Global flags:
 Configuration (priority: flag > env > config file):
   base_url       --base-url | OMNIMUX_BASE_URL | omnimux config set base_url <url>
   user_id        OMNIMUX_USER_ID | omnimux config set user_id <id>
+  default_token_id OMNIMUX_DEFAULT_TOKEN_ID | omnimux config set default_token_id <id>
+                 (non-secret token id used for in-memory /v1/* key lookup)
   access_token   omnimux login | OMNIMUX_ACCESS_TOKEN | omnimux config set access_token <token>
                  (stored in ~/.config/omnimux/secrets.json mode 0600 on every platform)
   auto_update    --no-auto-update | OMNIMUX_AUTO_UPDATE | omnimux config set auto_update false
