@@ -8,7 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { UsageError } = require("../lib/errors");
 const { relayRequest } = require("../lib/relay");
-const { sanitize } = require("../lib/mask");
+const { sanitizeDeep } = require("../lib/output");
 
 function takeValue(args, idx, flagName) {
   if (idx + 1 >= args.length || String(args[idx + 1]).startsWith("--")) {
@@ -70,7 +70,9 @@ function parseRunFlags(args, globalFlags = {}) {
       opts.output = a.slice("--output=".length).trim();
     } else if (a === "--wait" || a === "-w") {
       opts.wait = true;
-      if (i + 1 < args.length && /^\d+$/.test(String(args[i + 1]))) {
+      const next = i + 1 < args.length ? String(args[i + 1]) : "";
+      const hasRemainingPositional = i + 2 < args.length && !String(args[i + 2]).startsWith("-");
+      if (/^[1-9]\d{0,2}$/.test(next) && Number(next) <= 600 && (opts.model || hasRemainingPositional)) {
         opts.waitSec = Number(args[++i]);
       }
     } else if (a.startsWith("--wait=")) {
@@ -93,8 +95,8 @@ function parseRunFlags(args, globalFlags = {}) {
   if (opts.wait && (!Number.isInteger(opts.waitSec) || opts.waitSec < 1 || opts.waitSec > 600)) {
     throw new UsageError("--wait timeout must be an integer between 1 and 600 seconds", { param: "--wait" });
   }
-  if (opts.endpoint && !opts.endpoint.startsWith("/v1/")) {
-    throw new UsageError("--endpoint must start with /v1/", { param: "--endpoint" });
+  if (opts.endpoint && !opts.endpoint.startsWith("/v1/") && !opts.endpoint.startsWith("/suno/")) {
+    throw new UsageError("--endpoint must start with /v1/ or /suno/", { param: "--endpoint" });
   }
   return opts;
 }
@@ -133,26 +135,52 @@ function inferEndpointOffline(model) {
   const m = String(model || "").toLowerCase();
   if (m.includes("reader")) return "/v1/reader";
   if (m.startsWith("gpt-image") || m.includes("seedream")) return "/v1/images/generations";
-  if (m.startsWith("wan-") || m.startsWith("seedance") || m.startsWith("minimax-h3") || m === "happywan" || m.startsWith("magi-") || m.startsWith("suno")) {
-    return "/v1/tasks/auto";
+  if (m === "suno_lyrics") return "/suno/submit/lyrics";
+  if (m.startsWith("suno")) return "/suno/submit/music";
+  if (m.includes("sora")) return "/v1/videos";
+  if (
+    m.startsWith("wan-") ||
+    m.startsWith("seedance") ||
+    m.startsWith("minimax-h3") ||
+    m.startsWith("happywan") ||
+    m.startsWith("magi-") ||
+    m.includes("veo") ||
+    m.includes("kling") ||
+    m.includes("hailuo") ||
+    m.includes("vidu") ||
+    m.includes("jimeng")
+  ) {
+    return "/v1/video/generations";
   }
   if (m.includes("tts")) return "/v1/audio/speech";
   if (m.includes("asr") || m.includes("whisper")) return "/v1/audio/transcriptions";
   return "/v1/chat/completions";
 }
 
-function resolveContractEndpoint(model, contract) {
-  if (contract && Array.isArray(contract.endpoints) && contract.endpoints.length > 0) {
-    const first = contract.endpoints[0];
-    if (first && typeof first.path === "string" && first.path.startsWith("/v1/")) {
-      return first.path;
+function resolveContractEndpoint(model, contractOrData) {
+  const data = contractOrData && typeof contractOrData === "object" ? contractOrData : null;
+  const contract = data && data.contract && typeof data.contract === "object" ? data.contract : data;
+  const effectiveVideo = data && data.effective_video ? data.effective_video : null;
+
+  if (contract && Array.isArray(contract.endpoints)) {
+    for (const ep of contract.endpoints) {
+      if (ep && typeof ep.path === "string" && (ep.path.startsWith("/v1/") || ep.path.startsWith("/suno/"))) {
+        return ep.path;
+      }
     }
   }
-  if (contract && Array.isArray(contract.operations) && contract.operations.length > 0) {
-    const proto = contract.operations[0]?.gateway_protocol;
-    if (proto === "video_generations") return "/v1/video/generations";
-    if (proto === "images_generations") return "/v1/images/generations";
-  }
+  const proto = String(
+    (contract && contract.gateway_protocol) ||
+    (contract && Array.isArray(contract.operations) && contract.operations[0]?.gateway_protocol) ||
+    ""
+  ).trim();
+  if (proto === "video_generations") return "/v1/video/generations";
+  if (proto === "openai_video") return "/v1/videos";
+  if (proto === "openai_image" || proto === "images_generations") return "/v1/images/generations";
+  if (proto === "openai_responses") return "/v1/responses";
+  if (effectiveVideo) return "/v1/video/generations";
+  if (contract && contract.family === "video") return "/v1/video/generations";
+  if (contract && contract.family === "image") return "/v1/images/generations";
   return inferEndpointOffline(model);
 }
 
@@ -262,15 +290,18 @@ async function run(ctx) {
     return;
   }
 
-  let contract = null;
+  let contractData = null;
   try {
     const cRes = await ctx.api("GET", `/api/model_contract/${encodeURIComponent(opts.model)}`);
-    contract = cRes?.data?.contract || cRes?.contract || null;
+    contractData = cRes?.data || cRes || null;
   } catch {
-    contract = null;
+    contractData = null;
   }
+  const contract = contractData && contractData.contract && typeof contractData.contract === "object"
+    ? contractData.contract
+    : contractData;
 
-  const endpoint = opts.endpoint || resolveContractEndpoint(opts.model, contract);
+  const endpoint = opts.endpoint || resolveContractEndpoint(opts.model, contractData);
   const body = shapeRequestBody(opts.model, endpoint, inputPayload, opts, contract);
   const res = await relayRequest(ctx, "POST", endpoint, body, {
     tokenId: opts.tokenId,
@@ -322,8 +353,8 @@ async function run(ctx) {
       };
 
   if (opts.output) {
-    const outText = JSON.stringify(finalPayload, null, 2) + "\n";
-    fs.writeFileSync(opts.output, sanitize(outText), "utf8");
+    const outText = JSON.stringify(sanitizeDeep(finalPayload), null, 2) + "\n";
+    fs.writeFileSync(opts.output, outText, "utf8");
     finalPayload.saved_to = opts.output;
   }
 

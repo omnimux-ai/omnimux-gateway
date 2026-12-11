@@ -3,7 +3,8 @@
  * measured health metrics for a gateway model.
  */
 
-const { resolveBaseUrl } = require("../lib/config");
+const { resolveBaseUrl, resolveUserId } = require("../lib/config");
+const { resolveAccessToken } = require("../lib/secrets");
 const { apiRequest } = require("../lib/http");
 const { UsageError } = require("../lib/errors");
 const { summarizeHealth } = require("./discover");
@@ -54,8 +55,20 @@ function suggestExamples(model, contract) {
 async function run(ctx) {
   const { model } = parseInspectArgs(ctx.args, ctx.flags);
   const baseUrl = (ctx.auth && ctx.auth.baseUrl) || resolveBaseUrl(ctx.flags.baseUrl).value;
-  const baseAuth = { baseUrl, accessToken: "", userId: "" };
-  const callApi = ctx.api || ((m, p) => apiRequest(baseAuth, m, p));
+  const tok = resolveAccessToken().value;
+  const uid = resolveUserId().value;
+  const optAuth = tok && uid ? { baseUrl, accessToken: tok, userId: uid } : { baseUrl, accessToken: "", userId: "" };
+  const anonAuth = { baseUrl, accessToken: "", userId: "" };
+  const callApi = ctx.api || (async (m, p) => {
+    try {
+      return await apiRequest(optAuth, m, p);
+    } catch (err) {
+      if (optAuth.accessToken && (err?.status === 401 || err?.status === 403)) {
+        return await apiRequest(anonAuth, m, p);
+      }
+      throw err;
+    }
+  });
 
   const [contractRes, pricingRes, perfRes] = await Promise.allSettled([
     callApi("GET", `/api/model_contract/${encodeURIComponent(model)}`),

@@ -110,7 +110,7 @@ function set(ctx) {
     printJson({ success: true, key, value: b }, ctx.flags);
     return;
   }
-  if (key === "default_token_id" && !/^\d+$/.test(value.trim())) {
+  if (key === "default_token_id" && !/^[1-9]\d*$/.test(value.trim())) {
     throw new UsageError("default_token_id must be a positive integer token id");
   }
   const cfg = loadConfig();

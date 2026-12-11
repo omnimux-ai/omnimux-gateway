@@ -15,6 +15,7 @@ const {
 const { resolveDefaultTokenId, isBlank } = require("./config");
 const { AuthError, UsageError } = require("./errors");
 const { sanitize } = require("./mask");
+const { sanitizeDeep } = require("./output");
 
 function tokenMatchesModel(token, model) {
   if (!model || !token || !token.model_limits_enabled) return true;
@@ -85,9 +86,10 @@ function pickBestToken(items, opts = {}) {
 /**
  * Resolve an in-memory API key (`sk-...`) using:
  *   1. --token-id flag -> fetchTokenKey
- *   2. OMNIMUX_API_KEY env var
- *   3. default_token_id config/env -> fetchTokenKey
- *   4. auto-selected active token via masked GET /api/token/ -> fetchTokenKey
+ *   2. OMNIMUX_DEFAULT_TOKEN_ID env var -> fetchTokenKey
+ *   3. OMNIMUX_API_KEY env var
+ *   4. default_token_id config file -> fetchTokenKey
+ *   5. auto-selected active token via masked GET /api/token/ -> fetchTokenKey
  *
  * @param {any} ctx
  * @param {{ tokenId?: string|number, model?: string, groups?: string[] }} [opts]
@@ -98,7 +100,7 @@ async function resolveRelayApiKey(ctx, opts = {}) {
     ? String(opts.tokenId).trim()
     : "";
   if (explicitId) {
-    if (!/^\d+$/.test(explicitId)) {
+    if (!/^[1-9]\d*$/.test(explicitId)) {
       throw new UsageError("--token-id must be a positive integer token id", { param: "--token-id" });
     }
     const key = await fetchTokenKey(ctx.auth, explicitId);
@@ -107,7 +109,7 @@ async function resolveRelayApiKey(ctx, opts = {}) {
 
   const defTok = resolveDefaultTokenId();
   if (defTok.value && defTok.source === "environment") {
-    if (!/^\d+$/.test(defTok.value)) {
+    if (!/^[1-9]\d*$/.test(defTok.value)) {
       throw new UsageError("OMNIMUX_DEFAULT_TOKEN_ID must be a positive integer token id", { param: "OMNIMUX_DEFAULT_TOKEN_ID" });
     }
     const key = await fetchTokenKey(ctx.auth, defTok.value);
@@ -118,7 +120,7 @@ async function resolveRelayApiKey(ctx, opts = {}) {
     return { key: String(process.env.OMNIMUX_API_KEY).trim(), tokenId: null, source: "environment" };
   }
 
-  if (defTok.value && /^\d+$/.test(defTok.value)) {
+  if (defTok.value && /^[1-9]\d*$/.test(defTok.value)) {
     const key = await fetchTokenKey(ctx.auth, defTok.value);
     return { key, tokenId: Number(defTok.value), source: defTok.source };
   }
@@ -245,7 +247,7 @@ async function relayRequest(ctx, method, urlPath, body = null, opts = {}) {
     tokenSource: source,
     binary: false,
     bytes: null,
-    json: json ? JSON.parse(sanitize(JSON.stringify(json))) : null,
+    json: json !== null ? sanitizeDeep(json) : null,
     text: cleanText,
   };
 }

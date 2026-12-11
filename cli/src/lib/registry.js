@@ -473,7 +473,7 @@ LEAVES.push(
   },
   {
     name: "research.search",
-    description: "Search public trending posts across yt, tt, rd, x, xhs, and dy with normalized engagement fields",
+    description: "Search public trending posts across yt, tt, rd, x, xhs, dy, and ig with normalized engagement fields",
     auth: "full",
     risk: "read",
     dryRun: true,
@@ -636,7 +636,7 @@ LEAVES.push(
       { name: "input", type: "string", required: false, description: "JSON input object" },
       { name: "input-file", type: "string", required: false, description: "Path to JSON input file" },
       { name: "prompt", type: "string", required: false, description: "Plain-text prompt shorthand" },
-      { name: "endpoint", type: "string", required: false, description: "Explicit /v1/* path override" },
+      { name: "endpoint", type: "string", required: false, description: "Explicit /v1/* or /suno/* path override" },
       { name: "token-id", type: "number", required: false, description: "Explicit API token id (auto-selected if omitted)" },
       { name: "wait", type: "number", required: false, description: "Poll async task_id until completion (optional max seconds, default 120)" },
       { name: "output", type: "string", required: false, description: "Write response or binary output to file" },

@@ -328,7 +328,10 @@ test("run supports offline data-family shaping, --wait task polling, binary audi
     if (req.url === "/api/model_contract/wan-3.0") {
       jsonReply(res, 200, {
         success: true,
-        data: { contract: { model_id: "wan-3.0", family: "video", endpoints: [{ path: "/v1/video/generations" }] } },
+        data: {
+          contract: { model_id: "wan-3.0", family: "video" },
+          effective_video: { resolutions: ["720p"] },
+        },
       });
       return;
     }
@@ -521,6 +524,116 @@ test("files, runs, whoami, wallet, config default_token_id, and research ig end-
   } finally {
     fs.rmSync(sampleFile, { force: true });
     fs.rmSync(cfgDir, { recursive: true, force: true });
+    await gw.close();
+  }
+});
+
+test("regressions: wallet openUrl & paymentError, relay JSON credential redaction, run video/sora routes, token id > 0, runs --wait positional", async () => {
+  const { resolveContractEndpoint, inferEndpointOffline } = require("../src/commands/run");
+  assert.equal(inferEndpointOffline("wan-3.0"), "/v1/video/generations");
+  assert.equal(inferEndpointOffline("seedance-2-5"), "/v1/video/generations");
+  assert.equal(inferEndpointOffline("sora-2"), "/v1/videos");
+  assert.equal(inferEndpointOffline("suno_music"), "/suno/submit/music");
+  assert.equal(resolveContractEndpoint("wan-3.0", { contract: { model_id: "wan-3.0", family: "video" }, effective_video: { modes: ["t2v"] } }), "/v1/video/generations");
+  assert.equal(resolveContractEndpoint("sora-2", { contract: { model_id: "sora-2", gateway_protocol: "openai_video" } }), "/v1/videos");
+  assert.equal(resolveContractEndpoint("gpt-image-2.6", { contract: { model_id: "gpt-image-2.6", operations: [{ gateway_protocol: "openai_image" }] } }), "/v1/images/generations");
+
+  // default_token_id rejects 0
+  const zeroTok = await runCli(["config", "set", "default_token_id", "0"]);
+  assert.equal(zeroTok.status, 3);
+
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-open-stub-"));
+  for (const binName of ["open", "xdg-open"]) {
+    const p = path.join(fakeBinDir, binName);
+    fs.writeFileSync(p, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+
+  let topupMode = "ok";
+  const fakeKey = makeFakeSkKey("reg1122334455");
+  const gw = await startMockGateway((req, res) => {
+    if (req.url === "/api/token/48/key") {
+      jsonReply(res, 200, { success: true, data: { key: fakeKey } });
+      return;
+    }
+    if (req.url === "/v1/reader") {
+      jsonReply(res, 200, { code: 200, data: { title: "Cred test", url: "https://user:pass123@example.com/path" } });
+      return;
+    }
+    if (req.url === "/v1/tasks/12345") {
+      jsonReply(res, 200, { task_id: "12345", status: "SUCCESS" });
+      return;
+    }
+    if (req.url === "/api/user/topup/info") {
+      jsonReply(res, 200, { success: true, data: { enable_stripe_topup: true } });
+      return;
+    }
+    if (req.url === "/api/user/stripe/pay") {
+      if (topupMode === "payment_error") {
+        jsonReply(res, 200, { message: "error", data: "Top-up amount cannot be less than 5" });
+        return;
+      }
+      jsonReply(res, 200, { success: true, data: { pay_link: "https://checkout.stripe.com/pay/stub_ok" } });
+      return;
+    }
+    if (req.url === "/api/user/topup") {
+      jsonReply(res, 403, { success: false, code: "ACCESS_TOKEN_SCOPE_DENIED", message: "access token scope wallet:write required" });
+      return;
+    }
+    jsonReply(res, 404, { success: false });
+  });
+
+  try {
+    // 1. wan-3.0 --dry-run uses /v1/video/generations
+    const wanDry = await runCli(["run", "wan-3.0", "--prompt", "test", "--dry-run"]);
+    assert.equal(wanDry.status, 0, wanDry.stderr);
+    assert.equal(JSON.parse(wanDry.stdout).data.endpoint, "/v1/video/generations");
+
+    // 2. relayRequest sanitizeDeep handles user:pass@host cleanly without SyntaxError
+    const readCred = await runCli([
+      "read",
+      "https://example.com",
+      "--format=json",
+      "--token-id=48",
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(readCred.status, 0, readCred.stderr);
+    const readEnv = JSON.parse(readCred.stdout);
+    assert.equal(readEnv.data.content.data.url.includes("pass123"), false);
+    assert.equal(readEnv.data.content.data.title, "Cred test");
+
+    // 3. runs get --wait 12345 preserves numeric task_id
+    const runsNumeric = await runCli(["runs", "get", "--wait", "12345", "--token-id=48", "--base-url", gw.baseUrl]);
+    assert.equal(runsNumeric.status, 0, runsNumeric.stderr);
+    assert.equal(JSON.parse(runsNumeric.stdout).data.task_id, "12345");
+
+    // 4. wallet topup WITHOUT --no-open invokes openUrl without crashing
+    const topOpen = await runCli(
+      ["wallet", "topup", "--amount=10", "--base-url", gw.baseUrl],
+      { PATH: `${fakeBinDir}:${process.env.PATH || ""}` },
+    );
+    assert.equal(topOpen.status, 0, topOpen.stderr);
+    const topOpenEnv = JSON.parse(topOpen.stdout);
+    assert.equal(topOpenEnv.data.checkout_url, "https://checkout.stripe.com/pay/stub_ok");
+    if (process.platform === "darwin" || process.platform === "linux") {
+      assert.equal(topOpenEnv.data.browser_opened, true);
+    }
+
+    // 5. wallet topup propagates HTTP 200 paymentError as exit 1 payment_rejected
+    topupMode = "payment_error";
+    const topErr = await runCli(["wallet", "topup", "--amount=10", "--no-open", "--base-url", gw.baseUrl]);
+    assert.equal(topErr.status, 1);
+    const topErrEnv = JSON.parse(topErr.stderr);
+    assert.equal(topErrEnv.ok, false);
+    assert.equal(topErrEnv.error.subtype, "payment_rejected");
+
+    // 6. wallet redeem 403 scope_required mentions wallet:write hint
+    const redScope = await runCli(["wallet", "redeem", "ABC", "--base-url", gw.baseUrl]);
+    assert.equal(redScope.status, 2);
+    const redErrEnv = JSON.parse(redScope.stderr);
+    assert.ok(redErrEnv.error.hint.includes("wallet:write"));
+  } finally {
+    fs.rmSync(fakeBinDir, { recursive: true, force: true });
     await gw.close();
   }
 });

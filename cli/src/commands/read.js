@@ -8,6 +8,7 @@ const path = require("path");
 const { UsageError } = require("../lib/errors");
 const { relayRequest } = require("../lib/relay");
 const { sanitize } = require("../lib/mask");
+const { sanitizeDeep } = require("../lib/output");
 
 const DEFAULT_READER_MODEL = "jina-reader-v1";
 
@@ -185,7 +186,9 @@ async function run(ctx) {
   const content = res.json !== null ? res.json : res.text;
   let savedTo = null;
   if (opts.output) {
-    const serialized = typeof content === "string" ? sanitize(content) : sanitize(JSON.stringify(content, null, 2) + "\n");
+    const serialized = typeof content === "string"
+      ? sanitize(content)
+      : JSON.stringify(sanitizeDeep(content), null, 2) + "\n";
     fs.writeFileSync(opts.output, serialized, "utf8");
     savedTo = opts.output;
   }

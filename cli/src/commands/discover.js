@@ -178,10 +178,26 @@ async function fetchCatalogSources(ctx) {
   if (!baseUrl) {
     return { models: [], perfByModel: new Map(), userModelIds: new Set() };
   }
-  const baseAuth = { baseUrl, accessToken: "", userId: "" };
+  const tok = resolveAccessToken().value;
+  const uid = resolveUserId().value;
+  const optAuth = tok && uid ? { baseUrl, accessToken: tok, userId: uid } : { baseUrl, accessToken: "", userId: "" };
+  const anonAuth = { baseUrl, accessToken: "", userId: "" };
+  const callApi = ctx.api
+    ? (m, p) => ctx.api(m, p)
+    : async (m, p) => {
+        try {
+          return await apiRequest(optAuth, m, p);
+        } catch (err) {
+          if (optAuth.accessToken && (err?.status === 401 || err?.status === 403)) {
+            return await apiRequest(anonAuth, m, p);
+          }
+          throw err;
+        }
+      };
+
   const [pricingRes, perfRes] = await Promise.allSettled([
-    ctx.api ? ctx.api("GET", "/api/pricing") : apiRequest(baseAuth, "GET", "/api/pricing"),
-    ctx.api ? ctx.api("GET", "/api/perf-metrics/summary") : apiRequest(baseAuth, "GET", "/api/perf-metrics/summary"),
+    callApi("GET", "/api/pricing"),
+    callApi("GET", "/api/perf-metrics/summary"),
   ]);
 
   const models = pricingRes.status === "fulfilled" && Array.isArray(pricingRes.value?.data)

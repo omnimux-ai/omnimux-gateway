@@ -11,7 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const { UsageError } = require("../lib/errors");
 const { relayRequest } = require("../lib/relay");
-const { sanitize } = require("../lib/mask");
+const { sanitizeDeep } = require("../lib/output");
 const { QUOTA_PER_USD } = require("./balance");
 const { isTerminalTaskStatus } = require("./run");
 
@@ -103,7 +103,9 @@ function parseTaskTargetFlags(args) {
       opts.output = a.slice("--output=".length).trim();
     } else if (a === "--wait" || a === "-w") {
       opts.wait = true;
-      if (i + 1 < args.length && /^\d+$/.test(String(args[i + 1]))) {
+      const next = i + 1 < args.length ? String(args[i + 1]) : "";
+      const hasRemainingPositional = i + 2 < args.length && !String(args[i + 2]).startsWith("-");
+      if (/^[1-9]\d{0,2}$/.test(next) && Number(next) <= 600 && (opts.taskId || hasRemainingPositional)) {
         opts.waitSec = Number(args[++i]);
       }
     } else if (a.startsWith("--wait=")) {
@@ -179,7 +181,7 @@ async function getRun(ctx) {
   };
 
   if (opts.output) {
-    fs.writeFileSync(opts.output, sanitize(JSON.stringify(out, null, 2) + "\n"), "utf8");
+    fs.writeFileSync(opts.output, JSON.stringify(sanitizeDeep(out), null, 2) + "\n", "utf8");
     out.saved_to = opts.output;
   }
 

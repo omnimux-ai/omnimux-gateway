@@ -5,8 +5,8 @@
  * Never auto-completes real-money payment in terminal without user browser action.
  */
 
-const { UsageError } = require("../lib/errors");
-const { openInBrowser } = require("../lib/open-url");
+const { ApiError, AuthError, UsageError } = require("../lib/errors");
+const { openUrl } = require("../lib/open-url");
 
 function takeValue(args, idx, flagName) {
   if (idx + 1 >= args.length || String(args[idx + 1]).startsWith("--")) {
@@ -144,7 +144,18 @@ async function redeem(ctx) {
     });
     return;
   }
-  const res = await ctx.api("POST", "/api/user/topup", { key: code });
+  let res;
+  try {
+    res = await ctx.api("POST", "/api/user/topup", { key: code });
+  } catch (err) {
+    if (err && err.subtype === "scope_required") {
+      throw new AuthError("access token lacks wallet:write scope required to redeem vouchers", {
+        subtype: "scope_required",
+        hint: "browser device login grants read-only wallet:read; use a Personal Access Token with wallet:write granted in the console",
+      });
+    }
+    throw err;
+  }
   ctx.out.ok({
     redeemed: true,
     credited_quota: res?.data ?? null,
@@ -206,12 +217,30 @@ async function topup(ctx) {
     body = { product_id: opts.productId, payment_method: "creem" };
   }
 
-  const payRes = await ctx.api("POST", endpoint, body);
+  let payRes;
+  try {
+    payRes = await ctx.api("POST", endpoint, body);
+  } catch (err) {
+    if (err && err.subtype === "scope_required") {
+      throw new AuthError("access token lacks wallet:write scope required to create top-up orders", {
+        subtype: "scope_required",
+        hint: "browser device login grants read-only wallet:read; use a Personal Access Token with wallet:write granted in the console",
+      });
+    }
+    throw err;
+  }
+  if (payRes && payRes.message === "error") {
+    const errText = typeof payRes.data === "string" && payRes.data ? payRes.data : "top-up payment request rejected";
+    throw new ApiError(errText, { status: 400, subtype: "payment_rejected" });
+  }
   const payload = payRes?.data || payRes || {};
   const checkoutUrl = extractCheckoutUrl(payload);
+  if (!checkoutUrl) {
+    throw new ApiError("top-up gateway did not return a checkout URL", { status: 502, subtype: "bad_gateway" });
+  }
   let browserOpened = false;
-  if (checkoutUrl && !opts.noOpen) {
-    browserOpened = openInBrowser(checkoutUrl);
+  if (!opts.noOpen) {
+    browserOpened = Boolean(openUrl(checkoutUrl)?.ok);
   }
 
   ctx.out.ok({

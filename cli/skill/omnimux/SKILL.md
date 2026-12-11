@@ -116,7 +116,7 @@ This skill follows these security guidelines to protect API keys:
 | `tokens apply` | `omnimux tokens apply <token_id> <file_path>` | Apply token key to a config file securely |
 | `tokens exec` | `omnimux tokens exec <token_id> [--timeout=sec] -- <command...>` | Execute a command with the token key securely substituted (child timeout: 300s default) |
 | `scan-config` | `omnimux scan-config <file_path>` | Inspect config structure with best-effort secret redaction |
-| `config` | `omnimux config [get\|set\|unset] ...` | CLI configuration (`base_url`, `user_id`, `access_token`, `auto_update`) |
+| `config` | `omnimux config [get\|set\|unset] ...` | CLI configuration (`base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update`) |
 | `update` | `omnimux update [--check] [--force]` | Self-update CLI (npm or binary); migrates legacy base_url |
 | `upgrade` | `omnimux upgrade` | Alias for `update` |
 | `hosted` | `omnimux hosted <action> ...` | Hosted distribution channels (GeeLark cloud accounts) |
@@ -131,7 +131,7 @@ This skill follows these security guidelines to protect API keys:
 
 ## Discovery and generic invocation
 
-Prefer `omnimux discover -q <topic>` -> `omnimux inspect <model>` -> `omnimux run <model> ... --dry-run` before sending paid requests. For webpage extraction, prefer `omnimux read <url> --format=markdown`. `omnimux research search` and `channel` also support `ig` (Instagram) alongside `yt`, `tt`, `rd`, `x`, `xhs`, and `dy`. Store a non-secret `default_token_id` via `omnimux config set default_token_id <id>` so `read`/`run`/`runs` resolve `/v1/*` API keys strictly in memory without exposing `sk-` values.
+Prefer `omnimux discover -q <topic>` -> `omnimux inspect <model>` -> `omnimux run <model> ... --dry-run` before sending paid requests. For webpage extraction, prefer `omnimux read <url> --format=markdown`. `omnimux research search` and `channel` also support `ig` (Instagram) alongside `yt`, `tt`, `rd`, `x`, `xhs`, and `dy`. Store a non-secret `default_token_id` via `omnimux config set default_token_id <id>` so `read`/`run`/`runs` resolve `/v1/*` API keys strictly in memory without exposing `sk-` values. Note: `wallet topup` and `wallet redeem` require a Personal Access Token with `wallet:write` granted in the console (browser device login grants read-only `wallet:read` by default).
 
 Auto-update is **on by default** (throttled 24h). Disable with `omnimux config set auto_update false`, `OMNIMUX_AUTO_UPDATE=0`, or `--no-auto-update`.
 
