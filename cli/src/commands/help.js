@@ -49,6 +49,12 @@ Commands:
   influencer task list|get|wait|download
                                     Recover progress and download a completed artifact
   influencer request get <id>       Restore a creation by its stable request ID
+  research transcript <url>         Extract opening captions (hook) & timestamps (TikTok / YouTube)
+  research search --platform=<p> --query=<q>
+                                    Search yt | tt | rd | x | xhs | dy with normalized metrics
+  research channel --platform=<p> --handle=<h>
+                                    Fetch creator recent works, engagement medians & duration split
+  research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
   schema [leaf]                     Machine-readable command catalog
   help                              This help
 

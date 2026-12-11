@@ -9562,6 +9562,9 @@
     "Invalid Discovery URL: {{error}}": "Invalid Discovery URL: {{error}}",
     "Open payment page": "Open payment page",
     "Creem": "Creem",
-    "Waffo Pancake": "Waffo Pancake"
+    "Waffo Pancake": "Waffo Pancake",
+    "Research": "Research",
+    "Run read-only multi-platform research queries and extract public captions.": "Run read-only multi-platform research queries and extract public captions.",
+    "research query ({{model}})": "research query ({{model}})"
   }
 }

@@ -27,7 +27,7 @@ function sanitizeMediaUrls(content) {
   return String(content).replace(/https?:\/\/[^\s"'<>]+|\/(?:v1\/tasks|api\/task|api\/influencer\/v1\/tasks)\/[^\s"'<>]+/gi, (value) => {
     let url;
     try { url = new URL(value, "https://redaction.invalid"); } catch { return value; }
-    const signed = [...url.searchParams.keys()].some((key) => /^(?:access|access_token|token|signature|sig|credential|x-amz-signature|x-amz-credential|x-goog-signature|x-goog-credential)$/i.test(key));
+    const signed = [...url.searchParams.keys()].some((key) => /^(?:access|access_token|token|signature|sig|credential|x-expires|x-signature|x-orig-authkey|policy|x-amz-signature|x-amz-credential|x-goog-signature|x-goog-credential)$/i.test(key));
     return signed ? "[PRIVATE_MEDIA_URL]" : value;
   });
 }
@@ -40,8 +40,9 @@ function sanitize(content) {
   // Rule 1: sk- prefixed tokens
   let result = sanitizeMediaUrls(content).replace(/(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_\-]{4,}/g, "sk-<REDACTED>");
 
-  // Rule 2: Bearer tokens
+  // Rule 2: Bearer tokens and Cookie headers
   result = result.replace(/Bearer\s+[A-Za-z0-9_.\-\/+=]{4,}/g, "Bearer <REDACTED>");
+  result = result.replace(/\bCookie\s*:\s*[^\r\n]+/gi, "Cookie: <REDACTED>");
 
   // Rule 3: Credentials in connection strings (user:pass@host pattern)
   result = result.replace(

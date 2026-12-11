@@ -176,6 +176,7 @@ const COMMANDS = {
   hosted: { run: require("./commands/hosted").run, auth: "full" },
   influencer: { run: require("./commands/influencer").run, auth: "full" },
   inspiration: { run: require("./commands/inspiration").run, auth: "full" },
+  research: { run: require("./commands/research").run, auth: "full" },
   schema: { run: require("./commands/schema").run, auth: "none" },
   help: { run: require("./commands/help").run, auth: "none" },
 };
@@ -212,6 +213,12 @@ function resolveCommandMetaName(commandName, args) {
     }
   }
   if (commandName === "skill" && args[0] === "read") return "skill.read";
+  if (commandName === "research" && args[0]) {
+    const sub = args[0];
+    if (["transcript", "search", "channel", "comments"].includes(sub)) {
+      return `research.${sub}`;
+    }
+  }
   if (commandName === "hosted" && args[0]) {
     const sub = args[0];
     if (
@@ -277,7 +284,7 @@ async function main() {
     authLevel = "none";
   }
   // Dry-run previews that need no API: skip credential requirements.
-  if (risk.dryRun && risk.leaf && risk.leaf.dryRun) {
+  if (risk.dryRun && risk.leaf && risk.leaf.dryRun && risk.leaf.dryRunMode !== "server") {
     authLevel = "none";
   }
 

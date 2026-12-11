@@ -58,6 +58,7 @@ class CliError extends Error {
    * @param {string} [opts.action]
    * @param {string} [opts.risk]
    * @param {number} [opts.status] HTTP status when known
+   * @param {number} [opts.retryAfterSec] Retry-After delay in seconds when rate limited
    * @param {Error} [opts.cause]
    */
   constructor(opts) {
@@ -68,6 +69,7 @@ class CliError extends Error {
     this.hint = opts.hint || undefined;
     this.param = opts.param != null ? opts.param : undefined;
     this.retryable = Boolean(opts.retryable);
+    this.retryAfterSec = typeof opts.retryAfterSec === "number" && opts.retryAfterSec > 0 ? opts.retryAfterSec : undefined;
     this.recovery = opts.recovery || undefined;
     this.requestId = opts.requestId || undefined;
     this.operationId = opts.operationId || undefined;
@@ -159,7 +161,7 @@ class AuthError extends CliError {
 class ApiError extends CliError {
   /**
    * @param {string} message
-   * @param {{ subtype?: string, status?: number, hint?: string, retryable?: boolean, requestId?: string, recovery?: { command: string, args: string[] } }} [opts]
+   * @param {{ subtype?: string, status?: number, hint?: string, retryable?: boolean, retryAfterSec?: number, requestId?: string, recovery?: { command: string, args: string[] } }} [opts]
    */
   constructor(message, opts = {}) {
     // Back-compat: `new ApiError(msg, statusNumber)` used by older call sites.
@@ -173,6 +175,7 @@ class ApiError extends CliError {
       status: opts.status || 0,
       hint: opts.hint,
       retryable: Boolean(opts.retryable),
+      retryAfterSec: opts.retryAfterSec,
       requestId: opts.requestId,
       operationId: opts.operationId,
       taskId: opts.taskId,
@@ -300,6 +303,7 @@ function toWireError(err) {
   if (e.action) wire.action = e.action;
   if (e.risk) wire.risk = e.risk;
   if (e.status) wire.status = e.status;
+  if (typeof e.retryAfterSec === "number" && e.retryAfterSec > 0) wire.retry_after_sec = e.retryAfterSec;
   return wire;
 }
 

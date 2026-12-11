@@ -541,7 +541,7 @@ func TestAccessTokenRealFileAliasesAndZeroSideEffects(t *testing.T) {
 
 func TestAccessTokenPersonalGrantsNeverIncludeAdminAndPlayground(t *testing.T) {
 	for _, role := range []int{common.RoleCommonUser, common.RoleAdminUser} {
-		for _, scope := range []string{"social:read", "social:write", "hosted:read", "hosted:write", "files:read", "files:write", "inspiration:read", "inspiration:write", "influencer:read"} {
+		for _, scope := range []string{"social:read", "social:write", "hosted:read", "hosted:write", "files:read", "files:write", "inspiration:read", "inspiration:write", "influencer:read", "research:read"} {
 			granted, err := service.NormalizeAccessTokenScopes(1, role, []string{scope})
 			require.NoError(t, err)
 			assert.Equal(t, []string{scope}, granted)

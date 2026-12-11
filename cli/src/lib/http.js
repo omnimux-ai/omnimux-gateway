@@ -45,14 +45,23 @@ function extractRequestId(res, json) {
   return undefined;
 }
 
+function parseRetryAfterHeader(res) {
+  if (!res || !res.headers || typeof res.headers.get !== "function") return undefined;
+  const raw = res.headers.get("retry-after");
+  if (!raw) return undefined;
+  const num = Number(String(raw).trim());
+  return Number.isFinite(num) && num > 0 ? Math.ceil(num) : undefined;
+}
+
 /**
  * Classify a failed HTTP response into a typed error.
  * Precedence: 401 → auth; 429 → rate_limit; 404 → not_found; else upstream.
  * @param {number} status
  * @param {any} json
  * @param {string} [requestId]
+ * @param {number} [retryAfterSec]
  */
-function classifyHttpFailure(status, json, requestId) {
+function classifyHttpFailure(status, json, requestId, retryAfterSec) {
   const rawMsg =
     (json && typeof json.message === "string" && json.message) ||
     (json && typeof json.error === "string" && json.error) ||
@@ -68,8 +77,36 @@ function classifyHttpFailure(status, json, requestId) {
     });
   }
   const creationCode = json && typeof json.code === "string" ? json.code : "";
-  if (status === 403 && (creationCode.startsWith("influencer_") || creationCode === "ACCESS_TOKEN_SCOPE_DENIED")) {
+  if (status === 403 && creationCode === "ACCESS_TOKEN_SCOPE_DENIED") {
+    return new AuthError(message, { subtype: "scope_required", requestId, hint: "sign in again with omnimux login to grant the required scope", recovery: { command: "omnimux", args: ["login", "--no-wait"] } });
+  }
+  if (status === 403 && creationCode.startsWith("influencer_")) {
     return new AuthError(message, { subtype: "scope_required", requestId, hint: "sign in again and explicitly authorize character and video creation", recovery: { command: "omnimux", args: ["login", "--no-wait"] } });
+  }
+  if (creationCode === "unsupported_platform") {
+    return new ApiError(message || "unsupported platform", { subtype: "unsupported_platform", status, requestId, retryable: false });
+  }
+  if (creationCode === "rate_limited") {
+    const headerOrBodyRetry =
+      (json && typeof json.retry_after_sec === "number" && json.retry_after_sec > 0 ? json.retry_after_sec : undefined) ||
+      retryAfterSec;
+    return new ApiError(message || "rate limited", {
+      subtype: "rate_limited",
+      status: status || 429,
+      retryable: true,
+      retryAfterSec: headerOrBodyRetry,
+      requestId,
+      hint: "wait and retry with backoff",
+    });
+  }
+  if (creationCode === "upstream_blocked") {
+    return new ApiError(message || "upstream blocked request", { subtype: "upstream_blocked", status: status || 502, requestId, retryable: false });
+  }
+  if (creationCode === "upstream_unavailable") {
+    return new ApiError(message || "upstream temporarily unavailable", { subtype: "upstream_unavailable", status: status || 503, requestId, retryable: true, hint: "retry with backoff" });
+  }
+  if (creationCode === "insufficient_balance") {
+    return new ApiError(message || "insufficient balance", { subtype: "insufficient_balance", status: 402, requestId, retryable: false, hint: "top up account balance then retry" });
   }
   const creationCodes = new Set([
     "influencer_creation_disabled", "creation_request_conflict", "creation_request_expired",
@@ -235,9 +272,10 @@ async function apiRequest(auth, method, urlPath, body = null, extraHeaders = nul
   }
 
   const requestId = extractRequestId({ headers: res.headers }, res.json);
+  const retryAfterSec = parseRetryAfterHeader(res);
 
   if (!res.ok) {
-    throw classifyHttpFailure(res.status, res.json, requestId);
+    throw classifyHttpFailure(res.status, res.json, requestId, retryAfterSec);
   }
 
   let data = res.json;
@@ -254,7 +292,7 @@ async function apiRequest(auth, method, urlPath, body = null, extraHeaders = nul
 
   if (data && data.success === false) {
     // Stable business codes retain their classification even with HTTP 200.
-    throw classifyHttpFailure(res.status, data, requestId);
+    throw classifyHttpFailure(res.status, data, requestId, retryAfterSec);
   }
   return data;
 }
