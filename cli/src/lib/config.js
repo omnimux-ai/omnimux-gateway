@@ -31,9 +31,10 @@ const ENV_BASE_URL = "OMNIMUX_BASE_URL";
 const ENV_USER_ID = "OMNIMUX_USER_ID";
 const ENV_ACCESS_TOKEN = "OMNIMUX_ACCESS_TOKEN";
 const ENV_AUTO_UPDATE = "OMNIMUX_AUTO_UPDATE";
+const ENV_DEFAULT_TOKEN_ID = "OMNIMUX_DEFAULT_TOKEN_ID";
 
 /** String non-secret keys stored in config.json */
-const STRING_CONFIG_KEYS = ["base_url", "user_id"];
+const STRING_CONFIG_KEYS = ["base_url", "user_id", "default_token_id"];
 /** Boolean non-secret keys stored in config.json (false is a real value). */
 const BOOL_CONFIG_KEYS = ["auto_update"];
 /** All non-secret config keys (for set/unset/status). */
@@ -216,6 +217,26 @@ function resolveAutoUpdate(flags = {}) {
   return { value: OMNIMUX_DEFAULT_AUTO_UPDATE, source: "default" };
 }
 
+/**
+ * Resolve optional default API token id used by relay commands (read/run/runs).
+ * Priority: --token-id flag > OMNIMUX_DEFAULT_TOKEN_ID env > config.json.
+ * @param {string|number} [flagValue]
+ * @returns {{ value: string, source: string }}
+ */
+function resolveDefaultTokenId(flagValue) {
+  if (!isBlank(flagValue)) {
+    return { value: String(flagValue).trim(), source: "flag" };
+  }
+  if (!isBlank(process.env[ENV_DEFAULT_TOKEN_ID])) {
+    return { value: String(process.env[ENV_DEFAULT_TOKEN_ID]).trim(), source: "environment" };
+  }
+  const cfg = loadConfig();
+  if (!isBlank(cfg.default_token_id)) {
+    return { value: String(cfg.default_token_id).trim(), source: "config" };
+  }
+  return { value: "", source: "unset" };
+}
+
 module.exports = {
   OMNIMUX_DEFAULT_BASE_URL,
   OMNIMUX_DEFAULT_AUTO_UPDATE,
@@ -223,6 +244,7 @@ module.exports = {
   ENV_USER_ID,
   ENV_ACCESS_TOKEN,
   ENV_AUTO_UPDATE,
+  ENV_DEFAULT_TOKEN_ID,
   STRING_CONFIG_KEYS,
   BOOL_CONFIG_KEYS,
   NON_SECRET_KEYS,
@@ -239,5 +261,6 @@ module.exports = {
   resolveUserId,
   requireUserId,
   resolveAutoUpdate,
+  resolveDefaultTokenId,
   safeHost,
 };

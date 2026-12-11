@@ -62,9 +62,14 @@ function parseRetryAfterHeader(res) {
  * @param {number} [retryAfterSec]
  */
 function classifyHttpFailure(status, json, requestId, retryAfterSec) {
+  const errObjMsg =
+    json && typeof json.error === "object" && json.error && typeof json.error.message === "string"
+      ? json.error.message
+      : "";
   const rawMsg =
     (json && typeof json.message === "string" && json.message) ||
     (json && typeof json.error === "string" && json.error) ||
+    errObjMsg ||
     `HTTP ${status}`;
   const message = sanitize(String(rawMsg));
 

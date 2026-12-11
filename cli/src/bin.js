@@ -140,6 +140,20 @@ function parseArgs(argv) {
       flags.limit = arg.slice("--limit=".length);
     } else if (arg === "--limit") {
       flags.limit = argv[++i];
+    } else if (arg === "--include-unavailable") {
+      flags.includeUnavailable = true;
+    } else if (arg === "--cli-only") {
+      flags.cliOnly = true;
+    } else if (arg === "--models-only") {
+      flags.modelsOnly = true;
+    } else if (arg === "--with-links-summary") {
+      flags.withLinksSummary = true;
+    } else if (arg === "--with-images-summary") {
+      flags.withImagesSummary = true;
+    } else if (arg === "--with-generated-alt") {
+      flags.withGeneratedAlt = true;
+    } else if (arg === "--no-cache") {
+      flags.noCache = true;
     } else if (arg.startsWith("--")) {
       // Pass through unknown flags for subcommands (e.g. social connect --platform tiktok).
       args.push(arg);
@@ -159,6 +173,14 @@ function parseArgs(argv) {
 // auth: "full"  — base_url + access token + user id required
 // Static requires so `bun build --compile` embeds every command module.
 const COMMANDS = {
+  discover: { run: require("./commands/discover").run, auth: "base" },
+  inspect: { run: require("./commands/inspect").run, auth: "base" },
+  read: { run: require("./commands/read").run, auth: "full" },
+  run: { run: require("./commands/run").run, auth: "full" },
+  files: { run: require("./commands/files").run, auth: "full" },
+  runs: { run: require("./commands/runs").run, auth: "full" },
+  whoami: { run: require("./commands/whoami").run, auth: "full" },
+  wallet: { run: require("./commands/wallet").run, auth: "full" },
   models: { run: require("./commands/models").run, auth: "full" },
   pricing: { run: require("./commands/pricing").run, auth: "base" },
   groups: { run: require("./commands/groups").run, auth: "full" },
@@ -218,6 +240,18 @@ function resolveCommandMetaName(commandName, args) {
     if (["transcript", "search", "channel", "comments"].includes(sub)) {
       return `research.${sub}`;
     }
+  }
+  if (commandName === "files") {
+    const sub = args[0] && ["quota", "upload", "upload-url"].includes(args[0]) ? args[0] : "quota";
+    return `files.${sub}`;
+  }
+  if (commandName === "runs") {
+    const sub = args[0] && ["list", "get", "artifacts", "usage"].includes(args[0]) ? args[0] : "list";
+    return `runs.${sub}`;
+  }
+  if (commandName === "wallet") {
+    const sub = args[0] && ["info", "history", "subscriptions", "plans", "redeem", "topup"].includes(args[0]) ? args[0] : "info";
+    return `wallet.${sub}`;
   }
   if (commandName === "hosted" && args[0]) {
     const sub = args[0];

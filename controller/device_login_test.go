@@ -186,7 +186,7 @@ func TestDeviceLoginHappyPathIssuesPATOnce(t *testing.T) {
 	assert.Positive(t, validated.ExpiresAt)
 	assert.True(t, validated.DeviceSlot)
 	assert.True(t, strings.HasPrefix(pat, "nap_"))
-	assert.Equal(t, []string{"api_key:read", "api_key:reveal", "api_key:write", "files:read", "files:write", "hosted:read", "hosted:write", "influencer_creation:read", "influencer_creation:write", "inspiration:read", "inspiration:write", "profile:read", "research:read", "social:read", "social:write"}, validated.GetScopes())
+	assert.Equal(t, []string{"api_key:read", "api_key:reveal", "api_key:write", "files:read", "files:write", "hosted:read", "hosted:write", "influencer_creation:read", "influencer_creation:write", "inspiration:read", "inspiration:write", "profile:read", "research:read", "social:read", "social:write", "usage:read", "wallet:read"}, validated.GetScopes())
 	var current model.User
 	require.NoError(t, model.DB.First(&current, user.Id).Error)
 	assert.Empty(t, current.GetAccessToken())

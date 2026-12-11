@@ -120,6 +120,18 @@ This skill follows these security guidelines to protect API keys:
 | `update` | `omnimux update [--check] [--force]` | Self-update CLI (npm or binary); migrates legacy base_url |
 | `upgrade` | `omnimux upgrade` | Alias for `update` |
 | `hosted` | `omnimux hosted <action> ...` | Hosted distribution channels (GeeLark cloud accounts) |
+| `discover` | `omnimux discover -q <kw>` | Search CLI commands & gateway models with health/pricing |
+| `inspect` | `omnimux inspect <model>` | Show model contract, pricing, and measured health |
+| `read` | `omnimux read <url>` | Convert webpage URL to Markdown/JSON (`/v1/reader`) |
+| `run` | `omnimux run <model> ...` | Call any `/v1/*` model endpoint with optional `--wait` |
+| `files` | `omnimux files quota\|upload\|upload-url` | Inspect file quota or upload media assets |
+| `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, artifacts, and usage logs |
+| `whoami` | `omnimux whoami` | Signed-in account profile, groups, and quota summary |
+| `wallet` | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Top-up methods, subscriptions, vouchers, checkout URL |
+
+## Discovery and generic invocation
+
+Prefer `omnimux discover -q <topic>` -> `omnimux inspect <model>` -> `omnimux run <model> ... --dry-run` before sending paid requests. For webpage extraction, prefer `omnimux read <url> --format=markdown`. `omnimux research search` and `channel` also support `ig` (Instagram) alongside `yt`, `tt`, `rd`, `x`, `xhs`, and `dy`. Store a non-secret `default_token_id` via `omnimux config set default_token_id <id>` so `read`/`run`/`runs` resolve `/v1/*` API keys strictly in memory without exposing `sk-` values.
 
 Auto-update is **on by default** (throttled 24h). Disable with `omnimux config set auto_update false`, `OMNIMUX_AUTO_UPDATE=0`, or `--no-auto-update`.
 

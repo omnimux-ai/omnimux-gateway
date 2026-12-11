@@ -760,4 +760,78 @@ func TestDefaultResolveUpstreamModelScoping(t *testing.T) {
 	require.NoError(t, db.Model(&ttToolCh).Update("models", "tiktok-user").Error)
 	_, rErr = svc.defaultResolveUpstream("tiktok-video")
 	require.Error(t, rErr)
+
+	// Default group fallback: live-style channel in "default,auto" resolves instagram/tiktok/youtube/x models and comments alias.
+	defaultURL := "https://default-social.example.invalid"
+	defaultCh := model.Channel{
+		Name:    "default-social-data",
+		Type:    constant.ChannelTypeAdvancedCustom,
+		Status:  common.ChannelStatusEnabled,
+		Group:   "default,auto",
+		Models:  "tiktok-search,tiktok-video,youtube-search,youtube-video,x-search,instagram-search,instagram-posts",
+		BaseURL: &defaultURL,
+		Key:     "default-social-key",
+	}
+	require.NoError(t, db.Create(&defaultCh).Error)
+	require.NoError(t, defaultCh.AddAbilities(nil))
+
+	for _, hint := range []string{"tiktok-search", "youtube-search", "x-search", "instagram-search", "instagram-posts"} {
+		resolved, resErr := svc.defaultResolveUpstream(hint)
+		require.NoError(t, resErr, "expected default group resolution for %s", hint)
+		assert.Equal(t, defaultURL, resolved.BaseURL)
+	}
+	for _, hint := range []string{"tiktok-comments", "youtube-comments"} {
+		resolved, resErr := svc.defaultResolveUpstream(hint)
+		require.NoError(t, resErr, "expected DataGroup priority resolution for %s", hint)
+		assert.Equal(t, fullURL, resolved.BaseURL)
+	}
+	for _, missingHint := range []string{"douyin-search", "xiaohongshu-search"} {
+		_, resErr := svc.defaultResolveUpstream(missingHint)
+		require.Error(t, resErr, "expected unconfigured hint %s not to spill onto default channel", missingHint)
+	}
+
+	// Without a dedicated DataGroup, comments hints alias via tiktok-video/youtube-video on default,auto,
+	// while empty modelHint must NOT match arbitrary fallback-group channels.
+	svc.Config.DataGroup = ""
+	for _, hint := range []string{"tiktok-comments", "youtube-comments"} {
+		resolved, resErr := svc.defaultResolveUpstream(hint)
+		require.NoError(t, resErr, "expected default group alias resolution for %s", hint)
+		assert.Equal(t, defaultURL, resolved.BaseURL)
+	}
+	_, emptyHintErr := svc.defaultResolveUpstream("")
+	require.Error(t, emptyHintErr, "empty modelHint must not match fallback default/auto group channels")
+}
+
+func TestInstagramSearchAndChannel(t *testing.T) {
+	igSearchJSON := `{"code":200,"data":{"items":[{"pk":"33445566","code":"C9abcDEF","caption":{"text":"AI creator breakdown"},"user":{"username":"ig.builder","full_name":"IG Builder"},"like_count":150,"comment_count":20,"taken_at":1796789100}]}}`
+	igPostsJSON := `{"code":200,"data":{"items":[{"pk":"998877","code":"D1xyz","caption":{"text":"Deep dive"},"user":{"username":"ig.builder"},"play_count":12000,"like_count":400,"comment_count":25,"taken_at":1796789200}]}}`
+	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "general_search") {
+			assert.Equal(t, "ai agents", r.URL.Query().Get("query"))
+			return httpTextResponse(http.StatusOK, "application/json", igSearchJSON), nil
+		}
+		assert.Equal(t, "ig.builder", r.URL.Query().Get("username"))
+		return httpTextResponse(http.StatusOK, "application/json", igPostsJSON), nil
+	})
+
+	searchRes, preview, sErr := svc.Search(context.Background(), SearchRequest{Platform: "ig", Query: "ai agents", Limit: 5}, nil)
+	require.Nil(t, preview)
+	require.Nil(t, sErr)
+	require.Len(t, searchRes.Items, 1)
+	assert.Equal(t, PlatformInstagram, searchRes.Platform)
+	assert.Equal(t, "https://www.instagram.com/p/C9abcDEF/", searchRes.Items[0].URL)
+	assert.Nil(t, searchRes.Items[0].Views)
+	assert.NotEmpty(t, searchRes.Warnings)
+
+	_, dryRes, dErr := svc.Search(context.Background(), SearchRequest{Platform: "ig", Query: "ai agents", DryRun: true}, nil)
+	require.Nil(t, dErr)
+	require.NotNil(t, dryRes)
+	assert.Equal(t, PlannedChannelManagedDataAPI, dryRes.PlannedChannel)
+
+	chRes, chPreview, cErr := svc.Channel(context.Background(), ChannelRequest{Platform: "ig", Handle: "@ig.builder", Limit: 5}, nil)
+	require.Nil(t, chPreview)
+	require.Nil(t, cErr)
+	require.Len(t, chRes.Items, 1)
+	assert.NotNil(t, chRes.Items[0].Views)
+	assert.EqualValues(t, 12000, *chRes.Items[0].Views)
 }

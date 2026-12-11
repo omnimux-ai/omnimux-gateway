@@ -10,8 +10,8 @@
 
 const { UsageError } = require("../lib/errors");
 
-const SEARCH_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "rd", "reddit", "x", "twitter", "xhs", "xiaohongshu", "rednote", "dy", "douyin"]);
-const CHANNEL_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "x", "twitter", "dy", "douyin", "xhs", "xiaohongshu", "rednote"]);
+const SEARCH_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "rd", "reddit", "x", "twitter", "xhs", "xiaohongshu", "rednote", "dy", "douyin", "ig", "instagram"]);
+const CHANNEL_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "x", "twitter", "dy", "douyin", "xhs", "xiaohongshu", "rednote", "ig", "instagram"]);
 const SEARCH_RANGES = new Set(["7d", "30d", "all"]);
 const SEARCH_SORTS = new Set(["views", "likes", "recent"]);
 const RESEARCH_REQUEST_OPTS = { timeoutMs: 90000, noRetry: true };
@@ -189,7 +189,7 @@ async function handleSearch(ctx, positional, flags) {
   }
   const platform = String(flags.platform || "").trim().toLowerCase();
   if (!SEARCH_PLATFORMS.has(platform)) {
-    throw new UsageError("--platform must be one of yt, tt, rd, x, xhs, dy", {
+    throw new UsageError("--platform must be one of yt, tt, rd, x, xhs, dy, ig", {
       param: "--platform",
       recovery: { command: "omnimux", args: ["schema", "research.search"] },
     });
@@ -227,7 +227,7 @@ async function handleChannel(ctx, positional, flags) {
   }
   const platform = String(flags.platform || "").trim().toLowerCase();
   if (!CHANNEL_PLATFORMS.has(platform)) {
-    throw new UsageError("--platform must be one of yt, tt, x, dy, xhs", {
+    throw new UsageError("--platform must be one of yt, tt, x, dy, xhs, ig", {
       param: "--platform",
       recovery: { command: "omnimux", args: ["schema", "research.channel"] },
     });

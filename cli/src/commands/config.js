@@ -18,6 +18,7 @@ const {
   resolveBaseUrl,
   resolveUserId,
   resolveAutoUpdate,
+  resolveDefaultTokenId,
   safeHost,
   NON_SECRET_KEYS,
   BOOL_CONFIG_KEYS,
@@ -26,6 +27,7 @@ const {
   ENV_USER_ID,
   ENV_ACCESS_TOKEN,
   ENV_AUTO_UPDATE,
+  ENV_DEFAULT_TOKEN_ID,
 } = require("../lib/config");
 const {
   setStoredToken,
@@ -40,16 +42,19 @@ function status(ctx) {
   const base = resolveBaseUrl(ctx.flags.baseUrl);
   const user = resolveUserId();
   const auto = resolveAutoUpdate(ctx.flags);
+  const defTok = resolveDefaultTokenId();
   printJson(
     {
       config_file: configPath(),
       base_url: { set: !!base.value, source: base.source, host: safeHost(base.value) },
       user_id: { set: !!user.value, source: user.source, value: user.value || null },
+      default_token_id: { set: !!defTok.value, source: defTok.source, value: defTok.value || null },
       auto_update: { value: auto.value, source: auto.source },
       access_token: accessTokenMeta(),
       env: {
         base_url: ENV_BASE_URL,
         user_id: ENV_USER_ID,
+        default_token_id: ENV_DEFAULT_TOKEN_ID,
         access_token: ENV_ACCESS_TOKEN,
         auto_update: ENV_AUTO_UPDATE,
       },
@@ -68,6 +73,9 @@ function get(ctx) {
     printJson({ key, value: value || null, source }, ctx.flags);
   } else if (key === "user_id") {
     const { value, source } = resolveUserId();
+    printJson({ key, value: value || null, source }, ctx.flags);
+  } else if (key === "default_token_id") {
+    const { value, source } = resolveDefaultTokenId();
     printJson({ key, value: value || null, source }, ctx.flags);
   } else if (key === "auto_update") {
     const { value, source } = resolveAutoUpdate(ctx.flags);
@@ -102,8 +110,11 @@ function set(ctx) {
     printJson({ success: true, key, value: b }, ctx.flags);
     return;
   }
+  if (key === "default_token_id" && !/^\d+$/.test(value.trim())) {
+    throw new UsageError("default_token_id must be a positive integer token id");
+  }
   const cfg = loadConfig();
-  cfg[key] = key === "base_url" ? value.replace(/\/+$/, "") : value;
+  cfg[key] = key === "base_url" ? value.replace(/\/+$/, "") : value.trim();
   saveConfig(cfg);
   printJson({ success: true, key, value: cfg[key] }, ctx.flags);
 }

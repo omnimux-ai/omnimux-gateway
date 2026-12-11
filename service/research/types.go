@@ -12,6 +12,7 @@ const (
 	PlatformX           = "x"
 	PlatformXiaohongshu = "xiaohongshu"
 	PlatformDouyin      = "douyin"
+	PlatformInstagram   = "instagram"
 )
 
 const (
@@ -170,7 +171,7 @@ type SearchRequest struct {
 func (r *SearchRequest) NormalizeAndValidate() error {
 	p, ok := NormalizeSearchPlatform(r.Platform)
 	if !ok {
-		return newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for search; expected yt, tt, rd, x, xhs, or dy", false)
+		return newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for search; expected yt, tt, rd, x, xhs, dy, or ig", false)
 	}
 	r.Platform = p
 	r.Query = strings.TrimSpace(r.Query)
@@ -217,7 +218,7 @@ type ChannelRequest struct {
 func (r *ChannelRequest) NormalizeAndValidate() error {
 	p, ok := NormalizeChannelPlatform(r.Platform)
 	if !ok {
-		return newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for channel; expected yt, tt, x, dy, or xhs", false)
+		return newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for channel; expected yt, tt, x, dy, xhs, or ig", false)
 	}
 	r.Platform = p
 	r.Handle = strings.TrimSpace(r.Handle)
@@ -373,6 +374,8 @@ func NormalizeSearchPlatform(raw string) (string, bool) {
 		return PlatformXiaohongshu, true
 	case "dy", "douyin":
 		return PlatformDouyin, true
+	case "ig", "instagram":
+		return PlatformInstagram, true
 	default:
 		return "", false
 	}
@@ -391,6 +394,8 @@ func NormalizeChannelPlatform(raw string) (string, bool) {
 		return PlatformDouyin, true
 	case "xhs", "xiaohongshu", "rednote":
 		return PlatformXiaohongshu, true
+	case "ig", "instagram":
+		return PlatformInstagram, true
 	default:
 		return "", false
 	}

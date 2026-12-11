@@ -152,7 +152,7 @@ const LEAVES = [
   },
   {
     name: "config",
-    description: "View or set base_url, user_id, access_token, auto_update",
+    description: "View or set base_url, user_id, access_token, default_token_id, auto_update",
     auth: "none",
     risk: "write",
     dryRun: false,
@@ -479,7 +479,7 @@ LEAVES.push(
     dryRun: true,
     dryRunMode: "server",
     flags: [
-      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | rd | x | xhs | dy" },
+      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | rd | x | xhs | dy | ig" },
       { name: "query", type: "string", required: true, description: "Keyword query or Reddit subreddit (e.g. r/GeminiAI)" },
       { name: "range", type: "string", description: "Time window: 7d (default) | 30d | all" },
       { name: "sort", type: "string", description: "Sort order: views (default) | likes | recent" },
@@ -518,7 +518,7 @@ LEAVES.push(
     dryRun: true,
     dryRunMode: "server",
     flags: [
-      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | x | dy | xhs" },
+      { name: "platform", type: "string", required: true, description: "Target platform: yt | tt | x | dy | xhs | ig" },
       { name: "handle", type: "string", required: true, description: "Creator handle or channel ID" },
       { name: "limit", type: "number", description: "Maximum items to return (default 20, 1-50)" },
       { name: "include-retweets", type: "boolean", description: "Include retweets when platform is x (default false)" },
@@ -551,6 +551,301 @@ LEAVES.push(
     },
     examples: [
       "omnimux research comments https://www.tiktok.com/@mason.automate/video/7717060767236902158 --top=6 --pretty",
+    ],
+  },
+  {
+    name: "discover",
+    description: "Search built-in CLI commands and live gateway models with health status and pricing",
+    auth: "base",
+    risk: "read",
+    dryRun: false,
+    flags: [
+      { name: "query", type: "string", required: false, description: "Keyword query to search commands and models" },
+      { name: "family", type: "string", required: false, description: "Filter models by family (data | text | image | video | audio | other)" },
+      { name: "tag", type: "string", required: false, description: "Filter models by gateway tag substring" },
+      { name: "limit", type: "number", required: false, default: 15, description: "Max items per section (1-50)" },
+      { name: "include-unavailable", type: "boolean", required: false, default: false, description: "Include degraded/outage models in results" },
+      { name: "cli-only", type: "boolean", required: false, default: false, description: "Search only CLI schema leaves" },
+      { name: "models-only", type: "boolean", required: false, default: false, description: "Search only gateway models" },
+    ],
+    examples: [
+      "omnimux discover -q tiktok --pretty",
+      "omnimux discover --family=data --limit=20 --pretty",
+    ],
+  },
+  {
+    name: "inspect",
+    description: "Inspect live capability contract, pricing, and measured health for a gateway model",
+    auth: "base",
+    risk: "read",
+    dryRun: false,
+    positionals: [
+      { name: "model", required: true, description: "Gateway model name" },
+    ],
+    flags: [
+      { name: "model", type: "string", required: false, description: "Gateway model name (alternative to positional)" },
+    ],
+    examples: [
+      "omnimux inspect jina-reader-v1 --pretty",
+      "omnimux inspect wan-3.0 --pretty",
+    ],
+  },
+  {
+    name: "read",
+    description: "Fetch and convert any public webpage URL to clean Markdown or JSON via /v1/reader",
+    auth: "full",
+    risk: "read",
+    dryRun: true,
+    positionals: [
+      { name: "url", required: true, description: "Public HTTP/HTTPS webpage URL" },
+    ],
+    flags: [
+      { name: "url", type: "string", required: false, description: "Target URL (alternative to positional)" },
+      { name: "model", type: "string", required: false, default: "jina-reader-v1", description: "Reader model name" },
+      { name: "format", type: "string", required: false, default: "markdown", description: "Output format: markdown | json" },
+      { name: "retain-images", type: "string", required: false, description: "Image retention mode" },
+      { name: "target-selector", type: "string", required: false, description: "CSS selector to include" },
+      { name: "remove-selector", type: "string", required: false, description: "CSS selector to exclude" },
+      { name: "wait-for-selector", type: "string", required: false, description: "CSS selector to wait for before extraction" },
+      { name: "timeout", type: "string", required: false, description: "Reader upstream timeout in seconds" },
+      { name: "with-links-summary", type: "boolean", required: false, default: false, description: "Include links summary section" },
+      { name: "with-images-summary", type: "boolean", required: false, default: false, description: "Include images summary section" },
+      { name: "with-generated-alt", type: "boolean", required: false, default: false, description: "Request generated image alt text" },
+      { name: "no-cache", type: "boolean", required: false, default: false, description: "Bypass upstream reader cache" },
+      { name: "respond-with", type: "string", required: false, description: "Override reader respond_with directive" },
+      { name: "token-id", type: "number", required: false, description: "Explicit API token id (auto-selected if omitted)" },
+      { name: "output", type: "string", required: false, description: "Write extracted content to file" },
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Validate request without upstream HTTP call or charge" },
+    ],
+    examples: [
+      "omnimux read https://example.com --dry-run --pretty",
+      "omnimux read https://example.com --format=markdown --pretty",
+    ],
+  },
+  {
+    name: "run",
+    description: "Invoke any OmniMux /v1/* model endpoint with in-memory API key resolution and optional --wait polling",
+    auth: "full",
+    risk: "write",
+    dryRun: true,
+    positionals: [
+      { name: "model", required: true, description: "Target gateway model name" },
+    ],
+    flags: [
+      { name: "model", type: "string", required: false, description: "Target gateway model name" },
+      { name: "input", type: "string", required: false, description: "JSON input object" },
+      { name: "input-file", type: "string", required: false, description: "Path to JSON input file" },
+      { name: "prompt", type: "string", required: false, description: "Plain-text prompt shorthand" },
+      { name: "endpoint", type: "string", required: false, description: "Explicit /v1/* path override" },
+      { name: "token-id", type: "number", required: false, description: "Explicit API token id (auto-selected if omitted)" },
+      { name: "wait", type: "number", required: false, description: "Poll async task_id until completion (optional max seconds, default 120)" },
+      { name: "output", type: "string", required: false, description: "Write response or binary output to file" },
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Build request payload offline without calling gateway" },
+    ],
+    examples: [
+      "omnimux run tiktok-shop-search -i '{\"query\":\"stand\"}' --dry-run --pretty",
+      "omnimux run gpt-4o-mini --prompt 'Hello' --pretty",
+    ],
+  },
+  {
+    name: "files.quota",
+    description: "Inspect gateway media file storage quota usage",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    examples: [
+      "omnimux files quota --pretty",
+    ],
+  },
+  {
+    name: "files.upload",
+    description: "Upload a local file to gateway file storage",
+    auth: "full",
+    risk: "write",
+    dryRun: true,
+    positionals: [
+      { name: "path", required: true, description: "Local file path" },
+    ],
+    flags: [
+      { name: "path", type: "string", required: false, default: "photos", description: "Target storage directory (default: photos)" },
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Validate local file without uploading" },
+    ],
+    examples: [
+      "omnimux files upload ./sample.png --dry-run --pretty",
+    ],
+  },
+  {
+    name: "files.upload-url",
+    description: "Ingest a remote HTTP/HTTPS URL into gateway file storage",
+    auth: "full",
+    risk: "write",
+    dryRun: true,
+    positionals: [
+      { name: "url", required: true, description: "Remote HTTP/HTTPS media URL" },
+    ],
+    flags: [
+      { name: "path", type: "string", required: false, default: "photos", description: "Target storage directory" },
+      { name: "file-name", type: "string", required: false, description: "Optional stored file name" },
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Validate URL without uploading" },
+    ],
+    examples: [
+      "omnimux files upload-url https://example.com/a.png --dry-run --pretty",
+    ],
+  },
+  {
+    name: "runs.list",
+    description: "List async video/media tasks created by the signed-in user",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    flags: [
+      { name: "platform", type: "string", required: false, description: "Filter by upstream platform" },
+      { name: "status", type: "string", required: false, description: "Filter by task status" },
+      { name: "action", type: "string", required: false, description: "Filter by task action" },
+      { name: "page", type: "number", required: false, default: 1, description: "Page number" },
+      { name: "page-size", type: "number", required: false, default: 20, description: "Items per page (1-100)" },
+    ],
+    examples: [
+      "omnimux runs list --pretty",
+    ],
+  },
+  {
+    name: "runs.get",
+    description: "Fetch or wait on an async task via /v1/tasks/:task_id",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    positionals: [
+      { name: "task_id", required: true, description: "Gateway task key/id" },
+    ],
+    flags: [
+      { name: "task-id", type: "string", required: false, description: "Task id (alternative to positional)" },
+      { name: "token-id", type: "number", required: false, description: "Explicit API token id" },
+      { name: "wait", type: "number", required: false, description: "Poll until terminal state (max seconds, default 120)" },
+      { name: "output", type: "string", required: false, description: "Write task status JSON to file" },
+    ],
+    examples: [
+      "omnimux runs get task_123 --pretty",
+    ],
+  },
+  {
+    name: "runs.artifacts",
+    description: "Fetch normalized output artifacts for a task via /v1/tasks/:task_id/artifacts",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    positionals: [
+      { name: "task_id", required: true, description: "Gateway task key/id" },
+    ],
+    flags: [
+      { name: "task-id", type: "string", required: false, description: "Task id (alternative to positional)" },
+      { name: "token-id", type: "number", required: false, description: "Explicit API token id" },
+    ],
+    examples: [
+      "omnimux runs artifacts task_123 --pretty",
+    ],
+  },
+  {
+    name: "runs.usage",
+    description: "Inspect recent request logs and aggregated usage statistics",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    flags: [
+      { name: "model", type: "string", required: false, description: "Filter by model name" },
+      { name: "page", type: "number", required: false, default: 1, description: "Page number" },
+      { name: "page-size", type: "number", required: false, default: 20, description: "Items per page (1-100)" },
+    ],
+    examples: [
+      "omnimux runs usage --pretty",
+    ],
+  },
+  {
+    name: "whoami",
+    description: "Show signed-in user profile, groups, quota USD summary, and default_token_id",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    examples: [
+      "omnimux whoami --pretty",
+    ],
+  },
+  {
+    name: "wallet.info",
+    description: "Show available top-up methods, exchange rates, and quick top-up presets",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    examples: [
+      "omnimux wallet info --pretty",
+    ],
+  },
+  {
+    name: "wallet.history",
+    description: "List wallet top-up orders",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    flags: [
+      { name: "page", type: "number", required: false, default: 1, description: "Page number" },
+      { name: "page-size", type: "number", required: false, default: 20, description: "Items per page" },
+      { name: "keyword", type: "string", required: false, description: "Filter orders by trade/order keyword" },
+    ],
+    examples: [
+      "omnimux wallet history --pretty",
+    ],
+  },
+  {
+    name: "wallet.subscriptions",
+    description: "View active account subscriptions and remaining entitlements",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    examples: [
+      "omnimux wallet subscriptions --pretty",
+    ],
+  },
+  {
+    name: "wallet.plans",
+    description: "List purchasable subscription plans",
+    auth: "full",
+    risk: "read",
+    dryRun: false,
+    examples: [
+      "omnimux wallet plans --pretty",
+    ],
+  },
+  {
+    name: "wallet.redeem",
+    description: "Redeem a top-up voucher code",
+    auth: "full",
+    risk: "write",
+    dryRun: true,
+    positionals: [
+      { name: "key", required: true, description: "Redemption code" },
+    ],
+    flags: [
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Validate code format without submitting" },
+    ],
+    examples: [
+      "omnimux wallet redeem YOUR_CODE --dry-run --pretty",
+    ],
+  },
+  {
+    name: "wallet.topup",
+    description: "Generate a hosted checkout URL for wallet top-up (completed in browser)",
+    auth: "full",
+    risk: "write",
+    dryRun: true,
+    flags: [
+      { name: "amount", type: "number", required: false, description: "Top-up amount (1-10000)" },
+      { name: "method", type: "string", required: false, description: "Payment method: stripe | waffo_pancake | waffo | creem" },
+      { name: "product-id", type: "string", required: false, description: "Product id (required for creem)" },
+      { name: "no-open", type: "boolean", required: false, default: false, description: "Return checkout_url without launching browser" },
+      { name: "dry-run", type: "boolean", required: false, default: false, description: "Preview top-up payload without creating checkout session" },
+    ],
+    examples: [
+      "omnimux wallet topup --amount=10 --no-open --dry-run --pretty",
     ],
   },
 );
