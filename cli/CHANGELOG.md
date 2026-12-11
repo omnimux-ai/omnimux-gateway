@@ -1,5 +1,20 @@
 # Changelog — `@omnimux/cli`
 
+## 0.7.0
+
+### Added
+
+- `omnimux discover` and `omnimux inspect` to search built-in CLI capabilities and live gateway models alongside measured health metrics, pricing, and model contracts.
+- `omnimux read <url>` wrapper for `/v1/reader` (`jina-reader-v1`) supporting Markdown/JSON extraction, selectors, `--no-cache`, `-o`, and offline `--dry-run`.
+- `omnimux run <model>` generic gateway executor for `/v1/*` and `/suno/*` endpoints (`/v1/chat/completions`, `/v1/video/generations`, `/v1/videos`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/responses`) with in-memory `sk-` key resolution, automatic `data`-family chat payload shaping, optional `--wait` async polling, binary `-o` file writes, and offline `--dry-run`.
+- `omnimux files` (`quota`, `upload`, `upload-url`), `omnimux runs` (`list`, `get`, `artifacts`, `usage`), `omnimux whoami`, `omnimux wallet` (`info`, `history`, `subscriptions`, `plans`, `redeem`, `topup`), and non-secret `default_token_id` configuration support (`OMNIMUX_DEFAULT_TOKEN_ID` / `config set default_token_id`), registering 18 new leaves in `omnimux schema`.
+- Instagram (`ig`) search and creator channel support in `omnimux research search` and `omnimux research channel`.
+
+### Security
+
+- In-memory API key lookup (`src/lib/relay.js`) never persists `sk-` keys or exposes credentials in stdout, stderr, or saved files (using `sanitizeDeep` on parsed JSON payloads and `sanitize` on text outputs).
+- `wallet topup` creates hosted checkout URLs only via `openUrl` without auto-completing payment in terminal, propagates gateway `paymentError` rejections, and surfaces least-privilege `wallet:write` guidance when using default browser device-login tokens (`wallet:read` + `usage:read`).
+
 ## 0.6.0
 
 ### Added

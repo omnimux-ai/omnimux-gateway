@@ -31,7 +31,7 @@ The installer downloads a prebuilt binary from [omnimux-ai/omnimux-gateway](http
 Version pin:
 
 ```bash
-curl -fsSL https://omnimux.ai/install.sh | bash -s -- --version 0.6.0
+curl -fsSL https://omnimux.ai/install.sh | bash -s -- --version 0.7.0
 ```
 
 ### npm / pnpm / bun (Node >= 18 or Bun)
@@ -126,7 +126,16 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux login [--no-open]` | Browser device-code login; stores system access token |
 | `omnimux logout` | Clear stored access token and user_id |
 | `omnimux scan-config <file>` | Show a config file with secrets redacted (best-effort) |
-| `omnimux config [get\|set\|unset]` | View/set `base_url`, `user_id`, `access_token`, `auto_update` |
+| `omnimux config [get\|set\|unset]` | View/set `base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update` |
+| `omnimux discover [-q <kw>]` | Search built-in CLI commands and live gateway models with measured health and pricing (`-u` shows outage models) |
+| `omnimux inspect <model>` | Inspect model capability contract, pricing, and measured health |
+| `omnimux read <url>` | Convert any public webpage URL into Markdown or JSON via `/v1/reader` (`--dry-run`, `-o`) |
+| `omnimux run <model> ...` | Invoke any `/v1/*` or `/suno/*` model endpoint with in-memory `sk-` key resolution and optional `--wait` / `-o` |
+| `omnimux files quota\|upload\|upload-url` | Inspect file quota or upload local files / remote URLs to gateway file storage |
+| `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, download task artifacts, and summarize personal usage logs |
+| `omnimux whoami` | Display signed-in user profile, groups, USD quota, and `default_token_id` |
+| `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Inspect payment methods, order history, plans/subscriptions, redeem vouchers, or create hosted browser checkout links |
+| `omnimux research transcript\|search\|channel\|comments` | Extract TikTok/YouTube hooks and query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig` |
 | `omnimux update [--check] [--force]` | Self-update (npm global or release binary). Also migrates legacy `geminix.cc` `base_url` → official default |
 | `omnimux upgrade` | Alias for `update` |
 | `omnimux help` | Usage overview |
