@@ -27,8 +27,10 @@ const (
 	VideoProfileAutoDLH3Video        = "autodl_h3_video"
 	seedance25VideoRequestModel      = "seedance-2-5"
 	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
+	seedance20VideoRequestModel      = "seedance-2-0"
 	wan30VideoRequestModel           = "wan-3.0"
 	happywanVideoRequestModel        = "happywan"
+	magi2VideoRequestModel           = "magi-2"
 	minimaxH3VideoModel              = "minimax-h3-video"
 )
 
@@ -37,7 +39,11 @@ func isSeedanceNativeRequestModel(modelID string) bool {
 }
 
 func isAPIMartManagedRequestModel(modelID string) bool {
-	return isSeedanceNativeRequestModel(modelID) || modelID == wan30VideoRequestModel || modelID == happywanVideoRequestModel
+	return isSeedanceNativeRequestModel(modelID) ||
+		modelID == seedance20VideoRequestModel ||
+		modelID == wan30VideoRequestModel ||
+		modelID == happywanVideoRequestModel ||
+		modelID == magi2VideoRequestModel
 }
 
 func supportsAutoDurationNativeModel(modelID string) bool {
@@ -278,7 +284,7 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 		}
 		seedanceAuto := isSeedanceNativeRequestModel(contract.ModelID)
 		managedNative := isAPIMartManagedRequestModel(contract.ModelID)
-		if contract.GatewayProtocol != VideoProtocolOpenAI && contract.GatewayProtocol != VideoProtocolGenerations && !managedNative && contract.ModelID != minimaxH3VideoModel {
+		if !contract.RequiresVideoCapabilities && contract.GatewayProtocol != VideoProtocolOpenAI && !managedNative && contract.ModelID != minimaxH3VideoModel {
 			return nil, fmt.Errorf("video capabilities: model %q has no verified video protocol", name)
 		}
 
@@ -335,7 +341,7 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 		if channel.RequestModel == "" {
 			if isAPIMartManagedRequestModel(contract.ModelID) {
 				channel.RequestModel = contract.ModelID
-			} else if contract.GatewayProtocol == VideoProtocolGenerations {
+			} else if contract.RequiresVideoCapabilities {
 				channel.RequestModel = seedance25VideoRequestModel
 			}
 		}
@@ -998,6 +1004,29 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"resolution":   {"480P", "720P", "1080P"},
 			}
 			minDuration, maxDuration = 2, 45
+		case magi2VideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 10,
+				"reference_videos": 5, "reference_audios": 5,
+			}
+			enums = map[string][]string{
+				"aspect_ratio": {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+				"resolution":   {"1080p"},
+			}
+			minDuration, maxDuration = 4, 30
+		case seedance20VideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 9,
+				"reference_videos": 3, "reference_audios": 3,
+			}
+			enums = map[string][]string{
+				"aspect_ratio": {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"},
+				"resolution":   {"480p", "720p", "1080p", "4k"},
+			}
+			if operation.ID == operationFirstFrame || operation.ID == operationFirstLastFrame {
+				enums["aspect_ratio"] = []string{"adaptive"}
+			}
+			minDuration, maxDuration = 4, 15
 		case seedance25FlashVideoRequestModel:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 10,
@@ -1401,4 +1430,89 @@ func equalVideoValue(first, second any) bool {
 		return ok && firstNumber == secondNumber
 	}
 	return reflect.DeepEqual(first, second)
+}
+
+// VideoOperationSubsumes reports whether super accepts every request accepted
+// by sub with identical operation shape and inputs.
+func VideoOperationSubsumes(super, sub Operation) bool {
+	if super.ID != sub.ID ||
+		super.ModeKind != sub.ModeKind ||
+		super.GatewayProtocol != sub.GatewayProtocol ||
+		super.Executable != sub.Executable ||
+		!reflect.DeepEqual(super.Output, sub.Output) ||
+		!reflect.DeepEqual(super.Inputs, sub.Inputs) ||
+		!reflect.DeepEqual(super.InputGroups, sub.InputGroups) ||
+		len(super.Parameters) != len(sub.Parameters) {
+		return false
+	}
+	byName := make(map[string]Parameter, len(super.Parameters))
+	for _, param := range super.Parameters {
+		byName[param.Name] = param
+	}
+	for _, subParam := range sub.Parameters {
+		superParam, ok := byName[subParam.Name]
+		if !ok || !videoParameterSubsumes(superParam, subParam) {
+			return false
+		}
+	}
+	return true
+}
+
+func videoParameterSubsumes(super, sub Parameter) bool {
+	if super.Name != sub.Name ||
+		super.Type != sub.Type ||
+		super.Required != sub.Required ||
+		!reflect.DeepEqual(super.Step, sub.Step) {
+		return false
+	}
+	if super.Minimum != nil && (sub.Minimum == nil || *super.Minimum > *sub.Minimum) {
+		return false
+	}
+	if super.Maximum != nil && (sub.Maximum == nil || *super.Maximum < *sub.Maximum) {
+		return false
+	}
+	if super.Fixed != nil && (sub.Fixed == nil || !equalVideoValue(super.Fixed, sub.Fixed)) {
+		return false
+	}
+	if len(super.Enum) > 0 {
+		if len(sub.Enum) == 0 {
+			return false
+		}
+		for _, subChoice := range sub.Enum {
+			if !slices.ContainsFunc(super.Enum, func(superChoice any) bool {
+				return equalVideoValue(superChoice, subChoice)
+			}) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// PruneSubsumedVideoOperations removes operations strictly subsumed by another
+// operation in the slice while preserving deterministic ordering of the rest.
+func PruneSubsumedVideoOperations(operations []Operation) []Operation {
+	if len(operations) <= 1 {
+		return operations
+	}
+	kept := make([]Operation, 0, len(operations))
+	for i, candidate := range operations {
+		subsumed := false
+		for j, other := range operations {
+			if i == j {
+				continue
+			}
+			if !VideoOperationSubsumes(other, candidate) {
+				continue
+			}
+			if !VideoOperationSubsumes(candidate, other) || j < i {
+				subsumed = true
+				break
+			}
+		}
+		if !subsumed {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept
 }

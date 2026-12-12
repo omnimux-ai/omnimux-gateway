@@ -682,3 +682,114 @@ func TestVideoCapabilitiesHappyWanRules(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestPruneSubsumedVideoOperationsDropsStrictSubsets(t *testing.T) {
+	floatPtr := func(v float64) *float64 { return &v }
+	wide := Operation{
+		ID:              "video_multi_ref",
+		ModeKind:        "multimodal_reference",
+		Executable:      true,
+		GatewayProtocol: VideoProtocolOpenAI,
+		Inputs:          []Input{{Slot: "prompt", Type: "text", Required: true}},
+		Parameters: []Parameter{
+			{Name: "resolution", Type: "enum", Enum: []any{"480p", "768p", "1088p", "1440p"}},
+			{Name: "duration", Type: "integer", Minimum: floatPtr(1), Maximum: floatPtr(15)},
+		},
+		Output: OperationOutput{Type: "video"},
+	}
+	subset := Operation{
+		ID:              "video_multi_ref",
+		ModeKind:        "multimodal_reference",
+		Executable:      true,
+		GatewayProtocol: VideoProtocolOpenAI,
+		Inputs:          []Input{{Slot: "prompt", Type: "text", Required: true}},
+		Parameters: []Parameter{
+			{Name: "resolution", Type: "enum", Enum: []any{"480p", "768p"}},
+			{Name: "duration", Type: "integer", Minimum: floatPtr(1), Maximum: floatPtr(15)},
+		},
+		Output: OperationOutput{Type: "video"},
+	}
+	shorterDuration := Operation{
+		ID:              "video_multi_ref",
+		ModeKind:        "multimodal_reference",
+		Executable:      true,
+		GatewayProtocol: VideoProtocolOpenAI,
+		Inputs:          []Input{{Slot: "prompt", Type: "text", Required: true}},
+		Parameters: []Parameter{
+			{Name: "resolution", Type: "enum", Enum: []any{"480p", "768p", "1088p", "1440p"}},
+			{Name: "duration", Type: "integer", Minimum: floatPtr(1), Maximum: floatPtr(12)},
+		},
+		Output: OperationOutput{Type: "video"},
+	}
+	differentMode := Operation{
+		ID:              "video_multi_ref",
+		ModeKind:        "image_reference",
+		Executable:      true,
+		GatewayProtocol: VideoProtocolOpenAI,
+		Inputs:          []Input{{Slot: "prompt", Type: "text", Required: true}},
+		Parameters: []Parameter{
+			{Name: "resolution", Type: "enum", Enum: []any{"480p", "768p"}},
+		},
+		Output: OperationOutput{Type: "video"},
+	}
+
+	pruned := PruneSubsumedVideoOperations([]Operation{wide, subset, shorterDuration, differentMode})
+	require.Len(t, pruned, 2, "strictly subsumed resolution and duration subsets must be pruned while keeping distinct modeKind")
+	assert.Equal(t, []any{"480p", "768p", "1088p", "1440p"}, pruned[0].Parameters[0].Enum)
+	assert.Equal(t, "image_reference", pruned[1].ModeKind)
+
+	// Reversed order still keeps only wide and differentMode.
+	reversed := PruneSubsumedVideoOperations([]Operation{subset, wide})
+	require.Len(t, reversed, 1)
+	assert.Equal(t, []any{"480p", "768p", "1088p", "1440p"}, reversed[0].Parameters[0].Enum)
+}
+
+func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
+	doc := fmt.Sprintf(`{"models":{
+		"magi-2":[
+			{"channel_id":301,"channel_type":%d,"profile":"apimart_video","upstream_model":"magi-2-text-to-video","base_url":"https://example.com/native","evidence":"e","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"},
+				{"id":"video_multi_ref"}
+			]}
+		],
+		"seedance-2-0":[
+			{"channel_id":302,"channel_type":%d,"profile":"apimart_video","upstream_model":"seedance-2.0","base_url":"https://example.com/native","evidence":"e","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"},
+				{"id":"video_multi_ref"}
+			]}
+		]
+	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart)
+
+	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
+	require.NoError(t, err)
+	assert.Equal(t, "magi-2", rules.NativeRequestModel("magi-2"))
+	assert.Equal(t, "seedance-2-0", rules.NativeRequestModel("seedance-2-0"))
+	assert.True(t, rules.Accepts("magi-2", 301, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"resolution": "1080p", "duration": 10, "aspect_ratio": "16:9"},
+	}))
+	assert.False(t, rules.Accepts("magi-2", 301, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"resolution": "720p", "duration": 10},
+	}))
+	assert.True(t, rules.Accepts("seedance-2-0", 302, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 9, "reference_videos": 3},
+		Parameters: map[string]any{"resolution": "4k", "duration": 15, "aspect_ratio": "21:9"},
+	}))
+	assert.False(t, rules.Accepts("seedance-2-0", 302, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 10},
+		Parameters: map[string]any{"resolution": "4k", "duration": 15},
+	}))
+}

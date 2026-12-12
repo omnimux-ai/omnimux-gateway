@@ -27,12 +27,39 @@
         },
         "brand_id": "bytedance",
         "brand_name": "ByteDance",
-        "contractVersion": "163d251c44e1b6df",
+        "contractVersion": "3a81feaa12b67a56",
         "display_name": "Seedance 2.5",
         "durations_seconds": {
           "max": 30,
           "min": 4
         },
+        "endpoints": [
+          {
+            "method": "POST",
+            "name": "video_generations",
+            "path": "/v1/video/generations"
+          },
+          {
+            "method": "GET",
+            "name": "video_generations_get",
+            "path": "/v1/video/generations/{task_id}"
+          },
+          {
+            "method": "POST",
+            "name": "videos_create",
+            "path": "/v1/videos"
+          },
+          {
+            "method": "GET",
+            "name": "videos_retrieve",
+            "path": "/v1/videos/{task_id}"
+          },
+          {
+            "method": "GET",
+            "name": "videos_content",
+            "path": "/v1/videos/{task_id}/content"
+          }
+        ],
         "execution_status": "live",
         "family": "video",
         "model_id": "seedance-2-5",
@@ -1147,9 +1174,9 @@
             }
           ]
         },
-        "version": "17bfe1be11b502a5"
+        "version": "bdcd08f7e2f4ed46"
       },
-      "version": "56a85c0eee13315f"
+      "version": "5aaaa715cdd7f5c0"
     },
     "message": "",
     "success": true
@@ -1286,12 +1313,39 @@
           },
           "brand_id": "bytedance",
           "brand_name": "ByteDance",
-          "contractVersion": "163d251c44e1b6df",
+          "contractVersion": "3a81feaa12b67a56",
           "display_name": "Seedance 2.5",
           "durations_seconds": {
             "max": 30,
             "min": 4
           },
+          "endpoints": [
+            {
+              "method": "POST",
+              "name": "video_generations",
+              "path": "/v1/video/generations"
+            },
+            {
+              "method": "GET",
+              "name": "video_generations_get",
+              "path": "/v1/video/generations/{task_id}"
+            },
+            {
+              "method": "POST",
+              "name": "videos_create",
+              "path": "/v1/videos"
+            },
+            {
+              "method": "GET",
+              "name": "videos_retrieve",
+              "path": "/v1/videos/{task_id}"
+            },
+            {
+              "method": "GET",
+              "name": "videos_content",
+              "path": "/v1/videos/{task_id}/content"
+            }
+          ],
           "execution_status": "live",
           "family": "video",
           "model_id": "seedance-2-5",
@@ -2408,7 +2462,7 @@
               }
             ]
           },
-          "version": "17bfe1be11b502a5"
+          "version": "bdcd08f7e2f4ed46"
         },
         "enable_groups": [
           "seedance-2-5-1080p-plus",

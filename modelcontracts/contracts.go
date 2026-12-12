@@ -80,12 +80,13 @@ type Contract struct {
 	// BrandID and BrandName publish the canonical user-facing brand identity
 	// across clients. They are purely presentational and are excluded from
 	// ContractVersion so brand metadata updates never invalidate execution hashes.
-	BrandID         string `json:"brand_id,omitempty"`
-	BrandName       string `json:"brand_name,omitempty"`
-	Status          string `json:"status,omitempty"`
-	Basis           string `json:"basis,omitempty"`
-	ServiceNotes    string `json:"service_notes,omitempty"`
-	GatewayProtocol string `json:"gateway_protocol,omitempty"`
+	BrandID                   string `json:"brand_id,omitempty"`
+	BrandName                 string `json:"brand_name,omitempty"`
+	Status                    string `json:"status,omitempty"`
+	Basis                     string `json:"basis,omitempty"`
+	ServiceNotes              string `json:"service_notes,omitempty"`
+	GatewayProtocol           string `json:"gateway_protocol,omitempty"`
+	RequiresVideoCapabilities bool   `json:"requires_video_capabilities,omitempty"`
 	// OperationIDs is the v1 compatibility view: the same operation ids, as
 	// strings, for clients that cannot read the object array below.
 	OperationIDs    []string    `json:"operation_ids,omitempty"`
@@ -166,7 +167,7 @@ type Billing struct {
 	Notes        map[string]string `json:"notes,omitempty"`
 }
 
-// Endpoint is one published callable route of a data-family contract.
+// Endpoint is one published callable gateway route of a contract.
 type Endpoint struct {
 	Name   string `json:"name,omitempty"`
 	Method string `json:"method,omitempty"`
@@ -446,8 +447,15 @@ func projectContract(spec specFile) (Contract, error) {
 			contract.GatewayProtocol = VideoProtocolOpenAI
 		case spec.Gateway.RequestModel != "":
 			contract.GatewayProtocol = VideoProtocolGenerations
+			contract.RequiresVideoCapabilities = true
+		case spec.Gateway.Profile == profileAPIMartVideo &&
+			spec.ModelID != seedance25VideoRequestModel &&
+			spec.ModelID != seedance25FlashVideoRequestModel &&
+			spec.ModelID != wan30VideoRequestModel:
+			contract.GatewayProtocol = VideoProtocolGenerations
 		}
 	}
+	contract.Endpoints = projectEndpoints(spec, contract)
 	version, err := contractVersion(contract)
 	if err != nil {
 		return Contract{}, err
@@ -574,7 +582,7 @@ func modelUnknowns(spec specFile) []string {
 			if spec.ReferenceImages.Max == nil {
 				list.add("reference_images.max")
 			}
-			if spec.ReferenceImages.MaxBytesEach == nil {
+			if (spec.ReferenceImages.Max == nil || *spec.ReferenceImages.Max > 0) && spec.ReferenceImages.MaxBytesEach == nil {
 				list.add("reference_images.max_bytes_each")
 			}
 		}
@@ -846,3 +854,82 @@ func For(modelID string) (Contract, bool) {
 
 // Count reports how many models the shipped payload carries.
 func Count() int { return len(All().Models) }
+
+func projectEndpoints(spec specFile, contract Contract) []Endpoint {
+	if len(spec.Endpoints) > 0 {
+		return canonical(spec.Endpoints)
+	}
+	if !contract.IsLiveExecutable() {
+		return nil
+	}
+	switch spec.Family {
+	case "llm":
+		return []Endpoint{
+			{Name: "chat_completions", Method: "POST", Path: "/v1/chat/completions"},
+		}
+	case "image":
+		var endpoints []Endpoint
+		if slices.Contains(contract.OperationIDs, operationTextToImage) {
+			endpoints = append(endpoints, Endpoint{Name: "images_generations", Method: "POST", Path: "/v1/images/generations"})
+		}
+		if slices.Contains(contract.OperationIDs, operationImageToImage) ||
+			slices.Contains(contract.OperationIDs, operationMultiReference) ||
+			slices.Contains(contract.OperationIDs, operationImageUpscale) {
+			endpoints = append(endpoints, Endpoint{Name: "images_edits", Method: "POST", Path: "/v1/images/edits"})
+		}
+		return endpoints
+	case "video":
+		profile := ""
+		if spec.Gateway != nil {
+			profile = spec.Gateway.Profile
+		}
+		switch profile {
+		case profileOpenAIVideo, "autodl_h3_video":
+			return []Endpoint{
+				{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
+				{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
+				{Name: "videos_content", Method: "GET", Path: "/v1/videos/{task_id}/content"},
+			}
+		case profileAPIMartVideo:
+			endpoints := []Endpoint{
+				{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
+				{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
+			}
+			switch spec.ModelID {
+			case seedance25VideoRequestModel, seedance25FlashVideoRequestModel, wan30VideoRequestModel:
+				endpoints = append(endpoints,
+					Endpoint{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
+					Endpoint{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
+					Endpoint{Name: "videos_content", Method: "GET", Path: "/v1/videos/{task_id}/content"},
+				)
+			}
+			return endpoints
+		default:
+			return []Endpoint{
+				{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
+				{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
+			}
+		}
+	case "audio":
+		switch spec.AudioKind {
+		case "tts":
+			return []Endpoint{
+				{Name: "audio_speech", Method: "POST", Path: "/v1/audio/speech"},
+			}
+		case "asr":
+			endpoints := []Endpoint{
+				{Name: "audio_transcriptions", Method: "POST", Path: "/v1/audio/transcriptions"},
+			}
+			if slices.Contains(spec.Operations, "translation") {
+				endpoints = append(endpoints, Endpoint{Name: "audio_translations", Method: "POST", Path: "/v1/audio/translations"})
+			}
+			return endpoints
+		case "music", "sound_effect":
+			return []Endpoint{
+				{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
+				{Name: "tasks_get", Method: "GET", Path: "/v1/tasks/{task_id}"},
+			}
+		}
+	}
+	return nil
+}

@@ -8,11 +8,28 @@
         ],
         "brand_id": "example",
         "brand_name": "Example",
-        "contractVersion": "ff197cce94cefb75",
+        "contractVersion": "b87be9b5ed3bc874",
         "durations_seconds": {
           "max": 6,
           "min": 4
         },
+        "endpoints": [
+          {
+            "method": "POST",
+            "name": "videos_create",
+            "path": "/v1/videos"
+          },
+          {
+            "method": "GET",
+            "name": "videos_retrieve",
+            "path": "/v1/videos/{task_id}"
+          },
+          {
+            "method": "GET",
+            "name": "videos_content",
+            "path": "/v1/videos/{task_id}/content"
+          }
+        ],
         "execution_status": "live",
         "family": "video",
         "gateway_protocol": "openai_video",
@@ -269,9 +286,9 @@
             }
           ]
         },
-        "version": "58cff3fa201d19bf"
+        "version": "a75fb6473ea06d40"
       },
-      "version": "42cff750e13d2a95"
+      "version": "22cab45a3442a991"
     },
     "message": "",
     "success": true
@@ -356,11 +373,28 @@
           ],
           "brand_id": "example",
           "brand_name": "Example",
-          "contractVersion": "ff197cce94cefb75",
+          "contractVersion": "b87be9b5ed3bc874",
           "durations_seconds": {
             "max": 6,
             "min": 4
           },
+          "endpoints": [
+            {
+              "method": "POST",
+              "name": "videos_create",
+              "path": "/v1/videos"
+            },
+            {
+              "method": "GET",
+              "name": "videos_retrieve",
+              "path": "/v1/videos/{task_id}"
+            },
+            {
+              "method": "GET",
+              "name": "videos_content",
+              "path": "/v1/videos/{task_id}/content"
+            }
+          ],
           "execution_status": "live",
           "family": "video",
           "gateway_protocol": "openai_video",
@@ -618,7 +652,7 @@
               }
             ]
           },
-          "version": "58cff3fa201d19bf"
+          "version": "a75fb6473ea06d40"
         },
         "enable_groups": [
           "default",

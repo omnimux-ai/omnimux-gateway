@@ -8,11 +8,23 @@
         ],
         "brand_id": "example",
         "brand_name": "Example",
-        "contractVersion": "780bb5f4862adc4a",
+        "contractVersion": "02b62a26f6474c87",
         "durations_seconds": {
           "max": 6,
           "min": 4
         },
+        "endpoints": [
+          {
+            "method": "POST",
+            "name": "video_generations",
+            "path": "/v1/video/generations"
+          },
+          {
+            "method": "GET",
+            "name": "video_generations_get",
+            "path": "/v1/video/generations/{task_id}"
+          }
+        ],
         "execution_status": "live",
         "family": "video",
         "gateway_protocol": "video_generations",
@@ -166,6 +178,7 @@
           "max": 4,
           "min": 1
         },
+        "requires_video_capabilities": true,
         "resolutions": [
           "480p",
           "720p"
@@ -449,9 +462,9 @@
             }
           ]
         },
-        "version": "a2be2be47c895eb1"
+        "version": "440cab363f0d88f1"
       },
-      "version": "0d1fa98c5a997dfa"
+      "version": "88455baa08722bf1"
     },
     "message": "",
     "success": true
@@ -496,11 +509,23 @@
           ],
           "brand_id": "example",
           "brand_name": "Example",
-          "contractVersion": "780bb5f4862adc4a",
+          "contractVersion": "02b62a26f6474c87",
           "durations_seconds": {
             "max": 6,
             "min": 4
           },
+          "endpoints": [
+            {
+              "method": "POST",
+              "name": "video_generations",
+              "path": "/v1/video/generations"
+            },
+            {
+              "method": "GET",
+              "name": "video_generations_get",
+              "path": "/v1/video/generations/{task_id}"
+            }
+          ],
           "execution_status": "live",
           "family": "video",
           "gateway_protocol": "video_generations",
@@ -654,6 +679,7 @@
             "max": 4,
             "min": 1
           },
+          "requires_video_capabilities": true,
           "resolutions": [
             "480p",
             "720p"
@@ -938,7 +964,7 @@
               }
             ]
           },
-          "version": "a2be2be47c895eb1"
+          "version": "440cab363f0d88f1"
         },
         "enable_groups": [
           "default",

@@ -247,13 +247,12 @@ func SetRelayRouter(router *gin.Engine) {
 		})
 
 		// audio related routes
+		// fork: /audio/speech is mounted through task-plugin-protocol-router.go
+		// (`openai_audio_speech.speech`), falling back to RelayFormatOpenAIAudio.
 		httpRouter.POST("/audio/transcriptions", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
 		httpRouter.POST("/audio/translations", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIAudio)
-		})
-		httpRouter.POST("/audio/speech", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
 

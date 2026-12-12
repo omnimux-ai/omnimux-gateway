@@ -758,11 +758,11 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		p := Pricing{
 			ModelName:   "wan-3.0",
 			BillingMode: billing_setting.BillingModeTieredExpr,
-			BillingExpr: `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.044118) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.176471) : tier("720p", u("seconds") * 0.088235)`,
+			BillingExpr: `u("resolution") == "480P" ? tier("480p", u("seconds") * 0.044118) : u("resolution") == "1080P" ? tier("1080p", u("seconds") * 0.176471) : tier("720p", u("seconds") * 0.088235)`,
 			EnableGroup: []string{"wan-3.0-720p", "wan-3.0-standard", "wan-3.0-empty-mismatch"},
 			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{
 				"seconds":    {Type: "number", Unit: "second"},
-				"resolution": {Type: "string", Enum: []string{"480p", "720p", "1080p"}},
+				"resolution": {Type: "string", Enum: []string{"480P", "720P", "1080P"}},
 			},
 			EffectiveVideo: &EffectiveVideo{
 				Groups: map[string][]modelcontracts.Operation{
@@ -798,7 +798,7 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 
 		group720 := q.Groups["wan-3.0-720p"]
 		require.Len(t, group720.Tiers, 1)
-		assert.Equal(t, "720p", group720.Tiers[0].When["resolution"])
+		assert.Equal(t, "720P", group720.Tiers[0].When["resolution"])
 		assert.Equal(t, 0.088235, group720.Tiers[0].UnitUSD)
 
 		assert.Len(t, q.Groups["wan-3.0-standard"].Tiers, 3)

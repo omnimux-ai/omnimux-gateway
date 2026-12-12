@@ -338,7 +338,7 @@ make model-contract-check
   其他视频操作以自身 ID 表达语义。生成契约将该值发布为 `operations[].modeKind`。
 - 新公开 ID 可在 `apimart_video` 下用 `gateway.request_model` 复用已登记的原生请求解码器。
   当前可复用 `seedance-2-5` 解码器，经运行时渠道规则登记后才可发布到付费目录。该字段是档案内部的解码器选择，
-  生成契约只公开 `gateway_protocol: "video_generations"`。已有档案沿用原发布字段。
+  生成契约公开 `gateway_protocol: "video_generations"` 与 `requires_video_capabilities: true`（已有档案保留各自默认 `gateway_protocol`，仅显式 `request_model` 档案触发目录门禁）。已有档案沿用原发布字段。
 - 操作 ID 使用网关统一词表（视频类 `text_to_video`、`first_frame`、`end_frame`、
   `first_last_frame`、`video_multi_ref`、`video_edit`、`video_extend`、`document_to_video`、
   `webpage_to_video`；图像类 `text_to_image`、`image_to_image`、`multi_reference`；文本类 `chat`、`judgment`（非聊天流式的结构化判定）；
@@ -414,6 +414,7 @@ make model-contract-check
 - `inputGroups[]`：可选跨槽组合约束 `{ slots, minTotal }`。当多个 `role: "reference"` 槽位均为可选且无单槽强制下限时，表示这些参考槽位的总提交数量至少达到 `minTotal`。
 - `firstItemRole`：可选字段。值为 `first_frame` 时，有序参考图列表的第一项默认作为起始画面，其余作为参考。首帧独立输入槽仍使用 `role: first_frame`。
 - `gateway_protocol` 是可选的模型默认协议。逐组有效操作也可提供同名字段来指定该操作变体的协议，见 §6.9。
+- `endpoints[]`：可调用网关入口列表；非 `data` 族且 `execution_status: "live"` 的模型若未在规格中显式填写，由 `projectEndpoints` 按 `family` / `gateway` / `audio_kind` 自动投影默认路由。
 - `parameters[]`：从 6.3 的 `parameters` 与 profile 模板展开；`enum` / `minimum` / `maximum` /
   `step` / `default` / `fixed` / `limitSource` 含义与 6.3 相同（发布契约中使用 `limitSource`）。
 - `output`：必填对象，至少含 `type`（image/video/audio/text/data 等）；`formats`、`sizes` 可选。
@@ -484,7 +485,7 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 1. 模型仍有启用渠道可路由（Served）；
 2. 契约 `execution_status` 为 `live`；
 3. 契约至少有一个 `executable: true` 的 operation。
-4. 新档案声明 `gateway_protocol: video_generations` 时，该公开模型已登记到运行时视频分组规则。
+4. 新档案声明 `gateway.request_model`（契约 `requires_video_capabilities: true`）时，该公开模型已登记到运行时视频分组规则。
 
 不满足 2/3 的模型属于 **routable but unlisted**：仍可按模型 id 显式调用，但不出现在
 公开定价/目录响应中，也不得视为在售。`SelfUseModeEnabled` 为自建/BYO 部署保留旧行为；

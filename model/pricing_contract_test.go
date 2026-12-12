@@ -161,3 +161,40 @@ func TestCatalogPricingKeepsLegacyBehaviorWhenGateDisabled(t *testing.T) {
 		assert.Empty(t, GetCatalogGaps())
 	})
 }
+
+func TestCatalogPricingPublishesVideoContractsWithoutCapabilitiesFileAndImageEndpoints(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	insertPricingEndpointChannel(t, 802, constant.ChannelTypeApiMart, dto.ChannelOtherSettings{})
+	for _, modelName := range []string{
+		"happywan",
+		"magi-2",
+		"seedance-2-0",
+		"nano-banana-2-1",
+		"seedream-5-5",
+		"mj-v8-2",
+		"muse-image",
+	} {
+		insertPricingEndpointAbility(t, 802, modelName)
+	}
+
+	originalSelfUseMode := operation_setting.SelfUseModeEnabled
+	operation_setting.SelfUseModeEnabled = false
+	prevRules := modelcontracts.SetVideoCapabilities(nil)
+	t.Cleanup(func() {
+		operation_setting.SelfUseModeEnabled = originalSelfUseMode
+		modelcontracts.SetVideoCapabilities(prevRules)
+	})
+
+	published := pricingByModel(GetCatalogPricing())
+	for _, id := range []string{"happywan", "magi-2", "seedance-2-0"} {
+		row, ok := published[id]
+		require.True(t, ok, "legacy/native video model %s must stay published without capabilities file", id)
+		require.NotNil(t, row.Contract)
+		assert.Equal(t, modelcontracts.VideoProtocolGenerations, row.Contract.GatewayProtocol)
+	}
+	for _, id := range []string{"nano-banana-2-1", "seedream-5-5", "mj-v8-2", "muse-image"} {
+		row, ok := published[id]
+		require.True(t, ok, "image model %s must be published", id)
+		assert.Contains(t, row.SupportedEndpointTypes, constant.EndpointTypeImageGeneration, id)
+	}
+}

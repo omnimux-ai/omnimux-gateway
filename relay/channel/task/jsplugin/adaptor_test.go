@@ -3338,3 +3338,69 @@ export function parseTaskResult(){return {status:"SUCCESS"};}
 	assert.Equal(t, http.StatusBadGateway, taskErr.StatusCode)
 	assert.True(t, taskErr.NoRetry)
 }
+
+func TestTaskAdaptorAutoDLUnpinnedPreservesAspectRatioAndPromptlessShapes(t *testing.T) {
+	source, err := plugins.Source("autodl")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: "autodl"})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name          string
+		modelName     string
+		upstreamModel string
+		payload       string
+		wantRes       string
+		wantHasPrompt bool
+	}{
+		{
+			name:          "video preserves aspect_ratio 16:9 on unpinned route",
+			modelName:     "minimax-h3-video",
+			upstreamModel: "minimax-h3-video",
+			payload:       `{"model":"minimax-h3-video","prompt":"ocean wave","resolution":"768p","aspect_ratio":"16:9","ref_image_0":"https://cdn.example/a.png"}`,
+			wantRes:       "768p横(1376*768)",
+			wantHasPrompt: true,
+		},
+		{
+			name:          "lip-sync without prompt passes unpinned request validation",
+			modelName:     "minimax-h3-video",
+			upstreamModel: "minimax_h3_image_audio_to_video",
+			payload:       `{"model":"minimax-h3-video","resolution":"768p","aspect_ratio":"16:9","ref_image_0":"https://cdn.example/face.png","ref_audio_0":"https://cdn.example/v.wav"}`,
+			wantRes:       "768p横",
+		},
+		{
+			name:          "indextts-2 with prompt_text passes unpinned request validation",
+			modelName:     "indextts-2",
+			upstreamModel: "indextts-2",
+			payload:       `{"model":"indextts-2","prompt_text":"你好世界","prompt_simple":"https://cdn.example/ref.wav"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adaptor := New(plugin)
+			info := &relaycommon.RelayInfo{
+				OriginModelName: tc.modelName,
+				ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://autodl.art", UpstreamModelName: tc.upstreamModel},
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			adaptor.Init(info)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/video/generations", strings.NewReader(tc.payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+			reader, buildErr := adaptor.BuildRequestBody(c, info)
+			require.NoError(t, buildErr)
+			raw, readErr := io.ReadAll(reader)
+			require.NoError(t, readErr)
+			var submitted map[string]any
+			require.NoError(t, common.Unmarshal(raw, &submitted))
+			if tc.wantRes != "" {
+				assert.Equal(t, tc.wantRes, submitted["resolution"])
+			}
+			if tc.modelName == "indextts-2" {
+				assert.Equal(t, "你好世界", submitted["prompt_text"])
+				assert.Equal(t, "https://cdn.example/ref.wav", submitted["prompt_simple"])
+			}
+		})
+	}
+}

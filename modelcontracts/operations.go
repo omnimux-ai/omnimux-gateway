@@ -799,7 +799,12 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 			if spec.ReferenceImages == nil {
 				unknown = append(unknown, "operations."+operationID+".inputs.reference_image")
 			} else if mediaAllowsAny(spec.ReferenceImages.Max) {
-				inputs = append(inputs, referenceInput("reference_image", "image", spec.ReferenceImages))
+				ref := referenceInput("reference_image", "image", spec.ReferenceImages)
+				ref.Required = true
+				if ref.Min == nil || *ref.Min < 1 {
+					ref.Min = intPointer(1)
+				}
+				inputs = append(inputs, ref)
 			}
 		case operationImageUpscale:
 			if spec.ReferenceImages == nil {
@@ -1008,7 +1013,11 @@ func audioInputs(spec specFile, operationID string) []Input {
 	case operationTextToSpeech, operationVoiceClone, operationTextToMusic, operationEmotionControl:
 		inputs := []Input{textPromptInput()}
 		if media := spec.ReferenceAudios; media != nil && mediaAllowsAny(media.Max) {
-			inputs = append(inputs, referenceInput("reference_audio", "audio", media))
+			input := referenceInput("reference_audio", "audio", media)
+			if media.Min != nil && *media.Min >= 1 {
+				input.Required = true
+			}
+			inputs = append(inputs, input)
 		}
 		return inputs
 	case "reference_audio_generation":

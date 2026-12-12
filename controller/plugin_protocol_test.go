@@ -1865,3 +1865,120 @@ func TestServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettl
 	assert.False(t, c.Writer.Written())
 	assert.Empty(t, recorder.Body.String())
 }
+
+func TestServeTaskPluginAudioSpeechProtocol(t *testing.T) {
+	pinned := imageProtocolTestEndpoint(t)
+	pinned.Protocol = pluginruntime.ProtocolOpenAIAudioSpeech
+	pinned.Plugin.Meta.Protocols = []pluginruntime.ProtocolClaim{{Name: pluginruntime.ProtocolOpenAIAudioSpeech}}
+	pinned.Operation = pluginruntime.HostProtocolOperation{Name: "speech", Methods: []string{http.MethodPost}, Path: "/v1/audio/speech", BodyKinds: []pluginruntime.BodyKind{pluginruntime.BodyJSON}, ModelField: "model"}
+
+	newAudioCtx := func() (*gin.Context, *httptest.ResponseRecorder) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", strings.NewReader(`{}`))
+		common.SetContextKey(c, constant.ContextKeyUserId, 71)
+		common.SetContextKey(c, constant.ContextKeyTokenId, 81)
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		c.Set("resolved_task_model", "indextts-2")
+		value := map[string]any{"model": "indextts-2", "input": "hello"}
+		c.Set(pluginruntime.ContextKeyProtocolRequest, pluginruntime.ProtocolRequestContext{
+			RouteRequestContext: pluginruntime.RouteRequestContext{Path: "/v1/audio/speech", Method: http.MethodPost, Params: map[string]string{}, Query: map[string][]string{}, Body: map[string]any{"kind": "json", "value": value}, RequestBody: value},
+			Protocol:            pluginruntime.ProtocolOpenAIAudioSpeech,
+			Operation:           "speech",
+			Model:               "indextts-2",
+		})
+		return c, recorder
+	}
+
+	t.Run("polls task and returns fetched audio binary", func(t *testing.T) {
+		c, recorder := newAudioCtx()
+		deps := pluginProtocolTestDeps()
+		deps.imagePollInterval = time.Millisecond
+		deps.submissionTimeout = 100 * time.Millisecond
+		polls := 0
+		deps.pollTask = func(_ context.Context, task *model.Task) error {
+			polls++
+			if polls >= 2 {
+				task.Status = model.TaskStatusSuccess
+			}
+			return nil
+		}
+		deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+			return imageProtocolTestOutcome(info, model.TaskStatusSubmitted), nil
+		}
+		deps.fetchAudioArtifact = func(_ *gin.Context, task *model.Task) ([]byte, string, error) {
+			return []byte("RIFF-WAV"), "audio/wav", nil
+		}
+		serveTaskPluginAudioSpeechProtocol(c, pinned, deps)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		assert.Equal(t, "nosniff", recorder.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, "audio/wav", recorder.Header().Get("Content-Type"))
+		assert.Equal(t, "RIFF-WAV", recorder.Body.String())
+		assert.GreaterOrEqual(t, polls, 2)
+	})
+
+	t.Run("rejects unsafe non-audio MIME type from artifact fetcher", func(t *testing.T) {
+		c, recorder := newAudioCtx()
+		deps := pluginProtocolTestDeps()
+		deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+			return imageProtocolTestOutcome(info, model.TaskStatusSuccess), nil
+		}
+		deps.fetchAudioArtifact = func(_ *gin.Context, _ *model.Task) ([]byte, string, error) {
+			return []byte("<html>nope</html>"), "text/html; charset=utf-8", nil
+		}
+		serveTaskPluginAudioSpeechProtocol(c, pinned, deps)
+		require.Equal(t, http.StatusBadGateway, recorder.Code)
+		var body map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &body))
+		assert.Equal(t, "audio_artifact_fetch_failed", body["error"].(map[string]any)["code"])
+
+		_, err := resolveSafeAudioMimeType("text/html; charset=utf-8", "audio/wav")
+		require.Error(t, err)
+		resolved, err := resolveSafeAudioMimeType("application/octet-stream", "audio/wav")
+		require.NoError(t, err)
+		assert.Equal(t, "audio/wav", resolved)
+	})
+
+	t.Run("handles task failure, timeout, and fetch error", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			terminal   model.TaskStatus
+			fetchErr   error
+			wantStatus int
+			wantCode   string
+		}{
+			{"failure", model.TaskStatusFailure, nil, http.StatusBadRequest, "audio_generation_failed"},
+			{"timeout", "", nil, http.StatusGatewayTimeout, "task_timeout"},
+			{"artifact fetch failed", model.TaskStatusSuccess, errors.New("upstream 502"), http.StatusBadGateway, "audio_artifact_fetch_failed"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c, recorder := newAudioCtx()
+				deps := pluginProtocolTestDeps()
+				deps.imagePollInterval = time.Millisecond
+				deps.submissionTimeout = 30 * time.Millisecond
+				deps.pollTask = func(_ context.Context, task *model.Task) error {
+					if tc.terminal != "" {
+						task.Status = tc.terminal
+						task.FailReason = "bad audio"
+					}
+					return nil
+				}
+				deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+					status := model.TaskStatus(model.TaskStatusSubmitted)
+					if tc.terminal == model.TaskStatusSuccess {
+						status = model.TaskStatusSuccess
+					}
+					return imageProtocolTestOutcome(info, status), nil
+				}
+				deps.fetchAudioArtifact = func(_ *gin.Context, _ *model.Task) ([]byte, string, error) {
+					return nil, "", tc.fetchErr
+				}
+				serveTaskPluginAudioSpeechProtocol(c, pinned, deps)
+				require.Equal(t, tc.wantStatus, recorder.Code, recorder.Body.String())
+				var body map[string]any
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &body))
+				assert.Equal(t, tc.wantCode, body["error"].(map[string]any)["code"])
+			})
+		}
+	})
+}

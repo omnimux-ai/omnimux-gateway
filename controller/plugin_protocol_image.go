@@ -29,85 +29,14 @@ import (
 // OpenAI image response from the terminal task.
 func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEndpoint, deps pluginProtocolBridgeDeps) {
 	deps = deps.withDefaults()
-	requestValue, exists := c.Get(pluginruntime.ContextKeyProtocolRequest)
-	protocolRequest, ok := requestValue.(pluginruntime.ProtocolRequestContext)
-	if !exists || !ok || protocolRequest.Protocol != pinned.Protocol || pinned.Plugin == nil {
-		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
-		return
-	}
-	clientRequest := c.Request
-	var relayInfo *relaycommon.RelayInfo
-	var relayInfoErr error
-	var outcome *taskSubmissionOutcome
-	var taskErr *dto.TaskError
-	// DashScope bills the images as soon as it accepts the upstream call. A
-	// client that gives up while the submission is in flight must not cancel
-	// that call, the task row, its settlement, or its consume log, so the
-	// submission runs on its own bounded context exactly like the Responses
-	// bridge. Only the in-request wait and the response write observe the
-	// client connection.
-	func() {
-		submissionContext, cancelSubmission := context.WithTimeout(
-			context.WithoutCancel(clientRequest.Context()),
-			deps.submissionTimeout,
-		)
-		c.Request = clientRequest.Clone(submissionContext)
-		defer func() {
-			c.Request = clientRequest
-			cancelSubmission()
-		}()
-
-		relayInfo, relayInfoErr = relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
-		if relayInfoErr != nil {
-			return
-		}
-		relayInfo.IsStream = false
-		relayInfo.OriginModelName = c.GetString("resolved_task_model")
-		if action := c.GetString("task_action"); action != "" {
-			relayInfo.Action = action
-		}
-		if taskErr = relay.ResolveOriginTask(c, relayInfo); taskErr != nil {
-			return
-		}
-		if taskErr = relay.ApplyOriginTaskAffinity(c, relayInfo); taskErr != nil {
-			return
-		}
-		outcome, taskErr = deps.submit(c, relayInfo)
-	}()
-	if clientRequest.Context().Err() != nil {
-		// The client is gone. A durable task keeps its settlement and consume
-		// log; an asynchronous one is finished by the background poller.
-		return
-	}
-	if relayInfoErr != nil {
-		logger.LogError(c, common.LogText("build task protocol relay info failed: %s", relayInfoErr.Error()))
-		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
-		return
-	}
-	if taskErr != nil {
-		respondTaskPluginImageError(c, taskErr)
-		return
-	}
-	if outcome == nil || outcome.Task == nil || outcome.Task.Platform != constant.TaskPlatform(pinned.Plugin.Meta.Key) {
-		logger.LogError(c, common.LogText("task protocol submission returned an invalid durable outcome"))
-		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
-		return
-	}
-	task := outcome.Task
-	if task.Status != model.TaskStatusSuccess && task.Status != model.TaskStatusFailure {
-		if taskErr = waitTaskPluginImageTask(c, task, deps); taskErr != nil {
-			if c.Request.Context().Err() == nil {
-				respondTaskPluginImageError(c, taskErr)
-			}
-			return
-		}
-	}
-	if task.Status == model.TaskStatusFailure {
-		reason := strings.TrimSpace(task.FailReason)
-		if reason == "" {
-			reason = "image generation failed"
-		}
-		respondTaskPluginImageError(c, service.TaskErrorWrapperLocal(errors.New(reason), "image_generation_failed", http.StatusBadRequest))
+	task, protocolRequest, ok := submitAndAwaitSyncPluginTask(
+		c,
+		pinned,
+		deps,
+		"image generation",
+		"image_generation_failed",
+	)
+	if !ok {
 		return
 	}
 	view, err := service.BuildTaskPluginView(task)
@@ -165,12 +94,104 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 	c.JSON(http.StatusOK, response)
 }
 
-// waitTaskPluginImageTask polls an asynchronous image task inside the client
-// request through the ordinary task polling path, so completion settles
-// billing exactly as the background poller would, until the task is terminal
-// or the protocol timeout elapses. A client disconnect stops waiting; the
-// background poller then finishes the durable task.
-func waitTaskPluginImageTask(c *gin.Context, task *model.Task, deps pluginProtocolBridgeDeps) *dto.TaskError {
+// submitAndAwaitSyncPluginTask runs the durable submission on an uncancelled
+// bounded context and waits until the task finishes, fails, or times out.
+func submitAndAwaitSyncPluginTask(
+	c *gin.Context,
+	pinned pluginruntime.PinnedEndpoint,
+	deps pluginProtocolBridgeDeps,
+	operationLabel string,
+	failureCode string,
+) (*model.Task, pluginruntime.ProtocolRequestContext, bool) {
+	requestValue, exists := c.Get(pluginruntime.ContextKeyProtocolRequest)
+	protocolRequest, ok := requestValue.(pluginruntime.ProtocolRequestContext)
+	if !exists || !ok || protocolRequest.Protocol != pinned.Protocol || pinned.Plugin == nil {
+		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
+		return nil, pluginruntime.ProtocolRequestContext{}, false
+	}
+	clientRequest := c.Request
+	var relayInfo *relaycommon.RelayInfo
+	var relayInfoErr error
+	var outcome *taskSubmissionOutcome
+	var taskErr *dto.TaskError
+	// Some upstream providers bill immediately upon accepting the task call. A
+	// client that gives up while the submission is in flight must not cancel
+	// that call, the task row, its settlement, or its consume log, so the
+	// submission runs on its own bounded context exactly like the Responses
+	// bridge. Only the in-request wait and the response write observe the
+	// client connection.
+	func() {
+		submissionContext, cancelSubmission := context.WithTimeout(
+			context.WithoutCancel(clientRequest.Context()),
+			deps.submissionTimeout,
+		)
+		c.Request = clientRequest.Clone(submissionContext)
+		defer func() {
+			c.Request = clientRequest
+			cancelSubmission()
+		}()
+
+		relayInfo, relayInfoErr = relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
+		if relayInfoErr != nil {
+			return
+		}
+		relayInfo.IsStream = false
+		relayInfo.OriginModelName = c.GetString("resolved_task_model")
+		if action := c.GetString("task_action"); action != "" {
+			relayInfo.Action = action
+		}
+		if taskErr = relay.ResolveOriginTask(c, relayInfo); taskErr != nil {
+			return
+		}
+		if taskErr = relay.ApplyOriginTaskAffinity(c, relayInfo); taskErr != nil {
+			return
+		}
+		outcome, taskErr = deps.submit(c, relayInfo)
+	}()
+	if clientRequest.Context().Err() != nil {
+		// The client is gone. A durable task keeps its settlement and consume
+		// log; an asynchronous one is finished by the background poller.
+		return nil, protocolRequest, false
+	}
+	if relayInfoErr != nil {
+		logger.LogError(c, common.LogText("build task protocol relay info failed: %s", relayInfoErr.Error()))
+		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
+		return nil, protocolRequest, false
+	}
+	if taskErr != nil {
+		respondTaskPluginImageError(c, taskErr)
+		return nil, protocolRequest, false
+	}
+	if outcome == nil || outcome.Task == nil || outcome.Task.Platform != constant.TaskPlatform(pinned.Plugin.Meta.Key) {
+		logger.LogError(c, common.LogText("task protocol submission returned an invalid durable outcome"))
+		respondPluginProtocolError(c, http.StatusInternalServerError, "task_protocol_error", "Task protocol request failed")
+		return nil, protocolRequest, false
+	}
+	task := outcome.Task
+	if task.Status != model.TaskStatusSuccess && task.Status != model.TaskStatusFailure {
+		if taskErr = waitTaskPluginSyncTask(c, task, deps, operationLabel); taskErr != nil {
+			if c.Request.Context().Err() == nil {
+				respondTaskPluginImageError(c, taskErr)
+			}
+			return nil, protocolRequest, false
+		}
+	}
+	if task.Status == model.TaskStatusFailure {
+		reason := strings.TrimSpace(task.FailReason)
+		if reason == "" {
+			reason = operationLabel + " failed"
+		}
+		respondTaskPluginImageError(c, service.TaskErrorWrapperLocal(errors.New(reason), failureCode, http.StatusBadRequest))
+		return nil, protocolRequest, false
+	}
+	return task, protocolRequest, true
+}
+
+// waitTaskPluginSyncTask polls an asynchronous task inside the client request
+// through the ordinary task polling path until the task is terminal or the
+// protocol timeout elapses. A client disconnect stops waiting; the background
+// poller then finishes the durable task.
+func waitTaskPluginSyncTask(c *gin.Context, task *model.Task, deps pluginProtocolBridgeDeps, operationLabel string) *dto.TaskError {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), deps.submissionTimeout)
 	defer cancel()
 	for {
@@ -179,7 +200,7 @@ func waitTaskPluginImageTask(c *gin.Context, task *model.Task, deps pluginProtoc
 		case <-ctx.Done():
 			timer.Stop()
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) && c.Request.Context().Err() == nil {
-				return service.TaskErrorWrapperLocal(fmt.Errorf("image generation is still running; task %s settles when it completes", task.TaskID), "task_timeout", http.StatusGatewayTimeout)
+				return service.TaskErrorWrapperLocal(fmt.Errorf("%s is still running; task %s settles when it completes", operationLabel, task.TaskID), "task_timeout", http.StatusGatewayTimeout)
 			}
 			return service.TaskErrorWrapperLocal(ctx.Err(), "request_cancelled", http.StatusRequestTimeout)
 		case <-timer.C:

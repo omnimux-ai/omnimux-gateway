@@ -45,9 +45,10 @@ type pluginProtocolBridgeDeps struct {
 	// imagePollInterval, pollTask and downloadImage serve the synchronous
 	// OpenAI Images protocol: an asynchronous upstream image task is polled
 	// inside the request, and b64_json responses download each image URL.
-	imagePollInterval time.Duration
-	pollTask          func(context.Context, *model.Task) error
-	downloadImage     func(url string) (mimeType string, base64Data string, err error)
+	imagePollInterval  time.Duration
+	pollTask           func(context.Context, *model.Task) error
+	downloadImage      func(url string) (mimeType string, base64Data string, err error)
+	fetchAudioArtifact func(c *gin.Context, task *model.Task) ([]byte, string, error)
 }
 
 // taskPluginImagePollInterval paces the in-request polling of asynchronous
@@ -92,6 +93,7 @@ func defaultPluginProtocolBridgeDeps() pluginProtocolBridgeDeps {
 		imagePollInterval:  taskPluginImagePollInterval,
 		pollTask:           pollTaskPluginImageTask,
 		downloadImage:      service.GetImageFromUrl,
+		fetchAudioArtifact: fetchTaskPluginAudioArtifact,
 	}
 }
 
@@ -150,6 +152,9 @@ func (d pluginProtocolBridgeDeps) withDefaults() pluginProtocolBridgeDeps {
 	}
 	if d.downloadImage == nil {
 		d.downloadImage = defaults.downloadImage
+	}
+	if d.fetchAudioArtifact == nil {
+		d.fetchAudioArtifact = defaults.fetchAudioArtifact
 	}
 	return d
 }

@@ -82,6 +82,7 @@ func TestSupportsRegisteredHostProtocols(t *testing.T) {
 	assert.True(t, SupportsHostProtocol("openai_responses"))
 	assert.True(t, SupportsHostProtocol("openai_video"))
 	assert.True(t, SupportsHostProtocol(ProtocolOpenAIImage))
+	assert.True(t, SupportsHostProtocol(ProtocolOpenAIAudioSpeech))
 	assert.False(t, SupportsHostProtocol("plugin_owned_wire"))
 }
 
@@ -97,6 +98,13 @@ func TestLookupHostProtocolOperationExcludesRetrieveWithoutModelField(t *testing
 		assert.Equal(t, "model", operation.ModelField)
 		assert.Empty(t, operation.Modes, "the synchronous image protocol has no request modes")
 	}
+	protocol, operation, found := LookupHostProtocolOperation(http.MethodPost, "/v1/audio/speech")
+	require.True(t, found)
+	assert.Equal(t, ProtocolOpenAIAudioSpeech, protocol)
+	assert.Equal(t, "speech", operation.Name)
+	assert.Equal(t, "model", operation.ModelField)
+	assert.Equal(t, []string{"decodeRequest"}, operation.RequiredProtocolMembers)
+	assert.Empty(t, operation.Modes)
 }
 
 // The OpenAI Images protocol is claimed in bare-string form, binds both image
@@ -131,6 +139,26 @@ func TestOpenAIImageProtocolClaimBindsBothEndpointsAndRequiresRender(t *testing.
 	require.ErrorContains(t, err, `missing hook "render"`)
 	_, err = CompilePlugin(routingTestPluginSource("image-modes", 17, `["image-a"]`, `protocols: [{name: "openai_image", supports: ["sync"]}],`, exports), Options{})
 	require.ErrorContains(t, err, "does not define modes")
+}
+
+func TestOpenAIAudioSpeechProtocolClaimBindsSpeechEndpoint(t *testing.T) {
+	exports := `export const protocols = {openai_audio_speech: {
+		decodeRequest: function(ctx) { return {kind: "submit", model: ctx.model, requestBody: ctx.body.value}; }
+	}};`
+	registry := NewRegistry()
+	plugin := mustCompileRoutingPlugin(t, "tts-plugin", 19, `["tts-a", "tts-b"]`, `protocols: [{name: "openai_audio_speech", models: ["tts-a"]}],`, exports)
+	require.NoError(t, registry.ReplaceOverrides([]*LoadedPlugin{plugin}))
+
+	binding, ok := registry.Generation().LookupEndpoint(http.MethodPost, "/v1/audio/speech", "tts-a")
+	require.True(t, ok)
+	assert.Equal(t, ProtocolOpenAIAudioSpeech, binding.Protocol)
+	assert.Same(t, plugin, binding.Plugin)
+
+	_, ok = registry.Generation().LookupEndpoint(http.MethodPost, "/v1/audio/speech", "tts-b")
+	assert.False(t, ok, "unlisted model must fall through to built-in relay")
+
+	_, err := CompilePlugin(routingTestPluginSource("speech-no-decode", 19, `["tts-a"]`, `protocols: ["openai_audio_speech"],`, `export const protocols = {openai_audio_speech: {}};`), Options{})
+	require.ErrorContains(t, err, `missing hook "decodeRequest"`)
 }
 
 func TestFileReferenceRoundTripAddressesRepeatedFieldFiles(t *testing.T) {

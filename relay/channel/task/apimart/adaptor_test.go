@@ -1107,10 +1107,10 @@ func TestExtractUsageFactsValidated_NativeModels(t *testing.T) {
 			wantFacts: map[string]any{"seconds": float64(10), "resolution": "480p", "input_media": "none"},
 		},
 		{
-			name:      "wan-3.0 defaults 720p",
+			name:      "wan-3.0 defaults 720P",
 			modelName: "wan-3.0",
 			rawBody:   map[string]any{"duration": 5},
-			wantFacts: map[string]any{"seconds": float64(5), "resolution": "720p"},
+			wantFacts: map[string]any{"seconds": float64(5), "resolution": "720P"},
 		},
 		{
 			name:      "happywan defaults 1080P",

@@ -39,7 +39,7 @@ func managedVideoProtocol(c *gin.Context, modelName string) (string, error) {
 		return protocol, nil
 	}
 	contract, _ := modelcontracts.For(modelName)
-	if contract.GatewayProtocol != modelcontracts.VideoProtocolGenerations &&
+	if !contract.RequiresVideoCapabilities &&
 		!modelcontracts.ActiveVideoCapabilities().Managed(modelName) {
 		return "", nil
 	}

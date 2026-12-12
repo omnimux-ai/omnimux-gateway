@@ -112,6 +112,19 @@ func filterVisiblePricingGroups(groups []string, usableGroup map[string]string) 
 	return visible
 }
 
+func filterPricingAutoGroups(autoGroups []string, usableGroup map[string]string) []string {
+	if len(autoGroups) == 0 || len(usableGroup) == 0 {
+		return []string{}
+	}
+	filtered := make([]string, 0, len(autoGroups))
+	for _, group := range autoGroups {
+		if _, ok := usableGroup[group]; ok {
+			filtered = append(filtered, group)
+		}
+	}
+	return filtered
+}
+
 func filterPricingGroupMaps(rows []pricingResponseRow, usableGroup map[string]string, groupRatio map[string]float64) (map[string]string, map[string]float64) {
 	referenced := make(map[string]struct{})
 	for _, row := range rows {
@@ -247,7 +260,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        service.GetUserAutoGroup(group),
+		"auto_groups":        filterPricingAutoGroups(service.GetUserAutoGroup(group), usableGroup),
 		"pricing_version":    "model-group-display-v1",
 	}
 	if defaults := filterPricingDefaults(pricing, modelcontracts.All().Defaults); len(defaults) > 0 {

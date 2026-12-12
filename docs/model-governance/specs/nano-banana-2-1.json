@@ -45,7 +45,7 @@
     "参考图/搜索增强/分层计费二期",
     "提示词 token 上限未取自供应商文档"
   ],
-  "notes": "单公开 ID，支持文生图按分辨率分档与 Ext 按张计费路由。异步 POST /v1/images/generations → GET /v1/tasks/{id}；网关统一显式默认 2K。已知限制：模板默认 quality 语义已纠正为分辨率传输别名并新增 resolution；background 固定 opaque；seed 为模板默认未逐项校验；n 固定 1。",
+  "notes": "单公开 ID，支持文生图按分辨率分档与 Ext 按张计费路由。异步 POST /v1/images/generations → GET /v1/tasks/{id}；网关统一显式默认 2K；n 固定 1。",
   "parameters": [
     {
       "name": "n",
@@ -106,39 +106,6 @@
       "limit_source": {
         "kind": "policy_conservative",
         "note": "网关允许 auto 或 14 宽高比"
-      }
-    },
-    {
-      "name": "quality",
-      "type": "enum",
-      "enum": [
-        "1K",
-        "2K",
-        "4K"
-      ],
-      "default": "2K",
-      "applies_to": [
-        "text_to_image"
-      ],
-      "limit_source": {
-        "kind": "policy_conservative",
-        "note": "内部传输别名：上游以 quality 承载分辨率；客户端请使用 resolution（已知限制）"
-      }
-    },
-    {
-      "name": "background",
-      "type": "enum",
-      "enum": [
-        "opaque"
-      ],
-      "default": "opaque",
-      "fixed": "opaque",
-      "applies_to": [
-        "text_to_image"
-      ],
-      "limit_source": {
-        "kind": "policy_conservative",
-        "note": "模板默认项；运行时未校验 background（已知限制）"
       }
     }
   ],
