@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "5aaaa715cdd7f5c0",
+  "version": "04598e9cd19bd2f8",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -1965,7 +1965,7 @@
       "model_id": "gemini-3.1-flash-image",
       "display_name": "Gemini 3.1 Flash Image",
       "schemaVersion": "2.0",
-      "contractVersion": "0e4f688b417c4767",
+      "contractVersion": "399c0f510d8e6511",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -2153,6 +2153,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_sizes": [
@@ -4490,7 +4495,7 @@
       "model_id": "gpt-image-2.5-sunburst",
       "display_name": "GPT Image 2.5 Sunburst",
       "schemaVersion": "2.0",
-      "contractVersion": "48527041c3996c2f",
+      "contractVersion": "0f790362132c9a83",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -4671,6 +4676,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -4706,7 +4716,7 @@
       "model_id": "gpt-image-2.6",
       "display_name": "GPT Image 2.6",
       "schemaVersion": "2.0",
-      "contractVersion": "77fbb70f4e9573f5",
+      "contractVersion": "5a3136c1277a95e7",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -5008,6 +5018,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -9670,7 +9685,7 @@
       "model_id": "mj-v8-2",
       "display_name": "Midjourney 8.2",
       "schemaVersion": "2.0",
-      "contractVersion": "dbabe49e0596b6cc",
+      "contractVersion": "a23394db4f4373ce",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -9777,6 +9792,11 @@
           "name": "images_generations",
           "method": "POST",
           "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -10219,7 +10239,7 @@
       "model_id": "nano-banana-2",
       "display_name": "Nano Banana 2",
       "schemaVersion": "2.0",
-      "contractVersion": "3239d9e81e52d880",
+      "contractVersion": "d2be284b35635db6",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10407,6 +10427,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_sizes": [
@@ -10432,7 +10457,7 @@
       "model_id": "nano-banana-2-1",
       "display_name": "Nano Banana 2.1",
       "schemaVersion": "2.0",
-      "contractVersion": "4fbd53111bd44812",
+      "contractVersion": "3ebae477d0f6e353",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10530,6 +10555,11 @@
           "name": "images_generations",
           "method": "POST",
           "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -10563,7 +10593,7 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "c61f55b6e8661248",
+      "contractVersion": "1992d797fbab386f",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10745,6 +10775,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_sizes": [
@@ -10780,7 +10815,7 @@
       "model_id": "nano-banana-3",
       "display_name": "Nano Banana 3",
       "schemaVersion": "2.0",
-      "contractVersion": "eebd830a322ae3e0",
+      "contractVersion": "bbf8493b230c5549",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -11134,6 +11169,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -11174,7 +11214,7 @@
       "model_id": "nano-banana-pro",
       "display_name": "Nano Banana Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "27f35aa5cc721509",
+      "contractVersion": "f1f3a4022b1bb392",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -11360,6 +11400,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_sizes": [
@@ -11384,7 +11429,7 @@
       "model_id": "qwen-image-3-0",
       "display_name": "Qwen Image 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "5759cba8f3627b2b",
+      "contractVersion": "4d414887d7439628",
       "execution_status": "live",
       "family": "image",
       "brand_id": "alibaba",
@@ -11568,6 +11613,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -14565,7 +14615,7 @@
       "model_id": "seedream-5-0-pro",
       "display_name": "Seedream 5.0 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "5c17552594a45779",
+      "contractVersion": "c358de3f25c17a1c",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -14740,6 +14790,11 @@
           "name": "images_edits",
           "method": "POST",
           "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -14754,7 +14809,7 @@
       "model_id": "seedream-5-5",
       "display_name": "Seedream 5.5",
       "schemaVersion": "2.0",
-      "contractVersion": "2797e5b00c4f075d",
+      "contractVersion": "ddf3aa16ea45b3bb",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -14839,6 +14894,11 @@
           "name": "images_generations",
           "method": "POST",
           "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -14872,7 +14932,7 @@
       "model_id": "suno",
       "display_name": "Suno",
       "schemaVersion": "2.0",
-      "contractVersion": "51705199b022ccd0",
+      "contractVersion": "55ba1c6805fbb000",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -14919,9 +14979,9 @@
           "path": "/v1/video/generations"
         },
         {
-          "name": "tasks_get",
+          "name": "video_generations_get",
           "method": "GET",
-          "path": "/v1/tasks/{task_id}"
+          "path": "/v1/video/generations/{task_id}"
         }
       ],
       "output_formats": [
@@ -14946,7 +15006,7 @@
       "model_id": "suno-sounds",
       "display_name": "Suno Sounds",
       "schemaVersion": "2.0",
-      "contractVersion": "cac63e17779e3ea3",
+      "contractVersion": "c6529fad975c786c",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -14991,9 +15051,9 @@
           "path": "/v1/video/generations"
         },
         {
-          "name": "tasks_get",
+          "name": "video_generations_get",
           "method": "GET",
-          "path": "/v1/tasks/{task_id}"
+          "path": "/v1/video/generations/{task_id}"
         }
       ],
       "output_formats": [
