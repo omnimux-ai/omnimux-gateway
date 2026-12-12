@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1345,4 +1346,21 @@ func TestMJV82TextToImageMVP(t *testing.T) {
 		assert.Equal(t, string(model.TaskStatusFailure), parsedFailure.Status)
 		assert.Equal(t, "upstream rejected", parsedFailure.Reason)
 	})
+}
+
+func TestLiveImageContractsPollEndpointParityWithAsyncRouter(t *testing.T) {
+	pollEndpoint := modelcontracts.Endpoint{
+		Name:   "images_generations_get",
+		Method: "GET",
+		Path:   "/v1/images/generations/{task_id}",
+	}
+	checked := 0
+	for id, contract := range modelcontracts.All().Models {
+		if contract.Family != "image" || !contract.IsLiveExecutable() {
+			continue
+		}
+		checked++
+		assert.Equal(t, IsAsyncImageModel(id), slices.Contains(contract.Endpoints, pollEndpoint), "contract poll endpoint parity mismatch for live image model %s", id)
+	}
+	require.Greater(t, checked, 0)
 }

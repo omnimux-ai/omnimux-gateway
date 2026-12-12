@@ -1650,4 +1650,29 @@ func TestCatalogContractGapsFixedAcrossModels(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, upscale.Endpoints, 1)
 	assert.Equal(t, "/v1/images/edits", upscale.Endpoints[0].Path)
+
+	for _, id := range []string{"suno", "suno-sounds"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		assert.Equal(t, []Endpoint{
+			{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
+			{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
+		}, c.Endpoints, id)
+	}
+
+	pollEndpoint := Endpoint{Name: "images_generations_get", Method: "GET", Path: "/v1/images/generations/{task_id}"}
+	for _, id := range []string{"mj-v8-2", "seedream-5-5", "nano-banana-2-1", "gpt-image-2.6", "nano-banana-2-lite", "nano-banana-3"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		require.NotEmpty(t, c.Endpoints, id)
+		assert.Equal(t, "/v1/images/generations", c.Endpoints[0].Path, id)
+		assert.Equal(t, "POST", c.Endpoints[0].Method, id)
+		assert.Contains(t, c.Endpoints, pollEndpoint, id)
+	}
+
+	for _, id := range []string{"muse-image", "volc-image-upscale", "mj-v7", "mj-v8-1"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		assert.NotContains(t, c.Endpoints, pollEndpoint, id)
+	}
 }

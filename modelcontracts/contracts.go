@@ -877,6 +877,9 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 			slices.Contains(contract.OperationIDs, operationImageUpscale) {
 			endpoints = append(endpoints, Endpoint{Name: "images_edits", Method: "POST", Path: "/v1/images/edits"})
 		}
+		if isAsyncImageEndpointModel(spec.ModelID) {
+			endpoints = append(endpoints, Endpoint{Name: "images_generations_get", Method: "GET", Path: "/v1/images/generations/{task_id}"})
+		}
 		return endpoints
 	case "video":
 		profile := ""
@@ -927,9 +930,30 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 		case "music", "sound_effect":
 			return []Endpoint{
 				{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
-				{Name: "tasks_get", Method: "GET", Path: "/v1/tasks/{task_id}"},
+				{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
 			}
 		}
 	}
 	return nil
+}
+
+// isAsyncImageEndpointModel mirrors sora.IsAsyncImageModel without introducing
+// a relay package dependency inside modelcontracts.
+func isAsyncImageEndpointModel(modelID string) bool {
+	n := strings.ToLower(strings.TrimSpace(modelID))
+	if strings.Contains(n, "grok-imagine-image") {
+		return true
+	}
+	switch n {
+	case "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
+		"gpt-image-2.6", "gpt-image-2.6-ext",
+		"nano-banana-3", "nano-banana-3-ext", "gemini-nano-banana-3",
+		"mj-v8-2", "midjourney-mj-v8.2",
+		"nano-banana-pro", "nano-banana-2", "nano-banana-2-1", "nano-banana-2-pro",
+		"nano-banana-2-lite", "seedream-5-0-pro", "seedream-5-5",
+		"qwen-image-3-0", "gemini-3.1-flash-image":
+		return true
+	default:
+		return false
+	}
 }
