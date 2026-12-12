@@ -108,9 +108,15 @@
    "url": "repo:plugins/tasks/autodl/cap.gen.js",
    "quote": "\"workflowId\": \"minimax_h3_image_audio_to_video\",\n      \"publicId\": \"minimax-h3-video\",\n      \"tier\": \"standard\",\n      \"billingMode\": \"per_second\",\n      \"shapes\": [\"lip-sync\"],",
    "retrieved_at": "2026-11-08"
+  },
+  {
+   "claim": "ComfyUI 工作流插件按 aspect_ratio（16:9/9:16/1:1/adaptive）映射并约束工作流的分辨率朝向（横/竖/1:1）",
+   "url": "repo:plugins/tasks/autodl/plugin.js",
+   "quote": "const VERTICAL_MARKER = \"竖\";\nconst HORIZONTAL_MARKER = \"横\";\nconst SQUARE_MARKER = \"1:1\";\nconst ASPECT_RATIO_MARKERS = {\n  \"16:9\": HORIZONTAL_MARKER,\n  \"9:16\": VERTICAL_MARKER,\n  \"1:1\": SQUARE_MARKER,\n  adaptive: \"\",\n};",
+   "retrieved_at": "2026-12-12"
   }
  ],
- "notes": "本档案描述的是我方 ComfyUI 工作流专线实际接受的信封（basis: line_restricted），不是 MiniMax 厂商对 H3 公布的全量能力。差异集中在四处：①分辨率只到 768p，厂商的 2K 与本线无关，且本线另有厂商文档没有的 736p 档；②时长从 1 秒起（厂商为 4 秒起），上限 15 秒与厂商一致，但存在 12 秒与 10 秒的短上限工作流，故不声明 allowed 列表；③本线完全没有参考视频入口，厂商的「参考视频 ≤3 段」在本线不存在；④画面比例由工作流的分辨率朝向（横/竖/方形）表达，不是独立的比例参数。上一版档案把厂商 MiniMax-H3 的数字（768P/2K、4–15 秒、3 段参考视频）原样搬到本 ID 上，会让前端展示出本线根本不接受的档位与卡槽，属于与 seedance-2-5-task、minimax-h3-task 同一类缺陷，本次一并纠正。operations 用的是仓内统一的视频操作词表：首尾帧过渡记为 first_last_frame，参考图与图音驱动记为 video_multi_ref，对口型记为 digital_human。三档工作流（standard/fast/pro）共用本档案，档位差异只体现在价格与工作流选择上，不改变能力信封。",
+ "notes": "本档案描述的是我方 ComfyUI 工作流专线实际接受的信封（basis: line_restricted），不是 MiniMax 厂商对 H3 公布的全量能力。差异集中在四处：①分辨率只到 768p，厂商的 2K 与本线无关，且本线另有厂商文档没有的 736p 档；②时长从 1 秒起（厂商为 4 秒起），上限 15 秒与厂商一致，但存在 12 秒与 10 秒的短上限工作流，故不声明 allowed 列表；③本线完全没有参考视频入口，厂商的「参考视频 ≤3 段」在本线不存在；④画面比例由 aspect_ratio 映射到工作流的分辨率朝向（横/竖/1:1；未传时默认竖屏），不支持所选朝向的工作流会在选路时拒绝。上一版档案把厂商 MiniMax-H3 的数字（768P/2K、4–15 秒、3 段参考视频）原样搬到本 ID 上，会让前端展示出本线根本不接受的档位与卡槽，属于与 seedance-2-5-task、minimax-h3-task 同一类缺陷，本次一并纠正。operations 用的是仓内统一的视频操作词表：首尾帧过渡记为 first_last_frame，参考图与图音驱动记为 video_multi_ref，对口型记为 digital_human。三档工作流（standard/fast/pro）共用本档案，档位差异只体现在价格与工作流选择上，不改变能力信封。",
  "unknowns": [
   "输出视频是否携带音轨：本线存在图音驱动与对口型工作流（输出时长由输入音频决定），但仓内无明文声明输出带音轨，故 audio_supported 不声明",
   "输出文件格式（容器与编码）未在仓内记录",

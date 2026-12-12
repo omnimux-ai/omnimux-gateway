@@ -194,10 +194,10 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	register(NativeTaskUsageSpec{
 		Schema: map[string]jsplugin.UsageFieldSchema{
 			"seconds":    videoSecondsField(),
-			"resolution": resolutionEnumField("Output video resolution", "输出视频分辨率", "480p", "720p", "1080p"),
+			"resolution": resolutionEnumField("Output video resolution", "输出视频分辨率", "480P", "720P", "1080P"),
 		},
 		Examples: []jsplugin.UsageExample{
-			{Label: "720p 5s", Facts: map[string]any{"seconds": 5, "resolution": "720p"}},
+			{Label: "720P 5s", Facts: map[string]any{"seconds": 5, "resolution": "720P"}},
 		},
 	}, "wan-3.0", "wan3.0")
 	register(NativeTaskUsageSpec{

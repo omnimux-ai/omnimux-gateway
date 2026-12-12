@@ -512,3 +512,26 @@ func TestEstimateVideoBilling_HappyWan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]float64{"seconds": 5}, primeRatios)
 }
+
+func TestExtractVideoUsageFacts_Wan30UppercaseResolution(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"480p", "480P"},
+		{"480P", "480P"},
+		{"720p", "720P"},
+		{"720P", "720P"},
+		{"1080p", "1080P"},
+		{"1080P", "1080P"},
+		{"", "720P"},
+	} {
+		raw := map[string]any{"duration": 5}
+		if tc.input != "" {
+			raw["resolution"] = tc.input
+		}
+		facts, err := extractVideoUsageFacts("wan-3.0", "wan3.0-text-to-video", raw, 5)
+		require.NoError(t, err, tc.input)
+		assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": tc.want}, facts, tc.input)
+	}
+}

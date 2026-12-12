@@ -26,3 +26,20 @@ func TestWanEndpointsDistinguishImagesFromVideos(t *testing.T) {
 		})
 	}
 }
+
+func TestCatalogImageModelsIncludeImageGenerationEndpoint(t *testing.T) {
+	for _, name := range []string{
+		"nano-banana-2-1",
+		"nano-banana-3",
+		"seedream-5-5",
+		"mj-v8-2",
+		"muse-image",
+		"gpt-image-2.6",
+		"grok-imagine-image",
+		"gemini-3.1-flash-image",
+		"volc-image-upscale",
+		"qwen-image-3-0",
+	} {
+		assert.Contains(t, common.GetEndpointTypesByChannelType(constant.ChannelTypeOpenAI, name), constant.EndpointTypeImageGeneration, name)
+	}
+}

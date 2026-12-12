@@ -2468,7 +2468,7 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	require.NoError(t, model.DB.Where("model IN ?", []string{"seedance-2-5-flash", "wan-3.0", "minimax-h3-video"}).Delete(&model.Ability{}).Error)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"billing_setting.billing_mode": `{"muse-video":"tiered_expr","seedance-2-5":"tiered_expr","seedance-2-5-flash":"tiered_expr","wan-3.0":"tiered_expr","minimax-h3-video":"tiered_expr"}`,
-		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)","seedance-2-5-flash":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.080056) : tier(\"720p\", u(\"seconds\") * 0.18)","wan-3.0":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.044118) : u(\"resolution\") == \"1080p\" ? tier(\"1080p\", u(\"seconds\") * 0.176471) : tier(\"720p\", u(\"seconds\") * 0.088235)","minimax-h3-video":"u(\"resolution\") == \"1440p\" ? tier(\"1440p\", u(\"seconds\") * 0.035) : u(\"resolution\") == \"1088p\" ? tier(\"1088p\", u(\"seconds\") * 0.03) : u(\"resolution\") == \"768p\" ? tier(\"768p\", u(\"seconds\") * 0.025) : u(\"resolution\") == \"736p\" ? tier(\"736p\", u(\"seconds\") * 0.025) : tier(\"480p\", u(\"seconds\") * 0.025)"}`,
+		"billing_setting.billing_expr": `{"muse-video":"tier(\"duration\", u(\"seconds\") * 0.01)","seedance-2-5":"tier(\"duration\", u(\"seconds\") * 0.283)","seedance-2-5-flash":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.080056) : tier(\"720p\", u(\"seconds\") * 0.18)","wan-3.0":"u(\"resolution\") == \"480P\" ? tier(\"480P\", u(\"seconds\") * 0.044118) : u(\"resolution\") == \"1080P\" ? tier(\"1080P\", u(\"seconds\") * 0.176471) : tier(\"720P\", u(\"seconds\") * 0.088235)","minimax-h3-video":"u(\"resolution\") == \"1440p\" ? tier(\"1440p\", u(\"seconds\") * 0.035) : u(\"resolution\") == \"1088p\" ? tier(\"1088p\", u(\"seconds\") * 0.03) : u(\"resolution\") == \"768p\" ? tier(\"768p\", u(\"seconds\") * 0.025) : u(\"resolution\") == \"736p\" ? tier(\"736p\", u(\"seconds\") * 0.025) : tier(\"480p\", u(\"seconds\") * 0.025)"}`,
 	}))
 	groupRatioMap := map[string]float64{
 		"default":                        1,
@@ -2576,8 +2576,12 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 		}
 	}
 	wanQuoteGroups := wanRow["billing_quote"].(map[string]any)["groups"].(map[string]any)
-	assert.Len(t, wanQuoteGroups["wan-3.0-720p"].(map[string]any)["tiers"].([]any), 1)
-	assert.Len(t, wanQuoteGroups["wan-3.0-1080p"].(map[string]any)["tiers"].([]any), 1)
+	wan720Tiers := wanQuoteGroups["wan-3.0-720p"].(map[string]any)["tiers"].([]any)
+	require.Len(t, wan720Tiers, 1)
+	assert.Equal(t, "720P", wan720Tiers[0].(map[string]any)["when"].(map[string]any)["resolution"])
+	wan1080Tiers := wanQuoteGroups["wan-3.0-1080p"].(map[string]any)["tiers"].([]any)
+	require.Len(t, wan1080Tiers, 1)
+	assert.Equal(t, "1080P", wan1080Tiers[0].(map[string]any)["when"].(map[string]any)["resolution"])
 	assert.Len(t, wanQuoteGroups["wan-3.0-standard"].(map[string]any)["tiers"].([]any), 3)
 	wanView := wanContractResp["data"].(map[string]any)["effective_video"].(map[string]any)
 	wanGroups := wanView["groups"].(map[string]any)

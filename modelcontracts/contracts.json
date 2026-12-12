@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "56a85c0eee13315f",
+  "version": "5aaaa715cdd7f5c0",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -105,7 +105,7 @@
       "model_id": "bigasr-auc",
       "display_name": "BigASR AUC",
       "schemaVersion": "2.0",
-      "contractVersion": "4207b89a1a4a927a",
+      "contractVersion": "32b25ea4037922e1",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -216,6 +216,13 @@
         "jv-ID",
         "uz-UZ"
       ],
+      "endpoints": [
+        {
+          "name": "audio_transcriptions",
+          "method": "POST",
+          "path": "/v1/audio/transcriptions"
+        }
+      ],
       "output_formats": [
         "text"
       ],
@@ -237,7 +244,7 @@
       "model_id": "claude-fable-5",
       "display_name": "Claude Fable 5",
       "schemaVersion": "2.0",
-      "contractVersion": "94f37ed6f90edfcb",
+      "contractVersion": "212334c84f5ae16d",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -290,6 +297,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -305,7 +319,7 @@
       "model_id": "claude-haiku-4-5",
       "display_name": "Claude Haiku 4.5",
       "schemaVersion": "2.0",
-      "contractVersion": "47ae63ad06368d5b",
+      "contractVersion": "94a51b96cd55311e",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -358,6 +372,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -373,7 +394,7 @@
       "model_id": "claude-opus-4-6",
       "display_name": "Claude Opus 4.6",
       "schemaVersion": "2.0",
-      "contractVersion": "531aff253e3a6d1c",
+      "contractVersion": "25b503ead961f3a0",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -426,6 +447,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -441,7 +469,7 @@
       "model_id": "claude-opus-4-7",
       "display_name": "Claude Opus 4.7",
       "schemaVersion": "2.0",
-      "contractVersion": "46f9f7c6504ecf0d",
+      "contractVersion": "f7533c3ccae406b9",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -494,6 +522,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -509,7 +544,7 @@
       "model_id": "claude-opus-4-8",
       "display_name": "Claude Opus 4.8",
       "schemaVersion": "2.0",
-      "contractVersion": "e56b0043a044c598",
+      "contractVersion": "d9bfde2a406de4f1",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -562,6 +597,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -577,7 +619,7 @@
       "model_id": "claude-opus-5",
       "display_name": "Claude Opus 5",
       "schemaVersion": "2.0",
-      "contractVersion": "f9c7d86e2ded89b1",
+      "contractVersion": "3c1020107a1705bd",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -630,6 +672,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -645,7 +694,7 @@
       "model_id": "claude-sonnet-4-6",
       "display_name": "Claude Sonnet 4.6",
       "schemaVersion": "2.0",
-      "contractVersion": "0c55acd5ddf53d4f",
+      "contractVersion": "8c611a5c3bc8a17b",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -698,6 +747,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -726,7 +782,7 @@
       "model_id": "claude-sonnet-5",
       "display_name": "Claude Sonnet 5",
       "schemaVersion": "2.0",
-      "contractVersion": "cf84f979b0d5f7b8",
+      "contractVersion": "ccd5d7a4a2a8eaff",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "anthropic",
@@ -779,6 +835,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -794,7 +857,7 @@
       "model_id": "deepseek-flash",
       "display_name": "DeepSeek Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "5cddedc0f60d7282",
+      "contractVersion": "50b1483d5e9341c4",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "deepseek",
@@ -841,6 +904,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -875,7 +945,7 @@
       "model_id": "deepseek-v4-flash",
       "display_name": "DeepSeek V4 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "923780d82e86499c",
+      "contractVersion": "0f8b4a2f8eb6e133",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "deepseek",
@@ -922,6 +992,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -937,7 +1014,7 @@
       "model_id": "deepseek-v4-pro",
       "display_name": "DeepSeek V4 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "b630b6e66f5873c1",
+      "contractVersion": "e23ae92dd740196b",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "deepseek",
@@ -972,6 +1049,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 1000000,
       "max_output_tokens": 384000
     },
@@ -979,7 +1063,7 @@
       "model_id": "doubao-asr-bigmodel",
       "display_name": "Doubao ASR BigModel",
       "schemaVersion": "2.0",
-      "contractVersion": "01f639ff4533d1d4",
+      "contractVersion": "c4be80ec04172206",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -1013,6 +1097,13 @@
         "max_input_seconds"
       ],
       "audio_kind": "asr",
+      "endpoints": [
+        {
+          "name": "audio_transcriptions",
+          "method": "POST",
+          "path": "/v1/audio/transcriptions"
+        }
+      ],
       "output_formats": [
         "text"
       ],
@@ -1034,7 +1125,7 @@
       "model_id": "gemini-2.5-flash",
       "display_name": "Gemini 2.5 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "9fbe790a91f2e63d",
+      "contractVersion": "6cbc679eb1363079",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1107,6 +1198,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1153,7 +1251,7 @@
       "model_id": "gemini-2.5-flash-lite",
       "display_name": "Gemini 2.5 Flash Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "6bb0ab5c88b1cb29",
+      "contractVersion": "62e71de49d6fb9ec",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1232,6 +1330,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1265,7 +1370,7 @@
       "model_id": "gemini-2.5-pro",
       "display_name": "Gemini 2.5 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "b0c94941555d4dbc",
+      "contractVersion": "ceb46a706c752050",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1344,6 +1449,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1377,7 +1489,7 @@
       "model_id": "gemini-3-flash",
       "display_name": "Gemini 3 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "ff096a6a34b82ad1",
+      "contractVersion": "ef254a2f946c4e98",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1456,6 +1568,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1489,7 +1608,7 @@
       "model_id": "gemini-3-flash-preview",
       "display_name": "Gemini 3 Flash Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "e8a9b9f9ba9d0576",
+      "contractVersion": "dc47269a8afbf3e5",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1568,6 +1687,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1601,7 +1727,7 @@
       "model_id": "gemini-3-pro",
       "display_name": "Gemini 3 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "07b8294f1b59ae07",
+      "contractVersion": "98acde21ca5e7ba7",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1680,6 +1806,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1713,7 +1846,7 @@
       "model_id": "gemini-3-pro-preview",
       "display_name": "Gemini 3 Pro Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "aa5b9b8c14adcaba",
+      "contractVersion": "805dfca271246d4c",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -1792,6 +1925,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -1825,7 +1965,7 @@
       "model_id": "gemini-3.1-flash-image",
       "display_name": "Gemini 3.1 Flash Image",
       "schemaVersion": "2.0",
-      "contractVersion": "092183cb6b817e8f",
+      "contractVersion": "0e4f688b417c4767",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -1922,8 +2062,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 14,
               "allowedMimes": [
                 "image/png",
@@ -2003,6 +2143,18 @@
         "prompt_max_chars",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_sizes": [
         "512",
         "1K",
@@ -2039,7 +2191,7 @@
       "model_id": "gemini-3.1-flash-lite",
       "display_name": "Gemini 3.1 Flash Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "87a5e10f670a9be1",
+      "contractVersion": "dc73e3c9bac473b0",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2118,6 +2270,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2151,7 +2310,7 @@
       "model_id": "gemini-3.1-flash-lite-preview",
       "display_name": "Gemini 3.1 Flash Lite Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "273710d23339de05",
+      "contractVersion": "dc81a9bf36cf1da1",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2230,6 +2389,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2263,7 +2429,7 @@
       "model_id": "gemini-3.1-pro",
       "display_name": "Gemini 3.1 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "0977a6c3062ac761",
+      "contractVersion": "b70fcfe807c40066",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2342,6 +2508,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2375,7 +2548,7 @@
       "model_id": "gemini-3.1-pro-preview",
       "display_name": "Gemini 3.1 Pro Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "06b9ba51572b1bbb",
+      "contractVersion": "ded38cb43b6cdd1f",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2454,6 +2627,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2487,7 +2667,7 @@
       "model_id": "gemini-3.5-flash",
       "display_name": "Gemini 3.5 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "f61010cc5e7501f0",
+      "contractVersion": "b23af509ca7950bd",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2566,6 +2746,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2599,7 +2786,7 @@
       "model_id": "gemini-3.6-flash",
       "display_name": "Gemini 3.6 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "1467310d5639eadb",
+      "contractVersion": "7829fc54052fd8ef",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2678,6 +2865,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2711,7 +2905,7 @@
       "model_id": "gemini-3.7-flash",
       "display_name": "Gemini 3.7 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "84e75c1b37c61d38",
+      "contractVersion": "5df585c01741399a",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2790,6 +2984,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2823,7 +3024,7 @@
       "model_id": "gemini-3.8-flash",
       "display_name": "Gemini 3.8 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "90fe5aca1da22259",
+      "contractVersion": "1a4260366dee5cf0",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -2902,6 +3103,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -2954,7 +3162,7 @@
       "model_id": "gemini-4-argon",
       "display_name": "Gemini 4 Argon",
       "schemaVersion": "2.0",
-      "contractVersion": "fb628507b92d4933",
+      "contractVersion": "0efaf42e0520d1e8",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3014,6 +3222,13 @@
       ],
       "tool_calling": true,
       "streaming": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png"
@@ -3050,7 +3265,7 @@
       "model_id": "gemini-4-carbon",
       "display_name": "Gemini 4 Carbon",
       "schemaVersion": "2.0",
-      "contractVersion": "7968f5e0281fdab6",
+      "contractVersion": "815324b5dadf4b25",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3129,6 +3344,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3181,7 +3403,7 @@
       "model_id": "gemini-4-hydrogen",
       "display_name": "Gemini 4 Hydrogen",
       "schemaVersion": "2.0",
-      "contractVersion": "f9d5d8bcc822e55d",
+      "contractVersion": "fb5893716edf0e88",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3260,6 +3482,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3313,7 +3542,7 @@
       "model_id": "gemini-4-neon",
       "display_name": "Gemini 4 Neon",
       "schemaVersion": "2.0",
-      "contractVersion": "f3c4c9340674601c",
+      "contractVersion": "6546df944344f943",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "google",
@@ -3392,6 +3621,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3566,7 +3802,7 @@
       "model_id": "glm-5.1",
       "display_name": "GLM 5.1",
       "schemaVersion": "2.0",
-      "contractVersion": "f3c6e9b3096ad521",
+      "contractVersion": "91aa06deb72f5f61",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "zhipu",
@@ -3601,6 +3837,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 200000,
       "max_output_tokens": 131072
     },
@@ -3608,7 +3851,7 @@
       "model_id": "glm-5.2",
       "display_name": "GLM 5.2",
       "schemaVersion": "2.0",
-      "contractVersion": "d3ab4a0388a48b91",
+      "contractVersion": "7d9e4dfde296efad",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "zhipu",
@@ -3643,6 +3886,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 1000000,
       "max_output_tokens": 131072
     },
@@ -3650,7 +3900,7 @@
       "model_id": "glm-5.3",
       "display_name": "GLM 5.3",
       "schemaVersion": "2.0",
-      "contractVersion": "4867b28b8a9de98c",
+      "contractVersion": "0c0508f309fc04ae",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "zhipu",
@@ -3685,6 +3935,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 1000000,
       "max_output_tokens": 131072
     },
@@ -3692,7 +3949,7 @@
       "model_id": "gpt-5.4",
       "display_name": "GPT 5.4",
       "schemaVersion": "2.0",
-      "contractVersion": "6926d5df87315e38",
+      "contractVersion": "318a5c440d4dcc22",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "openai",
@@ -3739,6 +3996,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3754,7 +4018,7 @@
       "model_id": "gpt-5.5",
       "display_name": "GPT 5.5",
       "schemaVersion": "2.0",
-      "contractVersion": "99e28ba6ca54ed9c",
+      "contractVersion": "33de6bceac21613b",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "openai",
@@ -3801,6 +4065,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3816,7 +4087,7 @@
       "model_id": "gpt-5.6-luna",
       "display_name": "GPT 5.6 Luna",
       "schemaVersion": "2.0",
-      "contractVersion": "6488e7260f885fa6",
+      "contractVersion": "c1b264daf2133b53",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "openai",
@@ -3863,6 +4134,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3878,7 +4156,7 @@
       "model_id": "gpt-5.6-sol",
       "display_name": "GPT 5.6 Sol",
       "schemaVersion": "2.0",
-      "contractVersion": "7bb5055dc4143366",
+      "contractVersion": "4159c0a2ce4230fa",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "openai",
@@ -3925,6 +4203,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -3940,7 +4225,7 @@
       "model_id": "gpt-5.6-terra",
       "display_name": "GPT 5.6 Terra",
       "schemaVersion": "2.0",
-      "contractVersion": "7d0ea89c9bae037e",
+      "contractVersion": "da6850d1735368db",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "openai",
@@ -3987,6 +4272,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/png",
@@ -4198,7 +4490,7 @@
       "model_id": "gpt-image-2.5-sunburst",
       "display_name": "GPT Image 2.5 Sunburst",
       "schemaVersion": "2.0",
-      "contractVersion": "df27d56c6a965ba6",
+      "contractVersion": "48527041c3996c2f",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -4294,8 +4586,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 1,
               "allowedMimes": [
                 "jpeg",
@@ -4369,6 +4661,18 @@
       "unknowns": [
         "output_sizes"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "png"
       ],
@@ -4402,7 +4706,7 @@
       "model_id": "gpt-image-2.6",
       "display_name": "GPT Image 2.6",
       "schemaVersion": "2.0",
-      "contractVersion": "1df0b225b5db4dae",
+      "contractVersion": "77fbb70f4e9573f5",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -4560,8 +4864,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 16,
               "allowedMimes": [
                 "jpeg",
@@ -4694,6 +4998,18 @@
           }
         }
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "png",
         "jpeg",
@@ -4732,7 +5048,7 @@
       "model_id": "grok-4.5",
       "display_name": "Grok 4.5",
       "schemaVersion": "2.0",
-      "contractVersion": "72f235637dcada26",
+      "contractVersion": "699dd84ff626ae2a",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "grok",
@@ -4778,6 +5094,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -4796,7 +5119,7 @@
       "model_id": "grok-4.6",
       "display_name": "Grok 4.6",
       "schemaVersion": "2.0",
-      "contractVersion": "90ee578d9f6d982e",
+      "contractVersion": "c81944bab3922d61",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "grok",
@@ -4842,6 +5165,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -4861,12 +5191,13 @@
       "model_id": "grok-imagine-video-1-5",
       "display_name": "Grok Imagine Video 1.5",
       "schemaVersion": "2.0",
-      "contractVersion": "e069f38b974ffdce",
+      "contractVersion": "861db31fbbbaea32",
       "execution_status": "live",
       "family": "video",
       "brand_id": "grok",
       "brand_name": "xAI",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "video_multi_ref"
@@ -5010,6 +5341,18 @@
         "reference_images.max",
         "reference_images.max_bytes_each",
         "reference_audios.max_bytes_each"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
       ],
       "durations_seconds": {
         "min": 1,
@@ -5184,12 +5527,13 @@
       "model_id": "happywan",
       "display_name": "HappyWan",
       "schemaVersion": "2.0",
-      "contractVersion": "0c393b9137124dc8",
+      "contractVersion": "e7827ae1ff10d912",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
       "brand_name": "Alibaba",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -5710,6 +6054,18 @@
           }
         }
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 2,
         "max": 45
@@ -5780,7 +6136,7 @@
       "model_id": "indextts-2",
       "display_name": "Index TTS2",
       "schemaVersion": "2.0",
-      "contractVersion": "4df853409095188e",
+      "contractVersion": "bf1d83b8e889ed26",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "indextts",
@@ -5805,7 +6161,8 @@
               "slot": "reference_audio",
               "type": "audio",
               "role": "reference",
-              "required": false,
+              "required": true,
+              "min": 1,
               "max": 2,
               "allowedMimes": [
                 "wav",
@@ -5834,7 +6191,8 @@
               "slot": "reference_audio",
               "type": "audio",
               "role": "reference",
-              "required": false,
+              "required": true,
+              "min": 1,
               "max": 2,
               "allowedMimes": [
                 "wav",
@@ -5863,7 +6221,8 @@
               "slot": "reference_audio",
               "type": "audio",
               "role": "reference",
-              "required": false,
+              "required": true,
+              "min": 1,
               "max": 2,
               "allowedMimes": [
                 "wav",
@@ -5890,10 +6249,18 @@
         "wav",
         "mp3"
       ],
+      "endpoints": [
+        {
+          "name": "audio_speech",
+          "method": "POST",
+          "path": "/v1/audio/speech"
+        }
+      ],
       "output_formats": [
         "wav"
       ],
       "reference_audios": {
+        "min": 1,
         "max": 2,
         "formats": [
           "wav",
@@ -6146,7 +6513,7 @@
       "model_id": "jev",
       "display_name": "Jev",
       "schemaVersion": "2.0",
-      "contractVersion": "5a6a19d5de5ffd98",
+      "contractVersion": "ab457962508375d0",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -6187,6 +6554,13 @@
       ],
       "tool_calling": false,
       "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 65536,
       "billing": {
         "unit": "per_token",
@@ -6206,7 +6580,7 @@
       "model_id": "jev-1.13.0",
       "display_name": "Jev 1.13.0",
       "schemaVersion": "2.0",
-      "contractVersion": "820beb65f5343bb5",
+      "contractVersion": "0d81345fa0889478",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -6247,6 +6621,13 @@
       ],
       "tool_calling": false,
       "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 65536,
       "billing": {
         "unit": "per_token",
@@ -6266,7 +6647,7 @@
       "model_id": "jev-1.14.0",
       "display_name": "Jev 1.14.0",
       "schemaVersion": "2.0",
-      "contractVersion": "538f267e47ad978f",
+      "contractVersion": "2006d1ffd885d008",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -6307,6 +6688,13 @@
       ],
       "tool_calling": false,
       "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 65536,
       "billing": {
         "unit": "per_token",
@@ -6326,7 +6714,7 @@
       "model_id": "jev-latest",
       "display_name": "Jev Latest",
       "schemaVersion": "2.0",
-      "contractVersion": "bc021c7c97aa0e06",
+      "contractVersion": "b28b5bed2bef6131",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -6367,6 +6755,13 @@
       ],
       "tool_calling": false,
       "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 65536,
       "billing": {
         "unit": "per_token",
@@ -6386,7 +6781,7 @@
       "model_id": "jev-preview",
       "display_name": "Jev Preview",
       "schemaVersion": "2.0",
-      "contractVersion": "43ed47cd9365e68e",
+      "contractVersion": "228901aa1806584c",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",
@@ -6427,6 +6822,13 @@
       ],
       "tool_calling": false,
       "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 65536,
       "billing": {
         "unit": "per_token",
@@ -6593,7 +6995,7 @@
       "model_id": "kimi-k2.6",
       "display_name": "Kimi K2.6",
       "schemaVersion": "2.0",
-      "contractVersion": "e8bbc0b63e34ca59",
+      "contractVersion": "d028c9430e6e99df",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "kimi",
@@ -6661,6 +7063,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -6691,7 +7100,7 @@
       "model_id": "kimi-k2.7-code",
       "display_name": "Kimi K2.7 Code",
       "schemaVersion": "2.0",
-      "contractVersion": "f3acd9dd65a28e6c",
+      "contractVersion": "838092d00f7776f5",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "kimi",
@@ -6759,6 +7168,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -6789,7 +7205,7 @@
       "model_id": "kimi-k3",
       "display_name": "Kimi K3",
       "schemaVersion": "2.0",
-      "contractVersion": "71a0b854bd290e7d",
+      "contractVersion": "0306605eaa5eb7bd",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "kimi",
@@ -6856,6 +7272,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "reference_images": {
         "formats": [
           "image/jpeg",
@@ -7333,12 +7756,13 @@
       "model_id": "magi-2",
       "display_name": "Magi 2",
       "schemaVersion": "2.0",
-      "contractVersion": "dc61dfcd08ee3c55",
+      "contractVersion": "c3883bdd73fa29b1",
       "execution_status": "live",
       "family": "video",
       "brand_id": "sand-ai",
       "brand_name": "Sand AI",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -7669,6 +8093,18 @@
           }
         }
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 30,
@@ -7740,13 +8176,14 @@
       "model_id": "minimax-h3",
       "display_name": "MiniMax H3",
       "schemaVersion": "2.0",
-      "contractVersion": "51c46ec6b1a50741",
+      "contractVersion": "64ac7fe76addcc24",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
       "brand_name": "MiniMax",
       "status": "documented",
       "basis": "line_restricted",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -8058,6 +8495,18 @@
         "reference_videos.max_bytes_each",
         "reference_audios.max_bytes_each"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 5,
         "max": 10,
@@ -8110,7 +8559,7 @@
       "model_id": "minimax-h3-lip-sync",
       "display_name": "MiniMax H3 Lip Sync",
       "schemaVersion": "2.0",
-      "contractVersion": "c7e06d27f93cef84",
+      "contractVersion": "36fd7d4aef480b19",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -8162,6 +8611,18 @@
         "aspect_ratios",
         "reference_images.max_bytes_each",
         "reference_audios.max_bytes_each"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
       ],
       "durations_seconds": {
         "min": 5,
@@ -8344,7 +8805,7 @@
       "model_id": "minimax-h3-turbo",
       "display_name": "MiniMax H3 Turbo",
       "schemaVersion": "2.0",
-      "contractVersion": "04f69bdf1f14ee46",
+      "contractVersion": "c72cd326ae0ea853",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -8460,6 +8921,18 @@
       "unknowns": [
         "reference_images.max_bytes_each"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 5,
         "max": 10,
@@ -8504,7 +8977,7 @@
       "model_id": "minimax-h3-video",
       "display_name": "MiniMax H3 Video",
       "schemaVersion": "2.0",
-      "contractVersion": "a261aa31e7266696",
+      "contractVersion": "f39c5f6ab293fe6d",
       "execution_status": "live",
       "family": "video",
       "brand_id": "minimax",
@@ -8750,6 +9223,23 @@
         "reference_images.max_bytes_each",
         "reference_audios.max_bytes_each"
       ],
+      "endpoints": [
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "durations_seconds": {
         "min": 1,
         "max": 15
@@ -8792,7 +9282,7 @@
       "model_id": "mj-v7",
       "display_name": "Midjourney 7",
       "schemaVersion": "2.0",
-      "contractVersion": "8ca133eeca53d5fc",
+      "contractVersion": "4998f864084ace76",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -8883,8 +9373,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "allowedMimes": [
                 "png",
                 "gif",
@@ -8958,6 +9448,18 @@
         "reference_images.max_bytes_each",
         "output_sizes",
         "output_formats"
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
       ],
       "reference_images": {
         "min": 0,
@@ -8974,7 +9476,7 @@
       "model_id": "mj-v8-1",
       "display_name": "Midjourney 8.1",
       "schemaVersion": "2.0",
-      "contractVersion": "ecb415d0ea1dad97",
+      "contractVersion": "a538723042a6fad1",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -9065,8 +9567,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "allowedMimes": [
                 "png",
                 "gif",
@@ -9141,6 +9643,18 @@
         "output_sizes",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "reference_images": {
         "min": 0,
         "formats": [
@@ -9156,7 +9670,7 @@
       "model_id": "mj-v8-2",
       "display_name": "Midjourney 8.2",
       "schemaVersion": "2.0",
-      "contractVersion": "a4783650004f64ab",
+      "contractVersion": "dbabe49e0596b6cc",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -9256,8 +9770,14 @@
         }
       ],
       "unknowns": [
-        "prompt_max_chars",
-        "reference_images.max_bytes_each"
+        "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        }
       ],
       "output_formats": [
         "png"
@@ -9292,7 +9812,7 @@
       "model_id": "muse-image",
       "display_name": "Muse Image",
       "schemaVersion": "2.0",
-      "contractVersion": "bdddaf4a9bfde390",
+      "contractVersion": "2407182591645f52",
       "execution_status": "live",
       "family": "image",
       "brand_id": "muse",
@@ -9361,8 +9881,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 10,
               "allowedMimes": [
                 "image/jpeg",
@@ -9416,6 +9936,18 @@
         "output_sizes",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "reference_images": {
         "min": 0,
         "max": 10,
@@ -9448,7 +9980,7 @@
       "model_id": "muse-video",
       "display_name": "Muse Video",
       "schemaVersion": "2.0",
-      "contractVersion": "c3076af072b40fa5",
+      "contractVersion": "b3a967273ee4f760",
       "execution_status": "live",
       "family": "video",
       "brand_id": "muse",
@@ -9630,6 +10162,23 @@
         "operations.first_frame.parameters.resolution",
         "operations.video_multi_ref.parameters.resolution"
       ],
+      "endpoints": [
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "durations_seconds": {
         "min": 1,
         "max": 60,
@@ -9670,7 +10219,7 @@
       "model_id": "nano-banana-2",
       "display_name": "Nano Banana 2",
       "schemaVersion": "2.0",
-      "contractVersion": "834c6396049d7315",
+      "contractVersion": "3239d9e81e52d880",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -9767,8 +10316,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 14,
               "allowedMimes": [
                 "image/png",
@@ -9848,6 +10397,18 @@
         "prompt_max_chars",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_sizes": [
         "512",
         "1K",
@@ -9871,7 +10432,7 @@
       "model_id": "nano-banana-2-1",
       "display_name": "Nano Banana 2.1",
       "schemaVersion": "2.0",
-      "contractVersion": "5328978b6fbffce5",
+      "contractVersion": "4fbd53111bd44812",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -9945,33 +10506,6 @@
                 "kind": "policy_conservative",
                 "note": "网关允许 auto 或 14 宽高比"
               }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "1K",
-                "2K",
-                "4K"
-              ],
-              "default": "2K",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "内部传输别名：上游以 quality 承载分辨率；客户端请使用 resolution（已知限制）"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque"
-              ],
-              "default": "opaque",
-              "fixed": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "模板默认项；运行时未校验 background（已知限制）"
-              }
             }
           ],
           "output": {
@@ -9989,8 +10523,14 @@
         }
       ],
       "unknowns": [
-        "prompt_max_chars",
-        "reference_images.max_bytes_each"
+        "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        }
       ],
       "output_formats": [
         "png",
@@ -10023,7 +10563,7 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "d0cd0ef0cd33a1d5",
+      "contractVersion": "c61f55b6e8661248",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10117,8 +10657,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 14,
               "allowedMimes": [
                 "image/png",
@@ -10195,6 +10735,18 @@
         "prompt_max_chars",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_sizes": [
         "1K"
       ],
@@ -10228,7 +10780,7 @@
       "model_id": "nano-banana-3",
       "display_name": "Nano Banana 3",
       "schemaVersion": "2.0",
-      "contractVersion": "61c4951ddac85032",
+      "contractVersion": "eebd830a322ae3e0",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10375,8 +10927,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 14,
               "allowedMimes": [
                 "jpeg",
@@ -10572,6 +11124,18 @@
           }
         }
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "png",
         "jpeg"
@@ -10610,7 +11174,7 @@
       "model_id": "nano-banana-pro",
       "display_name": "Nano Banana Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "4f330e19066f9e75",
+      "contractVersion": "27f35aa5cc721509",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -10706,8 +11270,8 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
-              "min": 0,
+              "required": true,
+              "min": 1,
               "max": 14,
               "allowedMimes": [
                 "image/png",
@@ -10786,6 +11350,18 @@
         "prompt_max_chars",
         "output_formats"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_sizes": [
         "1K",
         "2K",
@@ -10808,7 +11384,7 @@
       "model_id": "qwen-image-3-0",
       "display_name": "Qwen Image 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "98bd4b2d5dcf9e5b",
+      "contractVersion": "5759cba8f3627b2b",
       "execution_status": "live",
       "family": "image",
       "brand_id": "alibaba",
@@ -10902,7 +11478,7 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
+              "required": true,
               "min": 1,
               "max": 3,
               "allowedMimes": [
@@ -10982,6 +11558,18 @@
         "prompt_max_chars",
         "output_sizes"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "png"
       ],
@@ -11004,7 +11592,7 @@
       "model_id": "seed-evolving",
       "display_name": "Seed Evolving",
       "schemaVersion": "2.0",
-      "contractVersion": "6d8ed260490604f1",
+      "contractVersion": "92c69cea61cb2256",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "bytedance",
@@ -11051,6 +11639,13 @@
       "tool_calling": true,
       "streaming": true,
       "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
       "context_window_tokens": 1048576,
       "max_output_tokens": 262144,
       "billing": {
@@ -11071,7 +11666,7 @@
       "model_id": "seed-tts-3.0",
       "display_name": "Seed TTS 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "e3d1f47dd3967553",
+      "contractVersion": "df93513f92efbf2e",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -11390,6 +11985,13 @@
         "zh-CN-x-tianjin",
         "zu"
       ],
+      "endpoints": [
+        {
+          "name": "audio_speech",
+          "method": "POST",
+          "path": "/v1/audio/speech"
+        }
+      ],
       "output_formats": [
         "mp3",
         "pcm",
@@ -11414,12 +12016,13 @@
       "model_id": "seedance-2-0",
       "display_name": "Seedance 2.0",
       "schemaVersion": "2.0",
-      "contractVersion": "d92036155d938f04",
+      "contractVersion": "4dbfb23ed6cdb2a5",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -11429,6 +12032,7 @@
       "operations": [
         {
           "id": "text_to_video",
+          "modeKind": "text_to_video",
           "executable": true,
           "inputs": [
             {
@@ -11479,6 +12083,7 @@
         },
         {
           "id": "first_frame",
+          "modeKind": "first_frame",
           "executable": true,
           "inputs": [
             {
@@ -11534,6 +12139,7 @@
         },
         {
           "id": "first_last_frame",
+          "modeKind": "first_last_frame",
           "executable": true,
           "inputs": [
             {
@@ -11597,6 +12203,7 @@
         },
         {
           "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
           "executable": true,
           "inputs": [
             {
@@ -11686,6 +12293,18 @@
         "reference_videos.max_bytes_each",
         "reference_audios.max_bytes_each"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 15
@@ -11735,12 +12354,13 @@
       "model_id": "seedance-2-0-fast",
       "display_name": "Seedance 2.0 Fast",
       "schemaVersion": "2.0",
-      "contractVersion": "173cbdd652e3b6a3",
+      "contractVersion": "04a1fa612fd5a650",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -12051,6 +12671,18 @@
       ],
       "unknowns": [
         "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
       ],
       "durations_seconds": {
         "min": 4,
@@ -12250,12 +12882,13 @@
       "model_id": "seedance-2-0-mini",
       "display_name": "Seedance 2.0 Mini",
       "schemaVersion": "2.0",
-      "contractVersion": "285b4fe42de8c9ab",
+      "contractVersion": "50d186613a15ed67",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "documented",
+      "gateway_protocol": "video_generations",
       "operation_ids": [
         "text_to_video",
         "first_frame",
@@ -12567,6 +13200,18 @@
       "unknowns": [
         "prompt_max_chars"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 15
@@ -12681,7 +13326,7 @@
       "model_id": "seedance-2-5",
       "display_name": "Seedance 2.5",
       "schemaVersion": "2.0",
-      "contractVersion": "163d251c44e1b6df",
+      "contractVersion": "3a81feaa12b67a56",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -13054,6 +13699,33 @@
       "unknowns": [
         "prompt_max_chars"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        },
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 30
@@ -13128,7 +13800,7 @@
       "model_id": "seedance-2-5-flash",
       "display_name": "Seedance 2.5 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "7d1388fd681f8387",
+      "contractVersion": "5f703ae6320b98ac",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -13652,6 +14324,33 @@
       "unknowns": [
         "prompt_max_chars"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        },
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 30
@@ -13727,7 +14426,7 @@
       "model_id": "seedasr-auc",
       "display_name": "Seed ASR 2.0",
       "schemaVersion": "2.0",
-      "contractVersion": "94346dd133c3ca7d",
+      "contractVersion": "0e5c04c38d749717",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "bytedance",
@@ -13838,6 +14537,13 @@
         "jv-ID",
         "uz-UZ"
       ],
+      "endpoints": [
+        {
+          "name": "audio_transcriptions",
+          "method": "POST",
+          "path": "/v1/audio/transcriptions"
+        }
+      ],
       "output_formats": [
         "text"
       ],
@@ -13859,7 +14565,7 @@
       "model_id": "seedream-5-0-pro",
       "display_name": "Seedream 5.0 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "24706650c285e18f",
+      "contractVersion": "5c17552594a45779",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -13953,7 +14659,7 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
+              "required": true,
               "min": 2,
               "max": 10
             }
@@ -14024,6 +14730,18 @@
         "reference_images.max_bytes_each",
         "output_sizes"
       ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "jpeg"
       ],
@@ -14036,7 +14754,7 @@
       "model_id": "seedream-5-5",
       "display_name": "Seedream 5.5",
       "schemaVersion": "2.0",
-      "contractVersion": "e1d43e0eccba50bf",
+      "contractVersion": "2797e5b00c4f075d",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -14114,8 +14832,14 @@
         }
       ],
       "unknowns": [
-        "prompt_max_chars",
-        "reference_images.max_bytes_each"
+        "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        }
       ],
       "output_formats": [
         "png",
@@ -14148,7 +14872,7 @@
       "model_id": "suno",
       "display_name": "Suno",
       "schemaVersion": "2.0",
-      "contractVersion": "daa920efd4391f76",
+      "contractVersion": "51705199b022ccd0",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -14188,6 +14912,18 @@
         "text",
         "audio"
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "tasks_get",
+          "method": "GET",
+          "path": "/v1/tasks/{task_id}"
+        }
+      ],
       "output_formats": [
         "mp3",
         "wav"
@@ -14210,7 +14946,7 @@
       "model_id": "suno-sounds",
       "display_name": "Suno Sounds",
       "schemaVersion": "2.0",
-      "contractVersion": "094337a0b76187e5",
+      "contractVersion": "cac63e17779e3ea3",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "suno",
@@ -14247,6 +14983,18 @@
       "audio_kind": "sound_effect",
       "input_formats": [
         "text"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "tasks_get",
+          "method": "GET",
+          "path": "/v1/tasks/{task_id}"
+        }
       ],
       "output_formats": [
         "mp3"
@@ -15753,7 +16501,7 @@
       "model_id": "volc-image-upscale",
       "display_name": "Volc Image Upscale",
       "schemaVersion": "2.0",
-      "contractVersion": "23387ef1743594de",
+      "contractVersion": "170c1f3ce7554831",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -15776,7 +16524,7 @@
               "slot": "reference_image",
               "type": "image",
               "role": "reference",
-              "required": false,
+              "required": true,
               "min": 1,
               "max": 1,
               "allowedMimes": [
@@ -15857,6 +16605,13 @@
       "input_modalities": [
         "image"
       ],
+      "endpoints": [
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        }
+      ],
       "output_formats": [
         "jpeg",
         "png",
@@ -15890,7 +16645,7 @@
       "model_id": "wan-3.0",
       "display_name": "Wan 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "d8b0f6998fb5f4bb",
+      "contractVersion": "8f9a17a43ab8eef0",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
@@ -16306,6 +17061,33 @@
           }
         }
       ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        },
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "durations_seconds": {
         "min": 4,
         "max": 30
@@ -16714,7 +17496,7 @@
       "model_id": "whisper-1",
       "display_name": "Whisper 1",
       "schemaVersion": "2.0",
-      "contractVersion": "40ceb0f17e492eb4",
+      "contractVersion": "79396d6fa43a3313",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "openai",
@@ -16825,6 +17607,18 @@
         "webm"
       ],
       "max_input_bytes": 26214400,
+      "endpoints": [
+        {
+          "name": "audio_transcriptions",
+          "method": "POST",
+          "path": "/v1/audio/transcriptions"
+        },
+        {
+          "name": "audio_translations",
+          "method": "POST",
+          "path": "/v1/audio/translations"
+        }
+      ],
       "output_formats": [
         "text"
       ],

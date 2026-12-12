@@ -26,6 +26,12 @@
    "url": "repo:plugins/tasks/autodl/cap.gen.js",
    "quote": "\"fields\": [\"emo_afraid\", \"emo_angry\", \"emo_calm\", \"emo_control_method\", \"emo_disgusted\", \"emo_happy\", \"emo_melancholic\", \"emo_random\", \"emo_ref_audio\", \"emo_sad\", \"emo_surprised\", \"prompt_simple\", \"prompt_text\"],\n      \"requiredFields\": [\"prompt_simple\", \"prompt_text\"],",
    "retrieved_at": "2026-12-01"
+  },
+  {
+   "claim": "ComfyUI 工作流插件为 indextts-2 注册 openai_audio_speech 协议以同步承载 POST /v1/audio/speech，同时支持工作流异步任务入口",
+   "url": "repo:plugins/tasks/autodl/plugin.js",
+   "quote": "{ name: \"openai_audio_speech\", models: [\"indextts-2\"] },",
+   "retrieved_at": "2026-12-12"
   }
  ],
  "audio_kind": "tts",
@@ -37,12 +43,13 @@
   "wav"
  ],
  "reference_audios": {
+  "min": 1,
   "max": 2,
   "formats": [
    "wav",
    "mp3"
   ],
-  "source_claim": "支持音色参考音频 prompt_simple 与情感参考音频 emo_ref_audio"
+  "source_claim": "工作流必填音色参考音频 prompt_simple（requiredFields 强制），另可选情感参考音频 emo_ref_audio"
  },
  "prompt_max_chars": null,
  "unknowns": [

@@ -102,11 +102,21 @@ var hostProtocols = []HostProtocolDefinition{
 		{Name: "generate", Methods: []string{http.MethodPost}, Path: "/v1/images/generations", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
 		{Name: "edit", Methods: []string{http.MethodPost}, Path: "/v1/images/edits", BodyKinds: []BodyKind{BodyJSON, BodyMultipart}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
 	}},
+	// The OpenAI Audio Speech API is synchronous: decodeRequest creates a task
+	// and the host polls until terminal status, then streams back the primary
+	// audio artifact fetched from the task plugin.
+	{Name: ProtocolOpenAIAudioSpeech, Operations: []HostProtocolOperation{
+		{Name: "speech", Methods: []string{http.MethodPost}, Path: "/v1/audio/speech", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest"}},
+	}},
 }
 
 // ProtocolOpenAIImage is the host protocol that serves the OpenAI Images API
 // (`POST /v1/images/generations` and `POST /v1/images/edits`) from a plugin.
 const ProtocolOpenAIImage = "openai_image"
+
+// ProtocolOpenAIAudioSpeech is the host protocol that serves the OpenAI Audio
+// Speech API (`POST /v1/audio/speech`) from a task plugin.
+const ProtocolOpenAIAudioSpeech = "openai_audio_speech"
 
 func HostProtocol(name string) (HostProtocolDefinition, bool) {
 	for _, definition := range hostProtocols {

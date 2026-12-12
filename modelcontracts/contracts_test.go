@@ -729,10 +729,11 @@ func TestMuseImagePublishesReferenceEditing(t *testing.T) {
 	assert.Equal(t, "reference_image", reference.Slot)
 	assert.Equal(t, "image", reference.Type)
 	assert.Equal(t, "reference", reference.Role)
+	assert.True(t, reference.Required)
 	require.NotNil(t, reference.Min)
 	require.NotNil(t, reference.Max)
 	require.NotNil(t, reference.MaxSizeMb)
-	assert.Equal(t, 0, *reference.Min)
+	assert.Equal(t, 1, *reference.Min)
 	assert.Equal(t, 10, *reference.Max)
 	assert.Equal(t, float64(40), *reference.MaxSizeMb)
 }
@@ -1463,7 +1464,7 @@ func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T
 	assert.Equal(t, "alibaba", contract.BrandID)
 	assert.Equal(t, "Alibaba", contract.BrandName)
 	assert.Empty(t, contract.Basis)
-	assert.Empty(t, contract.GatewayProtocol)
+	assert.Equal(t, VideoProtocolGenerations, contract.GatewayProtocol)
 	assert.Equal(t, []string{"480P", "720P", "1080P"}, contract.Resolutions)
 	assert.Equal(t, []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}, contract.AspectRatios)
 	require.NotNil(t, contract.AudioSupported)
@@ -1579,4 +1580,74 @@ func TestMJV82ContractPublishesTextToImageOnly(t *testing.T) {
 	assert.Equal(t, "1:1", params["aspect_ratio"].Default)
 	assert.Equal(t, []any{"1080p"}, params["resolution"].Enum)
 	assert.Equal(t, "1080p", params["resolution"].Fixed)
+}
+
+func TestCatalogContractGapsFixedAcrossModels(t *testing.T) {
+	for _, id := range []string{"nano-banana-2-1", "seedream-5-5", "mj-v8-2"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		assert.NotContains(t, c.Unknowns, "reference_images.max_bytes_each", id)
+	}
+
+	nb21, ok := For("nano-banana-2-1")
+	require.True(t, ok)
+	for _, op := range nb21.Operations {
+		for _, p := range op.Parameters {
+			assert.NotEqual(t, "quality", p.Name)
+			assert.NotEqual(t, "background", p.Name)
+		}
+	}
+
+	for _, id := range []string{"gpt-image-2.6", "nano-banana-2-lite", "muse-image"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		edit := operationByID(t, c, "image_to_image")
+		var found bool
+		for _, in := range edit.Inputs {
+			if in.Slot == "reference_image" {
+				found = true
+				assert.True(t, in.Required, id)
+				require.NotNil(t, in.Min, id)
+				assert.GreaterOrEqual(t, *in.Min, 1, id)
+			}
+		}
+		assert.True(t, found, id)
+	}
+
+	tts, ok := For("indextts-2")
+	require.True(t, ok)
+	require.NotEmpty(t, tts.Operations)
+	for _, op := range tts.Operations {
+		var foundAudio bool
+		for _, in := range op.Inputs {
+			if in.Slot == "reference_audio" {
+				foundAudio = true
+				assert.True(t, in.Required, op.ID)
+				require.NotNil(t, in.Min, op.ID)
+				assert.Equal(t, 1, *in.Min, op.ID)
+			}
+		}
+		assert.True(t, foundAudio, op.ID)
+	}
+	require.Len(t, tts.Endpoints, 1)
+	assert.Equal(t, "/v1/audio/speech", tts.Endpoints[0].Path)
+
+	for _, id := range []string{"happywan", "magi-2", "seedance-2-0"} {
+		c, ok := For(id)
+		require.True(t, ok, id)
+		assert.Equal(t, VideoProtocolGenerations, c.GatewayProtocol, id)
+		assert.False(t, c.RequiresVideoCapabilities, id)
+	}
+
+	for id, c := range All().Models {
+		if !c.IsLiveExecutable() || c.Family == "data" {
+			continue
+		}
+		assert.NotEmpty(t, c.Endpoints, "live non-data model %s must publish endpoints", id)
+	}
+
+	upscale, ok := For("volc-image-upscale")
+	require.True(t, ok)
+	require.Len(t, upscale.Endpoints, 1)
+	assert.Equal(t, "/v1/images/edits", upscale.Endpoints[0].Path)
 }

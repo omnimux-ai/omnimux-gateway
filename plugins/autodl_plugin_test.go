@@ -132,6 +132,12 @@ func TestAutodlPluginManifestAndRoutes(t *testing.T) {
 	}
 	_, speechOnVideo := registry.Generation().LookupEndpoint("POST", "/v1/videos", "indextts-2")
 	assert.False(t, speechOnVideo, "the speech model is not an OpenAI Video model")
+
+	speechBinding, hasSpeech := registry.Generation().LookupEndpoint("POST", "/v1/audio/speech", "indextts-2")
+	require.True(t, hasSpeech, "indextts-2 must claim POST /v1/audio/speech")
+	assert.Equal(t, jsplugin.ProtocolOpenAIAudioSpeech, speechBinding.Protocol)
+	_, videoOnSpeech := registry.Generation().LookupEndpoint("POST", "/v1/audio/speech", "minimax-h3-video")
+	assert.False(t, videoOnSpeech, "minimax-h3-video must not claim /v1/audio/speech")
 }
 
 func autodlSource(t *testing.T) string {
@@ -570,4 +576,186 @@ func TestAutodlCapabilityMatrixCoversLedger(t *testing.T) {
 			assert.Equal(t, want, *record.MaxDuration, model.UpstreamID)
 		}
 	}
+}
+
+func TestAutodlAspectRatioMappingAndValidation(t *testing.T) {
+	plugin := loadAutodlPlugin(t)
+	const img = "https://cdn.example/frame.png"
+
+	t.Run("16:9 selects horizontal variant instead of vertical default", func(t *testing.T) {
+		descriptor := callAutodlSubmit(t, plugin, autodlSubmitContext("minimax-h3-video", "minimax-h3-video", map[string]any{
+			"prompt":       "a cat",
+			"resolution":   "768p",
+			"aspect_ratio": "16:9",
+			"ref_image_0":  img,
+		}))
+		assert.Equal(t, "768p横(1376*768)", descriptor["body"].(map[string]any)["resolution"])
+	})
+
+	t.Run("9:16 selects vertical variant and adaptive keeps default", func(t *testing.T) {
+		vertical := callAutodlSubmit(t, plugin, autodlSubmitContext("minimax-h3-video", "minimax-h3-video", map[string]any{
+			"prompt":       "a cat",
+			"resolution":   "480p",
+			"aspect_ratio": "9:16",
+			"ref_image_0":  img,
+		}))
+		assert.Equal(t, "480p竖(480*864)", vertical["body"].(map[string]any)["resolution"])
+
+		adaptive := callAutodlSubmit(t, plugin, autodlSubmitContext("minimax-h3-video", "minimax-h3-video", map[string]any{
+			"prompt":       "a cat",
+			"aspect_ratio": "adaptive",
+			"ref_image_0":  img,
+		}))
+		assert.Equal(t, "768p竖(768*1376)", adaptive["body"].(map[string]any)["resolution"])
+	})
+
+	t.Run("1:1 selects square workflow or fails closed when workflow lacks 1:1", func(t *testing.T) {
+		square := callAutodlSubmit(t, plugin, autodlSubmitContext("minimax-h3-video", "minimax_h3_i2v", map[string]any{
+			"prompt":       "a cat",
+			"aspect_ratio": "1:1",
+			"ref_image_0":  img,
+		}))
+		assert.Equal(t, "768p(1:1)", square["body"].(map[string]any)["resolution"])
+
+		_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", autodlSubmitContext("minimax-h3-video", "minimax_h3_801", map[string]any{
+			"prompt":       "a cat",
+			"aspect_ratio": "1:1",
+			"ref_image_0":  img,
+		}))
+		require.ErrorContains(t, err, "aspect_ratio 1:1")
+	})
+
+	t.Run("rejects unsupported aspect_ratio and resolution orientation conflicts", func(t *testing.T) {
+		_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", autodlSubmitContext("minimax-h3-video", "minimax-h3-video", map[string]any{
+			"prompt":       "a cat",
+			"aspect_ratio": "21:9",
+			"ref_image_0":  img,
+		}))
+		require.ErrorContains(t, err, "aspect_ratio 21:9 is not supported")
+
+		_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", autodlSubmitContext("minimax-h3-video", "minimax-h3-video", map[string]any{
+			"prompt":       "a cat",
+			"resolution":   "768p横(1376*768)",
+			"aspect_ratio": "9:16",
+			"ref_image_0":  img,
+		}))
+		require.ErrorContains(t, err, "aspect_ratio 9:16")
+	})
+
+	t.Run("wan-2-2-animate maps native orientations and decodeResponses preserves aspect_ratio", func(t *testing.T) {
+		motion := callAutodlSubmit(t, plugin, autodlSubmitContext("wan-2-2-animate", "wan-2-2-animate", map[string]any{
+			"ref_image":    img,
+			"ref_video":    "https://cdn.example/dance.mp4",
+			"aspect_ratio": "16:9",
+		}))
+		assert.Equal(t, "832*464px(横版)", motion["body"].(map[string]any)["resolution"])
+
+		decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_responses", "decodeRequest"}, map[string]any{
+			"model": "minimax-h3-video",
+			"body": map[string]any{
+				"kind": "json",
+				"value": map[string]any{
+					"model":        "minimax-h3-video",
+					"input":        "a cat",
+					"aspect_ratio": "16:9",
+				},
+			},
+		})
+		require.NoError(t, err)
+		reqBody := autodlJSON(t, decoded)["requestBody"].(map[string]any)
+		assert.Equal(t, "16:9", reqBody["aspect_ratio"])
+	})
+}
+
+func TestAutodlIndexttsDurationUsesActualPromptText(t *testing.T) {
+	plugin := loadAutodlPlugin(t)
+	longText := strings.Repeat("a", 81) // ceil(81/4) = 21s (>10s floor)
+	value, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+		"requestBody": map[string]any{"prompt_text": longText, "prompt_simple": "https://cdn.example/v.wav"},
+		"model":       "indextts-2", "upstreamModel": "indextts-2",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, float64(21), autodlJSON(t, value)["seconds"])
+
+	// Caller-supplied duration / audio_duration cannot bypass text estimation or the 10s floor.
+	forgedValue, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+		"requestBody": map[string]any{"prompt_text": longText, "prompt_simple": "https://cdn.example/v.wav", "duration": 1, "audio_duration": 1},
+		"model":       "indextts-2", "upstreamModel": "indextts-2",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, float64(21), autodlJSON(t, forgedValue)["seconds"])
+
+	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_audio_speech", "decodeRequest"}, map[string]any{
+		"model": "indextts-2",
+		"body": map[string]any{
+			"kind": "json",
+			"value": map[string]any{
+				"model":           "indextts-2",
+				"input":           longText,
+				"reference_audio": "https://cdn.example/v.wav",
+				"duration":        1,
+				"audio_duration":  1,
+			},
+		},
+	})
+	require.NoError(t, err)
+	reqBody := autodlJSON(t, decoded)["requestBody"].(map[string]any)
+	assert.NotContains(t, reqBody, "duration")
+	assert.NotContains(t, reqBody, "audio_duration")
+}
+
+func TestAutodlAudioSpeechProtocol(t *testing.T) {
+	plugin := loadAutodlPlugin(t)
+	decodeSpeech := func(body map[string]any) (map[string]any, error) {
+		res, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_audio_speech", "decodeRequest"}, map[string]any{
+			"model": "indextts-2",
+			"body":  map[string]any{"kind": "json", "value": body},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return autodlJSON(t, res), nil
+	}
+
+	t.Run("accepts reference_audio, prompt_simple, and URL voice", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body map[string]any
+			want string
+		}{
+			{
+				name: "reference_audio",
+				body: map[string]any{"model": "indextts-2", "input": "hello world", "reference_audio": "https://cdn.example/ref.wav", "emo_happy": 0.5},
+				want: "https://cdn.example/ref.wav",
+			},
+			{
+				name: "prompt_simple",
+				body: map[string]any{"model": "indextts-2", "input": "hello world", "prompt_simple": "https://cdn.example/simple.wav", "response_format": "wav"},
+				want: "https://cdn.example/simple.wav",
+			},
+			{
+				name: "url voice fallback",
+				body: map[string]any{"model": "indextts-2", "input": "hello world", "voice": "https://cdn.example/voice.mp3"},
+				want: "https://cdn.example/voice.mp3",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				decoded, err := decodeSpeech(tc.body)
+				require.NoError(t, err)
+				assert.Equal(t, "submit", decoded["kind"])
+				assert.Equal(t, "text_to_speech", decoded["action"])
+				reqBody := decoded["requestBody"].(map[string]any)
+				assert.Equal(t, "hello world", reqBody["prompt_text"])
+				assert.Equal(t, tc.want, reqBody["prompt_simple"])
+			})
+		}
+	})
+
+	t.Run("fails closed when reference audio missing or non-wav format requested", func(t *testing.T) {
+		_, err := decodeSpeech(map[string]any{"model": "indextts-2", "input": "hello", "voice": "alloy"})
+		require.ErrorContains(t, err, "requires reference_audio")
+
+		_, err = decodeSpeech(map[string]any{"model": "indextts-2", "input": "hello", "reference_audio": "https://cdn.example/r.wav", "response_format": "mp3"})
+		require.ErrorContains(t, err, "only supports response_format wav")
+	})
 }

@@ -29,6 +29,14 @@ var (
 		"prefix:imagen-",
 		"flux-",
 		"flux.1-",
+		"prefix:nano-banana-",
+		"prefix:seedream-",
+		"prefix:mj-v",
+		"muse-image",
+		"prefix:grok-imagine-image",
+		"gemini-3.1-flash-image",
+		"volc-image-upscale",
+		"prefix:qwen-image-",
 	}
 )
 

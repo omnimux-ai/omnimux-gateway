@@ -101,6 +101,7 @@ export const meta = {
   protocols: [
     { name: "openai_responses", supports: ["stream", "sync", "background"] },
     { name: "openai_video", models: ["minimax-h3-video", "wan-2-2-animate"] },
+    { name: "openai_audio_speech", models: ["indextts-2"] },
   ],
 };
 
@@ -828,6 +829,14 @@ const RESOLUTION_TIER_PATTERN = /^([0-9]{3,4})p/;
 // caught by the 1080p rejection fixture, whose message echoes this list.
 const OFFERED_RESOLUTIONS = ["480p", "736p", "768p", "1088p", "1440p"];
 const VERTICAL_MARKER = "竖";
+const HORIZONTAL_MARKER = "横";
+const SQUARE_MARKER = "1:1";
+const ASPECT_RATIO_MARKERS = {
+  "16:9": HORIZONTAL_MARKER,
+  "9:16": VERTICAL_MARKER,
+  "1:1": SQUARE_MARKER,
+  adaptive: "",
+};
 
 // Task actions stay in the repo's snake_case action vocabulary. The request
 // shape is the routing concept; the action only labels the persisted task.
@@ -855,6 +864,7 @@ const RESERVED_SLOTS = [
   "audio_duration",
   "resolution",
   "size",
+  "aspect_ratio",
   "seed",
   "images",
   "image",
@@ -939,6 +949,7 @@ function normalizeRequest(req) {
     promptText: firstPresent(sources, ["prompt_text"]) !== undefined,
     duration: firstPresent(sources, ["duration", "seconds", "audio_duration"]),
     resolution: trimmed(firstPresent(sources, ["resolution", "size"])),
+    aspectRatio: trimmed(firstPresent(sources, ["aspect_ratio"])),
     seed: firstPresent(sources, ["seed"]),
     images: images,
     audios: audios,
@@ -997,44 +1008,103 @@ function endpointField(endpoint, name) {
   return name && endpoint.fields.indexOf(name) >= 0;
 }
 
+function normalizeAspectRatio(value) {
+  return trimmed(value).toLowerCase();
+}
+
+function aspectRatioMarker(value) {
+  const normalized = normalizeAspectRatio(value);
+  if (!normalized) return "";
+  return Object.prototype.hasOwnProperty.call(ASPECT_RATIO_MARKERS, normalized)
+    ? ASPECT_RATIO_MARKERS[normalized]
+    : undefined;
+}
+
+function explicitOrientationMarker(value) {
+  const text = trimmed(value);
+  if (!text) return "";
+  if (text.indexOf(HORIZONTAL_MARKER) >= 0) return HORIZONTAL_MARKER;
+  if (text.indexOf(VERTICAL_MARKER) >= 0) return VERTICAL_MARKER;
+  if (text.indexOf(SQUARE_MARKER) >= 0) return SQUARE_MARKER;
+  return "";
+}
+
+function pickOrientationOption(candidates, marker) {
+  if (!Array.isArray(candidates) || !candidates.length) return null;
+  if (marker) {
+    return candidates.find(function (value) {
+      return value.indexOf(marker) >= 0;
+    }) || null;
+  }
+  return candidates.find(function (value) {
+    return value.indexOf(VERTICAL_MARKER) >= 0;
+  }) || candidates[0] || null;
+}
+
 // A request may name the public tier ("768p"), an explicit upstream variant
-// ("768p横"), or — for workflows without quality tiers — an upstream-native
-// value ("464*832px(竖版)").
-function chooseResolution(endpoint, requested) {
+// ("768p横"), an explicit aspect_ratio ("16:9"/"9:16"/"1:1"/"adaptive"), or —
+// for workflows without quality tiers — an upstream-native value ("464*832px(竖版)").
+function chooseResolution(endpoint, requested, aspectRatio) {
+  const marker = aspectRatioMarker(aspectRatio);
+  if (marker === undefined) return { option: null, tier: "" };
   const options = endpoint.resolutionOptions || {};
   if (!requested) {
     const tiers = endpoint.resolutions || [];
-    if (!tiers.length) return { option: null, tier: "" };
+    if (!tiers.length) {
+      const natives = endpoint.nativeResolutions || [];
+      if (marker && natives.length) {
+        return { option: pickOrientationOption(natives, marker), tier: "" };
+      }
+      return { option: null, tier: "" };
+    }
     const preferred = tiers.indexOf("768p") >= 0 ? "768p" : tiers[0];
-    const candidates = options[preferred] || [];
-    const chosen = candidates.find(function (value) {
-      return value.indexOf(VERTICAL_MARKER) >= 0;
-    }) || candidates[0] || null;
+    const chosen = pickOrientationOption(options[preferred] || [], marker);
     return { option: chosen, tier: chosen ? resolutionTier(chosen) : "" };
   }
   const tier = resolutionTier(requested);
   if (!isOfferedTier(tier)) {
     // Native-only values (Wan 2.2 orientation) carry no billing tier.
-    if (!tier && (endpoint.nativeResolutions || []).indexOf(requested) >= 0) return { option: requested, tier: "" };
+    if (!tier && (endpoint.nativeResolutions || []).indexOf(requested) >= 0) {
+      const explicitMarker = explicitOrientationMarker(requested);
+      if (marker && explicitMarker && explicitMarker !== marker) {
+        return { option: null, tier: "" };
+      }
+      return { option: requested, tier: "" };
+    }
     return { option: null, tier: "" };
   }
   const candidates = options[tier] || [];
-  const chosen = candidates.indexOf(requested) >= 0
-    ? requested
-    : candidates.find(function (value) {
-        return value.indexOf(VERTICAL_MARKER) >= 0;
-      }) || candidates[0] || null;
+  const explicitMarker = explicitOrientationMarker(requested);
+  if (marker && explicitMarker && explicitMarker !== marker) {
+    return { option: null, tier: "" };
+  }
+  if (candidates.indexOf(requested) >= 0) {
+    return { option: requested, tier: resolutionTier(requested) };
+  }
+  const chosen = pickOrientationOption(candidates, marker);
   return { option: chosen, tier: chosen ? resolutionTier(chosen) : "" };
 }
 
-function resolutionAccepted(endpoint, requested) {
-  if (!requested) return true;
-  // Workflows without quality tiers (motion transfer, speech) accept any
-  // caller value and ignore it; they bill a single upstream rate.
-  if (!(endpoint.resolutions || []).length) return true;
+function resolutionAccepted(endpoint, requested, aspectRatio) {
+  const marker = aspectRatioMarker(aspectRatio);
+  if (marker === undefined) return false;
+  const tiers = endpoint.resolutions || [];
+  if (!tiers.length) {
+    // Workflows without quality tiers (motion transfer, speech) accept any
+    // caller resolution tier and ignore it; native-only workflows still honor
+    // requested aspect ratios when their native variants carry orientation markers.
+    if (marker && (endpoint.nativeResolutions || []).length && endpointField(endpoint, "resolution")) {
+      return chooseResolution(endpoint, requested, aspectRatio).option !== null;
+    }
+    return true;
+  }
+  if (!requested) {
+    return !marker || chooseResolution(endpoint, "", aspectRatio).option !== null;
+  }
   const tier = resolutionTier(requested);
   if (!isOfferedTier(tier)) return false;
-  return (endpoint.resolutions || []).indexOf(tier) >= 0;
+  if (tiers.indexOf(tier) < 0) return false;
+  return chooseResolution(endpoint, requested, aspectRatio).option !== null;
 }
 
 function durationLimit(endpoint) {
@@ -1083,6 +1153,7 @@ function capabilitySummary(pool) {
 function capabilityError(scope, shape, norm, duration, pool) {
   const requested = [];
   if (norm.resolution) requested.push("resolution " + norm.resolution);
+  if (norm.aspectRatio) requested.push("aspect_ratio " + norm.aspectRatio);
   requested.push("duration " + duration + "s");
   return new Error(
     "autodl: no workflow in " + scope + " supports shape " + shape + " with " + requested.join(" and ") +
@@ -1102,6 +1173,10 @@ function candidatePool(ctx) {
 }
 
 function requestDuration(norm, publicId, shape) {
+  if (publicId === "indextts-2" || shape === "text-to-speech") {
+    const text = String(norm.prompt || "");
+    return Math.max(10, Math.ceil(text.length / 4));
+  }
   const raw = norm.duration;
   if (raw !== undefined && raw !== null && raw !== "") {
     const value = Number(raw);
@@ -1109,10 +1184,6 @@ function requestDuration(norm, publicId, shape) {
       throw new Error("autodl: duration must be an integer number of seconds between 1 and " + MAX_DURATION_SECONDS);
     }
     return value;
-  }
-  if (publicId === "indextts-2" || shape === "text-to-speech") {
-    const text = String(norm.promptText || norm.prompt || "");
-    return Math.max(10, Math.ceil(text.length / 4));
   }
   return DEFAULT_DURATION_SECONDS;
 }
@@ -1135,14 +1206,23 @@ function rejectUnsupportedResolution(norm) {
   );
 }
 
+function rejectUnsupportedAspectRatio(norm) {
+  if (!norm.aspectRatio) return;
+  if (aspectRatioMarker(norm.aspectRatio) !== undefined) return;
+  throw new Error(
+    "autodl: aspect_ratio " + norm.aspectRatio + " is not supported; supported values are " + Object.keys(ASPECT_RATIO_MARKERS).join(", "),
+  );
+}
+
 function selectEndpoint(ctx, norm) {
   rejectUnsupportedResolution(norm);
+  rejectUnsupportedAspectRatio(norm);
   const scope = candidatePool(ctx);
   const shape = detectShape(norm, scope.publicId);
   const duration = requestDuration(norm, scope.publicId, shape);
   const matching = scope.pool.filter(function (endpoint) {
     if (endpoint.shapes.indexOf(shape) < 0) return false;
-    if (!resolutionAccepted(endpoint, norm.resolution)) return false;
+    if (!resolutionAccepted(endpoint, norm.resolution, norm.aspectRatio)) return false;
     return duration <= durationLimit(endpoint);
   });
   if (!matching.length) {
@@ -1158,7 +1238,7 @@ function selectEndpoint(ctx, norm) {
     return left.workflowId < right.workflowId ? -1 : left.workflowId > right.workflowId ? 1 : 0;
   });
   const endpoint = matching[0];
-  const effective = chooseResolution(endpoint, norm.resolution);
+  const effective = chooseResolution(endpoint, norm.resolution, norm.aspectRatio);
   return { endpoint: endpoint, shape: shape, duration: duration, resolution: effective, tier: scope.tier };
 }
 
@@ -1410,6 +1490,7 @@ function decodeResponsesRequest(ctx) {
   else if (req.duration !== undefined) requestBody.duration = Number(req.duration);
   if (req.size !== undefined) requestBody.resolution = req.size;
   else if (req.resolution !== undefined) requestBody.resolution = req.resolution;
+  if (req.aspect_ratio !== undefined) requestBody.aspect_ratio = req.aspect_ratio;
   if (req.seed !== undefined) requestBody.seed = req.seed;
   const norm = normalizeRequest(requestBody);
   const shape = detectShape(norm, isKnownPublicId(model) ? model : "");
@@ -1469,6 +1550,72 @@ function decodeVideoRequest(ctx) {
   const norm = normalizeRequest(req);
   const shape = detectShape(norm, isKnownPublicId(model) ? model : "");
   return { kind: "submit", model: model || trimmed(ctx.upstreamModel), action: ACTION_BY_SHAPE[shape], requestBody: req };
+}
+
+function resolveAudioSpeechReference(req, metadata) {
+  const direct = firstPresent([req, metadata], ["reference_audio", "prompt_simple", "ref_audio", "ref_audio_0", "audio"]);
+  if (trimmed(direct) || isPlainObject(direct)) return direct;
+  const audios = firstPresent([req, metadata], ["audios"]);
+  if (Array.isArray(audios)) {
+    for (const item of audios) {
+      if (trimmed(item) || isPlainObject(item)) return item;
+    }
+  }
+  const voice = trimmed(req.voice);
+  if (/^(https?:\/\/|data:)/i.test(voice)) return voice;
+  return "";
+}
+
+function decodeAudioSpeechRequest(ctx) {
+  if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+  const req = ctx.body.value;
+  if (!isPlainObject(req)) throw new Error("request body must be an object");
+  const model = trimmed(ctx.model || req.model);
+  if (!model && !trimmed(ctx.upstreamModel)) throw new Error("model is required");
+  const metadata = isPlainObject(req.metadata) ? req.metadata : {};
+  const text = trimmed(firstPresent([req, metadata], ["input", "prompt_text", "prompt"]));
+  if (!text) throw new Error("input is required");
+  const responseFormat = trimmed(req.response_format).toLowerCase();
+  if (responseFormat && responseFormat !== "wav") {
+    throw new Error("autodl: indextts-2 only supports response_format wav");
+  }
+  const refAudio = resolveAudioSpeechReference(req, metadata);
+  if (!trimmed(refAudio) && !isPlainObject(refAudio)) {
+    throw new Error("autodl: indextts-2 requires reference_audio (or prompt_simple / URL voice)");
+  }
+  const requestBody = {
+    model: model || trimmed(ctx.upstreamModel),
+    prompt_text: text,
+    prompt_simple: refAudio,
+  };
+  for (const field of [
+    "emo_ref_audio",
+    "emo_text",
+    "emo_vector",
+    "emo_alpha",
+    "emo_control_method",
+    "emo_random",
+    "use_random",
+    "emo_happy",
+    "emo_angry",
+    "emo_sad",
+    "emo_afraid",
+    "emo_disgusted",
+    "emo_melancholic",
+    "emo_surprised",
+    "emo_calm",
+    "seed",
+  ]) {
+    const val = firstPresent([req, metadata], [field]);
+    if (val !== undefined) requestBody[field] = val;
+  }
+  if (isPlainObject(req.metadata)) requestBody.metadata = req.metadata;
+  return {
+    kind: "submit",
+    model: model || trimmed(ctx.upstreamModel),
+    action: "text_to_speech",
+    requestBody: requestBody,
+  };
 }
 
 function openaiVideoRender(task) {
@@ -1687,6 +1834,11 @@ export const protocols = {
     },
     render: function (_ctx, task) {
       return openaiVideoRender(task);
+    },
+  },
+  openai_audio_speech: {
+    decodeRequest: function (ctx) {
+      return decodeAudioSpeechRequest(ctx);
     },
   },
 };

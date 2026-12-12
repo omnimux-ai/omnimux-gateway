@@ -476,9 +476,10 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		// fork: image ownership follows the actual channel, not global factory
-		// declarations. Reuse the distributor's group, pin, auto and path rules.
-		if binding.Protocol == "openai_image" && common.GetContextKeyString(c, constant.ContextKeyUsingGroup) != "" {
+		// fork: image and audio-speech ownership follows the actual channel, not
+		// global factory declarations. Reuse the distributor's group, pin, auto and path rules.
+		if (binding.Protocol == pluginruntime.ProtocolOpenAIImage || binding.Protocol == pluginruntime.ProtocolOpenAIAudioSpeech) &&
+			common.GetContextKeyString(c, constant.ContextKeyUsingGroup) != "" {
 			if !applyPerRequestModelGroup(c, modelRequest) {
 				return
 			}

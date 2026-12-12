@@ -390,24 +390,20 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 		if res == "" || res == "default" {
 			res = "720p"
 		}
-		if !slices.Contains([]string{"480p", "720p", "1080p"}, res) {
+		upper, ok := uppercaseVideoResolution(res)
+		if !ok {
 			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
 		}
-		facts["resolution"] = res
+		facts["resolution"] = upper
 	case modelID == "happywan" || fallback == "happywan":
 		if res == "" {
 			res = "1080p"
 		}
-		switch res {
-		case "480p":
-			facts["resolution"] = "480P"
-		case "720p":
-			facts["resolution"] = "720P"
-		case "1080p":
-			facts["resolution"] = "1080P"
-		default:
+		upper, ok := uppercaseVideoResolution(res)
+		if !ok {
 			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
 		}
+		facts["resolution"] = upper
 	case matchFamily("kling-v2-6", "kling-v2.6"):
 		mode := parseKlingMode(raw)
 		if mode == "sound" {
@@ -651,6 +647,19 @@ func parseKlingMode(raw map[string]any) string {
 		return "sound"
 	}
 	return "default"
+}
+
+func uppercaseVideoResolution(res string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(res)) {
+	case "480p":
+		return "480P", true
+	case "720p":
+		return "720P", true
+	case "1080p":
+		return "1080P", true
+	default:
+		return "", false
+	}
 }
 
 func truthy(v any) bool {

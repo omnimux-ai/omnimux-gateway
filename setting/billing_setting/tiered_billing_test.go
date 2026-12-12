@@ -171,7 +171,7 @@ func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
 		{"magi-2", `u("seconds") * 0.11`},
 		{"seedance-2-5", `u("seconds") * 0.096`},
 		{"seedance-2-0", `(u("resolution") == "720p" ? 0.142 : 0.066) * u("seconds")`},
-		{"wan-3.0", `(u("resolution") == "1080p" ? 0.16 : 0.08) * u("seconds")`},
+		{"wan-3.0", `(u("resolution") == "1080P" ? 0.16 : 0.08) * u("seconds")`},
 		{"happywan", `(u("resolution") == "480P" ? 0.06 : u("resolution") == "720P" ? 0.12 : 0.24) * u("seconds")`},
 		{"kling-v3", `(u("mode") == "pro-sound" ? 0.1344 : 0.0672) * u("seconds")`},
 		{"nano-banana-2-1", `(u("resolution") == "4K" ? 0.12 : u("resolution") == "2K" ? 0.08 : 0.05) * u("image_count")`},

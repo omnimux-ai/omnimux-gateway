@@ -103,7 +103,7 @@ type EffectiveVideo struct {
 // VideoCapabilitiesForGroups projects the currently served variants scoped to
 // the same groups that the caller can select and see prices for.
 func (p Pricing) VideoCapabilitiesForGroups(groupRatios map[string]float64) *EffectiveVideo {
-	if p.Contract == nil || p.Contract.GatewayProtocol != modelcontracts.VideoProtocolGenerations &&
+	if p.Contract == nil || !p.Contract.RequiresVideoCapabilities &&
 		!modelcontracts.ActiveVideoCapabilities().Managed(p.ModelName) {
 		return nil
 	}
@@ -240,7 +240,7 @@ func isCatalogPublished(row Pricing) bool {
 	}
 	// A newly declared native decoder profile needs runtime channel rules to
 	// back its executable contract. The legacy catalog keeps its own behavior.
-	return row.Contract.GatewayProtocol != modelcontracts.VideoProtocolGenerations ||
+	return !row.Contract.RequiresVideoCapabilities ||
 		modelcontracts.ActiveVideoCapabilities().Managed(row.ModelName)
 }
 
@@ -444,7 +444,7 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 			for _, key := range slices.Sorted(maps.Keys(unique)) {
 				ordered = append(ordered, unique[key])
 			}
-			groups[group] = ordered
+			groups[group] = modelcontracts.PruneSubsumedVideoOperations(ordered)
 		}
 	}
 	return operationsByModel, nil
@@ -633,6 +633,15 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 			if len(endpoints) > 0 {
 				modelSupportEndpointsStr[modelName] = endpoints
 			}
+		}
+	}
+
+	for modelName := range modelGroupsMap {
+		if contract, ok := modelcontracts.For(modelName); ok && contract.Family == "image" {
+			modelSupportEndpointsStr[modelName] = appendPricingEndpoint(
+				modelSupportEndpointsStr[modelName],
+				string(constant.EndpointTypeImageGeneration),
+			)
 		}
 	}
 

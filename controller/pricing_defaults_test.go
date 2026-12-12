@@ -815,13 +815,16 @@ func TestGetPricingPrunesOrphanGroupsFromTopLevelMaps(t *testing.T) {
 	db := modelManagementDB(t, "sqlite", "")
 	oldUsable := setting.UserUsableGroups2JSONString()
 	oldRatios := ratio_setting.GroupRatio2JSONString()
+	oldAuto := setting.AutoGroups2JsonString()
 	t.Cleanup(func() {
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(oldAuto))
 		model.InvalidatePricingCache()
 	})
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","orphan-label":"Orphan Label","shared-ratio-orphan":"Shared"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"shared-ratio-orphan":2.5,"orphan-ratio":3}`))
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","cheap","gemini-cheap","nano-banana-2-pro","gpt-image-2.5-economy"]`))
 
 	ch := model.Channel{
 		Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
@@ -839,14 +842,24 @@ func TestGetPricingPrunesOrphanGroupsFromTopLevelMaps(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
 	var payload struct {
-		Success bool               `json:"success"`
-		Usable  map[string]string  `json:"usable_group"`
-		Ratio   map[string]float64 `json:"group_ratio"`
+		Success    bool               `json:"success"`
+		Usable     map[string]string  `json:"usable_group"`
+		Ratio      map[string]float64 `json:"group_ratio"`
+		AutoGroups []string           `json:"auto_groups"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
 	require.True(t, payload.Success)
 	assert.Equal(t, map[string]string{"default": "Default"}, payload.Usable)
 	assert.Equal(t, map[string]float64{"default": 1}, payload.Ratio)
+	assert.Equal(t, []string{"default"}, payload.AutoGroups)
 	assert.Contains(t, setting.GetUserUsableGroupsCopy(), "orphan-label")
 	assert.Contains(t, ratio_setting.GetGroupRatioCopy(), "orphan-ratio")
+}
+
+func TestFilterPricingAutoGroupsDropsRetiredAndHiddenGroups(t *testing.T) {
+	usable := map[string]string{"default": "Default", "pro": "Pro"}
+	assert.Equal(t, []string{"default", "pro"}, filterPricingAutoGroups([]string{"cheap", "default", "nano-banana-2-pro", "pro"}, usable))
+	empty := filterPricingAutoGroups([]string{"cheap", "gemini-cheap"}, usable)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
 }

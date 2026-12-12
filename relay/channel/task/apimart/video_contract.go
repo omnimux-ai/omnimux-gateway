@@ -146,7 +146,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "wan-3.0" && modelID != "happywan" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -162,7 +162,7 @@ func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[
 	}
 
 	operation := asString(normalized["operation"])
-	if modelID != "wan-3.0" {
+	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "happywan" {
 		taskType := strings.TrimSpace(asString(normalized["omni_reference_task_type"]))
 		requiredTaskType := seedanceTaskType(operation)
 		if requiredTaskType == "" && taskType != "" && taskType != "auto" {

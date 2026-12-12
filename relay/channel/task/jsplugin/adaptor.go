@@ -185,7 +185,11 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 	}
 	if _, exists := c.Get("task_request"); !exists {
 		if a.isUnpinnedSeedanceFlashRequest(info) {
-			if taskErr := prepareRawSeedanceFlashRequest(c, info); taskErr != nil {
+			if taskErr := prepareRawTaskRequest(c, info, true); taskErr != nil {
+				return taskErr
+			}
+		} else if a.isUnpinnedAutoDLRequest() {
+			if taskErr := prepareRawTaskRequest(c, info, false); taskErr != nil {
 				return taskErr
 			}
 		} else if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, "image_to_video"); taskErr != nil {
@@ -257,7 +261,11 @@ func (a *TaskAdaptor) isPinnedSeedanceOpenAIRequest(c *gin.Context) bool {
 		pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder
 }
 
-func prepareRawSeedanceFlashRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
+func (a *TaskAdaptor) isUnpinnedAutoDLRequest() bool {
+	return a.plugin != nil && a.plugin.Meta.Key == "autodl"
+}
+
+func prepareRawTaskRequest(c *gin.Context, info *relaycommon.RelayInfo, requirePrompt bool) *dto.TaskError {
 	var raw map[string]any
 	if strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/form-data") {
 		form, err := common.ParseMultipartFormReusable(c)
@@ -282,9 +290,11 @@ func prepareRawSeedanceFlashRequest(c *gin.Context, info *relaycommon.RelayInfo)
 			return service.TaskErrorWrapperLocal(fmt.Errorf("JSON object required"), "invalid_request", http.StatusBadRequest)
 		}
 	}
-	prompt, _ := raw["prompt"].(string)
-	if strings.TrimSpace(prompt) == "" {
-		return service.TaskErrorWrapperLocal(fmt.Errorf("field prompt is required"), "invalid_request", http.StatusBadRequest)
+	if requirePrompt {
+		prompt, _ := raw["prompt"].(string)
+		if strings.TrimSpace(prompt) == "" {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("field prompt is required"), "invalid_request", http.StatusBadRequest)
+		}
 	}
 	if info.Action == "" {
 		info.Action = constant.TaskActionGenerate
