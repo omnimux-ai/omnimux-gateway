@@ -177,11 +177,12 @@ const (
 )
 
 const (
-	profileAPIMartVideo  = "apimart_video"
-	profileFalH3Video    = "fal_h3_video"
-	profileFalH3LipSync  = "fal_h3_lip_sync"
-	profileAutoDLH3Video = "autodl_h3_video"
-	profileOpenAIVideo   = VideoProtocolOpenAI
+	profileAPIMartVideo   = "apimart_video"
+	profileFalH3Video     = "fal_h3_video"
+	profileFalH3LipSync   = "fal_h3_lip_sync"
+	profileAutoDLH3Video  = "autodl_h3_video"
+	profileHappyWanOpenAI = VideoProfileHappyWanOpenAI
+	profileOpenAIVideo    = VideoProtocolOpenAI
 )
 
 // apimartVideoOperations mirrors operationAllowed in
@@ -243,6 +244,13 @@ var autodlH3VideoOperations = []string{
 	operationTextToVideo, operationFirstLastFrame, operationVideoMultiRef, operationDigitalHuman,
 }
 
+// happywanOpenAIVideoOperations mirrors decodeHappyWanOpenAIVideo in
+// plugins/tasks/sora/plugin.js: OpenAI /v1/videos routes without reference
+// videos, end_frame-only, video_edit, or video_extend.
+var happywanOpenAIVideoOperations = []string{
+	operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+}
+
 // openAIVideoOperations mirrors the host protocol openai_video in
 // pkg/jsplugin/routing.go: POST /v1/videos creates a task and GET
 // /v1/videos/:task_id retrieves it. A task plugin declaring this protocol
@@ -280,6 +288,12 @@ var gatewayProfiles = map[string]gatewayProfile{
 			return slices.Contains(autodlH3VideoOperations, operationID)
 		},
 		build: buildAutoDLH3VideoOperation,
+	},
+	profileHappyWanOpenAI: {
+		allows: func(_, operationID string) bool {
+			return slices.Contains(happywanOpenAIVideoOperations, operationID)
+		},
+		build: buildVideoOperation,
 	},
 	profileOpenAIVideo: {
 		allows: func(_, operationID string) bool {

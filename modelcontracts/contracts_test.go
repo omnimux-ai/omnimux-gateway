@@ -1464,7 +1464,7 @@ func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T
 	assert.Equal(t, "alibaba", contract.BrandID)
 	assert.Equal(t, "Alibaba", contract.BrandName)
 	assert.Empty(t, contract.Basis)
-	assert.Equal(t, VideoProtocolGenerations, contract.GatewayProtocol)
+	assert.Empty(t, contract.GatewayProtocol)
 	assert.Equal(t, []string{"480P", "720P", "1080P"}, contract.Resolutions)
 	assert.Equal(t, []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}, contract.AspectRatios)
 	require.NotNil(t, contract.AudioSupported)
@@ -1521,6 +1521,40 @@ func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T
 			assert.Equal(t, "multimodal_reference", op.ModeKind)
 		}
 	}
+	assert.Equal(t, []Endpoint{
+		{Name: "video_generations", Method: "POST", Path: "/v1/video/generations"},
+		{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
+		{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
+		{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
+		{Name: "videos_content", Method: "GET", Path: "/v1/videos/{task_id}/content"},
+	}, contract.Endpoints)
+
+	taskContract, ok := For("happywan-task")
+	require.True(t, ok, "happywan-task contract must be published")
+	assert.Equal(t, ExecutionStatusLive, taskContract.ExecutionStatus)
+	assert.True(t, taskContract.IsLiveExecutable())
+	assert.Equal(t, "HappyWan Task", taskContract.DisplayName)
+	assert.Equal(t, "alibaba", taskContract.BrandID)
+	assert.Equal(t, "Alibaba", taskContract.BrandName)
+	assert.Equal(t, lineRestrictedBasis, taskContract.Basis)
+	assert.NotEmpty(t, taskContract.ServiceNotes)
+	assert.Equal(t, VideoProtocolOpenAI, taskContract.GatewayProtocol)
+	assert.Equal(t, []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref"}, taskContract.OperationIDs)
+	assert.Nil(t, taskContract.ReferenceVideos)
+	require.NotNil(t, taskContract.ReferenceImages)
+	assert.Equal(t, 50, *taskContract.ReferenceImages.Max)
+	require.NotNil(t, taskContract.ReferenceAudios)
+	assert.Equal(t, 10, *taskContract.ReferenceAudios.Max)
+	require.NotNil(t, taskContract.DurationsSeconds)
+	assert.Equal(t, 4.0, *taskContract.DurationsSeconds.Min)
+	assert.Equal(t, 45.0, *taskContract.DurationsSeconds.Max)
+	require.NotNil(t, taskContract.Billing)
+	assert.Equal(t, "per_request", taskContract.Billing.Unit)
+	assert.Equal(t, []Endpoint{
+		{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
+		{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
+		{Name: "videos_content", Method: "GET", Path: "/v1/videos/{task_id}/content"},
+	}, taskContract.Endpoints)
 }
 
 func TestNanoBanana3ContractPublishesThreeExecutableOperations(t *testing.T) {
@@ -1632,7 +1666,7 @@ func TestCatalogContractGapsFixedAcrossModels(t *testing.T) {
 	require.Len(t, tts.Endpoints, 1)
 	assert.Equal(t, "/v1/audio/speech", tts.Endpoints[0].Path)
 
-	for _, id := range []string{"happywan", "magi-2", "seedance-2-0"} {
+	for _, id := range []string{"magi-2", "seedance-2-0"} {
 		c, ok := For(id)
 		require.True(t, ok, id)
 		assert.Equal(t, VideoProtocolGenerations, c.GatewayProtocol, id)

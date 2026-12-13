@@ -186,7 +186,11 @@ func TestCatalogPricingPublishesVideoContractsWithoutCapabilitiesFileAndImageEnd
 	})
 
 	published := pricingByModel(GetCatalogPricing())
-	for _, id := range []string{"happywan", "magi-2", "seedance-2-0"} {
+	happywanRow, ok := published["happywan"]
+	require.True(t, ok, "happywan must stay published without capabilities file")
+	require.NotNil(t, happywanRow.Contract)
+	assert.Empty(t, happywanRow.Contract.GatewayProtocol)
+	for _, id := range []string{"magi-2", "seedance-2-0"} {
 		row, ok := published[id]
 		require.True(t, ok, "legacy/native video model %s must stay published without capabilities file", id)
 		require.NotNil(t, row.Contract)

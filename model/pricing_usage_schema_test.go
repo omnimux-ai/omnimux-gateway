@@ -837,6 +837,44 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		assert.Equal(t, 0.12, q.Groups["happywan-720p"].Tiers[0].UnitUSD)
 	})
 
+	t.Run("happywan-task projects per-request unit tiers and prunes with effective_video", func(t *testing.T) {
+		schema, _, ok := billing_setting.LookupNativeTaskUsage("happywan-task")
+		require.True(t, ok)
+		p := Pricing{
+			ModelName:          "happywan-task",
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("resolution") == "480P" ? tier("480P", u("units") * 0.915033) : u("resolution") == "720P" ? tier("720P", u("units") * 1.715686) : tier("1080P", u("units") * 2.859477)`,
+			EnableGroup:        []string{"happywan-task-480p", "happywan-task-720p", "happywan-task-1080p"},
+			BillingUsageSchema: schema,
+			EffectiveVideo: &EffectiveVideo{
+				Groups: map[string][]modelcontracts.Operation{
+					"happywan-task-480p":  {{ID: "text_to_video", Parameters: []modelcontracts.Parameter{{Name: "resolution", Type: "enum", Enum: []any{"480P"}, Fixed: "480P"}}}},
+					"happywan-task-720p":  {{ID: "text_to_video", Parameters: []modelcontracts.Parameter{{Name: "resolution", Type: "enum", Enum: []any{"720P"}, Fixed: "720P"}}}},
+					"happywan-task-1080p": {{ID: "text_to_video", Parameters: []modelcontracts.Parameter{{Name: "resolution", Type: "enum", Enum: []any{"1080P"}, Fixed: "1080P"}}}},
+				},
+			},
+		}
+		q := p.BillingQuoteForGroups(map[string]float64{"happywan-task-480p": 1, "happywan-task-720p": 1, "happywan-task-1080p": 1})
+		require.NotNil(t, q)
+		require.Equal(t, BillingQuoteKindTiered, q.Kind)
+		assert.Equal(t, "count", q.Unit)
+		assert.Equal(t, "units", q.QuantityField)
+		require.Len(t, q.Tiers, 3)
+		for _, tc := range []struct {
+			group, res string
+			unitUSD    float64
+		}{
+			{"happywan-task-480p", "480P", 0.915033},
+			{"happywan-task-720p", "720P", 1.715686},
+			{"happywan-task-1080p", "1080P", 2.859477},
+		} {
+			groupTiers := q.Groups[tc.group].Tiers
+			require.Len(t, groupTiers, 1)
+			assert.Equal(t, tc.res, groupTiers[0].When["resolution"])
+			assert.Equal(t, tc.unitUSD, groupTiers[0].UnitUSD)
+		}
+	})
+
 	t.Run("nano-banana-3 filters route tiers per group", func(t *testing.T) {
 		schema, _, ok := billing_setting.LookupNativeTaskUsage("nano-banana-3")
 		require.True(t, ok)

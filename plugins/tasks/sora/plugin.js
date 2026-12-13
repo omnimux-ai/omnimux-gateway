@@ -3,6 +3,18 @@ const MUSE_VIDEO_MODEL = "muse-video";
 const SEEDANCE_VIDEO_DECODER = "seedance-2-5-openai-decoder";
 const SEEDANCE_MULTIMODAL_DECODER = "seedance-multimodal-openai-decoder";
 const WAN_OPENAI_DECODER = "wan-openai-decoder";
+const HAPPY_WAN_OPENAI_DECODER = "happywan-openai-decoder";
+const HAPPY_WAN_PER_SECOND_MODELS = {
+  "happywan-480-nv": "480p",
+  "happywan-720-nv": "720p",
+  "happywan-1080-nv": "1080p",
+};
+const HAPPY_WAN_FIXED_MODELS = {
+  "happywan-480-fixed-nv": "480p",
+  "happywan-720-fixed-nv": "720p",
+  "happywan-1080-fixed-nv": "1080p",
+};
+const HAPPY_WAN_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
 const SEEDANCE_FLASH_CA_RESOLUTIONS = {
   "sd2.5-ca-flash-480p": "480p",
   "sd2.5-ca-flash-720p": "720p",
@@ -137,6 +149,78 @@ function seedanceFlashCAResolution(upstreamModel) {
 
 function seedanceFixedResolution(upstreamModel) {
   return SEEDANCE_FIXED_RESOLUTION_MODELS[trimmed(upstreamModel).toLowerCase()] || "";
+}
+
+function happywanPerSecondResolution(model) {
+  return HAPPY_WAN_PER_SECOND_MODELS[trimmed(model).toLowerCase()] || "";
+}
+
+function happywanFixedResolution(model) {
+  return HAPPY_WAN_FIXED_MODELS[trimmed(model).toLowerCase()] || "";
+}
+
+function happywanOpenAIResolution(model) {
+  return happywanPerSecondResolution(model) || happywanFixedResolution(model);
+}
+
+function isHappyWanTaskContext(model, upstreamModel) {
+  return trimmed(model).toLowerCase() === "happywan-task" || Boolean(happywanFixedResolution(upstreamModel)) || Boolean(happywanFixedResolution(model));
+}
+
+function isHappyWanPerSecondContext(model, upstreamModel) {
+  if (isHappyWanTaskContext(model, upstreamModel)) return false;
+  return (
+    trimmed(model).toLowerCase() === "happywan" ||
+    upstreamModel === HAPPY_WAN_OPENAI_DECODER ||
+    Boolean(happywanPerSecondResolution(upstreamModel)) ||
+    Boolean(happywanPerSecondResolution(model))
+  );
+}
+
+function parseHappyWanSeconds(req, requireExplicit) {
+  const hasSeconds = req.seconds !== undefined && req.seconds !== null && String(req.seconds).trim() !== "";
+  const hasDuration = req.duration !== undefined && req.duration !== null && String(req.duration).trim() !== "";
+  if (!hasSeconds && !hasDuration) {
+    if (requireExplicit) throw new Error("HappyWan video duration must be an integer from 4 to 45 seconds");
+    return 5;
+  }
+  const parsed = [];
+  if (hasSeconds) parsed.push(parseStrictSeedanceFlashInt(req.seconds));
+  if (hasDuration) parsed.push(parseStrictSeedanceFlashInt(req.duration));
+  if (parsed.some((v) => !Number.isInteger(v) || v < 4 || v > 45)) {
+    throw new Error("HappyWan video duration must be an integer from 4 to 45 seconds");
+  }
+  if (parsed.length > 1 && parsed[0] !== parsed[1]) {
+    throw new Error("duration and seconds must specify the same integer from 4 to 45");
+  }
+  return parsed[0];
+}
+
+function normalizeHappyWanBillingResolution(raw) {
+  const res = trimmed(raw).toLowerCase();
+  return ["480p", "720p", "1080p"].includes(res) ? res.toUpperCase() : "";
+}
+
+function resolveHappyWanRequestResolution(req) {
+  const resText = trimmed(req.resolution).toLowerCase();
+  const qualText = trimmed(req.quality).toLowerCase();
+  if (resText && qualText && resText !== qualText) {
+    throw new Error("resolution and quality must match when both are provided");
+  }
+  const declared = resText || qualText;
+  const rawSize = trimmed(req.size);
+  const pixel = parsePixelSize(rawSize);
+  if (rawSize && isPixelSizeText(rawSize) && !pixel) {
+    throw new Error("size " + rawSize + " is not supported on this route");
+  }
+  if (declared && pixel && declared !== pixel.resolution) {
+    throw new Error("size resolution " + pixel.resolution + " does not match " + declared);
+  }
+  return {
+    resolution: declared || (pixel ? pixel.resolution : ""),
+    pixel: pixel,
+    rawSize: rawSize,
+  };
 }
 
 function isSeedanceOpenAIUpstream(upstreamModel) {
@@ -452,6 +536,92 @@ function buildSeedanceFixedResBody(req, upstreamModel, skuResolution) {
   return body;
 }
 
+function buildHappyWanOpenAIBody(req, upstreamModel, skuResolution, files) {
+  const prompt = String(req.prompt || "");
+  if (!prompt.trim()) throw new Error("field prompt is required");
+  if (Array.from(prompt).length > 20000) {
+    throw new Error("prompt exceeds 20000 characters for happywan");
+  }
+  rejectUnsupportedSeedanceFlashOperations(req);
+  if (trimmed(req.operation).toLowerCase() === "end_frame") {
+    throw new Error("end_frame is not supported on this HappyWan route");
+  }
+  const seconds = parseHappyWanSeconds(req, true);
+  const { resolution, pixel, rawSize } = resolveHappyWanRequestResolution(req);
+  if (resolution && resolution !== skuResolution) {
+    throw new Error("resolution " + resolution + " does not match " + skuResolution + " route");
+  }
+
+  const rawAspect = trimmed(req.aspect_ratio) || trimmed(req.ratio);
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const ratio = rawAspect || effectiveSizeRatio;
+
+  const hasUploadedFiles = (files || []).length > 0;
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, hasFrames } = extractSeedanceMediaInputs(req, hasUploadedFiles);
+  if (refVideos.length > 0) {
+    throw new Error("reference videos are not supported on this HappyWan route");
+  }
+  if (refImages.length > 50 || refAudios.length > 10) {
+    throw new Error("reference media exceeds 50 images / 10 audios");
+  }
+
+  let normalizedRatio = ratio;
+  if (normalizedRatio === "adaptive") {
+    if (hasFrames) {
+      // Frame-locked gateway contracts send aspect_ratio="adaptive"; omit so upstream follows the frame.
+      normalizedRatio = "";
+    } else {
+      throw new Error("aspect_ratio adaptive is not supported on this HappyWan route; use one of " + HAPPY_WAN_FIXED_RATIOS.join(", "));
+    }
+  } else if (normalizedRatio && !HAPPY_WAN_FIXED_RATIOS.includes(normalizedRatio)) {
+    throw new Error("aspect_ratio " + normalizedRatio + " is not supported on this HappyWan route; use one of " + HAPPY_WAN_FIXED_RATIOS.join(", "));
+  }
+
+  const body = requestValues(req, upstreamModel);
+  for (const key of [
+    "operation",
+    "omni_reference_task_type",
+    "duration",
+    "size",
+    "quality",
+    "ratio",
+    "image_with_roles",
+    "image_urls",
+    "images",
+    "video_urls",
+    "audio_urls",
+    "reference_image_urls",
+    "reference_video_urls",
+    "reference_audio_urls",
+    "input_reference",
+    "image",
+    "last_frame",
+    "output_format",
+    "watermark",
+    "return_last_frame",
+    "nsfw_check",
+    "draft",
+    "draft_task_id",
+    "generate_audio",
+    "audio",
+    "group",
+  ]) {
+    delete body[key];
+  }
+  body.seconds = seconds;
+  body.resolution = skuResolution;
+  if (normalizedRatio) body.aspect_ratio = normalizedRatio;
+  else delete body.aspect_ratio;
+  if (firstFrame) body.input_reference = firstFrame;
+  if (lastFrame) body.last_frame = lastFrame;
+  if (refImages.length) body.images = refImages;
+  if (refAudios.length) body.audio_urls = refAudios;
+  return body;
+}
+
 export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
   if (!String(req.prompt || "").trim()) throw new Error("field prompt is required");
@@ -474,6 +644,15 @@ export function buildSubmitRequest(ctx) {
   const fixedRes = seedanceFixedResolution(ctx.upstreamModel);
   if (fixedRes) {
     const body = buildSeedanceFixedResBody(req, ctx.upstreamModel, fixedRes);
+    if (files.length) {
+      return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, bodyType: "multipart", parts: buildSeedanceFlashMultipartParts(body, files) };
+    }
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
+  }
+  const happywanRes = happywanOpenAIResolution(ctx.upstreamModel);
+  if (happywanRes) {
+    const body = buildHappyWanOpenAIBody(req, ctx.upstreamModel, happywanRes, files);
     if (files.length) {
       return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, bodyType: "multipart", parts: buildSeedanceFlashMultipartParts(body, files) };
     }
@@ -518,6 +697,16 @@ function isSeedanceEconomyVideo(ctx) {
 export function extractUsage(ctx) {
   if (ctx.action === "remix") return {};
   const req = ctx.requestBody || {};
+  if (isHappyWanTaskContext(ctx.model, ctx.upstreamModel)) {
+    const resolution = normalizeHappyWanBillingResolution(happywanFixedResolution(ctx.upstreamModel) || resolveHappyWanRequestResolution(req).resolution);
+    if (!resolution) throw new Error("HappyWan resolution is required for billing");
+    return { units: 1, resolution };
+  }
+  if (isHappyWanPerSecondContext(ctx.model, ctx.upstreamModel)) {
+    const resolution = normalizeHappyWanBillingResolution(happywanPerSecondResolution(ctx.upstreamModel) || resolveHappyWanRequestResolution(req).resolution);
+    if (!resolution) throw new Error("HappyWan resolution is required for billing");
+    return { seconds: parseHappyWanSeconds(req, false), resolution };
+  }
   if (isSeedanceEconomyVideo(ctx)) {
     // The decoder validates seconds. The resolution tier does not establish output dimensions.
     return { seconds: req.seconds };
@@ -536,6 +725,16 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const rawTaskOrigin = trimmed(task && (task.model || task.originModel || (task.properties && task.properties.origin_model_name)));
   const taskOrigin = normalizedSeedanceModelId(rawTaskOrigin);
   const payloadModel = trimmed(payload.model);
+  if (isHappyWanTaskContext(rawTaskOrigin, taskUpstream) || isHappyWanTaskContext(payloadModel, "")) {
+    // Per-request fixed HappyWan SKUs settle solely on the submit-time unit tier.
+    return facts;
+  }
+  if (isHappyWanPerSecondContext(rawTaskOrigin, taskUpstream) || isHappyWanPerSecondContext(payloadModel, "")) {
+    // Some HappyWan upstreams omit seconds in poll responses; keep submit seconds when absent.
+    const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
+    if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
+    return facts;
+  }
   if (
     isSeedanceOpenAIUpstream(payloadModel) ||
     isSeedanceOpenAIUpstream(taskUpstream) ||
@@ -551,18 +750,10 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const envelope = unwrapDataEnvelope(payload);
   const hasVideoField = Boolean(firstUrl(envelope.video_url) || firstUrl(payload.video_url));
   const hasImageModelHint =
-    isAsyncImageModel(rawTaskOrigin) ||
-    isAsyncImageModel(taskOrigin) ||
-    isAsyncImageModel(taskUpstream) ||
-    isAsyncImageModel(payloadModel);
+    isAsyncImageModel(rawTaskOrigin) || isAsyncImageModel(taskOrigin) || isAsyncImageModel(taskUpstream) || isAsyncImageModel(payloadModel);
   const hasVideoModelHint =
-    rawTaskOrigin.toLowerCase().includes("video") ||
-    taskUpstream.toLowerCase().includes("video") ||
-    payloadModel.toLowerCase().includes("video");
-  const hasVideoHint =
-    hasVideoField ||
-    hasVideoModelHint ||
-    (!hasImageModelHint && Boolean(artifactVideoUrl(envelope) || artifactVideoUrl(payload)));
+    rawTaskOrigin.toLowerCase().includes("video") || taskUpstream.toLowerCase().includes("video") || payloadModel.toLowerCase().includes("video");
+  const hasVideoHint = hasVideoField || hasVideoModelHint || (!hasImageModelHint && Boolean(artifactVideoUrl(envelope) || artifactVideoUrl(payload)));
   if (!hasVideoHint && (isImageTaskData(envelope) || hasImageModelHint)) {
     return facts;
   }
@@ -574,12 +765,16 @@ export function extractUsageOnComplete(task, taskResult, body) {
 }
 
 function isMJV82Model(model) {
-  const m = String(model || "").trim().toLowerCase();
+  const m = String(model || "")
+    .trim()
+    .toLowerCase();
   return m === "mj-v8-2" || m === "midjourney-mj-v8.2";
 }
 
 function isAsyncImageModel(model) {
-  const m = String(model || "").trim().toLowerCase();
+  const m = String(model || "")
+    .trim()
+    .toLowerCase();
   return (
     m.includes("image") ||
     m.includes("seedream") ||
@@ -694,9 +889,8 @@ export function parseTaskResult(ctx, body) {
   const result = { status: mapped || "UNKNOWN" };
   if (!mapped) result.reason = "unrecognized status: " + String(rawStatus || "");
   const rawProgress = envelope.progress !== undefined ? envelope.progress : body && body.progress;
-  const progress = rawProgress !== undefined && rawProgress !== null && String(rawProgress).trim() !== ""
-    ? Number(String(rawProgress).replace("%", "").trim())
-    : NaN;
+  const progress =
+    rawProgress !== undefined && rawProgress !== null && String(rawProgress).trim() !== "" ? Number(String(rawProgress).replace("%", "").trim()) : NaN;
   if (Number.isFinite(progress) && progress > 0 && progress < 100) result.progress = progress + "%";
   if (result.status === "FAILURE") {
     const err = (envelope && envelope.error) || (body && body.error);
@@ -717,7 +911,9 @@ export function parseTaskResult(ctx, body) {
 }
 
 function inferImageMimeType(url) {
-  const path = String(url || "").split(/[?#]/)[0].toLowerCase();
+  const path = String(url || "")
+    .split(/[?#]/)[0]
+    .toLowerCase();
   if (path.endsWith(".png")) return "image/png";
   if (path.endsWith(".webp")) return "image/webp";
   if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
@@ -1116,11 +1312,87 @@ function decodeWanOpenAIVideo(ctx) {
   return { kind: "submit", model: ctx.model, action: operation, requestBody };
 }
 
+function decodeHappyWanOpenAIVideo(ctx) {
+  const request = ctx.body?.value;
+  if (ctx.body?.kind !== "json" || !request || typeof request !== "object" || Array.isArray(request)) {
+    throw new Error("HappyWan video requires a JSON object");
+  }
+  if (request.stream !== undefined && request.stream !== false) {
+    throw new Error("Unsupported field for this HappyWan video route");
+  }
+  if (typeof request.prompt !== "string" || !request.prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  if (Array.from(request.prompt).length > 20000) {
+    throw new Error("prompt exceeds 20000 characters for happywan");
+  }
+  rejectUnsupportedSeedanceFlashOperations(request);
+  if (trimmed(request.operation).toLowerCase() === "end_frame") {
+    throw new Error("end_frame is not supported on this HappyWan route");
+  }
+  const seconds = parseHappyWanSeconds(request, true);
+  const { resolution, pixel, rawSize } = resolveHappyWanRequestResolution(request);
+  if (!["480p", "720p", "1080p"].includes(resolution)) {
+    throw new Error("Select a HappyWan resolution group or specify resolution as 480P, 720P, or 1080P");
+  }
+
+  const rawAspect = trimmed(request.aspect_ratio) || trimmed(request.ratio);
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, hasFrames, totalRefs } = extractSeedanceMediaInputs(request, false);
+  if (refVideos.length > 0) {
+    throw new Error("reference videos are not supported on this HappyWan route");
+  }
+  if (refImages.length > 50 || refAudios.length > 10) {
+    throw new Error("reference media exceeds 50 images / 10 audios");
+  }
+  if (aspectRatio === "adaptive") {
+    if (!hasFrames) {
+      throw new Error("aspect_ratio adaptive is not supported on this HappyWan route; use one of " + HAPPY_WAN_FIXED_RATIOS.join(", "));
+    }
+  } else if (aspectRatio) {
+    if (hasFrames) {
+      throw new Error("aspect_ratio must be adaptive or omitted for first_frame and first_last_frame on this HappyWan route");
+    }
+    if (!HAPPY_WAN_FIXED_RATIOS.includes(aspectRatio)) {
+      throw new Error("aspect_ratio " + aspectRatio + " is not supported on this HappyWan route; use one of " + HAPPY_WAN_FIXED_RATIOS.join(", "));
+    }
+  }
+
+  const inferredOp = firstFrame && lastFrame ? "first_last_frame" : firstFrame ? "first_frame" : totalRefs > 0 ? "video_multi_ref" : "text_to_video";
+  let operation = inferredOp;
+  if (request.operation !== undefined && request.operation !== null && trimmed(request.operation) !== "") {
+    const explicitOp = trimmed(request.operation);
+    if (!["text_to_video", "first_frame", "first_last_frame", "video_multi_ref"].includes(explicitOp) || explicitOp !== inferredOp) {
+      throw new Error("operation " + explicitOp + " conflicts with the supplied media inputs");
+    }
+    operation = explicitOp;
+  }
+
+  const requestBody = {
+    model: ctx.model,
+    prompt: request.prompt,
+    seconds: seconds,
+    resolution: resolution,
+  };
+  if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
+  if (firstFrame) requestBody.input_reference = firstFrame;
+  if (lastFrame) requestBody.last_frame = lastFrame;
+  if (refImages.length) requestBody.images = refImages;
+  if (refAudios.length) requestBody.audio_urls = refAudios;
+  return { kind: "submit", model: ctx.model, action: operation, requestBody };
+}
+
 protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (ctx.upstreamModel === SEEDANCE_VIDEO_DECODER) return decodeSeedanceVideo(ctx);
     if (ctx.upstreamModel === SEEDANCE_MULTIMODAL_DECODER) return decodeSeedanceMultimodalVideo(ctx);
     if (ctx.upstreamModel === WAN_OPENAI_DECODER) return decodeWanOpenAIVideo(ctx);
+    if (ctx.upstreamModel === HAPPY_WAN_OPENAI_DECODER) return decodeHappyWanOpenAIVideo(ctx);
     if (ctx.model === MUSE_VIDEO_MODEL || ctx.upstreamModel === MUSE_VIDEO_MODEL) return decodeMuseVideo(ctx);
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {
