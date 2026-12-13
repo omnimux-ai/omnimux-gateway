@@ -66,6 +66,14 @@ func TestRealtimeGenerationQuotaUsesBothNativeTokenSnapshots(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, info := setupSubscriptionDebtBilling(t, 0, 10000)
+			previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
+			common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+			t.Setenv("LOG_SQL_DSN", "")
+			require.NoError(t, model.InitLogDB())
+			t.Cleanup(func() {
+				common.SetMainDatabaseType(previousMainType)
+				common.SetLogDatabaseType(previousLogType)
+			})
 			ctx.Set("token_quota", 1000)
 			info.RealtimeConsumedQuota = tc.used
 			server := miniredis.RunT(t)
@@ -76,11 +84,13 @@ func TestRealtimeGenerationQuotaUsesBothNativeTokenSnapshots(t *testing.T) {
 				require.NoError(t, client.Close())
 				common.RDB, common.RedisEnabled = previousRDB, previousRedis
 			})
-			token, err := model.GetTokenById(info.TokenId)
+			// Seed a signed Redis token cache holding tc.cached, then set SQL to tc.durable
+			// so CheckRealtimeGenerationQuota observes both snapshots through CacheMAC.
+			require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", info.TokenId).Update("remain_quota", tc.cached).Error)
+			cachedToken, err := model.GetTokenByKey(info.TokenKey, true)
 			require.NoError(t, err)
+			require.Equal(t, tc.cached, cachedToken.RemainQuota)
 			require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", info.TokenId).Update("remain_quota", tc.durable).Error)
-			token.RemainQuota = tc.cached
-			require.NoError(t, common.RedisHSetObj("token:"+common.GenerateHMAC(info.TokenKey), token, 0))
 			apiErr := CheckRealtimeGenerationQuota(ctx, info)
 			require.NotNil(t, apiErr)
 			assert.Equal(t, types.ErrorCodePreConsumeTokenQuotaFailed, apiErr.GetErrorCode())

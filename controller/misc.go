@@ -1,10 +1,11 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -253,19 +254,25 @@ func SendPasswordResetEmail(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if _, err := model.GetUniqueUserByEmail(email); err == nil {
-		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
-		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, email, code)
-		subject := fmt.Sprintf("%s Password Reset", common.SystemName)
-		content := fmt.Sprintf("<p>Hello,</p>"+
-			"<p>You are requesting a password reset for %s.</p>"+
-			"<p>Click <a href='%s'>here</a> to reset your password.</p>"+
-			"<p>If the link above does not work, copy and paste the following URL into your browser:<br> %s </p>"+
-			"<p>This reset link will expire in %d minutes. If you did not request this, please ignore this email.</p>", common.SystemName, link, link, common.VerificationValidMinutes)
-		err := common.SendEmail(subject, email, content)
-		if err != nil {
-			logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", email, err.Error()))
+	if user, err := model.GetUniqueUserByEmail(email); err == nil {
+		storedEmail := model.NormalizeEmail(user.Email)
+		if storedEmail != "" && storedEmail == email {
+			code := common.GenerateVerificationCode(0)
+			common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+			link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, url.QueryEscape(storedEmail), url.QueryEscape(code))
+			subject := fmt.Sprintf("%s Password Reset", common.SystemName)
+			content := fmt.Sprintf("<p>Hello,</p>"+
+				"<p>You are requesting a password reset for %s.</p>"+
+				"<p>Click <a href='%s'>here</a> to reset your password.</p>"+
+				"<p>If the link above does not work, copy and paste the following URL into your browser:<br> %s </p>"+
+				"<p>This reset link will expire in %d minutes. If you did not request this, please ignore this email.</p>", common.SystemName, link, link, common.VerificationValidMinutes)
+			// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
+			err := common.SendEmail(subject, strings.TrimSpace(user.Email), content)
+			if err != nil {
+				// A newer delivery may already have replaced this code.
+				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+				logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", storedEmail, err.Error()))
+			}
 		}
 	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
 		logger.LogWarn(c.Request.Context(), common.LogText("skip password reset email for %s: %s", email, err.Error()))
@@ -283,7 +290,7 @@ type PasswordResetRequest struct {
 
 func ResetPassword(c *gin.Context) {
 	var req PasswordResetRequest
-	err := json.NewDecoder(c.Request.Body).Decode(&req)
+	err := common.DecodeJson(c.Request.Body, &req)
 	if err != nil {
 		common.ApiError(c, err)
 		return

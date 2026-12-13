@@ -728,6 +728,87 @@ func TestTaskAdaptorHookFetchCancellationStopsBodyRead(t *testing.T) {
 	}
 }
 
+func TestTaskQueryDoesNotFollowRedirectsOrLeakCredentials(t *testing.T) {
+	service.InitHttpClient()
+	fetchSetting := system_setting.GetFetchSetting()
+	originalSetting := *fetchSetting
+	t.Cleanup(func() {
+		*fetchSetting = originalSetting
+	})
+	fetchSetting.AllowPrivateIp = true
+	fetchSetting.AllowedPorts = []string{"1-65535"}
+	const source = `
+export const meta = {apiVersion:1,key:"redirect-guard",name:"Redirect Guard",version:"1.0.0",author:{name:"Test"},models:["m"],fetchMode:"batch"};
+export function buildSubmitRequest(ctx) {return {url:ctx.baseUrl+"/submit"};}
+export function parseSubmitResponse() {return {taskId:"task"};}
+export function buildQueryRequest(ctx) {return ctx.state;}
+export function parseTaskResult() {return {status:"SUCCESS"};}
+export function buildBatchQueryRequest(ctx,tasks) {return tasks[0].state;}
+export function parseBatchResult() {return [];}
+`
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	adaptor := New(plugin)
+
+	var targetHits int
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits++
+		_, _ = w.Write([]byte(`{"status":"SUCCESS"}`))
+	}))
+	defer target.Close()
+
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		for _, batch := range []bool{false, true} {
+			t.Run(fmt.Sprintf("status=%d/batch=%t", status, batch), func(t *testing.T) {
+				targetHits = 0
+				origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, target.URL+"/leaked", status)
+				}))
+				defer origin.Close()
+
+				descriptor := map[string]any{
+					"url":    origin.URL + "/query",
+					"method": http.MethodPost,
+					"headers": map[string]string{
+						"Authorization":       "Bearer channel-secret",
+						"X-API-Key":           "channel-secret",
+						"X-Vendor-Credential": "channel-secret",
+					},
+					"body": `{"ids":["task"]}`,
+				}
+				state, marshalErr := common.Marshal(descriptor)
+				require.NoError(t, marshalErr)
+				task := &model.Task{TaskID: "task", PrivateData: model.TaskPrivateData{PluginState: state}}
+
+				var resp *http.Response
+				var fetchErr error
+				if batch {
+					resp, fetchErr = adaptor.FetchBatchTasks(origin.URL, "channel-secret", []*model.Task{task}, "")
+				} else {
+					resp, fetchErr = adaptor.FetchTask(origin.URL, "channel-secret", task, "")
+				}
+				require.NoError(t, fetchErr)
+				require.NotNil(t, resp)
+				assert.Equal(t, status, resp.StatusCode)
+				require.NoError(t, resp.Body.Close())
+				assert.Zero(t, targetHits, "task query must not follow redirect or forward credentials")
+			})
+		}
+	}
+
+	// Verify the shared HTTP client keeps its redirect behavior intact.
+	sharedOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/ok", http.StatusFound)
+	}))
+	defer sharedOrigin.Close()
+	targetHits = 0
+	resp, err := service.GetHttpClient().Get(sharedOrigin.URL + "/check")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, 1, targetHits)
+}
+
 func TestTaskAdaptorMapsJSContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	service.InitHttpClient()

@@ -25,9 +25,13 @@ var sensitiveLogQueryKeys = map[string]struct{}{
 	"access_token":  {},
 	"refresh_token": {},
 	"id_token":      {},
+	"session_token": {},
 	"private_key":   {},
 	"secret":        {},
 	"api_key":       {},
+	"api-key":       {},
+	"x-api-key":     {},
+	"apikey":        {},
 	"key":           {},
 	"token":         {},
 }
