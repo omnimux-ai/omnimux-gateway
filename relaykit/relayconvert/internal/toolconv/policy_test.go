@@ -279,3 +279,78 @@ func TestResponsesCustomToolNameConflictIsDropped(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesFunctionWithTopLevelOneOfIsFlattenedForClaude(t *testing.T) {
+	t.Parallel()
+
+	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, codexResponsesToolsRequest(t, nil, map[string]any{
+		"type": "function",
+		"name": "automation_update",
+		"parameters": map[string]any{
+			"oneOf": []any{
+				map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}, "prompt": map[string]any{"type": "string"}}, "required": []any{"id", "prompt"}},
+				map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}, "paused": map[string]any{"type": "boolean"}}, "required": []any{"id", "paused"}},
+			},
+		},
+	}))
+	require.NoError(t, err)
+
+	out, diagnostics, err := AttachRequest(types.RelayFormatClaude, &dto.ClaudeRequest{Model: "claude-test"}, set, nil)
+	require.NoError(t, err)
+	functions, _ := attachedFunctions(t, out)
+	require.Len(t, functions, 3)
+	assert.Equal(t, map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"id":     map[string]any{"type": "string"},
+			"prompt": map[string]any{"type": "string"},
+			"paused": map[string]any{"type": "boolean"},
+		},
+		"required": []any{"id"},
+	}, functions[2]["input_schema"])
+	assert.True(t, hasDiagnosticCode(diagnostics, "claude_top_level_schema_union_flattened"))
+}
+
+func TestChatCustomToolAndChoiceAttachToResponses(t *testing.T) {
+	t.Parallel()
+
+	req := &dto.GeneralOpenAIRequest{
+		Model: "gpt-test",
+		Tools: []dto.ToolCallRequest{{
+			Type:   dto.CustomType,
+			Custom: []byte(`{"name":"apply_patch","description":"Apply a patch","format":{"type":"grammar","grammar":{"syntax":"lark","definition":"start: /.+/"}}}`),
+		}},
+		ToolChoice: map[string]any{
+			"type":   dto.CustomType,
+			"custom": map[string]any{"name": "apply_patch"},
+		},
+	}
+
+	_, set, err := ExtractRequest(types.RelayFormatOpenAI, req)
+	require.NoError(t, err)
+
+	out, diagnostics, err := AttachRequest(types.RelayFormatOpenAIResponses, &dto.OpenAIResponsesRequest{Model: "gpt-test"}, set, nil)
+	require.NoError(t, err)
+	assert.Empty(t, diagnostics)
+
+	responsesReq, ok := out.(*dto.OpenAIResponsesRequest)
+	require.True(t, ok)
+
+	var tools []map[string]any
+	require.NoError(t, kitutil.Unmarshal(responsesReq.Tools, &tools))
+	require.Len(t, tools, 1)
+	assert.Equal(t, map[string]any{
+		"type":        "custom",
+		"name":        "apply_patch",
+		"description": "Apply a patch",
+		"format": map[string]any{
+			"type":       "grammar",
+			"syntax":     "lark",
+			"definition": "start: /.+/",
+		},
+	}, tools[0])
+
+	var choice map[string]any
+	require.NoError(t, kitutil.Unmarshal(responsesReq.ToolChoice, &choice))
+	assert.Equal(t, map[string]any{"type": "custom", "name": "apply_patch"}, choice)
+}

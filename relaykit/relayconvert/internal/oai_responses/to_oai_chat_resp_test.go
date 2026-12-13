@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -298,8 +299,12 @@ func TestResponsesStreamEventToChatChunksCustomToolAndReasoning(t *testing.T) {
 
 	require.Len(t, chunks, 5)
 	assert.Equal(t, "thinking", chunks[1].Choices[0].Delta.GetReasoningContent())
-	assert.Equal(t, "apply_patch", chunks[2].Choices[0].Delta.ToolCalls[0].Function.Name)
-	assert.Equal(t, "patch body", chunks[3].Choices[0].Delta.ToolCalls[0].Function.Arguments)
+	assert.Equal(t, dto.CustomType, chunks[2].Choices[0].Delta.ToolCalls[0].Type)
+	require.NotNil(t, chunks[2].Choices[0].Delta.ToolCalls[0].Custom)
+	assert.Equal(t, "apply_patch", chunks[2].Choices[0].Delta.ToolCalls[0].Custom.Name)
+	assert.Equal(t, dto.CustomType, chunks[3].Choices[0].Delta.ToolCalls[0].Type)
+	require.NotNil(t, chunks[3].Choices[0].Delta.ToolCalls[0].Custom)
+	assert.Equal(t, "patch body", chunks[3].Choices[0].Delta.ToolCalls[0].Custom.Input)
 	require.NotNil(t, chunks[4].Choices[0].FinishReason)
 	assert.Equal(t, "content_filter", *chunks[4].Choices[0].FinishReason)
 }
@@ -587,4 +592,57 @@ func mustStreamChunks(t *testing.T, state *ResponsesToChatStreamState, event *dt
 	chunks, err := ResponsesStreamEventToChatChunks(event, state)
 	require.NoError(t, err)
 	return chunks
+}
+
+func TestResponsesResponseToChatCustomToolCallAndAccumulator(t *testing.T) {
+	chatResp, _, err := ResponsesResponseToChatCompletionsResponse(&dto.OpenAIResponsesResponse{
+		ID:     "resp_custom",
+		Model:  "gpt-test",
+		Status: []byte(`"completed"`),
+		Output: []dto.ResponsesOutput{{
+			Type:   responsesOutputTypeCustomToolCall,
+			ID:     "ct_1",
+			CallId: "call_patch",
+			Name:   "apply_patch",
+			Input:  []byte(`"patch payload"`),
+		}},
+	}, "resp_custom")
+	require.NoError(t, err)
+	require.Len(t, chatResp.Choices, 1)
+	calls := chatResp.Choices[0].Message.ParseToolCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, dto.CustomType, calls[0].Type)
+	assert.Equal(t, `{"name":"apply_patch","input":"patch payload"}`, string(calls[0].Custom))
+
+	rawTool, err := kitutil.Marshal(dto.ToolCallResponse{
+		ID:     "call_patch",
+		Type:   dto.CustomType,
+		Custom: &dto.CustomToolCallResponse{Name: "apply_patch", Input: "patch payload"},
+	})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":"call_patch","type":"custom","custom":{"name":"apply_patch","input":"patch payload"}}`, string(rawTool))
+
+	acc := NewResponsesBufferedAccumulator()
+	outputIdx := 0
+	inputText := "final patch"
+	acc.ProcessEvent(&dto.ResponsesStreamResponse{
+		Type:        responsesEventOutputItemAdded,
+		OutputIndex: &outputIdx,
+		Item: &dto.ResponsesOutput{
+			Type:   responsesOutputTypeCustomToolCall,
+			ID:     "ct_1",
+			CallId: "call_patch",
+			Name:   "apply_patch",
+		},
+	})
+	acc.ProcessEvent(&dto.ResponsesStreamResponse{
+		Type:        responsesEventCustomToolInputDone,
+		OutputIndex: &outputIdx,
+		Input:       &inputText,
+	})
+	output := acc.BuildOutput()
+	require.Len(t, output, 1)
+	assert.Equal(t, responsesOutputTypeCustomToolCall, output[0].Type)
+	assert.Equal(t, "final patch", output[0].InputString())
+	assert.Empty(t, output[0].Arguments)
 }

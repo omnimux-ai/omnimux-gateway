@@ -187,6 +187,22 @@ func TestRequestDeepCopyOtherProtocols(t *testing.T) {
 		})
 	})
 
+	t.Run("chat non-function tools raw fields remain isolated", func(t *testing.T) {
+		assertRequestCloneIsolation(t, `{
+			"model":"gpt-5","messages":[{"role":"user","content":"hello"}],
+			"tools":[
+				{"type":"custom","custom":{"name":"apply_patch","description":"Apply a patch"}},
+				{"type":"web_search","extra_field":"kept"}
+			]
+		}`, func(clone *dto.GeneralOpenAIRequest) {
+			require.Len(t, clone.Tools, 2)
+			require.NotEmpty(t, clone.Tools[0].Custom)
+			require.NotEmpty(t, clone.Tools[1].Raw)
+			clone.Tools[0].Custom[0] = '!'
+			clone.Tools[1].Raw[0] = '!'
+		})
+	})
+
 	t.Run("claude dynamic tools and raw fields remain isolated", func(t *testing.T) {
 		assertRequestCloneIsolation(t, `{
 			"model":"claude-sonnet-4-5","max_tokens":1024,"temperature":0,
