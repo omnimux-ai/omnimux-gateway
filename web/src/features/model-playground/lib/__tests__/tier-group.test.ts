@@ -74,9 +74,9 @@ describe('tierResolutions', () => {
 
   test('is absent when no tier group is provisioned', () => {
     expect(tierResolutions(subject({ enable_groups: [] }))).toBe(undefined)
-    expect(
-      tierResolutions(subject({ enable_groups: ['default'] }))
-    ).toBe(undefined)
+    expect(tierResolutions(subject({ enable_groups: ['default'] }))).toBe(
+      undefined
+    )
   })
 })
 
@@ -85,9 +85,9 @@ describe('tierGroupForResolution', () => {
     expect(tierGroupForResolution(subject({}), { resolution: '720p' })).toBe(
       'wan-3.0-720p'
     )
-    expect(
-      tierGroupForResolution(subject({}), { resolution: ' 1080P ' })
-    ).toBe('wan-3.0-1080p')
+    expect(tierGroupForResolution(subject({}), { resolution: ' 1080P ' })).toBe(
+      'wan-3.0-1080p'
+    )
   })
 
   test('returns no group for a resolution the provisioned tiers do not cover', () => {
@@ -98,9 +98,9 @@ describe('tierGroupForResolution', () => {
       ).toBe(undefined)
     }
     expect(tierGroupForResolution(subject({}), {})).toBe(undefined)
-    expect(
-      tierGroupForResolution(subject({}), { resolution: 720 })
-    ).toBe(undefined)
+    expect(tierGroupForResolution(subject({}), { resolution: 720 })).toBe(
+      undefined
+    )
   })
 
   test('returns no group while the tiers are unprovisioned', () => {
@@ -139,6 +139,33 @@ describe('tierGroupForResolution', () => {
           enable_groups: ['default'],
         }),
         { resolution: '480p' }
+      )
+    ).toBe(undefined)
+  })
+
+  test('resolves happywan-task 480p, 720p, and 1080p tier groups when provisioned', () => {
+    const happywanTask = subject({
+      model_name: 'happywan-task',
+      enable_groups: [
+        'happywan-task-480p',
+        'happywan-task-720p',
+        'happywan-task-1080p',
+      ],
+    })
+    expect(tierResolutions(happywanTask)).toEqual(['480p', '720p', '1080p'])
+    expect(tierGroupForResolution(happywanTask, { resolution: '480P' })).toBe(
+      'happywan-task-480p'
+    )
+    expect(tierGroupForResolution(happywanTask, { resolution: '720P' })).toBe(
+      'happywan-task-720p'
+    )
+    expect(tierGroupForResolution(happywanTask, { resolution: '1080p' })).toBe(
+      'happywan-task-1080p'
+    )
+    expect(
+      tierGroupForResolution(
+        subject({ model_name: 'happywan-task', enable_groups: ['default'] }),
+        { resolution: '720P' }
       )
     ).toBe(undefined)
   })
