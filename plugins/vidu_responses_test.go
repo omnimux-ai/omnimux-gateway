@@ -135,4 +135,37 @@ func TestViduMetadataBoundsAndUsageAlignment(t *testing.T) {
 		require.ErrorContains(t, err, "vidu2.0 duration 8 only allows resolution 720p")
 		_ = common.Marshal
 	})
+
+	t.Run("metadata.model cannot replace billed model and metadata.seed passes through", func(t *testing.T) {
+		ctx := map[string]any{
+			"baseUrl":       "https://api.vidu.example",
+			"apiKey":        "vendor-key",
+			"model":         "vidu1.5",
+			"upstreamModel": "vidu1.5",
+			"requestBody": map[string]any{
+				"model":      "vidu1.5",
+				"prompt":     "p",
+				"duration":   4,
+				"resolution": "360p",
+				"metadata": map[string]any{
+					"model":      "viduq2",
+					"duration":   8,
+					"resolution": "1080p",
+					"seed":       7,
+				},
+			},
+		}
+		descriptor, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+		require.NoError(t, err)
+		usageVal, err := plugin.Engine.Call(t.Context(), "extractUsage", ctx)
+		require.NoError(t, err)
+
+		body := decodePluginValue(t, descriptor)["body"].(map[string]any)
+		usage := decodePluginValue(t, usageVal)
+		assert.Equal(t, "vidu1.5", body["model"])
+		assert.Equal(t, float64(7), body["seed"])
+		assert.Equal(t, float64(8), body["duration"])
+		assert.Equal(t, "1080p", body["resolution"])
+		assert.Equal(t, map[string]any{"duration": float64(8), "resolution": "1080p"}, usage)
+	})
 }
