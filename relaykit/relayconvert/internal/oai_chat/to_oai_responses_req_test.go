@@ -40,6 +40,37 @@ func TestChatCompletionsRequestToResponsesRequestInstructionsAndTools(t *testing
 	assert.Equal(t, "function_call_output", gjson.GetBytes(got.Input, "3.type").String())
 }
 
+func TestChatCompletionsRequestToResponsesRequestImageDetail(t *testing.T) {
+	tests := []struct {
+		name     string
+		imageURL any
+		want     string
+	}{
+		{name: "object without detail defaults to auto", imageURL: map[string]any{"url": "https://example.test/a.png"}, want: "auto"},
+		{name: "low detail is preserved", imageURL: map[string]any{"url": "https://example.test/a.png", "detail": "low"}, want: "low"},
+		{name: "high detail is preserved", imageURL: map[string]any{"url": "https://example.test/a.png", "detail": "high"}, want: "high"},
+		{name: "auto detail is preserved", imageURL: map[string]any{"url": "https://example.test/a.png", "detail": "auto"}, want: "auto"},
+		{name: "original detail is preserved", imageURL: map[string]any{"url": "https://example.test/a.png", "detail": "original"}, want: "original"},
+		{name: "unknown detail falls back to auto", imageURL: map[string]any{"url": "https://example.test/a.png", "detail": "bogus"}, want: "auto"},
+		{name: "plain string url defaults to auto", imageURL: "https://example.test/a.png", want: "auto"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ChatCompletionsRequestToResponsesRequest(context.Background(), &dto.GeneralOpenAIRequest{
+				Model: "gpt-test",
+				Messages: []dto.Message{{Role: "user", Content: []any{
+					map[string]any{"type": "image_url", "image_url": tt.imageURL},
+				}}},
+			})
+			require.NoError(t, err)
+
+			assert.Equal(t, "input_image", gjson.GetBytes(got.Input, "0.content.0.type").String())
+			assert.Equal(t, tt.want, gjson.GetBytes(got.Input, "0.content.0.detail").String())
+		})
+	}
+}
+
 func TestChatCompletionsRequestToResponsesRequestPreservesPromptCacheKey(t *testing.T) {
 	t.Run("present", func(t *testing.T) {
 		key := "session-\"quoted\"\\path\n世界"
@@ -175,4 +206,54 @@ func assistantMessageWithTool(content string, id string, name string, args strin
 		},
 	})
 	return msg
+}
+
+func TestChatCompletionsRequestToResponsesRequestCustomToolsAndHistory(t *testing.T) {
+	reqBody := `{
+		"model": "gpt-test",
+		"messages": [
+			{"role": "assistant", "content": null, "tool_calls": [
+				{"id": "call_patch", "type": "custom", "custom": {"name": "apply_patch", "input": "*** Begin Patch"}}
+			]},
+			{"role": "tool", "tool_call_id": "call_patch", "content": "applied"}
+		],
+		"tools": [
+			{
+				"type": "custom",
+				"custom": {
+					"name": "apply_patch",
+					"description": "Apply a patch",
+					"format": {"type": "grammar", "grammar": {"syntax": "lark", "definition": "start: /.+/"}}
+				}
+			},
+			{"type": "web_search", "extra_field": "kept"}
+		],
+		"tool_choice": {"type": "custom", "custom": {"name": "apply_patch"}}
+	}`
+
+	var req dto.GeneralOpenAIRequest
+	require.NoError(t, kitutil.Unmarshal([]byte(reqBody), &req))
+	assert.Contains(t, req.GetTokenCountMeta().CombineText, `"extra_field": "kept"`)
+
+	roundTrippedTool, err := kitutil.Marshal(req.Tools[0])
+	require.NoError(t, err)
+	assert.False(t, gjson.GetBytes(roundTrippedTool, "function").Exists())
+
+	roundTrippedExtra, err := kitutil.Marshal(req.Tools[1])
+	require.NoError(t, err)
+	assert.Equal(t, "kept", gjson.GetBytes(roundTrippedExtra, "extra_field").String())
+
+	got, err := ChatCompletionsRequestToResponsesRequest(context.Background(), &req)
+	require.NoError(t, err)
+	assert.Equal(t, "custom_tool_call", gjson.GetBytes(got.Input, "1.type").String())
+	assert.Equal(t, "apply_patch", gjson.GetBytes(got.Input, "1.name").String())
+	assert.Equal(t, "*** Begin Patch", gjson.GetBytes(got.Input, "1.input").String())
+	assert.Equal(t, "custom_tool_call_output", gjson.GetBytes(got.Input, "2.type").String())
+	assert.Equal(t, "applied", gjson.GetBytes(got.Input, "2.output").String())
+	assert.Equal(t, "custom", gjson.GetBytes(got.Tools, "0.type").String())
+	assert.Equal(t, "apply_patch", gjson.GetBytes(got.Tools, "0.name").String())
+	assert.Equal(t, "grammar", gjson.GetBytes(got.Tools, "0.format.type").String())
+	assert.Equal(t, "lark", gjson.GetBytes(got.Tools, "0.format.syntax").String())
+	assert.Equal(t, "custom", gjson.GetBytes(got.ToolChoice, "type").String())
+	assert.Equal(t, "apply_patch", gjson.GetBytes(got.ToolChoice, "name").String())
 }

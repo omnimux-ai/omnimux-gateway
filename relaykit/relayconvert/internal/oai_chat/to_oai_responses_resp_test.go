@@ -251,6 +251,12 @@ func TestChatCompletionsStreamToResponsesEmitsReasoningSummaryPartLifecycle(t *t
 		responsesEventCompleted,
 	}, types)
 
+	// The Responses schema requires summary on every reasoning item, including
+	// the one announced before any summary text exists.
+	itemAdded, err := kitutil.Marshal(events[1].Payload)
+	require.NoError(t, err)
+	assert.Contains(t, string(itemAdded), `"summary":[]`)
+
 	partAdded := events[2].Payload
 	assert.Equal(t, "resp_1_reasoning_0", partAdded.ItemID)
 	assert.Equal(t, 0, lo.FromPtr(partAdded.OutputIndex))
@@ -572,4 +578,24 @@ func mustResponsesEventsFromChatChunk(t *testing.T, state *ChatToResponsesStream
 	events, err := ChatCompletionsStreamChunkToResponsesEvents(chunk, state)
 	require.NoError(t, err)
 	return events
+}
+
+func TestChatCompletionsResponseToResponsesConvertsCustomToolCalls(t *testing.T) {
+	message := dto.Message{Role: "assistant"}
+	message.SetToolCalls([]dto.ToolCallRequest{{
+		ID:     "call_patch",
+		Type:   dto.CustomType,
+		Custom: []byte(`{"name":"apply_patch","input":"*** Begin Patch\n*** End Patch"}`),
+	}})
+	chat := &dto.OpenAITextResponse{
+		Model:   "gpt-test",
+		Choices: []dto.OpenAITextResponseChoice{{Message: message, FinishReason: "tool_calls"}},
+	}
+
+	resp, _, err := ChatCompletionsResponseToResponsesResponse(chat, "resp_custom")
+	require.NoError(t, err)
+	require.Len(t, resp.Output, 1)
+	assert.Equal(t, responsesOutputTypeCustomToolCall, resp.Output[0].Type)
+	assert.Equal(t, "apply_patch", resp.Output[0].Name)
+	assert.Equal(t, "*** Begin Patch\n*** End Patch", resp.Output[0].InputString())
 }
