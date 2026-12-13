@@ -92,6 +92,7 @@ func HasOpenAIUsageTokens(usage *Usage) bool {
 		usage.PromptTokensDetails.CachedTokens != 0 ||
 		usage.PromptTokensDetails.CachedCreationTokens != 0 ||
 		usage.PromptTokensDetails.CacheWriteTokens != 0 ||
+		usage.PromptTokensDetails.CacheCreationInputTokens != 0 ||
 		usage.PromptTokensDetails.TextTokens != 0 ||
 		usage.PromptTokensDetails.ImageTokens != 0 ||
 		usage.PromptTokensDetails.AudioTokens != 0 {
@@ -110,6 +111,7 @@ func HasOpenAIUsageTokens(usage *Usage) bool {
 		usage.InputTokensDetails.CachedTokens != 0 ||
 		usage.InputTokensDetails.CachedCreationTokens != 0 ||
 		usage.InputTokensDetails.CacheWriteTokens != 0 ||
+		usage.InputTokensDetails.CacheCreationInputTokens != 0 ||
 		usage.InputTokensDetails.TextTokens != 0 ||
 		usage.InputTokensDetails.ImageTokens != 0 ||
 		usage.InputTokensDetails.AudioTokens != 0
@@ -325,6 +327,7 @@ func (usage *BillingUsage) canonicalClaudeUsage() *Usage {
 	}
 	canonical.PromptTokensDetails.CachedTokens = claudeUsage.CacheReadInputTokens
 	canonical.PromptTokensDetails.CachedCreationTokens = claudeUsage.CacheCreationInputTokens
+	canonical.CompletionTokenDetails.ReasoningTokens = claudeUsage.GetThinkingTokens()
 	return canonical
 }
 
@@ -408,6 +411,10 @@ func cloneClaudeUsage(usage *ClaudeUsage) *ClaudeUsage {
 	if usage.ServerToolUse != nil {
 		serverToolUse := *usage.ServerToolUse
 		clone.ServerToolUse = &serverToolUse
+	}
+	if usage.OutputTokensDetails != nil {
+		outputTokensDetails := *usage.OutputTokensDetails
+		clone.OutputTokensDetails = &outputTokensDetails
 	}
 	return &clone
 }
