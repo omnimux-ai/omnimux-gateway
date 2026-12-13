@@ -258,7 +258,11 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     if (groupUnitPrices.length > 0) {
       const effectiveUsd = Math.min(...groupUnitPrices)
       const unit =
-        schema.modality === 'image' ? t('per request') : t('per second')
+        schema.modality === 'image' ||
+        props.model.billing_quote?.unit === 'count' ||
+        props.model.contract?.billing?.unit === 'per_request'
+          ? t('per request')
+          : t('per second')
       return {
         amount: `${t('from')} ~$${formatUsd(effectiveUsd)} / ${unit}`,
         credits: `${formatCredits(usdToCredits(effectiveUsd))} ${t('credits')}`,

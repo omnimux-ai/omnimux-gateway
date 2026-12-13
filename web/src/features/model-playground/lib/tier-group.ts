@@ -41,6 +41,11 @@ const TIER_GROUPS: Record<string, Record<string, string>> = {
     '480p': 'seedance-2-5-flash-480p',
     '720p': 'seedance-2-5-flash-720p',
   },
+  'happywan-task': {
+    '480p': 'happywan-task-480p',
+    '720p': 'happywan-task-720p',
+    '1080p': 'happywan-task-1080p',
+  },
 }
 
 /** A model's catalog row, as far as tier resolution needs to read it. */
