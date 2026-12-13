@@ -4,3 +4,7 @@ updates:
     directory: "/web"
     schedule:
       interval: "weekly"
+    groups:
+      visactor:
+        patterns:
+          - "@visactor/*"
