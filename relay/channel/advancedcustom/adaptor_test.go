@@ -1180,3 +1180,42 @@ func advancedCustomGinContextWithBody(path string, body []byte) *gin.Context {
 	}
 	return c
 }
+
+func TestAdaptorRewritesNativeGeminiStreamURLAndDisablesPing(t *testing.T) {
+	for _, isStream := range []bool{true, false} {
+		t.Run(fmt.Sprintf("stream_%v", isStream), func(t *testing.T) {
+			adaptor := &Adaptor{}
+			info := advancedCustomRelayInfo(&dto.AdvancedCustomConfig{
+				Routes: []dto.AdvancedCustomRoute{
+					{
+						IncomingPath: "/v1beta/models/{model}:generateContent",
+						UpstreamPath: "/v1beta/models/{model}:generateContent",
+						Converter:    relayconvert.ConverterNone,
+					},
+				},
+			})
+			info.ChannelBaseUrl = "https://upstream.example"
+			info.RelayFormat = types.RelayFormatGemini
+			info.RelayMode = relayconstant.RelayModeGemini
+			info.RequestURLPath = "/v1beta/models/gemini-2.5-pro:streamGenerateContent"
+			info.OriginModelName = "gemini-2.5-pro"
+			info.UpstreamModelName = "gemini-2.5-pro"
+			info.IsStream = isStream
+
+			requestURL, err := adaptor.GetRequestURL(info)
+			require.NoError(t, err)
+			parsedURL, err := url.Parse(requestURL)
+			require.NoError(t, err)
+
+			if isStream {
+				assert.Equal(t, "/v1beta/models/gemini-2.5-pro:streamGenerateContent", parsedURL.Path)
+				assert.Equal(t, "sse", parsedURL.Query().Get("alt"))
+				assert.True(t, info.DisablePing)
+			} else {
+				assert.Equal(t, "/v1beta/models/gemini-2.5-pro:generateContent", parsedURL.Path)
+				assert.Empty(t, parsedURL.Query().Get("alt"))
+				assert.False(t, info.DisablePing)
+			}
+		})
+	}
+}
