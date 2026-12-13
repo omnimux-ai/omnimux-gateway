@@ -195,6 +195,26 @@ func TestSetUpLoggerRedactsSocialOAuthAndPublicMediaWithoutMutatingHandlerInput(
 		assert.Contains(t, logLine, "ticket=[REDACTED]&provider=tiktok_direct\n")
 		assert.NotContains(t, logLine, "encoded-path-secret")
 	})
+
+	t.Run("percent-encoded oauth prefix strips query in log without mutating handler input", func(t *testing.T) {
+		output.Reset()
+		var gotCode, gotState string
+		router.GET("/api/oauth/test", func(c *gin.Context) {
+			gotCode = c.Query("code")
+			gotState = c.Query("state")
+			c.Status(http.StatusUnauthorized)
+		})
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/%61pi/oauth/test?code=secret&state=secret", nil)
+		router.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Equal(t, "secret", gotCode)
+		assert.Equal(t, "secret", gotState)
+		logLine := output.String()
+		assert.Contains(t, logLine, "GET /api/oauth/test\n")
+		assert.NotContains(t, logLine, "secret")
+	})
 }
 
 func TestRedactAccessLogPathEdgeCases(t *testing.T) {
@@ -267,6 +287,16 @@ func TestRedactAccessLogPathEdgeCases(t *testing.T) {
 			name: "percent-encoded sensitive query key redacted",
 			in:   "/api/other?%74icket=sec1&access%5Ftoken=sec2&provider=tiktok_direct",
 			want: "/api/other?%74icket=[REDACTED]&access%5Ftoken=[REDACTED]&provider=tiktok_direct",
+		},
+		{
+			name: "encoded key, hyphenated api-key, and session_token redacted",
+			in:   "/v1/models?%6bey=first&key=second&API-Key=third&session_token=fourth&alt=sse",
+			want: "/v1/models?%6bey=[REDACTED]&key=[REDACTED]&API-Key=[REDACTED]&session_token=[REDACTED]&alt=sse",
+		},
+		{
+			name: "malformed percent encoding and semicolon credentials redacted",
+			in:   "/v1/models?key=bad%ZZ&token=bad;other=true&alt=sse",
+			want: "/v1/models?key=[REDACTED]&token=[REDACTED];other=true&alt=sse",
 		},
 		{
 			name: "base64 padding in sensitive query value fully redacted",
