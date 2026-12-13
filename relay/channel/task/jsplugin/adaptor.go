@@ -204,12 +204,27 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 		}
 		if contract.GatewayProtocol == "openai_video" &&
 			!modelcontracts.ActiveVideoCapabilities().HasHappyWanOpenAI(info.OriginModelName) {
-			if estimateOnly {
-				return service.TaskErrorWrapperLocal(errors.New("task quote requires prepared video images"), "generation_quote_unavailable", http.StatusServiceUnavailable)
+			needsOrderedImages := false
+			for _, op := range contract.Operations {
+				if op.ID != "video_multi_ref" {
+					continue
+				}
+				for _, input := range op.Inputs {
+					if input.FirstItemRole == "first_frame" {
+						needsOrderedImages = true
+						break
+					}
+				}
+				break
 			}
-			body, _ := request.(map[string]any)
-			if err := prepareOrderedVideoImages(c, body, contract.ReferenceImages); err != nil {
-				return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+			if needsOrderedImages {
+				if estimateOnly {
+					return service.TaskErrorWrapperLocal(errors.New("task quote requires prepared video images"), "generation_quote_unavailable", http.StatusServiceUnavailable)
+				}
+				body, _ := request.(map[string]any)
+				if err := prepareOrderedVideoImages(c, body, contract.ReferenceImages); err != nil {
+					return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+				}
 			}
 		}
 	}

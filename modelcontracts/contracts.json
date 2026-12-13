@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "cc9e1d91ebd4f759",
+  "version": "fdb10c7802c56ea6",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -6165,14 +6165,14 @@
       "model_id": "happywan-task",
       "display_name": "HappyWan Task",
       "schemaVersion": "2.0",
-      "contractVersion": "9fb5a2ee7332d144",
+      "contractVersion": "b824feeeff63e6c3",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
       "brand_name": "Alibaba",
       "status": "partial",
       "basis": "line_restricted",
-      "service_notes": "本模型为 HappyWan 固定单价按次线路，支持 480P/720P/1080P、4–45 秒整数时长，覆盖文生视频、首帧生视频、首尾帧生视频及参考图/参考音频生视频；不包含参考视频输入、纯尾帧、视频编辑与视频延长能力，且按输出分辨率档位固定按次计费，不按秒乘算。",
+      "service_notes": "本模型为 HappyWan 固定单价按次线路，支持 480P/720P/1080P、4–45 秒整数时长，覆盖文生视频、首帧生视频、首尾帧生视频及参考图/参考音频生视频；原生默认包含音轨且不提供开关参数（不暴露 generate_audio），不包含参考视频输入、纯尾帧、视频编辑与视频延长能力，且按输出分辨率档位固定按次计费，不按秒乘算。",
       "gateway_protocol": "openai_video",
       "operation_ids": [
         "text_to_video",
@@ -6220,11 +6220,6 @@
                 "3:4",
                 "9:16"
               ]
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
             }
           ],
           "output": {
@@ -6286,11 +6281,6 @@
               ],
               "default": "adaptive",
               "fixed": "adaptive"
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
             }
           ],
           "output": {
@@ -6371,11 +6361,6 @@
               ],
               "default": "adaptive",
               "fixed": "adaptive"
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
             }
           ],
           "output": {
@@ -6462,11 +6447,6 @@
                 "3:4",
                 "9:16"
               ]
-            },
-            {
-              "name": "generate_audio",
-              "type": "boolean",
-              "default": false
             }
           ],
           "output": {
@@ -6508,7 +6488,6 @@
         "3:4",
         "9:16"
       ],
-      "audio_supported": true,
       "reference_images": {
         "min": 0,
         "max": 50,

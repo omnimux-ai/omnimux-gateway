@@ -3123,4 +3123,26 @@ func TestHappyWanOpenAIAndTaskGroupedRoutingAndBilling(t *testing.T) {
 	assert.Equal(t, expected720FixedQuota, beforeTask.wallet-afterTask.wallet)
 	assert.Equal(t, expected720FixedQuota, beforeTask.tokenRemaining-afterTask.tokenRemaining)
 	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
+
+	// 6. Explicit X-OmniMux-Video-Protocol: openai_video without explicit group still auto-tiers by resolution.
+	mu.Lock()
+	hwAttempts = nil
+	mu.Unlock()
+	headerProtoResp := h.submitWithProtocol(t, "/v1/videos", "", modelcontracts.VideoProtocolOpenAI, map[string]any{
+		"model":        "happywan-task",
+		"prompt":       "protocol header tier routing",
+		"duration":     5,
+		"resolution":   "720P",
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, headerProtoResp.Code, headerProtoResp.Body.String())
+	mu.Lock()
+	require.Len(t, hwAttempts, 1)
+	attemptHeaderProto := hwAttempts[0]
+	hwAttempts = nil
+	mu.Unlock()
+	assert.Equal(t, "hwt-openai-720", attemptHeaderProto.key)
+	assert.Equal(t, "happywan-720-fixed-nv", attemptHeaderProto.body["model"])
+	assert.Equal(t, "720p", attemptHeaderProto.body["resolution"])
+	assert.Equal(t, "happywan-task-720p", h.latestTask(t).Group)
 }

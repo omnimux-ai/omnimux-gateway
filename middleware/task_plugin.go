@@ -385,7 +385,7 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			explicitGroup := modelRequest.Group != "" ||
 				strings.TrimSpace(c.GetHeader("X-Omnimux-Group")) != "" ||
 				strings.TrimSpace(c.GetHeader("New-Api-Group")) != ""
-			if c.GetHeader(modelcontracts.VideoProtocolHeader) == "" && !explicitGroup {
+			if (c.GetHeader(modelcontracts.VideoProtocolHeader) == "" || videoProtocol == modelcontracts.VideoProtocolOpenAI) && !explicitGroup {
 				if _, isTierModel := videoTierGroups[claimedModel]; isTierModel {
 					tierGroup, tierErr := selectVideoTierGroup(c)
 					if tierErr != nil {

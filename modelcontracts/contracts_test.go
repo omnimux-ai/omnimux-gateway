@@ -1540,6 +1540,12 @@ func TestHappyWanContractPublishesSevenOperationsWithoutStaticPrice(t *testing.T
 	assert.NotEmpty(t, taskContract.ServiceNotes)
 	assert.Equal(t, VideoProtocolOpenAI, taskContract.GatewayProtocol)
 	assert.Equal(t, []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref"}, taskContract.OperationIDs)
+	assert.Nil(t, taskContract.AudioSupported)
+	for _, op := range taskContract.Operations {
+		for _, param := range op.Parameters {
+			assert.NotEqual(t, "generate_audio", param.Name, "happywan-task op %s must not expose generate_audio", op.ID)
+		}
+	}
 	assert.Nil(t, taskContract.ReferenceVideos)
 	require.NotNil(t, taskContract.ReferenceImages)
 	assert.Equal(t, 50, *taskContract.ReferenceImages.Max)
