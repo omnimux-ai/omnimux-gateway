@@ -123,6 +123,7 @@ func TestSmokeTestExprRejectsTaskUsageWithoutSchema(t *testing.T) {
 func TestLookupNativeTaskUsageClonesAndMatchesCaseInsensitive(t *testing.T) {
 	assert.True(t, HasNativeTaskUsage(" MAGI-2 "))
 	assert.True(t, HasNativeTaskUsage("happywan"))
+	assert.True(t, HasNativeTaskUsage("happywan-task"))
 	assert.True(t, HasNativeTaskUsage("nano-banana-2-1"))
 	assert.True(t, HasNativeTaskUsage("nano-banana-3"))
 	assert.True(t, HasNativeTaskUsage("mj-v8-2"))
@@ -173,6 +174,7 @@ func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
 		{"seedance-2-0", `(u("resolution") == "720p" ? 0.142 : 0.066) * u("seconds")`},
 		{"wan-3.0", `(u("resolution") == "1080P" ? 0.16 : 0.08) * u("seconds")`},
 		{"happywan", `(u("resolution") == "480P" ? 0.06 : u("resolution") == "720P" ? 0.12 : 0.24) * u("seconds")`},
+		{"happywan-task", `(u("resolution") == "480P" ? 0.91 : u("resolution") == "720P" ? 1.71 : 2.86) * u("units")`},
 		{"kling-v3", `(u("mode") == "pro-sound" ? 0.1344 : 0.0672) * u("seconds")`},
 		{"nano-banana-2-1", `(u("resolution") == "4K" ? 0.12 : u("resolution") == "2K" ? 0.08 : 0.05) * u("image_count")`},
 		{"nano-banana-3", `u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)`},

@@ -197,18 +197,34 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 		}
 	}
 	request, _ := c.Get("task_request")
-	if info.Action == "video_multi_ref" {
+	if info.Action == "video_multi_ref" && !a.isPinnedManagedOpenAIVideoRequest(c) {
 		contract, _ := modelcontracts.For(info.OriginModelName)
 		if contract.GatewayProtocol != "openai_video" {
 			contract, _ = modelcontracts.For(info.GetUpstreamModelName())
 		}
-		if contract.GatewayProtocol == "openai_video" {
-			if estimateOnly {
-				return service.TaskErrorWrapperLocal(errors.New("task quote requires prepared video images"), "generation_quote_unavailable", http.StatusServiceUnavailable)
+		if contract.GatewayProtocol == "openai_video" &&
+			!modelcontracts.ActiveVideoCapabilities().HasHappyWanOpenAI(info.OriginModelName) {
+			needsOrderedImages := false
+			for _, op := range contract.Operations {
+				if op.ID != "video_multi_ref" {
+					continue
+				}
+				for _, input := range op.Inputs {
+					if input.FirstItemRole == "first_frame" {
+						needsOrderedImages = true
+						break
+					}
+				}
+				break
 			}
-			body, _ := request.(map[string]any)
-			if err := prepareOrderedVideoImages(c, body, contract.ReferenceImages); err != nil {
-				return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+			if needsOrderedImages {
+				if estimateOnly {
+					return service.TaskErrorWrapperLocal(errors.New("task quote requires prepared video images"), "generation_quote_unavailable", http.StatusServiceUnavailable)
+				}
+				body, _ := request.(map[string]any)
+				if err := prepareOrderedVideoImages(c, body, contract.ReferenceImages); err != nil {
+					return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+				}
 			}
 		}
 	}
@@ -238,14 +254,17 @@ func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo
 			"jiuyue-sd25-flash-480p", "jiuyue-sd25-flash-720p",
 			"bt-2.5-480p", "bt-2.5-720p",
 			"sd-2.5-480p-pro", "sd-2.5-720p-pro",
-			"sd-2.5-480p-plus", "sd-2.5-720p-plus", "sd-2.5-1080p-plus":
+			"sd-2.5-480p-plus", "sd-2.5-720p-plus", "sd-2.5-1080p-plus",
+			"happywan-task",
+			"happywan-480-nv", "happywan-720-nv", "happywan-1080-nv",
+			"happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv":
 			return true
 		}
 	}
 	return false
 }
 
-func (a *TaskAdaptor) isPinnedSeedanceOpenAIRequest(c *gin.Context) bool {
+func (a *TaskAdaptor) isPinnedManagedOpenAIVideoRequest(c *gin.Context) bool {
 	if c == nil || a.plugin == nil || a.plugin.Meta.Key != "sora" {
 		return false
 	}
@@ -258,7 +277,9 @@ func (a *TaskAdaptor) isPinnedSeedanceOpenAIRequest(c *gin.Context) bool {
 		return false
 	}
 	return pinned.MappedModel == model.Seedance25OpenAIDecoder ||
-		pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder
+		pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder ||
+		pinned.MappedModel == model.WanOpenAIDecoder ||
+		pinned.MappedModel == model.HappyWanOpenAIDecoder
 }
 
 func (a *TaskAdaptor) isUnpinnedAutoDLRequest() bool {

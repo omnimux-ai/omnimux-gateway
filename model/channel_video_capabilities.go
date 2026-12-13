@@ -29,6 +29,9 @@ const (
 	// WanOpenAIDecoder selects the fixed-resolution Wan 3.0 OpenAI decoder in
 	// the factory Sora plugin.
 	WanOpenAIDecoder = "wan-openai-decoder"
+	// HappyWanOpenAIDecoder selects the fixed-resolution HappyWan OpenAI
+	// decoder in the factory Sora plugin.
+	HappyWanOpenAIDecoder = "happywan-openai-decoder"
 )
 
 func IsFactorySoraVideoPlugin(plugin *jsplugin.LoadedPlugin) bool {
@@ -68,6 +71,8 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 				profileDecoder = SeedanceMultimodalOpenAIDecoder
 			case modelcontracts.VideoProfileWanOpenAI:
 				profileDecoder = WanOpenAIDecoder
+			case modelcontracts.VideoProfileHappyWanOpenAI:
+				profileDecoder = HappyWanOpenAIDecoder
 			}
 			if profileDecoder != "" {
 				ambiguousDecoder = ambiguousDecoder || (decoder != "" && decoder != profileDecoder)
@@ -88,13 +93,17 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 }
 
 // projectSeedanceEconomyResolution supplies a catalog default when all of the
-// group's eligible economy variants use the same resolution, as routing does.
+// group's eligible OpenAI fixed-resolution variants use the same resolution.
 // The variants are copies of the channel rules, local to this group.
-func projectSeedanceEconomyResolution(operations []modelcontracts.Operation) {
+func projectSeedanceEconomyResolution(operations []modelcontracts.Operation, defaultProtocol string) {
 	var resolution string
 	var parameters []*modelcontracts.Parameter
 	for _, operation := range operations {
-		if operation.GatewayProtocol != modelcontracts.VideoProtocolOpenAI {
+		protocol := operation.GatewayProtocol
+		if protocol == "" {
+			protocol = defaultProtocol
+		}
+		if protocol != modelcontracts.VideoProtocolOpenAI {
 			continue
 		}
 		for i := range operation.Parameters {
@@ -210,7 +219,8 @@ func videoChannelQualified(rules *modelcontracts.VideoCapabilities, generation *
 		}
 		if identity.Profile == modelcontracts.VideoProfileSeedance25OpenAI ||
 			identity.Profile == modelcontracts.VideoProfileSeedanceOpenAI ||
-			identity.Profile == modelcontracts.VideoProfileWanOpenAI {
+			identity.Profile == modelcontracts.VideoProfileWanOpenAI ||
+			identity.Profile == modelcontracts.VideoProfileHappyWanOpenAI {
 			owner, _ := generation.GetByChannelType(ch.Type)
 			return ch.Type == constant.ChannelTypeOpenAI && IsFactorySoraVideoPlugin(owner) &&
 				slices.ContainsFunc(generation.LookupEndpointCandidates(http.MethodPost, "/v1/videos", SoraVideoBindingModel), func(candidate jsplugin.ProtocolBinding) bool {

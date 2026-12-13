@@ -2874,3 +2874,275 @@ func TestHappyWanManagedCapabilityRoutingAndPricingDisplay(t *testing.T) {
 	assert.Equal(t, "Video Generation", modality)
 	assert.Equal(t, "MultimediaApplication", category)
 }
+
+func TestHappyWanOpenAIAndTaskGroupedRoutingAndBilling(t *testing.T) {
+	h := newVideoCapabilityRouteHarness(t)
+	originalResolver := service.GetTaskAdaptorFunc
+	t.Cleanup(func() { service.GetTaskAdaptorFunc = originalResolver })
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		return relay.GetTaskAdaptor(platform)
+	}
+
+	const richQuota = 50000000
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", h.userID).Update("quota", richQuota).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", h.userID).Update("remain_quota", richQuota).Error)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"happywan":"tiered_expr","happywan-task":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"happywan":"u(\"resolution\") == \"480P\" ? tier(\"480P\", u(\"seconds\") * 0.05) : u(\"resolution\") == \"720P\" ? tier(\"720P\", u(\"seconds\") * 0.1) : tier(\"1080P\", u(\"seconds\") * 0.2)","happywan-task":"u(\"resolution\") == \"480P\" ? tier(\"480P\", u(\"units\") * 0.915033) : u(\"resolution\") == \"720P\" ? tier(\"720P\", u(\"units\") * 1.715686) : tier(\"1080P\", u(\"units\") * 2.859477)"}`,
+	}))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+		"default": 1,
+		"happywan-480p": 0.6536,
+		"happywan-720p": 0.4085,
+		"happywan-1080p": 0.473855,
+		"happywan-task-480p": 1,
+		"happywan-task-720p": 1,
+		"happywan-task-1080p": 1
+	}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{
+		"default": "Default",
+		"happywan-480p": "HappyWan 480P",
+		"happywan-720p": "HappyWan 720P",
+		"happywan-1080p": "HappyWan 1080P",
+		"happywan-task-480p": "HappyWan Task 480P",
+		"happywan-task-720p": "HappyWan Task 720P",
+		"happywan-task-1080p": "HappyWan Task 1080P"
+	}`))
+
+	var mu sync.Mutex
+	var hwAttempts []videoCapabilityAttempt
+	taskByKey := map[string]string{
+		"hw-openai-480":  "hw-task-480",
+		"hw-openai-1080": "hw-task-1080",
+		"hwt-openai-720": "hwt-task-720",
+	}
+	hwUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			hwAttempts = append(hwAttempts, videoCapabilityAttempt{key: key, path: r.URL.Path})
+			mu.Unlock()
+			clip := "http://" + r.Host + "/fixtures/clip.mp4"
+			switch key {
+			case "hw-openai-1080":
+				// Simulate upstreams omitting `seconds` in completed poll payloads.
+				_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q}`, clip)
+			case "hwt-openai-720":
+				// Fixed-price SKU poll still echoing seconds must not switch billing to per-second.
+				_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q,"seconds":5}`, clip)
+			default:
+				_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q,"seconds":4}`, clip)
+			}
+			return
+		}
+		var body map[string]any
+		require.NoError(t, common.DecodeJson(r.Body, &body))
+		mu.Lock()
+		hwAttempts = append(hwAttempts, videoCapabilityAttempt{key: key, path: r.URL.Path, body: body})
+		mu.Unlock()
+		taskID := taskByKey[key]
+		if taskID == "" {
+			taskID = "hw-task-generic"
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"queued"}`, taskID)
+	}))
+	t.Cleanup(hwUpstream.Close)
+
+	addHappyWanOpenAIChannel := func(key, publicModel, group, upstreamModel string) int {
+		mapping, err := common.Marshal(map[string]string{publicModel: upstreamModel})
+		require.NoError(t, err)
+		priority := int64(20)
+		ch := model.Channel{
+			Type: constant.ChannelTypeOpenAI, Key: key, Name: key, Models: publicModel, Group: group,
+			BaseURL: &hwUpstream.URL, Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: common.GetPointer(0),
+			ModelMapping: common.GetPointer(string(mapping)),
+		}
+		require.NoError(t, model.DB.Create(&ch).Error)
+		require.NoError(t, ch.AddAbilities(nil))
+		return ch.Id
+	}
+
+	chNative := h.addSyntheticChannel(t, "hw-native-default", "happywan", "default", "happywan", constant.ChannelTypeApiMart, 20)
+	ch480 := addHappyWanOpenAIChannel("hw-openai-480", "happywan", "happywan-480p", "happywan-480-nv")
+	ch1080 := addHappyWanOpenAIChannel("hw-openai-1080", "happywan", "happywan-1080p", "happywan-1080-nv")
+	chTask480 := addHappyWanOpenAIChannel("hwt-openai-480", "happywan-task", "happywan-task-480p", "happywan-480-fixed-nv")
+	chTask720 := addHappyWanOpenAIChannel("hwt-openai-720", "happywan-task", "happywan-task-720p", "happywan-720-fixed-nv")
+	chTask1080 := addHappyWanOpenAIChannel("hwt-openai-1080", "happywan-task", "happywan-task-1080p", "happywan-1080-fixed-nv")
+
+	openAIOps := func(res string) string {
+		return fmt.Sprintf(`[
+			{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]}]},
+			{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]},
+			{"id":"first_last_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]},
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":0,"max":50},{"slot":"reference_audios","min":0,"max":10}],"parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]}]}
+		]`, res)
+	}
+
+	rulesDoc := fmt.Sprintf(`{"models":{
+		"happywan":[
+			{"channel_id":%d,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":%q,"evidence":"native","operations":[{"id":"text_to_video"},{"id":"video_edit","parameters":[{"name":"duration","fixed":-1},{"name":"resolution"},{"name":"aspect_ratio"},{"name":"generate_audio"}]}]},
+			{"channel_id":%d,"channel_type":%d,"profile":"happywan_openai_video","upstream_model":"happywan-480-nv","base_url":%q,"evidence":"openai-480p","operations":%s},
+			{"channel_id":%d,"channel_type":%d,"profile":"happywan_openai_video","upstream_model":"happywan-1080-nv","base_url":%q,"evidence":"openai-1080p","operations":%s}
+		],
+		"happywan-task":[
+			{"channel_id":%d,"channel_type":%d,"profile":"happywan_openai_video","upstream_model":"happywan-480-fixed-nv","base_url":%q,"evidence":"task-480p","operations":%s},
+			{"channel_id":%d,"channel_type":%d,"profile":"happywan_openai_video","upstream_model":"happywan-720-fixed-nv","base_url":%q,"evidence":"task-720p","operations":%s},
+			{"channel_id":%d,"channel_type":%d,"profile":"happywan_openai_video","upstream_model":"happywan-1080-fixed-nv","base_url":%q,"evidence":"task-1080p","operations":%s}
+		]
+	}}`,
+		chNative, constant.ChannelTypeApiMart, h.upstreamURL,
+		ch480, constant.ChannelTypeOpenAI, hwUpstream.URL, openAIOps("480P"),
+		ch1080, constant.ChannelTypeOpenAI, hwUpstream.URL, openAIOps("1080P"),
+		chTask480, constant.ChannelTypeOpenAI, hwUpstream.URL, openAIOps("480P"),
+		chTask720, constant.ChannelTypeOpenAI, hwUpstream.URL, openAIOps("720P"),
+		chTask1080, constant.ChannelTypeOpenAI, hwUpstream.URL, openAIOps("1080P"),
+	)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	// 1. Pricing & effective_video catalog projection for happywan-task.
+	assert.Equal(t, "HappyWan Task", pricingModelDisplayName(model.Pricing{ModelName: "happywan-task"}))
+	taskPricingResp, taskContractResp := h.syntheticCatalogResponses(t, "happywan-task")
+	taskRow := taskPricingResp["data"].([]map[string]any)[0]
+	taskQuote := taskRow["billing_quote"].(map[string]any)
+	assert.Equal(t, "tiered", taskQuote["kind"])
+	assert.Equal(t, "count", taskQuote["unit"])
+	assert.Equal(t, "units", taskQuote["quantity_field"])
+	taskQuoteGroups := taskQuote["groups"].(map[string]any)
+	assert.Equal(t, 1.715686, taskQuoteGroups["happywan-task-720p"].(map[string]any)["tiers"].([]any)[0].(map[string]any)["unit_usd"])
+	taskGroups := taskContractResp["data"].(map[string]any)["effective_video"].(map[string]any)["groups"].(map[string]any)
+	res720 := videoFixtureParameter(taskGroups["happywan-task-720p"].([]any)[0].(map[string]any), "resolution")
+	assert.Equal(t, "720P", res720["default"])
+	assert.NotContains(t, res720, "required")
+
+	// 2. happywan@happywan-480p first_frame with aspect_ratio="adaptive" omits aspect_ratio upstream.
+	before480, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	resp480 := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":           "happywan@happywan-480p",
+		"prompt":          "open the door",
+		"duration":        4,
+		"input_reference": "https://media.example/first.png",
+		"aspect_ratio":    "adaptive",
+	})
+	require.Equal(t, http.StatusOK, resp480.Code, resp480.Body.String())
+	mu.Lock()
+	require.Len(t, hwAttempts, 1)
+	attempt480 := hwAttempts[0]
+	hwAttempts = nil
+	mu.Unlock()
+	assert.Equal(t, "hw-openai-480", attempt480.key)
+	assert.Equal(t, "/v1/videos", attempt480.path)
+	assert.Equal(t, "happywan-480-nv", attempt480.body["model"])
+	assert.Equal(t, "480p", attempt480.body["resolution"])
+	assert.EqualValues(t, 4, attempt480.body["seconds"])
+	assert.Equal(t, "https://media.example/first.png", attempt480.body["input_reference"])
+	assert.NotContains(t, attempt480.body, "aspect_ratio")
+	after480, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	expected480Quota := common.QuotaRound(4 * 0.05 * 0.6536 * common.QuotaPerUnit)
+	assert.Equal(t, expected480Quota, before480.wallet-after480.wallet)
+
+	// 3. happywan@happywan-1080p omits seconds on completion poll and preserves submit quota.
+	resp1080 := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "happywan@happywan-1080p",
+		"prompt":       "golden hour crane shot",
+		"seconds":      6,
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, resp1080.Code, resp1080.Body.String())
+	task1080 := h.latestTask(t)
+	expected1080Quota := common.QuotaRound(6 * 0.2 * 0.473855 * common.QuotaPerUnit)
+	assert.Equal(t, expected1080Quota, task1080.Quota)
+	balBeforePoll1080, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	require.NoError(t, service.UpdateVideoTasks(t.Context(), task1080.Platform, map[int][]string{task1080.ChannelId: {task1080.GetUpstreamTaskID()}}, map[string]*model.Task{task1080.GetUpstreamTaskID(): &task1080}))
+	balAfterPoll1080, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	assert.Equal(t, balBeforePoll1080.wallet, balAfterPoll1080.wallet)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
+
+	// 4. Reject adaptive on T2V, duration < 4, and video_urls on happywan OpenAI route.
+	for _, invalidReq := range []map[string]any{
+		{"model": "happywan@happywan-480p", "prompt": "t2v", "duration": 4, "aspect_ratio": "adaptive"},
+		{"model": "happywan@happywan-480p", "prompt": "short", "duration": 3, "aspect_ratio": "16:9"},
+		{"model": "happywan@happywan-480p", "prompt": "ref vid", "duration": 4, "aspect_ratio": "16:9", "video_urls": []string{"https://media.example/v.mp4"}},
+	} {
+		badResp := h.submit(t, "/v1/videos", "", invalidReq)
+		assert.Equal(t, http.StatusBadRequest, badResp.Code, badResp.Body.String())
+	}
+
+	// 5. happywan-task ungrouped auto-tier routes by resolution, skips prepareOrderedVideoImages on video_multi_ref,
+	// bills fixed per-request units, and does not re-bill when completion echoes seconds.
+	mu.Lock()
+	hwAttempts = nil
+	mu.Unlock()
+	beforeTask, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	taskResp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "happywan-task",
+		"prompt":       "product showcase",
+		"duration":     8,
+		"resolution":   "720P",
+		"aspect_ratio": "16:9",
+		"images":       []string{"https://media.example/ref1.png", "https://media.example/ref2.png"},
+		"audio_urls":   []string{"https://media.example/voice.mp3"},
+	})
+	require.Equal(t, http.StatusOK, taskResp.Code, taskResp.Body.String())
+	mu.Lock()
+	require.Len(t, hwAttempts, 1)
+	attemptTask := hwAttempts[0]
+	hwAttempts = nil
+	mu.Unlock()
+	assert.Equal(t, "hwt-openai-720", attemptTask.key)
+	assert.Equal(t, "/v1/videos", attemptTask.path)
+	assert.Equal(t, "happywan-720-fixed-nv", attemptTask.body["model"])
+	assert.Equal(t, "720p", attemptTask.body["resolution"])
+	assert.EqualValues(t, 8, attemptTask.body["seconds"])
+	assert.Equal(t, []any{"https://media.example/ref1.png", "https://media.example/ref2.png"}, attemptTask.body["images"])
+	assert.Equal(t, []any{"https://media.example/voice.mp3"}, attemptTask.body["audio_urls"])
+
+	task720 := h.latestTask(t)
+	assert.Equal(t, "happywan-task-720p", task720.Group)
+	assert.Equal(t, "video_multi_ref", task720.Action)
+	expected720FixedQuota := common.QuotaRound(1.715686 * common.QuotaPerUnit)
+	assert.Equal(t, expected720FixedQuota, task720.Quota)
+	require.NotNil(t, task720.PrivateData.BillingContext)
+	require.NotNil(t, task720.PrivateData.BillingContext.TieredSnapshot)
+	assert.EqualValues(t, 1, task720.PrivateData.BillingContext.TieredSnapshot.UsageFacts["units"])
+	assert.Equal(t, "720P", task720.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
+	assert.NotContains(t, task720.PrivateData.BillingContext.TieredSnapshot.UsageFacts, "seconds")
+
+	require.NoError(t, service.UpdateVideoTasks(t.Context(), task720.Platform, map[int][]string{task720.ChannelId: {task720.GetUpstreamTaskID()}}, map[string]*model.Task{task720.GetUpstreamTaskID(): &task720}))
+	afterTask, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	assert.Equal(t, expected720FixedQuota, beforeTask.wallet-afterTask.wallet)
+	assert.Equal(t, expected720FixedQuota, beforeTask.tokenRemaining-afterTask.tokenRemaining)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
+
+	// 6. Explicit X-OmniMux-Video-Protocol: openai_video without explicit group still auto-tiers by resolution.
+	mu.Lock()
+	hwAttempts = nil
+	mu.Unlock()
+	headerProtoResp := h.submitWithProtocol(t, "/v1/videos", "", modelcontracts.VideoProtocolOpenAI, map[string]any{
+		"model":        "happywan-task",
+		"prompt":       "protocol header tier routing",
+		"duration":     5,
+		"resolution":   "720P",
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, headerProtoResp.Code, headerProtoResp.Body.String())
+	mu.Lock()
+	require.Len(t, hwAttempts, 1)
+	attemptHeaderProto := hwAttempts[0]
+	hwAttempts = nil
+	mu.Unlock()
+	assert.Equal(t, "hwt-openai-720", attemptHeaderProto.key)
+	assert.Equal(t, "happywan-720-fixed-nv", attemptHeaderProto.body["model"])
+	assert.Equal(t, "720p", attemptHeaderProto.body["resolution"])
+	assert.Equal(t, "happywan-task-720p", h.latestTask(t).Group)
+}

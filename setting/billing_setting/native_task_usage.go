@@ -211,6 +211,15 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	}, "happywan")
 	register(NativeTaskUsageSpec{
 		Schema: map[string]jsplugin.UsageFieldSchema{
+			"units":      taskUnitsField("Video generation unit price", "视频生成单价"),
+			"resolution": resolutionEnumField("Output video resolution", "输出视频分辨率", "480P", "720P", "1080P"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "720P 1 request", Facts: map[string]any{"units": 1, "resolution": "720P"}},
+		},
+	}, "happywan-task")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
 			"seconds": videoSecondsField(),
 			"mode": {
 				Enum: []string{"default", "pro", "pro-sound", "pro-sound-voice"},

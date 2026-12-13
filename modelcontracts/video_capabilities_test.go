@@ -681,6 +681,67 @@ func TestVideoCapabilitiesHappyWanRules(t *testing.T) {
 		_, err := ReadVideoCapabilities(strings.NewReader(badDoc))
 		require.Error(t, err)
 	}
+
+	// Dual-protocol happywan (native apimart_video + happywan_openai_video) and happywan-task compile cleanly.
+	openAIDoc := fmt.Sprintf(`{"models":{
+		"happywan":[
+			{"channel_id":202,"channel_type":%d,"profile":"apimart_video","upstream_model":"happywan","base_url":"https://example.com/native","evidence":"native fixture","operations":[{"id":"text_to_video"}]},
+			{"channel_id":204,"channel_type":%d,"profile":%q,"upstream_model":"happywan-480-nv","base_url":"https://example.com/openai","evidence":"openai 480p","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio"}]},
+				{"id":"first_last_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio"}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":0,"max":50},{"slot":"reference_audios","min":0,"max":10}],"parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]}]}
+			]}
+		],
+		"happywan-task":[
+			{"channel_id":205,"channel_type":%d,"profile":%q,"upstream_model":"happywan-720-fixed-nv","base_url":"https://example.com/openai","evidence":"openai fixed 720p","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"first_last_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":0,"max":50},{"slot":"reference_audios","min":0,"max":10}],"parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}
+			]}
+		]
+	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI)
+
+	hwOpenAIRules, err := ReadVideoCapabilities(strings.NewReader(openAIDoc))
+	require.NoError(t, err)
+	assert.True(t, hwOpenAIRules.HasHappyWanOpenAI("happywan"))
+	assert.True(t, hwOpenAIRules.HasHappyWanOpenAI("happywan-task"))
+	assert.True(t, hwOpenAIRules.HasProtocol("happywan", VideoProtocolGenerations))
+	assert.True(t, hwOpenAIRules.HasProtocol("happywan", VideoProtocolOpenAI))
+	assert.True(t, hwOpenAIRules.Accepts("happywan", 204, VideoRequest{
+		Operation:  "first_frame",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "first_frame": 1},
+		Parameters: map[string]any{"duration": 4, "resolution": "480P", "aspect_ratio": "adaptive"},
+	}))
+	assert.False(t, hwOpenAIRules.Accepts("happywan", 204, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"duration": 4, "resolution": "480P", "aspect_ratio": "adaptive"},
+	}))
+	assert.True(t, hwOpenAIRules.Accepts("happywan-task", 205, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 2, "reference_audios": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "720P", "aspect_ratio": "16:9"},
+	}))
+
+	// Reject adaptive ratio on T2V, duration < 4, and reference_videos on happywan_openai_video.
+	for _, badOpenAI := range []string{
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":206,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI),
+		fmt.Sprintf(`{"models":{"happywan-task":[{"channel_id":206,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[{"id":"end_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI),
+		fmt.Sprintf(`{"models":{"happywan":[{"channel_id":206,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_videos","min":0,"max":1}],"parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio","enum":["16:9"]}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI),
+		fmt.Sprintf(`{"models":{"happywan-task":[{"channel_id":206,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":3,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI),
+		fmt.Sprintf(`{"models":{"happywan-task":[{"channel_id":206,"channel_type":%d,"profile":%q,"upstream_model":"hw","base_url":"https://example.com","evidence":"e","operations":[
+			{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["480P"],"fixed":"480P"},{"name":"aspect_ratio"}]},
+			{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":45},{"name":"resolution","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio"}]}
+		]}]}}`, constant.ChannelTypeOpenAI, VideoProfileHappyWanOpenAI),
+	} {
+		_, err := ReadVideoCapabilities(strings.NewReader(badOpenAI))
+		require.Error(t, err)
+	}
 }
 
 func TestPruneSubsumedVideoOperationsDropsStrictSubsets(t *testing.T) {

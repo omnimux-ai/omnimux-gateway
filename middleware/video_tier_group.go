@@ -39,6 +39,11 @@ var videoTierGroups = map[string]map[string]string{
 		"480p": "seedance-2-5-flash-480p",
 		"720p": "seedance-2-5-flash-720p",
 	},
+	"happywan-task": {
+		"480p":  "happywan-task-480p",
+		"720p":  "happywan-task-720p",
+		"1080p": "happywan-task-1080p",
+	},
 }
 
 // videoTierExampleSizes spells one documented size form per tier. It exists only

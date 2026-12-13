@@ -443,7 +443,7 @@ func projectContract(spec specFile) (Contract, error) {
 	}
 	if spec.Gateway != nil {
 		switch {
-		case spec.Gateway.Profile == profileOpenAIVideo:
+		case spec.Gateway.Profile == profileOpenAIVideo || spec.Gateway.Profile == profileHappyWanOpenAI:
 			contract.GatewayProtocol = VideoProtocolOpenAI
 		case spec.Gateway.RequestModel != "":
 			contract.GatewayProtocol = VideoProtocolGenerations
@@ -451,7 +451,8 @@ func projectContract(spec specFile) (Contract, error) {
 		case spec.Gateway.Profile == profileAPIMartVideo &&
 			spec.ModelID != seedance25VideoRequestModel &&
 			spec.ModelID != seedance25FlashVideoRequestModel &&
-			spec.ModelID != wan30VideoRequestModel:
+			spec.ModelID != wan30VideoRequestModel &&
+			spec.ModelID != happywanVideoRequestModel:
 			contract.GatewayProtocol = VideoProtocolGenerations
 		}
 	}
@@ -887,7 +888,7 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 			profile = spec.Gateway.Profile
 		}
 		switch profile {
-		case profileOpenAIVideo, "autodl_h3_video":
+		case profileOpenAIVideo, "autodl_h3_video", profileHappyWanOpenAI:
 			return []Endpoint{
 				{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
 				{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
@@ -899,7 +900,7 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 				{Name: "video_generations_get", Method: "GET", Path: "/v1/video/generations/{task_id}"},
 			}
 			switch spec.ModelID {
-			case seedance25VideoRequestModel, seedance25FlashVideoRequestModel, wan30VideoRequestModel:
+			case seedance25VideoRequestModel, seedance25FlashVideoRequestModel, wan30VideoRequestModel, happywanVideoRequestModel:
 				endpoints = append(endpoints,
 					Endpoint{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
 					Endpoint{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},

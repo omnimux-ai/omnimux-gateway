@@ -1,0 +1,172 @@
+{
+  "model_id": "happywan-task",
+  "display_name": "HappyWan Task",
+  "family": "video",
+  "vendor": "Alibaba",
+  "vendor_model_id": "happywan",
+  "capability": "按次视频生成（文生视频 / 首帧图生视频 / 首尾帧图生视频 / 图像与音频参考生视频，原生有声）",
+  "operations": [
+    "text_to_video",
+    "image_to_video",
+    "first_last_frame_to_video",
+    "reference_to_video"
+  ],
+  "gateway": {
+    "profile": "happywan_openai_video",
+    "operations": [
+      "text_to_video",
+      "first_frame",
+      "first_last_frame",
+      "video_multi_ref"
+    ],
+    "mode_kinds": {
+      "text_to_video": "text_to_video",
+      "first_frame": "first_frame",
+      "first_last_frame": "first_last_frame",
+      "video_multi_ref": "multimodal_reference"
+    },
+    "source_claim": "网关执行档案：modelcontracts/operations.go 的 happywanOpenAIVideoOperations 与 sora 插件解码器支持 text_to_video / first_frame / first_last_frame / video_multi_ref"
+  },
+  "status": "partial",
+  "basis": "line_restricted",
+  "service_notes": "本模型为 HappyWan 固定单价按次线路，支持 480P/720P/1080P、4–45 秒整数时长，覆盖文生视频、首帧生视频、首尾帧生视频及参考图/参考音频生视频；原生默认包含音轨且不提供开关参数（不暴露 generate_audio），不包含参考视频输入、纯尾帧、视频编辑与视频延长能力，且按输出分辨率档位固定按次计费，不按秒乘算。",
+  "checked_at": "2026-12-13",
+  "sources": [
+    {
+      "claim": "HappyWan 标准版支持文生视频、图生视频（首帧/首尾帧）与参考生视频，支持 480P、720P 和 1080P 分辨率输出及 24 fps 默认帧率，最长可生成 45 秒视频",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan",
+      "quote": "HappyWan 是全能参考（All-in-One）视频生成模型（标准版），支持文生视频、图生视频（首帧/尾帧/首尾帧）、参考生视频和视频延长。支持 480P、720P 和 1080P 分辨率输出，最长可生成 45 秒视频。",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "参考图像与参考音频上限：reference_image 最多 50 张（单张 ≤ 30 MB，JPEG/JPG/PNG/BMP/WEBP/HEIC/HEIF/TIFF/GIF），reference_audio 最多 10 段（单段 ≤ 15 MB，WAV/MP3）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "reference_image ：参考图像。最多 50 张。 reference_audio ：参考音频。最多 10 段，总时长不超过 45 秒。",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "参考图像格式与大小限制：JPEG/PNG/BMP/WEBP/HEIC/HEIF/TIFF/GIF，单文件不超过 30 MB（31457280 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "格式：JPEG、JPG、PNG（不建议传入透明图）、BMP、WEBP、HEIC、HEIF、TIFF、GIF。GIF 作为首尾帧图像时，仅取第一帧画面。 分辨率：单边 [240, 8000] 像素。 长宽比：不超过 8:1。 文件大小：不超过 30 MB。",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "参考音频格式与大小限制：wav/mp3，单文件不超过 15 MB（15728640 字节）",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference",
+      "quote": "格式：wav、mp3。 时长：单个 [2, 45] 秒，总时长不超过 45 秒。 单文件大小：不超过 15 MB。",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "提示词官方上限 25000 字符，当前网关 HappyWan OpenAI 线路收窄为 20000 字符（见 sora 插件校验）",
+      "url": "repo:plugins/tasks/sora/plugin.js",
+      "quote": "if (Array.from(prompt).length > 20000) {\n    throw new Error(\"prompt exceeds 20000 characters for happywan\");\n  }",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "HappyWan OpenAI 线路限制时长为 4 至 45 秒整数（见 sora 插件校验），固定比例仅允许 21:9/16:9/4:3/1:1/3:4/9:16",
+      "url": "repo:plugins/tasks/sora/plugin.js",
+      "quote": "if (parsed.some((v) => !Number.isInteger(v) || v < 4 || v > 45)) {\n    throw new Error(\"HappyWan video duration must be an integer from 4 to 45 seconds\");\n  }",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "HappyWan OpenAI 线路固定宽高比枚举支持 21:9/16:9/4:3/1:1/3:4/9:16",
+      "url": "repo:plugins/tasks/sora/plugin.js",
+      "quote": "const HAPPY_WAN_FIXED_RATIOS = [\"21:9\", \"16:9\", \"4:3\", \"1:1\", \"3:4\", \"9:16\"];",
+      "retrieved_at": "2026-12-13"
+    },
+    {
+      "claim": "网关 happywanOpenAIVideoOperations 限定可执行操作为 text_to_video、first_frame、first_last_frame 与 video_multi_ref",
+      "url": "repo:modelcontracts/operations.go",
+      "quote": "var happywanOpenAIVideoOperations = []string{\n\toperationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,\n}",
+      "retrieved_at": "2026-12-13"
+    }
+  ],
+  "notes": "阿里云百炼 HappyWan（标准版 happywan）按次线路受限契约（basis=line_restricted）。线路支持文生视频、首帧生视频、首尾帧生视频及参考生视频（最多 50 张参考图、最多 10 段参考音频），原生默认含音轨但不暴露 generate_audio 开关参数，明确不接收参考视频输入、不支持纯尾帧、视频编辑及视频延长。参数收窄为 4–45 秒整数时长与固定输出分辨率（480P / 720P / 1080P），文生与参考生视频接受 21:9、16:9、4:3、1:1、3:4、9:16 比例（不接受 adaptive 文本值）；首帧与首尾帧在契约侧锁定 adaptive 并由插件在出站时省略 aspect_ratio 以遵循输入帧比例。提示词上限收窄为 20000 字符。",
+  "reference_images": {
+    "max": 50,
+    "min": 0,
+    "formats": [
+      "image/jpeg",
+      "image/png",
+      "image/bmp",
+      "image/webp",
+      "image/heic",
+      "image/heif",
+      "image/tiff",
+      "image/gif"
+    ],
+    "max_bytes_each": 31457280,
+    "source_claim": "reference_image：参考图像。最多 50 张；单文件大小不超过 30 MB（31457280 字节）"
+  },
+  "reference_audios": {
+    "max": 10,
+    "min": 0,
+    "formats": [
+      "audio/wav",
+      "audio/mpeg"
+    ],
+    "max_bytes_each": 15728640,
+    "source_claim": "reference_audio：参考音频。最多 10 段，总时长不超过 45 秒；单文件大小不超过 15 MB（15728640 字节）"
+  },
+  "durations_seconds": {
+    "min": 4,
+    "max": 45
+  },
+  "resolutions": [
+    "480P",
+    "720P",
+    "1080P"
+  ],
+  "aspect_ratios": [
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
+  ],
+  "prompt_max_chars": 20000,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "480P",
+        "720P",
+        "1080P"
+      ]
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "applies_to": [
+        "text_to_video",
+        "video_multi_ref"
+      ]
+    }
+  ],
+  "unknowns": [
+    "输出音频采样率、声道布局与编码规格：官方未公布详细音频编码参数，仅说明默认包含音轨。",
+    "参考音频直传 URL 在本按次 OpenAI 线路下的实际出片音频表现仍待后续线上声音素材专项验证。"
+  ],
+  "billing": {
+    "unit": "per_request",
+    "unit_label": {
+      "zh": "每次",
+      "en": "per request"
+    },
+    "pricing_basis": "request",
+    "notes": {
+      "zh": "按次计费，按输出分辨率档位（480P / 720P / 1080P）固定单价结算，与生成时长（4 至 45 秒）无关；实际费用以平台提交前实时报价为准。",
+      "en": "Billed per request at a fixed rate by output resolution tier (480P / 720P / 1080P), independent of output duration (4 to 45 seconds). Check the live platform quote before submission."
+    }
+  }
+}

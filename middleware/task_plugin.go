@@ -374,8 +374,9 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		seedanceEconomyOpenAI := rules.HasSeedance25OpenAI(claimedModel)
 		seedanceMultimodalOpenAI := rules.HasSeedanceMultimodalOpenAI(claimedModel)
 		wanOpenAI := rules.HasWanOpenAI(claimedModel)
+		happywanOpenAI := rules.HasHappyWanOpenAI(claimedModel)
 		seedanceOpenAI := seedanceEconomyOpenAI || seedanceMultimodalOpenAI
-		managedOpenAI := seedanceOpenAI || wanOpenAI
+		managedOpenAI := seedanceOpenAI || wanOpenAI || happywanOpenAI
 		if managedOpenAI && videoProtocol != "" {
 			// Use the same explicit-group authorization and precedence as distribution.
 			if !applyPerRequestModelGroup(c, modelRequest) {
@@ -384,7 +385,7 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			explicitGroup := modelRequest.Group != "" ||
 				strings.TrimSpace(c.GetHeader("X-Omnimux-Group")) != "" ||
 				strings.TrimSpace(c.GetHeader("New-Api-Group")) != ""
-			if c.GetHeader(modelcontracts.VideoProtocolHeader) == "" && !explicitGroup {
+			if (c.GetHeader(modelcontracts.VideoProtocolHeader) == "" || videoProtocol == modelcontracts.VideoProtocolOpenAI) && !explicitGroup {
 				if _, isTierModel := videoTierGroups[claimedModel]; isTierModel {
 					tierGroup, tierErr := selectVideoTierGroup(c)
 					if tierErr != nil {
@@ -435,6 +436,8 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 				if mappedModel == "" {
 					if wanOpenAI {
 						mappedModel = model.WanOpenAIDecoder
+					} else if happywanOpenAI {
+						mappedModel = model.HappyWanOpenAIDecoder
 					} else if seedanceMultimodalOpenAI && !seedanceEconomyOpenAI {
 						mappedModel = model.SeedanceMultimodalOpenAIDecoder
 					} else {
@@ -762,11 +765,15 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 		if bodyKind == string(pluginruntime.BodyJSON) {
 			requestBody, _ := bodyObject["value"].(map[string]any)
 			if resolution := c.GetString(contextKeySeedanceVideoResolution); resolution != "" &&
-				requestBody != nil && (pinned.MappedModel == model.Seedance25OpenAIDecoder || pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder || pinned.MappedModel == model.WanOpenAIDecoder) {
+				requestBody != nil && (pinned.MappedModel == model.Seedance25OpenAIDecoder ||
+				pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder ||
+				pinned.MappedModel == model.WanOpenAIDecoder ||
+				pinned.MappedModel == model.HappyWanOpenAIDecoder) {
 				_, hasResolution := requestBody["resolution"]
 				_, hasQuality := requestBody["quality"]
 				rawSize, _ := requestBody["size"].(string)
-				if !hasResolution && (pinned.MappedModel != model.WanOpenAIDecoder || (!hasQuality && videoTierFromText(rawSize) == "")) {
+				usesSizeOrQualityTier := pinned.MappedModel == model.WanOpenAIDecoder || pinned.MappedModel == model.HappyWanOpenAIDecoder
+				if !hasResolution && (!usesSizeOrQualityTier || (!hasQuality && videoTierFromText(rawSize) == "")) {
 					// Use the same prepared JSON for filtering and the adaptor's retry decoder.
 					requestBody["resolution"] = resolution
 					requestContext.BodyText = nil

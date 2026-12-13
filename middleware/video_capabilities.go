@@ -93,7 +93,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 		if pinned.Protocol != protocol || !model.IsFactorySoraVideoPlugin(pinned.Plugin) {
 			return videoCapabilityUnavailable(c, modelName)
 		}
-		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) || rules.HasWanOpenAI(modelName) {
+		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) ||
+			rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) {
 			if pinned.Model != modelName {
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -104,6 +105,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				intent, err = seedanceMultimodalOpenAIVideoIntent(c)
 			case model.WanOpenAIDecoder:
 				intent, err = wanOpenAIVideoIntent(c)
+			case model.HappyWanOpenAIDecoder:
+				intent, err = happywanOpenAIVideoIntent(c)
 			default:
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -188,6 +191,17 @@ func wanOpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
 	intent, err := seedanceMultimodalOpenAIVideoIntent(c)
 	if err != nil {
 		return modelcontracts.VideoRequest{}, errors.New("the Wan 3.0 video request could not be normalized")
+	}
+	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
+		intent.Parameters["resolution"] = strings.ToUpper(strings.TrimSpace(res))
+	}
+	return intent, nil
+}
+
+func happywanOpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
+	intent, err := seedanceMultimodalOpenAIVideoIntent(c)
+	if err != nil {
+		return modelcontracts.VideoRequest{}, errors.New("the HappyWan video request could not be normalized")
 	}
 	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
 		intent.Parameters["resolution"] = strings.ToUpper(strings.TrimSpace(res))
