@@ -69,10 +69,12 @@ type chatToResponsesStreamTool struct {
 	Name        string
 	Arguments   strings.Builder
 	// Announced records that output_item.added was sent. Custom reports that
-	// the call restores a Responses custom tool; it is fixed at announcement.
-	Announced bool
-	Custom    bool
-	Done      bool
+	// the call restores a Responses custom tool; NativeCustom records that it
+	// arrived natively via ToolCallResponse.Custom rather than wrapped JSON.
+	Announced    bool
+	Custom       bool
+	NativeCustom bool
+	Done         bool
 }
 
 type chatToResponsesOutputRef struct {
@@ -520,14 +522,22 @@ func (s *ChatToResponsesStreamState) appendToolCallDelta(toolCall dto.ToolCallRe
 	if toolCall.Index != nil {
 		chatIndex = *toolCall.Index
 	}
+	isNativeCustom := toolCall.Custom != nil || toolCall.Type == dto.CustomType
+	incomingName := strings.TrimSpace(toolCall.Function.Name)
+	delta := toolCall.Function.Arguments
+	if toolCall.Custom != nil {
+		incomingName = strings.TrimSpace(toolCall.Custom.Name)
+		delta = toolCall.Custom.Input
+	}
 	incomingID := strings.TrimSpace(toolCall.ID)
 	tool := s.toolsByIndex[chatIndex]
 	events := make([]ChatToResponsesStreamEvent, 0, 2)
 	if tool == nil {
 		tool = &chatToResponsesStreamTool{
-			ChatIndex: chatIndex,
-			CallID:    incomingID,
-			Name:      strings.TrimSpace(toolCall.Function.Name),
+			ChatIndex:    chatIndex,
+			CallID:       incomingID,
+			Name:         incomingName,
+			NativeCustom: isNativeCustom,
 		}
 		tool.ItemID = incomingID
 		if tool.ItemID == "" {
@@ -538,6 +548,9 @@ func (s *ChatToResponsesStreamState) appendToolCallDelta(toolCall dto.ToolCallRe
 	if tool.Done {
 		return nil, fmt.Errorf("tool-call stream index %d received data after completion", chatIndex)
 	}
+	if isNativeCustom && !tool.Announced {
+		tool.NativeCustom = true
+	}
 	if incomingID != "" {
 		if tool.CallID != "" && tool.CallID != incomingID {
 			return nil, fmt.Errorf("tool-call stream index %d changed id from %q to %q", chatIndex, tool.CallID, incomingID)
@@ -547,14 +560,12 @@ func (s *ChatToResponsesStreamState) appendToolCallDelta(toolCall dto.ToolCallRe
 			tool.ItemID = incomingID
 		}
 	}
-	incomingName := strings.TrimSpace(toolCall.Function.Name)
 	if incomingName != "" {
 		if tool.Name != "" && tool.Name != incomingName {
 			return nil, fmt.Errorf("tool-call stream index %d changed name from %q to %q", chatIndex, tool.Name, incomingName)
 		}
 		tool.Name = incomingName
 	}
-	delta := toolCall.Function.Arguments
 	tool.Arguments.WriteString(delta)
 	// A nameless call is invalid Responses output, so hold it back until a
 	// valid name arrives. Announcement also determines whether it is custom.
@@ -563,17 +574,26 @@ func (s *ChatToResponsesStreamState) appendToolCallDelta(toolCall dto.ToolCallRe
 		delta = tool.Arguments.String()
 	}
 	if tool.Announced {
-		// Announced calls reach the client; custom tool input at completion.
+		// Announced calls reach the client; function-wrapped custom tool input at completion.
 		s.usageText.WriteString(delta)
 	}
-	// Custom tool input is unwrapped from the complete arguments at the end.
-	if tool.Announced && !tool.Custom && delta != "" {
-		events = append(events, s.event(responsesEventFunctionArgsDelta, dto.ResponsesStreamResponse{
-			Type:        responsesEventFunctionArgsDelta,
-			OutputIndex: intPtr(tool.OutputIndex),
-			ItemID:      tool.ItemID,
-			Delta:       delta,
-		}))
+	// Native custom tool inputs stream verbatim; function-wrapped ones unwrap at completion.
+	if tool.Announced && delta != "" {
+		if tool.NativeCustom {
+			events = append(events, s.event(responsesEventCustomToolInputDelta, dto.ResponsesStreamResponse{
+				Type:        responsesEventCustomToolInputDelta,
+				OutputIndex: intPtr(tool.OutputIndex),
+				ItemID:      tool.ItemID,
+				Delta:       delta,
+			}))
+		} else if !tool.Custom {
+			events = append(events, s.event(responsesEventFunctionArgsDelta, dto.ResponsesStreamResponse{
+				Type:        responsesEventFunctionArgsDelta,
+				OutputIndex: intPtr(tool.OutputIndex),
+				ItemID:      tool.ItemID,
+				Delta:       delta,
+			}))
+		}
 	}
 	return events, nil
 }
@@ -583,7 +603,7 @@ func (s *ChatToResponsesStreamState) appendToolCallDelta(toolCall dto.ToolCallRe
 func (s *ChatToResponsesStreamState) announceTool(tool *chatToResponsesStreamTool) ChatToResponsesStreamEvent {
 	tool.Announced = true
 	tool.OutputIndex = s.nextIndex(chatToResponsesOutputRef{Kind: "tool", ToolIndex: tool.ChatIndex})
-	tool.Custom = s.Tools.IsCustomTool(tool.Name)
+	tool.Custom = tool.NativeCustom || s.Tools.IsCustomTool(tool.Name)
 	namespace, name := s.Tools.ResponsesToolName(tool.Name)
 	item := &dto.ResponsesOutput{
 		Type:      responsesOutputTypeFunctionCall,
@@ -675,24 +695,38 @@ func (s *ChatToResponsesStreamState) doneDeltaEvents() []ChatToResponsesStreamEv
 				continue
 			}
 			events = append(events, s.announceTool(tool))
-			if !tool.Custom && tool.Arguments.Len() > 0 {
-				events = append(events, s.event(responsesEventFunctionArgsDelta, dto.ResponsesStreamResponse{
-					Type:        responsesEventFunctionArgsDelta,
-					OutputIndex: intPtr(tool.OutputIndex),
-					ItemID:      tool.ItemID,
-					Delta:       tool.Arguments.String(),
-				}))
+			if tool.Arguments.Len() > 0 {
+				if tool.NativeCustom {
+					events = append(events, s.event(responsesEventCustomToolInputDelta, dto.ResponsesStreamResponse{
+						Type:        responsesEventCustomToolInputDelta,
+						OutputIndex: intPtr(tool.OutputIndex),
+						ItemID:      tool.ItemID,
+						Delta:       tool.Arguments.String(),
+					}))
+				} else if !tool.Custom {
+					events = append(events, s.event(responsesEventFunctionArgsDelta, dto.ResponsesStreamResponse{
+						Type:        responsesEventFunctionArgsDelta,
+						OutputIndex: intPtr(tool.OutputIndex),
+						ItemID:      tool.ItemID,
+						Delta:       tool.Arguments.String(),
+					}))
+				}
 			}
 		}
 		if tool.Custom {
-			input := customToolInputFromArguments(tool.Arguments.String())
-			if input != "" {
-				events = append(events, s.event(responsesEventCustomToolInputDelta, dto.ResponsesStreamResponse{
-					Type:        responsesEventCustomToolInputDelta,
-					OutputIndex: intPtr(tool.OutputIndex),
-					ItemID:      tool.ItemID,
-					Delta:       input,
-				}))
+			var input string
+			if tool.NativeCustom {
+				input = tool.Arguments.String()
+			} else {
+				input = customToolInputFromArguments(tool.Arguments.String())
+				if input != "" {
+					events = append(events, s.event(responsesEventCustomToolInputDelta, dto.ResponsesStreamResponse{
+						Type:        responsesEventCustomToolInputDelta,
+						OutputIndex: intPtr(tool.OutputIndex),
+						ItemID:      tool.ItemID,
+						Delta:       input,
+					}))
+				}
 			}
 			events = append(events, s.event(responsesEventCustomToolInputDone, dto.ResponsesStreamResponse{
 				Type:        responsesEventCustomToolInputDone,
@@ -894,6 +928,10 @@ func (s *ChatToResponsesStreamState) reasoningOutput(status string) *dto.Respons
 func (s *ChatToResponsesStreamState) toolOutput(tool *chatToResponsesStreamTool, status string) *dto.ResponsesOutput {
 	namespace, name := s.Tools.ResponsesToolName(tool.Name)
 	if tool.Custom {
+		input := tool.Arguments.String()
+		if !tool.NativeCustom {
+			input = customToolInputFromArguments(input)
+		}
 		return &dto.ResponsesOutput{
 			Type:      responsesOutputTypeCustomToolCall,
 			ID:        tool.ItemID,
@@ -901,7 +939,7 @@ func (s *ChatToResponsesStreamState) toolOutput(tool *chatToResponsesStreamTool,
 			CallId:    tool.callID(),
 			Name:      name,
 			Namespace: namespace,
-			Input:     chatArgumentsRawMessage(customToolInputFromArguments(tool.Arguments.String())),
+			Input:     chatArgumentsRawMessage(input),
 		}
 	}
 	return &dto.ResponsesOutput{

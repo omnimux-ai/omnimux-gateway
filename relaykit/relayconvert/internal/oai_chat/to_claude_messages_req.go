@@ -149,7 +149,7 @@ func OpenAIChatRequestToClaudeMessages(c context.Context, info convmeta.Meta, te
 			fmtMessage.ToolCalls = message.ToolCalls
 		}
 		if lastMessage.Role == message.Role && lastMessage.Role != "tool" {
-			if lastMessage.IsStringContent() && message.IsStringContent() {
+			if lastMessage.IsStringContent() && (message.IsStringContent() || message.Content == nil) {
 				previousToolCalls := lastMessage.ParseToolCalls()
 				currentToolCalls := fmtMessage.ParseToolCalls()
 				if len(previousToolCalls) > 0 || len(currentToolCalls) > 0 {
@@ -166,6 +166,8 @@ func OpenAIChatRequestToClaudeMessages(c context.Context, info convmeta.Meta, te
 					}
 					fmtMessage.SetStringContent(strings.Join(texts, " "))
 					fmtMessage.SetToolCalls(append(previousToolCalls, currentToolCalls...))
+				} else if message.Content == nil {
+					fmtMessage.SetStringContent(lastMessage.StringContent())
 				} else {
 					fmtMessage.SetStringContent(fmt.Sprintf("%s %s", lastMessage.StringContent(), message.StringContent()))
 				}

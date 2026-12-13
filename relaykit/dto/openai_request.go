@@ -259,8 +259,8 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 				texts = append(texts, string(toolCall.Custom))
 				continue
 			}
-			if len(toolCall.raw) > 0 {
-				texts = append(texts, string(toolCall.raw))
+			if len(toolCall.Raw) > 0 {
+				texts = append(texts, string(toolCall.Raw))
 				continue
 			}
 			texts = append(texts, toolCall.Function.Name, toolCall.Function.Arguments)
@@ -277,8 +277,8 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 			texts = append(texts, string(tool.Custom))
 			continue
 		}
-		if len(tool.raw) > 0 {
-			texts = append(texts, string(tool.raw))
+		if len(tool.Raw) > 0 {
+			texts = append(texts, string(tool.Raw))
 			continue
 		}
 		texts = append(texts, tool.Function.Name)
@@ -422,7 +422,9 @@ type ToolCallRequest struct {
 	// otherwise carry "function":{"name":""}, which vendor schemas with
 	// additionalProperties:false reject. Never read from client JSON.
 	Native json.RawMessage `json:"-"`
-	raw    json.RawMessage
+	// Raw preserves unmodeled non-function tool JSON objects across
+	// common.DeepCopy; json:"-" avoids reading or writing a "raw" field.
+	Raw json.RawMessage `json:"-"`
 }
 
 func (t *ToolCallRequest) UnmarshalJSON(data []byte) error {
@@ -436,7 +438,7 @@ func (t *ToolCallRequest) UnmarshalJSON(data []byte) error {
 		if err := kitutil.Unmarshal(data, &keys); err == nil {
 			for k := range keys {
 				if k != "id" && k != "type" && k != "function" && k != "custom" {
-					decoded.raw = append(json.RawMessage(nil), data...)
+					decoded.Raw = append(json.RawMessage(nil), data...)
 					break
 				}
 			}
@@ -450,8 +452,8 @@ func (t ToolCallRequest) MarshalJSON() ([]byte, error) {
 	if len(t.Native) > 0 {
 		return t.Native, nil
 	}
-	if len(t.raw) > 0 {
-		return t.raw, nil
+	if len(t.Raw) > 0 {
+		return t.Raw, nil
 	}
 	if t.Type != "" && t.Type != "function" &&
 		t.Function.Name == "" &&

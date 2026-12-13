@@ -599,3 +599,45 @@ func TestChatCompletionsResponseToResponsesConvertsCustomToolCalls(t *testing.T)
 	assert.Equal(t, "apply_patch", resp.Output[0].Name)
 	assert.Equal(t, "*** Begin Patch\n*** End Patch", resp.Output[0].InputString())
 }
+
+func TestChatCompletionsStreamToResponsesConvertsNativeCustomToolCalls(t *testing.T) {
+	state := NewChatToResponsesStreamState("resp_custom", "gpt-test")
+	toolIndex := 0
+	var events []ChatToResponsesStreamEvent
+	for _, delta := range []dto.ToolCallResponse{
+		{Index: &toolIndex, ID: "call_patch", Type: dto.CustomType, Custom: &dto.CustomToolCallResponse{Name: "apply_patch", Input: `{"input":`}},
+		{Index: &toolIndex, Custom: &dto.CustomToolCallResponse{Input: `"literal"}`}},
+	} {
+		events = append(events, mustResponsesEventsFromChatChunk(t, state, &dto.ChatCompletionsStreamResponse{
+			Choices: []dto.ChatCompletionsStreamResponseChoice{
+				{Index: 0, Delta: dto.ChatCompletionsStreamResponseChoiceDelta{ToolCalls: []dto.ToolCallResponse{delta}}},
+			},
+		})...)
+	}
+	events = append(events, FinalizeChatCompletionsStreamToResponses(state)...)
+
+	types := make([]string, 0, len(events))
+	for _, event := range events {
+		types = append(types, event.Type)
+	}
+	assert.Equal(t, []string{
+		responsesEventCreated,
+		responsesEventOutputItemAdded,
+		responsesEventCustomToolInputDelta,
+		responsesEventCustomToolInputDelta,
+		responsesEventCustomToolInputDone,
+		responsesEventOutputItemDone,
+		responsesEventCompleted,
+	}, types)
+
+	assert.Equal(t, `{"input":`, events[2].Payload.Delta)
+	assert.Equal(t, `"literal"}`, events[3].Payload.Delta)
+	require.NotNil(t, events[4].Payload.Input)
+	assert.Equal(t, `{"input":"literal"}`, *events[4].Payload.Input)
+
+	output := events[len(events)-1].Payload.Response.Output
+	require.Len(t, output, 1)
+	assert.Equal(t, responsesOutputTypeCustomToolCall, output[0].Type)
+	assert.Equal(t, "apply_patch", output[0].Name)
+	assert.Equal(t, `{"input":"literal"}`, output[0].InputString())
+}

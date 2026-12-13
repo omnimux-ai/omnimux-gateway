@@ -209,6 +209,45 @@ func TestOpenAIChatRequestToClaudeMessagesMergesAdjacentAssistantToolCalls(t *te
 			wantToolUses: []string{"call_a", "call_b", "call_c"},
 		},
 		{
+			name: "both assistants have nil content and tool calls",
+			messages: []dto.Message{
+				{Role: "user", Content: "Look up a and b."},
+				assistant(nil, toolCall("call_a")),
+				assistant(nil, toolCall("call_b")),
+				{Role: "tool", ToolCallId: "call_a", Content: "result a"},
+				{Role: "tool", ToolCallId: "call_b", Content: "result b"},
+			},
+			wantTexts:    []string{"..."},
+			wantToolUses: []string{"call_a", "call_b"},
+		},
+		{
+			name: "three nil-content tool-only assistants keep one placeholder",
+			messages: []dto.Message{
+				{Role: "user", Content: "Look up a, b and c."},
+				assistant(nil, toolCall("call_a")),
+				assistant(nil, toolCall("call_b")),
+				assistant(nil, toolCall("call_c")),
+				{Role: "tool", ToolCallId: "call_a", Content: "result a"},
+				{Role: "tool", ToolCallId: "call_b", Content: "result b"},
+				{Role: "tool", ToolCallId: "call_c", Content: "result c"},
+			},
+			wantTexts:    []string{"..."},
+			wantToolUses: []string{"call_a", "call_b", "call_c"},
+		},
+		{
+			name: "nil-content tool calls followed by plain text",
+			messages: []dto.Message{
+				{Role: "user", Content: "Look up a and b."},
+				assistant(nil, toolCall("call_a")),
+				assistant(nil, toolCall("call_b")),
+				assistant("Checking.", nil),
+				{Role: "tool", ToolCallId: "call_a", Content: "result a"},
+				{Role: "tool", ToolCallId: "call_b", Content: "result b"},
+			},
+			wantTexts:    []string{"Checking."},
+			wantToolUses: []string{"call_a", "call_b"},
+		},
+		{
 			name: "both assistants are plain text",
 			messages: []dto.Message{
 				{Role: "user", Content: "Hello."},
