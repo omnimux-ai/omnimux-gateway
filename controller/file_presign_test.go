@@ -285,6 +285,8 @@ func TestFilePresignUpload_ValidatesItsInput(t *testing.T) {
 	assert.Equal(t, "files", sanitizeUploadPath(`a\..\..\task-artifacts\pwn`, "files"))
 	assert.Equal(t, "files", sanitizeUploadPath(`task-artifacts\sub`, "files"))
 	assert.Equal(t, "files", sanitizeUploadPath(`influencer-reference/sub`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`influencer-image`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`influencer-image/frozen`, "files"))
 }
 
 func TestFileConfirmUpload_RejectsAnUploadThatNeverArrived(t *testing.T) {

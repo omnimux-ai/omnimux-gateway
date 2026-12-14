@@ -350,7 +350,9 @@ func sanitizeUploadPath(p string, defaultCategory string) string {
 	if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || strings.Contains(clean, "/../") {
 		return defaultCategory
 	}
-	if clean == "task-artifacts" || strings.HasPrefix(clean, "task-artifacts/") || clean == "influencer-reference" || strings.HasPrefix(clean, "influencer-reference/") {
+	if clean == "task-artifacts" || strings.HasPrefix(clean, "task-artifacts/") ||
+		clean == "influencer-reference" || strings.HasPrefix(clean, "influencer-reference/") ||
+		clean == "influencer-image" || strings.HasPrefix(clean, "influencer-image/") {
 		return defaultCategory
 	}
 	return clean

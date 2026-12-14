@@ -581,3 +581,48 @@ func TestInfluencerImageSourceExpiryHonorsCancellationBeforeLookup(t *testing.T)
 	_, err := ResolveInfluencerImageSourceExpiry(ctx, 41, "https://8.8.8.8/reference.png")
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestInfluencerImageFreezeIsolatedFromUserFileQuota(t *testing.T) {
+	original := imageFreezePNG(t, 2, 2, func(int, int) uint8 { return 255 })
+	driver, client, _ := imageFreezeEnvironment(t, original)
+	now := time.Now()
+	expires := now.Add(time.Hour)
+	personal := make([]*model.File, 0, model.DefaultUserMaxFiles)
+	for i := range model.DefaultUserMaxFiles {
+		personal = append(personal, &model.File{
+			FileId: fmt.Sprintf("user-img-full-%d", i), UserId: 41, FileName: "u.png",
+			StorageKey: fmt.Sprintf("uploads/u_%d.png", i), UploadPath: "uploads",
+			FileUrl: fmt.Sprintf("https://files.example/u_%d.png", i), CreatedAt: now, ExpiresAt: expires, Status: model.FileStatusActive,
+		})
+	}
+	require.NoError(t, model.DB.CreateInBatches(personal, 200).Error)
+
+	prepared, err := FreezeInfluencerImage(context.Background(), 41, "https://8.8.8.8/ok.png", expires, client)
+	require.NoError(t, err)
+	userCount, err := model.CountActiveUserFiles(41)
+	require.NoError(t, err)
+	assert.Equal(t, int64(model.DefaultUserMaxFiles), userCount)
+	internalCount, err := model.CountActiveInternalFiles(41)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), internalCount)
+
+	driver.objects = map[string][]byte{}
+	remainingInternal := model.DefaultUserMaxInternalFiles - 1
+	internalBatch := make([]*model.File, 0, remainingInternal)
+	for i := range remainingInternal {
+		internalBatch = append(internalBatch, &model.File{
+			FileId: fmt.Sprintf("int-img-full-%d", i), UserId: 41, FileName: "f.png",
+			StorageKey: fmt.Sprintf("%s/f_%d.png", influencerFrozenImagePrefix, i), UploadPath: influencerFrozenImagePrefix,
+			FileUrl: fmt.Sprintf("https://files.example/int_%d.png", i), CreatedAt: now, ExpiresAt: expires, Status: model.FileStatusActive,
+		})
+	}
+	require.NoError(t, model.DB.CreateInBatches(internalBatch, 200).Error)
+
+	client2 := &http.Client{Transport: referenceFetchTransport(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, ContentLength: int64(len(original)), Body: io.NopCloser(bytes.NewReader(original)), Request: req}, nil
+	})}
+	_, err = FreezeInfluencerImage(context.Background(), 41, "https://8.8.8.8/overflow.png", expires, client2)
+	require.ErrorContains(t, err, "内部文件配额已耗尽")
+	assert.Empty(t, driver.objects)
+	prepared.Discard()
+}

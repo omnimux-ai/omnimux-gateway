@@ -475,15 +475,42 @@ func TestStoreInfluencerMotionDepthVideoLifecycle(t *testing.T) {
 		storage.SetGlobalDriver(storage.NewLocalStorageDriver(dir))
 	})
 
-	t.Run("quota exhaustion rejects without storing", func(t *testing.T) {
+	t.Run("user personal quota exhaustion does not block depth storage", func(t *testing.T) {
 		now := time.Now()
 		batch := make([]*model.File, 0, model.DefaultUserMaxFiles)
 		for i := range model.DefaultUserMaxFiles {
 			batch = append(batch, &model.File{
+				FileId:     fmt.Sprintf("user_quota_%d", i),
+				UserId:     41,
+				FileName:   fmt.Sprintf("u_%d.mp4", i),
+				StorageKey: fmt.Sprintf("uploads/u_%d.mp4", i),
+				UploadPath: "uploads",
+				FileUrl:    fmt.Sprintf("https://files.example/u_%d.mp4", i),
+				CreatedAt:  now,
+				ExpiresAt:  now.Add(time.Hour),
+				Status:     model.FileStatusActive,
+			})
+		}
+		require.NoError(t, db.CreateInBatches(batch, 200).Error)
+		depthURL, depthCleanup, depthErr := storeInfluencerMotionDepthVideo(context.Background(), 41, payload)
+		require.NoError(t, depthErr)
+		assert.True(t, strings.HasPrefix(depthURL, "https://files.example/"+model.InternalUploadPathInfluencerReferenceDepth+"/"))
+		depthCleanup()
+		userCount, countErr := model.CountActiveUserFiles(41)
+		require.NoError(t, countErr)
+		assert.Equal(t, int64(model.DefaultUserMaxFiles), userCount)
+	})
+
+	t.Run("internal quota exhaustion rejects without storing", func(t *testing.T) {
+		now := time.Now()
+		batch := make([]*model.File, 0, model.DefaultUserMaxInternalFiles)
+		for i := range model.DefaultUserMaxInternalFiles {
+			batch = append(batch, &model.File{
 				FileId:     fmt.Sprintf("quota_%d", i),
 				UserId:     41,
 				FileName:   fmt.Sprintf("q_%d.mp4", i),
-				StorageKey: fmt.Sprintf("influencer-reference/quota/q_%d.mp4", i),
+				StorageKey: fmt.Sprintf("%s/q_%d.mp4", model.InternalUploadPathInfluencerReferenceDepth, i),
+				UploadPath: model.InternalUploadPathInfluencerReferenceDepth,
 				FileUrl:    fmt.Sprintf("https://files.example/q_%d.mp4", i),
 				CreatedAt:  now,
 				ExpiresAt:  now.Add(time.Hour),
@@ -493,7 +520,7 @@ func TestStoreInfluencerMotionDepthVideoLifecycle(t *testing.T) {
 		require.NoError(t, db.CreateInBatches(batch, 200).Error)
 		_, _, quotaErr := storeInfluencerMotionDepthVideo(context.Background(), 41, payload)
 		require.Error(t, quotaErr)
-		assert.Contains(t, quotaErr.Error(), "文件配额已耗尽")
+		assert.Contains(t, quotaErr.Error(), "内部文件配额已耗尽")
 	})
 }
 

@@ -22,7 +22,7 @@ const (
 	influencerMotionDepthDefaultTimeoutSec = 180
 	influencerMotionDepthMinTimeoutSec     = 15
 	influencerMotionDepthMaxTimeoutSec     = 600
-	influencerMotionDepthStoragePrefix     = "influencer-reference/depth/"
+	influencerMotionDepthStoragePrefix     = model.InternalUploadPathInfluencerReferenceDepth + "/"
 )
 
 // Test seams for offline deterministic unit verification.
@@ -62,7 +62,7 @@ func InfluencerMotionDepthEnabled() bool {
 }
 
 // ConvertInfluencerMotionDepthVideo calls the configured depth-video sidecar to render
-// a grayscale depth video for videoURL, uploads it under the user's storage quota, and
+// a grayscale depth video for videoURL, uploads it under the internal temporary storage quota, and
 // returns its public HTTPS URL together with a discard cleanup function.
 func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL string) (string, func(), error) {
 	if userID <= 0 {
@@ -167,12 +167,12 @@ func storeInfluencerMotionDepthVideo(ctx context.Context, userID int, data []byt
 	if driver == nil {
 		return "", nil, ErrInfluencerVideoUnavailable
 	}
-	count, err := model.CountActiveUserFiles(userID)
+	count, err := model.CountActiveInternalFiles(userID)
 	if err != nil {
-		return "", nil, fmt.Errorf("%w: 文件记录不可用", ErrInfluencerVideoUnavailable)
+		return "", nil, fmt.Errorf("%w: 内部文件记录不可用", ErrInfluencerVideoUnavailable)
 	}
-	if count >= model.DefaultUserMaxFiles {
-		return "", nil, errors.New("文件配额已耗尽")
+	if count >= model.DefaultUserMaxInternalFiles {
+		return "", nil, errors.New("内部文件配额已耗尽")
 	}
 
 	id := common.GetUUID()
@@ -192,7 +192,7 @@ func storeInfluencerMotionDepthVideo(ctx context.Context, userID int, data []byt
 		FileSize:     int64(len(data)),
 		MimeType:     "video/mp4",
 		StorageKey:   key,
-		UploadPath:   strings.TrimSuffix(influencerMotionDepthStoragePrefix, "/"),
+		UploadPath:   model.InternalUploadPathInfluencerReferenceDepth,
 		FileUrl:      expected,
 		CreatedAt:    now,
 		ExpiresAt:    now.Add(model.DefaultFileExpireDuration),
@@ -222,7 +222,7 @@ func storeInfluencerMotionDepthVideo(ctx context.Context, userID int, data []byt
 		}
 		return "", nil, fmt.Errorf("%w: 上传深度视频失败", ErrInfluencerVideoUnavailable)
 	}
-	if err := model.ConfirmDirectFileUpload(record.Id, userID, int64(len(data)), "video/mp4", record.ExpiresAt); err != nil {
+	if err := model.ConfirmInternalFileUpload(record.Id, userID, int64(len(data)), "video/mp4", record.ExpiresAt); err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("%w: 确认深度视频文件记录失败", ErrInfluencerVideoUnavailable)
 	}
