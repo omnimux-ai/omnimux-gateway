@@ -487,7 +487,7 @@ func IsVideoMediaHostAllowed(platform, host string) bool {
 			".toutiaovod.com", ".volccdn.com", ".bdxiguaimg.com", ".bdxiguavod.com",
 		)
 	case PlatformXiaohongshu:
-		return matchesStrictSubdomain(h, ".xhscdn.com", ".xhscdn.net", ".xiaohongshu.com")
+		return matchesStrictSubdomain(h, ".xhscdn.com", ".xhscdn.net", ".rednotecdn.com", ".xiaohongshu.com")
 	case PlatformKuaishou:
 		return matchesStrictSubdomain(h, ".kwaicdn.com", ".kwimgs.com", ".yximgs.com", ".ksapisrv.com", ".kuaishou.com", ".kuaishouzt.com")
 	case PlatformInstagram:

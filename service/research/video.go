@@ -70,6 +70,7 @@ func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCall
 
 	var resolved *ResolvedVideo
 	var extractErr *ResearchError
+	managedCallsUsed := maxCalls
 	switch target.Platform {
 	case PlatformWeChatChannels:
 		resolved, extractErr = s.extractWeChatChannelsVideo(ctx, target, req.Quality)
@@ -86,7 +87,7 @@ func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCall
 	case PlatformX:
 		resolved, extractErr = s.extractXVideo(ctx, target, req.Quality)
 	case PlatformBilibili:
-		resolved, extractErr = s.extractBilibiliVideo(ctx, target, req.Quality)
+		resolved, managedCallsUsed, extractErr = s.extractBilibiliVideo(ctx, target, req.Quality)
 	default:
 		extractErr = newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for video extraction", false)
 	}
@@ -98,6 +99,9 @@ func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCall
 	}
 
 	actualUSD := estMax
+	if managedCallsUsed > 0 && managedCallsUsed < maxCalls {
+		actualUSD = min(estMax, roundUSD(unitUSD*float64(managedCallsUsed)))
+	}
 	if commit != nil {
 		if cErr := commit(actualUSD); cErr != nil {
 			if refund != nil {
@@ -139,7 +143,7 @@ func buildVideoDryRunPreview(platform string, unitUSD, estMax float64, maxCalls 
 	case PlatformWeChatChannels:
 		notes = append(notes, fmt.Sprintf("Managed WeChat Channels extraction costs $%.6f/call; gateway streams decrypted MP4 via signed proxy links", estMax))
 	case PlatformBilibili:
-		notes = append(notes, fmt.Sprintf("Managed Bilibili progressive extraction costs up to $%.6f (%d managed lookups at $%.6f each); DASH-only streams fail closed and refund", estMax, maxCalls, unitUSD))
+		notes = append(notes, fmt.Sprintf("Managed Bilibili progressive extraction costs $%.6f when the public HTML5 stream succeeds, or up to $%.6f (%d managed lookups at $%.6f each) on fallback; DASH-only streams fail closed and refund", unitUSD, estMax, maxCalls, unitUSD))
 	default:
 		notes = append(notes, fmt.Sprintf("Managed %s video extraction costs $%.6f/call; gateway streams MP4 via signed proxy links", platform, estMax))
 	}
@@ -489,11 +493,19 @@ func rankAndDedupeVideoVariants(ranked []rankedVideoVariant) []ResolvedVideoVari
 		return nil
 	}
 	sortRankedVideoVariants(ranked)
+	seenURLs := make(map[string]struct{}, len(ranked))
 	usedSpecs := make(map[string]int, len(ranked))
 	variants := make([]ResolvedVideoVariant, 0, len(ranked))
-	for i, item := range ranked {
+	for _, item := range ranked {
 		v := item.variant
-		fallback := "stream_" + strconv.Itoa(i+1)
+		trimmedURL := strings.TrimSpace(v.UpstreamURL)
+		if trimmedURL != "" {
+			if _, dup := seenURLs[trimmedURL]; dup {
+				continue
+			}
+			seenURLs[trimmedURL] = struct{}{}
+		}
+		fallback := "stream_" + strconv.Itoa(len(variants)+1)
 		base := sanitizeVideoSpec(v.Spec, fallback)
 		spec := base
 		lower := strings.ToLower(spec)

@@ -46,6 +46,10 @@ func newTestService(publicRT, upstreamRT roundTripFunc) *Service {
 	s.PublicHTTPClient = func() *http.Client {
 		return &http.Client{Transport: publicRT}
 	}
+	if publicRT == nil {
+		// Prevent offline unit tests without a mock public round-tripper from hitting public endpoints.
+		s.Config.BilibiliPublicPlayURL = ""
+	}
 	s.UpstreamHTTPClient = func() *http.Client {
 		return &http.Client{Transport: upstreamRT}
 	}
@@ -1224,7 +1228,7 @@ func TestMultiPlatformVideoURLsHostAllowlistsAndReferers(t *testing.T) {
 		{PlatformWeChatChannels, []string{"wxapp.tc.qq.com", "finder.video.qq.com", "cdn.video.qq.com"}, []string{"v26.douyinvod.com", "evil.com"}, ""},
 		{PlatformTikTok, []string{"v16-webapp-prime.tiktokcdn.com", "v19.byteoversea.com"}, []string{"wxapp.tc.qq.com", "tiktokcdn.com"}, "https://www.tiktok.com/"},
 		{PlatformDouyin, []string{"v26-web.douyinvod.com", "v3-dy.ixigua.com", "aweme.snssdk.com"}, []string{"v16.tiktokcdn.com", "douyinvod.com"}, "https://www.douyin.com/"},
-		{PlatformXiaohongshu, []string{"ns-video-qn.xhscdn.com", "sns-video-bd.xhscdn.net"}, []string{"v26.douyinvod.com", "xhscdn.com"}, "https://www.xiaohongshu.com/"},
+		{PlatformXiaohongshu, []string{"ns-video-qn.xhscdn.com", "sns-video-bd.xhscdn.net", "sns-v11.rednotecdn.com"}, []string{"v26.douyinvod.com", "xhscdn.com", "rednotecdn.com"}, "https://www.xiaohongshu.com/"},
 		{PlatformKuaishou, []string{"txmov2.a.kwimgs.com", "v2.kwaicdn.com"}, []string{"v26.douyinvod.com", "kwimgs.com"}, "https://www.kuaishou.com/"},
 		{PlatformInstagram, []string{"scontent-lax3-1.cdninstagram.com", "video-lax3-1.xx.fbcdn.net"}, []string{"pbs.twimg.com", "cdninstagram.com"}, "https://www.instagram.com/"},
 		{PlatformX, []string{"video.twimg.com", "pbs.twimg.com", "ton.twimg.com"}, []string{"scontent.cdninstagram.com", "twimg.com"}, ""},
@@ -1318,9 +1322,17 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		require.NotNil(t, imgErr)
 		assert.Equal(t, http.StatusBadRequest, imgErr.HTTPStatus)
 		assert.Equal(t, []string{"reserve:douyin-video", "refund:douyin-video"}, *ev)
+
+		svcFiltered := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"filter_detail":{"aweme_id":"7717150431624957210","filter_reason":"status_self_see"}}}`), nil
+		})
+		_, _, filtErr := svcFiltered.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
+		require.NotNil(t, filtErr)
+		assert.Equal(t, http.StatusBadGateway, filtErr.HTTPStatus)
+		assert.Contains(t, filtErr.Message, "status_self_see")
 	})
 
-	t.Run("xiaohongshu note_id short-link and normal note rejection", func(t *testing.T) {
+	t.Run("xiaohongshu note_id short-link app_v2 media_str_json and normal note rejection", func(t *testing.T) {
 		xhsPayload := `{"code":200,"data":{"data":[{"note_id":"697c0eee000000000a03c308","type":"video","title":"XHS Title","desc":"XHS Desc","time":1796717435000,"user":{"userid":"xhs123","nickname":"RedCreator"},"interact_info":{"liked_count":"1.2万","collected_count":300,"comment_count":20,"share_count":10},"images_list":[{"url":"https://ci.xiaohongshu.com/cover.jpg"}],"video_info_v2":{"media":{"video":{"duration":22},"stream":{"h264":[{"quality_type":"HD","width":720,"height":1280,"video_bitrate":1200000,"size":2222,"master_url":"https://ns-video-qn.xhscdn.com/720.mp4"}],"h265":[{"quality_type":"1080p","width":1080,"height":1920,"video_bitrate":1800000,"size":3333,"master_url":"","backup_urls":["https://sns-video-bd.xhscdn.net/1080_h265.mp4"]}]}}}}]}}`
 		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
 			if share := r.URL.Query().Get("share_text"); share != "" {
@@ -1337,6 +1349,41 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		assert.Equal(t, "h265", res.Selected.Codec)
 		require.NotNil(t, res.Likes)
 		assert.EqualValues(t, 12000, *res.Likes)
+
+		// Live app_v2 note_list[] shape: parent user, images_list cover, ms video.duration, media_str_json.stream + master_url fallback.
+		appV2Payload := `{"code":200,"data":{"data":[{"user":{"userid":"u64c5","nickname":"ParentAuthor"},"note_list":[{"id":"6a1af9a60000000035022fd3","type":"video","title":"AppV2 Title","desc":"AppV2 Desc","time":1780152742,"liked_count":24880,"comments_count":102,"shared_count":170,"collected_count":2082,"images_list":[{"url":"http://sns-na-i4.xhscdn.com/cov.webp"}],"video":{"duration":12500,"width":720,"height":850,"video_codec":"h264","master_url":"http://sns-video-v4.xhscdn.com/fallback.mp4","media_str_json":{"video":{"duration":13},"stream":{"h264":[{"quality_type":"HD","width":720,"height":850,"video_bitrate":798857,"size":1349016,"master_url":"http://sns-video-v4.xhscdn.com/h264.mp4"}],"h265":[{"quality_type":"HD","width":720,"height":850,"video_bitrate":389880,"size":826700,"master_url":"http://sns-video-v4.xhscdn.com/h265.mp4"}]}}}}]}]}}`
+		svcAppV2 := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", appV2Payload), nil
+		})
+		resApp, _, appErr := svcAppV2.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/6a1af9a60000000035022fd3"}, nil)
+		require.Nil(t, appErr)
+		assert.Equal(t, "u64c5", resApp.AuthorHandle)
+		assert.Equal(t, "ParentAuthor", resApp.AuthorName)
+		assert.Equal(t, "https://sns-na-i4.xhscdn.com/cov.webp", resApp.CoverUpstreamURL)
+		require.NotNil(t, resApp.DurationSec)
+		assert.Equal(t, 13, *resApp.DurationSec)
+		assert.Equal(t, "http://sns-video-v4.xhscdn.com/h264.mp4", resApp.Selected.UpstreamURL)
+		assert.Len(t, resApp.Variants, 2)
+
+		// Video note with video.master_url fallback and millisecond video.duration (no media_str_json) works cleanly;
+		// video note with no streams returns 502 instead of misclassifying as image note.
+		masterOnlyPayload := `{"code":200,"data":{"data":[{"user":{"userid":"u2"},"note_list":[{"id":"6a1af9a60000000035022fd3","type":"video","images_list":[{"url":"https://sns-v11.rednotecdn.com/c.webp"}],"video":{"duration":12500,"width":720,"height":850,"video_codec":"h264","master_url":"http://sns-video-v4.xhscdn.com/master.mp4"}}]}]}}`
+		svcMaster := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", masterOnlyPayload), nil
+		})
+		resMaster, _, mErr := svcMaster.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/6a1af9a60000000035022fd3"}, nil)
+		require.Nil(t, mErr)
+		require.NotNil(t, resMaster.DurationSec)
+		assert.Equal(t, 13, *resMaster.DurationSec)
+		assert.Equal(t, "http://sns-video-v4.xhscdn.com/master.mp4", resMaster.Selected.UpstreamURL)
+
+		emptyVideoStream := `{"code":200,"data":{"data":[{"note_list":[{"id":"6a1af9a60000000035022fd3","type":"video","images_list":[{"url":"https://sns-na-i4.xhscdn.com/c.webp"}],"video":{"duration":12500}}]}]}}`
+		svcEmptyVid := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", emptyVideoStream), nil
+		})
+		_, _, emptyVidErr := svcEmptyVid.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/6a1af9a60000000035022fd3"}, nil)
+		require.NotNil(t, emptyVidErr)
+		assert.Equal(t, http.StatusBadGateway, emptyVidErr.HTTPStatus)
 
 		resShort, _, shortErr := svc.Video(context.Background(), VideoRequest{URL: "https://xhslink.com/o/shortXhs"}, nil)
 		require.Nil(t, shortErr)
@@ -1383,7 +1430,7 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 	})
 
 	t.Run("instagram single reel carousel warning and photo post rejection", func(t *testing.T) {
-		reelPayload := `{"code":200,"data":{"items":[{"code":"DUajw4YkorV","media_type":2,"taken_at":1796717435,"video_duration":9.6,"like_count":70,"comment_count":8,"caption":{"text":"IG Reel"},"user":{"username":"ig_user","full_name":"IG User"},"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/cov.jpg"}]},"video_versions":[{"width":720,"height":1280,"url":"https://scontent.cdninstagram.com/720.mp4"},{"width":1080,"height":1920,"url":"https://scontent.cdninstagram.com/1080.mp4"}]}]}}`
+		reelPayload := `{"code":200,"data":{"items":[{"code":"DUajw4YkorV","media_type":2,"taken_at":1796717435,"video_duration":9.6,"like_count":70,"comment_count":8,"caption":{"text":"IG Reel"},"user":{"username":"ig_user","full_name":"IG User"},"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/cov.jpg"}]},"video_versions":[{"width":720,"height":1280,"url":"https://scontent.cdninstagram.com/720.mp4"},{"width":1080,"height":1920,"url":"https://scontent.cdninstagram.com/1080.mp4"},{"width":1080,"height":1920,"url":"https://scontent.cdninstagram.com/1080.mp4"}]}]}}`
 		carouselPayload := `{"code":200,"data":{"items":[{"code":"DUcar123","media_type":8,"carousel_media":[{"media_type":1,"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/p1.jpg"}]}},{"media_type":2,"video_versions":[{"width":720,"height":900,"url":"https://video.xx.fbcdn.net/c1.mp4"}]},{"media_type":2,"video_versions":[{"width":720,"height":900,"url":"https://video.xx.fbcdn.net/c2.mp4"}]}]}]}}`
 
 		svcReel := newTestService(nil, func(r *http.Request) (*http.Response, error) {
@@ -1393,6 +1440,7 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		res, _, err := svcReel.Video(context.Background(), VideoRequest{URL: "https://www.instagram.com/reel/DUajw4YkorV/"}, nil)
 		require.Nil(t, err)
 		assert.Equal(t, "1080p", res.SelectedQuality)
+		assert.Len(t, res.Variants, 2)
 
 		svcCarousel := newTestService(nil, func(r *http.Request) (*http.Response, error) {
 			return httpTextResponse(http.StatusOK, "application/json", carouselPayload), nil
@@ -1444,12 +1492,14 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		assert.Equal(t, []string{"reserve:x-video", "refund:x-video"}, *ev)
 	})
 
-	t.Run("bilibili two-step durl p2 dry-run and dash/multi-segment rejections", func(t *testing.T) {
+	t.Run("bilibili html5 progressive 1x billing plus managed fallback 2x and dash/multi rejections", func(t *testing.T) {
 		playMode := "durl_flv"
-		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		managedPlayCalls := 0
+		svcManaged := newTestService(nil, func(r *http.Request) (*http.Response, error) {
 			if strings.Contains(r.URL.Path, "fetch_one_video") {
 				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"bvid":"BV1xx411c7XD","cid":111,"pic":"http://i0.hdslb.com/cov.jpg","title":"Bili Multi","duration":200,"pubdate":1796717435,"owner":{"mid":42,"name":"BiliUP"},"stat":{"like":10,"reply":2,"share":1,"favorite":5},"pages":[{"page":1,"cid":111,"duration":90},{"page":2,"cid":222,"duration":110}]}}`), nil
 			}
+			managedPlayCalls++
 			assert.Equal(t, "222", r.URL.Query().Get("cid"))
 			switch playMode {
 			case "dash":
@@ -1461,24 +1511,52 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 			}
 		})
 
-		_, dry, dryErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2", DryRun: true}, nil)
+		_, dry, dryErr := svcManaged.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2", DryRun: true}, nil)
 		require.Nil(t, dryErr)
 		assert.InDelta(t, 0.005714, dry.EstimatedMaxCostUSD, 1e-6)
 
 		ch, ev, charged := noopCharge()
-		res, _, err := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, ch)
+		res, _, err := svcManaged.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, ch)
 		require.Nil(t, err)
 		assert.Equal(t, "720p", res.SelectedQuality)
 		assert.Equal(t, "https://i0.hdslb.com/cov.jpg", res.CoverUpstreamURL)
 		require.NotNil(t, res.DurationSec)
 		assert.Equal(t, 110, *res.DurationSec)
 		assert.NotEmpty(t, res.Warnings)
+		assert.Equal(t, 1, managedPlayCalls)
 		assert.Equal(t, []string{"reserve:bilibili-video", "commit:bilibili-video"}, *ev)
 		assert.InDelta(t, 0.005714, (*charged)[0], 1e-6)
 
+		// Public HTML5 progressive durl succeeds after metadata lookup and settles 1x unit price without calling managed playurl.
+		pubManagedPlayCalls := 0
+		svcPub := newTestService(func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "api.bilibili.com", r.URL.Host)
+			assert.Equal(t, "1", r.URL.Query().Get("fnval"))
+			assert.Equal(t, "html5", r.URL.Query().Get("platform"))
+			assert.Equal(t, "1", r.URL.Query().Get("high_quality"))
+			assert.Equal(t, "222", r.URL.Query().Get("cid"))
+			assert.Equal(t, "https://www.bilibili.com/", r.Header.Get("Referer"))
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":0,"data":{"quality":64,"format":"mp4720","durl":[{"size":5555,"url":"https://upos-hz-mirrorakam.akamaized.net/html5.mp4"}]}}`), nil
+		}, func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.Path, "fetch_one_video") {
+				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"bvid":"BV1xx411c7XD","cid":111,"pic":"http://i0.hdslb.com/cov.jpg","title":"Bili HTML5","duration":200,"owner":{"mid":42,"name":"BiliUP"},"pages":[{"page":1,"cid":111,"duration":90},{"page":2,"cid":222,"duration":110}]}}`), nil
+			}
+			pubManagedPlayCalls++
+			return httpTextResponse(http.StatusBadGateway, "application/json", `{"code":502}`), nil
+		})
+		chPub, evPub, chargedPub := noopCharge()
+		resPub, _, pubErr := svcPub.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, chPub)
+		require.Nil(t, pubErr)
+		assert.Equal(t, 0, pubManagedPlayCalls)
+		assert.Equal(t, "720p", resPub.SelectedQuality)
+		assert.Empty(t, resPub.Warnings)
+		assert.InDelta(t, 0.002857, resPub.CostUSD, 1e-6)
+		assert.Equal(t, []string{"reserve:bilibili-video", "commit:bilibili-video"}, *evPub)
+		assert.InDelta(t, 0.002857, (*chargedPub)[0], 1e-6)
+
 		// Out-of-range part fails 400 and refunds cleanly.
 		chBadP, evBadP, _ := noopCharge()
-		_, _, badPErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=5"}, chBadP)
+		_, _, badPErr := svcManaged.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=5"}, chBadP)
 		require.NotNil(t, badPErr)
 		assert.Equal(t, http.StatusBadRequest, badPErr.HTTPStatus)
 		assert.Equal(t, []string{"reserve:bilibili-video", "refund:bilibili-video"}, *evBadP)
@@ -1487,7 +1565,7 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		for _, mode := range []string{"dash", "multi"} {
 			playMode = mode
 			chFail, evFail, _ := noopCharge()
-			_, _, fErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, chFail)
+			_, _, fErr := svcManaged.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, chFail)
 			require.NotNil(t, fErr, mode)
 			assert.Equal(t, http.StatusBadGateway, fErr.HTTPStatus, mode)
 			assert.Equal(t, []string{"reserve:bilibili-video", "refund:bilibili-video"}, *evFail, mode)
