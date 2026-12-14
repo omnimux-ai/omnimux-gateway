@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -84,6 +85,7 @@ type InfluencerMotionPlan struct {
 // one plan, so the rewrite turn does not spend its budget on a line the reverse
 // turn already rejected.
 type influencerMotionPlanSession struct {
+	mu        sync.Mutex
 	failed    map[int64]bool
 	transport *influencerPlannerSession
 }
@@ -99,17 +101,57 @@ func (s *influencerMotionPlanSession) ensureTransport() *influencerPlannerSessio
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.transport == nil {
 		s.transport = newInfluencerPlannerSession()
 	}
 	return s.transport
 }
 
+func (s *influencerMotionPlanSession) syncToTransport(group string, ts *influencerPlannerSession) {
+	if s == nil || ts == nil {
+		return
+	}
+	s.mu.Lock()
+	var priorities []int64
+	for priority, failed := range s.failed {
+		if failed {
+			priorities = append(priorities, priority)
+		}
+	}
+	s.mu.Unlock()
+	for _, priority := range priorities {
+		ts.markFailed(influencerPlannerRouteKey{group: group, priority: priority})
+	}
+}
+
+func (s *influencerMotionPlanSession) syncFromTransport(group string, ts *influencerPlannerSession) {
+	if s == nil || ts == nil {
+		return
+	}
+	priorities := ts.failedPriorities(group)
+	if len(priorities) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.failed == nil {
+		s.failed = make(map[int64]bool)
+	}
+	for _, priority := range priorities {
+		s.failed[priority] = true
+	}
+	s.mu.Unlock()
+}
+
 func (s *influencerMotionPlanSession) traces() []InfluencerPlannerTrace {
-	if s == nil || s.transport == nil {
+	if s == nil {
 		return nil
 	}
-	return s.transport.snapshotTraces()
+	s.mu.Lock()
+	ts := s.transport
+	s.mu.Unlock()
+	return ts.snapshotTraces()
 }
 
 // InfluencerMotionChat sends one planner turn through the native content
@@ -544,13 +586,7 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 // its audited group that can take it via the shared multimodal planner transport.
 func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
 	transportSession := session.ensureTransport()
-	if session != nil {
-		for priority, failed := range session.failed {
-			if failed {
-				transportSession.markFailed(influencerPlannerRouteKey{group: group, priority: priority})
-			}
-		}
-	}
+	session.syncToTransport(group, transportSession)
 	var exchangeCheck func(influencerPlannerExchange) error
 	if check != nil {
 		exchangeCheck = func(ex influencerPlannerExchange) error {
@@ -577,18 +613,7 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 		Check:           exchangeCheck,
 		LogPrefix:       "influencer planner",
 	})
-	if session != nil {
-		transportSession.mu.RLock()
-		if session.failed == nil {
-			session.failed = make(map[int64]bool)
-		}
-		for key, failed := range transportSession.failed {
-			if failed && key.group == group {
-				session.failed[key.priority] = true
-			}
-		}
-		transportSession.mu.RUnlock()
-	}
+	session.syncFromTransport(group, transportSession)
 	return influencerPlannerChatResult{
 		Text:         exchange.Text,
 		ChannelID:    exchange.ChannelID,

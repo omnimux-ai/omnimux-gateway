@@ -48,6 +48,20 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 		assert.Empty(t, gotIgnored)
 	})
 
+	t.Run("sanitizes query secrets from Gemini Native error strings", func(t *testing.T) {
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := closed.URL
+		closed.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, closedURL+"?token=topsecret&key=privatekey", "k1")})
+
+		_, err := influencerMotionChatViaChannel(context.Background(), "system", plannerContent(), nil, nil)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "topsecret")
+		assert.NotContains(t, err.Error(), "privatekey")
+		assert.NotContains(t, err.Error(), "127.0.0.1")
+		assert.NotContains(t, err.Error(), "http://")
+	})
+
 	t.Run("rejects oversized native reply instead of silently truncating", func(t *testing.T) {
 		var headerCalled bool
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +130,7 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 		require.Len(t, plan.Traces, 1)
 		assert.Equal(t, InfluencerMotionPlannerModel, plan.Traces[0].Model)
 		assert.Equal(t, InfluencerMotionPlannerGroup, plan.Traces[0].Group)
+		assert.Equal(t, string(influencerPlannerProtocolGeminiNative), plan.Traces[0].Transport)
 		assert.Equal(t, 100, plan.Traces[0].ChannelID)
 		assert.Equal(t, "received", plan.Traces[0].Outcome)
 		assert.Equal(t, []string{"TEXT", "VIDEO", "IMAGE"}, plan.Traces[0].Media)
@@ -190,6 +205,7 @@ func TestInfluencerPlannerTransportOpenAISSETracesAndFailover(t *testing.T) {
 
 	traces := session.snapshotTraces()
 	require.Len(t, traces, 2)
+	assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), traces[0].Transport)
 	assert.Equal(t, "rejected", traces[0].Outcome)
 	assert.Equal(t, "g1", traces[0].Group)
 	assert.Equal(t, "received", traces[1].Outcome)
@@ -198,6 +214,8 @@ func TestInfluencerPlannerTransportOpenAISSETracesAndFailover(t *testing.T) {
 
 func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
 	session := newInfluencerPlannerSession()
+	motionSession := &influencerMotionPlanSession{}
+	recreateSession := &influencerRecreatePlanSession{}
 	var wg sync.WaitGroup
 	for worker := range 8 {
 		wg.Go(func() {
@@ -212,6 +230,15 @@ func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
 			})
 			_ = session.isFailed(key)
 			_ = session.snapshotTraces()
+
+			ts := motionSession.ensureTransport()
+			ts.markFailed(key)
+			motionSession.syncFromTransport(key.group, ts)
+			motionSession.syncToTransport(key.group, ts)
+			_ = motionSession.traces()
+
+			_ = recreateSession.isFailed(key)
+			recreateSession.markFailed(key)
 		})
 	}
 	wg.Wait()

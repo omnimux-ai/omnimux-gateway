@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/QuantumNous/new-api/model"
 )
@@ -33,6 +34,7 @@ type influencerRecreateRouteKey = influencerPlannerRouteKey
 // earlier turn so concurrent or later turns skip them without masking identical
 // numeric priorities across distinct groups.
 type influencerRecreatePlanSession struct {
+	mu        sync.Mutex
 	transport *influencerPlannerSession
 }
 
@@ -44,6 +46,8 @@ func (s *influencerRecreatePlanSession) ensureTransport() *influencerPlannerSess
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.transport == nil {
 		s.transport = newInfluencerPlannerSession()
 	}
@@ -54,7 +58,7 @@ func (s *influencerRecreatePlanSession) isFailed(key influencerRecreateRouteKey)
 	if s == nil {
 		return false
 	}
-	return s.transport.isFailed(key)
+	return s.ensureTransport().isFailed(key)
 }
 
 func (s *influencerRecreatePlanSession) markFailed(key influencerRecreateRouteKey) {

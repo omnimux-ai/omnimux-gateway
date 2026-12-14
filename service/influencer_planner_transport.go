@@ -55,6 +55,7 @@ type influencerPlannerExchange struct {
 	Group        string
 	ChannelID    int
 	RequestID    string
+	Transport    string
 	Usage        json.RawMessage
 	FinishReason string
 	Outcome      string
@@ -73,6 +74,7 @@ func (e influencerPlannerExchange) trace() InfluencerPlannerTrace {
 		ChannelID:    e.ChannelID,
 		RequestID:    e.RequestID,
 		Outcome:      outcome,
+		Transport:    e.Transport,
 		Media:        slicesCloneStrings(e.Media),
 		Usage:        slicesCloneBytes(e.Usage),
 		FinishReason: e.FinishReason,
@@ -130,6 +132,21 @@ func (s *influencerPlannerSession) markFailed(key influencerPlannerRouteKey) {
 	}
 	s.failed[key] = true
 	s.mu.Unlock()
+}
+
+func (s *influencerPlannerSession) failedPriorities(group string) []int64 {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var priorities []int64
+	for key, failed := range s.failed {
+		if failed && key.group == group {
+			priorities = append(priorities, key.priority)
+		}
+	}
+	return priorities
 }
 
 func (s *influencerPlannerSession) recordExchange(exchange influencerPlannerExchange) {
@@ -195,6 +212,14 @@ func resolveInfluencerPlannerUpstreamModel(channel *model.Channel, modelName str
 	return upstreamModel
 }
 
+func unwrapInfluencerPlannerURLError(err error) error {
+	var uerr *url.Error
+	if errors.As(err, &uerr) && uerr.Err != nil {
+		return uerr.Err
+	}
+	return err
+}
+
 func applyInfluencerPlannerHeaderOverrides(req *http.Request, channel *model.Channel, key string) {
 	for rawKey, rawVal := range channel.GetHeaderOverride() {
 		headerKey := strings.TrimSpace(rawKey)
@@ -248,7 +273,10 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 			return result, err
 		}
 	} else if len(cfg.Content) == 0 {
-		return result, errors.New("视频分析请求内容为空，请重试")
+		if cfg.UserSafeErrors {
+			return result, errors.New("视频分析请求内容为空，请重试")
+		}
+		return result, errors.New("planner content is empty")
 	}
 
 	var lastErr error
@@ -302,6 +330,7 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 			}
 			exchange.Model = cfg.Model
 			exchange.Group = group
+			exchange.Transport = string(cfg.Protocol)
 			exchange.LatencyMs = time.Since(started).Milliseconds()
 			if len(exchange.Usage) > 0 {
 				if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
@@ -393,8 +422,9 @@ func influencerPlannerGeminiNativeGenerate(
 	sanitizedEndpoint := relaycommon.SanitizeURLForLog(endpoint)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		common.SysError(common.LogText("%s failed to build request for channel %d (%s)", cfg.LogPrefix, channel.Id, sanitizedEndpoint))
-		return result, true, err
+		cause := unwrapInfluencerPlannerURLError(err)
+		common.SysError(common.LogText("%s failed to build request for channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
+		return result, true, fmt.Errorf("failed to build planner request on channel %d: %w", channel.Id, cause)
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("x-goog-api-key", key)
@@ -409,8 +439,9 @@ func influencerPlannerGeminiNativeGenerate(
 	result.Outcome = "unknown"
 	resp, err := client.Do(req)
 	if err != nil {
-		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, err))
-		return result, false, fmt.Errorf("planner request failed on channel %d: %w", channel.Id, err)
+		cause := unwrapInfluencerPlannerURLError(err)
+		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
+		return result, false, fmt.Errorf("planner request failed on channel %d: %w", channel.Id, cause)
 	}
 	defer resp.Body.Close()
 
@@ -515,11 +546,7 @@ func influencerPlannerOpenAIChatGenerate(
 	result.Outcome = "unknown"
 	resp, err := client.Do(req)
 	if err != nil {
-		cause := err
-		var uerr *url.Error
-		if errors.As(err, &uerr) && uerr.Err != nil {
-			cause = uerr.Err
-		}
+		cause := unwrapInfluencerPlannerURLError(err)
 		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
 		if ctx.Err() != nil {
 			return result, false, ctx.Err()
