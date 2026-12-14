@@ -250,6 +250,9 @@ func TestInfluencerUpscaleValidationIdempotencyOptionsAndFilters(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			assert.Equal(t, false, resp["success"])
 			assert.Equal(t, tc.code, resp["code"])
+			if tc.name == "non-https url rejected" {
+				assert.Contains(t, resp["message"], "https://")
+			}
 		})
 	}
 
@@ -350,6 +353,21 @@ func TestInfluencerUpscaleValidationIdempotencyOptionsAndFilters(t *testing.T) {
 	assert.Equal(t, "synthetic-vid-upscale", items[0].(map[string]any)["task_id"])
 }
 
+type upscaleExternalHostTransport struct {
+	fakeHost  string
+	targetURL string
+	base      http.RoundTripper
+}
+
+func (rt upscaleExternalHostTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	clone := r.Clone(r.Context())
+	if clone.URL.Host == rt.fakeHost {
+		clone.URL.Host = strings.TrimPrefix(rt.targetURL, "https://")
+		clone.Host = clone.URL.Host
+	}
+	return rt.base.RoundTrip(clone)
+}
+
 func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	const initialQuota = 10000
 	engine, user, _, driver := setupInfluencerUpscaleEnv(t, initialQuota)
@@ -373,11 +391,12 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	inputPNG := makeTestImageBytes(t, 128, 128)
 	outputPNG := makeTestImageBytes(t, 256, 256)
 	var failUpstream atomic.Bool
+	var badBase64Upstream atomic.Bool
 	var upstreamHits atomic.Int32
 	var provider *httptest.Server
 	provider = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && (r.URL.Path == "/input.png" || r.URL.Path == "/uploads/upscale-in.png"):
+		case r.Method == http.MethodGet && (r.URL.Path == "/input.png" || r.URL.Path == "/uploads/upscale-in.png" || r.URL.Path == "/external-input.png"):
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(inputPNG)
 		case r.Method == http.MethodPost:
@@ -388,11 +407,15 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
+			encodedOut := base64.StdEncoding.EncodeToString(outputPNG)
+			if badBase64Upstream.Load() {
+				encodedOut = "!!!not-valid-base64!!!"
+			}
 			respBody, _ := common.Marshal(gin.H{
 				"code":    10000,
 				"message": "Success",
 				"data": gin.H{
-					"binary_data_base64": []string{base64.StdEncoding.EncodeToString(outputPNG)},
+					"binary_data_base64": []string{encodedOut},
 					"request_id":         "jimeng-upscale-ok",
 				},
 			})
@@ -405,10 +428,15 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	driver.publicOrigin = provider.URL
 
 	allowPrivateTaskMediaTest(t)
-	influencerUpscaleHTTPClient = provider.Client()
+	extTransport := upscaleExternalHostTransport{
+		fakeHost:  "8.8.8.8",
+		targetURL: provider.URL,
+		base:      provider.Client().Transport,
+	}
+	influencerUpscaleHTTPClient = &http.Client{Transport: extTransport}
 	relayClient, mediaClient := service.GetHttpClient(), service.GetSSRFProtectedHTTPClient()
 	oldRelayTransport, oldMediaTransport := relayClient.Transport, mediaClient.Transport
-	relayClient.Transport, mediaClient.Transport = provider.Client().Transport, provider.Client().Transport
+	relayClient.Transport, mediaClient.Transport = extTransport, extTransport
 	t.Cleanup(func() {
 		relayClient.Transport, mediaClient.Transport = oldRelayTransport, oldMediaTransport
 	})
@@ -452,9 +480,16 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	var stored model.Task
 	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&stored).Error)
 	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), stored.Status, "fail_reason=%s", stored.FailReason)
+	assert.Equal(t, 441, stored.Quota)
 	assert.Nil(t, stored.PrivateData.GenerationQueue)
 	assert.Nil(t, stored.PrivateData.BillingContext)
 	assert.Equal(t, int32(1), upstreamHits.Load())
+
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks/"+taskID, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	taskProjection := resp["data"].(map[string]any)
+	assert.EqualValues(t, 441, taskProjection["raw_quota"])
+	assert.Equal(t, "recorded", taskProjection["quota_status"])
 
 	// Quota must be deducted exactly once (441 quota for 0.006 / 6.8 * 500000).
 	updatedUser, err := model.GetUserById(user.Id, false)
@@ -505,6 +540,37 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	userAfterFail, err := model.GetUserById(user.Id, false)
 	require.NoError(t, err)
 	assert.Equal(t, initialQuota-441, userAfterFail.Quota, "failed sync upscale must refund pre-consumed quota")
+
+	// 3. External public HTTPS URL (no model.File record) + post-200 decode failure -> full refund.
+	failUpstream.Store(false)
+	badBase64Upstream.Store(true)
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "volc-img-ext-post200-fail",
+		"media_type": "image",
+		"model":      service.ModelVolcImageUpscale,
+		"image_url":  "https://8.8.8.8/external-input.png",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	post200FailTaskID := resp["data"].(map[string]any)["task_id"].(string)
+
+	claimed, err = model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	dispatchInfluencerGeneration(service.WithBypassSSRFForTest(context.Background()), claimed[0], scanner, "test-runner")
+
+	var failedPost200 model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", post200FailTaskID).First(&failedPost200).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), failedPost200.Status)
+	assert.Contains(t, failedPost200.FailReason, "decode upstream image")
+	assert.Zero(t, failedPost200.Quota)
+
+	userAfterPost200Fail, err := model.GetUserById(user.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, initialQuota-441, userAfterPost200Fail.Quota, "post-200 decode failure must refund settled quota")
+
+	var refundLogCount int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("user_id = ? AND type = ? AND quota = ?", user.Id, model.LogTypeRefund, 441).Count(&refundLogCount).Error)
+	assert.EqualValues(t, 1, refundLogCount)
 }
 
 func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
@@ -546,7 +612,7 @@ func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
 	var provider *httptest.Server
 	provider = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/source.mp4":
+		case r.Method == http.MethodGet && (r.URL.Path == "/source.mp4" || r.URL.Path == "/external-clip.mp4"):
 			w.Header().Set("Content-Type", "video/mp4")
 			_, _ = w.Write(mp4Bytes)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/tools/enhance-video-generative":
@@ -576,10 +642,15 @@ func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
 	t.Cleanup(provider.Close)
 
 	allowPrivateTaskMediaTest(t)
-	influencerUpscaleHTTPClient = provider.Client()
+	extVideoTransport := upscaleExternalHostTransport{
+		fakeHost:  "8.8.8.8",
+		targetURL: provider.URL,
+		base:      provider.Client().Transport,
+	}
+	influencerUpscaleHTTPClient = &http.Client{Transport: extVideoTransport}
 	relayClient, mediaClient := service.GetHttpClient(), service.GetSSRFProtectedHTTPClient()
 	oldRelayTransport, oldMediaTransport := relayClient.Transport, mediaClient.Transport
-	relayClient.Transport, mediaClient.Transport = provider.Client().Transport, provider.Client().Transport
+	relayClient.Transport, mediaClient.Transport = extVideoTransport, extVideoTransport
 	t.Cleanup(func() {
 		relayClient.Transport, mediaClient.Transport = oldRelayTransport, oldMediaTransport
 	})
@@ -692,6 +763,24 @@ func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
 	userAfterFail, err := model.GetUserById(user.Id, false)
 	require.NoError(t, err)
 	assert.Equal(t, initialQuota-settledQuota, userAfterFail.Quota, "failed video upscale poll must refund pre-consumed quota")
+
+	// 3. External public HTTPS video URL (no model.File record) must pass validation, probe, and freeze.
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "volc-vid-ext-url-1",
+		"media_type": "video",
+		"model":      service.ModelVolcVideoUpscaleGen,
+		"video_url":  "https://8.8.8.8/external-clip.mp4",
+		"resolution": "1080p",
+		"fps":        60,
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	extVidTaskID := resp["data"].(map[string]any)["task_id"].(string)
+	var extVidWaiting model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", extVidTaskID).First(&extVidWaiting).Error)
+	require.NotNil(t, extVidWaiting.PrivateData.GenerationQueue)
+	require.NotNil(t, extVidWaiting.PrivateData.GenerationQueue.VideoUpscaleProbe)
+	assert.Equal(t, 1280, extVidWaiting.PrivateData.GenerationQueue.VideoUpscaleProbe.Width)
+	assert.Contains(t, extVidWaiting.PrivateData.GenerationQueue.VideoUpscaleProbe.SourceURL, "/influencer-reference/frozen/")
 
 	// Close upstream server and confirm playback still serves persisted MP4 from object store.
 	provider.Close()

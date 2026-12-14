@@ -441,9 +441,26 @@ func RejectGenerationDispatch(ctx context.Context, task *Task, reason string, re
 	})
 }
 
+// SyncRelaySettlement captures billing settlement metadata produced by a
+// synchronous internal Relay dispatch so queued sync tasks can record quota
+// and refund post-200 delivery/persistence failures accurately.
+type SyncRelaySettlement struct {
+	Quota                          int
+	ChannelId                      int
+	Group                          string
+	OriginModelName                string
+	UpstreamModelName              string
+	BillingSource                  string
+	SubscriptionId                 int
+	SubscriptionWalletConsumed     int64
+	SubscriptionAllowanceEpoch     int64
+	SubscriptionAllowanceAllocated int64
+	TokenId                        int
+}
+
 // FinishSyncGenerationDispatch atomically seals a synchronous HTTP generation
 // task from DISPATCHING to SUCCESS or FAILURE under a cross-DB row lock.
-func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner string, status TaskStatus, platform constant.TaskPlatform, channelID int, resultURL, failReason string) error {
+func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner string, status TaskStatus, platform constant.TaskPlatform, channelID int, resultURL, failReason string, settlement *SyncRelaySettlement) error {
 	if task == nil || (status != TaskStatusSuccess && status != TaskStatusFailure) {
 		return errors.New("invalid sync generation completion status")
 	}
@@ -464,6 +481,7 @@ func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner st
 		private := current.PrivateData
 		private.GenerationQueue = nil
 		private.BillingContext = nil
+		properties := current.Properties
 		succeeded := status == TaskStatusSuccess
 		if succeeded && resultURL != "" {
 			private.ResultURL = resultURL
@@ -475,11 +493,33 @@ func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner st
 			"fail_reason":  common.MaskSensitiveInfo(failReason),
 			"private_data": private,
 		}
-		if succeeded {
-			updates["platform"] = platform
-			if channelID > 0 {
-				updates["channel_id"] = channelID
+		if settlement != nil {
+			updates["quota"] = settlement.Quota
+			private.BillingSource = settlement.BillingSource
+			private.SubscriptionId = settlement.SubscriptionId
+			private.SubscriptionWalletConsumed = settlement.SubscriptionWalletConsumed
+			private.SubscriptionAllowanceEpoch = settlement.SubscriptionAllowanceEpoch
+			private.SubscriptionAllowanceAllocated = settlement.SubscriptionAllowanceAllocated
+			private.TokenId = settlement.TokenId
+			if settlement.UpstreamModelName != "" {
+				properties.UpstreamModelName = settlement.UpstreamModelName
+				updates["properties"] = properties
 			}
+			if settlement.Group != "" {
+				updates["group"] = settlement.Group
+			}
+			updates["private_data"] = private
+			if channelID == 0 && settlement.ChannelId > 0 {
+				channelID = settlement.ChannelId
+			}
+		}
+		if platform != "" {
+			updates["platform"] = platform
+		}
+		if channelID > 0 {
+			updates["channel_id"] = channelID
+		}
+		if succeeded {
 			updates["fail_reason"] = ""
 		}
 		result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND task_id = ? AND status = ?", current.ID, current.UserId, current.TaskID, TaskStatusDispatching).Updates(updates)

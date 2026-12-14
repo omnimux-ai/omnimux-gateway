@@ -243,6 +243,21 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			relayInfo.LastError = nil
+			if common.GetContextKeyBool(c, constant.ContextKeyCaptureSyncSettlement) {
+				common.SetContextKey(c, constant.ContextKeySyncSettledInfo, &model.SyncRelaySettlement{
+					Quota:                          common.GetContextKeyInt(c, constant.ContextKeySyncSettledQuota),
+					ChannelId:                      relayInfo.ChannelId,
+					Group:                          relayInfo.UsingGroup,
+					OriginModelName:                relayInfo.OriginModelName,
+					UpstreamModelName:              relayInfo.UpstreamModelName,
+					BillingSource:                  relayInfo.BillingSource,
+					SubscriptionId:                 relayInfo.SubscriptionId,
+					SubscriptionWalletConsumed:     relayInfo.SubscriptionWalletConsumed,
+					SubscriptionAllowanceEpoch:     relayInfo.SubscriptionAllowanceEpoch,
+					SubscriptionAllowanceAllocated: relayInfo.SubscriptionAllowanceAllocated,
+					TokenId:                        relayInfo.TokenId,
+				})
+			}
 			return
 		}
 

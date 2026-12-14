@@ -567,7 +567,7 @@ func persistAndServeTaskArtifact(c *gin.Context, task *model.Task, descriptor *r
 	var maxBytes int64
 	switch artifactType {
 	case "image":
-		maxBytes = service.MaxTaskArtifactPersistBytes
+		maxBytes = service.ImageThumbnailMaxInputBytes
 	case "video":
 		maxBytes = maxTaskVideoPersistBytes
 	default:

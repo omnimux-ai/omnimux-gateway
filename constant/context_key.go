@@ -81,4 +81,8 @@ const (
 	ContextKeyTokenAuditParams ContextKey = "token_audit_params"
 	// ContextKeyTokenAuditSucceeded disambiguates token responses that exceed the audit buffer.
 	ContextKeyTokenAuditSucceeded ContextKey = "token_audit_succeeded"
+
+	ContextKeyCaptureSyncSettlement ContextKey = "capture_sync_settlement"
+	ContextKeySyncSettledQuota      ContextKey = "sync_settled_quota"
+	ContextKeySyncSettledInfo       ContextKey = "sync_settled_info"
 )

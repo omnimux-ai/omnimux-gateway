@@ -37,7 +37,6 @@ import (
 	"github.com/gin-gonic/gin"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
-	"gorm.io/gorm"
 )
 
 const (
@@ -674,35 +673,53 @@ func validateUpscaleImagePayload(modelName string, imgBytes []byte) (string, err
 	}
 }
 
+func findOwnedActiveUpscaleFile(ctx context.Context, userID int, rawURL, unavailableMsg string) (*model.File, error) {
+	if model.DB == nil {
+		return nil, nil
+	}
+	var files []model.File
+	if err := model.DB.WithContext(ctx).Where("file_url = ?", rawURL).Limit(2).Find(&files).Error; err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if len(files) != 1 || files[0].FileUrl != rawURL {
+		return nil, errors.New("file URL is ambiguous")
+	}
+	file := &files[0]
+	driver := storage.GetStorageDriver()
+	if file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(time.Now()) ||
+		driver == nil || driver.GetPublicURL(file.StorageKey) != rawURL {
+		return nil, errors.New(unavailableMsg)
+	}
+	return file, nil
+}
+
 func validateInfluencerUpscaleImageURL(ctx context.Context, userID int, modelName, rawURL string) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Opaque != "" || !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil || strings.TrimSpace(parsed.Hostname()) == "" {
 		return errors.New("image URL must be a public https:// URL")
 	}
-	if model.DB != nil {
-		file, lookupErr := model.GetUniqueFileByURL(ctx, rawURL)
-		if lookupErr == nil {
-			if file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(time.Now()) {
-				return errors.New("image file is unavailable or expired")
-			}
-			if modelName != service.ModelVolcImageUpscale {
-				return nil
-			}
-			reader, _, _, getErr := storage.GetStorageDriver().Get(ctx, file.StorageKey)
-			if getErr != nil {
-				return errors.New("image file cannot be read")
-			}
-			defer reader.Close()
-			data, readErr := io.ReadAll(io.LimitReader(reader, service.VolcMaxImageSize+1))
-			if readErr != nil {
-				return errors.New("image file cannot be read")
-			}
-			_, err := service.ValidateVolcImageUpscaleBytes(data)
-			return err
+	file, lookupErr := findOwnedActiveUpscaleFile(ctx, userID, rawURL, "image file is unavailable or expired")
+	if lookupErr != nil {
+		return lookupErr
+	}
+	if file != nil {
+		if modelName != service.ModelVolcImageUpscale {
+			return nil
 		}
-		if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
-			return lookupErr
+		reader, _, _, getErr := storage.GetStorageDriver().Get(ctx, file.StorageKey)
+		if getErr != nil {
+			return errors.New("image file cannot be read")
 		}
+		defer reader.Close()
+		data, readErr := io.ReadAll(io.LimitReader(reader, service.VolcMaxImageSize+1))
+		if readErr != nil {
+			return errors.New("image file cannot be read")
+		}
+		_, err := service.ValidateVolcImageUpscaleBytes(data)
+		return err
 	}
 	if modelName == service.ModelVolcImageUpscale {
 		_, err := service.ValidateVolcImageUpscaleURL(ctx, rawURL, influencerUpscaleHTTPClient)
@@ -712,26 +729,25 @@ func validateInfluencerUpscaleImageURL(ctx context.Context, userID int, modelNam
 }
 
 func readOrFetchUpscaleVideoBytes(ctx context.Context, userID int, rawURL string) ([]byte, error) {
-	if model.DB != nil {
-		file, err := model.GetUniqueFileByURL(ctx, rawURL)
-		if err == nil {
-			if file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(time.Now()) {
-				return nil, errors.New("video file is unavailable or expired")
-			}
-			reader, _, _, getErr := storage.GetStorageDriver().Get(ctx, file.StorageKey)
-			if getErr != nil {
-				return nil, errors.New("video file cannot be read")
-			}
-			defer reader.Close()
-			data, readErr := io.ReadAll(io.LimitReader(reader, service.VideoUpscaleMaxInputBytes+1))
-			if readErr != nil || len(data) == 0 || int64(len(data)) > service.VideoUpscaleMaxInputBytes {
-				return nil, fmt.Errorf("input video is invalid or exceeds %d MiB limit", service.VideoUpscaleMaxInputBytes>>20)
-			}
-			return data, nil
+	parsed, parseErr := url.Parse(rawURL)
+	if parseErr != nil || parsed.Opaque != "" || !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil || strings.TrimSpace(parsed.Hostname()) == "" {
+		return nil, errors.New("video URL must be a public https:// URL")
+	}
+	file, err := findOwnedActiveUpscaleFile(ctx, userID, rawURL, "video file is unavailable or expired")
+	if err != nil {
+		return nil, err
+	}
+	if file != nil {
+		reader, _, _, getErr := storage.GetStorageDriver().Get(ctx, file.StorageKey)
+		if getErr != nil {
+			return nil, errors.New("video file cannot be read")
 		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
+		defer reader.Close()
+		data, readErr := io.ReadAll(io.LimitReader(reader, service.VideoUpscaleMaxInputBytes+1))
+		if readErr != nil || len(data) == 0 || int64(len(data)) > service.VideoUpscaleMaxInputBytes {
+			return nil, fmt.Errorf("input video is invalid or exceeds %d MiB limit", service.VideoUpscaleMaxInputBytes>>20)
 		}
+		return data, nil
 	}
 	return service.FetchVideoUpscaleBytes(ctx, rawURL, service.VideoUpscaleMaxInputBytes, influencerUpscaleHTTPClient)
 }
@@ -887,12 +903,12 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 	request := task.PrivateData.GenerationQueue
 	var body map[string]any
 	if err := common.Unmarshal(request.Body, &body); err != nil {
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, 0, "", "invalid generation request", false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, 0, "", "invalid generation request", false, nil)
 		return
 	}
 	if rawImg, _ := body["image"].(string); strings.Contains(rawImg, "/"+model.InternalUploadPathInfluencerReferenceFrozen+"/") {
 		if err := verifyOwnedFrozenFileURL(ctx, task.UserId, rawImg); err != nil {
-			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, 0, "", "参考材料不可用或已失效，任务未开始", false)
+			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, 0, "", "参考材料不可用或已失效，任务未开始", false, nil)
 			return
 		}
 	}
@@ -902,11 +918,13 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 	engine := gin.New()
 	identityKeys := c.Keys
 	var selectedChannelID int
+	var settlement *model.SyncRelaySettlement
 	engine.Use(func(worker *gin.Context) {
 		for key, value := range identityKeys {
 			worker.Set(key, value)
 		}
 		worker.Set("relay_mode", relayconstant.RelayModeImagesEdits)
+		common.SetContextKey(worker, constant.ContextKeyCaptureSyncSettlement, true)
 		if influencerUpscaleHTTPClient != nil {
 			worker.Set("test_http_client", influencerUpscaleHTTPClient)
 		}
@@ -917,6 +935,9 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 		if selectedChannelID == 0 {
 			selectedChannelID = common.GetContextKeyInt(worker, constant.ContextKeyChannelId)
 		}
+		if val, exists := common.GetContextKey(worker, constant.ContextKeySyncSettledInfo); exists {
+			settlement, _ = val.(*model.SyncRelaySettlement)
+		}
 	})
 	engine.ServeHTTP(rec, c.Request)
 
@@ -925,13 +946,13 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 		if failReason == "" {
 			failReason = "image upscale failed"
 		}
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", failReason, false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", failReason, false, nil)
 		return
 	}
 
 	var imgResp relaykitdto.ImageResponse
 	if err := common.Unmarshal(rec.Body.Bytes(), &imgResp); err != nil || len(imgResp.Data) == 0 {
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "upstream returned empty image data", false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "upstream returned empty image data", false, settlement)
 		return
 	}
 
@@ -939,7 +960,7 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 	resultURL := strings.TrimSpace(first.Url)
 	b64 := strings.TrimSpace(first.B64Json)
 	if resultURL == "" && b64 == "" {
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "upstream returned empty image payload", false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "upstream returned empty image payload", false, settlement)
 		return
 	}
 
@@ -957,10 +978,10 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 	if fetchErr != nil || len(imgBytes) == 0 {
 		if resultURL != "" {
 			logger.LogWarn(ctx, fmt.Sprintf("task %s sync image upscale artifact download failed (retaining URL fallback): %v", task.TaskID, fetchErr))
-			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true)
+			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true, settlement)
 			return
 		}
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "failed to decode upstream image", false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "failed to decode upstream image", false, settlement)
 		return
 	}
 
@@ -977,14 +998,14 @@ func dispatchSyncImageUpscaleTask(ctx context.Context, c *gin.Context, task *mod
 	if _, persistErr := service.PersistTaskArtifact(ctx, task, "image", mimeType, imgBytes); persistErr != nil {
 		if resultURL != "" {
 			logger.LogWarn(ctx, fmt.Sprintf("task %s sync image upscale persist failed (retaining URL fallback): %v", task.TaskID, persistErr))
-			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true)
+			finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true, settlement)
 			return
 		}
-		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "failed to persist image artifact", false)
+		finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusFailure, selectedChannelID, "", "failed to persist image artifact", false, settlement)
 		return
 	}
 
-	finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true)
+	finishSyncImageUpscaleTask(ctx, task, scanner.TaskID, model.TaskStatusSuccess, selectedChannelID, resultURL, "", true, settlement)
 }
 
 func extractSyncUpscaleErrorMessage(body []byte) string {
@@ -1005,13 +1026,43 @@ func extractSyncUpscaleErrorMessage(body []byte) string {
 	return ""
 }
 
-func finishSyncImageUpscaleTask(ctx context.Context, task *model.Task, claimOwner string, status model.TaskStatus, channelID int, resultURL, failReason string, succeeded bool) {
+func finishSyncImageUpscaleTask(ctx context.Context, task *model.Task, claimOwner string, status model.TaskStatus, channelID int, resultURL, failReason string, succeeded bool, settlement *model.SyncRelaySettlement) {
 	platform := constant.TaskPlatform("")
-	if succeeded {
+	if succeeded || settlement != nil {
 		platform = constant.TaskPlatform("jimeng")
 	}
-	if err := model.FinishSyncGenerationDispatch(ctx, task, claimOwner, status, platform, channelID, resultURL, failReason); err != nil {
+	if err := model.FinishSyncGenerationDispatch(ctx, task, claimOwner, status, platform, channelID, resultURL, failReason, settlement); err != nil {
 		common.SysError("sync image upscale task completion failed: " + err.Error())
+		return
+	}
+	if status == model.TaskStatusFailure && settlement != nil && (settlement.Quota > 0 || settlement.BillingSource == service.BillingSourceSubscription) {
+		refundTask := *task
+		refundTask.Status = model.TaskStatusFailure
+		refundTask.Quota = settlement.Quota
+		if channelID > 0 {
+			refundTask.ChannelId = channelID
+		} else if settlement.ChannelId > 0 {
+			refundTask.ChannelId = settlement.ChannelId
+		}
+		if settlement.Group != "" {
+			refundTask.Group = settlement.Group
+		}
+		refundTask.PrivateData.BillingSource = settlement.BillingSource
+		refundTask.PrivateData.SubscriptionId = settlement.SubscriptionId
+		refundTask.PrivateData.SubscriptionWalletConsumed = settlement.SubscriptionWalletConsumed
+		refundTask.PrivateData.SubscriptionAllowanceEpoch = settlement.SubscriptionAllowanceEpoch
+		refundTask.PrivateData.SubscriptionAllowanceAllocated = settlement.SubscriptionAllowanceAllocated
+		refundTask.PrivateData.TokenId = settlement.TokenId
+		if settlement.OriginModelName != "" {
+			refundTask.Properties.OriginModelName = settlement.OriginModelName
+		}
+		if settlement.UpstreamModelName != "" {
+			refundTask.Properties.UpstreamModelName = settlement.UpstreamModelName
+		}
+		refundTask.PrivateData.BillingContext = &model.TaskBillingContext{
+			OriginModelName: settlement.OriginModelName,
+		}
+		service.RefundTaskQuota(ctx, &refundTask, failReason)
 	}
 }
 
