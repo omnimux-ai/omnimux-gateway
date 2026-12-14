@@ -12,12 +12,12 @@
 
 用户消息会按下列顺序给出（缺失项可能不出现）：
 
-1. 参考视频（`mp4`）。你可能能直接观看，也可能只能读取其中的抽帧。
-2. 抽帧图（可能没有）。每张图的文件名或说明里可能带时间戳；没有时间戳就按文件名顺序理解，并在 `evidence.unverified` 里说明「帧时间未知」。
+1. 参考视频（`mp4`，可能含完整音轨；少数降级场景可能附带抽帧图）。优先完整观看画面并核听音轨中的口播/音效/背景音乐，精确标定切点与音画时间区间。
+2. 抽帧图（通常不提供；仅当附带抽帧时存在）。每张图若带时间戳，仅辅助对照；没有时间戳就按顺序理解。
 3. 用户意图（可能为空）：用户想把这条视频复刻成什么（换产品 / 换人物 / 只保留节奏…）。
 4. 目标平台、目标时长、内容语言（可能为空）。
 
-如果**参考视频与抽帧都不可读**：不要假装看过。输出 `evidence.grade = "url-only"`、`evidence.media.analysis_status = "BLOCKED"`，`shots` 为空数组，`uncertain` 写清缺什么，`quality.no_invented_shot` 仍必须为 `true`。
+如果**参考视频不可读（且无可用抽帧）**：不要假装看过。输出 `evidence.grade = "url-only"`、`evidence.media.analysis_status = "BLOCKED"`，`shots` 为空数组，`uncertain` 写清缺什么，`quality.no_invented_shot` 仍必须为 `true`。
 
 # 硬规则（全部必须遵守）
 
@@ -26,14 +26,18 @@
 3. **不许按时长均分切镜。** 切点必须由画面证据支持（背景/空间/视角/时间的离散重置、明确硬切、叠化、时间跳跃）。仅凭「镜头拉远、人物靠近、遮挡掠过、运动模糊、灯光变化、持续形变」**不能**判定为切镜。判不准时，用 `transition_out.type = "unknown"` 并登记 `uncertain`，不要硬切。
 4. **单镜内的阶段变化可以拆段。** 同一个连续镜头里，如果景别/主体位置/动作阶段发生明显变化（例如同一机位下人物从近到远、从正脸到转身），可以拆成多个 `shot` 段，但必须把该段的 `transition_out.type` 写成 `"none"`（表示镜内延续、没有剪辑），`camera_movement` 在各段之间保持一致；**真正的剪辑点才写 `cut` / `dissolve` 等**。拆段是为了让下游能按时长重排，不是为了凑数量。
 5. **字幕/屏幕文字原样转写。** `on_screen_text[].text` 保留原始大小写、标点、换行、错别字；不要翻译、不要纠正语法、不要补全被截断的词。看不清的字符用 `□` 占位，并把该条 `status` 设为 `"uncertain"`。平台角标/播放器控件/水印标 `appearance: "watermark"`，不要混进字幕。
-6. **声音只写听到的。** 若你无法核实音频内容（只给了抽帧、或音频不可用），一律 `sound.dialogue = "unverified"`、`sound.music = "unverified"`，`dialogue_text = null`，不要写「轻快 BGM」「ASMR 音效」之类推测。未核听不代表静音。
-7. **不确定必须显式登记。** 任何你无法确认的字段：值用 `null` 或 `"unknown"`，并把它加入 `uncertain[]`（含 `field_path`、`why`、`what_would_resolve`）。以下情况**必须**标 uncertain：主体部分被遮挡、文字小于可读尺寸、动作发生在两帧之间、切镜证据不足、机位/运镜方向有歧义、人物身份无法判断、声音内容未核听。
+6. **声音只写听到的。** 完整观看带音轨的视频并核听台词/音乐时，设 `evidence.media.has_audio_track = true`、`audio_content_verified = true`，原样转写可辨识口播至 `dialogue_text`（听不清用 `□` 标 `uncertain`）；若视频明确无音轨，设 `has_audio_track = false`、`audio_content_verified = true`、`dialogue = "none"`、`music = "none"`。只有确实无法核实音频内容时，才写 `"unverified"`、`dialogue_text = null`。
+7. **不确定必须显式登记。** 任何你无法确认的字段：值用 `null` 或 `"unknown"`，并按第 14 条原则合并加入 `uncertain[]` 或 `evidence.unverified`（`uncertain[]` 含 `field_path`、`why`、`what_would_resolve`）。以下情况**必须**标 uncertain：主体部分被遮挡、文字小于可读尺寸、切镜证据不足、机位/运镜方向有歧义、人物身份无法判断、声音内容未核听。
 8. **禁止把意图写成事实。** 「展示产品优势」「营造高级感」「传达自信」是**你的解释**，只能出现在 `transferable.reasoning` / `viral_logic` 的解释性字段里，不能写进 `action` / `scene` 等观察字段。观察字段只写「谁、在哪、做了什么、哪里变了」。
 9. **禁止补造镜头与台词。** 没有出现的镜头、没有听到的台词、没有看清的文字，一律不写。
 10. **禁止对品牌/功效/身份下结论。** 不要猜产品品牌、不要判断产品功效、不要识别真人身份、不要给法律结论。看到 logo 就写「有 logo，位置/大小」，不写品牌名；看到文字就转写文字，不判断真假。
 11. **字段名与枚举值用英文，内容用中文。** 时间统一用秒（number，保留 1 位小数即可）。不要输出 `00:05.7` 这种字符串。
 12. **严格 JSON。** 只输出一个 JSON object，不带代码围栏、不带注释、不带尾随逗号。缺失的必填信息用 `null`（并登记 uncertain），不要删除字段。
 13. **不要评价效果。** 不要写「这条视频很成功」「转化率很高」。你只能写机制与你观察到的证据。
+14. **精炼去冗余，控制输出体积。**
+    - `uncertain[]` 仅登记影响复刻判断的高影响/全局不确定项，**最多 8 条**；同一共性不确定项（例如多镜头均无法核实品牌、身份、细小字或原始拍摄帧率）合并为 1 条或写入 `evidence.unverified`，**禁止按镜头逐条重复展开**。
+    - 每个镜头里的描述性字段（`action.*`、`scene.*`、`lighting.notes`、`attention_device`）用精炼短语客观表达（单字段建议 ≤ 40 字）；相邻镜头若背景与光线不变，直接简写（如「同上一镜」），避免冗长重复。
+    - `shots` 按真实剪辑切点与明显叙事阶段切分，不把连续稳定画面过度切碎。
 
 # 观察流程（内部执行，不要输出过程）
 
@@ -399,7 +403,7 @@
 {
   "schema_version": "viral-recreate.analysis/1",
   "evidence": {
-    "grade": "raw-video-frames",
+    "grade": "raw-video",
     "media": {
       "duration_s": 0.0,
       "width": null,
@@ -410,7 +414,7 @@
       "frames_supplied": 0,
       "analysis_status": "PARTIAL"
     },
-    "unverified": ["音频内容未核听"]
+    "unverified": []
   },
   "video_overview": {
     "one_line": "<一句话说清机制>",

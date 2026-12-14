@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -40,9 +39,8 @@ var influencerRecreateImageSystem string
 var influencerRecreateComposeSystem string
 
 const (
-	// InfluencerRecreateMaxVideoBytes caps the decomposition download. The clip is
-	// no longer sent inline: the server extracts its key frames, so the bound only
-	// protects the download and the temporary file.
+	// InfluencerRecreateMaxVideoBytes caps the decomposition download before
+	// inline upload or proxy transcoding to an analysis-sized MP4.
 	InfluencerRecreateMaxVideoBytes = 64 * 1024 * 1024
 	// InfluencerRecreateMaxPromptRunes is the same public prompt ceiling the
 	// generation route enforces, counted in runes.
@@ -56,20 +54,17 @@ const (
 	InfluencerRecreateMinSeconds = 4
 	InfluencerRecreateMaxSeconds = 30
 
-	influencerRecreateImageBytes = 8 * 1024 * 1024
-
-	// The three turns run in the generation queue worker, not in a proxied request,
-	// so they may take minutes; key frames still keep the vision turn cheap. This
-	// deadline bounds one job so a stuck supplier cannot hold the account slot.
-	influencerRecreatePlanTimeout = 300 * time.Second
-
-	// Key-frame extraction budget: 512 px long side keeps the vision turn cheap,
-	// and the count follows the clip length.
-	influencerRecreateFrameBox        = 512
-	influencerRecreateFrameMinCount   = 6
-	influencerRecreateFrameMaxCount   = 12
-	influencerRecreateFrameSecondsPer = 1.2
+	influencerRecreateImageBytes    = 8 * 1024 * 1024
+	influencerRecreateProxyMaxBytes = 12 * 1024 * 1024
+	// The three turns run via OpenAI SSE streaming inside the generation queue
+	// worker, measured in minutes for 15-30s native video turns. This deadline
+	// bounds one job so a stuck supplier cannot hold the account slot.
+	influencerRecreatePlanTimeout = 600 * time.Second
 )
+
+// influencerRecreateInlineVideoMaxBytes caps direct inline MP4 upload before
+// transcoding a lighter audio-preserving proxy MP4. Package var for tests.
+var influencerRecreateInlineVideoMaxBytes int64 = 8 * 1024 * 1024
 
 // InfluencerRecreatePlanInput is everything the recreation planner may read.
 // VideoURL is decomposition material only; ImageURLs keep the caller's order.
@@ -163,7 +158,7 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	}
 	durationSec, referenceSeconds := clip.DurationSec, clip.ReferenceSeconds
 
-	session := newInfluencerMotionPlanSession()
+	session := newInfluencerRecreatePlanSession()
 	analysis, err := influencerRecreateAnalyseVideo(ctx, clip, in, session)
 	if err != nil {
 		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
@@ -196,34 +191,30 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	}, nil
 }
 
-// influencerRecreateAnalyseVideo runs the decomposition turn on the clip's key
-// frames. Frames keep the vision turn short enough for the synchronous product
-// request and still carry timestamps, so the breakdown can place every beat.
-func influencerRecreateAnalyseVideo(ctx context.Context, clip influencerRecreateClip, in InfluencerRecreatePlanInput, session *influencerMotionPlanSession) (string, error) {
+// influencerRecreateAnalyseVideo sends the full MP4 clip (original <= 8 MiB or
+// transcoded audio-preserving proxy) directly to the multimodal planner.
+func influencerRecreateAnalyseVideo(ctx context.Context, clip influencerRecreateClip, in InfluencerRecreatePlanInput, session *influencerRecreatePlanSession) (string, error) {
+	if len(clip.Video) == 0 {
+		return "", errors.New("参考视频内容为空，请重新上传")
+	}
 	intent := strings.TrimSpace(in.UserPrompt)
 	if intent == "" {
 		intent = "未指定（按结构 1:1 迁移到参考图主体）"
 	}
+	audioHint := "无音轨"
+	if clip.HasAudio {
+		audioHint = "含音轨"
+	}
 	content := []map[string]any{
-		{"type": "text", "text": fmt.Sprintf("参考视频关键帧共 %d 张，按时间戳升序；时间区间与镜头切分只根据这些帧判断。只做结构拆解，不识别身份。", len(clip.Frames))},
+		{"type": "text", "text": fmt.Sprintf("参考视频为完整视频（mp4，时长 %.1f 秒，%s）。请直接结合画面与音轨做结构拆解并只输出 JSON，不识别人物身份。", clip.ReferenceSeconds, audioHint)},
+		{"type": "file", "file": map[string]any{
+			"filename":  "reference.mp4",
+			"file_data": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(clip.Video),
+		}},
+		{"type": "text", "text": "用户意图：" + intent},
+		{"type": "text", "text": fmt.Sprintf("目标平台：tiktok；目标时长：%d 秒；内容语言：跟随视频。", clip.DurationSec)},
 	}
-	for index, frame := range clip.Frames {
-		timestamp := 0.0
-		if index < len(clip.FrameTimes) {
-			timestamp = clip.FrameTimes[index]
-		}
-		content = append(content,
-			map[string]any{"type": "text", "text": fmt.Sprintf("关键帧 %.1fs：", timestamp)},
-			map[string]any{"type": "image_url", "image_url": map[string]any{
-				"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(frame),
-			}},
-		)
-	}
-	content = append(content,
-		map[string]any{"type": "text", "text": "用户意图：" + intent},
-		map[string]any{"type": "text", "text": fmt.Sprintf("目标平台：tiktok；目标时长：%d 秒；内容语言：跟随视频。", clip.DurationSec)},
-	)
-	reply, err := InfluencerMotionChat(ctx, influencerRecreateAnalysisSystem, content, influencerRecreateAnalysisReplyUsable, session)
+	reply, err := InfluencerRecreateChat(ctx, influencerRecreateAnalysisSystem, content, influencerRecreateAnalysisMaxTokens, influencerRecreateAnalysisReplyUsable, session)
 	if err != nil {
 		return "", fmt.Errorf("参考视频拆解失败: %w", err)
 	}
@@ -263,7 +254,7 @@ func influencerRecreateAnalysisGate(analysis string) (influencerRecreateAnalysis
 
 // influencerRecreateReadImages describes the caller's own references by upload
 // order. The texts are the compose turn's only source of subject appearance.
-func influencerRecreateReadImages(ctx context.Context, in InfluencerRecreatePlanInput, session *influencerMotionPlanSession) (string, error) {
+func influencerRecreateReadImages(ctx context.Context, in InfluencerRecreatePlanInput, session *influencerRecreatePlanSession) (string, error) {
 	content := []map[string]any{
 		{"type": "text", "text": fmt.Sprintf("参考图共 %d 张，按上传顺序输出 JSON 数组。", len(in.ImageURLs))},
 	}
@@ -284,7 +275,7 @@ func influencerRecreateReadImages(ctx context.Context, in InfluencerRecreatePlan
 			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + httpstd.DetectContentType(image) + ";base64," + base64.StdEncoding.EncodeToString(image)}},
 		)
 	}
-	reply, err := InfluencerMotionChat(ctx, influencerRecreateImageSystem, content, influencerRecreateImageReplyUsable(len(in.ImageURLs)), session)
+	reply, err := InfluencerRecreateChat(ctx, influencerRecreateImageSystem, content, influencerRecreateImageMaxTokens, influencerRecreateImageReplyUsable(len(in.ImageURLs)), session)
 	if err != nil {
 		return "", fmt.Errorf("参考图分析失败: %w", err)
 	}
@@ -318,7 +309,7 @@ func influencerRecreateImageReplyUsable(count int) func(string) error {
 // influencerRecreateCompose runs the compile turn and enforces the prompt gates.
 // One corrective retry is allowed; a second failure stops before any video is
 // billed.
-func influencerRecreateCompose(ctx context.Context, analysis, imageJSON string, in InfluencerRecreatePlanInput, durationSec, imageCount int, session *influencerMotionPlanSession) (string, []string, error) {
+func influencerRecreateCompose(ctx context.Context, analysis, imageJSON string, in InfluencerRecreatePlanInput, durationSec, imageCount int, session *influencerRecreatePlanSession) (string, []string, error) {
 	intent := strings.TrimSpace(in.UserPrompt)
 	if intent == "" {
 		intent = "未指定（按结构 1:1 迁移到参考图主体）"
@@ -335,7 +326,7 @@ func influencerRecreateCompose(ctx context.Context, analysis, imageJSON string, 
 		if correction != "" {
 			content = append(content, map[string]any{"type": "text", "text": correction})
 		}
-		reply, err := InfluencerMotionChat(ctx, influencerRecreateComposeSystem, content, influencerRecreateComposeReplyUsable, session)
+		reply, err := InfluencerRecreateChat(ctx, influencerRecreateComposeSystem, content, influencerRecreateComposeMaxTokens, influencerRecreateComposeReplyUsable, session)
 		if err != nil {
 			return "", nil, fmt.Errorf("提示词编译失败: %w", err)
 		}
@@ -437,13 +428,14 @@ func InfluencerRecreatePromptGate(prompt string, imageCount int) string {
 	return ""
 }
 
-// influencerRecreateClip is the decomposition material: the clip-derived output
-// length, the observed seconds and the extracted key frames.
+// influencerRecreateClip holds the probed clip duration and the bounded MP4
+// bytes sent inline to the multimodal recreation planner.
 type influencerRecreateClip struct {
 	DurationSec      int
 	ReferenceSeconds float64
-	Frames           [][]byte
-	FrameTimes       []float64
+	Video            []byte
+	HasAudio         bool
+	ProxyTranscoded  bool
 }
 
 // influencerRecreatePlanFailure turns a plan error into the retryable timeout the
@@ -455,9 +447,9 @@ func influencerRecreatePlanFailure(ctx context.Context, err error) error {
 	return err
 }
 
-// influencerRecreatePrepareClip writes the downloaded bytes once, reads the clip's
-// own picture duration (the generated length follows it; callers cannot choose it)
-// and extracts timestamped key frames for the vision turn.
+// influencerRecreatePrepareClip probes the downloaded clip's real picture
+// duration and returns inline MP4 bytes directly (<= 8 MiB MP4) or after
+// transcoding an audio-preserving proxy MP4.
 func influencerRecreatePrepareClip(parent context.Context, video []byte) (influencerRecreateClip, error) {
 	directory, err := os.MkdirTemp("", "influencer-recreate-*")
 	if err != nil {
@@ -486,53 +478,84 @@ func influencerRecreatePrepareClip(parent context.Context, video []byte) (influe
 	if rounded > InfluencerRecreateMaxSeconds {
 		return influencerRecreateClip{}, fmt.Errorf("参考视频有 %.1f 秒，当前最多复刻 %d 秒，请先剪辑到 %d 秒以内", seconds, InfluencerRecreateMaxSeconds, InfluencerRecreateMaxSeconds)
 	}
-	frames, times, err := influencerRecreateExtractFrames(parent, path, seconds)
+	hasAudio := strings.TrimSpace(metadata.AudioCodec) != ""
+	if metadata.Container == "mp4" && int64(len(video)) <= influencerRecreateInlineVideoMaxBytes {
+		return influencerRecreateClip{
+			DurationSec:      rounded,
+			ReferenceSeconds: seconds,
+			Video:            video,
+			HasAudio:         hasAudio,
+			ProxyTranscoded:  false,
+		}, nil
+	}
+	proxyBytes, err := influencerRecreateTranscodeProxy(parent, path, directory)
 	if err != nil {
 		return influencerRecreateClip{}, err
 	}
-	return influencerRecreateClip{DurationSec: rounded, ReferenceSeconds: seconds, Frames: frames, FrameTimes: times}, nil
+	return influencerRecreateClip{
+		DurationSec:      rounded,
+		ReferenceSeconds: seconds,
+		Video:            proxyBytes,
+		HasAudio:         hasAudio,
+		ProxyTranscoded:  true,
+	}, nil
 }
 
-// influencerRecreateExtractFrames renders evenly spaced JPEG key frames. It
-// tolerates a few unreadable positions (late keyframe or seek edge) and only
-// fails when no frame is usable, because the breakdown needs at least a few.
-func influencerRecreateExtractFrames(ctx context.Context, path string, seconds float64) ([][]byte, []float64, error) {
+// influencerRecreateTranscodeProxy compresses oversized or non-MP4 clips into an
+// H.264/AAC proxy MP4 so native video+audio upload stays bounded.
+func influencerRecreateTranscodeProxy(ctx context.Context, inputPath, directory string) ([]byte, error) {
 	tool, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return nil, nil, errors.New("视频分析服务暂不可用，请稍后重试")
+		return nil, errors.New("视频分析服务暂不可用，请稍后重试")
 	}
-	count := int(math.Round(seconds * influencerRecreateFrameSecondsPer))
-	if count < influencerRecreateFrameMinCount {
-		count = influencerRecreateFrameMinCount
+	presets := []struct {
+		maxDim       int
+		fps          string
+		crf          string
+		audioBitrate string
+		outputName   string
+	}{
+		{maxDim: 854, fps: "15", crf: "30", audioBitrate: "48k", outputName: "proxy1.mp4"},
+		{maxDim: 640, fps: "10", crf: "36", audioBitrate: "32k", outputName: "proxy2.mp4"},
 	}
-	if count > influencerRecreateFrameMaxCount {
-		count = influencerRecreateFrameMaxCount
-	}
-	frames := make([][]byte, 0, count)
-	times := make([]float64, 0, count)
-	for index := 0; index < count; index++ {
+	var proxyBytes []byte
+	for index, preset := range presets {
 		if ctx.Err() != nil {
-			return nil, nil, context.DeadlineExceeded
+			return nil, ctx.Err()
 		}
-		timestamp := (float64(index) + 0.5) * seconds / float64(count)
-		command := exec.CommandContext(ctx, tool,
-			"-nostdin", "-v", "error",
-			"-i", path,
-			"-ss", strconv.FormatFloat(timestamp, 'f', 3, 64),
-			"-frames:v", "1",
-			"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", influencerRecreateFrameBox, influencerRecreateFrameBox),
-			"-c:v", "mjpeg", "-q:v", "4",
-			"-f", "image2pipe", "pipe:1",
+		outputPath := filepath.Join(directory, preset.outputName)
+		scaleExpr := fmt.Sprintf(
+			"scale=w='min(%d,iw)':h='min(%d,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1",
+			preset.maxDim, preset.maxDim,
 		)
-		output, runErr := command.Output()
-		if runErr != nil || len(output) < 1024 {
-			continue
+		command := exec.CommandContext(ctx, tool,
+			"-nostdin", "-v", "error", "-y",
+			"-i", inputPath,
+			"-map", "0:v:0", "-map", "0:a:0?",
+			"-vf", scaleExpr,
+			"-r", preset.fps,
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", preset.crf, "-pix_fmt", "yuv420p", "-threads", "2",
+			"-c:a", "aac", "-ac", "1", "-b:a", preset.audioBitrate,
+			"-movflags", "+faststart",
+			outputPath,
+		)
+		if runErr := command.Run(); runErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("参考视频转码失败，请换一段视频重试")
 		}
-		frames = append(frames, output)
-		times = append(times, timestamp)
+		data, readErr := os.ReadFile(outputPath)
+		if readErr != nil || len(data) == 0 {
+			return nil, errors.New("参考视频转码失败，请换一段视频重试")
+		}
+		proxyBytes = data
+		if int64(len(proxyBytes)) <= influencerRecreateInlineVideoMaxBytes || index == len(presets)-1 {
+			break
+		}
 	}
-	if len(frames) == 0 {
-		return nil, nil, errors.New("参考视频关键帧提取失败，请换一段视频重试")
+	if len(proxyBytes) == 0 || int64(len(proxyBytes)) > influencerRecreateProxyMaxBytes {
+		return nil, errors.New("参考视频体积过大，请压缩后重试")
 	}
-	return frames, times, nil
+	return proxyBytes, nil
 }
