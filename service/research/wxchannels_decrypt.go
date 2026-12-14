@@ -195,36 +195,86 @@ func (r *OffsetDecryptReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// ParseContentRangeStart parses an HTTP Content-Range header (e.g. "bytes 0-99/1000"
-// or "bytes 100-199/*") and returns its validated byte start offset.
-func ParseContentRangeStart(header string) (int64, bool) {
+// ParseSingleByteRange parses a single HTTP Range header ("bytes=<start>-<end>"
+// or "bytes=<start>-"), rejecting multi-range and suffix ranges.
+func ParseSingleByteRange(header string) (start, end int64, hasEnd, ok bool) {
+	trimmed := strings.TrimSpace(header)
+	if len(trimmed) < 7 || len(trimmed) >= 64 || !strings.EqualFold(trimmed[:6], "bytes=") || strings.Contains(trimmed, ",") {
+		return 0, 0, false, false
+	}
+	spec := strings.TrimSpace(trimmed[6:])
+	startStr, endStr, hasDash := strings.Cut(spec, "-")
+	if !hasDash {
+		return 0, 0, false, false
+	}
+	start, startOK := parseASCIIUint64AsInt64(strings.TrimSpace(startStr))
+	if !startOK {
+		return 0, 0, false, false
+	}
+	endStr = strings.TrimSpace(endStr)
+	if endStr == "" {
+		return start, 0, false, true
+	}
+	end, endOK := parseASCIIUint64AsInt64(endStr)
+	if !endOK || end < start {
+		return 0, 0, false, false
+	}
+	return start, end, true, true
+}
+
+// ParseContentRange parses an HTTP Content-Range header (e.g. "bytes 0-99/1000"
+// or "bytes 100-199/*") and returns start, end, optional total, and validity.
+func ParseContentRange(header string) (start, end, total int64, hasTotal, ok bool) {
 	trimmed := strings.TrimSpace(header)
 	if len(trimmed) < 7 || !strings.EqualFold(trimmed[:6], "bytes ") {
-		return 0, false
+		return 0, 0, 0, false, false
 	}
 	rangeAndTotal := strings.TrimSpace(trimmed[6:])
 	rangePart, totalPart, hasSlash := strings.Cut(rangeAndTotal, "/")
 	if !hasSlash {
-		return 0, false
+		return 0, 0, 0, false, false
 	}
 	startStr, endStr, hasDash := strings.Cut(strings.TrimSpace(rangePart), "-")
 	if !hasDash {
-		return 0, false
+		return 0, 0, 0, false, false
 	}
-	start, err := strconv.ParseInt(strings.TrimSpace(startStr), 10, 64)
-	if err != nil || start < 0 {
-		return 0, false
+	start, startOK := parseASCIIUint64AsInt64(strings.TrimSpace(startStr))
+	if !startOK {
+		return 0, 0, 0, false, false
 	}
-	end, err := strconv.ParseInt(strings.TrimSpace(endStr), 10, 64)
-	if err != nil || end < start {
-		return 0, false
+	end, endOK := parseASCIIUint64AsInt64(strings.TrimSpace(endStr))
+	if !endOK || end < start {
+		return 0, 0, 0, false, false
 	}
 	totalPart = strings.TrimSpace(totalPart)
 	if totalPart != "*" {
-		total, err := strconv.ParseInt(totalPart, 10, 64)
-		if err != nil || total <= end {
+		parsedTotal, totalOK := parseASCIIUint64AsInt64(totalPart)
+		if !totalOK || parsedTotal <= end {
+			return 0, 0, 0, false, false
+		}
+		return start, end, parsedTotal, true, true
+	}
+	return start, end, 0, false, true
+}
+
+// ParseContentRangeStart parses an HTTP Content-Range header and returns its validated byte start offset.
+func ParseContentRangeStart(header string) (int64, bool) {
+	start, _, _, _, ok := ParseContentRange(header)
+	return start, ok
+}
+
+func parseASCIIUint64AsInt64(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
 			return 0, false
 		}
 	}
-	return start, true
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
 }

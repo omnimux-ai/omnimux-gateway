@@ -897,27 +897,65 @@ func TestWeChatChannelsDecryptReaderAndContentRange(t *testing.T) {
 		})
 	}
 
-	// Content-Range parser validation.
+	// Content-Range & Single-Byte Range parser validation.
 	rangeCases := []struct {
-		header string
-		want   int64
-		ok     bool
+		header   string
+		want     int64
+		wantEnd  int64
+		wantTot  int64
+		hasTotal bool
+		ok       bool
 	}{
-		{"bytes 0-99/1000", 0, true},
-		{"bytes 100-199/*", 100, true},
-		{"BYTES 131070-135000/200000", 131070, true},
-		{"", 0, false},
-		{"items 0-10/20", 0, false},
-		{"bytes -10/100", 0, false},
-		{"bytes 20-10/100", 0, false},
-		{"bytes 0-100/100", 0, false},
-		{"bytes */100", 0, false},
+		{"bytes 0-99/1000", 0, 99, 1000, true, true},
+		{"bytes 100-199/*", 100, 199, 0, false, true},
+		{"BYTES 131070-135000/200000", 131070, 135000, 200000, true, true},
+		{"", 0, 0, 0, false, false},
+		{"items 0-10/20", 0, 0, 0, false, false},
+		{"bytes -10/100", 0, 0, 0, false, false},
+		{"bytes +1-10/100", 0, 0, 0, false, false},
+		{"bytes 20-10/100", 0, 0, 0, false, false},
+		{"bytes 0-100/100", 0, 0, 0, false, false},
+		{"bytes */100", 0, 0, 0, false, false},
 	}
 	for _, rc := range rangeCases {
 		got, ok := ParseContentRangeStart(rc.header)
 		assert.Equal(t, rc.ok, ok, rc.header)
+		s, e, tot, hasTot, fullOK := ParseContentRange(rc.header)
+		assert.Equal(t, rc.ok, fullOK, rc.header)
 		if rc.ok {
 			assert.Equal(t, rc.want, got, rc.header)
+			assert.Equal(t, rc.want, s, rc.header)
+			assert.Equal(t, rc.wantEnd, e, rc.header)
+			assert.Equal(t, rc.hasTotal, hasTot, rc.header)
+			assert.Equal(t, rc.wantTot, tot, rc.header)
+		}
+	}
+
+	singleRangeCases := []struct {
+		header string
+		start  int64
+		end    int64
+		hasEnd bool
+		ok     bool
+	}{
+		{"bytes=100-132000", 100, 132000, true, true},
+		{"bytes=0-1000", 0, 1000, true, true},
+		{"bytes=100-", 100, 0, false, true},
+		{"BYTES=131072-", 131072, 0, false, true},
+		{"bytes=-500", 0, 0, false, false},
+		{"bytes=100-50", 0, 0, false, false},
+		{"bytes=0-10, 20-30", 0, 0, false, false},
+		{"bytes=+10-20", 0, 0, false, false},
+		{"items=0-10", 0, 0, false, false},
+		{"", 0, 0, false, false},
+	}
+	for _, sc := range singleRangeCases {
+		s, e, hasEnd, ok := ParseSingleByteRange(sc.header)
+		assert.Equal(t, sc.ok, ok, sc.header)
+		if sc.ok {
+			assert.Equal(t, sc.start, s, sc.header)
+			assert.Equal(t, sc.end, e, sc.header)
+			assert.Equal(t, sc.hasEnd, hasEnd, sc.header)
 		}
 	}
 }
