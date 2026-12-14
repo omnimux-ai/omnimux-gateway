@@ -41,11 +41,11 @@ var InternalFileUploadPaths = []string{
 // IsInternalFileRecord reports whether uploadPath or storageKey belongs to an
 // internal server-managed temporary file namespace.
 func IsInternalFileRecord(uploadPath, storageKey string) bool {
-	trimmedPath := strings.TrimSpace(uploadPath)
+	trimmedPath := strings.ToLower(strings.TrimSpace(uploadPath))
 	if slices.Contains(InternalFileUploadPaths, trimmedPath) {
 		return true
 	}
-	trimmedKey := strings.TrimSpace(storageKey)
+	trimmedKey := strings.ToLower(strings.TrimSpace(storageKey))
 	for _, prefix := range InternalFileUploadPaths {
 		if strings.HasPrefix(trimmedKey, prefix+"/") {
 			return true
@@ -55,10 +55,10 @@ func IsInternalFileRecord(uploadPath, storageKey string) bool {
 }
 
 func scopeUserQuotaFiles(db *gorm.DB) *gorm.DB {
-	// Include NULL upload_path rows in the personal quota pool on SQLite/MySQL/PostgreSQL,
-	// because `upload_path NOT IN (...)` evaluates to NULL when upload_path is NULL.
+	// Include NULL upload_path rows and use LOWER(...) consistently so
+	// SQLite, MySQL, and PostgreSQL agree regardless of column collation.
 	return db.Where(
-		"(upload_path IS NULL OR upload_path NOT IN ?) AND storage_key NOT LIKE ? AND storage_key NOT LIKE ? AND storage_key NOT LIKE ?",
+		"(upload_path IS NULL OR LOWER(upload_path) NOT IN ?) AND LOWER(storage_key) NOT LIKE ? AND LOWER(storage_key) NOT LIKE ? AND LOWER(storage_key) NOT LIKE ?",
 		InternalFileUploadPaths,
 		InternalUploadPathInfluencerReferenceFrozen+"/%",
 		InternalUploadPathInfluencerReferenceDepth+"/%",
@@ -68,7 +68,7 @@ func scopeUserQuotaFiles(db *gorm.DB) *gorm.DB {
 
 func scopeInternalQuotaFiles(db *gorm.DB) *gorm.DB {
 	return db.Where(
-		"(upload_path IN ? OR storage_key LIKE ? OR storage_key LIKE ? OR storage_key LIKE ?)",
+		"(LOWER(upload_path) IN ? OR LOWER(storage_key) LIKE ? OR LOWER(storage_key) LIKE ? OR LOWER(storage_key) LIKE ?)",
 		InternalFileUploadPaths,
 		InternalUploadPathInfluencerReferenceFrozen+"/%",
 		InternalUploadPathInfluencerReferenceDepth+"/%",

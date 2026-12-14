@@ -121,6 +121,45 @@ func TestInternalFileQuotaPoolIsolatedFromUserFiles(t *testing.T) {
 	require.NoError(t, CreateFile(personalPending))
 	assert.ErrorContains(t, ConfirmInternalFileUpload(personalPending.Id, 11, 4, "image/png", expires), "user file cannot be confirmed in internal quota")
 
+	// Mixed-case upload_path or storage_key must still resolve to internal quota
+	// identically across dialects and be blocked from personal quota helpers.
+	mixedPending := &File{
+		FileId: "int-mixed-case", UserId: 11, FileName: "m.png", FileSize: 8, MimeType: "image/png",
+		StorageKey: "Influencer-Image/frozen/m.png", UploadPath: "Influencer-Image/frozen",
+		FileUrl: "https://files.example/Influencer-Image/frozen/m.png", CreatedAt: now, ExpiresAt: expires, Status: FileStatusUploadPending,
+	}
+	require.True(t, IsInternalFileRecord(mixedPending.UploadPath, mixedPending.StorageKey))
+	require.NoError(t, CreateFile(mixedPending))
+	require.ErrorContains(t, ConfirmDirectFileUpload(mixedPending.Id, 11, 8, "image/png", expires), "internal file cannot be confirmed in user quota")
+	require.ErrorContains(t, CreateActiveFileWithinQuota(&File{
+		FileId: "mixed-via-user", UserId: 11, FileName: "m2.png", StorageKey: "uploads/m2.png",
+		UploadPath: "Influencer-Reference/depth", FileUrl: "https://files.example/m2.png", MimeType: "image/png",
+		CreatedAt: now, ExpiresAt: expires, Status: FileStatusActive,
+	}), "internal file cannot use user quota")
+
+	// Rows with SQL NULL upload_path must count accurately based on storage_key.
+	nullUserFile := &File{
+		FileId: "null-user", UserId: 11, FileName: "nu.png", FileSize: 4, MimeType: "image/png",
+		StorageKey: "uploads/nu.png", FileUrl: "https://files.example/uploads/nu.png",
+		CreatedAt: now, ExpiresAt: expires, Status: FileStatusActive,
+	}
+	require.NoError(t, CreateFile(nullUserFile))
+	require.NoError(t, DB.Exec("UPDATE files SET upload_path = NULL WHERE id = ?", nullUserFile.Id).Error)
+	userCountAfterNull, err := CountActiveUserFiles(11)
+	require.NoError(t, err)
+	assert.Equal(t, int64(DefaultUserMaxFiles+1), userCountAfterNull)
+
+	nullInternalFile := &File{
+		FileId: "null-internal", UserId: 11, FileName: "ni.mp4", FileSize: 4, MimeType: "video/mp4",
+		StorageKey: InternalUploadPathInfluencerReferenceDepth + "/ni.mp4", FileUrl: "https://files.example/ni.mp4",
+		CreatedAt: now, ExpiresAt: expires, Status: FileStatusActive,
+	}
+	require.NoError(t, CreateFile(nullInternalFile))
+	require.NoError(t, DB.Exec("UPDATE files SET upload_path = NULL WHERE id = ?", nullInternalFile.Id).Error)
+	internalCountAfterNull, err := CountActiveInternalFiles(11)
+	require.NoError(t, err)
+	assert.Equal(t, int64(DefaultUserMaxInternalFiles+1), internalCountAfterNull)
+
 	// Expired internal files remain eligible for GetExpiredFiles sweep.
 	require.NoError(t, DB.Model(&File{}).Where("file_id = ?", "int-frozen").Update("expires_at", now.Add(-time.Minute)).Error)
 	expired, err := GetExpiredFiles(10)

@@ -350,9 +350,10 @@ func sanitizeUploadPath(p string, defaultCategory string) string {
 	if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || strings.Contains(clean, "/../") {
 		return defaultCategory
 	}
-	if clean == "task-artifacts" || strings.HasPrefix(clean, "task-artifacts/") ||
-		clean == "influencer-reference" || strings.HasPrefix(clean, "influencer-reference/") ||
-		clean == "influencer-image" || strings.HasPrefix(clean, "influencer-image/") {
+	lowerClean := strings.ToLower(clean)
+	if lowerClean == "task-artifacts" || strings.HasPrefix(lowerClean, "task-artifacts/") ||
+		lowerClean == "influencer-reference" || strings.HasPrefix(lowerClean, "influencer-reference/") ||
+		lowerClean == "influencer-image" || strings.HasPrefix(lowerClean, "influencer-image/") {
 		return defaultCategory
 	}
 	return clean
@@ -1188,6 +1189,14 @@ func FileConfirmUpload(c *gin.Context) {
 			"success": false,
 			"code":    http.StatusConflict,
 			"msg":     "该上传凭证已确认或已失效",
+		})
+		return
+	}
+	if model.IsInternalFileRecord(record.UploadPath, record.StorageKey) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"code":    http.StatusBadRequest,
+			"msg":     "内部暂存文件不能通过该接口确认",
 		})
 		return
 	}
