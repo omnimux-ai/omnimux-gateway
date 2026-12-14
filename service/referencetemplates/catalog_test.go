@@ -93,6 +93,18 @@ func TestEmbeddedAndShiseiCatalogIntegrityAndPagination(t *testing.T) {
 	assert.Equal(t, 17, origCount)
 	assert.Equal(t, 846, shiseiCount)
 
+	// Subject facet must come first on Costume and Pose so Subject renders above Category/Framing/Posture.
+	slotFacets := make(map[Slot][]string, len(view.Slots))
+	for _, spec := range view.Slots {
+		keys := make([]string, 0, len(spec.Facets))
+		for _, fg := range spec.Facets {
+			keys = append(keys, fg.Key)
+		}
+		slotFacets[spec.ID] = keys
+	}
+	assert.Equal(t, []string{"gender", "category"}, slotFacets[SlotCostume])
+	assert.Equal(t, []string{"gender", "framing", "posture"}, slotFacets[SlotPose])
+
 	// Verify pagination windowing on large costume slot.
 	page1, err := QueryCatalog(QueryFilter{Slot: SlotCostume, Page: 1, PageSize: 24})
 	require.NoError(t, err)

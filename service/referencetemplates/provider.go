@@ -373,11 +373,21 @@ func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBa
 		return strings.Compare(a.ID, b.ID)
 	})
 
+	slots := buildSlotSpecs(ordered)
+	for _, spec := range slots {
+		_, _ = fmt.Fprintf(hasher, "\x00slot:%s", spec.ID)
+		for _, group := range spec.Facets {
+			_, _ = fmt.Fprintf(hasher, "\x00facet:%s:%s:%s", group.Key, group.LabelKey, group.Label)
+			for _, opt := range group.Options {
+				_, _ = fmt.Fprintf(hasher, "\x00opt:%s:%s:%s:%d", opt.ID, opt.LabelKey, opt.Label, opt.Count)
+			}
+		}
+	}
 	etag := fmt.Sprintf("%x", hasher.Sum(nil))[:16]
 	return &loadedCatalog{
 		mode:       mode,
 		etag:       etag,
-		slots:      buildSlotSpecs(ordered),
+		slots:      slots,
 		slotCounts: slotCounts,
 		ordered:    ordered,
 		byID:       byID,
