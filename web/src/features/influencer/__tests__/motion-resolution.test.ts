@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', () => ({ uploadReferenceAsset: vi.fn() }))
 
-const KEY = 'influencer:motion-resolution'
+const KEY = 'influencer:motion-resolution:v2'
 
 beforeEach(() => {
   localStorage.clear()
@@ -35,45 +35,49 @@ async function mountMotion() {
 }
 
 describe('motion resolution preference', () => {
-  it('defaults to 1080p when no quality has been chosen', async () => {
+  it('defaults to 720p when no quality has been chosen', async () => {
     const { result } = await mountMotion()
-    expect(result.current.resolution).toBe('1080p')
+    expect(result.current.resolution).toBe('720p')
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
-  it('restores 1080p after a fresh page mount', async () => {
-    const form = await mountMotion()
-    act(() => form.result.current.setResolution('1080p'))
-    expect(localStorage.getItem(KEY)).toBe('1080p')
-    form.unmount()
-    vi.resetModules()
-    const restored = await mountMotion()
-    expect(restored.result.current.resolution).toBe('1080p')
-  })
+  it.each(['480p', '720p', '1080p'])(
+    'restores %s after a fresh page mount',
+    async (resolution) => {
+      const form = await mountMotion()
+      act(() => form.result.current.setResolution(resolution))
+      expect(localStorage.getItem(KEY)).toBe(resolution)
+      form.unmount()
+      vi.resetModules()
+      const restored = await mountMotion()
+      expect(restored.result.current.resolution).toBe(resolution)
+    }
+  )
 
-  it('keeps 1080p when resetting the form and switching modes', async () => {
+  it('keeps the selected resolution when resetting the form and switching modes', async () => {
     const { result } = await mountMotion()
     act(() => result.current.setResolution('1080p'))
     act(() => result.current.reset())
     act(() => result.current.setMode('replace'))
+    act(() => result.current.setMode('recreate'))
     act(() => result.current.setMode('motion'))
     expect(result.current.resolution).toBe('1080p')
     expect(localStorage.getItem(KEY)).toBe('1080p')
   })
 
-  it.each(['480p', '720p'])(
-    'falls back to 1080p when saved legacy quality %s is unsupported',
-    async (legacy) => {
-      localStorage.setItem(KEY, legacy)
+  it.each(['360p', '2k'])(
+    'falls back to 720p when saved value %s is unsupported',
+    async (unsupported) => {
+      localStorage.setItem(KEY, unsupported)
       const { result } = await mountMotion()
-      expect(result.current.resolution).toBe('1080p')
+      expect(result.current.resolution).toBe('720p')
     }
   )
 
-  it('ignores attempts to set legacy unsupported resolutions', async () => {
+  it('ignores attempts to set unsupported resolutions', async () => {
     const { result } = await mountMotion()
-    act(() => result.current.setResolution('720p'))
-    expect(result.current.resolution).toBe('1080p')
+    act(() => result.current.setResolution('360p'))
+    expect(result.current.resolution).toBe('720p')
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
@@ -85,7 +89,7 @@ describe('motion resolution preference', () => {
       throw new Error('unavailable')
     })
     const { result } = await mountMotion()
-    expect(result.current.resolution).toBe('1080p')
+    expect(result.current.resolution).toBe('720p')
     act(() => result.current.setResolution('1080p'))
     expect(result.current.resolution).toBe('1080p')
   })

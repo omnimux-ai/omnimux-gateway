@@ -518,6 +518,7 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 		failGenerationBeforeDispatch(ctx, task, "generation account or request is unavailable")
 		return
 	}
+	defer common.CleanupBodyStorage(c)
 	request := task.PrivateData.GenerationQueue
 	if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
 		return
@@ -528,6 +529,24 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 	// Protocol ownership is declared on canonical API paths. Billing still
 	// identifies this as an accepted playground task in executeTaskSubmission.
 	c.Request.URL.Path = "/v1" + strings.TrimPrefix(request.Path, "/pg")
+	if task.Action == ActionInfluencerMotion {
+		var planMeta influencerVideoPlanMetadata
+		if common.UnmarshalJsonStr(task.Properties.Input, &planMeta) == nil && planMeta.Mode == influencerMotionModeRecreate {
+			var probeBody map[string]any
+			if common.Unmarshal(request.Body, &probeBody) == nil {
+				if prompt, _ := probeBody["prompt"].(string); strings.TrimSpace(prompt) == "" {
+					// Pre-routing plugin decode validates declared output fields; the
+					// handler re-reads request.Body and runs the recreation planner
+					// before rewriting storage and plugin contexts with the real prompt.
+					probeBody["prompt"] = "Generate the requested scene"
+					if err := influencerRewriteBody(c, probeBody); err != nil {
+						failGenerationBeforeDispatch(ctx, task, "failed to prepare routing request")
+						return
+					}
+				}
+			}
+		}
+	}
 	engine := gin.New()
 	identityKeys := c.Keys
 	engine.Use(func(worker *gin.Context) {

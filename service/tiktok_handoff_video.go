@@ -13,16 +13,16 @@ import (
 // workbench's viral-recreate slot. The server copies the post's video into the
 // redeeming user's own upload library; this file holds the transfer half:
 // one SSRF-protected download, the existing 200 MiB reference cap, a real
-// probe, and the recreate mode's 4–30 s window. The temporary copy is always
+// probe, and the recreate mode's 5–30 s window. The temporary copy is always
 // removed; the stored upload expires through the native file cleanup.
 
 const (
-	TikTokHandoffMinSeconds = 4
-	TikTokHandoffMaxSeconds = 30
+	TikTokHandoffMinSeconds = InfluencerRecreateMinSeconds
+	TikTokHandoffMaxSeconds = InfluencerRecreateMaxSeconds
 )
 
 // ErrTikTokHandoffDuration marks a video outside the recreate window.
-var ErrTikTokHandoffDuration = errors.New("参考复刻视频时长必须在4至30秒之间")
+var ErrTikTokHandoffDuration = errors.New("参考复刻视频时长必须在5至30秒之间")
 
 // ErrTikTokHandoffTooLarge marks a video above the reference-video cap.
 var ErrTikTokHandoffTooLarge = errors.New("参考视频超过200MiB接收上限")

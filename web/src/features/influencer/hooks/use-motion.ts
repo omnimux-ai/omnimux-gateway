@@ -51,14 +51,14 @@ import { useCharacterUploads } from './use-character-uploads'
 import { useUploadLibrary } from './use-upload-library'
 import { useVideoReferenceSelection } from './use-video-reference-selection'
 
-/** Output tiers exposed by the workbench video backend. */
-export const MOTION_RESOLUTIONS = ['1080p']
+/** Output resolutions supported by Seedance 2.5 plus tiers, matching the gateway. */
+export const MOTION_RESOLUTIONS = ['480p', '720p', '1080p']
 
 /** Motion transfer and object swap share this per-request reference ceiling. */
-export const MOTION_MAX_IMAGES = 10
+export const MOTION_MAX_IMAGES = 30
 
 /** The planner accepts at most this many reference images, in upload order. */
-export const RECREATE_MAX_IMAGES = 10
+export const RECREATE_MAX_IMAGES = 30
 
 /** The planner treats the caller's intent as context, not a provider parameter. */
 export const RECREATE_INTENT_MAX_RUNES = 1200
@@ -302,7 +302,7 @@ export function useMotion() {
     [cancelVideoSelection, video, characters, prompt, promptEnabled]
   )
 
-  /** All three modes now share the 10-reference ceiling. */
+  /** All three modes now share the 30-reference ceiling. */
   const imageLimit = useCallback(
     () =>
       currentMode.current === 'recreate'
@@ -582,6 +582,9 @@ export function useMotion() {
         promptEnabled,
       }
       if (!body.video_url) return false
+      const resolvedResolution = MOTION_RESOLUTIONS.includes(body.resolution)
+        ? body.resolution
+        : DEFAULT_MOTION_RESOLUTION
       const accepted = await pickRemoteVideo(
         {
           kind: 'remote',
@@ -598,7 +601,7 @@ export function useMotion() {
             : undefined,
         },
         body.mode,
-        DEFAULT_MOTION_RESOLUTION
+        resolvedResolution
       )
       if (!accepted) return false
       cancelCharacterUploads()
@@ -637,7 +640,7 @@ export function useMotion() {
         prompt: body.prompt,
         promptEnabled: Boolean(body.prompt),
       }
-      setStoredResolution(DEFAULT_MOTION_RESOLUTION)
+      setStoredResolution(resolvedResolution)
       return true
     },
     [
@@ -681,7 +684,7 @@ export function useMotion() {
     recreateIntentPromptEnabled,
   ])
 
-  /** Recreate uses the first ten references, in upload order. */
+  /** Recreate uses the first thirty references, in upload order. */
   const recreateImages = useMemo(
     () => characters.slice(0, RECREATE_MAX_IMAGES),
     [characters]

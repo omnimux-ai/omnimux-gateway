@@ -26,7 +26,11 @@ import {
 } from '../lib/video-quote'
 import type { PricingResponse, PricingRow } from '../types'
 
-const ALL_GROUPS = ['default']
+const ALL_GROUPS = [
+  'seedance-2-5-480p-plus',
+  'seedance-2-5-720p-plus',
+  'seedance-2-5-1080p-plus',
+]
 
 function videoPricing(overrides: Partial<PricingRow> = {}): PricingResponse {
   return {
@@ -42,45 +46,58 @@ function videoPricing(overrides: Partial<PricingRow> = {}): PricingResponse {
       },
     ],
     vendors: [],
-    group_ratio: { default: 0.55 },
+    group_ratio: {
+      'seedance-2-5-480p-plus': 0.15625,
+      'seedance-2-5-720p-plus': 0.55,
+      'seedance-2-5-1080p-plus': 0.376838,
+    },
   }
 }
 
 const USER_GROUPS = {
-  default: { ratio: 0.55 },
+  'seedance-2-5-480p-plus': { ratio: 0.15625 },
+  'seedance-2-5-720p-plus': { ratio: 0.55 },
+  'seedance-2-5-1080p-plus': { ratio: 0.376838 },
 }
 
 describe('videoQuoteGroup', () => {
-  it('maps the workbench 1080p tier to the gateway default group', () => {
-    expect(videoQuoteGroup('1080p')).toBe(VIDEO_QUOTE_GROUPS['1080p'])
-  })
-
-  it.each(['480p', '720p'])(
-    'rejects legacy %s resolution the workbench does not sell',
+  it.each(['480p', '720p', '1080p'])(
+    'maps the workbench %s tier to its pinned plus group',
     (resolution) => {
-      expect(videoQuoteGroup(resolution)).toBeNull()
+      expect(videoQuoteGroup(resolution)).toBe(VIDEO_QUOTE_GROUPS[resolution])
     }
   )
+
+  it('rejects unsupported resolutions the workbench does not sell', () => {
+    expect(videoQuoteGroup('360p')).toBeNull()
+  })
 })
 
 describe('quoteVideoCredits', () => {
-  it('prices a 20s 1080p clip from the account group ratio', () => {
-    const quote = quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', 20)
+  it('prices a 20s 720p clip from the account group ratio', () => {
+    const quote = quoteVideoCredits(videoPricing(), USER_GROUPS, '720p', 20)
     expect(quote).not.toBeNull()
     expect(quote?.usd).toBeCloseTo(8.8, 6)
     expect(quote?.credits).toBeCloseTo(88, 6)
   })
 
-  it('prices a 7s 1080p clip cleanly', () => {
-    const quote = quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', 7)
-    expect(quote?.credits).toBeCloseTo(30.8, 6)
+  it('prices all three resolution tiers from their plus group ratios', () => {
+    expect(
+      quoteVideoCredits(videoPricing(), USER_GROUPS, '480p', 10)?.credits
+    ).toBeCloseTo(12.5, 6)
+    expect(
+      quoteVideoCredits(videoPricing(), USER_GROUPS, '720p', 7)?.credits
+    ).toBeCloseTo(30.8, 6)
+    expect(
+      quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', 10)?.credits
+    ).toBeCloseTo(30.14704, 5)
   })
 
   it('uses the account special ratio instead of applying the discount twice', () => {
     const quote = quoteVideoCredits(
       videoPricing(),
-      { default: { ratio: 0.44 } },
-      '1080p',
+      { 'seedance-2-5-720p-plus': { ratio: 0.44 } },
+      '720p',
       20
     )
     expect(quote?.credits).toBeCloseTo(70.4, 6)
@@ -88,42 +105,42 @@ describe('quoteVideoCredits', () => {
 
   it('ignores the catalog-wide group_ratio when the account ratio is supplied', () => {
     const pricing = videoPricing()
-    pricing.group_ratio = { default: 1 }
-    const quote = quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)
+    pricing.group_ratio = { 'seedance-2-5-720p-plus': 1 }
+    const quote = quoteVideoCredits(pricing, USER_GROUPS, '720p', 20)
     expect(quote?.credits).toBeCloseTo(88, 6)
   })
 
   it('accepts both duration boundaries', () => {
     expect(
-      quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', 4)?.credits
-    ).toBeCloseTo(17.6, 6)
+      quoteVideoCredits(videoPricing(), USER_GROUPS, '720p', 5)?.credits
+    ).toBeCloseTo(22, 6)
     expect(
-      quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', 30)?.credits
+      quoteVideoCredits(videoPricing(), USER_GROUPS, '720p', 30)?.credits
     ).toBeCloseTo(132, 6)
   })
 
-  it.each([3, 31, 7.5, 0, -4])(
+  it.each([4, 31, 7.5, 0, -4])(
     'returns null for an out-of-range duration of %s',
     (seconds) => {
       expect(
-        quoteVideoCredits(videoPricing(), USER_GROUPS, '1080p', seconds)
+        quoteVideoCredits(videoPricing(), USER_GROUPS, '720p', seconds)
       ).toBeNull()
     }
   )
 
   it('returns null when the video model is not in the catalog', () => {
     const pricing = videoPricing({ model_name: 'gpt-image-2.5' })
-    expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
+    expect(quoteVideoCredits(pricing, USER_GROUPS, '720p', 20)).toBeNull()
   })
 
   it('returns null when the tier group is not enabled for the model', () => {
     const pricing = videoPricing({ enable_groups: ['vip'] })
-    expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
+    expect(quoteVideoCredits(pricing, USER_GROUPS, '720p', 20)).toBeNull()
   })
 
   it('returns null when an expression-billed model has no billing expression', () => {
     const pricing = videoPricing({ billing_mode: 'tiered_expr' })
-    expect(quoteVideoCredits(pricing, USER_GROUPS, '1080p', 20)).toBeNull()
+    expect(quoteVideoCredits(pricing, USER_GROUPS, '720p', 20)).toBeNull()
   })
 
   it('prices a tiered_expr video model with and without a usage schema', () => {
@@ -132,7 +149,7 @@ describe('quoteVideoCredits', () => {
       billing_expr: 'tier("base", u("seconds") * 0.8)',
       billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
     })
-    const quote = quoteVideoCredits(withSchema, USER_GROUPS, '1080p', 20)
+    const quote = quoteVideoCredits(withSchema, USER_GROUPS, '720p', 20)
     expect(quote?.usd).toBeCloseTo(8.8, 6)
     expect(quote?.credits).toBeCloseTo(88, 6)
 
@@ -141,7 +158,7 @@ describe('quoteVideoCredits', () => {
       billing_expr: 'tier("base", u("seconds") * 0.8)',
     })
     expect(
-      quoteVideoCredits(withoutSchema, USER_GROUPS, '1080p', 7)?.credits
+      quoteVideoCredits(withoutSchema, USER_GROUPS, '720p', 7)?.credits
     ).toBeCloseTo(30.8, 6)
   })
 
@@ -157,7 +174,7 @@ describe('quoteVideoCredits', () => {
     })
     const quote = quoteVideoCredits(
       tiered,
-      { default: { ratio: 0.44 } },
+      { 'seedance-2-5-1080p-plus': { ratio: 0.44 } },
       '1080p',
       20
     )
@@ -181,7 +198,12 @@ describe('quoteVideoCredits', () => {
     'returns null for an unusable group ratio of %s',
     (ratio) => {
       expect(
-        quoteVideoCredits(videoPricing(), { default: { ratio } }, '1080p', 20)
+        quoteVideoCredits(
+          videoPricing(),
+          { 'seedance-2-5-720p-plus': { ratio } },
+          '720p',
+          20
+        )
       ).toBeNull()
     }
   )

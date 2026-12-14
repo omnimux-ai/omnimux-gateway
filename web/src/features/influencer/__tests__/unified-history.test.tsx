@@ -331,10 +331,12 @@ describe('InfluencerWorkbench unified history', () => {
       } else {
         expect(screen.getByRole('switch', { name: 'Prompt' })).toBeChecked()
         expect(screen.getByRole('textbox')).toHaveTextContent('Move')
-        expect(screen.queryByRole('radio', { name: '720P' })).toBeNull()
         expect(
-          screen.queryByRole('radiogroup', { name: 'Resolution' })
-        ).toBeNull()
+          screen.getByRole('radio', { name: '720P' })
+        ).toHaveAttribute('aria-checked', 'true')
+        expect(
+          screen.getByRole('radiogroup', { name: 'Resolution' })
+        ).toBeVisible()
         expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(
           2
         )
@@ -417,8 +419,8 @@ describe('InfluencerWorkbench unified history', () => {
       },
     })
     expect(
-      screen.queryByRole('radiogroup', { name: 'Resolution' })
-    ).toBeNull()
+      screen.getByRole('radiogroup', { name: 'Resolution' })
+    ).toBeVisible()
     const navigation = screen.getByRole('navigation', { name: 'Workspace' })
     await user.click(
       within(navigation).getByRole('button', { name: 'History' })
@@ -428,8 +430,8 @@ describe('InfluencerWorkbench unified history', () => {
       'Keep this phone draft'
     )
     expect(
-      screen.queryByRole('radiogroup', { name: 'Resolution' })
-    ).toBeNull()
+      screen.getByRole('radiogroup', { name: 'Resolution' })
+    ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
   })
 
@@ -500,10 +502,12 @@ describe('InfluencerWorkbench unified history', () => {
     )
     expect(screen.getByRole('switch', { name: 'Prompt' })).toBeChecked()
     expect(screen.getByRole('textbox')).toHaveTextContent(input.prompt)
-    expect(screen.queryByRole('radio', { name: '720P' })).toBeNull()
     expect(
-      screen.queryByRole('radiogroup', { name: 'Resolution' })
-    ).toBeNull()
+      screen.getByRole('radio', { name: '720P' })
+    ).toHaveAttribute('aria-checked', 'true')
+    expect(
+      screen.getByRole('radiogroup', { name: 'Resolution' })
+    ).toBeVisible()
     expect(readBrowserVideoMetadata).toHaveBeenCalledExactlyOnceWith(
       input.video_url,
       expect.any(AbortSignal)
@@ -531,7 +535,7 @@ describe('InfluencerWorkbench unified history', () => {
           aspect_ratio: '16:9',
           duration_sec: 8,
           video_metadata: RAW_VIDEO_METADATA,
-          resolution: '1080p',
+          resolution: '720p',
         }),
         expect.anything()
       )

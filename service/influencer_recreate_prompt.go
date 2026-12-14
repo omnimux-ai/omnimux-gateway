@@ -22,7 +22,7 @@ import (
 // fork: influencer viral-recreation planning. A user supplies a reference clip
 // that is used ONLY as decomposition material plus the reference images that
 // define their own product or character. Three internal turns later the workbench
-// has a MAGI-2 prompt and a human-readable breakdown; the generation request
+// has a Seedance 2.5 prompt and a human-readable breakdown; the generation request
 // later carries images and the prompt and never the clip. The clip therefore
 // never reaches the video model, which is the product promise of this surface.
 
@@ -47,12 +47,12 @@ const (
 	// generation route enforces, counted in runes.
 	InfluencerRecreateMaxPromptRunes = 4000
 	// InfluencerRecreateMaxImages bounds one recreation image set. The mode now
-	// shares the motion line (magi-2), whose reference ceiling is 10.
-	InfluencerRecreateMaxImages = 10
+	// shares the motion line (seedance-2-5), whose reference ceiling is 30.
+	InfluencerRecreateMaxImages = 30
 	// InfluencerRecreateMinSeconds and InfluencerRecreateMaxSeconds bound the
 	// generated clip. The output length follows the reference clip instead of a
-	// caller choice; the shared magi-2 line accepts 4-30 whole seconds.
-	InfluencerRecreateMinSeconds = 4
+	// caller choice; the shared seedance-2-5 plus lines accept 5-30 whole seconds.
+	InfluencerRecreateMinSeconds = 5
 	InfluencerRecreateMaxSeconds = 30
 
 	influencerRecreateImageBytes = 8 * 1024 * 1024
@@ -144,13 +144,15 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	if len(in.ImageURLs) > InfluencerRecreateMaxImages {
 		return InfluencerRecreatePlan{}, fmt.Errorf("参考图最多 %d 张", InfluencerRecreateMaxImages)
 	}
-	if in.Resolution != "1080p" {
-		in.Resolution = "1080p"
+	switch in.Resolution {
+	case "480p", "720p", "1080p":
+	default:
+		in.Resolution = "720p"
 	}
 
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerRecreateMaxVideoBytes)
 	if err != nil {
-		return InfluencerRecreatePlan{}, errors.New("参考视频无法读取，请重新上传 4 到 30 秒的短视频")
+		return InfluencerRecreatePlan{}, errors.New("参考视频无法读取，请重新上传 5 到 30 秒的短视频")
 	}
 	// The generated clip does not take a caller-chosen length: it follows the
 	// reference clip. The same temporary file feeds the probe and the key frames,
@@ -292,7 +294,7 @@ func influencerRecreateAnalysisGate(analysis string) (influencerRecreateAnalysis
 		return influencerRecreateAnalysis{}, errors.New("参考视频拆解结果无法解析，请换一段视频重试")
 	}
 	if strings.EqualFold(parsed.Evidence.Media.AnalysisStatus, "BLOCKED") {
-		return influencerRecreateAnalysis{}, errors.New("这段参考视频无法拆解，请上传可正常播放的 4 到 30 秒短视频")
+		return influencerRecreateAnalysis{}, errors.New("这段参考视频无法拆解，请上传可正常播放的 5 到 30 秒短视频")
 	}
 	if len(parsed.Shots) == 0 {
 		return influencerRecreateAnalysis{}, errors.New("参考视频没有可用分镜，请换一段视频重试")
@@ -516,14 +518,14 @@ func influencerRecreatePrepareClip(parent context.Context, video []byte) (influe
 	}
 	metadata, err := influencerVideoPreparationProbe(parent, path)
 	if err != nil {
-		return influencerRecreateClip{}, errors.New("参考视频无法解析，请换一段 4 到 30 秒、能正常播放的 mp4")
+		return influencerRecreateClip{}, errors.New("参考视频无法解析，请换一段 5 到 30 秒、能正常播放的 mp4")
 	}
 	seconds := metadata.VideoDuration
 	if seconds <= 0 {
 		seconds = metadata.Duration
 	}
 	if seconds <= 0 {
-		return influencerRecreateClip{}, errors.New("参考视频没有可读的画面时长，请换一段 4 到 30 秒的 mp4")
+		return influencerRecreateClip{}, errors.New("参考视频没有可读的画面时长，请换一段 5 到 30 秒的 mp4")
 	}
 	rounded := int(math.Round(seconds))
 	if rounded < InfluencerRecreateMinSeconds {

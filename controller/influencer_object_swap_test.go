@@ -24,8 +24,8 @@ func objectSwapClaimedRequest(t *testing.T, db *gorm.DB, user model.User, scanne
 	driver := generationMaterialStore(t)
 	out := map[string]any{
 		"model": "queue-correction", "prompt": "old generic framing",
-		"image_urls": []any{"https://8.8.4.4/subject.png", "https://8.8.4.4/detail.png", "https://8.8.4.4/product.png"},
-		"duration":   5, "aspect_ratio": "9:16", "resolution": "1080p", "generate_audio": true,
+		"images":  []any{"https://8.8.4.4/subject.png", "https://8.8.4.4/detail.png", "https://8.8.4.4/product.png"},
+		"seconds": "5", "aspect_ratio": "9:16", "resolution": "720p",
 	}
 	for _, field := range []string{"video_urls", "audio_urls"} {
 		key := "influencer-reference/frozen/" + field + ".bin"
@@ -278,13 +278,13 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 			})
 			influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
 				recreateCalls.Add(1)
-				return service.InfluencerRecreatePlan{Prompt: "unused", DurationSec: 4}, nil
+				return service.InfluencerRecreatePlan{Prompt: "unused", DurationSec: 5}, nil
 			}
 
 			var task *model.Task
 			if tc.mode == "recreate" {
 				out := map[string]any{
-					"model": "queue-correction", "prompt": "", "duration": 4,
+					"model": "queue-correction", "prompt": "", "duration": 5,
 					"aspect_ratio": "9:16", "resolution": "1080p",
 					"image_urls": []any{"https://8.8.4.4/hero.png"},
 				}
@@ -292,7 +292,7 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 					"kind": "motion", "mode": "recreate", "prompt": "make it mine",
 					"video_url":          "https://cdn.example.com/reference.mp4",
 					"subject_image_urls": []string{"https://8.8.4.4/hero.png"},
-					"resolution":         "1080p", "duration_sec": 4,
+					"resolution":         "1080p", "duration_sec": 5,
 				}
 				generationMaterialQueue(t, user, out, meta, true)
 				claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
@@ -363,11 +363,11 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 		t.Cleanup(func() { influencerRecreatePlanner = prevRecreate })
 		influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
 			recreateCalls.Add(1)
-			return service.InfluencerRecreatePlan{Prompt: "unused", DurationSec: 4}, nil
+			return service.InfluencerRecreatePlan{Prompt: "unused", DurationSec: 5}, nil
 		}
 
 		out := map[string]any{
-			"model": "magi-2", "prompt": "", "duration": 4,
+			"model": "magi-2", "prompt": "", "duration": 5,
 			"aspect_ratio": "9:16", "resolution": "1080p", "generate_audio": true,
 			"image_urls": []any{"https://8.8.4.4/hero.png"},
 		}
@@ -375,7 +375,7 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 			"kind": "motion", "mode": "recreate", "prompt": "make it mine",
 			"video_url":          "https://cdn.example.com/reference.mp4",
 			"subject_image_urls": []string{"https://8.8.4.4/hero.png"},
-			"resolution":         "1080p", "duration_sec": 4,
+			"resolution":         "1080p", "duration_sec": 5,
 		}
 		body, err := common.Marshal(out)
 		require.NoError(t, err)
@@ -399,7 +399,7 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 		require.NoError(t, err)
 		require.Len(t, claimed, 1)
 
-		// Positive balance below the 4s magi-2 quote ($0.44 = 220000 quota).
+		// Positive balance below the 5s magi-2 quote ($0.55 = 275000 quota).
 		require.NoError(t, db.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 100).Error)
 		require.NoError(t, common.RDB.FlushDB(context.Background()).Err())
 
@@ -452,7 +452,7 @@ func TestWorkerDailyVideoPlanLimitConfigAndEnforcement(t *testing.T) {
 	t.Cleanup(func() { influencerRecreatePlanner = prevRecreate })
 	influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
 		recreateCalls.Add(1)
-		return service.InfluencerRecreatePlan{Prompt: "Reference image 1 holds the scene.", DurationSec: 4}, nil
+		return service.InfluencerRecreatePlan{Prompt: "Reference image 1 holds the scene.", DurationSec: 5}, nil
 	}
 
 	enqueueRecreate := func(seq int) *model.Task {
@@ -469,7 +469,7 @@ func TestWorkerDailyVideoPlanLimitConfigAndEnforcement(t *testing.T) {
 			}},
 		}
 		out := map[string]any{
-			"model": "queue-correction", "prompt": "", "duration": 4,
+			"model": "queue-correction", "prompt": "", "duration": 5,
 			"aspect_ratio": "9:16", "resolution": "1080p",
 			"image_urls": []any{"https://8.8.4.4/hero.png"},
 		}
@@ -477,7 +477,7 @@ func TestWorkerDailyVideoPlanLimitConfigAndEnforcement(t *testing.T) {
 			"kind": "motion", "mode": "recreate", "prompt": "make it mine",
 			"video_url":          "https://cdn.example.com/reference.mp4",
 			"subject_image_urls": []string{"https://8.8.4.4/hero.png"},
-			"resolution":         "1080p", "duration_sec": 4,
+			"resolution":         "1080p", "duration_sec": 5,
 		}
 		body, err := common.Marshal(out)
 		require.NoError(t, err)

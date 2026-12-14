@@ -28,8 +28,8 @@ import { writeWorkbenchMode } from '@/features/influencer/lib/workbench-mode'
 
 import type { ToolResult } from './api'
 
-/** The viral-recreate slot accepts 4–30 s reference videos. */
-const RECREATE_MIN_MS = 4000
+/** The viral-recreate slot accepts 5–30 s reference videos. */
+const RECREATE_MIN_MS = 5000
 const RECREATE_MAX_MS = 30000
 
 export type ViralRecreateClick = { ok: true } | { ok: false; duration: string }

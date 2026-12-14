@@ -402,14 +402,22 @@ test("influencer process: multiview references its parent, defaults stay product
   const video = await fx.run(["influencer", "video", "create", "--character", "parent-source", "--video-task", "reference-source", "--yes"]);
   assert.equal(video.code, 0, video.stderr);
   assert.equal(submitted[1].url, "/api/influencer/v1/videos");
-  assert.equal(submitted[1].body.mode, "motion"); assert.equal(submitted[1].body.resolution, "1080p");
+  assert.equal(submitted[1].body.mode, "motion"); assert.equal(submitted[1].body.resolution, "720p");
   assert.equal(submitted[1].body.aspect_ratio, undefined, "omitted aspect must remain server-inspected");
   assert.equal(submitted[1].body.video_task_id, "reference-source");
   assert.match(submitted[1].body.request_id, /^[A-Za-z0-9._:-]{8,128}$/);
   assert.equal(envelopes(video).data.request_id, submitted[1].body.request_id);
-  const badRes = await fx.run(["influencer", "video", "create", "--character", "parent-source", "--video-task", "reference-source", "--resolution", "480p", "--yes"]);
+  for (const res of ["480p", "1080p"]) {
+    const tier = await fx.run(["influencer", "video", "create", "--character", "parent-source", "--video-task", "reference-source", "--resolution", res, "--yes"]);
+    assert.equal(tier.code, 0, tier.stderr);
+    assert.equal(submitted[submitted.length - 1].body.resolution, res);
+  }
+  const badRes = await fx.run(["influencer", "video", "create", "--character", "parent-source", "--video-task", "reference-source", "--resolution", "360p", "--yes"]);
   assert.notEqual(badRes.code, 0);
-  const tooManyImages = Array.from({ length: 11 }, (_, i) => ["--image", `https://files.example.test/${i}.png`]).flat();
+  const maxImages = Array.from({ length: 30 }, (_, i) => ["--image", `https://files.example.test/${i}.png`]).flat();
+  const atLimit = await fx.run(["influencer", "video", "create", ...maxImages, "--video-task", "reference-source", "--yes"]);
+  assert.equal(atLimit.code, 0, atLimit.stderr);
+  const tooManyImages = Array.from({ length: 31 }, (_, i) => ["--image", `https://files.example.test/${i}.png`]).flat();
   const overImages = await fx.run(["influencer", "video", "create", ...tooManyImages, "--video-task", "reference-source", "--yes"]);
   assert.notEqual(overImages.code, 0);
 });
@@ -724,7 +732,7 @@ test("influencer process: recreate analyze dry-run is offline and enforces video
   assert.equal(data.dry_run, true);
   assert.equal(data.kind, "recreate_analysis");
   assert.deepEqual(data.input.image_tags, ["hero"]);
-  assert.equal(data.input.resolution, "1080p");
+  assert.equal(data.input.resolution, "720p");
   assert.equal(fs.existsSync(networkMarker), false);
   assert.equal(fs.existsSync(secretMarker), false);
   assert.deepEqual(walk(fx.config), []);
@@ -790,7 +798,7 @@ test("influencer process: recreate analyze uploads media and accepts 202; get/wa
     image_urls: ["https://files.example.test/recreate-1.dat"],
     image_tags: ["hero"],
     prompt: "keep pacing",
-    resolution: "1080p",
+    resolution: "720p",
   });
 
   const got = await fx.run(["influencer", "recreate", "get", "recreate-job-1"]);
@@ -835,7 +843,7 @@ test("influencer process: recreate analyze uploads media and accepts 202; get/wa
     image_urls: ["https://files.example.test/from-input.png"],
     image_tags: ["hero"],
     prompt: "via input json",
-    resolution: "1080p",
+    resolution: "720p",
   });
 });
 
@@ -877,10 +885,11 @@ test("influencer process: video create --mode recreate validates duration/prompt
     ["--mode", "recreate", "--image", image, "--video-task", "vid-1", "--duration-sec", "8", "--prompt", prompt, "--yes"],
     ["--mode", "recreate", "--image", image, "--duration-sec", "8", "--yes"],
     ["--mode", "recreate", "--image", image, "--prompt", prompt, "--yes"],
-    ["--mode", "recreate", "--image", image, "--duration-sec", "3", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "4", "--prompt", prompt, "--yes"],
     ["--mode", "recreate", "--image", image, "--duration-sec", "31", "--prompt", prompt, "--yes"],
     ["--mode", "recreate", "--image", image, "--duration-sec", "8.5", "--prompt", prompt, "--yes"],
     ["--mode", "recreate", "--image", image, "--duration-sec", "8", "--aspect-ratio", "16:9", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "8", "--resolution", "360p", "--prompt", prompt, "--yes"],
     ["--mode", "motion", "--image", image, "--video", "https://files.example.test/v.mp4", "--duration-sec", "8", "--yes"],
   ];
   for (const args of invalidCases) {
@@ -906,14 +915,14 @@ test("influencer process: video create --mode recreate validates duration/prompt
   assert.deepEqual(submittedBody, {
     request_id: "recreate-video-001",
     mode: "recreate",
-    resolution: "1080p",
+    resolution: "720p",
     image_urls: ["https://files.example.test/recreate-hero.png"],
     duration_sec: 12,
     prompt,
   });
   assert.equal(Object.hasOwn(submittedBody, "video_url"), false);
 
-  const createdWithChar = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--character", "char-recreate-1", "--duration-sec", "8", "--prompt", prompt, "--request-id", "recreate-video-002", "--yes"]);
+  const createdWithChar = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--character", "char-recreate-1", "--duration-sec", "5", "--resolution", "1080p", "--prompt", prompt, "--request-id", "recreate-video-002", "--yes"]);
   assert.equal(createdWithChar.code, 0, createdWithChar.stderr);
   assert.deepEqual(submittedBody, {
     request_id: "recreate-video-002",
@@ -921,7 +930,7 @@ test("influencer process: video create --mode recreate validates duration/prompt
     resolution: "1080p",
     character_task_id: "char-recreate-1",
     image_urls: [],
-    duration_sec: 8,
+    duration_sec: 5,
     prompt,
   });
 

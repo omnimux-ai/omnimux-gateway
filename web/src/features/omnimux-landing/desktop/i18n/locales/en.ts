@@ -961,7 +961,7 @@ export const en: LandingCopy = {
     unavailable: 'Temporarily unavailable',
     downloadMp4: 'Download MP4',
     recreateMine: 'Recreate',
-    durationRange: 'Reference videos must be 4–30 seconds (current {duration})',
+    durationRange: 'Reference videos must be 5–30 seconds (current {duration})',
     breakdown: 'Break down the viral structure',
     photoCount: '{count} photos',
     imageAlt: 'Photo {n}',

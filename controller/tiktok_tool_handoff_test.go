@@ -123,7 +123,7 @@ func TestTikTokHandoffIssueRequiresThePassAndARecentlyResolvedVideo(t *testing.T
 }
 
 func TestTikTokHandoffIssueRejectsVideosOutsideTheRecreateWindow(t *testing.T) {
-	for _, durationMs := range []int{3000, 31000} {
+	for _, durationMs := range []int{3000, 4000, 31000} {
 		tiktokHandoffTestEnv(t, durationMs)
 		recorder := tiktokToolRequest(t, IssueTikTokToolHandoff, http.MethodPost, "/api/tools/tiktok/handoff", `{"id":"`+handoffWorkID+`"}`, handoffPass, 0)
 		assert.Equal(t, http.StatusUnprocessableEntity, recorder.Code, "%dms", durationMs)

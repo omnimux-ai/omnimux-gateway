@@ -35,15 +35,17 @@ import type { PricingResponse } from '../types'
  * and maps the single 1080p tier to the configured price group (see
  * `controller/influencer_motion.go`), so the quote must use that same group.
  */
-export const VIDEO_MODEL = 'magi-2'
+export const VIDEO_MODEL = 'seedance-2-5'
 
 /** Resolution → price tier group, mirroring the gateway's pinned routing. */
 export const VIDEO_QUOTE_GROUPS: Record<string, string> = {
-  '1080p': 'default',
+  '480p': 'seedance-2-5-480p-plus',
+  '720p': 'seedance-2-5-720p-plus',
+  '1080p': 'seedance-2-5-1080p-plus',
 }
 
 /** The gateway rejects output lengths outside this window. */
-const MIN_OUTPUT_SECONDS = 4
+const MIN_OUTPUT_SECONDS = 5
 const MAX_OUTPUT_SECONDS = 30
 const CREDITS_PER_USD = 10
 

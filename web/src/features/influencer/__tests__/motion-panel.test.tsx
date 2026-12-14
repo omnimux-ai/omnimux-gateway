@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { startCompletion } from '@codemirror/autocomplete'
 import { EditorView } from '@codemirror/view'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { createRef, useState } from 'react'
@@ -197,7 +197,7 @@ describe('MotionPanel mode wording', () => {
       expect(
         video.compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy()
-      expect(screen.getByText('Up to 10 reference images')).toBeVisible()
+      expect(screen.getByText('Up to 30 reference images')).toBeVisible()
     }
   )
 
@@ -454,8 +454,8 @@ describe('MotionPanel reference parameters', () => {
         )
       ).toBeNull()
       expect(
-        screen.queryByRole('radiogroup', { name: 'Resolution' })
-      ).toBeNull()
+        screen.getByRole('radiogroup', { name: 'Resolution' })
+      ).toBeVisible()
     }
   )
   it.each(['motion', 'replace'] as const)(
@@ -500,13 +500,22 @@ describe('MotionPanel reference parameters', () => {
     expect(screen.queryByRole('spinbutton')).toBeNull()
     expect(screen.queryByText(/Follows reference video/)).toBeNull()
   })
-  it('hides resolution controls across modes', () => {
+  it('renders three resolution options across modes', async () => {
+    const user = userEvent.setup()
     for (const mode of ['motion', 'replace', 'recreate'] as const) {
-      const { unmount } = render(<MotionPanel motion={stubMotion({ mode })} />)
-      expect(
-        screen.queryByRole('radiogroup', { name: 'Resolution' })
-      ).toBeNull()
-      expect(screen.queryByText('Parameters')).toBeNull()
+      const setResolution = vi.fn()
+      const { unmount } = render(
+        <MotionPanel
+          motion={stubMotion({ mode, resolution: '720p', setResolution })}
+        />
+      )
+      expect(screen.getByText('Parameters')).toBeVisible()
+      const group = screen.getByRole('radiogroup', { name: 'Resolution' })
+      expect(within(group).getByRole('radio', { name: '480P' })).toBeVisible()
+      expect(within(group).getByRole('radio', { name: '720P' })).toBeChecked()
+      expect(within(group).getByRole('radio', { name: '1080P' })).toBeVisible()
+      await user.click(within(group).getByRole('radio', { name: '1080P' }))
+      expect(setResolution).toHaveBeenCalledWith('1080p')
       unmount()
     }
   })
@@ -787,13 +796,13 @@ describe('MotionPanel viral recreate', () => {
         'Only used to decompose narrative and pacing; never sent to the generation model.'
       )
     ).toBeNull()
-    expect(screen.getByText('Video duration: 4 to 30 seconds')).toBeVisible()
-    expect(screen.getByText('Up to 10 reference images')).toBeVisible()
+    expect(screen.getByText('Video duration: 5 to 30 seconds')).toBeVisible()
+    expect(screen.getByText('Up to 30 reference images')).toBeVisible()
     expect(screen.queryByText('Decomposition only')).toBeNull()
     expect(
-      screen.queryByRole('radiogroup', { name: 'Resolution' })
-    ).toBeNull()
-    expect(screen.queryByText('Parameters')).toBeNull()
+      screen.getByRole('radiogroup', { name: 'Resolution' })
+    ).toBeVisible()
+    expect(screen.getByText('Parameters')).toBeVisible()
     // The prompt uses the same switch card as the two movement modes.
     expect(screen.getByRole('switch', { name: 'Prompt' })).not.toBeChecked()
     expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull()

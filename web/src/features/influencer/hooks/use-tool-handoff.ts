@@ -39,7 +39,7 @@ export const TOOL_HANDOFF_FAILED_MESSAGE =
 export const TOOL_HANDOFF_TIMEOUT_MESSAGE =
   'Video loading timed out. Please retry.'
 export const TOOL_HANDOFF_DURATION_MESSAGE =
-  'Reference videos must be 4–30 seconds'
+  'Reference videos must be 5–30 seconds'
 export const TOOL_HANDOFF_LOADING_MESSAGE = 'Loading video…'
 export const TOOL_HANDOFF_STILL_LOADING_MESSAGE = 'Still loading video…'
 

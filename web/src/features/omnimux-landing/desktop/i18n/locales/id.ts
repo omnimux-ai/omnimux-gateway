@@ -1015,7 +1015,7 @@ export const id: LandingCopy = {
     unavailable: 'Sementara tidak tersedia',
     downloadMp4: 'Unduh MP4',
     recreateMine: 'Buat ulang',
-    durationRange: 'Video referensi harus 4–30 detik (saat ini {duration})',
+    durationRange: 'Video referensi harus 5–30 detik (saat ini {duration})',
     breakdown: 'Bedah struktur viral',
     photoCount: '{count} foto',
     imageAlt: 'Foto {n}',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -47,7 +48,8 @@ func TestBrowserMotionFollowsDeclaredReferenceBeforeNativeBilling(t *testing.T) 
 	delete(request, "duration_sec")
 	response, probe := runMotionPrepareWithInspector(t, request)
 	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
-	assert.Equal(t, float64(5), probe.body["duration"])
+	assert.Equal(t, "5", probe.body["seconds"])
+	assert.NotContains(t, probe.body, "duration")
 	assert.Equal(t, "9:16", probe.body["aspect_ratio"])
 	assert.NotContains(t, probe.body, "audios", "no separate audio reference is submitted")
 	assert.NotContains(t, probe.meta, "audio_extracted")
@@ -90,10 +92,10 @@ func TestBrowserMotionRejectsMissingInvalidOrChangedDeclarationsBeforePreparatio
 			m.VideoDuration = 5.2
 			r["video_metadata"] = m
 		}},
-		{"visual duration below four cannot extend", func(r map[string]any) {
+		{"visual duration below five cannot extend", func(r map[string]any) {
 			m := r["video_metadata"].(service.InfluencerVideoMetadata)
-			m.Duration, m.VideoDuration = 4, 3.999
-			r["duration_sec"] = 4
+			m.Duration, m.VideoDuration = 5, 4.999
+			r["duration_sec"] = 5
 			r["video_metadata"] = m
 		}},
 		{"declarations differ beyond two frames", func(r map[string]any) {
@@ -102,9 +104,14 @@ func TestBrowserMotionRejectsMissingInvalidOrChangedDeclarationsBeforePreparatio
 			m.VideoDuration = 5.2
 			r["video_metadata"] = m
 		}},
-		{"just below four cannot extend", func(r map[string]any) {
+		{"just below five cannot extend", func(r map[string]any) {
 			m := r["video_metadata"].(service.InfluencerVideoMetadata)
-			m.Duration, m.VideoDuration = 3.999, 3.999
+			m.Duration, m.VideoDuration = 4.999, 4.999
+			r["video_metadata"] = m
+		}},
+		{"four seconds cannot extend", func(r map[string]any) {
+			m := r["video_metadata"].(service.InfluencerVideoMetadata)
+			m.Duration, m.VideoDuration = 4, 4
 			r["video_metadata"] = m
 		}},
 		{"two seconds cannot extend", func(r map[string]any) {
@@ -181,7 +188,8 @@ func TestBrowserMotionAcceptsFractionalProductionClipBeforePreparation(t *testin
 	response, probe := runMotionPrepareWithInspector(t, request)
 	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 	assert.Equal(t, 1, preparations)
-	assert.Equal(t, float64(6), probe.body["duration"])
+	assert.Equal(t, "6", probe.body["seconds"])
+	assert.NotContains(t, probe.body, "duration")
 	assert.Equal(t, "9:16", probe.body["aspect_ratio"])
 	assert.Equal(t, 6, probe.meta["duration_sec"])
 	assert.Equal(t, 6.0, probe.meta["request_duration_sec"])
@@ -230,7 +238,8 @@ func TestBrowserMotionPreservesAudioPaddedDeclarationsWithoutProbing(t *testing.
 				response, probe := runMotionPrepareWithInspector(t, request)
 				require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 				assert.Equal(t, 1, calls)
-				assert.Equal(t, float64(sample.seconds), probe.body["duration"])
+				assert.Equal(t, strconv.Itoa(sample.seconds), probe.body["seconds"])
+				assert.NotContains(t, probe.body, "duration")
 				assert.Equal(t, sample.ratio, probe.body["aspect_ratio"])
 				assert.Equal(t, sample.seconds, probe.meta["duration_sec"])
 				assert.Equal(t, sample.metadata.Duration, probe.meta["source_duration_sec"])
@@ -275,10 +284,11 @@ func TestBrowserVideoOutputBoundsVisualDurationAndAudioPadding(t *testing.T) {
 		{"tail above two frames", 7.127001, 7.041667, "aac", "mp4", false},
 		{"positive container tail without audio within two frames", 7.072, 7.041667, "", "mp4", true},
 		{"unsupported audio cannot allow tail", 7.072, 7.041667, "opus", "mp4", false},
-		{"four second AAC positive container tail", 4.064, 4.041667, "aac", "mp4", true},
+		{"five second AAC positive container tail", 5.064, 5.041667, "aac", "mp4", true},
+		{"four second AAC clip below five second minimum", 4.064, 4.041667, "aac", "mp4", false},
 		{"reverse container rounding within two frames", 6.927, 6.958333, "aac", "mp4", true},
-		{"container below hard minimum", 3.999, 4, "aac", "mp4", false},
-		{"picture below hard minimum", 4, 3.999, "aac", "mp4", false},
+		{"container below hard minimum", 4.999, 5, "aac", "mp4", false},
+		{"picture below hard minimum", 5, 4.999, "aac", "mp4", false},
 		{"container above hard maximum", 30.001, 30, "aac", "mp4", false},
 		{"picture above hard maximum", 30, 30.001, "aac", "mp4", false},
 		{"picture missing", 7, 0, "aac", "mp4", false},
