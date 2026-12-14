@@ -188,7 +188,7 @@ export function SignUpForm(props: SignUpFormProps) {
       if (res?.success) {
         try {
           const loginRes = await login({
-            username: data.email || randomUsername,
+            username: randomUsername,
             password: data.password,
             turnstile: props.turnstileToken,
           })
