@@ -85,10 +85,39 @@ func enqueueInfluencerGeneration(c *gin.Context, path, action string, out, meta 
 // route. If a route needs facts that are only available at dispatch, leave the
 // funding decision to the worker.
 func checkInfluencerGenerationFunding(c *gin.Context, task *model.Task, out, meta map[string]any) *types.NewAPIError {
-	request := task.PrivateData.GenerationQueue
+	_, apiErr := checkInfluencerGenerationFundingState(c, task, out, meta)
+	return apiErr
+}
+
+// checkInfluencerWorkerPlanningFunding runs exact route funding validation first,
+// and falls back to a lightweight account-solvency check when a route defers its
+// quote while planning is still pending (for example JS task plugins).
+func checkInfluencerWorkerPlanningFunding(c *gin.Context, task *model.Task, out map[string]any, planMode string) *types.NewAPIError {
+	checked, apiErr := checkInfluencerGenerationFundingState(c, task, out, map[string]any{"mode": planMode})
+	if apiErr != nil || checked {
+		return apiErr
+	}
 	user, err := model.GetUserById(task.UserId, false)
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+	}
+	info := &relaycommon.RelayInfo{
+		UserId:      user.Id,
+		UserSetting: user.GetSetting(),
+	}
+	if task.Group != "" && service.GetUserGroupRatio(user.Group, task.Group) == 0 {
+		info.PriceData.FreeModel = true
+	} else {
+		info.PriceData.Quota = 1
+	}
+	return service.CheckTaskFundingAvailability(c, info)
+}
+
+func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out, meta map[string]any) (bool, *types.NewAPIError) {
+	request := task.PrivateData.GenerationQueue
+	user, err := model.GetUserById(task.UserId, false)
+	if err != nil {
+		return true, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 	}
 	body := request.Body
 	planPending := false
@@ -107,13 +136,24 @@ func checkInfluencerGenerationFunding(c *gin.Context, task *model.Task, out, met
 		}
 		body, err = common.Marshal(quoteBody)
 		if err != nil {
-			return types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+			return true, types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 		}
 	}
 
 	canonicalPath := "/v1" + strings.TrimPrefix(request.Path, "/pg")
-	auto := request.Routing.Mode == model.GenerationRoutingAuto
-	groups := request.Routing.Groups
+	routingPolicy := request.Routing
+	if routingPolicy == nil || len(routingPolicy.Groups) == 0 {
+		if strings.TrimSpace(task.Group) == "" {
+			return false, nil
+		}
+		routingPolicy = &model.GenerationRoutingPolicy{
+			Mode:        model.GenerationRoutingGroup,
+			Groups:      []string{task.Group},
+			MaxAttempts: 1,
+		}
+	}
+	auto := routingPolicy.Mode == model.GenerationRoutingAuto
+	groups := routingPolicy.Groups
 	if auto {
 		groups = service.FilterUserTokenAutoGroups(user.Group, groups)
 	}
@@ -152,7 +192,7 @@ func checkInfluencerGenerationFunding(c *gin.Context, task *model.Task, out, met
 		if len(visited) > 0 {
 			constraints.AddFilter(dto.ChannelFilter{Kind: dto.FilterExcludeChannels, ExcludeChannelIDs: visited})
 		}
-		applyInfluencerRoutingContext(quote, request.Routing)
+		applyInfluencerRoutingContext(quote, routingPolicy)
 		if auto {
 			common.SetContextKey(quote, constant.ContextKeyTokenAutoGroups, []string{group})
 		}
@@ -197,17 +237,17 @@ func checkInfluencerGenerationFunding(c *gin.Context, task *model.Task, out, met
 			// A decoder or usage hook may catch a blocked fetch. Its fallback
 			// cannot establish the cost of this route.
 			if needsFetch || routing.LookupFailed {
-				return nil
+				return false, nil
 			}
 			if routing.NoEligibleChannel {
 				break
 			}
 			if candidate == nil {
-				return nil
+				return false, nil
 			}
 			price := candidate.PriceData
 			if price.FreeModel {
-				return service.CheckTaskFundingAvailability(c, candidate)
+				return true, service.CheckTaskFundingAvailability(c, candidate)
 			}
 			if candidate.QuotaClamp != nil || price.Quota < 0 {
 				invalidQuote = candidate
@@ -226,9 +266,9 @@ func checkInfluencerGenerationFunding(c *gin.Context, task *model.Task, out, met
 		cheapest = invalidQuote
 	}
 	if cheapest == nil {
-		return nil
+		return false, nil
 	}
-	return service.CheckTaskFundingAvailability(c, cheapest)
+	return true, service.CheckTaskFundingAvailability(c, cheapest)
 }
 
 func writeInfluencerFundingError(c *gin.Context, apiErr *types.NewAPIError) {
@@ -526,6 +566,25 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 				c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
 				influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
 				return
+			}
+			if planMode, needsPlan := influencerVideoTaskNeedsPlanning(task); needsPlan {
+				// Re-check live funds before spending internal planner tokens or daily
+				// planning slots, because queued tasks do not hold a pre-charge.
+				if apiErr := checkInfluencerWorkerPlanningFunding(c, task, out, planMode); apiErr != nil {
+					reason := "Insufficient user quota"
+					if apiErr.GetErrorCode() != types.ErrorCodeInsufficientUserQuota {
+						reason = "The pricing service is temporarily unavailable. Please try again."
+					}
+					c.Set("generation_queue_preflight_failure", reason)
+					writeInfluencerFundingError(c, apiErr)
+					return
+				}
+				if !allowInfluencerVideoDailyPlan(ctx, task.UserId) {
+					const reason = "今天的视频智能规划次数已用完，请明天再试"
+					c.Set("generation_queue_preflight_failure", reason)
+					influencerError(c, http.StatusTooManyRequests, "video_plan_daily_limit", reason)
+					return
+				}
 			}
 			if err := prepareInfluencerVideoPrompt(ctx, task, out, scanner, runnerID); err != nil {
 				c.Set("generation_queue_preflight_failure", err.Error())
