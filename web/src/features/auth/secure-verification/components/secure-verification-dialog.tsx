@@ -198,7 +198,7 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
             </div>
           ) : (
             <Tabs value={input.method} onValueChange={selectMethod}>
-              <TabsList className='h-11 w-full overflow-x-auto rounded-full p-1'>
+              <TabsList className='w-full justify-start overflow-x-auto rounded-full p-1 group-data-horizontal/tabs:h-11 sm:justify-center'>
                 {ready.requirements.methods.map((option) => (
                   <TabsTrigger
                     key={option.method}

@@ -606,4 +606,11 @@ it('allows text keyboard input for 2FA backup codes unless regenerate-only scope
     selector: 'input',
   })
   expect(totpOnlyInput).toHaveAttribute('inputmode', 'numeric')
+  const tabList = screen.getByRole('tablist')
+  expect(tabList).toHaveClass(
+    'group-data-horizontal/tabs:h-11',
+    'justify-start',
+    'sm:justify-center'
+  )
+  expect(tabList).not.toHaveClass('group-data-horizontal/tabs:h-8')
 })
