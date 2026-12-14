@@ -9568,6 +9568,24 @@
     "Waffo Pancake": "Waffo Pancake",
     "Research": "Recherche",
     "Run read-only multi-platform research queries and extract public captions.": "Exécuter des requêtes de recherche multiplateformes en lecture seule et extraire les sous-titres publics.",
-    "research query ({{model}})": "requête de recherche ({{model}})"
+    "research query ({{model}})": "requête de recherche ({{model}})",
+    "At least 8 characters": "Au moins 8 caractères",
+    "Authorize CLI sign-in": "Autoriser la connexion CLI",
+    "CLI authorized": "CLI autorisé",
+    "Complete sign-up": "Terminer l'inscription",
+    "Email or username": "E-mail ou nom d'utilisateur",
+    "Enter another code": "Saisir un autre code",
+    "Enter the 8-character code shown in your terminal": "Saisissez le code à 8 caractères affiché dans votre terminal",
+    "Generate and read creations (uses account credits)": "Générer et lire des créations (utilise les crédits du compte)",
+    "Manage API keys and files for 30 days (replaces prior CLI token)": "Gérer les clés API et fichiers pendant 30 jours (remplace l'ancien jeton CLI)",
+    "Only confirm if you started this in your terminal": "Ne confirmez que si vous avez lancé cette demande depuis votre terminal",
+    "Or": "Ou",
+    "Sent to": "Envoyé à",
+    "Sign in first, then confirm the terminal code": "Connectez-vous d'abord, puis confirmez le code du terminal",
+    "Sign in to continue CLI authorization": "Connectez-vous pour poursuivre l'autorisation CLI",
+    "Sign up and authorize": "S'inscrire et autoriser",
+    "Sign up to continue CLI authorization": "Inscrivez-vous pour poursuivre l'autorisation CLI",
+    "View {{count}} permissions": "Voir les {{count}} autorisations",
+    "You can close this page and return to your terminal.": "Vous pouvez fermer cette page et retourner dans votre terminal."
   }
 }

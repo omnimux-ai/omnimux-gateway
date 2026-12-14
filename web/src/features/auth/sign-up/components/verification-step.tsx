@@ -20,12 +20,15 @@ import { Loader2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import {
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
 } from '@/components/ui/input-otp'
-import { Button } from '@/components/ui/button'
+import { AUTH_PRIMARY_BUTTON_CLASS } from '@/features/auth/constants'
+
+const OTP_SLOT_INDEXES = [0, 1, 2, 3, 4, 5] as const
 
 export interface VerificationStepProps {
   email: string
@@ -48,7 +51,9 @@ export function VerificationStep(props: VerificationStepProps) {
   }
 
   const handleResend = async () => {
-    if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) return
+    if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) {
+      return
+    }
     await props.onResendCode()
   }
 
@@ -68,64 +73,58 @@ export function VerificationStep(props: VerificationStepProps) {
   }
 
   return (
-    <div className='w-full space-y-8'>
-      {/* 标题与说明区域（对标图 2） */}
-      <div className='space-y-3 text-center'>
-        <h2 className='text-3xl font-bold tracking-tight sm:text-4xl'>
-          {t('Check your inbox')}
-        </h2>
-        <div className='text-muted-foreground text-sm sm:text-base leading-relaxed space-y-1'>
-          <p>
-            {t('Enter the code we sent to')}{' '}
-            <span className='font-semibold text-foreground break-all'>
-              {props.email}
-            </span>
-            .
-          </p>
-          <p>{t("Can't find it? Check your spam folder.")}</p>
-        </div>
+    <div className='w-full space-y-5'>
+      <div className='space-y-2'>
+        <h1 className='text-2xl font-semibold tracking-tight'>
+          {t('Enter verification code')}
+        </h1>
+        <p className='text-muted-foreground text-sm'>
+          {t('Sent to')}{' '}
+          <span className='text-foreground font-semibold break-all'>
+            {props.email}
+          </span>
+        </p>
       </div>
 
-      <form onSubmit={handleSubmit} className='space-y-6'>
-        {/* 6位验证码输入框：紫色外发光与居中数字槽（对标图 2） */}
-        <div className='flex justify-center'>
-          <InputOTP
-            maxLength={6}
-            value={code}
-            onChange={setCode}
-            autoFocus
-            containerClassName='w-full justify-center'
-          >
-            <InputOTPGroup className='w-full max-w-sm h-14 sm:h-16 rounded-2xl border-2 border-primary/80 bg-input/20 focus-within:ring-2 focus-within:ring-primary/40 focus-within:border-primary transition-all flex items-center justify-center gap-1 sm:gap-2 px-3 shadow-inner'>
-              {[0, 1, 2, 3, 4, 5].map((index) => (
-                <InputOTPSlot
-                  key={index}
-                  index={index}
-                  className='size-9 sm:size-10 border-0 text-xl sm:text-2xl font-mono font-medium focus:ring-0 shadow-none'
-                />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-        </div>
+      <form onSubmit={handleSubmit} className='space-y-5'>
+        <InputOTP
+          aria-label={t('Verification code')}
+          maxLength={6}
+          value={code}
+          onChange={setCode}
+          inputMode='text'
+          autoCapitalize='none'
+          autoComplete='one-time-code'
+          autoFocus
+          containerClassName='w-full'
+        >
+          <InputOTPGroup className='grid w-full grid-cols-6 gap-2'>
+            {OTP_SLOT_INDEXES.map((slot) => (
+              <InputOTPSlot
+                key={slot}
+                index={slot}
+                className='border-border/80 bg-card h-13 w-full rounded-(--radius-chip)! border font-mono text-xl font-semibold shadow-none first:rounded-(--radius-chip) last:rounded-(--radius-chip)'
+              />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
 
-        {/* 提交按钮：Confirm my account（对标图 2） */}
         <Button
           type='submit'
-          className='w-full h-12 text-base font-semibold rounded-2xl justify-center gap-2'
+          className={AUTH_PRIMARY_BUTTON_CLASS}
           disabled={props.isSubmitting || code.length !== 6}
         >
           {props.isSubmitting ? (
             <Loader2 className='h-4 w-4 animate-spin' />
           ) : null}
-          {t('Confirm my account')}
+          {t('Complete sign-up')}
         </Button>
 
-        {/* 辅助操作：返回修改邮箱与重新发送验证码 */}
-        <div className='flex items-center justify-between text-sm text-muted-foreground pt-1'>
+        <div className='text-muted-foreground flex items-center justify-between text-sm'>
           <button
             type='button'
             onClick={props.onBack}
-            className='hover:text-primary transition-colors underline underline-offset-4 cursor-pointer'
+            className='hover:text-foreground inline-flex min-h-11 cursor-pointer items-center px-1 underline underline-offset-4 transition-colors'
             disabled={props.isSubmitting}
           >
             {t('Change email')}
@@ -134,8 +133,10 @@ export function VerificationStep(props: VerificationStepProps) {
           <button
             type='button'
             onClick={handleResend}
-            disabled={props.isSubmitting || props.isSendingCode || props.secondsLeft > 0}
-            className='hover:text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
+            disabled={
+              props.isSubmitting || props.isSendingCode || props.secondsLeft > 0
+            }
+            className='hover:text-foreground inline-flex min-h-11 cursor-pointer items-center px-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50'
           >
             {renderResendContent()}
           </button>

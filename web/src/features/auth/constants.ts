@@ -72,3 +72,22 @@ export const PASSWORD_RESET_COUNTDOWN = 30 // seconds
 export const OAUTH_POPUP_CALLBACK_MESSAGE = 'oauth:popup:callback'
 export const OAUTH_POPUP_RESULT_MESSAGE = 'oauth:popup:result'
 export const TELEGRAM_BIND_RESULT_MESSAGE = 'telegram:binding:result'
+
+// ============================================================================
+// Shared Mobile Auth Surface Styles (DESIGN.md v2.3.0 tokens)
+// ============================================================================
+
+export const AUTH_PRIMARY_BUTTON_CLASS =
+  'h-12 w-full justify-center gap-2 rounded-full bg-foreground text-background hover:bg-foreground/90 text-sm font-semibold'
+
+export const AUTH_SECONDARY_BUTTON_CLASS =
+  'h-11 w-full justify-center gap-2 rounded-full border-border bg-transparent text-foreground hover:bg-muted/60 text-sm font-medium'
+
+export const AUTH_INPUT_CLASS =
+  'h-12 rounded-(--radius-card) border-border/80 bg-card px-4 text-base sm:text-sm'
+
+export const AUTH_PASSWORD_INPUT_CLASS =
+  'h-12 rounded-(--radius-card) border-border/80 bg-card ps-4 pe-12 text-base sm:text-sm'
+
+export const AUTH_PASSWORD_TOGGLE_CLASS =
+  'end-1 size-11 rounded-(--radius-chip)'

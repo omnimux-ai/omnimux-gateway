@@ -21,10 +21,19 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
+import { PasswordInput } from '@/components/password-input'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  AUTH_INPUT_CLASS,
+  AUTH_PASSWORD_INPUT_CLASS,
+  AUTH_PASSWORD_TOGGLE_CLASS,
+  AUTH_PRIMARY_BUTTON_CLASS,
+  AUTH_SECONDARY_BUTTON_CLASS,
+} from '@/features/auth/constants'
+import { cn } from '@/lib/utils'
 
 import type { PasskeyDomains } from '../../passkey/assertion'
 import { PasskeyDomainSelector } from '../../passkey/components/passkey-domain-selector'
@@ -103,32 +112,51 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
       }}
       title={
         <>
-          <ShieldCheck className='size-5' />
+          <ShieldCheck className='size-5' aria-hidden='true' />
           {state.request.title ??
             (login ? t('Complete sign-in') : t('Security verification'))}
         </>
       }
-      description={
-        state.request.description ??
-        (login
-          ? t('Verify your identity to finish signing in.')
-          : t('Confirm your identity before accessing this sensitive action.'))
-      }
-      contentClassName='sm:max-w-md'
+      description={state.request.description}
+      contentClassName='sm:max-w-md max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-(--radius-media) max-sm:px-5 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] max-sm:pt-4'
       contentHeight='auto'
       titleClassName='flex items-center gap-2'
+      footerClassName='max-sm:bg-transparent max-sm:border-t-0 max-sm:mx-0 max-sm:mb-0 max-sm:p-0'
       footer={
         <>
-          <Button type='button' variant='outline' onClick={props.onCancel}>
+          <Button
+            type='button'
+            variant='outline'
+            className={cn(
+              AUTH_SECONDARY_BUTTON_CLASS,
+              'sm:h-10 sm:w-auto sm:px-5'
+            )}
+            onClick={props.onCancel}
+          >
             {t('Cancel')}
           </Button>
           {state.phase === 'error' && (
-            <Button type='button' onClick={props.onRetry}>
+            <Button
+              type='button'
+              className={cn(
+                AUTH_PRIMARY_BUTTON_CLASS,
+                'sm:h-10 sm:w-auto sm:px-6'
+              )}
+              onClick={props.onRetry}
+            >
               {t('Retry')}
             </Button>
           )}
           {showSubmit && (
-            <Button type='submit' form={formId} disabled={!canVerify}>
+            <Button
+              type='submit'
+              form={formId}
+              className={cn(
+                AUTH_PRIMARY_BUTTON_CLASS,
+                'sm:h-10 sm:w-auto sm:px-6'
+              )}
+              disabled={!canVerify}
+            >
               {verifying && <Loader2 className='size-4 animate-spin' />}
               {t('Verify')}
             </Button>
@@ -170,25 +198,27 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
             </div>
           ) : (
             <Tabs value={input.method} onValueChange={selectMethod}>
-              <TabsList>
+              <TabsList className='w-full justify-start overflow-x-auto rounded-full p-1 group-data-horizontal/tabs:h-11 sm:justify-center'>
                 {ready.requirements.methods.map((option) => (
                   <TabsTrigger
                     key={option.method}
                     value={option.method}
                     disabled={!option.available || verifying}
+                    className='rounded-full text-xs sm:text-sm'
                   >
                     {t(methodLabels[option.method])}
                   </TabsTrigger>
                 ))}
               </TabsList>
-              <TabsContent value='password' className='space-y-2'>
+              <TabsContent value='password' className='space-y-2 pt-2'>
                 <Label htmlFor={inputId}>{t('Password')}</Label>
-                <Input
+                <PasswordInput
                   id={inputId}
-                  type='password'
                   autoComplete='current-password'
                   autoFocus
                   disabled={verifying}
+                  inputClassName={AUTH_PASSWORD_INPUT_CLASS}
+                  toggleClassName={AUTH_PASSWORD_TOGGLE_CLASS}
                   value={input.method === 'password' ? input.password : ''}
                   onChange={(event) =>
                     props.onInputChange({
@@ -198,7 +228,7 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                   }
                 />
               </TabsContent>
-              <TabsContent value='2fa' className='space-y-2'>
+              <TabsContent value='2fa' className='space-y-2 pt-2'>
                 <Label htmlFor={inputId}>
                   {acceptsBackupCode
                     ? t('Authenticator code or backup code')
@@ -207,9 +237,16 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                 <Input
                   id={inputId}
                   autoComplete='one-time-code'
+                  inputMode={acceptsBackupCode ? 'text' : 'numeric'}
+                  autoCapitalize={acceptsBackupCode ? 'characters' : undefined}
+                  spellCheck={false}
                   maxLength={acceptsBackupCode ? 9 : 6}
                   autoFocus
                   disabled={verifying}
+                  className={cn(
+                    AUTH_INPUT_CLASS,
+                    'text-center font-mono text-xl font-semibold tracking-[0.16em] tabular-nums'
+                  )}
                   value={input.method === '2fa' ? input.code : ''}
                   onChange={(event) =>
                     props.onInputChange({
@@ -218,15 +255,8 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                     })
                   }
                 />
-                <p className='text-muted-foreground text-sm'>
-                  {acceptsBackupCode
-                    ? t(
-                        'Enter the 6-digit authenticator code or an unused backup code.'
-                      )
-                    : t('Enter the 6-digit authenticator code.')}
-                </p>
               </TabsContent>
-              <TabsContent value='passkey' className='space-y-3'>
+              <TabsContent value='passkey' className='space-y-3 pt-2'>
                 <PasskeyDomainSelector
                   domains={props.passkeyDomains}
                   value={input.method === 'passkey' ? input.rpID : undefined}
@@ -235,14 +265,14 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                   }
                   disabled={verifying}
                 />
-                <p className='text-muted-foreground flex items-center gap-2 text-sm'>
-                  <KeyRound className='size-5' />
+                <p className='text-muted-foreground bg-muted/40 flex items-center gap-2 rounded-(--radius-chip) px-3 py-3 text-sm'>
+                  <KeyRound className='size-5 shrink-0' aria-hidden='true' />
                   {t(
                     'We will prompt your device to confirm using biometrics or your hardware key.'
                   )}
                 </p>
               </TabsContent>
-              <TabsContent value='oauth' className='space-y-2'>
+              <TabsContent value='oauth' className='space-y-2 pt-2'>
                 <p className='text-muted-foreground text-sm'>
                   {t(
                     'Continue with an account already linked to your profile.'
@@ -253,6 +283,10 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                     <Button
                       key={provider.slug}
                       type='button'
+                      className={cn(
+                        AUTH_PRIMARY_BUTTON_CLASS,
+                        'sm:h-10 sm:w-auto sm:px-5'
+                      )}
                       disabled={verifying}
                       onClick={() =>
                         void props.onVerify({

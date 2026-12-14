@@ -9568,6 +9568,24 @@
     "Waffo Pancake": "Waffo Pancake",
     "Research": "Research",
     "Run read-only multi-platform research queries and extract public captions.": "Run read-only multi-platform research queries and extract public captions.",
-    "research query ({{model}})": "research query ({{model}})"
+    "research query ({{model}})": "research query ({{model}})",
+    "At least 8 characters": "At least 8 characters",
+    "Authorize CLI sign-in": "Authorize CLI sign-in",
+    "CLI authorized": "CLI authorized",
+    "Complete sign-up": "Complete sign-up",
+    "Email or username": "Email or username",
+    "Enter another code": "Enter another code",
+    "Enter the 8-character code shown in your terminal": "Enter the 8-character code shown in your terminal",
+    "Generate and read creations (uses account credits)": "Generate and read creations (uses account credits)",
+    "Manage API keys and files for 30 days (replaces prior CLI token)": "Manage API keys and files for 30 days (replaces prior CLI token)",
+    "Only confirm if you started this in your terminal": "Only confirm if you started this in your terminal",
+    "Or": "Or",
+    "Sent to": "Sent to",
+    "Sign in first, then confirm the terminal code": "Sign in first, then confirm the terminal code",
+    "Sign in to continue CLI authorization": "Sign in to continue CLI authorization",
+    "Sign up and authorize": "Sign up and authorize",
+    "Sign up to continue CLI authorization": "Sign up to continue CLI authorization",
+    "View {{count}} permissions": "View {{count}} permissions",
+    "You can close this page and return to your terminal.": "You can close this page and return to your terminal."
   }
 }

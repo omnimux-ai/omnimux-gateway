@@ -30,6 +30,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as authApi from '@/features/auth/api'
+
 import { SignUp } from '../index'
 
 vi.mock('@/hooks/use-status', () => ({
@@ -115,7 +116,9 @@ describe('Streamlined Sign-up Flow', () => {
     await renderSignUpPage()
 
     // 标题
-    expect(screen.getByRole('heading', { name: /create an account/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /create account/i })
+    ).toBeInTheDocument()
 
     // 字段验证：仅包含 Email 与 Password
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
@@ -124,11 +127,17 @@ describe('Streamlined Sign-up Flow', () => {
     // 严格确保已移除用户名、确认密码与首屏验证码
     expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/confirm password/i)).not.toBeInTheDocument()
-    expect(screen.queryByPlaceholderText(/verification code/i)).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /send code/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByPlaceholderText(/verification code/i)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /send code/i })
+    ).not.toBeInTheDocument()
 
     // 提交按钮
-    expect(screen.getByRole('button', { name: /create account/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /create account/i })
+    ).toBeInTheDocument()
   })
 
   it('transitions to verification step on valid submission and executes register with generated username', async () => {
@@ -139,28 +148,26 @@ describe('Streamlined Sign-up Flow', () => {
     const registerSpy = vi
       .spyOn(authApi, 'register')
       .mockResolvedValue({ success: true, message: 'ok' })
-    const loginSpy = vi
-      .spyOn(authApi, 'login')
-      .mockResolvedValue({
-        success: true,
-        message: 'ok',
-        data: {
-          access_token: 'valid-token',
-          token_type: 'Bearer',
-          access_expires_at: 9999999999,
-          user: { id: 101, username: 'new-user', role: 1 },
-          session: {
-            sid: 'session-id',
-            current: true,
-            login_method: 'password',
-            ip: '',
-            user_agent: '',
-            created_at: 1,
-            last_active_at: 1,
-            expires_at: 9999999999,
-          },
+    const loginSpy = vi.spyOn(authApi, 'login').mockResolvedValue({
+      success: true,
+      message: 'ok',
+      data: {
+        access_token: 'valid-token',
+        token_type: 'Bearer',
+        access_expires_at: 9999999999,
+        user: { id: 101, username: 'new-user', role: 1 },
+        session: {
+          sid: 'session-id',
+          current: true,
+          login_method: 'password',
+          ip: '',
+          user_agent: '',
+          created_at: 1,
+          last_active_at: 1,
+          expires_at: 9999999999,
         },
-      })
+      },
+    })
 
     await renderSignUpPage()
 
@@ -173,24 +180,35 @@ describe('Streamlined Sign-up Flow', () => {
 
     // 验证调用发送邮件验证码接口
     await waitFor(() => {
-      expect(sendVerificationSpy).toHaveBeenCalledWith('testuser@example.com', '')
+      expect(sendVerificationSpy).toHaveBeenCalledWith(
+        'testuser@example.com',
+        ''
+      )
     })
 
-    // 验证切换至第二步：Check your inbox 界面（对标图 2）
+    // 验证切换至第二步：Enter verification code 界面
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /check your inbox/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: /enter verification code/i })
+      ).toBeInTheDocument()
     })
     expect(screen.getByText('testuser@example.com')).toBeInTheDocument()
-    expect(screen.getByText(/check your spam folder/i)).toBeInTheDocument()
+    expect(screen.queryByText(/spam/i)).not.toBeInTheDocument()
 
-    const confirmButton = screen.getByRole('button', { name: /confirm my account/i })
+    const confirmButton = screen.getByRole('button', {
+      name: /complete sign-up/i,
+    })
     expect(confirmButton).toBeInTheDocument()
     expect(confirmButton).toBeDisabled() // 尚未输入 6 位验证码时应禁用
 
-    // 输入 6 位验证码
-    const otpInput = document.querySelector('input[data-slot="input-otp"]') as HTMLInputElement
+    // 输入 6 位十六进制验证码（验证移动端允许字母+数字）
+    const otpInput = document.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
     expect(otpInput).toBeInTheDocument()
-    await user.type(otpInput, '123456')
+    expect(otpInput).toHaveAttribute('inputmode', 'text')
+    expect(otpInput).toHaveAttribute('aria-label', 'Verification code')
+    await user.type(otpInput, '4f9b2c')
 
     // 验证码填满后按钮启用
     await waitFor(() => {
@@ -206,7 +224,7 @@ describe('Streamlined Sign-up Flow', () => {
       const payload = registerSpy.mock.calls[0]?.[0]
       expect(payload?.email).toBe('testuser@example.com')
       expect(payload?.password).toBe('ValidPass1234')
-      expect(payload?.verification_code).toBe('123456')
+      expect(payload?.verification_code).toBe('4f9b2c')
       expect(typeof payload?.username).toBe('string')
       expect(payload?.username?.startsWith('u_')).toBe(true)
       expect(payload?.username?.length).toBeLessThanOrEqual(20)
@@ -224,7 +242,10 @@ describe('Streamlined Sign-up Flow', () => {
 
   it('allows user to navigate back to edit email and password from verification step', async () => {
     const user = userEvent.setup()
-    vi.spyOn(authApi, 'sendEmailVerification').mockResolvedValue({ success: true, message: 'sent' })
+    vi.spyOn(authApi, 'sendEmailVerification').mockResolvedValue({
+      success: true,
+      message: 'sent',
+    })
 
     await renderSignUpPage()
 
@@ -234,7 +255,9 @@ describe('Streamlined Sign-up Flow', () => {
 
     // 确认已进入第二步
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /check your inbox/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: /enter verification code/i })
+      ).toBeInTheDocument()
     })
 
     // 点击返回修改邮箱按钮
@@ -243,7 +266,9 @@ describe('Streamlined Sign-up Flow', () => {
 
     // 确认返回第一步，且之前填写的邮箱与密码被保留
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /create an account/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: /create account/i })
+      ).toBeInTheDocument()
     })
     expect(screen.getByLabelText(/email/i)).toHaveValue('change@example.com')
     expect(screen.getByLabelText(/^password$/i)).toHaveValue('MySecret888')

@@ -30,10 +30,14 @@ type PasswordInputProps = Omit<
   'type'
 > & {
   ref?: React.Ref<HTMLInputElement>
+  inputClassName?: string
+  toggleClassName?: string
 }
 
 export function PasswordInput({
   className,
+  inputClassName,
+  toggleClassName,
   disabled,
   ref,
   ...props
@@ -47,6 +51,7 @@ export function PasswordInput({
         type={showPassword ? 'text' : 'password'}
         ref={ref}
         disabled={disabled}
+        className={inputClassName}
         {...props}
       />
       <Button
@@ -54,7 +59,10 @@ export function PasswordInput({
         size='icon'
         variant='ghost'
         disabled={disabled}
-        className='text-muted-foreground absolute end-1 top-1/2 h-6 w-6 -translate-y-1/2 rounded-md'
+        className={cn(
+          'text-muted-foreground absolute end-1 top-1/2 h-6 w-6 -translate-y-1/2 rounded-md',
+          toggleClassName
+        )}
         onClick={() => setShowPassword((prev) => !prev)}
         aria-label={t('Toggle password visibility')}
       >

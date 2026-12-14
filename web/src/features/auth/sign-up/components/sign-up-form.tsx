@@ -41,7 +41,13 @@ import { Label } from '@/components/ui/label'
 import { login, register, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
-import { registerFormSchema } from '@/features/auth/constants'
+import {
+  AUTH_INPUT_CLASS,
+  AUTH_PASSWORD_INPUT_CLASS,
+  AUTH_PASSWORD_TOGGLE_CLASS,
+  AUTH_PRIMARY_BUTTON_CLASS,
+  registerFormSchema,
+} from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import {
   getAffiliateCode,
@@ -60,8 +66,10 @@ export interface SignUpCredentials {
   username: string
 }
 
-export interface SignUpFormProps
-  extends Omit<React.HTMLAttributes<HTMLFormElement>, 'onSubmit'> {
+export interface SignUpFormProps extends Omit<
+  React.HTMLAttributes<HTMLFormElement>,
+  'onSubmit'
+> {
   initialValues?: {
     email?: string
     password?: string
@@ -106,7 +114,8 @@ export function SignUpForm(props: SignUpFormProps) {
     status?.data?.oauth_register_enabled ??
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
-  const turnstileReady = !props.isTurnstileEnabled || Boolean(props.turnstileToken)
+  const turnstileReady =
+    !props.isTurnstileEnabled || Boolean(props.turnstileToken)
 
   const wechatQrCodeUrl = useMemo(() => {
     return (
@@ -262,9 +271,15 @@ export function SignUpForm(props: SignUpFormProps) {
               <FormLabel>{t('Email')}</FormLabel>
               <FormControl>
                 <Input
-                  placeholder={t('name@example.com')}
+                  placeholder='name@example.com'
                   type='email'
+                  inputMode='email'
                   autoComplete='email'
+                  autoCapitalize='none'
+                  autoCorrect='off'
+                  spellCheck={false}
+                  enterKeyHint='next'
+                  className={AUTH_INPUT_CLASS}
                   {...field}
                 />
               </FormControl>
@@ -282,8 +297,11 @@ export function SignUpForm(props: SignUpFormProps) {
               <FormLabel>{t('Password')}</FormLabel>
               <FormControl>
                 <PasswordInput
-                  placeholder={t('Enter password (8–128 characters)')}
+                  placeholder={t('At least 8 characters')}
                   autoComplete='new-password'
+                  enterKeyHint='done'
+                  inputClassName={AUTH_PASSWORD_INPUT_CLASS}
+                  toggleClassName={AUTH_PASSWORD_TOGGLE_CLASS}
                   {...field}
                 />
               </FormControl>
@@ -294,7 +312,7 @@ export function SignUpForm(props: SignUpFormProps) {
 
         {/* Turnstile 人机验证 */}
         {props.isTurnstileEnabled && (
-          <div className='mt-2'>
+          <div>
             <Turnstile
               key={props.turnstileWidgetKey}
               siteKey={props.turnstileSiteKey}
@@ -307,13 +325,12 @@ export function SignUpForm(props: SignUpFormProps) {
           status={status}
           checked={agreedToLegal}
           onCheckedChange={setAgreedToLegal}
-          className='mt-1'
         />
 
         {/* Submit Button */}
         <Button
           type='submit'
-          className='mt-2 w-full justify-center gap-2'
+          className={AUTH_PRIMARY_BUTTON_CLASS}
           disabled={
             isLoading ||
             props.isSendingCode ||
@@ -334,7 +351,6 @@ export function SignUpForm(props: SignUpFormProps) {
             disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
             onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
             isWeChatLoading={isWeChatSubmitting}
-            className='pt-2'
           />
         )}
       </form>

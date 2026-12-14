@@ -86,7 +86,7 @@ function proofResponse() {
   }
 }
 
-function renderAuthorization() {
+function renderAuthorization(initialEntry = '/cli/login?user_code=ABCD-EFGH') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -105,10 +105,15 @@ function renderAuthorization() {
     path: '/sign-in',
     component: () => <p>Sign-in destination</p>,
   })
+  const signUp = createRoute({
+    getParentRoute: () => root,
+    path: '/sign-up',
+    component: () => <p>Sign-up destination</p>,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([cli, signIn]),
+    routeTree: root.addChildren([cli, signIn, signUp]),
     history: createMemoryHistory({
-      initialEntries: ['/cli/login?user_code=ABCD-EFGH'],
+      initialEntries: [initialEntry],
     }),
   })
   const view = render(
@@ -208,9 +213,7 @@ it('valid verification approves the entered code with one proof and shows succes
   const user = userEvent.setup()
   await openVerification(user)
   await submitPassword(user)
-  expect(
-    await screen.findByText('You can return to the terminal')
-  ).toBeVisible()
+  expect(await screen.findByText('CLI authorized')).toBeVisible()
   expect(api.post).toHaveBeenCalledWith(
     '/api/verify',
     {
@@ -258,7 +261,7 @@ it('duplicate authorization clicks open one verification and send one approval',
   await screen.findByLabelText('Password', { selector: 'input' })
   expect(api.get).toHaveBeenCalledTimes(1)
   await submitPassword(user)
-  await screen.findByText('You can return to the terminal')
+  await screen.findByText('CLI authorized')
   expect(
     vi
       .mocked(api.post)
@@ -270,16 +273,18 @@ it('the code stays locked during verification and a new code requires a fresh at
   renderAuthorization()
   const user = userEvent.setup()
   await openVerification(user)
-  const input = screen.getByPlaceholderText('XXXX-XXXX')
-  expect(input).toBeDisabled()
-  await user.type(input, 'OTHER')
-  expect(input).toHaveValue('ABCD-EFGH')
+  expect(
+    screen.getByRole('button', { name: 'Edit', hidden: true })
+  ).toBeDisabled()
+  expect(screen.getByTestId('cli-device-code')).toHaveTextContent('ABCD-EFGH')
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const input = screen.getByPlaceholderText('XXXX-XXXX')
   await user.clear(input)
   await user.type(input, 'JKLM-NOPQ')
   await openVerification(user)
   await submitPassword(user)
-  await screen.findByText('You can return to the terminal')
+  await screen.findByText('CLI authorized')
   expect(api.post).toHaveBeenCalledWith(
     '/api/user/device/approve',
     { user_code: 'JKLM-NOPQ' },
@@ -336,9 +341,7 @@ it.each(['account', 'session', 'route-code', 'unmount', 'cancel'] as const)(
         .mock.calls.filter(([url]) => url === '/api/user/device/approve')
     ).toHaveLength(0)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(
-      screen.queryByText('You can return to the terminal')
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('CLI authorized')).not.toBeInTheDocument()
   }
 )
 
@@ -353,9 +356,7 @@ it('a rejected approval keeps the page retryable and never reports success', asy
   await openVerification(user)
   await submitPassword(user)
   expect(await screen.findByText('Invalid or expired code')).toBeVisible()
-  expect(
-    screen.queryByText('You can return to the terminal')
-  ).not.toBeInTheDocument()
+  expect(screen.queryByText('CLI authorized')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
 })
 
@@ -372,15 +373,34 @@ it('signed-out authorization keeps the device code in the sign-in redirect', asy
   expect(api.post).not.toHaveBeenCalled()
 })
 
-it('shows the requesting device and scopes before approval', async () => {
+it('signed-out authorization offers sign-up keeping the device code redirect', async () => {
+  useAuthStore.getState().auth.reset()
+  const { router } = renderAuthorization()
+  await userEvent.click(
+    await screen.findByRole('link', { name: 'Sign up and authorize' })
+  )
+  expect(await screen.findByText('Sign-up destination')).toBeVisible()
+  expect(router.state.location.search).toEqual({
+    redirect: '/cli/login?user_code=ABCD-EFGH',
+  })
+  expect(api.post).not.toHaveBeenCalled()
+})
+
+it('shows the requesting device, account, code and collapses scopes behind a toggle before approval', async () => {
   renderAuthorization()
+  const user = userEvent.setup()
   expect(await screen.findByText('omnimux-cli')).toBeVisible()
-  expect(screen.getByText('profile:read')).toBeVisible()
+  expect(screen.getByText('local-account')).toBeVisible()
+  expect(screen.getByTestId('cli-device-code')).toHaveTextContent('ABCD-EFGH')
   expect(
-    screen.getByText(
-      'Only continue if you just started this request in your terminal.'
-    )
+    screen.getByText('Only confirm if you started this in your terminal')
   ).toBeVisible()
+  expect(screen.queryByText('profile:read')).not.toBeInTheDocument()
+  const toggle = screen.getByRole('button', { name: 'View 1 permissions' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('profile:read')).toBeVisible()
   expect(api.post).not.toHaveBeenCalledWith(
     '/api/user/device/approve',
     expect.anything(),
@@ -392,17 +412,12 @@ it('the authorization page discloses creation, owned history, and account credit
   renderAuthorization()
   expect(
     await screen.findByText(
-      'Create characters and videos, including multiview images.'
+      'Generate and read creations (uses account credits)'
     )
   ).toBeVisible()
   expect(
     screen.getByText(
-      'Read and download your character and video creations and their task history.'
-    )
-  ).toBeVisible()
-  expect(
-    screen.getByText(
-      'Generation uses your account credits, just like the website.'
+      'Manage API keys and files for 30 days (replaces prior CLI token)'
     )
   ).toBeVisible()
   expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
@@ -416,6 +431,42 @@ it('the authorization page discloses creation, owned history, and account credit
     expect.anything(),
     expect.anything()
   )
+})
+
+it('manual code entry without query parameter auto-formats input and enables authorization', async () => {
+  renderAuthorization('/cli/login')
+  const user = userEvent.setup()
+  const authorizeBtn = await screen.findByRole('button', {
+    name: 'Authorize CLI',
+  })
+  expect(authorizeBtn).toBeDisabled()
+  const input = screen.getByPlaceholderText('XXXX-XXXX')
+  await user.type(input, 'jklmnopq')
+  expect(input).toHaveValue('JKLM-NOPQ')
+  expect(authorizeBtn).toBeEnabled()
+  expect(await screen.findByText('omnimux-cli')).toBeVisible()
+})
+
+it('opens edit mode for an incomplete prefilled user_code and resets state when entering another code after denial', async () => {
+  renderAuthorization('/cli/login?user_code=ABC')
+  const user = userEvent.setup()
+  const editInput = await screen.findByLabelText('Device code')
+  expect(editInput).toHaveValue('ABC')
+  const authorizeBtn = screen.getByRole('button', { name: 'Authorize CLI' })
+  expect(authorizeBtn).toBeDisabled()
+
+  await user.type(editInput, 'DEFGH')
+  expect(editInput).toHaveValue('ABCD-EFGH')
+  expect(authorizeBtn).toBeEnabled()
+
+  await user.click(screen.getByRole('button', { name: 'Deny' }))
+  expect(await screen.findByText('Authorization denied')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Enter another code' }))
+  const clearedInput = await screen.findByLabelText('Device code')
+  expect(clearedInput).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
 })
 
 it.each(['grant', 'approval'] as const)(
@@ -454,15 +505,14 @@ it.each(['grant', 'approval'] as const)(
       expect(notify).toHaveBeenCalledWith('Mã thiết bị hết hạn sau 4 phút')
     })
     expect(success).not.toHaveBeenCalled()
-    expect(
-      screen.queryByText('You can return to the terminal')
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('CLI authorized')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
     if (stage === 'grant') {
       expect(
-        vi.mocked(api.post).mock.calls.map(([url]) => url).every(
-          (url) => url === '/api/user/device/code'
-        )
+        vi
+          .mocked(api.post)
+          .mock.calls.map(([url]) => url)
+          .every((url) => url === '/api/user/device/code')
       ).toBe(true)
     }
   }

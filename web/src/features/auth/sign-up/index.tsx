@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
+import { Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -25,7 +26,10 @@ import { login, register } from '@/features/auth/api'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
-import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
+import {
+  isCliLoginRedirect,
+  sanitizeAuthRedirect,
+} from '@/features/auth/lib/auth-redirect'
 import { getAffiliateCode } from '@/features/auth/lib/storage'
 import { useStatus } from '@/hooks/use-status'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -34,10 +38,7 @@ import { createServerError } from '@/lib/server-error-message'
 
 import { AuthLayout } from '../auth-layout'
 import { TermsFooter } from '../components/terms-footer'
-import {
-  SignUpForm,
-  type SignUpCredentials,
-} from './components/sign-up-form'
+import { SignUpForm, type SignUpCredentials } from './components/sign-up-form'
 import { VerificationStep } from './components/verification-step'
 
 type SignUpStep = 'credentials' | 'verification'
@@ -134,26 +135,23 @@ export function SignUp() {
     setStep('credentials')
   }
 
+  const showCliContext = isCliLoginRedirect(redirectTo)
+
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
+      <div className='w-full space-y-5'>
         {step === 'credentials' ? (
           <>
-            <div className='space-y-2'>
-              <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-                {t('Create an account')}
-              </h2>
-              <p className='text-muted-foreground text-left text-sm sm:text-base'>
-                {t('Already have an account?')}{' '}
-                <Link
-                  to='/sign-in'
-                  search={{ redirect: redirectTo }}
-                  className='hover:text-primary font-medium underline underline-offset-4'
-                >
-                  {t('Sign in')}
-                </Link>
-                .
-              </p>
+            <div className='space-y-3'>
+              {showCliContext && (
+                <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
+                  <Terminal className='size-3.5 shrink-0' aria-hidden='true' />
+                  <span>{t('Sign up to continue CLI authorization')}</span>
+                </div>
+              )}
+              <h1 className='text-2xl font-semibold tracking-tight'>
+                {t('Create account')}
+              </h1>
             </div>
 
             <SignUpForm
@@ -172,6 +170,17 @@ export function SignUp() {
               isSendingCode={isSendingCode}
               redirectTo={redirectTo}
             />
+
+            <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
+              <span>{t('Already have an account?')}</span>
+              <Link
+                to='/sign-in'
+                search={{ redirect: redirectTo }}
+                className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
+              >
+                {t('Sign in')}
+              </Link>
+            </div>
           </>
         ) : (
           <VerificationStep
@@ -187,11 +196,13 @@ export function SignUp() {
           />
         )}
 
-        <TermsFooter
-          variant='sign-up'
-          status={status}
-          className='text-center'
-        />
+        {!status?.legal_consent_required && (
+          <TermsFooter
+            variant='sign-up'
+            status={status}
+            className='text-center'
+          />
+        )}
       </div>
     </AuthLayout>
   )

@@ -9568,6 +9568,24 @@
     "Waffo Pancake": "Waffo Pancake",
     "Research": "Nghiên cứu",
     "Run read-only multi-platform research queries and extract public captions.": "Thực hiện truy vấn nghiên cứu đa nền tảng chỉ đọc và trích xuất phụ đề công khai.",
-    "research query ({{model}})": "truy vấn nghiên cứu ({{model}})"
+    "research query ({{model}})": "truy vấn nghiên cứu ({{model}})",
+    "At least 8 characters": "Ít nhất 8 ký tự",
+    "Authorize CLI sign-in": "Ủy quyền đăng nhập CLI",
+    "CLI authorized": "Đã ủy quyền CLI",
+    "Complete sign-up": "Hoàn tất đăng ký",
+    "Email or username": "Email hoặc tên đăng nhập",
+    "Enter another code": "Nhập mã khác",
+    "Enter the 8-character code shown in your terminal": "Nhập mã gồm 8 ký tự hiển thị trong terminal",
+    "Generate and read creations (uses account credits)": "Tạo và đọc tác phẩm (sử dụng credit tài khoản)",
+    "Manage API keys and files for 30 days (replaces prior CLI token)": "Quản lý API key và tệp trong 30 ngày (thay thế token CLI cũ)",
+    "Only confirm if you started this in your terminal": "Chỉ xác nhận nếu bạn vừa khởi tạo yêu cầu này trong terminal",
+    "Or": "Hoặc",
+    "Sent to": "Đã gửi đến",
+    "Sign in first, then confirm the terminal code": "Đăng nhập trước, sau đó xác nhận mã trong terminal",
+    "Sign in to continue CLI authorization": "Đăng nhập để tiếp tục ủy quyền CLI",
+    "Sign up and authorize": "Đăng ký và ủy quyền",
+    "Sign up to continue CLI authorization": "Đăng ký để tiếp tục ủy quyền CLI",
+    "View {{count}} permissions": "Xem {{count}} quyền",
+    "You can close this page and return to your terminal.": "Bạn có thể đóng trang này và quay lại terminal."
   }
 }

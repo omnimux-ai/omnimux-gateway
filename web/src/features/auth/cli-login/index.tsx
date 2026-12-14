@@ -17,6 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ShieldAlert,
+  Terminal,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -25,11 +33,18 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  AUTH_INPUT_CLASS,
+  AUTH_PRIMARY_BUTTON_CLASS,
+  AUTH_SECONDARY_BUTTON_CLASS,
+} from '@/features/auth/constants'
+import { formatBackupCode } from '@/features/auth/lib/validation'
+import {
   SecureVerificationDialog,
   useSecureVerification,
 } from '@/features/auth/secure-verification'
 import { api } from '@/lib/http-client'
 import { getServerErrorMessage } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AuthLayout } from '../auth-layout'
@@ -55,21 +70,97 @@ type DeviceActionResponse = {
   data?: { approved?: boolean; denied?: boolean; user_id?: number }
 }
 
+function DeviceCodeField(props: {
+  userCode: string
+  isEditing: boolean
+  codeReady: boolean
+  disabled?: boolean
+  showDoneWhenEmpty?: boolean
+  onChange: (value: string) => void
+  onEditingChange: (editing: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const showDoneButton = props.showDoneWhenEmpty || props.userCode.length > 0
+
+  return (
+    <div className='bg-muted/60 flex items-center justify-between gap-2 rounded-(--radius-chip) py-1.5 ps-4 pe-2'>
+      {props.isEditing ? (
+        <>
+          <Input
+            id='user-code'
+            aria-label={t('Device code')}
+            value={props.userCode}
+            disabled={props.disabled}
+            onChange={(e) => props.onChange(formatBackupCode(e.target.value))}
+            placeholder='XXXX-XXXX'
+            maxLength={9}
+            autoComplete='one-time-code'
+            autoCapitalize='characters'
+            spellCheck={false}
+            className='h-11 border-0 bg-transparent px-0 font-mono text-xl font-semibold tracking-[0.14em] tabular-nums shadow-none focus-visible:ring-0'
+          />
+          {showDoneButton && (
+            <Button
+              type='button'
+              variant='ghost'
+              disabled={props.disabled || !props.codeReady}
+              onClick={() => props.onEditingChange(false)}
+              className='h-11 min-w-11 px-3 text-xs'
+            >
+              {t('Done')}
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <span
+            data-testid='cli-device-code'
+            className='font-mono text-xl font-semibold tracking-[0.14em] tabular-nums'
+          >
+            {props.userCode}
+          </span>
+          <Button
+            type='button'
+            variant='ghost'
+            disabled={props.disabled}
+            onClick={() => props.onEditingChange(true)}
+            className='text-muted-foreground hover:text-foreground h-11 min-w-11 px-3 text-xs'
+          >
+            {t('Edit')}
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function CliLogin() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const search = useSearch({ from: '/cli/login' })
   const user = useAuthStore((s) => s.auth.user)
   const sessionId = useAuthStore((s) => s.auth.session?.sid)
-  const [userCode, setUserCode] = useState(
-    typeof search.user_code === 'string' ? search.user_code : ''
-  )
+  const prefilledCode =
+    typeof search.user_code === 'string'
+      ? formatBackupCode(search.user_code)
+      : ''
+  const hasCompletePrefill =
+    prefilledCode.replaceAll(/[^A-Za-z0-9]/g, '').length === 8
+  const [userCode, setUserCode] = useState(prefilledCode)
+  const [isEditingCode, setIsEditingCode] = useState(!hasCompletePrefill)
+  const [scopesOpen, setScopesOpen] = useState(false)
   const [status, setStatus] = useState<'idle' | 'approved' | 'denied'>('idle')
   const [submitting, setSubmitting] = useState(false)
   const [grant, setGrant] = useState<DeviceGrantResponse['data'] | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
   const verification = useSecureVerification()
   const cancelVerification = verification.cancel
+
+  useEffect(() => {
+    setUserCode(prefilledCode)
+    setIsEditingCode(!hasCompletePrefill)
+    setScopesOpen(false)
+  }, [prefilledCode, hasCompletePrefill])
 
   useEffect(
     () => () => {
@@ -113,14 +204,15 @@ export function CliLogin() {
     return () => controller.abort()
   }, [normalizedUserCode, status, user])
 
+  const trimmedCode = userCode.trim()
+  const cliRedirectTarget = trimmedCode
+    ? `/cli/login?user_code=${encodeURIComponent(trimmedCode)}`
+    : '/cli/login'
+
   const redirectToSignIn = () => {
-    const code = userCode.trim()
-    const redirect = code
-      ? `/cli/login?user_code=${encodeURIComponent(code)}`
-      : '/cli/login'
     void navigate({
       to: '/sign-in',
-      search: { redirect },
+      search: { redirect: cliRedirectTarget },
     })
   }
 
@@ -224,138 +316,271 @@ export function CliLogin() {
   }
 
   const requestClientName =
-    grant?.verification_context.client_name?.trim() || t('Unknown CLI device')
+    grant?.verification_context.client_name?.trim() || 'OmniMux CLI'
   const requestedScopes = grant?.verification_context.scopes ?? []
+  const accountLabel =
+    user?.email?.trim() || user?.display_name?.trim() || user?.username || ''
+  const codeReady = normalizedUserCode.length === 8
+  const isManualFlow = !prefilledCode && isEditingCode
+
+  const disclosureBody = (
+    <>
+      <div className='flex items-center justify-between gap-2 text-sm'>
+        <span className='flex min-w-0 items-center gap-2 font-semibold'>
+          <Terminal className='size-4 shrink-0' aria-hidden='true' />
+          <span className='truncate'>{requestClientName}</span>
+        </span>
+        {accountLabel && (
+          <span className='text-muted-foreground max-w-40 truncate text-xs'>
+            {accountLabel}
+          </span>
+        )}
+      </div>
+
+      {!isManualFlow && (
+        <DeviceCodeField
+          userCode={userCode}
+          isEditing={isEditingCode}
+          codeReady={codeReady}
+          disabled={submitting}
+          showDoneWhenEmpty
+          onChange={setUserCode}
+          onEditingChange={setIsEditingCode}
+        />
+      )}
+
+      <div className='bg-border/60 h-px' />
+
+      <div className='space-y-2 text-sm'>
+        <div className='flex items-start gap-2'>
+          <Check
+            className='text-success mt-0.5 size-4 shrink-0'
+            aria-hidden='true'
+          />
+          <span>{t('Generate and read creations (uses account credits)')}</span>
+        </div>
+        <div className='flex items-start gap-2'>
+          <Check
+            className='text-success mt-0.5 size-4 shrink-0'
+            aria-hidden='true'
+          />
+          <span>
+            {t(
+              'Manage API keys and files for 30 days (replaces prior CLI token)'
+            )}
+          </span>
+        </div>
+      </div>
+
+      {requestedScopes.length > 0 && (
+        <>
+          <button
+            type='button'
+            aria-expanded={scopesOpen}
+            onClick={() => setScopesOpen((prev) => !prev)}
+            className='text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center justify-between px-1 text-xs font-medium transition-colors'
+          >
+            <span>
+              {t('View {{count}} permissions', {
+                count: requestedScopes.length,
+              })}
+            </span>
+            {scopesOpen ? (
+              <ChevronUp className='size-4' aria-hidden='true' />
+            ) : (
+              <ChevronDown className='size-4' aria-hidden='true' />
+            )}
+          </button>
+
+          {scopesOpen && (
+            <div className='flex flex-wrap gap-1.5 pt-1'>
+              {requestedScopes.map((scope) => (
+                <span
+                  key={scope}
+                  className='bg-muted/60 text-muted-foreground rounded-(--radius-chip) px-2 py-1 font-mono text-xs'
+                >
+                  {scope}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
 
   let statusContent
   if (status === 'approved') {
     statusContent = (
-      <div className='space-y-4 rounded-lg border p-4'>
-        <p className='font-medium'>{t('You can return to the terminal')}</p>
-        <p className='text-muted-foreground text-sm'>
-          {t(
-            'The CLI will finish signing in automatically. You can close this page.'
-          )}
-        </p>
-        <Button variant='outline' render={<Link to='/dashboard' />}>
+      <div className='border-border/80 bg-card space-y-4 rounded-(--radius-card) border p-6 text-center'>
+        <div className='bg-success/15 text-success mx-auto flex size-12 items-center justify-center rounded-full'>
+          <Check className='size-6' aria-hidden='true' />
+        </div>
+        <div className='space-y-2'>
+          <h2 className='text-xl font-semibold'>{t('CLI authorized')}</h2>
+          <p className='text-muted-foreground text-sm'>
+            {t('You can close this page and return to your terminal.')}
+          </p>
+        </div>
+        <Button
+          className={AUTH_PRIMARY_BUTTON_CLASS}
+          render={<Link to='/dashboard' />}
+        >
           {t('Go to dashboard')}
         </Button>
       </div>
     )
   } else if (status === 'denied') {
     statusContent = (
-      <div className='space-y-4 rounded-lg border p-4'>
-        <p className='font-medium'>{t('Authorization denied')}</p>
-        <p className='text-muted-foreground text-sm'>
-          {t('No credentials were issued to the CLI.')}
-        </p>
+      <div className='border-border/80 bg-card space-y-4 rounded-(--radius-card) border p-6 text-center'>
+        <div className='bg-muted text-muted-foreground mx-auto flex size-12 items-center justify-center rounded-full'>
+          <X className='size-6' aria-hidden='true' />
+        </div>
+        <div className='space-y-2'>
+          <h2 className='text-xl font-semibold'>{t('Authorization denied')}</h2>
+          <p className='text-muted-foreground text-sm'>
+            {t('No credentials were issued to the CLI.')}
+          </p>
+        </div>
+        <Button
+          type='button'
+          variant='outline'
+          className={AUTH_SECONDARY_BUTTON_CLASS}
+          onClick={() => {
+            setUserCode('')
+            setGrant(null)
+            setStatus('idle')
+            setIsEditingCode(true)
+          }}
+        >
+          {t('Enter another code')}
+        </Button>
       </div>
     )
-  } else {
+  } else if (!user) {
     statusContent = (
-      <div className='space-y-6'>
-        <div className='space-y-2'>
-          <Label htmlFor='user-code'>{t('Device code')}</Label>
-          <Input
-            id='user-code'
-            value={userCode}
-            disabled={submitting}
-            onChange={(e) => setUserCode(e.target.value.toUpperCase())}
-            placeholder='XXXX-XXXX'
-            autoComplete='one-time-code'
-            className='text-center font-mono text-2xl tracking-[0.3em]'
+      <div className='space-y-4'>
+        <div className='border-border/80 bg-card space-y-3 rounded-(--radius-card) border p-4'>
+          <div className='flex items-center justify-between gap-2 text-sm'>
+            <span className='flex items-center gap-2 font-semibold'>
+              <Terminal className='size-4 shrink-0' aria-hidden='true' />
+              <span>OmniMux CLI</span>
+            </span>
+            <span className='text-muted-foreground text-xs'>
+              {t('Sign in required')}
+            </span>
+          </div>
+
+          <DeviceCodeField
+            userCode={userCode}
+            isEditing={isEditingCode}
+            codeReady={codeReady}
+            onChange={setUserCode}
+            onEditingChange={setIsEditingCode}
           />
         </div>
 
-        {grant ? (
-          <div className='space-y-3 text-sm'>
-            <div className='flex items-start gap-3 rounded-lg border bg-muted/20 p-3'>
-              <div className='mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-[11px] font-semibold text-primary'>
-                CLI
-              </div>
-              <div className='min-w-0'>
-                <p className='truncate font-medium'>{requestClientName}</p>
-                <div className='mt-2 flex flex-wrap gap-1.5'>
-                  {requestedScopes.map((scope) => (
-                    <span
-                      key={scope}
-                      className='rounded-full border bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground'
-                    >
-                      {scope}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <p className='text-warning text-xs'>
-              {t(
-                'Only continue if you just started this request in your terminal.'
-              )}
-            </p>
-          </div>
-        ) : null}
+        <p className='text-warning flex items-center gap-2 px-1 text-xs'>
+          <ShieldAlert className='size-4 shrink-0' aria-hidden='true' />
+          <span>{t('Sign in first, then confirm the terminal code')}</span>
+        </p>
 
-        <div className='space-y-3 text-sm'>
-          <ul className='text-muted-foreground list-disc space-y-2 ps-4'>
-            <li>
-              {t('Create characters and videos, including multiview images.')}
-            </li>
-            <li>
-              {t(
-                'Read and download your character and video creations and their task history.'
-              )}
-            </li>
-          </ul>
-          <p className='font-medium'>
-            {t('Generation uses your account credits, just like the website.')}
-          </p>
+        <Button
+          type='button'
+          className={AUTH_PRIMARY_BUTTON_CLASS}
+          onClick={redirectToSignIn}
+        >
+          {t('Sign in to continue')}
+        </Button>
+
+        <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
+          <span>{t("Don't have an account?")}</span>
+          <Link
+            to='/sign-up'
+            search={{ redirect: cliRedirectTarget }}
+            className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
+          >
+            {t('Sign up and authorize')}
+          </Link>
         </div>
+      </div>
+    )
+  } else {
+    let signedInCard
+    if (!isManualFlow || grant) {
+      signedInCard = (
+        <div className='border-border/80 bg-card space-y-3 rounded-(--radius-card) border p-4'>
+          {disclosureBody}
+        </div>
+      )
+    } else {
+      signedInCard = (
+        <div className='border-border/80 bg-card text-muted-foreground flex items-center gap-2 rounded-(--radius-card) border px-4 py-3 text-sm'>
+          <Terminal className='size-4 shrink-0' aria-hidden='true' />
+          <span>{t('Enter the 8-character code shown in your terminal')}</span>
+        </div>
+      )
+    }
 
-        {!user ? (
-          <div className='space-y-3'>
-            <p className='text-muted-foreground text-sm'>
-              {t('Sign in to confirm this CLI authorization request.')}
-            </p>
-            <Button className='w-full' onClick={redirectToSignIn}>
-              {t('Sign in to continue')}
-            </Button>
-          </div>
-        ) : (
-          <div className='flex flex-col gap-3 sm:flex-row'>
-            <Button
-              className='flex-1'
+    statusContent = (
+      <div className='space-y-4'>
+        {isManualFlow && (
+          <div className='space-y-2'>
+            <Label htmlFor='user-code'>{t('Device code')}</Label>
+            <Input
+              id='user-code'
+              value={userCode}
               disabled={submitting}
-              onClick={() => void runAction('approve')}
-            >
-              {t('Authorize CLI')}
-            </Button>
-            <Button
-              className='flex-1'
-              variant='outline'
-              disabled={submitting}
-              onClick={() => void runAction('deny')}
-            >
-              {t('Deny')}
-            </Button>
+              onChange={(e) => setUserCode(formatBackupCode(e.target.value))}
+              placeholder='XXXX-XXXX'
+              maxLength={9}
+              autoComplete='one-time-code'
+              autoCapitalize='characters'
+              spellCheck={false}
+              className={cn(
+                AUTH_INPUT_CLASS,
+                'text-center font-mono text-xl font-semibold tracking-[0.16em] tabular-nums'
+              )}
+            />
           </div>
         )}
+
+        {signedInCard}
+
+        <p className='text-warning flex items-center gap-2 px-1 text-xs'>
+          <ShieldAlert className='size-4 shrink-0' aria-hidden='true' />
+          <span>{t('Only confirm if you started this in your terminal')}</span>
+        </p>
+
+        <div className='flex flex-col gap-3'>
+          <Button
+            type='button'
+            className={AUTH_PRIMARY_BUTTON_CLASS}
+            disabled={submitting || !codeReady}
+            onClick={() => void runAction('approve')}
+          >
+            {t('Authorize CLI')}
+          </Button>
+          <Button
+            type='button'
+            variant='outline'
+            className={AUTH_SECONDARY_BUTTON_CLASS}
+            disabled={submitting || !codeReady}
+            onClick={() => void runAction('deny')}
+          >
+            {t('Deny')}
+          </Button>
+        </div>
       </div>
     )
   }
 
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Authorize OmniMux CLI')}
-          </h2>
-          <p className='text-muted-foreground text-sm sm:text-base'>
-            {t(
-              'Authorize this device to use OmniMux CLI for 30 days. This replaces only your previous CLI device token; other access tokens stay active.'
-            )}
-          </p>
-        </div>
+      <div className='w-full space-y-5'>
+        <h1 className='text-2xl font-semibold tracking-tight'>
+          {t('Authorize CLI sign-in')}
+        </h1>
 
         {statusContent}
         <SecureVerificationDialog {...verification.dialogProps} />

@@ -9568,6 +9568,24 @@
     "Waffo Pancake": "Waffo Pancake",
     "Research": "内容调研",
     "Run read-only multi-platform research queries and extract public captions.": "执行只读多平台调研查询并提取公开字幕。",
-    "research query ({{model}})": "内容调研查询 ({{model}})"
+    "research query ({{model}})": "内容调研查询 ({{model}})",
+    "At least 8 characters": "至少 8 位密码",
+    "Authorize CLI sign-in": "授权 CLI 登录",
+    "CLI authorized": "CLI 已授权",
+    "Complete sign-up": "完成注册",
+    "Email or username": "邮箱或用户名",
+    "Enter another code": "重新输入设备码",
+    "Enter the 8-character code shown in your terminal": "输入终端显示的 8 位字符",
+    "Generate and read creations (uses account credits)": "生成与读取作品（消耗账户积分）",
+    "Manage API keys and files for 30 days (replaces prior CLI token)": "管理 API Key 与文件，有效期 30 天（替换旧令牌）",
+    "Only confirm if you started this in your terminal": "仅在本人终端发起时确认",
+    "Or": "或",
+    "Sent to": "已发送至",
+    "Sign in first, then confirm the terminal code": "请先登录，再确认终端核对码",
+    "Sign in to continue CLI authorization": "登录后继续授权 CLI",
+    "Sign up and authorize": "注册并授权",
+    "Sign up to continue CLI authorization": "注册后继续授权 CLI",
+    "View {{count}} permissions": "查看 {{count}} 项权限明细",
+    "You can close this page and return to your terminal.": "可关闭此页，返回终端继续。"
   }
 }

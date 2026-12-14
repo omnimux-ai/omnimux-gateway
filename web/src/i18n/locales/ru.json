@@ -9568,6 +9568,24 @@
     "Waffo Pancake": "Waffo Pancake",
     "Research": "Исследование",
     "Run read-only multi-platform research queries and extract public captions.": "Выполнение только читаемых мультиплатформенных запросов исследования и извлечение публичных субтитров.",
-    "research query ({{model}})": "запрос исследования ({{model}})"
+    "research query ({{model}})": "запрос исследования ({{model}})",
+    "At least 8 characters": "Минимум 8 символов",
+    "Authorize CLI sign-in": "Авторизация входа CLI",
+    "CLI authorized": "CLI авторизован",
+    "Complete sign-up": "Завершить регистрацию",
+    "Email or username": "Email или имя пользователя",
+    "Enter another code": "Ввести другой код",
+    "Enter the 8-character code shown in your terminal": "Введите 8-значный код из терминала",
+    "Generate and read creations (uses account credits)": "Создание и чтение работ (списываются кредиты аккаунта)",
+    "Manage API keys and files for 30 days (replaces prior CLI token)": "Управление API-ключами и файлами на 30 дней (заменяет прежний токен CLI)",
+    "Only confirm if you started this in your terminal": "Подтверждайте, только если вы запустили запрос в своём терминале",
+    "Or": "Или",
+    "Sent to": "Отправлено на",
+    "Sign in first, then confirm the terminal code": "Сначала войдите, затем подтвердите код из терминала",
+    "Sign in to continue CLI authorization": "Войдите, чтобы продолжить авторизацию CLI",
+    "Sign up and authorize": "Зарегистрироваться и авторизовать",
+    "Sign up to continue CLI authorization": "Зарегистрируйтесь, чтобы продолжить авторизацию CLI",
+    "View {{count}} permissions": "Показать разрешения ({{count}})",
+    "You can close this page and return to your terminal.": "Вы можете закрыть эту страницу и вернуться в терминал."
   }
 }

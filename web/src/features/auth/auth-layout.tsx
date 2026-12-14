@@ -24,20 +24,22 @@ type AuthLayoutProps = {
   children: React.ReactNode
 }
 
-export function AuthLayout({ children }: AuthLayoutProps) {
+export function AuthLayout(props: AuthLayoutProps) {
   return (
-    <div className='relative grid h-svh max-w-none'>
-      <Link
-        to='/'
-        className='absolute top-4 left-4 z-10 flex items-center gap-2 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
-      >
-        <BrandWordmark className='sm:h-7' />
-      </Link>
-      <div className='container flex items-center pt-16 sm:pt-0'>
-        <div className='mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8'>
-          {children}
+    <div className='bg-background flex min-h-dvh w-full flex-col pt-[env(safe-area-inset-top,0px)] pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]'>
+      <header className='flex h-14 shrink-0 items-center px-5 sm:h-20 sm:px-8'>
+        <Link
+          to='/'
+          className='inline-flex min-h-11 items-center gap-2 transition-opacity hover:opacity-80'
+        >
+          <BrandWordmark onDark className='sm:h-7' />
+        </Link>
+      </header>
+      <main className='flex flex-1 flex-col sm:justify-center'>
+        <div className='mx-auto flex w-full max-w-[420px] flex-col px-5 pt-2 pb-6 sm:px-6 sm:py-8'>
+          {props.children}
         </div>
-      </div>
+      </main>
     </div>
   )
 }

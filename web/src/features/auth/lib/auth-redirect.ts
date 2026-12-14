@@ -32,6 +32,11 @@ export function resolveAuthRedirect(value: unknown, origin: string): string {
   return sanitizeAuthRedirect(value, origin) ?? defaultAuthRedirect()
 }
 
+export function isCliLoginRedirect(redirect?: string): boolean {
+  if (!redirect) return false
+  return redirect === '/cli/login' || redirect.startsWith('/cli/login?')
+}
+
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
 export function getSavedLanguage(user: AuthUser): string | undefined {

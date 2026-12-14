@@ -17,9 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
+import { Terminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
+import {
+  isCliLoginRedirect,
+  sanitizeAuthRedirect,
+} from '@/features/auth/lib/auth-redirect'
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
@@ -33,37 +37,47 @@ export function SignIn() {
   // Switching to sign-up keeps only a same-origin destination.
   const keptRedirect =
     sanitizeAuthRedirect(redirect, window.location.origin) ?? undefined
+  const showCliContext = isCliLoginRedirect(keptRedirect)
+  const canSignUp =
+    !status?.self_use_mode_enabled && status?.register_enabled !== false
 
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
+      <div className='w-full space-y-5'>
+        <div className='space-y-3'>
+          {showCliContext && (
+            <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
+              <Terminal className='size-3.5 shrink-0' aria-hidden='true' />
+              <span>{t('Sign in to continue CLI authorization')}</span>
+            </div>
+          )}
+          <h1 className='text-2xl font-semibold tracking-tight'>
             {t('Sign in')}
-          </h2>
-          {!status?.self_use_mode_enabled &&
-            status?.register_enabled !== false && (
-              <p className='text-muted-foreground text-left text-sm sm:text-base'>
-                {t("Don't have an account?")}{' '}
-                <Link
-                  to='/sign-up'
-                  search={{ redirect: keptRedirect }}
-                  className='hover:text-primary font-medium underline underline-offset-4'
-                >
-                  {t('Sign up')}
-                </Link>
-                .
-              </p>
-            )}
+          </h1>
         </div>
 
         <UserAuthForm redirectTo={redirect} />
 
-        <TermsFooter
-          variant='sign-in'
-          status={status}
-          className='text-center'
-        />
+        {canSignUp && (
+          <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
+            <span>{t("Don't have an account?")}</span>
+            <Link
+              to='/sign-up'
+              search={{ redirect: keptRedirect }}
+              className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
+            >
+              {t('Sign up')}
+            </Link>
+          </div>
+        )}
+
+        {!status?.legal_consent_required && (
+          <TermsFooter
+            variant='sign-in'
+            status={status}
+            className='text-center'
+          />
+        )}
       </div>
     </AuthLayout>
   )

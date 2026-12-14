@@ -52,21 +52,16 @@ export function LegalConsent({
   }
 
   return (
-    <div
-      className={cn(
-        'border-border/60 bg-muted/40 flex items-start gap-3 rounded-md border p-3',
-        className
-      )}
-    >
+    <div className={cn('flex min-h-11 items-center gap-3 py-1', className)}>
       <Checkbox
         id='legal-consent'
         checked={checked}
         onCheckedChange={handleChange}
-        className='mt-0.5'
+        className='size-5 shrink-0'
       />
       <Label
         htmlFor='legal-consent'
-        className='text-muted-foreground items-start gap-1 text-left text-xs leading-5 font-normal'
+        className='text-muted-foreground items-center gap-1 text-left text-xs leading-5 font-normal'
       >
         <span>
           {t('I have read and agree to the')}{' '}
