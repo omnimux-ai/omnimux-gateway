@@ -52,6 +52,8 @@ interface ChatwootWidgetAPI {
   setCustomAttributes: (attributes: Record<string, string>) => void
   setLocale: (locale: string) => void
   setColorScheme?: (darkMode: ChatwootDarkMode) => void
+  toggle?: (state?: 'open' | 'close') => void
+  toggleBubbleVisibility?: (visibility: 'show' | 'hide') => void
   reset: () => void
 }
 
@@ -73,6 +75,7 @@ interface ChatwootController {
   scriptLoaded: boolean
   failed: boolean
   ready: boolean
+  suppressed: boolean
   resetPending: boolean
   resetEpoch: number
   locale: string
@@ -100,6 +103,14 @@ const CHATWOOT_WIDGET_IFRAME_SELECTOR = '#chatwoot_live_chat_widget'
 const CHATWOOT_MESSAGE_PREFIX = 'chatwoot-widget:'
 
 const CHATWOOT_HOST_STYLES = `
+html[data-chatwoot-hidden='true'] .woot-widget-bubble,
+html[data-chatwoot-hidden='true'] .woot--bubble-holder,
+html[data-chatwoot-hidden='true'] .woot-widget-holder,
+html[data-chatwoot-hidden='true'] .woot-widget-holder--unread {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 .woot-widget-bubble {
   background: #6757e7;
   box-shadow:
@@ -145,6 +156,126 @@ html.light .woot-widget-bubble {
   }
 }
 `.trim()
+
+const SUPPRESSED_CHATWOOT_EXACT_PATHS = new Set([
+  '/sign-in',
+  '/login',
+  '/sign-up',
+  '/register',
+  '/forgot-password',
+  '/reset',
+  '/user/reset',
+  '/otp',
+  '/oauth',
+  '/cli/login',
+  '/setup',
+  '/chat2link',
+  '/playground',
+  '/console/playground',
+  '/influencer',
+  '/401',
+  '/403',
+  '/404',
+  '/500',
+  '/503',
+  '/forbidden',
+  '/hosted-admin',
+  '/system-settings',
+  '/system-info',
+  '/task-plugins',
+  '/channels',
+  '/users',
+  '/redemption-codes',
+  '/subscriptions',
+  '/models',
+  '/console/channel',
+  '/console/user',
+  '/console/redemption',
+  '/console/subscription',
+  '/console/models',
+  '/console/deployment',
+  '/console/setting',
+])
+
+const SUPPRESSED_CHATWOOT_PREFIXES = [
+  '/oauth',
+  '/chat',
+  '/console/chat',
+  '/errors',
+  '/hosted-admin',
+  '/system-settings',
+  '/models',
+  '/setup',
+  '/influencer',
+  '/playground',
+  '/system-info',
+  '/task-plugins',
+  '/channels',
+  '/users',
+  '/redemption-codes',
+  '/subscriptions',
+]
+
+function normalizeChatwootPathname(pathname?: string | null): string {
+  const raw = (pathname ?? '/').trim()
+  const withoutHash = raw.split('#', 1)[0] ?? ''
+  const withoutQuery = withoutHash.split('?', 1)[0] ?? ''
+  const lower = withoutQuery.trim().toLowerCase()
+  if (!lower || lower === '/') return '/'
+  const withLeadingSlash = lower.startsWith('/') ? lower : `/${lower}`
+  return withLeadingSlash.replace(/\/+$/, '') || '/'
+}
+
+// fork: chatwoot — suppress widget on auth, setup, AI chat/workbench, error, and admin routes.
+export function shouldSuppressChatwoot(
+  pathname?: string | null,
+  options?: { isNotFoundOrError?: boolean }
+): boolean {
+  if (options?.isNotFoundOrError) return true
+  const normalized = normalizeChatwootPathname(pathname)
+  if (SUPPRESSED_CHATWOOT_EXACT_PATHS.has(normalized)) return true
+  return SUPPRESSED_CHATWOOT_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
+  )
+}
+
+function applyHostVisibilityAttributes(
+  suppressed: boolean,
+  configured: boolean
+): void {
+  if (typeof document === 'undefined') return
+  const { dataset } = document.documentElement
+  if (suppressed) {
+    dataset.chatwootHidden = 'true'
+    delete dataset.chatwootVisible
+    return
+  }
+  delete dataset.chatwootHidden
+  if (configured) {
+    dataset.chatwootVisible = 'true'
+  } else {
+    delete dataset.chatwootVisible
+  }
+}
+
+function applyVisibilityToWidget(controller: ChatwootController): void {
+  applyHostVisibilityAttributes(controller.suppressed, true)
+  const win = window as ChatwootWindow
+  if (win.chatwootSettings) {
+    win.chatwootSettings.hideMessageBubble = controller.suppressed
+  }
+  if (!controller.ready || controller.resetPending) return
+  try {
+    if (controller.suppressed) {
+      win.$chatwoot?.toggle?.('close')
+      win.$chatwoot?.toggleBubbleVisibility?.('hide')
+      return
+    }
+    win.$chatwoot?.toggleBubbleVisibility?.('show')
+  } catch {
+    // Ignore transient widget frame errors.
+  }
+}
 
 function ensureChatwootHostStyle(): void {
   if (typeof document === 'undefined') return
@@ -383,6 +514,7 @@ function triggerWidgetReset(controller: ChatwootController): void {
   if (win.chatwootSettings) {
     win.chatwootSettings.locale = controller.locale
     win.chatwootSettings.darkMode = nextScheme
+    win.chatwootSettings.hideMessageBubble = controller.suppressed
   }
 
   controller.resetEpoch += 1
@@ -397,6 +529,10 @@ function triggerWidgetReset(controller: ChatwootController): void {
 }
 
 function loadChatwootSdk(controller: ChatwootController): void {
+  if (controller.suppressed) {
+    controller.scriptScheduled = false
+    return
+  }
   if (controller.scriptLoaded || controller.failed) return
   if (document.querySelector(CHATWOOT_SCRIPT_SELECTOR)) {
     controller.scriptLoaded = true
@@ -406,7 +542,7 @@ function loadChatwootSdk(controller: ChatwootController): void {
   ensureChatwootHostStyle()
   const win = window as ChatwootWindow
   win.chatwootSettings = {
-    hideMessageBubble: false,
+    hideMessageBubble: controller.suppressed,
     position: 'right',
     type: 'standard',
     darkMode: resolveColorScheme(controller.config.darkMode),
@@ -423,6 +559,9 @@ function loadChatwootSdk(controller: ChatwootController): void {
   script.defer = true
   script.addEventListener('load', () => {
     controller.scriptLoaded = true
+    if (win.chatwootSettings) {
+      win.chatwootSettings.hideMessageBubble = controller.suppressed
+    }
     try {
       win.chatwootSDK?.run({
         websiteToken: controller.config.websiteToken,
@@ -474,10 +613,21 @@ function parseWidgetLoadedMessage(
   }
 }
 
-export function initChatwoot(options?: { locale?: string | null }): void {
+export function initChatwoot(options?: {
+  locale?: string | null
+  pathname?: string | null
+  isNotFoundOrError?: boolean
+}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const suppressed = shouldSuppressChatwoot(
+    options?.pathname ?? window.location.pathname,
+    { isNotFoundOrError: options?.isNotFoundOrError }
+  )
   const config = readChatwootConfig()
-  if (!config) return
+  if (!config) {
+    applyHostVisibilityAttributes(suppressed, false)
+    return
+  }
 
   ensureChatwootHostStyle()
   const win = window as ChatwootWindow
@@ -494,6 +644,7 @@ export function initChatwoot(options?: { locale?: string | null }): void {
       scriptLoaded: false,
       failed: false,
       ready: false,
+      suppressed,
       resetPending: false,
       resetEpoch: 0,
       locale: initialLocale,
@@ -507,6 +658,7 @@ export function initChatwoot(options?: { locale?: string | null }): void {
         try {
           applyColorSchemeToWidget(created)
           win.$chatwoot?.setLocale(created.locale)
+          applyVisibilityToWidget(created)
         } catch {
           // Ignore transient widget frame errors.
         }
@@ -541,11 +693,44 @@ export function initChatwoot(options?: { locale?: string | null }): void {
     window.addEventListener('chatwoot:ready', created.onReady)
     window.addEventListener('message', created.onMessage)
     controller = created
-  } else if (options?.locale) {
-    syncChatwootLocale(options.locale)
+    applyHostVisibilityAttributes(controller.suppressed, true)
+  } else {
+    if (options?.locale) {
+      syncChatwootLocale(options.locale)
+    }
+    if (
+      options?.pathname !== undefined ||
+      options?.isNotFoundOrError !== undefined
+    ) {
+      controller.suppressed = suppressed
+      applyVisibilityToWidget(controller)
+    }
   }
 
-  scheduleSdkLoad(controller)
+  if (!controller.suppressed) {
+    scheduleSdkLoad(controller)
+  }
+}
+
+export function syncChatwootRoute(
+  pathname?: string | null,
+  options?: { isNotFoundOrError?: boolean }
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const suppressed = shouldSuppressChatwoot(
+    pathname ?? window.location.pathname,
+    options
+  )
+  const controller = getController()
+  if (!controller) {
+    applyHostVisibilityAttributes(suppressed, false)
+    return
+  }
+  controller.suppressed = suppressed
+  applyVisibilityToWidget(controller)
+  if (!suppressed) {
+    scheduleSdkLoad(controller)
+  }
 }
 
 export function syncChatwootLocale(language?: string | null): void {
@@ -605,4 +790,6 @@ export function resetChatwootControllerForTest(): void {
   delete win.$chatwoot
   document.querySelector(CHATWOOT_SCRIPT_SELECTOR)?.remove()
   document.querySelector(CHATWOOT_HOST_STYLE_SELECTOR)?.remove()
+  delete document.documentElement.dataset.chatwootHidden
+  delete document.documentElement.dataset.chatwootVisible
 }

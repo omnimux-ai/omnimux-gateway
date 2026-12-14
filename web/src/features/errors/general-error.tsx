@@ -21,6 +21,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { syncChatwootRoute } from '@/lib/chatwoot'
 import { cn } from '@/lib/utils'
 
 // The gateway repository carries the issue tracker.
@@ -47,6 +48,11 @@ export function GeneralError({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { history } = useRouter()
+
+  useEffect(() => {
+    syncChatwootRoute(undefined, { isNotFoundOrError: true })
+  }, [])
+
   useEffect(() => {
     if (
       !(error instanceof Error) ||

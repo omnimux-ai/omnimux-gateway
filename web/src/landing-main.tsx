@@ -54,7 +54,11 @@ import {
 } from './lib/auth-session'
 import { subscribeAuthSessionEvents } from './lib/auth-session-sync'
 import { installBuildMetadata } from './lib/build-metadata'
-import { initChatwoot, syncChatwootUser } from './lib/chatwoot'
+import {
+  initChatwoot,
+  syncChatwootRoute,
+  syncChatwootUser,
+} from './lib/chatwoot'
 import { applyFaviconToDom } from './lib/dom-utils'
 import { initializeFrontendCache } from './lib/frontend-cache'
 import { captureFirstTouch } from './lib/growth-tracking'
@@ -86,7 +90,10 @@ function LandingRoot() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    initChatwoot({ locale: landingInitial?.lang })
+    initChatwoot({
+      locale: landingInitial?.lang,
+      pathname: window.location.pathname,
+    })
     syncChatwootUser(useAuthStore.getState().auth.user)
   }, [])
 
@@ -138,6 +145,7 @@ function LandingPage() {
 
 function AppHandoff() {
   useEffect(() => {
+    syncChatwootRoute(window.location.pathname)
     loadEntry('app')
   }, [])
   return <div className='min-h-screen bg-[#09090B]' />

@@ -145,7 +145,8 @@ func TestWebAppRoutes404OmitsUmamiScript(t *testing.T) {
 			assert.NotContains(t, notFoundBody, `data-website-id="test-website-id"`)
 			assert.NotContains(t, notFoundBody, "<!--umami-->")
 			assert.Contains(t, notFoundBody, "<!--Umami QuantumNous-->")
-			assert.Equal(t, 1, strings.Count(notFoundBody, `id="omnimux-chatwoot-config"`))
+			assert.NotContains(t, notFoundBody, `id="omnimux-chatwoot-config"`)
+			assert.NotContains(t, notFoundBody, "<!--chatwoot-->")
 		})
 	}
 

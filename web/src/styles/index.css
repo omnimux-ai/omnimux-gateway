@@ -689,3 +689,14 @@ For commercial licensing, please contact support@quantumnous.com
     bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* fork: chatwoot — reserve bottom-right clearance on pinned table footers when the bubble is visible. */
+html[data-chatwoot-visible='true'] [data-slot='page-footer'] {
+  padding-inline-end: 5.25rem;
+}
+
+@media (min-width: 640px) {
+  html[data-chatwoot-visible='true'] [data-slot='page-footer'] {
+    padding-inline-end: 5.75rem;
+  }
+}

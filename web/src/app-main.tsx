@@ -24,6 +24,7 @@ import ReactDOM from 'react-dom/client'
 import { applyPageMetadata } from '@/features/site-metadata/dom'
 import type { SearchPageManifest } from '@/features/site-metadata/metadata'
 import { installBuildMetadata } from '@/lib/build-metadata'
+import { syncChatwootRoute } from '@/lib/chatwoot'
 import { applyFaviconToDom } from '@/lib/dom-utils'
 import '@/lib/dayjs'
 import { initializeFrontendCache } from '@/lib/frontend-cache'
@@ -82,8 +83,20 @@ export function mountApp() {
   const searchPages: SearchPageManifest = import.meta.env.OMNIMUX_SEARCH_PAGES
   const syncPageMetadata = () =>
     applyPageMetadata(searchPages, window.location.pathname)
+  const syncChatwootState = () => {
+    const state = router.state
+    const isNotFoundOrError = state.matches.some(
+      (match) =>
+        match.status === 'notFound' ||
+        match.status === 'error' ||
+        Boolean((match as { globalNotFound?: unknown }).globalNotFound)
+    )
+    syncChatwootRoute(state.location.pathname, { isNotFoundOrError })
+  }
   syncPageMetadata()
+  syncChatwootState()
   router.subscribe('onResolved', syncPageMetadata)
+  router.subscribe('onResolved', syncChatwootState)
 
   const cachedStatus = readCachedStatus()
   if (cachedStatus?.logo) applyFaviconToDom(cachedStatus.logo as string)

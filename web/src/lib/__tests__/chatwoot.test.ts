@@ -22,7 +22,9 @@ import {
   initChatwoot,
   readChatwootConfig,
   resetChatwootControllerForTest,
+  shouldSuppressChatwoot,
   syncChatwootLocale,
+  syncChatwootRoute,
   syncChatwootUser,
   toChatwootLocale,
 } from '../chatwoot'
@@ -395,5 +397,228 @@ describe('chatwoot integration bridge', () => {
     document.documentElement.classList.remove('light', 'dark')
     resetChatwootControllerForTest()
     expect(document.querySelector('#omnimux-chatwoot-host-style')).toBeNull()
+  })
+
+  it.each([
+    { pathname: '/sign-in', expected: true },
+    { pathname: '/SIGN-IN/?redirect=%2Fwallet', expected: true },
+    { pathname: '/login', expected: true },
+    { pathname: '/sign-up', expected: true },
+    { pathname: '/register', expected: true },
+    { pathname: '/forgot-password', expected: true },
+    { pathname: '/reset', expected: true },
+    { pathname: '/user/reset', expected: true },
+    { pathname: '/otp', expected: true },
+    { pathname: '/oauth', expected: true },
+    { pathname: '/oauth/github', expected: true },
+    { pathname: '/cli/login', expected: true },
+    { pathname: '/setup', expected: true },
+    { pathname: '/chat/0', expected: true },
+    { pathname: '/chat2link', expected: true },
+    { pathname: '/console/chat/0', expected: true },
+    { pathname: '/playground', expected: true },
+    { pathname: '/console/playground', expected: true },
+    { pathname: '/influencer', expected: true },
+    { pathname: '/401', expected: true },
+    { pathname: '/403', expected: true },
+    { pathname: '/404', expected: true },
+    { pathname: '/500', expected: true },
+    { pathname: '/503', expected: true },
+    { pathname: '/forbidden', expected: true },
+    { pathname: '/errors/not-found', expected: true },
+    { pathname: '/hosted-admin/orders', expected: true },
+    { pathname: '/system-settings/billing/payment', expected: true },
+    { pathname: '/system-info', expected: true },
+    { pathname: '/task-plugins', expected: true },
+    { pathname: '/channels', expected: true },
+    { pathname: '/users', expected: true },
+    { pathname: '/redemption-codes', expected: true },
+    { pathname: '/subscriptions', expected: true },
+    { pathname: '/models/deployments', expected: true },
+    { pathname: '/', expected: false },
+    { pathname: '/ai-influencer-studio', expected: false },
+    { pathname: '/pricing', expected: false },
+    { pathname: '/pricing/seedance-2-5', expected: false },
+    { pathname: '/cli', expected: false },
+    { pathname: '/zh/cli', expected: false },
+    { pathname: '/skills', expected: false },
+    { pathname: '/tools/tiktok-video-downloader', expected: false },
+    { pathname: '/inspiration/models/seedance', expected: false },
+    { pathname: '/s/share-123', expected: false },
+    { pathname: '/guides/create-ai-character', expected: false },
+    { pathname: '/dashboard', expected: false },
+    { pathname: '/wallet', expected: false },
+    { pathname: '/profile', expected: false },
+    { pathname: '/security', expected: false },
+    { pathname: '/keys', expected: false },
+    { pathname: '/usage-logs', expected: false },
+    { pathname: '/usage-logs/audit', expected: false },
+    { pathname: '/terms', expected: false },
+    { pathname: '/privacy', expected: false },
+    { pathname: '/refunds', expected: false },
+  ])(
+    'classifies route $pathname suppression as $expected',
+    ({ pathname, expected }) => {
+      expect(shouldSuppressChatwoot(pathname)).toBe(expected)
+    }
+  )
+
+  it('always suppresses Chatwoot on 404 or error matches regardless of pathname', () => {
+    expect(
+      shouldSuppressChatwoot('/pricing/missing-model', {
+        isNotFoundOrError: true,
+      })
+    ).toBe(true)
+  })
+
+  it('skips sdk.js on suppressed entry routes and loads lazily when moving to an allowed route', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    initChatwoot({ locale: 'en', pathname: '/sign-in' })
+    flushIdleLoad()
+
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+
+    syncChatwootRoute('/wallet')
+    expect(document.documentElement.dataset.chatwootHidden).toBeUndefined()
+    expect(document.documentElement.dataset.chatwootVisible).toBe('true')
+
+    flushIdleLoad()
+    expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+  })
+
+  it('closes and hides an open ready widget on SPA transition to suppressed routes and restores on allowed routes', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    const toggleSpy = vi.fn()
+    const toggleBubbleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSettings?: { hideMessageBubble?: boolean }
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: toggleBubbleSpy,
+      reset: vi.fn(),
+    }
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    flushIdleLoad()
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('show')
+    expect(document.documentElement.dataset.chatwootVisible).toBe('true')
+    expect(document.documentElement.dataset.chatwootHidden).toBeUndefined()
+
+    syncChatwootRoute('/sign-in')
+    expect(toggleSpy).toHaveBeenLastCalledWith('close')
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('hide')
+    expect(win.chatwootSettings?.hideMessageBubble).toBe(true)
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+
+    syncChatwootRoute('/dashboard')
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('show')
+    expect(toggleSpy).toHaveBeenCalledTimes(1)
+    expect(win.chatwootSettings?.hideMessageBubble).toBe(false)
+    expect(document.documentElement.dataset.chatwootHidden).toBeUndefined()
+    expect(document.documentElement.dataset.chatwootVisible).toBe('true')
+  })
+
+  it('aborts pending idle sdk load when navigating to a suppressed route and hides on late ready', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    syncChatwootRoute('/influencer')
+    flushIdleLoad()
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+
+    syncChatwootRoute('/pricing')
+    flushIdleLoad()
+    const script = document.querySelector('#chatwoot-sdk-script')
+    expect(script).not.toBeNull()
+
+    // Navigate to a suppressed route after sdk.js is injected but before load/ready.
+    const toggleSpy = vi.fn()
+    const toggleBubbleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSettings?: { hideMessageBubble?: boolean }
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: toggleBubbleSpy,
+      reset: vi.fn(),
+    }
+
+    syncChatwootRoute('/channels')
+    script?.dispatchEvent(new Event('load'))
+    expect(win.chatwootSettings?.hideMessageBubble).toBe(true)
+
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(toggleSpy).toHaveBeenLastCalledWith('close')
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('hide')
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+  })
+
+  it('never marks chatwootVisible when Chatwoot config is absent', () => {
+    initChatwoot({ locale: 'en', pathname: '/keys' })
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+    expect(document.documentElement.dataset.chatwootHidden).toBeUndefined()
+
+    syncChatwootRoute('/sign-in')
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
   })
 })

@@ -117,7 +117,7 @@ func (pages *webSearchPages) injectChatwoot(baseURL, websiteToken, darkMode stri
 	}
 	pages.private = injectWebChatwoot(pages.private, baseURL, websiteToken, darkMode)
 	if len(pages.notFound) > 0 {
-		pages.notFound = injectWebChatwoot(pages.notFound, baseURL, websiteToken, darkMode)
+		pages.notFound = injectWebChatwoot(pages.notFound, "", "", "")
 	}
 	pages.unavailable = injectWebChatwoot(pages.unavailable, "", "", "")
 }
