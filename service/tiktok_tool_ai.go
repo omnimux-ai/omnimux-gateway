@@ -18,6 +18,12 @@ func tiktokToolAIChatViaChannel(ctx context.Context, modelName, group, system, u
 	boundedCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	content := []map[string]any{{"type": "text", "text": userPrompt}}
-	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, group, system, content, check, newInfluencerMotionPlanSession())
+	var exchangeCheck func(influencerPlannerChatResult) error
+	if check != nil {
+		exchangeCheck = func(exchange influencerPlannerChatResult) error {
+			return check(exchange.Text)
+		}
+	}
+	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, group, system, content, exchangeCheck, newInfluencerMotionPlanSession())
 	return result.Text, err
 }

@@ -522,12 +522,40 @@ func influencerRecreatePrepareClip(parent context.Context, video []byte) (influe
 	}, nil
 }
 
+var (
+	errInfluencerProxyToolUnavailable = errors.New("ffmpeg is unavailable for proxy transcoding")
+	errInfluencerProxyTranscodeFailed = errors.New("video proxy transcoding failed")
+	errInfluencerProxyTooLarge        = errors.New("video proxy exceeds maximum inline size")
+)
+
 // influencerRecreateTranscodeProxy compresses oversized or non-MP4 clips into an
 // H.264/AAC proxy MP4 so native video+audio upload stays bounded.
 func influencerRecreateTranscodeProxy(ctx context.Context, inputPath, directory string) ([]byte, error) {
+	proxyBytes, err := transcodeInfluencerVideoProxy(ctx, inputPath, directory, influencerRecreateInlineVideoMaxBytes, influencerRecreateProxyMaxBytes)
+	if err == nil {
+		return proxyBytes, nil
+	}
+	switch {
+	case errors.Is(err, errInfluencerProxyToolUnavailable):
+		return nil, errors.New("视频分析服务暂不可用，请稍后重试")
+	case errors.Is(err, errInfluencerProxyTranscodeFailed):
+		return nil, errors.New("参考视频转码失败，请换一段视频重试")
+	case errors.Is(err, errInfluencerProxyTooLarge):
+		return nil, errors.New("参考视频体积过大，请压缩后重试")
+	default:
+		return nil, err
+	}
+}
+
+// transcodeInfluencerVideoProxy compresses an input video into a bounded H.264/AAC
+// MP4 proxy using a two-pass quality ladder, keeping audio when present.
+func transcodeInfluencerVideoProxy(ctx context.Context, inputPath, directory string, inlineTargetBytes, maxProxyBytes int64) ([]byte, error) {
+	if maxProxyBytes <= 0 {
+		return nil, errInfluencerProxyTooLarge
+	}
 	tool, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return nil, errors.New("视频分析服务暂不可用，请稍后重试")
+		return nil, errInfluencerProxyToolUnavailable
 	}
 	presets := []struct {
 		maxDim       int
@@ -564,19 +592,19 @@ func influencerRecreateTranscodeProxy(ctx context.Context, inputPath, directory 
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, errors.New("参考视频转码失败，请换一段视频重试")
+			return nil, errInfluencerProxyTranscodeFailed
 		}
 		data, readErr := os.ReadFile(outputPath)
 		if readErr != nil || len(data) == 0 {
-			return nil, errors.New("参考视频转码失败，请换一段视频重试")
+			return nil, errInfluencerProxyTranscodeFailed
 		}
 		proxyBytes = data
-		if int64(len(proxyBytes)) <= influencerRecreateInlineVideoMaxBytes || index == len(presets)-1 {
+		if int64(len(proxyBytes)) <= inlineTargetBytes || index == len(presets)-1 {
 			break
 		}
 	}
-	if len(proxyBytes) == 0 || int64(len(proxyBytes)) > influencerRecreateProxyMaxBytes {
-		return nil, errors.New("参考视频体积过大，请压缩后重试")
+	if len(proxyBytes) == 0 || int64(len(proxyBytes)) > maxProxyBytes {
+		return nil, errInfluencerProxyTooLarge
 	}
 	return proxyBytes, nil
 }

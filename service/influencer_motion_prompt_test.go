@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -493,4 +495,187 @@ func TestStoreInfluencerMotionDepthVideoLifecycle(t *testing.T) {
 		require.Error(t, quotaErr)
 		assert.Contains(t, quotaErr.Error(), "文件配额已耗尽")
 	})
+}
+
+func TestPrepareInfluencerMotionVideoProxyCompression(t *testing.T) {
+	t.Run("compact mp4 passes through unchanged", func(t *testing.T) {
+		raw := influencerRecreateTestMedia(t, 4, "mp4", false, "28", "480x854")
+		require.LessOrEqual(t, int64(len(raw)), influencerMotionInlineVideoMaxBytes)
+
+		got, err := prepareInfluencerMotionVideo(context.Background(), raw)
+		require.NoError(t, err)
+		assert.Equal(t, raw, got)
+	})
+
+	t.Run("oversized mp4 triggers proxy transcode", func(t *testing.T) {
+		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		prevInline := influencerMotionInlineVideoMaxBytes
+		influencerMotionInlineVideoMaxBytes = int64(len(largeMP4) - 1)
+		t.Cleanup(func() { influencerMotionInlineVideoMaxBytes = prevInline })
+
+		got, err := prepareInfluencerMotionVideo(context.Background(), largeMP4)
+		require.NoError(t, err)
+		assert.Less(t, len(got), len(largeMP4))
+
+		meta := probeClipBytes(t, got)
+		assert.Contains(t, meta.Container, "mp4")
+		assert.Equal(t, "h264", meta.VideoCodec)
+		assert.Equal(t, "aac", meta.AudioCodec)
+		assert.Equal(t, "1:1", meta.SampleRatio)
+		assert.InDelta(t, 4.0, meta.DurationSec, 0.25)
+	})
+
+	t.Run("mov container transcodes to mp4 proxy even below inline limit", func(t *testing.T) {
+		movBytes := influencerRecreateTestMedia(t, 4, "mov", true, "28", "480x854")
+		require.LessOrEqual(t, int64(len(movBytes)), influencerMotionInlineVideoMaxBytes)
+
+		got, err := prepareInfluencerMotionVideo(context.Background(), movBytes)
+		require.NoError(t, err)
+		assert.True(t, bytes.Contains(got, []byte("ftyp")), "proxy should be an ISO BMFF mp4")
+
+		meta := probeClipBytes(t, got)
+		assert.Contains(t, meta.Container, "mp4")
+		assert.Equal(t, "h264", meta.VideoCodec)
+		assert.Equal(t, "aac", meta.AudioCodec)
+	})
+
+	t.Run("pass-2 compression and proxy hard-cap rejection", func(t *testing.T) {
+		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		prevInline := influencerMotionInlineVideoMaxBytes
+		prevProxy := influencerMotionProxyMaxBytes
+		influencerMotionInlineVideoMaxBytes = 1024
+		t.Cleanup(func() {
+			influencerMotionInlineVideoMaxBytes = prevInline
+			influencerMotionProxyMaxBytes = prevProxy
+		})
+
+		got, err := prepareInfluencerMotionVideo(context.Background(), largeMP4)
+		require.NoError(t, err)
+		assert.Less(t, len(got), len(largeMP4))
+
+		influencerMotionProxyMaxBytes = int64(len(got) - 1)
+		_, err = prepareInfluencerMotionVideo(context.Background(), largeMP4)
+		require.Error(t, err)
+		require.ErrorIs(t, err, errInfluencerProxyTooLarge)
+	})
+
+	t.Run("empty or canceled context fails closed", func(t *testing.T) {
+		_, err := prepareInfluencerMotionVideo(context.Background(), nil)
+		require.Error(t, err)
+
+		prevInline := influencerMotionInlineVideoMaxBytes
+		influencerMotionInlineVideoMaxBytes = 8
+		t.Cleanup(func() { influencerMotionInlineVideoMaxBytes = prevInline })
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err = prepareInfluencerMotionVideo(ctx, bytes.Repeat([]byte{0x01}, 16))
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestPlanInfluencerMotionPassesPreparedProxyToChat(t *testing.T) {
+	runCases := []struct {
+		name string
+		call func(context.Context, InfluencerMotionPlanInput) (InfluencerMotionPlan, error)
+	}{
+		{name: "depth planner", call: PlanInfluencerMotionDepthPrompt},
+		{name: "rgb planner", call: PlanInfluencerMotionPrompt},
+	}
+
+	for _, tc := range runCases {
+		t.Run(tc.name+" sends prepared proxy payload", func(t *testing.T) {
+			rawVideo := []byte("raw-huge-video")
+			proxyVideo := []byte("compressed-proxy")
+
+			prevFetch := influencerMotionFetchMedia
+			prevPrepare := influencerMotionPrepareVideo
+			prevChat := InfluencerMotionChat
+			t.Cleanup(func() {
+				influencerMotionFetchMedia = prevFetch
+				influencerMotionPrepareVideo = prevPrepare
+				InfluencerMotionChat = prevChat
+			})
+
+			influencerMotionFetchMedia = func(_ context.Context, url string, _ int64) ([]byte, error) {
+				if strings.HasSuffix(url, ".mp4") {
+					return rawVideo, nil
+				}
+				return []byte("\x89PNG\r\n\x1a\nimage"), nil
+			}
+			influencerMotionPrepareVideo = func(_ context.Context, video []byte) ([]byte, error) {
+				assert.Equal(t, rawVideo, video)
+				return proxyVideo, nil
+			}
+
+			var sentVideo []byte
+			InfluencerMotionChat = func(_ context.Context, system string, content []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+				if len(content) > 1 && content[1]["type"] == "file" {
+					filePart, _ := content[1]["file"].(map[string]any)
+					fileData, _ := filePart["file_data"].(string)
+					encoded, found := strings.CutPrefix(fileData, "data:video/mp4;base64,")
+					require.True(t, found)
+					decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
+					require.NoError(t, decodeErr)
+					sentVideo = decoded
+				}
+				if system == influencerMotionReverseSystem {
+					return `{"timeline":[{"t":"0s"}]}`, nil
+				}
+				if system == influencerMotionDepthJointSystem {
+					rawPrompt, marshalErr := common.Marshal(plannedDepthPrompt)
+					require.NoError(t, marshalErr)
+					reply := `{"final_prompt":` + string(rawPrompt) + `}`
+					if check != nil {
+						require.NoError(t, check(reply))
+					}
+					return reply, nil
+				}
+				rawPrompt, marshalErr := common.Marshal(plannedPrompt)
+				require.NoError(t, marshalErr)
+				return `{"final_prompt":` + string(rawPrompt) + `}`, nil
+			}
+
+			_, err := tc.call(context.Background(), InfluencerMotionPlanInput{
+				VideoURL:    "https://files.example/in.mp4",
+				DurationSec: 5,
+				ImageURLs:   []string{"https://files.example/char.png"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, proxyVideo, sentVideo)
+		})
+
+		t.Run(tc.name+" stops before chat when proxy preparation fails", func(t *testing.T) {
+			prevFetch := influencerMotionFetchMedia
+			prevPrepare := influencerMotionPrepareVideo
+			prevChat := InfluencerMotionChat
+			t.Cleanup(func() {
+				influencerMotionFetchMedia = prevFetch
+				influencerMotionPrepareVideo = prevPrepare
+				InfluencerMotionChat = prevChat
+			})
+
+			influencerMotionFetchMedia = func(_ context.Context, _ string, _ int64) ([]byte, error) {
+				return []byte("raw-huge-video"), nil
+			}
+			influencerMotionPrepareVideo = func(context.Context, []byte) ([]byte, error) {
+				return nil, errors.New("proxy failed")
+			}
+
+			var chatCalls int
+			InfluencerMotionChat = func(context.Context, string, []map[string]any, func(string) error, *influencerMotionPlanSession) (string, error) {
+				chatCalls++
+				return "", nil
+			}
+
+			_, err := tc.call(context.Background(), InfluencerMotionPlanInput{
+				VideoURL:    "https://files.example/in.mp4",
+				DurationSec: 5,
+				ImageURLs:   []string{"https://files.example/char.png"},
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "proxy failed")
+			assert.Zero(t, chatCalls)
+		})
+	}
 }
