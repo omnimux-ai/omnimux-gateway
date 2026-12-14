@@ -1,13 +1,13 @@
 package jimeng
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -75,7 +75,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 	if request.Model == "volc-image-upscale" || (info != nil && info.OriginModelName == "volc-image-upscale") {
 		var imageURL string
 		if len(request.Image) > 0 {
-			_ = json.Unmarshal(request.Image, &imageURL)
+			_ = common.Unmarshal(request.Image, &imageURL)
 		}
 		imageURL = strings.TrimSpace(imageURL)
 		if imageURL == "" {
@@ -99,7 +99,7 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 	}
 
 	if len(request.ExtraFields) > 0 {
-		if err := json.Unmarshal(request.ExtraFields, &payload); err != nil {
+		if err := common.Unmarshal(request.ExtraFields, &payload); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal extra fields: %w", err)
 		}
 	}

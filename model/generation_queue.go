@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"gorm.io/gorm"
 )
 
@@ -34,6 +36,9 @@ type GenerationQueueRequest struct {
 	// ImageInputs freezes only new, versioned workbench image submissions.
 	// A nil snapshot never upgrades or resubmits a historical queue row.
 	ImageInputs *GenerationImageInputs `json:"image_inputs,omitempty"`
+	// VideoUpscaleProbe retains server-probed input metadata from product-API
+	// intake so quote and submit reuse verified facts without re-downloading.
+	VideoUpscaleProbe *dto.VideoUpscaleProbeResult `json:"video_upscale_probe,omitempty"`
 }
 
 type GenerationImageInputs struct {
@@ -100,7 +105,7 @@ type GenerationRouteAttempt struct {
 	Outcome   string `json:"outcome"`
 }
 
-var generationActions = []string{"influencer_sheet", "influencer_motion", "influencer_recreate_analysis"}
+var generationActions = []string{"influencer_sheet", "influencer_motion", "influencer_recreate_analysis", "influencer_upscale"}
 
 func GenerationWaitingUsers(ctx context.Context) ([]int, error) {
 	var ids []int
@@ -431,6 +436,98 @@ func RejectGenerationDispatch(ctx context.Context, task *Task, reason string, re
 		}
 		if result.RowsAffected != 1 {
 			return errors.New("generation rejection ownership lost")
+		}
+		return nil
+	})
+}
+
+// SyncRelaySettlement captures billing settlement metadata produced by a
+// synchronous internal Relay dispatch so queued sync tasks can record quota
+// and refund post-200 delivery/persistence failures accurately.
+type SyncRelaySettlement struct {
+	Quota                          int
+	ChannelId                      int
+	Group                          string
+	OriginModelName                string
+	UpstreamModelName              string
+	BillingSource                  string
+	SubscriptionId                 int
+	SubscriptionWalletConsumed     int64
+	SubscriptionAllowanceEpoch     int64
+	SubscriptionAllowanceAllocated int64
+	TokenId                        int
+}
+
+// FinishSyncGenerationDispatch atomically seals a synchronous HTTP generation
+// task from DISPATCHING to SUCCESS or FAILURE under a cross-DB row lock.
+func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner string, status TaskStatus, platform constant.TaskPlatform, channelID int, resultURL, failReason string, settlement *SyncRelaySettlement) error {
+	if task == nil || (status != TaskStatusSuccess && status != TaskStatusFailure) {
+		return errors.New("invalid sync generation completion status")
+	}
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&Task{}).Where("id = ?", task.ID).UpdateColumn("status", gorm.Expr("status")).Error; err != nil {
+				return err
+			}
+		}
+		var current Task
+		if err := lockForUpdate(tx).First(&current, task.ID).Error; err != nil {
+			return err
+		}
+		if current.UserId != task.UserId || current.TaskID != task.TaskID || current.Status != TaskStatusDispatching ||
+			current.PrivateData.GenerationQueue == nil || current.PrivateData.GenerationQueue.ClaimOwner != claimOwner {
+			return errors.New("sync generation completion ownership lost")
+		}
+		private := current.PrivateData
+		private.GenerationQueue = nil
+		private.BillingContext = nil
+		properties := current.Properties
+		succeeded := status == TaskStatusSuccess
+		if succeeded && resultURL != "" {
+			private.ResultURL = resultURL
+		}
+		updates := map[string]any{
+			"status":       status,
+			"progress":     "100%",
+			"finish_time":  time.Now().Unix(),
+			"fail_reason":  common.MaskSensitiveInfo(failReason),
+			"private_data": private,
+		}
+		if settlement != nil {
+			updates["quota"] = settlement.Quota
+			private.BillingSource = settlement.BillingSource
+			private.SubscriptionId = settlement.SubscriptionId
+			private.SubscriptionWalletConsumed = settlement.SubscriptionWalletConsumed
+			private.SubscriptionAllowanceEpoch = settlement.SubscriptionAllowanceEpoch
+			private.SubscriptionAllowanceAllocated = settlement.SubscriptionAllowanceAllocated
+			private.TokenId = settlement.TokenId
+			if settlement.UpstreamModelName != "" {
+				properties.UpstreamModelName = settlement.UpstreamModelName
+				updates["properties"] = properties
+			}
+			if settlement.Group != "" {
+				updates["group"] = settlement.Group
+			}
+			updates["private_data"] = private
+			if channelID == 0 && settlement.ChannelId > 0 {
+				channelID = settlement.ChannelId
+			}
+		}
+		if platform != "" {
+			updates["platform"] = platform
+		}
+		if channelID > 0 {
+			updates["channel_id"] = channelID
+		}
+		if succeeded {
+			updates["fail_reason"] = ""
+		}
+		result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND task_id = ? AND status = ?", current.ID, current.UserId, current.TaskID, TaskStatusDispatching).Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("sync generation completion ownership lost")
 		}
 		return nil
 	})

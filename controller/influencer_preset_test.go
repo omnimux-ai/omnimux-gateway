@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ type influencerPresetTestObject struct {
 // influencerPresetTestDriver is an in-memory StorageDriver so the assertions can
 // see exactly which objects a publish or a withdrawal created and removed.
 type influencerPresetTestDriver struct {
+	mu        sync.RWMutex
 	objects   map[string]influencerPresetTestObject
 	deleted   []string
 	uploadErr error
@@ -54,15 +56,19 @@ func newInfluencerPresetTestDriver() *influencerPresetTestDriver {
 }
 
 func (d *influencerPresetTestDriver) Upload(_ context.Context, key string, data []byte, contentType string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.uploadErr != nil {
 		return "", d.uploadErr
 	}
-	d.objects[key] = influencerPresetTestObject{body: data, contentType: contentType}
+	d.objects[key] = influencerPresetTestObject{body: append([]byte(nil), data...), contentType: contentType}
 	return d.GetPublicURL(key), nil
 }
 
 func (d *influencerPresetTestDriver) Get(_ context.Context, key string) (io.ReadCloser, string, int64, error) {
+	d.mu.RLock()
 	object, ok := d.objects[key]
+	d.mu.RUnlock()
 	if !ok {
 		return nil, "", 0, errors.New("object not found")
 	}
@@ -70,6 +76,8 @@ func (d *influencerPresetTestDriver) Get(_ context.Context, key string) (io.Read
 }
 
 func (d *influencerPresetTestDriver) Delete(_ context.Context, key string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	delete(d.objects, key)
 	d.deleted = append(d.deleted, key)
 	return nil

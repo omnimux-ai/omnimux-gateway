@@ -1,0 +1,214 @@
+{
+  "model_id": "volc-video-upscale-standard",
+  "display_name": "Volc Video Upscale Standard",
+  "family": "video",
+  "vendor": "Volcengine",
+  "vendor_model_id": "enhance-video",
+  "capability": "视频画质增强与超分修复（Volcengine AI MediaKit 标准版）",
+  "operations": [
+    "video_upscale"
+  ],
+  "status": "partial",
+  "basis": "line_restricted",
+  "execution": {
+    "status": "stub",
+    "reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending."
+  },
+  "checked_at": "2026-12-14",
+  "input_modalities": [
+    "video"
+  ],
+  "resolutions": [
+    "240p",
+    "360p",
+    "480p",
+    "540p",
+    "720p",
+    "1080p",
+    "2k",
+    "4k"
+  ],
+  "output_formats": [
+    "mp4"
+  ],
+  "reference_videos": {
+    "min": 1,
+    "max": 1,
+    "formats": [
+      "mp4",
+      "mov",
+      "mkv",
+      "avi",
+      "ts",
+      "flv",
+      "wmv",
+      "m4v"
+    ],
+    "max_bytes_each": 209715200,
+    "max_seconds_each": 600,
+    "source_claim": "服务端统一预检要求每次仅传 1 个公开 HTTPS 视频，大小不超过 209715200 字节（200 MiB），时长不超过 600 秒"
+  },
+  "max_input_bytes": 209715200,
+  "max_input_seconds": 600,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "240p",
+        "360p",
+        "480p",
+        "540p",
+        "720p",
+        "1080p",
+        "2k",
+        "4k"
+      ],
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "本服务保守开放至 4k（6k/8k 及 professional 版本需待定价与联调核验后再开放），并与 resolution_limit 互斥"
+      }
+    },
+    {
+      "name": "resolution_limit",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 2160,
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "短边限制范围为 128 至 2160，与 resolution 互斥"
+      }
+    },
+    {
+      "name": "fps",
+      "type": "number",
+      "minimum": 15,
+      "maximum": 120,
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "输出帧率范围为 15 至 120 fps"
+      }
+    },
+    {
+      "name": "bitrate_level",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "码率档位可选 low、medium、high"
+      }
+    },
+    {
+      "name": "bitrate",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 150000,
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "目标码率范围为 10 至 150000 kbps"
+      }
+    },
+    {
+      "name": "scene",
+      "type": "enum",
+      "enum": [
+        "common",
+        "ugc",
+        "short_series",
+        "aigc",
+        "old_film"
+      ],
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "标准版场景预设仅支持 common、ugc、short_series、aigc、old_film"
+      }
+    },
+    {
+      "name": "enhance_style",
+      "type": "enum",
+      "enum": [
+        "hd",
+        "natural"
+      ],
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "标准版增强风格仅支持 hd 与 natural"
+      }
+    }
+  ],
+  "billing": {
+    "unit": "second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "tiered_expr",
+    "notes": {
+      "zh": "按输出视频时长与输出分辨率档位（720p 及以下统一计 720p/1080p/2k/4k）和帧率档位（<=30/30~60/60~120 fps）组合阶梯计费，提交前按输入时长和目标参数预扣，终态按实际输出时长、分辨率与帧率多退少补。",
+      "en": "Tiered per-second billing by output resolution tier (720p for <=720p, 1080p, 2k, 4k) and frame rate tier (<=30/30-60/60-120 fps). Pre-consumed before submission and settled on completion against measured output metrics."
+    }
+  },
+  "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。当前版本固定使用 tool_version=standard，输出分辨率上限保守限制在 4k / resolution_limit<=2160，暂不开放 professional 版本、6k/8k 输出及 codec/bit_depth 自定义。",
+  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video（tool_version=standard）异步执行标准版视频增强。当前为后端与插件就绪目录条目，尚待实测账号联调与 Playground 前端联调。",
+  "sources": [
+    {
+      "claim": "Volcengine AI MediaKit 标准版对应 enhance-video 接口（tool_version=standard），支持 scene/enhance_style 与 fps 15-120、bitrate 10-150000",
+      "url": "https://www.volcengine.com/docs/4/1995466",
+      "quote": "POST /api/v1/tools/enhance-video",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "Volcengine 官方 mediakit-cli 参考标准版接口参数与版本选项",
+      "url": "https://github.com/volcengine/mediakit-cli",
+      "quote": "enhance-video",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "网关内置 volc-mediakit 插件当前将标准版分辨率集合限定为 240p 至 4k，resolution_limit 限制为 128 至 2160",
+      "url": "repo:plugins/tasks/volc-mediakit/plugin.js",
+      "quote": "const ALL_RESOLUTIONS = [\"240p\", \"360p\", \"480p\", \"540p\", \"720p\", \"1080p\", \"2k\", \"4k\"];",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "网关内置 volc-mediakit 插件声明 fps 15-120、bitrate 10-150000、resolution_limit 128-2160 上下界",
+      "url": "repo:plugins/tasks/volc-mediakit/plugin.js",
+      "quote": "const MIN_FPS = 15;\nconst MAX_FPS = 120;\nconst MIN_BITRATE_KBPS = 10;\nconst MAX_BITRATE_KBPS = 150000;\nconst MIN_RES_LIMIT = 128;\nconst MAX_RES_LIMIT = 2160;",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "服务端视频预检规定单文件上限 209715200 字节（200 MiB）与最长时长 600 秒，标准版允许短边 360-1440、长边 360-2560",
+      "url": "repo:service/video_upscale_probe.go",
+      "quote": "VideoUpscaleMaxInputBytes int64 = 200 * 1024 * 1024\n\t// VideoUpscaleMaxInputSeconds bounds the pre-enhanced input duration.\n\tVideoUpscaleMaxInputSeconds float64 = 600",
+      "retrieved_at": "2026-12-14"
+    }
+  ],
+  "unknowns": [
+    "尚待使用真实 Volcengine AI MediaKit API Key 进行端到端在线验收与结果链路验证",
+    "6k/8k 输出与 professional 工具版本、codec/bit_depth 参数待实测核验定价后再评估开放"
+  ]
+}

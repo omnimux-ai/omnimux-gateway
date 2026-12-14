@@ -1,0 +1,161 @@
+{
+  "model_id": "volc-video-upscale-gen",
+  "display_name": "Volc Video Upscale Gen",
+  "family": "video",
+  "vendor": "Volcengine",
+  "vendor_model_id": "enhance-video-generative",
+  "capability": "视频画质增强与大模型超分修复（Volcengine AI MediaKit 生成版）",
+  "operations": [
+    "video_upscale"
+  ],
+  "status": "partial",
+  "basis": "line_restricted",
+  "execution": {
+    "status": "stub",
+    "reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending."
+  },
+  "checked_at": "2026-12-14",
+  "input_modalities": [
+    "video"
+  ],
+  "resolutions": [
+    "720p",
+    "1080p",
+    "2k",
+    "4k"
+  ],
+  "output_formats": [
+    "mp4"
+  ],
+  "reference_videos": {
+    "min": 1,
+    "max": 1,
+    "formats": [
+      "mp4",
+      "mov",
+      "mkv",
+      "avi",
+      "ts",
+      "flv",
+      "wmv",
+      "m4v"
+    ],
+    "max_bytes_each": 209715200,
+    "max_seconds_each": 600,
+    "source_claim": "服务端统一预检要求每次仅传 1 个公开 HTTPS 视频，大小不超过 209715200 字节（200 MiB），时长不超过 600 秒"
+  },
+  "max_input_bytes": 209715200,
+  "max_input_seconds": 600,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "720p",
+        "1080p",
+        "2k",
+        "4k"
+      ],
+      "default": "720p",
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "生成版仅支持 720p、1080p、2k 与 4k 输出档位，默认 720p"
+      }
+    },
+    {
+      "name": "fps",
+      "type": "number",
+      "minimum": 15,
+      "maximum": 120,
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "输出帧率范围为 15 至 120 fps"
+      }
+    },
+    {
+      "name": "bitrate_level",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "码率档位可选 low、medium、high"
+      }
+    },
+    {
+      "name": "bitrate",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 150000,
+      "applies_to": [
+        "video_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "目标码率范围为 10 至 150000 kbps"
+      }
+    }
+  ],
+  "billing": {
+    "unit": "second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "tiered_expr",
+    "notes": {
+      "zh": "按输出视频时长与输出分辨率档位（720p/1080p/2k/4k）和帧率档位（<=30/30~60/60~120 fps）组合阶梯计费，提交前按输入时长和目标参数预扣，终态按实际输出时长、分辨率与帧率多退少补。",
+      "en": "Tiered per-second billing by output resolution tier (720p/1080p/2k/4k) and frame rate tier (<=30/30-60/60-120 fps). Pre-consumed before submission and settled on completion against measured output metrics."
+    }
+  },
+  "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒；生成版仅支持 SDR 输入视频（不支持 HDR PQ/HLG/Dolby Vision），输入短边需在 360-1080 像素、长边需在 360-1920 像素内。输出分辨率支持 720p、1080p、2k、4k（不支持 resolution_limit），不透传 callback_url 或自定义媒体存储路径。",
+  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video-generative 异步执行生成式视频增强（返回 24 小时临时链接并在任务完成时自动持久化到对象存储）。当前为后端与插件就绪目录条目，尚待实测账号联调与 Playground 前端联调。",
+  "sources": [
+    {
+      "claim": "Volcengine AI MediaKit 生成版对应 enhance-video-generative 接口，输出分辨率支持 720p/1080p/2k/4k，fps 15-120，bitrate 10-150000 kbps",
+      "url": "https://www.volcengine.com/docs/4/1995466",
+      "quote": "POST /api/v1/tools/enhance-video-generative",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "Volcengine 官方 mediakit-cli 参考生成版接口参数与输入限制",
+      "url": "https://github.com/volcengine/mediakit-cli",
+      "quote": "enhance-video-generative",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "网关内置 volc-mediakit 插件将生成版输出档位限定为 720p/1080p/2k/4k（默认 720p），fps 范围 15-120，bitrate 范围 10-150000",
+      "url": "repo:plugins/tasks/volc-mediakit/plugin.js",
+      "quote": "const GEN_RESOLUTIONS = [\"720p\", \"1080p\", \"2k\", \"4k\"];",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "网关内置 volc-mediakit 插件声明 fps 15-120 与 bitrate 10-150000 上下界",
+      "url": "repo:plugins/tasks/volc-mediakit/plugin.js",
+      "quote": "const MIN_FPS = 15;\nconst MAX_FPS = 120;\nconst MIN_BITRATE_KBPS = 10;\nconst MAX_BITRATE_KBPS = 150000;",
+      "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "服务端视频预检规定单文件上限 209715200 字节（200 MiB）与最长时长 600 秒，且生成版限制输入短边 360-1080、长边 360-1920 及 SDR",
+      "url": "repo:service/video_upscale_probe.go",
+      "quote": "VideoUpscaleMaxInputBytes int64 = 200 * 1024 * 1024\n\t// VideoUpscaleMaxInputSeconds bounds the pre-enhanced input duration.\n\tVideoUpscaleMaxInputSeconds float64 = 600",
+      "retrieved_at": "2026-12-14"
+    }
+  ],
+  "unknowns": [
+    "尚待使用真实 Volcengine AI MediaKit API Key 进行端到端在线验收与结果链路验证",
+    "部分容器编码细节与服务端队列并发上限以上游实时响应为准"
+  ]
+}

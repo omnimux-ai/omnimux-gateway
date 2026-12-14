@@ -170,7 +170,7 @@ func prepareTaskImageThumbnail(ctx context.Context, task *model.Task, key string
 	if metadata, _ := service.ResolveTaskImageThumbnail(ctx, task, key); metadata != nil {
 		return nil
 	}
-	data, _, err := service.ReadTaskArtifact(ctx, task, key, service.MaxTaskArtifactPersistBytes)
+	data, _, err := service.ReadTaskArtifact(ctx, task, key, service.ImageThumbnailMaxInputBytes)
 	if err != nil {
 		var descriptor *relaychannel.TaskContentRequest
 		if !taskHasPluginExecution(task) {
@@ -195,7 +195,7 @@ func prepareTaskImageThumbnail(ctx context.Context, task *model.Task, key string
 		if descriptor == nil {
 			return errors.New("image content descriptor unavailable")
 		}
-		buffered, fetchErr := fetchTaskMediaForPersistContext(ctx, nil, task, descriptor, service.MaxTaskArtifactPersistBytes, nil)
+		buffered, fetchErr := fetchTaskMediaForPersistContext(ctx, nil, task, descriptor, service.ImageThumbnailMaxInputBytes, nil)
 		if fetchErr != nil {
 			return fetchErr
 		}

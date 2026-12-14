@@ -14,12 +14,13 @@ const (
 )
 
 const (
-	TaskActionImageToVideo     = "image_to_video"
-	TaskActionTextToVideo      = "text_to_video"
-	TaskActionFirstTailToVideo = "first_tail_to_video"
-	TaskActionReferenceToVideo = "reference_to_video"
-	TaskActionRemix            = "remix"
-	TaskActionInfluencerMotion = "influencer_motion"
+	TaskActionImageToVideo      = "image_to_video"
+	TaskActionTextToVideo       = "text_to_video"
+	TaskActionFirstTailToVideo  = "first_tail_to_video"
+	TaskActionReferenceToVideo  = "reference_to_video"
+	TaskActionRemix             = "remix"
+	TaskActionInfluencerMotion  = "influencer_motion"
+	TaskActionInfluencerUpscale = "influencer_upscale"
 	// TaskActionImageEdit marks an image request carrying reference material.
 	// Adaptors that understand a reference share this value so the action string
 	// stays comparable across channel types.

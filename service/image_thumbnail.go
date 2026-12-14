@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	ImageThumbnailWidth           = 640
-	ImageThumbnailMaxPixels int64 = 64_000_000
-	ImageThumbnailMaxBytes        = 8 << 20
-	imageThumbnailTimeout         = 30 * time.Second
+	ImageThumbnailWidth               = 640
+	ImageThumbnailMaxPixels     int64 = 64_000_000
+	ImageThumbnailMaxInputBytes int64 = 64 << 20
+	ImageThumbnailMaxBytes            = 8 << 20
+	imageThumbnailTimeout             = 30 * time.Second
 )
 
 // ImageThumbnail contains a WebP derivative; the source bytes remain untouched.
@@ -45,7 +46,7 @@ func GenerateImageThumbnail(ctx context.Context, data []byte) (*ImageThumbnail, 
 }
 
 func generateImageThumbnail(ctx context.Context, data []byte, encode imageThumbnailEncoder) (*ImageThumbnail, error) {
-	if len(data) == 0 || int64(len(data)) > MaxTaskArtifactPersistBytes {
+	if len(data) == 0 || int64(len(data)) > ImageThumbnailMaxInputBytes {
 		return nil, fmt.Errorf("image thumbnail input exceeds byte limit or is empty")
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))

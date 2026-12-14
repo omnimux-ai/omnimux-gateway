@@ -227,6 +227,28 @@ func (prepared *PreparedInfluencerVideo) store(ctx context.Context, userID int, 
 	return expected, nil
 }
 
+// FreezeInfluencerMediaBytes persists server-validated bytes under
+// influencer-reference/frozen/, enforces the user's internal file quota, and
+// returns a discard cleanup function for unaccepted requests.
+func FreezeInfluencerMediaBytes(ctx context.Context, userID int, data []byte, extension, mimeType string, validateURL func(string) bool) (string, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if userID <= 0 || len(data) == 0 || validateURL == nil {
+		return "", nil, ErrInfluencerVideoUnavailable
+	}
+	prepared := &PreparedInfluencerVideo{driver: storage.GetStorageDriver()}
+	if prepared.driver == nil {
+		return "", nil, ErrInfluencerVideoUnavailable
+	}
+	urlStr, err := prepared.store(ctx, userID, data, extension, mimeType, validateURL)
+	if err != nil {
+		prepared.Discard()
+		return "", nil, err
+	}
+	return urlStr, prepared.Discard, nil
+}
+
 func InfluencerVideoInspectionStatus(err error) int {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusRequestTimeout

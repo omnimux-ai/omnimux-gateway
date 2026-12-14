@@ -39,11 +39,11 @@ type TaskArtifactStore interface {
 }
 
 var ErrTaskArtifactStoreDisabled = errors.New("task artifact store is disabled")
-var errTaskArtifactTooLarge = errors.New("task artifact exceeds persistence size limit")
+var ErrTaskArtifactTooLarge = errors.New("task artifact exceeds persistence size limit")
 
 // MaxTaskArtifactPersistBytes caps a single artifact persistence read. Larger
 // objects keep the upstream proxy path instead of being buffered into memory.
-const MaxTaskArtifactPersistBytes int64 = 64 << 20
+const MaxTaskArtifactPersistBytes int64 = 256 << 20
 
 // taskArtifactStoreProbeTimeout bounds an existence probe so a listing can ask
 // about many artifacts without waiting on a stalled object store.
@@ -134,7 +134,7 @@ func (storageArtifactStore) Persist(ctx context.Context, task *model.Task, artif
 		return nil, err
 	}
 	if int64(len(data)) > MaxTaskArtifactPersistBytes {
-		return nil, errTaskArtifactTooLarge
+		return nil, ErrTaskArtifactTooLarge
 	}
 	mimeType, inline := safeTaskArtifactMimeType(artifact.MimeType)
 	if !inline {
@@ -342,7 +342,7 @@ func ReadTaskArtifact(ctx context.Context, task *model.Task, artifactKey string,
 		return nil, "", err
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, "", errTaskArtifactTooLarge
+		return nil, "", ErrTaskArtifactTooLarge
 	}
 	return data, mimeType, nil
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var expectedKeys = []string{"alibaba", "autodl", "doubao", "google", "hailuo", "jimeng", "kling", "sora", "sunoapi", "typesafe", "vertex-ai", "vidu", "x-tweet-writer", "xai"}
+var expectedKeys = []string{"alibaba", "autodl", "doubao", "google", "hailuo", "jimeng", "kling", "sora", "sunoapi", "typesafe", "vertex-ai", "vidu", "volc-mediakit", "x-tweet-writer", "xai"}
 
 func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing.T) {
 	generation := jsplugin.DefaultRegistry.Generation()
@@ -45,6 +45,10 @@ func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing
 		{"POST", "/typesafe/v1/systemone", "typesafe", jsplugin.RouteTypeSubmit, "", "renderSystemOne"},
 		{"POST", "/x-tweet-writer/v1/jobs", "x-tweet-writer", jsplugin.RouteTypeSubmit, "", "jobCreated"},
 		{"GET", "/x-tweet-writer/v1/jobs/:task_id", "x-tweet-writer", jsplugin.RouteTypeQuery, "", "jobStatus"},
+		{"POST", "/volc-mediakit/api/v1/tools/enhance-video-generative", "volc-mediakit", jsplugin.RouteTypeSubmit, "video_upscale", "taskCreated"},
+		{"POST", "/volc-mediakit/api/v1/tools/enhance-video", "volc-mediakit", jsplugin.RouteTypeSubmit, "video_upscale", "taskCreated"},
+		{"POST", "/volc-mediakit/api/v1/tools/enhance-video-fast", "volc-mediakit", jsplugin.RouteTypeSubmit, "video_upscale", "taskCreated"},
+		{"GET", "/volc-mediakit/api/v1/tasks/:task_id", "volc-mediakit", jsplugin.RouteTypeQuery, "", "taskStatus"},
 	}
 	for _, expected := range routes {
 		t.Run(expected.method+" "+expected.path, func(t *testing.T) {
@@ -159,7 +163,16 @@ func TestBuiltInTaskPluginResponsesAndUsageContracts(t *testing.T) {
 }
 
 func TestBuiltInResponsesDecodersEchoChannelMappedAlias(t *testing.T) {
-	bodyOverrides := map[string]map[string]any{}
+	bodyOverrides := map[string]map[string]any{
+		"volc-mediakit": {
+			"model": "alias-under-test",
+			"input": "https://cdn.example.test/sample.mp4",
+			"metadata": map[string]any{
+				"video_url":  "https://cdn.example.test/sample.mp4",
+				"resolution": "1080p",
+			},
+		},
+	}
 	for _, key := range expectedKeys {
 		if key == "typesafe" {
 			continue
@@ -297,6 +310,16 @@ func TestBuiltInPluginsAddressNewAPIUpstreamOnNativeRoutes(t *testing.T) {
 			gatewaySubmit:    "/x-tweet-writer/v1/jobs",
 			vendorQuery:      "/v1/jobs/tid",
 			gatewayQuery:     "/x-tweet-writer/v1/jobs/tid",
+		},
+		{
+			key:              "volc-mediakit",
+			driver:           map[string]any{"action": "video_upscale", "model": "volc-video-upscale-gen", "upstreamModel": "volc-video-upscale-gen", "requestBody": map[string]any{"video_url": "https://cdn.example.test/sample.mp4", "resolution": "1080p"}},
+			vendorKey:        "vendor-key",
+			vendorAuthPrefix: "Bearer vendor-key",
+			vendorSubmit:     "/api/v1/tools/enhance-video-generative",
+			gatewaySubmit:    "/volc-mediakit/api/v1/tools/enhance-video-generative",
+			vendorQuery:      "/api/v1/tasks/tid",
+			gatewayQuery:     "/volc-mediakit/api/v1/tasks/tid",
 		},
 	}
 	assert.True(t, func() bool {

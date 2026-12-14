@@ -174,6 +174,9 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 		quote.Set("group", user.Group)
 		user.ToBaseUser().WriteContext(quote)
 		quote.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+		if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
+			quote.Set("relay_mode", relayconstant.RelayModeImagesEdits)
+		}
 		quote.Set(service.GenerationQuoteRoutingKey, &routing)
 		quote.Set("generation_queue_native_routing", true)
 		if request.ImageInputs != nil {
@@ -182,6 +185,10 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 		}
 		if request.ReferencePreflight != "" {
 			quote.Set("influencer_reference_preflight", request.ReferencePreflight)
+		}
+		if request.VideoUpscaleProbe != nil {
+			probeCopy := *request.VideoUpscaleProbe
+			common.SetContextKey(quote, constant.ContextKeyVideoUpscaleProbe, &probeCopy)
 		}
 		constraints := service.GetChannelConstraints(quote)
 		for _, filter := range filters {
@@ -198,30 +205,36 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 		}
 		quote.Next()
 	})
-	engine.POST(canonicalPath, middleware.PinTaskPluginEndpoint(), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(), func(quote *gin.Context) {
-		if common.GetContextKeyInt(quote, constant.ContextKeyChannelId) <= 0 {
-			return
-		}
-		info, err := relaycommon.GenRelayInfo(quote, types.RelayFormatTask, nil, nil)
-		if err != nil {
-			return
-		}
-		info.Action = quote.GetString("task_action")
-		info.PublicTaskID = task.TaskID
-		info.IsPlayground = true
-		if task.Action == ActionInfluencerMotion {
-			var input map[string]any
-			if err := common.UnmarshalBodyReusable(quote, &input); err != nil {
+	if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
+		engine.POST(canonicalPath, middleware.Distribute(), func(quote *gin.Context) {
+			candidate = quoteSyncImageUpscaleCandidate(quote, task)
+		})
+	} else {
+		engine.POST(canonicalPath, middleware.PinTaskPluginEndpoint(), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(), func(quote *gin.Context) {
+			if common.GetContextKeyInt(quote, constant.ContextKeyChannelId) <= 0 {
 				return
 			}
-			setInfluencerMotionTaskRequest(quote, input)
-		}
-		if taskErr := relay.EstimateTaskSubmissionPrice(quote, info, planPending); taskErr != nil {
-			logger.LogDebug(c, "generation quote deferred to dispatch: code=%s", taskErr.Code)
-			return
-		}
-		candidate = info
-	})
+			info, err := relaycommon.GenRelayInfo(quote, types.RelayFormatTask, nil, nil)
+			if err != nil {
+				return
+			}
+			info.Action = quote.GetString("task_action")
+			info.PublicTaskID = task.TaskID
+			info.IsPlayground = true
+			if task.Action == ActionInfluencerMotion {
+				var input map[string]any
+				if err := common.UnmarshalBodyReusable(quote, &input); err != nil {
+					return
+				}
+				setInfluencerMotionTaskRequest(quote, input)
+			}
+			if taskErr := relay.EstimateTaskSubmissionPrice(quote, info, planPending); taskErr != nil {
+				logger.LogDebug(c, "generation quote deferred to dispatch: code=%s", taskErr.Code)
+				return
+			}
+			candidate = info
+		})
+	}
 
 	var cheapest, invalidQuote *relaycommon.RelayInfo
 	for _, quoteGroup := range groups {
@@ -409,7 +422,7 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 		return nil, errors.New("generation request is missing")
 	}
 	switch request.Path {
-	case "/pg/images/generations", "/pg/images/edits", "/pg/video/generations":
+	case "/pg/images/generations", "/pg/images/edits", "/pg/video/generations", "/pg/videos":
 	default:
 		return nil, errors.New("invalid generation path")
 	}
@@ -493,6 +506,10 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 	c.Set("generation_queue_scanner", scanner)
 	c.Set("generation_queue_runner", runnerID)
 	c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+	if request.VideoUpscaleProbe != nil {
+		probeCopy := *request.VideoUpscaleProbe
+		common.SetContextKey(c, constant.ContextKeyVideoUpscaleProbe, &probeCopy)
+	}
 	return c, nil
 }
 
@@ -524,6 +541,10 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 		return
 	}
 	if !prepareInfluencerDesignDispatch(ctx, task, request) {
+		return
+	}
+	if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
+		dispatchSyncImageUpscaleTask(ctx, c, task, scanner, runnerID)
 		return
 	}
 	// Protocol ownership is declared on canonical API paths. Billing still
@@ -625,6 +646,13 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 				return
 			}
 			setInfluencerMotionTaskRequest(c, out)
+		}
+		if task.Action == ActionInfluencerUpscale {
+			if err := preflightInfluencerUpscaleFrozenMedia(ctx, task.UserId, out); err != nil {
+				c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
+				influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
+				return
+			}
 		}
 		if request.ReferencePreflight != "" {
 			if _, valid := influencerReferenceSelectedChannel(c); !valid {

@@ -21,6 +21,7 @@ const (
 	ContextKeyTokenModelLimit        ContextKey = "token_model_limit"
 	ContextKeyTokenCrossGroupRetry   ContextKey = "token_cross_group_retry"
 	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
+	ContextKeyVideoUpscaleProbe      ContextKey = "video_upscale_probe"
 
 	/* channel related keys */
 	ContextKeyChannelId                ContextKey = "channel_id"
@@ -80,4 +81,8 @@ const (
 	ContextKeyTokenAuditParams ContextKey = "token_audit_params"
 	// ContextKeyTokenAuditSucceeded disambiguates token responses that exceed the audit buffer.
 	ContextKeyTokenAuditSucceeded ContextKey = "token_audit_succeeded"
+
+	ContextKeyCaptureSyncSettlement ContextKey = "capture_sync_settlement"
+	ContextKeySyncSettledQuota      ContextKey = "sync_settled_quota"
+	ContextKeySyncSettledInfo       ContextKey = "sync_settled_info"
 )

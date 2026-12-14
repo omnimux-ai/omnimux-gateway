@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "68a67f368b49a071",
+  "version": "68983cbc82d35b1c",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -17172,6 +17172,251 @@
         "notes": {
           "en": "Fixed per-call billing (0.006 CNY/call) converted at 1 USD = 6.8 CNY",
           "zh": "固定每次调用计费（0.006元/次），按 1 USD = 6.8 CNY 换算"
+        }
+      }
+    },
+    "volc-video-upscale-fast": {
+      "model_id": "volc-video-upscale-fast",
+      "display_name": "Volc Video Upscale Fast",
+      "schemaVersion": "2.0",
+      "contractVersion": "c470cd3a59706f28",
+      "execution_status": "stub",
+      "execution_reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending.",
+      "family": "video",
+      "brand_id": "bytedance",
+      "brand_name": "ByteDance",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。极速版输出分辨率上限保守限制在 4k / resolution_limit\u003c=2160，不支持 scene、enhance_style 与 tool_version 参数。",
+      "operation_ids": [
+        "video_upscale"
+      ],
+      "operations": [
+        {
+          "id": "video_upscale",
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "durations_seconds",
+        "durations_seconds.min",
+        "durations_seconds.max",
+        "aspect_ratios",
+        "operations.video_upscale.inputs",
+        "operations.video_upscale.parameters"
+      ],
+      "input_modalities": [
+        "video"
+      ],
+      "max_input_bytes": 209715200,
+      "max_input_seconds": 600,
+      "resolutions": [
+        "240p",
+        "360p",
+        "480p",
+        "540p",
+        "720p",
+        "1080p",
+        "2k",
+        "4k"
+      ],
+      "output_formats": [
+        "mp4"
+      ],
+      "reference_videos": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "mp4",
+          "mov",
+          "mkv",
+          "avi",
+          "ts",
+          "flv",
+          "wmv",
+          "m4v"
+        ],
+        "max_bytes_each": 209715200,
+        "max_seconds_each": 600
+      },
+      "billing": {
+        "unit": "second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "pricing_basis": "tiered_expr",
+        "notes": {
+          "en": "Tiered per-second billing by output resolution tier (720p for \u003c=720p, 1080p, 2k, 4k) and frame rate tier (\u003c=30/30-60/60-120 fps). Pre-consumed before submission and settled on completion against measured output metrics.",
+          "zh": "按输出视频时长与输出分辨率档位（720p 及以下统一计 720p/1080p/2k/4k）和帧率档位（\u003c=30/30~60/60~120 fps）组合阶梯计费，提交前按输入时长和目标参数预扣，终态按实际输出时长、分辨率与帧率多退少补。"
+        }
+      }
+    },
+    "volc-video-upscale-gen": {
+      "model_id": "volc-video-upscale-gen",
+      "display_name": "Volc Video Upscale Gen",
+      "schemaVersion": "2.0",
+      "contractVersion": "cea2f158ef3e1ab9",
+      "execution_status": "stub",
+      "execution_reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending.",
+      "family": "video",
+      "brand_id": "bytedance",
+      "brand_name": "ByteDance",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒；生成版仅支持 SDR 输入视频（不支持 HDR PQ/HLG/Dolby Vision），输入短边需在 360-1080 像素、长边需在 360-1920 像素内。输出分辨率支持 720p、1080p、2k、4k（不支持 resolution_limit），不透传 callback_url 或自定义媒体存储路径。",
+      "operation_ids": [
+        "video_upscale"
+      ],
+      "operations": [
+        {
+          "id": "video_upscale",
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "durations_seconds",
+        "durations_seconds.min",
+        "durations_seconds.max",
+        "aspect_ratios",
+        "operations.video_upscale.inputs",
+        "operations.video_upscale.parameters"
+      ],
+      "input_modalities": [
+        "video"
+      ],
+      "max_input_bytes": 209715200,
+      "max_input_seconds": 600,
+      "resolutions": [
+        "720p",
+        "1080p",
+        "2k",
+        "4k"
+      ],
+      "output_formats": [
+        "mp4"
+      ],
+      "reference_videos": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "mp4",
+          "mov",
+          "mkv",
+          "avi",
+          "ts",
+          "flv",
+          "wmv",
+          "m4v"
+        ],
+        "max_bytes_each": 209715200,
+        "max_seconds_each": 600
+      },
+      "billing": {
+        "unit": "second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "pricing_basis": "tiered_expr",
+        "notes": {
+          "en": "Tiered per-second billing by output resolution tier (720p/1080p/2k/4k) and frame rate tier (\u003c=30/30-60/60-120 fps). Pre-consumed before submission and settled on completion against measured output metrics.",
+          "zh": "按输出视频时长与输出分辨率档位（720p/1080p/2k/4k）和帧率档位（\u003c=30/30~60/60~120 fps）组合阶梯计费，提交前按输入时长和目标参数预扣，终态按实际输出时长、分辨率与帧率多退少补。"
+        }
+      }
+    },
+    "volc-video-upscale-standard": {
+      "model_id": "volc-video-upscale-standard",
+      "display_name": "Volc Video Upscale Standard",
+      "schemaVersion": "2.0",
+      "contractVersion": "045e73ae4f1864d7",
+      "execution_status": "stub",
+      "execution_reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending.",
+      "family": "video",
+      "brand_id": "bytedance",
+      "brand_name": "ByteDance",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。当前版本固定使用 tool_version=standard，输出分辨率上限保守限制在 4k / resolution_limit\u003c=2160，暂不开放 professional 版本、6k/8k 输出及 codec/bit_depth 自定义。",
+      "operation_ids": [
+        "video_upscale"
+      ],
+      "operations": [
+        {
+          "id": "video_upscale",
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "durations_seconds",
+        "durations_seconds.min",
+        "durations_seconds.max",
+        "aspect_ratios",
+        "operations.video_upscale.inputs",
+        "operations.video_upscale.parameters"
+      ],
+      "input_modalities": [
+        "video"
+      ],
+      "max_input_bytes": 209715200,
+      "max_input_seconds": 600,
+      "resolutions": [
+        "240p",
+        "360p",
+        "480p",
+        "540p",
+        "720p",
+        "1080p",
+        "2k",
+        "4k"
+      ],
+      "output_formats": [
+        "mp4"
+      ],
+      "reference_videos": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "mp4",
+          "mov",
+          "mkv",
+          "avi",
+          "ts",
+          "flv",
+          "wmv",
+          "m4v"
+        ],
+        "max_bytes_each": 209715200,
+        "max_seconds_each": 600
+      },
+      "billing": {
+        "unit": "second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "pricing_basis": "tiered_expr",
+        "notes": {
+          "en": "Tiered per-second billing by output resolution tier (720p for \u003c=720p, 1080p, 2k, 4k) and frame rate tier (\u003c=30/30-60/60-120 fps). Pre-consumed before submission and settled on completion against measured output metrics.",
+          "zh": "按输出视频时长与输出分辨率档位（720p 及以下统一计 720p/1080p/2k/4k）和帧率档位（\u003c=30/30~60/60~120 fps）组合阶梯计费，提交前按输入时长和目标参数预扣，终态按实际输出时长、分辨率与帧率多退少补。"
         }
       }
     },
