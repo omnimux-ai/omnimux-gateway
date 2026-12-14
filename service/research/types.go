@@ -14,7 +14,26 @@ const (
 	PlatformDouyin         = "douyin"
 	PlatformInstagram      = "instagram"
 	PlatformWeChatChannels = "wechat_channels"
+	PlatformKuaishou       = "kuaishou"
+	PlatformBilibili       = "bilibili"
 )
+
+// IsVideoPlatformSupported reports whether platform is supported for unified video extraction.
+func IsVideoPlatformSupported(platform string) bool {
+	switch platform {
+	case PlatformWeChatChannels,
+		PlatformTikTok,
+		PlatformDouyin,
+		PlatformXiaohongshu,
+		PlatformKuaishou,
+		PlatformInstagram,
+		PlatformX,
+		PlatformBilibili:
+		return true
+	default:
+		return false
+	}
+}
 
 const (
 	SourceTierWebDirect       = "web_direct"
@@ -403,7 +422,7 @@ func NormalizeChannelPlatform(raw string) (string, bool) {
 	}
 }
 
-// VideoRequest defines parameters for extracting a WeChat Channels video by share link.
+// VideoRequest defines parameters for extracting a supported platform video by URL.
 type VideoRequest struct {
 	URL     string `json:"url"`
 	Quality string `json:"quality"`
@@ -452,7 +471,7 @@ type VideoVariant struct {
 	DownloadURL   string `json:"download_url"`
 }
 
-// VideoResponse holds normalized WeChat Channels video metadata and signed media URLs.
+// VideoResponse holds normalized video metadata and signed gateway proxy media URLs.
 type VideoResponse struct {
 	Platform        string         `json:"platform"`
 	ID              string         `json:"id"`

@@ -573,16 +573,21 @@ LEAVES.push(
   },
   {
     name: "research.video",
-    description: "Extract playable/downloadable MP4 metadata and quality variants from a WeChat Channels share URL",
+    description: "Extract playable/downloadable MP4 metadata and quality variants from a supported platform video URL (WeChat Channels, TikTok, Douyin, Xiaohongshu, Kuaishou, Instagram, X, or Bilibili progressive MP4)",
     auth: "full",
     risk: "read",
     dryRun: true,
     dryRunMode: "server",
     args: [
-      { name: "url", type: "string", required: true, description: "WeChat Channels share URL (https://weixin.qq.com/sph/...)" },
+      {
+        name: "url",
+        type: "string",
+        required: true,
+        description: "Video post or share URL (wechat_channels, tiktok, douyin, xiaohongshu, kuaishou, instagram, x, or bilibili)",
+      },
     ],
     flags: [
-      { name: "quality", type: "string", description: "Target quality: highest (default) | default | <spec> (e.g. xWR111)" },
+      { name: "quality", type: "string", description: "Target quality: highest (default) | default | <spec> (e.g. xWR111, 720p)" },
       { name: "output", type: "file", description: "Optional local MP4 destination path; parent directory must exist" },
       { name: "overwrite", type: "boolean", description: "Explicitly permit replacing an existing output file" },
     ],
@@ -618,7 +623,8 @@ LEAVES.push(
     },
     examples: [
       "omnimux research video https://weixin.qq.com/sph/example --quality=highest --pretty",
-      "omnimux research video https://weixin.qq.com/sph/example --output ./video.mp4",
+      "omnimux research video https://www.douyin.com/video/7717150431624957210 --output ./video.mp4",
+      "omnimux research video https://www.bilibili.com/video/BV1xx411c7XD --dry-run --pretty",
     ],
   },
   {

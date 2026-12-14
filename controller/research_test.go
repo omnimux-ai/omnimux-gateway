@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -669,12 +670,12 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 	engine.ServeHTTP(tamperedRec, httptest.NewRequest(http.MethodGet, "/api/research/v1/media?"+q.Encode(), nil))
 	assert.Equal(t, http.StatusForbidden, tamperedRec.Code)
 
-	expiredURL := researchMediaPath(time.Now().Add(-researchMediaTTL-time.Minute), user.Id, "video", "http://wxapp.tc.qq.com/a.mp4", "817934433", "a.mp4")
+	expiredURL := researchMediaPath(time.Now().Add(-researchMediaTTL-time.Minute), user.Id, research.PlatformWeChatChannels, "video", "http://wxapp.tc.qq.com/a.mp4", "817934433", "a.mp4")
 	expiredRec := httptest.NewRecorder()
 	engine.ServeHTTP(expiredRec, httptest.NewRequest(http.MethodGet, expiredURL, nil))
 	assert.Equal(t, http.StatusForbidden, expiredRec.Code)
 
-	evilHostURL := researchMediaPath(time.Now(), user.Id, "video", "https://evil.example.com/a.mp4", "817934433", "a.mp4")
+	evilHostURL := researchMediaPath(time.Now(), user.Id, research.PlatformWeChatChannels, "video", "https://evil.example.com/a.mp4", "817934433", "a.mp4")
 	evilRec := httptest.NewRecorder()
 	engine.ServeHTTP(evilRec, httptest.NewRequest(http.MethodGet, evilHostURL, nil))
 	assert.Equal(t, http.StatusBadRequest, evilRec.Code)
@@ -700,5 +701,205 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 			return false
 		}
 		return reloaded.Quota == quotaBeforeFail
+	}, time.Second, 10*time.Millisecond)
+}
+
+func TestResearchVideoMultiPlatformAndMediaIsolation(t *testing.T) {
+	mp4Bytes := append(
+		[]byte{0x00, 0x00, 0x00, 0x20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00},
+		bytes.Repeat([]byte{'a', 'b', 'c', 'd'}, 128)...,
+	)
+	var observedMediaHeaders []http.Header
+	mediaMode := "ok"
+	biliMode := "durl"
+
+	engine, user, grantedPAT, _ := setupResearchControllerFixture(
+		t,
+		func(r *http.Request) (*http.Response, error) {
+			observedMediaHeaders = append(observedMediaHeaders, r.Header.Clone())
+			if mediaMode == "redirect_evil" {
+				return &http.Response{
+					StatusCode: http.StatusFound,
+					Header:     http.Header{"Location": []string{"https://evil.example.com/clip.mp4"}},
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+			if rng := r.Header.Get("Range"); rng != "" {
+				start, end, hasEnd, ok := research.ParseSingleByteRange(rng)
+				require.True(t, ok, rng)
+				if !hasEnd || end >= int64(len(mp4Bytes)) {
+					end = int64(len(mp4Bytes)) - 1
+				}
+				slice := mp4Bytes[start : end+1]
+				return &http.Response{
+					StatusCode:    http.StatusPartialContent,
+					ContentLength: int64(len(slice)),
+					Header: http.Header{
+						"Content-Type":  []string{"application/octet-stream"},
+						"Content-Range": []string{fmt.Sprintf("bytes %d-%d/%d", start, end, len(mp4Bytes))},
+					},
+					Body: io.NopCloser(bytes.NewReader(slice)),
+				}, nil
+			}
+			return &http.Response{
+				StatusCode:    http.StatusOK,
+				ContentLength: int64(len(mp4Bytes)),
+				Header:        http.Header{"Content-Type": []string{"video/mp4"}},
+				Body:          io.NopCloser(bytes.NewReader(mp4Bytes)),
+			}, nil
+		},
+		func(r *http.Request) (*http.Response, error) {
+			switch {
+			case strings.Contains(r.URL.Path, "/douyin/"):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{
+						"code": 200,
+						"data": {
+							"aweme_detail": {
+								"aweme_id": "7717150431624957210",
+								"desc": "Douyin test",
+								"author": {"unique_id": "dyuser", "nickname": "DY"},
+								"video": {
+									"duration": 5000,
+									"play_addr": {"url_list": ["https://v26-web.douyinvod.com/clip.mp4"]}
+								}
+							}
+						}
+					}`)),
+				}, nil
+			case strings.Contains(r.URL.Path, "fetch_one_video"):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{
+						"code": 200,
+						"data": {
+							"bvid": "BV1xx411c7XD",
+							"cid": 1001,
+							"title": "Bili progressive",
+							"owner": {"mid": 99, "name": "UP"}
+						}
+					}`)),
+				}, nil
+			case strings.Contains(r.URL.Path, "fetch_video_playurl"):
+				if biliMode == "dash" {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(`{"code":200,"data":{"dash":{"video":[{"id":80,"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/v.m4s"}]}}}`)),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"code":200,"data":{"quality":64,"format":"mp4720","durl":[{"url":"https://upos-sz-mirrorcos.bilivideo.com/prog.mp4","size":528}]}}`)),
+				}, nil
+			default:
+				return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: io.NopCloser(strings.NewReader("not found"))}, nil
+			}
+		},
+	)
+
+	// 1. Douyin extraction + p-bound signed media URL + unencrypted Range 206 passthrough.
+	dyRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://www.douyin.com/video/7717150431624957210"}`)
+	require.Equal(t, http.StatusOK, dyRec.Code, dyRec.Body.String())
+	var dyEnv struct {
+		Success bool                   `json:"success"`
+		Data    research.VideoResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(dyRec.Body.Bytes(), &dyEnv))
+	assert.Equal(t, research.PlatformDouyin, dyEnv.Data.Platform)
+	parsedDY, err := url.Parse(dyEnv.Data.StreamURL)
+	require.NoError(t, err)
+	assert.Equal(t, research.PlatformDouyin, parsedDY.Query().Get("p"))
+	assert.Empty(t, parsedDY.Query().Get("k"))
+
+	rangeReq := httptest.NewRequest(http.MethodGet, dyEnv.Data.StreamURL, nil)
+	rangeReq.Header.Set("Range", "bytes=16-63")
+	rangeRec := httptest.NewRecorder()
+	engine.ServeHTTP(rangeRec, rangeReq)
+	require.Equal(t, http.StatusPartialContent, rangeRec.Code)
+	assert.Equal(t, "video/mp4", rangeRec.Header().Get("Content-Type"))
+	assert.Equal(t, "bytes 16-63/"+strconv.Itoa(len(mp4Bytes)), rangeRec.Header().Get("Content-Range"))
+	assert.Equal(t, mp4Bytes[16:64], rangeRec.Body.Bytes())
+	require.NotEmpty(t, observedMediaHeaders)
+	assert.Equal(t, "https://www.douyin.com/", observedMediaHeaders[len(observedMediaHeaders)-1].Get("Referer"))
+
+	// Tampered platform query param p= must fail signature verification (403).
+	tamperQ := parsedDY.Query()
+	tamperQ.Set("p", research.PlatformTikTok)
+	tamperRec := httptest.NewRecorder()
+	engine.ServeHTTP(tamperRec, httptest.NewRequest(http.MethodGet, "/api/research/v1/media?"+tamperQ.Encode(), nil))
+	assert.Equal(t, http.StatusForbidden, tamperRec.Code)
+
+	// 2. Legacy WeChat Channels signed link without p= still verifies and streams decrypted data.
+	now := time.Now()
+	expStr := strconv.FormatInt(now.Add(researchMediaTTL).Unix(), 10)
+	legacyRawURL := base64.RawURLEncoding.EncodeToString([]byte("https://wxapp.tc.qq.com/legacy.mp4"))
+	uidStr := strconv.Itoa(user.Id)
+	legacySig := researchMediaSign("media", "video", legacyRawURL, "", "legacy.mp4", uidStr, expStr)
+	legacyPath := "/api/research/v1/media?" + url.Values{
+		"t": {"video"}, "u": {legacyRawURL}, "k": {""}, "n": {"legacy.mp4"}, "uid": {uidStr}, "e": {expStr}, "s": {legacySig},
+	}.Encode()
+	legacyRec := httptest.NewRecorder()
+	engine.ServeHTTP(legacyRec, httptest.NewRequest(http.MethodGet, legacyPath, nil))
+	require.Equal(t, http.StatusOK, legacyRec.Code)
+	assert.Equal(t, mp4Bytes, legacyRec.Body.Bytes())
+
+	// 3. Cross-platform isolation and disallowed decodeKey on non-WeChat platforms.
+	crossPlatform := researchMediaPath(now, user.Id, research.PlatformDouyin, "video", "https://wxapp.tc.qq.com/clip.mp4", "", "clip.mp4")
+	crossRec := httptest.NewRecorder()
+	engine.ServeHTTP(crossRec, httptest.NewRequest(http.MethodGet, crossPlatform, nil))
+	assert.Equal(t, http.StatusBadRequest, crossRec.Code)
+
+	badKeyPlatform := researchMediaPath(now, user.Id, research.PlatformDouyin, "video", "https://v26-web.douyinvod.com/clip.mp4", "12345", "clip.mp4")
+	badKeyRec := httptest.NewRecorder()
+	engine.ServeHTTP(badKeyRec, httptest.NewRequest(http.MethodGet, badKeyPlatform, nil))
+	assert.Equal(t, http.StatusBadRequest, badKeyRec.Code)
+
+	// X platform omits Referer header.
+	xSigned := researchMediaPath(now, user.Id, research.PlatformX, "video", "https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/a.mp4", "", "x.mp4")
+	xRec := httptest.NewRecorder()
+	engine.ServeHTTP(xRec, httptest.NewRequest(http.MethodGet, xSigned, nil))
+	require.Equal(t, http.StatusOK, xRec.Code)
+	assert.Empty(t, observedMediaHeaders[len(observedMediaHeaders)-1].Get("Referer"))
+
+	// Bilibili sends Referer and blocks cross-domain redirect (502).
+	var beforeBili model.User
+	require.NoError(t, model.DB.First(&beforeBili, user.Id).Error)
+	biliRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://www.bilibili.com/video/BV1xx411c7XD"}`)
+	require.Equal(t, http.StatusOK, biliRec.Code, biliRec.Body.String())
+	var biliEnv struct {
+		Data research.VideoResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(biliRec.Body.Bytes(), &biliEnv))
+	assert.InDelta(t, 0.02, biliEnv.Data.CostUSD, 1e-6)
+	var afterBili model.User
+	require.NoError(t, model.DB.First(&afterBili, user.Id).Error)
+	assert.Equal(t, beforeBili.Quota-10000, afterBili.Quota)
+
+	biliMediaRec := httptest.NewRecorder()
+	engine.ServeHTTP(biliMediaRec, httptest.NewRequest(http.MethodGet, biliEnv.Data.StreamURL, nil))
+	require.Equal(t, http.StatusOK, biliMediaRec.Code)
+	assert.Equal(t, "https://www.bilibili.com/", observedMediaHeaders[len(observedMediaHeaders)-1].Get("Referer"))
+
+	mediaMode = "redirect_evil"
+	redirRec := httptest.NewRecorder()
+	engine.ServeHTTP(redirRec, httptest.NewRequest(http.MethodGet, biliEnv.Data.StreamURL, nil))
+	assert.Equal(t, http.StatusBadGateway, redirRec.Code)
+	mediaMode = "ok"
+
+	// Bilibili DASH-only failure refunds full 2x quota cleanly.
+	biliMode = "dash"
+	dashFail := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://www.bilibili.com/video/BV1xx411c7XD"}`)
+	assert.Equal(t, http.StatusBadGateway, dashFail.Code)
+	require.Eventually(t, func() bool {
+		var reloaded model.User
+		if err := model.DB.First(&reloaded, user.Id).Error; err != nil {
+			return false
+		}
+		return reloaded.Quota == afterBili.Quota
 	}, time.Second, 10*time.Millisecond)
 }

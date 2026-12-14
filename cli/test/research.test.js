@@ -736,3 +736,95 @@ test("research video extracts variants and downloads validated MP4 with --output
     await gw.close();
   }
 });
+
+test("research video schema and multi-platform --dry-run / download work for non-WeChat URLs", async () => {
+  const schemaRun = await runCli(["schema", "research.video"]);
+  assert.equal(schemaRun.status, 0, schemaRun.stderr);
+  const schemaEnv = JSON.parse(schemaRun.stdout);
+  assert.equal(schemaEnv.ok, true);
+  assert.match(schemaEnv.data.command.description, /Douyin/);
+  assert.match(schemaEnv.data.command.description, /Bilibili/);
+
+  const mp4Bytes = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00]),
+    Buffer.from("mock-douyin-mp4"),
+  ]);
+  const gw = await startMockGateway((req, res) => {
+    if (req.method === "POST" && req.url === "/api/research/v1/video") {
+      if (req.body.dry_run) {
+        jsonReply(res, 200, {
+          success: true,
+          data: {
+            dry_run: true,
+            action: "research.video",
+            platform: "bilibili",
+            planned_channel: "managed_data_api",
+            requires_payment: true,
+            estimated_max_cost_usd: 0.005714,
+            cost_usd: 0,
+          },
+        });
+        return;
+      }
+      jsonReply(res, 200, {
+        success: true,
+        data: {
+          platform: "douyin",
+          id: "7717150431624957210",
+          url: req.body.url,
+          selected_quality: "1080p",
+          stream_url: "/api/research/v1/media?p=douyin&t=video&u=abc&e=9999999999&s=sig",
+          download_url: "/api/research/v1/media?p=douyin&t=video&u=abc&e=9999999999&s=sig&dl=1",
+          variants: [],
+          warnings: [],
+          cost_usd: 0.002857,
+        },
+      });
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/api/research/v1/media?")) {
+      res.writeHead(200, {
+        "Content-Type": "video/mp4",
+        "Content-Length": String(mp4Bytes.length),
+      });
+      res.end(mp4Bytes);
+      return;
+    }
+    jsonReply(res, 404, { error: "not found" });
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-multi-video-"));
+  const outFile = path.join(tmpDir, "douyin.mp4");
+  try {
+    const dryRun = await runCli([
+      "research",
+      "video",
+      "https://www.bilibili.com/video/BV1xx411c7XD",
+      "--dry-run",
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    const dryEnv = JSON.parse(dryRun.stdout);
+    assert.equal(dryEnv.data.platform, "bilibili");
+    assert.equal(dryEnv.meta.cost_usd, 0);
+
+    const dlRun = await runCli([
+      "research",
+      "video",
+      "https://www.douyin.com/video/7717150431624957210",
+      "--output",
+      outFile,
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(dlRun.status, 0, dlRun.stderr);
+    const dlEnv = JSON.parse(dlRun.stdout);
+    assert.equal(dlEnv.data.platform, "douyin");
+    assert.equal(dlEnv.data.saved_path, outFile);
+    assert.deepEqual(fs.readFileSync(outFile), mp4Bytes);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await gw.close();
+  }
+});

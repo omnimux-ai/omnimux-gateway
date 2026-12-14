@@ -15,8 +15,8 @@ import (
 
 var weChatChannelsBypassSizePattern = regexp.MustCompile(`"size_ps"\s*:\s*(\d+)`)
 
-// Video extracts WeChat Channels share-link video metadata, variants, and internal
-// CDN/decryption details after reserving and settling per-call billing.
+// Video extracts playable/downloadable video metadata and quality variants across
+// supported platforms after reserving and settling per-call billing.
 func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCallback) (*ResolvedVideo, *DryRunPreview, *ResearchError) {
 	if err := req.NormalizeAndValidate(); err != nil {
 		if rErr, ok := err.(*ResearchError); ok {
@@ -29,31 +29,37 @@ func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCall
 	if pErr != nil {
 		return nil, nil, pErr
 	}
-	if target.Platform != PlatformWeChatChannels {
-		return nil, nil, newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "video extraction currently supports WeChat Channels share URLs", false)
+	if !IsVideoPlatformSupported(target.Platform) {
+		return nil, nil, newResearchError(
+			ErrCodeUnsupportedPlatform,
+			http.StatusBadRequest,
+			"video extraction supports wechat_channels, tiktok, douyin, xiaohongshu, kuaishou, instagram, x, and bilibili URLs",
+			false,
+		)
+	}
+	if target.Platform == PlatformTikTok && target.Kind == "photo" {
+		return nil, nil, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "only video posts are supported; TikTok photo posts cannot be extracted as MP4", false)
 	}
 
-	unitUSD := s.unitPriceUSD(modelHintWeChatChannelsVideo)
+	modelHint, maxCalls := videoBillingSpec(target.Platform)
+	unitUSD := s.unitPriceUSD(modelHint)
+	estMax := roundUSD(unitUSD * float64(maxCalls))
+
 	if req.DryRun {
-		return nil, &DryRunPreview{
-			DryRun:              true,
-			Action:              "research.video",
-			Platform:            PlatformWeChatChannels,
-			PlannedChannel:      PlannedChannelManagedDataAPI,
-			RequiresPayment:     unitUSD > 0,
-			EstimatedMaxCostUSD: roundUSD(unitUSD),
-			CostUSD:             0,
-			Notes: []string{
-				fmt.Sprintf("Managed WeChat Channels extraction costs $%.6f/call; gateway streams decrypted MP4 via signed proxy links", unitUSD),
-			},
-		}, nil
+		return nil, buildVideoDryRunPreview(target.Platform, unitUSD, estMax, maxCalls), nil
 	}
+
+	resolvedTarget, resolveErr := s.prepareVideoTarget(ctx, target)
+	if resolveErr != nil {
+		return nil, nil, resolveErr
+	}
+	target = resolvedTarget
 
 	var commit ChargeCommitFunc
 	var refund ChargeRefundFunc
-	if charge != nil && unitUSD > 0 {
+	if charge != nil && estMax > 0 {
 		var err error
-		commit, refund, err = charge(ctx, modelHintWeChatChannelsVideo, unitUSD)
+		commit, refund, err = charge(ctx, modelHint, estMax)
 		if err != nil {
 			if rErr, ok := err.(*ResearchError); ok {
 				return nil, nil, rErr
@@ -62,35 +68,139 @@ func (s *Service) Video(ctx context.Context, req VideoRequest, charge ChargeCall
 		}
 	}
 
-	raw, callErr := s.doManagedPOST(ctx, modelHintWeChatChannelsVideo, s.Config.PathWeChatChannelsVideo, map[string]any{
-		"share_url": target.URL,
-		"raw":       true,
-	}, minWeChatChannelsTimeout)
-	if callErr != nil {
+	var resolved *ResolvedVideo
+	var extractErr *ResearchError
+	switch target.Platform {
+	case PlatformWeChatChannels:
+		resolved, extractErr = s.extractWeChatChannelsVideo(ctx, target, req.Quality)
+	case PlatformTikTok:
+		resolved, extractErr = s.extractTikTokVideo(ctx, target, req.Quality)
+	case PlatformDouyin:
+		resolved, extractErr = s.extractDouyinVideo(ctx, target, req.Quality)
+	case PlatformXiaohongshu:
+		resolved, extractErr = s.extractXiaohongshuVideo(ctx, target, req.Quality)
+	case PlatformKuaishou:
+		resolved, extractErr = s.extractKuaishouVideo(ctx, target, req.Quality)
+	case PlatformInstagram:
+		resolved, extractErr = s.extractInstagramVideo(ctx, target, req.Quality)
+	case PlatformX:
+		resolved, extractErr = s.extractXVideo(ctx, target, req.Quality)
+	case PlatformBilibili:
+		resolved, extractErr = s.extractBilibiliVideo(ctx, target, req.Quality)
+	default:
+		extractErr = newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform for video extraction", false)
+	}
+	if extractErr != nil {
 		if refund != nil {
 			refund()
 		}
-		return nil, nil, callErr
+		return nil, nil, extractErr
 	}
 
-	resolved, parseErr := parseWeChatChannelsVideo(raw, target, req.Quality)
-	if parseErr != nil {
-		if refund != nil {
-			refund()
-		}
-		return nil, nil, parseErr
-	}
-
+	actualUSD := estMax
 	if commit != nil {
-		if cErr := commit(unitUSD); cErr != nil {
+		if cErr := commit(actualUSD); cErr != nil {
 			if refund != nil {
 				refund()
 			}
 			return nil, nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusInternalServerError, "failed to settle billing", false)
 		}
 	}
-	resolved.CostUSD = roundUSD(unitUSD)
+	resolved.CostUSD = roundUSD(actualUSD)
 	return resolved, nil, nil
+}
+
+func videoBillingSpec(platform string) (modelHint string, maxCalls int) {
+	switch platform {
+	case PlatformWeChatChannels:
+		return modelHintWeChatChannelsVideo, 1
+	case PlatformTikTok:
+		return modelHintTikTokVideo, 1
+	case PlatformDouyin:
+		return modelHintDouyinVideo, 1
+	case PlatformXiaohongshu:
+		return modelHintXHSVideo, 1
+	case PlatformKuaishou:
+		return modelHintKuaishouVideo, 1
+	case PlatformInstagram:
+		return modelHintInstagramVideo, 1
+	case PlatformX:
+		return modelHintXVideo, 1
+	case PlatformBilibili:
+		return modelHintBilibiliVideo, 2
+	default:
+		return "", 1
+	}
+}
+
+func buildVideoDryRunPreview(platform string, unitUSD, estMax float64, maxCalls int) *DryRunPreview {
+	notes := []string{}
+	switch platform {
+	case PlatformWeChatChannels:
+		notes = append(notes, fmt.Sprintf("Managed WeChat Channels extraction costs $%.6f/call; gateway streams decrypted MP4 via signed proxy links", estMax))
+	case PlatformBilibili:
+		notes = append(notes, fmt.Sprintf("Managed Bilibili progressive extraction costs up to $%.6f (%d managed lookups at $%.6f each); DASH-only streams fail closed and refund", estMax, maxCalls, unitUSD))
+	default:
+		notes = append(notes, fmt.Sprintf("Managed %s video extraction costs $%.6f/call; gateway streams MP4 via signed proxy links", platform, estMax))
+	}
+	return &DryRunPreview{
+		DryRun:              true,
+		Action:              "research.video",
+		Platform:            platform,
+		PlannedChannel:      PlannedChannelManagedDataAPI,
+		RequiresPayment:     estMax > 0,
+		EstimatedMaxCostUSD: estMax,
+		CostUSD:             0,
+		Notes:               notes,
+	}
+}
+
+func (s *Service) prepareVideoTarget(ctx context.Context, target TargetURL) (TargetURL, *ResearchError) {
+	if !target.IsShort {
+		return target, nil
+	}
+	switch target.Platform {
+	case PlatformTikTok:
+		resolved, rErr := s.ResolveTargetURL(ctx, target.URL)
+		if rErr != nil {
+			return TargetURL{}, rErr
+		}
+		if resolved.Platform != PlatformTikTok || resolved.VideoID == "" {
+			return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "failed to resolve TikTok video ID", false)
+		}
+		if resolved.Kind == "photo" {
+			return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "only video posts are supported; TikTok photo posts cannot be extracted as MP4", false)
+		}
+		return resolved, nil
+	case PlatformBilibili:
+		resolved, rErr := s.ResolveTargetURL(ctx, target.URL)
+		if rErr != nil {
+			return TargetURL{}, rErr
+		}
+		if resolved.Platform != PlatformBilibili || resolved.VideoID == "" {
+			return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "failed to resolve Bilibili video ID", false)
+		}
+		return resolved, nil
+	case PlatformDouyin:
+		if resolved, rErr := s.ResolveTargetURL(ctx, target.URL); rErr == nil && resolved.Platform == PlatformDouyin && resolved.VideoID != "" {
+			return resolved, nil
+		}
+		// Fall back to upstream share-URL lookup when local HEAD resolution fails.
+		return target, nil
+	default:
+		return target, nil
+	}
+}
+
+func (s *Service) extractWeChatChannelsVideo(ctx context.Context, target TargetURL, requestedQuality string) (*ResolvedVideo, *ResearchError) {
+	raw, callErr := s.doManagedPOST(ctx, modelHintWeChatChannelsVideo, s.Config.PathWeChatChannelsVideo, map[string]any{
+		"share_url": target.URL,
+		"raw":       true,
+	}, minWeChatChannelsTimeout)
+	if callErr != nil {
+		return nil, callErr
+	}
+	return parseWeChatChannelsVideo(raw, target, requestedQuality)
 }
 
 func parseWeChatChannelsVideo(raw []byte, target TargetURL, requestedQuality string) (*ResolvedVideo, *ResearchError) {
@@ -115,7 +225,7 @@ func parseWeChatChannelsVideo(raw []byte, target TargetURL, requestedQuality str
 			strings.TrimSpace(media.Get("url_token").String()),
 		)
 	}
-	parsedBase, err := validateWeChatChannelsMediaURL(baseFullURL)
+	parsedBase, err := validatePlatformMediaURL(PlatformWeChatChannels, baseFullURL)
 	if err != nil {
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream returned invalid or disallowed media url", false)
 	}
@@ -133,12 +243,12 @@ func parseWeChatChannelsVideo(raw []byte, target TargetURL, requestedQuality str
 		strings.TrimSpace(obj.Get("cover_img_url").String()),
 	)
 	coverURL := ""
-	if _, coverErr := validateWeChatChannelsMediaURL(coverRaw); coverErr == nil {
+	if _, coverErr := validatePlatformMediaURL(PlatformWeChatChannels, coverRaw); coverErr == nil {
 		coverURL = coverRaw
 	}
 
 	variants, warnings := buildWeChatChannelsVariants(parsedBase, media)
-	selected, selectedQuality, selectWarnings := selectWeChatChannelsVariant(variants, requestedQuality)
+	selected, selectedQuality, selectWarnings := selectVideoVariant(variants, requestedQuality)
 	warnings = append(warnings, selectWarnings...)
 	if warnings == nil {
 		warnings = []string{}
@@ -205,7 +315,7 @@ func locateWeChatChannelsVideoObject(root gjson.Result) (gjson.Result, gjson.Res
 	return gjson.Result{}, gjson.Result{}
 }
 
-func validateWeChatChannelsMediaURL(raw string) (*url.URL, error) {
+func validatePlatformMediaURL(platform, raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, fmt.Errorf("empty url")
@@ -217,10 +327,54 @@ func validateWeChatChannelsMediaURL(raw string) (*url.URL, error) {
 	if port := parsed.Port(); port != "" && port != "80" && port != "443" {
 		return nil, fmt.Errorf("disallowed port")
 	}
-	if !IsWeChatChannelsMediaHostAllowed(parsed.Hostname()) {
+	if !IsVideoMediaHostAllowed(platform, parsed.Hostname()) {
 		return nil, fmt.Errorf("disallowed host")
 	}
 	return parsed, nil
+}
+
+func pickValidPlatformURL(platform string, urls ...string) string {
+	for _, raw := range urls {
+		if _, err := validatePlatformMediaURL(platform, raw); err == nil {
+			return strings.TrimSpace(raw)
+		}
+	}
+	return ""
+}
+
+func pickValidPlatformURLFromArrays(platform string, lists ...gjson.Result) string {
+	for _, list := range lists {
+		if list.Type == gjson.String {
+			if _, err := validatePlatformMediaURL(platform, list.String()); err == nil {
+				return strings.TrimSpace(list.String())
+			}
+			continue
+		}
+		if !list.IsArray() {
+			continue
+		}
+		for _, item := range list.Array() {
+			raw := item.String()
+			if _, err := validatePlatformMediaURL(platform, raw); err == nil {
+				return strings.TrimSpace(raw)
+			}
+		}
+	}
+	return ""
+}
+
+func normalizeHTTPSURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "//") {
+		return "https:" + trimmed
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "http://"); ok {
+		return "https://" + rest
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "HTTP://"); ok {
+		return "https://" + rest
+	}
+	return trimmed
 }
 
 type rankedVideoVariant struct {
@@ -263,6 +417,26 @@ func buildWeChatChannelsVariants(parsedBase *url.URL, media gjson.Result) ([]Res
 		}
 	}
 
+	variants := rankAndDedupeVideoVariants(ranked)
+
+	defaultURL := *parsedBase
+	dq := defaultURL.Query()
+	dq.Del("X-snsvideoflag")
+	defaultURL.RawQuery = dq.Encode()
+	defaultVariant := ResolvedVideoVariant{
+		Spec:        "default",
+		UpstreamURL: defaultURL.String(),
+	}
+	if len(variants) == 0 {
+		defaultVariant.Width = parseOptionalPositiveInt(media.Get("width"))
+		defaultVariant.Height = parseOptionalPositiveInt(media.Get("height"))
+		defaultVariant.FileSizeBytes = parseOptionalPositiveInt64(media.Get("fileSize"), media.Get("file_size"))
+	}
+	variants = append(variants, defaultVariant)
+	return variants, nil
+}
+
+func sortRankedVideoVariants(ranked []rankedVideoVariant) {
 	sort.SliceStable(ranked, func(i, j int) bool {
 		a, b := ranked[i], ranked[j]
 		areaA := rectArea(a.variant.Width, a.variant.Height)
@@ -285,35 +459,86 @@ func buildWeChatChannelsVariants(parsedBase *url.URL, media gjson.Result) ([]Res
 		}
 		return false
 	})
-
-	variants := make([]ResolvedVideoVariant, 0, len(ranked)+1)
-	for _, item := range ranked {
-		variants = append(variants, item.variant)
-	}
-
-	defaultURL := *parsedBase
-	dq := defaultURL.Query()
-	dq.Del("X-snsvideoflag")
-	defaultURL.RawQuery = dq.Encode()
-	defaultVariant := ResolvedVideoVariant{
-		Spec:        "default",
-		UpstreamURL: defaultURL.String(),
-	}
-	if len(variants) == 0 {
-		defaultVariant.Width = parseOptionalPositiveInt(media.Get("width"))
-		defaultVariant.Height = parseOptionalPositiveInt(media.Get("height"))
-		defaultVariant.FileSizeBytes = parseOptionalPositiveInt64(media.Get("fileSize"), media.Get("file_size"))
-	}
-	variants = append(variants, defaultVariant)
-	return variants, nil
 }
 
-func selectWeChatChannelsVariant(variants []ResolvedVideoVariant, requested string) (ResolvedVideoVariant, string, []string) {
+func sanitizeVideoSpec(raw, fallback string) string {
+	raw = strings.TrimSpace(raw)
+	var b strings.Builder
+	for i := range len(raw) {
+		ch := raw[i]
+		if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+			b.WriteByte(ch)
+			if b.Len() >= MaxVideoQualityLen {
+				break
+			}
+		} else if ch == ' ' || ch == '.' || ch == '/' {
+			if b.Len() > 0 && b.Len() < MaxVideoQualityLen {
+				b.WriteByte('_')
+			}
+		}
+	}
+	cleaned := strings.Trim(b.String(), "_-")
+	if cleaned == "" || strings.EqualFold(cleaned, "highest") || (strings.EqualFold(cleaned, "default") && !strings.EqualFold(fallback, "default")) {
+		return fallback
+	}
+	return cleaned
+}
+
+func rankAndDedupeVideoVariants(ranked []rankedVideoVariant) []ResolvedVideoVariant {
+	if len(ranked) == 0 {
+		return nil
+	}
+	sortRankedVideoVariants(ranked)
+	usedSpecs := make(map[string]int, len(ranked))
+	variants := make([]ResolvedVideoVariant, 0, len(ranked))
+	for i, item := range ranked {
+		v := item.variant
+		fallback := "stream_" + strconv.Itoa(i+1)
+		base := sanitizeVideoSpec(v.Spec, fallback)
+		spec := base
+		lower := strings.ToLower(spec)
+		if count, exists := usedSpecs[lower]; exists {
+			suffixNum := count + 1
+			for {
+				suffix := "_" + strconv.Itoa(suffixNum)
+				prefixMax := max(1, MaxVideoQualityLen-len(suffix))
+				prefix := base
+				if len(prefix) > prefixMax {
+					prefix = strings.TrimRight(prefix[:prefixMax], "_-")
+					if prefix == "" {
+						prefix = "v"
+					}
+				}
+				candidate := prefix + suffix
+				if _, dup := usedSpecs[strings.ToLower(candidate)]; !dup {
+					usedSpecs[lower] = suffixNum
+					usedSpecs[strings.ToLower(candidate)] = 1
+					spec = candidate
+					break
+				}
+				suffixNum++
+			}
+		} else {
+			usedSpecs[lower] = 1
+		}
+		v.Spec = spec
+		variants = append(variants, v)
+	}
+	return variants
+}
+
+func selectVideoVariant(variants []ResolvedVideoVariant, requested string) (ResolvedVideoVariant, string, []string) {
 	if requested == "" || requested == "highest" {
 		return variants[0], variants[0].Spec, nil
 	}
 	if requested == "default" {
-		return variants[len(variants)-1], "default", nil
+		for _, v := range variants {
+			if v.Spec == "default" {
+				return v, v.Spec, nil
+			}
+		}
+		last := variants[len(variants)-1]
+		return last, last.Spec, nil
 	}
 	for _, v := range variants {
 		if v.Spec == requested {
@@ -403,6 +628,12 @@ func parseOptionalPositiveInt64(results ...gjson.Result) *int64 {
 func parseOptionalNonNegInt64(results ...gjson.Result) *int64 {
 	for _, res := range results {
 		if res.Exists() && res.Type != gjson.Null {
+			if res.Type == gjson.String {
+				if parsed := parseCompactCount(res.String()); parsed != nil && *parsed >= 0 {
+					return parsed
+				}
+				continue
+			}
 			v := res.Int()
 			if v >= 0 {
 				return &v

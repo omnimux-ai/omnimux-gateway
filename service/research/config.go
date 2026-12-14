@@ -35,6 +35,16 @@ const (
 	defaultRetryBackoff          = 300 * time.Millisecond
 	maxUpstreamResponseBody      = 8 << 20
 	maxHTMLResponseBody          = 4 << 20
+	modelHintTikTokVideo         = "tiktok-video"
+	modelHintDouyinVideo         = "douyin-video"
+	modelHintDouyinVideoShare    = "douyin-video-share"
+	modelHintXHSVideo            = "xiaohongshu-video"
+	modelHintKuaishouVideo       = "kuaishou-video"
+	modelHintKuaishouVideoURL    = "kuaishou-video-url"
+	modelHintInstagramVideo      = "instagram-video"
+	modelHintXVideo              = "x-video"
+	modelHintBilibiliVideo       = "bilibili-video"
+	modelHintBilibiliPlayURL     = "bilibili-playurl"
 	modelHintWeChatChannelsVideo = "wechat-channels-video"
 )
 
@@ -76,12 +86,21 @@ type Config struct {
 	PathYouTubeComments     string
 	PathXSearch             string
 	PathXUserPosts          string
+	PathXVideo              string
 	PathDouyinSearch        string
 	PathDouyinUserPosts     string
+	PathDouyinVideo         string
+	PathDouyinVideoByShare  string
 	PathXHSSearch           string
 	PathXHSUserNotes        string
+	PathXHSVideo            string
+	PathKuaishouVideo       string
+	PathKuaishouVideoByURL  string
 	PathInstagramSearch     string
 	PathInstagramUserPosts  string
+	PathInstagramVideo      string
+	PathBilibiliVideo       string
+	PathBilibiliPlayURL     string
 	PathRedditSearch        string
 	PathRedditSubredditFeed string
 	PathWeChatChannelsVideo string
@@ -135,12 +154,21 @@ func LoadConfig() Config {
 		PathYouTubeComments:        common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_COMMENTS", "/api/v1/youtube/web/get_video_comments"),
 		PathXSearch:                common.GetEnvOrDefaultString("RESEARCH_PATH_X_SEARCH", "/api/v1/twitter/web/fetch_search_timeline"),
 		PathXUserPosts:             common.GetEnvOrDefaultString("RESEARCH_PATH_X_USER_POSTS", "/api/v1/twitter/web/fetch_user_post_tweet"),
+		PathXVideo:                 common.GetEnvOrDefaultString("RESEARCH_PATH_X_VIDEO", "/api/v1/twitter/web/fetch_tweet_detail"),
 		PathDouyinSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_SEARCH", "/api/v1/douyin/search/fetch_general_search"),
 		PathDouyinUserPosts:        common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_USER_POSTS", "/api/v1/douyin/app/v3/fetch_user_post_videos"),
+		PathDouyinVideo:            common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_VIDEO", "/api/v1/douyin/app/v3/fetch_one_video_v3"),
+		PathDouyinVideoByShare:     common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_VIDEO_BY_SHARE", "/api/v1/douyin/app/v3/fetch_one_video_by_share_url"),
 		PathXHSSearch:              common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_SEARCH", "/api/v1/xiaohongshu/app_v2/search_notes"),
 		PathXHSUserNotes:           common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_USER_NOTES", "/api/v1/xiaohongshu/app_v2/get_user_posted_notes"),
+		PathXHSVideo:               common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_VIDEO", "/api/v1/xiaohongshu/app_v2/get_note_detail"),
+		PathKuaishouVideo:          common.GetEnvOrDefaultString("RESEARCH_PATH_KUAISHOU_VIDEO", "/api/v1/kuaishou/app/fetch_one_video"),
+		PathKuaishouVideoByURL:     common.GetEnvOrDefaultString("RESEARCH_PATH_KUAISHOU_VIDEO_BY_URL", "/api/v1/kuaishou/app/fetch_one_video_by_url"),
 		PathInstagramSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_SEARCH", "/api/v1/instagram/v3/general_search"),
 		PathInstagramUserPosts:     common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_USER_POSTS", "/api/v1/instagram/v3/get_user_posts"),
+		PathInstagramVideo:         common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_VIDEO", "/api/v1/instagram/v1/fetch_post_by_url"),
+		PathBilibiliVideo:          common.GetEnvOrDefaultString("RESEARCH_PATH_BILIBILI_VIDEO", "/api/v1/bilibili/web/fetch_one_video"),
+		PathBilibiliPlayURL:        common.GetEnvOrDefaultString("RESEARCH_PATH_BILIBILI_PLAYURL", "/api/v1/bilibili/web/fetch_video_playurl"),
 		PathRedditSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SEARCH", "/api/v1/reddit/app/fetch_dynamic_search"),
 		PathRedditSubredditFeed:    common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SUBREDDIT", "/api/v1/reddit/app/fetch_subreddit_feed"),
 		PathWeChatChannelsVideo:    common.GetEnvOrDefaultString("RESEARCH_PATH_WECHAT_CHANNELS_VIDEO", "/api/v1/wechat_channels/v2/fetch_video_detail"),
@@ -322,6 +350,16 @@ func channelSupportsModelHint(models []string, modelHint string) bool {
 		return slices.Contains(models, "tiktok-comments") || slices.Contains(models, "tiktok-video") || slices.Contains(models, "tiktok-posts")
 	case "instagram-posts":
 		return slices.Contains(models, "instagram-user")
+	case modelHintDouyinVideoShare:
+		return slices.Contains(models, modelHintDouyinVideo)
+	case modelHintKuaishouVideoURL:
+		return slices.Contains(models, modelHintKuaishouVideo)
+	case modelHintInstagramVideo:
+		return slices.Contains(models, "instagram-post")
+	case modelHintXVideo:
+		return slices.Contains(models, "x-tweet")
+	case modelHintBilibiliPlayURL:
+		return slices.Contains(models, modelHintBilibiliVideo)
 	default:
 		return false
 	}
