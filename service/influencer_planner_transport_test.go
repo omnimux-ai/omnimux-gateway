@@ -18,6 +18,25 @@ import (
 )
 
 func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T) {
+	nativeDispatch := func(lines []*model.Channel) (influencerPlannerExchange, error) {
+		return influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:           "gemini-4-argon",
+			Groups:          []string{"gemini-4-argon-multimodal"},
+			MaxRoutes:       influencerMotionPlannerMaxRoutes,
+			Protocol:        influencerPlannerProtocolGeminiNative,
+			System:          "system",
+			Content:         plannerContent(),
+			MaxOutputTokens: influencerMotionPlannerMaxOutputTokens,
+			SelectChannel: func(_, _ string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+				if retry >= len(lines) {
+					return nil, nil
+				}
+				return lines[retry], nil
+			},
+			LogPrefix: "influencer planner",
+		})
+	}
+
 	t.Run("applies ModelMapping and HeaderOverride", func(t *testing.T) {
 		var gotPath, gotHeader, gotHost, gotAuth, gotIgnored string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,11 +55,10 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 		overrides := `{"X-Upstream-Token":"tok-{api_key}","X-Client-Only":"{client_header:Authorization}","Host":"custom.planner.local","regex:.*":"ignored"}`
 		line.ModelMapping = &mapping
 		line.HeaderOverride = &overrides
-		stubPlannerLines(t, []*model.Channel{line})
 
-		text, err := influencerMotionChatViaChannel(context.Background(), "system", plannerContent(), nil, nil)
+		ex, err := nativeDispatch([]*model.Channel{line})
 		require.NoError(t, err)
-		assert.Equal(t, "planned answer", text)
+		assert.Equal(t, "planned answer", ex.Text)
 		assert.Equal(t, "/v1beta/models/gemini-4-argon-mapped:generateContent", gotPath)
 		assert.Equal(t, "tok-secret-key", gotHeader)
 		assert.Equal(t, "custom.planner.local", gotHost)
@@ -52,9 +70,8 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 		closedURL := closed.URL
 		closed.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, closedURL+"?token=topsecret&key=privatekey", "k1")})
 
-		_, err := influencerMotionChatViaChannel(context.Background(), "system", plannerContent(), nil, nil)
+		_, err := nativeDispatch([]*model.Channel{plannerLine(100, closedURL+"?token=topsecret&key=privatekey", "k1")})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "topsecret")
 		assert.NotContains(t, err.Error(), "privatekey")
@@ -76,8 +93,7 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 		}))
 		defer server.Close()
 
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "secret-key")})
-		_, err := influencerMotionChatViaChannel(context.Background(), "system", plannerContent(), nil, nil)
+		_, err := nativeDispatch([]*model.Channel{plannerLine(100, server.URL, "secret-key")})
 		require.Error(t, err)
 		assert.True(t, headerCalled)
 		assert.Contains(t, err.Error(), "exceeded size limit")
@@ -109,13 +125,13 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 	t.Run("depth plan captures received trace and observed modalities", func(t *testing.T) {
 		setupMotionTestStubs(t)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("X-Request-Id", "req-depth-1")
 			rawPrompt, _ := common.Marshal(plannedDepthPrompt)
-			_, _ = io.WriteString(w, plannerNativeWithUsage(
+			_, _ = io.WriteString(w, plannerOpenAIWithUsage(
 				t,
 				`{"final_prompt":`+string(rawPrompt)+`}`,
-				`{"promptTokenCount":1200,"candidatesTokenCount":50,"totalTokenCount":1250,"promptTokensDetails":[{"modality":"TEXT","tokenCount":200},{"modality":"VIDEO","tokenCount":900},{"modality":"IMAGE","tokenCount":100}]}`,
+				`{"prompt_tokens":1200,"completion_tokens":50,"total_tokens":1250,"promptTokensDetails":[{"modality":"TEXT","tokenCount":200},{"modality":"VIDEO","tokenCount":900},{"modality":"IMAGE","tokenCount":100}]}`,
 			))
 		}))
 		defer server.Close()
@@ -130,7 +146,7 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 		require.Len(t, plan.Traces, 1)
 		assert.Equal(t, InfluencerMotionPlannerModel, plan.Traces[0].Model)
 		assert.Equal(t, InfluencerMotionPlannerGroup, plan.Traces[0].Group)
-		assert.Equal(t, string(influencerPlannerProtocolGeminiNative), plan.Traces[0].Transport)
+		assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), plan.Traces[0].Transport)
 		assert.Equal(t, 100, plan.Traces[0].ChannelID)
 		assert.Equal(t, "received", plan.Traces[0].Outcome)
 		assert.Equal(t, []string{"TEXT", "VIDEO", "IMAGE"}, plan.Traces[0].Media)
@@ -140,8 +156,12 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 	t.Run("two-turn motion plan retains traces even when shape check fails", func(t *testing.T) {
 		setupMotionTestStubs(t)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"{\"bad\":true}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":50,"promptTokensDetails":[{"modality":"VIDEO","tokenCount":50}]}}`)
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, plannerOpenAIWithUsage(
+				t,
+				`{"bad":true}`,
+				`{"prompt_tokens":50,"promptTokensDetails":[{"modality":"VIDEO","tokenCount":50}]}`,
+			))
 		}))
 		defer server.Close()
 		stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
@@ -153,6 +173,7 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 		})
 		require.Error(t, err)
 		require.Len(t, plan.Traces, 1)
+		assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), plan.Traces[0].Transport)
 		assert.Equal(t, "received", plan.Traces[0].Outcome)
 		assert.Equal(t, 100, plan.Traces[0].ChannelID)
 	})
@@ -243,4 +264,89 @@ func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Len(t, session.snapshotTraces(), 8)
+}
+
+func TestResolveInfluencerPlannerGroupsAndProtocol(t *testing.T) {
+	t.Run("env precedence, deduplication, and empty fallback", func(t *testing.T) {
+		const modeEnv = "TEST_PLANNER_MODE_GROUP"
+		const sharedEnv = "TEST_PLANNER_SHARED_GROUP"
+
+		t.Setenv(modeEnv, " , ")
+		t.Setenv(sharedEnv, "shared-a, shared-b, shared-a")
+		assert.Equal(t, []string{"shared-a", "shared-b"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
+
+		t.Setenv(modeEnv, "mode-a, mode-b, mode-a")
+		assert.Equal(t, []string{"mode-a", "mode-b"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
+
+		t.Setenv(modeEnv, "")
+		t.Setenv(sharedEnv, "")
+		assert.Equal(t, []string{"default"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
+		assert.Nil(t, resolveInfluencerPlannerGroups("   ", modeEnv, sharedEnv))
+	})
+
+	t.Run("protocol selection follows model family", func(t *testing.T) {
+		assert.Equal(t, influencerPlannerProtocolOpenAIChat, influencerPlannerProtocolForModel("gpt-6.3-astra"))
+		assert.Equal(t, influencerPlannerProtocolOpenAIChat, influencerPlannerProtocolForModel(""))
+		assert.Equal(t, influencerPlannerProtocolGeminiNative, influencerPlannerProtocolForModel("gemini-4-argon"))
+		assert.Equal(t, influencerPlannerProtocolGeminiNative, influencerPlannerProtocolForModel(" GEMINI-3.6-FLASH "))
+	})
+}
+
+func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
+	t.Run("defaults to gpt-6.3-astra over openai_chat", func(t *testing.T) {
+		var gotPath string
+		var gotBody map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, common.Unmarshal(raw, &gotBody))
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, plannerOpenAISuccessSSE)
+		}))
+		defer server.Close()
+
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			assert.Equal(t, "default", group)
+			assert.Equal(t, "gpt-6.3-astra", modelName)
+			if retry > 0 {
+				return nil, nil
+			}
+			return plannerLine(100, server.URL, "k1"), nil
+		}
+
+		reply, err := tiktokToolAIChatViaChannel(context.Background(), InfluencerMotionPlannerModel, InfluencerMotionPlannerGroup, "sys", "hello", nil)
+		require.NoError(t, err)
+		assert.Equal(t, "planned answer", reply)
+		assert.Equal(t, "/v1/chat/completions", gotPath)
+		assert.Equal(t, "gpt-6.3-astra", gotBody["model"])
+	})
+
+	t.Run("preserves gemini_native routing for gemini model overrides", func(t *testing.T) {
+		var gotPath string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer server.Close()
+
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			assert.Equal(t, "legacy-group", group)
+			assert.Equal(t, "gemini-4-argon", modelName)
+			if retry > 0 {
+				return nil, nil
+			}
+			return plannerLine(100, server.URL, "k1"), nil
+		}
+
+		reply, err := tiktokToolAIChatViaChannel(context.Background(), "gemini-4-argon", "legacy-group", "sys", "hello", nil)
+		require.NoError(t, err)
+		assert.Equal(t, "planned answer", reply)
+		assert.Equal(t, "/v1beta/models/gemini-4-argon:generateContent", gotPath)
+	})
 }

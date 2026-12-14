@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,38 @@ type influencerPlannerProtocol string
 const (
 	influencerPlannerProtocolGeminiNative influencerPlannerProtocol = "gemini_native"
 	influencerPlannerProtocolOpenAIChat   influencerPlannerProtocol = "openai_chat"
+	influencerPlannerGroupEnv                                       = "INFLUENCER_PLANNER_GROUP"
 )
+
+func resolveInfluencerPlannerGroups(fallback string, envKeys ...string) []string {
+	for _, envKey := range envKeys {
+		raw := os.Getenv(envKey)
+		var groups []string
+		seen := make(map[string]bool)
+		for part := range strings.SplitSeq(raw, ",") {
+			group := strings.TrimSpace(part)
+			if group == "" || seen[group] {
+				continue
+			}
+			seen[group] = true
+			groups = append(groups, group)
+		}
+		if len(groups) > 0 {
+			return groups
+		}
+	}
+	if trimmed := strings.TrimSpace(fallback); trimmed != "" {
+		return []string{trimmed}
+	}
+	return nil
+}
+
+func influencerPlannerProtocolForModel(modelName string) influencerPlannerProtocol {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "gemini-") {
+		return influencerPlannerProtocolGeminiNative
+	}
+	return influencerPlannerProtocolOpenAIChat
+}
 
 type influencerPlannerRouteKey struct {
 	group    string
@@ -285,12 +317,13 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		for attempt := range cfg.MaxRoutes {
 			channel, selectErr := cfg.SelectChannel(group, cfg.Model, attempt, nil)
 			if selectErr != nil {
+				common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
 				if cfg.UserSafeErrors {
-					common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
 					lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
-					break
+				} else {
+					lastErr = selectErr
 				}
-				return result, selectErr
+				break
 			}
 			if channel == nil {
 				break
@@ -504,11 +537,15 @@ func influencerPlannerOpenAIChatGenerate(
 	}
 
 	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
+	maxTokens := cfg.MaxOutputTokens
+	if maxTokens <= 0 {
+		maxTokens = influencerMotionPlannerMaxOutputTokens
+	}
 	body, err := common.Marshal(map[string]any{
 		"model":                 upstreamModel,
 		"stream":                true,
 		"stream_options":        map[string]any{"include_usage": true},
-		"max_completion_tokens": cfg.MaxOutputTokens,
+		"max_completion_tokens": maxTokens,
 		"reasoning_effort":      "low",
 		"messages": []map[string]any{
 			{"role": "developer", "content": cfg.System},
@@ -569,7 +606,10 @@ func influencerPlannerOpenAIChatGenerate(
 
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.Contains(contentType, "text/event-stream") {
-		text, usage, finishReason, readErr := readInfluencerPlannerOpenAISSE(ctx, resp.Body, cfg.LogPrefix, channel.Id)
+		text, usage, finishReason, responseID, readErr := readInfluencerPlannerOpenAISSE(ctx, resp.Body, cfg.LogPrefix, channel.Id)
+		if result.RequestID == "" && responseID != "" {
+			result.RequestID = responseID
+		}
 		result.Usage = usage
 		result.FinishReason = finishReason
 		if readErr != nil {
@@ -580,7 +620,10 @@ func influencerPlannerOpenAIChatGenerate(
 		return result, false, nil
 	}
 
-	text, usage, finishReason, readErr := readInfluencerPlannerOpenAIJSON(ctx, resp.Body, cfg.LogPrefix, channel.Id)
+	text, usage, finishReason, responseID, readErr := readInfluencerPlannerOpenAIJSON(ctx, resp.Body, cfg.LogPrefix, channel.Id)
+	if result.RequestID == "" && responseID != "" {
+		result.RequestID = responseID
+	}
 	result.Usage = usage
 	result.FinishReason = finishReason
 	if readErr != nil {
@@ -591,7 +634,7 @@ func influencerPlannerOpenAIChatGenerate(
 	return result, false, nil
 }
 
-func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPrefix string, channelID int) (string, json.RawMessage, string, error) {
+func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPrefix string, channelID int) (string, json.RawMessage, string, string, error) {
 	limitReader := &io.LimitedReader{R: body, N: influencerRecreateMaxStreamBytes + 1}
 	scanner := bufio.NewScanner(limitReader)
 	scanner.Buffer(make([]byte, 64*1024), influencerMotionMaxReplyBytes)
@@ -599,6 +642,7 @@ func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPref
 	var text strings.Builder
 	sawDone := false
 	finishReason := ""
+	responseID := ""
 	var usage json.RawMessage
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
@@ -618,6 +662,7 @@ func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPref
 			break
 		}
 		var chunk struct {
+			ID      string          `json:"id"`
 			Error   json.RawMessage `json:"error"`
 			Usage   json.RawMessage `json:"usage"`
 			Choices []struct {
@@ -630,12 +675,15 @@ func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPref
 		if common.UnmarshalJsonStr(payload, &chunk) != nil {
 			continue
 		}
+		if id := strings.TrimSpace(chunk.ID); id != "" && responseID == "" {
+			responseID = id
+		}
 		if len(chunk.Usage) > 0 && string(chunk.Usage) != "null" {
 			usage = slicesCloneBytes(chunk.Usage)
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
 			common.SysError(common.LogText("%s stream error on channel %d", logPrefix, channelID))
-			return "", usage, finishReason, errors.New("视频分析结果不可用，请稍后重试")
+			return "", usage, finishReason, responseID, errors.New("视频分析结果不可用，请稍后重试")
 		}
 		if len(chunk.Choices) > 0 {
 			text.WriteString(extractOpenAIMessageText(chunk.Choices[0].Delta.Content))
@@ -646,46 +694,47 @@ func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPref
 	}
 	if limitReader.N <= 0 {
 		common.SysError(common.LogText("%s SSE exceeded size limit on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析结果过长被截断，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析结果过长被截断，请稍后重试")
 	}
 	if err := scanner.Err(); err != nil {
 		common.SysError(common.LogText("%s SSE read failed on channel %d: %v", logPrefix, channelID, err))
 		if ctx.Err() != nil {
-			return "", usage, finishReason, ctx.Err()
+			return "", usage, finishReason, responseID, ctx.Err()
 		}
-		return "", usage, finishReason, errors.New("视频分析服务连接中断，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析服务连接中断，请稍后重试")
 	}
 	if finishReason == "length" {
 		common.SysError(common.LogText("%s truncated at length limit on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析结果超出长度上限，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析结果超出长度上限，请稍后重试")
 	}
 	if !sawDone && finishReason == "" {
 		common.SysError(common.LogText("%s SSE closed without completion marker on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析服务连接中断，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析服务连接中断，请稍后重试")
 	}
 	out := strings.TrimSpace(text.String())
 	if out == "" {
 		common.SysError(common.LogText("%s returned empty SSE content on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析结果不可用，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析结果不可用，请稍后重试")
 	}
-	return out, usage, finishReason, nil
+	return out, usage, finishReason, responseID, nil
 }
 
-func readInfluencerPlannerOpenAIJSON(ctx context.Context, body io.Reader, logPrefix string, channelID int) (string, json.RawMessage, string, error) {
+func readInfluencerPlannerOpenAIJSON(ctx context.Context, body io.Reader, logPrefix string, channelID int) (string, json.RawMessage, string, string, error) {
 	limitReader := &io.LimitedReader{R: body, N: influencerRecreateMaxJSONBytes + 1}
 	raw, err := io.ReadAll(limitReader)
 	if err != nil {
 		common.SysError(common.LogText("%s reply read failed on channel %d: %v", logPrefix, channelID, err))
 		if ctx.Err() != nil {
-			return "", nil, "", ctx.Err()
+			return "", nil, "", "", ctx.Err()
 		}
-		return "", nil, "", errors.New("视频分析结果不可用，请稍后重试")
+		return "", nil, "", "", errors.New("视频分析结果不可用，请稍后重试")
 	}
 	if limitReader.N <= 0 {
 		common.SysError(common.LogText("%s JSON reply exceeded size limit on channel %d", logPrefix, channelID))
-		return "", nil, "", errors.New("视频分析结果过长被截断，请稍后重试")
+		return "", nil, "", "", errors.New("视频分析结果过长被截断，请稍后重试")
 	}
 	var reply struct {
+		ID      string          `json:"id"`
 		Error   json.RawMessage `json:"error"`
 		Usage   json.RawMessage `json:"usage"`
 		Choices []struct {
@@ -697,29 +746,30 @@ func readInfluencerPlannerOpenAIJSON(ctx context.Context, body io.Reader, logPre
 	}
 	if err := common.Unmarshal(raw, &reply); err != nil {
 		common.SysError(common.LogText("%s JSON decode failed on channel %d: %v", logPrefix, channelID, err))
-		return "", nil, "", errors.New("视频分析结果不可用，请稍后重试")
+		return "", nil, "", "", errors.New("视频分析结果不可用，请稍后重试")
 	}
+	responseID := strings.TrimSpace(reply.ID)
 	var usage json.RawMessage
 	if len(reply.Usage) > 0 && string(reply.Usage) != "null" {
 		usage = slicesCloneBytes(reply.Usage)
 	}
 	if len(reply.Error) > 0 && string(reply.Error) != "null" {
 		common.SysError(common.LogText("%s JSON returned error on channel %d", logPrefix, channelID))
-		return "", usage, "", errors.New("视频分析结果不可用，请稍后重试")
+		return "", usage, "", responseID, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	if len(reply.Choices) == 0 {
 		common.SysError(common.LogText("%s returned zero choices on channel %d", logPrefix, channelID))
-		return "", usage, "", errors.New("视频分析结果不可用，请稍后重试")
+		return "", usage, "", responseID, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	finishReason := strings.TrimSpace(reply.Choices[0].FinishReason)
 	if finishReason == "length" {
 		common.SysError(common.LogText("%s JSON truncated at length limit on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析结果超出长度上限，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析结果超出长度上限，请稍后重试")
 	}
 	out := strings.TrimSpace(extractOpenAIMessageText(reply.Choices[0].Message.Content))
 	if out == "" {
 		common.SysError(common.LogText("%s returned empty JSON content on channel %d", logPrefix, channelID))
-		return "", usage, finishReason, errors.New("视频分析结果不可用，请稍后重试")
+		return "", usage, finishReason, responseID, errors.New("视频分析结果不可用，请稍后重试")
 	}
-	return out, usage, finishReason, nil
+	return out, usage, finishReason, responseID, nil
 }

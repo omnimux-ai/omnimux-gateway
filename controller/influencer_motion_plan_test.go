@@ -310,7 +310,7 @@ func TestPlanInfluencerMotionPromptDepthParallelSuccessAndRecovery(t *testing.T)
 					}
 					return service.InfluencerMotionPlan{
 						Prompt: "【素材分工】depth",
-						Traces: []service.InfluencerPlannerTrace{{Outcome: "received", Transport: "gemini_native"}},
+						Traces: []service.InfluencerPlannerTrace{{Outcome: "received", Transport: "openai_chat"}},
 					}, nil
 				},
 				func(ctx context.Context, userID int, videoURL string) (string, func(), error) {

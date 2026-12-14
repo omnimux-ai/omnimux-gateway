@@ -206,38 +206,58 @@ func stubObjectSwapLines(t *testing.T, lines []*model.Channel) *[]int {
 	return &attempts
 }
 
-func objectSwapNativeResponse(t *testing.T, text, responseID string) string {
+func objectSwapOpenAISSE(t *testing.T, text, responseID, usageJSON string) string {
 	t.Helper()
-	body, err := common.Marshal(map[string]any{
-		"responseId": responseID,
-		"candidates": []any{map[string]any{
-			"content":      map[string]any{"parts": []any{map[string]any{"text": text}}},
-			"finishReason": "STOP",
+	chunk1, err := common.Marshal(map[string]any{
+		"id": responseID,
+		"choices": []any{map[string]any{
+			"delta":         map[string]any{"content": text},
+			"finish_reason": "stop",
 		}},
-		"usageMetadata": json.RawMessage(`{"promptTokenCount":50,"candidatesTokenCount":20,"totalTokenCount":70}`),
 	})
 	require.NoError(t, err)
-	return string(body)
+	var out strings.Builder
+	out.WriteString("data: ")
+	out.Write(chunk1)
+	out.WriteString("\n\n")
+	if usageJSON != "" {
+		chunk2, err := common.Marshal(map[string]any{
+			"id":      responseID,
+			"choices": []any{},
+			"usage":   json.RawMessage(usageJSON),
+		})
+		require.NoError(t, err)
+		out.WriteString("data: ")
+		out.Write(chunk2)
+		out.WriteString("\n\n")
+	}
+	out.WriteString("data: [DONE]\n\n")
+	return out.String()
 }
 
-func TestObjectSwapPlannerUsesGemini4MultimodalGroup(t *testing.T) {
-	assert.Equal(t, "gemini-4-argon", InfluencerObjectSwapPlannerModel)
-	assert.Equal(t, "gemini-4-argon-multimodal", InfluencerObjectSwapPlannerGroup)
+func TestObjectSwapPlannerUsesAstraDefaultGroup(t *testing.T) {
+	assert.Equal(t, "gpt-6.3-astra", InfluencerObjectSwapPlannerModel)
+	assert.Equal(t, "default", InfluencerObjectSwapPlannerGroup)
 }
 
-func TestPlanInfluencerObjectSwapUsesNativeGemini4Line(t *testing.T) {
+func TestPlanInfluencerObjectSwapUsesAstraOpenAILine(t *testing.T) {
 	stubMotionMedia(t)
 	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
-	var path, authorization, apiKey string
+	var path, authorization, accept string
 	var body map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path, authorization, apiKey = r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-goog-api-key")
+		path, authorization, accept = r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Accept")
 		raw, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
 		require.NoError(t, common.Unmarshal(raw, &body))
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 		w.Header().Set("X-Request-Id", "header-id")
-		_, _ = io.WriteString(w, objectSwapNativeResponse(t, "```json\n"+objectSwapReady+"\n```", "native-response-id"))
+		_, _ = io.WriteString(w, objectSwapOpenAISSE(
+			t,
+			"```json\n"+objectSwapReady+"\n```",
+			"chatcmpl-swap-id",
+			`{"prompt_tokens":50,"completion_tokens":20,"total_tokens":70}`,
+		))
 	}))
 	defer server.Close()
 	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "cheap-key")})
@@ -252,46 +272,60 @@ func TestPlanInfluencerObjectSwapUsesNativeGemini4Line(t *testing.T) {
 	assert.Equal(t, InfluencerObjectSwapPlannerModel, plan.Trace.Model)
 	assert.Equal(t, InfluencerObjectSwapPlannerGroup, plan.Trace.Group)
 	assert.Equal(t, 100, plan.Trace.ChannelID)
-	assert.Equal(t, "native-response-id", plan.Trace.RequestID)
-	assert.Equal(t, "STOP", plan.Trace.FinishReason)
+	assert.Equal(t, "header-id", plan.Trace.RequestID)
+	assert.Equal(t, "stop", plan.Trace.FinishReason)
 	assert.Equal(t, "received", plan.Trace.Outcome)
-	assert.JSONEq(t, `{"promptTokenCount":50,"candidatesTokenCount":20,"totalTokenCount":70}`, string(plan.Trace.Usage))
+	assert.Equal(t, influencerObjectSwapTransportVideo, plan.Trace.Transport)
+	assert.JSONEq(t, `{"prompt_tokens":50,"completion_tokens":20,"total_tokens":70}`, string(plan.Trace.Usage))
 
-	assert.Equal(t, "/v1beta/models/gemini-4-argon:generateContent", path)
+	assert.Equal(t, "/v1/chat/completions", path)
 	assert.Equal(t, "Bearer cheap-key", authorization)
-	assert.Equal(t, "cheap-key", apiKey)
-	system, _ := body["systemInstruction"].(map[string]any)
-	systemParts, _ := system["parts"].([]any)
-	require.Len(t, systemParts, 1)
-	assert.Equal(t, influencerObjectSwapSystem, systemParts[0].(map[string]any)["text"])
-	contents, _ := body["contents"].([]any)
-	require.Len(t, contents, 1)
-	userParts, _ := contents[0].(map[string]any)["parts"].([]any)
-	var mimeTypes []string
-	for _, part := range userParts {
-		inline, ok := part.(map[string]any)["inlineData"].(map[string]any)
-		if !ok {
-			continue
+	assert.Equal(t, "text/event-stream, application/json", accept)
+	assert.Equal(t, "gpt-6.3-astra", body["model"])
+	assert.Equal(t, true, body["stream"])
+	assert.Equal(t, "low", body["reasoning_effort"])
+	assert.EqualValues(t, influencerMotionPlannerMaxOutputTokens, body["max_completion_tokens"])
+
+	messages, _ := body["messages"].([]any)
+	require.Len(t, messages, 2)
+	devMsg, _ := messages[0].(map[string]any)
+	assert.Equal(t, "developer", devMsg["role"])
+	assert.Equal(t, influencerObjectSwapSystem, devMsg["content"])
+
+	userMsg, _ := messages[1].(map[string]any)
+	userContent, _ := userMsg["content"].([]any)
+	var hasVideoFile, hasPNGImage bool
+	for _, block := range userContent {
+		part, _ := block.(map[string]any)
+		switch part["type"] {
+		case "file":
+			fileObj, _ := part["file"].(map[string]any)
+			if fileObj["filename"] == "reference.mp4" && strings.HasPrefix(fileObj["file_data"].(string), "data:video/mp4;base64,") {
+				hasVideoFile = true
+			}
+		case "image_url":
+			imgObj, _ := part["image_url"].(map[string]any)
+			if strings.HasPrefix(imgObj["url"].(string), "data:image/png;base64,") {
+				hasPNGImage = true
+			}
 		}
-		mimeTypes = append(mimeTypes, inline["mimeType"].(string))
 	}
-	assert.Equal(t, []string{"video/mp4", "image/png"}, mimeTypes)
-	generation, _ := body["generationConfig"].(map[string]any)
-	assert.EqualValues(t, influencerMotionPlannerMaxOutputTokens, generation["maxOutputTokens"])
+	assert.True(t, hasVideoFile)
+	assert.True(t, hasPNGImage)
 }
 
-func TestInfluencerObjectSwapChatHandsOffUnusableNativeReply(t *testing.T) {
+func TestInfluencerObjectSwapChatHandsOffUnusableReply(t *testing.T) {
 	var hits []string
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits = append(hits, "cheapest")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, objectSwapNativeResponse(t, "您的额度已用完", "first-line"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, objectSwapOpenAISSE(t, "您的额度已用完", "first-line", ""))
 	}))
 	defer first.Close()
 	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits = append(hits, "next")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, objectSwapNativeResponse(t, objectSwapReady, "native-response-id"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, objectSwapOpenAISSE(t, objectSwapReady, "chatcmpl-swap-2", ""))
 	}))
 	defer second.Close()
 	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, first.URL, "k1"), plannerLine(90, second.URL, "k2")})
@@ -301,7 +335,7 @@ func TestInfluencerObjectSwapChatHandsOffUnusableNativeReply(t *testing.T) {
 	assert.Equal(t, objectSwapReady, result.Content)
 	assert.Equal(t, []string{"cheapest", "next"}, hits, "a 200 reply without a JSON object never becomes the plan")
 	assert.Equal(t, 90, result.Trace.ChannelID)
-	assert.Equal(t, "native-response-id", result.Trace.RequestID)
+	assert.Equal(t, "chatcmpl-swap-2", result.Trace.RequestID)
 	assert.Equal(t, "received", result.Trace.Outcome)
 }
 
@@ -313,13 +347,13 @@ func TestInfluencerObjectSwapChatHandsOffGatewayRejection(t *testing.T) {
 				hits = append(hits, "first")
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(status)
-				_, _ = io.WriteString(w, `{"error":{"code":500,"message":"upstream failed","status":"INTERNAL"}}`)
+				_, _ = io.WriteString(w, `{"error":{"message":"upstream failed"}}`)
 			}))
 			defer first.Close()
 			second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits = append(hits, "second")
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, objectSwapNativeResponse(t, objectSwapReady, "native-response-id"))
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, objectSwapOpenAISSE(t, objectSwapReady, "chatcmpl-swap-2", ""))
 			}))
 			defer second.Close()
 			stubObjectSwapLines(t, []*model.Channel{plannerLine(100, first.URL, "k1"), plannerLine(90, second.URL, "k2")})
@@ -327,7 +361,7 @@ func TestInfluencerObjectSwapChatHandsOffGatewayRejection(t *testing.T) {
 			result, err := influencerObjectSwapChatViaChannel(context.Background(), "object swap rules", []map[string]any{{"type": "text", "text": "joint media"}})
 			require.NoError(t, err)
 			assert.Equal(t, objectSwapReady, result.Content)
-			assert.Equal(t, []string{"first", "second"}, hits, "a gateway rejection reaches the next audited line")
+			assert.Equal(t, []string{"first", "second"}, hits, "a gateway rejection reaches the next candidate line")
 		})
 	}
 }
@@ -357,26 +391,49 @@ func TestInfluencerObjectSwapChatTransportErrorStops(t *testing.T) {
 	assert.Empty(t, result.Content)
 }
 
-func TestInfluencerObjectSwapChatTraceFallsBackToRequestHeaderID(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Request-Id", "header-fallback-id")
-		_, _ = io.WriteString(w, objectSwapNativeResponse(t, objectSwapReady, ""))
-	}))
-	defer server.Close()
-	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
+func TestInfluencerObjectSwapChatTraceFallsBackToHeaderOrBodyID(t *testing.T) {
+	t.Run("header X-Request-Id when body id is empty", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("X-Request-Id", "header-fallback-id")
+			_, _ = io.WriteString(w, objectSwapOpenAISSE(t, objectSwapReady, "", ""))
+		}))
+		defer server.Close()
+		stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
 
-	result, err := influencerObjectSwapChatViaChannel(context.Background(), "object swap rules", []map[string]any{{"type": "text", "text": "joint media"}})
-	require.NoError(t, err)
-	assert.Equal(t, "header-fallback-id", result.Trace.RequestID)
+		result, err := influencerObjectSwapChatViaChannel(context.Background(), "object swap rules", []map[string]any{{"type": "text", "text": "joint media"}})
+		require.NoError(t, err)
+		assert.Equal(t, "header-fallback-id", result.Trace.RequestID)
+	})
+
+	t.Run("body id when header is absent", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			raw, err := common.Marshal(map[string]any{
+				"id": "body-fallback-id",
+				"choices": []any{map[string]any{
+					"finish_reason": "stop",
+					"message":       map[string]any{"content": objectSwapReady},
+				}},
+			})
+			require.NoError(t, err)
+			_, _ = w.Write(raw)
+		}))
+		defer server.Close()
+		stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
+
+		result, err := influencerObjectSwapChatViaChannel(context.Background(), "object swap rules", []map[string]any{{"type": "text", "text": "joint media"}})
+		require.NoError(t, err)
+		assert.Equal(t, "body-fallback-id", result.Trace.RequestID)
+	})
 }
 
-func TestPlanInfluencerObjectSwapRejectsProseNativeReply(t *testing.T) {
+func TestPlanInfluencerObjectSwapRejectsProseReply(t *testing.T) {
 	stubMotionMedia(t)
 	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, objectSwapNativeResponse(t, "Here is the plan: "+objectSwapReady, "prose-id"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, objectSwapOpenAISSE(t, "Here is the plan: "+objectSwapReady, "prose-id", ""))
 	}))
 	defer server.Close()
 	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
@@ -389,6 +446,58 @@ func TestPlanInfluencerObjectSwapRejectsProseNativeReply(t *testing.T) {
 	assert.Empty(t, plan.Prompt)
 	assert.Empty(t, plan.Audit)
 	assert.Equal(t, "received", plan.Trace.Outcome)
+}
+
+func TestPlanInfluencerObjectSwapMultiGroupFailoverAndEnvPrecedence(t *testing.T) {
+	t.Run("mode env overrides shared planner env", func(t *testing.T) {
+		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-g1, swap-g2")
+		assert.Equal(t, []string{"swap-g1", "swap-g2"}, influencerObjectSwapPlannerGroups())
+	})
+
+	t.Run("records actual backup group on failover", func(t *testing.T) {
+		stubMotionMedia(t)
+		stubObjectSwapFrames(t, [][]byte{[]byte("frame-1")}, []float64{1.0}, nil)
+		t.Setenv(influencerPlannerGroupEnv, "swap-primary, swap-backup")
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, "")
+
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, objectSwapOpenAISSE(t, objectSwapReady, "swap-backup-id", ""))
+		}))
+		defer backup.Close()
+
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			assert.Equal(t, InfluencerObjectSwapPlannerModel, modelName)
+			if retry > 0 {
+				return nil, nil
+			}
+			switch group {
+			case "swap-primary":
+				return plannerLine(100, primary.URL, "k1"), nil
+			case "swap-backup":
+				return plannerLine(90, backup.URL, "k2"), nil
+			default:
+				return nil, nil
+			}
+		}
+
+		plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+			VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+			ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "swap-backup", plan.Trace.Group)
+		assert.Equal(t, 90, plan.Trace.ChannelID)
+		assert.Equal(t, "swap-backup-id", plan.Trace.RequestID)
+		assert.Equal(t, influencerObjectSwapTransportFrames, plan.Trace.Transport)
+	})
 }
 
 func TestObjectSwapInvalidMediaNeverStartsUnderstanding(t *testing.T) {

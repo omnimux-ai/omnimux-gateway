@@ -39,29 +39,31 @@ var influencerMotionDepthJointSystem string
 
 const (
 	// InfluencerMotionPlannerModel and InfluencerMotionPlannerGroup name the
-	// internal vision call. Internal model requests always carry an explicit
-	// supplier-aligned group. That group binds the audited Gemini 4 Argon lines
-	// and its channel priority is the cheap-first order, so the selector's retry
-	// index is the line order (0 = cheapest).
-	InfluencerMotionPlannerModel = "gemini-4-argon"
-	InfluencerMotionPlannerGroup = "gemini-4-argon-multimodal"
+	// internal vision call. Internal model requests route to the unified
+	// gpt-6.3-astra multimodal model (overridable via env) and its channel
+	// priority orders candidate lines (0 = highest priority).
+	InfluencerMotionPlannerModel    = "gpt-6.3-astra"
+	InfluencerMotionPlannerGroup    = "default"
+	influencerMotionPlannerGroupEnv = "INFLUENCER_MOTION_PLANNER_GROUP"
 
-	// A native Argon turn with an inline reference clip is measured in minutes,
-	// not seconds (the audited production acceptance took ~117 s for one video
-	// turn), and the cheapest line can be much slower. Planning runs two turns in
-	// the queue after the receipt, and a failed tier is remembered per plan so the
-	// rewrite does not pay for it again. The user is not blocked on this budget
-	// because the worker, not the submit request, waits.
+	// An inline-video multimodal planner turn is measured in minutes, not
+	// seconds. Planning runs in the background queue after receipt, and a failed
+	// tier is remembered per plan so the rewrite turn does not pay for it
+	// again. The user is not blocked on this budget because the worker, not the
+	// submit request, waits.
 	influencerMotionPlanTimeout   = 600 * time.Second
 	influencerMotionMaxFrameBytes = 8 * 1024 * 1024
 	influencerMotionMaxReplyBytes = 2 * 1024 * 1024
 
-	// influencerMotionPlannerMaxRoutes bounds the audited four-line policy. The
-	// planner never invents a cheaper line: the group priority already is the
-	// price order.
+	// influencerMotionPlannerMaxRoutes bounds candidate route retries per group.
+	// The planner relies on group priority ordering rather than guessing pricing.
 	influencerMotionPlannerMaxRoutes       = 4
-	influencerMotionPlannerMaxOutputTokens = 8000
+	influencerMotionPlannerMaxOutputTokens = 16384
 )
+
+func influencerMotionPlannerGroups() []string {
+	return resolveInfluencerPlannerGroups(InfluencerMotionPlannerGroup, influencerMotionPlannerGroupEnv, influencerPlannerGroupEnv)
+}
 
 // InfluencerMotionPlanInput is everything the planner may read. VideoURL is
 // the frozen reference clip; images keep the caller's order (image 1 = 图片1).
@@ -154,9 +156,9 @@ func (s *influencerMotionPlanSession) traces() []InfluencerPlannerTrace {
 	return ts.snapshotTraces()
 }
 
-// InfluencerMotionChat sends one planner turn through the native content
-// interface and returns the assistant text. The optional check rejects an
-// unusable answer so the transport can try the next audited line. It is a
+// InfluencerMotionChat sends one planner turn through the shared planner
+// transport and returns the assistant text. The optional check rejects an
+// unusable answer so the transport can try the next candidate line. It is a
 // variable so tests can supply a local fake instead of a provider.
 var InfluencerMotionChat = influencerMotionChatViaChannel
 
@@ -453,10 +455,12 @@ func influencerMotionFetch(ctx context.Context, url string, limit int64) ([]byte
 	return data, nil
 }
 
-// influencerPlannerChatResult is one native planner exchange: the answer text
+// influencerPlannerChatResult is one planner exchange: the answer text
 // plus the admin-only delivery evidence both planners record.
 type influencerPlannerChatResult struct {
 	Text         string
+	Model        string
+	Group        string
 	ChannelID    int
 	RequestID    string
 	Usage        json.RawMessage
@@ -563,8 +567,8 @@ func influencerContentHasInlineVideo(content []map[string]any) bool {
 }
 
 // influencerMotionChatViaChannel is the motion planner's thin wrapper over the
-// shared native planner transport; it checks VIDEO modality consumption when
-// a turn includes an inline reference clip and keeps motion's shape checks.
+// shared planner transport; it checks VIDEO modality consumption when a turn
+// includes an inline reference clip and keeps motion's shape checks.
 func influencerMotionChatViaChannel(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
 	requiresVideo := influencerContentHasInlineVideo(content)
 	exchangeCheck := func(exchange influencerPlannerChatResult) error {
@@ -578,20 +582,26 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 		}
 		return nil
 	}
-	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, InfluencerMotionPlannerGroup, system, content, exchangeCheck, session)
+	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, influencerMotionPlannerGroups(), system, content, exchangeCheck, session)
 	return result.Text, err
 }
 
-// influencerPlannerChatViaChannel calls one planner model on the first line of
-// its audited group that can take it via the shared multimodal planner transport.
-func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
+// influencerPlannerChatViaChannel calls one planner model across the ordered
+// candidate groups via the shared multimodal planner transport.
+func influencerPlannerChatViaChannel(ctx context.Context, modelName string, groups []string, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
 	transportSession := session.ensureTransport()
-	session.syncToTransport(group, transportSession)
+	primaryGroup := ""
+	if len(groups) > 0 {
+		primaryGroup = groups[0]
+		session.syncToTransport(primaryGroup, transportSession)
+	}
 	var exchangeCheck func(influencerPlannerExchange) error
 	if check != nil {
 		exchangeCheck = func(ex influencerPlannerExchange) error {
 			return check(influencerPlannerChatResult{
 				Text:         ex.Text,
+				Model:        ex.Model,
+				Group:        ex.Group,
 				ChannelID:    ex.ChannelID,
 				RequestID:    ex.RequestID,
 				Usage:        ex.Usage,
@@ -602,9 +612,9 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 	}
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
 		Model:           modelName,
-		Groups:          []string{group},
+		Groups:          groups,
 		MaxRoutes:       influencerMotionPlannerMaxRoutes,
-		Protocol:        influencerPlannerProtocolGeminiNative,
+		Protocol:        influencerPlannerProtocolForModel(modelName),
 		System:          system,
 		Content:         content,
 		MaxOutputTokens: influencerMotionPlannerMaxOutputTokens,
@@ -613,9 +623,13 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 		Check:           exchangeCheck,
 		LogPrefix:       "influencer planner",
 	})
-	session.syncFromTransport(group, transportSession)
+	if primaryGroup != "" {
+		session.syncFromTransport(primaryGroup, transportSession)
+	}
 	return influencerPlannerChatResult{
 		Text:         exchange.Text,
+		Model:        exchange.Model,
+		Group:        exchange.Group,
 		ChannelID:    exchange.ChannelID,
 		RequestID:    exchange.RequestID,
 		Usage:        exchange.Usage,
