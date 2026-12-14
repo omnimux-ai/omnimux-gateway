@@ -1,6 +1,7 @@
 package research
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -23,15 +24,18 @@ import (
 )
 
 const (
-	defaultDataGroup        = "social-data-tikhub"
-	defaultUpstreamUnitUSD  = 0.002857
-	defaultASRModel         = "whisper-1"
-	defaultASRGroup         = "default"
-	defaultASRPerMinUSD     = 0.006
-	defaultRequestTimeout   = 20 * time.Second
-	defaultRetryBackoff     = 300 * time.Millisecond
-	maxUpstreamResponseBody = 8 << 20
-	maxHTMLResponseBody     = 4 << 20
+	defaultDataGroup             = "social-data-tikhub"
+	defaultUpstreamUnitUSD       = 0.002857
+	defaultWeChatChannelsUnitUSD = 0.01
+	defaultASRModel              = "whisper-1"
+	defaultASRGroup              = "default"
+	defaultASRPerMinUSD          = 0.006
+	defaultRequestTimeout        = 20 * time.Second
+	minWeChatChannelsTimeout     = 35 * time.Second
+	defaultRetryBackoff          = 300 * time.Millisecond
+	maxUpstreamResponseBody      = 8 << 20
+	maxHTMLResponseBody          = 4 << 20
+	modelHintWeChatChannelsVideo = "wechat-channels-video"
 )
 
 // ChargeCommitFunc settles the actual cost (in USD) and logs consumption.
@@ -45,18 +49,19 @@ type ChargeCallback func(ctx context.Context, modelLabel string, estimatedUSD fl
 
 // Config holds runtime settings for the research service.
 type Config struct {
-	DataChannelID        int
-	DataGroup            string
-	UpstreamBaseURL      string
-	UpstreamAPIKey       string
-	UpstreamUnitPriceUSD float64
-	ASRModel             string
-	ASRGroup             string
-	ASRBaseURL           string
-	ASRAPIKey            string
-	ASRPerMinUSD         float64
-	RequestTimeout       time.Duration
-	RetryBackoff         time.Duration
+	DataChannelID              int
+	DataGroup                  string
+	UpstreamBaseURL            string
+	UpstreamAPIKey             string
+	UpstreamUnitPriceUSD       float64
+	WeChatChannelsUnitPriceUSD float64
+	ASRModel                   string
+	ASRGroup                   string
+	ASRBaseURL                 string
+	ASRAPIKey                  string
+	ASRPerMinUSD               float64
+	RequestTimeout             time.Duration
+	RetryBackoff               time.Duration
 
 	PathTikTokVideo         string
 	PathTikTokSearch        string
@@ -79,6 +84,7 @@ type Config struct {
 	PathInstagramUserPosts  string
 	PathRedditSearch        string
 	PathRedditSubredditFeed string
+	PathWeChatChannelsVideo string
 }
 
 // LoadConfig reads environment-driven configuration with safe defaults.
@@ -89,6 +95,12 @@ func LoadConfig() Config {
 			unitPrice = parsed
 		}
 	}
+	wcUnitPrice := defaultWeChatChannelsUnitUSD
+	if raw := strings.TrimSpace(os.Getenv("RESEARCH_WECHAT_CHANNELS_UNIT_PRICE_USD")); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed >= 0 && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
+			wcUnitPrice = parsed
+		}
+	}
 	asrPerMin := defaultASRPerMinUSD
 	if raw := strings.TrimSpace(os.Getenv("RESEARCH_ASR_PER_MIN_USD")); raw != "" {
 		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed >= 0 && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
@@ -97,39 +109,41 @@ func LoadConfig() Config {
 	}
 	timeoutSec := max(3, min(120, common.GetEnvOrDefault("RESEARCH_TIMEOUT_SECONDS", int(defaultRequestTimeout.Seconds()))))
 	return Config{
-		DataChannelID:           common.GetEnvOrDefault("RESEARCH_DATA_CHANNEL_ID", 0),
-		DataGroup:               strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_DATA_GROUP", defaultDataGroup)),
-		UpstreamBaseURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("RESEARCH_UPSTREAM_BASE_URL")), "/"),
-		UpstreamAPIKey:          strings.TrimSpace(os.Getenv("RESEARCH_UPSTREAM_API_KEY")),
-		UpstreamUnitPriceUSD:    unitPrice,
-		ASRModel:                strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_ASR_MODEL", defaultASRModel)),
-		ASRGroup:                strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_ASR_GROUP", defaultASRGroup)),
-		ASRBaseURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("RESEARCH_ASR_BASE_URL")), "/"),
-		ASRAPIKey:               strings.TrimSpace(os.Getenv("RESEARCH_ASR_API_KEY")),
-		ASRPerMinUSD:            asrPerMin,
-		RequestTimeout:          time.Duration(timeoutSec) * time.Second,
-		RetryBackoff:            defaultRetryBackoff,
-		PathTikTokVideo:         common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_VIDEO", "/api/v1/tiktok/app/v3/fetch_one_video"),
-		PathTikTokSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_SEARCH", "/api/v1/tiktok/app/v3/fetch_video_search_result"),
-		PathTikTokUserPosts:     common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_USER_POSTS", "/api/v1/tiktok/app/v3/fetch_user_post_videos"),
-		PathTikTokComments:      common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_COMMENTS", "/api/v1/tiktok/app/v3/fetch_video_comments"),
-		PathTikTokCommentsWeb:   common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_COMMENTS_WEB", "/api/v1/tiktok/web/fetch_post_comment"),
-		PathYouTubeSearch:       common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_SEARCH", "/api/v1/youtube/web/search_video"),
-		PathYouTubeChannelID:    common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_CHANNEL_ID", "/api/v1/youtube/web/get_channel_id_v2"),
-		PathYouTubeChannelPosts: common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_CHANNEL_POSTS", "/api/v1/youtube/web_v2/get_channel_videos"),
-		PathYouTubeVideoInfo:    common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_VIDEO_INFO", "/api/v1/youtube/web/get_video_info"),
-		PathYouTubeSubtitles:    common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_SUBTITLES", "/api/v1/youtube/web/get_video_subtitles"),
-		PathYouTubeComments:     common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_COMMENTS", "/api/v1/youtube/web/get_video_comments"),
-		PathXSearch:             common.GetEnvOrDefaultString("RESEARCH_PATH_X_SEARCH", "/api/v1/twitter/web/fetch_search_timeline"),
-		PathXUserPosts:          common.GetEnvOrDefaultString("RESEARCH_PATH_X_USER_POSTS", "/api/v1/twitter/web/fetch_user_post_tweet"),
-		PathDouyinSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_SEARCH", "/api/v1/douyin/search/fetch_general_search"),
-		PathDouyinUserPosts:     common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_USER_POSTS", "/api/v1/douyin/app/v3/fetch_user_post_videos"),
-		PathXHSSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_SEARCH", "/api/v1/xiaohongshu/app_v2/search_notes"),
-		PathXHSUserNotes:        common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_USER_NOTES", "/api/v1/xiaohongshu/app_v2/get_user_posted_notes"),
-		PathInstagramSearch:     common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_SEARCH", "/api/v1/instagram/v3/general_search"),
-		PathInstagramUserPosts:  common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_USER_POSTS", "/api/v1/instagram/v3/get_user_posts"),
-		PathRedditSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SEARCH", "/api/v1/reddit/app/fetch_dynamic_search"),
-		PathRedditSubredditFeed: common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SUBREDDIT", "/api/v1/reddit/app/fetch_subreddit_feed"),
+		DataChannelID:              common.GetEnvOrDefault("RESEARCH_DATA_CHANNEL_ID", 0),
+		DataGroup:                  strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_DATA_GROUP", defaultDataGroup)),
+		UpstreamBaseURL:            strings.TrimRight(strings.TrimSpace(os.Getenv("RESEARCH_UPSTREAM_BASE_URL")), "/"),
+		UpstreamAPIKey:             strings.TrimSpace(os.Getenv("RESEARCH_UPSTREAM_API_KEY")),
+		UpstreamUnitPriceUSD:       unitPrice,
+		WeChatChannelsUnitPriceUSD: wcUnitPrice,
+		ASRModel:                   strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_ASR_MODEL", defaultASRModel)),
+		ASRGroup:                   strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_ASR_GROUP", defaultASRGroup)),
+		ASRBaseURL:                 strings.TrimRight(strings.TrimSpace(os.Getenv("RESEARCH_ASR_BASE_URL")), "/"),
+		ASRAPIKey:                  strings.TrimSpace(os.Getenv("RESEARCH_ASR_API_KEY")),
+		ASRPerMinUSD:               asrPerMin,
+		RequestTimeout:             time.Duration(timeoutSec) * time.Second,
+		RetryBackoff:               defaultRetryBackoff,
+		PathTikTokVideo:            common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_VIDEO", "/api/v1/tiktok/app/v3/fetch_one_video"),
+		PathTikTokSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_SEARCH", "/api/v1/tiktok/app/v3/fetch_video_search_result"),
+		PathTikTokUserPosts:        common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_USER_POSTS", "/api/v1/tiktok/app/v3/fetch_user_post_videos"),
+		PathTikTokComments:         common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_COMMENTS", "/api/v1/tiktok/app/v3/fetch_video_comments"),
+		PathTikTokCommentsWeb:      common.GetEnvOrDefaultString("RESEARCH_PATH_TIKTOK_COMMENTS_WEB", "/api/v1/tiktok/web/fetch_post_comment"),
+		PathYouTubeSearch:          common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_SEARCH", "/api/v1/youtube/web/search_video"),
+		PathYouTubeChannelID:       common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_CHANNEL_ID", "/api/v1/youtube/web/get_channel_id_v2"),
+		PathYouTubeChannelPosts:    common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_CHANNEL_POSTS", "/api/v1/youtube/web_v2/get_channel_videos"),
+		PathYouTubeVideoInfo:       common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_VIDEO_INFO", "/api/v1/youtube/web/get_video_info"),
+		PathYouTubeSubtitles:       common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_SUBTITLES", "/api/v1/youtube/web/get_video_subtitles"),
+		PathYouTubeComments:        common.GetEnvOrDefaultString("RESEARCH_PATH_YOUTUBE_COMMENTS", "/api/v1/youtube/web/get_video_comments"),
+		PathXSearch:                common.GetEnvOrDefaultString("RESEARCH_PATH_X_SEARCH", "/api/v1/twitter/web/fetch_search_timeline"),
+		PathXUserPosts:             common.GetEnvOrDefaultString("RESEARCH_PATH_X_USER_POSTS", "/api/v1/twitter/web/fetch_user_post_tweet"),
+		PathDouyinSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_SEARCH", "/api/v1/douyin/search/fetch_general_search"),
+		PathDouyinUserPosts:        common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_USER_POSTS", "/api/v1/douyin/app/v3/fetch_user_post_videos"),
+		PathXHSSearch:              common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_SEARCH", "/api/v1/xiaohongshu/app_v2/search_notes"),
+		PathXHSUserNotes:           common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_USER_NOTES", "/api/v1/xiaohongshu/app_v2/get_user_posted_notes"),
+		PathInstagramSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_SEARCH", "/api/v1/instagram/v3/general_search"),
+		PathInstagramUserPosts:     common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_USER_POSTS", "/api/v1/instagram/v3/get_user_posts"),
+		PathRedditSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SEARCH", "/api/v1/reddit/app/fetch_dynamic_search"),
+		PathRedditSubredditFeed:    common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SUBREDDIT", "/api/v1/reddit/app/fetch_subreddit_feed"),
+		PathWeChatChannelsVideo:    common.GetEnvOrDefaultString("RESEARCH_PATH_WECHAT_CHANNELS_VIDEO", "/api/v1/wechat_channels/v2/fetch_video_detail"),
 	}
 }
 
@@ -194,6 +208,12 @@ func (s *Service) unitPriceUSD(modelName string) float64 {
 		if price, ok := ratio_setting.GetModelPrice(modelName, false); ok && price >= 0 && !math.IsNaN(price) && !math.IsInf(price, 0) {
 			return price
 		}
+	}
+	if modelName == modelHintWeChatChannelsVideo {
+		if s.Config.WeChatChannelsUnitPriceUSD >= 0 && !math.IsNaN(s.Config.WeChatChannelsUnitPriceUSD) && !math.IsInf(s.Config.WeChatChannelsUnitPriceUSD, 0) {
+			return s.Config.WeChatChannelsUnitPriceUSD
+		}
+		return defaultWeChatChannelsUnitUSD
 	}
 	if s.Config.UpstreamUnitPriceUSD >= 0 {
 		return s.Config.UpstreamUnitPriceUSD
@@ -415,42 +435,9 @@ func (s *Service) doManagedGET(ctx context.Context, modelHint, path string, quer
 
 	var bodyBytes []byte
 	callErr := s.doWithSingleRetry(ctx, func(attemptCtx context.Context) (bool, *ResearchError) {
-		req, reqErr := http.NewRequestWithContext(attemptCtx, http.MethodGet, endpoint, nil)
-		if reqErr != nil {
-			return false, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "invalid upstream request url", false)
-		}
-		authName := up.AuthName
-		if authName == "" {
-			authName = "Authorization"
-		}
-		authVal := up.AuthTemplate
-		if authVal == "" {
-			authVal = "Bearer {api_key}"
-		}
-		req.Header.Set(authName, strings.ReplaceAll(authVal, "{api_key}", up.APIKey))
-		req.Header.Set("Accept", "application/json")
-
-		resp, doErr := s.upstreamHTTPClient().Do(req)
-		if doErr != nil {
-			if isTransientNetErr(doErr) {
-				return true, newResearchError(ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, "upstream data request timed out", true)
-			}
-			return false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream data request failed", true)
-		}
-		defer resp.Body.Close()
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResponseBody+1))
-		if readErr != nil {
-			if isTransientNetErr(readErr) {
-				return true, newResearchError(ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, "upstream response read timed out", true)
-			}
-			return false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "failed to read upstream response", true)
-		}
-		if len(raw) > maxUpstreamResponseBody {
-			return false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response exceeded size limit", false)
-		}
-
-		if rErr := classifyManagedResponseStatus(resp.StatusCode, resp.Header, raw); rErr != nil {
-			return rErr.Code == ErrCodeUpstreamUnavailable && isRetryableHTTPStatus(resp.StatusCode), rErr
+		raw, retryable, rErr := s.executeManagedRequest(attemptCtx, up, http.MethodGet, endpoint, nil)
+		if rErr != nil {
+			return retryable, rErr
 		}
 		bodyBytes = raw
 		return false, nil
@@ -459,6 +446,87 @@ func (s *Service) doManagedGET(ctx context.Context, modelHint, path string, quer
 		return nil, callErr
 	}
 	return bodyBytes, nil
+}
+
+// doManagedPOST sends a single non-retried JSON POST request to the managed data upstream
+// so slow paid endpoints cannot trigger duplicate upstream charges on timeout.
+func (s *Service) doManagedPOST(ctx context.Context, modelHint, path string, payload any, minTimeout time.Duration) ([]byte, *ResearchError) {
+	encoded, err := common.Marshal(payload)
+	if err != nil {
+		return nil, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "failed to encode upstream request body", false)
+	}
+	up, rErr := s.ResolveUpstream(modelHint)
+	if rErr != nil {
+		if typed, ok := rErr.(*ResearchError); ok {
+			return nil, typed
+		}
+		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, rErr.Error(), false)
+	}
+	targetPath := s.managedPath(up, path)
+	endpoint := strings.TrimRight(up.BaseURL, "/") + "/" + strings.TrimLeft(targetPath, "/")
+
+	timeout := s.Config.RequestTimeout
+	if timeout <= 0 {
+		timeout = defaultRequestTimeout
+	}
+	if minTimeout > timeout {
+		timeout = minTimeout
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	raw, _, reqErr := s.executeManagedRequest(attemptCtx, up, http.MethodPost, endpoint, encoded)
+	if reqErr != nil {
+		return nil, reqErr
+	}
+	return raw, nil
+}
+
+func (s *Service) executeManagedRequest(ctx context.Context, up *ManagedUpstream, method, endpoint string, body []byte) ([]byte, bool, *ResearchError) {
+	var bodyReader io.Reader
+	if len(body) > 0 {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, reqErr := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	if reqErr != nil {
+		return nil, false, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "invalid upstream request url", false)
+	}
+	authName := up.AuthName
+	if authName == "" {
+		authName = "Authorization"
+	}
+	authVal := up.AuthTemplate
+	if authVal == "" {
+		authVal = "Bearer {api_key}"
+	}
+	req.Header.Set(authName, strings.ReplaceAll(authVal, "{api_key}", up.APIKey))
+	req.Header.Set("Accept", "application/json")
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, doErr := s.upstreamHTTPClient().Do(req)
+	if doErr != nil {
+		if isTransientNetErr(doErr) {
+			return nil, true, newResearchError(ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, "upstream data request timed out", true)
+		}
+		return nil, false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream data request failed", true)
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResponseBody+1))
+	if readErr != nil {
+		if isTransientNetErr(readErr) {
+			return nil, true, newResearchError(ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, "upstream response read timed out", true)
+		}
+		return nil, false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "failed to read upstream response", true)
+	}
+	if len(raw) > maxUpstreamResponseBody {
+		return nil, false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response exceeded size limit", false)
+	}
+	if rErr := classifyManagedResponseStatus(resp.StatusCode, resp.Header, raw); rErr != nil {
+		return nil, rErr.Code == ErrCodeUpstreamUnavailable && isRetryableHTTPStatus(resp.StatusCode), rErr
+	}
+	return raw, false, nil
 }
 
 func classifyManagedResponseStatus(statusCode int, headers http.Header, raw []byte) *ResearchError {

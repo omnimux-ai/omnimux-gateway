@@ -2,11 +2,18 @@ package controller
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -19,9 +26,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const maxResearchRequestBodyBytes = 64 << 10
+const (
+	maxResearchRequestBodyBytes    = 64 << 10
+	researchMediaTTL               = 10 * time.Minute
+	researchMediaMaxVideoBytes     = 200 << 20
+	researchMediaMaxImageBytes     = 30 << 20
+	researchMediaMaxConcurrentUser = 2
+)
 
-var researchServiceFactory = research.NewService
+var (
+	researchServiceFactory  = research.NewService
+	researchMediaHTTPClient = func() *http.Client {
+		return service.GetSSRFProtectedHTTPClient()
+	}
+	researchMediaFilenamePattern = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+	researchMediaDownloads       = struct {
+		mu     sync.Mutex
+		active map[int]int
+	}{active: map[int]int{}}
+)
 
 // ResearchTranscript POST /api/research/v1/transcript
 func ResearchTranscript(c *gin.Context) {
@@ -73,6 +96,330 @@ func ResearchComments(c *gin.Context) {
 	charge := makeResearchChargeCallback(c, c.GetInt("id"))
 	res, preview, rErr := svc.Comments(c.Request.Context(), req, charge)
 	writeResearchOutcome(c, res, preview, rErr)
+}
+
+// ResearchVideo POST /api/research/v1/video
+func ResearchVideo(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	var req research.VideoRequest
+	if !decodeResearchJSON(c, &req) {
+		return
+	}
+	userID := c.GetInt("id")
+	svc := researchServiceFactory()
+	charge := makeResearchChargeCallback(c, userID)
+	resolved, preview, rErr := svc.Video(c.Request.Context(), req, charge)
+	if rErr != nil || preview != nil {
+		writeResearchOutcome(c, nil, preview, rErr)
+		return
+	}
+	now := time.Now()
+	resp := signResearchVideoResponse(now, userID, resolved)
+	writeResearchOutcome(c, resp, nil, nil)
+}
+
+// ResearchMedia GET/HEAD /api/research/v1/media
+func ResearchMedia(c *gin.Context) {
+	kind := c.Query("t")
+	encoded := c.Query("u")
+	decodeKeyStr := c.Query("k")
+	filename := c.Query("n")
+	uidStr := c.Query("uid")
+	expires := c.Query("e")
+	sig := c.Query("s")
+
+	if kind != "video" && kind != "image" {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	uid, err := strconv.Atoi(uidStr)
+	if err != nil || uid <= 0 {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	now := time.Now()
+	unix, err := strconv.ParseInt(expires, 10, 64)
+	if err != nil || now.Unix() >= unix || unix > now.Add(researchMediaTTL+time.Minute).Unix() {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	expected := researchMediaSign("media", kind, encoded, decodeKeyStr, filename, uidStr, expires)
+	if !hmac.Equal([]byte(sig), []byte(expected)) {
+		c.Status(http.StatusForbidden)
+		return
+	}
+
+	rawURL, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	target, err := url.Parse(string(rawURL))
+	if err != nil || target.User != nil || (target.Scheme != "http" && target.Scheme != "https") || !research.IsWeChatChannelsMediaHostAllowed(target.Hostname()) {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	if port := target.Port(); port != "" && port != "80" && port != "443" {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
+	var decodeKey uint64
+	if kind == "image" && decodeKeyStr != "" {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	if kind == "video" && decodeKeyStr != "" {
+		decodeKey, err = strconv.ParseUint(decodeKeyStr, 10, 64)
+		if err != nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+	}
+
+	attachment := c.Query("dl") == "1"
+	if attachment {
+		if !acquireResearchMediaSlot(uid) {
+			c.Header("Retry-After", "5")
+			c.Status(http.StatusTooManyRequests)
+			return
+		}
+		defer releaseResearchMediaSlot(uid)
+	}
+
+	method := http.MethodGet
+	if c.Request.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	upReq, err := http.NewRequestWithContext(c.Request.Context(), method, target.String(), nil)
+	if err != nil {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	upReq.Header.Set("User-Agent", "Mozilla/5.0")
+	if rangeHeader := c.GetHeader("Range"); strings.HasPrefix(rangeHeader, "bytes=") && !strings.Contains(rangeHeader, ",") && len(rangeHeader) < 64 {
+		upReq.Header.Set("Range", rangeHeader)
+	}
+
+	baseClient := researchMediaHTTPClient()
+	var client http.Client
+	if baseClient != nil {
+		client = *baseClient
+	}
+	baseRedirect := client.CheckRedirect
+	client.CheckRedirect = func(nextReq *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return errors.New("too many redirects")
+		}
+		if (nextReq.URL.Scheme != "http" && nextReq.URL.Scheme != "https") || nextReq.URL.User != nil || !research.IsWeChatChannelsMediaHostAllowed(nextReq.URL.Hostname()) {
+			return errors.New("redirect host not allowed")
+		}
+		if port := nextReq.URL.Port(); port != "" && port != "80" && port != "443" {
+			return errors.New("redirect port not allowed")
+		}
+		if baseRedirect != nil {
+			return baseRedirect(nextReq, via)
+		}
+		return nil
+	}
+
+	resp, err := client.Do(upReq)
+	if err != nil {
+		c.Status(http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		c.Status(http.StatusBadGateway)
+		return
+	}
+	limit := int64(researchMediaMaxImageBytes)
+	contentType := "image/jpeg"
+	if kind == "video" {
+		limit = researchMediaMaxVideoBytes
+		contentType = "video/mp4"
+	} else if upstreamCT := resp.Header.Get("Content-Type"); strings.HasPrefix(strings.ToLower(upstreamCT), "image/") {
+		contentType = upstreamCT
+	}
+	if resp.ContentLength > limit {
+		c.Status(http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	var startOffset int64
+	if kind == "video" && decodeKey > 0 && resp.StatusCode == http.StatusPartialContent {
+		parsedStart, ok := research.ParseContentRangeStart(resp.Header.Get("Content-Range"))
+		if !ok {
+			c.Status(http.StatusBadGateway)
+			return
+		}
+		startOffset = parsedStart
+	}
+
+	cleanName := sanitizeResearchMediaFilename(filename)
+	if cleanName == "" {
+		if kind == "video" {
+			cleanName = "video.mp4"
+		} else {
+			cleanName = "cover.jpg"
+		}
+	}
+	disposition := "inline"
+	if attachment {
+		disposition = "attachment"
+	}
+	c.Header("Content-Disposition", disposition+`; filename="`+cleanName+`"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
+	c.Header("Referrer-Policy", "no-referrer")
+	if resp.ContentLength > 0 {
+		c.Header("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
+	if kind == "video" {
+		c.Header("Accept-Ranges", "bytes")
+		if contentRange := resp.Header.Get("Content-Range"); resp.StatusCode == http.StatusPartialContent && contentRange != "" {
+			c.Header("Content-Range", contentRange)
+		}
+	}
+	c.Header("Content-Type", contentType)
+	c.Status(resp.StatusCode)
+	if method == http.MethodHead {
+		return
+	}
+
+	var bodyReader io.Reader = io.LimitReader(resp.Body, limit)
+	if kind == "video" && decodeKey > 0 {
+		bodyReader = research.NewOffsetDecryptReader(bodyReader, decodeKey, startOffset)
+	}
+	_, _ = io.Copy(c.Writer, bodyReader)
+}
+
+func signResearchVideoResponse(now time.Time, userID int, resolved *research.ResolvedVideo) research.VideoResponse {
+	baseName := sanitizeResearchMediaSlug(resolved.AuthorHandle, "wxchannels") + "-" + sanitizeResearchMediaSlug(resolved.ID, "video")
+	expiresAt := now.Add(researchMediaTTL).UTC().Format(time.RFC3339)
+
+	var coverPtr *string
+	if resolved.CoverUpstreamURL != "" {
+		coverPath := researchMediaPath(now, userID, "image", resolved.CoverUpstreamURL, "", baseName+"-cover.jpg")
+		coverPtr = &coverPath
+	}
+
+	variants := make([]research.VideoVariant, 0, len(resolved.Variants))
+	selectedStream := ""
+	selectedDownload := ""
+	for _, item := range resolved.Variants {
+		variantName := baseName + "-" + sanitizeResearchMediaSlug(item.Spec, "video") + ".mp4"
+		streamPath := researchMediaPath(now, userID, "video", item.UpstreamURL, resolved.DecodeKey, variantName)
+		dlPath := streamPath + "&dl=1"
+		variants = append(variants, research.VideoVariant{
+			Spec:          item.Spec,
+			Width:         item.Width,
+			Height:        item.Height,
+			Codec:         item.Codec,
+			BitrateKbps:   item.BitrateKbps,
+			FileSizeBytes: item.FileSizeBytes,
+			StreamURL:     streamPath,
+			DownloadURL:   dlPath,
+		})
+		if item.Spec == resolved.Selected.Spec && selectedStream == "" {
+			selectedStream = streamPath
+			selectedDownload = dlPath
+		}
+	}
+	if selectedStream == "" && len(variants) > 0 {
+		selectedStream = variants[0].StreamURL
+		selectedDownload = variants[0].DownloadURL
+	}
+
+	return research.VideoResponse{
+		Platform:        resolved.Platform,
+		ID:              resolved.ID,
+		URL:             resolved.URL,
+		Title:           resolved.Title,
+		Description:     resolved.Description,
+		AuthorHandle:    resolved.AuthorHandle,
+		AuthorName:      resolved.AuthorName,
+		PublishedAt:     resolved.PublishedAt,
+		DurationSec:     resolved.DurationSec,
+		Likes:           resolved.Likes,
+		Comments:        resolved.Comments,
+		Shares:          resolved.Shares,
+		Collects:        resolved.Collects,
+		CoverURL:        coverPtr,
+		SelectedQuality: resolved.SelectedQuality,
+		Width:           resolved.Selected.Width,
+		Height:          resolved.Selected.Height,
+		Codec:           resolved.Selected.Codec,
+		BitrateKbps:     resolved.Selected.BitrateKbps,
+		FileSizeBytes:   resolved.Selected.FileSizeBytes,
+		StreamURL:       selectedStream,
+		DownloadURL:     selectedDownload,
+		ExpiresAt:       expiresAt,
+		Variants:        variants,
+		Warnings:        resolved.Warnings,
+		CostUSD:         resolved.CostUSD,
+	}
+}
+
+func researchMediaSign(parts ...string) string {
+	mac := hmac.New(sha256.New, []byte("research-media:"+common.SessionSecret))
+	mac.Write([]byte(strings.Join(parts, "\x1f")))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func researchMediaPath(now time.Time, userID int, kind, upstreamURL, decodeKey, filename string) string {
+	expires := strconv.FormatInt(now.Add(researchMediaTTL).Unix(), 10)
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(upstreamURL))
+	uid := strconv.Itoa(userID)
+	cleanName := sanitizeResearchMediaFilename(filename)
+	sig := researchMediaSign("media", kind, encoded, decodeKey, cleanName, uid, expires)
+	q := url.Values{
+		"t":   {kind},
+		"u":   {encoded},
+		"k":   {decodeKey},
+		"n":   {cleanName},
+		"uid": {uid},
+		"e":   {expires},
+		"s":   {sig},
+	}
+	return "/api/research/v1/media?" + q.Encode()
+}
+
+func sanitizeResearchMediaFilename(name string) string {
+	cleaned := researchMediaFilenamePattern.ReplaceAllString(strings.TrimSpace(name), "_")
+	return strings.Trim(cleaned, "._-")
+}
+
+func sanitizeResearchMediaSlug(raw, fallback string) string {
+	if s := sanitizeResearchMediaFilename(raw); s != "" {
+		if len(s) > 32 {
+			return s[:32]
+		}
+		return s
+	}
+	return fallback
+}
+
+func acquireResearchMediaSlot(uid int) bool {
+	researchMediaDownloads.mu.Lock()
+	defer researchMediaDownloads.mu.Unlock()
+	if researchMediaDownloads.active[uid] >= researchMediaMaxConcurrentUser {
+		return false
+	}
+	researchMediaDownloads.active[uid]++
+	return true
+}
+
+func releaseResearchMediaSlot(uid int) {
+	researchMediaDownloads.mu.Lock()
+	defer researchMediaDownloads.mu.Unlock()
+	if cur := researchMediaDownloads.active[uid]; cur <= 1 {
+		delete(researchMediaDownloads.active, uid)
+	} else {
+		researchMediaDownloads.active[uid] = cur - 1
+	}
 }
 
 func decodeResearchJSON(c *gin.Context, dst any) bool {

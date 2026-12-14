@@ -404,6 +404,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/research/v1/search":                          accessTokenScopeRule("research:read"),
 	"POST /api/research/v1/channel":                         accessTokenScopeRule("research:read"),
 	"POST /api/research/v1/comments":                        accessTokenScopeRule("research:read"),
+	"POST /api/research/v1/video":                           accessTokenScopeRule("research:read"),
 
 	// router/relay-router.go: PATs never bridge playground billing.
 	"POST /pg/chat/completions":            accessTokenSessionRule,

@@ -1,10 +1,14 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +106,8 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 	deniedPAT := issuePAT("research-denied", "profile:read")
 
 	prevFactory := researchServiceFactory
+	prevMediaClient := researchMediaHTTPClient
+	researchMediaHTTPClient = func() *http.Client { return &http.Client{Transport: publicRT} }
 	researchServiceFactory = func() *research.Service {
 		svc := research.NewService()
 		svc.Config.RetryBackoff = 0
@@ -130,6 +136,7 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 
 	t.Cleanup(func() {
 		researchServiceFactory = prevFactory
+		researchMediaHTTPClient = prevMediaClient
 		_ = sqlDB.Close()
 		model.DB, model.LOG_DB = prevDB, prevLogDB
 		common.SetDatabaseTypes(prevMain, prevLog)
@@ -146,6 +153,9 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 	group.POST("/search", ResearchSearch)
 	group.POST("/channel", ResearchChannel)
 	group.POST("/comments", ResearchComments)
+	group.POST("/video", ResearchVideo)
+	engine.GET("/api/research/v1/media", middleware.DisableCache(), ResearchMedia)
+	engine.HEAD("/api/research/v1/media", middleware.DisableCache(), ResearchMedia)
 
 	return engine, user, grantedPAT, deniedPAT
 }
@@ -327,4 +337,207 @@ func TestResearchControllerScopeBillingDryRunAndRedaction(t *testing.T) {
 		_ = model.DB.Model(&model.SubscriptionPreConsumeRecord{}).Where("user_id = ? AND status = ?", user.Id, "refunded").Count(&refundedCount).Error
 		return reloaded.AmountUsed == 11000 && refundedCount == 1
 	}, 2*time.Second, 20*time.Millisecond)
+}
+
+func TestResearchVideoAndMediaController(t *testing.T) {
+	const decodeKey uint64 = 817934433
+	plainMP4 := make([]byte, int(research.WeChatChannelsEncryptedHeadBytes)+4096)
+	copy(plainMP4, []byte{0x00, 0x00, 0x00, 0x20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00})
+	for i := 16; i < len(plainMP4); i++ {
+		plainMP4[i] = byte((i*17 + 3) & 0xff)
+	}
+	ks := research.WeChatChannelsKeystream(decodeKey, 0, research.WeChatChannelsEncryptedHeadBytes)
+	encMP4 := append([]byte(nil), plainMP4...)
+	for i := range int(research.WeChatChannelsEncryptedHeadBytes) {
+		encMP4[i] ^= ks[i]
+	}
+
+	mediaMode := "ok"
+	upstreamVideoFail := false
+	engine, user, grantedPAT, deniedPAT := setupResearchControllerFixture(
+		t,
+		func(r *http.Request) (*http.Response, error) {
+			if mediaMode == "redirect_evil" && r.URL.Host == "wxapp.tc.qq.com" {
+				return &http.Response{
+					StatusCode: http.StatusFound,
+					Header:     http.Header{"Location": []string{"https://evil.example.com/payload.mp4"}},
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+			if mediaMode == "bad_range" {
+				return &http.Response{
+					StatusCode: http.StatusPartialContent,
+					Header:     http.Header{"Content-Type": []string{"video/mp4"}},
+					Body:       io.NopCloser(bytes.NewReader(encMP4[:100])),
+				}, nil
+			}
+			if rng := r.Header.Get("Range"); rng == "bytes=100-132000" {
+				slice := encMP4[100:132001]
+				return &http.Response{
+					StatusCode:    http.StatusPartialContent,
+					ContentLength: int64(len(slice)),
+					Header: http.Header{
+						"Content-Type":  []string{"video/mp4"},
+						"Content-Range": []string{"bytes 100-132000/" + strconv.Itoa(len(encMP4))},
+					},
+					Body: io.NopCloser(bytes.NewReader(slice)),
+				}, nil
+			}
+			return &http.Response{
+				StatusCode:    http.StatusOK,
+				ContentLength: int64(len(encMP4)),
+				Header:        http.Header{"Content-Type": []string{"video/mp4"}},
+				Body:          io.NopCloser(bytes.NewReader(encMP4)),
+			}, nil
+		},
+		func(r *http.Request) (*http.Response, error) {
+			if upstreamVideoFail {
+				return &http.Response{StatusCode: http.StatusBadGateway, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: io.NopCloser(strings.NewReader("upstream down"))}, nil
+			}
+			payload := `{
+				"code": 200,
+				"data": {
+					"id": "15071958256936099184",
+					"username": "v2_demo@finder",
+					"nickname": "Demo Author",
+					"createtime": 1796717435,
+					"likeCount": 12,
+					"objectDesc": {
+						"description": "Demo Channels video",
+						"mediaType": 4,
+						"media": [{
+							"mediaType": 4,
+							"url": "http://wxapp.tc.qq.com/251/20302/stodownload?encfilekey=abc",
+							"urlToken": "&token=toksecret",
+							"decodeKey": "817934433",
+							"coverUrl": "https://wxapp.tc.qq.com/251/20304/stodownload?encfilekey=cov",
+							"coverUrlToken": "&token=covsecret",
+							"videoPlayLen": 13,
+							"spec": [
+								{"fileFormat": "xWR111", "width": 720, "height": 1280, "codingFormat": "h264", "videoBitrate": 1609, "levelOrder": 100, "bypass": "{\"size_ps\":135168}"}
+							]
+						}]
+					}
+				}
+			}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))}, nil
+		},
+	)
+
+	// 1. Scope enforcement & dry-run.
+	denied := doResearchRequest(engine, "/api/research/v1/video", deniedPAT, `{"url":"https://weixin.qq.com/sph/APtsHSVBEW"}`)
+	assert.Equal(t, http.StatusForbidden, denied.Code)
+
+	dryRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://weixin.qq.com/sph/APtsHSVBEW","dry_run":true}`)
+	assert.Equal(t, http.StatusOK, dryRec.Code)
+	assert.Contains(t, dryRec.Body.String(), `"dry_run":true`)
+	assert.Contains(t, dryRec.Body.String(), `"estimated_max_cost_usd":0.01`)
+
+	// 2. Paid extract settles $0.01 (5000 quota), hides raw upstream tokens, returns signed proxy links.
+	beforeQuota := user.Quota
+	okRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://weixin.qq.com/sph/APtsHSVBEW","quality":"highest"}`)
+	require.Equal(t, http.StatusOK, okRec.Code, okRec.Body.String())
+	rawResp := okRec.Body.String()
+	assert.NotContains(t, rawResp, "toksecret")
+	assert.NotContains(t, rawResp, "covsecret")
+	var env struct {
+		Success bool                   `json:"success"`
+		Data    research.VideoResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &env))
+	assert.True(t, env.Success)
+	assert.Equal(t, "xWR111", env.Data.SelectedQuality)
+	assert.InDelta(t, 0.01, env.Data.CostUSD, 1e-6)
+	assert.True(t, strings.HasPrefix(env.Data.StreamURL, "/api/research/v1/media?"))
+
+	var u model.User
+	require.NoError(t, model.DB.First(&u, user.Id).Error)
+	assert.Equal(t, beforeQuota-5000, u.Quota)
+
+	// 3a. HEAD returns headers with empty body.
+	headReq := httptest.NewRequest(http.MethodHead, env.Data.StreamURL, nil)
+	headRec := httptest.NewRecorder()
+	engine.ServeHTTP(headRec, headReq)
+	require.Equal(t, http.StatusOK, headRec.Code)
+	assert.Equal(t, "video/mp4", headRec.Header().Get("Content-Type"))
+	assert.Equal(t, "bytes", headRec.Header().Get("Accept-Ranges"))
+	assert.Equal(t, "no-referrer", headRec.Header().Get("Referrer-Policy"))
+	assert.Equal(t, strconv.Itoa(len(plainMP4)), headRec.Header().Get("Content-Length"))
+	assert.Empty(t, headRec.Body.Bytes())
+
+	// 3b. Full stream download decrypts to exact plainMP4 with security headers.
+	mediaReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	mediaRec := httptest.NewRecorder()
+	engine.ServeHTTP(mediaRec, mediaReq)
+	require.Equal(t, http.StatusOK, mediaRec.Code)
+	assert.Equal(t, "video/mp4", mediaRec.Header().Get("Content-Type"))
+	assert.Equal(t, "nosniff", mediaRec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "sandbox; default-src 'none'", mediaRec.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, "bytes", mediaRec.Header().Get("Accept-Ranges"))
+	assert.Equal(t, plainMP4, mediaRec.Body.Bytes())
+
+	// 4. Range 206 straddling the 131072 boundary decrypts accurately.
+	rangeReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	rangeReq.Header.Set("Range", "bytes=100-132000")
+	rangeRec := httptest.NewRecorder()
+	engine.ServeHTTP(rangeRec, rangeReq)
+	require.Equal(t, http.StatusPartialContent, rangeRec.Code)
+	assert.Equal(t, plainMP4[100:132001], rangeRec.Body.Bytes())
+
+	// 5. Missing Content-Range on upstream 206 fails closed with 502.
+	mediaMode = "bad_range"
+	badRangeReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	badRangeRec := httptest.NewRecorder()
+	engine.ServeHTTP(badRangeRec, badRangeReq)
+	assert.Equal(t, http.StatusBadGateway, badRangeRec.Code)
+
+	// 6. Redirect to disallowed host fails closed with 502.
+	mediaMode = "redirect_evil"
+	redirReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	redirRec := httptest.NewRecorder()
+	engine.ServeHTTP(redirRec, redirReq)
+	assert.Equal(t, http.StatusBadGateway, redirRec.Code)
+	mediaMode = "ok"
+
+	// 7. Tampered signature, expired link, and disallowed host are rejected.
+	parsedMedia, err := url.Parse(env.Data.StreamURL)
+	require.NoError(t, err)
+	q := parsedMedia.Query()
+	q.Set("s", "tampered")
+	tamperedRec := httptest.NewRecorder()
+	engine.ServeHTTP(tamperedRec, httptest.NewRequest(http.MethodGet, "/api/research/v1/media?"+q.Encode(), nil))
+	assert.Equal(t, http.StatusForbidden, tamperedRec.Code)
+
+	expiredURL := researchMediaPath(time.Now().Add(-researchMediaTTL-time.Minute), user.Id, "video", "http://wxapp.tc.qq.com/a.mp4", "817934433", "a.mp4")
+	expiredRec := httptest.NewRecorder()
+	engine.ServeHTTP(expiredRec, httptest.NewRequest(http.MethodGet, expiredURL, nil))
+	assert.Equal(t, http.StatusForbidden, expiredRec.Code)
+
+	evilHostURL := researchMediaPath(time.Now(), user.Id, "video", "https://evil.example.com/a.mp4", "817934433", "a.mp4")
+	evilRec := httptest.NewRecorder()
+	engine.ServeHTTP(evilRec, httptest.NewRequest(http.MethodGet, evilHostURL, nil))
+	assert.Equal(t, http.StatusBadRequest, evilRec.Code)
+
+	// 8. Attachment concurrency cap per user returns 429 Retry-After: 5.
+	require.True(t, acquireResearchMediaSlot(user.Id))
+	require.True(t, acquireResearchMediaSlot(user.Id))
+	defer releaseResearchMediaSlot(user.Id)
+	defer releaseResearchMediaSlot(user.Id)
+	dlRec := httptest.NewRecorder()
+	engine.ServeHTTP(dlRec, httptest.NewRequest(http.MethodGet, env.Data.DownloadURL, nil))
+	assert.Equal(t, http.StatusTooManyRequests, dlRec.Code)
+	assert.Equal(t, "5", dlRec.Header().Get("Retry-After"))
+
+	// 9. Upstream failure refunds reserved quota cleanly.
+	upstreamVideoFail = true
+	quotaBeforeFail := u.Quota
+	failRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://weixin.qq.com/sph/APtsHSVBEW"}`)
+	assert.Equal(t, http.StatusServiceUnavailable, failRec.Code)
+	require.Eventually(t, func() bool {
+		var reloaded model.User
+		if err := model.DB.First(&reloaded, user.Id).Error; err != nil {
+			return false
+		}
+		return reloaded.Quota == quotaBeforeFail
+	}, time.Second, 10*time.Millisecond)
 }

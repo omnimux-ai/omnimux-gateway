@@ -101,6 +101,9 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/tools/tiktok/zip",
 	"POST /api/tools/tiktok/handoff",
 	"POST /api/tools/tiktok/handoff/redeem",
+	// fork: signed media proxy for research video extraction; capability-bound HMAC + expiry + CDN allowlist.
+	"GET /api/research/v1/media",
+	"HEAD /api/research/v1/media",
 	// fork: guest browsing — the workbench option dataset and the published
 	// inspiration library list are public read; writes still need a session.
 	"GET /api/influencer/taxonomy",

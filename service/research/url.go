@@ -9,10 +9,11 @@ import (
 )
 
 var (
-	tiktokPostPathPattern   = regexp.MustCompile(`^/@[^/]+/(video|photo)/(\d{8,24})/?$`)
-	tiktokBareVideoPattern  = regexp.MustCompile(`^/(?:video|v)/(\d{8,24})/?$`)
-	youtubeVideoIDPattern   = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
-	redditCommentURLPattern = regexp.MustCompile(`^/r/[^/]+/comments/([A-Za-z0-9]{4,16})(?:/|$)`)
+	tiktokPostPathPattern        = regexp.MustCompile(`^/@[^/]+/(video|photo)/(\d{8,24})/?$`)
+	tiktokBareVideoPattern       = regexp.MustCompile(`^/(?:video|v)/(\d{8,24})/?$`)
+	youtubeVideoIDPattern        = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	redditCommentURLPattern      = regexp.MustCompile(`^/r/[^/]+/comments/([A-Za-z0-9]{4,16})(?:/|$)`)
+	weChatChannelsSharePathRegex = regexp.MustCompile(`^/sph/([A-Za-z0-9_-]{4,64})/?$`)
 )
 
 // TargetURL describes a validated and platform-classified URL.
@@ -88,6 +89,19 @@ func ParseTargetURL(raw string) (TargetURL, *ResearchError) {
 			}, nil
 		}
 		return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "unrecognized Reddit post URL", false)
+	}
+
+	if IsWeChatChannelsShareHost(host) {
+		if groups := weChatChannelsSharePathRegex.FindStringSubmatch(parsed.Path); groups != nil {
+			code := groups[1]
+			return TargetURL{
+				Platform: PlatformWeChatChannels,
+				Kind:     "video",
+				VideoID:  code,
+				URL:      "https://weixin.qq.com/sph/" + code,
+			}, nil
+		}
+		return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "unrecognized WeChat Channels share URL", false)
 	}
 
 	return TargetURL{}, newResearchError(ErrCodeUnsupportedPlatform, http.StatusBadRequest, "unsupported platform URL", false)
@@ -184,6 +198,18 @@ func IsYouTubeHost(host string) bool {
 func IsRedditHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	return host == "reddit.com" || strings.HasSuffix(host, ".reddit.com")
+}
+
+// IsWeChatChannelsShareHost reports whether host is the official WeChat Channels share domain.
+func IsWeChatChannelsShareHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return host == "weixin.qq.com"
+}
+
+// IsWeChatChannelsMediaHostAllowed restricts CDN proxying to verified WeChat Channels media hosts.
+func IsWeChatChannelsMediaHostAllowed(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return host == "wxapp.tc.qq.com" || host == "finder.video.qq.com" || strings.HasSuffix(host, ".video.qq.com")
 }
 
 func queryEscapePair(key, value string) string {
