@@ -206,7 +206,7 @@ func initConstantEnv() {
 	// 任务轮询时查询的最大数量
 	constant.TaskQueryLimit = GetEnvOrDefault("TASK_QUERY_LIMIT", 1000)
 	// 异步任务超时时间（分钟），超过此时间未完成的任务将被标记为失败并退款。0 表示禁用。
-	constant.TaskTimeoutMinutes = GetEnvOrDefault("TASK_TIMEOUT_MINUTES", 1440)
+	constant.TaskTimeoutMinutes = GetEnvOrDefault("TASK_TIMEOUT_MINUTES", 4320)
 	// fork: 生成队列中提交结果不明的任务最长占用名额的分钟数；超时后判定失败并释放名额。0 表示禁用。
 	constant.GenerationDispatchTimeoutMinutes = GetEnvOrDefault("GENERATION_DISPATCH_TIMEOUT_MINUTES", 60)
 	// Consecutive unrecognized/transient poll failures before the task is failed and refunded.
