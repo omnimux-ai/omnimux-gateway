@@ -41,6 +41,7 @@ interface ReferencePickerShellProps {
   title: string
   description?: string
   headerContent?: ReactNode
+  wide?: boolean
   busy?: boolean
   busyLabel?: string
   hideBusyStatus?: boolean
@@ -99,6 +100,7 @@ export function ReferencePickerShell(props: ReferencePickerShellProps) {
       aria-busy={Boolean(props.busy)}
       className={cn(
         'inf-character-picker',
+        props.wide && 'inf-character-picker-wide',
         isMobile && '!static !w-full !max-h-none !rounded-none !shadow-none'
       )}
     >

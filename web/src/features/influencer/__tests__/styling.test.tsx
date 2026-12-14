@@ -425,4 +425,36 @@ describe('Influencer Image Styling sub-mode', () => {
       )
     })
   })
+
+  it('locks manually picked styling traits across Randomize rolls and clears locks on Reset', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+
+    render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
+
+    const slimBtn = await screen.findByRole('button', { name: 'Slim' })
+    const freshNaturalBtn = screen.getByRole('button', { name: 'Fresh natural' })
+    expect(slimBtn).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(slimBtn)
+    expect(slimBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(slimBtn).toHaveAttribute('aria-describedby', 'inf-styling-lock-desc')
+    expect(slimBtn).toHaveAttribute('data-locked', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Randomize' }))
+    expect(slimBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(slimBtn).toHaveAttribute('data-locked', 'true')
+    expect(freshNaturalBtn).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(slimBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(slimBtn).not.toHaveAttribute('data-locked')
+    expect(freshNaturalBtn).toHaveAttribute('aria-pressed', 'false')
+  })
 })

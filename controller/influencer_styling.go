@@ -145,11 +145,17 @@ func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (u
 		if err != nil {
 			return "", "", "", "", fmt.Errorf("reference template %q is unavailable", id)
 		}
+		if asset.CDNURL != "" {
+			return asset.CDNURL, asset.CDNURL, asset.ID, asset.Variant, nil
+		}
 		return referencetemplates.TemplateSentinelURL(asset.ID, asset.Variant),
 			referencetemplates.TemplateAssetPath(asset.ID, asset.Variant),
 			asset.ID,
 			asset.Variant,
 			nil
+	}
+	if id, v, ok := referencetemplates.IsTrustedTemplateAssetURL(trimmed); ok {
+		return trimmed, trimmed, id, v, nil
 	}
 	if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, userID, trimmed); err != nil {
 		return "", "", "", "", err
@@ -323,12 +329,16 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 				return false, fmt.Errorf("empty image URL in %s", field)
 			}
 			if id, variant, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
-				dataURL, err := referencetemplates.ResolveUpstreamImage(id, variant)
+				resolved, err := referencetemplates.ResolveUpstreamImage(id, variant)
 				if err != nil {
 					return false, err
 				}
-				expanded[i] = dataURL
+				expanded[i] = resolved
 				changed = true
+				continue
+			}
+			if _, _, isTrustedCDN := referencetemplates.IsTrustedTemplateAssetURL(trimmed); isTrustedCDN {
+				expanded[i] = trimmed
 				continue
 			}
 			if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, task.UserId, trimmed); err != nil {

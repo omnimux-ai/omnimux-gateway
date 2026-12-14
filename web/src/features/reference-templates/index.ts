@@ -3,6 +3,8 @@ export { ReferenceTemplateBrowser } from './components/reference-template-browse
 export { ReferenceTemplatePickerDialog } from './components/reference-template-picker-dialog'
 export {
   referenceTemplatesQueryKey,
+  useInfiniteReferenceTemplates,
+  useReferenceTemplateCounts,
   useReferenceTemplates,
 } from './hooks/use-reference-templates'
 export type {

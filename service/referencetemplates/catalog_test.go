@@ -36,34 +36,87 @@ func writeTestLocalPack(t *testing.T, dir string, catalogJSON string, assets map
 	}
 }
 
-func TestEmbeddedCatalogIntegrityAndFilter(t *testing.T) {
+func TestEmbeddedAndShiseiCatalogIntegrityAndPagination(t *testing.T) {
 	t.Setenv(envReferenceTemplatesDir, "")
 	t.Setenv(envReferenceTemplatesMode, "")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
+	t.Setenv(envReferenceTemplatesCDNBase, "")
 	ResetCache()
 	t.Cleanup(ResetCache)
 
 	view, err := QueryCatalog(QueryFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, SourceModeEmbedded, view.SourceMode)
-	assert.Equal(t, 17, view.Total)
-	assert.Len(t, view.Items, 17)
+	assert.Equal(t, 863, view.Total)
+	assert.Len(t, view.Items, 863)
 	assert.Len(t, view.Slots, len(AllSlots))
+	assert.Equal(t, 111, view.SlotCounts[SlotPose])
+	assert.Equal(t, 396, view.SlotCounts[SlotCostume])
+	assert.Equal(t, 94, view.SlotCounts[SlotAccessory])
+	assert.Equal(t, 66, view.SlotCounts[SlotScene])
+	assert.Equal(t, 52, view.SlotCounts[SlotStyle])
+	assert.Equal(t, 3, view.SlotCounts[SlotPortrait])
+	assert.Equal(t, 41, view.SlotCounts[SlotFurniture])
+	assert.Equal(t, 100, view.SlotCounts[SlotAnimal])
 
+	origCount := 0
+	shiseiCount := 0
 	for _, item := range view.Items {
 		assert.Equal(t, "sfw", item.Safety)
-		assert.Equal(t, "omnimux-original", item.Origin)
 		assert.NotEmpty(t, item.ThumbURL)
 		assert.NotEmpty(t, item.Variants)
-		for _, v := range item.Variants {
-			assert.Equal(t, "webp", v.Format)
-			assert.Positive(t, v.Width)
-			assert.Positive(t, v.Height)
-			asset, err := GetAsset(item.ID, v.Key)
-			require.NoError(t, err)
-			assert.Equal(t, "image/webp", asset.ContentType)
-			assert.NotEmpty(t, asset.Bytes)
+		assert.NotContains(t, item.TitleZH, "·")
+		assert.NotContains(t, item.Title, "·")
+		switch item.Origin {
+		case "omnimux-original":
+			origCount++
+			for _, v := range item.Variants {
+				assert.Equal(t, "webp", v.Format)
+				assert.Positive(t, v.Width)
+				assert.Positive(t, v.Height)
+				asset, assetErr := GetAsset(item.ID, v.Key)
+				require.NoError(t, assetErr)
+				assert.Equal(t, "image/webp", asset.ContentType)
+				assert.NotEmpty(t, asset.Bytes)
+			}
+		case "shisei-cc0":
+			shiseiCount++
+			assert.Contains(t, item.ThumbURL, "https://files.omnimux.ai/reference-templates/shisei/v1/")
+			idFromURL, varFromURL, trusted := IsTrustedTemplateAssetURL(item.ThumbURL)
+			assert.True(t, trusted)
+			assert.Equal(t, item.ID, idFromURL)
+			assert.Equal(t, item.DefaultVariant, varFromURL)
+		default:
+			t.Fatalf("unexpected origin %q on %q", item.Origin, item.ID)
 		}
 	}
+	assert.Equal(t, 17, origCount)
+	assert.Equal(t, 846, shiseiCount)
+
+	// Verify pagination windowing on large costume slot.
+	page1, err := QueryCatalog(QueryFilter{Slot: SlotCostume, Page: 1, PageSize: 24})
+	require.NoError(t, err)
+	assert.Equal(t, 396, page1.Total)
+	assert.Equal(t, 1, page1.Page)
+	assert.Equal(t, 24, page1.PageSize)
+	assert.True(t, page1.HasMore)
+	assert.Len(t, page1.Items, 24)
+
+	pageLast, err := QueryCatalog(QueryFilter{Slot: SlotCostume, Page: 17, PageSize: 24})
+	require.NoError(t, err)
+	assert.Equal(t, 396, pageLast.Total)
+	assert.False(t, pageLast.HasMore)
+	assert.Len(t, pageLast.Items, 12)
+
+	// Bilingual Chinese query search + pose modality filtering.
+	bilingual, err := QueryCatalog(QueryFilter{Slot: SlotCostume, Q: "牛仔夹克"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, bilingual.Items)
+
+	linePoses, err := QueryCatalog(QueryFilter{Slot: SlotPose, Modality: "line"})
+	require.NoError(t, err)
+	assert.Equal(t, 107, linePoses.Total)
+	assert.NotEmpty(t, linePoses.Modalities)
 
 	poses, err := QueryCatalog(QueryFilter{
 		Slot:    SlotPose,
@@ -79,8 +132,15 @@ func TestEmbeddedCatalogIntegrityAndFilter(t *testing.T) {
 		Q:    "trench",
 	})
 	require.NoError(t, err)
-	require.Len(t, trench.Items, 1)
+	require.NotEmpty(t, trench.Items)
 	assert.Equal(t, "costume-smart-trench", trench.Items[0].ID)
+
+	// Disabling Shisei reverts cleanly to the 17 embedded original items.
+	t.Setenv(envReferenceTemplatesDisableShisei, "1")
+	ResetCache()
+	embOnly, err := QueryCatalog(QueryFilter{})
+	require.NoError(t, err)
+	assert.Equal(t, 17, embOnly.Total)
 }
 
 func TestLocalPackMergeAndReplaceModes(t *testing.T) {
@@ -121,13 +181,14 @@ func TestLocalPackMergeAndReplaceModes(t *testing.T) {
 
 	t.Setenv(envReferenceTemplatesDir, dir)
 	t.Setenv(envReferenceTemplatesMode, "merge")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
 	ResetCache()
 	t.Cleanup(ResetCache)
 
 	merged, err := QueryCatalog(QueryFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, SourceModeMerge, merged.SourceMode)
-	assert.Equal(t, 18, merged.Total)
+	assert.Equal(t, 864, merged.Total)
 
 	frontAsset, err := GetAsset("pose-stand-front", "mannequin")
 	require.NoError(t, err)
@@ -168,7 +229,7 @@ func TestLocalPackMergeAndReplaceModes(t *testing.T) {
 	assert.Equal(t, replaced.ETag, replacedAgain.ETag)
 }
 
-func TestLocalPackSecurityGuards(t *testing.T) {
+func TestLocalPackSecurityAndCDNGuards(t *testing.T) {
 	dir := t.TempDir()
 	pngBytes := mustEncodeTinyPNG(t, 16, 16)
 	secretPath := filepath.Join(t.TempDir(), "secret.png")
@@ -185,6 +246,7 @@ func TestLocalPackSecurityGuards(t *testing.T) {
 			{"id": "bad-symlink", "slot": "pose", "safety": "sfw", "variants": [{"key": "default", "file": "assets/symlink.png"}]},
 			{"id": "bad-svg", "slot": "pose", "safety": "sfw", "variants": [{"key": "default", "file": "assets/bad.svg"}]},
 			{"id": "bad-unsafe", "slot": "pose", "safety": "nsfw", "variants": [{"key": "default", "file": "assets/valid.png"}]},
+			{"id": "bad-cdn-host", "slot": "pose", "safety": "sfw", "variants": [{"key": "default", "url": "https://evil.example/x.webp", "width": 100, "height": 100}]},
 			{"id": "../bad-id", "slot": "pose", "safety": "sfw", "variants": [{"key": "default", "file": "assets/valid.png"}]},
 			{"id": "safe-custom", "slot": "scene", "title": "Safe custom", "safety": "sfw", "variants": [{"key": "default", "file": "assets/valid.png"}]}
 		]
@@ -201,10 +263,13 @@ func TestLocalPackSecurityGuards(t *testing.T) {
 	require.Len(t, view.Items, 1)
 	assert.Equal(t, "safe-custom", view.Items[0].ID)
 
-	for _, rejected := range []string{"bad-traversal", "bad-symlink", "bad-svg", "bad-unsafe"} {
+	for _, rejected := range []string{"bad-traversal", "bad-symlink", "bad-svg", "bad-unsafe", "bad-cdn-host"} {
 		_, assetErr := GetAsset(rejected, "default")
 		assert.Error(t, assetErr)
 	}
+
+	_, _, untrusted := IsTrustedTemplateAssetURL("https://evil.example/reference-templates/shisei/v1/clay/w900/std_P001_front.webp")
+	assert.False(t, untrusted)
 }
 
 func TestParseAndResolveTemplateReferenceURL(t *testing.T) {
@@ -224,10 +289,15 @@ func TestParseAndResolveTemplateReferenceURL(t *testing.T) {
 
 	t.Setenv(envReferenceTemplatesDir, "")
 	t.Setenv(envReferenceTemplatesMode, "")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
 	ResetCache()
 	t.Cleanup(ResetCache)
 
 	dataURL, err := ResolveUpstreamImage("pose-stand-front", "mannequin")
 	require.NoError(t, err)
 	assert.Contains(t, dataURL, "data:image/webp;base64,")
+
+	cdnURL, err := ResolveUpstreamImage("shisei-pose-p001", "clay_front")
+	require.NoError(t, err)
+	assert.Equal(t, "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P001_front.webp", cdnURL)
 }

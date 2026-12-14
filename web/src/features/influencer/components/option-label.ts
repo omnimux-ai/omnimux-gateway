@@ -21,7 +21,7 @@ import type { InfluencerOption } from '../types'
 
 export function getOptionLabelKey(
   categoryId: string | undefined,
-  option: InfluencerOption
+  option: Pick<InfluencerOption, 'label_en'>
 ): string {
   if (categoryId === 'skin_tone') {
     if (option.label_en === 'Fair') return 'Fair skin'

@@ -381,7 +381,8 @@ export function usePaywallRecovery({
         continue
       }
       acceptedGenerations.current.delete(id)
-      if (taskKind(task) === 'sheet') {
+      const kind = taskKind(task)
+      if (kind === 'sheet' || kind === 'styling') {
         toast.error(describeFailReason(t, task.fail_reason).message)
       }
     }

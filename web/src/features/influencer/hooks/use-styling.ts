@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   MAX_STYLING_SUBJECTS,
@@ -27,6 +27,7 @@ import {
   stylingReferencesFromArray,
 } from '../lib/styling'
 import type {
+  LookLocks,
   Selection,
   StylingAspectRatio,
   StylingFramingId,
@@ -46,6 +47,7 @@ export interface StylingState {
   subjectImages: StylingSubjectItem[]
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   selection: Selection
+  locks: LookLocks
   openGroups: string[]
   framing: StylingFramingId
   aspectRatio: StylingAspectRatio
@@ -54,28 +56,32 @@ export interface StylingState {
   preferredModel: string
 }
 
-export function useStyling(taxonomy?: StylingTaxonomy) {
-  const [state, setState] = useState<StylingState>(() => ({
+function initialStylingState(taxonomy?: StylingTaxonomy): StylingState {
+  return {
     subjectImages: [],
     references: {},
     selection: defaultStylingSelection(taxonomy),
+    locks: {},
     openGroups: defaultStylingOpenGroups(taxonomy),
     framing: 'half_body',
     aspectRatio: '3:4',
     promptOpen: false,
     userPrompt: '',
     preferredModel: '',
-  }))
+  }
+}
+
+export function useStyling(taxonomy?: StylingTaxonomy) {
+  const [state, setState] = useState<StylingState>(() =>
+    initialStylingState(taxonomy)
+  )
 
   useEffect(() => {
     if (!taxonomy) return
-    setState((prev) => {
-      const nextSelection = { ...defaultStylingSelection(taxonomy), ...prev.selection }
-      return {
-        ...prev,
-        selection: nextSelection,
-      }
-    })
+    setState((prev) => ({
+      ...prev,
+      selection: { ...defaultStylingSelection(taxonomy), ...prev.selection },
+    }))
   }, [taxonomy])
 
   const addSubjectImages = useCallback((items: StylingSubjectItem[]) => {
@@ -144,12 +150,15 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
               : [...current, optionId]
         }
         const nextSelection = { ...prev.selection }
+        const nextLocks = { ...prev.locks }
         if (nextList.length === 0) {
           delete nextSelection[catId]
+          delete nextLocks[catId]
         } else {
           nextSelection[catId] = nextList
+          nextLocks[catId] = nextList
         }
-        return { ...prev, selection: nextSelection }
+        return { ...prev, selection: nextSelection, locks: nextLocks }
       })
     },
     []
@@ -175,17 +184,55 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     setState((prev) => ({ ...prev, preferredModel }))
   }, [])
 
+  const rollableCount = useMemo(() => {
+    if (!taxonomy) return 0
+    return taxonomy.categories.filter(
+      (cat) => cat.options.length > 0 && !state.locks[cat.id]?.length
+    ).length
+  }, [taxonomy, state.locks])
+
+  const randomize = useCallback(() => {
+    if (!taxonomy) return
+    setState((prev) => {
+      const next: Selection = {}
+      for (const cat of taxonomy.categories) {
+        if (!cat.options.length) continue
+        const pinned = prev.locks[cat.id]
+        if (pinned?.length) {
+          next[cat.id] = [...pinned]
+          continue
+        }
+        const expressive = cat.options.filter((o) => o.id !== 'keep_original')
+        const pool = expressive.length > 0 ? expressive : cat.options
+        const pick = pool[Math.floor(Math.random() * pool.length)]
+        if (pick) {
+          next[cat.id] = [pick.id]
+        }
+      }
+      return {
+        ...prev,
+        selection: next,
+      }
+    })
+  }, [taxonomy])
+
   const resetParams = useCallback(() => {
     setState((prev) => ({
       ...prev,
       references: {},
       selection: defaultStylingSelection(taxonomy),
+      locks: {},
       openGroups: defaultStylingOpenGroups(taxonomy),
       framing: 'half_body',
       aspectRatio: '3:4',
       promptOpen: false,
       userPrompt: '',
+      preferredModel: '',
     }))
+  }, [taxonomy])
+
+  const resetAll = useCallback(() => {
+    setState(initialStylingState(taxonomy))
   }, [taxonomy])
 
   /**
@@ -201,6 +248,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
           ...defaultStylingSelection(taxonomy),
           ...preset.selection,
         },
+        locks: {},
         framing: preset.framing,
         aspectRatio: preset.aspectRatio,
         userPrompt: preset.userPrompt ?? '',
@@ -230,6 +278,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
         selection: input.selection
           ? { ...input.selection }
           : defaultStylingSelection(taxonomy),
+        locks: {},
         framing: input.framing ?? 'half_body',
         aspectRatio: input.aspectRatio ?? '3:4',
         userPrompt: input.userPrompt ?? '',
@@ -249,6 +298,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
         subjectImages: [{ url: clean, source: 'history' }],
         references: {},
         selection: defaultStylingSelection(taxonomy),
+        locks: {},
         openGroups: defaultStylingOpenGroups(taxonomy),
         framing: 'half_body',
         aspectRatio: '3:4',
@@ -261,6 +311,8 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
 
   return {
     state,
+    locks: state.locks,
+    rollableCount,
     addSubjectImages,
     removeSubjectImage,
     setReference,
@@ -271,7 +323,9 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     setPromptOpen,
     setUserPrompt,
     setPreferredModel,
+    randomize,
     resetParams,
+    resetAll,
     applyPreset,
     recreateFromMeta,
     restyleFromResult,

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/gin-gonic/gin"
 )
@@ -44,11 +45,18 @@ func GetReferenceTemplates(c *gin.Context) {
 
 	queryText := strings.TrimSpace(c.Query("q"))
 	variant := strings.TrimSpace(c.Query("variant"))
+	modality := strings.TrimSpace(c.Query("modality"))
+	page := parsePositiveIntQuery(c.Query("page"))
+	pageSize := parsePositiveIntQuery(c.Query("page_size"))
+
 	view, err := referencetemplates.QueryCatalog(referencetemplates.QueryFilter{
-		Slot:    slot,
-		Q:       queryText,
-		Variant: variant,
-		Facets:  facets,
+		Slot:     slot,
+		Q:        queryText,
+		Variant:  variant,
+		Modality: modality,
+		Facets:   facets,
+		Page:     page,
+		PageSize: pageSize,
 	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -59,7 +67,7 @@ func GetReferenceTemplates(c *gin.Context) {
 	}
 
 	hasher := sha256.New()
-	_, _ = fmt.Fprintf(hasher, "%s\x00%s\x00%s\x00%s", view.ETag, slot, variant, queryText)
+	_, _ = fmt.Fprintf(hasher, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", view.ETag, slot, variant, modality, queryText, view.Page, view.PageSize)
 	facetKeys := make([]string, 0, len(facets))
 	for k := range facets {
 		facetKeys = append(facetKeys, k)
@@ -71,7 +79,7 @@ func GetReferenceTemplates(c *gin.Context) {
 	etag := fmt.Sprintf(`"%s-%x"`, view.ETag, hasher.Sum(nil)[:4])
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "public, max-age=300")
-	if strings.TrimSpace(c.GetHeader("If-None-Match")) == etag {
+	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)
 		return
 	}
@@ -81,7 +89,20 @@ func GetReferenceTemplates(c *gin.Context) {
 	})
 }
 
-// GetReferenceTemplateAsset streams one validated template image asset (supports GET and HEAD).
+func parsePositiveIntQuery(raw string) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0
+	}
+	val, err := strconv.Atoi(trimmed)
+	if err != nil || val <= 0 {
+		return 0
+	}
+	return val
+}
+
+// GetReferenceTemplateAsset streams one validated template image asset or redirects
+// to the trusted CDN asset URL (supports GET and HEAD).
 func GetReferenceTemplateAsset(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	variant := strings.TrimSpace(c.Param("variant"))
@@ -94,8 +115,13 @@ func GetReferenceTemplateAsset(c *gin.Context) {
 	c.Header("ETag", asset.ETag)
 	c.Header("Cache-Control", "public, max-age=86400")
 	c.Header("X-Content-Type-Options", "nosniff")
-	if strings.TrimSpace(c.GetHeader("If-None-Match")) == asset.ETag {
+	if common.ETagMatches(c.GetHeader("If-None-Match"), asset.ETag) {
 		c.Status(http.StatusNotModified)
+		return
+	}
+
+	if asset.CDNURL != "" {
+		c.Redirect(http.StatusFound, asset.CDNURL)
 		return
 	}
 

@@ -21,20 +21,24 @@ type StylingFraming struct {
 	Fragment string `json:"fragment"`
 }
 
-// StylingOption describes a single selectable styling parameter chip.
+// StylingOption describes a single selectable styling parameter option.
 type StylingOption struct {
 	ID       string `json:"id"`
 	LabelEN  string `json:"label_en"`
 	Fragment string `json:"fragment"`
+	ImageURL string `json:"imageUrl,omitempty"`
+	Swatch   string `json:"swatch,omitempty"`
 }
 
 // StylingCategory describes a collapsible parameter group in image styling mode.
 type StylingCategory struct {
 	ID            string          `json:"id"`
 	LabelEN       string          `json:"label_en"`
+	Kind          string          `json:"kind,omitempty"`
 	Max           int             `json:"max"`
 	DefaultOpen   bool            `json:"default_open"`
 	DefaultOption string          `json:"default_option,omitempty"`
+	TemplateSlot  string          `json:"template_slot,omitempty"`
 	Options       []StylingOption `json:"options"`
 }
 
@@ -172,22 +176,47 @@ func stylingFramingFragment(id string) string {
 	return "balanced editorial fashion portrait framing"
 }
 
+func parseVariantAngleHint(variant string) string {
+	v := strings.ToLower(strings.TrimSpace(variant))
+	switch {
+	case v == "back" || strings.HasSuffix(v, "_back"):
+		return " Note the rear camera perspective shown in this reference."
+	case v == "side" || strings.HasSuffix(v, "_side"):
+		return " Note the side profile angle shown in this reference."
+	case v == "above" || strings.HasSuffix(v, "_above"):
+		return " Note the high-angle downward perspective shown in this reference."
+	case v == "below" || strings.HasSuffix(v, "_below"):
+		return " Note the low-angle upward perspective shown in this reference."
+	default:
+		return ""
+	}
+}
+
 func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string {
 	idx := strconv.Itoa(imgIndex)
+	vLower := strings.ToLower(strings.TrimSpace(ref.Variant))
+	angleHint := parseVariantAngleHint(vLower)
+
 	switch ref.Slot {
 	case "costume":
-		return "Reference image " + idx + " defines the target outfit and garment construction (apply any front/back or tailoring details shown consistently across the dressed subject; ignore the mannequin/stand and background)."
+		return "Reference image " + idx + " defines the target outfit and garment construction (apply tailoring, silhouette, and fabric details accurately onto the dressed subject; ignore any mannequin stand or plain studio background)." + angleHint
 	case "pose":
-		if strings.EqualFold(strings.TrimSpace(ref.Variant), "depth") {
-			return "Reference image " + idx + " is a grayscale spatial depth map defining ONLY the exact body posture, limb angles, torso twist, and head orientation — transfer that 3D pose accurately onto the subject with photorealistic rendering (never copy flat grey/black depth shading)."
+		switch {
+		case vLower == "depth" || strings.HasPrefix(vLower, "depth_"):
+			return "Reference image " + idx + " is a grayscale spatial depth map defining ONLY the exact body posture, limb angles, torso twist, and head orientation — transfer that 3D pose accurately onto the subject with full photorealistic rendering (never copy flat grey/black depth shading)." + angleHint
+		case vLower == "line" || strings.HasPrefix(vLower, "line_"):
+			return "Reference image " + idx + " is a monochrome figure line drawing defining ONLY the body posture, hand gesture, and camera angle — transfer that pose onto the photorealistic subject (render as a real photograph, never as a sketch or black-and-white line art)." + angleHint
+		case vLower == "photo" || strings.HasPrefix(vLower, "photo_"):
+			return "Reference image " + idx + " is a real pose reference photo defining ONLY the body posture, stance, and gaze direction — strictly keep our subject's own face, hair, and target outfit rather than copying the reference model's identity or clothes." + angleHint
+		default:
+			return "Reference image " + idx + " defines ONLY the target body posture, gesture, and camera viewing angle (3D clay mannequin pose guide — ignore the faceless grey figure surface and plain background)." + angleHint
 		}
-		return "Reference image " + idx + " defines ONLY the target body posture, gesture, and camera viewing angle (mannequin pose guide — ignore the faceless mannequin surface and plain background)."
 	case "scene":
-		return "Reference image " + idx + " defines the shooting environment, spatial geometry, props, and ambient lighting — place the styled subject naturally inside this setting with realistic scale, contact shadows, and light wrap."
+		return "Reference image " + idx + " defines the shooting environment, spatial geometry, props, and ambient lighting — place the styled subject naturally inside this setting with realistic scale, contact shadows, and light wrap." + angleHint
 	case "style":
-		return "Reference image " + idx + " defines ONLY the photographic visual aesthetic, lighting mood, color grading, contrast, and texture — apply this look while preserving the subject's true face and selected outfit."
+		return "Reference image " + idx + " defines ONLY the photographic visual aesthetic, lighting mood, color grading, contrast, and texture — apply this look while preserving the subject's true face and selected outfit." + angleHint
 	case "accessory":
-		return "Reference image " + idx + " defines a featured accessory item — integrate this exact accessory design naturally onto the subject at realistic scale and material reflection."
+		return "Reference image " + idx + " defines a featured accessory or prop item — integrate this exact design naturally onto the subject at realistic scale and material reflection." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}

@@ -11,6 +11,8 @@ const (
 	SlotScene     Slot = "scene"
 	SlotStyle     Slot = "style"
 	SlotAccessory Slot = "accessory"
+	SlotFurniture Slot = "furniture"
+	SlotAnimal    Slot = "animal"
 )
 
 // AllSlots enumerates every slot supported by the built-in template catalog in display order.
@@ -21,6 +23,8 @@ var AllSlots = []Slot{
 	SlotScene,
 	SlotStyle,
 	SlotAccessory,
+	SlotFurniture,
+	SlotAnimal,
 }
 
 // SourceMode controls how local packs configured via REFERENCE_TEMPLATES_DIR
@@ -33,11 +37,12 @@ const (
 	SourceModeReplace  SourceMode = "replace"
 )
 
-// FacetOption describes one filter option inside a slot facet group.
+// FacetOption describes one filter option inside a slot facet group or modality selector.
 type FacetOption struct {
 	ID       string `json:"id"`
 	LabelKey string `json:"label_key,omitempty"`
 	Label    string `json:"label,omitempty"`
+	Count    int    `json:"count,omitempty"`
 }
 
 // FacetGroup describes one filterable facet dimension on a slot.
@@ -57,11 +62,15 @@ type SlotSpec struct {
 }
 
 // VariantSpec defines one concrete image variant inside a catalog manifest.
+// A variant supplies either a bundled/local relative File or a trusted CDN URL.
 type VariantSpec struct {
 	Key      string `json:"key"`
 	LabelKey string `json:"label_key,omitempty"`
 	Label    string `json:"label,omitempty"`
-	File     string `json:"file"`
+	File     string `json:"file,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Modality string `json:"modality,omitempty"`
+	Angle    string `json:"angle,omitempty"`
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`
 	Format   string `json:"format,omitempty"`
@@ -73,6 +82,7 @@ type TemplateSpec struct {
 	Slot           Slot              `json:"slot"`
 	TitleKey       string            `json:"title_key,omitempty"`
 	Title          string            `json:"title,omitempty"`
+	TitleZH        string            `json:"title_zh,omitempty"`
 	Tags           []string          `json:"tags,omitempty"`
 	Facets         map[string]string `json:"facets,omitempty"`
 	Aspect         string            `json:"aspect,omitempty"`
@@ -83,11 +93,14 @@ type TemplateSpec struct {
 	Variants       []VariantSpec     `json:"variants"`
 }
 
-// PackManifest is the on-disk schema of catalog.json inside the embedded pack or a local data source.
+// PackManifest is the on-disk schema of catalog.json inside embedded/local/CDN manifests.
 type PackManifest struct {
-	Version  int            `json:"version"`
-	PackName string         `json:"pack_name,omitempty"`
-	Items    []TemplateSpec `json:"items"`
+	Version      int            `json:"version"`
+	PackName     string         `json:"pack_name,omitempty"`
+	SourceRepo   string         `json:"source_repo,omitempty"`
+	SourceCommit string         `json:"source_commit,omitempty"`
+	License      string         `json:"license,omitempty"`
+	Items        []TemplateSpec `json:"items"`
 }
 
 // VariantView is the public API shape of a template variant (omitting filesystem paths).
@@ -96,6 +109,8 @@ type VariantView struct {
 	LabelKey string `json:"label_key,omitempty"`
 	Label    string `json:"label,omitempty"`
 	URL      string `json:"url"`
+	Modality string `json:"modality,omitempty"`
+	Angle    string `json:"angle,omitempty"`
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	Format   string `json:"format"`
@@ -107,6 +122,7 @@ type TemplateView struct {
 	Slot           Slot              `json:"slot"`
 	TitleKey       string            `json:"title_key,omitempty"`
 	Title          string            `json:"title,omitempty"`
+	TitleZH        string            `json:"title_zh,omitempty"`
 	Tags           []string          `json:"tags"`
 	Facets         map[string]string `json:"facets"`
 	Aspect         string            `json:"aspect"`
@@ -123,24 +139,33 @@ type CatalogView struct {
 	Slots      []SlotSpec     `json:"slots"`
 	Items      []TemplateView `json:"items"`
 	Total      int            `json:"total"`
+	Page       int            `json:"page,omitempty"`
+	PageSize   int            `json:"page_size,omitempty"`
+	HasMore    bool           `json:"has_more,omitempty"`
+	SlotCounts map[Slot]int   `json:"slot_counts,omitempty"`
+	Modalities []FacetOption  `json:"modalities,omitempty"`
 	ETag       string         `json:"etag"`
 	SourceMode SourceMode     `json:"source_mode"`
 }
 
-// QueryFilter filters templates in QueryCatalog.
+// QueryFilter filters and optionally paginates templates in QueryCatalog.
 type QueryFilter struct {
-	Slot    Slot
-	Q       string
-	Variant string
-	Facets  map[string]string
+	Slot     Slot
+	Q        string
+	Variant  string
+	Modality string
+	Facets   map[string]string
+	Page     int
+	PageSize int
 }
 
-// AssetContent contains validated image bytes for serving or upstream relay encoding.
+// AssetContent contains validated image bytes or a trusted CDN redirect target.
 type AssetContent struct {
 	ID          string
 	Variant     string
 	ContentType string
 	Bytes       []byte
+	CDNURL      string
 	ETag        string
 	Width       int
 	Height      int

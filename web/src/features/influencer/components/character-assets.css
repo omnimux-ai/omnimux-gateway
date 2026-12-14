@@ -56,6 +56,14 @@ For commercial licensing, please contact support@quantumnous.com
   overflow: hidden;
   padding: 24px 12px;
 }
+.influencer-page .inf-character-picker.inf-character-picker-wide .inf-character-picker-body {
+  height: auto;
+  max-height: 75dvh;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
 .influencer-page .inf-character-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 132px));
@@ -272,6 +280,16 @@ For commercial licensing, please contact support@quantumnous.com
     z-index: 30;
     width: min(600px, calc(100% - 352px));
     max-height: calc(100% - 24px);
+  }
+  .influencer-page .inf-character-picker.inf-character-picker-wide {
+    width: min(780px, calc(100% - 352px));
+  }
+  .influencer-page .inf-character-picker.inf-character-picker-wide .inf-character-picker-body {
+    height: min(640px, calc(100dvh - 150px));
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 20px;
   }
 }
 

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReferenceTemplateBrowser } from '../components/reference-template-browser'
@@ -124,5 +125,135 @@ describe('ReferenceTemplateBrowser', () => {
         })
       )
     })
+  })
+
+  it('loads additional pages on Load more, highlights selectedUrls, displays title_zh in zh, and confirms selection from preview lightbox', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const page1: ReferenceTemplateCatalog = {
+      ...MOCK_CATALOG,
+      slots: [
+        {
+          id: 'costume',
+          label_key: 'Outfit',
+          default_aspect: '3:4',
+          facets: [],
+        },
+      ],
+      items: [
+        {
+          id: 'costume-linen-set',
+          slot: 'costume',
+          title: 'Linen blazer',
+          title_zh: '亚麻西装',
+          tags: [],
+          facets: {},
+          aspect: '3:4',
+          safety: 'safe',
+          origin: 'shisei',
+          sort_order: 1,
+          default_variant: 'default',
+          thumb_url: 'https://files.omnimux.ai/test/costume-1.webp',
+          variants: [
+            {
+              key: 'default',
+              label: 'Default',
+              url: 'https://files.omnimux.ai/test/costume-1.webp',
+              width: 900,
+              height: 1200,
+              format: 'webp',
+            },
+          ],
+        },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 24,
+      has_more: true,
+    }
+    const page2: ReferenceTemplateCatalog = {
+      ...page1,
+      items: [
+        {
+          id: 'costume-trench-coat',
+          slot: 'costume',
+          title: 'Trench coat',
+          title_zh: '风衣套装',
+          tags: [],
+          facets: {},
+          aspect: '3:4',
+          safety: 'safe',
+          origin: 'shisei',
+          sort_order: 2,
+          default_variant: 'default',
+          thumb_url: 'https://files.omnimux.ai/test/costume-2.webp',
+          variants: [
+            {
+              key: 'default',
+              label: 'Default',
+              url: 'https://files.omnimux.ai/test/costume-2.webp',
+              width: 900,
+              height: 1200,
+              format: 'webp',
+            },
+          ],
+        },
+      ],
+      page: 2,
+      has_more: false,
+    }
+
+    getMock.mockImplementation(
+      (_url: string, config?: { params?: Record<string, unknown> }) => {
+        const page = Number(config?.params?.page ?? 1)
+        return Promise.resolve({
+          data: { success: true, data: page === 2 ? page2 : page1 },
+        })
+      }
+    )
+
+    await i18next.changeLanguage('zh')
+    try {
+      renderWithQuery(
+        <ReferenceTemplateBrowser
+          slot='costume'
+          selectedUrls={['https://files.omnimux.ai/test/costume-1.webp']}
+          onSelect={onSelect}
+        />
+      )
+
+      const firstCard = await screen.findByRole('button', { name: '亚麻西装' })
+      expect(firstCard).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('1 / 2')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Load more' }))
+      await waitFor(() => {
+        expect(getMock).toHaveBeenCalledWith(
+          '/api/reference-templates',
+          expect.objectContaining({
+            params: expect.objectContaining({ slot: 'costume', page: '2' }),
+          })
+        )
+      })
+      expect(
+        await screen.findByRole('button', { name: '风衣套装' })
+      ).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByText('2 / 2')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Preview 风衣套装' }))
+      await user.click(
+        await screen.findByRole('button', { name: 'Use template' })
+      )
+
+      expect(onSelect).toHaveBeenCalledWith({
+        id: 'costume-trench-coat',
+        slot: 'costume',
+        variant: 'default',
+        url: 'https://files.omnimux.ai/test/costume-2.webp',
+        title: '风衣套装',
+      })
+    } finally {
+      await i18next.changeLanguage('en')
+    }
   })
 })

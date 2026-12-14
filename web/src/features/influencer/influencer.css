@@ -108,9 +108,16 @@
   opacity: 0; transition: opacity 0.15s ease-in-out;
 }
 .influencer-page .inf-opt:hover .inf-lbl,
-.influencer-page .inf-opt:focus-visible .inf-lbl { opacity: 1; transform: translateY(0); }
+.influencer-page .inf-opt:focus-visible .inf-lbl,
+.influencer-page .inf-opt.inf-opt-labeled .inf-lbl { opacity: 1; transform: translateY(0); }
 .influencer-page .inf-opt:not(.inf-opt-tier):not(.inf-opt-gender):hover::after,
-.influencer-page .inf-opt:not(.inf-opt-tier):not(.inf-opt-gender):focus-visible::after { opacity: 1; }
+.influencer-page .inf-opt:not(.inf-opt-tier):not(.inf-opt-gender):focus-visible::after,
+.influencer-page .inf-opt.inf-opt-labeled:not(.inf-opt-tier):not(.inf-opt-gender):not(.inf-opt-compact)::after { opacity: 1; }
+.influencer-page .inf-opt.inf-opt-labeled .inf-lbl {
+  padding: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
 .influencer-page .inf-opt-text { align-items: center; text-align: center; }
 /* Animal breed and pattern have no artwork: the name is their visible content. */
 .influencer-page .inf-opt-animal-text .inf-lbl { opacity: 1; transform: none; color: var(--inf-txt); }
@@ -1735,7 +1742,8 @@
   height: 34px;
   flex: none;
   border-radius: 7px;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--inf-surface-soft);
 }
 .influencer-page .inf-styling-slot-empty {
   display: grid;
@@ -1756,21 +1764,18 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.influencer-page .inf-styling-cat {
-  border-radius: 10px;
-  border: 1px solid var(--inf-line);
-  background: var(--inf-surface-2);
-  padding: 6px 8px;
+.influencer-page .inf-acc-tpl-btn {
+  height: 28px;
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--inf-txt-2);
 }
-.influencer-page .inf-styling-cat-trigger {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0;
+.influencer-page .inf-acc-tpl-btn:hover:not(:disabled) {
+  background: var(--inf-group-surface);
   color: var(--inf-txt);
-  cursor: pointer;
 }
 .influencer-page .inf-styling-ref-priority-badge {
   padding: 1px 6px;
