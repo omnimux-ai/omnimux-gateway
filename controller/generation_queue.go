@@ -519,6 +519,9 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 		return
 	}
 	request := task.PrivateData.GenerationQueue
+	if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
+		return
+	}
 	// Protocol ownership is declared on canonical API paths. Billing still
 	// identifies this as an accepted playground task in executeTaskSubmission.
 	c.Request.URL.Path = "/v1" + strings.TrimPrefix(request.Path, "/pg")
@@ -548,7 +551,7 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 			if request.ImageInputs != nil {
 				imageURL = meta.ImageURL
 			}
-			if !parsed || parentMeta.Kind == influencerTaskKindMultiView || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
+			if !parsed || parentMeta.Kind == influencerTaskKindMultiView || parentMeta.Kind == influencerTaskKindStyling || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
 				c.Set("generation_queue_preflight_failure", "父任务成品不匹配，任务未开始")
 				influencerError(c, 400, "generation_material_unavailable", "父任务成品不匹配，任务未开始")
 				return

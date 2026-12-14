@@ -36,11 +36,16 @@ import type {
   PricingResponse,
   PublishedPresetRow,
   Selection,
+  StylingAspectRatio,
+  StylingFramingId,
+  StylingReferenceMeta,
+  StylingTaxonomy,
   TaskRecord,
 } from './types'
 
 const TAXONOMY_PATH = '/api/influencer/taxonomy'
 const SHEET_PATH = '/pg/influencer/sheet'
+const STYLING_PATH = '/pg/influencer/styling'
 const MULTIVIEW_PATH = '/pg/influencer/multiview'
 const PRICING_PATH = '/api/pricing'
 const TASK_LIST_PATH = '/api/task/self'
@@ -58,11 +63,23 @@ const PRESETS_PATH = '/api/influencer/presets'
 export async function fetchTaxonomy(): Promise<{
   taxonomy: InfluencerTaxonomy
   etag: string
+  styling?: StylingTaxonomy
+  styling_etag?: string
 }> {
   const res = await api.get(TAXONOMY_PATH)
   requireServerSuccess(res.data as Record<string, unknown>)
-  const body = res.data as { data: InfluencerTaxonomy; etag: string }
-  return { taxonomy: body.data, etag: body.etag }
+  const body = res.data as {
+    data: InfluencerTaxonomy
+    etag: string
+    styling?: StylingTaxonomy
+    styling_etag?: string
+  }
+  return {
+    taxonomy: body.data,
+    etag: body.etag,
+    styling: body.styling,
+    styling_etag: body.styling_etag,
+  }
 }
 
 type UserGroups = Record<string, { ratio: number; desc?: string }>
@@ -704,6 +721,43 @@ export interface PublishPresetInput {
  * selection, brief and seed are read from the task server-side, so the request
  * carries only the artwork and the display name.
  */
+export interface StylingSubmitBody {
+  model: string
+  group: string
+  subject_images: string[]
+  references?: StylingReferenceMeta[]
+  selection?: Selection
+  framing: StylingFramingId
+  aspect_ratio: StylingAspectRatio
+  user_prompt?: string
+}
+
+export async function submitStyling(body: StylingSubmitBody): Promise<string> {
+  const headers: Record<string, string> = {}
+  if (body.group) {
+    headers['X-Omnimux-Group'] = body.group
+  }
+  const res = await api.post(STYLING_PATH, body, {
+    headers,
+    skipErrorHandler: true,
+  } as Record<string, unknown>)
+  const data = res.data as {
+    task_id?: string
+    id?: string
+    error?: { message?: string }
+    message?: string
+  }
+  const taskId = data?.task_id ?? data?.id
+  if (!taskId) {
+    throw new Error(
+      data?.error?.message ??
+        data?.message ??
+        'Could not submit styling generation. Please try again.'
+    )
+  }
+  return taskId
+}
+
 export async function publishInfluencerPreset(
   input: PublishPresetInput
 ): Promise<PublishedPresetRow> {

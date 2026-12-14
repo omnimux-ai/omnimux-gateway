@@ -28,6 +28,7 @@ export interface TaskPreviewInfoData {
 
 function referenceUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
+  if (value.startsWith('/api/reference-templates/')) return value
   try {
     const url = new URL(value)
     if (url.protocol === 'https:' || url.protocol === 'http:') return value
@@ -52,6 +53,16 @@ export function taskPreviewInfo(task: TaskRecord): TaskPreviewInfoData {
   const candidates = [raw.image_url, raw.subject_image_url]
   if (Array.isArray(raw.subject_image_urls)) {
     candidates.push(...raw.subject_image_urls)
+  }
+  if (Array.isArray(raw.subject_images)) {
+    candidates.push(...raw.subject_images)
+  }
+  if (Array.isArray(raw.references)) {
+    for (const ref of raw.references) {
+      if (ref && typeof ref === 'object' && 'url' in ref) {
+        candidates.push((ref as { url?: unknown }).url)
+      }
+    }
   }
   for (const candidate of candidates) {
     const url = referenceUrl(candidate)

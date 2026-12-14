@@ -21,7 +21,12 @@ import type { InfluencerExploreTab } from '../types'
 
 const KEY = 'influencer:explore-tab'
 
-const TABS = new Set<InfluencerExploreTab>(['influencers', 'presets', 'trends'])
+const TABS = new Set<InfluencerExploreTab>([
+  'influencers',
+  'styling',
+  'presets',
+  'trends',
+])
 
 /**
  * The character shelf is the default: it is what the first visit needs most,

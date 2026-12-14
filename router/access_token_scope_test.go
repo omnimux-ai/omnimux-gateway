@@ -111,6 +111,11 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/influencer/presets/:id/asset/:role",
 	"GET /api/influencer/explore",
 	"GET /api/influencer/explore/media/:surface/:filename",
+	"GET /api/reference-templates",
+	"GET /api/reference-templates/:id/asset",
+	"HEAD /api/reference-templates/:id/asset",
+	"GET /api/reference-templates/:id/asset/:variant",
+	"HEAD /api/reference-templates/:id/asset/:variant",
 	"GET /api/v1/files/download/:file_id",
 	"GET /v1/files/download/:file_id",
 
@@ -456,7 +461,7 @@ func TestAccessTokenRealFileAliasesAndZeroSideEffects(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"success":true`)
 	rec = request(http.MethodGet, "/api/influencer/presets", "", "")
 	assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, rec.Code, rec.Body.String())
-	for _, path := range []string{"/pg/chat/completions", "/pg/video/generations", "/pg/images/generations", "/pg/images/edits", "/pg/influencer/sheet", "/pg/influencer/multiview", "/pg/influencer/motion", "/api/user/device/approve", "/api/user/device/deny"} {
+	for _, path := range []string{"/pg/chat/completions", "/pg/video/generations", "/pg/images/generations", "/pg/images/edits", "/pg/influencer/sheet", "/pg/influencer/styling", "/pg/influencer/multiview", "/pg/influencer/motion", "/api/user/device/approve", "/api/user/device/deny"} {
 		for _, credential := range []string{write, legacy} {
 			rec := request(http.MethodPost, path, credential, `{}`)
 			assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
@@ -556,7 +561,7 @@ func TestAccessTokenPersonalGrantsNeverIncludeAdminAndPlayground(t *testing.T) {
 		_, err := service.NormalizeAccessTokenScopes(1, common.RoleCommonUser, []string{scope})
 		assert.ErrorIs(t, err, service.ErrAccessTokenScopeForbidden)
 	}
-	for _, key := range []string{"POST /pg/chat/completions", "POST /pg/video/generations", "POST /pg/images/generations", "POST /pg/images/edits", "POST /pg/influencer/sheet", "POST /pg/influencer/multiview", "POST /pg/influencer/motion", "POST /api/user/device/approve", "POST /api/user/device/deny", "POST /api/tools/tiktok/translate", "POST /api/tools/tiktok/breakdown"} {
+	for _, key := range []string{"POST /pg/chat/completions", "POST /pg/video/generations", "POST /pg/images/generations", "POST /pg/images/edits", "POST /pg/influencer/sheet", "POST /pg/influencer/styling", "POST /pg/influencer/multiview", "POST /pg/influencer/motion", "POST /api/user/device/approve", "POST /api/user/device/deny", "POST /api/tools/tiktok/translate", "POST /api/tools/tiktok/breakdown"} {
 		rule, ok := middleware.AccessTokenRouteRule(key)
 		require.True(t, ok)
 		assert.Equal(t, "session", rule.Kind())

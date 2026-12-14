@@ -17,7 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import type { InfluencerTaxonomy, PublishedPresetRow } from '../types'
+import type {
+  InfluencerTaxonomy,
+  PublishedPresetRow,
+  StylingTaxonomy,
+} from '../types'
 
 const VERSION = 1
 const TAXONOMY_KEY = 'influencer:taxonomy-cache:v1'
@@ -39,6 +43,8 @@ export const PRESETS_TTL = 60 * 1000
 interface TaxonomyPayload {
   taxonomy: InfluencerTaxonomy
   etag: string
+  styling?: StylingTaxonomy
+  styling_etag?: string
 }
 
 interface TaxonomyCacheEnvelope {

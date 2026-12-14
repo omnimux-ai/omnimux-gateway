@@ -216,6 +216,9 @@ func influencerCLITaskKind(task *model.Task) string {
 	if meta.Kind == influencerTaskKindMultiView {
 		return "multiview"
 	}
+	if meta.Kind == influencerTaskKindStyling {
+		return "styling"
+	}
 	return "character"
 }
 
@@ -390,7 +393,7 @@ func GetInfluencerCLIArtifacts(c *gin.Context) {
 
 func influencerCLIOriginalCharacter(task *model.Task) bool {
 	meta, valid := parseInfluencerTaskMeta(task.Properties.Input)
-	return task.Action == ActionInfluencerSheet && task.Status == model.TaskStatusSuccess && valid && meta.Kind != influencerTaskKindMultiView && (meta.ImageMode == "" || meta.ImageMode == "text" || meta.ImageMode == "reference") && (meta.Tier == "" || influencer.ValidTier(meta.Tier)) && task.ResultRetrievable()
+	return task.Action == ActionInfluencerSheet && task.Status == model.TaskStatusSuccess && valid && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && (meta.ImageMode == "" || meta.ImageMode == "text" || meta.ImageMode == "reference") && (meta.Tier == "" || influencer.ValidTier(meta.Tier)) && task.ResultRetrievable()
 }
 
 func GetInfluencerCLICharacter(c *gin.Context) {

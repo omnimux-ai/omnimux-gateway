@@ -20,6 +20,7 @@ import {
   Download,
   Images,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
   Video,
@@ -36,7 +37,10 @@ import { cn } from '@/lib/utils'
 
 import { describeFailReason } from '../lib/fail-reason'
 import {
+  isSuccessStatus,
+  parseStylingMeta,
   parseTaskMeta,
+  taskAbsoluteImageUrl,
   taskBrowserMediaUrl,
   taskImageUrl,
   taskKind,
@@ -48,9 +52,14 @@ import {
   type PreviewEntry,
   type PreviewMediaKind,
 } from '../lib/preview-reference'
+import { STYLING_FRAMINGS } from '../lib/styling'
 import { parseStoredMotionPayload } from '../lib/submit-payload'
 import { isTerminalStatus } from '../lib/task-status'
-import type { InfluencerTaxonomy, TaskRecord } from '../types'
+import type {
+  InfluencerTaxonomy,
+  StylingTaxonomy,
+  TaskRecord,
+} from '../types'
 import { FailReasonDetail } from './fail-reason-detail'
 import { FullscreenPreviewDialog } from './fullscreen-preview-dialog'
 import { PreviewDetails } from './preview-details'
@@ -68,6 +77,7 @@ export interface TaskPreviewActions {
   onGenerateMultiView: (task: TaskRecord) => void
   multiViewDisabledReason?: string
   onPublish?: (task: TaskRecord) => void
+  onRestyleResult?: (task: TaskRecord) => void
   onTurnToMotion?: (task: TaskRecord) => void
   turnToMotionDisabledReason?: string
 }
@@ -84,6 +94,7 @@ interface Props {
   /** Bottom layer first; the last entry is shown. */
   stack: PreviewEntry[]
   taxonomy: InfluencerTaxonomy | null
+  stylingTaxonomy?: StylingTaxonomy | null
   onClose: () => void
   onBack: () => void
   onOpenReference?: (url: string, media: PreviewMediaKind) => void
@@ -95,8 +106,34 @@ interface Props {
 /** Stored metadata is display-only: never resolve it as an applicable preset. */
 function historicalDetails(
   task: TaskRecord,
-  taxonomy: InfluencerTaxonomy | null
+  taxonomy: InfluencerTaxonomy | null,
+  stylingTaxonomy?: StylingTaxonomy | null
 ): { brief?: string; tags: string[] } {
+  if (taskKind(task) === 'styling') {
+    const stylingMeta = parseStylingMeta(task)
+    const tags: string[] = []
+    if (stylingMeta) {
+      if (stylingMeta.aspect_ratio) tags.push(stylingMeta.aspect_ratio)
+      if (stylingMeta.framing) {
+        const framingLabel =
+          STYLING_FRAMINGS.find((f) => f.id === stylingMeta.framing)?.labelKey ??
+          stylingMeta.framing
+        tags.push(framingLabel)
+      }
+      if (stylingMeta.selection) {
+        for (const cat of stylingTaxonomy?.categories ?? []) {
+          const ids = stylingMeta.selection[cat.id]
+          if (!Array.isArray(ids)) continue
+          for (const id of ids) {
+            if (id === 'keep_original') continue
+            const opt = cat.options.find((item) => item.id === id)
+            if (opt) tags.push(opt.label_en)
+          }
+        }
+      }
+    }
+    return { brief: stylingMeta?.user_prompt, tags }
+  }
   const meta = parseTaskMeta(task)
   let input: unknown
   try {
@@ -175,6 +212,7 @@ export function HistoryPreviewDialog(props: Props) {
       t,
       task: top.task,
       taxonomy: props.taxonomy,
+      stylingTaxonomy: props.stylingTaxonomy,
       actions: top.readOnly ? undefined : props.taskActions(top.task),
       mediaUnavailable,
       onUnavailableChange,
@@ -247,6 +285,7 @@ function taskView(input: {
   t: TextTranslator
   task: TaskRecord
   taxonomy: InfluencerTaxonomy | null
+  stylingTaxonomy?: StylingTaxonomy | null
   actions: TaskPreviewActions | undefined
   mediaUnavailable: boolean
   onUnavailableChange: (unavailable: boolean) => void
@@ -264,7 +303,7 @@ function taskView(input: {
     success && task.poster_url
       ? taskBrowserMediaUrl(task.poster_url)
       : undefined
-  const details = historicalDetails(task, input.taxonomy)
+  const details = historicalDetails(task, input.taxonomy, input.stylingTaxonomy)
   const failure = describeFailReason(t, task.fail_reason)
   const insufficientCredits =
     !success && isTerminalStatus(task.status) && failure.insufficientCredits
@@ -350,6 +389,21 @@ function taskView(input: {
             <RotateCcw aria-hidden='true' />
             {t('Regenerate')}
           </Button>
+          {taskKind(task) === 'styling' &&
+          !video &&
+          url &&
+          isSuccessStatus(task) &&
+          actions.onRestyleResult ? (
+            <Button
+              variant='ghost'
+              className={SECONDARY_CLASS}
+              disabled={input.mediaUnavailable || !taskAbsoluteImageUrl(task)}
+              onClick={() => actions.onRestyleResult?.(task)}
+            >
+              <Sparkles aria-hidden='true' />
+              {t('Restyle')}
+            </Button>
+          ) : null}
           {!video && url && actions.onTurnToMotion ? (
             <Button
               variant='ghost'

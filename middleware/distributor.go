@@ -35,7 +35,7 @@ func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		var channel *model.Channel
 		queueEntry := c.Request.Method == http.MethodPost && slices.Contains([]string{
-			"/pg/influencer/sheet", "/pg/influencer/multiview", "/pg/influencer/motion",
+			"/pg/influencer/sheet", "/pg/influencer/styling", "/pg/influencer/multiview", "/pg/influencer/motion",
 		}, c.Request.URL.Path)
 		if queueEntry {
 			// These requests only prepare and accept work. The worker selects

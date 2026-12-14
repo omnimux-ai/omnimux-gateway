@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMemo } from 'react'
-import { Clapperboard, TrendingUp, Users } from 'lucide-react'
+import { Clapperboard, Sparkles, TrendingUp, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { InfluencerExploreTab } from '../types'
@@ -43,6 +43,11 @@ export function ExploreTabs(props: Props) {
         value: 'influencers',
         label: t('AI Influencers'),
         icon: <Users className='h-3.5 w-3.5' aria-hidden='true' />,
+      },
+      {
+        value: 'styling',
+        label: t('Styling looks'),
+        icon: <Sparkles className='h-3.5 w-3.5' aria-hidden='true' />,
       },
       {
         value: 'presets',
