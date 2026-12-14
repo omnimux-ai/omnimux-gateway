@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -161,17 +162,49 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	durationSec, referenceSeconds := clip.DurationSec, clip.ReferenceSeconds
 
 	session := newInfluencerRecreatePlanSession()
-	analysis, err := influencerRecreateAnalyseVideo(ctx, clip, in, session)
-	if err != nil {
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
-	}
-	parsed, err := influencerRecreateAnalysisGate(analysis)
-	if err != nil {
-		return InfluencerRecreatePlan{}, err
-	}
-	imageJSON, err := influencerRecreateReadImages(ctx, in, session)
-	if err != nil {
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	stepCtx, cancelStep := context.WithCancel(ctx)
+	defer cancelStep()
+
+	var (
+		analysis           string
+		parsed             influencerRecreateAnalysis
+		analysisErr        error
+		analysisGateFailed bool
+		imageJSON          string
+		imageErr           error
+		wg                 sync.WaitGroup
+	)
+	wg.Go(func() {
+		analysis, analysisErr = influencerRecreateAnalyseVideo(stepCtx, clip, in, session)
+		if analysisErr == nil {
+			parsed, analysisErr = influencerRecreateAnalysisGate(analysis)
+			if analysisErr != nil {
+				analysisGateFailed = true
+			}
+		}
+		if analysisErr != nil {
+			cancelStep()
+		}
+	})
+	wg.Go(func() {
+		imageJSON, imageErr = influencerRecreateReadImages(stepCtx, in, session)
+		if imageErr != nil {
+			cancelStep()
+		}
+	})
+	wg.Wait()
+
+	if analysisErr != nil || imageErr != nil {
+		if ctx.Err() != nil {
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, ctx.Err())
+		}
+		if analysisErr != nil && (imageErr == nil || !errors.Is(analysisErr, context.Canceled) || errors.Is(imageErr, context.Canceled)) {
+			if analysisGateFailed {
+				return InfluencerRecreatePlan{}, analysisErr
+			}
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, analysisErr)
+		}
+		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, imageErr)
 	}
 	prompt, risks, err := influencerRecreateCompose(ctx, analysis, imageJSON, in, durationSec, len(in.ImageURLs), session)
 	if err != nil {
