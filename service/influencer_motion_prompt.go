@@ -31,6 +31,9 @@ var influencerMotionReverseSystem string
 //go:embed influencer_motion_prompts/rewrite.txt
 var influencerMotionRewriteSystem string
 
+//go:embed influencer_motion_prompts/motion_depth_joint.txt
+var influencerMotionDepthJointSystem string
+
 const (
 	// InfluencerMotionPlannerModel and InfluencerMotionPlannerGroup name the
 	// internal vision call. Internal model requests always carry an explicit
@@ -148,22 +151,9 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 		{"type": "text", "text": "参考视频结构化拆解：\n" + breakdown},
 		{"type": "text", "text": "生成时的视频素材：视频1 = 参考原视频本身（含原音）。参考中的字幕和后期叠层不属于场景元素，禁止写进最终提示词。"},
 	}
-	for i, url := range in.ImageURLs {
-		tag := "未标注"
-		if i == 0 {
-			tag = "角色"
-		}
-		if i < len(in.ImageTags) && strings.TrimSpace(in.ImageTags[i]) != "" {
-			tag = strings.TrimSpace(in.ImageTags[i])
-		}
-		image, err := influencerMotionFetchMedia(ctx, url, influencerMotionMaxFrameBytes)
-		if err != nil {
-			return InfluencerMotionPlan{}, err
-		}
-		rewriteContent = append(rewriteContent,
-			map[string]any{"type": "text", "text": fmt.Sprintf("图片%d（标签：%s）：", i+1, tag)},
-			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + http.DetectContentType(image) + ";base64," + base64.StdEncoding.EncodeToString(image)}},
-		)
+	rewriteContent, err = appendInfluencerMotionImageParts(ctx, rewriteContent, in.ImageURLs, in.ImageTags, "图片%d（标签：%s）：")
+	if err != nil {
+		return InfluencerMotionPlan{}, err
 	}
 	userPrompt := strings.TrimSpace(in.UserPrompt)
 	if userPrompt == "" {
@@ -185,6 +175,135 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 		return InfluencerMotionPlan{}, err
 	}
 	return InfluencerMotionPlan{Prompt: prompt, NegationRemoved: removed}, nil
+}
+
+var influencerMotionDepthSections = []string{
+	"【素材分工】",
+	"【主体与服饰】",
+	"【场景与光线】",
+	"【首帧与动作时间轴】",
+	"【画质、声音与锁定项】",
+}
+
+// GuardInfluencerMotionDepthPrompt rejects prompts that omit/reorder any required
+// depth-motion section or contain upstream video-edit trigger words.
+func GuardInfluencerMotionDepthPrompt(prompt string) (string, error) {
+	cleaned := strings.TrimSpace(prompt)
+	if cleaned == "" || len([]rune(cleaned)) > 6000 {
+		return "", errors.New("motion depth prompt is empty or too long")
+	}
+	for _, word := range influencerMotionEditWords {
+		if strings.Contains(cleaned, word) {
+			return "", fmt.Errorf("motion depth prompt contains edit wording %q", word)
+		}
+	}
+	prevIdx := -1
+	for _, heading := range influencerMotionDepthSections {
+		idx := strings.Index(cleaned, heading)
+		if idx < 0 || idx <= prevIdx {
+			return "", errors.New("motion depth prompt sections are missing or out of order")
+		}
+		prevIdx = idx
+	}
+	return cleaned, nil
+}
+
+// PlanInfluencerMotionDepthPrompt jointly reverses the reference clip and rewrites
+// the final depth-motion prompt in a single multimodal turn.
+func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotionPlanInput) (InfluencerMotionPlan, error) {
+	ctx, cancel := context.WithTimeout(parent, influencerMotionPlanTimeout)
+	defer cancel()
+	if !strings.HasPrefix(in.VideoURL, "https://") || len(in.ImageURLs) == 0 {
+		return InfluencerMotionPlan{}, errors.New("motion plan input is incomplete")
+	}
+
+	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
+	if err != nil {
+		return InfluencerMotionPlan{}, err
+	}
+
+	content := []map[string]any{
+		{
+			"type": "text",
+			"text": fmt.Sprintf(
+				"以下为本次深度运动交换任务的全部素材，请联合观察原始参考视频与所有参考图片。\n"+
+					"原始参考视频元数据：时长 %d 秒，下游提交给视频生成模型的 @视频1 将是此视频转换后的近白远黑灰度深度视频（保留原音）。",
+				in.DurationSec,
+			),
+		},
+		{
+			"type": "file",
+			"file": map[string]any{
+				"filename":  "reference.mp4",
+				"file_data": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(video),
+			},
+		},
+	}
+
+	content, err = appendInfluencerMotionImageParts(ctx, content, in.ImageURLs, in.ImageTags, "@图片%d（标签：%s）：")
+	if err != nil {
+		return InfluencerMotionPlan{}, err
+	}
+
+	userPrompt := strings.TrimSpace(in.UserPrompt)
+	if userPrompt == "" {
+		userPrompt = "无（按规则补全）"
+	}
+	content = append(content, map[string]any{"type": "text", "text": "用户要求：" + userPrompt})
+
+	var validatedPrompt string
+	shapeCheck := func(reply string) error {
+		cleaned, checkErr := parseAndGuardInfluencerMotionDepthPrompt(reply)
+		if checkErr != nil {
+			return checkErr
+		}
+		validatedPrompt = cleaned
+		return nil
+	}
+
+	session := newInfluencerMotionPlanSession()
+	reply, err := InfluencerMotionChat(ctx, influencerMotionDepthJointSystem, content, shapeCheck, session)
+	if err != nil {
+		return InfluencerMotionPlan{}, fmt.Errorf("motion depth plan failed: %w", err)
+	}
+	if validatedPrompt == "" {
+		validatedPrompt, err = parseAndGuardInfluencerMotionDepthPrompt(reply)
+		if err != nil {
+			return InfluencerMotionPlan{}, err
+		}
+	}
+	return InfluencerMotionPlan{Prompt: validatedPrompt}, nil
+}
+
+func parseAndGuardInfluencerMotionDepthPrompt(reply string) (string, error) {
+	var parsed struct {
+		FinalPrompt string `json:"final_prompt"`
+	}
+	if unmarshalErr := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); unmarshalErr != nil {
+		return "", errors.New("no usable depth prompt")
+	}
+	return GuardInfluencerMotionDepthPrompt(parsed.FinalPrompt)
+}
+
+func appendInfluencerMotionImageParts(ctx context.Context, content []map[string]any, imageURLs, imageTags []string, labelFormat string) ([]map[string]any, error) {
+	for i, imgURL := range imageURLs {
+		tag := "未标注"
+		if i == 0 {
+			tag = "角色"
+		}
+		if i < len(imageTags) && strings.TrimSpace(imageTags[i]) != "" {
+			tag = strings.TrimSpace(imageTags[i])
+		}
+		imgBytes, err := influencerMotionFetchMedia(ctx, imgURL, influencerMotionMaxFrameBytes)
+		if err != nil {
+			return nil, err
+		}
+		content = append(content,
+			map[string]any{"type": "text", "text": fmt.Sprintf(labelFormat, i+1, tag)},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + http.DetectContentType(imgBytes) + ";base64," + base64.StdEncoding.EncodeToString(imgBytes)}},
+		)
+	}
+	return content, nil
 }
 
 var (

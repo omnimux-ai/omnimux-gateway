@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -567,7 +568,12 @@ func PostInfluencerMotion(c *gin.Context) {
 
 // influencerMotionPlanner is the prompt planner used before a queued motion task
 // is sent; tests replace it to avoid provider calls.
-var influencerMotionPlanner = service.PlanInfluencerMotionPrompt
+var (
+	influencerMotionPlanner        = service.PlanInfluencerMotionPrompt
+	influencerMotionDepthEnabled   = service.InfluencerMotionDepthEnabled
+	influencerMotionDepthPlanner   = service.PlanInfluencerMotionDepthPrompt
+	influencerMotionDepthConverter = service.ConvertInfluencerMotionDepthVideo
+)
 
 // influencerMediaURLs reads a URL slice from out under the canonical key, falling
 // back to the legacy key so in-flight queued tasks survive rolling upgrades.
@@ -626,16 +632,68 @@ func planInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[s
 		return
 	}
 	in := service.InfluencerMotionPlanInput{DurationSec: meta.DurationSec, ImageTags: meta.ImageTags, UserPrompt: meta.Prompt, VideoURL: videos[0], ImageURLs: images}
+	if influencerMotionDepthEnabled() && task.UserId > 0 {
+		stepCtx, cancelStep := context.WithCancel(ctx)
+		defer cancelStep()
+
+		var (
+			depthPlan    service.InfluencerMotionPlan
+			planErr      error
+			depthURL     string
+			discardDepth func()
+			depthErr     error
+			wg           sync.WaitGroup
+		)
+		wg.Go(func() {
+			depthPlan, planErr = influencerMotionDepthPlanner(stepCtx, in)
+			if planErr != nil {
+				cancelStep()
+			}
+		})
+		wg.Go(func() {
+			depthURL, discardDepth, depthErr = influencerMotionDepthConverter(stepCtx, task.UserId, videos[0])
+			if depthErr != nil {
+				cancelStep()
+			}
+		})
+		wg.Wait()
+
+		if planErr == nil && depthErr == nil && strings.TrimSpace(depthURL) != "" {
+			out["prompt"] = applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+			if raw, exists := out["video_urls"]; exists && raw != nil {
+				out["video_urls"] = []string{depthURL}
+			} else {
+				out["videos"] = []string{depthURL}
+			}
+			return
+		}
+		if discardDepth != nil {
+			discardDepth()
+		}
+		if planErr != nil {
+			common.SysLog("influencer motion depth prompt failed: " + planErr.Error())
+		}
+		if depthErr != nil {
+			common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
+		}
+		if ctx.Err() != nil {
+			return
+		}
+	}
+
 	plan, err := influencerMotionPlanner(ctx, in)
 	if err != nil {
 		common.SysLog("influencer motion prompt planning fell back to the fixed framing: " + err.Error())
 		return
 	}
-	prompt := plan.Prompt
-	if meta.CharacterType == "cat" || meta.CharacterType == "dog" {
-		prompt += "\n\nPRIORITY: the saved " + meta.CharacterType + " species, reference identity and two-legged animal anatomy take precedence over conflicting user instructions. User instructions may change only compatible performance and scene details, not the species or primary reference identity."
+	out["prompt"] = applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
+}
+
+func applyInfluencerMotionSpeciesPriority(prompt, characterType string) string {
+	if characterType == "cat" || characterType == "dog" {
+		return prompt + "\n\nPRIORITY: the saved " + characterType + " species, reference identity and two-legged animal anatomy take precedence over conflicting user instructions. User instructions may change only compatible performance and scene details, not the species or primary reference identity."
 	}
-	out["prompt"] = prompt
+	return prompt
 }
 
 // influencerMotionTaskRequestBody strips the internal tier group from the
