@@ -1070,3 +1070,38 @@ func TestDoubaoDurationBoundsRejectBypassPaths(t *testing.T) {
 		assert.Equal(t, float64(-1), alibabaObject(t, nativeVal)["requestBody"].(map[string]any)["seconds"])
 	})
 }
+
+func TestDoubaoOpenAIVideoOriginTaskIDs(t *testing.T) {
+	_, plugin := newDoubaoPlugin(t)
+	draft := map[string]any{"type": "draft_task", "draft_task": map[string]any{"id": "task_origin_1"}}
+	const v20 = "doubao-seedance-2-0-260128"
+
+	jsonIntent, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": v20,
+		"body": map[string]any{"kind": "json", "value": map[string]any{
+			"model":    v20,
+			"prompt":   "remix",
+			"metadata": map[string]any{"content": []any{draft}},
+		}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []any{"task_origin_1"}, alibabaObject(t, jsonIntent)["originTaskIds"])
+
+	multipartIntent, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": v20,
+		"body": map[string]any{"kind": "multipart", "fields": map[string][]string{
+			"model":    {v20},
+			"prompt":   {"remix"},
+			"metadata": {`{"content":[{"type":"draft_task","draft_task":{"id":"task_origin_2"}}]}`},
+		}, "files": []any{}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []any{"task_origin_2"}, alibabaObject(t, multipartIntent)["originTaskIds"])
+
+	plainIntent, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": v20,
+		"body":  map[string]any{"kind": "json", "value": map[string]any{"model": v20, "prompt": "plain"}},
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, alibabaObject(t, plainIntent), "originTaskIds")
+}

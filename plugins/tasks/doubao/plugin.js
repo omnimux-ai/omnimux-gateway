@@ -1190,12 +1190,15 @@ protocols.openai_video = {
       const requestBody = Object.assign({}, req, { model: ctx.model });
       // buildSubmitRequest reads seconds; duration and metadata.duration are validated above.
       if (seconds !== undefined) requestBody.seconds = seconds;
-      return {
+      const intent = {
         kind: "submit",
         model: ctx.model,
         action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
         requestBody: requestBody,
       };
+      const originTaskIds = draftTaskIds((req.metadata || {}).content);
+      if (originTaskIds.length) intent.originTaskIds = originTaskIds;
+      return intent;
     }
     const first = function (name) {
       const values = (ctx.body.fields || {})[name] || [];
@@ -1220,12 +1223,15 @@ protocols.openai_video = {
     if ((ctx.body.files || []).length) throw new Error("Doubao requires image and video references to be URLs inside metadata.content");
     const seconds = outboundDoubaoDuration(req);
     if (seconds !== undefined) req.seconds = seconds;
-    return {
+    const intent = {
       kind: "submit",
       model: ctx.model,
       action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
       requestBody: Object.assign({}, req, { model: ctx.model }),
     };
+    const originTaskIds = draftTaskIds((req.metadata || {}).content);
+    if (originTaskIds.length) intent.originTaskIds = originTaskIds;
+    return intent;
   },
   render: function (ctx, task) {
     return legacyRenderers.openai_video(task);

@@ -39,6 +39,13 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 	if !ok {
 		return
 	}
+	// Submission may retry with a different channel's rules. Render and inline
+	// images using the final attempt's request, not the original client body.
+	if value, exists := c.Get(pluginruntime.ContextKeyEffectiveImageRequest); exists {
+		if effective, ok := value.(pluginruntime.ProtocolRequestContext); ok {
+			protocolRequest = effective
+		}
+	}
 	view, err := service.BuildTaskPluginView(task)
 	if err != nil {
 		logger.LogError(c, common.LogText("build task protocol view failed: %s", err.Error()))

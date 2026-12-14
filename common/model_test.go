@@ -43,3 +43,11 @@ func TestCatalogImageModelsIncludeImageGenerationEndpoint(t *testing.T) {
 		assert.Contains(t, common.GetEndpointTypesByChannelType(constant.ChannelTypeOpenAI, name), constant.EndpointTypeImageGeneration, name)
 	}
 }
+
+func TestDeepSeekReportsSupportedEndpointTypes(t *testing.T) {
+	assert.Equal(t, []constant.EndpointType{
+		constant.EndpointTypeOpenAI,
+		constant.EndpointTypeOpenAIResponse,
+		constant.EndpointTypeAnthropic,
+	}, common.GetEndpointTypesByChannelType(constant.ChannelTypeDeepSeek, "deepseek-flash"))
+}
