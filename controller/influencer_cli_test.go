@@ -1458,3 +1458,451 @@ func drainInfluencerFundingAnalytics(t *testing.T) {
 		}
 	}
 }
+
+func setupInfluencerCharacterDesignAPI(t *testing.T) *gin.Engine {
+	t.Helper()
+	engine, _ := setupInfluencerCLIAPI(t)
+	db := model.DB
+	require.NoError(t, db.AutoMigrate(&model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}))
+	oldLogDB, oldMaster := model.LOG_DB, common.IsMasterNode
+	t.Setenv("LOG_SQL_DSN", "")
+	common.IsMasterNode = false
+	initErr := model.InitLogDB()
+	common.IsMasterNode = oldMaster
+	t.Cleanup(func() { model.LOG_DB = oldLogDB })
+	require.NoError(t, initErr)
+	require.NoError(t, i18n.Init())
+
+	oldCache, oldRedis, oldMemory := common.RDB, common.RedisEnabled, common.MemoryCacheEnabled
+	common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = nil, false, false
+	fetch := system_setting.GetFetchSetting()
+	oldFetch := *fetch
+	fetch.EnableSSRFProtection = false
+	oldClient := influencerReferenceHTTPClient
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	influencerReferenceHTTPClient = &http.Client{Transport: influencerImageTransport{data: pngData}}
+	t.Cleanup(func() {
+		requireBackgroundJobsDrained(t)
+		common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = oldCache, oldRedis, oldMemory
+		*fetch = oldFetch
+		influencerReferenceHTTPClient = oldClient
+	})
+
+	if service.GetHttpClient() == nil {
+		service.InitHttpClient()
+	}
+
+	designChannel := model.Channel{
+		Id:     2,
+		Name:   "design-test-channel",
+		Type:   constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled,
+		Models: "nano-banana-3,gpt-image-2.6,seedream-5-5",
+		Group:  "default",
+	}
+	require.NoError(t, db.Create(&designChannel).Error)
+	for _, modelName := range []string{"nano-banana-3", "gpt-image-2.6", "seedream-5-5"} {
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "default",
+			Model:     modelName,
+			ChannelId: designChannel.Id,
+			Enabled:   true,
+		}).Error)
+	}
+	withTieredBillingConfig(t, map[string]string{
+		"nano-banana-3": "tiered_expr",
+		"gpt-image-2.6": "tiered_expr",
+		"seedream-5-5":  "tiered_expr",
+	}, map[string]string{
+		"nano-banana-3": `tier("ext", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+		"gpt-image-2.6": `tier("flare", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+		"seedream-5-5":  `tier("default", u("size") == "2K" ? 0.035 : 0.02) * u("image_count")`,
+	})
+	return engine
+}
+
+func TestInfluencerCLIOptionsIncludesDesignModelsAndViewModes(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	recorder, response := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), `"group"`)
+	assert.NotContains(t, recorder.Body.String(), "gpt-image-2.5-sunburst-test")
+
+	data := response["data"].(map[string]any)
+	availability := data["availability"].(map[string]any)
+	assert.Equal(t, true, availability["character"])
+	assert.Equal(t, true, availability["reference_image"])
+
+	character := data["character"].(map[string]any)
+	assert.Equal(t, "dual_sheet", character["default_view_mode"])
+	assert.Equal(t, float64(4), character["max_reference_images"])
+	assert.Equal(t, []any{"portrait", "dual_sheet", "turnaround_3", "expression_4", "multiview_8"}, character["view_modes"])
+	assert.Equal(t, []any{"front", "half", "full", "side_full"}, character["reference_slots"])
+	assert.Equal(t, []any{"closeup", "half_body", "full_body"}, character["framings"])
+
+	modelsRaw := character["models"].([]any)
+	modelAvail := map[string]bool{}
+	for _, entry := range modelsRaw {
+		item := entry.(map[string]any)
+		modelAvail[item["id"].(string)] = item["available"].(bool)
+	}
+	assert.Equal(t, true, modelAvail["nano-banana-3"])
+	assert.Equal(t, true, modelAvail["gpt-image-2.6"])
+	assert.Equal(t, true, modelAvail["seedream-5-5"])
+	assert.Equal(t, false, modelAvail["nano-banana-2"])
+	assert.Equal(t, false, modelAvail["nano-banana-pro"])
+}
+
+func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	frontURL := createInfluencerCLIImageUpload(t, 41, "uploads/design-front.png", pngData)
+	halfURL := createInfluencerCLIImageUpload(t, 41, "uploads/design-half.png", pngData)
+	fullURL := createInfluencerCLIImageUpload(t, 41, "uploads/design-full.png", pngData)
+	sideFullURL := createInfluencerCLIImageUpload(t, 41, "uploads/design-side-full.png", pngData)
+
+	t.Run("all five view modes and models", func(t *testing.T) {
+		cases := []struct {
+			name           string
+			payload        gin.H
+			wantModel      string
+			wantResolution string
+			wantPath       string
+			wantPromptPart string
+			checkBody      func(t *testing.T, out map[string]any)
+		}{
+			{
+				name: "portrait with framing and ratio",
+				payload: gin.H{
+					"request_id":   "design-portrait-1",
+					"model":        "nano-banana-3",
+					"view_mode":    "portrait",
+					"aspect_ratio": "9:16",
+					"framing":      "full_body",
+					"resolution":   "1K",
+					"prompt":       "cool minimalist creator in tailored coat",
+				},
+				wantModel:      "nano-banana-3",
+				wantResolution: "1K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "head-to-toe full-body fashion portrait framing",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "9:16", out["aspect_ratio"])
+					assert.Equal(t, "1K", out["resolution"])
+					assert.Equal(t, float64(1), out["n"])
+				},
+			},
+			{
+				name: "dual_sheet with gpt-image-2.6 2K",
+				payload: gin.H{
+					"request_id": "design-dual-2",
+					"model":      "gpt-image-2.6",
+					"view_mode":  "dual_sheet",
+					"resolution": "2k",
+					"prompt":     "studio portrait of sweet streamer",
+				},
+				wantModel:      "gpt-image-2.6",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "two side-by-side views",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "16:9", out["size"])
+					assert.Equal(t, "2k", out["resolution"])
+					assert.Equal(t, "flare", out["version"])
+					assert.Equal(t, float64(1), out["n"])
+				},
+			},
+			{
+				name: "turnaround_3 defaults to 2K",
+				payload: gin.H{
+					"request_id": "design-turn3-3",
+					"model":      "nano-banana-3",
+					"view_mode":  "turnaround_3",
+					"prompt":     "streetwear dancer",
+				},
+				wantModel:      "nano-banana-3",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "3-view character turnaround",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "16:9", out["aspect_ratio"])
+					assert.Equal(t, "2K", out["resolution"])
+				},
+			},
+			{
+				name: "expression_4 on seedream-5-5",
+				payload: gin.H{
+					"request_id": "design-expr4-4",
+					"model":      "seedream-5-5",
+					"view_mode":  "expression_4",
+					"prompt":     "radiant studio host",
+				},
+				wantModel:      "seedream-5-5",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "2x2 grid",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "2K", out["size"])
+					assert.Equal(t, float64(1), out["n"])
+					assert.NotContains(t, out, "image_urls")
+				},
+			},
+			{
+				name: "multiview_8 auto-picks nano-banana-3 at 2K",
+				payload: gin.H{
+					"request_id": "design-mv8-5",
+					"view_mode":  "multiview_8",
+					"prompt":     "silk evening look",
+				},
+				wantModel:      "nano-banana-3",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "8-panel 360-degree",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "16:9", out["aspect_ratio"])
+					assert.Equal(t, "2K", out["resolution"])
+				},
+			},
+			{
+				name: "4-angle reference_images with side_full and identity lock",
+				payload: gin.H{
+					"request_id":    "design-refs-6",
+					"model":         "nano-banana-3",
+					"view_mode":     "turnaround_3",
+					"identity_lock": true,
+					"prompt":        "preserve face and outfit",
+					"reference_images": []gin.H{
+						{"url": frontURL, "slot": "front"},
+						{"url": halfURL, "slot": "half"},
+						{"url": fullURL, "slot": "full"},
+						{"url": sideFullURL, "slot": "side_full"},
+					},
+				},
+				wantModel:      "nano-banana-3",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/edits",
+				wantPromptPart: "side-profile full-body standing photo",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, []any{frontURL, halfURL, fullURL, sideFullURL}, out["image_urls"])
+					assert.Contains(t, out["prompt"], "SUBJECT IDENTITY LOCK")
+				},
+			},
+			{
+				name: "reference_images style inspiration mode without identity lock",
+				payload: gin.H{
+					"request_id":    "design-style-7",
+					"model":         "gpt-image-2.6",
+					"view_mode":     "dual_sheet",
+					"identity_lock": false,
+					"reference_images": []gin.H{
+						{"url": frontURL, "slot": "front"},
+						{"url": sideFullURL, "slot": "side_full"},
+					},
+				},
+				wantModel:      "gpt-image-2.6",
+				wantResolution: "1K",
+				wantPath:       "/pg/images/edits",
+				wantPromptPart: "STYLE INSPIRATION ONLY",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.NotContains(t, out["prompt"], "SUBJECT IDENTITY LOCK")
+					assert.Equal(t, []any{frontURL, sideFullURL}, out["image_urls"])
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				recorder, response := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", tc.payload)
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				data := response["data"].(map[string]any)
+				taskID := data["task_id"].(string)
+
+				input := data["input"].(map[string]any)
+				assert.Equal(t, tc.wantModel, input["model"])
+				assert.Equal(t, tc.wantResolution, input["resolution"])
+
+				var saved model.Task
+				require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&saved).Error)
+				assert.Equal(t, tc.wantModel, saved.Properties.OriginModelName)
+				assert.Equal(t, tc.wantPath, saved.PrivateData.GenerationQueue.Path)
+				require.NotNil(t, saved.PrivateData.GenerationQueue.Routing)
+				assert.Equal(t, model.GenerationRoutingGroup, saved.PrivateData.GenerationQueue.Routing.Mode)
+				assert.Equal(t, []string{"default"}, saved.PrivateData.GenerationQueue.Routing.Groups)
+
+				var body map[string]any
+				require.NoError(t, common.Unmarshal(saved.PrivateData.GenerationQueue.Body, &body))
+				assert.Contains(t, body["prompt"], tc.wantPromptPart)
+				tc.checkBody(t, body)
+
+				_, taskResp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks/"+taskID, nil)
+				fetchedInput := taskResp["data"].(map[string]any)["input"].(map[string]any)
+				assert.Equal(t, tc.wantModel, fetchedInput["model"])
+				assert.Equal(t, tc.wantResolution, fetchedInput["resolution"])
+			})
+		}
+	})
+
+	t.Run("idempotency replay and conflict", func(t *testing.T) {
+		payload := gin.H{
+			"request_id": "design-replay-check",
+			"model":      "nano-banana-3",
+			"view_mode":  "dual_sheet",
+			"prompt":     "first prompt",
+		}
+		rec1, resp1 := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", payload)
+		require.Equal(t, http.StatusOK, rec1.Code, rec1.Body.String())
+		taskID := resp1["data"].(map[string]any)["task_id"]
+
+		rec2, resp2 := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", payload)
+		require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+		assert.Equal(t, taskID, resp2["data"].(map[string]any)["task_id"])
+		assert.Equal(t, true, resp2["data"].(map[string]any)["replayed"])
+
+		payload["prompt"] = "changed prompt"
+		rec3, resp3 := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", payload)
+		assert.Equal(t, http.StatusConflict, rec3.Code)
+		assert.Equal(t, "creation_request_conflict", resp3["code"])
+	})
+
+	t.Run("validation rejects invalid inputs", func(t *testing.T) {
+		invalidCases := []struct {
+			name    string
+			payload gin.H
+		}{
+			{
+				name: "more than 4 reference images",
+				payload: gin.H{
+					"request_id": "invalid-5refs-1",
+					"model":      "nano-banana-3",
+					"reference_images": []gin.H{
+						{"url": frontURL, "slot": "front"},
+						{"url": halfURL, "slot": "half"},
+						{"url": fullURL, "slot": "full"},
+						{"url": sideFullURL, "slot": "side_full"},
+						{"url": frontURL},
+					},
+				},
+			},
+			{
+				name: "duplicate slot",
+				payload: gin.H{
+					"request_id": "invalid-dupslot-2",
+					"model":      "nano-banana-3",
+					"reference_images": []gin.H{
+						{"url": sideFullURL, "slot": "side_full"},
+						{"url": fullURL, "slot": "side_full"},
+					},
+				},
+			},
+			{
+				name: "unsupported slot",
+				payload: gin.H{
+					"request_id": "invalid-badslot-3",
+					"model":      "nano-banana-3",
+					"reference_images": []gin.H{
+						{"url": frontURL, "slot": "back"},
+					},
+				},
+			},
+			{
+				name: "seedream-5-5 rejects reference images",
+				payload: gin.H{
+					"request_id": "invalid-seedream-ref-4",
+					"model":      "seedream-5-5",
+					"prompt":     "host portrait",
+					"reference_images": []gin.H{
+						{"url": frontURL, "slot": "front"},
+					},
+				},
+			},
+			{
+				name: "unsupported resolution 4K",
+				payload: gin.H{
+					"request_id": "invalid-res-4k-5",
+					"model":      "nano-banana-3",
+					"resolution": "4K",
+					"prompt":     "host portrait",
+				},
+			},
+			{
+				name: "mismatched aspect_ratio for turnaround_3",
+				payload: gin.H{
+					"request_id":   "invalid-ratio-6",
+					"model":        "nano-banana-3",
+					"view_mode":    "turnaround_3",
+					"aspect_ratio": "3:4",
+					"prompt":       "host portrait",
+				},
+			},
+			{
+				name: "framing rejected on dual_sheet",
+				payload: gin.H{
+					"request_id": "invalid-framing-7",
+					"model":      "nano-banana-3",
+					"view_mode":  "dual_sheet",
+					"framing":    "full_body",
+					"prompt":     "host portrait",
+				},
+			},
+			{
+				name: "conflicting prompt and brief",
+				payload: gin.H{
+					"request_id": "invalid-conflict-8",
+					"model":      "nano-banana-3",
+					"prompt":     "one",
+					"brief":      "two",
+				},
+			},
+			{
+				name: "both image_url and reference_images",
+				payload: gin.H{
+					"request_id": "invalid-both-img-9",
+					"model":      "nano-banana-3",
+					"image_url":  frontURL,
+					"reference_images": []gin.H{
+						{"url": halfURL, "slot": "half"},
+					},
+				},
+			},
+		}
+
+		for _, tc := range invalidCases {
+			t.Run(tc.name, func(t *testing.T) {
+				rec, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", tc.payload)
+				assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			})
+		}
+	})
+}
+
+func TestInfluencerDesignDispatchRejectsExpiredReference(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	refURL := createInfluencerCLIImageUpload(t, 41, "uploads/design-expire.png", pngData)
+
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+		"request_id": "design-dispatch-expire-1",
+		"model":      "nano-banana-3",
+		"view_mode":  "dual_sheet",
+		"reference_images": []gin.H{
+			{"url": refURL, "slot": "side_full"},
+		},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	taskID := resp["data"].(map[string]any)["task_id"].(string)
+
+	var task model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+	task.Status = model.TaskStatusClaimed
+	require.NoError(t, task.Update())
+
+	require.NoError(t, model.DB.Model(&model.File{}).Where("file_url = ?", refURL).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+
+	ok := prepareInfluencerDesignDispatch(context.Background(), &task, task.PrivateData.GenerationQueue)
+	assert.False(t, ok)
+
+	var failed model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&failed).Error)
+	assert.EqualValues(t, model.TaskStatusFailure, failed.Status)
+	assert.Contains(t, failed.FailReason, "参考照片已过期或不可用")
+}

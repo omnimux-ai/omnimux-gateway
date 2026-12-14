@@ -273,23 +273,27 @@ type influencerStylingMetaRef struct {
 // influencerTaskMeta is the structured payload the workbench persists in a
 // task's properties.input.
 type influencerTaskMeta struct {
-	Kind            string                     `json:"kind"`
-	Tier            string                     `json:"tier"`
-	Selection       influencer.Selection       `json:"selection"`
-	Brief           string                     `json:"brief"`
-	Seed            int64                      `json:"seed"`
-	Size            string                     `json:"size"`
-	ImageURL        string                     `json:"image_url"`
-	ImageMode       string                     `json:"image_mode,omitempty"`
-	MaskURL         string                     `json:"mask_url,omitempty"`
-	EditInstruction string                     `json:"edit_instruction,omitempty"`
-	Parent          string                     `json:"parent_task_id"`
-	SubjectImages   []string                   `json:"subject_images,omitempty"`
-	References      []influencerStylingMetaRef `json:"references,omitempty"`
-	Framing         string                     `json:"framing,omitempty"`
-	AspectRatio     string                     `json:"aspect_ratio,omitempty"`
-	UserPrompt      string                     `json:"user_prompt,omitempty"`
-	Model           string                     `json:"model,omitempty"`
+	Kind            string                        `json:"kind"`
+	Tier            string                        `json:"tier"`
+	Selection       influencer.Selection          `json:"selection"`
+	Brief           string                        `json:"brief"`
+	Seed            int64                         `json:"seed"`
+	Size            string                        `json:"size"`
+	ImageURL        string                        `json:"image_url"`
+	ImageMode       string                        `json:"image_mode,omitempty"`
+	MaskURL         string                        `json:"mask_url,omitempty"`
+	EditInstruction string                        `json:"edit_instruction,omitempty"`
+	Parent          string                        `json:"parent_task_id"`
+	SubjectImages   []string                      `json:"subject_images,omitempty"`
+	References      []influencerStylingMetaRef    `json:"references,omitempty"`
+	Framing         string                        `json:"framing,omitempty"`
+	AspectRatio     string                        `json:"aspect_ratio,omitempty"`
+	UserPrompt      string                        `json:"user_prompt,omitempty"`
+	Model           string                        `json:"model,omitempty"`
+	ViewMode        string                        `json:"view_mode,omitempty"`
+	Resolution      string                        `json:"resolution,omitempty"`
+	IdentityLock    *bool                         `json:"identity_lock,omitempty"`
+	ReferenceImages []influencerCLIReferenceImage `json:"reference_images,omitempty"`
 }
 
 // parseInfluencerTaskMeta reads a persisted payload. It only reports whether the
@@ -315,7 +319,7 @@ func parseInfluencerTaskMeta(raw string) (influencerTaskMeta, bool) {
 	if err := common.Unmarshal([]byte(raw), &meta); err != nil {
 		return meta, false
 	}
-	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" {
+	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" && strings.TrimSpace(meta.ViewMode) == "" && strings.TrimSpace(meta.UserPrompt) == "" && len(meta.ReferenceImages) == 0 {
 		return meta, false
 	}
 	return meta, true
