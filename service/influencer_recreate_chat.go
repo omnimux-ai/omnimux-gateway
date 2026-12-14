@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -30,7 +30,13 @@ const (
 	influencerRecreateAnalysisMaxTokens = 16384
 	influencerRecreateImageMaxTokens    = 4096
 	influencerRecreateComposeMaxTokens  = 8192
+
+	influencerRecreateMaxJSONBytes = influencerMotionMaxReplyBytes
 )
+
+// influencerRecreateMaxStreamBytes caps raw SSE wire bytes; 16 MiB accommodates
+// 16384 streamed completion tokens without silent mid-JSON truncation.
+var influencerRecreateMaxStreamBytes int64 = 16 * 1024 * 1024
 
 type influencerRecreateRouteKey struct {
 	group    string
@@ -77,8 +83,10 @@ func influencerRecreatePlannerGroups() []string {
 // influencerRecreateChatViaChannel routes one recreation planner turn strictly
 // to gpt-6.3-astra across the configured ordered groups, handing off only on
 // unsent or rejective gateway failures (401/403/429/5xx, unusable keys,
-// missing group channels, or answers that fail check). It never falls back
-// silently to keyframe-only lines.
+// unsupported channel config, missing group channels, or complete answers that
+// fail check). Transport aborts, timeouts, and truncated streams stop without
+// replaying across backup lines. Returned errors are user-safe and redact internal
+// channel IDs, endpoints, and upstream details, which are logged internally.
 func influencerRecreateChatViaChannel(
 	ctx context.Context,
 	system string,
@@ -94,7 +102,8 @@ func influencerRecreateChatViaChannel(
 		for attempt := range influencerMotionPlannerMaxRoutes {
 			channel, selectErr := influencerRecreateSelectChannel(group, InfluencerRecreatePlannerModel, attempt, nil)
 			if selectErr != nil {
-				lastErr = selectErr
+				common.SysError(common.LogText("influencer recreate planner selection failed for group %s: %v", group, selectErr))
+				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 				break
 			}
 			if channel == nil {
@@ -111,7 +120,8 @@ func influencerRecreateChatViaChannel(
 			}
 			key, _, keyErr := channel.GetNextEnabledKey()
 			if keyErr != nil || key == "" {
-				lastErr = errors.New("recreate planner channel has no usable key")
+				common.SysError(common.LogText("influencer recreate planner channel %d has no usable key", channel.Id))
+				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 				if session != nil {
 					session.failed[routeKey] = true
 				}
@@ -122,7 +132,8 @@ func influencerRecreateChatViaChannel(
 			if callErr == nil {
 				if check != nil {
 					if checkErr := check(text); checkErr != nil {
-						lastErr = fmt.Errorf("recreate planner reply on channel %d was unusable: %w", channel.Id, checkErr)
+						common.SysError(common.LogText("influencer recreate planner reply on channel %d rejected by validator: %v", channel.Id, checkErr))
+						lastErr = errors.New("视频分析结果不可用，请稍后重试")
 						if session != nil {
 							session.failed[routeKey] = true
 						}
@@ -142,7 +153,7 @@ func influencerRecreateChatViaChannel(
 		}
 	}
 	if lastErr == nil {
-		lastErr = errors.New("no recreate planner channel is available")
+		lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 	return "", lastErr
 }
@@ -157,8 +168,22 @@ func influencerRecreateOpenAIGenerate(
 	maxOutputTokens int,
 ) (string, bool, error) {
 	if len(content) == 0 {
-		return "", false, errors.New("recreate planner content is empty")
+		return "", false, errors.New("视频分析请求内容为空，请重试")
 	}
+	if channel.Type == constant.ChannelTypeAzure {
+		common.SysError(common.LogText("influencer recreate planner skipping unsupported azure channel %d", channel.Id))
+		return "", true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+	}
+	baseURL := strings.TrimSpace(channel.GetBaseURL())
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(constant.GetChannelBaseURL(channel.Type))
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
+	if baseURL == "" || (!strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://")) {
+		common.SysError(common.LogText("influencer recreate planner skipping invalid base url on channel %d", channel.Id))
+		return "", true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+	}
+
 	upstreamModel := modelName
 	if mappingRaw := strings.TrimSpace(channel.GetModelMapping()); mappingRaw != "" {
 		var mapping map[string]string
@@ -180,24 +205,21 @@ func influencerRecreateOpenAIGenerate(
 		},
 	})
 	if err != nil {
-		return "", false, err
+		return "", false, errors.New("视频分析请求构造失败，请稍后重试")
 	}
 
-	baseURL := strings.TrimSpace(channel.GetBaseURL())
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(constant.GetChannelBaseURL(channel.Type))
-	}
-	baseURL = strings.TrimRight(baseURL, "/")
 	var endpoint string
 	if strings.HasSuffix(baseURL, "/v1") {
 		endpoint = baseURL + "/chat/completions"
 	} else {
 		endpoint = relaycommon.GetFullRequestURL(baseURL, "/v1/chat/completions", channel.Type)
 	}
+	sanitizedEndpoint := relaycommon.SanitizeURLForLog(endpoint)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", false, err
+		common.SysError(common.LogText("influencer recreate planner failed to build request for channel %d (%s)", channel.Id, sanitizedEndpoint))
+		return "", true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
@@ -232,34 +254,49 @@ func influencerRecreateOpenAIGenerate(
 
 	client, err := GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
 	if err != nil {
-		return "", false, err
+		common.SysError(common.LogText("influencer recreate planner proxy setup failed on channel %d: %v", channel.Id, err))
+		return "", true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false, fmt.Errorf("recreate planner request failed on channel %d: %w", channel.Id, err)
+		cause := err
+		var uerr *url.Error
+		if errors.As(err, &uerr) && uerr.Err != nil {
+			cause = uerr.Err
+		}
+		common.SysError(common.LogText("influencer recreate planner request failed on channel %d (%s): %v", channel.Id, sanitizedEndpoint, cause))
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		return "", false, errors.New("视频分析服务连接异常，请稍后重试")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+		common.SysError(common.LogText("influencer recreate planner answered status %d on channel %d", resp.StatusCode, channel.Id))
 		handOff := resp.StatusCode == http.StatusUnauthorized ||
 			resp.StatusCode == http.StatusForbidden ||
 			resp.StatusCode == http.StatusTooManyRequests ||
 			resp.StatusCode >= http.StatusInternalServerError
-		return "", handOff, fmt.Errorf("recreate planner answered status %d on channel %d", resp.StatusCode, channel.Id)
+		return "", handOff, errors.New("视频分析服务暂不可用，请稍后重试")
 	}
 
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.Contains(contentType, "text/event-stream") {
-		return readInfluencerRecreateSSE(resp.Body, channel.Id)
+		return readInfluencerRecreateSSE(ctx, resp.Body, channel.Id)
 	}
-	return readInfluencerRecreateJSON(resp.Body, channel.Id)
+	return readInfluencerRecreateJSON(ctx, resp.Body, channel.Id)
 }
 
-func readInfluencerRecreateSSE(body io.Reader, channelID int) (string, bool, error) {
-	scanner := bufio.NewScanner(io.LimitReader(body, influencerMotionMaxReplyBytes))
+func readInfluencerRecreateSSE(ctx context.Context, body io.Reader, channelID int) (string, bool, error) {
+	limitReader := &io.LimitedReader{R: body, N: influencerRecreateMaxStreamBytes + 1}
+	scanner := bufio.NewScanner(limitReader)
 	scanner.Buffer(make([]byte, 64*1024), influencerMotionMaxReplyBytes)
+
 	var text strings.Builder
+	sawDone := false
+	finishReason := ""
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
 		if line == "" || strings.HasPrefix(line, ":") {
@@ -270,13 +307,18 @@ func readInfluencerRecreateSSE(body io.Reader, channelID int) (string, bool, err
 			continue
 		}
 		payload = strings.TrimSpace(payload)
-		if payload == "" || payload == "[DONE]" {
+		if payload == "" {
 			continue
+		}
+		if payload == "[DONE]" {
+			sawDone = true
+			break
 		}
 		var chunk struct {
 			Error   json.RawMessage `json:"error"`
 			Choices []struct {
-				Delta struct {
+				FinishReason string `json:"finish_reason"`
+				Delta        struct {
 					Content any `json:"content"`
 				} `json:"delta"`
 			} `json:"choices"`
@@ -285,47 +327,86 @@ func readInfluencerRecreateSSE(body io.Reader, channelID int) (string, bool, err
 			continue
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-			return "", false, fmt.Errorf("recreate planner stream returned error on channel %d", channelID)
+			common.SysError(common.LogText("influencer recreate planner stream error on channel %d", channelID))
+			return "", false, errors.New("视频分析结果不可用，请稍后重试")
 		}
 		if len(chunk.Choices) > 0 {
 			text.WriteString(extractOpenAIMessageText(chunk.Choices[0].Delta.Content))
+			if reason := strings.TrimSpace(chunk.Choices[0].FinishReason); reason != "" {
+				finishReason = reason
+			}
 		}
 	}
+	if limitReader.N <= 0 {
+		common.SysError(common.LogText("influencer recreate planner SSE exceeded size limit on channel %d", channelID))
+		return "", false, errors.New("视频分析结果过长被截断，请稍后重试")
+	}
 	if err := scanner.Err(); err != nil {
-		return "", false, fmt.Errorf("recreate planner stream read failed on channel %d: %w", channelID, err)
+		common.SysError(common.LogText("influencer recreate planner SSE read failed on channel %d: %v", channelID, err))
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		return "", false, errors.New("视频分析服务连接中断，请稍后重试")
+	}
+	if finishReason == "length" {
+		common.SysError(common.LogText("influencer recreate planner truncated at length limit on channel %d", channelID))
+		return "", false, errors.New("视频分析结果超出长度上限，请稍后重试")
+	}
+	if !sawDone && finishReason == "" {
+		common.SysError(common.LogText("influencer recreate planner SSE closed without completion marker on channel %d", channelID))
+		return "", false, errors.New("视频分析服务连接中断，请稍后重试")
 	}
 	out := strings.TrimSpace(text.String())
 	if out == "" {
-		return "", false, errors.New("recreate planner returned empty stream content")
+		common.SysError(common.LogText("influencer recreate planner returned empty SSE content on channel %d", channelID))
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	return out, false, nil
 }
 
-func readInfluencerRecreateJSON(body io.Reader, channelID int) (string, bool, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, influencerMotionMaxReplyBytes))
+func readInfluencerRecreateJSON(ctx context.Context, body io.Reader, channelID int) (string, bool, error) {
+	limitReader := &io.LimitedReader{R: body, N: influencerRecreateMaxJSONBytes + 1}
+	raw, err := io.ReadAll(limitReader)
 	if err != nil {
-		return "", false, fmt.Errorf("recreate planner reply is unreadable on channel %d: %w", channelID, err)
+		common.SysError(common.LogText("influencer recreate planner reply read failed on channel %d: %v", channelID, err))
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
+	}
+	if limitReader.N <= 0 {
+		common.SysError(common.LogText("influencer recreate planner JSON reply exceeded size limit on channel %d", channelID))
+		return "", false, errors.New("视频分析结果过长被截断，请稍后重试")
 	}
 	var reply struct {
 		Error   json.RawMessage `json:"error"`
 		Choices []struct {
-			Message struct {
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
 				Content any `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := common.Unmarshal(raw, &reply); err != nil {
-		return "", false, fmt.Errorf("recreate planner reply is invalid JSON on channel %d: %w", channelID, err)
+		common.SysError(common.LogText("influencer recreate planner JSON decode failed on channel %d: %v", channelID, err))
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	if len(reply.Error) > 0 && string(reply.Error) != "null" {
-		return "", false, fmt.Errorf("recreate planner returned error on channel %d", channelID)
+		common.SysError(common.LogText("influencer recreate planner JSON returned error on channel %d", channelID))
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	if len(reply.Choices) == 0 {
-		return "", false, errors.New("recreate planner returned no choices")
+		common.SysError(common.LogText("influencer recreate planner returned zero choices on channel %d", channelID))
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
+	}
+	if strings.TrimSpace(reply.Choices[0].FinishReason) == "length" {
+		common.SysError(common.LogText("influencer recreate planner JSON truncated at length limit on channel %d", channelID))
+		return "", false, errors.New("视频分析结果超出长度上限，请稍后重试")
 	}
 	out := strings.TrimSpace(extractOpenAIMessageText(reply.Choices[0].Message.Content))
 	if out == "" {
-		return "", false, errors.New("recreate planner returned no content")
+		common.SysError(common.LogText("influencer recreate planner returned empty JSON content on channel %d", channelID))
+		return "", false, errors.New("视频分析结果不可用，请稍后重试")
 	}
 	return out, false, nil
 }

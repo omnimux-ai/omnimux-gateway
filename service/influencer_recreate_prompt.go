@@ -54,17 +54,19 @@ const (
 	InfluencerRecreateMinSeconds = 4
 	InfluencerRecreateMaxSeconds = 30
 
-	influencerRecreateImageBytes    = 8 * 1024 * 1024
-	influencerRecreateProxyMaxBytes = 12 * 1024 * 1024
+	influencerRecreateImageBytes = 8 * 1024 * 1024
 	// The three turns run via OpenAI SSE streaming inside the generation queue
 	// worker, measured in minutes for 15-30s native video turns. This deadline
 	// bounds one job so a stuck supplier cannot hold the account slot.
 	influencerRecreatePlanTimeout = 600 * time.Second
 )
 
-// influencerRecreateInlineVideoMaxBytes caps direct inline MP4 upload before
-// transcoding a lighter audio-preserving proxy MP4. Package var for tests.
-var influencerRecreateInlineVideoMaxBytes int64 = 8 * 1024 * 1024
+// influencerRecreateInlineVideoMaxBytes and influencerRecreateProxyMaxBytes
+// bound the direct MP4 upload and post-transcode proxy size. Package vars for tests.
+var (
+	influencerRecreateInlineVideoMaxBytes int64 = 8 * 1024 * 1024
+	influencerRecreateProxyMaxBytes       int64 = 12 * 1024 * 1024
+)
 
 // InfluencerRecreatePlanInput is everything the recreation planner may read.
 // VideoURL is decomposition material only; ImageURLs keep the caller's order.
@@ -173,7 +175,7 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	}
 	prompt, risks, err := influencerRecreateCompose(ctx, analysis, imageJSON, in, durationSec, len(in.ImageURLs), session)
 	if err != nil {
-		return InfluencerRecreatePlan{}, err
+		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
 	}
 	hook := ""
 	if len(parsed.Hook.Mechanism) > 0 {
@@ -205,6 +207,12 @@ func influencerRecreateAnalyseVideo(ctx context.Context, clip influencerRecreate
 	if clip.HasAudio {
 		audioHint = "含音轨"
 	}
+	// Internal planner sends the MP4 inline via OpenAI Chat Completions `file`
+	// parts (`data:video/mp4;base64,...`) directly to configured channels.
+	// Empirical protocol checks on compatible gpt-6.3-astra lines showed
+	// Chat Completions `file` blocks deliver both visual and audio tracks,
+	// whereas `video_url` can be silently ignored and `/v1/responses` is not
+	// uniformly enabled; public model-governance contracts stay unchanged.
 	content := []map[string]any{
 		{"type": "text", "text": fmt.Sprintf("参考视频为完整视频（mp4，时长 %.1f 秒，%s）。请直接结合画面与音轨做结构拆解并只输出 JSON，不识别人物身份。", clip.ReferenceSeconds, audioHint)},
 		{"type": "file", "file": map[string]any{
@@ -221,13 +229,20 @@ func influencerRecreateAnalyseVideo(ctx context.Context, clip influencerRecreate
 	return influencerMotionStripFence(reply), nil
 }
 
-// influencerRecreateAnalysisReplyUsable rejects an answer that is not a usable
-// breakdown so the transport can try the next audited line instead of treating a
-// prose answer as structure.
+// influencerRecreateAnalysisReplyUsable rejects prose, blocked-media replies,
+// non-visual guesses, or empty shot lists so the transport can try another line
+// or fail closed instead of compiling from a hallucinated breakdown.
 func influencerRecreateAnalysisReplyUsable(reply string) error {
 	var parsed influencerRecreateAnalysis
 	if err := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); err != nil {
 		return errors.New("no usable breakdown json")
+	}
+	if strings.EqualFold(strings.TrimSpace(parsed.Evidence.Media.AnalysisStatus), "BLOCKED") {
+		return errors.New("breakdown reported blocked media")
+	}
+	switch strings.ToLower(strings.TrimSpace(parsed.Evidence.Grade)) {
+	case "url-only", "summary-only", "transcript-only":
+		return errors.New("breakdown did not observe visual media")
 	}
 	if len(parsed.Shots) == 0 {
 		return errors.New("breakdown has no shots")
@@ -255,6 +270,12 @@ func influencerRecreateAnalysisGate(analysis string) (influencerRecreateAnalysis
 // influencerRecreateReadImages describes the caller's own references by upload
 // order. The texts are the compose turn's only source of subject appearance.
 func influencerRecreateReadImages(ctx context.Context, in InfluencerRecreatePlanInput, session *influencerRecreatePlanSession) (string, error) {
+	// Internal planner sends the MP4 inline via OpenAI Chat Completions `file`
+	// parts (`data:video/mp4;base64,...`) directly to configured channels.
+	// Empirical protocol checks on compatible gpt-6.3-astra lines showed
+	// Chat Completions `file` blocks deliver both visual and audio tracks,
+	// whereas `video_url` can be silently ignored and `/v1/responses` is not
+	// uniformly enabled; public model-governance contracts stay unchanged.
 	content := []map[string]any{
 		{"type": "text", "text": fmt.Sprintf("参考图共 %d 张，按上传顺序输出 JSON 数组。", len(in.ImageURLs))},
 	}
