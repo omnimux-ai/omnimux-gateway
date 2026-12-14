@@ -522,6 +522,9 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 	if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
 		return
 	}
+	if !prepareInfluencerDesignDispatch(ctx, task, request) {
+		return
+	}
 	// Protocol ownership is declared on canonical API paths. Billing still
 	// identifies this as an accepted playground task in executeTaskSubmission.
 	c.Request.URL.Path = "/v1" + strings.TrimPrefix(request.Path, "/pg")
@@ -666,6 +669,47 @@ func preflightInfluencerFrozenMedia(ctx context.Context, userID int, out map[str
 		}
 	}
 	return nil
+}
+
+func prepareInfluencerDesignDispatch(ctx context.Context, task *model.Task, request *model.GenerationQueueRequest) bool {
+	if task == nil || request == nil || task.Action != ActionInfluencerSheet || task.Properties.OriginModelName == influencerImageModel {
+		return true
+	}
+	meta, ok := parseInfluencerTaskMeta(task.Properties.Input)
+	if ok && (meta.Kind == influencerTaskKindStyling || meta.Kind == influencerTaskKindMultiView) {
+		return true
+	}
+	var out map[string]any
+	if err := common.Unmarshal(request.Body, &out); err != nil {
+		failGenerationBeforeDispatch(ctx, task, "形象请求参数解析失败，任务未开始")
+		return false
+	}
+	rawList, exists := out["image_urls"]
+	if !exists {
+		return true
+	}
+	items, ok := rawList.([]any)
+	if !ok {
+		failGenerationBeforeDispatch(ctx, task, "参考照片参数无效，任务未开始")
+		return false
+	}
+	for _, item := range items {
+		rawURL, _ := item.(string)
+		trimmed := strings.TrimSpace(rawURL)
+		if trimmed == "" {
+			failGenerationBeforeDispatch(ctx, task, "参考照片地址无效，任务未开始")
+			return false
+		}
+		if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, task.UserId, trimmed); err != nil {
+			failGenerationBeforeDispatch(ctx, task, "参考照片已过期或不可用，任务未开始")
+			return false
+		}
+		if err := service.ValidateInfluencerReference(ctx, trimmed, influencerReferenceHTTPClient); err != nil {
+			failGenerationBeforeDispatch(ctx, task, "参考照片已过期或不可用，任务未开始")
+			return false
+		}
+	}
+	return true
 }
 
 func failGenerationBeforeDispatch(ctx context.Context, task *model.Task, reason string) {

@@ -3,7 +3,9 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -15,12 +17,203 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type influencerCLIReferenceImage struct {
+	URL  string `json:"url"`
+	Slot string `json:"slot,omitempty"`
+}
+
 type influencerCLICharacterRequest struct {
-	RequestID string               `json:"request_id"`
-	Tier      string               `json:"tier,omitempty"`
-	Selection influencer.Selection `json:"selection"`
-	Brief     string               `json:"brief,omitempty"`
-	ImageURL  string               `json:"image_url,omitempty"`
+	RequestID       string                        `json:"request_id"`
+	Tier            string                        `json:"tier,omitempty"`
+	Selection       influencer.Selection          `json:"selection"`
+	Brief           string                        `json:"brief,omitempty"`
+	ImageURL        string                        `json:"image_url,omitempty"`
+	Model           string                        `json:"model,omitempty"`
+	ViewMode        string                        `json:"view_mode,omitempty"`
+	Prompt          string                        `json:"prompt,omitempty"`
+	AspectRatio     string                        `json:"aspect_ratio,omitempty"`
+	Framing         string                        `json:"framing,omitempty"`
+	Resolution      string                        `json:"resolution,omitempty"`
+	ReferenceImages []influencerCLIReferenceImage `json:"reference_images,omitempty"`
+	IdentityLock    *bool                         `json:"identity_lock,omitempty"`
+}
+
+type influencerCLICharacterModelSpec struct {
+	ID                 string
+	SupportsReference  bool
+	MaxReferenceImages int
+	Resolutions        []string
+	DefaultResolution  string
+	AspectRatios       []string
+}
+
+var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
+	{
+		ID:                 "nano-banana-3",
+		SupportsReference:  true,
+		MaxReferenceImages: 4,
+		Resolutions:        []string{"1K", "2K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 "gpt-image-2.6",
+		SupportsReference:  true,
+		MaxReferenceImages: 4,
+		Resolutions:        []string{"1K", "2K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 "nano-banana-2",
+		SupportsReference:  true,
+		MaxReferenceImages: 4,
+		Resolutions:        []string{"1K", "2K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 "nano-banana-pro",
+		SupportsReference:  true,
+		MaxReferenceImages: 4,
+		Resolutions:        []string{"1K", "2K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 "seedream-5-5",
+		SupportsReference:  false,
+		MaxReferenceImages: 0,
+		Resolutions:        []string{"1K", "1.5K", "2K"},
+		DefaultResolution:  "2K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 influencerImageModel,
+		SupportsReference:  true,
+		MaxReferenceImages: 1,
+		Resolutions:        []string{"1K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9"},
+	},
+}
+
+func findInfluencerCLICharacterModelSpec(modelName string) (influencerCLICharacterModelSpec, bool) {
+	trimmed := strings.TrimSpace(modelName)
+	for _, spec := range influencerCLICharacterModelSpecs {
+		if spec.ID == trimmed {
+			return spec, true
+		}
+	}
+	return influencerCLICharacterModelSpec{}, false
+}
+
+func resolveInfluencerCLIImageModelGroup(c *gin.Context, modelName string) (string, bool) {
+	if modelName == influencerImageModel {
+		if influencerCLIImageRouteAvailable(c, false) {
+			return influencerImageGroup, true
+		}
+		return "", false
+	}
+	if model.DB == nil {
+		return "", false
+	}
+	var bindings []model.Ability
+	if err := model.DB.WithContext(c.Request.Context()).Where("model = ? AND enabled = ?", modelName, true).Find(&bindings).Error; err != nil || len(bindings) == 0 {
+		return "", false
+	}
+	channelIDs := make([]int, 0, len(bindings))
+	for _, binding := range bindings {
+		if !slices.Contains(channelIDs, binding.ChannelId) {
+			channelIDs = append(channelIDs, binding.ChannelId)
+		}
+	}
+	var channels []model.Channel
+	if err := model.DB.WithContext(c.Request.Context()).Select("id", "status").Where("id IN ? AND status = ?", channelIDs, common.ChannelStatusEnabled).Find(&channels).Error; err != nil || len(channels) == 0 {
+		return "", false
+	}
+	enabledChannels := make(map[int]bool, len(channels))
+	for _, ch := range channels {
+		enabledChannels[ch.Id] = true
+	}
+	availableGroups := make(map[string]bool)
+	for _, binding := range bindings {
+		if enabledChannels[binding.ChannelId] {
+			availableGroups[binding.Group] = true
+		}
+	}
+	if len(availableGroups) == 0 {
+		return "", false
+	}
+
+	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	if userGroup == "" {
+		userGroup = c.GetString("group")
+	}
+
+	candidates := make([]string, 0, 8)
+	for _, g := range service.GetUserAutoGroup(userGroup) {
+		if !slices.Contains(candidates, g) {
+			candidates = append(candidates, g)
+		}
+	}
+	if userGroup != "" && !slices.Contains(candidates, userGroup) {
+		candidates = append(candidates, userGroup)
+	}
+	usable := service.GetUserUsableGroups(userGroup)
+	usableKeys := make([]string, 0, len(usable))
+	for k := range usable {
+		usableKeys = append(usableKeys, k)
+	}
+	slices.Sort(usableKeys)
+	for _, k := range usableKeys {
+		if !slices.Contains(candidates, k) {
+			candidates = append(candidates, k)
+		}
+	}
+
+	for _, candidate := range candidates {
+		if availableGroups[candidate] && service.IsUserSelectableGroup(userGroup, candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func resolveInfluencerCLIOptionsModels(c *gin.Context, legacyText, legacyRef bool) ([]gin.H, bool, bool) {
+	items := make([]gin.H, 0, len(influencerCLICharacterModelSpecs))
+	anyNewText := false
+	anyNewRef := false
+	for _, spec := range influencerCLICharacterModelSpecs {
+		available := false
+		supportsRef := spec.SupportsReference
+		maxRefs := spec.MaxReferenceImages
+		if spec.ID == influencerImageModel {
+			available = legacyText
+			supportsRef = legacyRef
+			if !legacyRef {
+				maxRefs = 0
+			}
+		} else {
+			_, available = resolveInfluencerCLIImageModelGroup(c, spec.ID)
+			if available {
+				anyNewText = true
+				if supportsRef {
+					anyNewRef = true
+				}
+			}
+		}
+		items = append(items, gin.H{
+			"id":                   spec.ID,
+			"available":            available,
+			"supports_reference":   supportsRef,
+			"max_reference_images": maxRefs,
+			"resolutions":          spec.Resolutions,
+			"default_resolution":   spec.DefaultResolution,
+			"aspect_ratios":        spec.AspectRatios,
+		})
+	}
+	return items, anyNewText, anyNewRef
 }
 
 type influencerCLIMultiViewRequest struct {
@@ -91,42 +284,460 @@ func influencerCLIImageRouteAvailable(c *gin.Context, reference bool) bool {
 	return prepareInfluencerSheetRouting(probe, influencerImageModel, influencerImageGroup, reference)
 }
 
+func normalizeCharacterDesignResolution(raw string, allowed []string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	for _, option := range allowed {
+		if strings.EqualFold(trimmed, option) {
+			return option, true
+		}
+	}
+	return "", false
+}
+
+func characterModelMatchesDesign(spec influencerCLICharacterModelSpec, viewMode, aspectRatio, reqRes string, refCount int) bool {
+	if refCount > spec.MaxReferenceImages {
+		return false
+	}
+	if spec.ID == influencerImageModel && viewMode != influencer.IdentityViewModeDualSheet {
+		return false
+	}
+	if !slices.Contains(spec.AspectRatios, aspectRatio) {
+		return false
+	}
+	if reqRes != "" {
+		if _, ok := normalizeCharacterDesignResolution(reqRes, spec.Resolutions); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveCharacterDesignResolutionForSpec(spec influencerCLICharacterModelSpec, viewMode, reqRes string) string {
+	if reqRes != "" {
+		if norm, ok := normalizeCharacterDesignResolution(reqRes, spec.Resolutions); ok {
+			return norm
+		}
+	}
+	preferred := influencer.IdentityViewModeDefaultResolution(viewMode)
+	if norm, ok := normalizeCharacterDesignResolution(preferred, spec.Resolutions); ok {
+		return norm
+	}
+	return spec.DefaultResolution
+}
+
 func PostInfluencerCLICharacter(c *gin.Context) {
 	defer discardUnacceptedInfluencerImages(c)
 	var req influencerCLICharacterRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "tier", "selection", "brief", "image_url") {
+	if !decodeInfluencerCLIRequest(
+		c,
+		&req,
+		"request_id",
+		"tier",
+		"selection",
+		"brief",
+		"image_url",
+		"model",
+		"view_mode",
+		"prompt",
+		"aspect_ratio",
+		"framing",
+		"resolution",
+		"reference_images",
+		"identity_lock",
+	) {
 		return
 	}
-	req.Tier, req.Brief, req.ImageURL = strings.TrimSpace(req.Tier), strings.TrimSpace(req.Brief), strings.TrimSpace(req.ImageURL)
-	if req.Tier == "" {
-		req.Tier = "normal"
+
+	req.Tier = strings.TrimSpace(req.Tier)
+	req.Brief = strings.TrimSpace(req.Brief)
+	req.ImageURL = strings.TrimSpace(req.ImageURL)
+	req.Model = strings.TrimSpace(req.Model)
+	req.ViewMode = strings.TrimSpace(req.ViewMode)
+	req.Prompt = strings.TrimSpace(req.Prompt)
+	req.AspectRatio = strings.TrimSpace(req.AspectRatio)
+	req.Framing = strings.TrimSpace(req.Framing)
+	req.Resolution = strings.TrimSpace(req.Resolution)
+
+	isDesignFlow := req.Model != "" ||
+		req.ViewMode != "" ||
+		req.Prompt != "" ||
+		req.AspectRatio != "" ||
+		req.Framing != "" ||
+		req.Resolution != "" ||
+		len(req.ReferenceImages) > 0 ||
+		req.IdentityLock != nil
+
+	if !isDesignFlow {
+		if req.Tier == "" {
+			req.Tier = "normal"
+		}
+		if req.Selection == nil {
+			req.Selection = influencer.Selection{}
+		}
+		intent := req
+		intent.RequestID = ""
+		payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "character", "input": intent})
+		if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+			return
+		}
+		request := influencerSheetRequest{Model: influencerImageModel, Tier: req.Tier, Selection: req.Selection, Brief: req.Brief, ImageURL: req.ImageURL}
+		out, meta, code, err := buildInfluencerSheet(request)
+		if err != nil {
+			influencerError(c, http.StatusBadRequest, code, err.Error())
+			return
+		}
+		if !prepareInfluencerImageInputs(c, request, out) {
+			return
+		}
+		if !prepareInfluencerSheetRouting(c, influencerImageModel, influencerImageGroup, req.ImageURL != "") {
+			return
+		}
+		path := "/pg/images/generations"
+		if req.ImageURL != "" {
+			path = "/pg/images/edits"
+		}
+		acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, influencerImageGroup, path, ActionInfluencerSheet, out, meta)
+		return
 	}
-	if req.Selection == nil {
-		req.Selection = influencer.Selection{}
+
+	if req.Prompt != "" && req.Brief != "" && req.Prompt != req.Brief {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "prompt and brief must match when both are provided")
+		return
 	}
-	intent := req
-	intent.RequestID = ""
-	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "character", "input": intent})
+	prompt := req.Prompt
+	if prompt == "" {
+		prompt = req.Brief
+	}
+	if utf8.RuneCountInString(prompt) > 4000 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "prompt exceeds 4000 characters")
+		return
+	}
+
+	if req.ImageURL != "" && len(req.ReferenceImages) > 0 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "provide either image_url or reference_images, not both")
+		return
+	}
+	refs := make([]influencerCLIReferenceImage, 0, max(len(req.ReferenceImages), 1))
+	if len(req.ReferenceImages) > 0 {
+		seenSlots := make(map[string]struct{}, len(req.ReferenceImages))
+		for _, item := range req.ReferenceImages {
+			refURL := strings.TrimSpace(item.URL)
+			slot := strings.TrimSpace(item.Slot)
+			if refURL == "" {
+				influencerError(c, http.StatusBadRequest, "invalid_request", "reference_images url is required")
+				return
+			}
+			if !influencer.ValidIdentityReferenceSlot(slot) {
+				influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported reference slot: "+slot)
+				return
+			}
+			if slot != "" {
+				if _, dup := seenSlots[slot]; dup {
+					influencerError(c, http.StatusBadRequest, "invalid_request", "duplicate reference slot: "+slot)
+					return
+				}
+				seenSlots[slot] = struct{}{}
+			}
+			refs = append(refs, influencerCLIReferenceImage{URL: refURL, Slot: slot})
+		}
+	} else if req.ImageURL != "" {
+		refs = append(refs, influencerCLIReferenceImage{URL: req.ImageURL, Slot: influencer.IdentityRefSlotFront})
+	}
+	if len(refs) > 4 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "at most 4 reference images are supported")
+		return
+	}
+
+	viewMode := req.ViewMode
+	if viewMode == "" {
+		viewMode = influencer.IdentityViewModeDualSheet
+	}
+	if !influencer.ValidIdentityViewMode(viewMode) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported view_mode: "+viewMode)
+		return
+	}
+	allowedRatios := influencer.IdentityViewModeAllowedRatios(viewMode)
+	aspectRatio := req.AspectRatio
+	if aspectRatio == "" {
+		aspectRatio = allowedRatios[0]
+	}
+	if !slices.Contains(allowedRatios, aspectRatio) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "aspect_ratio is not supported for selected view_mode")
+		return
+	}
+
+	framing := req.Framing
+	if viewMode == influencer.IdentityViewModePortrait {
+		if framing == "" {
+			framing = "half_body"
+		}
+		if !influencer.ValidStylingFraming(framing) {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported framing: "+framing)
+			return
+		}
+	} else if framing != "" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "framing is only supported for portrait view_mode")
+		return
+	}
+
+	tier := req.Tier
+	if tier == "" {
+		tier = "normal"
+	}
+	selection, verr := influencer.ValidateSelection(tier, req.Selection)
+	if verr != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_selection", verr.Error())
+		return
+	}
+	if len(selection) == 0 && prompt == "" && len(refs) == 0 && !influencer.IsAnimalTier(tier) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "provide a prompt, pick at least one option, or attach a reference image")
+		return
+	}
+
+	identityLock := len(refs) > 0
+	if req.IdentityLock != nil {
+		identityLock = *req.IdentityLock
+	}
+
+	normalizedReqRes := ""
+	if req.Resolution != "" {
+		norm, ok := normalizeCharacterDesignResolution(req.Resolution, []string{"1K", "1.5K", "2K"})
+		if !ok {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported resolution tier")
+			return
+		}
+		normalizedReqRes = norm
+	}
+
+	var explicitSpec influencerCLICharacterModelSpec
+	if req.Model != "" {
+		var found bool
+		explicitSpec, found = findInfluencerCLICharacterModelSpec(req.Model)
+		if !found {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported character model: "+req.Model)
+			return
+		}
+		if !characterModelMatchesDesign(explicitSpec, viewMode, aspectRatio, normalizedReqRes, len(refs)) {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "selected model does not support the requested view_mode, resolution, or reference images")
+			return
+		}
+	} else {
+		anyCatalogMatch := false
+		for _, spec := range influencerCLICharacterModelSpecs {
+			if characterModelMatchesDesign(spec, viewMode, aspectRatio, normalizedReqRes, len(refs)) {
+				anyCatalogMatch = true
+				break
+			}
+		}
+		if !anyCatalogMatch {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "no character model supports the requested combination of view_mode, resolution, and reference images")
+			return
+		}
+	}
+
+	designIntent := gin.H{
+		"kind":             "character_design",
+		"tier":             tier,
+		"selection":        selection,
+		"prompt":           prompt,
+		"model":            req.Model,
+		"view_mode":        viewMode,
+		"aspect_ratio":     aspectRatio,
+		"framing":          framing,
+		"resolution":       normalizedReqRes,
+		"reference_images": refs,
+		"identity_lock":    identityLock,
+	}
+	payloadHash, ok := influencerCLIHash(c, req.RequestID, designIntent)
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
 		return
 	}
-	request := influencerSheetRequest{Model: influencerImageModel, Tier: req.Tier, Selection: req.Selection, Brief: req.Brief, ImageURL: req.ImageURL}
-	out, meta, code, err := buildInfluencerSheet(request)
-	if err != nil {
-		influencerError(c, http.StatusBadRequest, code, err.Error())
+
+	var selectedSpec influencerCLICharacterModelSpec
+	var resolvedGroup string
+	if req.Model != "" {
+		selectedSpec = explicitSpec
+		if selectedSpec.ID == influencerImageModel {
+			if !influencerCLIImageRouteAvailable(c, len(refs) > 0) {
+				if len(refs) > 0 {
+					influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "reference image route is unavailable")
+				} else {
+					influencerError(c, http.StatusServiceUnavailable, "generation_route_unavailable", "image generation route is unavailable")
+				}
+				return
+			}
+			resolvedGroup = influencerImageGroup
+		} else {
+			var routeOK bool
+			resolvedGroup, routeOK = resolveInfluencerCLIImageModelGroup(c, selectedSpec.ID)
+			if !routeOK {
+				if len(refs) > 0 {
+					influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "reference image route is unavailable")
+				} else {
+					influencerError(c, http.StatusServiceUnavailable, "generation_route_unavailable", "image generation route is unavailable")
+				}
+				return
+			}
+		}
+	} else {
+		foundRoute := false
+		for _, candidate := range influencerCLICharacterModelSpecs {
+			if !characterModelMatchesDesign(candidate, viewMode, aspectRatio, normalizedReqRes, len(refs)) {
+				continue
+			}
+			if candidate.ID == influencerImageModel {
+				if influencerCLIImageRouteAvailable(c, len(refs) > 0) {
+					selectedSpec = candidate
+					resolvedGroup = influencerImageGroup
+					foundRoute = true
+					break
+				}
+				continue
+			}
+			if group, ok := resolveInfluencerCLIImageModelGroup(c, candidate.ID); ok {
+				selectedSpec = candidate
+				resolvedGroup = group
+				foundRoute = true
+				break
+			}
+		}
+		if !foundRoute {
+			if len(refs) > 0 {
+				influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "reference image route is unavailable")
+			} else {
+				influencerError(c, http.StatusServiceUnavailable, "generation_route_unavailable", "image generation route is unavailable")
+			}
+			return
+		}
+	}
+
+	resolvedResolution := resolveCharacterDesignResolutionForSpec(selectedSpec, viewMode, normalizedReqRes)
+
+	promptRefs := make([]influencer.IdentityReferenceInput, 0, len(refs))
+	refURLs := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		promptRefs = append(promptRefs, influencer.IdentityReferenceInput{Slot: ref.Slot})
+		refURLs = append(refURLs, ref.URL)
+	}
+	compiledPrompt := influencer.BuildIdentityDesignPrompt(influencer.IdentityDesignPromptInput{
+		ViewMode:     viewMode,
+		AspectRatio:  aspectRatio,
+		Framing:      framing,
+		Prompt:       prompt,
+		Tier:         tier,
+		Selection:    selection,
+		References:   promptRefs,
+		IdentityLock: identityLock,
+	})
+
+	if selectedSpec.ID == influencerImageModel {
+		singleImageURL := ""
+		if len(refURLs) > 0 {
+			singleImageURL = refURLs[0]
+		}
+		request := influencerSheetRequest{Model: influencerImageModel, Tier: tier, Selection: selection, Brief: prompt, ImageURL: singleImageURL}
+		out, meta, code, err := buildInfluencerSheet(request)
+		if err != nil {
+			influencerError(c, http.StatusBadRequest, code, err.Error())
+			return
+		}
+		if err := helper.ValidateGPTImagePrompt(influencerImageModel, compiledPrompt); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		out["prompt"] = compiledPrompt
+		if !prepareInfluencerImageInputs(c, request, out) {
+			return
+		}
+		if !prepareInfluencerSheetRouting(c, influencerImageModel, influencerImageGroup, singleImageURL != "") {
+			return
+		}
+		meta["model"] = selectedSpec.ID
+		meta["view_mode"] = viewMode
+		meta["aspect_ratio"] = aspectRatio
+		meta["resolution"] = resolvedResolution
+		meta["identity_lock"] = identityLock
+		if prompt != "" {
+			meta["user_prompt"] = prompt
+		}
+		if len(refs) > 0 {
+			meta["reference_images"] = refs
+		}
+		path := "/pg/images/generations"
+		if singleImageURL != "" {
+			path = "/pg/images/edits"
+		}
+		acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, influencerImageGroup, path, ActionInfluencerSheet, out, meta)
 		return
 	}
-	if !prepareInfluencerImageInputs(c, request, out) {
-		return
+
+	ctx := c.Request.Context()
+	userID := c.GetInt("id")
+	for _, refURL := range refURLs {
+		if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, userID, refURL); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+			return
+		}
+		if err := service.ValidateInfluencerReference(ctx, refURL, influencerReferenceHTTPClient); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+			return
+		}
 	}
-	if !prepareInfluencerSheetRouting(c, influencerImageModel, influencerImageGroup, req.ImageURL != "") {
-		return
+
+	out := map[string]any{
+		"model":  selectedSpec.ID,
+		"prompt": compiledPrompt,
+		"n":      1,
 	}
+	switch selectedSpec.ID {
+	case "gpt-image-2.6":
+		out["size"] = aspectRatio
+		out["resolution"] = strings.ToLower(resolvedResolution)
+		out["version"] = "flare"
+	case "nano-banana-3", "nano-banana-2", "nano-banana-pro":
+		out["aspect_ratio"] = aspectRatio
+		out["resolution"] = strings.ToUpper(resolvedResolution)
+	case "seedream-5-5":
+		out["size"] = strings.ToUpper(resolvedResolution)
+	}
+
 	path := "/pg/images/generations"
-	if req.ImageURL != "" {
+	maxAttempts := influencerGenerationAttemptLimit()
+	if len(refURLs) > 0 {
+		out["image_urls"] = refURLs
 		path = "/pg/images/edits"
+		maxAttempts = 1
 	}
-	acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, influencerImageGroup, path, ActionInfluencerSheet, out, meta)
+
+	routing := &model.GenerationRoutingPolicy{
+		Mode:        model.GenerationRoutingGroup,
+		Groups:      []string{resolvedGroup},
+		MaxAttempts: maxAttempts,
+	}
+	c.Set(ctxInfluencerRouting, routing)
+	applyInfluencerRoutingContext(c, routing)
+
+	meta := map[string]any{
+		"tier":          tier,
+		"selection":     selection,
+		"brief":         prompt,
+		"model":         selectedSpec.ID,
+		"view_mode":     viewMode,
+		"aspect_ratio":  aspectRatio,
+		"resolution":    resolvedResolution,
+		"identity_lock": identityLock,
+		"size":          aspectRatio,
+	}
+	if prompt != "" {
+		meta["user_prompt"] = prompt
+	}
+	if framing != "" {
+		meta["framing"] = framing
+	}
+	if len(refs) > 0 {
+		meta["reference_images"] = refs
+	}
+	acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, path, ActionInfluencerSheet, out, meta)
 }
 
 func PostInfluencerCLIMultiView(c *gin.Context) {
