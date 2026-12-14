@@ -18,10 +18,11 @@ import (
 const maxStylingPromptRunes = 2000
 
 var stylingAllowedModels = map[string]struct{}{
-	"gpt-image-2.6":   {},
-	"nano-banana-3":   {},
-	"nano-banana-2":   {},
-	"nano-banana-pro": {},
+	"gpt-image-2.6":      {},
+	"nano-banana-2-lite": {},
+	"nano-banana-3":      {},
+	"nano-banana-2":      {},
+	"nano-banana-pro":    {},
 }
 
 var stylingAllowedRefSlots = map[string]struct{}{
@@ -277,7 +278,7 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 	case "nano-banana-3":
 		out["aspect_ratio"] = aspectRatio
 		out["resolution"] = "1K"
-	case "nano-banana-2", "nano-banana-pro":
+	case "nano-banana-2", "nano-banana-pro", "nano-banana-2-lite":
 		out["aspect_ratio"] = aspectRatio
 	}
 
