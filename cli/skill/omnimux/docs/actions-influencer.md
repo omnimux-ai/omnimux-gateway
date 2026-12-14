@@ -37,6 +37,20 @@ omnimux influencer video create --character <task_id> --video reference.mp4 --re
 - `--prompt` 可补充创作要求，不新增配音、发布或批量生成。
 - `--input file.json` 可提供相应 HTTP 产品字段，不能与重叠的显式创作字段混用。禁止模型、分组、报价、手填视频时长字段。
 
+## 爆款拆解复刻（Recreate）
+
+`recreate` 先异步拆解参考视频（仅用于提取叙事结构，不把原视频传给生成模型），拿到编译后的提示词与时长后，再按两步法提交生成：
+
+```bash
+omnimux influencer recreate analyze --video reference.mp4 --image product.jpg --image-tag hero --prompt '迁移为我的商品' --dry-run
+omnimux influencer recreate analyze --video reference.mp4 --image product.jpg --image-tag hero --prompt '迁移为我的商品'
+omnimux influencer recreate wait <analysis_task_id> --timeout 600
+omnimux influencer video create --mode recreate --image product.jpg --duration-sec <meta.duration_sec> --prompt '<compiled_prompt>' --request-id recreate-001 --yes
+```
+
+- `recreate analyze` 上传参考视频和 1–10 张有序图片（可选重复 `--image-tag`，每项 ≤20 字符；可选分析意图 `--prompt` ≤1200 字符），返回 `task_id`；`recreate get` / `recreate wait` 取回拆解结果与编译提示词。
+- `video create --mode recreate` 固定 `9:16` 画幅与 `1080p`，必须提供编译后的 `--prompt` 与来自分析结果的 `--duration-sec`（4–30 整数秒），**不可再传 `--video` 或 `--video-task`**。
+
 ## 等待、恢复与下载
 
 ```bash
