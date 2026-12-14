@@ -375,6 +375,48 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 			}
 			if rng := r.Header.Get("Range"); rng != "" {
 				observedMediaRanges = append(observedMediaRanges, rng)
+				if mediaMode == "ignore_range_200" {
+					return &http.Response{
+						StatusCode:    http.StatusOK,
+						ContentLength: int64(len(encMP4)),
+						Header:        http.Header{"Content-Type": []string{"video/mp4"}},
+						Body:          io.NopCloser(bytes.NewReader(encMP4)),
+					}, nil
+				}
+				if mediaMode == "nonzero_start_206" {
+					slice := encMP4[100:200]
+					return &http.Response{
+						StatusCode:    http.StatusPartialContent,
+						ContentLength: int64(len(slice)),
+						Header: http.Header{
+							"Content-Type":  []string{"video/mp4"},
+							"Content-Range": []string{"bytes 100-199/" + strconv.Itoa(len(encMP4))},
+						},
+						Body: io.NopCloser(bytes.NewReader(slice)),
+					}, nil
+				}
+				if mediaMode == "bad_cl_206" {
+					return &http.Response{
+						StatusCode:    http.StatusPartialContent,
+						ContentLength: 500,
+						Header: http.Header{
+							"Content-Type":  []string{"video/mp4"},
+							"Content-Range": []string{"bytes 0-1000/" + strconv.Itoa(len(encMP4))},
+						},
+						Body: io.NopCloser(bytes.NewReader(encMP4[:500])),
+					}, nil
+				}
+				if mediaMode == "short_body_206" {
+					return &http.Response{
+						StatusCode:    http.StatusPartialContent,
+						ContentLength: -1,
+						Header: http.Header{
+							"Content-Type":  []string{"video/mp4"},
+							"Content-Range": []string{"bytes 0-1000/" + strconv.Itoa(len(encMP4))},
+						},
+						Body: io.NopCloser(bytes.NewReader(encMP4[:50])),
+					}, nil
+				}
 				if mediaMode == "short_range_eof" && rng == "bytes=0-1000" {
 					slice := encMP4[:50]
 					return &http.Response{
@@ -554,6 +596,54 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 	engine.ServeHTTP(oobRec, oobReq)
 	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, oobRec.Code)
 	assert.Equal(t, "bytes */"+strconv.Itoa(len(plainMP4)), oobRec.Header().Get("Content-Range"))
+
+	// Suffix/malformed ranges omit Range upstream and cleanly fall back to full 200 OK decryption.
+	mediaMode = "ok"
+	observedMediaRanges = nil
+	for _, badClientRange := range []string{"bytes=-10000", "bytes=100-50"} {
+		fbReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+		fbReq.Header.Set("Range", badClientRange)
+		fbRec := httptest.NewRecorder()
+		engine.ServeHTTP(fbRec, fbReq)
+		require.Equal(t, http.StatusOK, fbRec.Code, badClientRange)
+		assert.Equal(t, plainMP4, fbRec.Body.Bytes(), badClientRange)
+	}
+	assert.Empty(t, observedMediaRanges)
+
+	// Rewritten head range handles upstream 200 fallback, and fails closed (502) on nonzero upStart, Content-Length mismatch, or truncated body.
+	mediaMode = "ignore_range_200"
+	ignReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	ignReq.Header.Set("Range", "bytes=100-1000")
+	ignRec := httptest.NewRecorder()
+	engine.ServeHTTP(ignRec, ignReq)
+	require.Equal(t, http.StatusOK, ignRec.Code)
+	assert.Equal(t, plainMP4, ignRec.Body.Bytes())
+
+	for _, badMode := range []string{"nonzero_start_206", "bad_cl_206", "short_body_206"} {
+		mediaMode = badMode
+		badReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+		badReq.Header.Set("Range", "bytes=100-1000")
+		badRec := httptest.NewRecorder()
+		engine.ServeHTTP(badRec, badReq)
+		assert.Equal(t, http.StatusBadGateway, badRec.Code, badMode)
+	}
+
+	// Non-rewritten GET fails closed if upstream unexpectedly responds 206 starting inside (0, 131072).
+	mediaMode = "nonzero_start_206"
+	unexpReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	unexpReq.Header.Set("Range", "bytes=131072-132000")
+	unexpRec := httptest.NewRecorder()
+	engine.ServeHTTP(unexpRec, unexpReq)
+	assert.Equal(t, http.StatusBadGateway, unexpRec.Code)
+
+	// HEAD with Range returns 206 metadata with empty body without rewriting or discarding.
+	mediaMode = "ok"
+	headRangeReq := httptest.NewRequest(http.MethodHead, env.Data.StreamURL, nil)
+	headRangeReq.Header.Set("Range", "bytes=100-132000")
+	headRangeRec := httptest.NewRecorder()
+	engine.ServeHTTP(headRangeRec, headRangeReq)
+	require.Equal(t, http.StatusPartialContent, headRangeRec.Code)
+	assert.Empty(t, headRangeRec.Body.Bytes())
 
 	// 5. Missing Content-Range on upstream 206 fails closed with 502.
 	mediaMode = "bad_range"

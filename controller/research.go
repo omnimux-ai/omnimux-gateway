@@ -217,8 +217,6 @@ func ResearchMedia(c *gin.Context) {
 			} else {
 				upReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", parsedStart))
 			}
-		} else if strings.HasPrefix(rangeHeader, "bytes=") && !strings.Contains(rangeHeader, ",") && len(rangeHeader) < 64 {
-			upReq.Header.Set("Range", rangeHeader)
 		}
 	}
 
@@ -295,6 +293,10 @@ func ResearchMedia(c *gin.Context) {
 				c.Status(http.StatusRequestEntityTooLarge)
 				return
 			}
+			if resp.ContentLength >= 0 && resp.ContentLength != upEnd+1 {
+				c.Status(http.StatusBadGateway)
+				return
+			}
 			decryptReader := research.NewOffsetDecryptReader(io.LimitReader(resp.Body, limit), decodeKey, 0)
 			if _, err := io.CopyN(io.Discard, decryptReader, reqStart); err != nil {
 				c.Status(http.StatusBadGateway)
@@ -311,7 +313,7 @@ func ResearchMedia(c *gin.Context) {
 			maxCopy = outLen
 		} else {
 			parsedStart, ok := research.ParseContentRangeStart(outContentRange)
-			if !ok {
+			if !ok || (method == http.MethodGet && parsedStart > 0 && parsedStart < research.WeChatChannelsEncryptedHeadBytes) {
 				c.Status(http.StatusBadGateway)
 				return
 			}
