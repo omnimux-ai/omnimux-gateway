@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -610,12 +611,39 @@ func influencerMediaURLs(out map[string]any, primary, fallback string) ([]string
 	return nil, false
 }
 
-// planInfluencerMotionPrompt replaces the fixed motion framing in out with a
-// planned prompt: reverse the reference clip, then rewrite it with the caller's
-// images and words. It runs in the queue worker, after enqueue and before any
-// send, so the caller never waits on it. Object swap uses its own joint planner.
-// Any planner failure keeps the fixed framing already in out.
-func planInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[string]any) {
+type influencerMotionPlanDetails struct {
+	DepthEnabled    bool                             `json:"depth_enabled"`
+	DepthUsed       bool                             `json:"depth_used"`
+	Path            string                           `json:"path,omitempty"`
+	FallbackAllowed bool                             `json:"fallback_allowed"`
+	FallbackUsed    bool                             `json:"fallback_used"`
+	DepthOutcome    string                           `json:"depth_outcome,omitempty"`
+	LegacyOutcome   string                           `json:"legacy_outcome,omitempty"`
+	Traces          []service.InfluencerPlannerTrace `json:"traces,omitempty"`
+}
+
+func influencerMotionAllowStaticFallback() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func setInfluencerMotionVideoURL(out map[string]any, videoURL string) {
+	if raw, exists := out["video_urls"]; exists && raw != nil {
+		out["video_urls"] = []string{videoURL}
+		return
+	}
+	out["videos"] = []string{videoURL}
+}
+
+// prepareInfluencerMotionPrompt durably fences motion prompt and optional depth
+// planning inside the queue worker before any upstream video send or native
+// charge. Completed results are restored identically on recovery; planning
+// failures fail closed unless INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK opts in.
+func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[string]any, scanner *model.SystemTask, runnerID string) error {
 	var meta struct {
 		Mode          string   `json:"mode"`
 		Prompt        string   `json:"prompt"`
@@ -624,69 +652,185 @@ func planInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[s
 		CharacterType string   `json:"subject_character_type"`
 	}
 	if task == nil || common.UnmarshalJsonStr(task.Properties.Input, &meta) != nil || meta.Mode != "motion" {
-		return
+		return errors.New("动作规划信息不可读取，视频生成未开始")
 	}
 	videos, videoOK := influencerMediaURLs(out, "video_urls", "videos")
 	images, imageOK := influencerMediaURLs(out, "image_urls", "images")
 	if !videoOK || len(videos) != 1 || !imageOK || len(images) == 0 {
-		return
+		return errors.New("动作交换素材不完整，视频生成未开始")
 	}
+	preparation, begun, err := model.BeginGenerationMotionPreparation(ctx, task, scanner, runnerID)
+	if err != nil {
+		return errors.New("动作规划准备状态不可确认，视频生成未开始")
+	}
+	if !begun {
+		if preparation != nil && preparation.State == model.GenerationMotionPlanReady && strings.TrimSpace(preparation.Prompt) != "" {
+			if preparation.Path == model.GenerationMotionPathDepth {
+				if strings.TrimSpace(preparation.VideoURL) == "" {
+					return errors.New("动作规划结果不完整，视频生成未开始")
+				}
+				setInfluencerMotionVideoURL(out, preparation.VideoURL)
+			}
+			out["prompt"] = preparation.Prompt
+			return nil
+		}
+		return errors.New("动作规划未完成或结果待核对，视频生成未开始，不会自动重复规划")
+	}
+
 	in := service.InfluencerMotionPlanInput{DurationSec: meta.DurationSec, ImageTags: meta.ImageTags, UserPrompt: meta.Prompt, VideoURL: videos[0], ImageURLs: images}
-	if influencerMotionDepthEnabled() && task.UserId > 0 {
+	allowFallback := influencerMotionAllowStaticFallback()
+	detailsObj := influencerMotionPlanDetails{
+		DepthEnabled:    influencerMotionDepthEnabled() && task.UserId > 0,
+		FallbackAllowed: allowFallback,
+		DepthOutcome:    "not_sent",
+		LegacyOutcome:   "not_sent",
+	}
+
+	var depthPlanErr error
+	if detailsObj.DepthEnabled {
 		stepCtx, cancelStep := context.WithCancel(ctx)
 		defer cancelStep()
 
 		var (
 			depthPlan    service.InfluencerMotionPlan
-			planErr      error
 			depthURL     string
 			discardDepth func()
 			depthErr     error
 			wg           sync.WaitGroup
 		)
 		wg.Go(func() {
-			depthPlan, planErr = influencerMotionDepthPlanner(stepCtx, in)
-			if planErr != nil {
+			depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
+			if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
 				cancelStep()
 			}
 		})
 		wg.Go(func() {
 			depthURL, discardDepth, depthErr = influencerMotionDepthConverter(stepCtx, task.UserId, videos[0])
-			if depthErr != nil {
+			if depthErr != nil || strings.TrimSpace(depthURL) == "" {
 				cancelStep()
 			}
 		})
 		wg.Wait()
 
-		if planErr == nil && depthErr == nil && strings.TrimSpace(depthURL) != "" {
-			out["prompt"] = applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
-			if raw, exists := out["video_urls"]; exists && raw != nil {
-				out["video_urls"] = []string{depthURL}
-			} else {
-				out["videos"] = []string{depthURL}
+		detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
+		if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
+			finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+			detailsObj.DepthUsed = true
+			detailsObj.Path = model.GenerationMotionPathDepth
+			detailsObj.DepthOutcome = "received"
+			details, marshalErr := common.Marshal(detailsObj)
+			if marshalErr != nil {
+				if discardDepth != nil {
+					discardDepth()
+				}
+				return errors.New("动作规划结果无法保存，视频生成未开始")
 			}
-			return
+			if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+				State:    model.GenerationMotionPlanReady,
+				Path:     model.GenerationMotionPathDepth,
+				Prompt:   finalPrompt,
+				VideoURL: depthURL,
+				Details:  details,
+			}); err != nil {
+				if discardDepth != nil {
+					discardDepth()
+				}
+				return errors.New("动作规划结果未确认保存，视频生成未开始")
+			}
+			out["prompt"] = finalPrompt
+			setInfluencerMotionVideoURL(out, depthURL)
+			return nil
 		}
 		if discardDepth != nil {
 			discardDepth()
 		}
-		if planErr != nil {
-			common.SysLog("influencer motion depth prompt failed: " + planErr.Error())
+		if ctx.Err() != nil || slices.ContainsFunc(depthPlan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+			detailsObj.DepthOutcome = "unknown"
+		} else {
+			detailsObj.DepthOutcome = "failed"
+		}
+		if depthPlanErr != nil {
+			common.SysLog("influencer motion depth prompt failed: " + depthPlanErr.Error())
 		}
 		if depthErr != nil {
 			common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
 		}
-		if ctx.Err() != nil {
-			return
+	}
+
+	var legacyErr error
+	if ctx.Err() == nil {
+		var plan service.InfluencerMotionPlan
+		plan, legacyErr = influencerMotionPlanner(ctx, in)
+		detailsObj.Traces = append(detailsObj.Traces, plan.Traces...)
+		if legacyErr == nil && strings.TrimSpace(plan.Prompt) != "" {
+			finalPrompt := applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
+			detailsObj.Path = model.GenerationMotionPathLegacy
+			detailsObj.LegacyOutcome = "received"
+			details, err := common.Marshal(detailsObj)
+			if err != nil {
+				return errors.New("动作规划结果无法保存，视频生成未开始")
+			}
+			if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+				State:   model.GenerationMotionPlanReady,
+				Path:    model.GenerationMotionPathLegacy,
+				Prompt:  finalPrompt,
+				Details: details,
+			}); err != nil {
+				return errors.New("动作规划结果未确认保存，视频生成未开始")
+			}
+			out["prompt"] = finalPrompt
+			return nil
+		}
+		if ctx.Err() != nil || slices.ContainsFunc(plan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+			detailsObj.LegacyOutcome = "unknown"
+		} else {
+			detailsObj.LegacyOutcome = "failed"
 		}
 	}
 
-	plan, err := influencerMotionPlanner(ctx, in)
-	if err != nil {
-		common.SysLog("influencer motion prompt planning fell back to the fixed framing: " + err.Error())
-		return
+	staticPrompt, _ := out["prompt"].(string)
+	if ctx.Err() == nil && allowFallback && strings.TrimSpace(staticPrompt) != "" {
+		if legacyErr != nil {
+			common.SysLog("influencer motion prompt planning fell back to the fixed framing: " + legacyErr.Error())
+		}
+		detailsObj.Path = model.GenerationMotionPathStaticFallback
+		detailsObj.FallbackUsed = true
+		details, err := common.Marshal(detailsObj)
+		if err != nil {
+			return errors.New("动作规划结果无法保存，视频生成未开始")
+		}
+		if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+			State:   model.GenerationMotionPlanReady,
+			Path:    model.GenerationMotionPathStaticFallback,
+			Prompt:  staticPrompt,
+			Details: details,
+		}); err != nil {
+			return errors.New("动作规划结果未确认保存，视频生成未开始")
+		}
+		return nil
 	}
-	out["prompt"] = applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
+
+	state := model.GenerationMotionPlanFailed
+	if ctx.Err() != nil || slices.ContainsFunc(detailsObj.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+		state = model.GenerationMotionPlanUnknown
+	}
+	details, err := common.Marshal(detailsObj)
+	if err != nil {
+		return errors.New("动作规划结果无法保存，视频生成未开始")
+	}
+	if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+		State:   state,
+		Details: details,
+	}); err != nil {
+		return errors.New("动作规划结果未确认保存，视频生成未开始")
+	}
+	if errors.Is(legacyErr, service.ErrInfluencerMotionVideoUnobserved) || (legacyErr == nil && errors.Is(depthPlanErr, service.ErrInfluencerMotionVideoUnobserved)) {
+		return errors.New("参考视频动作解析未观察到视频画面，视频生成未开始")
+	}
+	if state == model.GenerationMotionPlanUnknown {
+		return errors.New("动作规划结果待核对，视频生成未开始，不会自动重复规划")
+	}
+	return errors.New("动作规划失败或未完成，视频生成未开始")
 }
 
 func applyInfluencerMotionSpeciesPriority(prompt, characterType string) string {
