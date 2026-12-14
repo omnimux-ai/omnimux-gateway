@@ -1187,6 +1187,30 @@ func TestMultiPlatformVideoURLsHostAllowlistsAndReferers(t *testing.T) {
 		})
 	}
 
+	// Xiaohongshu xsec_token extraction & validation guards (never leaked into canonical URL).
+	xhsTokenCases := []struct {
+		name      string
+		rawURL    string
+		wantToken string
+		wantShort bool
+	}{
+		{"explore_with_token", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308?xsec_token=%20ABtok_123%20", "ABtok_123", false},
+		{"profile_with_token", "https://www.xiaohongshu.com/user/profile/5f123abc/697c0eee000000000a03c308?xsec_token=ProfTok", "ProfTok", false},
+		{"short_link_ignores_token", "https://xhslink.com/o/697c0eeeabc?xsec_token=ShouldNotForward", "", true},
+		{"overlong_token_dropped", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308?xsec_token=" + strings.Repeat("a", 257), "", false},
+		{"control_char_token_dropped", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308?xsec_token=bad%00tok", "", false},
+		{"internal_nbsp_token_dropped", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308?xsec_token=bad%C2%A0tok", "", false},
+	}
+	for _, tc := range xhsTokenCases {
+		t.Run("xhs_token_"+tc.name, func(t *testing.T) {
+			got, rErr := ParseTargetURL(tc.rawURL)
+			require.Nil(t, rErr)
+			assert.Equal(t, tc.wantToken, got.XsecToken)
+			assert.Equal(t, tc.wantShort, got.IsShort)
+			assert.NotContains(t, got.URL, "xsec_token")
+		})
+	}
+
 	// Short link resolution for Douyin & Bilibili (happy path + off-domain rejection).
 	resolveSvc := newTestService(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Host {
@@ -1332,7 +1356,58 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		assert.Contains(t, filtErr.Message, "status_self_see")
 	})
 
-	t.Run("xiaohongshu note_id short-link app_v2 media_str_json and normal note rejection", func(t *testing.T) {
+	t.Run("xiaohongshu web_v3 note_id xsec_token short-link app_v2 and normal note rejection", func(t *testing.T) {
+		xhsWebV3Payload := `{"code":200,"data":{"ok":1,"status":0,"data":{"items":[{"id":"69d8d0550000000022026c11","model_type":"note","note_card":{"note_id":"69d8d0550000000022026c11","type":"video","title":"WebV3 Title","desc":"WebV3 Desc","time":1796717435000,"user":{"user_id":"u_webv3","nickname":"WebV3Author"},"interact_info":{"liked_count":"2万","collected_count":"500","comment_count":"40","share_count":"15"},"image_list":[{"info_list":[{"url":"http://sns-webpic-qc.xhscdn.com/webv3_cov.jpg"}]}],"video":{"capa":{"duration":212},"media":{"video":{"duration":213},"stream":{"h264":[{"quality_type":"HD","width":720,"height":1280,"video_bitrate":1000000,"size":4000000,"master_url":"http://sns-v11.rednotecdn.com/stream/v3_720.mp4"}]}}}}}]}}}`
+		svcWebV3 := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "/api/v1/xiaohongshu/web_v3/fetch_note_detail", r.URL.Path)
+			assert.Equal(t, "69d8d0550000000022026c11", r.URL.Query().Get("note_id"))
+			assert.Equal(t, "ABtok123", r.URL.Query().Get("xsec_token"))
+			return httpTextResponse(http.StatusOK, "application/json", xhsWebV3Payload), nil
+		})
+		resWebV3, _, w3Err := svcWebV3.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/69d8d0550000000022026c11?xsec_token=ABtok123"}, nil)
+		require.Nil(t, w3Err)
+		assert.Equal(t, "https://www.xiaohongshu.com/explore/69d8d0550000000022026c11", resWebV3.URL)
+		assert.Equal(t, "u_webv3", resWebV3.AuthorHandle)
+		assert.Equal(t, "WebV3Author", resWebV3.AuthorName)
+		require.NotNil(t, resWebV3.DurationSec)
+		assert.Equal(t, 213, *resWebV3.DurationSec)
+		require.NotNil(t, resWebV3.Likes)
+		assert.EqualValues(t, 20000, *resWebV3.Likes)
+		assert.Equal(t, "https://sns-webpic-qc.xhscdn.com/webv3_cov.jpg", resWebV3.CoverUpstreamURL)
+		assert.Equal(t, "http://sns-v11.rednotecdn.com/stream/v3_720.mp4", resWebV3.Selected.UpstreamURL)
+
+		// Default web_v3 path rejects both type=normal and non-video image_list-only notes (exercising hasImageList) + refunds,
+		// and handles data.items.0.id + video.capa.duration fallbacks.
+		for _, imgCase := range []struct {
+			name    string
+			payload string
+		}{
+			{"type_normal", `{"code":200,"data":{"data":{"items":[{"id":"69d8d0550000000022026c11","note_card":{"note_id":"69d8d0550000000022026c11","type":"normal","image_list":[{"url_default":"https://sns-webpic-qc.xhscdn.com/img1.jpg"}]}}]}}}`},
+			{"omitted_type_image_list", `{"code":200,"data":{"data":{"items":[{"id":"69d8d0550000000022026c11","note_card":{"note_id":"69d8d0550000000022026c11","image_list":[{"url_pre":"https://sns-webpic-qc.xhscdn.com/img2.jpg"}]}}]}}}`},
+		} {
+			svcWebV3Img := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+				assert.Equal(t, "/api/v1/xiaohongshu/web_v3/fetch_note_detail", r.URL.Path)
+				return httpTextResponse(http.StatusOK, "application/json", imgCase.payload), nil
+			})
+			chW3Img, evW3Img, _ := noopCharge()
+			_, _, w3ImgErr := svcWebV3Img.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/69d8d0550000000022026c11"}, chW3Img)
+			require.NotNil(t, w3ImgErr, imgCase.name)
+			assert.Equal(t, http.StatusBadRequest, w3ImgErr.HTTPStatus, imgCase.name)
+			assert.Equal(t, []string{"reserve:xiaohongshu-video", "refund:xiaohongshu-video"}, *evW3Img, imgCase.name)
+		}
+
+		// Direct data.items.0 fallback for id + video.capa.duration fallback.
+		svcCapaFallback := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"items":[{"id":"69d8d0550000000022026c99","note_card":{"type":"video","image_list":[{"url_default":"https://sns-webpic-qc.xhscdn.com/def.jpg"}],"video":{"capa":{"duration":77},"media":{"stream":{"h264":[{"quality_type":"HD","width":720,"height":1280,"master_url":"https://sns-v11.rednotecdn.com/stream/capa.mp4"}]}}}}}]}}`), nil
+		})
+		resCapa, _, capaErr := svcCapaFallback.Video(context.Background(), VideoRequest{URL: "https://xhslink.com/o/shortCapa"}, nil)
+		require.Nil(t, capaErr)
+		assert.Equal(t, "69d8d0550000000022026c99", resCapa.ID)
+		assert.Equal(t, "https://www.xiaohongshu.com/explore/69d8d0550000000022026c99", resCapa.URL)
+		require.NotNil(t, resCapa.DurationSec)
+		assert.Equal(t, 77, *resCapa.DurationSec)
+		assert.Equal(t, "https://sns-webpic-qc.xhscdn.com/def.jpg", resCapa.CoverUpstreamURL)
+
 		xhsPayload := `{"code":200,"data":{"data":[{"note_id":"697c0eee000000000a03c308","type":"video","title":"XHS Title","desc":"XHS Desc","time":1796717435000,"user":{"userid":"xhs123","nickname":"RedCreator"},"interact_info":{"liked_count":"1.2万","collected_count":300,"comment_count":20,"share_count":10},"images_list":[{"url":"https://ci.xiaohongshu.com/cover.jpg"}],"video_info_v2":{"media":{"video":{"duration":22},"stream":{"h264":[{"quality_type":"HD","width":720,"height":1280,"video_bitrate":1200000,"size":2222,"master_url":"https://ns-video-qn.xhscdn.com/720.mp4"}],"h265":[{"quality_type":"1080p","width":1080,"height":1920,"video_bitrate":1800000,"size":3333,"master_url":"","backup_urls":["https://sns-video-bd.xhscdn.net/1080_h265.mp4"]}]}}}}]}}`
 		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
 			if share := r.URL.Query().Get("share_text"); share != "" {
