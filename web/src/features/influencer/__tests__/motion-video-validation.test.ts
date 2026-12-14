@@ -105,7 +105,7 @@ function loaded(
 const file = () => new File(['clip'], 'clip.mp4', { type: 'video/mp4' })
 
 describe('motion video metadata validation', () => {
-  it.each([1.99, 30.01])(
+  it.each([1.99, 2, 3.99, 30.01])(
     'rejects raw %s seconds before integer rounding',
     async (duration) => {
       const pending = validateMotionVideo(file())
@@ -114,7 +114,7 @@ describe('motion video metadata validation', () => {
     }
   )
 
-  it.each([2, 30])(
+  it.each([4, 30])(
     'accepts exact %s seconds and retains dimensions and ratio',
     async (duration) => {
       const pending = validateMotionVideo(file())
@@ -220,13 +220,19 @@ describe('motion video metadata validation', () => {
 })
 
 describe('motion reference limits', () => {
-  it.each([2, 3.99, 4, 30])(
-    'accepts a %s-second ordinary reference',
+  it.each([4, 30])('accepts a %s-second motion reference', (duration) => {
+    expect(
+      validateMotionMetadata({ duration, width: 1200, height: 960 }, 'motion')
+        .ok
+    ).toBe(true)
+  })
+
+  it.each([1.99, 2, 3.99, 30.01])(
+    'rejects a %s-second motion reference before rounding',
     (duration) => {
       expect(
         validateMotionMetadata({ duration, width: 1200, height: 960 }, 'motion')
-          .ok
-      ).toBe(true)
+      ).toEqual({ ok: false, reason: 'duration' })
     }
   )
 
@@ -564,20 +570,21 @@ describe('browser-only reference eligibility', () => {
       })
     }
   )
-  it('rejects a video track below four seconds instead of extending it to the container duration', async () => {
-    const { validateBrowserMotionMetadata, validateMotionOutput } =
+  it('rejects a video track below four seconds for motion instead of waiting for output check', async () => {
+    const { motionVideoFailureMessage, validateBrowserMotionMetadata } =
       await import('../lib/motion')
-    const checked = validateBrowserMotionMetadata(
-      { ...raw, duration: 4, video_duration: 3.999 },
-      'motion'
-    )
-    if (!checked.ok) {
-      throw new Error('The original remains within motion input bounds')
-    }
-    expect(validateMotionOutput(checked, 'motion', '1080p')).toEqual({
+    expect(
+      validateBrowserMotionMetadata(
+        { ...raw, duration: 4, video_duration: 3.999 },
+        'motion'
+      )
+    ).toEqual({
       ok: false,
-      reason: 'output-duration',
+      reason: 'duration',
     })
+    expect(motionVideoFailureMessage('duration', 'motion')).toBe(
+      'Video duration must be between 4 and 30 seconds.'
+    )
   })
   it.each(['motion', 'replace'] as const)(
     'accepts $mode when both container and video track are within one frame of the same output second',
@@ -805,21 +812,21 @@ describe('browser-only reference eligibility', () => {
       })
     }
   )
-  it('rejects a 2.4-second motion picture even though it is a valid input', async () => {
-    const { validateBrowserMotionMetadata, validateMotionOutput } =
-      await import('../lib/motion')
-    const checked = validateBrowserMotionMetadata(
-      { ...raw, duration: 2.4, video_duration: 2.4 },
-      'motion'
-    )
-    if (!checked.ok) throw new Error('Expected a valid motion input')
-    expect(validateMotionOutput(checked, 'motion', '1080p')).toEqual({
+  it('rejects a 2.4-second motion reference before output checks', async () => {
+    const { validateBrowserMotionMetadata } = await import('../lib/motion')
+    expect(
+      validateBrowserMotionMetadata(
+        { ...raw, duration: 2.4, video_duration: 2.4 },
+        'motion'
+      )
+    ).toEqual({
       ok: false,
-      reason: 'output-duration',
+      reason: 'duration',
     })
   })
   it.each([
     { duration: 30.4, videoDuration: 30.4 },
+    { duration: 3.99, videoDuration: 3.99 },
     { duration: 1.5, videoDuration: 1.5 },
   ])(
     'rejects an out-of-range raw duration before output checks container=$duration',

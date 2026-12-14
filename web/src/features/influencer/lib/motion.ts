@@ -112,8 +112,8 @@ export function composeMotionPrompt(
 /** Shared video-upload ceiling; image uploads retain their separate limit. */
 export const MOTION_VIDEO_MAX_BYTES = 200 * 1024 * 1024
 
-/** Reference inputs and edited originals have different minimum durations. */
-export const MOTION_VIDEO_MIN_SECONDS = 2
+/** Reference inputs and edited originals share the four-second minimum floor. */
+export const MOTION_VIDEO_MIN_SECONDS = 4
 export const MOTION_EDIT_MIN_SECONDS = 4
 export const MOTION_VIDEO_MAX_SECONDS = 30
 
@@ -125,9 +125,8 @@ export const RECREATE_VIDEO_MIN_SECONDS = 4
 export const RECREATE_VIDEO_MAX_SECONDS = MOTION_VIDEO_MAX_SECONDS
 
 /**
- * The minimum a mode accepts. `motion` only needs a readable pose; `replace`
- * and `recreate` need a usable scene window / decomposition beats, so they
- * share the four-second floor.
+ * The minimum a mode accepts. All video workflows (`motion`, `replace`, and
+ * `recreate`) require at least four seconds to match the gateway 4–30s floor.
  */
 export function motionMinVideoSeconds(mode: MotionMode): number {
   return mode === 'motion' ? MOTION_VIDEO_MIN_SECONDS : MOTION_EDIT_MIN_SECONDS
@@ -529,7 +528,7 @@ export function reusableMotionMetadata(
 
 export function motionVideoFailureMessage(
   reason: VideoRejectReason,
-  mode: MotionMode
+  _mode: MotionMode
 ): string {
   switch (reason) {
     case 'format':
@@ -537,12 +536,7 @@ export function motionVideoFailureMessage(
     case 'size':
       return 'Video file exceeds 200 MB limit.'
     case 'duration':
-      if (mode === 'recreate') {
-        return 'Video duration must be between 4 and 30 seconds.'
-      }
-      return mode === 'motion'
-        ? 'Video duration must be between 2 and 30 seconds.'
-        : 'Video duration must be between 4 and 30 seconds.'
+      return 'Video duration must be between 4 and 30 seconds.'
     case 'duration-short':
       return 'The reference video is too short. Choose a clip of at least 4 seconds.'
     case 'duration-long':
