@@ -3,11 +3,24 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 const plannedPrompt = "【素材分工】视频1只继承动作。\n【主体】主体与图片1一致，身穿衬衫，全身不佩戴墨镜。\n【场景】客厅。\n【锁定项】无字幕。"
@@ -163,4 +176,321 @@ func TestPlanInfluencerMotionPromptRefusesNonHTTPSBeforeModelCall(t *testing.T) 
 	}
 	_, err := PlanInfluencerMotionPrompt(context.Background(), InfluencerMotionPlanInput{VideoURL: "http://files.example/a.mp4", ImageURLs: []string{"https://files.example/b.png"}})
 	assert.Error(t, err)
+}
+
+const plannedDepthPrompt = "【素材分工】\n参考@图片1、@图片2与@视频1。\n【主体与服饰】\n主体参考@图片1，禁止分屏拼图第0帧起直接单画幅出镜。\n【场景与光线】\n场景锁定@图片2。\n【首帧与动作时间轴】\n开场与全片动作起止时机、手势卡点节拍与取景距离变化完全同步@视频1。\n【画质、声音与锁定项】\n保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音。"
+
+func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
+	cases := []struct {
+		name    string
+		prompt  string
+		wantErr string
+	}{
+		{name: "valid five sections", prompt: plannedDepthPrompt},
+		{name: "empty", prompt: "   ", wantErr: "empty or too long"},
+		{name: "banned edit word", prompt: strings.ReplaceAll(plannedDepthPrompt, "参考@图片1", "换成@图片1"), wantErr: `"换成"`},
+		{name: "missing section", prompt: "【素材分工】x【主体与服饰】y【场景与光线】z【首帧与动作时间轴】w", wantErr: "missing or out of order"},
+		{name: "out of order", prompt: "【主体与服饰】y【素材分工】x【场景与光线】z【首帧与动作时间轴】w【画质、声音与锁定项】k", wantErr: "missing or out of order"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := GuardInfluencerMotionDepthPrompt(tc.prompt)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, plannedDepthPrompt, got)
+		})
+	}
+}
+
+func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
+	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈"} {
+		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
+	}
+	assert.Contains(t, influencerMotionDepthJointSystem, "保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音")
+	for _, word := range influencerMotionEditWords {
+		assert.NotContains(t, "保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音", word)
+	}
+}
+
+func TestPlanInfluencerMotionDepthPromptSingleTurn(t *testing.T) {
+	stubMotionMedia(t)
+	previous := InfluencerMotionChat
+	t.Cleanup(func() { InfluencerMotionChat = previous })
+
+	var calls int
+	var seenSystem string
+	var seenContent []map[string]any
+	InfluencerMotionChat = func(_ context.Context, system string, content []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+		calls++
+		seenSystem = system
+		seenContent = content
+		encodedPrompt, marshalErr := common.Marshal(plannedDepthPrompt)
+		require.NoError(t, marshalErr)
+		reply := "```json\n{\"final_prompt\":" + string(encodedPrompt) + "}\n```"
+		if check != nil {
+			require.NoError(t, check(reply))
+		}
+		return reply, nil
+	}
+
+	plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+		VideoURL:    "https://files.example/clip.mp4",
+		DurationSec: 11,
+		ImageURLs:   []string{"https://files.example/char.png", "https://files.example/scene.png"},
+		ImageTags:   []string{"角色", "场景"},
+		UserPrompt:  "保持微笑",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, influencerMotionDepthJointSystem, seenSystem)
+	assert.Equal(t, plannedDepthPrompt, plan.Prompt)
+
+	var textBuf strings.Builder
+	var fileCount, imageCount int
+	for _, part := range seenContent {
+		switch part["type"] {
+		case "text":
+			s, _ := part["text"].(string)
+			textBuf.WriteString(s)
+		case "file":
+			fileCount++
+		case "image_url":
+			imageCount++
+		}
+	}
+	assert.Equal(t, 1, fileCount)
+	assert.Equal(t, 2, imageCount)
+	assert.Contains(t, textBuf.String(), "@图片1（标签：角色）")
+	assert.Contains(t, textBuf.String(), "@图片2（标签：场景）")
+	assert.Contains(t, textBuf.String(), "用户要求：保持微笑")
+}
+
+func TestConvertInfluencerMotionDepthVideo(t *testing.T) {
+	validMP4 := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00}
+	var mode string
+	var seenAuth string
+	var seenBody map[string]any
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		bodyBytes, _ := io.ReadAll(r.Body)
+		seenBody = nil
+		_ = common.Unmarshal(bodyBytes, &seenBody)
+		switch mode {
+		case "error":
+			w.WriteHeader(http.StatusBadGateway)
+		case "invalid_bytes":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("not-an-mp4-payload"))
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(validMP4)
+		}
+	}))
+	defer srv.Close()
+
+	prevClient := influencerMotionDepthHTTPClient
+	prevValidate := influencerMotionDepthValidateURL
+	prevStore := influencerMotionDepthStore
+	t.Cleanup(func() {
+		influencerMotionDepthHTTPClient = prevClient
+		influencerMotionDepthValidateURL = prevValidate
+		influencerMotionDepthStore = prevStore
+	})
+	influencerMotionDepthHTTPClient = func() *http.Client { return srv.Client() }
+	influencerMotionDepthValidateURL = func(string) error { return nil }
+
+	var storedBytes []byte
+	var discarded bool
+	influencerMotionDepthStore = func(_ context.Context, _ int, data []byte) (string, func(), error) {
+		storedBytes = append([]byte(nil), data...)
+		return "https://files.example/depth-out.mp4", func() { discarded = true }, nil
+	}
+
+	t.Setenv("INFLUENCER_MOTION_DEPTH_URL", "http://insecure.example")
+	assert.False(t, InfluencerMotionDepthEnabled())
+	t.Setenv("INFLUENCER_MOTION_DEPTH_URL", "https://user@host.example/depth")
+	assert.False(t, InfluencerMotionDepthEnabled())
+	t.Setenv("INFLUENCER_MOTION_DEPTH_URL", "https://:443/depth")
+	assert.False(t, InfluencerMotionDepthEnabled())
+
+	t.Setenv("INFLUENCER_MOTION_DEPTH_URL", srv.URL)
+	t.Setenv("INFLUENCER_MOTION_DEPTH_TOKEN", "depth-secret-token")
+	assert.True(t, InfluencerMotionDepthEnabled())
+
+	mode = "ok"
+	outURL, cleanup, err := ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+	require.NoError(t, err)
+	assert.Equal(t, "https://files.example/depth-out.mp4", outURL)
+	assert.Equal(t, "Bearer depth-secret-token", seenAuth)
+	assert.Equal(t, "https://files.example/in.mp4", seenBody["video_url"])
+	assert.Equal(t, validMP4, storedBytes)
+	cleanup()
+	assert.True(t, discarded)
+
+	mode = "error"
+	_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HTTP 502")
+
+	mode = "invalid_bytes"
+	_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a valid MP4")
+
+	t.Run("cross-host HTTPS redirect and hop-back strip Authorization while HTTP downgrade is rejected", func(t *testing.T) {
+		var redirectAuth string
+		var targetMode string
+		var redirSrv *httptest.Server
+		targetSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			redirectAuth = r.Header.Get("Authorization")
+			if targetMode == "hop_back" && r.URL.Path == "/step1" {
+				http.Redirect(w, r, redirSrv.URL+"/final", http.StatusSeeOther)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(validMP4)
+		}))
+		defer targetSrv.Close()
+
+		redirSrv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/final" {
+				redirectAuth = r.Header.Get("Authorization")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(validMP4)
+				return
+			}
+			if targetMode == "downgrade" {
+				http.Redirect(w, r, "http://insecure.example/depth.mp4", http.StatusSeeOther)
+				return
+			}
+			if targetMode == "hop_back" {
+				http.Redirect(w, r, targetSrv.URL+"/step1", http.StatusSeeOther)
+				return
+			}
+			http.Redirect(w, r, targetSrv.URL+"/depth.mp4", http.StatusSeeOther)
+		}))
+		defer redirSrv.Close()
+
+		sharedClient := redirSrv.Client()
+		sharedClient.Transport = targetSrv.Client().Transport
+		influencerMotionDepthHTTPClient = func() *http.Client { return sharedClient }
+		t.Setenv("INFLUENCER_MOTION_DEPTH_URL", redirSrv.URL)
+
+		targetMode = "cross_host"
+		_, _, err := ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Empty(t, redirectAuth, "Authorization header must be stripped on cross-host redirects")
+
+		targetMode = "hop_back"
+		redirectAuth = "sentinel"
+		_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Empty(t, redirectAuth, "Authorization header must remain stripped after hopping back to original host")
+
+		targetMode = "downgrade"
+		_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "non-https")
+
+		_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://user@files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "https")
+	})
+}
+
+func TestStoreInfluencerMotionDepthVideoLifecycle(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.File{}, &model.User{}))
+	require.NoError(t, db.Create(&model.User{Id: 41, Username: "depth-owner", Status: 1}).Error)
+
+	oldDB := model.DB
+	oldDriver := storage.GetStorageDriver()
+	oldValidate := influencerMotionDepthValidateURL
+	oldAddr := system_setting.ServerAddress
+	dir := t.TempDir()
+	t.Setenv("FILE_PUBLIC_BASE_URL", "https://files.example")
+	system_setting.ServerAddress = "https://app.example"
+	model.DB = db
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(dir))
+	influencerMotionDepthValidateURL = func(string) error { return nil }
+	t.Cleanup(func() {
+		model.DB = oldDB
+		storage.SetGlobalDriver(oldDriver)
+		influencerMotionDepthValidateURL = oldValidate
+		system_setting.ServerAddress = oldAddr
+		sqlDB, closeErr := db.DB()
+		require.NoError(t, closeErr)
+		assert.NoError(t, sqlDB.Close())
+	})
+
+	payload := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x01, 0x02}
+	urlOut, cleanup, err := storeInfluencerMotionDepthVideo(context.Background(), 41, payload)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(urlOut, "https://files.example/influencer-reference/depth/"))
+
+	var stored model.File
+	require.NoError(t, db.Where("user_id = ?", 41).First(&stored).Error)
+	assert.Equal(t, model.FileStatusActive, stored.Status)
+	assert.Equal(t, int64(len(payload)), stored.FileSize)
+	relPath := filepath.Join(dir, filepath.FromSlash(stored.StorageKey))
+	diskBytes, readErr := os.ReadFile(relPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, payload, diskBytes)
+
+	cleanup()
+	_, statErr := os.Stat(relPath)
+	assert.True(t, os.IsNotExist(statErr), "cleanup must remove local depth object")
+	var count int64
+	require.NoError(t, db.Model(&model.File{}).Count(&count).Error)
+	assert.Zero(t, count, "cleanup must delete database file record")
+
+	t.Run("rollback when upload fails or returns mismatched URL", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			failUpload bool
+			mismatch   bool
+		}{
+			{name: "upload error", failUpload: true},
+			{name: "url mismatch", mismatch: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				drv := &frozenTestDriver{objects: map[string][]byte{}, failUpload: tc.failUpload, mismatch: tc.mismatch}
+				storage.SetGlobalDriver(drv)
+				_, _, storeErr := storeInfluencerMotionDepthVideo(context.Background(), 41, payload)
+				require.Error(t, storeErr)
+				assert.Empty(t, drv.objects, "failed upload must clean stored object")
+				var rem int64
+				require.NoError(t, db.Model(&model.File{}).Count(&rem).Error)
+				assert.Zero(t, rem, "failed upload must remove pending file record")
+			})
+		}
+		storage.SetGlobalDriver(storage.NewLocalStorageDriver(dir))
+	})
+
+	t.Run("quota exhaustion rejects without storing", func(t *testing.T) {
+		now := time.Now()
+		batch := make([]*model.File, 0, model.DefaultUserMaxFiles)
+		for i := range model.DefaultUserMaxFiles {
+			batch = append(batch, &model.File{
+				FileId:     fmt.Sprintf("quota_%d", i),
+				UserId:     41,
+				FileName:   fmt.Sprintf("q_%d.mp4", i),
+				StorageKey: fmt.Sprintf("influencer-reference/quota/q_%d.mp4", i),
+				FileUrl:    fmt.Sprintf("https://files.example/q_%d.mp4", i),
+				CreatedAt:  now,
+				ExpiresAt:  now.Add(time.Hour),
+				Status:     model.FileStatusActive,
+			})
+		}
+		require.NoError(t, db.CreateInBatches(batch, 200).Error)
+		_, _, quotaErr := storeInfluencerMotionDepthVideo(context.Background(), 41, payload)
+		require.Error(t, quotaErr)
+		assert.Contains(t, quotaErr.Error(), "文件配额已耗尽")
+	})
 }

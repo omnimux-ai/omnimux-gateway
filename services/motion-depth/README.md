@@ -1,0 +1,50 @@
+# Motion Depth Sidecar (`services/motion-depth`)
+
+Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video while preserving the original AAC audio stream.
+
+## Deployment
+
+1. Authenticate Modal CLI and create the Modal Secret bound by `DepthVideoService` (defaults to `omnimux-depth-secret`, overridable via `DEPTH_SERVICE_MODAL_SECRET`):
+
+```bash
+modal secret create omnimux-depth-secret DEPTH_SERVICE_AUTH_TOKEN=<strong-random-token>
+```
+
+The endpoint fails closed with HTTP 503 when `DEPTH_SERVICE_AUTH_TOKEN` is unset (set `DEPTH_SERVICE_MODAL_SECRET=""` and `DEPTH_ALLOW_UNAUTHENTICATED_DEV=true` only for local unauthenticated development).
+
+2. Deploy:
+
+```bash
+modal deploy depth_service.py
+```
+
+3. Point `omnimux-gateway` to the deployed HTTPS endpoint:
+
+```env
+INFLUENCER_MOTION_DEPTH_URL=https://<workspace>--<endpoint>.modal.run
+INFLUENCER_MOTION_DEPTH_TOKEN=<bearer-token>
+INFLUENCER_MOTION_DEPTH_TIMEOUT=180
+```
+
+## HTTP Contract
+
+- **Request**: `POST /` with `Content-Type: application/json` and required `Authorization: Bearer <DEPTH_SERVICE_AUTH_TOKEN>`.
+- Only public `https://` `video_url` targets resolving to non-private IP addresses are accepted (every redirect hop is re-validated; bounded to 200 MiB).
+
+```json
+{
+  "video_url": "https://example.com/reference.mp4",
+  "smoothing": 60,
+  "subject_boost": 70,
+  "bg_crush": 55,
+  "gamma": 0.85,
+  "invert": false,
+  "preserve_audio": true,
+  "batch_size": 24
+}
+```
+
+- **Response**: `200 OK` with `Content-Type: video/mp4` and timing/diagnostic headers:
+  - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Total-Ms`
+  - `X-Frame-Count`, `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
+  - `X-Snapshot-Mode`, `X-Restore-Id`, `X-Req-Seq`, `X-Snap-Load-Ms`, `X-Snap-Age-S`
