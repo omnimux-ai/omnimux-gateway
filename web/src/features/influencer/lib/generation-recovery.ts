@@ -23,6 +23,7 @@ import {
   type MotionSubmitBody,
   type MultiViewSubmitBody,
   type SheetSubmitBody,
+  type StylingSubmitBody,
 } from '../api'
 import type {
   MotionAspectRatio,
@@ -38,6 +39,7 @@ import {
 import {
   isSuccessStatus,
   parentTaskId,
+  parseStylingMeta,
   parseTaskMeta,
   taskKind,
 } from './history'
@@ -48,6 +50,7 @@ import {
   publicReferenceUrl,
 } from './reference-candidates'
 import { parseReplayableMotionPayload } from './submit-payload'
+import { resolveStylingRoute } from './styling'
 import { conflictMessage, isAnimalTier, totalSelected } from './taxonomy'
 import { quoteVideoCredits } from './video-quote'
 
@@ -60,6 +63,7 @@ export interface SubmitSheet {
 
 export type GenerationRequest =
   | { origin: 'image'; body: SheetSubmitBody }
+  | { origin: 'styling'; body: StylingSubmitBody }
   | { origin: 'video'; body: MotionSubmitBody }
   | { origin: 'multiview'; body: MultiViewSubmitBody }
 
@@ -99,6 +103,16 @@ export function quoteImageGenerationRoute(
   pricing: PricingResponse | undefined,
   groups: Record<string, { ratio: number }> | undefined
 ): ReturnType<typeof quoteHistoricalImageRoute> {
+  if (generation.origin === 'styling') {
+    return (
+      resolveStylingRoute(
+        pricing,
+        groups,
+        generation.body.model,
+        generation.body.group
+      )?.quote ?? null
+    )
+  }
   const { model, group } = generation.body
   return quoteHistoricalImageRoute(
     { model, group: group ?? '' },
@@ -130,6 +144,51 @@ export function historicalPaywallTarget(
         quoteVideoCredits(pricing, groups, body.resolution, body.duration_sec)
           ?.credits ?? null,
       generation: { origin: 'video', body },
+    }
+  }
+
+  if (kind === 'styling') {
+    const topUpOnly: PaywallTarget = { origin: 'image', required: null }
+    const savedModel = task.properties?.origin_model_name?.trim()
+    const savedGroup = task.group?.trim()
+    const submitted = accepted?.generation
+    if (submitted?.origin === 'styling') {
+      const quote = quoteImageGenerationRoute(submitted, pricing, groups)
+      return quote
+        ? { origin: 'image', required: quote.credits, generation: submitted }
+        : topUpOnly
+    }
+    const stylingMeta = parseStylingMeta(task)
+    if (
+      !savedModel ||
+      !savedGroup ||
+      !stylingMeta?.subject_images?.length
+    ) {
+      return topUpOnly
+    }
+    const quote = resolveStylingRoute(
+      pricing,
+      groups,
+      savedModel,
+      savedGroup
+    )?.quote
+    if (!quote) return topUpOnly
+    return {
+      origin: 'image',
+      required: quote.credits,
+      generation: {
+        origin: 'styling',
+        body: {
+          model: savedModel,
+          group: savedGroup,
+          subject_images: stylingMeta.subject_images,
+          references: stylingMeta.references,
+          selection: stylingMeta.selection,
+          framing: stylingMeta.framing ?? 'half_body',
+          aspect_ratio: stylingMeta.aspect_ratio ?? '3:4',
+          user_prompt: stylingMeta.user_prompt,
+        },
+      },
     }
   }
 

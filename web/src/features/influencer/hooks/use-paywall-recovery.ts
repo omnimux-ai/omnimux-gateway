@@ -35,6 +35,7 @@ import {
   type MotionSubmitBody,
   type MultiViewSubmitBody,
   type SheetSubmitBody,
+  type StylingSubmitBody,
 } from '../api'
 import { submitFailureText, toastInfluencerError } from '../lib/error-copy'
 import {
@@ -77,6 +78,10 @@ export interface UsePaywallRecoveryOptions {
     body: SheetSubmitBody,
     onError?: (error: unknown) => void
   ) => Promise<TaskRecord | null>
+  submitStyling?: (
+    body: StylingSubmitBody,
+    onError?: (error: unknown) => void
+  ) => Promise<TaskRecord | null>
   submitMotion: (
     body: MotionSubmitBody,
     onError?: (error: unknown) => void
@@ -106,6 +111,7 @@ export function usePaywallRecovery({
   outputCapabilities,
   hasActiveMultiView,
   submitSheet,
+  submitStyling,
   submitMotion,
   submitMultiView,
   confirmMultiViewTerminal,
@@ -186,8 +192,9 @@ export function usePaywallRecovery({
       if (submitInFlight.current || currentAccount.current !== accountId) {
         return false
       }
-      const { origin } = generation
-      const target = { origin, required, generation }
+      const origin: PaywallOrigin =
+        generation.origin === 'styling' ? 'image' : generation.origin
+      const target: PaywallTarget = { origin, required, generation }
       const onError = (error: unknown) => {
         if (currentAccount.current !== accountId) return
         if (isInsufficientQuotaError(error)) {
@@ -217,6 +224,11 @@ export function usePaywallRecovery({
       switch (generation.origin) {
         case 'image':
           request = submitSheet(generation.body, onError)
+          break
+        case 'styling':
+          request = submitStyling
+            ? submitStyling(generation.body, onError)
+            : Promise.resolve(null)
           break
         case 'video':
           request = submitMotion(generation.body, onError)
@@ -253,6 +265,7 @@ export function usePaywallRecovery({
       submitMotion,
       submitMultiView,
       submitSheet,
+      submitStyling,
       t,
     ]
   )

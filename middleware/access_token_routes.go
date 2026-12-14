@@ -415,6 +415,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /pg/images/generations":          accessTokenSessionRule,
 	"POST /pg/images/edits":                accessTokenSessionRule,
 	"POST /pg/influencer/sheet":            accessTokenSessionRule,
+	"POST /pg/influencer/styling":          accessTokenSessionRule,
 	"POST /pg/influencer/multiview":        accessTokenSessionRule,
 	"POST /pg/influencer/motion":           accessTokenSessionRule,
 	"POST /pg/influencer/motion/inspect":   accessTokenSessionRule,

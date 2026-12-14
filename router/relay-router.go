@@ -138,6 +138,13 @@ func SetRelayRouter(router *gin.Engine) {
 			middleware.Distribute(),
 			controller.PostInfluencerSheet,
 		)
+		playgroundTaskRouter.POST(
+			"/influencer/styling",
+			controller.PrepareInfluencerStyling,
+			middleware.ModelRequestRateLimit(),
+			middleware.Distribute(),
+			controller.PostInfluencerStyling,
+		)
 		// fork: influencer workbench — a turnaround sheet derived from an
 		// existing sheet task. Same chain as the sheet action: the controller
 		// reads the character description from the persisted parent, so only the

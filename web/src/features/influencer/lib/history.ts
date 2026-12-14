@@ -21,6 +21,9 @@ import type {
   InfluencerTaskKind,
   InfluencerTaskMeta,
   MotionCharacterSource,
+  StylingAspectRatio,
+  StylingFramingId,
+  StylingReferenceMeta,
   TaskRecord,
 } from '../types'
 import { selectionSchema } from './builder-draft'
@@ -130,11 +133,62 @@ export function parseTaskMeta(record: TaskRecord): InfluencerTaskMeta | null {
   }
 }
 
+/** Extracts styling metadata from properties.input when the record is an image styling job. */
+export function parseStylingMeta(
+  record: TaskRecord
+): InfluencerTaskMeta | null {
+  if (taskKind(record) !== 'styling') return null
+  const parsed = readTaskMeta(record)
+  if (!parsed) return null
+  const subjects = Array.isArray(parsed.subject_images)
+    ? parsed.subject_images.filter(
+        (item): item is string => typeof item === 'string' && item.length > 0
+      )
+    : []
+  const refs = Array.isArray(parsed.references)
+    ? parsed.references.filter(
+        (item): item is StylingReferenceMeta =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as StylingReferenceMeta).slot === 'string' &&
+          typeof (item as StylingReferenceMeta).url === 'string'
+      )
+    : []
+  const selection = selectionSchema.safeParse(
+    'selection' in parsed ? parsed.selection : {}
+  )
+  return {
+    tier: 'normal',
+    kind: 'styling',
+    selection: selection.success ? selection.data : {},
+    model: typeof parsed.model === 'string' ? parsed.model : undefined,
+    subject_images: subjects,
+    references: refs,
+    framing:
+      typeof parsed.framing === 'string'
+        ? (parsed.framing as StylingFramingId)
+        : undefined,
+    aspect_ratio:
+      typeof parsed.aspect_ratio === 'string'
+        ? (parsed.aspect_ratio as StylingAspectRatio)
+        : undefined,
+    user_prompt:
+      typeof parsed.user_prompt === 'string' ? parsed.user_prompt : undefined,
+    size: typeof parsed.size === 'string' ? parsed.size : undefined,
+  }
+}
+
 /** A row without a kind is a character sheet: derived rows are the exception. */
 export function taskKind(record: TaskRecord): InfluencerTaskKind {
   if (record.action === 'influencer_motion') return 'motion'
-  const kind = readTaskMeta(record)?.kind
-  if (kind === 'multiview' || kind === 'motion') return kind
+  const meta = readTaskMeta(record)
+  const kind = meta?.kind
+  if (kind === 'multiview' || kind === 'motion' || kind === 'styling') {
+    return kind
+  }
+  if (!kind && Array.isArray(meta?.subject_images)) {
+    return 'styling'
+  }
   return 'sheet'
 }
 

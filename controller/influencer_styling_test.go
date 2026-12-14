@@ -1,0 +1,312 @@
+package controller
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func testMinimalPNGBytes(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+	return buf.Bytes()
+}
+
+func TestReferenceTemplatesHTTPControllerAndTaxonomy(t *testing.T) {
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_MODE", "")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/api/influencer/taxonomy", GetInfluencerTaxonomy)
+	engine.GET("/api/reference-templates", GetReferenceTemplates)
+	engine.GET("/api/reference-templates/:id/asset", GetReferenceTemplateAsset)
+	engine.HEAD("/api/reference-templates/:id/asset", GetReferenceTemplateAsset)
+	engine.GET("/api/reference-templates/:id/asset/:variant", GetReferenceTemplateAsset)
+	engine.HEAD("/api/reference-templates/:id/asset/:variant", GetReferenceTemplateAsset)
+
+	taxRec := httptest.NewRecorder()
+	engine.ServeHTTP(taxRec, httptest.NewRequest(http.MethodGet, "/api/influencer/taxonomy", nil))
+	require.Equal(t, http.StatusOK, taxRec.Code)
+	var taxPayload map[string]any
+	require.NoError(t, common.Unmarshal(taxRec.Body.Bytes(), &taxPayload))
+	assert.Equal(t, true, taxPayload["success"])
+	assert.NotNil(t, taxPayload["data"])
+	assert.NotNil(t, taxPayload["styling"])
+	assert.NotEmpty(t, taxPayload["styling_etag"])
+
+	listRec := httptest.NewRecorder()
+	engine.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=pose&variant=depth&posture=sitting", nil))
+	require.Equal(t, http.StatusOK, listRec.Code)
+	etag := listRec.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+
+	var listPayload struct {
+		Success bool                           `json:"success"`
+		Data    referencetemplates.CatalogView `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(listRec.Body.Bytes(), &listPayload))
+	require.True(t, listPayload.Success)
+	require.Len(t, listPayload.Data.Items, 1)
+	assert.Equal(t, "pose-sit-relaxed", listPayload.Data.Items[0].ID)
+
+	notModifiedReq := httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=pose&variant=depth&posture=sitting", nil)
+	notModifiedReq.Header.Set("If-None-Match", etag)
+	notModifiedRec := httptest.NewRecorder()
+	engine.ServeHTTP(notModifiedRec, notModifiedReq)
+	assert.Equal(t, http.StatusNotModified, notModifiedRec.Code)
+
+	diffQueryReq := httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=pose&variant=depth", nil)
+	diffQueryReq.Header.Set("If-None-Match", etag)
+	diffQueryRec := httptest.NewRecorder()
+	engine.ServeHTTP(diffQueryRec, diffQueryReq)
+	require.Equal(t, http.StatusOK, diffQueryRec.Code)
+	assert.NotEqual(t, etag, diffQueryRec.Header().Get("ETag"))
+
+	headRec := httptest.NewRecorder()
+	engine.ServeHTTP(headRec, httptest.NewRequest(http.MethodHead, "/api/reference-templates/pose-sit-relaxed/asset/depth", nil))
+	require.Equal(t, http.StatusOK, headRec.Code)
+	assert.Equal(t, "image/webp", headRec.Header().Get("Content-Type"))
+	assert.Equal(t, "nosniff", headRec.Header().Get("X-Content-Type-Options"))
+	assert.Empty(t, headRec.Body.Bytes())
+
+	assetRec := httptest.NewRecorder()
+	engine.ServeHTTP(assetRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/pose-sit-relaxed/asset/depth", nil))
+	require.Equal(t, http.StatusOK, assetRec.Code)
+	assert.Equal(t, "image/webp", assetRec.Header().Get("Content-Type"))
+	assert.NotEmpty(t, assetRec.Body.Bytes())
+
+	missingRec := httptest.NewRecorder()
+	engine.ServeHTTP(missingRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/nonexistent/asset", nil))
+	assert.Equal(t, http.StatusNotFound, missingRec.Code)
+}
+
+func TestInfluencerStylingValidationAndBuild(t *testing.T) {
+	db := setupInfluencerRoutingTest(t)
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+	oldClient := influencerReferenceHTTPClient
+	fetch := system_setting.GetFetchSetting()
+	oldFetch := *fetch
+	fetch.EnableSSRFProtection = false
+	t.Cleanup(func() {
+		influencerReferenceHTTPClient = oldClient
+		*fetch = oldFetch
+	})
+
+	pngBytes := testMinimalPNGBytes(t)
+	influencerReferenceHTTPClient = &http.Client{Transport: influencerImageTransport{data: pngBytes}}
+
+	out, meta, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		References: []influencerStylingRefInput{
+			{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/depth"},
+			{Slot: "costume", URL: "/api/reference-templates/costume-new-chinese/asset/back"},
+		},
+		Selection: influencer.Selection{
+			"body_type": {"keep_original"},
+			"makeup":    {"fresh_daily"},
+		},
+		Framing:     "full_body",
+		AspectRatio: "3:4",
+		UserPrompt:  "Crisp architectural shadow line.",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "gpt-image-2.6", out["model"])
+	assert.Equal(t, 1, out["n"])
+	assert.Equal(t, "1k", out["resolution"])
+	assert.Equal(t, "flare", out["version"])
+	assert.Equal(t, "3:4", out["size"])
+	assert.Equal(t, []string{
+		"https://8.8.8.8/me.png",
+		referencetemplates.TemplateSentinelURL("pose-stand-front", "depth"),
+		referencetemplates.TemplateSentinelURL("costume-new-chinese", "back"),
+	}, out["image_urls"])
+	assert.Equal(t, influencerTaskKindStyling, meta["kind"])
+	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
+
+	outNB, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-3", "default", influencerStylingRequest{
+		Model:         "nano-banana-3",
+		Group:         "default",
+		SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+		Framing:       "half_body",
+		AspectRatio:   "9:16",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "1K", outNB["resolution"])
+	assert.Equal(t, "9:16", outNB["aspect_ratio"])
+	assert.Equal(t, 1, outNB["n"])
+
+	cases := []struct {
+		name string
+		req  influencerStylingRequest
+		mod  string
+	}{
+		{"missing subjects", influencerStylingRequest{Model: "gpt-image-2.6"}, "gpt-image-2.6"},
+		{"four subjects", influencerStylingRequest{Model: "gpt-image-2.6", SubjectImages: []string{
+			"/api/reference-templates/portrait-short-natural/asset/default",
+			"/api/reference-templates/portrait-medium-editorial/asset/default",
+			"/api/reference-templates/portrait-long-cinematic/asset/default",
+			"/api/reference-templates/portrait-short-natural/asset/default",
+		}}, "gpt-image-2.6"},
+		{"duplicate slot", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+			References: []influencerStylingRefInput{
+				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+				{Slot: "pose", URL: "/api/reference-templates/pose-sit-relaxed/asset/mannequin"},
+			},
+		}, "gpt-image-2.6"},
+		{"missing template", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+			References: []influencerStylingRefInput{
+				{Slot: "pose", URL: "/api/reference-templates/does-not-exist/asset/mannequin"},
+			},
+		}, "gpt-image-2.6"},
+		{"prompt too long", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+			UserPrompt:    strings.Repeat("a", maxStylingPromptRunes+1),
+		}, "gpt-image-2.6"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, reqErr := buildInfluencerStyling(context.Background(), 7, tc.mod, "default", tc.req)
+			assert.Error(t, reqErr)
+		})
+	}
+
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/pg/influencer/styling", strings.NewReader(`{"model":"gpt-image-2.5","group":"default","subject_images":["/api/reference-templates/portrait-short-natural/asset/default"]}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	PrepareInfluencerStyling(c)
+	assert.True(t, c.IsAborted())
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestInfluencerStylingQueueDispatchTemplateExpansion(t *testing.T) {
+	db := setupInfluencerRoutingTest(t)
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+	oldClient := influencerReferenceHTTPClient
+	fetch := system_setting.GetFetchSetting()
+	oldFetch := *fetch
+	fetch.EnableSSRFProtection = false
+	t.Cleanup(func() {
+		influencerReferenceHTTPClient = oldClient
+		*fetch = oldFetch
+	})
+	influencerReferenceHTTPClient = &http.Client{Transport: influencerImageTransport{data: testMinimalPNGBytes(t)}}
+
+	user := model.User{Username: "styling-dispatch", Group: "default", Status: common.UserStatusEnabled, Quota: 1000}
+	require.NoError(t, db.Create(&user).Error)
+
+	rawBody, err := common.Marshal(map[string]any{
+		"model":  "gpt-image-2.6",
+		"prompt": "editorial look",
+		"image_urls": []string{
+			"https://8.8.8.8/me.png",
+			referencetemplates.TemplateSentinelURL("pose-stand-front", "depth"),
+		},
+		"n": 1,
+	})
+	require.NoError(t, err)
+	metaJSON, err := common.Marshal(map[string]any{
+		"kind":           influencerTaskKindStyling,
+		"subject_images": []string{"https://8.8.8.8/me.png"},
+	})
+	require.NoError(t, err)
+
+	task := model.Task{
+		TaskID:     "task-styling-expand",
+		UserId:     user.Id,
+		Group:      "default",
+		Action:     ActionInfluencerSheet,
+		Status:     model.TaskStatusClaimed,
+		Properties: model.Properties{Input: string(metaJSON), OriginModelName: "gpt-image-2.6"},
+		PrivateData: model.TaskPrivateData{
+			GenerationQueue: &model.GenerationQueueRequest{
+				Path: "/pg/images/edits",
+				Body: rawBody,
+			},
+		},
+	}
+	require.NoError(t, db.Create(&task).Error)
+
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(rawBody))
+	require.True(t, prepareInfluencerStylingDispatch(ctx, c, &task, task.PrivateData.GenerationQueue))
+
+	rewrittenBytes, err := io.ReadAll(c.Request.Body)
+	require.NoError(t, err)
+	var expanded map[string]any
+	require.NoError(t, common.Unmarshal(rewrittenBytes, &expanded))
+	urls := expanded["image_urls"].([]any)
+	require.Len(t, urls, 2)
+	assert.Equal(t, "https://8.8.8.8/me.png", urls[0])
+	assert.True(t, strings.HasPrefix(urls[1].(string), "data:image/webp;base64,"))
+
+	brokenBody, err := common.Marshal(map[string]any{
+		"model":      "gpt-image-2.6",
+		"prompt":     "broken",
+		"image_urls": []string{referencetemplates.TemplateSentinelURL("missing-template", "depth")},
+	})
+	require.NoError(t, err)
+	brokenTask := model.Task{
+		TaskID:      "task-styling-broken",
+		UserId:      user.Id,
+		Group:       "default",
+		Action:      ActionInfluencerSheet,
+		Status:      model.TaskStatusClaimed,
+		Properties:  model.Properties{Input: string(metaJSON), OriginModelName: "gpt-image-2.6"},
+		PrivateData: model.TaskPrivateData{GenerationQueue: &model.GenerationQueueRequest{Path: "/pg/images/edits", Body: brokenBody}},
+	}
+	require.NoError(t, db.Create(&brokenTask).Error)
+	cBroken, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cBroken.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(brokenBody))
+	assert.False(t, prepareInfluencerStylingDispatch(ctx, cBroken, &brokenTask, brokenTask.PrivateData.GenerationQueue))
+}
+
+func TestInfluencerStylingIsolationFromMultiViewPresetAndCLI(t *testing.T) {
+	metaJSON, err := common.Marshal(map[string]any{
+		"kind":           influencerTaskKindStyling,
+		"subject_images": []string{"https://8.8.8.8/me.png"},
+	})
+	require.NoError(t, err)
+
+	task := &model.Task{
+		TaskID:     "task-styling-cli",
+		Action:     ActionInfluencerSheet,
+		Status:     model.TaskStatusSuccess,
+		Properties: model.Properties{Input: string(metaJSON)},
+	}
+	assert.Equal(t, "styling", influencerCLITaskKind(task))
+	assert.False(t, influencerCLIOriginalCharacter(task))
+
+	parsed, ok := parseInfluencerTaskMeta(string(metaJSON))
+	require.True(t, ok)
+	assert.Equal(t, influencerTaskKindStyling, parsed.Kind)
+}

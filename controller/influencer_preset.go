@@ -109,7 +109,7 @@ func PublishInfluencerPreset(c *gin.Context) {
 	meta, ok := parseInfluencerTaskMeta(task.Properties.Input)
 	// Only original character sheets can seed a library entry. Animal types
 	// carry a complete default look even without additional feature picks.
-	if !ok || (len(meta.Selection) == 0 && !influencer.IsAnimalTier(meta.Tier)) || meta.Kind == influencerTaskKindMultiView {
+	if !ok || (len(meta.Selection) == 0 && !influencer.IsAnimalTier(meta.Tier)) || meta.Kind == influencerTaskKindMultiView || meta.Kind == influencerTaskKindStyling {
 		influencerError(c, http.StatusBadRequest, "task_not_publishable", "this record carries no character parameters")
 		return
 	}

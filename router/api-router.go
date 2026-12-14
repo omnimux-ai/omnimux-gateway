@@ -17,7 +17,7 @@ import (
 func SetApiRouter(router *gin.Engine) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(middleware.RouteTag("api"))
-	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media", "/api/research/v1/media", "/api/influencer/explore/media"})))
+	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media", "/api/research/v1/media", "/api/influencer/explore/media", "/api/reference-templates"})))
 	apiRouter.Use(middleware.AccessTokenAudit())
 	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
@@ -51,6 +51,11 @@ func SetApiRouter(router *gin.Engine) {
 		// list is public window content, only promote/delete stay privileged.
 		apiRouter.GET("/influencer/presets", middleware.GlobalWebRateLimit(nil), controller.ListInfluencerPresets)
 		apiRouter.GET("/influencer/presets/:id/asset/:role", middleware.GlobalWebRateLimit(nil), controller.InfluencerPresetAsset)
+		apiRouter.GET("/reference-templates", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplates)
+		apiRouter.GET("/reference-templates/:id/asset", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
+		apiRouter.HEAD("/reference-templates/:id/asset", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
+		apiRouter.GET("/reference-templates/:id/asset/:variant", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
+		apiRouter.HEAD("/reference-templates/:id/asset/:variant", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
 		apiRouter.POST("/influencer/presets", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.PublishInfluencerPreset)
 		apiRouter.DELETE("/influencer/presets/:id", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.DeleteInfluencerPreset)
 		// fork: influencer-explore-catalog — surface-isolated motion presets & community trends JSON catalog.

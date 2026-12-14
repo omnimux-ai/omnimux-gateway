@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "aspect_ratios": [
+    "3:4",
+    "9:16",
+    "1:1",
+    "16:9"
+  ],
+  "framings": [
+    {
+      "id": "closeup",
+      "label_en": "Close-up",
+      "fragment": "close-up chest-up framing focusing on facial identity, makeup, neckline, and upper accessories"
+    },
+    {
+      "id": "half_body",
+      "label_en": "Half body",
+      "fragment": "waist-up to mid-thigh half-body editorial portrait framing balancing expression and outfit silhouette"
+    },
+    {
+      "id": "full_body",
+      "label_en": "Full body",
+      "fragment": "head-to-toe full-body fashion portrait framing showing complete silhouette, stance, and footwear with balanced margin"
+    }
+  ],
+  "category_priority": [
+    "body_type",
+    "makeup",
+    "hair",
+    "accessory",
+    "costume",
+    "pose",
+    "scene",
+    "style"
+  ],
+  "categories": [
+    {
+      "id": "body_type",
+      "label_en": "Build",
+      "max": 1,
+      "default_open": true,
+      "default_option": "keep_original",
+      "options": [
+        { "id": "keep_original", "label_en": "Keep original", "fragment": "preserve the subject's natural body build and proportions from the reference photos" },
+        { "id": "slim", "label_en": "Slim", "fragment": "slender, lean body proportions" },
+        { "id": "athletic", "label_en": "Athletic", "fragment": "toned, athletic proportions with defined posture" },
+        { "id": "curvy", "label_en": "Curvy", "fragment": "soft, balanced curvy silhouette" },
+        { "id": "tall_slender", "label_en": "Tall & slender", "fragment": "elongated runway proportions and tall stature" },
+        { "id": "petite", "label_en": "Petite", "fragment": "compact, delicate petite proportions" }
+      ]
+    },
+    {
+      "id": "makeup",
+      "label_en": "Makeup",
+      "max": 1,
+      "default_open": true,
+      "default_option": "keep_original",
+      "options": [
+        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original makeup look and natural skin texture from the reference photos" },
+        { "id": "no_makeup", "label_en": "Bare skin", "fragment": "bare fresh skin with realistic pores and zero heavy cosmetics" },
+        { "id": "fresh_daily", "label_en": "Fresh natural", "fragment": "clean daily beauty makeup with dewy skin, groomed brows, and soft neutral lip tint" },
+        { "id": "soft_glam", "label_en": "Soft glam", "fragment": "refined soft-glam makeup with subtle luminous sculpting and warm satin lips" },
+        { "id": "editorial_bold", "label_en": "Editorial bold", "fragment": "high-fashion editorial makeup with crisp eyeliner definition and sculpted cheekbones" },
+        { "id": "retro_red_lip", "label_en": "Classic crimson", "fragment": "classic matte crimson lipstick with clean velvet complexion" },
+        { "id": "cool_smoky", "label_en": "Cool smoky", "fragment": "modern cool-toned smoky eye shading with understated nude lips" }
+      ]
+    },
+    {
+      "id": "hair",
+      "label_en": "Hairstyle",
+      "max": 1,
+      "default_open": false,
+      "default_option": "keep_original",
+      "options": [
+        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original hairstyle and hair color from the reference photos" },
+        { "id": "sleek_straight", "label_en": "Sleek straight", "fragment": "sleek, glossy straight hair parted cleanly" },
+        { "id": "soft_waves", "label_en": "Soft waves", "fragment": "loose, airy effortless waves framing the face" },
+        { "id": "french_bob", "label_en": "French bob", "fragment": "jaw-length effortless French bob with wispy fringe" },
+        { "id": "high_ponytail", "label_en": "High ponytail", "fragment": "clean high ponytail lifting the profile" },
+        { "id": "low_bun", "label_en": "Low bun", "fragment": "refined minimalist low chignon bun with soft face-framing strands" },
+        { "id": "wolf_cut", "label_en": "Layered cut", "fragment": "textured modern layered cut with natural volume" },
+        { "id": "braided_updo", "label_en": "Braided updo", "fragment": "sculpted braided updo styling" }
+      ]
+    },
+    {
+      "id": "accessory",
+      "label_en": "Accessories",
+      "max": 3,
+      "default_open": false,
+      "options": [
+        { "id": "sunglasses", "label_en": "Sunglasses", "fragment": "minimalist fine-metal frame sunglasses" },
+        { "id": "minimal_earrings", "label_en": "Minimal earrings", "fragment": "understated sculptural metallic earrings" },
+        { "id": "silk_scarf", "label_en": "Silk scarf", "fragment": "neatly draped patterned silk neck scarf" },
+        { "id": "layered_necklace", "label_en": "Necklace", "fragment": "delicate layered metallic necklace" },
+        { "id": "beret_hat", "label_en": "Beret", "fragment": "structured wool beret hat" },
+        { "id": "leather_bag", "label_en": "Crossbody bag", "fragment": "tailored structured leather bag" },
+        { "id": "classic_watch", "label_en": "Classic watch", "fragment": "slim dress wristwatch" },
+        { "id": "hair_clip", "label_en": "Hair clip", "fragment": "clean brushed-metal hair clip" }
+      ]
+    },
+    {
+      "id": "costume",
+      "label_en": "Outfit",
+      "max": 1,
+      "default_open": false,
+      "options": [
+        { "id": "smart_casual", "label_en": "Smart casual", "fragment": "relaxed knitwear paired with tailored wide-leg trousers and clean leather footwear" },
+        { "id": "minimal_office", "label_en": "Tailored office", "fragment": "sharp structured blazer over a crisp shirt and pleated trousers" },
+        { "id": "streetwear", "label_en": "Urban street", "fragment": "contemporary layered urban jacket, relaxed cargos, and architectural sneakers" },
+        { "id": "new_chinese", "label_en": "New Chinese", "fragment": "modern New-Chinese tailored stand-collar silk-jacquard ensemble with subtle frog buttons" },
+        { "id": "french_chic", "label_en": "French trench", "fragment": "timeless sand trench coat layered over monochrome knitwear" },
+        { "id": "evening_gown", "label_en": "Evening glam", "fragment": "elevated evening tailored ensemble in fluid matte satin and dark velvet" },
+        { "id": "sporty_athleisure", "label_en": "Athleisure", "fragment": "clean tonal athleisure set with minimalist trainers" },
+        { "id": "vintage_denim", "label_en": "Vintage denim", "fragment": "selvedge cropped denim jacket paired with crisp white tee and vintage straight jeans" }
+      ]
+    },
+    {
+      "id": "pose",
+      "label_en": "Pose",
+      "max": 1,
+      "default_open": false,
+      "options": [
+        { "id": "relaxed_stand", "label_en": "Relaxed stance", "fragment": "relaxed natural standing posture facing the lens calmly" },
+        { "id": "editorial_lean", "label_en": "Editorial lean", "fragment": "three-quarter editorial stance with subtle weight shift and relaxed shoulders" },
+        { "id": "walking_candid", "label_en": "Candid stride", "fragment": "natural mid-stride walking motion captured candidly" },
+        { "id": "seated_poise", "label_en": "Seated poise", "fragment": "graceful seated posture with relaxed hands and slight torso turn" },
+        { "id": "over_shoulder", "label_en": "Over shoulder", "fragment": "subtle turn looking calmly back over one shoulder" },
+        { "id": "hand_on_chin", "label_en": "Chin rest", "fragment": "poised portrait pose with fingers resting lightly near chin" }
+      ]
+    },
+    {
+      "id": "scene",
+      "label_en": "Scene",
+      "max": 1,
+      "default_open": false,
+      "options": [
+        { "id": "clean_studio", "label_en": "Daylight studio", "fragment": "minimalist architectural daylight photo studio with soft concrete walls and travertine tones" },
+        { "id": "sunlit_cafe", "label_en": "Warm cafe", "fragment": "warm afternoon specialty cafe corner beside a sunlit wood-framed window" },
+        { "id": "city_street", "label_en": "Dusk street", "fragment": "sophisticated urban stone street during blue-hour twilight with soft warm architectural lighting" },
+        { "id": "garden_courtyard", "label_en": "Courtyard", "fragment": "quiet contemporary courtyard framed by clean dark stone and dappled botanical shadows" },
+        { "id": "art_gallery", "label_en": "Art gallery", "fragment": "understated modern art gallery interior with diffused skylighting" },
+        { "id": "golden_beach", "label_en": "Golden coast", "fragment": "calm golden-hour coastal horizon with clean warm breeze and soft sky reflection" }
+      ]
+    },
+    {
+      "id": "style",
+      "label_en": "Visual style",
+      "max": 1,
+      "default_open": false,
+      "options": [
+        { "id": "natural_photo", "label_en": "Natural photo", "fragment": "unretouched realistic camera photography with authentic skin micro-texture and natural optical depth" },
+        { "id": "magazine_editorial", "label_en": "Editorial look", "fragment": "high-fashion magazine editorial photography with crisp directional lighting and refined tonal depth" },
+        { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film look with gentle highlight rolloff and organic fine film grain" },
+        { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance" },
+        { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic chiaroscuro lighting with rich shadow detail and anamorphic lens depth" },
+        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast" }
+      ]
+    }
+  ]
+}

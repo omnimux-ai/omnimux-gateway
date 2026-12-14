@@ -42,11 +42,13 @@ import {
   type MultiViewSubmitBody,
 } from './api'
 import { BuilderPanel } from './components/builder-panel'
+import { CharacterModeSwitch } from './components/character-mode-switch'
 import { CharacterPickerPanel } from './components/character-picker-panel'
 import { ExploreHero } from './components/explore-hero'
 import { ExploreMotionGrid } from './components/explore-motion-grid'
 import { ExplorePresetGrid } from './components/explore-preset-grid'
 import { ExploreSkeleton } from './components/explore-skeleton'
+import { ExploreStylingGrid } from './components/explore-styling-grid'
 import { ExploreTabs } from './components/explore-tabs'
 import { FeedGrid } from './components/feed-grid'
 import { GenerateBar } from './components/generate-bar'
@@ -60,10 +62,17 @@ import { PresetPreviewDialog } from './components/preset-preview-dialog'
 import { PublishPresetDialog } from './components/publish-preset-dialog'
 import { CharacterSettingsSummary } from './components/settings-summary'
 import { SourceTabs } from './components/source-tabs'
+import { StylingPanel } from './components/styling-panel'
+import {
+  StylingReferencePicker,
+  type StylingPickerTarget,
+} from './components/styling-reference-picker'
+import { StylingSettingsSummary } from './components/styling-settings-summary'
 import { SubscribePaywall } from './components/subscribe-paywall'
 import { VideoPickerPanel } from './components/video-picker-panel'
 import { WorkbenchModeTabs } from './components/workbench-mode-tabs'
 import { useBuilder } from './hooks/use-builder'
+import { useCharacterUploads } from './hooks/use-character-uploads'
 import { useGenerationQueueNotice } from './hooks/use-generation-queue-notice'
 import { useLoginGate } from './hooks/use-login-gate'
 import {
@@ -74,10 +83,12 @@ import {
 import { useMultiViewSubmit } from './hooks/use-multiview'
 import { usePaywallRecovery } from './hooks/use-paywall-recovery'
 import { usePreviewStack } from './hooks/use-preview-stack'
+import { useStyling } from './hooks/use-styling'
 import {
   useInfluencerHistory,
   useMotionSubmit,
   useSheetSubmit,
+  useStylingSubmit,
 } from './hooks/use-tasks'
 import { useToolHandoff } from './hooks/use-tool-handoff'
 import { useUploadLibrary } from './hooks/use-upload-library'
@@ -91,6 +102,7 @@ import { hiddenTaskIds, hideTask } from './lib/hidden'
 import {
   isSuccessStatus,
   parentTaskId,
+  parseStylingMeta,
   parseTaskMeta,
   taskAbsoluteImageUrl,
   resolveTaskCharacterSource,
@@ -125,6 +137,8 @@ import {
 import { rollableCount } from './lib/randomize'
 import { referenceVideoCandidate } from './lib/reference-candidates'
 import { readSource, writeSource } from './lib/source'
+import { MAX_STYLING_SUBJECTS, resolveStylingRoute } from './lib/styling'
+import { STYLING_PRESETS } from './lib/styling-presets'
 import {
   buildMotionSubmitPayload,
   parseStoredMotionPayload,
@@ -141,9 +155,11 @@ import { quoteVideoCredits } from './lib/video-quote'
 import { readWorkbenchMode, writeWorkbenchMode } from './lib/workbench-mode'
 import type {
   ExplorePreset,
+  ImageSubMode,
   InfluencerExploreTab,
   InfluencerSource,
   MotionExplorePreset,
+  StylingPreset,
   TaskRecord,
   WorkbenchMode,
 } from './types'
@@ -163,6 +179,10 @@ export function InfluencerWorkbench() {
   const [workbenchMode, setWorkbenchMode] = useState<WorkbenchMode>(() =>
     readWorkbenchMode()
   )
+  const [imageSubMode, setImageSubMode] = useState<ImageSubMode>('design')
+  const [stylingPickerTarget, setStylingPickerTarget] =
+    useState<StylingPickerTarget | null>(null)
+  const stylingPickerTargetRef = useRef<StylingPickerTarget | null>(null)
   const motion = useMotion()
   const accountId = useAuthStore((state) => state.auth.user?.id)
   const resetMotion = motion.reset
@@ -173,6 +193,7 @@ export function InfluencerWorkbench() {
     (next: WorkbenchMode) => {
       closeVideoPicker()
       closeCharacterPicker()
+      setStylingPickerTarget(null)
       setWorkbenchMode(next)
       writeWorkbenchMode(next)
     },
@@ -247,7 +268,9 @@ export function InfluencerWorkbench() {
   }, [fetchedPresetsAfterMount, presetsData])
 
   const taxonomy = taxonomyQ.data?.taxonomy ?? null
+  const stylingTaxonomy = taxonomyQ.data?.styling
   const builder = useBuilder(taxonomy)
+  const styling = useStyling(stylingTaxonomy)
   const resetBuilder = builder.reset
   const setImageModel = builder.setModel
   const currentImageModel = builder.state.model
@@ -289,18 +312,26 @@ export function InfluencerWorkbench() {
   }, [isGuest])
   const sheetSubmit = useSheetSubmit()
   const { submitting, submit } = sheetSubmit
+  const stylingSubmit = useStylingSubmit()
   const motionSubmit = useMotionSubmit()
   const multiView = useMultiViewSubmit()
   const submissionBusy =
-    submitting || motionSubmit.submitting || multiView.submittingParent !== null
+    submitting ||
+    stylingSubmit.submitting ||
+    motionSubmit.submitting ||
+    multiView.submittingParent !== null
   const generationBusy =
     submissionBusy ||
     motion.characterUploading ||
     motion.videoMetadataLoading ||
     motion.videoPreparing
   const pending = useMemo(
-    () => [...sheetSubmit.tasks, ...motionSubmit.tasks],
-    [sheetSubmit.tasks, motionSubmit.tasks]
+    () => [
+      ...sheetSubmit.tasks,
+      ...stylingSubmit.tasks,
+      ...motionSubmit.tasks,
+    ],
+    [sheetSubmit.tasks, stylingSubmit.tasks, motionSubmit.tasks]
   )
   const submittedGenerations = useMemo(
     () => [...pending, ...Object.values(multiView.childByParent)],
@@ -322,6 +353,42 @@ export function InfluencerWorkbench() {
     [multiView.childByParent, multiView.submittingParent, storedBoards]
   )
   const uploadLibrary = useUploadLibrary()
+  const stylingSubjectsCountRef = useRef(0)
+  stylingSubjectsCountRef.current = styling.state.subjectImages.length
+  const stylingUploader = useCharacterUploads({
+    uploadImage: (file, onProgress, signal) =>
+      uploadLibrary.upload(file, 'image', undefined, onProgress, signal),
+    addCharacter: (source) => {
+      const target = stylingPickerTargetRef.current
+      if (target?.kind === 'slot') {
+        styling.setReference(target.slot, {
+          slot: target.slot,
+          url: source.url,
+          title: source.fileName,
+        })
+        setStylingPickerTarget(null)
+        return
+      }
+      styling.addSubjectImages([
+        { url: source.url, title: source.fileName, source: 'upload' },
+      ])
+      if (stylingSubjectsCountRef.current + 1 >= MAX_STYLING_SUBJECTS) {
+        setStylingPickerTarget(null)
+      }
+    },
+    imageLimit: () =>
+      stylingPickerTargetRef.current?.kind === 'slot'
+        ? 1
+        : MAX_STYLING_SUBJECTS,
+    selectedCount: () =>
+      stylingPickerTargetRef.current?.kind === 'slot'
+        ? 0
+        : stylingSubjectsCountRef.current,
+    onLimit: (allowed) =>
+      toast.warning(
+        t('Select up to {{count}} images at once', { count: allowed })
+      ),
+  })
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => hiddenTaskIds())
   const {
     viewStack,
@@ -365,6 +432,7 @@ export function InfluencerWorkbench() {
   /** 窄屏下左侧面板在 Explore 之上，套用预设后需要把它滚回视野。 */
   const builderRef = useRef<HTMLElement | null>(null)
   const assetsRef = useRef<HTMLElement>(null)
+  const stylingAssetsRef = useRef<HTMLElement>(null)
 
   const onSourceChange = useCallback((next: InfluencerSource) => {
     setSource(next)
@@ -447,6 +515,22 @@ export function InfluencerWorkbench() {
         : null,
     [modelRow, imageGroup, pricingQ.data?.group_ratio]
   )
+  const stylingRoute = useMemo(
+    () =>
+      resolveStylingRoute(
+        pricingQ.isError ? undefined : pricingQ.data,
+        groupsQ.isError ? undefined : groupsQ.data,
+        styling.state.preferredModel
+      ),
+    [
+      pricingQ.isError,
+      pricingQ.data,
+      groupsQ.isError,
+      groupsQ.data,
+      styling.state.preferredModel,
+    ]
+  )
+  const stylingQuote = stylingRoute?.quote ?? null
   // The video surface bills per second from the reference clip's rounded
   // duration and the resolution tier group. Its ratio comes from the account's
   // own groups payload so subscription discounts are the charged ones, not a
@@ -497,6 +581,7 @@ export function InfluencerWorkbench() {
     outputCapabilities: motion.outputCapabilities,
     hasActiveMultiView,
     submitSheet: submit,
+    submitStyling: stylingSubmit.submit,
     submitMotion: submitMotionTask,
     submitMultiView: submitMultiViewTask,
     confirmMultiViewTerminal,
@@ -713,6 +798,7 @@ export function InfluencerWorkbench() {
       }
       setPreviewPreset(null)
       setMobileCreating(true)
+      setImageSubMode('design')
       onWorkbenchModeChange('image')
       toast.success(t('Character settings applied to the sidebar'))
       notifyRemovedPicks(removed)
@@ -808,6 +894,64 @@ export function InfluencerWorkbench() {
       })
   }
 
+  const onApplyStylingPreset = useCallback(
+    (preset: StylingPreset) => {
+      styling.applyPreset(preset)
+      setImageSubMode('styling')
+      setMobileCreating(true)
+      onWorkbenchModeChange('image')
+      toast.success(t('Styling look applied to the sidebar'))
+      builderRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    },
+    [styling, onWorkbenchModeChange, t]
+  )
+
+  const doSubmitStyling = useCallback(async (): Promise<boolean> => {
+    if (
+      stylingUploader.uploading ||
+      generationBusy ||
+      isSubmitInFlight()
+    ) {
+      return false
+    }
+    if (styling.state.subjectImages.length === 0) {
+      toast.error(t('Add at least one character reference'))
+      return false
+    }
+    if (!stylingRoute) {
+      toast.error(t('No available models'))
+      return false
+    }
+    return submitGeneration(
+      {
+        origin: 'styling',
+        body: {
+          model: stylingRoute.model,
+          group: stylingRoute.group,
+          subject_images: styling.state.subjectImages.map((item) => item.url),
+          references: styling.referencesList,
+          selection: styling.state.selection,
+          framing: styling.state.framing,
+          aspect_ratio: styling.state.aspectRatio,
+          user_prompt: styling.state.promptOpen
+            ? styling.state.userPrompt.trim() || undefined
+            : undefined,
+        },
+      },
+      stylingQuote?.credits ?? null
+    )
+  }, [
+    stylingUploader.uploading,
+    generationBusy,
+    isSubmitInFlight,
+    styling.state,
+    styling.referencesList,
+    stylingRoute,
+    stylingQuote?.credits,
+    submitGeneration,
+    t,
+  ])
+
   let exploreContent
   if (isExploreLoading) {
     exploreContent = <ExploreSkeleton />
@@ -817,6 +961,13 @@ export function InfluencerWorkbench() {
         presets={explorePresets}
         onPreview={setPreviewPreset}
         onApply={onApplyPreset}
+      />
+    )
+  } else if (exploreTab === 'styling') {
+    exploreContent = (
+      <ExploreStylingGrid
+        presets={STYLING_PRESETS}
+        onApply={onApplyStylingPreset}
       />
     )
   } else {
@@ -872,8 +1023,27 @@ export function InfluencerWorkbench() {
             onWorkbenchModeChange('video')
             toast.success(t('Form filled from task'))
           })
+        } else if (taskKind(task) === 'styling') {
+          const stylingMeta = parseStylingMeta(task)
+          if (!stylingMeta) {
+            toast.error(t('This task does not carry styling parameters'))
+            return
+          }
+          styling.recreateFromMeta({
+            subjectImages: stylingMeta.subject_images,
+            references: stylingMeta.references,
+            selection: stylingMeta.selection,
+            framing: stylingMeta.framing,
+            aspectRatio: stylingMeta.aspect_ratio,
+            userPrompt: stylingMeta.user_prompt,
+            model: stylingMeta.model,
+          })
+          setImageSubMode('styling')
+          onWorkbenchModeChange('image')
+          toast.success(t('Form filled from task'))
         } else {
           if (!onRecreate(task)) return
+          setImageSubMode('design')
           onWorkbenchModeChange('image')
         }
         setViewTask(null)
@@ -883,6 +1053,7 @@ export function InfluencerWorkbench() {
     [
       builder,
       motion,
+      styling,
       requireLogin,
       currentDraft,
       onRecreate,
@@ -890,6 +1061,20 @@ export function InfluencerWorkbench() {
       setViewTask,
       t,
     ]
+  )
+
+  const onRestyleResult = useCallback(
+    (task: TaskRecord) => {
+      const url = taskAbsoluteImageUrl(task)
+      if (!url) return
+      styling.restyleFromResult(url)
+      setImageSubMode('styling')
+      onWorkbenchModeChange('image')
+      setViewTask(null)
+      setMobileCreating(true)
+      toast.success(t('Form filled from task'))
+    },
+    [styling, onWorkbenchModeChange, setViewTask, t]
   )
 
   const multiViewBody = useCallback(
@@ -1276,6 +1461,68 @@ export function InfluencerWorkbench() {
     />
   )
 
+  const openStylingPicker = useCallback((next: StylingPickerTarget) => {
+    stylingPickerTargetRef.current = next
+    setStylingPickerTarget(next)
+  }, [])
+
+  const stylingControls = (
+    <StylingPanel
+      taxonomy={stylingTaxonomy}
+      state={styling.state}
+      assetsRef={stylingAssetsRef}
+      disabled={submissionBusy || stylingUploader.uploading}
+      onOpenPicker={openStylingPicker}
+      onRemoveSubject={styling.removeSubjectImage}
+      onClearReference={(slot) => styling.setReference(slot, null)}
+      onToggleGroup={styling.toggleGroup}
+      onPickOption={styling.pickOption}
+      onFramingChange={styling.setFraming}
+      onAspectRatioChange={styling.setAspectRatio}
+      onPromptOpenChange={styling.setPromptOpen}
+      onUserPromptChange={styling.setUserPrompt}
+    />
+  )
+
+  const canGenerateStyling =
+    isGuest || Boolean(stylingRoute && styling.state.subjectImages.length > 0)
+
+  let stylingCtaTitle: string | undefined
+  if (!isGuest && !stylingRoute) {
+    stylingCtaTitle = t('Image generation is temporarily unavailable')
+  } else if (!isGuest && styling.state.subjectImages.length === 0) {
+    stylingCtaTitle = t('Add at least one character reference')
+  }
+
+  const stylingFooter = (
+    <GenerateBar
+      summary={
+        <StylingSettingsSummary
+          taxonomy={stylingTaxonomy}
+          subjectCount={styling.state.subjectImages.length}
+          refCount={styling.referencesList.length}
+          selection={styling.state.selection}
+          framing={styling.state.framing}
+          aspectRatio={styling.state.aspectRatio}
+          disabled={submissionBusy || stylingUploader.uploading}
+          onReset={styling.resetParams}
+        />
+      }
+      quote={isGuest ? null : stylingQuote}
+      canGenerate={
+        canGenerateStyling && !submissionBusy && !stylingUploader.uploading
+      }
+      submitting={stylingSubmit.submitting}
+      isGuest={isGuest}
+      ctaTitle={stylingCtaTitle}
+      onGenerate={() => {
+        requireLogin('generate', currentDraft(), () => {
+          void doSubmitStyling()
+        })
+      }}
+    />
+  )
+
   const videoFooter = (
     <GenerateBar
       quote={isGuest ? null : videoQuote}
@@ -1340,6 +1587,22 @@ export function InfluencerWorkbench() {
     )
   }
 
+  const activeImageFooter =
+    imageSubMode === 'styling' ? stylingFooter : builderFooter
+
+  const stylingSlotUrl =
+    stylingPickerTarget?.kind === 'slot'
+      ? styling.state.references[stylingPickerTarget.slot]?.url
+      : undefined
+  let stylingPickerSelectedUrls: string[]
+  if (stylingPickerTarget?.kind === 'slot') {
+    stylingPickerSelectedUrls = stylingSlotUrl ? [stylingSlotUrl] : []
+  } else {
+    stylingPickerSelectedUrls = styling.state.subjectImages.map(
+      (item) => item.url
+    )
+  }
+
   return (
     <div className='influencer-page flex h-full min-h-0 flex-col bg-[var(--bg-app)] text-[var(--inf-txt)]'>
       {/* 卡片式双容器：左侧选项面板 + 右侧画廊，各自独立圆角浮层，用间隙分隔而非分割线。
@@ -1368,7 +1631,25 @@ export function InfluencerWorkbench() {
               value={workbenchMode}
               onChange={onWorkbenchModeChange}
             />
-            {workbenchMode !== 'video' ? builderControls : null}
+            {workbenchMode !== 'video' ? (
+              <>
+                <CharacterModeSwitch
+                  value={imageSubMode}
+                  onChange={(next) => {
+                    setStylingPickerTarget(null)
+                    setImageSubMode(next)
+                    if (source === 'explore') {
+                      if (next === 'styling' && exploreTab === 'influencers') {
+                        onExploreTabChange('styling')
+                      } else if (next === 'design' && exploreTab === 'styling') {
+                        onExploreTabChange('influencers')
+                      }
+                    }
+                  }}
+                />
+                {imageSubMode === 'styling' ? stylingControls : builderControls}
+              </>
+            ) : null}
             <div hidden={workbenchMode !== 'video'}>
               <MotionPanel
                 assetsRef={assetsRef}
@@ -1387,7 +1668,7 @@ export function InfluencerWorkbench() {
               />
             </div>
           </div>
-          {workbenchMode !== 'video' ? builderFooter : videoFooter}
+          {workbenchMode !== 'video' ? activeImageFooter : videoFooter}
         </aside>
 
         {/* 右侧卡片：顶部固定模型配置作为卡片页眉，下方画廊独立滚动 */}
@@ -1420,6 +1701,47 @@ export function InfluencerWorkbench() {
             {rightContent}
           </div>
         </section>
+
+        {workbenchMode !== 'video' && imageSubMode === 'styling' ? (
+          <StylingReferencePicker
+            target={stylingPickerTarget}
+            anchorRef={stylingAssetsRef}
+            onClose={() => setStylingPickerTarget(null)}
+            selectedUrls={stylingPickerSelectedUrls}
+            uploadedCharacters={uploadLibrary.images.map((item) => ({
+              url: item.url,
+              fileName: item.fileName,
+            }))}
+            pendingUploads={stylingUploader.uploads}
+            historyItems={historyQ.items}
+            hasMore={historyQ.hasMore}
+            isFetchingMore={historyQ.isFetchingMore}
+            loadMoreFailed={historyQ.loadMoreFailed}
+            onLoadMore={historyQ.loadMore}
+            onUploadFiles={(files) => {
+              if (isGuest) {
+                requireLogin('generate', currentDraft(), () => {})
+                return
+              }
+              void stylingUploader.pickFiles(files)
+            }}
+            onRetryUpload={(id) => void stylingUploader.retry(id)}
+            onDismissUpload={stylingUploader.dismiss}
+            onSelectSubject={(url, title, source = 'upload') =>
+              styling.addSubjectImages([{ url, title, source }])
+            }
+            onSelectSlotTemplate={(slot, selection) =>
+              styling.setReference(slot, {
+                slot,
+                template_id: selection.id,
+                variant: selection.variant,
+                url: selection.url,
+                title: selection.title,
+              })
+            }
+            onSelectSlotUpload={(slot, ref) => styling.setReference(slot, ref)}
+          />
+        ) : null}
 
         {/* 角色素材选择面板（位于上传器外侧靠右） */}
         {workbenchMode === 'video' && (
@@ -1557,6 +1879,7 @@ export function InfluencerWorkbench() {
               if (item.id !== 'create') {
                 motion.closeVideoPicker()
                 motion.closeCharacterPicker()
+                setStylingPickerTarget(null)
               }
               setMobileCreating(item.id === 'create')
               if (item.id === 'explore' || item.id === 'history') {
@@ -1603,6 +1926,7 @@ export function InfluencerWorkbench() {
         <HistoryPreviewDialog
           stack={viewStack}
           taxonomy={taxonomy}
+          stylingTaxonomy={stylingTaxonomy}
           onClose={closePreview}
           onBack={onPreviewBack}
           onOpenReference={onOpenReference}
@@ -1611,6 +1935,7 @@ export function InfluencerWorkbench() {
               void historyQ.retry?.()
             },
             onRegenerate,
+            onRestyleResult,
             onTopUp: onTopUpTask,
             onTurnToMotion,
             turnToMotionDisabledReason: turnToMotionDisabledReason(viewTask),

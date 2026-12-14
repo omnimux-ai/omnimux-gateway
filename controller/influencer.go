@@ -61,9 +61,11 @@ func GetInfluencerTaxonomy(c *gin.Context) {
 	tax := influencer.Taxonomy()
 	c.Header("Cache-Control", "private, max-age=300")
 	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    tax,
-		"etag":    influencer.ETag(),
+		"success":      true,
+		"data":         tax,
+		"etag":         influencer.ETag(),
+		"styling":      influencer.StylingTaxonomy(),
+		"styling_etag": influencer.StylingETag(),
 	})
 }
 
@@ -251,25 +253,43 @@ const (
 	// from another task. A row without a kind is a plain character sheet, which
 	// keeps rows written before this action existed readable.
 	influencerTaskKindMultiView = "multiview"
+	// influencerTaskKindStyling marks a task as an image-styling sheet built
+	// from user portrait references plus optional styling references/taxonomy.
+	influencerTaskKindStyling = "styling"
 	// influencerMultiViewSize is the panel aspect the turnaround layout needs.
 	influencerMultiViewSize        = "16:9"
 	influencerImageLandscapePixels = "1920x1088"
 )
 
+// influencerStylingMetaRef describes one reference slot persisted in styling metadata.
+type influencerStylingMetaRef struct {
+	Slot       string `json:"slot"`
+	URL        string `json:"url"`
+	TemplateID string `json:"template_id,omitempty"`
+	Variant    string `json:"variant,omitempty"`
+	Title      string `json:"title,omitempty"`
+}
+
 // influencerTaskMeta is the structured payload the workbench persists in a
 // task's properties.input.
 type influencerTaskMeta struct {
-	Kind            string               `json:"kind"`
-	Tier            string               `json:"tier"`
-	Selection       influencer.Selection `json:"selection"`
-	Brief           string               `json:"brief"`
-	Seed            int64                `json:"seed"`
-	Size            string               `json:"size"`
-	ImageURL        string               `json:"image_url"`
-	ImageMode       string               `json:"image_mode,omitempty"`
-	MaskURL         string               `json:"mask_url,omitempty"`
-	EditInstruction string               `json:"edit_instruction,omitempty"`
-	Parent          string               `json:"parent_task_id"`
+	Kind            string                     `json:"kind"`
+	Tier            string                     `json:"tier"`
+	Selection       influencer.Selection       `json:"selection"`
+	Brief           string                     `json:"brief"`
+	Seed            int64                      `json:"seed"`
+	Size            string                     `json:"size"`
+	ImageURL        string                     `json:"image_url"`
+	ImageMode       string                     `json:"image_mode,omitempty"`
+	MaskURL         string                     `json:"mask_url,omitempty"`
+	EditInstruction string                     `json:"edit_instruction,omitempty"`
+	Parent          string                     `json:"parent_task_id"`
+	SubjectImages   []string                   `json:"subject_images,omitempty"`
+	References      []influencerStylingMetaRef `json:"references,omitempty"`
+	Framing         string                     `json:"framing,omitempty"`
+	AspectRatio     string                     `json:"aspect_ratio,omitempty"`
+	UserPrompt      string                     `json:"user_prompt,omitempty"`
+	Model           string                     `json:"model,omitempty"`
 }
 
 // parseInfluencerTaskMeta reads a persisted payload. It only reports whether the
@@ -295,7 +315,7 @@ func parseInfluencerTaskMeta(raw string) (influencerTaskMeta, bool) {
 	if err := common.Unmarshal([]byte(raw), &meta); err != nil {
 		return meta, false
 	}
-	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" {
+	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" {
 		return meta, false
 	}
 	return meta, true
@@ -354,6 +374,10 @@ func PostInfluencerMultiView(c *gin.Context) {
 	}
 	if parentMeta.Kind == influencerTaskKindMultiView {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "a multi-view board cannot be the parent of another")
+		return
+	}
+	if parentMeta.Kind == influencerTaskKindStyling {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "an image styling task cannot be a multi-view parent")
 		return
 	}
 	if parentMeta.ImageMode == "edit" || parentMeta.ImageMode == "masked_edit" {

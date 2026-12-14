@@ -162,19 +162,89 @@ export interface InfluencerTaskMeta {
   kind?: InfluencerTaskKind
   /** Set on a multiview row: the character sheet it was derived from. */
   parent_task_id?: string
+  /** Image styling fields (`kind === 'styling'`). */
+  model?: string
+  subject_images?: string[]
+  references?: StylingReferenceMeta[]
+  framing?: StylingFramingId
+  aspect_ratio?: StylingAspectRatio
+  user_prompt?: string
 }
 
-export type InfluencerTaskKind = 'sheet' | 'multiview' | 'motion'
+export type InfluencerTaskKind = 'sheet' | 'multiview' | 'motion' | 'styling'
+
+export type ImageSubMode = 'design' | 'styling'
+
+export type StylingRefSlot =
+  | 'costume'
+  | 'pose'
+  | 'scene'
+  | 'style'
+  | 'accessory'
+
+export type StylingAspectRatio = '3:4' | '9:16' | '1:1' | '16:9'
+
+export type StylingFramingId = 'closeup' | 'half_body' | 'full_body'
+
+export interface StylingReferenceMeta {
+  slot: StylingRefSlot
+  url: string
+  template_id?: string
+  variant?: string
+  title?: string
+}
+
+export interface StylingOptionItem {
+  id: string
+  label_en: string
+  fragment?: string
+}
+
+export interface StylingCategoryItem {
+  id: string
+  label_en: string
+  max: number
+  default_open: boolean
+  default_option?: string
+  options: StylingOptionItem[]
+}
+
+export interface StylingFramingOption {
+  id: StylingFramingId
+  label_en: string
+}
+
+export interface StylingTaxonomy {
+  version: number
+  aspect_ratios: StylingAspectRatio[]
+  framings: StylingFramingOption[]
+  category_priority: string[]
+  categories: StylingCategoryItem[]
+}
+
+export interface StylingPreset {
+  id: string
+  titleKey: string
+  coverUrl: string
+  framing: StylingFramingId
+  aspectRatio: StylingAspectRatio
+  references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
+  selection: Selection
+  userPrompt?: string
+}
 
 /** The right pane shows either the inspiration library or this user's history. */
 export type InfluencerSource = 'explore' | 'history'
 
 /**
- * The inspiration library's three shelves, mirroring the reference product:
- * character presets, motion presets and community-trend clips. `influencers`
- * stays first — a first-time visitor lands on the characters.
+ * The inspiration library's shelves: character presets, styling presets,
+ * motion presets and community-trend clips.
  */
-export type InfluencerExploreTab = 'influencers' | 'presets' | 'trends'
+export type InfluencerExploreTab =
+  | 'influencers'
+  | 'styling'
+  | 'presets'
+  | 'trends'
 
 /**
  * One mirrored motion preset or community-trend clip from

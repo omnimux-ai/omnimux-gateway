@@ -1,0 +1,286 @@
+package influencer
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+)
+
+//go:embed data/styling_taxonomy.json
+var stylingTaxonomyBytes []byte
+
+// StylingFraming describes one output camera framing option for personal image styling.
+type StylingFraming struct {
+	ID       string `json:"id"`
+	LabelEN  string `json:"label_en"`
+	Fragment string `json:"fragment"`
+}
+
+// StylingOption describes a single selectable styling parameter chip.
+type StylingOption struct {
+	ID       string `json:"id"`
+	LabelEN  string `json:"label_en"`
+	Fragment string `json:"fragment"`
+}
+
+// StylingCategory describes a collapsible parameter group in image styling mode.
+type StylingCategory struct {
+	ID            string          `json:"id"`
+	LabelEN       string          `json:"label_en"`
+	Max           int             `json:"max"`
+	DefaultOpen   bool            `json:"default_open"`
+	DefaultOption string          `json:"default_option,omitempty"`
+	Options       []StylingOption `json:"options"`
+}
+
+// StylingTaxonomyData is the build-embedded taxonomy for image styling mode.
+type StylingTaxonomyData struct {
+	Version          int               `json:"version"`
+	AspectRatios     []string          `json:"aspect_ratios"`
+	Framings         []StylingFraming  `json:"framings"`
+	CategoryPriority []string          `json:"category_priority"`
+	Categories       []StylingCategory `json:"categories"`
+}
+
+// StylingReferenceSlot identifies a visual reference image slot in styling requests.
+type StylingReferenceSlot struct {
+	Slot       string
+	TemplateID string
+	Variant    string
+	Title      string
+}
+
+// StylingPromptInput captures all validated fields required to assemble a styling prompt.
+type StylingPromptInput struct {
+	SubjectCount int
+	References   []StylingReferenceSlot
+	Selection    Selection
+	Framing      string
+	AspectRatio  string
+	UserPrompt   string
+}
+
+var (
+	stylingTaxonomy     StylingTaxonomyData
+	stylingTaxonomyETag string
+)
+
+func init() {
+	if err := common.Unmarshal(stylingTaxonomyBytes, &stylingTaxonomy); err != nil {
+		panic(fmt.Sprintf("influencer styling taxonomy embedded data is invalid: %v", err))
+	}
+	if len(stylingTaxonomy.AspectRatios) == 0 || len(stylingTaxonomy.Framings) == 0 || len(stylingTaxonomy.Categories) == 0 {
+		panic("influencer styling taxonomy must declare aspect_ratios, framings, and categories")
+	}
+	stylingTaxonomyETag = fmt.Sprintf("%x", sha256.Sum256(stylingTaxonomyBytes))[:16]
+}
+
+// StylingTaxonomy returns the read-only image styling parameter taxonomy.
+func StylingTaxonomy() *StylingTaxonomyData {
+	return &stylingTaxonomy
+}
+
+// StylingETag returns the content hash of the embedded styling taxonomy.
+func StylingETag() string {
+	return stylingTaxonomyETag
+}
+
+// ValidStylingAspectRatio checks whether ratio is accepted by image styling.
+func ValidStylingAspectRatio(ratio string) bool {
+	return slices.Contains(stylingTaxonomy.AspectRatios, strings.TrimSpace(ratio))
+}
+
+// ValidStylingFraming checks whether framing is accepted by image styling.
+func ValidStylingFraming(framing string) bool {
+	trimmed := strings.TrimSpace(framing)
+	for _, f := range stylingTaxonomy.Framings {
+		if f.ID == trimmed {
+			return true
+		}
+	}
+	return false
+}
+
+// StylingCategoryByID returns the styling category matching id, or nil.
+func StylingCategoryByID(id string) *StylingCategory {
+	for i := range stylingTaxonomy.Categories {
+		if stylingTaxonomy.Categories[i].ID == id {
+			return &stylingTaxonomy.Categories[i]
+		}
+	}
+	return nil
+}
+
+// StylingOptionByID returns the styling option matching catID and optID, or nil.
+func StylingOptionByID(catID, optID string) *StylingOption {
+	cat := StylingCategoryByID(catID)
+	if cat == nil {
+		return nil
+	}
+	for i := range cat.Options {
+		if cat.Options[i].ID == optID {
+			return &cat.Options[i]
+		}
+	}
+	return nil
+}
+
+// ValidateStylingSelection validates and normalizes an image styling selection map.
+func ValidateStylingSelection(sel Selection) (Selection, error) {
+	out := Selection{}
+	for catID, picks := range sel {
+		cat := StylingCategoryByID(catID)
+		if cat == nil {
+			return nil, &ValidationError{Field: catID, Message: fmt.Sprintf("unknown styling category %q", catID)}
+		}
+		maxN := max(1, cat.Max)
+		if len(picks) > maxN {
+			return nil, &ValidationError{Field: catID, Message: fmt.Sprintf("category %q accepts at most %d selection(s)", catID, maxN)}
+		}
+		kept := make([]string, 0, len(picks))
+		for _, rawID := range picks {
+			id := strings.TrimSpace(rawID)
+			if id == "" {
+				continue
+			}
+			if StylingOptionByID(catID, id) == nil {
+				return nil, &ValidationError{Field: catID, Message: fmt.Sprintf("unknown styling option %q", id)}
+			}
+			if !slices.Contains(kept, id) {
+				kept = append(kept, id)
+			}
+		}
+		if len(kept) > 0 {
+			out[catID] = kept
+		}
+	}
+	return out, nil
+}
+
+func stylingFramingFragment(id string) string {
+	trimmed := strings.TrimSpace(id)
+	for _, f := range stylingTaxonomy.Framings {
+		if f.ID == trimmed {
+			return f.Fragment
+		}
+	}
+	return "balanced editorial fashion portrait framing"
+}
+
+func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string {
+	idx := strconv.Itoa(imgIndex)
+	switch ref.Slot {
+	case "costume":
+		return "Reference image " + idx + " defines the target outfit and garment construction (apply any front/back or tailoring details shown consistently across the dressed subject; ignore the mannequin/stand and background)."
+	case "pose":
+		if strings.EqualFold(strings.TrimSpace(ref.Variant), "depth") {
+			return "Reference image " + idx + " is a grayscale spatial depth map defining ONLY the exact body posture, limb angles, torso twist, and head orientation — transfer that 3D pose accurately onto the subject with photorealistic rendering (never copy flat grey/black depth shading)."
+		}
+		return "Reference image " + idx + " defines ONLY the target body posture, gesture, and camera viewing angle (mannequin pose guide — ignore the faceless mannequin surface and plain background)."
+	case "scene":
+		return "Reference image " + idx + " defines the shooting environment, spatial geometry, props, and ambient lighting — place the styled subject naturally inside this setting with realistic scale, contact shadows, and light wrap."
+	case "style":
+		return "Reference image " + idx + " defines ONLY the photographic visual aesthetic, lighting mood, color grading, contrast, and texture — apply this look while preserving the subject's true face and selected outfit."
+	case "accessory":
+		return "Reference image " + idx + " defines a featured accessory item — integrate this exact accessory design naturally onto the subject at realistic scale and material reflection."
+	default:
+		return "Reference image " + idx + " serves as an additional styling reference."
+	}
+}
+
+// BuildStylingPrompt constructs the identity-locking multi-reference prompt for personal image styling.
+func BuildStylingPrompt(in StylingPromptInput) string {
+	var b strings.Builder
+	b.WriteString("Create one cohesive, photorealistic editorial portrait photograph styling the real person shown in ")
+	if in.SubjectCount <= 1 {
+		b.WriteString("Reference image 1.")
+	} else {
+		b.WriteString("Reference images 1 to ")
+		b.WriteString(strconv.Itoa(in.SubjectCount))
+		b.WriteString(" (multi-angle photos of the same single individual).")
+	}
+	b.WriteString("\nSUBJECT IDENTITY LOCK: Preserve the exact person from ")
+	if in.SubjectCount <= 1 {
+		b.WriteString("Reference image 1")
+	} else {
+		b.WriteString("Reference images 1 to ")
+		b.WriteString(strconv.Itoa(in.SubjectCount))
+	}
+	b.WriteString(": maintain authentic facial structure, eyes, nose, mouth, skin tone, hairline character, age, and recognizable likeness without drifting into a different person or generic beauty-filter face.")
+
+	refBySlot := make(map[string]StylingReferenceSlot, len(in.References))
+	if len(in.References) > 0 {
+		b.WriteString("\n\nREFERENCE IMAGE ROLES:")
+		for i, ref := range in.References {
+			refBySlot[ref.Slot] = ref
+			b.WriteString("\n- ")
+			b.WriteString(stylingReferenceInstruction(in.SubjectCount+i+1, ref))
+		}
+	}
+
+	b.WriteString("\n\nSTYLING PARAMETERS:")
+	for _, catID := range stylingTaxonomy.CategoryPriority {
+		cat := StylingCategoryByID(catID)
+		if cat == nil {
+			continue
+		}
+		picks := in.Selection[catID]
+		if len(picks) == 0 && cat.DefaultOption != "" {
+			picks = []string{cat.DefaultOption}
+		}
+		_, hasVisualRef := refBySlot[catID]
+		if len(picks) == 0 {
+			if hasVisualRef {
+				b.WriteString("\n- ")
+				b.WriteString(cat.LabelEN)
+				b.WriteString(": follow the provided ")
+				b.WriteString(catID)
+				b.WriteString(" reference image accurately.")
+			}
+			continue
+		}
+		fragments := make([]string, 0, len(picks))
+		for _, optID := range picks {
+			if opt := StylingOptionByID(catID, optID); opt != nil {
+				fragments = append(fragments, opt.Fragment)
+			}
+		}
+		if len(fragments) == 0 {
+			continue
+		}
+		b.WriteString("\n- ")
+		b.WriteString(cat.LabelEN)
+		b.WriteString(": ")
+		if hasVisualRef {
+			b.WriteString("visual ")
+			b.WriteString(catID)
+			b.WriteString(" reference image takes priority; harmonize subtly with ")
+			b.WriteString(strings.Join(fragments, ", "))
+			b.WriteString(".")
+		} else {
+			b.WriteString(strings.Join(fragments, ", "))
+			b.WriteString(".")
+		}
+	}
+
+	b.WriteString("\n\nCOMPOSITION: ")
+	b.WriteString(stylingFramingFragment(in.Framing))
+	if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" {
+		b.WriteString(", formatted at ")
+		b.WriteString(ratio)
+		b.WriteString(" aspect ratio")
+	}
+	b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+
+	if extra := strings.TrimSpace(in.UserPrompt); extra != "" {
+		b.WriteString("\n\nADDITIONAL STYLING NOTES:\n")
+		b.WriteString(extra)
+	}
+	b.WriteString("\n\nIDENTITY PRIORITY: Subject facial likeness and identity lock from the subject reference photo(s) take strict precedence over any conflicting aesthetic or style hints.")
+	return b.String()
+}

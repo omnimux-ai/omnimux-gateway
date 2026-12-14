@@ -35,8 +35,10 @@ import {
   INFLUENCER_MOTION_ACTION,
   submitMotion,
   submitSheet,
+  submitStyling,
   type MotionSubmitBody,
   type SheetSubmitBody,
+  type StylingSubmitBody,
   type TaskPage,
 } from '../api'
 import {
@@ -571,6 +573,11 @@ function useTaskSubmit<Body>(
 /** Submit a character sheet and follow it to a terminal state. */
 export function useSheetSubmit() {
   return useTaskSubmit<SheetSubmitBody>(submitSheet, INFLUENCER_ACTION)
+}
+
+/** Submit an image styling request and follow it to a terminal state. */
+export function useStylingSubmit() {
+  return useTaskSubmit<StylingSubmitBody>(submitStyling, INFLUENCER_ACTION)
 }
 
 /** Submit a character video and follow it to a terminal state. */

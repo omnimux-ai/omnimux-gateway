@@ -1,0 +1,371 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
+	"github.com/gin-gonic/gin"
+)
+
+const maxStylingPromptRunes = 2000
+
+var stylingAllowedModels = map[string]struct{}{
+	"gpt-image-2.6":   {},
+	"nano-banana-3":   {},
+	"nano-banana-2":   {},
+	"nano-banana-pro": {},
+}
+
+var stylingAllowedRefSlots = map[string]struct{}{
+	"costume":   {},
+	"pose":      {},
+	"scene":     {},
+	"style":     {},
+	"accessory": {},
+}
+
+type influencerStylingRefInput struct {
+	Slot       string `json:"slot"`
+	URL        string `json:"url"`
+	TemplateID string `json:"template_id,omitempty"`
+	Variant    string `json:"variant,omitempty"`
+	Title      string `json:"title,omitempty"`
+}
+
+type influencerStylingRequest struct {
+	Model         string                      `json:"model"`
+	Group         string                      `json:"group"`
+	SubjectImages []string                    `json:"subject_images"`
+	References    []influencerStylingRefInput `json:"references,omitempty"`
+	Selection     influencer.Selection        `json:"selection,omitempty"`
+	Framing       string                      `json:"framing,omitempty"`
+	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
+	UserPrompt    string                      `json:"user_prompt,omitempty"`
+}
+
+func validStylingModel(modelName string) bool {
+	_, ok := stylingAllowedModels[modelName]
+	return ok
+}
+
+// PrepareInfluencerStyling normalizes the styling model and supplier-aligned group
+// before Distribute runs quota and channel selection.
+func PrepareInfluencerStyling(c *gin.Context) {
+	var req influencerStylingRequest
+	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		c.Abort()
+		return
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "model is required")
+		c.Abort()
+		return
+	}
+	modelName, suffixGroup := influencerModelGroup(req.Model)
+	if !validStylingModel(modelName) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported styling generation model")
+		c.Abort()
+		return
+	}
+	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	if !ok {
+		c.Abort()
+		return
+	}
+	var normalized map[string]any
+	if err := common.UnmarshalBodyReusable(c, &normalized); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		c.Abort()
+		return
+	}
+	normalized["model"] = modelName
+	normalized["group"] = group
+	if err := influencerRewriteBody(c, normalized); err != nil {
+		influencerError(c, http.StatusInternalServerError, "internal_error", "failed to normalize request")
+		c.Abort()
+		return
+	}
+	if !prepareInfluencerSheetRouting(c, modelName, group, true) {
+		c.Abort()
+		return
+	}
+}
+
+// PostInfluencerStyling validates personal styling parameters, locks subject identity
+// and reference roles into a cohesive edit prompt, and enqueues image generation.
+func PostInfluencerStyling(c *gin.Context) {
+	var req influencerStylingRequest
+	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "model is required")
+		return
+	}
+	modelName, suffixGroup := influencerModelGroup(req.Model)
+	if !validStylingModel(modelName) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported styling generation model")
+		return
+	}
+	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	if !ok {
+		return
+	}
+	out, meta, code, err := buildInfluencerStyling(c.Request.Context(), c.GetInt("id"), modelName, group, req)
+	if err != nil {
+		influencerError(c, http.StatusBadRequest, code, err.Error())
+		return
+	}
+	// Styling submits standard multi-image edit requests via RelayTask, never the
+	// legacy gpt-image-2.5 single-reference preflight route.
+	c.Set("influencer_reference_preflight", "")
+	if !prepareInfluencerSheetRouting(c, modelName, group, true) {
+		return
+	}
+	influencerRelaySubmit(c, "/pg/images/edits", ActionInfluencerSheet, out, meta)
+}
+
+func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (upstreamURL, metaURL, templateID, variant string, err error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "", "", "", "", fmt.Errorf("image URL is required")
+	}
+	if id, v, ok := referencetemplates.ParseTemplateReferenceURL(trimmed); ok {
+		asset, err := referencetemplates.GetAsset(id, v)
+		if err != nil {
+			return "", "", "", "", fmt.Errorf("reference template %q is unavailable", id)
+		}
+		return referencetemplates.TemplateSentinelURL(asset.ID, asset.Variant),
+			referencetemplates.TemplateAssetPath(asset.ID, asset.Variant),
+			asset.ID,
+			asset.Variant,
+			nil
+	}
+	if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, userID, trimmed); err != nil {
+		return "", "", "", "", err
+	}
+	if err := service.ValidateInfluencerReference(ctx, trimmed, influencerReferenceHTTPClient); err != nil {
+		return "", "", "", "", err
+	}
+	return trimmed, trimmed, "", "", nil
+}
+
+func buildInfluencerStyling(ctx context.Context, userID int, modelName, group string, req influencerStylingRequest) (map[string]any, map[string]any, string, error) {
+	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
+		return nil, nil, "invalid_request", fmt.Errorf("subject_images requires 1 to 3 reference images")
+	}
+	if len(req.References) > len(stylingAllowedRefSlots) {
+		return nil, nil, "invalid_request", fmt.Errorf("too many styling reference images")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(req.UserPrompt)) > maxStylingPromptRunes {
+		return nil, nil, "invalid_request", fmt.Errorf("user_prompt exceeds %d characters", maxStylingPromptRunes)
+	}
+
+	selection, verr := influencer.ValidateStylingSelection(req.Selection)
+	if verr != nil {
+		return nil, nil, "invalid_selection", verr
+	}
+
+	framing := strings.TrimSpace(req.Framing)
+	if framing == "" {
+		framing = "half_body"
+	}
+	if !influencer.ValidStylingFraming(framing) {
+		return nil, nil, "invalid_request", fmt.Errorf("unsupported framing %q", framing)
+	}
+
+	aspectRatio := strings.TrimSpace(req.AspectRatio)
+	if aspectRatio == "" {
+		aspectRatio = "3:4"
+	}
+	if !influencer.ValidStylingAspectRatio(aspectRatio) {
+		return nil, nil, "invalid_request", fmt.Errorf("unsupported aspect_ratio %q", aspectRatio)
+	}
+
+	upstreamURLs := make([]string, 0, len(req.SubjectImages)+len(req.References))
+	metaSubjects := make([]string, 0, len(req.SubjectImages))
+	for _, raw := range req.SubjectImages {
+		upstreamURL, metaURL, _, _, err := normalizeStylingImageURL(ctx, userID, raw)
+		if err != nil {
+			return nil, nil, "invalid_reference_image", err
+		}
+		upstreamURLs = append(upstreamURLs, upstreamURL)
+		metaSubjects = append(metaSubjects, metaURL)
+	}
+
+	seenSlots := make(map[string]struct{}, len(req.References))
+	promptRefs := make([]influencer.StylingReferenceSlot, 0, len(req.References))
+	metaRefs := make([]influencerStylingMetaRef, 0, len(req.References))
+	for _, ref := range req.References {
+		slot := strings.TrimSpace(ref.Slot)
+		if _, allowed := stylingAllowedRefSlots[slot]; !allowed {
+			return nil, nil, "invalid_request", fmt.Errorf("unsupported reference slot %q", slot)
+		}
+		if _, dup := seenSlots[slot]; dup {
+			return nil, nil, "invalid_request", fmt.Errorf("duplicate reference slot %q", slot)
+		}
+		seenSlots[slot] = struct{}{}
+
+		upstreamURL, metaURL, tplID, tplVariant, err := normalizeStylingImageURL(ctx, userID, ref.URL)
+		if err != nil {
+			return nil, nil, "invalid_reference_image", err
+		}
+		if tplID == "" {
+			tplID = strings.TrimSpace(ref.TemplateID)
+		}
+		if tplVariant == "" {
+			tplVariant = strings.TrimSpace(ref.Variant)
+		}
+		title := strings.TrimSpace(ref.Title)
+
+		upstreamURLs = append(upstreamURLs, upstreamURL)
+		promptRefs = append(promptRefs, influencer.StylingReferenceSlot{
+			Slot:       slot,
+			TemplateID: tplID,
+			Variant:    tplVariant,
+			Title:      title,
+		})
+		metaRefs = append(metaRefs, influencerStylingMetaRef{
+			Slot:       slot,
+			URL:        metaURL,
+			TemplateID: tplID,
+			Variant:    tplVariant,
+			Title:      title,
+		})
+	}
+
+	userPrompt := strings.TrimSpace(req.UserPrompt)
+	prompt := influencer.BuildStylingPrompt(influencer.StylingPromptInput{
+		SubjectCount: len(metaSubjects),
+		References:   promptRefs,
+		Selection:    selection,
+		Framing:      framing,
+		AspectRatio:  aspectRatio,
+		UserPrompt:   userPrompt,
+	})
+
+	out := map[string]any{
+		"model":      modelName,
+		"prompt":     prompt,
+		"image_urls": upstreamURLs,
+		"n":          1,
+	}
+	if group != "" {
+		out["group"] = group
+	}
+	switch modelName {
+	case "gpt-image-2.6":
+		out["size"] = aspectRatio
+		out["resolution"] = "1k"
+		out["version"] = "flare"
+	case "nano-banana-3":
+		out["aspect_ratio"] = aspectRatio
+		out["resolution"] = "1K"
+	case "nano-banana-2", "nano-banana-pro":
+		out["aspect_ratio"] = aspectRatio
+	}
+
+	meta := map[string]any{
+		"kind":           influencerTaskKindStyling,
+		"model":          modelName,
+		"selection":      selection,
+		"subject_images": metaSubjects,
+		"references":     metaRefs,
+		"framing":        framing,
+		"aspect_ratio":   aspectRatio,
+		"user_prompt":    userPrompt,
+		"size":           aspectRatio,
+	}
+	return out, meta, "", nil
+}
+
+// prepareInfluencerStylingDispatch expands internal template sentinel URIs into
+// data URLs and re-validates user-owned or external HTTPS images before billing/dispatch.
+func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task *model.Task, request *model.GenerationQueueRequest) bool {
+	if task == nil || request == nil || task.Action != ActionInfluencerSheet {
+		return true
+	}
+	meta, ok := parseInfluencerTaskMeta(task.Properties.Input)
+	if !ok || meta.Kind != influencerTaskKindStyling {
+		return true
+	}
+	var out map[string]any
+	if err := common.Unmarshal(request.Body, &out); err != nil {
+		failGenerationBeforeDispatch(ctx, task, "造型请求参数解析失败，任务未开始")
+		return false
+	}
+
+	expandList := func(field string) (bool, error) {
+		rawList, exists := out[field]
+		if !exists {
+			return false, nil
+		}
+		items, ok := rawList.([]any)
+		if !ok {
+			return false, fmt.Errorf("%s must be a JSON array", field)
+		}
+		expanded := make([]string, len(items))
+		changed := false
+		for i, item := range items {
+			raw, _ := item.(string)
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "" {
+				return false, fmt.Errorf("empty image URL in %s", field)
+			}
+			if id, variant, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
+				dataURL, err := referencetemplates.ResolveUpstreamImage(id, variant)
+				if err != nil {
+					return false, err
+				}
+				expanded[i] = dataURL
+				changed = true
+				continue
+			}
+			if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, task.UserId, trimmed); err != nil {
+				return false, err
+			}
+			if err := service.ValidateInfluencerReference(ctx, trimmed, influencerReferenceHTTPClient); err != nil {
+				return false, err
+			}
+			expanded[i] = trimmed
+		}
+		if changed {
+			out[field] = expanded
+		}
+		return changed, nil
+	}
+
+	changedURLs, err := expandList("image_urls")
+	if err != nil {
+		failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+		return false
+	}
+	changedImages, err := expandList("images")
+	if err != nil {
+		failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+		return false
+	}
+	if changedURLs || changedImages {
+		rewritten, err := common.Marshal(out)
+		if err != nil {
+			failGenerationBeforeDispatch(ctx, task, "造型请求构建失败，任务未开始")
+			return false
+		}
+		request.Body = rewritten
+		if err := influencerRewriteBody(c, out); err != nil {
+			failGenerationBeforeDispatch(ctx, task, "造型请求构建失败，任务未开始")
+			return false
+		}
+	}
+	return true
+}
