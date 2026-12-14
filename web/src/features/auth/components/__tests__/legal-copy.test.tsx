@@ -16,10 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import i18next from 'i18next'
 import { afterEach, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 
+import { SignIn } from '../../sign-in'
 import { LegalConsent } from '../legal-consent'
 import { TermsFooter } from '../terms-footer'
 
@@ -27,9 +38,21 @@ const status = {
   user_agreement_enabled: true,
   privacy_policy_enabled: true,
   legal_consent_required: true,
+  passkey_login: true,
 }
 
+vi.mock('@/hooks/use-status', () => ({ useStatus: () => ({ status }) }))
+vi.mock('@/hooks/use-system-config', () => ({
+  useSystemConfig: () => ({
+    systemName: 'OmniMux',
+    systemLogo: '',
+    isLoading: false,
+  }),
+}))
+
 afterEach(async () => {
+  cleanup()
+  vi.unstubAllGlobals()
   await i18next.changeLanguage('en')
 })
 
@@ -101,4 +124,50 @@ it('translates the consent connector while retaining its required unchecked stat
     screen.queryByText('and the', { exact: false })
   ).not.toBeInTheDocument()
   expect(onCheckedChange).not.toHaveBeenCalled()
+})
+
+it('shows CLI context on sign-in, avoids duplicate terms footer when consent checkbox is required, and hides unsupported Passkey', async () => {
+  vi.stubGlobal('PublicKeyCredential', undefined)
+  const root = createRootRoute({ component: () => <Outlet /> })
+  const auth = createRoute({
+    getParentRoute: () => root,
+    id: '(auth)',
+    component: () => <Outlet />,
+  })
+  const signIn = createRoute({
+    getParentRoute: () => auth,
+    path: 'sign-in',
+    validateSearch: z.object({ redirect: z.string().optional() }),
+    component: SignIn,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([auth.addChildren([signIn])]),
+    history: createMemoryHistory({
+      initialEntries: ['/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH'],
+    }),
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  expect(
+    await screen.findByText('Sign in to continue CLI authorization')
+  ).toBeVisible()
+  expect(screen.getByRole('checkbox')).toBeInTheDocument()
+  expect(
+    screen.queryByText('By clicking sign in, you agree to our', {
+      exact: false,
+    })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Sign in with Passkey' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByText('Passkey is not supported on this device.')
+  ).not.toBeInTheDocument()
 })

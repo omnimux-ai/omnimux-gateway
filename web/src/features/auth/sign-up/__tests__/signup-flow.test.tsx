@@ -115,7 +115,7 @@ describe('Streamlined Sign-up Flow', () => {
     await renderSignUpPage()
 
     // 标题
-    expect(screen.getByRole('heading', { name: /create an account/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /create account/i })).toBeInTheDocument()
 
     // 字段验证：仅包含 Email 与 Password
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
@@ -176,14 +176,14 @@ describe('Streamlined Sign-up Flow', () => {
       expect(sendVerificationSpy).toHaveBeenCalledWith('testuser@example.com', '')
     })
 
-    // 验证切换至第二步：Check your inbox 界面（对标图 2）
+    // 验证切换至第二步：Enter verification code 界面
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /check your inbox/i })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /enter verification code/i })).toBeInTheDocument()
     })
     expect(screen.getByText('testuser@example.com')).toBeInTheDocument()
-    expect(screen.getByText(/check your spam folder/i)).toBeInTheDocument()
+    expect(screen.queryByText(/spam/i)).not.toBeInTheDocument()
 
-    const confirmButton = screen.getByRole('button', { name: /confirm my account/i })
+    const confirmButton = screen.getByRole('button', { name: /complete sign-up/i })
     expect(confirmButton).toBeInTheDocument()
     expect(confirmButton).toBeDisabled() // 尚未输入 6 位验证码时应禁用
 
@@ -234,7 +234,7 @@ describe('Streamlined Sign-up Flow', () => {
 
     // 确认已进入第二步
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /check your inbox/i })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /enter verification code/i })).toBeInTheDocument()
     })
 
     // 点击返回修改邮箱按钮
@@ -243,7 +243,7 @@ describe('Streamlined Sign-up Flow', () => {
 
     // 确认返回第一步，且之前填写的邮箱与密码被保留
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /create an account/i })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /create account/i })).toBeInTheDocument()
     })
     expect(screen.getByLabelText(/email/i)).toHaveValue('change@example.com')
     expect(screen.getByLabelText(/^password$/i)).toHaveValue('MySecret888')

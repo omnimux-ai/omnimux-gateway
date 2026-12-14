@@ -222,12 +222,12 @@ describe('sign-up returns to the requested page', () => {
     const router = renderAuth('/sign-up?redirect=%2Finfluencer')
 
     const user = await submitCredentials()
-    await screen.findByRole('heading', { name: /check your inbox/i })
+    await screen.findByRole('heading', { name: /enter verification code/i })
     const otpInput = document.querySelector(
       'input[data-slot="input-otp"]'
     ) as HTMLInputElement
     await user.type(otpInput, '123456')
-    const confirm = screen.getByRole('button', { name: /confirm my account/i })
+    const confirm = screen.getByRole('button', { name: /complete sign-up/i })
     await waitFor(() => expect(confirm).not.toBeDisabled())
     await user.click(confirm)
 
@@ -371,6 +371,19 @@ describe('switching between sign-in and sign-up', () => {
       await expectLocation(router, '/sign-in')
     }
   )
+  it('shows the CLI authorization context chip only when redirecting to CLI login', async () => {
+    renderAuth('/sign-up?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH')
+    expect(
+      await screen.findByText('Sign up to continue CLI authorization')
+    ).toBeVisible()
+
+    cleanup()
+    renderAuth('/sign-up')
+    await screen.findByRole('heading', { name: /create account/i })
+    expect(
+      screen.queryByText('Sign up to continue CLI authorization')
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe('sign-up redirect stays on this site', () => {
