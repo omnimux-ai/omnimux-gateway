@@ -154,6 +154,7 @@ export function StylingReferencePicker(props: Props) {
       open={open}
       anchorRef={props.anchorRef}
       title={title}
+      wide={sourceTab === 'templates'}
       busy={props.pendingUploads.some((item) => item.status === 'uploading')}
       onClose={props.onClose}
       headerContent={
@@ -186,7 +187,7 @@ export function StylingReferencePicker(props: Props) {
       {sourceTab === 'templates' ? (
         <ReferenceTemplateBrowser
           slot={templateSlot}
-          selectedUrl={props.selectedUrls[0]}
+          selectedUrls={props.selectedUrls}
           compact
           onSelect={(selection) => {
             if (!props.target) return

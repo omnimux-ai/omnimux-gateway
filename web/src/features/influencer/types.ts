@@ -198,14 +198,18 @@ export interface StylingOptionItem {
   id: string
   label_en: string
   fragment?: string
+  imageUrl?: string
+  swatch?: string
 }
 
 export interface StylingCategoryItem {
   id: string
   label_en: string
+  kind?: 'media' | 'color' | 'text'
   max: number
   default_open: boolean
   default_option?: string
+  template_slot?: StylingRefSlot
   options: StylingOptionItem[]
 }
 

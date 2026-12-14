@@ -16,6 +16,22 @@ var validSlotSet = map[Slot]int{
 	SlotScene:     4,
 	SlotStyle:     5,
 	SlotAccessory: 6,
+	SlotFurniture: 7,
+	SlotAnimal:    8,
+}
+
+var modalityOrder = map[string]int{
+	"clay":  1,
+	"line":  2,
+	"depth": 3,
+	"photo": 4,
+}
+
+var modalityLabelKeys = map[string]string{
+	"clay":  "Clay",
+	"line":  "Line art",
+	"depth": "Depth map",
+	"photo": "Photo",
 }
 
 // ValidSlot reports whether slot is one of the supported reference template categories.
@@ -88,15 +104,6 @@ func defaultSlotSpecs() []SlotSpec {
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
 				{
-					Key:      "gender",
-					LabelKey: "Subject",
-					Options: []FacetOption{
-						{ID: "unisex", LabelKey: "Unisex"},
-						{ID: "female", LabelKey: "Female"},
-						{ID: "male", LabelKey: "Male"},
-					},
-				},
-				{
 					Key:      "framing",
 					LabelKey: "Framing",
 					Options: []FacetOption{
@@ -111,16 +118,22 @@ func defaultSlotSpecs() []SlotSpec {
 					Options: []FacetOption{
 						{ID: "standing", LabelKey: "Standing"},
 						{ID: "sitting", LabelKey: "Sitting"},
+						{ID: "kneeling", LabelKey: "Kneeling"},
+						{ID: "squatting", LabelKey: "Squatting"},
+						{ID: "lying", LabelKey: "Lying"},
+						{ID: "leaning", LabelKey: "Leaning"},
 						{ID: "walking", LabelKey: "Walking"},
+						{ID: "gesture", LabelKey: "Gesture"},
+						{ID: "duo", LabelKey: "Duo"},
 					},
 				},
 				{
-					Key:      "angle",
-					LabelKey: "Camera angle",
+					Key:      "gender",
+					LabelKey: "Subject",
 					Options: []FacetOption{
-						{ID: "front", LabelKey: "Front"},
-						{ID: "three_quarter", LabelKey: "Three-quarter"},
-						{ID: "side", LabelKey: "Side profile"},
+						{ID: "unisex", LabelKey: "Unisex"},
+						{ID: "female", LabelKey: "Female"},
+						{ID: "male", LabelKey: "Male"},
 					},
 				},
 			},
@@ -131,23 +144,28 @@ func defaultSlotSpecs() []SlotSpec {
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
 				{
-					Key:      "style",
-					LabelKey: "Style",
+					Key:      "category",
+					LabelKey: "Category",
 					Options: []FacetOption{
-						{ID: "urban", LabelKey: "Urban commute"},
-						{ID: "new_chinese", LabelKey: "New Chinese"},
-						{ID: "resort", LabelKey: "Resort casual"},
-						{ID: "evening", LabelKey: "Evening formal"},
+						{ID: "modern", LabelKey: "Modern daily"},
+						{ID: "chinese", LabelKey: "Chinese classic"},
+						{ID: "world", LabelKey: "Ethnic wear"},
+						{ID: "fantasy", LabelKey: "Fantasy"},
+						{ID: "formal", LabelKey: "Formal"},
+						{ID: "work", LabelKey: "Workwear"},
+						{ID: "vintage", LabelKey: "Western retro"},
+						{ID: "sport", LabelKey: "Sportswear"},
+						{ID: "lounge", LabelKey: "Loungewear"},
+						{ID: "festive", LabelKey: "Festive"},
 					},
 				},
 				{
-					Key:      "season",
-					LabelKey: "Season",
+					Key:      "gender",
+					LabelKey: "Subject",
 					Options: []FacetOption{
-						{ID: "spring", LabelKey: "Spring"},
-						{ID: "summer", LabelKey: "Summer"},
-						{ID: "autumn", LabelKey: "Autumn"},
-						{ID: "all_season", LabelKey: "All season"},
+						{ID: "female", LabelKey: "Female"},
+						{ID: "male", LabelKey: "Male"},
+						{ID: "unisex", LabelKey: "Unisex"},
 					},
 				},
 			},
@@ -183,19 +201,14 @@ func defaultSlotSpecs() []SlotSpec {
 			DefaultAspect: "4:3",
 			Facets: []FacetGroup{
 				{
-					Key:      "environment",
-					LabelKey: "Setting",
+					Key:      "category",
+					LabelKey: "Category",
 					Options: []FacetOption{
+						{ID: "nature", LabelKey: "Nature"},
+						{ID: "historical", LabelKey: "Heritage"},
 						{ID: "indoor", LabelKey: "Indoor"},
-						{ID: "outdoor", LabelKey: "Outdoor"},
-					},
-				},
-				{
-					Key:      "lighting",
-					LabelKey: "Lighting",
-					Options: []FacetOption{
-						{ID: "daylight", LabelKey: "Daylight"},
-						{ID: "warm", LabelKey: "Warm light"},
+						{ID: "urban", LabelKey: "Urban"},
+						{ID: "studio", LabelKey: "Studio"},
 					},
 				},
 			},
@@ -206,11 +219,14 @@ func defaultSlotSpecs() []SlotSpec {
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
 				{
-					Key:      "aesthetic",
-					LabelKey: "Aesthetic",
+					Key:      "category",
+					LabelKey: "Category",
 					Options: []FacetOption{
-						{ID: "monochrome", LabelKey: "Monochrome"},
-						{ID: "film", LabelKey: "35mm film"},
+						{ID: "portrait_light", LabelKey: "Portrait light"},
+						{ID: "time_of_day", LabelKey: "Time of day"},
+						{ID: "window_light", LabelKey: "Window light"},
+						{ID: "ambient_light", LabelKey: "Ambient light"},
+						{ID: "cinematic", LabelKey: "Cinematic FX"},
 					},
 				},
 			},
@@ -224,8 +240,49 @@ func defaultSlotSpecs() []SlotSpec {
 					Key:      "category",
 					LabelKey: "Category",
 					Options: []FacetOption{
-						{ID: "eyewear", LabelKey: "Eyewear"},
+						{ID: "hat", LabelKey: "Hats"},
+						{ID: "bag", LabelKey: "Bags"},
+						{ID: "handheld", LabelKey: "Handheld"},
+						{ID: "instrument", LabelKey: "Instruments"},
+						{ID: "chinese_prop", LabelKey: "Chinese props"},
 						{ID: "scarf", LabelKey: "Silk scarf"},
+					},
+				},
+			},
+		},
+		{
+			ID:            SlotFurniture,
+			LabelKey:      "Furniture",
+			DefaultAspect: "1:1",
+			Facets: []FacetGroup{
+				{
+					Key:      "category",
+					LabelKey: "Category",
+					Options: []FacetOption{
+						{ID: "seating", LabelKey: "Seating"},
+						{ID: "table", LabelKey: "Tables"},
+						{ID: "chinese_furn", LabelKey: "Chinese style"},
+						{ID: "set_piece", LabelKey: "Set piece"},
+					},
+				},
+			},
+		},
+		{
+			ID:            SlotAnimal,
+			LabelKey:      "Animals",
+			DefaultAspect: "4:3",
+			Facets: []FacetGroup{
+				{
+					Key:      "category",
+					LabelKey: "Category",
+					Options: []FacetOption{
+						{ID: "dog", LabelKey: "Dogs"},
+						{ID: "cat", LabelKey: "Cats"},
+						{ID: "horse", LabelKey: "Horses"},
+						{ID: "bird", LabelKey: "Birds"},
+						{ID: "small_pet", LabelKey: "Small pets"},
+						{ID: "wildlife", LabelKey: "Wildlife"},
+						{ID: "mythic", LabelKey: "Mythic"},
 					},
 				},
 			},
@@ -236,8 +293,10 @@ func defaultSlotSpecs() []SlotSpec {
 func buildSlotSpecs(items []TemplateView) []SlotSpec {
 	slots := defaultSlotSpecs()
 	bySlot := make(map[Slot]*SlotSpec, len(slots))
+	facetCounts := make(map[Slot]map[string]map[string]int, len(slots))
 	for i := range slots {
 		bySlot[slots[i].ID] = &slots[i]
+		facetCounts[slots[i].ID] = make(map[string]map[string]int)
 	}
 
 	for _, item := range items {
@@ -245,6 +304,7 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 		if spec == nil {
 			continue
 		}
+		perKey := facetCounts[item.Slot]
 		facetKeys := make([]string, 0, len(item.Facets))
 		for key := range item.Facets {
 			facetKeys = append(facetKeys, key)
@@ -255,6 +315,13 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 			if val == "" {
 				continue
 			}
+			valCounts := perKey[key]
+			if valCounts == nil {
+				valCounts = make(map[string]int)
+				perKey[key] = valCounts
+			}
+			valCounts[val]++
+
 			groupIdx := -1
 			for i := range spec.Facets {
 				if spec.Facets[i].Key == key {
@@ -282,6 +349,31 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 			}
 		}
 	}
+
+	// Populate active counts and prune zero-count options/groups so filter rows
+	// never advertise empty filters.
+	for i := range slots {
+		perKey := facetCounts[slots[i].ID]
+		filteredGroups := make([]FacetGroup, 0, len(slots[i].Facets))
+		for _, group := range slots[i].Facets {
+			valCounts := perKey[group.Key]
+			filteredOpts := make([]FacetOption, 0, len(group.Options))
+			for _, opt := range group.Options {
+				cnt := valCounts[opt.ID]
+				if cnt <= 0 {
+					continue
+				}
+				opt.Count = cnt
+				filteredOpts = append(filteredOpts, opt)
+			}
+			if len(filteredOpts) == 0 {
+				continue
+			}
+			group.Options = filteredOpts
+			filteredGroups = append(filteredGroups, group)
+		}
+		slots[i].Facets = filteredGroups
+	}
 	return slots
 }
 
@@ -304,12 +396,16 @@ func humanizeFacetToken(raw string) string {
 	return strings.Join(parts, " ")
 }
 
+// KnownFacetKeys returns all supported facet query parameter keys.
 func KnownFacetKeys() map[string]struct{} {
 	keys := make(map[string]struct{})
 	for _, spec := range defaultSlotSpecs() {
 		for _, group := range spec.Facets {
 			keys[group.Key] = struct{}{}
 		}
+	}
+	for _, legacy := range []string{"style", "season", "angle", "environment", "lighting", "aesthetic"} {
+		keys[legacy] = struct{}{}
 	}
 	if cat, err := loadActiveCatalog(); err == nil {
 		for _, spec := range cat.slots {
@@ -321,7 +417,52 @@ func KnownFacetKeys() map[string]struct{} {
 	return keys
 }
 
-func filterTemplates(items []TemplateView, q QueryFilter) []TemplateView {
+func collectModalities(items []TemplateView) []FacetOption {
+	counts := make(map[string]int)
+	for _, item := range items {
+		seen := make(map[string]bool)
+		for _, v := range item.Variants {
+			m := strings.TrimSpace(v.Modality)
+			if m == "" || seen[m] {
+				continue
+			}
+			seen[m] = true
+			counts[m]++
+		}
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		wa, wb := modalityOrder[a], modalityOrder[b]
+		if wa != 0 && wb != 0 && wa != wb {
+			return wa - wb
+		}
+		if wa != 0 && wb == 0 {
+			return -1
+		}
+		if wa == 0 && wb != 0 {
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	out := make([]FacetOption, 0, len(keys))
+	for _, k := range keys {
+		labelKey := modalityLabelKeys[k]
+		if labelKey == "" {
+			out = append(out, FacetOption{ID: k, Label: humanizeFacetToken(k), Count: counts[k]})
+		} else {
+			out = append(out, FacetOption{ID: k, LabelKey: labelKey, Count: counts[k]})
+		}
+	}
+	return out
+}
+
+func filterTemplatesWithoutModality(items []TemplateView, q QueryFilter) []TemplateView {
 	query := strings.ToLower(strings.TrimSpace(q.Q))
 	variant := strings.TrimSpace(q.Variant)
 	out := make([]TemplateView, 0, len(items))
@@ -348,6 +489,22 @@ func filterTemplates(items []TemplateView, q QueryFilter) []TemplateView {
 	return out
 }
 
+func filterByModality(items []TemplateView, rawModality string) []TemplateView {
+	modality := strings.TrimSpace(rawModality)
+	if modality == "" || strings.EqualFold(modality, "all") {
+		return items
+	}
+	out := make([]TemplateView, 0, len(items))
+	for _, item := range items {
+		if slices.ContainsFunc(item.Variants, func(v VariantView) bool {
+			return strings.EqualFold(v.Modality, modality)
+		}) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func matchesFacets(itemFacets, wanted map[string]string) bool {
 	for key, val := range wanted {
 		trimmed := strings.TrimSpace(val)
@@ -364,7 +521,8 @@ func matchesFacets(itemFacets, wanted map[string]string) bool {
 func matchesSearchQuery(item TemplateView, query string) bool {
 	if strings.Contains(strings.ToLower(item.ID), query) ||
 		strings.Contains(strings.ToLower(item.TitleKey), query) ||
-		strings.Contains(strings.ToLower(item.Title), query) {
+		strings.Contains(strings.ToLower(item.Title), query) ||
+		strings.Contains(strings.ToLower(item.TitleZH), query) {
 		return true
 	}
 	for _, tag := range item.Tags {

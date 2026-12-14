@@ -13,10 +13,12 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -25,15 +27,20 @@ import (
 )
 
 const (
-	envReferenceTemplatesDir  = "REFERENCE_TEMPLATES_DIR"
-	envReferenceTemplatesMode = "REFERENCE_TEMPLATES_MODE"
+	envReferenceTemplatesDir           = "REFERENCE_TEMPLATES_DIR"
+	envReferenceTemplatesMode          = "REFERENCE_TEMPLATES_MODE"
+	envReferenceTemplatesDisableShisei = "REFERENCE_TEMPLATES_DISABLE_SHISEI"
+	envReferenceTemplatesCDNBase       = "REFERENCE_TEMPLATES_CDN_BASE"
 
-	maxCatalogJSONBytes   = 4 * 1024 * 1024
+	defaultCDNBaseURL     = "https://files.omnimux.ai"
+	defaultPageSize       = 24
+	maxPageSize           = 60
+	maxCatalogJSONBytes   = 16 * 1024 * 1024
 	maxTemplateAssetBytes = 5 * 1024 * 1024
 	maxTemplateDimension  = 8192
 )
 
-//go:embed data/catalog.json data/assets/*/*.webp
+//go:embed data/catalog.json data/shisei_manifest.json data/assets/*/*.webp
 var embeddedPackFS embed.FS
 
 var (
@@ -43,18 +50,35 @@ var (
 	errInvalidTemplateDir = errors.New("invalid reference templates directory")
 )
 
+type variantRecord struct {
+	view          VariantView
+	etag          string
+	contentType   string
+	embedPath     string
+	localRootReal string
+	localRelPath  string
+	cdnURL        string
+}
+
+type templateRefKey struct {
+	id      string
+	variant string
+}
+
 type loadedTemplate struct {
 	view     TemplateView
-	variants map[string]AssetContent
+	variants map[string]variantRecord
 }
 
 type loadedCatalog struct {
-	mode     SourceMode
-	etag     string
-	slots    []SlotSpec
-	ordered  []TemplateView
-	byID     map[string]loadedTemplate
-	cacheKey string
+	mode       SourceMode
+	etag       string
+	slots      []SlotSpec
+	slotCounts map[Slot]int
+	ordered    []TemplateView
+	byID       map[string]loadedTemplate
+	byURL      map[string]templateRefKey
+	cacheKey   string
 }
 
 var (
@@ -75,22 +99,84 @@ func QueryCatalog(q QueryFilter) (*CatalogView, error) {
 	if err != nil {
 		return nil, err
 	}
-	matched := filterTemplates(cat.ordered, q)
-	out := make([]TemplateView, len(matched))
-	for i := range matched {
-		out[i] = cloneTemplateView(matched[i])
+	matchedBeforeModality := filterTemplatesWithoutModality(cat.ordered, q)
+	modalities := collectModalities(matchedBeforeModality)
+	matched := filterByModality(matchedBeforeModality, q.Modality)
+	total := len(matched)
+
+	page := 0
+	pageSize := 0
+	hasMore := false
+	window := matched
+	if q.Page > 0 || q.PageSize > 0 {
+		page = max(1, q.Page)
+		pageSize = q.PageSize
+		if pageSize <= 0 {
+			pageSize = defaultPageSize
+		} else if pageSize > maxPageSize {
+			pageSize = maxPageSize
+		}
+		start := (page - 1) * pageSize
+		if start >= total {
+			window = nil
+		} else {
+			end := min(total, start+pageSize)
+			window = matched[start:end]
+			hasMore = end < total
+		}
 	}
-	slots := slices.Clone(cat.slots)
+
+	out := make([]TemplateView, len(window))
+	for i := range window {
+		out[i] = cloneTemplateView(window[i])
+	}
 	return &CatalogView{
-		Slots:      slots,
+		Slots:      slices.Clone(cat.slots),
 		Items:      out,
-		Total:      len(out),
+		Total:      total,
+		Page:       page,
+		PageSize:   pageSize,
+		HasMore:    hasMore,
+		SlotCounts: maps.Clone(cat.slotCounts),
+		Modalities: modalities,
 		ETag:       cat.etag,
 		SourceMode: cat.mode,
 	}, nil
 }
 
-// GetAsset returns validated bytes and metadata for one template item variant.
+// LookupVariant returns the validated metadata for one template variant without reading file bytes.
+func LookupVariant(id, variant string) (*VariantView, bool) {
+	cat, err := loadActiveCatalog()
+	if err != nil {
+		return nil, false
+	}
+	entry, ok := cat.byID[strings.TrimSpace(id)]
+	if !ok {
+		return nil, false
+	}
+	target := resolveTargetVariant(entry, variant)
+	rec, ok := entry.variants[target]
+	if !ok {
+		return nil, false
+	}
+	copied := rec.view
+	return &copied, true
+}
+
+// IsTrustedTemplateAssetURL reports whether rawURL is an exact CDN asset URL owned by the active template catalog.
+func IsTrustedTemplateAssetURL(rawURL string) (id string, variant string, ok bool) {
+	cat, err := loadActiveCatalog()
+	if err != nil {
+		return "", "", false
+	}
+	ref, found := cat.byURL[strings.TrimSpace(rawURL)]
+	if !found {
+		return "", "", false
+	}
+	return ref.id, ref.variant, true
+}
+
+// GetAsset returns validated bytes (for embedded/local packs) or CDN redirect metadata (for CDN packs).
 func GetAsset(id, variant string) (*AssetContent, error) {
 	cat, err := loadActiveCatalog()
 	if err != nil {
@@ -101,31 +187,92 @@ func GetAsset(id, variant string) (*AssetContent, error) {
 	if !ok {
 		return nil, errTemplateNotFound
 	}
-	targetVariant := strings.TrimSpace(variant)
-	if targetVariant == "" {
-		targetVariant = entry.view.DefaultVariant
-	}
-	asset, ok := entry.variants[targetVariant]
+	targetVariant := resolveTargetVariant(entry, variant)
+	rec, ok := entry.variants[targetVariant]
 	if !ok {
 		return nil, errTemplateNotFound
 	}
-	copied := asset
-	return &copied, nil
+	if rec.cdnURL != "" {
+		return &AssetContent{
+			ID:          cleanID,
+			Variant:     rec.view.Key,
+			ContentType: rec.contentType,
+			CDNURL:      rec.cdnURL,
+			ETag:        rec.etag,
+			Width:       rec.view.Width,
+			Height:      rec.view.Height,
+			Format:      rec.view.Format,
+		}, nil
+	}
+
+	var rawBytes []byte
+	var errRead error
+	switch {
+	case rec.embedPath != "":
+		rawBytes, errRead = embeddedPackFS.ReadFile(rec.embedPath)
+	case rec.localRootReal != "" && rec.localRelPath != "":
+		rawBytes, errRead = readValidatedLocalFile(rec.localRootReal, rec.localRelPath, maxTemplateAssetBytes)
+	default:
+		return nil, errTemplateNotFound
+	}
+	if errRead != nil {
+		return nil, errTemplateNotFound
+	}
+	return &AssetContent{
+		ID:          cleanID,
+		Variant:     rec.view.Key,
+		ContentType: rec.contentType,
+		Bytes:       rawBytes,
+		ETag:        rec.etag,
+		Width:       rec.view.Width,
+		Height:      rec.view.Height,
+		Format:      rec.view.Format,
+	}, nil
 }
 
-// ResolveUpstreamImage converts a validated template asset into a compact data URL
-// so upstream AI providers receive the image regardless of local server reachability.
+// ResolveUpstreamImage converts a local/embedded template to a compact data URL,
+// or returns the validated trusted CDN URL directly for CDN-hosted templates.
 func ResolveUpstreamImage(id, variant string) (string, error) {
 	asset, err := GetAsset(id, variant)
 	if err != nil {
 		return "", err
 	}
+	if asset.CDNURL != "" {
+		return asset.CDNURL, nil
+	}
 	return "data:" + asset.ContentType + ";base64," + base64.StdEncoding.EncodeToString(asset.Bytes), nil
+}
+
+func resolveTargetVariant(entry loadedTemplate, rawVariant string) string {
+	target := strings.TrimSpace(rawVariant)
+	if target == "" {
+		target = entry.view.DefaultVariant
+	}
+	return target
+}
+
+func envBool(name string) bool {
+	val := strings.ToLower(strings.TrimSpace(os.Getenv(name)))
+	return val == "1" || val == "true" || val == "yes"
+}
+
+func activeCDNBase() string {
+	raw := strings.TrimRight(strings.TrimSpace(os.Getenv(envReferenceTemplatesCDNBase)), "/")
+	if raw == "" {
+		return defaultCDNBaseURL
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil {
+		return defaultCDNBaseURL
+	}
+	return raw
 }
 
 func loadActiveCatalog() (*loadedCatalog, error) {
 	dir := strings.TrimSpace(os.Getenv(envReferenceTemplatesDir))
 	rawMode := strings.ToLower(strings.TrimSpace(os.Getenv(envReferenceTemplatesMode)))
+	disableShisei := envBool(envReferenceTemplatesDisableShisei)
+	cdnBase := activeCDNBase()
 	mode := SourceModeEmbedded
 	if dir != "" {
 		switch rawMode {
@@ -137,7 +284,7 @@ func loadActiveCatalog() (*loadedCatalog, error) {
 			return nil, fmt.Errorf("%w: unsupported %s=%q", errInvalidTemplateDir, envReferenceTemplatesMode, rawMode)
 		}
 	}
-	cacheKey := dir + "|" + string(mode)
+	cacheKey := dir + "|" + string(mode) + "|" + strconv.FormatBool(disableShisei) + "|" + cdnBase
 
 	catalogMu.RLock()
 	if cachedPack != nil && cachedPack.cacheKey == cacheKey {
@@ -153,7 +300,7 @@ func loadActiveCatalog() (*loadedCatalog, error) {
 		return cachedPack, nil
 	}
 
-	built, err := buildCatalogSnapshot(dir, mode, cacheKey)
+	built, err := buildCatalogSnapshot(dir, mode, disableShisei, cdnBase, cacheKey)
 	if err != nil {
 		return nil, err
 	}
@@ -161,9 +308,9 @@ func loadActiveCatalog() (*loadedCatalog, error) {
 	return built, nil
 }
 
-func buildCatalogSnapshot(dir string, mode SourceMode, cacheKey string) (*loadedCatalog, error) {
+func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBase, cacheKey string) (*loadedCatalog, error) {
 	byID := make(map[string]loadedTemplate)
-	order := make([]string, 0, 32)
+	order := make([]string, 0, 1024)
 	hasher := sha256.New()
 
 	appendPack := func(entries []loadedTemplate, digest []byte) {
@@ -177,15 +324,23 @@ func buildCatalogSnapshot(dir string, mode SourceMode, cacheKey string) (*loaded
 	}
 
 	if mode != SourceModeReplace {
-		embEntries, embDigest, err := loadEmbeddedEntries()
+		embEntries, embDigest, err := loadEmbeddedManifestEntries("data/catalog.json", "omnimux-original", cdnBase, true)
 		if err != nil {
 			return nil, err
 		}
 		appendPack(embEntries, embDigest)
+
+		if !disableShisei {
+			shiseiEntries, shiseiDigest, err := loadEmbeddedManifestEntries("data/shisei_manifest.json", "shisei-cc0", cdnBase, false)
+			if err != nil {
+				return nil, err
+			}
+			appendPack(shiseiEntries, shiseiDigest)
+		}
 	}
 
 	if dir != "" {
-		localEntries, localDigest, err := loadLocalDirEntries(dir)
+		localEntries, localDigest, err := loadLocalDirEntries(dir, cdnBase)
 		if err != nil {
 			return nil, err
 		}
@@ -196,8 +351,17 @@ func buildCatalogSnapshot(dir string, mode SourceMode, cacheKey string) (*loaded
 	}
 
 	ordered := make([]TemplateView, 0, len(order))
+	slotCounts := make(map[Slot]int, len(AllSlots))
+	byURL := make(map[string]templateRefKey)
 	for _, id := range order {
-		ordered = append(ordered, byID[id].view)
+		entry := byID[id]
+		ordered = append(ordered, entry.view)
+		slotCounts[entry.view.Slot]++
+		for _, rec := range entry.variants {
+			if rec.cdnURL != "" {
+				byURL[rec.cdnURL] = templateRefKey{id: entry.view.ID, variant: rec.view.Key}
+			}
+		}
 	}
 	slices.SortFunc(ordered, func(a, b TemplateView) int {
 		if wa, wb := validSlotSet[a.Slot], validSlotSet[b.Slot]; wa != wb {
@@ -211,31 +375,38 @@ func buildCatalogSnapshot(dir string, mode SourceMode, cacheKey string) (*loaded
 
 	etag := fmt.Sprintf("%x", hasher.Sum(nil))[:16]
 	return &loadedCatalog{
-		mode:     mode,
-		etag:     etag,
-		slots:    buildSlotSpecs(ordered),
-		ordered:  ordered,
-		byID:     byID,
-		cacheKey: cacheKey,
+		mode:       mode,
+		etag:       etag,
+		slots:      buildSlotSpecs(ordered),
+		slotCounts: slotCounts,
+		ordered:    ordered,
+		byID:       byID,
+		byURL:      byURL,
+		cacheKey:   cacheKey,
 	}, nil
 }
 
-func loadEmbeddedEntries() ([]loadedTemplate, []byte, error) {
-	raw, err := embeddedPackFS.ReadFile("data/catalog.json")
+func loadEmbeddedManifestEntries(manifestPath, defaultOrigin, cdnBase string, validateImages bool) ([]loadedTemplate, []byte, error) {
+	raw, err := embeddedPackFS.ReadFile(manifestPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read embedded template catalog: %w", err)
+		return nil, nil, fmt.Errorf("read embedded template manifest %s: %w", manifestPath, err)
 	}
 	var manifest PackManifest
 	if err := common.Unmarshal(raw, &manifest); err != nil {
-		return nil, nil, fmt.Errorf("parse embedded template catalog: %w", err)
+		return nil, nil, fmt.Errorf("parse embedded template manifest %s: %w", manifestPath, err)
 	}
 	entries := make([]loadedTemplate, 0, len(manifest.Items))
 	for _, spec := range manifest.Items {
-		loaded, err := buildTemplateEntry(spec, "omnimux-original", func(rel string) ([]byte, error) {
-			return embeddedPackFS.ReadFile("data/" + rel)
+		loaded, err := buildTemplateEntry(spec, defaultOrigin, cdnBase, func(rel string) (string, string, []byte, error) {
+			embedFile := "data/" + rel
+			if !validateImages {
+				return embedFile, "", nil, nil
+			}
+			b, readErr := embeddedPackFS.ReadFile(embedFile)
+			return embedFile, "", b, readErr
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("embedded item %q: %w", spec.ID, err)
+			return nil, nil, fmt.Errorf("embedded item %q (%s): %w", spec.ID, manifestPath, err)
 		}
 		entries = append(entries, loaded)
 	}
@@ -243,7 +414,7 @@ func loadEmbeddedEntries() ([]loadedTemplate, []byte, error) {
 	return entries, sum[:], nil
 }
 
-func loadLocalDirEntries(rootDir string) ([]loadedTemplate, []byte, error) {
+func loadLocalDirEntries(rootDir, cdnBase string) ([]loadedTemplate, []byte, error) {
 	absRoot, err := filepath.Abs(rootDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", errInvalidTemplateDir, err)
@@ -271,15 +442,22 @@ func loadLocalDirEntries(rootDir string) ([]loadedTemplate, []byte, error) {
 
 	entries := make([]loadedTemplate, 0, len(manifest.Items))
 	for _, spec := range manifest.Items {
-		loaded, err := buildTemplateEntry(spec, "local-pack", func(rel string) ([]byte, error) {
-			return readValidatedLocalFile(rootReal, rel, maxTemplateAssetBytes)
+		loaded, err := buildTemplateEntry(spec, "local-pack", cdnBase, func(rel string) (string, string, []byte, error) {
+			b, readErr := readValidatedLocalFile(rootReal, rel, maxTemplateAssetBytes)
+			return "", rel, b, readErr
 		})
 		if err != nil {
 			common.SysLog(fmt.Sprintf("[referencetemplates] skipped local item %q: %v", spec.ID, err))
 			continue
 		}
+		for i, rec := range loaded.variants {
+			if rec.localRelPath != "" {
+				rec.localRootReal = rootReal
+				loaded.variants[i] = rec
+			}
+		}
 		for _, v := range loaded.view.Variants {
-			_, _ = hasher.Write([]byte(loaded.variants[v.Key].ETag))
+			_, _ = hasher.Write([]byte(loaded.variants[v.Key].etag))
 		}
 		entries = append(entries, loaded)
 	}
@@ -335,7 +513,36 @@ func readValidatedLocalFile(rootReal, rawRel string, maxBytes int64) ([]byte, er
 	return data, nil
 }
 
-func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(rel string) ([]byte, error)) (loadedTemplate, error) {
+func validateCDNVariantURL(rawURL, cdnBase string) (string, string, string, error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if strings.HasPrefix(trimmed, defaultCDNBaseURL+"/") && cdnBase != defaultCDNBaseURL {
+		trimmed = cdnBase + strings.TrimPrefix(trimmed, defaultCDNBaseURL)
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", "", "", fmt.Errorf("invalid template CDN URL %q", rawURL)
+	}
+	if !strings.HasPrefix(trimmed, cdnBase+"/") {
+		return "", "", "", fmt.Errorf("template CDN URL %q outside configured base %q", trimmed, cdnBase)
+	}
+	ext := strings.ToLower(filepath.Ext(parsed.Path))
+	switch ext {
+	case ".webp":
+		return trimmed, "image/webp", "webp", nil
+	case ".png":
+		return trimmed, "image/png", "png", nil
+	case ".jpg", ".jpeg":
+		return trimmed, "image/jpeg", "jpeg", nil
+	default:
+		return "", "", "", fmt.Errorf("unsupported CDN image extension %q", ext)
+	}
+}
+
+func buildTemplateEntry(
+	spec TemplateSpec,
+	defaultOrigin, cdnBase string,
+	loadFile func(rel string) (embedPath, localRelPath string, raw []byte, err error),
+) (loadedTemplate, error) {
 	if !safeTokenPattern.MatchString(spec.ID) {
 		return loadedTemplate{}, fmt.Errorf("invalid template id %q", spec.ID)
 	}
@@ -350,7 +557,7 @@ func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(r
 	}
 
 	variantsView := make([]VariantView, 0, len(spec.Variants))
-	variantsData := make(map[string]AssetContent, len(spec.Variants))
+	variantsData := make(map[string]variantRecord, len(spec.Variants))
 	for _, v := range spec.Variants {
 		if !safeTokenPattern.MatchString(v.Key) {
 			return loadedTemplate{}, fmt.Errorf("invalid variant key %q", v.Key)
@@ -358,35 +565,86 @@ func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(r
 		if _, dup := variantsData[v.Key]; dup {
 			return loadedTemplate{}, fmt.Errorf("duplicate variant key %q", v.Key)
 		}
-		rawBytes, err := readFile(v.File)
+
+		var rec variantRecord
+		if strings.TrimSpace(v.URL) != "" {
+			cleanCDN, contentType, format, err := validateCDNVariantURL(v.URL, cdnBase)
+			if err != nil {
+				return loadedTemplate{}, fmt.Errorf("variant %q invalid CDN URL: %w", v.Key, err)
+			}
+			if v.Width <= 0 || v.Height <= 0 || v.Width > maxTemplateDimension || v.Height > maxTemplateDimension {
+				return loadedTemplate{}, fmt.Errorf("variant %q invalid CDN image dimensions %dx%d", v.Key, v.Width, v.Height)
+			}
+			sum := sha256.Sum256([]byte(cleanCDN))
+			etag := fmt.Sprintf(`"%x"`, sum[:8])
+			vv := VariantView{
+				Key:      v.Key,
+				LabelKey: strings.TrimSpace(v.LabelKey),
+				Label:    strings.TrimSpace(v.Label),
+				URL:      cleanCDN,
+				Modality: strings.TrimSpace(v.Modality),
+				Angle:    strings.TrimSpace(v.Angle),
+				Width:    v.Width,
+				Height:   v.Height,
+				Format:   format,
+			}
+			rec = variantRecord{
+				view:        vv,
+				etag:        etag,
+				contentType: contentType,
+				cdnURL:      cleanCDN,
+			}
+			variantsView = append(variantsView, vv)
+			variantsData[v.Key] = rec
+			continue
+		}
+
+		embedPath, localRelPath, rawBytes, err := loadFile(v.File)
 		if err != nil {
 			return loadedTemplate{}, fmt.Errorf("variant %q read failed: %w", v.Key, err)
 		}
-		contentType, format, width, height, err := decodeValidatedImage(rawBytes)
-		if err != nil {
-			return loadedTemplate{}, fmt.Errorf("variant %q invalid image: %w", v.Key, err)
+		var contentType, format string
+		var width, height int
+		if len(rawBytes) > 0 {
+			contentType, format, width, height, err = decodeValidatedImage(rawBytes)
+			if err != nil {
+				return loadedTemplate{}, fmt.Errorf("variant %q invalid image: %w", v.Key, err)
+			}
+		} else {
+			width, height = v.Width, v.Height
+			format = strings.TrimSpace(v.Format)
+			if format == "" {
+				format = "webp"
+			}
+			contentType = "image/" + format
 		}
-		sum := sha256.Sum256(rawBytes)
-		etag := fmt.Sprintf(`"%x"`, sum[:8])
+		var etag string
+		if len(rawBytes) > 0 {
+			sum := sha256.Sum256(rawBytes)
+			etag = fmt.Sprintf(`"%x"`, sum[:8])
+		} else {
+			sum := sha256.Sum256([]byte(spec.ID + ":" + v.Key + ":" + v.File))
+			etag = fmt.Sprintf(`"%x"`, sum[:8])
+		}
 		urlPath := TemplateAssetPath(spec.ID, v.Key)
-		variantsView = append(variantsView, VariantView{
+		vv := VariantView{
 			Key:      v.Key,
 			LabelKey: strings.TrimSpace(v.LabelKey),
 			Label:    strings.TrimSpace(v.Label),
 			URL:      urlPath,
+			Modality: strings.TrimSpace(v.Modality),
+			Angle:    strings.TrimSpace(v.Angle),
 			Width:    width,
 			Height:   height,
 			Format:   format,
-		})
-		variantsData[v.Key] = AssetContent{
-			ID:          spec.ID,
-			Variant:     v.Key,
-			ContentType: contentType,
-			Bytes:       rawBytes,
-			ETag:        etag,
-			Width:       width,
-			Height:      height,
-			Format:      format,
+		}
+		variantsView = append(variantsView, vv)
+		variantsData[v.Key] = variantRecord{
+			view:         vv,
+			etag:         etag,
+			contentType:  contentType,
+			embedPath:    embedPath,
+			localRelPath: localRelPath,
 		}
 	}
 
@@ -394,7 +652,8 @@ func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(r
 	if defaultVariant == "" {
 		defaultVariant = variantsView[0].Key
 	}
-	if _, ok := variantsData[defaultVariant]; !ok {
+	defaultRec, ok := variantsData[defaultVariant]
+	if !ok {
 		return loadedTemplate{}, fmt.Errorf("default_variant %q is missing", defaultVariant)
 	}
 
@@ -421,6 +680,7 @@ func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(r
 			Slot:           spec.Slot,
 			TitleKey:       strings.TrimSpace(spec.TitleKey),
 			Title:          strings.TrimSpace(spec.Title),
+			TitleZH:        strings.TrimSpace(spec.TitleZH),
 			Tags:           tags,
 			Facets:         facets,
 			Aspect:         aspect,
@@ -428,7 +688,7 @@ func buildTemplateEntry(spec TemplateSpec, defaultOrigin string, readFile func(r
 			Origin:         origin,
 			SortOrder:      spec.SortOrder,
 			DefaultVariant: defaultVariant,
-			ThumbURL:       TemplateAssetPath(spec.ID, defaultVariant),
+			ThumbURL:       defaultRec.view.URL,
 			Variants:       variantsView,
 		},
 		variants: variantsData,
@@ -467,9 +727,9 @@ func decodeValidatedImage(raw []byte) (contentType, format string, width, height
 
 func defaultAspectForSlot(slot Slot) string {
 	switch slot {
-	case SlotScene:
+	case SlotScene, SlotAnimal:
 		return "4:3"
-	case SlotAccessory:
+	case SlotAccessory, SlotFurniture:
 		return "1:1"
 	default:
 		return "3:4"

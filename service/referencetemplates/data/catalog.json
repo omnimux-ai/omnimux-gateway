@@ -6,12 +6,16 @@
       "id": "pose-stand-front",
       "slot": "pose",
       "title_key": "Front standing",
-      "tags": ["pose", "standing", "front", "studio"],
+      "tags": [
+        "pose",
+        "standing",
+        "front",
+        "studio"
+      ],
       "facets": {
         "gender": "unisex",
         "framing": "full_body",
-        "posture": "standing",
-        "angle": "front"
+        "posture": "standing"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -22,6 +26,8 @@
         {
           "key": "mannequin",
           "label_key": "Mannequin",
+          "modality": "clay",
+          "angle": "front",
           "file": "assets/pose/pose-stand-front-mannequin.webp",
           "width": 512,
           "height": 682,
@@ -30,6 +36,8 @@
         {
           "key": "depth",
           "label_key": "Depth map",
+          "modality": "depth",
+          "angle": "front",
           "file": "assets/pose/pose-stand-front-depth.webp",
           "width": 512,
           "height": 682,
@@ -41,12 +49,17 @@
       "id": "pose-stand-three-quarter",
       "slot": "pose",
       "title_key": "Three-quarter turn",
-      "tags": ["pose", "standing", "editorial", "turn"],
+      "tags": [
+        "pose",
+        "standing",
+        "editorial",
+        "turn",
+        "three_quarter"
+      ],
       "facets": {
         "gender": "female",
         "framing": "full_body",
-        "posture": "standing",
-        "angle": "three_quarter"
+        "posture": "standing"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -57,6 +70,8 @@
         {
           "key": "mannequin",
           "label_key": "Mannequin",
+          "modality": "clay",
+          "angle": "diag",
           "file": "assets/pose/pose-stand-three-quarter-mannequin.webp",
           "width": 512,
           "height": 682,
@@ -65,6 +80,8 @@
         {
           "key": "depth",
           "label_key": "Depth map",
+          "modality": "depth",
+          "angle": "diag",
           "file": "assets/pose/pose-stand-three-quarter-depth.webp",
           "width": 512,
           "height": 682,
@@ -76,12 +93,17 @@
       "id": "pose-sit-relaxed",
       "slot": "pose",
       "title_key": "Seated poised",
-      "tags": ["pose", "sitting", "lifestyle", "relaxed"],
+      "tags": [
+        "pose",
+        "sitting",
+        "lifestyle",
+        "relaxed",
+        "three_quarter"
+      ],
       "facets": {
         "gender": "unisex",
         "framing": "full_body",
-        "posture": "sitting",
-        "angle": "three_quarter"
+        "posture": "sitting"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -92,6 +114,8 @@
         {
           "key": "mannequin",
           "label_key": "Mannequin",
+          "modality": "clay",
+          "angle": "diag",
           "file": "assets/pose/pose-sit-relaxed-mannequin.webp",
           "width": 512,
           "height": 682,
@@ -100,6 +124,8 @@
         {
           "key": "depth",
           "label_key": "Depth map",
+          "modality": "depth",
+          "angle": "diag",
           "file": "assets/pose/pose-sit-relaxed-depth.webp",
           "width": 512,
           "height": 682,
@@ -111,12 +137,17 @@
       "id": "pose-editorial-walk",
       "slot": "pose",
       "title_key": "Runway stride",
-      "tags": ["pose", "walking", "runway", "stride"],
+      "tags": [
+        "pose",
+        "walking",
+        "runway",
+        "stride",
+        "side"
+      ],
       "facets": {
         "gender": "female",
         "framing": "full_body",
-        "posture": "walking",
-        "angle": "side"
+        "posture": "walking"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -127,6 +158,8 @@
         {
           "key": "mannequin",
           "label_key": "Mannequin",
+          "modality": "clay",
+          "angle": "side",
           "file": "assets/pose/pose-editorial-walk-mannequin.webp",
           "width": 512,
           "height": 682,
@@ -135,6 +168,8 @@
         {
           "key": "depth",
           "label_key": "Depth map",
+          "modality": "depth",
+          "angle": "side",
           "file": "assets/pose/pose-editorial-walk-depth.webp",
           "width": 512,
           "height": 682,
@@ -146,10 +181,16 @@
       "id": "costume-smart-trench",
       "slot": "costume",
       "title_key": "Sand trench coat",
-      "tags": ["costume", "trench", "urban", "commute"],
+      "tags": [
+        "costume",
+        "trench",
+        "urban",
+        "commute",
+        "autumn"
+      ],
       "facets": {
-        "style": "urban",
-        "season": "autumn"
+        "category": "modern",
+        "gender": "female"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -160,6 +201,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/costume/costume-smart-trench.webp",
           "width": 512,
           "height": 682,
@@ -171,10 +213,17 @@
       "id": "costume-new-chinese",
       "slot": "costume",
       "title_key": "New-Chinese silk jacket",
-      "tags": ["costume", "new chinese", "silk", "stand collar"],
+      "tags": [
+        "costume",
+        "new chinese",
+        "silk",
+        "stand collar",
+        "new_chinese",
+        "spring"
+      ],
       "facets": {
-        "style": "new_chinese",
-        "season": "spring"
+        "category": "chinese",
+        "gender": "female"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -185,6 +234,7 @@
         {
           "key": "front",
           "label_key": "Front",
+          "angle": "front",
           "file": "assets/costume/costume-new-chinese-front.webp",
           "width": 512,
           "height": 682,
@@ -193,6 +243,7 @@
         {
           "key": "back",
           "label_key": "Back view",
+          "angle": "back",
           "file": "assets/costume/costume-new-chinese-back.webp",
           "width": 512,
           "height": 682,
@@ -204,10 +255,15 @@
       "id": "costume-summer-linen",
       "slot": "costume",
       "title_key": "Ivory linen set",
-      "tags": ["costume", "linen", "resort", "summer"],
+      "tags": [
+        "costume",
+        "linen",
+        "resort",
+        "summer"
+      ],
       "facets": {
-        "style": "resort",
-        "season": "summer"
+        "category": "modern",
+        "gender": "female"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -218,6 +274,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/costume/costume-summer-linen.webp",
           "width": 512,
           "height": 682,
@@ -229,10 +286,16 @@
       "id": "costume-evening-blazer",
       "slot": "costume",
       "title_key": "Midnight velvet blazer",
-      "tags": ["costume", "blazer", "evening", "velvet"],
+      "tags": [
+        "costume",
+        "blazer",
+        "evening",
+        "velvet",
+        "all_season"
+      ],
       "facets": {
-        "style": "evening",
-        "season": "all_season"
+        "category": "formal",
+        "gender": "unisex"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -243,6 +306,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/costume/costume-evening-blazer.webp",
           "width": 512,
           "height": 682,
@@ -254,7 +318,11 @@
       "id": "portrait-short-natural",
       "slot": "portrait",
       "title_key": "Short crop portrait",
-      "tags": ["portrait", "short hair", "natural"],
+      "tags": [
+        "portrait",
+        "short hair",
+        "natural"
+      ],
       "facets": {
         "hair": "short",
         "mood": "natural"
@@ -279,7 +347,11 @@
       "id": "portrait-medium-editorial",
       "slot": "portrait",
       "title_key": "Medium editorial portrait",
-      "tags": ["portrait", "medium hair", "editorial"],
+      "tags": [
+        "portrait",
+        "medium hair",
+        "editorial"
+      ],
       "facets": {
         "hair": "medium",
         "mood": "editorial"
@@ -304,7 +376,11 @@
       "id": "portrait-long-cinematic",
       "slot": "portrait",
       "title_key": "Long wave portrait",
-      "tags": ["portrait", "long hair", "warm"],
+      "tags": [
+        "portrait",
+        "long hair",
+        "warm"
+      ],
       "facets": {
         "hair": "long",
         "mood": "warm"
@@ -329,10 +405,16 @@
       "id": "scene-sunlit-studio",
       "slot": "scene",
       "title_key": "Sunlit gallery studio",
-      "tags": ["scene", "studio", "sunlight", "minimalist"],
+      "tags": [
+        "scene",
+        "studio",
+        "sunlight",
+        "minimalist",
+        "indoor",
+        "daylight"
+      ],
       "facets": {
-        "environment": "indoor",
-        "lighting": "daylight"
+        "category": "indoor"
       },
       "aspect": "4:3",
       "safety": "sfw",
@@ -343,6 +425,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "eye",
           "file": "assets/scene/scene-sunlit-studio.webp",
           "width": 640,
           "height": 480,
@@ -354,10 +437,15 @@
       "id": "scene-warm-cafe",
       "slot": "scene",
       "title_key": "Afternoon window cafe",
-      "tags": ["scene", "cafe", "window", "warm"],
+      "tags": [
+        "scene",
+        "cafe",
+        "window",
+        "warm",
+        "indoor"
+      ],
       "facets": {
-        "environment": "indoor",
-        "lighting": "warm"
+        "category": "indoor"
       },
       "aspect": "4:3",
       "safety": "sfw",
@@ -368,6 +456,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "eye",
           "file": "assets/scene/scene-warm-cafe.webp",
           "width": 640,
           "height": 480,
@@ -379,9 +468,14 @@
       "id": "style-mono-editorial",
       "slot": "style",
       "title_key": "Monochrome editorial light",
-      "tags": ["style", "monochrome", "editorial", "chiaroscuro"],
+      "tags": [
+        "style",
+        "monochrome",
+        "editorial",
+        "chiaroscuro"
+      ],
       "facets": {
-        "aesthetic": "monochrome"
+        "category": "portrait_light"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -392,6 +486,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/style/style-mono-editorial.webp",
           "width": 512,
           "height": 682,
@@ -403,9 +498,14 @@
       "id": "style-film-35mm",
       "slot": "style",
       "title_key": "35mm dusk film grain",
-      "tags": ["style", "film", "35mm", "amber"],
+      "tags": [
+        "style",
+        "film",
+        "35mm",
+        "amber"
+      ],
       "facets": {
-        "aesthetic": "film"
+        "category": "cinematic"
       },
       "aspect": "3:4",
       "safety": "sfw",
@@ -416,6 +516,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/style/style-film-35mm.webp",
           "width": 512,
           "height": 682,
@@ -427,9 +528,14 @@
       "id": "accessory-metal-sunglasses",
       "slot": "accessory",
       "title_key": "Brushed titanium eyewear",
-      "tags": ["accessory", "sunglasses", "eyewear", "titanium"],
+      "tags": [
+        "accessory",
+        "sunglasses",
+        "eyewear",
+        "titanium"
+      ],
       "facets": {
-        "category": "eyewear"
+        "category": "handheld"
       },
       "aspect": "1:1",
       "safety": "sfw",
@@ -440,6 +546,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/accessory/accessory-metal-sunglasses.webp",
           "width": 512,
           "height": 512,
@@ -451,7 +558,12 @@
       "id": "accessory-silk-scarf",
       "slot": "accessory",
       "title_key": "Patterned silk scarf",
-      "tags": ["accessory", "scarf", "silk", "terracotta"],
+      "tags": [
+        "accessory",
+        "scarf",
+        "silk",
+        "terracotta"
+      ],
       "facets": {
         "category": "scarf"
       },
@@ -464,6 +576,7 @@
         {
           "key": "default",
           "label_key": "Standard",
+          "angle": "front",
           "file": "assets/accessory/accessory-silk-scarf.webp",
           "width": 512,
           "height": 512,

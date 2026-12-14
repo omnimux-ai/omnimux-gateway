@@ -23,59 +23,25 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 
+import { categoryIconSpec } from '../lib/category-icon-keys'
 import { visOpts } from '../lib/taxonomy'
 import type { InfluencerTaxonomy, LookLocks, Selection } from '../types'
-import { CategoryGlyph, ICON_SPECS, type IconSpec } from './category-icons'
+import { CategoryGlyph, type IconSpec } from './category-icons'
 import { OptionCard } from './option-card'
-
-/**
- * Per-category head icon mirrored from the reference panel's sidebar
- * (`icon + name · count` accordion header). Ids match the taxonomy exactly;
- * an unmapped category still gets a neutral glyph instead of a missing one.
- */
-function catIconSpec(catId: string): IconSpec | null {
-  return ICON_SPECS[ICON_KEY[catId]] ?? null
-}
-
-/*
- * Taxonomy category id -> icon spec. Ids match
- * service/influencer/data/taxonomy.json. 'tier' covers the Exaggeration
- * (Character type) block, which is not a taxonomy category but shares the
- * builder's visual language.
- */
-const ICON_KEY: Record<string, keyof typeof ICON_SPECS> = {
-  tier: 'character',
-  gender: 'gender',
-  body_type: 'build',
-  hair: 'hairstyle',
-  hair_colour: 'hairColor',
-  aesthetic: 'style',
-  ethnicity_origin_base: 'ethnicity',
-  age: 'age',
-  skin_tone: 'skinColor',
-  height: 'height',
-  proportions: 'proportions',
-  freak_head: 'headShape',
-  freak_neck: 'neck',
-  eye_shape: 'eyeShape',
-  eye_color: 'eyeColor',
-  freak_face: 'features',
-  facial_hair: 'facialHair',
-  distinctive: 'distinctive',
-  accessory: 'accessories',
-}
 
 interface AccHeadProps {
   icon: IconSpec | null
   name: string
   count: number
+  badge?: ReactNode
+  action?: ReactNode
   open: boolean
   onToggle: () => void
 }
 
-/** The accordion's clickable header: icon, `name · count`, chevron. */
-function AccHead(props: AccHeadProps) {
-  return (
+/** Shared accordion header: icon, category name, option count, chevron (plus optional sibling action). */
+export function AccHead(props: AccHeadProps) {
+  const trigger = (
     <Button
       variant='ghost'
       type='button'
@@ -91,13 +57,21 @@ function AccHead(props: AccHeadProps) {
         )}
       </span>
       <span className='inf-acc-name'>{props.name}</span>
-      <span className='inf-acc-count'>· {props.count}</span>
+      {props.badge}
+      <span className='inf-acc-count'>{props.count}</span>
       <ChevronDown
         className='inf-acc-chev h-4 w-4'
         aria-hidden='true'
         style={{ transform: props.open ? 'rotate(180deg)' : 'none' }}
       />
     </Button>
+  )
+  if (!props.action) return trigger
+  return (
+    <div className='flex items-center gap-1'>
+      <div className='min-w-0 flex-1'>{trigger}</div>
+      {props.action}
+    </div>
   )
 }
 
@@ -141,7 +115,7 @@ export function BuilderPanel(props: Props) {
       {/* 夸张度与已选特征不受参考图片影响。 */}
       <div className='inf-acc inf-acc-tier'>
         <AccHead
-          icon={catIconSpec('tier')}
+          icon={categoryIconSpec('tier')}
           name={t('Character type')}
           count={tax.tier_group.options.length}
           open={tierOpen}
@@ -171,7 +145,7 @@ export function BuilderPanel(props: Props) {
         return (
           <div key={c.id} className='inf-acc'>
             <AccHead
-              icon={catIconSpec(c.id)}
+              icon={categoryIconSpec(c.id)}
               name={t(c.label_en)}
               count={opts.length}
               open={open}

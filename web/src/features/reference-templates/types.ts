@@ -5,11 +5,14 @@ export type ReferenceTemplateSlot =
   | 'scene'
   | 'style'
   | 'accessory'
+  | 'furniture'
+  | 'animal'
 
 export interface ReferenceTemplateFacetOption {
   id: string
   label_key?: string
   label?: string
+  count?: number
 }
 
 export interface ReferenceTemplateFacetGroup {
@@ -31,6 +34,8 @@ export interface ReferenceTemplateVariant {
   label_key?: string
   label?: string
   url: string
+  modality?: string
+  angle?: string
   width: number
   height: number
   format: string
@@ -41,6 +46,7 @@ export interface ReferenceTemplateItem {
   slot: ReferenceTemplateSlot
   title_key?: string
   title?: string
+  title_zh?: string
   tags: string[]
   facets: Record<string, string>
   aspect: string
@@ -56,6 +62,11 @@ export interface ReferenceTemplateCatalog {
   slots: ReferenceTemplateSlotSpec[]
   items: ReferenceTemplateItem[]
   total: number
+  page?: number
+  page_size?: number
+  has_more?: boolean
+  slot_counts?: Partial<Record<ReferenceTemplateSlot, number>>
+  modalities?: ReferenceTemplateFacetOption[]
   etag: string
   source_mode: 'embedded' | 'merge' | 'replace'
 }
@@ -64,7 +75,10 @@ export interface ReferenceTemplateQuery {
   slot?: ReferenceTemplateSlot
   q?: string
   variant?: string
+  modality?: string
   facets?: Record<string, string>
+  page?: number
+  page_size?: number
 }
 
 export interface ReferenceTemplateSelection {

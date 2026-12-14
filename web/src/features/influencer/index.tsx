@@ -417,13 +417,17 @@ export function InfluencerWorkbench() {
     null
   )
   const previousAccount = useRef(accountId)
+  const { resetAll: resetStylingAll } = styling
   useEffect(() => {
     if (previousAccount.current === accountId) return
     previousAccount.current = accountId
     resetMotion()
     resetBuilder()
+    resetStylingAll()
+    setStylingPickerTarget(null)
+    stylingPickerTargetRef.current = null
     setMultiViewParent(null)
-  }, [accountId, resetMotion, resetBuilder])
+  }, [accountId, resetMotion, resetBuilder, resetStylingAll])
   const [publishTask, setPublishTask] = useState<TaskRecord | null>(null)
   const [publishing, setPublishing] = useState(false)
   const recreateHandled = useRef(false)
@@ -1470,11 +1474,13 @@ export function InfluencerWorkbench() {
     <StylingPanel
       taxonomy={stylingTaxonomy}
       state={styling.state}
+      locks={styling.locks}
       assetsRef={stylingAssetsRef}
       disabled={submissionBusy || stylingUploader.uploading}
       onOpenPicker={openStylingPicker}
       onRemoveSubject={styling.removeSubjectImage}
       onClearReference={(slot) => styling.setReference(slot, null)}
+      onPreviewImage={onPreviewImage}
       onToggleGroup={styling.toggleGroup}
       onPickOption={styling.pickOption}
       onFramingChange={styling.setFraming}
@@ -1520,6 +1526,9 @@ export function InfluencerWorkbench() {
           void doSubmitStyling()
         })
       }}
+      onRandomize={() => styling.randomize()}
+      randomizeDisabled={styling.rollableCount === 0}
+      randomizeHint={t('All traits are locked')}
     />
   )
 

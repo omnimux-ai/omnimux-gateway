@@ -69,10 +69,34 @@ func TestReferenceTemplatesHTTPControllerAndTaxonomy(t *testing.T) {
 	assert.Equal(t, "pose-sit-relaxed", listPayload.Data.Items[0].ID)
 
 	notModifiedReq := httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=pose&variant=depth&posture=sitting", nil)
-	notModifiedReq.Header.Set("If-None-Match", etag)
+	notModifiedReq.Header.Set("If-None-Match", "W/"+etag)
 	notModifiedRec := httptest.NewRecorder()
 	engine.ServeHTTP(notModifiedRec, notModifiedReq)
 	assert.Equal(t, http.StatusNotModified, notModifiedRec.Code)
+
+	pagedRec := httptest.NewRecorder()
+	engine.ServeHTTP(pagedRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=costume&page=1&page_size=24", nil))
+	require.Equal(t, http.StatusOK, pagedRec.Code)
+	var pagedPayload struct {
+		Success bool                           `json:"success"`
+		Data    referencetemplates.CatalogView `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(pagedRec.Body.Bytes(), &pagedPayload))
+	assert.Equal(t, 396, pagedPayload.Data.Total)
+	assert.Len(t, pagedPayload.Data.Items, 24)
+	assert.True(t, pagedPayload.Data.HasMore)
+	assert.Equal(t, 863, func() int {
+		sum := 0
+		for _, n := range pagedPayload.Data.SlotCounts {
+			sum += n
+		}
+		return sum
+	}())
+
+	cdnRedirectRec := httptest.NewRecorder()
+	engine.ServeHTTP(cdnRedirectRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/shisei-costume-c115/asset/front", nil))
+	require.Equal(t, http.StatusFound, cdnRedirectRec.Code)
+	assert.Equal(t, "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp", cdnRedirectRec.Header().Get("Location"))
 
 	diffQueryReq := httptest.NewRequest(http.MethodGet, "/api/reference-templates?slot=pose&variant=depth", nil)
 	diffQueryReq.Header.Set("If-None-Match", etag)
@@ -143,6 +167,27 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	}, out["image_urls"])
 	assert.Equal(t, influencerTaskKindStyling, meta["kind"])
 	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
+
+	cdnCostumeURL := "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp"
+	outCDN, metaCDN, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		References: []influencerStylingRefInput{
+			{Slot: "costume", URL: cdnCostumeURL},
+			{Slot: "pose", URL: "https://files.omnimux.ai/reference-templates/shisei/v1/line/w900/std_P001_front.webp"},
+		},
+		Framing:     "full_body",
+		AspectRatio: "3:4",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"https://8.8.8.8/me.png",
+		cdnCostumeURL,
+		"https://files.omnimux.ai/reference-templates/shisei/v1/line/w900/std_P001_front.webp",
+	}, outCDN["image_urls"])
+	assert.Contains(t, outCDN["prompt"], "monochrome figure line drawing")
+	assert.Len(t, metaCDN["references"], 2)
 
 	outNB, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-3", "default", influencerStylingRequest{
 		Model:         "nano-banana-3",

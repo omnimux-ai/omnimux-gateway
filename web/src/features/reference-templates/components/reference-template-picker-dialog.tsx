@@ -11,6 +11,7 @@ interface ReferenceTemplatePickerDialogProps {
   slot: ReferenceTemplateSlot
   title?: string
   selectedUrl?: string
+  selectedUrls?: string[]
   defaultVariant?: string
   onSelect: (selection: ReferenceTemplateSelection) => void
 }
@@ -22,33 +23,30 @@ const SLOT_DIALOG_TITLES: Record<ReferenceTemplateSlot, string> = {
   scene: 'Scene templates',
   style: 'Style templates',
   accessory: 'Accessory templates',
+  furniture: 'Furniture templates',
+  animal: 'Animal templates',
 }
 
-export function ReferenceTemplatePickerDialog({
-  open,
-  onOpenChange,
-  slot,
-  title,
-  selectedUrl,
-  defaultVariant,
-  onSelect,
-}: ReferenceTemplatePickerDialogProps) {
+export function ReferenceTemplatePickerDialog(
+  props: ReferenceTemplatePickerDialogProps
+) {
   const { t } = useTranslation()
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={title ?? t(SLOT_DIALOG_TITLES[slot])}
-      contentClassName='sm:max-w-3xl'
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={props.title ?? t(SLOT_DIALOG_TITLES[props.slot])}
+      contentClassName='sm:max-w-4xl'
     >
       <ReferenceTemplateBrowser
-        slot={slot}
-        selectedUrl={selectedUrl}
-        defaultVariant={defaultVariant}
+        slot={props.slot}
+        selectedUrl={props.selectedUrl}
+        selectedUrls={props.selectedUrls}
+        defaultVariant={props.defaultVariant}
         onSelect={(selection) => {
-          onSelect(selection)
-          onOpenChange(false)
+          props.onSelect(selection)
+          props.onOpenChange(false)
         }}
       />
     </Dialog>

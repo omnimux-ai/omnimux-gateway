@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "aspect_ratios": [
     "3:4",
     "9:16",
@@ -27,6 +27,7 @@
     "body_type",
     "makeup",
     "hair",
+    "hair_colour",
     "accessory",
     "costume",
     "pose",
@@ -37,123 +38,162 @@
     {
       "id": "body_type",
       "label_en": "Build",
+      "kind": "media",
       "max": 1,
       "default_open": true,
       "default_option": "keep_original",
       "options": [
         { "id": "keep_original", "label_en": "Keep original", "fragment": "preserve the subject's natural body build and proportions from the reference photos" },
-        { "id": "slim", "label_en": "Slim", "fragment": "slender, lean body proportions" },
-        { "id": "athletic", "label_en": "Athletic", "fragment": "toned, athletic proportions with defined posture" },
-        { "id": "curvy", "label_en": "Curvy", "fragment": "soft, balanced curvy silhouette" },
-        { "id": "tall_slender", "label_en": "Tall & slender", "fragment": "elongated runway proportions and tall stature" },
-        { "id": "petite", "label_en": "Petite", "fragment": "compact, delicate petite proportions" }
+        { "id": "slim", "label_en": "Slim", "fragment": "slender, lean body proportions", "imageUrl": "https://files.omnimux.ai/influencer/options/14004bb552d183e1.webp" },
+        { "id": "athletic", "label_en": "Athletic", "fragment": "toned, athletic proportions with defined posture", "imageUrl": "https://files.omnimux.ai/influencer/options/4d7f145aa265af04.webp" },
+        { "id": "muscular", "label_en": "Muscular", "fragment": "well-defined muscular athletic build", "imageUrl": "https://files.omnimux.ai/influencer/options/29da01a9f2dec63e.webp" },
+        { "id": "curvy", "label_en": "Curvy", "fragment": "soft, balanced curvy silhouette", "imageUrl": "https://files.omnimux.ai/influencer/options/194a1e76a6e515fc.webp" },
+        { "id": "tall_slender", "label_en": "Tall", "fragment": "elongated runway proportions and tall stature", "imageUrl": "https://files.omnimux.ai/influencer/options/3c3253e73a3dd369.webp" },
+        { "id": "petite", "label_en": "Petite", "fragment": "compact, delicate petite proportions", "imageUrl": "https://files.omnimux.ai/influencer/options/7acbd352164ca06d.webp" }
       ]
     },
     {
       "id": "makeup",
       "label_en": "Makeup",
+      "kind": "color",
       "max": 1,
       "default_open": true,
       "default_option": "keep_original",
       "options": [
         { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original makeup look and natural skin texture from the reference photos" },
-        { "id": "no_makeup", "label_en": "Bare skin", "fragment": "bare fresh skin with realistic pores and zero heavy cosmetics" },
-        { "id": "fresh_daily", "label_en": "Fresh natural", "fragment": "clean daily beauty makeup with dewy skin, groomed brows, and soft neutral lip tint" },
-        { "id": "soft_glam", "label_en": "Soft glam", "fragment": "refined soft-glam makeup with subtle luminous sculpting and warm satin lips" },
-        { "id": "editorial_bold", "label_en": "Editorial bold", "fragment": "high-fashion editorial makeup with crisp eyeliner definition and sculpted cheekbones" },
-        { "id": "retro_red_lip", "label_en": "Classic crimson", "fragment": "classic matte crimson lipstick with clean velvet complexion" },
-        { "id": "cool_smoky", "label_en": "Cool smoky", "fragment": "modern cool-toned smoky eye shading with understated nude lips" }
+        { "id": "no_makeup", "label_en": "Bare skin", "fragment": "bare fresh skin with realistic pores and zero heavy cosmetics", "swatch": "#f0d9cd" },
+        { "id": "fresh_daily", "label_en": "Fresh natural", "fragment": "clean daily beauty makeup with dewy skin, groomed brows, and soft neutral lip tint", "swatch": "#e4988a" },
+        { "id": "soft_glam", "label_en": "Soft glam", "fragment": "refined soft-glam makeup with subtle luminous sculpting and warm satin lips", "swatch": "#d46e66" },
+        { "id": "editorial_bold", "label_en": "Editorial bold", "fragment": "high-fashion editorial makeup with crisp eyeliner definition and sculpted cheekbones", "swatch": "#9d353c" },
+        { "id": "retro_red_lip", "label_en": "Classic crimson", "fragment": "classic matte crimson lipstick with clean velvet complexion", "swatch": "#b81d2c" },
+        { "id": "cool_smoky", "label_en": "Cool smoky", "fragment": "modern cool-toned smoky eye shading with understated nude lips", "swatch": "#625263" }
       ]
     },
     {
       "id": "hair",
       "label_en": "Hairstyle",
+      "kind": "media",
       "max": 1,
       "default_open": false,
       "default_option": "keep_original",
       "options": [
         { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original hairstyle and hair color from the reference photos" },
-        { "id": "sleek_straight", "label_en": "Sleek straight", "fragment": "sleek, glossy straight hair parted cleanly" },
-        { "id": "soft_waves", "label_en": "Soft waves", "fragment": "loose, airy effortless waves framing the face" },
-        { "id": "french_bob", "label_en": "French bob", "fragment": "jaw-length effortless French bob with wispy fringe" },
-        { "id": "high_ponytail", "label_en": "High ponytail", "fragment": "clean high ponytail lifting the profile" },
-        { "id": "low_bun", "label_en": "Low bun", "fragment": "refined minimalist low chignon bun with soft face-framing strands" },
-        { "id": "wolf_cut", "label_en": "Layered cut", "fragment": "textured modern layered cut with natural volume" },
-        { "id": "braided_updo", "label_en": "Braided updo", "fragment": "sculpted braided updo styling" }
+        { "id": "sleek_straight", "label_en": "Sleek straight", "fragment": "sleek, glossy straight hair parted cleanly", "imageUrl": "https://files.omnimux.ai/influencer/options/a3e745dbb859375e.webp" },
+        { "id": "soft_waves", "label_en": "Soft waves", "fragment": "loose, airy effortless waves framing the face", "imageUrl": "https://files.omnimux.ai/influencer/options/a353499f086d853a.webp" },
+        { "id": "french_bob", "label_en": "French bob", "fragment": "jaw-length effortless French bob with wispy fringe", "imageUrl": "https://files.omnimux.ai/influencer/options/90035c5aeb6c6996.webp" },
+        { "id": "short_crop", "label_en": "Short hair", "fragment": "clean short tailored crop with natural texture", "imageUrl": "https://files.omnimux.ai/influencer/options/d2068b388c72a384.webp" },
+        { "id": "high_ponytail", "label_en": "High ponytail", "fragment": "clean high ponytail lifting the profile", "imageUrl": "https://files.omnimux.ai/influencer/options/676c6bbb8cc9861e.webp" },
+        { "id": "low_bun", "label_en": "Low bun", "fragment": "refined minimalist low chignon bun with soft face-framing strands", "imageUrl": "https://files.omnimux.ai/influencer/options/d0e6d59542604a26.webp" },
+        { "id": "wolf_cut", "label_en": "Layered cut", "fragment": "textured modern layered cut with natural volume", "imageUrl": "https://files.omnimux.ai/influencer/options/e2e710ef193bfb39.webp" },
+        { "id": "braided_updo", "label_en": "Braided updo", "fragment": "sculpted braided updo styling", "imageUrl": "https://files.omnimux.ai/influencer/options/567bf644b19fc741.webp" }
+      ]
+    },
+    {
+      "id": "hair_colour",
+      "label_en": "Hair Color",
+      "kind": "color",
+      "max": 1,
+      "default_open": false,
+      "default_option": "keep_original",
+      "options": [
+        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original natural hair color from the reference photos" },
+        { "id": "hc_black", "label_en": "Jet black", "fragment": "jet black hair", "swatch": "#151515" },
+        { "id": "hc_darkbrown", "label_en": "Dark brown", "fragment": "dark espresso brown hair", "swatch": "#39281f" },
+        { "id": "hc_chestnut", "label_en": "Chestnut", "fragment": "warm chestnut brown hair", "swatch": "#794a33" },
+        { "id": "hc_caramel", "label_en": "Caramel brown", "fragment": "caramel brown hair", "swatch": "#a66c3d" },
+        { "id": "hc_blonde", "label_en": "Blonde", "fragment": "warm honey blonde hair", "swatch": "#d9b774" },
+        { "id": "hc_platinum", "label_en": "Platinum", "fragment": "platinum blonde hair", "swatch": "#e4d9bc" },
+        { "id": "hc_rosegold", "label_en": "Rose gold", "fragment": "subtle rose-gold tinted hair", "swatch": "#c28d84" },
+        { "id": "hc_burgundy", "label_en": "Burgundy", "fragment": "deep burgundy wine hair", "swatch": "#713747" },
+        { "id": "hc_red", "label_en": "Red", "fragment": "rich auburn red hair", "swatch": "#b43636" },
+        { "id": "hc_silver", "label_en": "Silver", "fragment": "editorial silver-ash hair", "swatch": "#bcc1c8" },
+        { "id": "hc_lilac", "label_en": "Lilac", "fragment": "soft muted lilac hair", "swatch": "#b0a0ce" },
+        { "id": "hc_midnightblue", "label_en": "Midnight blue", "fragment": "deep midnight blue hair", "swatch": "#263c60" }
       ]
     },
     {
       "id": "accessory",
       "label_en": "Accessories",
+      "kind": "media",
       "max": 3,
       "default_open": false,
+      "template_slot": "accessory",
       "options": [
-        { "id": "sunglasses", "label_en": "Sunglasses", "fragment": "minimalist fine-metal frame sunglasses" },
-        { "id": "minimal_earrings", "label_en": "Minimal earrings", "fragment": "understated sculptural metallic earrings" },
-        { "id": "silk_scarf", "label_en": "Silk scarf", "fragment": "neatly draped patterned silk neck scarf" },
-        { "id": "layered_necklace", "label_en": "Necklace", "fragment": "delicate layered metallic necklace" },
-        { "id": "beret_hat", "label_en": "Beret", "fragment": "structured wool beret hat" },
-        { "id": "leather_bag", "label_en": "Crossbody bag", "fragment": "tailored structured leather bag" },
-        { "id": "classic_watch", "label_en": "Classic watch", "fragment": "slim dress wristwatch" },
-        { "id": "hair_clip", "label_en": "Hair clip", "fragment": "clean brushed-metal hair clip" }
+        { "id": "sunglasses", "label_en": "Sunglasses", "fragment": "minimalist fine-metal frame sunglasses", "imageUrl": "https://files.omnimux.ai/influencer/options/544390f109b8405d.webp" },
+        { "id": "minimal_earrings", "label_en": "Minimal earrings", "fragment": "understated sculptural metallic earrings", "imageUrl": "https://files.omnimux.ai/influencer/options/9112b7820d23f83c.webp" },
+        { "id": "beret_hat", "label_en": "Beret", "fragment": "structured wool beret hat", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C407_front.webp" },
+        { "id": "leather_bag", "label_en": "Crossbody bag", "fragment": "tailored structured leather bag", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C447_front.webp" },
+        { "id": "silk_scarf", "label_en": "Silk scarf", "fragment": "neatly draped patterned silk neck scarf", "imageUrl": "/api/reference-templates/accessory-silk-scarf/asset/default" },
+        { "id": "hair_clip", "label_en": "Hair clip", "fragment": "delicate vintage hairpin or ornate hairpiece", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C422_front.webp" },
+        { "id": "vintage_camera", "label_en": "Film camera", "fragment": "carrying a classic 35mm SLR camera", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/prop/grey/w900/prop_T027_front.webp" },
+        { "id": "layered_necklace", "label_en": "Necklace", "fragment": "delicate layered metallic necklace", "imageUrl": "https://files.omnimux.ai/influencer/options/9cec8e40c9fe7f8d.webp" }
       ]
     },
     {
       "id": "costume",
       "label_en": "Outfit",
+      "kind": "media",
       "max": 1,
       "default_open": false,
+      "template_slot": "costume",
       "options": [
-        { "id": "smart_casual", "label_en": "Smart casual", "fragment": "relaxed knitwear paired with tailored wide-leg trousers and clean leather footwear" },
-        { "id": "minimal_office", "label_en": "Tailored office", "fragment": "sharp structured blazer over a crisp shirt and pleated trousers" },
-        { "id": "streetwear", "label_en": "Urban street", "fragment": "contemporary layered urban jacket, relaxed cargos, and architectural sneakers" },
-        { "id": "new_chinese", "label_en": "New Chinese", "fragment": "modern New-Chinese tailored stand-collar silk-jacquard ensemble with subtle frog buttons" },
-        { "id": "french_chic", "label_en": "French trench", "fragment": "timeless sand trench coat layered over monochrome knitwear" },
-        { "id": "evening_gown", "label_en": "Evening glam", "fragment": "elevated evening tailored ensemble in fluid matte satin and dark velvet" },
-        { "id": "sporty_athleisure", "label_en": "Athleisure", "fragment": "clean tonal athleisure set with minimalist trainers" },
-        { "id": "vintage_denim", "label_en": "Vintage denim", "fragment": "selvedge cropped denim jacket paired with crisp white tee and vintage straight jeans" }
+        { "id": "smart_casual", "label_en": "Smart casual", "fragment": "relaxed knitwear paired with tailored wide-leg trousers and clean leather footwear", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C127_front.webp" },
+        { "id": "minimal_office", "label_en": "Tailored office", "fragment": "sharp structured blazer over a crisp shirt and pleated trousers", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C129_front.webp" },
+        { "id": "french_chic", "label_en": "French trench", "fragment": "timeless sand trench coat layered over monochrome knitwear", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C125_front.webp" },
+        { "id": "streetwear", "label_en": "Urban street", "fragment": "contemporary layered urban jacket, relaxed cargos, and architectural sneakers", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C120_front.webp" },
+        { "id": "new_chinese", "label_en": "New Chinese", "fragment": "modern New-Chinese tailored stand-collar silk-jacquard ensemble with subtle frog buttons", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C218_front.webp" },
+        { "id": "chinese_classic", "label_en": "Chinese classic", "fragment": "elegant traditional Chinese embroidered jacket and pleated mamianqun skirt", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C030_front.webp" },
+        { "id": "evening_gown", "label_en": "Evening glam", "fragment": "elevated evening tailored ensemble in fluid matte satin and dark velvet", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C207_front.webp" },
+        { "id": "sporty_athleisure", "label_en": "Athleisure", "fragment": "clean tonal athleisure set with minimalist trainers", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C225_front.webp" },
+        { "id": "vintage_denim", "label_en": "Vintage denim", "fragment": "selvedge cropped denim jacket paired with crisp white tee and vintage straight jeans", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp" }
       ]
     },
     {
       "id": "pose",
       "label_en": "Pose",
+      "kind": "media",
       "max": 1,
       "default_open": false,
+      "template_slot": "pose",
       "options": [
-        { "id": "relaxed_stand", "label_en": "Relaxed stance", "fragment": "relaxed natural standing posture facing the lens calmly" },
-        { "id": "editorial_lean", "label_en": "Editorial lean", "fragment": "three-quarter editorial stance with subtle weight shift and relaxed shoulders" },
-        { "id": "walking_candid", "label_en": "Candid stride", "fragment": "natural mid-stride walking motion captured candidly" },
-        { "id": "seated_poise", "label_en": "Seated poise", "fragment": "graceful seated posture with relaxed hands and slight torso turn" },
-        { "id": "over_shoulder", "label_en": "Over shoulder", "fragment": "subtle turn looking calmly back over one shoulder" },
-        { "id": "hand_on_chin", "label_en": "Chin rest", "fragment": "poised portrait pose with fingers resting lightly near chin" }
+        { "id": "relaxed_stand", "label_en": "Relaxed stance", "fragment": "relaxed natural standing posture facing the lens calmly", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P015_front.webp" },
+        { "id": "editorial_lean", "label_en": "Editorial lean", "fragment": "three-quarter editorial stance with subtle weight shift and relaxed shoulders", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P018_front.webp" },
+        { "id": "walking_candid", "label_en": "Candid stride", "fragment": "natural mid-stride walking motion captured candidly", "imageUrl": "/api/reference-templates/pose-editorial-walk/asset/mannequin" },
+        { "id": "seated_poise", "label_en": "Seated poise", "fragment": "graceful seated posture with relaxed hands and slight torso turn", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P002_front.webp" },
+        { "id": "over_shoulder", "label_en": "Over shoulder", "fragment": "subtle turn looking calmly back over one shoulder", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P017_front.webp" },
+        { "id": "hand_on_chin", "label_en": "Chin rest", "fragment": "poised portrait pose with fingers resting lightly near chin", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P012_front.webp" }
       ]
     },
     {
       "id": "scene",
       "label_en": "Scene",
+      "kind": "media",
       "max": 1,
       "default_open": false,
+      "template_slot": "scene",
       "options": [
-        { "id": "clean_studio", "label_en": "Daylight studio", "fragment": "minimalist architectural daylight photo studio with soft concrete walls and travertine tones" },
-        { "id": "sunlit_cafe", "label_en": "Warm cafe", "fragment": "warm afternoon specialty cafe corner beside a sunlit wood-framed window" },
-        { "id": "city_street", "label_en": "Dusk street", "fragment": "sophisticated urban stone street during blue-hour twilight with soft warm architectural lighting" },
-        { "id": "garden_courtyard", "label_en": "Courtyard", "fragment": "quiet contemporary courtyard framed by clean dark stone and dappled botanical shadows" },
-        { "id": "art_gallery", "label_en": "Art gallery", "fragment": "understated modern art gallery interior with diffused skylighting" },
-        { "id": "golden_beach", "label_en": "Golden coast", "fragment": "calm golden-hour coastal horizon with clean warm breeze and soft sky reflection" }
+        { "id": "clean_studio", "label_en": "Daylight studio", "fragment": "minimalist architectural daylight photo studio with soft seamless white walls", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E063_below.webp" },
+        { "id": "sunlit_cafe", "label_en": "Warm cafe", "fragment": "warm afternoon specialty cafe corner beside a sunlit wood-framed window", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E008_eye.webp" },
+        { "id": "city_street", "label_en": "Dusk street", "fragment": "sophisticated urban terrace street during dusk twilight with soft architectural lighting", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E007_eye.webp" },
+        { "id": "garden_courtyard", "label_en": "Courtyard", "fragment": "quiet traditional garden corridor framed by stone and dappled foliage shadows", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E050_eye.webp" },
+        { "id": "art_gallery", "label_en": "Art gallery", "fragment": "understated modern white-box art gallery interior with diffused skylighting", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E012_eye.webp" },
+        { "id": "golden_beach", "label_en": "Golden coast", "fragment": "calm sunny cliffside coastal horizon with clean natural breeze and sky reflection", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/scene/plain/w900/scene_E039_above.webp" }
       ]
     },
     {
       "id": "style",
       "label_en": "Visual style",
+      "kind": "media",
       "max": 1,
       "default_open": false,
+      "template_slot": "style",
       "options": [
-        { "id": "natural_photo", "label_en": "Natural photo", "fragment": "unretouched realistic camera photography with authentic skin micro-texture and natural optical depth" },
-        { "id": "magazine_editorial", "label_en": "Editorial look", "fragment": "high-fashion magazine editorial photography with crisp directional lighting and refined tonal depth" },
-        { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film look with gentle highlight rolloff and organic fine film grain" },
-        { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance" },
-        { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic chiaroscuro lighting with rich shadow detail and anamorphic lens depth" },
-        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast" }
+        { "id": "natural_photo", "label_en": "Natural photo", "fragment": "unretouched realistic camera photography with authentic skin micro-texture and natural optical depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L013_front.webp" },
+        { "id": "magazine_editorial", "label_en": "Editorial look", "fragment": "high-fashion magazine editorial photography with crisp directional lighting and refined tonal depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L036_front.webp" },
+        { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film look with gentle highlight rolloff and organic fine film grain", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L048_front.webp" },
+        { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L016_front.webp" },
+        { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic Rembrandt chiaroscuro lighting with rich shadow detail and depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L038_front.webp" },
+        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L045_front.webp" }
       ]
     }
   ]
