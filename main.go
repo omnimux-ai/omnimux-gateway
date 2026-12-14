@@ -179,6 +179,7 @@ func main() {
 		}
 		return a
 	}
+	service.OnTaskCompletedFunc = controller.ScheduleCompletedTaskArtifactPersist
 
 	// Register the periodic channel test, upstream model update, and async task
 	// polling (Midjourney / Suno / video) jobs as scheduled system tasks

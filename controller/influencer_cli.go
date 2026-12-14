@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
@@ -23,6 +24,10 @@ import (
 )
 
 const influencerCLIWriteScope = "influencer_creation:write"
+
+// ActionInfluencerUpscale marks image/video upscale tasks accepted through
+// the influencer CLI/API surface.
+const ActionInfluencerUpscale = constant.TaskActionInfluencerUpscale
 
 var influencerCLIRequestID = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,128}$`)
 
@@ -41,6 +46,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/characters/:task_id", read, GetInfluencerCLICharacter)
 	group.POST("/characters/:task_id/multiview", write, PostInfluencerCLIMultiView)
 	group.POST("/videos", write, PostInfluencerCLIVideo)
+	group.POST("/upscales", write, PostInfluencerCLIUpscale)
 	// fork: viral recreation analysis — same planner as the workbench surface.
 	group.POST("/recreations/analyze", write, PostInfluencerRecreateAnalyze)
 	// The accepted job is polled by id; it performs no provider submission.
@@ -164,6 +170,18 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		return false
 	}
 	task.PrivateData.GenerationQueue.Routing = generationRequestRouting(c, group, path)
+	if rawProbe, exists := common.GetContextKey(c, constant.ContextKeyVideoUpscaleProbe); exists && rawProbe != nil {
+		switch typed := rawProbe.(type) {
+		case *dto.VideoUpscaleProbeResult:
+			if typed != nil {
+				copied := *typed
+				task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
+			}
+		case dto.VideoUpscaleProbeResult:
+			copied := typed
+			task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
+		}
+	}
 	attachInfluencerImageInputs(c, task)
 	if apiErr := checkInfluencerGenerationFunding(c, task, out, meta); apiErr != nil {
 		// Another request with this ID can commit while the quote is running.
@@ -201,7 +219,7 @@ func ownedInfluencerCLITask(c *gin.Context, taskID string) (*model.Task, bool) {
 		influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", "creation records are temporarily unavailable")
 		return nil, false
 	}
-	if !exists || task == nil || !task.ResultRetrievable() || (task.Action != ActionInfluencerSheet && task.Action != ActionInfluencerMotion) {
+	if !exists || task == nil || !task.ResultRetrievable() || (task.Action != ActionInfluencerSheet && task.Action != ActionInfluencerMotion && task.Action != ActionInfluencerUpscale) {
 		influencerError(c, http.StatusNotFound, "task_not_found", "creation not found")
 		return nil, false
 	}
@@ -209,6 +227,16 @@ func ownedInfluencerCLITask(c *gin.Context, taskID string) (*model.Task, bool) {
 }
 
 func influencerCLITaskKind(task *model.Task) string {
+	if task.Action == ActionInfluencerUpscale {
+		var meta struct {
+			MediaType string `json:"media_type"`
+		}
+		_ = common.UnmarshalJsonStr(task.Properties.Input, &meta)
+		if meta.MediaType == "video" {
+			return "video_upscale"
+		}
+		return "image_upscale"
+	}
 	if task.Action == ActionInfluencerMotion {
 		return "video"
 	}
@@ -255,7 +283,13 @@ func influencerCLIProductInput(task *model.Task) map[string]any {
 	_ = common.UnmarshalJsonStr(task.Properties.Input, &meta)
 	result := map[string]any{}
 	fields := []string{"tier", "selection", "brief", "parent_task_id"}
-	if task.Action == ActionInfluencerMotion {
+	if task.Action == ActionInfluencerUpscale {
+		fields = []string{
+			"media_type", "model", "source_task_id", "image_url", "image_urls", "video_url",
+			"resolution", "resolution_limit", "output_format", "fps", "bitrate_level",
+			"bitrate", "scene", "enhance_style",
+		}
+	} else if task.Action == ActionInfluencerMotion {
 		fields = []string{"mode", "prompt", "resolution", "duration_sec"}
 		if value, ok := meta["size"]; ok {
 			result["aspect_ratio"] = value
@@ -490,7 +524,7 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 		return
 	}
 	kind, status := c.Query("kind"), c.Query("status")
-	if kind != "" && kind != "character" && kind != "multiview" && kind != "video" {
+	if kind != "" && !slices.Contains([]string{"character", "multiview", "video", "image_upscale", "video_upscale"}, kind) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid creation kind")
 		return
 	}
@@ -498,7 +532,7 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid creation status")
 		return
 	}
-	query := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action IN ?", c.GetInt("id"), []string{ActionInfluencerSheet, ActionInfluencerMotion})
+	query := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action IN ?", c.GetInt("id"), []string{ActionInfluencerSheet, ActionInfluencerMotion, ActionInfluencerUpscale})
 	if charactersOnly {
 		query = query.Where("action = ? AND status = ?", ActionInfluencerSheet, model.TaskStatusSuccess)
 	}
@@ -544,6 +578,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	imageAvailable := influencerCLIImageRouteAvailable(c, false)
 	referenceAvailable := influencerCLIImageRouteAvailable(c, true)
 	models, anyNewTextAvailable, anyNewRefAvailable := resolveInfluencerCLIOptionsModels(c, imageAvailable, referenceAvailable)
+	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptions(c)
 	video := map[string]any{}
 	for resolution, group := range influencerMotionGroups {
 		video[resolution] = gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": influencerCLIRouteAvailable(c, influencerMotionModel, group)}
@@ -552,7 +587,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		"version": 1, "taxonomy": influencer.Taxonomy(), "taxonomy_etag": influencer.ETag(),
 		"defaults":         gin.H{"tier": "normal", "mode": "motion", "resolution": influencerMotionDefaultResolution, "aspect_ratio": "9:16", "wait_timeout_seconds": 600},
 		"creation_enabled": influencerCLIWritesEnabled(),
-		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable},
+		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable, "image_upscale": imageUpscaleAvailable, "video_upscale": videoUpscaleAvailable},
 		"character": gin.H{
 			"types":                []string{"normal", "freak", "total", "cats", "dogs"},
 			"aspect_ratio":         "16:9",
@@ -565,7 +600,8 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 			"framings":             []string{"closeup", "half_body", "full_body"},
 			"models":               models,
 		},
-		"video": gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": 4, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true},
-		"media": gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
+		"video":   gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": 4, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true},
+		"upscale": upscaleOptions,
+		"media":   gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
 	}})
 }

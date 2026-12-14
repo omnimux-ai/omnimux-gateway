@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -24,7 +25,10 @@ const (
 	taskVideoArtifactKey = "video"
 	// maxTaskVideoPersistBytes bounds one buffered video. A larger stream keeps
 	// the upstream proxy path instead of being held in memory.
-	maxTaskVideoPersistBytes int64 = 32 << 20
+	maxTaskVideoPersistBytes int64 = 256 << 20
+	// maxTaskVideoDerivedBytes bounds local ffprobe/ffmpeg extraction so large
+	// upscaled videos stay persisted without stalling on derived cover/metadata work.
+	maxTaskVideoDerivedBytes int64 = 32 << 20
 
 	taskArtifactPreheatWorkers = 2
 	taskArtifactPreheatQueue   = 32
@@ -103,6 +107,24 @@ func preheatTaskArtifacts(tasks []*model.Task) {
 	}
 }
 
+// ScheduleCompletedTaskArtifactPersist queues one newly succeeded task so its
+// temporary upstream video artifact is copied into durable object storage
+// immediately on completion rather than waiting for the first UI poll/playback.
+func ScheduleCompletedTaskArtifactPersist(_ context.Context, task *model.Task) {
+	if !taskArtifactPreheatCandidate(task) || task.IsImageTask() || task.Platform == constant.TaskPlatformSuno {
+		return
+	}
+	taskArtifactPreheatOnce.Do(startTaskArtifactPreheat)
+	if _, loaded := taskArtifactPreheatInflight.LoadOrStore(task.TaskID, struct{}{}); loaded {
+		return
+	}
+	select {
+	case taskArtifactPreheatCh <- taskArtifactPreheatJob{task: task}:
+	default:
+		taskArtifactPreheatInflight.Delete(task.TaskID)
+	}
+}
+
 func taskArtifactPreheatCandidate(task *model.Task) bool {
 	return task != nil &&
 		task.Status == model.TaskStatusSuccess &&
@@ -114,6 +136,18 @@ func taskArtifactPreheatCandidate(task *model.Task) bool {
 // cover. When the video is already stored, only a missing cover is rebuilt,
 // and that rebuild reads our copy instead of the upstream provider.
 func preheatTaskVideoArtifact(ctx context.Context, task *model.Task) error {
+	if artifacts, projErr := projectTaskArtifacts(task); projErr == nil {
+		hasVideoKey := false
+		for i := range artifacts {
+			if artifacts[i].Key == taskVideoArtifactKey && artifacts[i].Type == "video" {
+				hasVideoKey = true
+				break
+			}
+		}
+		if !hasVideoKey {
+			return nil
+		}
+	}
 	if service.IsTaskArtifactStored(task, taskVideoArtifactKey) {
 		return ensureTaskVideoPoster(ctx, task)
 	}
@@ -131,8 +165,11 @@ func preheatTaskVideoArtifact(ctx context.Context, task *model.Task) error {
 	if _, err := service.PersistTaskArtifact(ctx, task, taskVideoArtifactKey, buffered.mimeType, buffered.data); err != nil {
 		return err
 	}
-	persistTaskOutputVideoMetadata(ctx, task, buffered.data)
-	return service.PersistVideoArtifactPoster(ctx, task, buffered.data)
+	if int64(len(buffered.data)) <= maxTaskVideoDerivedBytes {
+		persistTaskOutputVideoMetadata(ctx, task, buffered.data)
+		return service.PersistVideoArtifactPoster(ctx, task, buffered.data)
+	}
+	return nil
 }
 
 // persistTaskOutputVideoMetadata records generated-output media facts for the
@@ -152,8 +189,11 @@ func ensureTaskVideoPoster(ctx context.Context, task *model.Task) error {
 	if service.IsTaskPosterStored(task) {
 		return nil
 	}
-	video, _, err := service.ReadTaskArtifact(ctx, task, taskVideoArtifactKey, maxTaskVideoPersistBytes)
+	video, _, err := service.ReadTaskArtifact(ctx, task, taskVideoArtifactKey, maxTaskVideoDerivedBytes)
 	if err != nil {
+		if errors.Is(err, service.ErrTaskArtifactTooLarge) {
+			return nil
+		}
 		return err
 	}
 	return service.PersistVideoArtifactPoster(ctx, task, video)
@@ -236,6 +276,9 @@ var (
 // preheater rebuilds a missing cover from our own stored copy, and metadata is
 // best-effort with the client's existing fallback read.
 func enqueueTaskVideoDerived(task *model.Task, video []byte) {
+	if int64(len(video)) > maxTaskVideoDerivedBytes {
+		return
+	}
 	taskVideoDerivedOnce.Do(startTaskVideoDerived)
 	select {
 	case taskVideoDerivedCh <- taskVideoDerivedJob{task: task, video: video}:

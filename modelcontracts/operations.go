@@ -157,6 +157,7 @@ const (
 	operationWebpageToVideo  = "webpage_to_video"
 	operationDigitalHuman    = "digital_human"
 	operationLipSync         = "lip_sync"
+	operationVideoUpscale    = "video_upscale"
 
 	operationChat     = "chat"
 	operationJudgment = "judgment"
@@ -177,12 +178,13 @@ const (
 )
 
 const (
-	profileAPIMartVideo   = "apimart_video"
-	profileFalH3Video     = "fal_h3_video"
-	profileFalH3LipSync   = "fal_h3_lip_sync"
-	profileAutoDLH3Video  = "autodl_h3_video"
-	profileHappyWanOpenAI = VideoProfileHappyWanOpenAI
-	profileOpenAIVideo    = VideoProtocolOpenAI
+	profileAPIMartVideo      = "apimart_video"
+	profileFalH3Video        = "fal_h3_video"
+	profileFalH3LipSync      = "fal_h3_lip_sync"
+	profileAutoDLH3Video     = "autodl_h3_video"
+	profileHappyWanOpenAI    = VideoProfileHappyWanOpenAI
+	profileOpenAIVideo       = VideoProtocolOpenAI
+	profileVolcMediaKitVideo = "volc_mediakit_video"
 )
 
 // apimartVideoOperations mirrors operationAllowed in
@@ -258,6 +260,11 @@ var happywanOpenAIVideoOperations = []string{
 // references when the first reference can be used as the starting image.
 var openAIVideoOperations = []string{operationTextToVideo, operationFirstFrame, operationVideoMultiRef}
 
+// volcMediaKitVideoOperations mirrors the Volcengine AI MediaKit task plugin's
+// video enhancement mode, which consumes one source video via /v1/videos without
+// generating duration or aspect_ratio parameters.
+var volcMediaKitVideoOperations = []string{operationVideoUpscale}
+
 // gatewayProfile is one registered projection template.
 type gatewayProfile struct {
 	allows func(modelID, operationID string) bool
@@ -314,6 +321,12 @@ var gatewayProfiles = map[string]gatewayProfile{
 			}
 			return operation, unknowns, ok
 		},
+	},
+	profileVolcMediaKitVideo: {
+		allows: func(_, operationID string) bool {
+			return slices.Contains(volcMediaKitVideoOperations, operationID)
+		},
+		build: buildVolcMediaKitVideoOperation,
 	},
 }
 
@@ -625,6 +638,30 @@ func buildAutoDLH3VideoOperation(spec specFile, operationID string) (Operation, 
 		return Operation{}, nil, false
 	}
 	parameters, unknown := videoParameters(spec, operationID)
+	op := Operation{
+		ID:         operationID,
+		Executable: true,
+		Inputs:     inputs,
+		Parameters: parameters,
+		Output:     OperationOutput{Type: "video", Formats: canonical(spec.OutputFormats)},
+	}
+	op.InputGroups = deriveOperationInputGroups(op)
+	return op, unknown, true
+}
+
+// buildVolcMediaKitVideoOperation expands a Volcengine AI MediaKit video
+// enhancement operation. Enhancement preserves the source clip's cadence and
+// aspect ratio, so it never forces duration or aspect_ratio controls.
+func buildVolcMediaKitVideoOperation(spec specFile, operationID string) (Operation, []string, bool) {
+	if operationID != operationVideoUpscale {
+		return Operation{}, nil, false
+	}
+	inputs := []Input{sourceVideoInput(spec)}
+	var unknown []string
+	if spec.ReferenceVideos == nil {
+		unknown = append(unknown, "inputs.source_videos")
+	}
+	parameters := mergeParameters(nil, spec, operationID)
 	op := Operation{
 		ID:         operationID,
 		Executable: true,

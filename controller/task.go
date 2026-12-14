@@ -125,10 +125,14 @@ func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, erro
 		if buildErr != nil {
 			return nil, "", buildErr
 		}
+		mimeType := "image/png"
+		if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
+			mimeType = ref.MimeType
+		}
 		items = append(items, dto.TaskArtifactDto{
 			Key:        "image",
 			Type:       "image",
-			MimeType:   "image/png",
+			MimeType:   mimeType,
 			ContentURL: imageContentURL,
 		})
 	}
@@ -329,8 +333,13 @@ func legacyVideoAvailable(task *model.Task) bool {
 
 func legacyImageAvailable(task *model.Task) bool {
 	if task == nil || task.Status != model.TaskStatusSuccess ||
-		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno ||
-		strings.TrimSpace(task.GetRawUpstreamURL()) == "" {
+		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno {
+		return false
+	}
+	if task.Action == ActionInfluencerUpscale {
+		return strings.TrimSpace(task.GetRawUpstreamURL()) != "" || service.IsTaskArtifactStored(task, "image")
+	}
+	if strings.TrimSpace(task.GetRawUpstreamURL()) == "" {
 		return false
 	}
 	switch task.Action {

@@ -209,7 +209,7 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 			if taskErr := prepareRawTaskRequest(c, info, true); taskErr != nil {
 				return taskErr
 			}
-		} else if a.isUnpinnedAutoDLRequest() {
+		} else if a.isUnpinnedAutoDLRequest() || a.isUnpinnedVolcMediaKitRequest() {
 			if taskErr := prepareRawTaskRequest(c, info, false); taskErr != nil {
 				return taskErr
 			}
@@ -247,6 +247,12 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 					return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
 				}
 			}
+		}
+	}
+	if a.plugin != nil && a.plugin.Meta.Key == "volc-mediakit" {
+		body, _ := request.(map[string]any)
+		if taskErr := a.prepareVolcMediaKitVideoInput(c, info, body, estimateOnly); taskErr != nil {
+			return taskErr
 		}
 	}
 	if _, err := a.buildSubmit(c, info, estimateOnly); err != nil {
@@ -305,6 +311,101 @@ func (a *TaskAdaptor) isPinnedManagedOpenAIVideoRequest(c *gin.Context) bool {
 
 func (a *TaskAdaptor) isUnpinnedAutoDLRequest() bool {
 	return a.plugin != nil && a.plugin.Meta.Key == "autodl"
+}
+
+func (a *TaskAdaptor) isUnpinnedVolcMediaKitRequest() bool {
+	return a.plugin != nil && a.plugin.Meta.Key == "volc-mediakit"
+}
+
+var probeVolcMediaKitVideoURL = service.ProbeAndValidateVideoUpscaleURL
+
+const volcMediaKitInjectedBodyPtrKey = "task_plugin_volc_mediakit_injected_body_ptr"
+
+func (a *TaskAdaptor) prepareVolcMediaKitVideoInput(c *gin.Context, info *relaycommon.RelayInfo, body map[string]any, estimateOnly bool) *dto.TaskError {
+	if body == nil {
+		return service.TaskErrorWrapperLocal(errors.New("request body must be a JSON object"), "plugin_request_invalid", http.StatusBadRequest)
+	}
+	isHostInjected := false
+	if ptrValue, exists := c.Get(volcMediaKitInjectedBodyPtrKey); exists {
+		if ptr, ok := ptrValue.(uintptr); ok && ptr != 0 && reflect.ValueOf(body).Pointer() == ptr {
+			isHostInjected = true
+		}
+	}
+	if _, forged := body["_probe"]; forged && !isHostInjected {
+		return service.TaskErrorWrapperLocal(errors.New("unsupported or restricted field: _probe"), "plugin_request_invalid", http.StatusBadRequest)
+	}
+	videoURL, _ := body["video_url"].(string)
+	videoURL = strings.TrimSpace(videoURL)
+	if videoURL == "" {
+		return service.TaskErrorWrapperLocal(errors.New("video_url is required"), "plugin_request_invalid", http.StatusBadRequest)
+	}
+	modelID := ""
+	if info != nil {
+		modelID = strings.TrimSpace(info.GetUpstreamModelName())
+		if _, ok := service.VideoUpscaleInputSpecForModel(modelID); !ok {
+			modelID = strings.TrimSpace(info.OriginModelName)
+		}
+	}
+	if _, ok := service.VideoUpscaleInputSpecForModel(modelID); !ok {
+		modelModel, _ := body["model"].(string)
+		modelID = strings.TrimSpace(modelModel)
+	}
+	spec, ok := service.VideoUpscaleInputSpecForModel(modelID)
+	if !ok {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("unsupported video upscale model %q", modelID), "plugin_request_invalid", http.StatusBadRequest)
+	}
+
+	var probe dto.VideoUpscaleProbeResult
+	hasProbe := false
+	if rawPre, exists := common.GetContextKey(c, constant.ContextKeyVideoUpscaleProbe); exists && rawPre != nil {
+		switch typed := rawPre.(type) {
+		case *dto.VideoUpscaleProbeResult:
+			if typed != nil && typed.SourceURL == videoURL {
+				probe = *typed
+				hasProbe = true
+			}
+		case dto.VideoUpscaleProbeResult:
+			if typed.SourceURL == videoURL {
+				probe = typed
+				hasProbe = true
+			}
+		}
+	}
+	cacheKey := "task_plugin_volc_mediakit_probe:" + modelID + ":" + videoURL
+	if !hasProbe {
+		if cached, exists := c.Get(cacheKey); exists {
+			if cachedProbe, ok := cached.(dto.VideoUpscaleProbeResult); ok && cachedProbe.SourceURL == videoURL {
+				probe = cachedProbe
+				hasProbe = true
+			}
+		}
+	}
+	if !hasProbe {
+		if estimateOnly {
+			return service.TaskErrorWrapperLocal(errors.New("task quote requires verified input video metadata"), "generation_quote_unavailable", http.StatusServiceUnavailable)
+		}
+		var err error
+		probe, err = probeVolcMediaKitVideoURL(c.Request.Context(), modelID, videoURL, nil)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+		}
+		c.Set(cacheKey, probe)
+	} else if err := service.ValidateVideoUpscaleInput(spec, probe); err != nil {
+		return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
+	}
+
+	copied := make(map[string]any, len(body)+1)
+	maps.Copy(copied, body)
+	copied["_probe"] = map[string]any{
+		"duration": probe.Duration,
+		"width":    probe.Width,
+		"height":   probe.Height,
+		"fps":      probe.FrameRate,
+		"is_sdr":   probe.IsSDR,
+	}
+	c.Set("task_request", copied)
+	c.Set(volcMediaKitInjectedBodyPtrKey, reflect.ValueOf(copied).Pointer())
+	return nil
 }
 
 func prepareRawTaskRequest(c *gin.Context, info *relaycommon.RelayInfo, requirePrompt bool) *dto.TaskError {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	rootdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -3683,4 +3684,104 @@ func TestTaskAdaptorAutoDLUnpinnedPreservesAspectRatioAndPromptlessShapes(t *tes
 			}
 		})
 	}
+}
+
+func TestVolcMediaKitHostProbeInjection(t *testing.T) {
+	source, err := plugins.Source("volc-mediakit")
+	require.NoError(t, err)
+	registry := pluginruntime.NewRegistry()
+	plugin, err := registry.RegisterFactory(source, pluginruntime.Options{Key: "volc-mediakit"})
+	require.NoError(t, err)
+
+	origProbe := probeVolcMediaKitVideoURL
+	t.Cleanup(func() { probeVolcMediaKitVideoURL = origProbe })
+
+	probeCalls := 0
+	probeVolcMediaKitVideoURL = func(_ context.Context, modelID, rawURL string, _ *http.Client) (rootdto.VideoUpscaleProbeResult, error) {
+		probeCalls++
+		return rootdto.VideoUpscaleProbeResult{
+			SourceURL: rawURL,
+			Container: "mov,mp4",
+			Width:     1280,
+			Height:    720,
+			Duration:  12.5,
+			FrameRate: 60,
+			IsSDR:     true,
+		}, nil
+	}
+
+	payload := `{"model":"volc-video-upscale-gen","video_url":"https://cdn.example.test/clip.mp4","resolution":"1080p"}`
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "volc-video-upscale-gen",
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://mediakit.cn-beijing.volces.com", UpstreamModelName: "volc-video-upscale-gen"},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+	}
+
+	cQuote, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cQuote.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+	cQuote.Request.Header.Set("Content-Type", "application/json")
+	quoteAdaptor := New(plugin)
+	quoteAdaptor.Init(info)
+	quoteErr := quoteAdaptor.ValidateRequestForQuote(cQuote, info)
+	require.NotNil(t, quoteErr)
+	assert.Equal(t, "generation_quote_unavailable", quoteErr.Code)
+	assert.Equal(t, 0, probeCalls)
+
+	cSubmit, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cSubmit.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+	cSubmit.Request.Header.Set("Content-Type", "application/json")
+	adaptor1 := New(plugin)
+	adaptor1.Init(info)
+	require.Nil(t, adaptor1.ValidateRequestAndSetAction(cSubmit, info))
+	assert.Equal(t, 1, probeCalls)
+
+	facts, err := adaptor1.ExtractUsageFactsValidated(cSubmit, info)
+	require.NoError(t, err)
+	assert.InDelta(t, 12.5, facts["seconds"], 0.0001)
+	assert.Equal(t, "1080p", facts["resolution"])
+	assert.Equal(t, "30_60", facts["fps_tier"])
+
+	reader, err := adaptor1.BuildRequestBody(cSubmit, info)
+	require.NoError(t, err)
+	rawSent, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	var sent map[string]any
+	require.NoError(t, common.Unmarshal(rawSent, &sent))
+	assert.Equal(t, "https://cdn.example.test/clip.mp4", sent["video_url"])
+	assert.Equal(t, "1080p", sent["resolution"])
+	assert.NotContains(t, sent, "_probe")
+
+	adaptor2 := New(plugin)
+	adaptor2.Init(info)
+	require.Nil(t, adaptor2.ValidateRequestAndSetAction(cSubmit, info))
+	assert.Equal(t, 1, probeCalls)
+
+	cPre, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cPre.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+	cPre.Request.Header.Set("Content-Type", "application/json")
+	common.SetContextKey(cPre, constant.ContextKeyVideoUpscaleProbe, &rootdto.VideoUpscaleProbeResult{
+		SourceURL: "https://cdn.example.test/clip.mp4",
+		Width:     1280,
+		Height:    720,
+		Duration:  8.0,
+		FrameRate: 24,
+		IsSDR:     true,
+	})
+	preAdaptor := New(plugin)
+	preAdaptor.Init(info)
+	require.Nil(t, preAdaptor.ValidateRequestForQuote(cPre, info))
+	preFacts, err := preAdaptor.ExtractUsageFactsValidated(cPre, info)
+	require.NoError(t, err)
+	assert.InDelta(t, 8.0, preFacts["seconds"], 0.0001)
+	assert.Equal(t, "lte30", preFacts["fps_tier"])
+	assert.Equal(t, 1, probeCalls)
+
+	cForge, _ := gin.CreateTestContext(httptest.NewRecorder())
+	cForge.Request = httptest.NewRequest(http.MethodPost, "/v1/video/generations", strings.NewReader(`{"model":"volc-video-upscale-gen","video_url":"https://cdn.example.test/clip.mp4","_probe":{"duration":1,"width":1280,"height":720,"fps":24}}`))
+	cForge.Request.Header.Set("Content-Type", "application/json")
+	forgeAdaptor := New(plugin)
+	forgeAdaptor.Init(info)
+	forgeErr := forgeAdaptor.ValidateRequestAndSetAction(cForge, info)
+	require.NotNil(t, forgeErr)
+	assert.Contains(t, forgeErr.Message, "_probe")
 }

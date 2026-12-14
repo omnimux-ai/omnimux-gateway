@@ -1078,3 +1078,56 @@ func TestUpdateBatchTasksPollClassification(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskPollingOnTaskCompletedHook(t *testing.T) {
+	truncate(t)
+
+	const userID, tokenID, channelID = 710, 710, 710
+	seedUser(t, userID, 10_000)
+	seedToken(t, tokenID, userID, "sk-completed-hook", 10_000)
+	ch := &model.Channel{Id: channelID, Type: constant.ChannelTypeKling, Name: "completed-hook", Key: "sk-test", Status: common.ChannelStatusEnabled}
+
+	var completedIDs []string
+	previousHook := OnTaskCompletedFunc
+	OnTaskCompletedFunc = func(_ context.Context, task *model.Task) {
+		if task != nil {
+			completedIDs = append(completedIDs, task.TaskID)
+		}
+	}
+	t.Cleanup(func() { OnTaskCompletedFunc = previousHook })
+
+	successTask := makeTask(userID, channelID, 1_000, tokenID, BillingSourceWallet, 0)
+	successTask.TaskID = "task_hook_success"
+	successTask.PrivateData.UpstreamTaskID = "upstream_hook_success"
+	require.NoError(t, model.DB.Create(successTask).Error)
+
+	var firstPoll, staleSecondPoll model.Task
+	require.NoError(t, model.DB.First(&firstPoll, successTask.ID).Error)
+	require.NoError(t, model.DB.First(&staleSecondPoll, successTask.ID).Error)
+
+	successAdaptor := &scriptedPollingAdaptor{
+		statusCode: http.StatusOK,
+		parse:      &relaycommon.TaskInfo{Status: model.TaskStatusSuccess, Url: "https://example.com/out.mp4"},
+	}
+	require.NoError(t, updateVideoSingleTask(context.Background(), successAdaptor, ch, firstPoll.GetUpstreamTaskID(), map[string]*model.Task{
+		firstPoll.GetUpstreamTaskID(): &firstPoll,
+	}))
+	require.NoError(t, updateVideoSingleTask(context.Background(), successAdaptor, ch, staleSecondPoll.GetUpstreamTaskID(), map[string]*model.Task{
+		staleSecondPoll.GetUpstreamTaskID(): &staleSecondPoll,
+	}))
+	assert.Equal(t, []string{"task_hook_success"}, completedIDs)
+
+	failTask := makeTask(userID, channelID, 1_000, tokenID, BillingSourceWallet, 0)
+	failTask.TaskID = "task_hook_fail"
+	failTask.PrivateData.UpstreamTaskID = "upstream_hook_fail"
+	require.NoError(t, model.DB.Create(failTask).Error)
+
+	failAdaptor := &scriptedPollingAdaptor{
+		statusCode: http.StatusOK,
+		parse:      &relaycommon.TaskInfo{Status: model.TaskStatusFailure, Reason: "upscale failed"},
+	}
+	require.NoError(t, updateVideoSingleTask(context.Background(), failAdaptor, ch, failTask.GetUpstreamTaskID(), map[string]*model.Task{
+		failTask.GetUpstreamTaskID(): failTask,
+	}))
+	assert.Equal(t, []string{"task_hook_success"}, completedIDs)
+}

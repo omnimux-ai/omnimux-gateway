@@ -42,7 +42,7 @@ type InfluencerGenerationRequest struct {
 // browser identity; PAT callers must supply the current access-token row ID.
 // Exactly identical accepted requests return the original task without enqueue.
 func CommitInfluencerGenerationRequest(ctx context.Context, task *Task, requestID, payloadHash string, accessTokenID int, requiredScope string) (*Task, bool, error) {
-	if task == nil || task.UserId <= 0 || task.ID != 0 || task.TaskID == "" || task.Status != TaskStatusWaiting || task.PrivateData.GenerationQueue == nil || (task.Action != "influencer_sheet" && task.Action != "influencer_motion") || !influencerRequestIDPattern.MatchString(requestID) || !influencerPayloadHashPattern.MatchString(payloadHash) {
+	if task == nil || task.UserId <= 0 || task.ID != 0 || task.TaskID == "" || task.Status != TaskStatusWaiting || task.PrivateData.GenerationQueue == nil || (task.Action != "influencer_sheet" && task.Action != "influencer_motion" && task.Action != "influencer_upscale") || !influencerRequestIDPattern.MatchString(requestID) || !influencerPayloadHashPattern.MatchString(payloadHash) {
 		return nil, false, ErrInfluencerRequestInvalid
 	}
 	if accessTokenID < 0 || requiredScope != "influencer_creation:write" {

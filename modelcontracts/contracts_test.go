@@ -1716,3 +1716,66 @@ func TestCatalogContractGapsFixedAcrossModels(t *testing.T) {
 		assert.NotContains(t, c.Endpoints, pollEndpoint, id)
 	}
 }
+
+func TestVolcMediaKitProfileProjectsOpenAIVideoUpscale(t *testing.T) {
+	dir := t.TempDir()
+	specJSON := `{
+  "model_id": "volc-video-upscale-test",
+  "display_name": "Volc Video Upscale Test",
+  "family": "video",
+  "vendor": "Volcengine",
+  "operations": ["video_upscale"],
+  "gateway": {
+    "profile": "volc_mediakit_video",
+    "operations": ["video_upscale"]
+  },
+  "reference_videos": {
+    "min": 1,
+    "max": 1,
+    "formats": ["mp4", "mov"],
+    "max_bytes_each": 209715200,
+    "max_seconds_each": 600
+  },
+  "output_formats": ["mp4"],
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": ["720p", "1080p", "2k", "4k"],
+      "default": "720p",
+      "applies_to": ["video_upscale"]
+    },
+    {
+      "name": "fps",
+      "type": "number",
+      "minimum": 15,
+      "maximum": 120,
+      "applies_to": ["video_upscale"]
+    }
+  ]
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "volc-video-upscale-test.json"), []byte(specJSON), 0o600))
+	doc, err := Build(dir)
+	require.NoError(t, err)
+	contract, ok := doc.Models["volc-video-upscale-test"]
+	require.True(t, ok)
+	assert.Equal(t, VideoProtocolOpenAI, contract.GatewayProtocol)
+	assert.Equal(t, []Endpoint{
+		{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
+		{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},
+		{Name: "videos_content", Method: "GET", Path: "/v1/videos/{task_id}/content"},
+	}, contract.Endpoints)
+
+	op := operationByID(t, contract, "video_upscale")
+	assert.True(t, op.Executable)
+	require.Len(t, op.Inputs, 1)
+	assert.Equal(t, "source_videos", op.Inputs[0].Slot)
+	assert.Equal(t, "video", op.Inputs[0].Type)
+	assert.True(t, op.Inputs[0].Required)
+	assert.Equal(t, []string{"mp4"}, op.Output.Formats)
+	paramNames := make([]string, 0, len(op.Parameters))
+	for _, p := range op.Parameters {
+		paramNames = append(paramNames, p.Name)
+	}
+	assert.Equal(t, []string{"resolution", "fps"}, paramNames)
+}

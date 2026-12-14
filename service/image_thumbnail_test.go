@@ -35,7 +35,7 @@ func TestImageThumbnailInputBoundaries(t *testing.T) {
 		data []byte
 	}{
 		{"empty", nil}, {"corrupt", []byte("not an image")},
-		{"bytes", make([]byte, MaxTaskArtifactPersistBytes+1)}, {"pixels", oversizedPixels},
+		{"bytes", make([]byte, ImageThumbnailMaxInputBytes+1)}, {"pixels", oversizedPixels},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			called := false
@@ -151,7 +151,7 @@ func TestImageThumbnailRealStorageRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 8, metadata.Width)
 	assert.Equal(t, 12, metadata.Height)
-	actual, _, err := ReadTaskArtifact(t.Context(), task, "image", MaxTaskArtifactPersistBytes)
+	actual, _, err := ReadTaskArtifact(t.Context(), task, "image", ImageThumbnailMaxInputBytes)
 	require.NoError(t, err)
 	assert.Equal(t, source, actual)
 	_, err = ResolveTaskImageThumbnail(t.Context(), &model.Task{TaskID: "other-owner"}, "image")

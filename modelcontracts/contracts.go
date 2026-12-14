@@ -443,7 +443,7 @@ func projectContract(spec specFile) (Contract, error) {
 	}
 	if spec.Gateway != nil {
 		switch {
-		case spec.Gateway.Profile == profileOpenAIVideo || spec.Gateway.Profile == profileHappyWanOpenAI:
+		case spec.Gateway.Profile == profileOpenAIVideo || spec.Gateway.Profile == profileHappyWanOpenAI || spec.Gateway.Profile == profileVolcMediaKitVideo:
 			contract.GatewayProtocol = VideoProtocolOpenAI
 		case spec.Gateway.RequestModel != "":
 			contract.GatewayProtocol = VideoProtocolGenerations
@@ -888,7 +888,7 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 			profile = spec.Gateway.Profile
 		}
 		switch profile {
-		case profileOpenAIVideo, "autodl_h3_video", profileHappyWanOpenAI:
+		case profileOpenAIVideo, "autodl_h3_video", profileHappyWanOpenAI, profileVolcMediaKitVideo:
 			return []Endpoint{
 				{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
 				{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},

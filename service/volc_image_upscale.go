@@ -202,7 +202,12 @@ func ValidateVolcImageUpscaleURL(ctx context.Context, rawURL string, client *htt
 	if err != nil {
 		return nil, fmt.Errorf("failed to read image body: %w", err)
 	}
+	return ValidateVolcImageUpscaleBytes(bodyBytes)
+}
 
+// ValidateVolcImageUpscaleBytes checks size, format (JPEG/PNG/BMP), and
+// dimension bounds for volc-image-upscale on raw image bytes.
+func ValidateVolcImageUpscaleBytes(bodyBytes []byte) (*VolcUpscaleImageMeta, error) {
 	if int64(len(bodyBytes)) > VolcMaxImageSize {
 		return nil, fmt.Errorf("image size exceeds 5MB limit (%d bytes)", len(bodyBytes))
 	}
