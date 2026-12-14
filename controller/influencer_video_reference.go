@@ -172,6 +172,11 @@ func influencerVideoReferenceSource(ctx context.Context, raw string, userID int)
 	if isPublishedInfluencerVideoReference(raw) {
 		return true, nil
 	}
+	if allowed, err := isInfluencerExploreVideoReference(ctx, raw); err != nil {
+		return false, err
+	} else if allowed {
+		return true, nil
+	}
 	if model.DB == nil {
 		return false, errors.New("file records unavailable")
 	}
