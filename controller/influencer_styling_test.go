@@ -169,6 +169,8 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
 
 	cdnCostumeURL := "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp"
+	cdnFurnitureURL := "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp"
+	cdnAnimalURL := "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp"
 	outCDN, metaCDN, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
 		Model:         "gpt-image-2.6",
 		Group:         "default",
@@ -176,6 +178,8 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 		References: []influencerStylingRefInput{
 			{Slot: "costume", URL: cdnCostumeURL},
 			{Slot: "pose", URL: "https://files.omnimux.ai/reference-templates/shisei/v1/line/w900/std_P001_front.webp"},
+			{Slot: "furniture", URL: cdnFurnitureURL},
+			{Slot: "animal", URL: cdnAnimalURL},
 		},
 		Framing:     "full_body",
 		AspectRatio: "3:4",
@@ -185,9 +189,13 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 		"https://8.8.8.8/me.png",
 		cdnCostumeURL,
 		"https://files.omnimux.ai/reference-templates/shisei/v1/line/w900/std_P001_front.webp",
+		cdnFurnitureURL,
+		cdnAnimalURL,
 	}, outCDN["image_urls"])
 	assert.Contains(t, outCDN["prompt"], "monochrome figure line drawing")
-	assert.Len(t, metaCDN["references"], 2)
+	assert.Contains(t, outCDN["prompt"], "featured furniture piece")
+	assert.Contains(t, outCDN["prompt"], "companion animal or creature")
+	assert.Len(t, metaCDN["references"], 4)
 
 	outNB, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-3", "default", influencerStylingRequest{
 		Model:         "nano-banana-3",
@@ -241,6 +249,27 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
 			References: []influencerStylingRefInput{
 				{Slot: "pose", URL: "/api/reference-templates/does-not-exist/asset/mannequin"},
+			},
+		}, "gpt-image-2.6"},
+		{"unsupported slot", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+			References: []influencerStylingRefInput{
+				{Slot: "vehicle", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+			},
+		}, "gpt-image-2.6"},
+		{"too many references", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+			References: []influencerStylingRefInput{
+				{Slot: "costume", URL: "/api/reference-templates/costume-smart-trench/asset/default"},
+				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
+				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+				{Slot: "furniture", URL: cdnFurnitureURL},
+				{Slot: "animal", URL: cdnAnimalURL},
+				{Slot: "portrait", URL: "/api/reference-templates/portrait-short-natural/asset/default"},
 			},
 		}, "gpt-image-2.6"},
 		{"prompt too long", influencerStylingRequest{

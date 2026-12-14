@@ -215,4 +215,17 @@ describe('reference picker slot alignment', () => {
     })
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('clamps panel top to the visible sidebar top when a tall anchor is partially scrolled above the top edge', async () => {
+    mockGeometry()
+    render(<Fixture onClose={vi.fn()} />)
+    scrollTop = 300
+    fireEvent.scroll(screen.getByTestId('sidebar'))
+    await waitFor(() =>
+      expect(screen.getByRole('complementary')).toHaveStyle({
+        top: '19px',
+        maxHeight: '656px',
+      })
+    )
+  })
 })

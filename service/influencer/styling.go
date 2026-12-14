@@ -217,6 +217,10 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 		return "Reference image " + idx + " defines ONLY the photographic visual aesthetic, lighting mood, color grading, contrast, and texture — apply this look while preserving the subject's true face and selected outfit." + angleHint
 	case "accessory":
 		return "Reference image " + idx + " defines a featured accessory or prop item — integrate this exact design naturally onto the subject at realistic scale and material reflection." + angleHint
+	case "furniture":
+		return "Reference image " + idx + " defines a featured furniture piece or studio set prop — place and integrate this exact piece naturally in the scene with realistic scale, perspective, and contact shadows relative to the styled subject." + angleHint
+	case "animal":
+		return "Reference image " + idx + " defines a companion animal or creature — include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}
@@ -304,7 +308,13 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		b.WriteString(ratio)
 		b.WriteString(" aspect ratio")
 	}
-	b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+	_, hasAnimalRef := refBySlot["animal"]
+	_, hasFurnitureRef := refBySlot["furniture"]
+	if hasAnimalRef || hasFurnitureRef {
+		b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+	} else {
+		b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+	}
 
 	if extra := strings.TrimSpace(in.UserPrompt); extra != "" {
 		b.WriteString("\n\nADDITIONAL STYLING NOTES:\n")

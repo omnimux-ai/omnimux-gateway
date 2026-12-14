@@ -123,6 +123,8 @@ const TEMPLATES_RESPONSE = {
       slots: [
         { id: 'pose', label_key: 'Pose', default_aspect: '3:4', facets: [] },
         { id: 'portrait', label_key: 'Character reference', default_aspect: '3:4', facets: [] },
+        { id: 'furniture', label_key: 'Furniture', default_aspect: '3:4', facets: [] },
+        { id: 'animal', label_key: 'Animals', default_aspect: '3:4', facets: [] },
       ],
       items: [
         {
@@ -175,6 +177,52 @@ const TEMPLATES_RESPONSE = {
               url: '/api/reference-templates/portrait-short-natural/asset/default',
               width: 512,
               height: 682,
+              format: 'webp',
+            },
+          ],
+        },
+        {
+          id: 'shisei-furn-f024',
+          slot: 'furniture',
+          title: 'Ming Horseshoe Armchair (Huanghuali)',
+          tags: ['furniture'],
+          facets: { category: 'seating' },
+          aspect: '3:4',
+          safety: 'sfw',
+          origin: 'shisei',
+          sort_order: 10,
+          default_variant: 'front',
+          thumb_url: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp',
+          variants: [
+            {
+              key: 'front',
+              label_key: 'Front view',
+              url: 'https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp',
+              width: 900,
+              height: 1200,
+              format: 'webp',
+            },
+          ],
+        },
+        {
+          id: 'shisei-animal-a004',
+          slot: 'animal',
+          title: 'Medium Dog Sitting (Base)',
+          tags: ['animal'],
+          facets: { species: 'pets' },
+          aspect: '3:4',
+          safety: 'sfw',
+          origin: 'shisei',
+          sort_order: 10,
+          default_variant: 'front',
+          thumb_url: 'https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp',
+          variants: [
+            {
+              key: 'front',
+              label_key: 'Front view',
+              url: 'https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp',
+              width: 900,
+              height: 1200,
               format: 'webp',
             },
           ],
@@ -456,5 +504,63 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(slimBtn).toHaveAttribute('aria-pressed', 'false')
     expect(slimBtn).not.toHaveAttribute('data-locked')
     expect(freshNaturalBtn).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('exposes Furniture and Animals slots and submits both references to styling generation', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+
+    render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
+
+    await user.click(screen.getByRole('button', { name: 'Add portrait' }))
+    await user.click(await screen.findByRole('radio', { name: 'Reference templates' }))
+    await user.click(await screen.findByRole('button', { name: 'Short crop portrait' }))
+
+    const slotsSection = screen.getByText('Reference slots').closest('section')
+    expect(slotsSection).toBeTruthy()
+    const slotContainer = slotsSection as HTMLElement
+
+    await user.click(within(slotContainer).getByRole('button', { name: 'Furniture' }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Ming Horseshoe Armchair (Huanghuali)',
+      })
+    )
+
+    await user.click(within(slotContainer).getByRole('button', { name: 'Animals' }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Medium Dog Sitting (Base)',
+      })
+    )
+
+    const generateBtn = screen.getByRole('button', { name: /Generate/i })
+    await waitFor(() => expect(generateBtn).toBeEnabled())
+    await user.click(generateBtn)
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        '/pg/influencer/styling',
+        expect.objectContaining({
+          references: expect.arrayContaining([
+            expect.objectContaining({
+              slot: 'furniture',
+              template_id: 'shisei-furn-f024',
+            }),
+            expect.objectContaining({
+              slot: 'animal',
+              template_id: 'shisei-animal-a004',
+            }),
+          ]),
+        }),
+        expect.any(Object)
+      )
+    })
   })
 })

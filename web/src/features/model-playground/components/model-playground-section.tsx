@@ -28,6 +28,11 @@ import { formatCredits, usdToCredits } from '@/features/pricing/lib/credits'
 import { getConfiguredGroupRatio } from '@/features/pricing/lib/model-helpers'
 import { priceLadder } from '@/features/pricing/lib/model-page-pricing'
 import type { PricingModel } from '@/features/pricing/types'
+import {
+  ReferenceTemplatePickerDialog,
+  type ReferenceTemplateSelection,
+  type ReferenceTemplateSlot,
+} from '@/features/reference-templates'
 import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import { useGeneration } from '../hooks/use-generation'
@@ -122,6 +127,17 @@ function promptOf(params: PlaygroundParams): string {
   return typeof params.prompt === 'string' ? params.prompt : ''
 }
 
+const PLAYGROUND_TEMPLATE_SLOTS: readonly ReferenceTemplateSlot[] = [
+  'pose',
+  'costume',
+  'scene',
+  'furniture',
+  'animal',
+  'accessory',
+  'style',
+  'portrait',
+]
+
 export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
   const { t } = useTranslation()
   const transport = getGenerationTransport()
@@ -150,6 +166,11 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
   const [orderedReferenceDraft, setOrderedReferenceDraft] = useState<string[]>(
     []
   )
+  const [templateTargetKey, setTemplateTargetKey] = useState<string | null>(null)
+  const selectionScopeRef = useRef({ modelId, operation })
+  useEffect(() => {
+    selectionScopeRef.current = { modelId, operation }
+  }, [modelId, operation])
 
   // The mode list belongs to the model, so a model change can invalidate the
   // chosen mode. Fall back to the new model's first mode and rebuild the form.
@@ -162,6 +183,7 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     setLastModelId(modelId)
     setOperation(operations[0])
     setOrderedReferenceDraft([])
+    setTemplateTargetKey(null)
     setParams(
       defaultParams(
         operations[0]
@@ -456,6 +478,7 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
       }
 
       setSelectionIssue(null)
+      setTemplateTargetKey(null)
       setOperation(next)
       setParams(rebuilt)
       setSelectedTask(null)
@@ -471,10 +494,87 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     ]
   )
 
+  const onMediaTemplateSelect = useCallback(
+    async (key: string, selection: ReferenceTemplateSelection) => {
+      const scope = { modelId, operation }
+      const control = schema.controls.find((item) => item.key === key)
+      const maxCount = control?.maxCount
+      const replaceFirst =
+        operation === 'first_frame' && orderedImageReferences
+      let resolvedUrl = selection.url
+      if (resolvedUrl.startsWith('/')) {
+        if (props.authenticated) {
+          if (uploadInFlight.current) return
+          uploadInFlight.current = true
+          setUploading(true)
+          try {
+            const response = await fetch(resolvedUrl)
+            if (!response.ok) {
+              throw new Error(t('Upload failed'))
+            }
+            const blob = await response.blob()
+            const mime = blob.type || 'image/webp'
+            const extByMime: Record<string, string> = {
+              'image/png': 'png',
+              'image/jpeg': 'jpg',
+            }
+            const ext = extByMime[mime] ?? 'webp'
+            const file = new File([blob], `${selection.id}.${ext}`, {
+              type: mime,
+            })
+            const uploaded = await transport.uploadReference(file)
+            resolvedUrl = uploaded.url
+          } catch (error) {
+            if (
+              selectionScopeRef.current.modelId === scope.modelId &&
+              selectionScopeRef.current.operation === scope.operation
+            ) {
+              toast.error(getServerErrorMessage(error, t('Upload failed')))
+            }
+            return
+          } finally {
+            uploadInFlight.current = false
+            setUploading(false)
+          }
+        } else if (typeof window !== 'undefined') {
+          resolvedUrl = new URL(resolvedUrl, window.location.origin).toString()
+        }
+      }
+
+      if (
+        selectionScopeRef.current.modelId !== scope.modelId ||
+        selectionScopeRef.current.operation !== scope.operation
+      ) {
+        return
+      }
+
+      setSelectionIssue(null)
+      setParams((previous) => {
+        const urls = mediaUrls(previous[key])
+        if (replaceFirst) {
+          return { ...previous, [key]: [resolvedUrl] }
+        }
+        if (maxCount !== undefined && urls.length >= maxCount) return previous
+        if (urls.includes(resolvedUrl)) return previous
+        return { ...previous, [key]: [...urls, resolvedUrl] }
+      })
+    },
+    [
+      modelId,
+      operation,
+      orderedImageReferences,
+      props.authenticated,
+      schema.controls,
+      t,
+      transport,
+    ]
+  )
+
   const reset = useCallback(() => {
     if (uploadInFlight.current) return
     setSelectionIssue(null)
     setOrderedReferenceDraft([])
+    setTemplateTargetKey(null)
     setParams(defaultParams(schema))
     setSelectedTask(null)
     generation.reset()
@@ -707,6 +807,7 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
                 onMediaFiles={onMediaFiles}
                 onMediaRemove={onMediaRemove}
                 onMediaSwap={onMediaSwap}
+                onOpenTemplatePicker={(key) => setTemplateTargetKey(key)}
               />
             ) : (
               <Textarea
@@ -839,6 +940,21 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
           />
         </div>
       </div>
+      <ReferenceTemplatePickerDialog
+        open={templateTargetKey !== null}
+        onOpenChange={(open) => {
+          if (!open) setTemplateTargetKey(null)
+        }}
+        slot={PLAYGROUND_TEMPLATE_SLOTS[0]}
+        slots={PLAYGROUND_TEMPLATE_SLOTS}
+        selectedUrls={
+          templateTargetKey ? mediaUrls(params[templateTargetKey]) : undefined
+        }
+        onSelect={(selection) => {
+          if (!templateTargetKey) return
+          void onMediaTemplateSelect(templateTargetKey, selection)
+        }}
+      />
     </section>
   )
 }

@@ -37,6 +37,7 @@ import {
   taskImageUrl,
 } from '../lib/history'
 import { referenceImageTasks } from '../lib/reference-candidates'
+import { STYLING_REF_LABELS } from '../lib/styling'
 import type {
   MotionCharacterSource,
   PendingCharacterUpload,
@@ -84,14 +85,6 @@ interface Props {
   ) => void
 }
 
-const SLOT_TITLES: Record<StylingRefSlot, string> = {
-  costume: 'Outfit',
-  pose: 'Pose',
-  scene: 'Scene',
-  style: 'Style reference',
-  accessory: 'Accessories',
-}
-
 export function StylingReferencePicker(props: Props) {
   const { t } = useTranslation()
   const [sourceTab, setSourceTab] = useState<'assets' | 'templates'>(
@@ -127,7 +120,7 @@ export function StylingReferencePicker(props: Props) {
     props.target?.kind === 'slot' ? props.target.slot : 'portrait'
   const title =
     props.target?.kind === 'slot'
-      ? t(SLOT_TITLES[props.target.slot])
+      ? t(STYLING_REF_LABELS[props.target.slot])
       : t('Character reference')
 
   const handleChooseUrl = (

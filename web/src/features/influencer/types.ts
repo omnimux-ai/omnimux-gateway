@@ -181,6 +181,8 @@ export type StylingRefSlot =
   | 'scene'
   | 'style'
   | 'accessory'
+  | 'furniture'
+  | 'animal'
 
 export type StylingAspectRatio = '3:4' | '9:16' | '1:1' | '16:9'
 
