@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -162,7 +163,7 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 	// fork: a reply that never consumed the clip describes a scene the media
 	// does not contain, and the submitted video model obeys that description.
 	// Fail closed when the provider reports modalities without the one we sent.
-	modalities, reported := influencerObjectSwapObservedModalities(plan.Trace.Usage)
+	modalities, reported := influencerObservedPromptModalities(plan.Trace.Usage)
 	plan.Trace.Media = modalities
 	if reported && !influencerObjectSwapSawMedia(modalities, transport) {
 		return plan, ErrInfluencerObjectSwapUnobserved
@@ -276,33 +277,6 @@ func influencerObjectSwapExtractFrames(ctx context.Context, video []byte, second
 	return frames, times, nil
 }
 
-// influencerObjectSwapObservedModalities reads the provider's own breakdown of
-// what it consumed. reported=false means the line returned no modality list, so
-// coverage stays unknown instead of being claimed either way.
-func influencerObjectSwapObservedModalities(usage json.RawMessage) ([]string, bool) {
-	if len(usage) == 0 {
-		return nil, false
-	}
-	var parsed struct {
-		PromptTokensDetails []struct {
-			Modality   string `json:"modality"`
-			TokenCount int    `json:"tokenCount"`
-		} `json:"promptTokensDetails"`
-	}
-	if common.Unmarshal(usage, &parsed) != nil || len(parsed.PromptTokensDetails) == 0 {
-		return nil, false
-	}
-	modalities := make([]string, 0, len(parsed.PromptTokensDetails))
-	for _, detail := range parsed.PromptTokensDetails {
-		name := strings.ToUpper(strings.TrimSpace(detail.Modality))
-		if name == "" || detail.TokenCount <= 0 {
-			continue
-		}
-		modalities = append(modalities, name)
-	}
-	return modalities, true
-}
-
 // influencerObjectSwapSawMedia reports whether the reported modalities include
 // the transport we actually sent.
 func influencerObjectSwapSawMedia(modalities []string, transport string) bool {
@@ -310,12 +284,7 @@ func influencerObjectSwapSawMedia(modalities []string, transport string) bool {
 	if transport == influencerObjectSwapTransportVideo {
 		required = "VIDEO"
 	}
-	for _, modality := range modalities {
-		if modality == required {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(modalities, required)
 }
 
 type influencerObjectSwapAudit struct {
@@ -458,7 +427,9 @@ func influencerObjectSwapReplyUsable(reply string) error {
 // through the shared native Gemini transport. The dedicated object-swap route
 // uses the same audited supplier group as the motion planner's multimodal calls.
 func influencerObjectSwapChatViaChannel(ctx context.Context, system string, content []map[string]any) (InfluencerObjectSwapChatResult, error) {
-	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, InfluencerObjectSwapPlannerGroup, system, content, influencerObjectSwapReplyUsable, nil)
+	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, InfluencerObjectSwapPlannerGroup, system, content, func(exchange influencerPlannerChatResult) error {
+		return influencerObjectSwapReplyUsable(exchange.Text)
+	}, nil)
 	result := InfluencerObjectSwapChatResult{
 		Content: exchange.Text,
 		Trace: InfluencerObjectSwapPlanTrace{

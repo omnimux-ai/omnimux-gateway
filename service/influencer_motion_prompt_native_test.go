@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -331,4 +332,108 @@ func TestInfluencerMotionChatPropagatesSelectorFailure(t *testing.T) {
 	}
 	_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 	assert.ErrorIs(t, err, assert.AnError)
+}
+
+func plannerNativeWithUsage(t *testing.T, text, usageJSON string) string {
+	t.Helper()
+	body, err := common.Marshal(map[string]any{
+		"candidates": []any{map[string]any{
+			"content":      map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
+			"finishReason": "STOP",
+		}},
+		"usageMetadata": json.RawMessage(usageJSON),
+	})
+	require.NoError(t, err)
+	return string(body)
+}
+
+func TestInfluencerMotionChatVideoModalityGate(t *testing.T) {
+	t.Run("hands off when line reports promptTokensDetails without VIDEO", func(t *testing.T) {
+		var hits []string
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits = append(hits, "cheapest")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeWithUsage(
+				t,
+				`{"final_prompt":"hallucinated"}`,
+				`{"promptTokenCount":120,"candidatesTokenCount":10,"totalTokenCount":130,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"IMAGE","tokenCount":20}]}`,
+			))
+		}))
+		defer first.Close()
+		second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits = append(hits, "next")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeWithUsage(
+				t,
+				`{"final_prompt":"grounded"}`,
+				`{"promptTokenCount":1920,"candidatesTokenCount":10,"totalTokenCount":1930,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":1800},{"modality":"IMAGE","tokenCount":20}]}`,
+			))
+		}))
+		defer second.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, first.URL, "k1"), plannerLine(90, second.URL, "k2")})
+
+		session := newInfluencerMotionPlanSession()
+		var checkedReplies []string
+		check := func(reply string) error {
+			checkedReplies = append(checkedReplies, reply)
+			return nil
+		}
+
+		reply, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), check, session)
+		require.NoError(t, err)
+		assert.Equal(t, `{"final_prompt":"grounded"}`, reply)
+		assert.Equal(t, []string{"cheapest", "next"}, hits)
+		assert.Equal(t, []string{`{"final_prompt":"grounded"}`}, checkedReplies, "shape check must not run when VIDEO modality is absent")
+		assert.True(t, session.failed[100])
+	})
+
+	t.Run("fails with ErrInfluencerMotionVideoUnobserved when VIDEO tokenCount is zero", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeWithUsage(
+				t,
+				`{"final_prompt":"hallucinated"}`,
+				`{"promptTokenCount":120,"candidatesTokenCount":10,"totalTokenCount":130,"promptTokensDetails":[{"modality":"TEXT","tokenCount":120},{"modality":"VIDEO","tokenCount":0}]}`,
+			))
+		}))
+		defer server.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
+
+		_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
+	})
+
+	t.Run("allows reply when promptTokensDetails is absent", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer server.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
+
+		reply, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "planned answer", reply)
+	})
+
+	t.Run("does not require VIDEO for text and image only turns", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeWithUsage(
+				t,
+				"planned answer",
+				`{"promptTokenCount":358,"candidatesTokenCount":10,"totalTokenCount":368,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"IMAGE","tokenCount":258}]}`,
+			))
+		}))
+		defer server.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "k1")})
+
+		rewriteContent := []map[string]any{
+			{"type": "text", "text": "rewrite with images"},
+			{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,SU1BR0U="}},
+		}
+		reply, err := influencerMotionChatViaChannel(context.Background(), "system rules", rewriteContent, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "planned answer", reply)
+	})
 }

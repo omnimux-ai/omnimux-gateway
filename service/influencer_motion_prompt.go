@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,6 +103,18 @@ var influencerMotionSelectChannel = model.GetRandomSatisfiedChannel
 // influencerMotionFetchMedia downloads one reference; tests replace it.
 var influencerMotionFetchMedia = influencerMotionFetch
 
+// ErrInfluencerMotionVideoUnobserved reports that the planner provider
+// returned promptTokensDetails without consuming the inline reference video.
+var ErrInfluencerMotionVideoUnobserved = errors.New("motion planner did not observe the reference video")
+
+// influencerMotionInlineVideoMaxBytes and influencerMotionProxyMaxBytes bound
+// direct video upload and proxy output sizes before calling the motion planner.
+var (
+	influencerMotionInlineVideoMaxBytes int64 = 8 * 1024 * 1024
+	influencerMotionProxyMaxBytes       int64 = 12 * 1024 * 1024
+	influencerMotionPrepareVideo              = prepareInfluencerMotionVideo
+)
+
 // influencerMotionReverseReplyUsable rejects a reply with a different shape so
 // the transport can try the next audited line instead of using it as a breakdown.
 func influencerMotionReverseReplyUsable(reply string) error {
@@ -129,6 +144,10 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 		return InfluencerMotionPlan{}, errors.New("motion plan input is incomplete")
 	}
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
+	if err != nil {
+		return InfluencerMotionPlan{}, err
+	}
+	video, err = influencerMotionPrepareVideo(ctx, video)
 	if err != nil {
 		return InfluencerMotionPlan{}, err
 	}
@@ -218,6 +237,10 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	}
 
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
+	if err != nil {
+		return InfluencerMotionPlan{}, err
+	}
+	video, err = influencerMotionPrepareVideo(ctx, video)
 	if err != nil {
 		return InfluencerMotionPlan{}, err
 	}
@@ -377,11 +400,121 @@ type influencerPlannerChatResult struct {
 	Outcome      string
 }
 
+// isInfluencerMotionNonMP4Container detects non-MP4 video containers so
+// inline data URLs labeled video/mp4 never forward mislabeled payloads.
+func isInfluencerMotionNonMP4Container(video []byte) bool {
+	if len(video) >= 12 && string(video[4:8]) == "ftyp" && string(video[8:12]) == "qt  " {
+		return true
+	}
+	if len(video) >= 4 && video[0] == 0x1a && video[1] == 0x45 && video[2] == 0xdf && video[3] == 0xa3 {
+		return true
+	}
+	if len(video) >= 12 && string(video[0:4]) == "RIFF" && string(video[8:12]) == "AVI " {
+		return true
+	}
+	if len(video) >= 3 && string(video[0:3]) == "FLV" {
+		return true
+	}
+	if len(video) >= 189 && video[0] == 0x47 && video[188] == 0x47 {
+		return true
+	}
+	return false
+}
+
+// prepareInfluencerMotionVideo keeps compact MP4 inputs inline and transcodes
+// oversized or non-MP4 inputs into a bounded proxy MP4 before calling the planner.
+func prepareInfluencerMotionVideo(ctx context.Context, video []byte) ([]byte, error) {
+	if len(video) == 0 || int64(len(video)) > InfluencerVideoMaxBytes {
+		return nil, errors.New("motion reference video is empty or too large")
+	}
+	if int64(len(video)) <= influencerMotionInlineVideoMaxBytes && !isInfluencerMotionNonMP4Container(video) {
+		return video, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	directory, err := os.MkdirTemp("", "influencer-motion-proxy-*")
+	if err != nil {
+		return nil, fmt.Errorf("motion reference video proxy failed: %w", err)
+	}
+	defer os.RemoveAll(directory)
+	inputPath := filepath.Join(directory, "reference")
+	if err := os.WriteFile(inputPath, video, 0o600); err != nil {
+		return nil, fmt.Errorf("motion reference video proxy failed: %w", err)
+	}
+	started := time.Now()
+	proxyBytes, err := transcodeInfluencerVideoProxy(ctx, inputPath, directory, influencerMotionInlineVideoMaxBytes, influencerMotionProxyMaxBytes)
+	if err != nil {
+		return nil, fmt.Errorf("motion reference video proxy failed: %w", err)
+	}
+	common.SysLog(fmt.Sprintf("influencer motion proxy transcoded %d -> %d bytes in %s", len(video), len(proxyBytes), time.Since(started).Round(time.Millisecond)))
+	return proxyBytes, nil
+}
+
+// influencerObservedPromptModalities reads the provider's own breakdown of
+// what it consumed. reported=false means the line returned no modality list, so
+// coverage stays unknown instead of being claimed either way.
+func influencerObservedPromptModalities(usage json.RawMessage) ([]string, bool) {
+	if len(usage) == 0 {
+		return nil, false
+	}
+	var parsed struct {
+		PromptTokensDetails []struct {
+			Modality   string `json:"modality"`
+			TokenCount int    `json:"tokenCount"`
+		} `json:"promptTokensDetails"`
+	}
+	if common.Unmarshal(usage, &parsed) != nil || len(parsed.PromptTokensDetails) == 0 {
+		return nil, false
+	}
+	modalities := make([]string, 0, len(parsed.PromptTokensDetails))
+	for _, detail := range parsed.PromptTokensDetails {
+		name := strings.ToUpper(strings.TrimSpace(detail.Modality))
+		if name == "" || detail.TokenCount <= 0 {
+			continue
+		}
+		modalities = append(modalities, name)
+	}
+	return modalities, true
+}
+
+func influencerContentHasInlineVideo(content []map[string]any) bool {
+	for _, block := range content {
+		switch block["type"] {
+		case "file":
+			file, _ := block["file"].(map[string]any)
+			raw, _ := file["file_data"].(string)
+			if strings.HasPrefix(raw, "data:video/") {
+				return true
+			}
+		case "image_url":
+			image, _ := block["image_url"].(map[string]any)
+			raw, _ := image["url"].(string)
+			if strings.HasPrefix(raw, "data:video/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // influencerMotionChatViaChannel is the motion planner's thin wrapper over the
-// shared native planner transport; it keeps motion's own model, group and shape
-// checks unchanged.
+// shared native planner transport; it checks VIDEO modality consumption when
+// a turn includes an inline reference clip and keeps motion's shape checks.
 func influencerMotionChatViaChannel(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
-	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, InfluencerMotionPlannerGroup, system, content, check, session)
+	requiresVideo := influencerContentHasInlineVideo(content)
+	exchangeCheck := func(exchange influencerPlannerChatResult) error {
+		if requiresVideo {
+			if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported && !slices.Contains(modalities, "VIDEO") {
+				return ErrInfluencerMotionVideoUnobserved
+			}
+		}
+		if check != nil {
+			return check(exchange.Text)
+		}
+		return nil
+	}
+	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, InfluencerMotionPlannerGroup, system, content, exchangeCheck, session)
 	return result.Text, err
 }
 
@@ -390,11 +523,11 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 // Argon group, whose channel priority is the cheap-first order, so attempt 0 is
 // the cheapest line. A hand-off happens when the attempt definitely produced no
 // plan: a locally unusable key, a complete authentication rejection, a gateway
-// rejection (429/5xx), or a 200 reply that fails the caller's shape check. These
+// rejection (429/5xx), or a 200 reply that fails the caller's check. These
 // internal calls are unbilled and produce no user-visible side effect, so a retry
 // only risks absorbed supplier cost. Transport failures and timeouts stay unsafe
 // to replay and stop the plan; the caller then keeps its fixed framing.
-func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
+func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
 	result := influencerPlannerChatResult{Outcome: "not_sent"}
 	parts, err := influencerMotionNativeParts(content)
 	if err != nil {
@@ -432,10 +565,10 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 		exchange, handOff, callErr := influencerPlannerNativeGenerate(ctx, modelName, channel, key, system, parts)
 		if callErr == nil {
 			if check != nil {
-				if checkErr := check(exchange.Text); checkErr != nil {
-					// A line that answers 200 with the wrong shape never becomes the
-					// plan; try the next audited line. Only absorbed supplier cost is
-					// at risk for this internal call.
+				if checkErr := check(exchange); checkErr != nil {
+					// A line that answers 200 with missing video modality or wrong
+					// shape never becomes the plan; try the next audited line.
+					common.SysLog(fmt.Sprintf("influencer planner rejected channel %d: %v", channel.Id, checkErr))
 					lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
 					result = exchange
 					if session != nil {
