@@ -253,8 +253,8 @@ describe('browser-only video selection', () => {
   })
   it.each([
     [{ ...raw, duration: 1, video_duration: 1 }, 'duration'],
-    [{ ...raw, duration: 2, video_duration: 2 }, 'output-duration'],
-    [{ ...raw, duration: 3.999, video_duration: 3.999 }, 'output-duration'],
+    [{ ...raw, duration: 2, video_duration: 2 }, 'duration'],
+    [{ ...raw, duration: 3.999, video_duration: 3.999 }, 'duration'],
     [{ ...raw, duration: 7.2, video_duration: 7.041667 }, 'output-duration'],
     [{ ...raw, frame_rate: 23 }, 'frame-rate'],
     [{ ...raw, width: 300, height: 300 }, 'pixels'],

@@ -112,7 +112,7 @@ describe('motion template generation instructions', () => {
       },
       {
         id: '8dae4939-0d27-4c1f-807e-255ab025a89a',
-        key: 'Video duration must be between 2 and 30 seconds.',
+        key: 'Video duration must be between 4 and 30 seconds.',
       },
     ])
   })
