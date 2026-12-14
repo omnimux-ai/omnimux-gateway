@@ -17,7 +17,7 @@ import (
 func SetApiRouter(router *gin.Engine) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(middleware.RouteTag("api"))
-	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media", "/api/research/v1/media"})))
+	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media", "/api/research/v1/media", "/api/influencer/explore/media"})))
 	apiRouter.Use(middleware.AccessTokenAudit())
 	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
@@ -53,6 +53,16 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/influencer/presets/:id/asset/:role", middleware.GlobalWebRateLimit(nil), controller.InfluencerPresetAsset)
 		apiRouter.POST("/influencer/presets", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.PublishInfluencerPreset)
 		apiRouter.DELETE("/influencer/presets/:id", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.DeleteInfluencerPreset)
+		// fork: influencer-explore-catalog — surface-isolated motion presets & community trends JSON catalog.
+		apiRouter.GET("/influencer/explore", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExplore)
+		apiRouter.GET("/influencer/explore/media/:surface/:filename", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExploreMedia)
+		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
+		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
+		{
+			influencerExploreAdmin.PUT("/:surface", controller.AdminPutInfluencerExplore)
+			influencerExploreAdmin.POST("/:surface/assets", controller.AdminUploadInfluencerExploreAsset)
+			influencerExploreAdmin.POST("/:surface/assets/presign", controller.AdminPresignInfluencerExploreAsset)
+		}
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())
 		controller.RegisterInfluencerCLIRoutes(influencerCLI)

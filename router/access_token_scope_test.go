@@ -109,6 +109,8 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/influencer/taxonomy",
 	"GET /api/influencer/presets",
 	"GET /api/influencer/presets/:id/asset/:role",
+	"GET /api/influencer/explore",
+	"GET /api/influencer/explore/media/:surface/:filename",
 	"GET /api/v1/files/download/:file_id",
 	"GET /v1/files/download/:file_id",
 
