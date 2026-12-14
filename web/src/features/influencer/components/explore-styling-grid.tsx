@@ -30,10 +30,10 @@ interface Props {
   onApply: (preset: StylingPreset) => void
 }
 
-export function ExploreStylingGrid({ presets, onApply }: Props) {
+export function ExploreStylingGrid(props: Props) {
   const { t } = useTranslation()
 
-  if (!presets.length) {
+  if (!props.presets.length) {
     return (
       <EmptyState
         icon={Sparkles}
@@ -44,28 +44,32 @@ export function ExploreStylingGrid({ presets, onApply }: Props) {
 
   return (
     <div className='columns-2 gap-4 py-4 sm:columns-3 xl:columns-4'>
-      {presets.map((preset) => {
+      {props.presets.map((preset) => {
         const title = t(preset.titleKey)
         return (
-          <article key={preset.id} className='inf-masonry-item inf-preset-card'>
+          <article
+            key={preset.id}
+            className='group/preset relative isolate mb-4 break-inside-avoid overflow-hidden rounded-[var(--radius-card)] bg-[var(--inf-surface-2)] ring-1 ring-[var(--inf-line)] ring-inset'
+          >
             <FadeInImage
               src={preset.coverUrl}
               alt={title}
               width={480}
               height={640}
-              className='h-auto w-full object-cover'
+              style={{ aspectRatio: '3 / 4' }}
+              className='w-full bg-[var(--inf-surface-2)] object-cover'
             />
-            <div className='inf-preset-overlay'>
-              <div className='inf-preset-meta'>
-                <span className='inf-preset-name'>{title}</span>
-              </div>
+            <div className='absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pt-10 pb-2.5'>
+              <span className='line-clamp-1 text-xs font-medium text-white'>
+                {title}
+              </span>
               <button
                 type='button'
-                onClick={() => onApply(preset)}
-                className='inf-preset-use'
+                onClick={() => props.onApply(preset)}
+                className='inf-abtn inline-flex shrink-0 items-center gap-1.5'
               >
                 <Sparkles className='h-3.5 w-3.5' aria-hidden='true' />
-                {t('Apply look')}
+                <span>{t('Apply look')}</span>
               </button>
             </div>
           </article>

@@ -23,6 +23,7 @@ import type { ReactElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { PricingModel } from '@/features/pricing/types'
+import { api } from '@/lib/api'
 
 import { getGenerationTransport } from '../../transport'
 import { ModelPlaygroundSection } from '../model-playground-section'
@@ -576,5 +577,93 @@ describe('playground mode-aware form', () => {
     }) as HTMLTextAreaElement
     expect(editor.value).toContain('"operation": "video_edit"')
     expect(editor.value).toContain('"omni_reference_task_type": "edit"')
+  })
+
+  test('shows Reference templates only on image slots and appends picked CDN URL directly', async () => {
+    const user = userEvent.setup()
+    const uploadSpy = vi.spyOn(getGenerationTransport(), 'uploadReference')
+    const apiSpy = vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (url === '/api/reference-templates') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: {
+              etag: 'pg-tpl',
+              source_mode: 'merge',
+              total: 1,
+              slot_counts: { pose: 111, furniture: 41, animal: 100 },
+              slots: [
+                {
+                  id: 'furniture',
+                  label_key: 'Furniture',
+                  default_aspect: '3:4',
+                  facets: [],
+                },
+              ],
+              items: [
+                {
+                  id: 'shisei-furn-f024',
+                  slot: 'furniture',
+                  title: 'Ming Horseshoe Armchair (Huanghuali)',
+                  tags: ['furniture'],
+                  facets: {},
+                  aspect: '3:4',
+                  safety: 'safe',
+                  origin: 'shisei',
+                  sort_order: 1,
+                  default_variant: 'front',
+                  thumb_url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                  variants: [
+                    {
+                      key: 'front',
+                      label: 'Front',
+                      url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                      width: 900,
+                      height: 1200,
+                      format: 'webp',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        } as never)
+      }
+      return Promise.resolve({ data: { success: true, data: {} } } as never)
+    })
+
+    try {
+      const { unmount } = renderSection(
+        <ModelPlaygroundSection model={seedance()} authenticated />
+      )
+      pickMode('Video edit')
+      expect(
+        screen.queryByRole('button', { name: 'Reference templates' })
+      ).toBeNull()
+      unmount()
+
+      renderSection(<ModelPlaygroundSection model={muse(4)} authenticated />)
+      await user.click(
+        screen.getByRole('button', { name: 'Reference templates' })
+      )
+      const furnitureTab = await screen.findByRole('radio', {
+        name: /Furniture/,
+      })
+      expect(furnitureTab).toHaveTextContent('41')
+      await user.click(furnitureTab)
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Ming Horseshoe Armchair (Huanghuali)',
+        })
+      )
+
+      expect(requestParameters().image_urls).toContain(
+        'https://files.omnimux.ai/test/furn-f024.webp'
+      )
+      expect(uploadSpy).not.toHaveBeenCalled()
+    } finally {
+      apiSpy.mockRestore()
+      uploadSpy.mockRestore()
+    }
   })
 })

@@ -61,6 +61,7 @@ export type PlaygroundFormProps = {
   ) => void
   onMediaRemove: (key: string, index: number) => void
   onMediaSwap: (key: string, index?: number) => void
+  onOpenTemplatePicker?: (key: string) => void
 }
 
 /** localStorage-free description of a filled slot, for the accessible name. */
@@ -175,6 +176,7 @@ function MediaControl(props: {
   onMediaFiles: PlaygroundFormProps['onMediaFiles']
   onMediaRemove: PlaygroundFormProps['onMediaRemove']
   onMediaSwap: PlaygroundFormProps['onMediaSwap']
+  onOpenTemplatePicker?: PlaygroundFormProps['onOpenTemplatePicker']
 }) {
   const { t } = useTranslation()
   const { control } = props
@@ -184,6 +186,11 @@ function MediaControl(props: {
   const expandedOrder = orderedImages && (maxCount ?? 0) > 2
   const imageActionsAvailable = orderedImages || props.replaceSingleFirstFrame
   const disabled = props.disabled || props.uploading
+  const showTemplatePicker = Boolean(
+    props.onOpenTemplatePicker &&
+      control.accept?.includes('image/') &&
+      !isFull
+  )
   const replaceInput = useRef<HTMLInputElement>(null)
   const replaceIndex = useRef<number | undefined>(undefined)
   const replacement = useRef<{ index: number; previousUrl: string } | null>(
@@ -222,7 +229,7 @@ function MediaControl(props: {
           : undefined
       }
     >
-      <div className='flex items-center gap-2'>
+      <div className='flex flex-wrap items-center gap-2'>
         <Label
           htmlFor={
             imageActionsAvailable && !isFull
@@ -232,21 +239,37 @@ function MediaControl(props: {
         >
           {orderedImages ? t('Reference images') : t(control.labelKey)}
         </Label>
-        {imageActionsAvailable && (
-          <div className='ml-auto flex items-center gap-2'>
-            <span className='text-muted-foreground text-xs tabular-nums'>
-              {counter}
-            </span>
-            {orderedImages && props.urls.length === 2 && (
+        {(imageActionsAvailable || showTemplatePicker) && (
+          <div className='ml-auto flex flex-wrap items-center gap-2'>
+            {imageActionsAvailable && (
+              <>
+                <span className='text-muted-foreground text-xs tabular-nums'>
+                  {counter}
+                </span>
+                {orderedImages && props.urls.length === 2 && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 rounded-full text-xs'
+                    disabled={disabled}
+                    onClick={() => props.onMediaSwap(control.key)}
+                  >
+                    {t('Swap order')}
+                  </Button>
+                )}
+              </>
+            )}
+            {showTemplatePicker && (
               <Button
                 type='button'
                 variant='outline'
                 size='sm'
                 className='h-7 rounded-full text-xs'
                 disabled={disabled}
-                onClick={() => props.onMediaSwap(control.key)}
+                onClick={() => props.onOpenTemplatePicker?.(control.key)}
               >
-                {t('Swap order')}
+                {t('Reference templates')}
               </Button>
             )}
           </div>
@@ -462,6 +485,7 @@ function Control(props: {
   onMediaFiles: PlaygroundFormProps['onMediaFiles']
   onMediaRemove: PlaygroundFormProps['onMediaRemove']
   onMediaSwap: PlaygroundFormProps['onMediaSwap']
+  onOpenTemplatePicker?: PlaygroundFormProps['onOpenTemplatePicker']
 }) {
   const { t } = useTranslation()
   const { control } = props
@@ -521,6 +545,7 @@ function Control(props: {
         onMediaFiles={props.onMediaFiles}
         onMediaRemove={props.onMediaRemove}
         onMediaSwap={props.onMediaSwap}
+        onOpenTemplatePicker={props.onOpenTemplatePicker}
       />
     )
   }
@@ -609,6 +634,7 @@ export function PlaygroundForm(props: PlaygroundFormProps) {
       onMediaFiles={props.onMediaFiles}
       onMediaRemove={props.onMediaRemove}
       onMediaSwap={props.onMediaSwap}
+      onOpenTemplatePicker={props.onOpenTemplatePicker}
     />
   )
 

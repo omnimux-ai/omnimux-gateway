@@ -54,7 +54,7 @@ interface Props {
   taxonomy?: StylingTaxonomy
   state: StylingState
   locks: LookLocks
-  assetsRef: RefObject<HTMLElement | null>
+  assetsRef: RefObject<HTMLDivElement | null>
   disabled?: boolean
   onOpenPicker: (target: StylingPickerTarget) => void
   onRemoveSubject: (url: string) => void
@@ -133,10 +133,10 @@ export function StylingPanel(props: Props) {
         {t('Locked')}
       </span>
 
-      <PanelCard
-        panelRef={props.assetsRef}
-        icon={Images}
-        label={t('Character reference')}
+      <div ref={props.assetsRef} className='flex flex-col gap-2'>
+        <PanelCard
+          icon={Images}
+          label={t('Character reference')}
         action={
           <span className='inf-badge'>
             {props.state.subjectImages.length}/{MAX_STYLING_SUBJECTS}
@@ -277,6 +277,7 @@ export function StylingPanel(props: Props) {
           })}
         </div>
       </PanelCard>
+      </div>
 
       {orderedCategories.map((cat) => {
         const open = props.state.openGroups.includes(cat.id)

@@ -100,4 +100,18 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	})
 	assert.Contains(t, photoPrompt, "real pose reference photo")
 	assert.Contains(t, photoPrompt, "side profile angle")
+
+	companionPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References: []StylingReferenceSlot{
+			{Slot: "furniture", TemplateID: "shisei-furn-f024", Variant: "front"},
+			{Slot: "animal", TemplateID: "shisei-animal-a004", Variant: "side"},
+		},
+		Framing:     "full_body",
+		AspectRatio: "3:4",
+	})
+	assert.Contains(t, companionPrompt, "Reference image 2 defines a featured furniture piece")
+	assert.Contains(t, companionPrompt, "Reference image 3 defines a companion animal")
+	assert.Contains(t, companionPrompt, "side profile angle")
+	assert.Contains(t, companionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
 }

@@ -1895,4 +1895,9 @@ export const STATIC_I18N_KEYS = [
   'Two-hand chest heart gesture',
   'Clifftop coastal view',
   'Butterfly studio light',
+  'Ming chair studio portrait',
+  'Ming Horseshoe Armchair (Huanghuali)',
+  'Autumn park pet portrait',
+  'Medium Dog Sitting (Base)',
+  'Reclining single-knee sit',
 ] as const

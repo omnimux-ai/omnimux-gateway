@@ -5,6 +5,7 @@ import i18next from 'i18next'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReferenceTemplateBrowser } from '../components/reference-template-browser'
+import { ReferenceTemplatePickerDialog } from '../components/reference-template-picker-dialog'
 import type { ReferenceTemplateCatalog } from '../types'
 
 const { getMock } = vi.hoisted(() => ({
@@ -255,5 +256,100 @@ describe('ReferenceTemplateBrowser', () => {
     } finally {
       await i18next.changeLanguage('en')
     }
+  })
+
+  it('switches between multiple slots in ReferenceTemplatePickerDialog with live counts and emits selection', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const onOpenChange = vi.fn()
+
+    getMock.mockImplementation(
+      (_url: string, config?: { params?: Record<string, unknown> }) => {
+        const slot = config?.params?.slot
+        if (slot === 'furniture') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                ...MOCK_CATALOG,
+                slot_counts: { pose: 111, furniture: 41, animal: 100 },
+                slots: [
+                  {
+                    id: 'furniture',
+                    label_key: 'Furniture',
+                    default_aspect: '3:4',
+                    facets: [],
+                  },
+                ],
+                items: [
+                  {
+                    id: 'shisei-furn-f024',
+                    slot: 'furniture',
+                    title: 'Ming Horseshoe Armchair (Huanghuali)',
+                    tags: ['furniture'],
+                    facets: {},
+                    aspect: '3:4',
+                    safety: 'safe',
+                    origin: 'shisei',
+                    sort_order: 1,
+                    default_variant: 'front',
+                    thumb_url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                    variants: [
+                      {
+                        key: 'front',
+                        label: 'Front',
+                        url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                        width: 900,
+                        height: 1200,
+                        format: 'webp',
+                      },
+                    ],
+                  },
+                ],
+                total: 1,
+              },
+            },
+          })
+        }
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: {
+              ...MOCK_CATALOG,
+              slot_counts: { pose: 111, furniture: 41, animal: 100 },
+            },
+          },
+        })
+      }
+    )
+
+    renderWithQuery(
+      <ReferenceTemplatePickerDialog
+        open
+        slot='pose'
+        slots={['pose', 'furniture', 'animal']}
+        onOpenChange={onOpenChange}
+        onSelect={onSelect}
+      />
+    )
+
+    expect(await screen.findByText('Reference templates')).toBeInTheDocument()
+    const furnitureTab = await screen.findByRole('radio', { name: /Furniture/ })
+    expect(furnitureTab).toHaveTextContent('41')
+    await user.click(furnitureTab)
+
+    const chairCard = await screen.findByRole('button', {
+      name: 'Ming Horseshoe Armchair (Huanghuali)',
+    })
+    await user.click(chairCard)
+
+    expect(onSelect).toHaveBeenCalledWith({
+      id: 'shisei-furn-f024',
+      slot: 'furniture',
+      variant: 'front',
+      url: 'https://files.omnimux.ai/test/furn-f024.webp',
+      title: 'Ming Horseshoe Armchair (Huanghuali)',
+    })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

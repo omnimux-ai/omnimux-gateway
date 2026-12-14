@@ -436,7 +436,7 @@ export function InfluencerWorkbench() {
   /** 窄屏下左侧面板在 Explore 之上，套用预设后需要把它滚回视野。 */
   const builderRef = useRef<HTMLElement | null>(null)
   const assetsRef = useRef<HTMLElement>(null)
-  const stylingAssetsRef = useRef<HTMLElement>(null)
+  const stylingAssetsRef = useRef<HTMLDivElement>(null)
 
   const onSourceChange = useCallback((next: InfluencerSource) => {
     setSource(next)

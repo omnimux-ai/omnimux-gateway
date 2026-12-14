@@ -53,6 +53,8 @@ export const STYLING_REF_SLOTS: readonly StylingRefSlot[] = [
   'scene',
   'style',
   'accessory',
+  'furniture',
+  'animal',
 ]
 
 export const STYLING_REF_LABELS: Record<StylingRefSlot, string> = {
@@ -61,6 +63,8 @@ export const STYLING_REF_LABELS: Record<StylingRefSlot, string> = {
   scene: 'Scene',
   style: 'Style reference',
   accessory: 'Accessories',
+  furniture: 'Furniture',
+  animal: 'Animals',
 }
 
 export const STYLING_ASPECT_RATIOS: readonly StylingAspectRatio[] = [

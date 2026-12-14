@@ -68,8 +68,9 @@ export function useReferencePickerPosition(props: {
         )
         rect = anchor.getBoundingClientRect()
       }
-      panel.style.top = `${rect.top - origin + workspace.scrollTop}px`
-      panel.style.maxHeight = `${Math.max(0, bottom - rect.top)}px`
+      const anchorTop = Math.max(rect.top, visible.top)
+      panel.style.top = `${anchorTop - origin + workspace.scrollTop}px`
+      panel.style.maxHeight = `${Math.max(0, bottom - anchorTop)}px`
       panel.style.visibility = 'visible'
     }
     const schedule = (): void => {
