@@ -241,6 +241,29 @@ describe('sign-up returns to the requested page', () => {
     await expectLocation(router, '/influencer')
   })
 
+  it('auto-signs in with the generated username rather than unpersisted email when email verification is disabled', async () => {
+    const registerSpy = vi.spyOn(authApi, 'register').mockResolvedValue({
+      success: true,
+      message: 'ok',
+    })
+    const loginSpy = vi
+      .spyOn(authApi, 'login')
+      .mockResolvedValue({ success: true, message: 'ok', data: BUNDLE })
+    const router = renderAuth('/sign-up?redirect=%2Finfluencer')
+    await submitCredentials()
+    await expectLocation(router, '/influencer')
+
+    const registeredUsername = registerSpy.mock.calls[0]?.[0]?.username
+    expect(registeredUsername).toMatch(/^u_/)
+    expect(loginSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: registeredUsername,
+        password: 'ValidPass1234',
+      })
+    )
+    expect(loginSpy.mock.calls[0]?.[0]?.username).not.toBe('new@example.com')
+  })
+
   it('through sign-in when the automatic sign-in fails', async () => {
     vi.spyOn(authApi, 'register').mockResolvedValue({
       success: true,
