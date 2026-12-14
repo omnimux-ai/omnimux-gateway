@@ -197,8 +197,29 @@ func ResearchMedia(c *gin.Context) {
 		return
 	}
 	upReq.Header.Set("User-Agent", "Mozilla/5.0")
-	if rangeHeader := c.GetHeader("Range"); strings.HasPrefix(rangeHeader, "bytes=") && !strings.Contains(rangeHeader, ",") && len(rangeHeader) < 64 {
-		upReq.Header.Set("Range", rangeHeader)
+	var reqStart int64
+	rewriteHeadRange := false
+	if rangeHeader := strings.TrimSpace(c.GetHeader("Range")); rangeHeader != "" {
+		if parsedStart, parsedEnd, hasEnd, ok := research.ParseSingleByteRange(rangeHeader); ok {
+			// Rewrite non-zero head ranges to bytes=0-... because WeChat Channels CDN
+			// resets its ISAAC-64 keystream to offset 0 on mid-head Range responses.
+			if kind == "video" && decodeKey > 0 && method == http.MethodGet &&
+				parsedStart > 0 && parsedStart < research.WeChatChannelsEncryptedHeadBytes {
+				reqStart = parsedStart
+				rewriteHeadRange = true
+				if hasEnd {
+					upReq.Header.Set("Range", fmt.Sprintf("bytes=0-%d", parsedEnd))
+				} else {
+					upReq.Header.Set("Range", "bytes=0-")
+				}
+			} else if hasEnd {
+				upReq.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", parsedStart, parsedEnd))
+			} else {
+				upReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", parsedStart))
+			}
+		} else if strings.HasPrefix(rangeHeader, "bytes=") && !strings.Contains(rangeHeader, ",") && len(rangeHeader) < 64 {
+			upReq.Header.Set("Range", rangeHeader)
+		}
 	}
 
 	baseClient := researchMediaHTTPClient()
@@ -247,14 +268,55 @@ func ResearchMedia(c *gin.Context) {
 		return
 	}
 
-	var startOffset int64
+	var (
+		startOffset     int64
+		outStatus       = resp.StatusCode
+		outLength       = resp.ContentLength
+		outContentRange = resp.Header.Get("Content-Range")
+		bodyReader      io.Reader
+		maxCopy         = limit
+	)
 	if kind == "video" && decodeKey > 0 && resp.StatusCode == http.StatusPartialContent {
-		parsedStart, ok := research.ParseContentRangeStart(resp.Header.Get("Content-Range"))
-		if !ok {
-			c.Status(http.StatusBadGateway)
-			return
+		if rewriteHeadRange {
+			upStart, upEnd, upTotal, hasTotal, ok := research.ParseContentRange(outContentRange)
+			if !ok || upStart != 0 {
+				c.Status(http.StatusBadGateway)
+				return
+			}
+			if reqStart > upEnd {
+				if hasTotal {
+					c.Header("Content-Range", fmt.Sprintf("bytes */%d", upTotal))
+				}
+				c.Status(http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			outLen := upEnd - reqStart + 1
+			if outLen <= 0 || upEnd >= limit {
+				c.Status(http.StatusRequestEntityTooLarge)
+				return
+			}
+			decryptReader := research.NewOffsetDecryptReader(io.LimitReader(resp.Body, limit), decodeKey, 0)
+			if _, err := io.CopyN(io.Discard, decryptReader, reqStart); err != nil {
+				c.Status(http.StatusBadGateway)
+				return
+			}
+			totalStr := "*"
+			if hasTotal {
+				totalStr = strconv.FormatInt(upTotal, 10)
+			}
+			outStatus = http.StatusPartialContent
+			outLength = outLen
+			outContentRange = fmt.Sprintf("bytes %d-%d/%s", reqStart, upEnd, totalStr)
+			bodyReader = decryptReader
+			maxCopy = outLen
+		} else {
+			parsedStart, ok := research.ParseContentRangeStart(outContentRange)
+			if !ok {
+				c.Status(http.StatusBadGateway)
+				return
+			}
+			startOffset = parsedStart
 		}
-		startOffset = parsedStart
 	}
 
 	cleanName := sanitizeResearchMediaFilename(filename)
@@ -274,26 +336,28 @@ func ResearchMedia(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Header("Referrer-Policy", "no-referrer")
-	if resp.ContentLength > 0 {
-		c.Header("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	if outLength > 0 {
+		c.Header("Content-Length", strconv.FormatInt(outLength, 10))
 	}
 	if kind == "video" {
 		c.Header("Accept-Ranges", "bytes")
-		if contentRange := resp.Header.Get("Content-Range"); resp.StatusCode == http.StatusPartialContent && contentRange != "" {
-			c.Header("Content-Range", contentRange)
+		if outStatus == http.StatusPartialContent && outContentRange != "" {
+			c.Header("Content-Range", outContentRange)
 		}
 	}
 	c.Header("Content-Type", contentType)
-	c.Status(resp.StatusCode)
+	c.Status(outStatus)
 	if method == http.MethodHead {
 		return
 	}
 
-	var bodyReader io.Reader = io.LimitReader(resp.Body, limit)
-	if kind == "video" && decodeKey > 0 {
-		bodyReader = research.NewOffsetDecryptReader(bodyReader, decodeKey, startOffset)
+	if bodyReader == nil {
+		bodyReader = io.LimitReader(resp.Body, limit)
+		if kind == "video" && decodeKey > 0 {
+			bodyReader = research.NewOffsetDecryptReader(bodyReader, decodeKey, startOffset)
+		}
 	}
-	_, _ = io.Copy(c.Writer, bodyReader)
+	_, _ = io.CopyN(c.Writer, bodyReader, maxCopy)
 }
 
 func signResearchVideoResponse(now time.Time, userID int, resolved *research.ResolvedVideo) research.VideoResponse {

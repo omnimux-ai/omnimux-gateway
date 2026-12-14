@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -354,6 +355,7 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 
 	mediaMode := "ok"
 	upstreamVideoFail := false
+	var observedMediaRanges []string
 	engine, user, grantedPAT, deniedPAT := setupResearchControllerFixture(
 		t,
 		func(r *http.Request) (*http.Response, error) {
@@ -371,17 +373,50 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 					Body:       io.NopCloser(bytes.NewReader(encMP4[:100])),
 				}, nil
 			}
-			if rng := r.Header.Get("Range"); rng == "bytes=100-132000" {
-				slice := encMP4[100:132001]
-				return &http.Response{
-					StatusCode:    http.StatusPartialContent,
-					ContentLength: int64(len(slice)),
-					Header: http.Header{
-						"Content-Type":  []string{"video/mp4"},
-						"Content-Range": []string{"bytes 100-132000/" + strconv.Itoa(len(encMP4))},
-					},
-					Body: io.NopCloser(bytes.NewReader(slice)),
-				}, nil
+			if rng := r.Header.Get("Range"); rng != "" {
+				observedMediaRanges = append(observedMediaRanges, rng)
+				if mediaMode == "short_range_eof" && rng == "bytes=0-1000" {
+					slice := encMP4[:50]
+					return &http.Response{
+						StatusCode:    http.StatusPartialContent,
+						ContentLength: int64(len(slice)),
+						Header: http.Header{
+							"Content-Type":  []string{"video/mp4"},
+							"Content-Range": []string{"bytes 0-49/" + strconv.Itoa(len(encMP4))},
+						},
+						Body: io.NopCloser(bytes.NewReader(slice)),
+					}, nil
+				}
+				start, end, hasEnd, ok := research.ParseSingleByteRange(rng)
+				if ok {
+					if !hasEnd || end >= int64(len(plainMP4)) {
+						end = int64(len(plainMP4)) - 1
+					}
+					slice := append([]byte(nil), plainMP4[start:end+1]...)
+					// Emulate real WeChat Channels CDN quirk: Range responses with 0 < start < 131072
+					// reset ISAAC-64 keystream to offset 0 instead of start, while start == 0 and
+					// start >= 131072 match full-file ciphertext.
+					if start == 0 {
+						encLen := min(len(slice), int(research.WeChatChannelsEncryptedHeadBytes))
+						for i := range encLen {
+							slice[i] ^= ks[i]
+						}
+					} else if start < research.WeChatChannelsEncryptedHeadBytes {
+						encLen := min(len(slice), int(research.WeChatChannelsEncryptedHeadBytes-start))
+						for i := range encLen {
+							slice[i] ^= ks[i] // broken CDN reset-to-0 keystream
+						}
+					}
+					return &http.Response{
+						StatusCode:    http.StatusPartialContent,
+						ContentLength: int64(len(slice)),
+						Header: http.Header{
+							"Content-Type":  []string{"video/mp4"},
+							"Content-Range": []string{fmt.Sprintf("bytes %d-%d/%d", start, end, len(plainMP4))},
+						},
+						Body: io.NopCloser(bytes.NewReader(slice)),
+					}, nil
+				}
 			}
 			return &http.Response{
 				StatusCode:    http.StatusOK,
@@ -476,13 +511,49 @@ func TestResearchVideoAndMediaController(t *testing.T) {
 	assert.Equal(t, "bytes", mediaRec.Header().Get("Accept-Ranges"))
 	assert.Equal(t, plainMP4, mediaRec.Body.Bytes())
 
-	// 4. Range 206 straddling the 131072 boundary decrypts accurately.
+	// 4. Range 206 requests work across offset 0, mid-head rewrite (with CDN keystream reset quirk), open-ended mid-head, and past-131072.
+	observedMediaRanges = nil
 	rangeReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
 	rangeReq.Header.Set("Range", "bytes=100-132000")
 	rangeRec := httptest.NewRecorder()
 	engine.ServeHTTP(rangeRec, rangeReq)
 	require.Equal(t, http.StatusPartialContent, rangeRec.Code)
+	assert.Equal(t, "bytes 100-132000/"+strconv.Itoa(len(plainMP4)), rangeRec.Header().Get("Content-Range"))
+	assert.Equal(t, strconv.Itoa(132000-100+1), rangeRec.Header().Get("Content-Length"))
 	assert.Equal(t, plainMP4[100:132001], rangeRec.Body.Bytes())
+
+	openRangeReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	openRangeReq.Header.Set("Range", "bytes=100-")
+	openRangeRec := httptest.NewRecorder()
+	engine.ServeHTTP(openRangeRec, openRangeReq)
+	require.Equal(t, http.StatusPartialContent, openRangeRec.Code)
+	assert.Equal(t, fmt.Sprintf("bytes 100-%d/%d", len(plainMP4)-1, len(plainMP4)), openRangeRec.Header().Get("Content-Range"))
+	assert.Equal(t, plainMP4[100:], openRangeRec.Body.Bytes())
+
+	pastReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	pastReq.Header.Set("Range", "bytes=131072-132000")
+	pastRec := httptest.NewRecorder()
+	engine.ServeHTTP(pastRec, pastReq)
+	require.Equal(t, http.StatusPartialContent, pastRec.Code)
+	assert.Equal(t, "bytes 131072-132000/"+strconv.Itoa(len(plainMP4)), pastRec.Header().Get("Content-Range"))
+	assert.Equal(t, plainMP4[131072:132001], pastRec.Body.Bytes())
+
+	headZeroReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	headZeroReq.Header.Set("Range", "bytes=0-1000")
+	headZeroRec := httptest.NewRecorder()
+	engine.ServeHTTP(headZeroRec, headZeroReq)
+	require.Equal(t, http.StatusPartialContent, headZeroRec.Code)
+	assert.Equal(t, plainMP4[0:1001], headZeroRec.Body.Bytes())
+	assert.Equal(t, []string{"bytes=0-132000", "bytes=0-", "bytes=131072-132000", "bytes=0-1000"}, observedMediaRanges)
+
+	// Out-of-bounds rewritten Range (reqStart > upEnd) fails cleanly with 416.
+	mediaMode = "short_range_eof"
+	oobReq := httptest.NewRequest(http.MethodGet, env.Data.StreamURL, nil)
+	oobReq.Header.Set("Range", "bytes=100-1000")
+	oobRec := httptest.NewRecorder()
+	engine.ServeHTTP(oobRec, oobReq)
+	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, oobRec.Code)
+	assert.Equal(t, "bytes */"+strconv.Itoa(len(plainMP4)), oobRec.Header().Get("Content-Range"))
 
 	// 5. Missing Content-Range on upstream 206 fails closed with 502.
 	mediaMode = "bad_range"
