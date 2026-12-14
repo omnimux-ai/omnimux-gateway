@@ -24,6 +24,6 @@ func tiktokToolAIChatViaChannel(ctx context.Context, modelName, group, system, u
 			return check(exchange.Text)
 		}
 	}
-	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, group, system, content, exchangeCheck, newInfluencerMotionPlanSession())
+	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, []string{group}, system, content, exchangeCheck, newInfluencerMotionPlanSession())
 	return result.Text, err
 }

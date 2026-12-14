@@ -23,9 +23,10 @@ import (
 var influencerObjectSwapSystem string
 
 const (
-	InfluencerObjectSwapPlannerModel = "gemini-4-argon"
-	InfluencerObjectSwapPlannerGroup = "gemini-4-argon-multimodal"
-	InfluencerObjectSwapPromptLimit  = 6000
+	InfluencerObjectSwapPlannerModel    = "gpt-6.3-astra"
+	InfluencerObjectSwapPlannerGroup    = "default"
+	influencerObjectSwapPlannerGroupEnv = "INFLUENCER_OBJECT_SWAP_PLANNER_GROUP"
+	InfluencerObjectSwapPromptLimit     = 6000
 	// fork: the understanding line reads ordered sample frames instead of one
 	// inline clip. An 8.5 MiB 11-second clip becomes ~11 MiB of base64, and the
 	// audited lines silently dropped inline video that large (task 907: the
@@ -36,6 +37,10 @@ const (
 	InfluencerObjectSwapFrameMinCount = 4
 	InfluencerObjectSwapFrameBox      = 512
 )
+
+func influencerObjectSwapPlannerGroups() []string {
+	return resolveInfluencerPlannerGroups(InfluencerObjectSwapPlannerGroup, influencerObjectSwapPlannerGroupEnv, influencerPlannerGroupEnv)
+}
 
 // Object-swap media transports. Frames are the default; the single inline clip
 // is the fallback when frame rendering is unavailable.
@@ -93,8 +98,12 @@ var InfluencerObjectSwapChat = influencerObjectSwapChatViaChannel
 // PlanInfluencerObjectSwapPrompt sends the actual video and every image in one
 // request. Any failure leaves Prompt empty; callers must not submit a fallback.
 func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectSwapPlanInput) (InfluencerObjectSwapPlan, error) {
+	defaultGroup := InfluencerObjectSwapPlannerGroup
+	if groups := influencerObjectSwapPlannerGroups(); len(groups) > 0 {
+		defaultGroup = groups[0]
+	}
 	plan := InfluencerObjectSwapPlan{Trace: InfluencerObjectSwapPlanTrace{
-		Model: InfluencerObjectSwapPlannerModel, Group: InfluencerObjectSwapPlannerGroup, Outcome: "not_sent",
+		Model: InfluencerObjectSwapPlannerModel, Group: defaultGroup, Outcome: "not_sent",
 	}}
 	if !strings.HasPrefix(in.VideoURL, "https://") || len(in.ImageURLs) == 0 || utf8.RuneCountInString(in.UserPrompt) > 4000 {
 		return plan, errors.New("object swap plan input is incomplete or invalid")
@@ -151,7 +160,7 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 		plan.Trace.Model = InfluencerObjectSwapPlannerModel
 	}
 	if plan.Trace.Group == "" {
-		plan.Trace.Group = InfluencerObjectSwapPlannerGroup
+		plan.Trace.Group = defaultGroup
 	}
 	if plan.Trace.Outcome == "" {
 		plan.Trace.Outcome = "unknown"
@@ -424,17 +433,30 @@ func influencerObjectSwapReplyUsable(reply string) error {
 }
 
 // influencerObjectSwapChatViaChannel routes the joint understanding request
-// through the shared native Gemini transport. The dedicated object-swap route
-// uses the same audited supplier group as the motion planner's multimodal calls.
+// to gpt-6.3-astra across configured ordered groups via the shared multimodal
+// planner transport.
 func influencerObjectSwapChatViaChannel(ctx context.Context, system string, content []map[string]any) (InfluencerObjectSwapChatResult, error) {
-	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, InfluencerObjectSwapPlannerGroup, system, content, func(exchange influencerPlannerChatResult) error {
+	groups := influencerObjectSwapPlannerGroups()
+	defaultGroup := InfluencerObjectSwapPlannerGroup
+	if len(groups) > 0 {
+		defaultGroup = groups[0]
+	}
+	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, groups, system, content, func(exchange influencerPlannerChatResult) error {
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil)
+	modelName := exchange.Model
+	if modelName == "" {
+		modelName = InfluencerObjectSwapPlannerModel
+	}
+	groupName := exchange.Group
+	if groupName == "" {
+		groupName = defaultGroup
+	}
 	result := InfluencerObjectSwapChatResult{
 		Content: exchange.Text,
 		Trace: InfluencerObjectSwapPlanTrace{
-			Model:        InfluencerObjectSwapPlannerModel,
-			Group:        InfluencerObjectSwapPlannerGroup,
+			Model:        modelName,
+			Group:        groupName,
 			ChannelID:    exchange.ChannelID,
 			RequestID:    exchange.RequestID,
 			Usage:        exchange.Usage,

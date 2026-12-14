@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 
@@ -77,21 +76,7 @@ var InfluencerRecreateChat = influencerRecreateChatViaChannel
 var influencerRecreateSelectChannel = model.GetRandomSatisfiedChannel
 
 func influencerRecreatePlannerGroups() []string {
-	raw := os.Getenv(influencerRecreatePlannerGroupEnv)
-	var groups []string
-	seen := make(map[string]bool)
-	for part := range strings.SplitSeq(raw, ",") {
-		group := strings.TrimSpace(part)
-		if group == "" || seen[group] {
-			continue
-		}
-		seen[group] = true
-		groups = append(groups, group)
-	}
-	if len(groups) == 0 {
-		return []string{InfluencerRecreatePlannerDefaultGroup}
-	}
-	return groups
+	return resolveInfluencerPlannerGroups(InfluencerRecreatePlannerDefaultGroup, influencerRecreatePlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
 // influencerRecreateChatViaChannel routes one recreation planner turn strictly
