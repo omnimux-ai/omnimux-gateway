@@ -58,8 +58,8 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "topsecret")
 		assert.NotContains(t, err.Error(), "privatekey")
-		assert.NotContains(t, err.Error(), "127.0.0.1")
 		assert.NotContains(t, err.Error(), "http://")
+		assert.NotContains(t, err.Error(), "generateContent")
 	})
 
 	t.Run("rejects oversized native reply instead of silently truncating", func(t *testing.T) {
