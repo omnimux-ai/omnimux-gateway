@@ -91,12 +91,12 @@ function classifyHttpFailure(status, json, requestId, retryAfterSec) {
   if (creationCode === "unsupported_platform") {
     return new ApiError(message || "unsupported platform", { subtype: "unsupported_platform", status, requestId, retryable: false });
   }
-  if (creationCode === "rate_limited") {
+  if (creationCode === "rate_limited" || creationCode === "recreate_analysis_limit") {
     const headerOrBodyRetry =
       (json && typeof json.retry_after_sec === "number" && json.retry_after_sec > 0 ? json.retry_after_sec : undefined) ||
       retryAfterSec;
     return new ApiError(message || "rate limited", {
-      subtype: "rate_limited",
+      subtype: creationCode,
       status: status || 429,
       retryable: true,
       retryAfterSec: headerOrBodyRetry,
@@ -120,14 +120,14 @@ function classifyHttpFailure(status, json, requestId, retryAfterSec) {
     "artifact_unavailable", "unsupported_media", "unsupported_aspect_ratio", "unsupported_resolution",
     "creation_route_unavailable", "generation_route_unavailable", "invalid_reference_image", "invalid_parent_character", "creation_material_unavailable",
     "artifact_projection_unavailable", "invalid_source_character", "invalid_source_video", "generation_queue_unavailable",
-    "task_read_unavailable", "media_inspection_unavailable", "invalid_reference_video", "invalid_video_metadata",
+    "task_read_unavailable", "media_inspection_unavailable", "invalid_reference_video", "invalid_video_metadata", "recreation_analysis_unavailable",
   ]);
   const identity = {
     operationId: json && typeof json.operation_id === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(json.operation_id) ? json.operation_id : undefined,
     taskId: json && typeof json.task_id === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(json.task_id) ? json.task_id : undefined,
   };
   if (creationCodes.has(creationCode)) {
-    return new ApiError(message, { subtype: creationCode, status, requestId, ...identity, retryable: ["generation_queue_unavailable", "task_read_unavailable", "artifact_projection_unavailable"].includes(creationCode) });
+    return new ApiError(message, { subtype: creationCode, status, requestId, ...identity, retryable: ["generation_queue_unavailable", "task_read_unavailable", "artifact_projection_unavailable", "recreation_analysis_unavailable"].includes(creationCode) });
   }
   if (status === 429) {
     return new ApiError(message || "rate limited", {

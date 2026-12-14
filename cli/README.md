@@ -224,6 +224,9 @@ omnimux influencer character create --brief 'adult character in a blue coat' --r
 omnimux influencer character list
 omnimux influencer character multiview <character_task_id> --request-id views-001 --yes
 omnimux influencer video create --character <character_task_id> --video reference.mp4 --request-id video-001 --yes
+omnimux influencer recreate analyze --video reference.mp4 --image product.jpg --image-tag hero
+omnimux influencer recreate wait <analysis_task_id> --timeout 600
+omnimux influencer video create --mode recreate --image product.jpg --duration-sec 8 --prompt "<compiled_prompt>" --request-id recreate-001 --yes
 omnimux influencer task wait <task_id> --timeout 600
 omnimux influencer task download <task_id> --output ./result.mp4
 omnimux influencer request get video-001
@@ -231,7 +234,7 @@ omnimux influencer request get video-001
 
 Creation consumes account credits/subscription quota; use `--yes` only with matching authorization. It returns acceptance immediately, not completed media. `task get` reads any owned status; `task wait` succeeds only for generation success with an artifact. Timeout/interruption leaves the cloud task running.
 
-Types: `normal` (default), `freak`, `total`, `cats`, `dogs`. `--selection` is a JSON category-to-option-ID-array object obtained from options, and `--reference-image` adds an optional style reference. Video uses `--character` and/or ordered repeated `--image` references (1–10 total), with `--video` or `--video-task`. Defaults are `motion` and `1080p`; `1080p` supports `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, and `21:9`. Replace mode preserves the reference aspect. Local images are capped at 5 MiB each; reference video at 100 MiB. The server inspects real duration (4–30 seconds), without a client media-tool dependency. `--input` accepts product JSON fields without overlapping explicit inputs. No consumer model/group selection or duration override is supported.
+Types: `normal` (default), `freak`, `total`, `cats`, `dogs`. `--selection` is a JSON category-to-option-ID-array object obtained from options, and `--reference-image` adds an optional style reference. Video uses `--character` and/or ordered repeated `--image` references (1–10 total), with `--video` or `--video-task` for `motion`/`replace`. Defaults are `motion` and `1080p`; `1080p` supports `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, and `21:9`. Replace mode preserves the reference aspect. For viral recreation (`--mode recreate`), run `influencer recreate analyze` + `recreate wait` first, then pass the returned `prompt` and `meta.duration_sec` via `--duration-sec` (4–30 seconds, fixed `9:16`) without `--video` or `--video-task`. Local images are capped at 5 MiB each; reference video at 100 MiB for `video create` (`motion`/`replace`) and 64 MiB for `recreate analyze`. The server inspects real duration (4–30 seconds), without a client media-tool dependency. `--input` accepts product JSON fields without overlapping explicit inputs. No consumer model/group selection is supported.
 
 A private 0600 recovery record is atomically stored under the configuration directory, partitioned by server/account, before uploads. Retain the client `request_id`; after uncertain submission, lookup precedes any retry, and a confirmed missing request can only reuse the exact persisted body. Changed intent/files with the same ID fail. Never switch to a new request ID to recover an unknown outcome. `--dry-run` stays offline and performs only local validation, with server media inspection marked pending.
 

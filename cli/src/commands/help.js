@@ -46,6 +46,8 @@ Commands:
   influencer character create|list|get|multiview
                                     Create/reuse characters; optional multiview generation
   influencer video create           Recreate a reference video using your character/images
+  influencer recreate analyze|get|wait
+                                    Analyze reference video into a compiled recreate prompt
   influencer task list|get|wait|download
                                     Recover progress and download a completed artifact
   influencer request get <id>       Restore a creation by its stable request ID

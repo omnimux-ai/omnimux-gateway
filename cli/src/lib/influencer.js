@@ -3,7 +3,7 @@ const crypto = require("crypto");
 const { ApiError, asCliError } = require("./errors");
 const { uploadGatewayFile } = require("./upload");
 const journal = require("./influencer-receipts");
-const { API_ROOT, LIMITS, createInput, materials, isRemote, validateLocalFile, canonical } = require("./influencer-input");
+const { API_ROOT, LIMITS, createInput, analyzeInput, materials, isRemote, validateLocalFile, canonical } = require("./influencer-input");
 function unwrap(response) {
   if (!response || response.success !== true || response.data === undefined) throw new ApiError("creation service returned an invalid response", { subtype: "invalid_response" });
   return response.data;
@@ -27,6 +27,18 @@ async function restore(ctx, id) {
   const restored = await request(ctx, "GET", `/requests/${encodeURIComponent(id)}`);
   if (!restored || restored.request_id !== id || typeof restored.task_id !== "string" || !restored.task_id) throw new ApiError("request lookup omitted its original recovery identity", { subtype: "invalid_response" });
   return restored;
+}
+async function uploadRef(auth, ref, expectedSha256) {
+  const result = await uploadGatewayFile(auth, ref.value, ref.kind === "video" ? "videos" : "photos", { maxBytes: ref.maxBytes || LIMITS[ref.kind], ...(expectedSha256 ? { expectedSha256 } : {}) });
+  const url = result && result.file_url;
+  if (typeof url !== "string" || !url.startsWith("https://")) throw new ApiError("media upload did not return a usable HTTPS reference", { subtype: "invalid_response" });
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw new ApiError("media upload returned an unsafe reference", { subtype: "invalid_response" });
+  return url;
+}
+function applyRefUrl(target, ref, url) {
+  if (ref.index === undefined) target[ref.field] = url;
+  else target[ref.field][ref.index] = url;
 }
 async function create(ctx, kind, flags, parentId) {
   const body = createInput(kind, flags);
@@ -61,19 +73,13 @@ async function create(ctx, kind, flags, parentId) {
         if (isRemote(ref.value)) continue;
         const key = journal.materialKey(ref);
         if (receipt.uploads[key]) continue;
-        const result = await uploadGatewayFile(ctx.auth, ref.value, ref.kind === "video" ? "videos" : "photos", { maxBytes: LIMITS[ref.kind], expectedSha256: receipt.fingerprints[key] });
-        const url = result && result.file_url;
-        if (typeof url !== "string" || !url.startsWith("https://")) throw new ApiError("media upload did not return a usable HTTPS reference", { subtype: "invalid_response" });
-        const parsed = new URL(url);
-        if (parsed.username || parsed.password) throw new ApiError("media upload returned an unsafe reference", { subtype: "invalid_response" });
-        receipt.uploads[key] = url; receipt.stage = "uploaded"; record.save();
+        receipt.uploads[key] = await uploadRef(ctx.auth, ref, receipt.fingerprints[key]);
+        receipt.stage = "uploaded"; record.save();
       }
       const finalBody = JSON.parse(JSON.stringify(body));
       for (const ref of refs) {
         if (isRemote(ref.value)) continue;
-        const url = receipt.uploads[journal.materialKey(ref)];
-        if (ref.index === undefined) finalBody[ref.field] = url;
-        else finalBody[ref.field][ref.index] = url;
+        applyRefUrl(finalBody, ref, receipt.uploads[journal.materialKey(ref)]);
       }
       receipt.body = finalBody; receipt.stage = "ready"; record.save();
     }
@@ -94,15 +100,34 @@ async function create(ctx, kind, flags, parentId) {
   } catch (err) { throw resumable(err, id, receipt.task_id); }
   finally { record.release(); }
 }
-async function wait(ctx, taskId, seconds = 600) {
+async function analyzeRecreate(ctx, flags) {
+  const body = analyzeInput(flags);
+  const refs = materials("recreate_analysis", body);
+  // Validate all local materials before uploading any file so usage errors leave no remote uploads behind.
+  for (const ref of refs) {
+    if (!isRemote(ref.value)) validateLocalFile(ref.value, ref.kind, ref.maxBytes);
+  }
+  if (ctx.dryRun) {
+    return { dry_run: true, kind: "recreate_analysis", input: body, local_validation: "passed", server_validation: "pending", media_inspection: "pending", submitted: false };
+  }
+  const finalBody = JSON.parse(JSON.stringify(body));
+  for (const ref of refs) {
+    if (isRemote(ref.value)) continue;
+    applyRefUrl(finalBody, ref, await uploadRef(ctx.auth, ref));
+  }
+  const result = await request(ctx, "POST", "/recreations/analyze", finalBody);
+  if (!result || typeof result.task_id !== "string" || !result.task_id) throw new ApiError("recreation analysis response omitted task_id", { subtype: "invalid_response" });
+  return result;
+}
+async function pollUntil(taskId, seconds, recoveryArgs, fetchStep, evaluateStep) {
   const deadline = Date.now() + seconds * 1000;
   const controller = new AbortController();
-  let interrupted = false, lastTask;
+  let interrupted = false, last;
   const interrupt = () => { interrupted = true; controller.abort(); };
   process.once("SIGINT", interrupt); process.once("SIGTERM", interrupt);
-  const recovery = { command: "omnimux", args: ["influencer", "task", "wait", taskId] };
+  const recovery = { command: "omnimux", args: recoveryArgs };
   function stopped(subtype, message) {
-    return new ApiError(message, { subtype, operationId: lastTask?.request_id, taskId, retryable: true, recovery });
+    return new ApiError(message, { subtype, operationId: last?.request_id, taskId, retryable: true, recovery });
   }
   try {
     for (;;) {
@@ -110,28 +135,57 @@ async function wait(ctx, taskId, seconds = 600) {
       const left = deadline - Date.now();
       if (left <= 0) throw stopped("wait_timeout", "waiting timed out; the cloud task continues");
       try {
-        lastTask = await request(ctx, "GET", `/tasks/${encodeURIComponent(taskId)}`, undefined, { timeoutMs: Math.min(20000, left), signal: controller.signal });
+        last = await fetchStep({ timeoutMs: Math.min(20000, left), signal: controller.signal });
       } catch (err) {
         if (interrupted) throw stopped("wait_interrupted", "waiting was interrupted; the cloud task continues");
         if (Date.now() >= deadline) throw stopped("wait_timeout", "waiting timed out; the cloud task continues");
-        err.taskId = taskId; err.operationId ||= lastTask?.request_id; err.recovery ||= recovery;
+        err.taskId = taskId; err.operationId ||= last?.request_id; err.recovery ||= recovery;
         throw err;
       }
-      if (lastTask.status === "succeeded") {
-        if (lastTask.artifact_status !== "ready") throw new ApiError("generation completed without a usable artifact", { subtype: "artifact_unavailable", operationId: lastTask.request_id, taskId, recovery });
-        return lastTask;
-      }
-      if (lastTask.status === "failed") throw new ApiError("generation failed; inspect the original task instead of resubmitting", { subtype: "generation_failed", operationId: lastTask.request_id, taskId, recovery: { command: "omnimux", args: ["influencer", "task", "get", taskId] } });
+      const done = evaluateStep(last, recovery);
+      if (done !== undefined) return done;
       await new Promise((resolve) => {
-        const timer = setTimeout(done, Math.min(2000, Math.max(1, deadline - Date.now())));
-        function done() { clearTimeout(timer); controller.signal.removeEventListener("abort", done); resolve(); }
-        controller.signal.addEventListener("abort", done, { once: true });
-        if (controller.signal.aborted) done();
+        const timer = setTimeout(finish, Math.min(2000, Math.max(1, deadline - Date.now())));
+        function finish() { clearTimeout(timer); controller.signal.removeEventListener("abort", finish); resolve(); }
+        controller.signal.addEventListener("abort", finish, { once: true });
+        if (controller.signal.aborted) finish();
       });
     }
   } finally {
     process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", interrupt);
   }
 }
+async function wait(ctx, taskId, seconds = 600) {
+  return pollUntil(
+    taskId,
+    seconds,
+    ["influencer", "task", "wait", taskId],
+    (opts) => request(ctx, "GET", `/tasks/${encodeURIComponent(taskId)}`, undefined, opts),
+    (lastTask, recovery) => {
+      if (lastTask.status === "succeeded") {
+        if (lastTask.artifact_status !== "ready") throw new ApiError("generation completed without a usable artifact", { subtype: "artifact_unavailable", operationId: lastTask.request_id, taskId, recovery });
+        return lastTask;
+      }
+      if (lastTask.status === "failed") throw new ApiError("generation failed; inspect the original task instead of resubmitting", { subtype: "generation_failed", operationId: lastTask.request_id, taskId, recovery: { command: "omnimux", args: ["influencer", "task", "get", taskId] } });
+      return undefined;
+    }
+  );
+}
+async function waitRecreate(ctx, taskId, seconds = 600) {
+  return pollUntil(
+    taskId,
+    seconds,
+    ["influencer", "recreate", "wait", taskId],
+    (opts) => request(ctx, "GET", `/recreations/${encodeURIComponent(taskId)}`, undefined, opts),
+    (last, recovery) => {
+      if (last.status === "success") {
+        if (typeof last.prompt !== "string" || !last.prompt.trim()) throw new ApiError("recreation analysis completed without a compiled prompt", { subtype: "invalid_response", taskId, recovery });
+        return last;
+      }
+      if (last.status === "failed") throw new ApiError(last.message || "recreation analysis failed", { subtype: "recreation_analysis_failed", taskId, recovery: { command: "omnimux", args: ["influencer", "recreate", "get", taskId] } });
+      return undefined;
+    }
+  );
+}
 
-module.exports = { request, create, restore, wait, unwrap };
+module.exports = { request, create, analyzeRecreate, restore, wait, waitRecreate, unwrap };

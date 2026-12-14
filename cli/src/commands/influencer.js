@@ -36,6 +36,17 @@ async function run(ctx) {
   } else if (group === "video" && action === "create") {
     if (positional.length) throw invalid("video create takes no positional arguments");
     data = await client.create(ctx, "video", flags);
+  } else if (group === "recreate" && action === "analyze") {
+    if (positional.length) throw invalid("recreate analyze takes no positional arguments");
+    data = await client.analyzeRecreate(ctx, flags);
+  } else if (group === "recreate" && action === "get") {
+    onlyFlags(flags, []);
+    const id = positionalId(positional, "task_id");
+    data = await client.request(ctx, "GET", `/recreations/${encodeURIComponent(id)}`);
+  } else if (group === "recreate" && action === "wait") {
+    onlyFlags(flags, ["timeout"]);
+    const id = positionalId(positional, "task_id");
+    data = await client.waitRecreate(ctx, id, positiveInt(flags.timeout, "--timeout", 600, 86400));
   } else if (group === "character" && action === "multiview") {
     const id = positionalId(positional, "parent_task_id");
     data = await client.create(ctx, "multiview", flags, id);

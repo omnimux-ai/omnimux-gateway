@@ -63,3 +63,26 @@ test("generic fetch failure maps to network/transport", () => {
   assert.equal(err.type, "network");
   assert.equal(err.subtype, "transport");
 });
+
+test("recreation analysis errors preserve retryable flags and Retry-After", () => {
+  const unavailable = classifyHttpFailure(500, {
+    code: "recreation_analysis_unavailable",
+    message: "queue temporarily unavailable",
+  });
+  assert.equal(unavailable.type, "api");
+  assert.equal(unavailable.subtype, "recreation_analysis_unavailable");
+  assert.equal(unavailable.retryable, true);
+  assert.equal(unavailable.exitCode, 1);
+
+  const limited = classifyHttpFailure(
+    429,
+    { code: "recreate_analysis_limit", message: "daily limit reached" },
+    undefined,
+    1800,
+  );
+  assert.equal(limited.type, "api");
+  assert.equal(limited.subtype, "recreate_analysis_limit");
+  assert.equal(limited.retryable, true);
+  assert.equal(limited.retryAfterSec, 1800);
+  assert.equal(limited.exitCode, 1);
+});

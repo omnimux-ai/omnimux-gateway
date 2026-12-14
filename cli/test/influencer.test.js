@@ -10,10 +10,12 @@ const BIN = path.join(__dirname, "..", "src", "bin.js");
 const LEAVES = [
   "influencer.options", "influencer.character.create", "influencer.character.list",
   "influencer.character.get", "influencer.character.multiview", "influencer.video.create",
+  "influencer.recreate.analyze", "influencer.recreate.get", "influencer.recreate.wait",
   "influencer.task.list", "influencer.task.get", "influencer.task.wait",
   "influencer.task.download", "influencer.request.get",
 ];
 const WRITES = new Set(["influencer.character.create", "influencer.character.multiview", "influencer.video.create"]);
+const SOFT_WRITES = new Set(["influencer.recreate.analyze"]);
 const signalTest = process.platform === "win32" ? test.skip : test;
 
 function json(res, status, data) {
@@ -104,8 +106,9 @@ test("influencer process: schema/help advertise every leaf and preserve risk met
   for (const name of LEAVES) {
     const leaf = catalog.find((entry) => entry.name === name);
     assert.equal(leaf.auth, "full", name);
-    assert.equal(leaf.risk, WRITES.has(name) ? "high-risk-write" : "read", name);
-    assert.equal(leaf.dry_run, WRITES.has(name), name);
+    const expectedRisk = WRITES.has(name) ? "high-risk-write" : SOFT_WRITES.has(name) ? "write" : "read";
+    assert.equal(leaf.risk, expectedRisk, name);
+    assert.equal(leaf.dry_run, WRITES.has(name) || SOFT_WRITES.has(name), name);
   }
   const selected = envelopes(await fx.run(["schema", "influencer.character.create"]));
   assert.equal(selected.data.command.risk, "high-risk-write");
@@ -700,4 +703,228 @@ test("influencer process: partial HTTP media can never become a completed downlo
     assert.equal(result.stderr.includes("synthetic-partial-capability"), false);
   }
   assert.deepEqual(fs.readdirSync(fx.root).filter((name) => name.endsWith(".part")), []);
+});
+
+test("influencer process: recreate analyze dry-run is offline and enforces video/image/tag/prompt bounds", async (t) => {
+  const fx = await fixture(t, (_req, res) => json(res, 500, { code: "unexpected_network" }));
+  const image = path.join(fx.root, "product.png");
+  const video = path.join(fx.root, "ref.mp4");
+  fs.writeFileSync(image, "img-bytes");
+  fs.writeFileSync(video, "vid-bytes");
+  const preload = path.join(fx.root, "recreate-offline-preload.cjs");
+  const networkMarker = path.join(fx.root, "net");
+  const secretMarker = path.join(fx.root, "sec");
+  fs.writeFileSync(preload, `const fs = require("node:fs"); for (const m of ["existsSync", "readFileSync", "statSync"]) { const orig = fs[m]; fs[m] = function(p, ...a) { if (String(p).endsWith("secrets.json")) { fs.writeFileSync(${JSON.stringify(secretMarker)}, m); throw new Error("TEST_SECRET_READ"); } return orig.call(this, p, ...a); }; } globalThis.fetch = async () => { fs.writeFileSync(${JSON.stringify(networkMarker)}, "1"); throw new Error("TEST_NETWORK"); };\n`);
+
+  const ok = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--image-tag", "hero", "--prompt", "adapt for bottle", "--dry-run"], {
+    OMNIMUX_ACCESS_TOKEN: "", OMNIMUX_USER_ID: "", OMNIMUX_AUTO_UPDATE: "1",
+  }, { preload });
+  assert.equal(ok.code, 0, ok.stderr);
+  const data = envelopes(ok).data;
+  assert.equal(data.dry_run, true);
+  assert.equal(data.kind, "recreate_analysis");
+  assert.deepEqual(data.input.image_tags, ["hero"]);
+  assert.equal(data.input.resolution, "1080p");
+  assert.equal(fs.existsSync(networkMarker), false);
+  assert.equal(fs.existsSync(secretMarker), false);
+  assert.deepEqual(walk(fx.config), []);
+
+  const tooManyTags = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--image-tag", "a", "--image-tag", "b", "--dry-run"]);
+  assert.equal(tooManyTags.code, 3);
+  const longTag = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--image-tag", "x".repeat(21), "--dry-run"]);
+  assert.equal(longTag.code, 3);
+  const longIntent = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--prompt", "字".repeat(1201), "--dry-run"]);
+  assert.equal(longIntent.code, 3);
+
+  const oversizedVideo = path.join(fx.root, "too-big.mp4");
+  fs.writeFileSync(oversizedVideo, "");
+  fs.truncateSync(oversizedVideo, 64 * 1024 * 1024 + 1);
+  const badExtVideo = path.join(fx.root, "bad-ext.mkv");
+  fs.writeFileSync(badExtVideo, "vid-bytes");
+  const missingVideo = path.join(fx.root, "missing.mp4");
+  for (const args of [
+    ["influencer", "recreate", "analyze", "--video", oversizedVideo, "--image", image, "--dry-run"],
+    ["influencer", "recreate", "analyze", "--video", oversizedVideo, "--image", image],
+    ["influencer", "recreate", "analyze", "--video", badExtVideo, "--image", image],
+    ["influencer", "recreate", "analyze", "--video", missingVideo, "--image", image],
+  ]) {
+    const bad = await fx.run(args);
+    assert.equal(bad.code, 3, `expected pre-upload failure for ${args.join(" ")}; got stderr=${bad.stderr}`);
+  }
+  assert.equal(fx.calls.length, 0);
+});
+
+test("influencer process: recreate analyze uploads media and accepts 202; get/wait handle lifecycle and rate limit", async (t) => {
+  let analyzeBody, pollCount = 0, failMode = "";
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/v1/files/upload/stream") {
+      const idx = fx.calls.filter((c) => c.url === call.url).length;
+      json(res, 200, { file_url: `https://files.example.test/recreate-${idx}.dat` });
+    } else if (call.url === "/api/influencer/v1/recreations/analyze" && call.method === "POST") {
+      if (failMode === "limit") {
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "3600" });
+        res.end(JSON.stringify({ success: false, code: "recreate_analysis_limit", message: "daily limit reached" }));
+        return;
+      }
+      analyzeBody = call.body;
+      json(res, 202, { task_id: "recreate-job-1", status: "waiting", progress: "0%" });
+    } else if (call.url === "/api/influencer/v1/recreations/recreate-job-1") {
+      pollCount += 1;
+      if (failMode === "failed") json(res, 200, { task_id: "recreate-job-1", status: "failed", progress: "100%", message: "clip blocked" });
+      else if (failMode === "timeout") json(res, 200, { task_id: "recreate-job-1", status: "running", progress: "50%" });
+      else if (pollCount === 1) json(res, 200, { task_id: "recreate-job-1", status: "running", progress: "40%" });
+      else json(res, 200, { task_id: "recreate-job-1", status: "success", progress: "100%", prompt: "Reference image 1 is the hero bottle. The frame stays free of captions and watermarks.", meta: { duration_sec: 12, shot_count: 3 } });
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+  const image = path.join(fx.root, "hero.png");
+  const video = path.join(fx.root, "source.mp4");
+  fs.writeFileSync(image, "img-bytes");
+  fs.writeFileSync(video, "vid-bytes");
+
+  const started = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--image-tag", "hero", "--prompt", "keep pacing"]);
+  assert.equal(started.code, 0, started.stderr);
+  assert.equal(envelopes(started).meta.command, "influencer.recreate.analyze");
+  assert.equal(envelopes(started).data.task_id, "recreate-job-1");
+  assert.deepEqual(analyzeBody, {
+    video_url: "https://files.example.test/recreate-2.dat",
+    image_urls: ["https://files.example.test/recreate-1.dat"],
+    image_tags: ["hero"],
+    prompt: "keep pacing",
+    resolution: "1080p",
+  });
+
+  const got = await fx.run(["influencer", "recreate", "get", "recreate-job-1"]);
+  assert.equal(got.code, 0, got.stderr);
+  assert.equal(envelopes(got).meta.command, "influencer.recreate.get");
+  assert.equal(envelopes(got).data.status, "running");
+
+  const waited = await fx.run(["influencer", "recreate", "wait", "recreate-job-1", "--timeout", "10"]);
+  assert.equal(waited.code, 0, waited.stderr);
+  assert.equal(envelopes(waited).meta.command, "influencer.recreate.wait");
+  assert.equal(envelopes(waited).data.meta.duration_sec, 12);
+
+  failMode = "failed";
+  const failed = await fx.run(["influencer", "recreate", "wait", "recreate-job-1", "--timeout", "10"]);
+  assert.equal(failed.code, 1);
+  assert.equal(envelopes(failed).error.subtype, "recreation_analysis_failed");
+  assert.equal(envelopes(failed).error.task_id, "recreate-job-1");
+
+  failMode = "timeout";
+  const timed = await fx.run(["influencer", "recreate", "wait", "recreate-job-1", "--timeout", "1"]);
+  assert.equal(timed.code, 1);
+  assert.equal(envelopes(timed).error.subtype, "wait_timeout");
+
+  failMode = "limit";
+  const limited = await fx.run(["influencer", "recreate", "analyze", "--video", "https://files.example.test/v.mp4", "--image", "https://files.example.test/i.png"]);
+  assert.equal(limited.code, 1);
+  assert.equal(envelopes(limited).error.subtype, "recreate_analysis_limit");
+  assert.equal(envelopes(limited).error.retry_after_sec, 3600);
+
+  failMode = "";
+  const inputFile = path.join(fx.root, "recreate-analyze.json");
+  fs.writeFileSync(inputFile, JSON.stringify({
+    video_url: "https://files.example.test/from-input.mp4",
+    image_urls: ["https://files.example.test/from-input.png"],
+    image_tags: ["hero"],
+    prompt: "via input json",
+  }));
+  const viaInput = await fx.run(["influencer", "recreate", "analyze", "--input", inputFile]);
+  assert.equal(viaInput.code, 0, viaInput.stderr);
+  assert.deepEqual(analyzeBody, {
+    video_url: "https://files.example.test/from-input.mp4",
+    image_urls: ["https://files.example.test/from-input.png"],
+    image_tags: ["hero"],
+    prompt: "via input json",
+    resolution: "1080p",
+  });
+});
+
+signalTest("influencer process: interrupted recreate wait preserves task recovery", async (t) => {
+  let child, checks = 0;
+  const fx = await fixture(t, (_req, res) => {
+    if (++checks === 1) json(res, 200, { task_id: "recreate-sig-1", status: "running", progress: "10%" });
+    else child.kill("SIGINT");
+  });
+  const res = await fx.run(["influencer", "recreate", "wait", "recreate-sig-1"], {}, { onSpawn: (c) => { child = c; } });
+  assert.equal(res.code, 1);
+  const env = envelopes(res);
+  assert.equal(env.error.subtype, "wait_interrupted");
+  assert.equal(env.error.task_id, "recreate-sig-1");
+  assert.deepEqual(env.error.recovery.args, ["influencer", "recreate", "wait", "recreate-sig-1"]);
+});
+
+test("influencer process: video create --mode recreate validates duration/prompt/no-video and submits clean body", async (t) => {
+  let submittedBody;
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/v1/files/upload/stream") json(res, 200, { file_url: "https://files.example.test/recreate-hero.png" });
+    else if (call.url === "/api/influencer/v1/videos" && call.method === "POST") { submittedBody = call.body; json(res, 200, task({ request_id: call.body.request_id, kind: "video" })); }
+    else if (call.url.startsWith("/api/influencer/v1/requests/")) json(res, 404, { code: "creation_request_not_found" });
+    else json(res, 500, { code: "unexpected_network" });
+  });
+  const image = path.join(fx.root, "hero.png"); fs.writeFileSync(image, "hero-img");
+  const prompt = "Reference image 1 is the serum bottle. The frame stays free of captions and watermarks.";
+
+  const unconfirmed = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--image", image, "--duration-sec", "8", "--prompt", prompt]);
+  assert.equal(unconfirmed.code, 10);
+  assert.equal(envelopes(unconfirmed).error.subtype, "confirmation_required");
+
+  const dry = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--image", image, "--duration-sec", "8", "--prompt", prompt, "--dry-run"]);
+  assert.equal(dry.code, 0, dry.stderr);
+  assert.equal(envelopes(dry).data.input.duration_sec, 8);
+
+  const invalidCases = [
+    ["--mode", "recreate", "--image", image, "--video", "https://files.example.test/v.mp4", "--duration-sec", "8", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--video-task", "vid-1", "--duration-sec", "8", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "8", "--yes"],
+    ["--mode", "recreate", "--image", image, "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "3", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "31", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "8.5", "--prompt", prompt, "--yes"],
+    ["--mode", "recreate", "--image", image, "--duration-sec", "8", "--aspect-ratio", "16:9", "--prompt", prompt, "--yes"],
+    ["--mode", "motion", "--image", image, "--video", "https://files.example.test/v.mp4", "--duration-sec", "8", "--yes"],
+  ];
+  for (const args of invalidCases) {
+    const bad = await fx.run(["influencer", "video", "create", ...args]);
+    assert.equal(bad.code, 3, `expected usage error for ${args.join(" ")}; got stderr=${bad.stderr}`);
+  }
+  assert.equal(fx.calls.length, 0);
+
+  const badArrayDuration = path.join(fx.root, "bad-duration.json");
+  fs.writeFileSync(badArrayDuration, JSON.stringify({
+    request_id: "recreate-bad-dur-1",
+    mode: "recreate",
+    image_urls: ["https://files.example.test/recreate-hero.png"],
+    duration_sec: [8],
+    prompt,
+  }));
+  const badDurationRes = await fx.run(["influencer", "video", "create", "--input", badArrayDuration, "--yes"]);
+  assert.equal(badDurationRes.code, 3);
+  assert.equal(fx.calls.length, 0);
+
+  const created = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--image", image, "--duration-sec", "12", "--prompt", prompt, "--request-id", "recreate-video-001", "--yes"]);
+  assert.equal(created.code, 0, created.stderr);
+  assert.deepEqual(submittedBody, {
+    request_id: "recreate-video-001",
+    mode: "recreate",
+    resolution: "1080p",
+    image_urls: ["https://files.example.test/recreate-hero.png"],
+    duration_sec: 12,
+    prompt,
+  });
+  assert.equal(Object.hasOwn(submittedBody, "video_url"), false);
+
+  const createdWithChar = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--character", "char-recreate-1", "--duration-sec", "8", "--prompt", prompt, "--request-id", "recreate-video-002", "--yes"]);
+  assert.equal(createdWithChar.code, 0, createdWithChar.stderr);
+  assert.deepEqual(submittedBody, {
+    request_id: "recreate-video-002",
+    mode: "recreate",
+    resolution: "1080p",
+    character_task_id: "char-recreate-1",
+    image_urls: [],
+    duration_sec: 8,
+    prompt,
+  });
+
+  const receipts = walk(fx.config).filter((f) => f.endsWith(".json"));
+  assert.ok(receipts.length >= 2);
 });
