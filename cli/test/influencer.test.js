@@ -735,6 +735,22 @@ test("influencer process: recreate analyze dry-run is offline and enforces video
   assert.equal(longTag.code, 3);
   const longIntent = await fx.run(["influencer", "recreate", "analyze", "--video", video, "--image", image, "--prompt", "字".repeat(1201), "--dry-run"]);
   assert.equal(longIntent.code, 3);
+
+  const oversizedVideo = path.join(fx.root, "too-big.mp4");
+  fs.writeFileSync(oversizedVideo, "");
+  fs.truncateSync(oversizedVideo, 64 * 1024 * 1024 + 1);
+  const badExtVideo = path.join(fx.root, "bad-ext.mkv");
+  fs.writeFileSync(badExtVideo, "vid-bytes");
+  const missingVideo = path.join(fx.root, "missing.mp4");
+  for (const args of [
+    ["influencer", "recreate", "analyze", "--video", oversizedVideo, "--image", image, "--dry-run"],
+    ["influencer", "recreate", "analyze", "--video", oversizedVideo, "--image", image],
+    ["influencer", "recreate", "analyze", "--video", badExtVideo, "--image", image],
+    ["influencer", "recreate", "analyze", "--video", missingVideo, "--image", image],
+  ]) {
+    const bad = await fx.run(args);
+    assert.equal(bad.code, 3, `expected pre-upload failure for ${args.join(" ")}; got stderr=${bad.stderr}`);
+  }
   assert.equal(fx.calls.length, 0);
 });
 
@@ -803,6 +819,24 @@ test("influencer process: recreate analyze uploads media and accepts 202; get/wa
   assert.equal(limited.code, 1);
   assert.equal(envelopes(limited).error.subtype, "recreate_analysis_limit");
   assert.equal(envelopes(limited).error.retry_after_sec, 3600);
+
+  failMode = "";
+  const inputFile = path.join(fx.root, "recreate-analyze.json");
+  fs.writeFileSync(inputFile, JSON.stringify({
+    video_url: "https://files.example.test/from-input.mp4",
+    image_urls: ["https://files.example.test/from-input.png"],
+    image_tags: ["hero"],
+    prompt: "via input json",
+  }));
+  const viaInput = await fx.run(["influencer", "recreate", "analyze", "--input", inputFile]);
+  assert.equal(viaInput.code, 0, viaInput.stderr);
+  assert.deepEqual(analyzeBody, {
+    video_url: "https://files.example.test/from-input.mp4",
+    image_urls: ["https://files.example.test/from-input.png"],
+    image_tags: ["hero"],
+    prompt: "via input json",
+    resolution: "1080p",
+  });
 });
 
 signalTest("influencer process: interrupted recreate wait preserves task recovery", async (t) => {
@@ -855,6 +889,18 @@ test("influencer process: video create --mode recreate validates duration/prompt
   }
   assert.equal(fx.calls.length, 0);
 
+  const badArrayDuration = path.join(fx.root, "bad-duration.json");
+  fs.writeFileSync(badArrayDuration, JSON.stringify({
+    request_id: "recreate-bad-dur-1",
+    mode: "recreate",
+    image_urls: ["https://files.example.test/recreate-hero.png"],
+    duration_sec: [8],
+    prompt,
+  }));
+  const badDurationRes = await fx.run(["influencer", "video", "create", "--input", badArrayDuration, "--yes"]);
+  assert.equal(badDurationRes.code, 3);
+  assert.equal(fx.calls.length, 0);
+
   const created = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--image", image, "--duration-sec", "12", "--prompt", prompt, "--request-id", "recreate-video-001", "--yes"]);
   assert.equal(created.code, 0, created.stderr);
   assert.deepEqual(submittedBody, {
@@ -866,6 +912,19 @@ test("influencer process: video create --mode recreate validates duration/prompt
     prompt,
   });
   assert.equal(Object.hasOwn(submittedBody, "video_url"), false);
+
+  const createdWithChar = await fx.run(["influencer", "video", "create", "--mode", "recreate", "--character", "char-recreate-1", "--duration-sec", "8", "--prompt", prompt, "--request-id", "recreate-video-002", "--yes"]);
+  assert.equal(createdWithChar.code, 0, createdWithChar.stderr);
+  assert.deepEqual(submittedBody, {
+    request_id: "recreate-video-002",
+    mode: "recreate",
+    resolution: "1080p",
+    character_task_id: "char-recreate-1",
+    image_urls: [],
+    duration_sec: 8,
+    prompt,
+  });
+
   const receipts = walk(fx.config).filter((f) => f.endsWith(".json"));
-  assert.ok(receipts.length >= 1);
+  assert.ok(receipts.length >= 2);
 });

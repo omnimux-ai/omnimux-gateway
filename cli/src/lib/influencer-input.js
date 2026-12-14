@@ -5,7 +5,7 @@ const { UsageError } = require("./errors");
 const { guessContentType } = require("./upload");
 const API_ROOT = "/api/influencer/v1";
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
-const LIMITS = { image: 5 * 1024 * 1024, video: 100 * 1024 * 1024 };
+const LIMITS = { image: 5 * 1024 * 1024, video: 100 * 1024 * 1024, recreate_video: 64 * 1024 * 1024 };
 const CREATE_FIELDS = {
   character: ["request_id", "tier", "selection", "brief", "image_url"],
   video: ["request_id", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec"],
@@ -76,11 +76,11 @@ function material(value, kind) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[A-Za-z]:[\\/]/.test(value)) throw invalid(`${kind} reference must be a local file or HTTPS URL`);
   return path.resolve(value);
 }
-function validateLocalFile(file, kind) {
+function validateLocalFile(file, kind, maxBytes = LIMITS[kind]) {
   let stat;
   try { stat = fs.statSync(file); } catch { throw invalid(`${kind} file is unavailable`, kind); }
   if (!stat.isFile() || stat.size === 0) throw invalid(`${kind} must be a nonempty regular file`, kind);
-  if (stat.size > LIMITS[kind]) throw invalid(`${kind} exceeds ${LIMITS[kind] / 1024 / 1024} MiB`, kind);
+  if (stat.size > maxBytes) throw invalid(`${kind} exceeds ${maxBytes / 1024 / 1024} MiB`, kind);
   const mime = guessContentType(file);
   const valid = kind === "image" ? ["image/png", "image/jpeg", "image/webp"] : ["video/mp4", "video/quicktime"];
   if (!valid.includes(mime)) throw invalid(`unsupported ${kind} file type`, kind);
@@ -90,7 +90,7 @@ function materials(kind, body) {
   if (kind === "character") return body.image_url ? [{ field: "image_url", value: body.image_url, kind: "image" }] : [];
   if (kind !== "video" && kind !== "recreate_analysis") return [];
   const refs = (body.image_urls || []).map((value, index) => ({ field: "image_urls", index, value, kind: "image" }));
-  if (body.video_url) refs.push({ field: "video_url", value: body.video_url, kind: "video" });
+  if (body.video_url) refs.push({ field: "video_url", value: body.video_url, kind: "video", ...(kind === "recreate_analysis" ? { maxBytes: LIMITS.recreate_video } : {}) });
   return refs;
 }
 function isRemote(value) { return value.startsWith("https://"); }
@@ -173,7 +173,7 @@ function analyzeInput(flags) {
 }
 function positiveInt(value, field, fallback, max) {
   if (value === undefined) return fallback;
-  const n = typeof value === "number" ? value : (/^\d+$/.test(String(value).trim()) ? Number(String(value).trim()) : NaN);
+  const n = typeof value === "number" ? value : (typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN);
   if (!Number.isInteger(n) || n < 1 || n > max) throw invalid(`${field} must be an integer between 1 and ${max}`, field);
   return n;
 }

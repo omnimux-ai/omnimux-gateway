@@ -435,7 +435,7 @@ LEAVES.push(
     "omnimux influencer video create --mode recreate --image product.jpg --duration-sec 8 --prompt 'Reference image 1 ...' --request-id recreate-001 --yes",
   ] },
   { name: "influencer.recreate.analyze", description: "Analyze a reference video and reference images into a compiled viral-recreate prompt (async job; no video generation)", auth: "full", risk: "write", dryRun: true, flags: [
-    influencerFlag("--video", "file-or-https", "Reference video, maximum 100 MiB locally (4-30 seconds)", true),
+    influencerFlag("--video", "file-or-https", "Reference video, maximum 64 MiB locally (4-30 seconds)", true),
     influencerFlag("--image", "file-or-https[]", "Repeat in order; 1-10 reference images, local maximum 5 MiB each", true),
     influencerFlag("--image-tag", "string[]", "Optional role tags matching --image order (max 20 chars each)"),
     influencerFlag("--prompt", "string", "Optional creative intent for analysis, maximum 1200 characters"),

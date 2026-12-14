@@ -29,7 +29,7 @@ async function restore(ctx, id) {
   return restored;
 }
 async function uploadRef(auth, ref, expectedSha256) {
-  const result = await uploadGatewayFile(auth, ref.value, ref.kind === "video" ? "videos" : "photos", { maxBytes: LIMITS[ref.kind], ...(expectedSha256 ? { expectedSha256 } : {}) });
+  const result = await uploadGatewayFile(auth, ref.value, ref.kind === "video" ? "videos" : "photos", { maxBytes: ref.maxBytes || LIMITS[ref.kind], ...(expectedSha256 ? { expectedSha256 } : {}) });
   const url = result && result.file_url;
   if (typeof url !== "string" || !url.startsWith("https://")) throw new ApiError("media upload did not return a usable HTTPS reference", { subtype: "invalid_response" });
   const parsed = new URL(url);
@@ -103,14 +103,16 @@ async function create(ctx, kind, flags, parentId) {
 async function analyzeRecreate(ctx, flags) {
   const body = analyzeInput(flags);
   const refs = materials("recreate_analysis", body);
+  // Validate all local materials before uploading any file so usage errors leave no remote uploads behind.
+  for (const ref of refs) {
+    if (!isRemote(ref.value)) validateLocalFile(ref.value, ref.kind, ref.maxBytes);
+  }
   if (ctx.dryRun) {
-    for (const ref of refs) if (!isRemote(ref.value)) validateLocalFile(ref.value, ref.kind);
     return { dry_run: true, kind: "recreate_analysis", input: body, local_validation: "passed", server_validation: "pending", media_inspection: "pending", submitted: false };
   }
   const finalBody = JSON.parse(JSON.stringify(body));
   for (const ref of refs) {
     if (isRemote(ref.value)) continue;
-    validateLocalFile(ref.value, ref.kind);
     applyRefUrl(finalBody, ref, await uploadRef(ctx.auth, ref));
   }
   const result = await request(ctx, "POST", "/recreations/analyze", finalBody);
