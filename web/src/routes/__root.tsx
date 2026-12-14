@@ -23,6 +23,7 @@ import {
   Outlet,
   redirect,
   useNavigate,
+  useRouterState,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { useEffect } from 'react'
@@ -42,21 +43,44 @@ import {
   clearAuthentication,
 } from '@/lib/auth-session'
 import { subscribeAuthSessionEvents } from '@/lib/auth-session-sync'
-import { initChatwoot, syncChatwootUser } from '@/lib/chatwoot'
+import {
+  initChatwoot,
+  syncChatwootRoute,
+  syncChatwootUser,
+} from '@/lib/chatwoot'
 import { resolveLegacyRoute } from '@/lib/legacy-route'
 import { useAuthStore } from '@/stores/auth-store'
 
 function RootComponent() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const routePathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const isNotFoundOrError = useRouterState({
+    select: (state) =>
+      state.matches.some(
+        (match) =>
+          match.status === 'notFound' ||
+          match.status === 'error' ||
+          Boolean((match as { globalNotFound?: unknown }).globalNotFound)
+      ),
+  })
 
   // Load system configuration (logo, system name, etc.) from backend
   useSystemConfig({ autoLoad: true })
 
   useEffect(() => {
-    initChatwoot({ locale: i18n.resolvedLanguage || i18n.language })
+    initChatwoot({
+      locale: i18n.resolvedLanguage || i18n.language,
+      pathname: window.location.pathname,
+    })
     syncChatwootUser(useAuthStore.getState().auth.user)
   }, [])
+
+  useEffect(() => {
+    syncChatwootRoute(routePathname, { isNotFoundOrError })
+  }, [routePathname, isNotFoundOrError])
 
   useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
