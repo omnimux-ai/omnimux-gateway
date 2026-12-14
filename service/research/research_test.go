@@ -1122,3 +1122,447 @@ func TestResearchVideoWeChatChannels(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, evilErr.HTTPStatus)
 	assert.Equal(t, 3, refundCalls)
 }
+
+func TestMultiPlatformVideoURLsHostAllowlistsAndReferers(t *testing.T) {
+	type parseCase struct {
+		name     string
+		raw      string
+		wantPlat string
+		wantKind string
+		wantID   string
+		wantURL  string
+		short    bool
+		wantPage int
+		wantErr  string
+	}
+	cases := []parseCase{
+		{"tiktok_long", "https://www.tiktok.com/@creator/video/7717060767236902158", PlatformTikTok, "video", "7717060767236902158", "https://www.tiktok.com/@creator/video/7717060767236902158", false, 0, ""},
+		{"tiktok_photo", "https://www.tiktok.com/@creator/photo/7717060767236902158", PlatformTikTok, "photo", "7717060767236902158", "https://www.tiktok.com/@creator/photo/7717060767236902158", false, 0, ""},
+		{"tiktok_short", "https://vt.tiktok.com/ZSNk123/", PlatformTikTok, "video", "", "https://vt.tiktok.com/ZSNk123/", true, 0, ""},
+		{"douyin_video", "https://www.douyin.com/video/7717150431624957210", PlatformDouyin, "video", "7717150431624957210", "https://www.douyin.com/video/7717150431624957210", false, 0, ""},
+		{"douyin_ies", "https://www.iesdouyin.com/share/video/7717150431624957211/?region=CN", PlatformDouyin, "video", "7717150431624957211", "https://www.douyin.com/video/7717150431624957211", false, 0, ""},
+		{"douyin_modal", "https://www.douyin.com/jingxuan?modal_id=7717150431624957212", PlatformDouyin, "video", "7717150431624957212", "https://www.douyin.com/video/7717150431624957212", false, 0, ""},
+		{"douyin_short", "https://v.douyin.com/L4FJNR3/", PlatformDouyin, "video", "", "https://v.douyin.com/L4FJNR3/", true, 0, ""},
+		{"xhs_explore", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308?xsec_token=abc", PlatformXiaohongshu, "video", "697c0eee000000000a03c308", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308", false, 0, ""},
+		{"xhs_discovery", "https://www.xiaohongshu.com/discovery/item/697c0eee000000000a03c309", PlatformXiaohongshu, "video", "697c0eee000000000a03c309", "https://www.xiaohongshu.com/explore/697c0eee000000000a03c309", false, 0, ""},
+		{"xhs_short", "https://xhslink.com/o/697c0eeeabc", PlatformXiaohongshu, "video", "", "https://xhslink.com/o/697c0eeeabc", true, 0, ""},
+		{"xhs_short_cn", "https://xhslink.cn/a/xyz123", PlatformXiaohongshu, "video", "", "https://xhslink.cn/a/xyz123", true, 0, ""},
+		{"kuaishou_short_video", "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iac", PlatformKuaishou, "video", "3xhpk3xcf6e4iac", "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iac", false, 0, ""},
+		{"kuaishou_fw", "https://c.kuaishou.com/fw/photo/3xhpk3xcf6e4iac", PlatformKuaishou, "video", "3xhpk3xcf6e4iac", "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iac", false, 0, ""},
+		{"kuaishou_short", "https://v.kuaishou.com/GK1234", PlatformKuaishou, "video", "", "https://v.kuaishou.com/GK1234", true, 0, ""},
+		{"kuaishou_f", "https://www.kuaishou.com/f/X-abc123", PlatformKuaishou, "video", "", "https://www.kuaishou.com/f/X-abc123", true, 0, ""},
+		{"ig_reel", "https://www.instagram.com/reel/DUajw4YkorV/", PlatformInstagram, "video", "DUajw4YkorV", "https://www.instagram.com/reel/DUajw4YkorV/", false, 0, ""},
+		{"ig_post_user", "https://www.instagram.com/some.creator/p/C9abcDEF/", PlatformInstagram, "video", "C9abcDEF", "https://www.instagram.com/p/C9abcDEF/", false, 0, ""},
+		{"x_status", "https://x.com/elonmusk/status/1808168603721650364", PlatformX, "video", "1808168603721650364", "https://x.com/i/status/1808168603721650364", false, 0, ""},
+		{"twitter_web", "https://twitter.com/i/web/status/1808168603721650365", PlatformX, "video", "1808168603721650365", "https://x.com/i/status/1808168603721650365", false, 0, ""},
+		{"bili_bv", "https://www.bilibili.com/video/BV1xx411c7XD", PlatformBilibili, "video", "BV1xx411c7XD", "https://www.bilibili.com/video/BV1xx411c7XD", false, 1, ""},
+		{"bili_bv_p2", "https://www.bilibili.com/video/BV1xx411c7XD/?p=2", PlatformBilibili, "video", "BV1xx411c7XD", "https://www.bilibili.com/video/BV1xx411c7XD?p=2", false, 2, ""},
+		{"bili_av", "https://www.bilibili.com/video/AV170001", PlatformBilibili, "video", "av170001", "https://www.bilibili.com/video/av170001", false, 1, ""},
+		{"bili_short", "https://b23.tv/abc123", PlatformBilibili, "video", "", "https://b23.tv/abc123", true, 0, ""},
+		{"bili_bad_p", "https://www.bilibili.com/video/BV1xx411c7XD?p=0", "", "", "", "", false, 0, ErrCodeInvalidRequest},
+		{"reject_userinfo", "https://user:pass@www.douyin.com/video/7717150431624957210", "", "", "", "", false, 0, ErrCodeInvalidRequest},
+		{"reject_scheme", "ftp://www.douyin.com/video/7717150431624957210", "", "", "", "", false, 0, ErrCodeInvalidRequest},
+		{"reject_unknown", "https://vimeo.com/123456789", "", "", "", "", false, 0, ErrCodeUnsupportedPlatform},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, rErr := ParseTargetURL(tc.raw)
+			if tc.wantErr != "" {
+				require.NotNil(t, rErr)
+				assert.Equal(t, tc.wantErr, rErr.Code)
+				return
+			}
+			require.Nil(t, rErr)
+			assert.Equal(t, tc.wantPlat, got.Platform)
+			assert.Equal(t, tc.wantKind, got.Kind)
+			assert.Equal(t, tc.wantID, got.VideoID)
+			assert.Equal(t, tc.wantURL, got.URL)
+			assert.Equal(t, tc.short, got.IsShort)
+			assert.Equal(t, tc.wantPage, got.Page)
+		})
+	}
+
+	// Short link resolution for Douyin & Bilibili (happy path + off-domain rejection).
+	resolveSvc := newTestService(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "v.douyin.com":
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://www.iesdouyin.com/share/video/7717150431624957210/"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		case "b23.tv":
+			if strings.Contains(r.URL.Path, "evil") {
+				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://evil.example.com/phish"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+			}
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://www.bilibili.com/video/BV1xx411c7XD?p=2"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		default:
+			return httpTextResponse(http.StatusNotFound, "text/plain", "nope"), nil
+		}
+	}, nil)
+
+	dyResolved, dyErr := resolveSvc.ResolveTargetURL(context.Background(), "https://v.douyin.com/L4FJNR3/")
+	require.Nil(t, dyErr)
+	assert.Equal(t, PlatformDouyin, dyResolved.Platform)
+	assert.Equal(t, "7717150431624957210", dyResolved.VideoID)
+	assert.False(t, dyResolved.IsShort)
+
+	biliResolved, biliErr := resolveSvc.ResolveTargetURL(context.Background(), "https://b23.tv/abc123")
+	require.Nil(t, biliErr)
+	assert.Equal(t, PlatformBilibili, biliResolved.Platform)
+	assert.Equal(t, "BV1xx411c7XD", biliResolved.VideoID)
+	assert.Equal(t, 2, biliResolved.Page)
+
+	_, evilRedirErr := resolveSvc.ResolveTargetURL(context.Background(), "https://b23.tv/evil")
+	require.NotNil(t, evilRedirErr)
+	assert.Equal(t, ErrCodeInvalidRequest, evilRedirErr.Code)
+
+	// Per-platform CDN media allowlists & Referer requirements.
+	allowCases := []struct {
+		platform string
+		allowed  []string
+		blocked  []string
+		referer  string
+	}{
+		{PlatformWeChatChannels, []string{"wxapp.tc.qq.com", "finder.video.qq.com", "cdn.video.qq.com"}, []string{"v26.douyinvod.com", "evil.com"}, ""},
+		{PlatformTikTok, []string{"v16-webapp-prime.tiktokcdn.com", "v19.byteoversea.com"}, []string{"wxapp.tc.qq.com", "tiktokcdn.com"}, "https://www.tiktok.com/"},
+		{PlatformDouyin, []string{"v26-web.douyinvod.com", "v3-dy.ixigua.com", "aweme.snssdk.com"}, []string{"v16.tiktokcdn.com", "douyinvod.com"}, "https://www.douyin.com/"},
+		{PlatformXiaohongshu, []string{"ns-video-qn.xhscdn.com", "sns-video-bd.xhscdn.net"}, []string{"v26.douyinvod.com", "xhscdn.com"}, "https://www.xiaohongshu.com/"},
+		{PlatformKuaishou, []string{"txmov2.a.kwimgs.com", "v2.kwaicdn.com"}, []string{"v26.douyinvod.com", "kwimgs.com"}, "https://www.kuaishou.com/"},
+		{PlatformInstagram, []string{"scontent-lax3-1.cdninstagram.com", "video-lax3-1.xx.fbcdn.net"}, []string{"pbs.twimg.com", "cdninstagram.com"}, "https://www.instagram.com/"},
+		{PlatformX, []string{"video.twimg.com", "pbs.twimg.com", "ton.twimg.com"}, []string{"scontent.cdninstagram.com", "twimg.com"}, ""},
+		{PlatformBilibili, []string{"upos-sz-mirrorcos.bilivideo.com", "upos-hz-mirrorakam.akamaized.net", "i0.hdslb.com"}, []string{"evil.akamaized.net", "upos-.akamaized.net", "bilivideo.com"}, "https://www.bilibili.com/"},
+	}
+	for _, ac := range allowCases {
+		for _, host := range ac.allowed {
+			assert.True(t, IsVideoMediaHostAllowed(ac.platform, host), "%s should allow %s", ac.platform, host)
+		}
+		for _, host := range ac.blocked {
+			assert.False(t, IsVideoMediaHostAllowed(ac.platform, host), "%s should block %s", ac.platform, host)
+		}
+		assert.Equal(t, ac.referer, VideoMediaReferer(ac.platform))
+	}
+	assert.False(t, IsVideoMediaHostAllowed("youtube", "rr1.googlevideo.com"))
+}
+
+func TestResearchVideoSevenNewPlatforms(t *testing.T) {
+	t.Run("tiktok short resolve multi-bitrate and photo rejections", func(t *testing.T) {
+		payload := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717060767236902158","desc":"TT video","create_time":1796717435,"author":{"unique_id":"ttcreator","nickname":"TT Creator"},"video":{"duration":14500,"width":720,"height":1280,"origin_cover":{"url_list":["https://p16.tiktokcdn.com/cover.jpg"]},"play_addr":{"data_size":1000,"url_list":["https://v16.tiktokcdn.com/default.mp4"]},"bit_rate":[{"gear_name":"normal_720_0","bit_rate":1200000,"play_addr":{"width":720,"height":1280,"data_size":2000,"url_list":["https://v16.tiktokcdn.com/720.mp4"]}},{"gear_name":"normal_1080_0","bit_rate":2400000,"play_addr":{"width":1080,"height":1920,"data_size":4000,"url_list":["https://v16.tiktokcdn.com/1080.mp4"]}}]},"statistics":{"digg_count":100,"comment_count":10,"share_count":5,"collect_count":20}}}}`
+		svc := newTestService(func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.Path, "photoShort") {
+				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://www.tiktok.com/@creator/photo/7717060767236902158"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+			}
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://www.tiktok.com/@ttcreator/video/7717060767236902158"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "/api/v1/tiktok/app/v3/fetch_one_video", r.URL.Path)
+			assert.Equal(t, "7717060767236902158", r.URL.Query().Get("aweme_id"))
+			return httpTextResponse(http.StatusOK, "application/json", payload), nil
+		})
+
+		charge, events, _ := noopCharge()
+		res, _, rErr := svc.Video(context.Background(), VideoRequest{URL: "https://vt.tiktok.com/videoShort/"}, charge)
+		require.Nil(t, rErr)
+		assert.Equal(t, PlatformTikTok, res.Platform)
+		assert.Equal(t, "normal_1080_0", res.SelectedQuality)
+		assert.Len(t, res.Variants, 3)
+		assert.Equal(t, "default", res.Variants[2].Spec)
+		assert.Equal(t, []string{"reserve:tiktok-video", "commit:tiktok-video"}, *events)
+
+		// Pre-charge rejection for direct /photo/ URL and short-link resolved /photo/ URL.
+		for _, photoURL := range []string{
+			"https://www.tiktok.com/@creator/photo/7717060767236902158",
+			"https://vt.tiktok.com/photoShort/",
+		} {
+			ch, ev, _ := noopCharge()
+			_, _, pErr := svc.Video(context.Background(), VideoRequest{URL: photoURL}, ch)
+			require.NotNil(t, pErr)
+			assert.Equal(t, http.StatusBadRequest, pErr.HTTPStatus)
+			assert.Empty(t, *ev)
+		}
+
+		// Upstream image_post_info refunds cleanly.
+		svcPhoto := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717060767236902158","image_post_info":{"images":[{"display_image":{"url_list":["https://p16.tiktokcdn.com/img.jpg"]}}]}}}}`), nil
+		})
+		ch2, ev2, _ := noopCharge()
+		_, _, imgErr := svcPhoto.Video(context.Background(), VideoRequest{URL: "https://www.tiktok.com/@creator/video/7717060767236902158"}, ch2)
+		require.NotNil(t, imgErr)
+		assert.Equal(t, http.StatusBadRequest, imgErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:tiktok-video", "refund:tiktok-video"}, *ev2)
+	})
+
+	t.Run("douyin direct share fallback non-watermark preference and photo refund", func(t *testing.T) {
+		dyPayload := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717150431624957210","aweme_type":0,"desc":"DY demo","create_time":1796717435,"author":{"unique_id":"dy_handle","nickname":"DY Name"},"video":{"duration":12000,"width":720,"height":1280,"origin_cover":{"url_list":["https://p3.douyinpic.com/cover.jpg"]},"play_addr":{"data_size":999,"url_list":["https://aweme.snssdk.com/playwm/wm.mp4","https://v26-web.douyinvod.com/clean.mp4"]},"bit_rate":[{"gear_name":"adapt_1080","bit_rate":2000000,"play_addr":{"width":1080,"height":1920,"data_size":3000,"url_list":["https://aweme.snssdk.com/playwm/1080.mp4","https://v26-web.douyinvod.com/1080_clean.mp4"]}}]},"statistics":{"digg_count":88,"comment_count":9,"share_count":4,"collect_count":15}}}}`
+		var calledPaths []string
+		svc := newTestService(func(r *http.Request) (*http.Response, error) {
+			// Simulate local HEAD resolution failure for short link -> falls back to share_url upstream endpoint.
+			return httpTextResponse(http.StatusMethodNotAllowed, "text/plain", "head disallowed"), nil
+		}, func(r *http.Request) (*http.Response, error) {
+			calledPaths = append(calledPaths, r.URL.Path)
+			return httpTextResponse(http.StatusOK, "application/json", dyPayload), nil
+		})
+
+		res1, _, err1 := svc.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
+		require.Nil(t, err1)
+		assert.Equal(t, "/api/v1/douyin/app/v3/fetch_one_video_v3", calledPaths[0])
+		assert.Equal(t, "https://v26-web.douyinvod.com/1080_clean.mp4", res1.Selected.UpstreamURL)
+		assert.NotContains(t, res1.Variants[1].UpstreamURL, "/playwm/")
+
+		res2, _, err2 := svc.Video(context.Background(), VideoRequest{URL: "https://v.douyin.com/L4FJNR3/"}, nil)
+		require.Nil(t, err2)
+		assert.Equal(t, "/api/v1/douyin/app/v3/fetch_one_video_by_share_url", calledPaths[1])
+		assert.Equal(t, PlatformDouyin, res2.Platform)
+
+		svcImg := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717150431624957210","aweme_type":68,"images":[{}]}}}`), nil
+		})
+		ch, ev, _ := noopCharge()
+		_, _, imgErr := svcImg.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, ch)
+		require.NotNil(t, imgErr)
+		assert.Equal(t, http.StatusBadRequest, imgErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:douyin-video", "refund:douyin-video"}, *ev)
+	})
+
+	t.Run("xiaohongshu note_id short-link and normal note rejection", func(t *testing.T) {
+		xhsPayload := `{"code":200,"data":{"data":[{"note_id":"697c0eee000000000a03c308","type":"video","title":"XHS Title","desc":"XHS Desc","time":1796717435000,"user":{"userid":"xhs123","nickname":"RedCreator"},"interact_info":{"liked_count":"1.2万","collected_count":300,"comment_count":20,"share_count":10},"images_list":[{"url":"https://ci.xiaohongshu.com/cover.jpg"}],"video_info_v2":{"media":{"video":{"duration":22},"stream":{"h264":[{"quality_type":"HD","width":720,"height":1280,"video_bitrate":1200000,"size":2222,"master_url":"https://ns-video-qn.xhscdn.com/720.mp4"}],"h265":[{"quality_type":"1080p","width":1080,"height":1920,"video_bitrate":1800000,"size":3333,"master_url":"","backup_urls":["https://sns-video-bd.xhscdn.net/1080_h265.mp4"]}]}}}}]}}`
+		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			if share := r.URL.Query().Get("share_text"); share != "" {
+				assert.Equal(t, "https://xhslink.com/o/shortXhs", share)
+			} else {
+				assert.Equal(t, "697c0eee000000000a03c308", r.URL.Query().Get("note_id"))
+			}
+			return httpTextResponse(http.StatusOK, "application/json", xhsPayload), nil
+		})
+		res, _, rErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308"}, nil)
+		require.Nil(t, rErr)
+		assert.Equal(t, PlatformXiaohongshu, res.Platform)
+		assert.Equal(t, "1080p", res.SelectedQuality)
+		assert.Equal(t, "h265", res.Selected.Codec)
+		require.NotNil(t, res.Likes)
+		assert.EqualValues(t, 12000, *res.Likes)
+
+		resShort, _, shortErr := svc.Video(context.Background(), VideoRequest{URL: "https://xhslink.com/o/shortXhs"}, nil)
+		require.Nil(t, shortErr)
+		assert.Equal(t, "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308", resShort.URL)
+
+		svcImg := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"data":[{"note_id":"697c0eee000000000a03c308","type":"normal","images_list":[{"url":"https://ci.xiaohongshu.com/1.jpg"}]}]}}`), nil
+		})
+		ch, ev, _ := noopCharge()
+		_, _, imgErr := svcImg.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/697c0eee000000000a03c308"}, ch)
+		require.NotNil(t, imgErr)
+		assert.Equal(t, http.StatusBadRequest, imgErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:xiaohongshu-video", "refund:xiaohongshu-video"}, *ev)
+	})
+
+	t.Run("kuaishou photo_id short-link and atlas rejection", func(t *testing.T) {
+		ksPayload := `{"code":200,"data":{"photo":{"photoId":"3xhpk3xcf6e4iac","caption":"KS Demo","timestamp":1796717435000,"duration":18000,"userEid":"ks_user","userName":"KS Name","likeCount":50,"coverUrls":[{"url":"https://p1.a.kwimgs.com/cov.jpg"}],"manifest":{"adaptationSet":[{"representation":[{"qualityLabel":"1080p","width":1080,"height":1920,"avgBitrate":2000,"videoCodec":"AVC","url":"https://txmov2.a.kwimgs.com/1080.mp4"}]}]},"main_mv_urls":[{"url":"https://v2.kwaicdn.com/mv.mp4"}]}}}`
+		var paths []string
+		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			paths = append(paths, r.URL.Path)
+			return httpTextResponse(http.StatusOK, "application/json", ksPayload), nil
+		})
+		res1, _, err1 := svc.Video(context.Background(), VideoRequest{URL: "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iac"}, nil)
+		require.Nil(t, err1)
+		assert.Equal(t, "/api/v1/kuaishou/app/fetch_one_video", paths[0])
+		assert.Equal(t, "1080p", res1.SelectedQuality)
+		require.NotNil(t, res1.DurationSec)
+		assert.Equal(t, 18, *res1.DurationSec)
+		assert.Len(t, res1.Variants, 2)
+
+		res2, _, err2 := svc.Video(context.Background(), VideoRequest{URL: "https://v.kuaishou.com/GK1234"}, nil)
+		require.Nil(t, err2)
+		assert.Equal(t, "/api/v1/kuaishou/app/fetch_one_video_by_url", paths[1])
+		assert.Equal(t, PlatformKuaishou, res2.Platform)
+
+		svcAtlas := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"photo":{"photoId":"3xhpk3xcf6e4iac","ext_params":{"atlas":{"list":["a.jpg"]}}}}}`), nil
+		})
+		ch, ev, _ := noopCharge()
+		_, _, aErr := svcAtlas.Video(context.Background(), VideoRequest{URL: "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iac"}, ch)
+		require.NotNil(t, aErr)
+		assert.Equal(t, http.StatusBadRequest, aErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:kuaishou-video", "refund:kuaishou-video"}, *ev)
+	})
+
+	t.Run("instagram single reel carousel warning and photo post rejection", func(t *testing.T) {
+		reelPayload := `{"code":200,"data":{"items":[{"code":"DUajw4YkorV","media_type":2,"taken_at":1796717435,"video_duration":9.6,"like_count":70,"comment_count":8,"caption":{"text":"IG Reel"},"user":{"username":"ig_user","full_name":"IG User"},"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/cov.jpg"}]},"video_versions":[{"width":720,"height":1280,"url":"https://scontent.cdninstagram.com/720.mp4"},{"width":1080,"height":1920,"url":"https://scontent.cdninstagram.com/1080.mp4"}]}]}}`
+		carouselPayload := `{"code":200,"data":{"items":[{"code":"DUcar123","media_type":8,"carousel_media":[{"media_type":1,"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/p1.jpg"}]}},{"media_type":2,"video_versions":[{"width":720,"height":900,"url":"https://video.xx.fbcdn.net/c1.mp4"}]},{"media_type":2,"video_versions":[{"width":720,"height":900,"url":"https://video.xx.fbcdn.net/c2.mp4"}]}]}]}}`
+
+		svcReel := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "/api/v1/instagram/v1/fetch_post_by_url", r.URL.Path)
+			return httpTextResponse(http.StatusOK, "application/json", reelPayload), nil
+		})
+		res, _, err := svcReel.Video(context.Background(), VideoRequest{URL: "https://www.instagram.com/reel/DUajw4YkorV/"}, nil)
+		require.Nil(t, err)
+		assert.Equal(t, "1080p", res.SelectedQuality)
+
+		svcCarousel := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", carouselPayload), nil
+		})
+		resCar, _, carErr := svcCarousel.Video(context.Background(), VideoRequest{URL: "https://www.instagram.com/p/DUcar123/"}, nil)
+		require.Nil(t, carErr)
+		assert.Contains(t, resCar.Selected.UpstreamURL, "c1.mp4")
+		assert.NotEmpty(t, resCar.Warnings)
+
+		svcPhoto := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"items":[{"code":"DUimg1","media_type":1,"image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/img.jpg"}]}}]}}`), nil
+		})
+		ch, ev, _ := noopCharge()
+		_, _, imgErr := svcPhoto.Video(context.Background(), VideoRequest{URL: "https://www.instagram.com/p/DUimg1/"}, ch)
+		require.NotNil(t, imgErr)
+		assert.Equal(t, http.StatusBadRequest, imgErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:instagram-video", "refund:instagram-video"}, *ev)
+	})
+
+	t.Run("x grouped and graphql video shapes m3u8 filter and text-only rejection", func(t *testing.T) {
+		groupedPayload := `{"code":200,"data":{"tweet_id":"1808168603721650364","text":"X demo","created_at":"Mon Jan 02 15:04:05 -0700 2026","author":{"screen_name":"xcreator","name":"X Creator"},"favorites":33,"replies":2,"retweets":5,"media":{"video":[{"type":"video","media_url_https":"https://pbs.twimg.com/thumb.jpg","video_info":{"duration_millis":15000,"variants":[{"content_type":"application/x-mpegURL","url":"https://video.twimg.com/pl.m3u8"},{"bitrate":832000,"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/1/pu/vid/640x360/a.mp4"},{"bitrate":2176000,"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/b.mp4"}]}}]}}}`
+		graphqlPayload := `{"code":200,"data":{"tweetResult":{"result":{"rest_id":"1808168603721650365","legacy":{"full_text":"GQL multi","extended_entities":{"media":[{"type":"video","video_info":{"variants":[{"bitrate":950000,"content_type":"video/mp4","url":"https://video.twimg.com/ext_tw_video/2/pu/vid/720x720/first.mp4"}]}},{"type":"animated_gif","video_info":{"variants":[{"bitrate":0,"content_type":"video/mp4","url":"https://video.twimg.com/tweet_video/second.mp4"}]}}]}}}}}}`
+
+		svc1 := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", groupedPayload), nil
+		})
+		res1, _, err1 := svc1.Video(context.Background(), VideoRequest{URL: "https://x.com/xcreator/status/1808168603721650364"}, nil)
+		require.Nil(t, err1)
+		assert.Len(t, res1.Variants, 2)
+		assert.Equal(t, "720p", res1.SelectedQuality)
+		assert.NotNil(t, res1.Selected.BitrateKbps)
+		assert.Equal(t, 2176, *res1.Selected.BitrateKbps)
+
+		svc2 := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", graphqlPayload), nil
+		})
+		res2, _, err2 := svc2.Video(context.Background(), VideoRequest{URL: "https://x.com/i/status/1808168603721650365"}, nil)
+		require.Nil(t, err2)
+		assert.NotEmpty(t, res2.Warnings)
+		assert.Contains(t, res2.Selected.UpstreamURL, "first.mp4")
+
+		svcText := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"tweet_id":"1808168603721650364","text":"No media here"}}`), nil
+		})
+		ch, ev, _ := noopCharge()
+		_, _, tErr := svcText.Video(context.Background(), VideoRequest{URL: "https://x.com/i/status/1808168603721650364"}, ch)
+		require.NotNil(t, tErr)
+		assert.Equal(t, http.StatusBadRequest, tErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:x-video", "refund:x-video"}, *ev)
+	})
+
+	t.Run("bilibili two-step durl p2 dry-run and dash/multi-segment rejections", func(t *testing.T) {
+		playMode := "durl_flv"
+		svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.Path, "fetch_one_video") {
+				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"bvid":"BV1xx411c7XD","cid":111,"pic":"http://i0.hdslb.com/cov.jpg","title":"Bili Multi","duration":200,"pubdate":1796717435,"owner":{"mid":42,"name":"BiliUP"},"stat":{"like":10,"reply":2,"share":1,"favorite":5},"pages":[{"page":1,"cid":111,"duration":90},{"page":2,"cid":222,"duration":110}]}}`), nil
+			}
+			assert.Equal(t, "222", r.URL.Query().Get("cid"))
+			switch playMode {
+			case "dash":
+				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"dash":{"video":[{"id":80}]}}}`), nil
+			case "multi":
+				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"durl":[{"url":"https://upos-sz-mirrorcos.bilivideo.com/p1.mp4"},{"url":"https://upos-sz-mirrorcos.bilivideo.com/p2.mp4"}]}}`), nil
+			default:
+				return httpTextResponse(http.StatusOK, "application/json", `{"code":200,"data":{"quality":64,"format":"flv720","durl":[{"size":4444,"url":"https://upos-sz-mirrorcos.bilivideo.com/p2.mp4"}]}}`), nil
+			}
+		})
+
+		_, dry, dryErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2", DryRun: true}, nil)
+		require.Nil(t, dryErr)
+		assert.InDelta(t, 0.005714, dry.EstimatedMaxCostUSD, 1e-6)
+
+		ch, ev, charged := noopCharge()
+		res, _, err := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, ch)
+		require.Nil(t, err)
+		assert.Equal(t, "720p", res.SelectedQuality)
+		assert.Equal(t, "https://i0.hdslb.com/cov.jpg", res.CoverUpstreamURL)
+		require.NotNil(t, res.DurationSec)
+		assert.Equal(t, 110, *res.DurationSec)
+		assert.NotEmpty(t, res.Warnings)
+		assert.Equal(t, []string{"reserve:bilibili-video", "commit:bilibili-video"}, *ev)
+		assert.InDelta(t, 0.005714, (*charged)[0], 1e-6)
+
+		// Out-of-range part fails 400 and refunds cleanly.
+		chBadP, evBadP, _ := noopCharge()
+		_, _, badPErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=5"}, chBadP)
+		require.NotNil(t, badPErr)
+		assert.Equal(t, http.StatusBadRequest, badPErr.HTTPStatus)
+		assert.Equal(t, []string{"reserve:bilibili-video", "refund:bilibili-video"}, *evBadP)
+
+		// DASH-only and multi-segment fail 502 and refund cleanly.
+		for _, mode := range []string{"dash", "multi"} {
+			playMode = mode
+			chFail, evFail, _ := noopCharge()
+			_, _, fErr := svc.Video(context.Background(), VideoRequest{URL: "https://www.bilibili.com/video/BV1xx411c7XD?p=2"}, chFail)
+			require.NotNil(t, fErr, mode)
+			assert.Equal(t, http.StatusBadGateway, fErr.HTTPStatus, mode)
+			assert.Equal(t, []string{"reserve:bilibili-video", "refund:bilibili-video"}, *evFail, mode)
+		}
+	})
+
+	t.Run("youtube remains unsupported for video extraction", func(t *testing.T) {
+		svc := newTestService(nil, nil)
+		_, _, err := svc.Video(context.Background(), VideoRequest{URL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, nil)
+		require.NotNil(t, err)
+		assert.Equal(t, ErrCodeUnsupportedPlatform, err.Code)
+		assert.Equal(t, http.StatusBadRequest, err.HTTPStatus)
+	})
+}
+
+func TestResolveUpstreamVideoAliasesPreserveSecondaryPaths(t *testing.T) {
+	prevDB, prevLogDB := model.DB, model.LOG_DB
+	prevMain, prevLog := common.MainDatabaseType(), common.LogDatabaseType()
+	prevMaster := common.IsMasterNode
+	prevMem, prevRedis := common.MemoryCacheEnabled, common.RedisEnabled
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	common.IsMasterNode = false
+	t.Setenv("LOG_SQL_DSN", "")
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Log{}))
+	model.DB = db
+	model.InitLogDB()
+	common.MemoryCacheEnabled = false
+	common.RedisEnabled = false
+	t.Cleanup(func() {
+		_ = sqlDB.Close()
+		model.DB, model.LOG_DB = prevDB, prevLogDB
+		common.SetDatabaseTypes(prevMain, prevLog)
+		common.IsMasterNode = prevMaster
+		common.MemoryCacheEnabled, common.RedisEnabled = prevMem, prevRedis
+	})
+
+	aliasURL := "https://social-alias.example.invalid"
+	ch := model.Channel{
+		Name:          "social-video-aliases",
+		Type:          constant.ChannelTypeAdvancedCustom,
+		Status:        common.ChannelStatusEnabled,
+		Group:         "default",
+		Models:        "instagram-post,x-tweet,douyin-video,kuaishou-video,bilibili-video",
+		BaseURL:       &aliasURL,
+		Key:           "alias-key",
+		OtherSettings: `{"advanced_custom":{"advanced_routes":[{"models":["douyin-video"],"upstream_path":"/custom/douyin/v3"},{"models":["bilibili-video"],"upstream_path":"/custom/bili/info"},{"models":["instagram-post"],"upstream_path":"/custom/ig/post"}]}}`,
+	}
+	require.NoError(t, db.Create(&ch).Error)
+	require.NoError(t, ch.AddAbilities(nil))
+
+	svc := NewService()
+	svc.Config.DataGroup = "social-data-empty"
+	svc.Config.UpstreamBaseURL = ""
+	svc.Config.UpstreamAPIKey = ""
+
+	for _, tc := range []struct {
+		hint         string
+		wantOverride string
+	}{
+		{"instagram-video", ""},
+		{"x-video", ""},
+		{"douyin-video-share", ""},
+		{"kuaishou-video-url", ""},
+		{"bilibili-playurl", ""},
+		{"douyin-video", "/custom/douyin/v3"},
+	} {
+		up, uErr := svc.defaultResolveUpstream(tc.hint)
+		require.NoError(t, uErr, tc.hint)
+		assert.Equal(t, aliasURL, up.BaseURL, tc.hint)
+		assert.Equal(t, tc.wantOverride, up.PathOverride, tc.hint)
+	}
+}

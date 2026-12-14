@@ -135,7 +135,7 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, download task artifacts, and summarize personal usage logs |
 | `omnimux whoami` | Display signed-in user profile, groups, USD quota, and `default_token_id` |
 | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Inspect payment methods, order history, plans/subscriptions, redeem vouchers, or create hosted browser checkout links |
-| `omnimux research transcript\|search\|channel\|comments\|video` | Extract TikTok/YouTube hooks, query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig`, and extract WeChat Channels MP4 videos |
+| `omnimux research transcript\|search\|channel\|comments\|video` | Extract TikTok/YouTube hooks, query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig`, and extract MP4 videos across WeChat Channels, TikTok, Douyin, Xiaohongshu, Kuaishou, Instagram, X, and Bilibili |
 | `omnimux update [--check] [--force]` | Self-update (npm global or release binary). Also migrates legacy `geminix.cc` `base_url` → official default |
 | `omnimux upgrade` | Alias for `update` |
 | `omnimux help` | Usage overview |
