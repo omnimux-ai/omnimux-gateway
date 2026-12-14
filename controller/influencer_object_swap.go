@@ -144,6 +144,9 @@ func influencerVideoTaskNeedsPlanning(task *model.Task) (string, bool) {
 	}
 	switch meta.Mode {
 	case "motion":
+		if task.PrivateData.MotionPreparation != nil {
+			return "motion", false
+		}
 		return "motion", true
 	case "replace":
 		if task.PrivateData.ObjectSwapPreparation != nil &&
@@ -174,8 +177,7 @@ func prepareInfluencerVideoPrompt(ctx context.Context, task *model.Task, out map
 		// accepted request. New object-swap tasks always persist replace.
 		return nil
 	case "motion":
-		planInfluencerMotionPrompt(ctx, task, out)
-		return nil
+		return prepareInfluencerMotionPrompt(ctx, task, out, scanner, runnerID)
 	case "recreate":
 		// fork: Web recreation carries the clip in task input; the planner runs
 		// here, after enqueue and before any provider send. CLI submits a

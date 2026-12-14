@@ -116,8 +116,14 @@ func FinishGenerationObjectSwapPreparation(ctx context.Context, task *Task, scan
 // lockGenerationObjectSwapTask follows the native queue lock order, fencing
 // both the global scanner lease and the account's current task claim.
 func lockGenerationObjectSwapTask(tx *gorm.DB, task *Task, scanner *SystemTask, runnerID string) (*Task, error) {
+	return lockGenerationPreparationTask(tx, task, scanner, runnerID, "object swap preparation")
+}
+
+// lockGenerationPreparationTask follows the native queue lock order, fencing
+// both the global scanner lease and the account's current task claim.
+func lockGenerationPreparationTask(tx *gorm.DB, task *Task, scanner *SystemTask, runnerID, subject string) (*Task, error) {
 	if task == nil || scanner == nil || task.ID <= 0 || task.UserId <= 0 || task.TaskID == "" || scanner.TaskID == "" || runnerID == "" || task.PrivateData.GenerationQueue == nil {
-		return nil, errors.New("invalid object swap preparation ownership")
+		return nil, errors.New("invalid " + subject + " ownership")
 	}
 	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
 		if err := tx.Model(&User{}).Where("id = ?", task.UserId).UpdateColumn("status", gorm.Expr("status")).Error; err != nil {
@@ -140,7 +146,7 @@ func lockGenerationObjectSwapTask(tx *gorm.DB, task *Task, scanner *SystemTask, 
 	}
 	queue := current.PrivateData.GenerationQueue
 	if current.UserId != task.UserId || current.TaskID != task.TaskID || current.Action != "influencer_motion" || current.Status != TaskStatusClaimed || queue == nil || queue.ClaimOwner != task.PrivateData.GenerationQueue.ClaimOwner || queue.ClaimOwner != scanner.TaskID || queue.SendStartedAt != 0 {
-		return nil, errors.New("object swap preparation ownership lost")
+		return nil, errors.New(subject + " ownership lost")
 	}
 	return &current, nil
 }

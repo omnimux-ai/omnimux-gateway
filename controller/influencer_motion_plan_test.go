@@ -2,7 +2,12 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,76 +18,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func motionPlanTask(input string) *model.Task {
-	return &model.Task{Action: ActionInfluencerMotion, Properties: model.Properties{Input: input}}
-}
-
-func stubMotionPlanner(t *testing.T, plan service.InfluencerMotionPlan, err error, seen *service.InfluencerMotionPlanInput) {
+func stubMotionPlanner(t *testing.T, plan service.InfluencerMotionPlan, err error, seen *service.InfluencerMotionPlanInput) *atomic.Int32 {
 	t.Helper()
+	var calls atomic.Int32
 	previous := influencerMotionPlanner
 	t.Cleanup(func() { influencerMotionPlanner = previous })
 	influencerMotionPlanner = func(_ context.Context, in service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+		calls.Add(1)
 		if seen != nil {
 			*seen = in
 		}
 		return plan, err
 	}
+	return &calls
 }
 
-func TestPlanInfluencerMotionPromptReplacesFixedFramingForMotion(t *testing.T) {
-	for _, tc := range []struct {
-		name, videoKey, imageKey string
-	}{
-		{"canonical", "video_urls", "image_urls"},
-		{"legacy", "videos", "images"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var seen service.InfluencerMotionPlanInput
-			stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "【主体】planned【场景】x"}, nil, &seen)
-			out := map[string]any{"prompt": "fixed", tc.videoKey: []any{"https://files.example/v.mp4"}, tc.imageKey: []any{"https://files.example/i.png"}}
-			planInfluencerMotionPrompt(context.Background(), motionPlanTask(`{"mode":"motion","prompt":"沙发绿色","duration_sec":4,"subject_image_tags":["角色"]}`), out)
-			assert.Equal(t, "【主体】planned【场景】x", out["prompt"])
-			assert.Equal(t, "沙发绿色", seen.UserPrompt, "the caller's words go to the planner, not appended to a fixed framing")
-			assert.Equal(t, []string{"角色"}, seen.ImageTags)
-			assert.Equal(t, "https://files.example/v.mp4", seen.VideoURL)
-		})
-	}
-}
-
-func TestPlanInfluencerMotionPromptKeepsFixedFramingWhenPlannerFails(t *testing.T) {
-	stubMotionPlanner(t, service.InfluencerMotionPlan{}, errors.New("down"), nil)
-	out := map[string]any{"prompt": "fixed", "video_urls": []any{"https://files.example/v.mp4"}, "image_urls": []any{"https://files.example/i.png"}}
-	planInfluencerMotionPrompt(context.Background(), motionPlanTask(`{"mode":"motion"}`), out)
-	assert.Equal(t, "fixed", out["prompt"])
-}
-
-func TestPlanInfluencerMotionPromptLeavesObjectSwapUntouched(t *testing.T) {
-	stubMotionPlanner(t, service.InfluencerMotionPlan{}, nil, nil)
-	previous := influencerMotionPlanner
-	influencerMotionPlanner = func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
-		t.Fatal("object swap must not be planned")
-		return service.InfluencerMotionPlan{}, nil
-	}
-	t.Cleanup(func() { influencerMotionPlanner = previous })
-	request := validMotionRequest()
-	request["mode"], request["prompt"] = "replace", ""
-	recorder, probe := runMotionPrepare(t, request)
-	require.True(t, probe.reached, recorder.Body.String())
-	input, err := common.Marshal(probe.meta)
-	require.NoError(t, err)
-	planInfluencerMotionPrompt(context.Background(), motionPlanTask(string(input)), probe.body)
-	assert.Equal(t, influencerMotionPrompts["replace"], probe.body["prompt"])
-	assert.Equal(t, []any{motionTestImage}, probe.body["image_urls"])
-	assert.Equal(t, []any{motionTestFrozenVideo}, probe.body["video_urls"])
-}
-
-func TestPlanInfluencerMotionPromptKeepsAnimalSpeciesPriority(t *testing.T) {
-	stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "【主体】cat【场景】x"}, nil, nil)
-	out := map[string]any{"video_urls": []any{"https://files.example/v.mp4"}, "image_urls": []any{"https://files.example/i.png"}}
-	planInfluencerMotionPrompt(context.Background(), motionPlanTask(`{"mode":"motion","subject_character_type":"cat"}`), out)
-	prompt, _ := out["prompt"].(string)
-	require.Contains(t, prompt, "【主体】cat")
-	assert.Contains(t, prompt, "PRIORITY: the saved cat species")
+func stubMotionDepthDisabled(t *testing.T) {
+	t.Helper()
+	prev := influencerMotionDepthEnabled
+	t.Cleanup(func() { influencerMotionDepthEnabled = prev })
+	influencerMotionDepthEnabled = func() bool { return false }
 }
 
 func stubMotionDepthPipeline(
@@ -109,7 +64,208 @@ func stubMotionDepthPipeline(
 	}
 }
 
-func TestPlanInfluencerMotionPromptDepthParallelSuccess(t *testing.T) {
+func motionPlanClaimedFixture(t *testing.T, out, meta map[string]any) (model.User, *model.Task, *model.SystemTask) {
+	t.Helper()
+	_, user, scanner := generationCorrectionFixture(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	generationMaterialQueue(t, user, out, meta, true)
+	claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	return user, claimed[0], scanner
+}
+
+func motionFrozenInputs(t *testing.T, user model.User) (string, string) {
+	t.Helper()
+	require.NoError(t, model.DB.AutoMigrate(&model.File{}))
+	driver := generationMaterialStore(t)
+	videoKey := "influencer-reference/frozen/motion-video.mp4"
+	imageKey := "influencer-reference/frozen/motion-subject.png"
+	videoURL, err := driver.Upload(context.Background(), videoKey, []byte("frozen-video"), "video/mp4")
+	require.NoError(t, err)
+	imageURL, err := driver.Upload(context.Background(), imageKey, []byte("frozen-image"), "image/png")
+	require.NoError(t, err)
+	for i, item := range []struct {
+		key, url string
+	}{
+		{videoKey, videoURL},
+		{imageKey, imageURL},
+	} {
+		require.NoError(t, model.CreateFile(&model.File{
+			FileId:     common.GetUUID() + string(rune('a'+i)),
+			UserId:     user.Id,
+			StorageKey: item.key,
+			FileUrl:    item.url,
+			Status:     model.FileStatusActive,
+			ExpiresAt:  time.Now().Add(time.Hour),
+		}))
+	}
+	return videoURL, imageURL
+}
+
+func TestPlanInfluencerMotionPromptReplacesFixedFramingForMotion(t *testing.T) {
+	for _, tc := range []struct {
+		name, videoKey, imageKey string
+	}{
+		{"canonical", "video_urls", "image_urls"},
+		{"legacy", "videos", "images"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubMotionDepthDisabled(t)
+			var seen service.InfluencerMotionPlanInput
+			calls := stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "【主体】planned【场景】x"}, nil, &seen)
+			out := map[string]any{
+				"prompt":    "fixed",
+				tc.videoKey: []any{"https://files.example/v.mp4"},
+				tc.imageKey: []any{"https://files.example/i.png"},
+			}
+			meta := map[string]any{
+				"mode":               "motion",
+				"prompt":             "沙发绿色",
+				"duration_sec":       4,
+				"subject_image_tags": []string{"角色"},
+			}
+			_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+			require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+			assert.Equal(t, "【主体】planned【场景】x", out["prompt"])
+			assert.Equal(t, "沙发绿色", seen.UserPrompt, "the caller's words go to the planner, not appended to a fixed framing")
+			assert.Equal(t, []string{"角色"}, seen.ImageTags)
+			assert.Equal(t, "https://files.example/v.mp4", seen.VideoURL)
+			assert.Equal(t, int32(1), calls.Load())
+
+			var stored model.Task
+			require.NoError(t, model.DB.First(&stored, task.ID).Error)
+			require.NotNil(t, stored.PrivateData.MotionPreparation)
+			assert.Equal(t, model.GenerationMotionPlanReady, stored.PrivateData.MotionPreparation.State)
+			assert.Equal(t, model.GenerationMotionPathLegacy, stored.PrivateData.MotionPreparation.Path)
+			assert.Empty(t, stored.PrivateData.MotionPreparation.VideoURL)
+		})
+	}
+}
+
+func TestPlanInfluencerMotionPromptFailsClosedByDefaultAndAllowsExplicitFallback(t *testing.T) {
+	t.Run("default fail closed stops and never replays", func(t *testing.T) {
+		stubMotionDepthDisabled(t)
+		calls := stubMotionPlanner(t, service.InfluencerMotionPlan{}, errors.New("down"), nil)
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/v.mp4"},
+			"image_urls": []any{"https://files.example/i.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "动作规划失败或未完成，视频生成未开始", err.Error())
+		assert.Equal(t, "fixed", out["prompt"])
+		assert.Equal(t, int32(1), calls.Load())
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanFailed, stored.PrivateData.MotionPreparation.State)
+		assert.Empty(t, stored.PrivateData.MotionPreparation.Prompt)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.False(t, details.FallbackAllowed)
+		assert.False(t, details.FallbackUsed)
+
+		mode, needsPlan := influencerVideoTaskNeedsPlanning(&stored)
+		assert.Equal(t, "motion", mode)
+		assert.False(t, needsPlan)
+		err = prepareInfluencerMotionPrompt(context.Background(), &stored, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, int32(1), calls.Load(), "failed preparation must never replay planner")
+	})
+
+	t.Run("explicit fallback opt in records static_fallback and reuses on recovery", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "true")
+		stubMotionDepthDisabled(t)
+		calls := stubMotionPlanner(t, service.InfluencerMotionPlan{}, errors.New("down"), nil)
+		out := map[string]any{
+			"prompt":     "fixed-english-framing",
+			"video_urls": []any{"https://files.example/v.mp4"},
+			"image_urls": []any{"https://files.example/i.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, "fixed-english-framing", out["prompt"])
+		assert.Equal(t, int32(1), calls.Load())
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanReady, stored.PrivateData.MotionPreparation.State)
+		assert.Equal(t, model.GenerationMotionPathStaticFallback, stored.PrivateData.MotionPreparation.Path)
+		assert.Equal(t, "fixed-english-framing", stored.PrivateData.MotionPreparation.Prompt)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.True(t, details.FallbackAllowed)
+		assert.True(t, details.FallbackUsed)
+
+		recoveredOut := map[string]any{
+			"prompt":     "stale",
+			"video_urls": []any{"https://files.example/v.mp4"},
+			"image_urls": []any{"https://files.example/i.png"},
+		}
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), &stored, recoveredOut, scanner, "correction"))
+		assert.Equal(t, "fixed-english-framing", recoveredOut["prompt"])
+		assert.Equal(t, int32(1), calls.Load())
+	})
+}
+
+func TestPlanInfluencerMotionPromptLeavesObjectSwapUntouched(t *testing.T) {
+	stubMotionDepthDisabled(t)
+	previous := influencerMotionPlanner
+	influencerMotionPlanner = func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+		t.Fatal("object swap must not be planned by motion planner")
+		return service.InfluencerMotionPlan{}, nil
+	}
+	t.Cleanup(func() { influencerMotionPlanner = previous })
+	request := validMotionRequest()
+	request["mode"], request["prompt"] = "replace", ""
+	recorder, probe := runMotionPrepare(t, request)
+	require.True(t, probe.reached, recorder.Body.String())
+	var meta map[string]any
+	encodedMeta, err := common.Marshal(probe.meta)
+	require.NoError(t, err)
+	require.NoError(t, common.Unmarshal(encodedMeta, &meta))
+	_, task, scanner := motionPlanClaimedFixture(t, probe.body, meta)
+
+	err = prepareInfluencerMotionPrompt(context.Background(), task, probe.body, scanner, "correction")
+	require.Error(t, err)
+	assert.Equal(t, influencerMotionPrompts["replace"], probe.body["prompt"])
+	assert.Equal(t, []any{motionTestImage}, probe.body["image_urls"])
+	assert.Equal(t, []any{motionTestFrozenVideo}, probe.body["video_urls"])
+}
+
+func TestPlanInfluencerMotionPromptKeepsAnimalSpeciesPriority(t *testing.T) {
+	stubMotionDepthDisabled(t)
+	calls := stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "【主体】cat【场景】x"}, nil, nil)
+	out := map[string]any{
+		"video_urls": []any{"https://files.example/v.mp4"},
+		"image_urls": []any{"https://files.example/i.png"},
+	}
+	_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion", "subject_character_type": "cat"})
+	require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+	prompt, _ := out["prompt"].(string)
+	require.Contains(t, prompt, "【主体】cat")
+	assert.Equal(t, 1, strings.Count(prompt, "PRIORITY: the saved cat species"))
+
+	var stored model.Task
+	require.NoError(t, model.DB.First(&stored, task.ID).Error)
+	recoveredOut := map[string]any{
+		"video_urls": []any{"https://files.example/v.mp4"},
+		"image_urls": []any{"https://files.example/i.png"},
+	}
+	require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), &stored, recoveredOut, scanner, "correction"))
+	assert.Equal(t, prompt, recoveredOut["prompt"])
+	assert.Equal(t, 1, strings.Count(recoveredOut["prompt"].(string), "PRIORITY: the saved cat species"))
+	assert.Equal(t, int32(1), calls.Load())
+}
+
+func TestPlanInfluencerMotionPromptDepthParallelSuccessAndRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name, videoKey, imageKey string
 	}{
@@ -133,43 +289,71 @@ func TestPlanInfluencerMotionPromptDepthParallelSuccess(t *testing.T) {
 				close(bothStarted)
 			}()
 
+			var depthPlannerCalls, depthConvCalls atomic.Int32
+			out := map[string]any{
+				"prompt":    "fixed",
+				tc.videoKey: []any{"https://files.example/orig.mp4"},
+				tc.imageKey: []any{"https://files.example/char.png"},
+			}
+			user, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion", "subject_character_type": "cat"})
+
 			stubMotionDepthPipeline(
 				t,
 				true,
 				func(ctx context.Context, _ service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+					depthPlannerCalls.Add(1)
 					entered <- "planner"
 					select {
 					case <-bothStarted:
 					case <-time.After(2 * time.Second):
 						return service.InfluencerMotionPlan{}, errors.New("planner and converter did not run concurrently")
 					}
-					return service.InfluencerMotionPlan{Prompt: "【素材分工】depth"}, nil
+					return service.InfluencerMotionPlan{
+						Prompt: "【素材分工】depth",
+						Traces: []service.InfluencerPlannerTrace{{Outcome: "received", Transport: "gemini_native"}},
+					}, nil
 				},
 				func(ctx context.Context, userID int, videoURL string) (string, func(), error) {
+					depthConvCalls.Add(1)
 					entered <- "converter"
 					select {
 					case <-bothStarted:
 					case <-time.After(2 * time.Second):
 						return "", nil, errors.New("converter and planner did not run concurrently")
 					}
-					assert.Equal(t, 41, userID)
+					assert.Equal(t, user.Id, userID)
 					assert.Equal(t, "https://files.example/orig.mp4", videoURL)
 					return "https://files.example/depth.mp4", func() { t.Error("discard must not run on success") }, nil
 				},
 			)
 
-			task := motionPlanTask(`{"mode":"motion","subject_character_type":"cat"}`)
-			task.UserId = 41
-			out := map[string]any{
-				"prompt":    "fixed",
-				tc.videoKey: []any{"https://files.example/orig.mp4"},
-				tc.imageKey: []any{"https://files.example/char.png"},
-			}
-			planInfluencerMotionPrompt(context.Background(), task, out)
+			require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
 			prompt, _ := out["prompt"].(string)
 			assert.Contains(t, prompt, "【素材分工】depth")
 			assert.Contains(t, prompt, "PRIORITY: the saved cat species")
 			assert.Equal(t, []string{"https://files.example/depth.mp4"}, out[tc.videoKey])
+
+			var stored model.Task
+			require.NoError(t, model.DB.First(&stored, task.ID).Error)
+			require.NotNil(t, stored.PrivateData.MotionPreparation)
+			assert.Equal(t, model.GenerationMotionPlanReady, stored.PrivateData.MotionPreparation.State)
+			assert.Equal(t, model.GenerationMotionPathDepth, stored.PrivateData.MotionPreparation.Path)
+			assert.Equal(t, "https://files.example/depth.mp4", stored.PrivateData.MotionPreparation.VideoURL)
+
+			mode, needsPlan := influencerVideoTaskNeedsPlanning(&stored)
+			assert.Equal(t, "motion", mode)
+			assert.False(t, needsPlan)
+
+			recoveredOut := map[string]any{
+				"prompt":    "fixed",
+				tc.videoKey: []any{"https://files.example/orig.mp4"},
+				tc.imageKey: []any{"https://files.example/char.png"},
+			}
+			require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), &stored, recoveredOut, scanner, "correction"))
+			assert.Equal(t, prompt, recoveredOut["prompt"])
+			assert.Equal(t, []string{"https://files.example/depth.mp4"}, recoveredOut[tc.videoKey])
+			assert.Equal(t, int32(1), depthPlannerCalls.Load())
+			assert.Equal(t, int32(1), depthConvCalls.Load())
 		})
 	}
 }
@@ -178,6 +362,12 @@ func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 	t.Run("depth converter fails cancels sibling and falls back", func(t *testing.T) {
 		stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "rgb-fallback"}, nil, nil)
 		siblingCanceled := make(chan struct{})
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
 		stubMotionDepthPipeline(
 			t,
 			true,
@@ -195,14 +385,7 @@ func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 			},
 		)
 
-		task := motionPlanTask(`{"mode":"motion"}`)
-		task.UserId = 41
-		out := map[string]any{
-			"prompt":     "fixed",
-			"video_urls": []any{"https://files.example/orig.mp4"},
-			"image_urls": []any{"https://files.example/char.png"},
-		}
-		planInfluencerMotionPrompt(context.Background(), task, out)
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
 		select {
 		case <-siblingCanceled:
 		case <-time.After(time.Second):
@@ -210,11 +393,18 @@ func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 		}
 		assert.Equal(t, "rgb-fallback", out["prompt"])
 		assert.Equal(t, []any{"https://files.example/orig.mp4"}, out["video_urls"])
+		assert.Equal(t, model.GenerationMotionPathLegacy, task.PrivateData.MotionPreparation.Path)
 	})
 
 	t.Run("depth prompt fails triggers discard", func(t *testing.T) {
 		stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "rgb-fallback"}, nil, nil)
 		discarded := false
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
 		stubMotionDepthPipeline(
 			t,
 			true,
@@ -226,20 +416,42 @@ func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 			},
 		)
 
-		task := motionPlanTask(`{"mode":"motion"}`)
-		task.UserId = 41
-		out := map[string]any{
-			"prompt":     "fixed",
-			"video_urls": []any{"https://files.example/orig.mp4"},
-			"image_urls": []any{"https://files.example/char.png"},
-		}
-		planInfluencerMotionPrompt(context.Background(), task, out)
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
 		assert.True(t, discarded)
 		assert.Equal(t, "rgb-fallback", out["prompt"])
 		assert.Equal(t, []any{"https://files.example/orig.mp4"}, out["video_urls"])
 	})
 
-	t.Run("parent cancel skips RGB fallback", func(t *testing.T) {
+	t.Run("finish failure after depth success triggers discard", func(t *testing.T) {
+		discarded := false
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: "【素材分工】depth"}, nil
+			},
+			func(context.Context, int, string) (string, func(), error) {
+				// Simulate ownership loss before FinishGenerationMotionPreparation runs.
+				require.NoError(t, model.DB.Model(&model.Task{}).Where("id = ?", task.ID).Update("status", model.TaskStatusDispatching).Error)
+				return "https://files.example/depth.mp4", func() { discarded = true }, nil
+			},
+		)
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "动作规划结果未确认保存，视频生成未开始", err.Error())
+		assert.True(t, discarded, "discard must clean up depth file when finish fails")
+		assert.Equal(t, "fixed", out["prompt"])
+	})
+
+	t.Run("parent cancel skips RGB and static fallback then marks unknown on recovery", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "true")
 		stubMotionPlanner(t, service.InfluencerMotionPlan{}, nil, nil)
 		previousRGB := influencerMotionPlanner
 		influencerMotionPlanner = func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
@@ -248,28 +460,276 @@ func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 		}
 		t.Cleanup(func() { influencerMotionPlanner = previousRGB })
 
-		ctx, cancel := context.WithCancel(context.Background())
-		stubMotionDepthPipeline(
-			t,
-			true,
-			func(ctx context.Context, _ service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
-				cancel()
-				return service.InfluencerMotionPlan{}, ctx.Err()
-			},
-			func(ctx context.Context, _ int, _ string) (string, func(), error) {
-				<-ctx.Done()
-				return "", nil, ctx.Err()
-			},
-		)
-
-		task := motionPlanTask(`{"mode":"motion"}`)
-		task.UserId = 41
 		out := map[string]any{
 			"prompt":     "fixed",
 			"video_urls": []any{"https://files.example/orig.mp4"},
 			"image_urls": []any{"https://files.example/char.png"},
 		}
-		planInfluencerMotionPrompt(ctx, task, out)
+		user, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+		ctx, cancel := context.WithCancel(context.Background())
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(stepCtx context.Context, _ service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				cancel()
+				return service.InfluencerMotionPlan{}, stepCtx.Err()
+			},
+			func(stepCtx context.Context, _ int, _ string) (string, func(), error) {
+				<-stepCtx.Done()
+				return "", nil, stepCtx.Err()
+			},
+		)
+
+		err := prepareInfluencerMotionPrompt(ctx, task, out, scanner, "correction")
+		require.Error(t, err)
 		assert.Equal(t, "fixed", out["prompt"])
+
+		newScanner := &model.SystemTask{TaskID: "motion-recovery-scanner"}
+		require.NoError(t, model.DB.Model(&model.SystemTaskLock{}).Where("type = ?", model.SystemTaskTypeGenerationQueue).Updates(map[string]any{
+			"task_id":   newScanner.TaskID,
+			"locked_by": "replacement",
+		}).Error)
+		require.NoError(t, model.RecoverGenerationClaims(context.Background(), newScanner, "replacement"))
+		reclaimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, newScanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, reclaimed, 1)
+
+		err = prepareInfluencerMotionPrompt(context.Background(), reclaimed[0], out, newScanner, "replacement")
+		require.Error(t, err)
+		assert.Equal(t, "动作规划未完成或结果待核对，视频生成未开始，不会自动重复规划", err.Error())
+		assert.Equal(t, model.GenerationMotionPlanUnknown, reclaimed[0].PrivateData.MotionPreparation.State)
 	})
+}
+
+func TestPlanInfluencerMotionPromptUnobservedAndUnknownOutcomes(t *testing.T) {
+	t.Run("unobserved video reports user safe reason", func(t *testing.T) {
+		stubMotionDepthDisabled(t)
+		stubMotionPlanner(t, service.InfluencerMotionPlan{
+			Traces: []service.InfluencerPlannerTrace{{Outcome: "received"}},
+		}, service.ErrInfluencerMotionVideoUnobserved, nil)
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/v.mp4"},
+			"image_urls": []any{"https://files.example/i.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "参考视频动作解析未观察到视频画面，视频生成未开始", err.Error())
+		assert.Equal(t, model.GenerationMotionPlanFailed, task.PrivateData.MotionPreparation.State)
+	})
+
+	t.Run("unknown planner trace transitions to unknown and blocks retry", func(t *testing.T) {
+		stubMotionDepthDisabled(t)
+		calls := stubMotionPlanner(t, service.InfluencerMotionPlan{
+			Traces: []service.InfluencerPlannerTrace{{Outcome: "unknown"}},
+		}, errors.New("stream truncated"), nil)
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/v.mp4"},
+			"image_urls": []any{"https://files.example/i.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "动作规划结果待核对，视频生成未开始，不会自动重复规划", err.Error())
+		assert.Equal(t, model.GenerationMotionPlanUnknown, task.PrivateData.MotionPreparation.State)
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		err = prepareInfluencerMotionPrompt(context.Background(), &stored, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, int32(1), calls.Load())
+	})
+}
+
+func TestMotionDispatchFailClosedFallbackAndDepthRecoveryEndToEnd(t *testing.T) {
+	t.Run("default fail closed stops before upstream submit and native charge", func(t *testing.T) {
+		var upstreamCalls atomic.Int32
+		db, user, scanner := generationCorrectionFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			upstreamCalls.Add(1)
+			_, _ = w.Write([]byte(`{"id":"unexpected-submit"}`))
+		}))
+		precharged := generationMaterialObservePrecharge(t, db)
+		videoURL, imageURL := motionFrozenInputs(t, user)
+		stubMotionDepthDisabled(t)
+		planCalls := stubMotionPlanner(t, service.InfluencerMotionPlan{}, errors.New("planner down"), nil)
+
+		out := map[string]any{
+			"model":      "queue-correction",
+			"prompt":     "fixed",
+			"video_urls": []string{videoURL},
+			"image_urls": []string{imageURL},
+		}
+		meta := map[string]any{"kind": "motion", "mode": "motion", "duration_sec": 5}
+		task := generationMaterialQueue(t, user, out, meta, true)
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "correction")
+
+		assert.Equal(t, int32(1), planCalls.Load())
+		assert.Zero(t, upstreamCalls.Load(), "failed planning must stop before upstream video send")
+		assert.False(t, precharged.Load(), "failed planning must stop before native charge")
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanFailed, stored.PrivateData.MotionPreparation.State)
+		assert.Zero(t, stored.Quota)
+
+		account, err := model.GetUserById(user.Id, false)
+		require.NoError(t, err)
+		assert.Equal(t, 100000, account.Quota)
+	})
+
+	t.Run("explicit fallback opt-in submits static framing and retains audit", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "true")
+		var upstreamCalls atomic.Int32
+		var sentPrompt string
+		_, user, scanner := generationCorrectionFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstreamCalls.Add(1)
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(raw, &body))
+			sentPrompt, _ = body["prompt"].(string)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"vendor-fallback-ok"}`))
+		}))
+		videoURL, imageURL := motionFrozenInputs(t, user)
+		stubMotionDepthDisabled(t)
+		stubMotionPlanner(t, service.InfluencerMotionPlan{}, errors.New("planner down"), nil)
+
+		out := map[string]any{
+			"model":      "queue-correction",
+			"prompt":     "fixed-english-framing",
+			"video_urls": []string{videoURL},
+			"image_urls": []string{imageURL},
+		}
+		meta := map[string]any{"kind": "motion", "mode": "motion", "duration_sec": 5}
+		task := generationMaterialQueue(t, user, out, meta, true)
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "correction")
+
+		assert.Equal(t, int32(1), upstreamCalls.Load())
+		assert.Equal(t, "fixed-english-framing", sentPrompt)
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusNotStart), stored.Status)
+		assert.Equal(t, "vendor-fallback-ok", stored.PrivateData.UpstreamTaskID)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanReady, stored.PrivateData.MotionPreparation.State)
+		assert.Equal(t, model.GenerationMotionPathStaticFallback, stored.PrivateData.MotionPreparation.Path)
+	})
+
+	t.Run("depth recovery restores depth video URL and survives native handoff", func(t *testing.T) {
+		var sentVideos []string
+		var sentPrompt string
+		_, user, scanner := generationCorrectionFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(raw, &body))
+			sentPrompt, _ = body["prompt"].(string)
+			if rawVideos, ok := body["video_urls"].([]any); ok {
+				for _, item := range rawVideos {
+					if s, ok := item.(string); ok {
+						sentVideos = append(sentVideos, s)
+					}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"vendor-depth-ok"}`))
+		}))
+		videoURL, imageURL := motionFrozenInputs(t, user)
+		const depthURL = "https://8.8.8.8/influencer-reference/depth/recovered-depth.mp4"
+
+		out := map[string]any{
+			"model":      "queue-correction",
+			"prompt":     "fixed",
+			"video_urls": []string{videoURL},
+			"image_urls": []string{imageURL},
+		}
+		meta := map[string]any{"kind": "motion", "mode": "motion", "duration_sec": 5}
+		task := generationMaterialQueue(t, user, out, meta, true)
+		details, err := common.Marshal(influencerMotionPlanDetails{
+			DepthEnabled: true,
+			DepthUsed:    true,
+			Path:         model.GenerationMotionPathDepth,
+			DepthOutcome: "received",
+		})
+		require.NoError(t, err)
+		task.PrivateData.MotionPreparation = &model.GenerationMotionPreparation{
+			State:     model.GenerationMotionPlanReady,
+			Path:      model.GenerationMotionPathDepth,
+			StartedAt: 1,
+			Prompt:    "recovered-depth-prompt",
+			VideoURL:  depthURL,
+			Details:   json.RawMessage(details),
+		}
+		require.NoError(t, task.Update())
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				t.Fatal("cached ready motion plan must not re-run depth planner")
+				return service.InfluencerMotionPlan{}, nil
+			},
+			func(context.Context, int, string) (string, func(), error) {
+				t.Fatal("cached ready motion plan must not re-run depth converter")
+				return "", nil, nil
+			},
+		)
+
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "correction")
+
+		assert.Equal(t, "recovered-depth-prompt", sentPrompt)
+		assert.Equal(t, []string{depthURL}, sentVideos)
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusNotStart), stored.Status)
+		assert.Equal(t, "vendor-depth-ok", stored.PrivateData.UpstreamTaskID)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, depthURL, stored.PrivateData.MotionPreparation.VideoURL)
+	})
+}
+
+func TestInfluencerMotionAllowStaticFallbackEnvParsing(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{raw: "", want: false},
+		{raw: "false", want: false},
+		{raw: "0", want: false},
+		{raw: "no", want: false},
+		{raw: "off", want: false},
+		{raw: "true", want: true},
+		{raw: "1", want: true},
+		{raw: "yes", want: true},
+		{raw: "on", want: true},
+		{raw: " TRUE ", want: true},
+		{raw: " Yes ", want: true},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", tc.raw)
+			assert.Equal(t, tc.want, influencerMotionAllowStaticFallback())
+		})
+	}
 }

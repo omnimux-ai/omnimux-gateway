@@ -129,6 +129,9 @@ type TaskPrivateData struct {
 	// ObjectSwapPreparation survives queue handoff; a recorded understanding
 	// request must never be repeated merely because its worker was interrupted.
 	ObjectSwapPreparation *GenerationObjectSwapPreparation `json:"object_swap_preparation,omitempty"`
+	// MotionPreparation survives queue handoff; a recorded motion planning
+	// request must never be repeated merely because its worker was interrupted.
+	MotionPreparation *GenerationMotionPreparation `json:"motion_preparation,omitempty"`
 	// GenerationRouting retains private attempt evidence after the queue hands
 	// the task to the native poller; it never restores a pending queue request.
 	GenerationRouting *GenerationRoutingPolicy `json:"generation_routing,omitempty"`
@@ -330,7 +333,7 @@ func (p *TaskPrivateData) Scan(val any) error {
 }
 
 func (p TaskPrivateData) Value() (driver.Value, error) {
-	if p.GenerationQueue == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
+	if p.GenerationQueue == nil && p.ObjectSwapPreparation == nil && p.MotionPreparation == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 && p.SubscriptionWalletConsumed == 0 &&
 		p.SubscriptionAllowanceEpoch == 0 && p.SubscriptionAllowanceAllocated == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&

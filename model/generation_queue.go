@@ -672,6 +672,7 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 			task.PrivateData.GenerationConsumptionLogState = TaskConsumptionLogPending
 		}
 		task.PrivateData.ObjectSwapPreparation = current.PrivateData.ObjectSwapPreparation
+		task.PrivateData.MotionPreparation = current.PrivateData.MotionPreparation
 		result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND status = ?", reserved.ID, reserved.UserId, TaskStatusDispatching).Select("*").Updates(task)
 		if result.Error != nil {
 			return result.Error
