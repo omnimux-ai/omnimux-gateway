@@ -65,6 +65,22 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
 	},
 	{
+		ID:                 "nano-banana-2-lite",
+		SupportsReference:  true,
+		MaxReferenceImages: 4,
+		Resolutions:        []string{"1K"},
+		DefaultResolution:  "1K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
+		ID:                 "nano-banana-2-1",
+		SupportsReference:  false,
+		MaxReferenceImages: 0,
+		Resolutions:        []string{"1K", "2K"},
+		DefaultResolution:  "2K",
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+	},
+	{
 		ID:                 "nano-banana-2",
 		SupportsReference:  true,
 		MaxReferenceImages: 4,
@@ -694,6 +710,11 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		out["size"] = aspectRatio
 		out["resolution"] = strings.ToLower(resolvedResolution)
 		out["version"] = "flare"
+	case "nano-banana-2-1":
+		out["size"] = aspectRatio
+		out["resolution"] = strings.ToUpper(resolvedResolution)
+	case "nano-banana-2-lite":
+		out["aspect_ratio"] = aspectRatio
 	case "nano-banana-3", "nano-banana-2", "nano-banana-pro":
 		out["aspect_ratio"] = aspectRatio
 		out["resolution"] = strings.ToUpper(resolvedResolution)

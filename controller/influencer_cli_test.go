@@ -25,6 +25,8 @@ import (
 	"github.com/QuantumNous/new-api/pkg/analytics"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/relay/channel/task/sora"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -1921,4 +1923,199 @@ func TestInfluencerDesignDispatchRejectsExpiredReference(t *testing.T) {
 	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&failed).Error)
 	assert.EqualValues(t, model.TaskStatusFailure, failed.Status)
 	assert.Contains(t, failed.FailReason, "参考照片已过期或不可用")
+}
+
+func TestInfluencerCLILiveNanoBananaModelsOptionsAndDispatch(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+
+	// Replace default test bindings with the live Nano Banana lineup:
+	// nano-banana-2-lite + nano-banana-2-1 enabled; nano-banana-3/2/pro disabled.
+	require.NoError(t, model.DB.Where("model IN ?", []string{"nano-banana-3", "nano-banana-2", "nano-banana-pro"}).Delete(&model.Ability{}).Error)
+	liveChannel := model.Channel{
+		Id:     3,
+		Name:   "live-nano-banana-channel",
+		Type:   constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled,
+		Models: "nano-banana-2-lite,nano-banana-2-1",
+		Group:  "default",
+	}
+	require.NoError(t, model.DB.Create(&liveChannel).Error)
+	for _, modelName := range []string{"nano-banana-2-lite", "nano-banana-2-1"} {
+		require.NoError(t, model.DB.Create(&model.Ability{
+			Group:     "default",
+			Model:     modelName,
+			ChannelId: liveChannel.Id,
+			Enabled:   true,
+		}).Error)
+	}
+	withTieredBillingConfig(t, map[string]string{
+		"gpt-image-2.6":   "tiered_expr",
+		"nano-banana-2-1": "tiered_expr",
+		"seedream-5-5":    "tiered_expr",
+	}, map[string]string{
+		"gpt-image-2.6":   `tier("flare", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+		"nano-banana-2-1": `tier("ext", u("resolution") == "2K" ? 0.051 : 0.034) * u("image_count")`,
+		"seedream-5-5":    `tier("default", u("size") == "2K" ? 0.035 : 0.02) * u("image_count")`,
+	})
+
+	recOpt, respOpt := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+	require.Equal(t, http.StatusOK, recOpt.Code, recOpt.Body.String())
+	charData := respOpt["data"].(map[string]any)["character"].(map[string]any)
+	modelsByID := map[string]map[string]any{}
+	for _, entry := range charData["models"].([]any) {
+		item := entry.(map[string]any)
+		modelsByID[item["id"].(string)] = item
+	}
+
+	nbLite := modelsByID["nano-banana-2-lite"]
+	require.NotNil(t, nbLite)
+	assert.Equal(t, true, nbLite["available"])
+	assert.Equal(t, true, nbLite["supports_reference"])
+	assert.Equal(t, float64(4), nbLite["max_reference_images"])
+	assert.Equal(t, []any{"1K"}, nbLite["resolutions"])
+	assert.Equal(t, "1K", nbLite["default_resolution"])
+
+	nb21 := modelsByID["nano-banana-2-1"]
+	require.NotNil(t, nb21)
+	assert.Equal(t, true, nb21["available"])
+	assert.Equal(t, false, nb21["supports_reference"])
+	assert.Equal(t, float64(0), nb21["max_reference_images"])
+	assert.Equal(t, []any{"1K", "2K"}, nb21["resolutions"])
+	assert.Equal(t, "2K", nb21["default_resolution"])
+
+	assert.Equal(t, false, modelsByID["nano-banana-3"]["available"])
+	assert.Equal(t, false, modelsByID["nano-banana-2"]["available"])
+	assert.Equal(t, false, modelsByID["nano-banana-pro"]["available"])
+
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	frontURL := createInfluencerCLIImageUpload(t, 41, "uploads/nb-front.png", pngData)
+	sideFullURL := createInfluencerCLIImageUpload(t, 41, "uploads/nb-side-full.png", pngData)
+
+	adaptor := &sora.TaskAdaptor{}
+	verifyRelayValidate := func(t *testing.T, modelName, reqPath string, rawBody []byte) {
+		t.Helper()
+		relayPath := strings.Replace(reqPath, "/pg/", "/v1/", 1)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, relayPath, bytes.NewReader(rawBody))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: modelName,
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+		require.Nil(t, taskErr, "sora adaptor rejected %s %s payload: %s", modelName, relayPath, string(rawBody))
+	}
+
+	t.Run("nano-banana-2-lite text turnaround_3 omits resolution and settles to 1K", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "live-nb-lite-text-1",
+			"model":      "nano-banana-2-lite",
+			"view_mode":  "turnaround_3",
+			"prompt":     "minimalist studio streamer",
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		data := resp["data"].(map[string]any)
+		assert.Equal(t, "1K", data["input"].(map[string]any)["resolution"])
+
+		var saved model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", data["task_id"]).First(&saved).Error)
+		assert.Equal(t, "/pg/images/generations", saved.PrivateData.GenerationQueue.Path)
+
+		var body map[string]any
+		require.NoError(t, common.Unmarshal(saved.PrivateData.GenerationQueue.Body, &body))
+		assert.Equal(t, "nano-banana-2-lite", body["model"])
+		assert.Equal(t, "16:9", body["aspect_ratio"])
+		assert.NotContains(t, body, "resolution")
+		verifyRelayValidate(t, "nano-banana-2-lite", saved.PrivateData.GenerationQueue.Path, saved.PrivateData.GenerationQueue.Body)
+	})
+
+	t.Run("nano-banana-2-lite reference dual_sheet routes to edits with image_urls", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id":    "live-nb-lite-ref-2",
+			"model":         "nano-banana-2-lite",
+			"view_mode":     "dual_sheet",
+			"identity_lock": true,
+			"prompt":        "clean studio portrait",
+			"reference_images": []gin.H{
+				{"url": frontURL, "slot": "front"},
+				{"url": sideFullURL, "slot": "side_full"},
+			},
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		data := resp["data"].(map[string]any)
+
+		var saved model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", data["task_id"]).First(&saved).Error)
+		assert.Equal(t, "/pg/images/edits", saved.PrivateData.GenerationQueue.Path)
+
+		var body map[string]any
+		require.NoError(t, common.Unmarshal(saved.PrivateData.GenerationQueue.Body, &body))
+		assert.Equal(t, []any{frontURL, sideFullURL}, body["image_urls"])
+		assert.Equal(t, "16:9", body["aspect_ratio"])
+		assert.NotContains(t, body, "resolution")
+		verifyRelayValidate(t, "nano-banana-2-lite", saved.PrivateData.GenerationQueue.Path, saved.PrivateData.GenerationQueue.Body)
+	})
+
+	t.Run("nano-banana-2-1 dispatches 1K dual_sheet and 2K expression_4 with size and resolution", func(t *testing.T) {
+		rec1K, resp1K := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "live-nb-21-1k-1",
+			"model":      "nano-banana-2-1",
+			"view_mode":  "dual_sheet",
+			"prompt":     "radiant studio host",
+		})
+		require.Equal(t, http.StatusOK, rec1K.Code, rec1K.Body.String())
+		data1K := resp1K["data"].(map[string]any)
+		assert.Equal(t, "1K", data1K["input"].(map[string]any)["resolution"])
+
+		var saved1K model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", data1K["task_id"]).First(&saved1K).Error)
+		assert.Equal(t, "/pg/images/generations", saved1K.PrivateData.GenerationQueue.Path)
+
+		var body1K map[string]any
+		require.NoError(t, common.Unmarshal(saved1K.PrivateData.GenerationQueue.Body, &body1K))
+		assert.Equal(t, "nano-banana-2-1", body1K["model"])
+		assert.Equal(t, "16:9", body1K["size"])
+		assert.Equal(t, "1K", body1K["resolution"])
+		assert.NotContains(t, body1K, "aspect_ratio")
+		assert.NotContains(t, body1K, "image_urls")
+		verifyRelayValidate(t, "nano-banana-2-1", saved1K.PrivateData.GenerationQueue.Path, saved1K.PrivateData.GenerationQueue.Body)
+
+		rec2K, resp2K := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "live-nb-21-2k-2",
+			"model":      "nano-banana-2-1",
+			"view_mode":  "expression_4",
+			"prompt":     "playful studio expressions",
+		})
+		require.Equal(t, http.StatusOK, rec2K.Code, rec2K.Body.String())
+		data2K := resp2K["data"].(map[string]any)
+		assert.Equal(t, "2K", data2K["input"].(map[string]any)["resolution"])
+
+		var saved2K model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", data2K["task_id"]).First(&saved2K).Error)
+		var body2K map[string]any
+		require.NoError(t, common.Unmarshal(saved2K.PrivateData.GenerationQueue.Body, &body2K))
+		assert.Equal(t, "1:1", body2K["size"])
+		assert.Equal(t, "2K", body2K["resolution"])
+		verifyRelayValidate(t, "nano-banana-2-1", saved2K.PrivateData.GenerationQueue.Path, saved2K.PrivateData.GenerationQueue.Body)
+	})
+
+	t.Run("rejects incompatible resolutions and references", func(t *testing.T) {
+		recLiteRes, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "live-nb-lite-bad-res",
+			"model":      "nano-banana-2-lite",
+			"resolution": "2K",
+			"prompt":     "studio portrait",
+		})
+		assert.Equal(t, http.StatusBadRequest, recLiteRes.Code)
+
+		rec21Ref, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "live-nb-21-bad-ref",
+			"model":      "nano-banana-2-1",
+			"prompt":     "studio portrait",
+			"reference_images": []gin.H{
+				{"url": frontURL, "slot": "front"},
+			},
+		})
+		assert.Equal(t, http.StatusBadRequest, rec21Ref.Code)
+	})
 }

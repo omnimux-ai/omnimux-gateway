@@ -201,6 +201,21 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	assert.Equal(t, "9:16", outNB["aspect_ratio"])
 	assert.Equal(t, 1, outNB["n"])
 
+	assert.True(t, validStylingModel("nano-banana-2-lite"))
+	assert.False(t, validStylingModel("nano-banana-2-1"))
+	outNBLite, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-2-lite", "default", influencerStylingRequest{
+		Model:         "nano-banana-2-lite",
+		Group:         "default",
+		SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+		Framing:       "half_body",
+		AspectRatio:   "3:4",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "nano-banana-2-lite", outNBLite["model"])
+	assert.Equal(t, "3:4", outNBLite["aspect_ratio"])
+	assert.Equal(t, 1, outNBLite["n"])
+	assert.NotContains(t, outNBLite, "resolution")
+
 	cases := []struct {
 		name string
 		req  influencerStylingRequest
