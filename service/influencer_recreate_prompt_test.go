@@ -3,31 +3,60 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	appdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// influencerRecreateTestClip renders a small H.264 clip so the clip preparation
-// reads real bytes instead of a stubbed probe.
 func influencerRecreateTestClip(t *testing.T, seconds int) []byte {
+	t.Helper()
+	return influencerRecreateTestMedia(t, seconds, "mp4", false, "28", "480x854")
+}
+
+func influencerRecreateTestMedia(t *testing.T, seconds int, container string, withAudio bool, crf, size string) []byte {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not available")
 	}
-	path := filepath.Join(t.TempDir(), "clip.mp4")
-	output, err := exec.Command("ffmpeg", "-nostdin", "-v", "error",
-		"-f", "lavfi", "-i", "testsrc2=s=480x854:r=24",
-		"-t", itoa(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1", path,
-	).CombinedOutput()
+	ext := ".mp4"
+	if container == "mov" {
+		ext = ".mov"
+	}
+	path := filepath.Join(t.TempDir(), "clip"+ext)
+	args := []string{
+		"-nostdin", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=s=" + size + ":r=24",
+	}
+	if withAudio {
+		args = append(args, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100")
+	}
+	args = append(args, "-t", itoa(seconds), "-c:v", "libx264", "-crf", crf, "-pix_fmt", "yuv420p", "-threads", "1")
+	if withAudio {
+		args = append(args, "-c:a", "aac", "-b:a", "64k")
+	} else {
+		args = append(args, "-an")
+	}
+	args = append(args, path)
+	output, err := exec.Command("ffmpeg", args...).CombinedOutput()
 	require.NoError(t, err, string(output))
-	bytes, err := os.ReadFile(path)
+	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	return bytes
+	return data
 }
 
 func itoa(value int) string {
@@ -42,37 +71,190 @@ func itoa(value int) string {
 	return string(digits)
 }
 
-// The generated length follows the clip and the vision turn receives timestamped
-// JPEG frames, not the clip itself. A caller can neither choose the length nor
-// make the planner send a video to the analysis model.
+type proxyProbeSummary struct {
+	Container   string
+	VideoCodec  string
+	AudioCodec  string
+	SampleRatio string
+	DurationSec float64
+}
+
+func probeClipBytes(t *testing.T, video []byte) proxyProbeSummary {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "probed.mp4")
+	require.NoError(t, os.WriteFile(path, video, 0o600))
+	raw, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,sample_aspect_ratio", "-of", "json", path).CombinedOutput()
+	require.NoError(t, err, string(raw))
+	var parsed struct {
+		Format struct {
+			Name     string `json:"format_name"`
+			Duration string `json:"duration"`
+		} `json:"format"`
+		Streams []struct {
+			Kind        string `json:"codec_type"`
+			Codec       string `json:"codec_name"`
+			SampleRatio string `json:"sample_aspect_ratio"`
+		} `json:"streams"`
+	}
+	require.NoError(t, common.Unmarshal(raw, &parsed))
+	dur, err := strconv.ParseFloat(strings.TrimSpace(parsed.Format.Duration), 64)
+	require.NoError(t, err)
+	summary := proxyProbeSummary{Container: parsed.Format.Name, DurationSec: dur}
+	for _, s := range parsed.Streams {
+		switch s.Kind {
+		case "video":
+			summary.VideoCodec = s.Codec
+			summary.SampleRatio = s.SampleRatio
+		case "audio":
+			summary.AudioCodec = s.Codec
+		}
+	}
+	return summary
+}
+
+func recreateLine(priority int64, baseURL, key string) *model.Channel {
+	weight := uint(0)
+	return &model.Channel{
+		Id:       int(priority),
+		Type:     constant.ChannelTypeOpenAI,
+		Name:     "recreate planner fixture",
+		Key:      key,
+		BaseURL:  &baseURL,
+		Priority: &priority,
+		Weight:   &weight,
+		Status:   common.ChannelStatusEnabled,
+	}
+}
+
+func stubRecreateLines(t *testing.T, expectedGroup string, lines []*model.Channel) *[]int {
+	t.Helper()
+	previous := influencerRecreateSelectChannel
+	t.Cleanup(func() { influencerRecreateSelectChannel = previous })
+	attempts := make([]int, 0)
+	influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		assert.Equal(t, expectedGroup, group)
+		assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
+		attempts = append(attempts, retry)
+		if retry >= len(lines) {
+			return nil, nil
+		}
+		return lines[retry], nil
+	}
+	return &attempts
+}
+
+func recreateTestPromptContent() []map[string]any {
+	return []map[string]any{
+		{"type": "text", "text": "analyze clip"},
+		{"type": "file", "file": map[string]any{
+			"filename":  "reference.mp4",
+			"file_data": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString([]byte("mp4-bytes")),
+		}},
+	}
+}
+
+// Small H.264 MP4 clips stay un-transcoded with duration and audio state intact.
 func TestInfluencerRecreatePrepareClipFollowsClip(t *testing.T) {
 	for _, seconds := range []int{4, 6, 15, 30} {
-		seconds := seconds
 		t.Run(itoa(seconds)+"s", func(t *testing.T) {
-			clip, err := influencerRecreatePrepareClip(context.Background(), influencerRecreateTestClip(t, seconds))
+			raw := influencerRecreateTestClip(t, seconds)
+			clip, err := influencerRecreatePrepareClip(context.Background(), raw)
 			require.NoError(t, err)
 			assert.Equal(t, seconds, clip.DurationSec)
 			assert.InDelta(t, float64(seconds), clip.ReferenceSeconds, 0.2)
-			expected := int(float64(seconds)*influencerRecreateFrameSecondsPer + 0.5)
-			if expected < influencerRecreateFrameMinCount {
-				expected = influencerRecreateFrameMinCount
-			}
-			if expected > influencerRecreateFrameMaxCount {
-				expected = influencerRecreateFrameMaxCount
-			}
-			assert.Len(t, clip.Frames, expected)
-			require.Len(t, clip.FrameTimes, expected)
-			for index, frame := range clip.Frames {
-				require.Greater(t, len(frame), 1024)
-				assert.True(t, bytes.HasPrefix(frame, []byte{0xFF, 0xD8}), "frame %d is not a JPEG", index)
-				if index > 0 {
-					assert.Greater(t, clip.FrameTimes[index], clip.FrameTimes[index-1])
-				}
-				assert.GreaterOrEqual(t, clip.FrameTimes[index], 0.0)
-				assert.Less(t, clip.FrameTimes[index], float64(seconds))
-			}
+			assert.False(t, clip.ProxyTranscoded)
+			assert.False(t, clip.HasAudio)
+			assert.Equal(t, raw, clip.Video)
 		})
 	}
+
+	withAudio := influencerRecreateTestMedia(t, 4, "mp4", true, "28", "480x854")
+	clip, err := influencerRecreatePrepareClip(context.Background(), withAudio)
+	require.NoError(t, err)
+	assert.True(t, clip.HasAudio)
+	assert.False(t, clip.ProxyTranscoded)
+	assert.Equal(t, withAudio, clip.Video)
+}
+
+// Non-MP4 inputs and MP4 inputs above the inline ceiling transcode into a
+// bounded MP4 proxy that preserves duration and audio.
+func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T) {
+	t.Run("mov container forces audio-preserving mp4 proxy", func(t *testing.T) {
+		movBytes := influencerRecreateTestMedia(t, 4, "mov", true, "28", "480x854")
+		clip, err := influencerRecreatePrepareClip(context.Background(), movBytes)
+		require.NoError(t, err)
+		assert.Equal(t, 4, clip.DurationSec)
+		assert.True(t, clip.HasAudio)
+		assert.True(t, clip.ProxyTranscoded)
+		assert.True(t, bytes.Contains(clip.Video, []byte("ftyp")), "proxy should be an ISO BMFF mp4")
+
+		meta := probeClipBytes(t, clip.Video)
+		assert.Contains(t, meta.Container, "mp4")
+		assert.Equal(t, "h264", meta.VideoCodec)
+		assert.Equal(t, "aac", meta.AudioCodec)
+		assert.Equal(t, "1:1", meta.SampleRatio)
+		assert.InDelta(t, 4.0, meta.DurationSec, 0.25)
+	})
+
+	t.Run("mp4 exceeding inline threshold triggers proxy transcode", func(t *testing.T) {
+		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		previous := influencerRecreateInlineVideoMaxBytes
+		influencerRecreateInlineVideoMaxBytes = int64(len(largeMP4) - 1)
+		t.Cleanup(func() { influencerRecreateInlineVideoMaxBytes = previous })
+
+		clip, err := influencerRecreatePrepareClip(context.Background(), largeMP4)
+		require.NoError(t, err)
+		assert.Equal(t, 4, clip.DurationSec)
+		assert.True(t, clip.HasAudio)
+		assert.True(t, clip.ProxyTranscoded)
+		assert.Less(t, len(clip.Video), len(largeMP4))
+
+		meta := probeClipBytes(t, clip.Video)
+		assert.Contains(t, meta.Container, "mp4")
+		assert.Equal(t, "h264", meta.VideoCodec)
+		assert.Equal(t, "aac", meta.AudioCodec)
+		assert.Equal(t, "1:1", meta.SampleRatio)
+		assert.InDelta(t, 4.0, meta.DurationSec, 0.25)
+	})
+
+	t.Run("no-audio mov transcodes cleanly without fabricating audio", func(t *testing.T) {
+		movSilent := influencerRecreateTestMedia(t, 4, "mov", false, "28", "480x854")
+		clip, err := influencerRecreatePrepareClip(context.Background(), movSilent)
+		require.NoError(t, err)
+		assert.Equal(t, 4, clip.DurationSec)
+		assert.False(t, clip.HasAudio)
+		assert.True(t, clip.ProxyTranscoded)
+
+		meta := probeClipBytes(t, clip.Video)
+		assert.Contains(t, meta.Container, "mp4")
+		assert.Equal(t, "h264", meta.VideoCodec)
+		assert.Empty(t, meta.AudioCodec)
+		assert.Equal(t, "1:1", meta.SampleRatio)
+	})
+
+	t.Run("pass-2 compression and oversized proxy rejection", func(t *testing.T) {
+		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		prevInline := influencerRecreateInlineVideoMaxBytes
+		prevProxy := influencerRecreateProxyMaxBytes
+		// Force pass 1 output above inline threshold to exercise pass 2 compression.
+		influencerRecreateInlineVideoMaxBytes = 1024
+		t.Cleanup(func() {
+			influencerRecreateInlineVideoMaxBytes = prevInline
+			influencerRecreateProxyMaxBytes = prevProxy
+		})
+
+		clip, err := influencerRecreatePrepareClip(context.Background(), largeMP4)
+		require.NoError(t, err)
+		assert.True(t, clip.ProxyTranscoded)
+		assert.True(t, clip.HasAudio)
+		assert.Less(t, len(clip.Video), len(largeMP4))
+
+		// Tightening proxy ceiling below pass-2 output must fail clearly.
+		influencerRecreateProxyMaxBytes = int64(len(clip.Video) - 1)
+		_, err = influencerRecreatePrepareClip(context.Background(), largeMP4)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "体积过大")
+	})
 }
 
 func TestInfluencerRecreatePrepareClipBounds(t *testing.T) {
@@ -80,8 +262,6 @@ func TestInfluencerRecreatePrepareClipBounds(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "至少")
 
-	// The shared probe already refuses media longer than the 30-second input
-	// ceiling, so the planner never sees an over-limit clip.
 	_, err = influencerRecreatePrepareClip(context.Background(), influencerRecreateTestClip(t, 31))
 	require.Error(t, err)
 }
@@ -92,14 +272,17 @@ func TestInfluencerRecreatePrepareClipRejectsBrokenBytes(t *testing.T) {
 	assert.Contains(t, err.Error(), "无法解析")
 }
 
-// The vision turn must carry the frames plus their timestamps and no video part,
-// because the clip is decomposition material only.
-func TestInfluencerRecreateAnalyseVideoSendsFrames(t *testing.T) {
-	original := InfluencerMotionChat
-	t.Cleanup(func() { InfluencerMotionChat = original })
+// The analysis turn must send the inline reference MP4 directly (with no keyframe
+// extraction) and pass the configured OpenAI completion token ceiling.
+func TestInfluencerRecreateAnalyseVideoSendsInlineVideo(t *testing.T) {
+	original := InfluencerRecreateChat
+	t.Cleanup(func() { InfluencerRecreateChat = original })
+
 	var captured []map[string]any
-	InfluencerMotionChat = func(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
+	var capturedMaxTokens int
+	InfluencerRecreateChat = func(_ context.Context, _ string, content []map[string]any, maxTokens int, check func(string) error, _ *influencerRecreatePlanSession) (string, error) {
 		captured = content
+		capturedMaxTokens = maxTokens
 		reply := `{"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`
 		if check != nil {
 			require.NoError(t, check(reply))
@@ -107,32 +290,384 @@ func TestInfluencerRecreateAnalyseVideoSendsFrames(t *testing.T) {
 		return reply, nil
 	}
 
+	raw := []byte("synthetic-mp4-payload")
 	clip := influencerRecreateClip{
 		DurationSec:      8,
 		ReferenceSeconds: 7.6,
-		Frames:           [][]byte{{0xFF, 0xD8, 0xFF, 0xD9}, {0xFF, 0xD8, 0xFF, 0xD9}},
-		FrameTimes:       []float64{1.9, 5.7},
+		Video:            raw,
+		HasAudio:         true,
 	}
-	_, err := influencerRecreateAnalyseVideo(context.Background(), clip, InfluencerRecreatePlanInput{UserPrompt: "换我的产品"}, newInfluencerMotionPlanSession())
+	_, err := influencerRecreateAnalyseVideo(context.Background(), clip, InfluencerRecreatePlanInput{UserPrompt: "换我的产品"}, newInfluencerRecreatePlanSession())
 	require.NoError(t, err)
+	assert.Equal(t, influencerRecreateAnalysisMaxTokens, capturedMaxTokens)
 
-	images := 0
+	var fileBlock map[string]any
+	var textJoined strings.Builder
 	for _, block := range captured {
-		assert.NotEqual(t, "file", block["type"], "the plan must not send a video part")
-		if block["type"] == "image_url" {
-			images++
+		assert.NotEqual(t, "image_url", block["type"], "video analysis must send native video instead of keyframes")
+		if block["type"] == "file" {
+			fileBlock, _ = block["file"].(map[string]any)
 		}
-	}
-	assert.Equal(t, 2, images)
-	joined := ""
-	for _, block := range captured {
 		if text, ok := block["text"].(string); ok {
-			joined += text
+			textJoined.WriteString(text)
 		}
 	}
-	assert.Contains(t, joined, "1.9s")
-	assert.Contains(t, joined, "5.7s")
-	assert.Contains(t, joined, "关键帧共 2 张")
+	require.NotNil(t, fileBlock, "expected an inline MP4 file block")
+	assert.Equal(t, "reference.mp4", fileBlock["filename"])
+	assert.Equal(t, "data:video/mp4;base64,"+base64.StdEncoding.EncodeToString(raw), fileBlock["file_data"])
+	assert.Contains(t, textJoined.String(), "含音轨")
+	assert.Contains(t, textJoined.String(), "7.6 秒")
+	assert.Contains(t, textJoined.String(), "目标时长：8 秒")
+}
+
+func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
+	t.Run("SSE stream, headers, /v1 base normalization, mapping, and env group", func(t *testing.T) {
+		t.Setenv(influencerRecreatePlannerGroupEnv, "astra-recreate-group")
+		var path, auth, accept, customHeader, hostHeader, passthroughHeader string
+		var body map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			auth = r.Header.Get("Authorization")
+			accept = r.Header.Get("Accept")
+			customHeader = r.Header.Get("X-Custom-Auth")
+			hostHeader = r.Host
+			passthroughHeader = r.Header.Get("X-Forward")
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, common.Unmarshal(raw, &body))
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			_, _ = io.WriteString(w, ": keepalive\n\n")
+			_, _ = io.WriteString(w, `data: {"id":"chatcmpl-1","choices":[{"delta":{"reasoning_content":"ignored","content":"{\"shots\":"}}]}`+"\n\n")
+			_, _ = io.WriteString(w, `data: {"id":"chatcmpl-1","choices":[{"delta":{"content":"[{\"shot_id\":\"S01\"}]}"}}]}`+"\n\n")
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		}))
+		defer server.Close()
+
+		line := recreateLine(100, server.URL+"/v1", "secret-astra-key")
+		mapping := `{"gpt-6.3-astra":"gpt-6.3-astra-upstream"}`
+		headers := `{"X-Custom-Auth":"tok-{api_key}","X-Forward":"{client_header:Authorization}","Host":"override.internal"}`
+		line.ModelMapping = &mapping
+		line.HeaderOverride = &headers
+		stubRecreateLines(t, "astra-recreate-group", []*model.Channel{line})
+
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "system rules", recreateTestPromptContent(), 1234, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"shots":[{"shot_id":"S01"}]}`, reply)
+		assert.Equal(t, "/v1/chat/completions", path)
+		assert.Equal(t, "Bearer secret-astra-key", auth)
+		assert.Equal(t, "text/event-stream, application/json", accept)
+		assert.Equal(t, "tok-secret-astra-key", customHeader)
+		assert.Equal(t, "override.internal", hostHeader)
+		assert.Empty(t, passthroughHeader)
+
+		assert.Equal(t, "gpt-6.3-astra-upstream", body["model"])
+		assert.Equal(t, true, body["stream"])
+		assert.Equal(t, map[string]any{"include_usage": true}, body["stream_options"])
+		assert.EqualValues(t, 1234, body["max_completion_tokens"])
+		assert.Equal(t, "low", body["reasoning_effort"])
+		assert.NotContains(t, body, "temperature")
+		assert.NotContains(t, body, "top_p")
+		msgs, _ := body["messages"].([]any)
+		require.Len(t, msgs, 2)
+		assert.Equal(t, "developer", msgs[0].(map[string]any)["role"])
+		assert.Equal(t, "system rules", msgs[0].(map[string]any)["content"])
+	})
+
+	t.Run("non-SSE JSON fallback extracts array content blocks", func(t *testing.T) {
+		var path string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":[{"type":"text","text":"{\"shots\":"},{"type":"output_text","text":"[]}"}]}}]}`)
+		}))
+		defer server.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, server.URL, "k1")})
+
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 2048, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "/v1/chat/completions", path)
+		assert.Equal(t, `{"shots":[]}`, reply)
+	})
+
+	t.Run("hands off on 429 and unusable 200 JSON, and session skips failed tier", func(t *testing.T) {
+		firstHits, secondHits := 0, 0
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			firstHits++
+			if firstHits == 1 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"not json"}}]}`+"\n\n")
+		}))
+		defer first.Close()
+		second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			secondHits++
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"ok\":true}"}}]}`+"\n\ndata: [DONE]\n\n")
+		}))
+		defer second.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, first.URL, "k1"), recreateLine(90, second.URL, "k2")})
+
+		session := newInfluencerRecreatePlanSession()
+		check := func(s string) error {
+			var m map[string]any
+			return common.UnmarshalJsonStr(s, &m)
+		}
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, check, session)
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, reply)
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, check, session)
+		require.NoError(t, err)
+		assert.Equal(t, 1, firstHits)
+		assert.Equal(t, 2, secondHits)
+	})
+
+	t.Run("stops without handoff on 400, SSE error object, truncation, missing done, and timeout", func(t *testing.T) {
+		for _, mode := range []string{"400", "sse_error", "sse_eof_no_done", "sse_length", "sse_oversize", "timeout"} {
+			t.Run(mode, func(t *testing.T) {
+				if mode == "sse_oversize" {
+					prev := influencerRecreateMaxStreamBytes
+					influencerRecreateMaxStreamBytes = 128
+					t.Cleanup(func() { influencerRecreateMaxStreamBytes = prev })
+				}
+				var secondReached bool
+				first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					switch mode {
+					case "400":
+						w.WriteHeader(http.StatusBadRequest)
+					case "sse_error":
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"error":{"message":"upstream stream broken"}}`+"\n\n")
+					case "sse_eof_no_done":
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"partial\":true"}}]}`+"\n\n")
+					case "sse_length":
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"partial\":true"},"finish_reason":"length"}]}`+"\n\ndata: [DONE]\n\n")
+					case "sse_oversize":
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"`+strings.Repeat("x", 256)+`"}}]}`+"\n\ndata: [DONE]\n\n")
+					case "timeout":
+						time.Sleep(250 * time.Millisecond)
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"late"}}]}`+"\n\n")
+					}
+				}))
+				defer first.Close()
+				second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					secondReached = true
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"ok\":true}"}}]} `+"\n\ndata: [DONE]\n\n")
+				}))
+				defer second.Close()
+				stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, first.URL, "k1"), recreateLine(90, second.URL, "k2")})
+
+				ctx := context.Background()
+				if mode == "timeout" {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, 60*time.Millisecond)
+					defer cancel()
+				}
+				_, err := influencerRecreateChatViaChannel(ctx, "sys", recreateTestPromptContent(), 1000, nil, nil)
+				require.Error(t, err)
+				assert.False(t, secondReached, "aborted/truncated/client failures must never replay on backup lines")
+			})
+		}
+	})
+
+	t.Run("hands off on Azure or empty base URL and sanitizes user-facing errors", func(t *testing.T) {
+		azure := recreateLine(100, "https://azure.invalid", "k1")
+		azure.Type = constant.ChannelTypeAzure
+		emptyBase := recreateLine(95, "", "k2")
+		emptyBase.Type = constant.ChannelTypeCustom
+		emptyBase.BaseURL = nil
+		good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"ok\":true}"},"finish_reason":"stop"}]}`+"\n\n")
+		}))
+		defer good.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{azure, emptyBase, recreateLine(90, good.URL, "k3")})
+
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, reply)
+
+		// Transport failure on an internal URL must never expose channel ID or URL to callers.
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := closed.URL
+		closed.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, closedURL+"?token=secret", "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.NotContains(t, strings.ToLower(err.Error()), "channel")
+		assert.NotContains(t, err.Error(), "127.0.0.1")
+		assert.NotContains(t, err.Error(), "http://")
+		assert.NotContains(t, err.Error(), "secret")
+	})
+
+	t.Run("ordered multi-group failover deduplicates, handles equal priority, and persists session skip", func(t *testing.T) {
+		t.Setenv(influencerRecreatePlannerGroupEnv, "group-primary, group-backup, group-primary")
+		assert.Equal(t, []string{"group-primary", "group-backup"}, influencerRecreatePlannerGroups())
+
+		primaryHits, backupHits := 0, 0
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryHits++
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupHits++
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"{\"ok\":true}"}}]}`+"\n\ndata: [DONE]\n\n")
+		}))
+		defer backup.Close()
+
+		previous := influencerRecreateSelectChannel
+		t.Cleanup(func() { influencerRecreateSelectChannel = previous })
+		var groupsQueried []string
+		influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
+			groupsQueried = append(groupsQueried, group)
+			if retry > 0 {
+				return nil, nil
+			}
+			switch group {
+			case "group-primary":
+				return recreateLine(90, primary.URL, "k1"), nil
+			case "group-backup":
+				return recreateLine(90, backup.URL, "k2"), nil
+			default:
+				return nil, assert.AnError
+			}
+		}
+
+		session := newInfluencerRecreatePlanSession()
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, session)
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, reply)
+		assert.Equal(t, 1, primaryHits)
+		assert.Equal(t, 1, backupHits)
+
+		// Second turn with identical session skips failed (group-primary, 90) directly.
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, session)
+		require.NoError(t, err)
+		assert.Equal(t, 1, primaryHits)
+		assert.Equal(t, 2, backupHits)
+		assert.Equal(t, []string{"group-primary", "group-primary", "group-backup", "group-primary", "group-primary", "group-backup"}, groupsQueried)
+
+		// Also falls through when first group selector returns an error.
+		t.Setenv(influencerRecreatePlannerGroupEnv, "missing-group, group-backup")
+		groupsQueried = nil
+		reply, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, reply)
+		assert.Equal(t, []string{"missing-group", "group-backup"}, groupsQueried)
+	})
+
+	t.Run("fails closed when no 6.3 channel exists", func(t *testing.T) {
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, nil)
+		_, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "暂未配置可用线路")
+	})
+}
+
+func TestInfluencerRecreateAnalysisReplyUsableRejectsNonVisualGrades(t *testing.T) {
+	require.NoError(t, influencerRecreateAnalysisReplyUsable(`{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE"}},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`))
+	for _, bad := range []string{
+		`not json`,
+		`{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE"}},"shots":[]}`,
+		`{"evidence":{"grade":"raw-video","media":{"analysis_status":"BLOCKED"}},"shots":[{"shot_id":"S01"}]}`,
+		`{"evidence":{"grade":"url-only","media":{"analysis_status":"PARTIAL"}},"shots":[{"shot_id":"S01"}]}`,
+		`{"evidence":{"grade":"summary-only","media":{"analysis_status":"PARTIAL"}},"shots":[{"shot_id":"S01"}]}`,
+		`{"evidence":{"grade":"transcript-only","media":{"analysis_status":"PARTIAL"}},"shots":[{"shot_id":"S01"}]}`,
+	} {
+		assert.Error(t, influencerRecreateAnalysisReplyUsable(bad), bad)
+	}
+}
+
+func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
+	mp4Bytes := influencerRecreateTestClip(t, 4)
+	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+
+	prevFetch := influencerMotionFetchMedia
+	t.Cleanup(func() { influencerMotionFetchMedia = prevFetch })
+	influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+		if strings.HasSuffix(rawURL, ".mp4") {
+			return mp4Bytes, nil
+		}
+		return pngHeader, nil
+	}
+
+	turnCount, primaryHits, backupHits := 0, 0, 0
+	var timeoutOnTurn3 bool
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		primaryHits++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer primary.Close()
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		backupHits++
+		turnCount++
+		if timeoutOnTurn3 && turnCount == 3 {
+			time.Sleep(150 * time.Millisecond)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		var payload string
+		switch turnCount {
+		case 1:
+			payload = `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":4.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`
+		case 2:
+			payload = `[{"image_index":1,"kind":"product","summary":"测试商品主图"}]`
+		default:
+			payload = `{"prompt":"Reference image 1 is the hero bottle lifted softly. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[{"code":"identity_drift"}]}`
+		}
+		b, err := common.Marshal(map[string]any{
+			"choices": []map[string]any{{
+				"delta":         map[string]any{"content": payload},
+				"finish_reason": "stop",
+			}},
+		})
+		require.NoError(t, err)
+		_, _ = io.WriteString(w, "data: "+string(b)+"\n\ndata: [DONE]\n\n")
+	}))
+	defer backup.Close()
+	stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, primary.URL, "k1"), recreateLine(90, backup.URL, "k2")})
+
+	plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+		VideoURL:   "https://files.example.test/ref.mp4",
+		Resolution: "1080p",
+		ImageURLs:  []string{"https://files.example.test/hero.png"},
+		ImageTags:  []string{"hero"},
+		UserPrompt: "复刻节奏",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 4, plan.DurationSec)
+	assert.Equal(t, 1, plan.ShotCount)
+	assert.Equal(t, "contrast", plan.Hook)
+	assert.Contains(t, plan.Prompt, "Reference image 1")
+	assert.Equal(t, []string{"identity_drift"}, plan.RiskFlags)
+	assert.Equal(t, 1, primaryHits, "primary fails on turn 1; turns 2 and 3 must skip it")
+	assert.Equal(t, 3, backupHits)
+
+	// Turn 3 deadline exceeded must map cleanly to ErrInfluencerRecreateTimeout.
+	prevProbe := influencerVideoPreparationProbe
+	t.Cleanup(func() { influencerVideoPreparationProbe = prevProbe })
+	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+		return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
+	}
+	turnCount = 0
+	timeoutOnTurn3 = true
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer cancel()
+	_, err = PlanInfluencerRecreatePrompt(ctx, InfluencerRecreatePlanInput{
+		VideoURL:  "https://files.example.test/ref.mp4",
+		ImageURLs: []string{"https://files.example.test/hero.png"},
+	})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrInfluencerRecreateTimeout)
+	assert.Equal(t, 3, turnCount, "timeout subtest should reach turn 3 before deadline")
 }
 
 // A plan that runs past the request budget maps to the retryable timeout error.
