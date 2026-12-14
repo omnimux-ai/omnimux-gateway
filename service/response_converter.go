@@ -15,6 +15,13 @@ func ConvertResponse(c *gin.Context, info *relaycommon.RelayInfo, target types.R
 	return result, err
 }
 
+// FailResponsesStream shares one masked public message between the error event
+// and the nested error in response.failed. Keep the original error for policy.
+func FailResponsesStream(_ *gin.Context, state *relayconvert.ResponseStreamState, err error) ([]relayconvert.ResponseResult, bool) {
+	message := types.NewError(err, types.ErrorCodeBadResponse).MaskSensitiveError()
+	return state.FailResponsesStream("server_error", message, "")
+}
+
 func ConvertStreamResponse(c *gin.Context, info *relaycommon.RelayInfo, target types.RelayFormat, response any) (*relayconvert.ResponseResult, error) {
 	result, err := relayconvert.ConvertStreamResponse(c, info, target, response)
 	if result != nil {
