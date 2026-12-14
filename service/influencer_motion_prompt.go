@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -73,21 +72,44 @@ type InfluencerMotionPlanInput struct {
 	UserPrompt  string
 }
 
-// InfluencerMotionPlan is the planner's accepted result.
+// InfluencerMotionPlan is the planner's accepted result plus credential-free
+// transport traces across its planner turns when run via channel transport.
 type InfluencerMotionPlan struct {
 	Prompt          string
 	NegationRemoved bool
+	Traces          []InfluencerPlannerTrace
 }
 
 // influencerMotionPlanSession remembers the priority tiers that failed within
 // one plan, so the rewrite turn does not spend its budget on a line the reverse
 // turn already rejected.
 type influencerMotionPlanSession struct {
-	failed map[int64]bool
+	failed    map[int64]bool
+	transport *influencerPlannerSession
 }
 
 func newInfluencerMotionPlanSession() *influencerMotionPlanSession {
-	return &influencerMotionPlanSession{failed: make(map[int64]bool)}
+	return &influencerMotionPlanSession{
+		failed:    make(map[int64]bool),
+		transport: newInfluencerPlannerSession(),
+	}
+}
+
+func (s *influencerMotionPlanSession) ensureTransport() *influencerPlannerSession {
+	if s == nil {
+		return nil
+	}
+	if s.transport == nil {
+		s.transport = newInfluencerPlannerSession()
+	}
+	return s.transport
+}
+
+func (s *influencerMotionPlanSession) traces() []InfluencerPlannerTrace {
+	if s == nil || s.transport == nil {
+		return nil
+	}
+	return s.transport.snapshotTraces()
 }
 
 // InfluencerMotionChat sends one planner turn through the native content
@@ -158,12 +180,12 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 	session := newInfluencerMotionPlanSession()
 	breakdown, err := InfluencerMotionChat(ctx, influencerMotionReverseSystem, reverseContent, influencerMotionReverseReplyUsable, session)
 	if err != nil {
-		return InfluencerMotionPlan{}, fmt.Errorf("motion reverse failed: %w", err)
+		return InfluencerMotionPlan{Traces: session.traces()}, fmt.Errorf("motion reverse failed: %w", err)
 	}
 	breakdown = influencerMotionStripFence(breakdown)
 	var parsed map[string]any
 	if err := common.UnmarshalJsonStr(breakdown, &parsed); err != nil || parsed["timeline"] == nil {
-		return InfluencerMotionPlan{}, errors.New("motion reverse returned no usable breakdown")
+		return InfluencerMotionPlan{Traces: session.traces()}, errors.New("motion reverse returned no usable breakdown")
 	}
 
 	rewriteContent := []map[string]any{
@@ -172,7 +194,7 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 	}
 	rewriteContent, err = appendInfluencerMotionImageParts(ctx, rewriteContent, in.ImageURLs, in.ImageTags, "图片%d（标签：%s）：")
 	if err != nil {
-		return InfluencerMotionPlan{}, err
+		return InfluencerMotionPlan{Traces: session.traces()}, err
 	}
 	userPrompt := strings.TrimSpace(in.UserPrompt)
 	if userPrompt == "" {
@@ -181,19 +203,19 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 	rewriteContent = append(rewriteContent, map[string]any{"type": "text", "text": "用户要求：" + userPrompt})
 	reply, err := InfluencerMotionChat(ctx, influencerMotionRewriteSystem, rewriteContent, influencerMotionRewriteReplyUsable, session)
 	if err != nil {
-		return InfluencerMotionPlan{}, fmt.Errorf("motion rewrite failed: %w", err)
+		return InfluencerMotionPlan{Traces: session.traces()}, fmt.Errorf("motion rewrite failed: %w", err)
 	}
 	var rewrite struct {
 		FinalPrompt string `json:"final_prompt"`
 	}
 	if err := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &rewrite); err != nil {
-		return InfluencerMotionPlan{}, errors.New("motion rewrite returned no usable prompt")
+		return InfluencerMotionPlan{Traces: session.traces()}, errors.New("motion rewrite returned no usable prompt")
 	}
 	prompt, removed, err := GuardInfluencerMotionPrompt(rewrite.FinalPrompt)
 	if err != nil {
-		return InfluencerMotionPlan{}, err
+		return InfluencerMotionPlan{Traces: session.traces()}, err
 	}
-	return InfluencerMotionPlan{Prompt: prompt, NegationRemoved: removed}, nil
+	return InfluencerMotionPlan{Prompt: prompt, NegationRemoved: removed, Traces: session.traces()}, nil
 }
 
 var influencerMotionDepthSections = []string{
@@ -287,15 +309,15 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	session := newInfluencerMotionPlanSession()
 	reply, err := InfluencerMotionChat(ctx, influencerMotionDepthJointSystem, content, shapeCheck, session)
 	if err != nil {
-		return InfluencerMotionPlan{}, fmt.Errorf("motion depth plan failed: %w", err)
+		return InfluencerMotionPlan{Traces: session.traces()}, fmt.Errorf("motion depth plan failed: %w", err)
 	}
 	if validatedPrompt == "" {
 		validatedPrompt, err = parseAndGuardInfluencerMotionDepthPrompt(reply)
 		if err != nil {
-			return InfluencerMotionPlan{}, err
+			return InfluencerMotionPlan{Traces: session.traces()}, err
 		}
 	}
-	return InfluencerMotionPlan{Prompt: validatedPrompt}, nil
+	return InfluencerMotionPlan{Prompt: validatedPrompt, Traces: session.traces()}, nil
 }
 
 func parseAndGuardInfluencerMotionDepthPrompt(reply string) (string, error) {
@@ -519,149 +541,62 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 }
 
 // influencerPlannerChatViaChannel calls one planner model on the first line of
-// its audited group that can take it. Lines are bound to the audited Gemini 4
-// Argon group, whose channel priority is the cheap-first order, so attempt 0 is
-// the cheapest line. A hand-off happens when the attempt definitely produced no
-// plan: a locally unusable key, a complete authentication rejection, a gateway
-// rejection (429/5xx), or a 200 reply that fails the caller's check. These
-// internal calls are unbilled and produce no user-visible side effect, so a retry
-// only risks absorbed supplier cost. Transport failures and timeouts stay unsafe
-// to replay and stop the plan; the caller then keeps its fixed framing.
+// its audited group that can take it via the shared multimodal planner transport.
 func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
-	result := influencerPlannerChatResult{Outcome: "not_sent"}
-	parts, err := influencerMotionNativeParts(content)
-	if err != nil {
-		return result, err
-	}
-	var lastErr error
-	seenPriority := make(map[int64]bool, influencerMotionPlannerMaxRoutes)
-	for attempt := 0; attempt < influencerMotionPlannerMaxRoutes; attempt++ {
-		channel, selectErr := influencerMotionSelectChannel(group, modelName, attempt, nil)
-		if selectErr != nil {
-			return result, selectErr
-		}
-		if channel == nil {
-			break
-		}
-		priority := channel.GetPriority()
-		if seenPriority[priority] {
-			// The selector clamps past the last tier; no cheaper line is left.
-			break
-		}
-		seenPriority[priority] = true
-		if session != nil && session.failed[priority] {
-			continue
-		}
-		result.ChannelID = channel.Id
-		key, _, keyErr := channel.GetNextEnabledKey()
-		if keyErr != nil || key == "" {
-			lastErr = errors.New("planner channel has no usable key")
-			if session != nil {
-				session.failed[priority] = true
+	transportSession := session.ensureTransport()
+	if session != nil {
+		for priority, failed := range session.failed {
+			if failed {
+				transportSession.markFailed(influencerPlannerRouteKey{group: group, priority: priority})
 			}
-			continue
-		}
-		started := time.Now()
-		exchange, handOff, callErr := influencerPlannerNativeGenerate(ctx, modelName, channel, key, system, parts)
-		if callErr == nil {
-			if check != nil {
-				if checkErr := check(exchange); checkErr != nil {
-					// A line that answers 200 with missing video modality or wrong
-					// shape never becomes the plan; try the next audited line.
-					common.SysLog(fmt.Sprintf("influencer planner rejected channel %d: %v", channel.Id, checkErr))
-					lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
-					result = exchange
-					if session != nil {
-						session.failed[priority] = true
-					}
-					continue
-				}
-			}
-			// Ops evidence: which audited line produced the plan and how long the
-			// native turn took. Without it a success leaves no trace because these
-			// internal calls are not billed or logged as relay requests.
-			common.SysLog(common.LogText("influencer planner used channel %d in %s", channel.Id, time.Since(started).Round(time.Millisecond)))
-			return exchange, nil
-		}
-		result = exchange
-		lastErr = callErr
-		if !handOff {
-			return result, callErr
-		}
-		if session != nil {
-			session.failed[priority] = true
 		}
 	}
-	if lastErr == nil {
-		lastErr = errors.New("no planner channel is available")
+	var exchangeCheck func(influencerPlannerExchange) error
+	if check != nil {
+		exchangeCheck = func(ex influencerPlannerExchange) error {
+			return check(influencerPlannerChatResult{
+				Text:         ex.Text,
+				ChannelID:    ex.ChannelID,
+				RequestID:    ex.RequestID,
+				Usage:        ex.Usage,
+				FinishReason: ex.FinishReason,
+				Outcome:      ex.Outcome,
+			})
+		}
 	}
-	return result, lastErr
-}
-
-// influencerPlannerNativeGenerate sends one native generateContent request to the
-// selected line and reports whether its failure is safe to hand off. The exchange
-// evidence is filled from the native response so both planners can record it.
-func influencerPlannerNativeGenerate(ctx context.Context, modelName string, channel *model.Channel, key, system string, parts []map[string]any) (influencerPlannerChatResult, bool, error) {
-	result := influencerPlannerChatResult{ChannelID: channel.Id, Outcome: "not_sent"}
-	body, err := common.Marshal(map[string]any{
-		"systemInstruction": map[string]any{"parts": []map[string]any{{"text": system}}},
-		"contents":          []map[string]any{{"role": "user", "parts": parts}},
-		"generationConfig": map[string]any{
-			"maxOutputTokens": influencerMotionPlannerMaxOutputTokens,
-			// Low effort keeps the planner inside the queue's time budget; thinking
-			// tokens still count against maxOutputTokens.
-			"thinkingConfig": map[string]any{"thinkingLevel": "low"},
-		},
+	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
+		Model:           modelName,
+		Groups:          []string{group},
+		MaxRoutes:       influencerMotionPlannerMaxRoutes,
+		Protocol:        influencerPlannerProtocolGeminiNative,
+		System:          system,
+		Content:         content,
+		MaxOutputTokens: influencerMotionPlannerMaxOutputTokens,
+		Session:         transportSession,
+		SelectChannel:   influencerMotionSelectChannel,
+		Check:           exchangeCheck,
+		LogPrefix:       "influencer planner",
 	})
-	if err != nil {
-		return result, false, err
+	if session != nil {
+		transportSession.mu.RLock()
+		if session.failed == nil {
+			session.failed = make(map[int64]bool)
+		}
+		for key, failed := range transportSession.failed {
+			if failed && key.group == group {
+				session.failed[key.priority] = true
+			}
+		}
+		transportSession.mu.RUnlock()
 	}
-	endpoint := strings.TrimRight(channel.GetBaseURL(), "/") + "/v1beta/models/" + modelName + ":generateContent"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return result, false, err
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("x-goog-api-key", key)
-	req.Header.Set("Content-Type", "application/json")
-	client, err := GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
-	if err != nil {
-		return result, false, err
-	}
-	// No retry: after handing off the request, a transport error is result-unknown.
-	result.Outcome = "unknown"
-	resp, err := client.Do(req)
-	if err != nil {
-		return result, false, fmt.Errorf("planner request failed on channel %d: %w", channel.Id, err)
-	}
-	defer resp.Body.Close()
-	result.RequestID = resp.Header.Get("X-Request-Id")
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, influencerMotionMaxReplyBytes))
-	if readErr != nil {
-		return result, false, fmt.Errorf("planner reply is unreadable: %w", readErr)
-	}
-	if resp.StatusCode != http.StatusOK {
-		// A gateway rejection (rate limit or 5xx) returns before a usable answer and
-		// is safe to hand off for an internal, side-effect-free planner call. Other
-		// 4xx responses mean the request shape itself is wrong, so they stop.
-		handOff := isArgonNativeRejection(resp.StatusCode, raw) ||
-			resp.StatusCode == http.StatusTooManyRequests ||
-			resp.StatusCode >= http.StatusInternalServerError
-		result.Outcome = "rejected"
-		return result, handOff, fmt.Errorf("planner answered status %d on channel %d", resp.StatusCode, channel.Id)
-	}
-	reply := influencerPlannerNativeReply(raw)
-	result.Outcome = "received"
-	if reply.ResponseID != "" {
-		result.RequestID = reply.ResponseID
-	}
-	result.Usage = reply.Usage
-	result.FinishReason = reply.FinishReason
-	if reply.Text == "" {
-		return result, false, errors.New("planner returned no content")
-	}
-	result.Text = reply.Text
-	return result, false, nil
+	return influencerPlannerChatResult{
+		Text:         exchange.Text,
+		ChannelID:    exchange.ChannelID,
+		RequestID:    exchange.RequestID,
+		Usage:        exchange.Usage,
+		FinishReason: exchange.FinishReason,
+		Outcome:      exchange.Outcome,
+	}, err
 }
 
 type influencerPlannerNativeReplyBody struct {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -332,26 +333,26 @@ func TestInfluencerObjectSwapChatHandsOffGatewayRejection(t *testing.T) {
 }
 
 func TestInfluencerObjectSwapChatTransportErrorStops(t *testing.T) {
-	var hits int
+	var hits atomic.Int32
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		_, _ = io.Copy(io.Discard, r.Body)
 		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 			_ = conn.Close()
 		}
 	}))
 	defer first.Close()
-	var reached bool
+	var reached atomic.Bool
 	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached = true
+		reached.Store(true)
 	}))
 	defer second.Close()
 	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, first.URL, "k1"), plannerLine(90, second.URL, "k2")})
 
 	result, err := influencerObjectSwapChatViaChannel(context.Background(), "object swap rules", []map[string]any{{"type": "text", "text": "joint media"}})
 	require.Error(t, err)
-	assert.Equal(t, 1, hits)
-	assert.False(t, reached, "a transport failure is an unknown outcome, not an unsent rejection")
+	assert.Equal(t, int32(1), hits.Load())
+	assert.False(t, reached.Load(), "a transport failure is an unknown outcome, not an unsent rejection")
 	assert.Equal(t, "unknown", result.Trace.Outcome)
 	assert.Empty(t, result.Content)
 }
