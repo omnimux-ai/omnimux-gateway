@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -201,12 +202,18 @@ func TestInfluencerExploreSurfaceIsolationAndCache(t *testing.T) {
 	assert.Equal(t, "tpl_jazz_01", appResp.Data.Community[0].ID)
 	assert.Empty(t, appResp.Data.Presets)
 
-	// Conditional ETag check yields 304 Not Modified.
+	// Conditional ETag check yields 304 Not Modified (both exact strong ETag and CDN-weakened W/ prefix).
 	conditionalReq := httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=app", nil)
 	conditionalReq.Header.Set("If-None-Match", appResp.ETag)
 	conditionalRec := httptest.NewRecorder()
 	engine.ServeHTTP(conditionalRec, conditionalReq)
 	assert.Equal(t, http.StatusNotModified, conditionalRec.Code)
+
+	weakReq := httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=app", nil)
+	weakReq.Header.Set("If-None-Match", "W/"+appResp.ETag)
+	weakRec := httptest.NewRecorder()
+	engine.ServeHTTP(weakRec, weakReq)
+	assert.Equal(t, http.StatusNotModified, weakRec.Code)
 }
 
 func TestInfluencerExploreManifestValidation(t *testing.T) {
@@ -368,9 +375,78 @@ func TestInfluencerExploreAssetUploadPresignAndRangeServing(t *testing.T) {
 	assert.Equal(t, http.StatusFound, redirectRec.Code)
 	assert.Equal(t, "https://cdn.example/"+ticketResp.Data.Key, redirectRec.Header().Get("Location"))
 
-	// Web preset source gate must reject app catalog URLs on files.omnimux.ai.
+	// Explore catalog reference allowlist requires exact public R2 match AND active manifest membership.
 	referenceInspectionTestDB(t)
-	allowed, err := influencerVideoReferenceSource(context.Background(), "https://files.omnimux.ai/influencer/catalog/app/media/"+strings.Repeat("a", 16)+".mp4", 41)
-	require.NoError(t, err)
-	assert.False(t, allowed)
+	hexA := strings.Repeat("a", 16) + ".mp4"
+	hexB := strings.Repeat("b", 16) + ".mp4"
+	hexThumb := strings.Repeat("c", 16) + ".webp"
+	absURLA := "https://cdn.example/influencer/catalog/app/media/" + hexA
+	absURLB := "https://cdn.example/influencer/catalog/app/media/" + hexB
+
+	// Unlisted URLs (neither in manifest nor matching R2 public base) are rejected.
+	for _, rejected := range []string{
+		"https://files.omnimux.ai/influencer/catalog/app/media/" + hexA,
+		absURLA,
+	} {
+		allowed, refErr := influencerVideoReferenceSource(context.Background(), rejected, 41)
+		require.NoError(t, refErr)
+		assert.False(t, allowed, rejected)
+	}
+
+	publishBody := fmt.Sprintf(`{
+		"version": 1,
+		"hero": ["tpl_abs", "tpl_rel"],
+		"presets": [],
+		"community": [
+			{
+				"id": "tpl_abs",
+				"title": "绝对地址模板",
+				"mode": "motion",
+				"videoUrl": %q,
+				"thumbPath": %q,
+				"durationSec": 12
+			},
+			{
+				"id": "tpl_rel",
+				"title": "相对地址模板",
+				"mode": "motion",
+				"videoUrl": %q,
+				"thumbPath": %q,
+				"durationSec": 10
+			}
+		]
+	}`, absURLA, "https://cdn.example/influencer/catalog/app/media/"+hexThumb, "/api/influencer/explore/media/app/"+hexB, "/api/influencer/explore/media/app/"+hexThumb)
+	putRec := influencerExploreJSONRequest(t, engine, http.MethodPut, "/api/influencer/admin/explore/app", publishBody)
+	require.Equal(t, http.StatusOK, putRec.Code, putRec.Body.String())
+
+	for _, allowedURL := range []string{absURLA, absURLB} {
+		allowed, refErr := influencerVideoReferenceSource(context.Background(), allowedURL, 41)
+		require.NoError(t, refErr)
+		assert.True(t, allowed, allowedURL)
+	}
+
+	// Spoofed host, query string, or wrong surface remain rejected.
+	for _, blockedURL := range []string{
+		"https://cdn.example.evil/influencer/catalog/app/media/" + hexA,
+		absURLA + "?token=1",
+		"https://cdn.example/influencer/catalog/web/media/" + hexA,
+	} {
+		allowed, refErr := influencerVideoReferenceSource(context.Background(), blockedURL, 41)
+		require.NoError(t, refErr)
+		assert.False(t, allowed, blockedURL)
+	}
+
+	// Removing item from manifest revokes permission immediately.
+	clearRec := influencerExploreJSONRequest(t, engine, http.MethodPut, "/api/influencer/admin/explore/app", `{"version":1,"hero":[],"presets":[],"community":[]}`)
+	require.Equal(t, http.StatusOK, clearRec.Code)
+	allowedAfterClear, refErr := influencerVideoReferenceSource(context.Background(), absURLA, 41)
+	require.NoError(t, refErr)
+	assert.False(t, allowedAfterClear)
+
+	// Storage errors fail closed.
+	invalidateInfluencerExploreCache(influencerExploreSurfaceApp)
+	r2Driver.forceHeadErr = errors.New("boom")
+	allowedOnErr, refErr := influencerVideoReferenceSource(context.Background(), absURLA, 41)
+	require.Error(t, refErr)
+	assert.False(t, allowedOnErr)
 }

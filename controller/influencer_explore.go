@@ -31,9 +31,10 @@ const (
 )
 
 var (
-	influencerExploreFilenamePattern = regexp.MustCompile(`^[0-9a-f]{16}\.(webp|jpg|png|mp4|mov)$`)
-	influencerExploreItemIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-	influencerExploreSHA256Pattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	influencerExploreFilenamePattern  = regexp.MustCompile(`^[0-9a-f]{16}\.(webp|jpg|png|mp4|mov)$`)
+	influencerExploreCatalogVideoPath = regexp.MustCompile(`^/influencer/catalog/(web|app)/media/([0-9a-f]{16}\.(?:mp4|mov))$`)
+	influencerExploreItemIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	influencerExploreSHA256Pattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 	influencerExploreImageMIME = map[string]string{
 		"image/png":  "png",
@@ -246,7 +247,7 @@ func GetInfluencerExplore(c *gin.Context) {
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "private, max-age=60")
 	c.Header("Vary", "Accept-Encoding")
-	if strings.TrimSpace(c.GetHeader("If-None-Match")) == etag {
+	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)
 		return
 	}
@@ -660,4 +661,37 @@ func influencerExplorePresignSpec(mimeType string) (ext string, maxBytes int64, 
 	default:
 		return "", 0, false
 	}
+}
+
+func isInfluencerExploreVideoReference(ctx context.Context, raw string) (bool, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.RawPath != "" || parsed.User != nil || parsed.Fragment != "" {
+		return false, nil
+	}
+	matches := influencerExploreCatalogVideoPath.FindStringSubmatch(parsed.Path)
+	if len(matches) != 3 {
+		return false, nil
+	}
+	surface, filename := matches[1], matches[2]
+	driver := storage.GetStorageDriver()
+	if driver == nil || !driver.IsR2() {
+		return false, nil
+	}
+	key := influencerExploreMediaKey(surface, filename)
+	if driver.GetPublicURL(key) != raw {
+		return false, nil
+	}
+	snapshot, _, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
+	if err != nil {
+		return false, err
+	}
+	relativeRef := influencerExploreMediaPrefix + surface + "/" + filename
+	for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
+		for _, item := range shelf {
+			if item.VideoURL == raw || item.VideoURL == relativeRef {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
