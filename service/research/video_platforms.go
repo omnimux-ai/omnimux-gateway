@@ -359,6 +359,9 @@ func (s *Service) extractXiaohongshuVideo(ctx context.Context, target TargetURL,
 	query := map[string]string{}
 	if !target.IsShort && target.VideoID != "" {
 		query["note_id"] = target.VideoID
+		if target.XsecToken != "" {
+			query["xsec_token"] = target.XsecToken
+		}
 	} else {
 		query["share_text"] = target.URL
 	}
@@ -386,8 +389,9 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 
 	variants := collectXiaohongshuVariants(note)
 	if len(variants) == 0 {
-		if !strings.EqualFold(noteType, "video") && !note.Get("video").IsObject() &&
-			note.Get("images_list").IsArray() && len(note.Get("images_list").Array()) > 0 {
+		hasImageList := (note.Get("images_list").IsArray() && len(note.Get("images_list").Array()) > 0) ||
+			(note.Get("image_list").IsArray() && len(note.Get("image_list").Array()) > 0)
+		if !strings.EqualFold(noteType, "video") && !note.Get("video").IsObject() && hasImageList {
 			return nil, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "only Xiaohongshu video notes are supported; image notes cannot be extracted as MP4", false)
 		}
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream returned no allowed Xiaohongshu video stream", false)
@@ -397,7 +401,13 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 		warnings = []string{}
 	}
 
-	id := firstNonEmpty(strings.TrimSpace(note.Get("note_id").String()), strings.TrimSpace(note.Get("id").String()), target.VideoID)
+	id := firstNonEmpty(
+		strings.TrimSpace(note.Get("note_id").String()),
+		strings.TrimSpace(note.Get("id").String()),
+		strings.TrimSpace(root.Get("data.data.items.0.id").String()),
+		strings.TrimSpace(root.Get("data.items.0.id").String()),
+		target.VideoID,
+	)
 	canonicalURL := target.URL
 	if id != "" {
 		canonicalURL = "https://www.xiaohongshu.com/explore/" + id
@@ -429,6 +439,8 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 	)
 	durationSec := parseOptionalPositiveInt(
 		note.Get("video_info_v2.media.video.duration"),
+		note.Get("video.media.video.duration"),
+		note.Get("video.capa.duration"),
 		note.Get("video.media_str_json.video.duration"),
 	)
 	if durationSec == nil {
@@ -454,6 +466,9 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 	coverURL := pickValidPlatformURL(
 		PlatformXiaohongshu,
 		normalizeHTTPSURL(note.Get("images_list.0.url").String()),
+		normalizeHTTPSURL(note.Get("image_list.0.url_default").String()),
+		normalizeHTTPSURL(note.Get("image_list.0.url_pre").String()),
+		normalizeHTTPSURL(note.Get("image_list.0.info_list.0.url").String()),
 		normalizeHTTPSURL(note.Get("cover.url_default").String()),
 		normalizeHTTPSURL(note.Get("cover.url").String()),
 		normalizeHTTPSURL(note.Get("video.cover").String()),
@@ -483,6 +498,7 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 
 func unwrapXiaohongshuNote(root gjson.Result) gjson.Result {
 	for _, candidate := range []gjson.Result{
+		root.Get("data.data.items.0.note_card"),
 		root.Get("data.data.0.note_list.0"),
 		root.Get("data.data.0"),
 		root.Get("data.items.0.note_card"),
@@ -494,7 +510,8 @@ func unwrapXiaohongshuNote(root gjson.Result) gjson.Result {
 			candidate.Get("type").Exists() ||
 			candidate.Get("video_info_v2").IsObject() ||
 			candidate.Get("video").IsObject() ||
-			candidate.Get("images_list").IsArray()) {
+			candidate.Get("images_list").IsArray() ||
+			candidate.Get("image_list").IsArray()) {
 			return candidate
 		}
 	}

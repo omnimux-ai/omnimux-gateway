@@ -162,7 +162,7 @@ func LoadConfig() Config {
 		PathDouyinVideoByShare:     common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_VIDEO_BY_SHARE", "/api/v1/douyin/app/v3/fetch_one_video_by_share_url"),
 		PathXHSSearch:              common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_SEARCH", "/api/v1/xiaohongshu/app_v2/search_notes"),
 		PathXHSUserNotes:           common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_USER_NOTES", "/api/v1/xiaohongshu/app_v2/get_user_posted_notes"),
-		PathXHSVideo:               common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_VIDEO", "/api/v1/xiaohongshu/app_v2/get_note_detail"),
+		PathXHSVideo:               common.GetEnvOrDefaultString("RESEARCH_PATH_XHS_VIDEO", "/api/v1/xiaohongshu/web_v3/fetch_note_detail"),
 		PathKuaishouVideo:          common.GetEnvOrDefaultString("RESEARCH_PATH_KUAISHOU_VIDEO", "/api/v1/kuaishou/app/fetch_one_video"),
 		PathKuaishouVideoByURL:     common.GetEnvOrDefaultString("RESEARCH_PATH_KUAISHOU_VIDEO_BY_URL", "/api/v1/kuaishou/app/fetch_one_video_by_url"),
 		PathInstagramSearch:        common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_SEARCH", "/api/v1/instagram/v3/general_search"),

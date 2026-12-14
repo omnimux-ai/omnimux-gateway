@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -30,12 +31,13 @@ var (
 
 // TargetURL describes a validated and platform-classified URL.
 type TargetURL struct {
-	Platform string
-	Kind     string // video | photo | post
-	VideoID  string
-	URL      string
-	IsShort  bool
-	Page     int // Optional 1-based part number for multi-part Bilibili videos (?p=<n>)
+	Platform  string
+	Kind      string // video | photo | post
+	VideoID   string
+	URL       string
+	XsecToken string // Optional Xiaohongshu xsec_token forwarded upstream without polluting canonical URL.
+	IsShort   bool
+	Page      int // Optional 1-based part number for multi-part Bilibili videos (?p=<n>)
 }
 
 // ParseTargetURL parses a user-supplied URL without performing network I/O.
@@ -204,11 +206,18 @@ func parseXiaohongshuTargetURL(parsed *url.URL, host string) (TargetURL, *Resear
 	for _, re := range []*regexp.Regexp{xhsExplorePathPattern, xhsProfileNotePathPattern} {
 		if groups := re.FindStringSubmatch(parsed.Path); groups != nil {
 			id := groups[1]
+			xsecToken := strings.TrimSpace(parsed.Query().Get("xsec_token"))
+			if len(xsecToken) > 256 || strings.ContainsFunc(xsecToken, func(r rune) bool {
+				return unicode.IsControl(r) || unicode.IsSpace(r)
+			}) {
+				xsecToken = ""
+			}
 			return TargetURL{
-				Platform: PlatformXiaohongshu,
-				Kind:     "video",
-				VideoID:  id,
-				URL:      "https://www.xiaohongshu.com/explore/" + id,
+				Platform:  PlatformXiaohongshu,
+				Kind:      "video",
+				VideoID:   id,
+				URL:       "https://www.xiaohongshu.com/explore/" + id,
+				XsecToken: xsecToken,
 			}, nil
 		}
 	}
