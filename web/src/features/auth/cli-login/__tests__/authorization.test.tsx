@@ -411,7 +411,9 @@ it('shows the requesting device, account, code and collapses scopes behind a tog
 it('the authorization page discloses creation, owned history, and account credit consumption before approval', async () => {
   renderAuthorization()
   expect(
-    await screen.findByText('Generate and read creations (uses account credits)')
+    await screen.findByText(
+      'Generate and read creations (uses account credits)'
+    )
   ).toBeVisible()
   expect(
     screen.getByText(
@@ -443,6 +445,28 @@ it('manual code entry without query parameter auto-formats input and enables aut
   expect(input).toHaveValue('JKLM-NOPQ')
   expect(authorizeBtn).toBeEnabled()
   expect(await screen.findByText('omnimux-cli')).toBeVisible()
+})
+
+it('opens edit mode for an incomplete prefilled user_code and resets state when entering another code after denial', async () => {
+  renderAuthorization('/cli/login?user_code=ABC')
+  const user = userEvent.setup()
+  const editInput = await screen.findByLabelText('Device code')
+  expect(editInput).toHaveValue('ABC')
+  const authorizeBtn = screen.getByRole('button', { name: 'Authorize CLI' })
+  expect(authorizeBtn).toBeDisabled()
+
+  await user.type(editInput, 'DEFGH')
+  expect(editInput).toHaveValue('ABCD-EFGH')
+  expect(authorizeBtn).toBeEnabled()
+
+  await user.click(screen.getByRole('button', { name: 'Deny' }))
+  expect(await screen.findByText('Authorization denied')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Enter another code' }))
+  const clearedInput = await screen.findByLabelText('Device code')
+  expect(clearedInput).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
 })
 
 it.each(['grant', 'approval'] as const)(
@@ -485,9 +509,10 @@ it.each(['grant', 'approval'] as const)(
     expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
     if (stage === 'grant') {
       expect(
-        vi.mocked(api.post).mock.calls.map(([url]) => url).every(
-          (url) => url === '/api/user/device/code'
-        )
+        vi
+          .mocked(api.post)
+          .mock.calls.map(([url]) => url)
+          .every((url) => url === '/api/user/device/code')
       ).toBe(true)
     }
   }

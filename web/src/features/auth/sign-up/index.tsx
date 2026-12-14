@@ -38,10 +38,7 @@ import { createServerError } from '@/lib/server-error-message'
 
 import { AuthLayout } from '../auth-layout'
 import { TermsFooter } from '../components/terms-footer'
-import {
-  SignUpForm,
-  type SignUpCredentials,
-} from './components/sign-up-form'
+import { SignUpForm, type SignUpCredentials } from './components/sign-up-form'
 import { VerificationStep } from './components/verification-step'
 
 type SignUpStep = 'credentials' | 'verification'

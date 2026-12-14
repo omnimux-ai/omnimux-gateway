@@ -198,7 +198,7 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
             </div>
           ) : (
             <Tabs value={input.method} onValueChange={selectMethod}>
-              <TabsList className='h-11 w-full rounded-full p-1'>
+              <TabsList className='h-11 w-full overflow-x-auto rounded-full p-1'>
                 {ready.requirements.methods.map((option) => (
                   <TabsTrigger
                     key={option.method}
@@ -237,7 +237,9 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
                 <Input
                   id={inputId}
                   autoComplete='one-time-code'
-                  inputMode='numeric'
+                  inputMode={acceptsBackupCode ? 'text' : 'numeric'}
+                  autoCapitalize={acceptsBackupCode ? 'characters' : undefined}
+                  spellCheck={false}
                   maxLength={acceptsBackupCode ? 9 : 6}
                   autoFocus
                   disabled={verifying}

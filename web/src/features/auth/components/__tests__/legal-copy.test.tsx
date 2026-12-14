@@ -143,7 +143,9 @@ it('shows CLI context on sign-in, avoids duplicate terms footer when consent che
   const router = createRouter({
     routeTree: root.addChildren([auth.addChildren([signIn])]),
     history: createMemoryHistory({
-      initialEntries: ['/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH'],
+      initialEntries: [
+        '/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH',
+      ],
     }),
   })
   const client = new QueryClient({

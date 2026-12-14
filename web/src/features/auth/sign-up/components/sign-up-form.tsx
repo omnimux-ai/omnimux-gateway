@@ -66,8 +66,10 @@ export interface SignUpCredentials {
   username: string
 }
 
-export interface SignUpFormProps
-  extends Omit<React.HTMLAttributes<HTMLFormElement>, 'onSubmit'> {
+export interface SignUpFormProps extends Omit<
+  React.HTMLAttributes<HTMLFormElement>,
+  'onSubmit'
+> {
   initialValues?: {
     email?: string
     password?: string
@@ -112,7 +114,8 @@ export function SignUpForm(props: SignUpFormProps) {
     status?.data?.oauth_register_enabled ??
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
-  const turnstileReady = !props.isTurnstileEnabled || Boolean(props.turnstileToken)
+  const turnstileReady =
+    !props.isTurnstileEnabled || Boolean(props.turnstileToken)
 
   const wechatQrCodeUrl = useMemo(() => {
     return (

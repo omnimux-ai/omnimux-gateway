@@ -70,6 +70,70 @@ type DeviceActionResponse = {
   data?: { approved?: boolean; denied?: boolean; user_id?: number }
 }
 
+function DeviceCodeField(props: {
+  userCode: string
+  isEditing: boolean
+  codeReady: boolean
+  disabled?: boolean
+  showDoneWhenEmpty?: boolean
+  onChange: (value: string) => void
+  onEditingChange: (editing: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const showDoneButton = props.showDoneWhenEmpty || props.userCode.length > 0
+
+  return (
+    <div className='bg-muted/60 flex items-center justify-between gap-2 rounded-(--radius-chip) py-1.5 ps-4 pe-2'>
+      {props.isEditing ? (
+        <>
+          <Input
+            id='user-code'
+            aria-label={t('Device code')}
+            value={props.userCode}
+            disabled={props.disabled}
+            onChange={(e) => props.onChange(formatBackupCode(e.target.value))}
+            placeholder='XXXX-XXXX'
+            maxLength={9}
+            autoComplete='one-time-code'
+            autoCapitalize='characters'
+            spellCheck={false}
+            className='h-11 border-0 bg-transparent px-0 font-mono text-xl font-semibold tracking-[0.14em] tabular-nums shadow-none focus-visible:ring-0'
+          />
+          {showDoneButton && (
+            <Button
+              type='button'
+              variant='ghost'
+              disabled={props.disabled || !props.codeReady}
+              onClick={() => props.onEditingChange(false)}
+              className='h-11 min-w-11 px-3 text-xs'
+            >
+              {t('Done')}
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <span
+            data-testid='cli-device-code'
+            className='font-mono text-xl font-semibold tracking-[0.14em] tabular-nums'
+          >
+            {props.userCode}
+          </span>
+          <Button
+            type='button'
+            variant='ghost'
+            disabled={props.disabled}
+            onClick={() => props.onEditingChange(true)}
+            className='text-muted-foreground hover:text-foreground h-11 min-w-11 px-3 text-xs'
+          >
+            {t('Edit')}
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function CliLogin() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -80,8 +144,10 @@ export function CliLogin() {
     typeof search.user_code === 'string'
       ? formatBackupCode(search.user_code)
       : ''
+  const hasCompletePrefill =
+    prefilledCode.replaceAll(/[^A-Za-z0-9]/g, '').length === 8
   const [userCode, setUserCode] = useState(prefilledCode)
-  const [isEditingCode, setIsEditingCode] = useState(!prefilledCode)
+  const [isEditingCode, setIsEditingCode] = useState(!hasCompletePrefill)
   const [scopesOpen, setScopesOpen] = useState(false)
   const [status, setStatus] = useState<'idle' | 'approved' | 'denied'>('idle')
   const [submitting, setSubmitting] = useState(false)
@@ -92,9 +158,9 @@ export function CliLogin() {
 
   useEffect(() => {
     setUserCode(prefilledCode)
-    setIsEditingCode(!prefilledCode)
+    setIsEditingCode(!hasCompletePrefill)
     setScopesOpen(false)
-  }, [prefilledCode])
+  }, [prefilledCode, hasCompletePrefill])
 
   useEffect(
     () => () => {
@@ -272,52 +338,15 @@ export function CliLogin() {
       </div>
 
       {!isManualFlow && (
-        <div className='bg-muted/60 flex items-center justify-between gap-2 rounded-(--radius-chip) ps-4 pe-2 py-1.5'>
-          {isEditingCode ? (
-            <>
-              <Input
-                id='user-code'
-                aria-label={t('Device code')}
-                value={userCode}
-                disabled={submitting}
-                onChange={(e) => setUserCode(formatBackupCode(e.target.value))}
-                placeholder='XXXX-XXXX'
-                maxLength={9}
-                autoComplete='one-time-code'
-                autoCapitalize='characters'
-                spellCheck={false}
-                className='h-11 border-0 bg-transparent px-0 font-mono text-xl font-semibold tracking-[0.14em] tabular-nums shadow-none focus-visible:ring-0'
-              />
-              <Button
-                type='button'
-                variant='ghost'
-                disabled={submitting || !codeReady}
-                onClick={() => setIsEditingCode(false)}
-                className='h-11 min-w-11 px-3 text-xs'
-              >
-                {t('Done')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <span
-                data-testid='cli-device-code'
-                className='font-mono text-xl font-semibold tracking-[0.14em] tabular-nums'
-              >
-                {userCode}
-              </span>
-              <Button
-                type='button'
-                variant='ghost'
-                disabled={submitting}
-                onClick={() => setIsEditingCode(true)}
-                className='text-muted-foreground hover:text-foreground h-11 min-w-11 px-3 text-xs'
-              >
-                {t('Edit')}
-              </Button>
-            </>
-          )}
-        </div>
+        <DeviceCodeField
+          userCode={userCode}
+          isEditing={isEditingCode}
+          codeReady={codeReady}
+          disabled={submitting}
+          showDoneWhenEmpty
+          onChange={setUserCode}
+          onEditingChange={setIsEditingCode}
+        />
       )}
 
       <div className='bg-border/60 h-px' />
@@ -328,9 +357,7 @@ export function CliLogin() {
             className='text-success mt-0.5 size-4 shrink-0'
             aria-hidden='true'
           />
-          <span>
-            {t('Generate and read creations (uses account credits)')}
-          </span>
+          <span>{t('Generate and read creations (uses account credits)')}</span>
         </div>
         <div className='flex items-start gap-2'>
           <Check
@@ -410,9 +437,7 @@ export function CliLogin() {
           <X className='size-6' aria-hidden='true' />
         </div>
         <div className='space-y-2'>
-          <h2 className='text-xl font-semibold'>
-            {t('Authorization denied')}
-          </h2>
+          <h2 className='text-xl font-semibold'>{t('Authorization denied')}</h2>
           <p className='text-muted-foreground text-sm'>
             {t('No credentials were issued to the CLI.')}
           </p>
@@ -422,6 +447,8 @@ export function CliLogin() {
           variant='outline'
           className={AUTH_SECONDARY_BUTTON_CLASS}
           onClick={() => {
+            setUserCode('')
+            setGrant(null)
             setStatus('idle')
             setIsEditingCode(true)
           }}
@@ -444,52 +471,13 @@ export function CliLogin() {
             </span>
           </div>
 
-          <div className='bg-muted/60 flex items-center justify-between gap-2 rounded-(--radius-chip) ps-4 pe-2 py-1.5'>
-            {isEditingCode ? (
-              <>
-                <Input
-                  id='user-code'
-                  aria-label={t('Device code')}
-                  value={userCode}
-                  onChange={(e) => setUserCode(formatBackupCode(e.target.value))}
-                  placeholder='XXXX-XXXX'
-                  maxLength={9}
-                  autoComplete='one-time-code'
-                  autoCapitalize='characters'
-                  spellCheck={false}
-                  className='h-11 border-0 bg-transparent px-0 font-mono text-xl font-semibold tracking-[0.14em] tabular-nums shadow-none focus-visible:ring-0'
-                />
-                {userCode.length > 0 && (
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    disabled={!codeReady}
-                    onClick={() => setIsEditingCode(false)}
-                    className='h-11 min-w-11 px-3 text-xs'
-                  >
-                    {t('Done')}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <>
-                <span
-                  data-testid='cli-device-code'
-                  className='font-mono text-xl font-semibold tracking-[0.14em] tabular-nums'
-                >
-                  {userCode}
-                </span>
-                <Button
-                  type='button'
-                  variant='ghost'
-                  onClick={() => setIsEditingCode(true)}
-                  className='text-muted-foreground hover:text-foreground h-11 min-w-11 px-3 text-xs'
-                >
-                  {t('Edit')}
-                </Button>
-              </>
-            )}
-          </div>
+          <DeviceCodeField
+            userCode={userCode}
+            isEditing={isEditingCode}
+            codeReady={codeReady}
+            onChange={setUserCode}
+            onEditingChange={setIsEditingCode}
+          />
         </div>
 
         <p className='text-warning flex items-center gap-2 px-1 text-xs'>

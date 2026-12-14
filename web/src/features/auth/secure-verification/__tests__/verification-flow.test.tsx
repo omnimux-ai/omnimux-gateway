@@ -569,3 +569,41 @@ it('verifies with the clicked provider when several linked accounts are availabl
     screen.getByRole('button', { name: 'Continue with Linux DO' })
   ).toBeDisabled()
 })
+
+it('allows text keyboard input for 2FA backup codes unless regenerate-only scope is requested', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async () => ({
+    data: {
+      success: true,
+      data: {
+        scope: '2fa.disable',
+        methods: [{ method: '2fa', available: true }],
+        oauth_providers: [],
+        password_encryption_enabled: false,
+      },
+    },
+  }))
+  const user = userEvent.setup()
+  const first = render(
+    <Harness operation={{ scope: '2fa.disable' }} onResult={vi.fn()} />
+  )
+  await user.click(screen.getByText('Protected action'))
+  const backupInput = await screen.findByLabelText(
+    'Authenticator code or backup code',
+    { selector: 'input' }
+  )
+  expect(backupInput).toHaveAttribute('inputmode', 'text')
+  expect(backupInput).toHaveAttribute('autocapitalize', 'characters')
+  first.unmount()
+
+  render(
+    <Harness
+      operation={{ scope: '2fa.backup_codes.regenerate' }}
+      onResult={vi.fn()}
+    />
+  )
+  await user.click(screen.getByText('Protected action'))
+  const totpOnlyInput = await screen.findByLabelText('Authenticator code', {
+    selector: 'input',
+  })
+  expect(totpOnlyInput).toHaveAttribute('inputmode', 'numeric')
+})

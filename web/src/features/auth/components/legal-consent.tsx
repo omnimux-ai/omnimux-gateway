@@ -52,12 +52,7 @@ export function LegalConsent({
   }
 
   return (
-    <div
-      className={cn(
-        'flex min-h-11 items-center gap-3 py-1',
-        className
-      )}
-    >
+    <div className={cn('flex min-h-11 items-center gap-3 py-1', className)}>
       <Checkbox
         id='legal-consent'
         checked={checked}

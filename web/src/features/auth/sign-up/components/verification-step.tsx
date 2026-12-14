@@ -20,12 +20,12 @@ import { Loader2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import {
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
 } from '@/components/ui/input-otp'
-import { Button } from '@/components/ui/button'
 import { AUTH_PRIMARY_BUTTON_CLASS } from '@/features/auth/constants'
 
 const OTP_SLOT_INDEXES = [0, 1, 2, 3, 4, 5] as const
@@ -51,7 +51,9 @@ export function VerificationStep(props: VerificationStepProps) {
   }
 
   const handleResend = async () => {
-    if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) return
+    if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) {
+      return
+    }
     await props.onResendCode()
   }
 
@@ -86,10 +88,12 @@ export function VerificationStep(props: VerificationStepProps) {
 
       <form onSubmit={handleSubmit} className='space-y-5'>
         <InputOTP
+          aria-label={t('Verification code')}
           maxLength={6}
           value={code}
           onChange={setCode}
-          inputMode='numeric'
+          inputMode='text'
+          autoCapitalize='none'
           autoComplete='one-time-code'
           autoFocus
           containerClassName='w-full'

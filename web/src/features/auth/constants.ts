@@ -89,4 +89,5 @@ export const AUTH_INPUT_CLASS =
 export const AUTH_PASSWORD_INPUT_CLASS =
   'h-12 rounded-(--radius-card) border-border/80 bg-card ps-4 pe-12 text-base sm:text-sm'
 
-export const AUTH_PASSWORD_TOGGLE_CLASS = 'end-1 size-11 rounded-(--radius-chip)'
+export const AUTH_PASSWORD_TOGGLE_CLASS =
+  'end-1 size-11 rounded-(--radius-chip)'
