@@ -1,10 +1,12 @@
 package research
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -834,4 +836,251 @@ func TestInstagramSearchAndChannel(t *testing.T) {
 	require.Len(t, chRes.Items, 1)
 	assert.NotNil(t, chRes.Items[0].Views)
 	assert.EqualValues(t, 12000, *chRes.Items[0].Views)
+}
+
+func TestWeChatChannelsDecryptReaderAndContentRange(t *testing.T) {
+	const testKey uint64 = 817934433
+	plain := make([]byte, int(WeChatChannelsEncryptedHeadBytes)+8192)
+	copy(plain, []byte{0x00, 0x00, 0x00, 0x20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00})
+	for i := 16; i < len(plain); i++ {
+		plain[i] = byte((i*31 + 7) & 0xff)
+	}
+
+	fullKeystream := WeChatChannelsKeystream(testKey, 0, WeChatChannelsEncryptedHeadBytes)
+	require.Len(t, fullKeystream, int(WeChatChannelsEncryptedHeadBytes))
+	encrypted := append([]byte(nil), plain...)
+	for i := range int(WeChatChannelsEncryptedHeadBytes) {
+		encrypted[i] ^= fullKeystream[i]
+	}
+	assert.NotEqual(t, plain[:16], encrypted[:16])
+
+	// Full stream read.
+	gotFull, err := io.ReadAll(NewOffsetDecryptReader(bytes.NewReader(encrypted), testKey, 0))
+	require.NoError(t, err)
+	assert.Equal(t, plain, gotFull)
+
+	// Small file (< 128 KiB) with chunked reads crossing multiple blocks.
+	smallPlain := plain[:4096]
+	smallEnc := encrypted[:4096]
+	smallReader := NewOffsetDecryptReader(bytes.NewReader(smallEnc), testKey, 0)
+	var smallOut bytes.Buffer
+	buf := make([]byte, 333)
+	for {
+		n, readErr := smallReader.Read(buf)
+		if n > 0 {
+			smallOut.Write(buf[:n])
+		}
+		if readErr == io.EOF {
+			break
+		}
+		require.NoError(t, readErr)
+	}
+	assert.Equal(t, smallPlain, smallOut.Bytes())
+
+	// Partial range offsets: mid-head, straddling 131072, and past-head plaintext.
+	for _, tc := range []struct {
+		name  string
+		start int64
+		end   int64
+	}{
+		{"mid_head", 100, 2000},
+		{"straddle_boundary", 131070, 132500},
+		{"exact_boundary", 131072, 134000},
+		{"past_boundary", 135000, int64(len(plain))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sliceEnc := encrypted[tc.start:tc.end]
+			r := NewOffsetDecryptReader(bytes.NewReader(sliceEnc), testKey, tc.start)
+			got, readErr := io.ReadAll(r)
+			require.NoError(t, readErr)
+			assert.Equal(t, plain[tc.start:tc.end], got)
+		})
+	}
+
+	// Content-Range parser validation.
+	rangeCases := []struct {
+		header string
+		want   int64
+		ok     bool
+	}{
+		{"bytes 0-99/1000", 0, true},
+		{"bytes 100-199/*", 100, true},
+		{"BYTES 131070-135000/200000", 131070, true},
+		{"", 0, false},
+		{"items 0-10/20", 0, false},
+		{"bytes -10/100", 0, false},
+		{"bytes 20-10/100", 0, false},
+		{"bytes 0-100/100", 0, false},
+		{"bytes */100", 0, false},
+	}
+	for _, rc := range rangeCases {
+		got, ok := ParseContentRangeStart(rc.header)
+		assert.Equal(t, rc.ok, ok, rc.header)
+		if rc.ok {
+			assert.Equal(t, rc.want, got, rc.header)
+		}
+	}
+}
+
+func TestWeChatChannelsURLAndHostValidation(t *testing.T) {
+	parsed, err := ParseTargetURL("http://weixin.qq.com/sph/APtsHSVBEW/")
+	require.Nil(t, err)
+	assert.Equal(t, PlatformWeChatChannels, parsed.Platform)
+	assert.Equal(t, "APtsHSVBEW", parsed.VideoID)
+	assert.Equal(t, "https://weixin.qq.com/sph/APtsHSVBEW", parsed.URL)
+
+	for _, bad := range []string{
+		"https://weixin.qq.com/other/123",
+		"https://evil.weixin.qq.com/sph/APtsHSVBEW",
+		"https://weixin.qq.com/sph/ab",
+	} {
+		_, rErr := ParseTargetURL(bad)
+		require.NotNil(t, rErr, bad)
+	}
+
+	for _, allowed := range []string{"wxapp.tc.qq.com", "finder.video.qq.com", "shzjwxsns.video.qq.com"} {
+		assert.True(t, IsWeChatChannelsMediaHostAllowed(allowed), allowed)
+	}
+	for _, blocked := range []string{"evil.com", "wxapp.tc.qq.com.evil.com", "127.0.0.1", "localhost", ""} {
+		assert.False(t, IsWeChatChannelsMediaHostAllowed(blocked), blocked)
+	}
+}
+
+func TestResearchVideoWeChatChannels(t *testing.T) {
+	const liveShapePayload = `{
+		"code": 200,
+		"data": {
+			"id": "15071958256936099184",
+			"username": "v2_creator_handle@finder",
+			"nickname": "Creator Display",
+			"createtime": 1796717435,
+			"likeCount": 29,
+			"commentCount": 5,
+			"forwardCount": 9,
+			"favCount": 54,
+			"objectDesc": {
+				"description": "Demo video sk-secret-should-scrub",
+				"mediaType": 4,
+				"media": [{
+					"mediaType": 4,
+					"url": "http://wxapp.tc.qq.com/251/20302/stodownload?encfilekey=abc",
+					"urlToken": "&token=tok123",
+					"decodeKey": "817934433",
+					"coverUrl": "https://wxapp.tc.qq.com/251/20304/stodownload?encfilekey=cov",
+					"coverUrlToken": "&token=covtok",
+					"width": 1080,
+					"height": 1920,
+					"fileSize": 25255519,
+					"videoPlayLen": 13,
+					"spec": [
+						{"fileFormat": "xWR113", "width": 720, "height": 1280, "codingFormat": "h264", "videoBitrate": 926, "levelOrder": 300, "bypass": "{\"size_ps\":1655583;\"grade\":3}"},
+						{"fileFormat": "xWR111", "width": 720, "height": 1280, "codingFormat": "h264", "videoBitrate": 1609, "levelOrder": 100, "bypass": "{\"size_ps\":2772196;\"grade\":1}"}
+					]
+				}]
+			}
+		}
+	}`
+
+	var upstreamCalls int
+	var lastReqBody string
+	var chargeCalls, commitCalls, refundCalls int
+	var lastCommittedUSD float64
+	mockCharge := func(_ context.Context, modelLabel string, est float64) (ChargeCommitFunc, ChargeRefundFunc, error) {
+		chargeCalls++
+		assert.Equal(t, "wechat-channels-video", modelLabel)
+		assert.InDelta(t, 0.01, est, 1e-6)
+		return func(actual float64) error {
+			commitCalls++
+			lastCommittedUSD = actual
+			return nil
+		}, func() { refundCalls++ }, nil
+	}
+
+	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		upstreamCalls++
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/wechat_channels/v2/fetch_video_detail", r.URL.Path)
+		rawBody, _ := io.ReadAll(r.Body)
+		lastReqBody = string(rawBody)
+		return httpTextResponse(http.StatusOK, "application/json", liveShapePayload), nil
+	})
+
+	// 1. Dry-run returns $0.01 estimate with zero upstream calls and zero charges.
+	_, dryPreview, dErr := svc.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW", DryRun: true}, mockCharge)
+	require.Nil(t, dErr)
+	require.NotNil(t, dryPreview)
+	assert.True(t, dryPreview.DryRun)
+	assert.Equal(t, "research.video", dryPreview.Action)
+	assert.Equal(t, PlatformWeChatChannels, dryPreview.Platform)
+	assert.True(t, dryPreview.RequiresPayment)
+	assert.InDelta(t, 0.01, dryPreview.EstimatedMaxCostUSD, 1e-6)
+	assert.Equal(t, 0, upstreamCalls)
+	assert.Equal(t, 0, chargeCalls)
+
+	// 2. Highest quality picks xWR111, preserves 64-bit ID, scrubs sk- text, and settles $0.01.
+	res, preview, vErr := svc.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, mockCharge)
+	require.Nil(t, preview)
+	require.Nil(t, vErr)
+	require.NotNil(t, res)
+	assert.Equal(t, 1, upstreamCalls)
+	assert.Equal(t, 1, commitCalls)
+	assert.Equal(t, 0, refundCalls)
+	assert.InDelta(t, 0.01, lastCommittedUSD, 1e-6)
+	assert.Equal(t, "15071958256936099184", res.ID)
+	assert.Equal(t, "xWR111", res.SelectedQuality)
+	assert.NotContains(t, res.Description, "sk-secret-should-scrub")
+	assert.Contains(t, lastReqBody, `"share_url":"https://weixin.qq.com/sph/APtsHSVBEW"`)
+	assert.Contains(t, lastReqBody, `"raw":true`)
+	require.Len(t, res.Variants, 3)
+	assert.Equal(t, "xWR111", res.Variants[0].Spec)
+	assert.Equal(t, "xWR113", res.Variants[1].Spec)
+	assert.Equal(t, "default", res.Variants[2].Spec)
+	require.NotNil(t, res.Variants[0].FileSizeBytes)
+	assert.EqualValues(t, 2772196, *res.Variants[0].FileSizeBytes)
+	parsedFlagged, _ := url.Parse(res.Selected.UpstreamURL)
+	assert.Equal(t, "xWR111", parsedFlagged.Query().Get("X-snsvideoflag"))
+	parsedDef, _ := url.Parse(res.Variants[2].UpstreamURL)
+	assert.Empty(t, parsedDef.Query().Get("X-snsvideoflag"))
+
+	// 3. Fallback objects[0] shape + unknown spec warning fallback.
+	objectsWrapped := strings.Replace(liveShapePayload, `"data": {`, `"data": {"objects": [{`, 1)
+	objectsWrapped = strings.TrimSuffix(strings.TrimSpace(objectsWrapped), "}") + `]}`
+	svcFallback := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusOK, "application/json", objectsWrapped), nil
+	})
+	res2, _, vErr2 := svcFallback.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW", Quality: "xWR999"}, mockCharge)
+	require.Nil(t, vErr2)
+	assert.Equal(t, "xWR111", res2.SelectedQuality)
+	assert.NotEmpty(t, res2.Warnings)
+
+	// 4. Non-video mediaType=2 refunds cleanly.
+	photoPayload := strings.ReplaceAll(liveShapePayload, `"mediaType": 4`, `"mediaType": 2`)
+	svcPhoto := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusOK, "application/json", photoPayload), nil
+	})
+	_, _, photoErr := svcPhoto.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, mockCharge)
+	require.NotNil(t, photoErr)
+	assert.Equal(t, http.StatusBadRequest, photoErr.HTTPStatus)
+	assert.Equal(t, 1, refundCalls)
+
+	// 5. Upstream timeout on paid POST does NOT retry and refunds once.
+	timeoutCalls := 0
+	svcTimeout := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		timeoutCalls++
+		return nil, context.DeadlineExceeded
+	})
+	_, _, toErr := svcTimeout.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, mockCharge)
+	require.NotNil(t, toErr)
+	assert.Equal(t, 1, timeoutCalls)
+	assert.Equal(t, 2, refundCalls)
+
+	// 6. Disallowed CDN host fails closed and refunds.
+	evilPayload := strings.ReplaceAll(liveShapePayload, "http://wxapp.tc.qq.com", "https://evil.example.com")
+	svcEvil := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusOK, "application/json", evilPayload), nil
+	})
+	_, _, evilErr := svcEvil.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, mockCharge)
+	require.NotNil(t, evilErr)
+	assert.Equal(t, http.StatusBadGateway, evilErr.HTTPStatus)
+	assert.Equal(t, 3, refundCalls)
 }

@@ -17,7 +17,7 @@ import (
 func SetApiRouter(router *gin.Engine) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(middleware.RouteTag("api"))
-	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media"})))
+	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/inspiration/v1/media", "/api/inspiration/v1/public/media", "/api/social/v1/public/media", "/api/research/v1/media"})))
 	apiRouter.Use(middleware.AccessTokenAudit())
 	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
@@ -63,7 +63,10 @@ func SetApiRouter(router *gin.Engine) {
 			researchRoute.POST("/search", controller.ResearchSearch)
 			researchRoute.POST("/channel", controller.ResearchChannel)
 			researchRoute.POST("/comments", controller.ResearchComments)
+			researchRoute.POST("/video", controller.ResearchVideo)
 		}
+		apiRouter.GET("/research/v1/media", middleware.DisableCache(), middleware.DownloadRateLimit(), controller.ResearchMedia)
+		apiRouter.HEAD("/research/v1/media", middleware.DisableCache(), middleware.DownloadRateLimit(), controller.ResearchMedia)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
 		perfMetricsRoute.Use(middleware.HeaderNavModulePublicOrUserAuth("pricing"))
 		{

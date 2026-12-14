@@ -237,7 +237,7 @@ function resolveCommandMetaName(commandName, args) {
   if (commandName === "skill" && args[0] === "read") return "skill.read";
   if (commandName === "research" && args[0]) {
     const sub = args[0];
-    if (["transcript", "search", "channel", "comments"].includes(sub)) {
+    if (["transcript", "search", "channel", "comments", "video"].includes(sub)) {
       return `research.${sub}`;
     }
   }

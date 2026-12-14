@@ -18,6 +18,7 @@ const RESEARCH_LEAVES = [
   "research.search",
   "research.channel",
   "research.comments",
+  "research.video",
 ];
 
 function startMockGateway(handler) {
@@ -110,7 +111,7 @@ function jsonReply(res, status, body, extraHeaders = {}) {
   res.end(JSON.stringify(body));
 }
 
-test("schema registers all 4 research leaves with auth, risk, dry_run, parameters, and output", async () => {
+test("schema registers all 5 research leaves with auth, risk, dry_run, parameters, and output", async () => {
   const catalogRun = await runCli(["schema"]);
   assert.equal(catalogRun.status, 0, catalogRun.stderr);
   assert.equal(catalogRun.stderr, "");
@@ -393,7 +394,7 @@ test("research comments posts target URL, limit, top and returns sorted comments
   }
 });
 
-test("--dry-run forwards dry_run=true for all 4 leaves and yields zero cost_usd", async () => {
+test("--dry-run forwards dry_run=true for all 5 leaves and yields zero cost_usd", async () => {
   const gw = await startMockGateway((req, res) => {
     jsonReply(res, 200, {
       success: true,
@@ -412,6 +413,7 @@ test("--dry-run forwards dry_run=true for all 4 leaves and yields zero cost_usd"
       ["research", "search", "--platform=dy", "--query=ai", "--dry-run"],
       ["research", "channel", "--platform=yt", "--handle=@a", "--dry-run"],
       ["research", "comments", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--dry-run"],
+      ["research", "video", "https://weixin.qq.com/sph/APtsHSVBEW", "--dry-run"],
     ];
     for (const args of cases) {
       const r = await runCli([...args, "--base-url", gw.baseUrl]);
@@ -422,7 +424,7 @@ test("--dry-run forwards dry_run=true for all 4 leaves and yields zero cost_usd"
       assert.equal(env.data.estimated_max_cost_usd, 0.002857);
       assert.equal(env.meta.cost_usd, 0);
     }
-    assert.equal(gw.requests.length, 4);
+    assert.equal(gw.requests.length, 5);
     for (const req of gw.requests) {
       assert.equal(req.body.dry_run, true);
     }
@@ -446,6 +448,8 @@ test("client-side usage validation rejects invalid args with exit 3 and zero HTT
       ["research", "search", "--platform=yt", "--query=ai", "--limit=0"],
       ["research", "channel", "--platform=rd", "--handle=@x"],
       ["research", "comments"],
+      ["research", "video"],
+      ["research", "video", "https://weixin.qq.com/sph/APtsHSVBEW", "--quality=bad!spec"],
       ["research", "unknown-sub"],
     ];
     for (const args of badInvocations) {
@@ -591,7 +595,7 @@ test("stdout and stderr redact sk- keys, bearer tokens, cookies, and signed CDN 
   }
 });
 
-test("all 4 research leaves pass timeoutMs=90000 and noRetry=true to ctx.api", async () => {
+test("all 5 research leaves pass timeoutMs=90000 and noRetry=true to ctx.api", async () => {
   const { run } = require("../src/commands/research");
   const recorded = [];
   const baseCtx = {
@@ -608,10 +612,127 @@ test("all 4 research leaves pass timeoutMs=90000 and noRetry=true to ctx.api", a
   await run({ ...baseCtx, args: ["search", "--platform=yt", "--query=ai"] });
   await run({ ...baseCtx, args: ["channel", "--platform=yt", "--handle=@test"] });
   await run({ ...baseCtx, args: ["comments", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"] });
+  await run({ ...baseCtx, args: ["video", "https://weixin.qq.com/sph/APtsHSVBEW"] });
 
-  assert.equal(recorded.length, 4);
+  assert.equal(recorded.length, 5);
   for (const call of recorded) {
     assert.equal(call.method, "POST");
     assert.deepEqual(call.requestOptions, { timeoutMs: 90000, noRetry: true });
+  }
+});
+
+test("research video extracts variants and downloads validated MP4 with --output", async () => {
+  const mp4Bytes = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00]),
+    Buffer.from("mock-mp4-video-payload"),
+  ]);
+  let mediaRequests = 0;
+  let videoApiRequests = 0;
+  const gw = await startMockGateway((req, res) => {
+    if (req.method === "POST" && req.url === "/api/research/v1/video") {
+      videoApiRequests++;
+      assert.deepEqual(req.body, {
+        url: "https://weixin.qq.com/sph/APtsHSVBEW",
+        quality: "xWR111",
+        dry_run: false,
+      });
+      jsonReply(res, 200, {
+        success: true,
+        data: {
+          platform: "wechat_channels",
+          id: "15071958256936099184",
+          url: req.body.url,
+          selected_quality: "xWR111",
+          stream_url: "/api/research/v1/media?t=video&u=abc&e=9999999999&s=sig",
+          download_url: "/api/research/v1/media?t=video&u=abc&e=9999999999&s=sig&dl=1",
+          variants: [],
+          warnings: [],
+          cost_usd: 0.01,
+        },
+      });
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/api/research/v1/media?")) {
+      mediaRequests++;
+      assert.equal(req.headers.authorization, undefined);
+      res.writeHead(200, {
+        "Content-Type": "video/mp4",
+        "Content-Length": String(mp4Bytes.length),
+      });
+      res.end(mp4Bytes);
+      return;
+    }
+    jsonReply(res, 404, { error: "not found" });
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-wx-video-"));
+  const outFile = path.join(tmpDir, "out.mp4");
+  try {
+    const r = await runCli([
+      "research",
+      "video",
+      "https://weixin.qq.com/sph/APtsHSVBEW",
+      "--quality=xWR111",
+      "--output",
+      outFile,
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(r.status, 0, r.stderr);
+    const env = JSON.parse(r.stdout);
+    assert.equal(env.ok, true);
+    assert.equal(env.meta.command, "research.video");
+    assert.equal(env.meta.cost_usd, 0.01);
+    assert.equal(env.data.saved_path, outFile);
+    assert.equal(env.data.saved_bytes, mp4Bytes.length);
+    assert.deepEqual(fs.readFileSync(outFile), mp4Bytes);
+    assert.equal(mediaRequests, 1);
+
+    // Existing file without --overwrite must fail BEFORE hitting POST /api/research/v1/video.
+    const callsBefore = videoApiRequests;
+    const dupRun = await runCli([
+      "research",
+      "video",
+      "https://weixin.qq.com/sph/APtsHSVBEW",
+      "--quality=xWR111",
+      "--output",
+      outFile,
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(dupRun.status, 3);
+    assert.equal(videoApiRequests, callsBefore);
+
+    // Existing directory with --overwrite must fail BEFORE hitting POST /api/research/v1/video.
+    const dirErrRun = await runCli([
+      "research",
+      "video",
+      "https://weixin.qq.com/sph/APtsHSVBEW",
+      "--quality=xWR111",
+      "--output",
+      tmpDir,
+      "--overwrite",
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(dirErrRun.status, 3);
+    assert.equal(videoApiRequests, callsBefore);
+
+    // Passing --overwrite succeeds and replaces the file.
+    const owRun = await runCli([
+      "research",
+      "video",
+      "https://weixin.qq.com/sph/APtsHSVBEW",
+      "--quality=xWR111",
+      "--output",
+      outFile,
+      "--overwrite",
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(owRun.status, 0, owRun.stderr);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await gw.close();
   }
 });

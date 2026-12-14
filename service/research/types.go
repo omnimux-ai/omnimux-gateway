@@ -6,13 +6,14 @@ import (
 )
 
 const (
-	PlatformTikTok      = "tiktok"
-	PlatformYouTube     = "youtube"
-	PlatformReddit      = "reddit"
-	PlatformX           = "x"
-	PlatformXiaohongshu = "xiaohongshu"
-	PlatformDouyin      = "douyin"
-	PlatformInstagram   = "instagram"
+	PlatformTikTok         = "tiktok"
+	PlatformYouTube        = "youtube"
+	PlatformReddit         = "reddit"
+	PlatformX              = "x"
+	PlatformXiaohongshu    = "xiaohongshu"
+	PlatformDouyin         = "douyin"
+	PlatformInstagram      = "instagram"
+	PlatformWeChatChannels = "wechat_channels"
 )
 
 const (
@@ -42,21 +43,22 @@ const (
 )
 
 const (
-	DefaultHeadSec   = 15
-	MinHeadSec       = 1
-	MaxHeadSec       = 120
-	DefaultHeadChars = 240
-	MinHeadChars     = 20
-	MaxHeadChars     = 4000
-	DefaultLimit     = 20
-	MaxSearchLimit   = 50
-	MaxCommentsLimit = 100
-	DefaultTop       = 6
-	MaxTop           = 50
-	MaxCommentRunes  = 300
-	MaxQueryRunes    = 256
-	MaxHandleRunes   = 128
-	MaxURLLength     = 2048
+	DefaultHeadSec     = 15
+	MinHeadSec         = 1
+	MaxHeadSec         = 120
+	DefaultHeadChars   = 240
+	MinHeadChars       = 20
+	MaxHeadChars       = 4000
+	DefaultLimit       = 20
+	MaxSearchLimit     = 50
+	MaxCommentsLimit   = 100
+	DefaultTop         = 6
+	MaxTop             = 50
+	MaxCommentRunes    = 300
+	MaxQueryRunes      = 256
+	MaxHandleRunes     = 128
+	MaxURLLength       = 2048
+	MaxVideoQualityLen = 32
 )
 
 // ResearchError represents a structured, wire-safe error from the research service.
@@ -399,4 +401,118 @@ func NormalizeChannelPlatform(raw string) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// VideoRequest defines parameters for extracting a WeChat Channels video by share link.
+type VideoRequest struct {
+	URL     string `json:"url"`
+	Quality string `json:"quality"`
+	DryRun  bool   `json:"dry_run"`
+}
+
+// NormalizeAndValidate trims and checks VideoRequest fields.
+func (r *VideoRequest) NormalizeAndValidate() error {
+	r.URL = strings.TrimSpace(r.URL)
+	if r.URL == "" || len(r.URL) > MaxURLLength {
+		return newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "a valid target url is required", false)
+	}
+	quality := strings.TrimSpace(r.Quality)
+	if quality == "" {
+		r.Quality = "highest"
+		return nil
+	}
+	lower := strings.ToLower(quality)
+	if lower == "highest" || lower == "default" {
+		r.Quality = lower
+		return nil
+	}
+	if len(quality) > MaxVideoQualityLen {
+		return newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "quality must be highest, default, or a valid spec token", false)
+	}
+	for i := range len(quality) {
+		ch := quality[i]
+		isValid := (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-'
+		if !isValid {
+			return newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "quality must be highest, default, or a valid spec token", false)
+		}
+	}
+	r.Quality = quality
+	return nil
+}
+
+// VideoVariant describes one available playable/downloadable video quality stream.
+type VideoVariant struct {
+	Spec          string `json:"spec"`
+	Width         *int   `json:"width"`
+	Height        *int   `json:"height"`
+	Codec         string `json:"codec,omitempty"`
+	BitrateKbps   *int   `json:"bitrate_kbps"`
+	FileSizeBytes *int64 `json:"file_size_bytes"`
+	StreamURL     string `json:"stream_url"`
+	DownloadURL   string `json:"download_url"`
+}
+
+// VideoResponse holds normalized WeChat Channels video metadata and signed media URLs.
+type VideoResponse struct {
+	Platform        string         `json:"platform"`
+	ID              string         `json:"id"`
+	URL             string         `json:"url"`
+	Title           string         `json:"title"`
+	Description     string         `json:"description"`
+	AuthorHandle    string         `json:"author_handle"`
+	AuthorName      string         `json:"author_name"`
+	PublishedAt     *string        `json:"published_at"`
+	DurationSec     *int           `json:"duration_sec"`
+	Likes           *int64         `json:"likes"`
+	Comments        *int64         `json:"comments"`
+	Shares          *int64         `json:"shares"`
+	Collects        *int64         `json:"collects"`
+	CoverURL        *string        `json:"cover_url"`
+	SelectedQuality string         `json:"selected_quality"`
+	Width           *int           `json:"width"`
+	Height          *int           `json:"height"`
+	Codec           string         `json:"codec,omitempty"`
+	BitrateKbps     *int           `json:"bitrate_kbps"`
+	FileSizeBytes   *int64         `json:"file_size_bytes"`
+	StreamURL       string         `json:"stream_url"`
+	DownloadURL     string         `json:"download_url"`
+	ExpiresAt       string         `json:"expires_at"`
+	Variants        []VideoVariant `json:"variants"`
+	Warnings        []string       `json:"warnings"`
+	CostUSD         float64        `json:"cost_usd"`
+}
+
+// ResolvedVideoVariant keeps upstream media URL details internal until signed by the HTTP layer.
+type ResolvedVideoVariant struct {
+	Spec          string
+	UpstreamURL   string
+	Width         *int
+	Height        *int
+	Codec         string
+	BitrateKbps   *int
+	FileSizeBytes *int64
+}
+
+// ResolvedVideo holds extracted video metadata and internal upstream CDN fields for server-side signing.
+type ResolvedVideo struct {
+	Platform         string
+	ID               string
+	URL              string
+	Title            string
+	Description      string
+	AuthorHandle     string
+	AuthorName       string
+	PublishedAt      *string
+	DurationSec      *int
+	Likes            *int64
+	Comments         *int64
+	Shares           *int64
+	Collects         *int64
+	CoverUpstreamURL string
+	DecodeKey        string
+	SelectedQuality  string
+	Selected         ResolvedVideoVariant
+	Variants         []ResolvedVideoVariant
+	Warnings         []string
+	CostUSD          float64
 }

@@ -66,6 +66,7 @@ Commands:
   research channel --platform=<p> --handle=<h>
                                     Fetch creator recent works, engagement medians & duration split
   research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
+  research video <url>              Extract playable/downloadable MP4 from a WeChat Channels share URL
   schema [leaf]                     Machine-readable command catalog
   help                              This help
 

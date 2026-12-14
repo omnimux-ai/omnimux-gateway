@@ -6,15 +6,21 @@
  * - POST /api/research/v1/search
  * - POST /api/research/v1/channel
  * - POST /api/research/v1/comments
+ * - POST /api/research/v1/video
  */
 
-const { UsageError } = require("../lib/errors");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { ApiError, NetworkError, UsageError } = require("../lib/errors");
 
 const SEARCH_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "rd", "reddit", "x", "twitter", "xhs", "xiaohongshu", "rednote", "dy", "douyin", "ig", "instagram"]);
 const CHANNEL_PLATFORMS = new Set(["yt", "youtube", "tt", "tiktok", "x", "twitter", "dy", "douyin", "xhs", "xiaohongshu", "rednote", "ig", "instagram"]);
 const SEARCH_RANGES = new Set(["7d", "30d", "all"]);
 const SEARCH_SORTS = new Set(["views", "likes", "recent"]);
 const RESEARCH_REQUEST_OPTS = { timeoutMs: 90000, noRetry: true };
+const MAX_VIDEO_DOWNLOAD_BYTES = 200 * 1024 * 1024;
+const VIDEO_DOWNLOAD_TIMEOUT_MS = 300000;
 
 function parseBoolOption(raw, flagName) {
   if (raw === undefined || raw === true || raw === "") return true;
@@ -114,6 +120,20 @@ function parseResearchFlags(args, globalFlags = {}) {
       flags.includeRetweets = true;
     } else if (a.startsWith("--include-retweets=")) {
       flags.includeRetweets = parseBoolOption(a.slice("--include-retweets=".length), "--include-retweets");
+    } else if (a === "--quality") {
+      flags.quality = takeValue(args, i, "--quality");
+      i++;
+    } else if (a.startsWith("--quality=")) {
+      flags.quality = a.slice("--quality=".length);
+    } else if (a === "--output") {
+      flags.output = takeValue(args, i, "--output");
+      i++;
+    } else if (a.startsWith("--output=")) {
+      flags.output = a.slice("--output=".length);
+    } else if (a === "--overwrite") {
+      flags.overwrite = true;
+    } else if (a.startsWith("--overwrite=")) {
+      flags.overwrite = parseBoolOption(a.slice("--overwrite=".length), "--overwrite");
     } else if (a === "--dry-run") {
       flags.dryRun = true;
     } else if (a.startsWith("-")) {
@@ -140,6 +160,9 @@ function assertAllowedFlags(flags, allowed) {
     ["lang", "--lang"],
     ["asrFallback", "--asr-fallback"],
     ["includeRetweets", "--include-retweets"],
+    ["quality", "--quality"],
+    ["output", "--output"],
+    ["overwrite", "--overwrite"],
   ];
   for (const [prop, flagName] of check) {
     if (flags[prop] !== undefined && !allowed.includes(prop)) {
@@ -269,11 +292,220 @@ async function handleComments(ctx, positional, flags) {
   emitResearchSuccess(ctx, res);
 }
 
+function validateVideoOutputPath(output, overwrite) {
+  const target = path.resolve(output);
+  try {
+    const existing = fs.statSync(target);
+    if (existing.isDirectory()) {
+      throw new UsageError("--output must be a file path, not a directory", { param: "--output" });
+    }
+    if (!overwrite) {
+      throw new UsageError("output already exists; choose another path or explicitly use --overwrite", {
+        subtype: "output_exists",
+        param: "--output",
+      });
+    }
+  } catch (err) {
+    if (err instanceof UsageError) {
+      throw err;
+    }
+    if (err && err.code !== "ENOENT") {
+      throw new UsageError("output path is not accessible", { param: "--output" });
+    }
+  }
+  let parent;
+  try {
+    parent = fs.statSync(path.dirname(target));
+  } catch {
+    parent = null;
+  }
+  if (!parent || !parent.isDirectory()) {
+    throw new UsageError("output directory does not exist", { param: "--output" });
+  }
+  return target;
+}
+
+async function downloadVideoToFile(ctx, downloadPath, target, overwrite) {
+  const baseStr = ctx && ctx.auth && ctx.auth.baseUrl ? String(ctx.auth.baseUrl) : "";
+  if (!baseStr) {
+    throw new ApiError("gateway base URL is missing for video download", { subtype: "artifact_unavailable" });
+  }
+  let mediaUrl;
+  let baseUrl;
+  try {
+    baseUrl = new URL(baseStr);
+    mediaUrl = new URL(downloadPath, baseUrl);
+  } catch {
+    throw new ApiError("video download address is invalid", { subtype: "artifact_unavailable" });
+  }
+  if (
+    mediaUrl.origin !== baseUrl.origin ||
+    mediaUrl.pathname !== "/api/research/v1/media" ||
+    !["http:", "https:"].includes(mediaUrl.protocol) ||
+    mediaUrl.username ||
+    mediaUrl.password
+  ) {
+    throw new ApiError("video download address is unsafe", { subtype: "artifact_unavailable" });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), VIDEO_DOWNLOAD_TIMEOUT_MS);
+  const interrupt = () => controller.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+
+  const temp = path.join(path.dirname(target), `.${path.basename(target)}.omnimux-${crypto.randomUUID()}.part`);
+  let file = null;
+  let bytes = 0;
+  let prefix = Buffer.alloc(0);
+
+  try {
+    const response = await fetch(mediaUrl.href, { redirect: "manual", signal: controller.signal });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      throw new ApiError("video media redirect is not allowed", { subtype: "artifact_unavailable" });
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new ApiError(
+        response.status === 403 || response.status === 404 || response.status === 410
+          ? "video media link is unavailable or expired"
+          : "video media download failed",
+        {
+          subtype: [403, 404, 410].includes(response.status) ? "artifact_expired" : "download_failed",
+          status: response.status,
+          retryable: true,
+        }
+      );
+    }
+    if (response.status !== 200 || response.headers.has("content-range")) {
+      await response.body?.cancel();
+      throw new ApiError("video media response is partial or incomplete", { subtype: "artifact_invalid", status: response.status });
+    }
+    const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("video/")) {
+      await response.body?.cancel();
+      throw new ApiError("downloaded content type is not a video", { subtype: "artifact_invalid" });
+    }
+    const rawLength = response.headers.get("content-length");
+    const expectedLength = rawLength === null ? null : Number(rawLength);
+    if (expectedLength !== null && (!Number.isSafeInteger(expectedLength) || expectedLength < 1 || expectedLength > MAX_VIDEO_DOWNLOAD_BYTES)) {
+      await response.body?.cancel();
+      throw new ApiError("video length is outside the supported limit", { subtype: "artifact_invalid" });
+    }
+    if (!response.body) {
+      throw new ApiError("video response has no media stream", { subtype: "artifact_invalid" });
+    }
+
+    file = await fs.promises.open(temp, "wx", 0o600);
+    for await (const part of response.body) {
+      const buffer = Buffer.from(part);
+      bytes += buffer.length;
+      if (bytes > MAX_VIDEO_DOWNLOAD_BYTES) {
+        throw new ApiError("video exceeds download size limit", { subtype: "artifact_invalid" });
+      }
+      if (prefix.length < 16) {
+        prefix = Buffer.concat([prefix, buffer.subarray(0, 16 - prefix.length)]);
+      }
+      let offset = 0;
+      while (offset < buffer.length) {
+        const written = await file.write(buffer, offset, buffer.length - offset);
+        if (!written.bytesWritten) {
+          throw new Error("short file write");
+        }
+        offset += written.bytesWritten;
+      }
+    }
+    if (!bytes || (expectedLength !== null && bytes !== expectedLength) || prefix.length < 8 || prefix.subarray(4, 8).toString() !== "ftyp") {
+      throw new ApiError("downloaded video file is incomplete or invalid MP4", { subtype: "artifact_invalid" });
+    }
+    await file.sync();
+    await file.close();
+    file = null;
+
+    if (overwrite) {
+      await fs.promises.rename(temp, target);
+    } else {
+      try {
+        await fs.promises.link(temp, target);
+      } catch (err) {
+        if (err && err.code === "EEXIST") {
+          throw new UsageError("output already exists; choose another path or explicitly use --overwrite", {
+            subtype: "output_exists",
+            param: "--output",
+          });
+        }
+        throw err;
+      }
+      await fs.promises.unlink(temp);
+    }
+    return { saved_path: target, saved_bytes: bytes };
+  } catch (err) {
+    if (err && err.type) {
+      throw err;
+    }
+    throw new NetworkError("video download was interrupted", {
+      subtype: err && err.name === "AbortError" ? "timeout" : "download_interrupted",
+    });
+  } finally {
+    clearTimeout(timer);
+    process.removeListener("SIGINT", interrupt);
+    process.removeListener("SIGTERM", interrupt);
+    if (file) {
+      await file.close().catch(() => {});
+    }
+    await fs.promises.unlink(temp).catch(() => {});
+  }
+}
+
+async function handleVideo(ctx, positional, flags) {
+  assertAllowedFlags(flags, ["quality", "output", "overwrite"]);
+  if (positional.length !== 1 || !String(positional[0]).trim()) {
+    throw new UsageError("usage: omnimux research video <url> [--quality=highest|default|<spec>] [--output=<file>] [--overwrite]", {
+      param: "url",
+      recovery: { command: "omnimux", args: ["schema", "research.video"] },
+    });
+  }
+  const url = String(positional[0]).trim();
+  const quality = flags.quality !== undefined ? String(flags.quality).trim() : "highest";
+  if (!quality || !/^[A-Za-z0-9_-]{1,32}$/.test(quality)) {
+    throw new UsageError("--quality must be highest, default, or a valid spec token", { param: "--quality" });
+  }
+  const dryRun = Boolean(ctx.dryRun || flags.dryRun);
+  const hasOutputFlag = flags.output !== undefined;
+  const output = hasOutputFlag ? String(flags.output).trim() : "";
+  if (hasOutputFlag && !output) {
+    throw new UsageError("--output requires a file path", { param: "--output" });
+  }
+  const overwrite = Boolean(flags.overwrite);
+  let resolvedTarget = "";
+  if (output && !dryRun) {
+    resolvedTarget = validateVideoOutputPath(output, overwrite);
+  }
+
+  const payload = {
+    url,
+    quality,
+    dry_run: dryRun,
+  };
+  const res = await ctx.api("POST", "/api/research/v1/video", payload, null, RESEARCH_REQUEST_OPTS);
+  if (resolvedTarget && !dryRun) {
+    const data = unwrapPayload(res);
+    if (!data || typeof data.download_url !== "string" || !data.download_url) {
+      throw new ApiError("video download link is missing", { subtype: "artifact_unavailable" });
+    }
+    const saved = await downloadVideoToFile(ctx, data.download_url, resolvedTarget, overwrite);
+    data.saved_path = saved.saved_path;
+    data.saved_bytes = saved.saved_bytes;
+  }
+  emitResearchSuccess(ctx, res);
+}
+
 async function run(ctx) {
   const args = Array.isArray(ctx.args) ? ctx.args : [];
   const sub = args[0];
   if (!sub || sub === "help") {
-    throw new UsageError("usage: omnimux research <transcript|search|channel|comments> [options]", {
+    throw new UsageError("usage: omnimux research <transcript|search|channel|comments|video> [options]", {
       subtype: "invalid_argument",
       hint: "run `omnimux schema` to inspect research subcommands and flags",
       recovery: { command: "omnimux", args: ["schema"] },
@@ -294,8 +526,11 @@ async function run(ctx) {
     case "comments":
       await handleComments(ctx, positional, flags);
       return;
+    case "video":
+      await handleVideo(ctx, positional, flags);
+      return;
     default:
-      throw new UsageError(`unknown research subcommand: ${sub} (available: transcript, search, channel, comments)`, {
+      throw new UsageError(`unknown research subcommand: ${sub} (available: transcript, search, channel, comments, video)`, {
         subtype: "unknown_command",
         recovery: { command: "omnimux", args: ["schema"] },
       });
