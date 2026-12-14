@@ -11,6 +11,9 @@ var builtinBillingExpr = map[string]string{
 	// https://developers.openai.com/api/docs/models/gpt-image-2.6-flare (Standard, 2026-11-29).
 	"gpt-image-2.6-sunburst": `tier("standard", p * 5 + cr * 1.25 + img * 8 + img_cr * 2 + c * 30)`,
 	"gpt-image-2.6-flare":    `tier("standard", p * 5 + cr * 1.25 + img * 8 + img_cr * 2 + c * 30)`,
+	// https://developers.openai.com/api/docs/models/gpt-6.3-astra (Standard, 2026-12-14).
+	// Standard pricing; the long-context rates apply to the whole request (> 272,000 input tokens).
+	"gpt-6.3-astra": `len <= 272000 ? tier("standard", p * 8 + c * 40 + cr * 0.4 + cc * 10) : tier("long_context", p * 16 + c * 60 + cr * 0.8 + cc * 20)`,
 	// https://developers.openai.com/api/docs/models/gpt-6-astra
 	// Standard pricing; the long-context rates apply to the whole request.
 	// Do not infer service-tier discounts from incoming request parameters:

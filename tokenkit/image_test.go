@@ -52,6 +52,8 @@ func TestImageTokensMatchUpstreamUsage(t *testing.T) {
 		{"gpt-6-astra", 3840, 2160, "", 9793},
 		{"gpt-6-astra", 600, 3000, "", 2144},
 		{"gpt-6-astra", 3840, 2160, "low", 173},
+		{"gpt-6.3-astra", 1024, 1024, "high", 1229},
+		{"gpt-6.3-astra", 3840, 2160, "low", 173},
 		// Tile-based models follow the documented formula.
 		{"gpt-4o", 1000, 1000, "", 85 + 170*4},
 		{"gpt-4o", 1000, 1000, "low", 85},

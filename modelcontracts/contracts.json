@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "fdb10c7802c56ea6",
+  "version": "68a67f368b49a071",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -4294,6 +4294,101 @@
       },
       "context_window_tokens": 1050000,
       "max_output_tokens": 128000
+    },
+    "gpt-6.3-astra": {
+      "model_id": "gpt-6.3-astra",
+      "display_name": "GPT 6.3 Astra",
+      "schemaVersion": "2.0",
+      "contractVersion": "1a59ce593efd53ae",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "image/gif"
+              ]
+            },
+            {
+              "slot": "audio",
+              "type": "audio",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/gif"
+        ]
+      },
+      "context_window_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 8,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing (\u003c= 272K input tokens): USD 8.00 per 1M input tokens, USD 0.40 per 1M cached input tokens, USD 10.00 per 1M 30-min cache writes, and USD 40.00 per 1M output tokens; requests above 272K input tokens bill at long-context rates (USD 16 / 0.80 / 20 / 60). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价（输入 ≤ 272K tokens）：输入 $8 / 1M、缓存读取 $0.40 / 1M、缓存写入 $10 / 1M（30 分钟）、输出 $40 / 1M；输入超过 272K 后整请求按长上下文费率计费（输入 $16 / 缓存读取 $0.80 / 缓存写入 $20 / 输出 $60）。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
     },
     "gpt-image-2.5": {
       "model_id": "gpt-image-2.5",

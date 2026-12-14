@@ -353,7 +353,8 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 
 	isGPT5Model := IsOpenAIGPT5Model(modelName)
 	isGPT6SolLuna := isOpenAIModelSnapshot(modelName, "gpt-6-sol") || isOpenAIModelSnapshot(modelName, "gpt-6-luna")
-	if !isGPT5Model && !isGPT6SolLuna && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") {
+	isGPT6Astra := isOpenAIModelSnapshot(modelName, "gpt-6-astra") || isOpenAIModelSnapshot(modelName, "gpt-6.3-astra")
+	if !isGPT5Model && !isGPT6SolLuna && !isGPT6Astra {
 		return capabilities
 	}
 	capabilities.UseMaxCompletionTokens = true
@@ -366,6 +367,7 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.2
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.4
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra
+	// https://developers.openai.com/api/docs/models/gpt-6.3-astra
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-luna
 	supportsSampling := false
 	if reasoningEffort == "" || reasoningEffort == "none" {
