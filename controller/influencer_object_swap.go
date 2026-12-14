@@ -3,8 +3,11 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -90,6 +93,73 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, meta influencerVideoPl
 	delete(out, "videos")
 	delete(out, "audios")
 	return nil
+}
+
+const defaultInfluencerVideoDailyPlans = 60
+
+// influencerVideoDailyPlanLimit bounds daily internal multimodal planning
+// calls per account in the queue worker; zero disables the Redis counter cap.
+func influencerVideoDailyPlanLimit() int {
+	raw := strings.TrimSpace(os.Getenv("INFLUENCER_VIDEO_DAILY_PLANS"))
+	if raw == "" {
+		return defaultInfluencerVideoDailyPlans
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 {
+		return defaultInfluencerVideoDailyPlans
+	}
+	return value
+}
+
+func allowInfluencerVideoDailyPlan(parent context.Context, userID int) bool {
+	limit := influencerVideoDailyPlanLimit()
+	if limit <= 0 || !common.RedisEnabled || common.RDB == nil {
+		return true
+	}
+	if userID <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	key := fmt.Sprintf("influencer:video:plan:%d:%s", userID, time.Now().Format("20060102"))
+	count, err := common.RDB.Incr(ctx, key).Result()
+	if err != nil {
+		return true
+	}
+	if count == 1 {
+		common.RDB.Expire(ctx, key, 48*time.Hour)
+	}
+	return count <= int64(limit)
+}
+
+// influencerVideoTaskNeedsPlanning reports the normalized planning mode and
+// whether dispatch will execute a new multimodal planning call for this task.
+func influencerVideoTaskNeedsPlanning(task *model.Task) (string, bool) {
+	if task == nil {
+		return "", false
+	}
+	var meta influencerVideoPlanMetadata
+	if common.UnmarshalJsonStr(task.Properties.Input, &meta) != nil {
+		return "", false
+	}
+	switch meta.Mode {
+	case "motion":
+		return "motion", true
+	case "replace":
+		if task.PrivateData.ObjectSwapPreparation != nil &&
+			task.PrivateData.ObjectSwapPreparation.State == model.GenerationObjectSwapReady &&
+			strings.TrimSpace(task.PrivateData.ObjectSwapPreparation.Prompt) != "" {
+			return "replace", false
+		}
+		return "replace", true
+	case "recreate":
+		if strings.TrimSpace(meta.VideoReferenceURL) != "" || strings.TrimSpace(meta.VideoURL) != "" {
+			return "recreate", true
+		}
+		return "recreate", false
+	default:
+		return "", false
+	}
 }
 
 // fork: both product entrances plan from the same frozen task before video submission.
