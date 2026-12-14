@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -44,14 +45,33 @@ type influencerRecreateRouteKey struct {
 }
 
 // influencerRecreatePlanSession remembers group+priority routes rejected in an
-// earlier turn so later turns skip them without masking identical numeric
-// priorities across distinct groups.
+// earlier turn so concurrent or later turns skip them without masking identical
+// numeric priorities across distinct groups.
 type influencerRecreatePlanSession struct {
+	mu     sync.RWMutex
 	failed map[influencerRecreateRouteKey]bool
 }
 
 func newInfluencerRecreatePlanSession() *influencerRecreatePlanSession {
 	return &influencerRecreatePlanSession{failed: make(map[influencerRecreateRouteKey]bool)}
+}
+
+func (s *influencerRecreatePlanSession) isFailed(key influencerRecreateRouteKey) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.failed[key]
+}
+
+func (s *influencerRecreatePlanSession) markFailed(key influencerRecreateRouteKey) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.failed[key] = true
+	s.mu.Unlock()
 }
 
 // InfluencerRecreateChat sends one recreation planner turn via the configured
@@ -115,16 +135,14 @@ func influencerRecreateChatViaChannel(
 			}
 			seenPriority[priority] = true
 			routeKey := influencerRecreateRouteKey{group: group, priority: priority}
-			if session != nil && session.failed[routeKey] {
+			if session.isFailed(routeKey) {
 				continue
 			}
 			key, _, keyErr := channel.GetNextEnabledKey()
 			if keyErr != nil || key == "" {
 				common.SysError(common.LogText("influencer recreate planner channel %d has no usable key", channel.Id))
 				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
-				if session != nil {
-					session.failed[routeKey] = true
-				}
+				session.markFailed(routeKey)
 				continue
 			}
 			started := time.Now()
@@ -134,9 +152,7 @@ func influencerRecreateChatViaChannel(
 					if checkErr := check(text); checkErr != nil {
 						common.SysError(common.LogText("influencer recreate planner reply on channel %d rejected by validator: %v", channel.Id, checkErr))
 						lastErr = errors.New("视频分析结果不可用，请稍后重试")
-						if session != nil {
-							session.failed[routeKey] = true
-						}
+						session.markFailed(routeKey)
 						continue
 					}
 				}
@@ -147,9 +163,7 @@ func influencerRecreateChatViaChannel(
 			if !handOff {
 				return "", callErr
 			}
-			if session != nil {
-				session.failed[routeKey] = true
-			}
+			session.markFailed(routeKey)
 		}
 	}
 	if lastErr == nil {

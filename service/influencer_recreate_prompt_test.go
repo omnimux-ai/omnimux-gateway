@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,11 +133,14 @@ func stubRecreateLines(t *testing.T, expectedGroup string, lines []*model.Channe
 	t.Helper()
 	previous := influencerRecreateSelectChannel
 	t.Cleanup(func() { influencerRecreateSelectChannel = previous })
+	var mu sync.Mutex
 	attempts := make([]int, 0)
 	influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, expectedGroup, group)
 		assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
+		mu.Lock()
 		attempts = append(attempts, retry)
+		mu.Unlock()
 		if retry >= len(lines) {
 			return nil, nil
 		}
@@ -600,29 +606,45 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 		return pngHeader, nil
 	}
 
-	turnCount, primaryHits, backupHits := 0, 0, 0
-	var timeoutOnTurn3 bool
+	var (
+		primaryHits    atomic.Int32
+		backupHits     atomic.Int32
+		turnCount      atomic.Int32
+		timeoutOnTurn3 atomic.Bool
+	)
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		primaryHits++
+		primaryHits.Add(1)
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer primary.Close()
-	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		backupHits++
-		turnCount++
-		if timeoutOnTurn3 && turnCount == 3 {
-			time.Sleep(150 * time.Millisecond)
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
+		require.NoError(t, common.Unmarshal(raw, &req))
+		require.NotEmpty(t, req.Messages)
+		system, _ := req.Messages[0].Content.(string)
+
+		backupHits.Add(1)
+		turnCount.Add(1)
 		var payload string
-		switch turnCount {
-		case 1:
+		switch system {
+		case influencerRecreateAnalysisSystem:
 			payload = `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":4.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`
-		case 2:
+		case influencerRecreateImageSystem:
 			payload = `[{"image_index":1,"kind":"product","summary":"测试商品主图"}]`
 		default:
+			if timeoutOnTurn3.Load() {
+				time.Sleep(150 * time.Millisecond)
+			}
 			payload = `{"prompt":"Reference image 1 is the hero bottle lifted softly. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[{"code":"identity_drift"}]}`
 		}
+		w.Header().Set("Content-Type", "text/event-stream")
 		b, err := common.Marshal(map[string]any{
 			"choices": []map[string]any{{
 				"delta":         map[string]any{"content": payload},
@@ -648,8 +670,9 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 	assert.Equal(t, "contrast", plan.Hook)
 	assert.Contains(t, plan.Prompt, "Reference image 1")
 	assert.Equal(t, []string{"identity_drift"}, plan.RiskFlags)
-	assert.Equal(t, 1, primaryHits, "primary fails on turn 1; turns 2 and 3 must skip it")
-	assert.Equal(t, 3, backupHits)
+	assert.GreaterOrEqual(t, int(primaryHits.Load()), 1)
+	assert.LessOrEqual(t, int(primaryHits.Load()), 2, "concurrent turn 1 and 2 may race on primary at most once each; turn 3 skips it")
+	assert.Equal(t, int32(3), backupHits.Load())
 
 	// Turn 3 deadline exceeded must map cleanly to ErrInfluencerRecreateTimeout.
 	prevProbe := influencerVideoPreparationProbe
@@ -657,8 +680,8 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
 		return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
 	}
-	turnCount = 0
-	timeoutOnTurn3 = true
+	turnCount.Store(0)
+	timeoutOnTurn3.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
 	defer cancel()
 	_, err = PlanInfluencerRecreatePrompt(ctx, InfluencerRecreatePlanInput{
@@ -667,7 +690,168 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrInfluencerRecreateTimeout)
-	assert.Equal(t, 3, turnCount, "timeout subtest should reach turn 3 before deadline")
+	assert.Equal(t, int32(3), turnCount.Load(), "timeout subtest should reach turn 3 before deadline")
+}
+
+func TestPlanInfluencerRecreatePromptParallelTurnsAndCancelPropagation(t *testing.T) {
+	stubParallelClip := func(t *testing.T) {
+		t.Helper()
+		prevFetch := influencerMotionFetchMedia
+		prevProbe := influencerVideoPreparationProbe
+		t.Cleanup(func() {
+			influencerMotionFetchMedia = prevFetch
+			influencerVideoPreparationProbe = prevProbe
+		})
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				return []byte("compact-mp4"), nil
+			}
+			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
+		}
+	}
+
+	t.Run("turn 1 and turn 2 execute concurrently before turn 3", func(t *testing.T) {
+		stubParallelClip(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		entered := make(chan string, 2)
+		bothEntered := make(chan struct{})
+		go func() {
+			<-entered
+			<-entered
+			close(bothEntered)
+		}()
+
+		var composeSaw string
+		InfluencerRecreateChat = func(ctx context.Context, system string, content []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+			switch system {
+			case influencerRecreateAnalysisSystem:
+				entered <- "analysis"
+				select {
+				case <-bothEntered:
+				case <-time.After(2 * time.Second):
+					return "", errors.New("turn 1 and turn 2 did not run concurrently")
+				}
+				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":4.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`, nil
+			case influencerRecreateImageSystem:
+				entered <- "images"
+				select {
+				case <-bothEntered:
+				case <-time.After(2 * time.Second):
+					return "", errors.New("turn 2 and turn 1 did not run concurrently")
+				}
+				return `[{"image_index":1,"kind":"product","summary":"bottle"}]`, nil
+			case influencerRecreateComposeSystem:
+				<-bothEntered
+				var buf strings.Builder
+				for _, part := range content {
+					if s, ok := part["text"].(string); ok {
+						buf.WriteString(s)
+					}
+				}
+				composeSaw = buf.String()
+				return `{"prompt":"Reference image 1 bottle held steady. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[]}`, nil
+			default:
+				return "", errors.New("unexpected turn")
+			}
+		}
+
+		plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:  "https://files.example.test/ref.mp4",
+			ImageURLs: []string{"https://files.example.test/hero.png"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "Reference image 1 bottle held steady. The frame stays free of captions, lettering, logos and watermarks.", plan.Prompt)
+		assert.Contains(t, composeSaw, `"shot_id":"S01"`)
+		assert.Contains(t, composeSaw, `"summary":"bottle"`)
+	})
+
+	t.Run("turn 1 gate failure cancels turn 2 and returns turn 1 error", func(t *testing.T) {
+		stubParallelClip(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		turn2Canceled := make(chan struct{})
+		InfluencerRecreateChat = func(ctx context.Context, system string, _ []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+			if system == influencerRecreateAnalysisSystem {
+				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"BLOCKED","duration_s":4.0}}}`, nil
+			}
+			<-ctx.Done()
+			close(turn2Canceled)
+			return "", ctx.Err()
+		}
+
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:  "https://files.example.test/ref.mp4",
+			ImageURLs: []string{"https://files.example.test/hero.png"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "这段参考视频无法拆解")
+		assert.NotErrorIs(t, err, context.Canceled)
+		select {
+		case <-turn2Canceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected turn 2 context to be canceled")
+		}
+	})
+
+	t.Run("turn 2 failure cancels turn 1 and preserves turn 2 root error", func(t *testing.T) {
+		stubParallelClip(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		turn1Canceled := make(chan struct{})
+		InfluencerRecreateChat = func(ctx context.Context, system string, _ []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+			if system == influencerRecreateImageSystem {
+				return "", errors.New("image read broken")
+			}
+			<-ctx.Done()
+			close(turn1Canceled)
+			return "", ctx.Err()
+		}
+
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:  "https://files.example.test/ref.mp4",
+			ImageURLs: []string{"https://files.example.test/hero.png"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "image read broken")
+		assert.NotErrorIs(t, err, context.Canceled)
+		select {
+		case <-turn1Canceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected turn 1 context to be canceled")
+		}
+	})
+
+	t.Run("concurrent session failover is race-free", func(t *testing.T) {
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`)
+		}))
+		defer backup.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, primary.URL, "k1"), recreateLine(90, backup.URL, "k2")})
+
+		session := newInfluencerRecreatePlanSession()
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				text, err := influencerRecreateChatViaChannel(context.Background(), "system", recreateTestPromptContent(), 128, nil, session)
+				assert.NoError(t, err)
+				assert.Equal(t, "ok", text)
+			})
+		}
+		wg.Wait()
+		assert.True(t, session.isFailed(influencerRecreateRouteKey{group: InfluencerRecreatePlannerDefaultGroup, priority: 100}))
+	})
 }
 
 // A plan that runs past the request budget maps to the retryable timeout error.
