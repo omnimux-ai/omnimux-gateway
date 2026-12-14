@@ -726,6 +726,21 @@ func TestFileQuotaAndLimitEnforcement(t *testing.T) {
 	assert.Equal(t, int64(1), quotaResp.Data.UsedFiles)
 	assert.Equal(t, int64(1999), quotaResp.Data.RemainFiles)
 
+	// Internal frozen/depth temporary files must not reduce personal file quota.
+	internalSeedNow := time.Now()
+	require.NoError(t, model.CreateFile(&model.File{
+		FileId: "internal_frozen_ignored", UserId: 42, FileName: "frozen.mp4", FileSize: 10, MimeType: "video/mp4",
+		StorageKey: model.InternalUploadPathInfluencerReferenceFrozen + "/frozen.mp4",
+		UploadPath: model.InternalUploadPathInfluencerReferenceFrozen,
+		FileUrl:    "https://example.com/frozen.mp4", CreatedAt: internalSeedNow, ExpiresAt: internalSeedNow.Add(72 * time.Hour), Status: model.FileStatusActive,
+	}))
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &quotaResp))
+	assert.Equal(t, int64(1), quotaResp.Data.UsedFiles)
+	assert.Equal(t, int64(1999), quotaResp.Data.RemainFiles)
+
 	// 4. Test Quota Exhaustion (2000 files)
 	// Seed 1999 more files for user 42
 	now := time.Now()

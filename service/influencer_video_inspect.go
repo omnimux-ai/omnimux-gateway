@@ -190,22 +190,22 @@ func (prepared *PreparedInfluencerVideo) store(ctx context.Context, userID int, 
 	if len(data) == 0 || len(data) > InfluencerVideoMaxBytes {
 		return "", errors.New("参考媒体文件无效或超过200MiB")
 	}
-	count, err := model.CountActiveUserFiles(userID)
+	count, err := model.CountActiveInternalFiles(userID)
 	if err != nil {
-		return "", fmt.Errorf("%w: 文件记录不可用", ErrInfluencerVideoUnavailable)
+		return "", fmt.Errorf("%w: 内部文件记录不可用", ErrInfluencerVideoUnavailable)
 	}
-	if count >= model.DefaultUserMaxFiles {
-		return "", errors.New("文件配额已耗尽")
+	if count >= model.DefaultUserMaxInternalFiles {
+		return "", errors.New("内部文件配额已耗尽")
 	}
 	id := common.GetUUID()
 	name := id + "." + extension
-	key := "influencer-reference/frozen/" + name
+	key := model.InternalUploadPathInfluencerReferenceFrozen + "/" + name
 	expected := prepared.driver.GetPublicURL(key)
 	if !validateURL(expected) {
 		return "", fmt.Errorf("%w: 公开存储地址必须为独立公网HTTPS域名", ErrInfluencerVideoUnavailable)
 	}
 	now := time.Now()
-	record := &model.File{FileId: "file_" + id, UserId: userID, FileName: name, OriginalName: name, FileSize: int64(len(data)), MimeType: mime, StorageKey: key, UploadPath: "influencer-reference/frozen", FileUrl: expected, CreatedAt: now, ExpiresAt: now.Add(model.DefaultFileExpireDuration), Status: model.FileStatusUploadPending}
+	record := &model.File{FileId: "file_" + id, UserId: userID, FileName: name, OriginalName: name, FileSize: int64(len(data)), MimeType: mime, StorageKey: key, UploadPath: model.InternalUploadPathInfluencerReferenceFrozen, FileUrl: expected, CreatedAt: now, ExpiresAt: now.Add(model.DefaultFileExpireDuration), Status: model.FileStatusUploadPending}
 	// Record before upload, so even a partial upload or failed cleanup remains expirable.
 	if err := model.CreateFile(record); err != nil {
 		return "", fmt.Errorf("%w: 记录文件信息失败", ErrInfluencerVideoUnavailable)
@@ -221,7 +221,7 @@ func (prepared *PreparedInfluencerVideo) store(ctx context.Context, userID int, 
 	if uploaded != expected || !validateURL(uploaded) {
 		return "", fmt.Errorf("%w: 存储地址不一致", ErrInfluencerVideoUnavailable)
 	}
-	if err := model.ConfirmDirectFileUpload(record.Id, userID, int64(len(data)), mime, record.ExpiresAt); err != nil {
+	if err := model.ConfirmInternalFileUpload(record.Id, userID, int64(len(data)), mime, record.ExpiresAt); err != nil {
 		return "", fmt.Errorf("%w: 确认文件信息失败", ErrInfluencerVideoUnavailable)
 	}
 	return expected, nil

@@ -284,7 +284,31 @@ func TestFilePresignUpload_ValidatesItsInput(t *testing.T) {
 	}
 	assert.Equal(t, "files", sanitizeUploadPath(`a\..\..\task-artifacts\pwn`, "files"))
 	assert.Equal(t, "files", sanitizeUploadPath(`task-artifacts\sub`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`Task-Artifacts\sub`, "files"))
 	assert.Equal(t, "files", sanitizeUploadPath(`influencer-reference/sub`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`Influencer-Reference/frozen`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`influencer-image`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`influencer-image/frozen`, "files"))
+	assert.Equal(t, "files", sanitizeUploadPath(`Influencer-Image/frozen`, "files"))
+
+	// FileConfirmUpload must reject internal temporary pending rows without mutating them.
+	now := time.Now()
+	internalPending := &model.File{
+		FileId: "file_internal_confirm_reject", UserId: 42, FileName: "clip.mp4", FileSize: 4, MimeType: "video/mp4",
+		StorageKey: model.InternalUploadPathInfluencerReferenceFrozen + "/clip.mp4",
+		UploadPath: model.InternalUploadPathInfluencerReferenceFrozen,
+		FileUrl:    "https://cdn.example/" + model.InternalUploadPathInfluencerReferenceFrozen + "/clip.mp4",
+		CreatedAt:  now, ExpiresAt: now.Add(time.Hour), Status: model.FileStatusUploadPending,
+	}
+	require.NoError(t, model.CreateFile(internalPending))
+	confirmRec := postJSON(t, router, "/api/v1/files/upload/confirm", map[string]any{
+		"file_id":   internalPending.FileId,
+		"file_size": 4,
+	})
+	assert.Equal(t, http.StatusBadRequest, confirmRec.Code, confirmRec.Body.String())
+	storedInternal, err := model.GetFileByFileId(internalPending.FileId)
+	require.NoError(t, err)
+	assert.Equal(t, model.FileStatusUploadPending, storedInternal.Status)
 }
 
 func TestFileConfirmUpload_RejectsAnUploadThatNeverArrived(t *testing.T) {

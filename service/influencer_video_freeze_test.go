@@ -231,3 +231,30 @@ func TestInfluencerVideoLongReferenceStoresOnlyFrozenVideo(t *testing.T) {
 	assert.Equal(t, int32(1), gets.Load())
 	prepared.Discard()
 }
+
+func TestInfluencerVideoFreezeIsolatedFromUserFileQuota(t *testing.T) {
+	original := frozenRealVideo(t, "4", false)
+	_, source, _ := frozenTestEnvironment(t, original)
+	now := time.Now()
+	expires := now.Add(time.Hour)
+	personal := make([]*model.File, 0, model.DefaultUserMaxFiles)
+	for i := range model.DefaultUserMaxFiles {
+		personal = append(personal, &model.File{
+			FileId: fmt.Sprintf("user-video-full-%d", i), UserId: 41, FileName: "u.mp4",
+			StorageKey: fmt.Sprintf("uploads/u_%d.mp4", i), UploadPath: "uploads",
+			FileUrl: fmt.Sprintf("https://files.example/u_%d.mp4", i), CreatedAt: now, ExpiresAt: expires, Status: model.FileStatusActive,
+		})
+	}
+	require.NoError(t, model.DB.CreateInBatches(personal, 200).Error)
+
+	prepared, err := InfluencerVideoInspector(context.Background(), source, 41, frozenPublicURL)
+	require.NoError(t, err)
+	assert.True(t, frozenPublicURL(prepared.URL))
+	userCount, err := model.CountActiveUserFiles(41)
+	require.NoError(t, err)
+	assert.Equal(t, int64(model.DefaultUserMaxFiles), userCount)
+	internalCount, err := model.CountActiveInternalFiles(41)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), internalCount)
+	prepared.Discard()
+}

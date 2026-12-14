@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,9 +22,59 @@ const (
 	// Rejected tickets stay tracked until their write window has elapsed.
 	FileStatusUploadRejected = 5
 
-	DefaultUserMaxFiles       = 2000
-	DefaultFileExpireDuration = 72 * time.Hour
+	DefaultUserMaxFiles                         = 2000
+	DefaultUserMaxInternalFiles                 = 2000
+	DefaultFileExpireDuration                   = 72 * time.Hour
+	InternalUploadPathInfluencerReferenceFrozen = "influencer-reference/frozen"
+	InternalUploadPathInfluencerReferenceDepth  = "influencer-reference/depth"
+	InternalUploadPathInfluencerImageFrozen     = "influencer-image/frozen"
 )
+
+// InternalFileUploadPaths lists server-owned temporary storage namespaces whose
+// lifecycle is managed separately from a user's personal upload library quota.
+var InternalFileUploadPaths = []string{
+	InternalUploadPathInfluencerReferenceFrozen,
+	InternalUploadPathInfluencerReferenceDepth,
+	InternalUploadPathInfluencerImageFrozen,
+}
+
+// IsInternalFileRecord reports whether uploadPath or storageKey belongs to an
+// internal server-managed temporary file namespace.
+func IsInternalFileRecord(uploadPath, storageKey string) bool {
+	trimmedPath := strings.ToLower(strings.TrimSpace(uploadPath))
+	if slices.Contains(InternalFileUploadPaths, trimmedPath) {
+		return true
+	}
+	trimmedKey := strings.ToLower(strings.TrimSpace(storageKey))
+	for _, prefix := range InternalFileUploadPaths {
+		if strings.HasPrefix(trimmedKey, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func scopeUserQuotaFiles(db *gorm.DB) *gorm.DB {
+	// Include NULL upload_path rows and use LOWER(...) consistently so
+	// SQLite, MySQL, and PostgreSQL agree regardless of column collation.
+	return db.Where(
+		"(upload_path IS NULL OR LOWER(upload_path) NOT IN ?) AND LOWER(storage_key) NOT LIKE ? AND LOWER(storage_key) NOT LIKE ? AND LOWER(storage_key) NOT LIKE ?",
+		InternalFileUploadPaths,
+		InternalUploadPathInfluencerReferenceFrozen+"/%",
+		InternalUploadPathInfluencerReferenceDepth+"/%",
+		InternalUploadPathInfluencerImageFrozen+"/%",
+	)
+}
+
+func scopeInternalQuotaFiles(db *gorm.DB) *gorm.DB {
+	return db.Where(
+		"(LOWER(upload_path) IN ? OR LOWER(storage_key) LIKE ? OR LOWER(storage_key) LIKE ? OR LOWER(storage_key) LIKE ?)",
+		InternalFileUploadPaths,
+		InternalUploadPathInfluencerReferenceFrozen+"/%",
+		InternalUploadPathInfluencerReferenceDepth+"/%",
+		InternalUploadPathInfluencerImageFrozen+"/%",
+	)
+}
 
 // File stores uploaded file records, expiration time, and storage locations.
 type File struct {
@@ -90,11 +142,21 @@ func GetUniqueFileByURL(ctx context.Context, fileURL string) (*File, error) {
 	return &files[0], nil
 }
 
-// CountActiveUserFiles returns the count of active, non-expired files for a user.
+// CountActiveUserFiles returns the count of active, non-expired personal files for a user.
 func CountActiveUserFiles(userId int) (int64, error) {
 	var count int64
 	now := time.Now()
-	err := DB.Model(&File{}).
+	err := scopeUserQuotaFiles(DB.Model(&File{})).
+		Where("user_id = ? AND status = ? AND expires_at > ?", userId, FileStatusActive, now).
+		Count(&count).Error
+	return count, err
+}
+
+// CountActiveInternalFiles returns the count of active, non-expired internal temporary files for a user.
+func CountActiveInternalFiles(userId int) (int64, error) {
+	var count int64
+	now := time.Now()
+	err := scopeInternalQuotaFiles(DB.Model(&File{})).
 		Where("user_id = ? AND status = ? AND expires_at > ?", userId, FileStatusActive, now).
 		Count(&count).Error
 	return count, err
@@ -130,13 +192,19 @@ func ConfirmFileUpload(id int64, fileSize int64, mimeType string, expiresAt time
 
 // CreateActiveFileWithinQuota shares the owner lock with direct confirmations.
 func CreateActiveFileWithinQuota(file *File) error {
+	if file == nil {
+		return errors.New("file cannot be nil")
+	}
+	if IsInternalFileRecord(file.UploadPath, file.StorageKey) {
+		return errors.New("internal file cannot use user quota")
+	}
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var owner User
 		if err := lockForUpdate(tx).Select("id").Where("id = ?", file.UserId).First(&owner).Error; err != nil {
 			return err
 		}
 		var count int64
-		if err := tx.Model(&File{}).Where("user_id = ? AND status = ? AND expires_at > ?", file.UserId, FileStatusActive, time.Now()).Count(&count).Error; err != nil {
+		if err := scopeUserQuotaFiles(tx.Model(&File{})).Where("user_id = ? AND status = ? AND expires_at > ?", file.UserId, FileStatusActive, time.Now()).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= DefaultUserMaxFiles {
@@ -146,21 +214,52 @@ func CreateActiveFileWithinQuota(file *File) error {
 	})
 }
 
-// ConfirmDirectFileUpload serializes the quota check and promotion for one owner.
+// ConfirmDirectFileUpload serializes the user quota check and promotion for one owner.
 func ConfirmDirectFileUpload(id int64, userID int, size int64, contentType string, expiresAt time.Time) error {
+	return confirmQuotaScopedFileUpload(id, userID, size, contentType, expiresAt, false)
+}
+
+// ConfirmInternalFileUpload serializes the internal temporary storage quota check and promotion for one owner.
+func ConfirmInternalFileUpload(id int64, userID int, size int64, contentType string, expiresAt time.Time) error {
+	return confirmQuotaScopedFileUpload(id, userID, size, contentType, expiresAt, true)
+}
+
+func confirmQuotaScopedFileUpload(id int64, userID int, size int64, contentType string, expiresAt time.Time, internal bool) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var owner User
 		if err := lockForUpdate(tx).Select("id").Where("id = ?", userID).First(&owner).Error; err != nil {
 			return err
 		}
-		var count int64
-		if err := tx.Model(&File{}).Where("user_id = ? AND status = ? AND expires_at > ?", userID, FileStatusActive, time.Now()).Count(&count).Error; err != nil {
+		now := time.Now()
+		var pending File
+		if err := tx.Where("id = ? AND user_id = ? AND status = ? AND expires_at > ?", id, userID, FileStatusUploadPending, now).First(&pending).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("upload is no longer pending")
+			}
 			return err
 		}
-		if count >= DefaultUserMaxFiles {
-			return errors.New("文件配额已耗尽")
+		if IsInternalFileRecord(pending.UploadPath, pending.StorageKey) != internal {
+			if internal {
+				return errors.New("user file cannot be confirmed in internal quota")
+			}
+			return errors.New("internal file cannot be confirmed in user quota")
 		}
-		result := tx.Model(&File{}).Where("id = ? AND user_id = ? AND status = ? AND expires_at > ?", id, userID, FileStatusUploadPending, time.Now()).Updates(map[string]any{
+		var count int64
+		scoped := scopeUserQuotaFiles(tx.Model(&File{}))
+		limit := DefaultUserMaxFiles
+		limitErr := "文件配额已耗尽"
+		if internal {
+			scoped = scopeInternalQuotaFiles(tx.Model(&File{}))
+			limit = DefaultUserMaxInternalFiles
+			limitErr = "内部文件配额已耗尽"
+		}
+		if err := scoped.Where("user_id = ? AND status = ? AND expires_at > ?", userID, FileStatusActive, now).Count(&count).Error; err != nil {
+			return err
+		}
+		if count >= int64(limit) {
+			return errors.New(limitErr)
+		}
+		result := tx.Model(&File{}).Where("id = ? AND user_id = ? AND status = ? AND expires_at > ?", id, userID, FileStatusUploadPending, now).Updates(map[string]any{
 			"status": FileStatusActive, "file_size": size, "mime_type": contentType, "expires_at": expiresAt,
 		})
 		if result.Error != nil {

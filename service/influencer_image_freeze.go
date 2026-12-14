@@ -22,7 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
-const influencerFrozenImagePrefix = "influencer-image/frozen"
+const influencerFrozenImagePrefix = model.InternalUploadPathInfluencerImageFrozen
 
 // ResolveInfluencerImageSourceExpiry preserves ownership for managed material,
 // while allowing public external images to enter protected image validation.
@@ -186,6 +186,13 @@ func FreezeInfluencerImage(ctx context.Context, userID int, rawURL string, expir
 	if prepared.driver == nil {
 		return PreparedInfluencerImage{}, errors.New("image storage is unavailable")
 	}
+	count, err := model.CountActiveInternalFiles(userID)
+	if err != nil {
+		return PreparedInfluencerImage{}, errors.New("internal image quota is unavailable")
+	}
+	if count >= model.DefaultUserMaxInternalFiles {
+		return PreparedInfluencerImage{}, errors.New("内部文件配额已耗尽")
+	}
 	id := common.GetUUID()
 	extension := format
 	if extension == "jpeg" {
@@ -223,7 +230,7 @@ func FreezeInfluencerImage(ctx context.Context, userID int, rawURL string, expir
 	if uploaded != publicURL {
 		return PreparedInfluencerImage{}, errors.New("frozen image storage URL is inconsistent")
 	}
-	if err := model.ConfirmDirectFileUpload(record.Id, userID, int64(len(data)), mime, expiresAt); err != nil {
+	if err := model.ConfirmInternalFileUpload(record.Id, userID, int64(len(data)), mime, expiresAt); err != nil {
 		return PreparedInfluencerImage{}, errors.New("frozen image could not be confirmed")
 	}
 	if err := ctx.Err(); err != nil {
