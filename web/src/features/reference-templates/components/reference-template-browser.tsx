@@ -632,18 +632,13 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         }))
                       }
                       className={cn(
-                        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                        'shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
                         selected
                           ? 'border-primary/50 bg-primary/10 text-primary'
                           : 'border-border/70 text-muted-foreground hover:text-foreground'
                       )}
                     >
-                      <span>{label}</span>
-                      {typeof opt.count === 'number' && opt.count > 0 ? (
-                        <span className='opacity-65 tabular-nums'>
-                          {opt.count}
-                        </span>
-                      ) : null}
+                      {label}
                     </button>
                   )
                 })}

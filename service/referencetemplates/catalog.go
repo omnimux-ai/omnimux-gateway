@@ -104,6 +104,15 @@ func defaultSlotSpecs() []SlotSpec {
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
 				{
+					Key:      "gender",
+					LabelKey: "Subject",
+					Options: []FacetOption{
+						{ID: "female", LabelKey: "Female"},
+						{ID: "male", LabelKey: "Male"},
+						{ID: "unisex", LabelKey: "Unisex"},
+					},
+				},
+				{
 					Key:      "framing",
 					LabelKey: "Framing",
 					Options: []FacetOption{
@@ -127,15 +136,6 @@ func defaultSlotSpecs() []SlotSpec {
 						{ID: "duo", LabelKey: "Duo"},
 					},
 				},
-				{
-					Key:      "gender",
-					LabelKey: "Subject",
-					Options: []FacetOption{
-						{ID: "unisex", LabelKey: "Unisex"},
-						{ID: "female", LabelKey: "Female"},
-						{ID: "male", LabelKey: "Male"},
-					},
-				},
 			},
 		},
 		{
@@ -143,6 +143,15 @@ func defaultSlotSpecs() []SlotSpec {
 			LabelKey:      "Outfit",
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
+				{
+					Key:      "gender",
+					LabelKey: "Subject",
+					Options: []FacetOption{
+						{ID: "female", LabelKey: "Female"},
+						{ID: "male", LabelKey: "Male"},
+						{ID: "unisex", LabelKey: "Unisex"},
+					},
+				},
 				{
 					Key:      "category",
 					LabelKey: "Category",
@@ -157,15 +166,6 @@ func defaultSlotSpecs() []SlotSpec {
 						{ID: "sport", LabelKey: "Sportswear"},
 						{ID: "lounge", LabelKey: "Loungewear"},
 						{ID: "festive", LabelKey: "Festive"},
-					},
-				},
-				{
-					Key:      "gender",
-					LabelKey: "Subject",
-					Options: []FacetOption{
-						{ID: "female", LabelKey: "Female"},
-						{ID: "male", LabelKey: "Male"},
-						{ID: "unisex", LabelKey: "Unisex"},
 					},
 				},
 			},

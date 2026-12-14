@@ -352,4 +352,90 @@ describe('ReferenceTemplateBrowser', () => {
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('renders Subject facet row above Category and omits counts on facet pills', async () => {
+    getMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          ...MOCK_CATALOG,
+          slots: [
+            {
+              id: 'costume',
+              label_key: 'Outfit',
+              default_aspect: '3:4',
+              facets: [
+                {
+                  key: 'gender',
+                  label_key: 'Subject',
+                  options: [
+                    { id: 'female', label_key: 'Female', count: 173 },
+                    { id: 'male', label_key: 'Male', count: 154 },
+                    { id: 'unisex', label_key: 'Unisex', count: 69 },
+                  ],
+                },
+                {
+                  key: 'category',
+                  label_key: 'Category',
+                  options: [
+                    { id: 'modern', label_key: 'Modern daily', count: 80 },
+                    { id: 'chinese', label_key: 'Chinese classic', count: 58 },
+                  ],
+                },
+              ],
+            },
+          ],
+          items: [
+            {
+              id: 'costume-sample',
+              slot: 'costume',
+              title: 'Sample outfit',
+              tags: [],
+              facets: { gender: 'female', category: 'modern' },
+              aspect: '3:4',
+              safety: 'sfw',
+              origin: 'omnimux-original',
+              sort_order: 1,
+              default_variant: 'default',
+              thumb_url: '/api/reference-templates/costume-sample/asset/default',
+              variants: [
+                {
+                  key: 'default',
+                  label_key: 'Default',
+                  url: '/api/reference-templates/costume-sample/asset/default',
+                  width: 512,
+                  height: 682,
+                  format: 'webp',
+                },
+              ],
+            },
+          ],
+          total: 1,
+        },
+      },
+    })
+
+    renderWithQuery(<ReferenceTemplateBrowser slot='costume' onSelect={vi.fn()} />)
+
+    const subjectGroup = await screen.findByLabelText('Subject')
+    const categoryGroup = screen.getByLabelText('Category')
+    expect(
+      subjectGroup.compareDocumentPosition(categoryGroup) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    expect(screen.getByRole('button', { name: 'Female' })).toHaveTextContent(
+      /^Female$/
+    )
+    expect(screen.getByRole('button', { name: 'Male' })).toHaveTextContent(
+      /^Male$/
+    )
+    expect(
+      screen.getByRole('button', { name: 'Modern daily' })
+    ).toHaveTextContent(/^Modern daily$/)
+
+    for (const countText of ['173', '154', '69', '80', '58']) {
+      expect(screen.queryByText(countText)).not.toBeInTheDocument()
+    }
+  })
 })
