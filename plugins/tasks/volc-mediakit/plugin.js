@@ -179,10 +179,10 @@ function authHeaders(ctx) {
 function resolveModelName(ctx, body) {
   const upstream = trimmed(ctx && ctx.upstreamModel);
   if (upstream && MODEL_CONFIG[upstream]) return upstream;
-  const bodyModel = trimmed(body && body.model);
-  if (bodyModel && MODEL_CONFIG[bodyModel]) return bodyModel;
   const origin = trimmed(ctx && ctx.model);
   if (origin && MODEL_CONFIG[origin]) return origin;
+  const bodyModel = trimmed(body && body.model);
+  if (bodyModel && MODEL_CONFIG[bodyModel]) return bodyModel;
   return "";
 }
 
@@ -492,6 +492,7 @@ function decodeResponsesRequest(ctx) {
   }
 
   const candidateBody = Object.assign({}, metaObj, { video_url: videoURL });
+  delete candidateBody.model;
   const normalized = normalizeAndValidateBody(targetModel, candidateBody);
   return {
     kind: "submit",

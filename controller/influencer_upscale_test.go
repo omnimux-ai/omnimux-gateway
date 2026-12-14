@@ -86,7 +86,22 @@ func setupInfluencerUpscaleEnv(t *testing.T, ownerQuota int) (*gin.Engine, *mode
 	require.NoError(t, model.InitLogDB())
 	common.IsMasterNode = oldMaster
 	storage.SetGlobalDriver(driver)
-	common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = false, false, false, true
+	if prevRedis {
+		common.RedisEnabled = false
+		t.Cleanup(func() { common.RedisEnabled = true })
+	}
+	if prevMemory {
+		common.MemoryCacheEnabled = false
+		t.Cleanup(func() { common.MemoryCacheEnabled = true })
+	}
+	if prevBatch {
+		common.BatchUpdateEnabled = false
+		t.Cleanup(func() { common.BatchUpdateEnabled = true })
+	}
+	if !prevConsume {
+		common.LogConsumeEnabled = true
+		t.Cleanup(func() { common.LogConsumeEnabled = false })
+	}
 	system_setting.ServerAddress = "https://gateway.example"
 	system_setting.TaskPublicAddress = "https://gateway.example"
 	common.CryptoSecret = "upscale-controller-test-secret"
@@ -95,13 +110,13 @@ func setupInfluencerUpscaleEnv(t *testing.T, ownerQuota int) (*gin.Engine, *mode
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default"]`))
 
 	t.Cleanup(func() {
+		waitForTaskArtifactPreheatIdle()
 		influencerUpscaleHTTPClient = prevUpscaleClient
 		service.GetTaskAdaptorFunc = prevTaskFactory
 		service.OnTaskCompletedFunc = prevCompletedHook
 		model.DB, model.LOG_DB = prevDB, prevLogDB
 		common.SetDatabaseTypes(prevMain, prevLog)
 		storage.SetGlobalDriver(prevStorage)
-		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = prevRedis, prevMemory, prevBatch, prevConsume
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(prevGroups))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(prevRatios))
 		require.NoError(t, setting.UpdateAutoGroupsByJsonString(prevAuto))
@@ -311,6 +326,42 @@ func TestInfluencerUpscaleValidationIdempotencyOptionsAndFilters(t *testing.T) {
 	assert.Contains(t, nb3URLs[0].(string), "/influencer-reference/frozen/")
 	assert.NotEmpty(t, driver.objects)
 
+	// Plural external public HTTPS image_urls (no model.File record) must pass findOwnedActiveUpscaleFile -> SSRF check.
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "upscale-nb3-ext-urls-1",
+		"media_type": "image",
+		"model":      "nano-banana-3",
+		"image_urls": []string{"https://8.8.8.8/external-1.png", "https://8.8.8.8/external-2.png"},
+		"resolution": "2K",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	extImgTaskID := resp["data"].(map[string]any)["task_id"].(string)
+
+	// Negative file-record checks: foreign owner or expired file_url must reject without external fallthrough.
+	require.NoError(t, model.CreateFile(&model.File{
+		FileId: "file_foreign_active", UserId: 999, FileName: "foreign.png", StorageKey: "uploads/foreign.png",
+		UploadPath: "uploads", FileUrl: "https://8.8.8.8/foreign-owned.png", MimeType: "image/png",
+		FileSize: 128, ExpiresAt: time.Now().Add(time.Hour), Status: model.FileStatusActive,
+	}))
+	require.NoError(t, model.CreateFile(&model.File{
+		FileId: "file_owned_expired", UserId: user.Id, FileName: "expired.mp4", StorageKey: "uploads/expired.mp4",
+		UploadPath: "uploads", FileUrl: "https://8.8.8.8/owned-expired.mp4", MimeType: "video/mp4",
+		FileSize: 128, ExpiresAt: time.Now().Add(-time.Minute), Status: model.FileStatusActive,
+	}))
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "upscale-foreign-file-url", "media_type": "image", "model": "nano-banana-3",
+		"image_urls": []string{"https://8.8.8.8/foreign-owned.png"},
+	})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, "invalid_reference_image", resp["code"])
+
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "upscale-expired-video-file-url", "media_type": "video", "model": service.ModelVolcVideoUpscaleGen,
+		"video_url": "https://8.8.8.8/owned-expired.mp4",
+	})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, "reference_video_invalid", resp["code"])
+
 	// Idempotency replay & conflict checks, plus replay surviving INFLUENCER_CLI_CREATION_ENABLED=false.
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
 		"request_id": "upscale-nb3-source-1", "media_type": "image", "model": "nano-banana-3",
@@ -343,8 +394,11 @@ func TestInfluencerUpscaleValidationIdempotencyOptionsAndFilters(t *testing.T) {
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks?kind=image_upscale", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	items := resp["data"].(map[string]any)["items"].([]any)
-	require.Len(t, items, 1)
-	assert.Equal(t, nb3TaskID, items[0].(map[string]any)["task_id"])
+	require.Len(t, items, 2)
+	assert.ElementsMatch(t, []string{nb3TaskID, extImgTaskID}, []string{
+		items[0].(map[string]any)["task_id"].(string),
+		items[1].(map[string]any)["task_id"].(string),
+	})
 
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks?kind=video_upscale", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -731,10 +785,11 @@ func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, initialQuota-settledQuota, userAfterOK.Quota)
 
-	// Wait for OnTaskCompletedFunc background preheat worker to finish persisting output MP4.
+	// Wait for OnTaskCompletedFunc background preheat worker (video + derived cover) to finish before next step / cleanup.
 	require.Eventually(t, func() bool {
 		return service.IsTaskArtifactStored(&completed, "video")
 	}, 10*time.Second, 20*time.Millisecond, "completed video artifact must persist automatically on task completion")
+	waitForTaskArtifactPreheatIdle()
 	assert.GreaterOrEqual(t, outputFetchCount.Load(), int32(1))
 
 	// 2. Failure poll -> FAILURE terminal state & full refund of pre-consumed quota.

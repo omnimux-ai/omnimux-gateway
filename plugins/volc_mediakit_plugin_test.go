@@ -192,6 +192,77 @@ func TestVolcMediaKitPluginLifecycleAndBillingFacts(t *testing.T) {
 	assert.NotContains(t, subDesc.Body, "_probe")
 	assert.NotContains(t, subDesc.Body, "model")
 
+	// Authoritative ctx.model beats body.model and responses metadata.model even when upstreamModel is a custom alias.
+	respDecodedVal, err := plugin.Engine.CallPath(ctx, "protocols", []string{"openai_responses", "decodeRequest"}, map[string]any{
+		"model":         "volc-video-upscale-standard",
+		"upstreamModel": "custom-alias-name",
+		"body": map[string]any{
+			"kind": "json",
+			"value": map[string]any{
+				"model": "volc-video-upscale-standard",
+				"metadata": map[string]any{
+					"model":      "volc-video-upscale-gen",
+					"video_url":  "https://cdn.example.test/in.mp4",
+					"resolution": "1080p",
+					"scene":      "aigc",
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	respDecodedBytes, err := common.Marshal(respDecodedVal)
+	require.NoError(t, err)
+	var respDecoded struct {
+		Model       string         `json:"model"`
+		RequestBody map[string]any `json:"requestBody"`
+	}
+	require.NoError(t, common.Unmarshal(respDecodedBytes, &respDecoded))
+	assert.Equal(t, "volc-video-upscale-standard", respDecoded.Model)
+	assert.Equal(t, "aigc", respDecoded.RequestBody["scene"])
+	assert.NotContains(t, respDecoded.RequestBody, "model")
+
+	_, err = plugin.Engine.CallPath(ctx, "protocols", []string{"openai_responses", "decodeRequest"}, map[string]any{
+		"model":         "volc-video-upscale-gen",
+		"upstreamModel": "custom-alias-name",
+		"body": map[string]any{
+			"kind": "json",
+			"value": map[string]any{
+				"model": "volc-video-upscale-gen",
+				"metadata": map[string]any{
+					"model":      "volc-video-upscale-standard",
+					"video_url":  "https://cdn.example.test/in.mp4",
+					"resolution": "1080p",
+					"scene":      "aigc",
+				},
+			},
+		},
+	})
+	require.ErrorContains(t, err, "Unsupported parameter scene for model volc-video-upscale-gen")
+
+	overrideSubVal, err := plugin.Engine.Call(ctx, "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://mediakit.cn-beijing.volces.com",
+		"apiKey":        "mk-secret",
+		"model":         "volc-video-upscale-standard",
+		"upstreamModel": "custom-alias-name",
+		"upstream":      map[string]any{"kind": "vendor"},
+		"requestBody": map[string]any{
+			"model":      "volc-video-upscale-gen",
+			"video_url":  "https://cdn.example.test/in.mp4",
+			"resolution": "1080p",
+			"_probe":     reqBody["_probe"],
+		},
+	})
+	require.NoError(t, err)
+	overrideBytes, err := common.Marshal(overrideSubVal)
+	require.NoError(t, err)
+	var overrideSub struct {
+		URL  string         `json:"url"`
+		Body map[string]any `json:"body"`
+	}
+	require.NoError(t, common.Unmarshal(overrideBytes, &overrideSub))
+	assert.Equal(t, "https://mediakit.cn-beijing.volces.com/api/v1/tools/enhance-video", overrideSub.URL)
+	assert.Equal(t, "standard", overrideSub.Body["tool_version"])
+
 	// parseSubmitResponse maps InvalidParameter to statusCode=400 and preserves state on success.
 	_, err = plugin.Engine.Call(ctx, "parseSubmitResponse", map[string]any{
 		"model":         "volc-video-upscale-gen",

@@ -54,10 +54,15 @@ var scheduleTaskArtifactPreheat = preheatTaskArtifacts
 var (
 	taskArtifactPreheatOnce sync.Once
 	taskArtifactPreheatCh   chan taskArtifactPreheatJob
+	taskArtifactPreheatWG   sync.WaitGroup
 	// taskArtifactPreheatInflight keeps one job per task: list polling repeats
 	// every couple of seconds and must not queue the same video repeatedly.
 	taskArtifactPreheatInflight sync.Map
 )
+
+func waitForTaskArtifactPreheatIdle() {
+	taskArtifactPreheatWG.Wait()
+}
 
 func startTaskArtifactPreheat() {
 	taskArtifactPreheatCh = make(chan taskArtifactPreheatJob, taskArtifactPreheatQueue)
@@ -68,13 +73,15 @@ func startTaskArtifactPreheat() {
 
 func taskArtifactPreheatWorker() {
 	for job := range taskArtifactPreheatCh {
-		task := job.task
-		ctx, cancel := context.WithTimeout(context.Background(), taskArtifactPreheatTimeout)
-		if err := preheatTaskVideoArtifact(ctx, task); err != nil {
-			logger.LogWarn(ctx, fmt.Sprintf("task %s artifact preheat failed: %v", task.TaskID, err))
-		}
-		cancel()
-		taskArtifactPreheatInflight.Delete(task.TaskID)
+		func(task *model.Task) {
+			defer taskArtifactPreheatWG.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), taskArtifactPreheatTimeout)
+			if err := preheatTaskVideoArtifact(ctx, task); err != nil {
+				logger.LogWarn(ctx, fmt.Sprintf("task %s artifact preheat failed: %v", task.TaskID, err))
+			}
+			cancel()
+			taskArtifactPreheatInflight.Delete(task.TaskID)
+		}(job.task)
 	}
 }
 
@@ -97,11 +104,13 @@ func preheatTaskArtifacts(tasks []*model.Task) {
 		if _, loaded := taskArtifactPreheatInflight.LoadOrStore(task.TaskID, struct{}{}); loaded {
 			continue
 		}
+		taskArtifactPreheatWG.Add(1)
 		select {
 		case taskArtifactPreheatCh <- taskArtifactPreheatJob{task: task}:
 			scheduled++
 		default:
 			taskArtifactPreheatInflight.Delete(task.TaskID)
+			taskArtifactPreheatWG.Done()
 			return
 		}
 	}
@@ -118,10 +127,12 @@ func ScheduleCompletedTaskArtifactPersist(_ context.Context, task *model.Task) {
 	if _, loaded := taskArtifactPreheatInflight.LoadOrStore(task.TaskID, struct{}{}); loaded {
 		return
 	}
+	taskArtifactPreheatWG.Add(1)
 	select {
 	case taskArtifactPreheatCh <- taskArtifactPreheatJob{task: task}:
 	default:
 		taskArtifactPreheatInflight.Delete(task.TaskID)
+		taskArtifactPreheatWG.Done()
 	}
 }
 
