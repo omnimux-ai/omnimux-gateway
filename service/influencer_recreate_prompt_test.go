@@ -161,7 +161,7 @@ func recreateTestPromptContent() []map[string]any {
 
 // Small H.264 MP4 clips stay un-transcoded with duration and audio state intact.
 func TestInfluencerRecreatePrepareClipFollowsClip(t *testing.T) {
-	for _, seconds := range []int{4, 6, 15, 30} {
+	for _, seconds := range []int{5, 6, 15, 30} {
 		t.Run(itoa(seconds)+"s", func(t *testing.T) {
 			raw := influencerRecreateTestClip(t, seconds)
 			clip, err := influencerRecreatePrepareClip(context.Background(), raw)
@@ -174,7 +174,7 @@ func TestInfluencerRecreatePrepareClipFollowsClip(t *testing.T) {
 		})
 	}
 
-	withAudio := influencerRecreateTestMedia(t, 4, "mp4", true, "28", "480x854")
+	withAudio := influencerRecreateTestMedia(t, 5, "mp4", true, "28", "480x854")
 	clip, err := influencerRecreatePrepareClip(context.Background(), withAudio)
 	require.NoError(t, err)
 	assert.True(t, clip.HasAudio)
@@ -186,10 +186,10 @@ func TestInfluencerRecreatePrepareClipFollowsClip(t *testing.T) {
 // bounded MP4 proxy that preserves duration and audio.
 func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T) {
 	t.Run("mov container forces audio-preserving mp4 proxy", func(t *testing.T) {
-		movBytes := influencerRecreateTestMedia(t, 4, "mov", true, "28", "480x854")
+		movBytes := influencerRecreateTestMedia(t, 5, "mov", true, "28", "480x854")
 		clip, err := influencerRecreatePrepareClip(context.Background(), movBytes)
 		require.NoError(t, err)
-		assert.Equal(t, 4, clip.DurationSec)
+		assert.Equal(t, 5, clip.DurationSec)
 		assert.True(t, clip.HasAudio)
 		assert.True(t, clip.ProxyTranscoded)
 		assert.True(t, bytes.Contains(clip.Video, []byte("ftyp")), "proxy should be an ISO BMFF mp4")
@@ -199,18 +199,18 @@ func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T)
 		assert.Equal(t, "h264", meta.VideoCodec)
 		assert.Equal(t, "aac", meta.AudioCodec)
 		assert.Equal(t, "1:1", meta.SampleRatio)
-		assert.InDelta(t, 4.0, meta.DurationSec, 0.25)
+		assert.InDelta(t, 5.0, meta.DurationSec, 0.25)
 	})
 
 	t.Run("mp4 exceeding inline threshold triggers proxy transcode", func(t *testing.T) {
-		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		largeMP4 := influencerRecreateTestMedia(t, 5, "mp4", true, "10", "720x1280")
 		previous := influencerRecreateInlineVideoMaxBytes
 		influencerRecreateInlineVideoMaxBytes = int64(len(largeMP4) - 1)
 		t.Cleanup(func() { influencerRecreateInlineVideoMaxBytes = previous })
 
 		clip, err := influencerRecreatePrepareClip(context.Background(), largeMP4)
 		require.NoError(t, err)
-		assert.Equal(t, 4, clip.DurationSec)
+		assert.Equal(t, 5, clip.DurationSec)
 		assert.True(t, clip.HasAudio)
 		assert.True(t, clip.ProxyTranscoded)
 		assert.Less(t, len(clip.Video), len(largeMP4))
@@ -220,14 +220,14 @@ func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T)
 		assert.Equal(t, "h264", meta.VideoCodec)
 		assert.Equal(t, "aac", meta.AudioCodec)
 		assert.Equal(t, "1:1", meta.SampleRatio)
-		assert.InDelta(t, 4.0, meta.DurationSec, 0.25)
+		assert.InDelta(t, 5.0, meta.DurationSec, 0.25)
 	})
 
 	t.Run("no-audio mov transcodes cleanly without fabricating audio", func(t *testing.T) {
-		movSilent := influencerRecreateTestMedia(t, 4, "mov", false, "28", "480x854")
+		movSilent := influencerRecreateTestMedia(t, 5, "mov", false, "28", "480x854")
 		clip, err := influencerRecreatePrepareClip(context.Background(), movSilent)
 		require.NoError(t, err)
-		assert.Equal(t, 4, clip.DurationSec)
+		assert.Equal(t, 5, clip.DurationSec)
 		assert.False(t, clip.HasAudio)
 		assert.True(t, clip.ProxyTranscoded)
 
@@ -239,7 +239,7 @@ func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T)
 	})
 
 	t.Run("pass-2 compression and oversized proxy rejection", func(t *testing.T) {
-		largeMP4 := influencerRecreateTestMedia(t, 4, "mp4", true, "10", "720x1280")
+		largeMP4 := influencerRecreateTestMedia(t, 5, "mp4", true, "10", "720x1280")
 		prevInline := influencerRecreateInlineVideoMaxBytes
 		prevProxy := influencerRecreateProxyMaxBytes
 		// Force pass 1 output above inline threshold to exercise pass 2 compression.
@@ -264,7 +264,7 @@ func TestInfluencerRecreatePrepareClipTranscodesNonMP4OrLargeVideo(t *testing.T)
 }
 
 func TestInfluencerRecreatePrepareClipBounds(t *testing.T) {
-	_, err := influencerRecreatePrepareClip(context.Background(), influencerRecreateTestClip(t, 2))
+	_, err := influencerRecreatePrepareClip(context.Background(), influencerRecreateTestClip(t, 4))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "至少")
 
@@ -594,7 +594,7 @@ func TestInfluencerRecreateAnalysisReplyUsableRejectsNonVisualGrades(t *testing.
 }
 
 func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
-	mp4Bytes := influencerRecreateTestClip(t, 4)
+	mp4Bytes := influencerRecreateTestClip(t, 5)
 	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
 
 	prevFetch := influencerMotionFetchMedia
@@ -635,7 +635,7 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 		var payload string
 		switch system {
 		case influencerRecreateAnalysisSystem:
-			payload = `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":4.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`
+			payload = `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":5.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":5.0,"narrative_job":"hook"}]}`
 		case influencerRecreateImageSystem:
 			payload = `[{"image_index":1,"kind":"product","summary":"测试商品主图"}]`
 		default:
@@ -659,13 +659,13 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 
 	plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
 		VideoURL:   "https://files.example.test/ref.mp4",
-		Resolution: "1080p",
+		Resolution: "720p",
 		ImageURLs:  []string{"https://files.example.test/hero.png"},
 		ImageTags:  []string{"hero"},
 		UserPrompt: "复刻节奏",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 4, plan.DurationSec)
+	assert.Equal(t, 5, plan.DurationSec)
 	assert.Equal(t, 1, plan.ShotCount)
 	assert.Equal(t, "contrast", plan.Hook)
 	assert.Contains(t, plan.Prompt, "Reference image 1")
@@ -678,7 +678,7 @@ func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
 	prevProbe := influencerVideoPreparationProbe
 	t.Cleanup(func() { influencerVideoPreparationProbe = prevProbe })
 	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
-		return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
+		return InfluencerVideoMetadata{Container: "mp4", Duration: 5.0, VideoDuration: 5.0}, nil
 	}
 	turnCount.Store(0)
 	timeoutOnTurn3.Store(true)
@@ -709,7 +709,7 @@ func TestPlanInfluencerRecreatePromptParallelTurnsAndCancelPropagation(t *testin
 			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
 		}
 		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
-			return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 5.0, VideoDuration: 5.0}, nil
 		}
 	}
 
@@ -736,7 +736,7 @@ func TestPlanInfluencerRecreatePromptParallelTurnsAndCancelPropagation(t *testin
 				case <-time.After(2 * time.Second):
 					return "", errors.New("turn 1 and turn 2 did not run concurrently")
 				}
-				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":4.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":4.0,"narrative_job":"hook"}]}`, nil
+				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":5.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":5.0,"narrative_job":"hook"}]}`, nil
 			case influencerRecreateImageSystem:
 				entered <- "images"
 				select {
@@ -778,7 +778,7 @@ func TestPlanInfluencerRecreatePromptParallelTurnsAndCancelPropagation(t *testin
 		turn2Canceled := make(chan struct{})
 		InfluencerRecreateChat = func(ctx context.Context, system string, _ []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
 			if system == influencerRecreateAnalysisSystem {
-				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"BLOCKED","duration_s":4.0}}}`, nil
+				return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"BLOCKED","duration_s":5.0}}}`, nil
 			}
 			<-ctx.Done()
 			close(turn2Canceled)

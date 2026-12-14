@@ -96,8 +96,8 @@ interface BuildInput {
 /** The fixed framing a recreation always asks for. */
 const RECREATE_ASPECT_RATIO: MotionAspectRatio = '9:16'
 
-/** The Web motion and recreation handlers accept at most 10 subject images. */
-const MOTION_MAX_IMAGES = 10
+/** The Web motion and recreation handlers accept at most 30 subject images. */
+const MOTION_MAX_IMAGES = 30
 
 function isMotionReferenceUrl(value: string): boolean {
   const url = value.trim()
@@ -119,7 +119,7 @@ export function parseReplayableMotionPayload(
     return null
   }
 
-  const minimum = body.mode === 'recreate' ? RECREATE_VIDEO_MIN_SECONDS : 4
+  const minimum = body.mode === 'recreate' ? RECREATE_VIDEO_MIN_SECONDS : 5
   const checked = validateBrowserMotionMetadata(metadata, body.mode)
   if (
     !checked.ok ||

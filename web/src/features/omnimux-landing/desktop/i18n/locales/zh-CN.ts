@@ -972,7 +972,7 @@ export const zhCN: LandingCopy = {
     unavailable: '暂不可用',
     downloadMp4: '下载 MP4',
     recreateMine: '我要复刻',
-    durationRange: '参考视频需为 4–30 秒，当前 {duration}',
+    durationRange: '参考视频需为 5–30 秒，当前 {duration}',
     breakdown: '拆解爆款结构',
     photoCount: '{count} 张',
     imageAlt: '第 {n} 张',

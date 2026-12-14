@@ -1018,7 +1018,7 @@ export const ja: LandingCopy = {
     unavailable: '一時的に利用できません',
     downloadMp4: 'MP4 をダウンロード',
     recreateMine: '再現する',
-    durationRange: '参考動画は 4〜30 秒にしてください（現在 {duration}）',
+    durationRange: '参考動画は 5〜30 秒にしてください（現在 {duration}）',
     breakdown: 'バズの構成を分析',
     photoCount: '{count} 枚',
     imageAlt: '{n} 枚目',

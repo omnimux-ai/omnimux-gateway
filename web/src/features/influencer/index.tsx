@@ -871,7 +871,7 @@ export function InfluencerWorkbench() {
       motion.characters.length >= MOTION_MAX_IMAGES &&
       !motion.characters.some((item) => item.url === url)
     ) {
-      return t('Up to 10 reference images')
+      return t('Up to 30 reference images')
     }
     return undefined
   }
@@ -1239,7 +1239,7 @@ export function InfluencerWorkbench() {
       motion.characters.length >= MOTION_MAX_IMAGES &&
       !motion.characters.some((item) => item.url === url)
     ) {
-      return t('Up to 10 reference images')
+      return t('Up to 30 reference images')
     }
     return undefined
   }

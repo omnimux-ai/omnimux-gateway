@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,8 +46,8 @@ func TestPrepareInfluencerMotionRequestRecreateHasNoVideo(t *testing.T) {
 		Mode:             "recreate",
 		Prompt:           validRecreatePrompt(),
 		SubjectImageURLs: []string{"https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"},
-		DurationSec:      4,
-		Resolution:       "1080p",
+		DurationSec:      5,
+		Resolution:       "720p",
 	}
 	out, meta, prepared, ok := prepareInfluencerMotionRequest(c, req, true)
 	require.True(t, ok)
@@ -55,15 +56,16 @@ func TestPrepareInfluencerMotionRequestRecreateHasNoVideo(t *testing.T) {
 	assert.NotContains(t, out, "audio_urls")
 	assert.NotContains(t, out, "videos")
 	assert.NotContains(t, out, "audios")
-	assert.Equal(t, "magi-2", out["model"])
-	assert.Equal(t, "default", out["group"])
-	assert.Equal(t, 4, out["duration"])
+	assert.Equal(t, "seedance-2-5", out["model"])
+	assert.Equal(t, "seedance-2-5-720p-plus", out["group"])
+	assert.Equal(t, "video_multi_ref", out["operation"])
+	assert.Equal(t, "5", out["seconds"])
 	assert.Equal(t, "9:16", out["aspect_ratio"])
-	assert.Equal(t, "1080p", out["resolution"])
-	assert.Equal(t, true, out["generate_audio"])
-	assert.Equal(t, req.SubjectImageURLs, out["image_urls"])
-	assert.NotContains(t, out, "images")
-	assert.NotContains(t, out, "seconds")
+	assert.Equal(t, "720p", out["resolution"])
+	assert.Equal(t, req.SubjectImageURLs, out["images"])
+	assert.NotContains(t, out, "duration")
+	assert.NotContains(t, out, "image_urls")
+	assert.NotContains(t, out, "generate_audio")
 	assert.Equal(t, "recreate", meta["mode"])
 	assert.Equal(t, req.SubjectImageURLs, meta["subject_image_urls"])
 }
@@ -82,8 +84,8 @@ func TestPrepareInfluencerMotionRequestRecreateRejectsBadPrompt(t *testing.T) {
 				Mode:             "recreate",
 				Prompt:           prompt,
 				SubjectImageURLs: []string{"https://cdn.example.com/a.jpg"},
-				DurationSec:      4,
-				Resolution:       "1080p",
+				DurationSec:      5,
+				Resolution:       "720p",
 			}, true)
 			assert.False(t, ok)
 		})
@@ -119,14 +121,18 @@ func TestPrepareInfluencerVideoPromptRecreatePlansAndDropsVideo(t *testing.T) {
 		"video_url":          "https://cdn.example.com/reference.mp4",
 		"subject_image_urls": []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"},
 		"subject_image_tags": []string{"hero", "detail"},
-		"resolution":         "1080p",
-		"duration_sec":       4,
+		"resolution":         "720p",
+		"duration_sec":       5,
 	})
 	require.NoError(t, err)
 	task := &model.Task{Properties: model.Properties{Input: string(input)}}
 	out := map[string]any{
+		"model":      "seedance-2-5",
+		"group":      "seedance-2-5-720p-plus",
+		"resolution": "720p",
 		"prompt":     "",
-		"image_urls": []any{"https://cdn.example.com/hero.jpg"},
+		"seconds":    "5",
+		"images":     []any{"https://cdn.example.com/hero.jpg"},
 		"video_urls": []any{"https://cdn.example.com/reference.mp4"},
 		"audio_urls": []any{"https://cdn.example.com/reference.m4a"},
 		"videos":     []any{"https://cdn.example.com/reference.mp4"},
@@ -135,26 +141,27 @@ func TestPrepareInfluencerVideoPromptRecreatePlansAndDropsVideo(t *testing.T) {
 	require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), task, out, nil, ""))
 
 	assert.Equal(t, finalPrompt, out["prompt"])
-	assert.Equal(t, 8, out["duration"])
-	assert.Equal(t, []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"}, out["image_urls"])
+	assert.Equal(t, "8", out["seconds"])
+	assert.Equal(t, []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"}, out["images"])
+	assert.NotContains(t, out, "duration")
+	assert.NotContains(t, out, "image_urls")
+	assert.NotContains(t, out, "generate_audio")
 	assert.NotContains(t, out, "video_urls")
 	assert.NotContains(t, out, "audio_urls")
 	assert.NotContains(t, out, "videos")
 	assert.NotContains(t, out, "audios")
-	assert.NotContains(t, out, "images")
-	assert.NotContains(t, out, "seconds")
 	assert.Equal(t, "https://cdn.example.com/reference.mp4", seen.VideoURL)
 	assert.Equal(t, []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"}, seen.ImageURLs)
 	assert.Equal(t, []string{"hero", "detail"}, seen.ImageTags)
 	assert.Equal(t, "keep it punchy", seen.UserPrompt)
 }
 
-func TestPrepareInfluencerVideoPromptRecreatePreservesLegacySeedanceContract(t *testing.T) {
+func TestPrepareInfluencerVideoPromptRecreatePreservesLegacyMAGI2Contract(t *testing.T) {
 	const finalPrompt = "Reference image 1 is the hero product. The frame stays free of captions, lettering, logos and watermarks."
 	original := influencerRecreatePlanner
 	t.Cleanup(func() { influencerRecreatePlanner = original })
 	influencerRecreatePlanner = func(_ context.Context, in service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
-		assert.Equal(t, "480p", in.Resolution)
+		assert.Equal(t, "1080p", in.Resolution)
 		return service.InfluencerRecreatePlan{Prompt: finalPrompt, DurationSec: 8}, nil
 	}
 
@@ -163,30 +170,32 @@ func TestPrepareInfluencerVideoPromptRecreatePreservesLegacySeedanceContract(t *
 		"prompt":             "legacy inflight",
 		"video_url":          "https://cdn.example.com/reference.mp4",
 		"subject_image_urls": []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"},
-		"resolution":         "480p",
-		"duration_sec":       4,
+		"resolution":         "1080p",
+		"duration_sec":       5,
 	})
 	require.NoError(t, err)
 	task := &model.Task{Properties: model.Properties{Input: string(input)}}
 	out := map[string]any{
-		"model":      "seedance-2-5",
-		"group":      "seedance-2-5-480p",
-		"resolution": "480p",
-		"prompt":     "",
-		"seconds":    "4",
-		"images":     []any{"https://cdn.example.com/hero.jpg"},
-		"videos":     []any{"https://cdn.example.com/reference.mp4"},
-		"audios":     []any{"https://cdn.example.com/reference.m4a"},
+		"model":          "magi-2",
+		"group":          "default",
+		"resolution":     "1080p",
+		"prompt":         "",
+		"duration":       5,
+		"generate_audio": true,
+		"image_urls":     []any{"https://cdn.example.com/hero.jpg"},
+		"videos":         []any{"https://cdn.example.com/reference.mp4"},
+		"audios":         []any{"https://cdn.example.com/reference.m4a"},
 	}
 	require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), task, out, nil, ""))
 
 	assert.Equal(t, finalPrompt, out["prompt"])
-	assert.Equal(t, "8", out["seconds"])
-	assert.Equal(t, []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"}, out["images"])
-	assert.Equal(t, "480p", out["resolution"])
-	assert.Equal(t, "seedance-2-5-480p", out["group"])
-	assert.NotContains(t, out, "duration")
-	assert.NotContains(t, out, "image_urls")
+	assert.Equal(t, 8, out["duration"])
+	assert.Equal(t, []string{"https://cdn.example.com/hero.jpg", "https://cdn.example.com/detail.jpg"}, out["image_urls"])
+	assert.Equal(t, true, out["generate_audio"])
+	assert.Equal(t, "1080p", out["resolution"])
+	assert.Equal(t, "default", out["group"])
+	assert.NotContains(t, out, "seconds")
+	assert.NotContains(t, out, "images")
 	assert.NotContains(t, out, "video_urls")
 	assert.NotContains(t, out, "audio_urls")
 	assert.NotContains(t, out, "videos")
@@ -256,7 +265,7 @@ func TestPostInfluencerRecreateAnalyzeValidatesInput(t *testing.T) {
 		"missing video":  {"image_urls": []string{"https://cdn.example.com/a.jpg"}},
 		"insecure video": {"video_url": "http://cdn.example.com/a.mp4", "image_urls": []string{"https://cdn.example.com/a.jpg"}},
 		"no images":      {"video_url": "https://cdn.example.com/a.mp4"},
-		"too many":       {"video_url": "https://cdn.example.com/a.mp4", "image_urls": tooManyURLs(11)},
+		"too many":       {"video_url": "https://cdn.example.com/a.mp4", "image_urls": tooManyURLs(31)},
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -275,26 +284,27 @@ func TestPostInfluencerRecreateAnalyzeValidatesInput(t *testing.T) {
 }
 
 func TestPrepareInfluencerMotionRequestRecreateDurationContract(t *testing.T) {
-	for _, seconds := range []int{4, 8, 15, 30} {
+	for _, seconds := range []int{5, 8, 15, 30} {
 		c := recreateTestContext()
 		out, _, _, ok := prepareInfluencerMotionRequest(c, influencerMotionRequest{
 			Mode:             "recreate",
 			Prompt:           validRecreatePrompt(),
 			SubjectImageURLs: []string{"https://cdn.example.com/a.jpg"},
 			DurationSec:      seconds,
-			Resolution:       "1080p",
+			Resolution:       "720p",
 		}, true)
 		require.True(t, ok, "seconds=%d", seconds)
-		assert.Equal(t, seconds, out["duration"])
+		assert.Equal(t, strconv.Itoa(seconds), out["seconds"])
+		assert.NotContains(t, out, "duration")
 	}
-	for _, seconds := range []int{0, 3, 31} {
+	for _, seconds := range []int{0, 4, 31} {
 		c := recreateTestContext()
 		_, _, _, ok := prepareInfluencerMotionRequest(c, influencerMotionRequest{
 			Mode:             "recreate",
 			Prompt:           validRecreatePrompt(),
 			SubjectImageURLs: []string{"https://cdn.example.com/a.jpg"},
 			DurationSec:      seconds,
-			Resolution:       "1080p",
+			Resolution:       "720p",
 		}, true)
 		assert.False(t, ok, "seconds=%d must not be billable", seconds)
 	}
@@ -311,20 +321,26 @@ func TestInfluencerRecreatePricingUsesResolutionGroup(t *testing.T) {
 		_ = ratio_setting.UpdateModelPriceByJSONString(string(originalPrices))
 		_ = ratio_setting.UpdateGroupRatioByJSONString(string(originalGroups))
 	})
-	withTieredBillingConfig(t, map[string]string{"magi-2": "tiered_expr"}, map[string]string{
-		"magi-2": `tier("base", u("seconds") * 0.11)`,
+	withTieredBillingConfig(t, map[string]string{"seedance-2-5": "tiered_expr"}, map[string]string{
+		"seedance-2-5": `tier("base", u("seconds") * 0.8)`,
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"seedance-2-5-480p-plus":0.15625,"seedance-2-5-720p-plus":0.266544,"seedance-2-5-1080p-plus":0.376838}`))
 
 	c := recreateTestContext()
 	c.Set("group", "default")
+	assert.Nil(t, influencerRecreatePricing(c, 4))
+	assert.Nil(t, influencerRecreatePricing(c, 31))
+	require.NotNil(t, influencerRecreatePricing(c, 5))
+	require.NotNil(t, influencerRecreatePricing(c, 30))
 	pricing := influencerRecreatePricing(c, 11)
 	require.NotNil(t, pricing)
-	// 0.11 USD/s x 11 s x 1 x 10 credits/USD.
-	assert.InDelta(t, 12.10, pricing["1080p"], 0.01)
+	// 0.8 USD/s x 11 s x groupRatio x 10 credits/USD.
+	assert.InDelta(t, 13.75, pricing["480p"], 0.02)
+	assert.InDelta(t, 23.455872, pricing["720p"], 0.02)
+	assert.InDelta(t, 33.161744, pricing["1080p"], 0.02)
 
 	withTieredBillingConfig(t, map[string]string{}, map[string]string{})
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"magi-2":0.11}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-2-5":0.8}`))
 	assert.Nil(t, influencerRecreatePricing(c, 11), "legacy ModelPrice must not fall back after Phase 2 cutoff")
 }
 
@@ -345,7 +361,7 @@ func validRecreateAnalyzeBody() map[string]any {
 	return map[string]any{
 		"video_url":  "https://cdn.example.com/a.mp4",
 		"image_urls": []string{"https://cdn.example.com/a.jpg"},
-		"resolution": "1080p",
+		"resolution": "720p",
 	}
 }
 
@@ -521,10 +537,10 @@ func TestPrepareInfluencerMotionRecreateQueuedUsesBrowserClipAndMetadata(t *test
 		"prompt":             "keep the hook but make it mine",
 		"subject_image_urls": []string{motionTestImage},
 		"video_url":          motionTestVideo,
-		"duration_sec":       4,
-		"resolution":         "1080p",
+		"duration_sec":       5,
+		"resolution":         "720p",
 		"video_metadata": service.InfluencerVideoMetadata{
-			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24,
 			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
 		},
 	}
@@ -533,10 +549,14 @@ func TestPrepareInfluencerMotionRecreateQueuedUsesBrowserClipAndMetadata(t *test
 	require.True(t, probe.reached)
 	assert.NotContains(t, probe.body, "video_urls")
 	assert.NotContains(t, probe.body, "videos")
+	assert.NotContains(t, probe.body, "duration")
+	assert.NotContains(t, probe.body, "image_urls")
+	assert.NotContains(t, probe.body, "generate_audio")
+	assert.Equal(t, "video_multi_ref", probe.body["operation"])
 	assert.Equal(t, "", probe.body["prompt"], "the worker owns prompt compilation")
-	assert.Equal(t, float64(4), probe.body["duration"])
+	assert.Equal(t, "5", probe.body["seconds"])
 	assert.Equal(t, "9:16", probe.body["aspect_ratio"])
-	assert.Equal(t, []any{motionTestImage}, probe.body["image_urls"])
+	assert.Equal(t, []any{motionTestImage}, probe.body["images"])
 	assert.Equal(t, "keep the hook but make it mine", probe.meta["prompt"])
 	assert.Equal(t, motionTestVideo, probe.meta["video_url"])
 	assert.Equal(t, "recreate", probe.meta["mode"])
@@ -551,10 +571,10 @@ func TestPrepareInfluencerMotionRecreateQueuedRejectsOverlongIntent(t *testing.T
 		"prompt":             strings.Repeat("字", influencerRecreateMaxIntentRunes+1),
 		"subject_image_urls": []string{motionTestImage},
 		"video_url":          motionTestVideo,
-		"duration_sec":       4,
-		"resolution":         "1080p",
+		"duration_sec":       5,
+		"resolution":         "720p",
 		"video_metadata": service.InfluencerVideoMetadata{
-			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24,
 			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
 		},
 	}
@@ -576,15 +596,15 @@ func TestInfluencerRecreateDispatchFailureStopsBeforeVideoAndReleasesReservation
 		return service.InfluencerRecreatePlan{}, errors.New("reference video decomposition failed")
 	}
 	out := map[string]any{
-		"model": "queue-correction", "prompt": "", "duration": 4,
-		"aspect_ratio": "9:16", "resolution": "1080p",
-		"image_urls": []any{"https://8.8.4.4/hero.png"},
+		"model": "queue-correction", "prompt": "", "seconds": "5",
+		"aspect_ratio": "9:16", "resolution": "720p",
+		"images": []any{"https://8.8.4.4/hero.png"},
 	}
 	meta := map[string]any{
 		"kind": "motion", "mode": "recreate", "prompt": "make it mine",
 		"video_url":          "https://cdn.example.com/reference.mp4",
 		"subject_image_urls": []string{"https://8.8.4.4/hero.png"},
-		"resolution":         "1080p", "duration_sec": 4,
+		"resolution":         "720p", "duration_sec": 5,
 	}
 	task := generationMaterialQueue(t, user, out, meta, true)
 	claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
@@ -628,10 +648,10 @@ func TestPostInfluencerMotionRecreateReturnsTaskIDImmediately(t *testing.T) {
 		"prompt":             "keep the hook but make it mine",
 		"subject_image_urls": []string{motionTestImage},
 		"video_url":          motionTestVideo,
-		"duration_sec":       4,
-		"resolution":         "1080p",
+		"duration_sec":       5,
+		"resolution":         "720p",
 		"video_metadata": service.InfluencerVideoMetadata{
-			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24,
 			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
 		},
 	}
@@ -698,10 +718,10 @@ func TestPostInfluencerMotionRecreateDailyAnalysisBudget(t *testing.T) {
 		"prompt":             "keep the hook but make it mine",
 		"subject_image_urls": []string{motionTestImage},
 		"video_url":          motionTestVideo,
-		"duration_sec":       4,
-		"resolution":         "1080p",
+		"duration_sec":       5,
+		"resolution":         "720p",
 		"video_metadata": service.InfluencerVideoMetadata{
-			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24,
 			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
 		},
 	}
@@ -736,7 +756,7 @@ func TestInfluencerRecreateWorkerBodyFeedsAPIMartPrompt(t *testing.T) {
 	out := map[string]any{
 		"model":          "magi-2",
 		"prompt":         "",
-		"duration":       4,
+		"duration":       5,
 		"aspect_ratio":   "9:16",
 		"resolution":     "1080p",
 		"generate_audio": true,
@@ -755,7 +775,7 @@ func TestInfluencerRecreateWorkerBodyFeedsAPIMartPrompt(t *testing.T) {
 	originalPlanner := influencerRecreatePlanner
 	t.Cleanup(func() { influencerRecreatePlanner = originalPlanner })
 	influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
-		return service.InfluencerRecreatePlan{Prompt: finalPrompt, DurationSec: 4}, nil
+		return service.InfluencerRecreatePlan{Prompt: finalPrompt, DurationSec: 5}, nil
 	}
 	meta, err := common.Marshal(map[string]any{
 		"mode":               "recreate",
@@ -788,7 +808,7 @@ func TestInfluencerRecreateWorkerBodyFeedsAPIMartPrompt(t *testing.T) {
 	assert.Equal(t, "magi-2-reference-to-video", providerBody["model"])
 	assert.Equal(t, finalPrompt, providerBody["prompt"])
 	assert.Equal(t, []any{"https://cdn.example.com/hero.png"}, providerBody["image_urls"])
-	assert.Equal(t, float64(4), providerBody["duration"])
+	assert.Equal(t, float64(5), providerBody["duration"])
 	assert.Equal(t, "1080p", providerBody["quality"])
 	assert.Equal(t, "9:16", providerBody["aspect_ratio"])
 	assert.Equal(t, true, providerBody["generate_audio"])
@@ -836,10 +856,10 @@ func TestInfluencerRecreateRejectsUnownedReferenceAndAbortsMiddleware(t *testing
 		"prompt":             "keep the hook but make it mine",
 		"subject_image_urls": []string{motionTestImage},
 		"video_url":          unownedURL,
-		"duration_sec":       4,
-		"resolution":         "1080p",
+		"duration_sec":       5,
+		"resolution":         "720p",
 		"video_metadata": service.InfluencerVideoMetadata{
-			Duration: 4, VideoDuration: 4, Width: 720, Height: 1280, FrameRate: 24,
+			Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24,
 			VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 1234,
 		},
 	}

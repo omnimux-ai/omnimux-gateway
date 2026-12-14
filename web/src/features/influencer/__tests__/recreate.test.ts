@@ -91,10 +91,10 @@ describe('recreate mode', () => {
     )
   })
 
-  it('reports a reference clip shorter than four seconds', () => {
+  it('reports a reference clip shorter than five seconds', () => {
     expect(
       validateBrowserMotionMetadata(
-        browserMetadata({ duration: 3, video_duration: 3 }),
+        browserMetadata({ duration: 4, video_duration: 4 }),
         'recreate'
       )
     ).toMatchObject({ ok: false, reason: 'duration-short' })
@@ -109,12 +109,15 @@ describe('recreate mode', () => {
     ).toMatchObject({ ok: false, reason: 'duration-long' })
   })
 
-  it('states the same 4–30 second window it enforces when a clip is refused', () => {
+  it('states the same 5–30 second window it enforces when a clip is refused', () => {
     expect([RECREATE_VIDEO_MIN_SECONDS, RECREATE_VIDEO_MAX_SECONDS]).toEqual([
-      4, 30,
+      5, 30,
     ])
     expect(motionVideoFailureMessage('duration', 'recreate')).toBe(
-      'Video duration must be between 4 and 30 seconds.'
+      'Video duration must be between 5 and 30 seconds.'
+    )
+    expect(motionVideoFailureMessage('duration-short', 'recreate')).toBe(
+      'The reference video is too short. Choose a clip of at least 5 seconds.'
     )
     expect(motionVideoFailureMessage('duration-long', 'recreate')).toBe(
       'The reference video is too long. Choose a clip of 30 seconds or fewer.'

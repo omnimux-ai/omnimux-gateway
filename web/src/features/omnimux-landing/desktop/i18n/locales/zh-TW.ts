@@ -972,7 +972,7 @@ export const zhTW: LandingCopy = {
     unavailable: '暫不可用',
     downloadMp4: '下載 MP4',
     recreateMine: '我要復刻',
-    durationRange: '參考影片需為 4–30 秒，目前 {duration}',
+    durationRange: '參考影片需為 5–30 秒，目前 {duration}',
     breakdown: '拆解爆款結構',
     photoCount: '{count} 張',
     imageAlt: '第 {n} 張',

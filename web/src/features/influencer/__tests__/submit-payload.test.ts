@@ -60,7 +60,7 @@ const UPLOADED = {
     },
   },
   durationSec: 10,
-  resolution: '1080p',
+  resolution: '720p',
   outputAspect: '9:16' as const,
 }
 
@@ -91,8 +91,27 @@ describe('historical motion payload', () => {
         ?.aspect_ratio
     ).toBe('16:9')
   })
-  it('reads legacy 480p and 720p stored records while refusing automatic replay for discontinued resolutions', () => {
-    const legacy = {
+  it('restores active multi-tier records and refuses automatic replay for unsupported resolutions', () => {
+    for (const resolution of ['480p', '720p', '1080p'] as const) {
+      const record = {
+        mode: 'motion' as const,
+        prompt: 'tier clip',
+        subject_image_url: UPLOADED.character.url,
+        subject_image_urls: [UPLOADED.character.url],
+        video_url: UPLOADED.video.url,
+        duration_sec: 10,
+        aspect_ratio: '9:16',
+        resolution,
+        video_metadata: UPLOADED.video.metadata.browserMetadata,
+      }
+      expect(parseStoredMotionPayload(JSON.stringify(record))?.resolution).toBe(
+        resolution
+      )
+      expect(parseReplayableMotionPayload(JSON.stringify(record))).toEqual(
+        record
+      )
+    }
+    const unsupported = {
       mode: 'motion' as const,
       prompt: 'legacy clip',
       subject_image_url: UPLOADED.character.url,
@@ -100,13 +119,10 @@ describe('historical motion payload', () => {
       video_url: UPLOADED.video.url,
       duration_sec: 10,
       aspect_ratio: '9:16',
-      resolution: '720p',
+      resolution: '360p',
       video_metadata: UPLOADED.video.metadata.browserMetadata,
     }
-    expect(parseStoredMotionPayload(JSON.stringify(legacy))?.resolution).toBe(
-      '720p'
-    )
-    expect(parseReplayableMotionPayload(JSON.stringify(legacy))).toBeNull()
+    expect(parseReplayableMotionPayload(JSON.stringify(unsupported))).toBeNull()
   })
 })
 
@@ -121,19 +137,19 @@ describe('replaying a historical Web motion request', () => {
     video_metadata: metadata,
     duration_sec: 10,
     aspect_ratio: '9:16',
-    resolution: '1080p',
+    resolution: '720p',
   }
 
   it('restores the original request with bounded, consistent video metadata', () => {
     expect(parseReplayableMotionPayload(JSON.stringify(body))).toEqual(body)
   })
 
-  it('accepts a complete Web recreation at its four-second minimum', () => {
+  it('accepts a complete Web recreation at its five-second minimum', () => {
     const recreate = {
       ...body,
       mode: 'recreate',
-      duration_sec: 4,
-      video_metadata: { ...metadata, duration: 4.02, video_duration: 4 },
+      duration_sec: 5,
+      video_metadata: { ...metadata, duration: 5.02, video_duration: 5 },
     }
     expect(parseReplayableMotionPayload(JSON.stringify(recreate))).toEqual(
       recreate
@@ -147,17 +163,17 @@ describe('replaying a historical Web motion request', () => {
       { video_metadata: { ...metadata, size_bytes: undefined } },
     ],
     [
-      'picture duration falls below four seconds',
+      'picture duration falls below five seconds',
       {
-        duration_sec: 4,
-        video_metadata: { ...metadata, duration: 4, video_duration: 3.99 },
+        duration_sec: 5,
+        video_metadata: { ...metadata, duration: 5, video_duration: 4.99 },
       },
     ],
     [
-      'container duration falls below four seconds',
+      'container duration falls below five seconds',
       {
-        duration_sec: 4,
-        video_metadata: { ...metadata, duration: 3.99, video_duration: 4 },
+        duration_sec: 5,
+        video_metadata: { ...metadata, duration: 4.99, video_duration: 5 },
       },
     ],
     [
@@ -214,7 +230,7 @@ describe('buildMotionSubmitPayload — simulated form → gateway body', () => {
       video_url: 'https://files.example.com/clip-01.mp4',
       duration_sec: 10,
       aspect_ratio: '9:16',
-      resolution: '1080p',
+      resolution: '720p',
       video_metadata: UPLOADED.video.metadata.browserMetadata,
     })
   })
@@ -339,7 +355,7 @@ describe('buildMotionSubmitPayload — simulated form → gateway body', () => {
     }
   )
   it.each(['motion', 'replace'] as const)(
-    'preserves extended aspect ratios at 1080p and refuses retired resolutions for %s',
+    'preserves extended aspect ratios across 480p, 720p, and 1080p and refuses unsupported resolutions for %s',
     (mode) => {
       for (const [ratio, width, height] of [
         ['3:4', 960, 1280],
@@ -362,27 +378,29 @@ describe('buildMotionSubmitPayload — simulated form → gateway body', () => {
             aspectRatio: ratio,
           },
         }
+        for (const resolution of ['480p', '720p', '1080p'] as const) {
+          expect(
+            buildMotionSubmitPayload({
+              ...UPLOADED,
+              mode,
+              video,
+              resolution,
+            })
+          ).toMatchObject({ aspect_ratio: ratio, duration_sec: 10, resolution })
+        }
         expect(
           buildMotionSubmitPayload({
             ...UPLOADED,
             mode,
             video,
-            resolution: '1080p',
-          })
-        ).toMatchObject({ aspect_ratio: ratio, duration_sec: 10, resolution: '1080p' })
-        expect(
-          buildMotionSubmitPayload({
-            ...UPLOADED,
-            mode,
-            video,
-            resolution: '720p',
+            resolution: '360p',
           })
         ).toBeNull()
       }
     }
   )
-  it.each([2, 3.999])(
-    'refuses a %s-second raw duration that cannot reach the four-second output minimum',
+  it.each([2, 4, 4.999])(
+    'refuses a %s-second raw duration that cannot reach the five-second output minimum',
     (duration) => {
       const raw = {
         ...UPLOADED.video.metadata.browserMetadata,

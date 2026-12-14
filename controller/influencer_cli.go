@@ -550,7 +550,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
 		"version": 1, "taxonomy": influencer.Taxonomy(), "taxonomy_etag": influencer.ETag(),
-		"defaults":         gin.H{"tier": "normal", "mode": "motion", "resolution": "1080p", "aspect_ratio": "9:16", "wait_timeout_seconds": 600},
+		"defaults":         gin.H{"tier": "normal", "mode": "motion", "resolution": influencerMotionDefaultResolution, "aspect_ratio": "9:16", "wait_timeout_seconds": 600},
 		"creation_enabled": influencerCLIWritesEnabled(),
 		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable},
 		"character": gin.H{

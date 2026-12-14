@@ -112,21 +112,21 @@ export function composeMotionPrompt(
 /** Shared video-upload ceiling; image uploads retain their separate limit. */
 export const MOTION_VIDEO_MAX_BYTES = 200 * 1024 * 1024
 
-/** Reference inputs and edited originals share the four-second minimum floor. */
-export const MOTION_VIDEO_MIN_SECONDS = 4
-export const MOTION_EDIT_MIN_SECONDS = 4
+/** Reference inputs and edited originals share the five-second minimum floor. */
+export const MOTION_VIDEO_MIN_SECONDS = 5
+export const MOTION_EDIT_MIN_SECONDS = 5
 export const MOTION_VIDEO_MAX_SECONDS = 30
 
 /**
- * The recreation line outputs 4–30 seconds, so a longer reference clip
+ * The recreation line outputs 5–30 seconds, so a longer reference clip
  * cannot be followed and is refused before any upload or analysis.
  */
-export const RECREATE_VIDEO_MIN_SECONDS = 4
+export const RECREATE_VIDEO_MIN_SECONDS = 5
 export const RECREATE_VIDEO_MAX_SECONDS = MOTION_VIDEO_MAX_SECONDS
 
 /**
  * The minimum a mode accepts. All video workflows (`motion`, `replace`, and
- * `recreate`) require at least four seconds to match the gateway 4–30s floor.
+ * `recreate`) require at least five seconds to match the gateway 5–30s floor.
  */
 export function motionMinVideoSeconds(mode: MotionMode): number {
   return mode === 'motion' ? MOTION_VIDEO_MIN_SECONDS : MOTION_EDIT_MIN_SECONDS
@@ -219,16 +219,18 @@ export const MOTION_ASPECT_RATIOS = [
 ] as const
 
 /**
- * Output framing supported by the single-tier 1080p MAGI-2 route. Mirrors the
+ * Output framing supported across Seedance 2.5 plus resolution tiers. Mirrors the
  * gateway's `influencerMotionOutputRatios`; the form fetches the live value
  * from `GET /pg/influencer/motion/options` and this map is the typed fallback.
  */
 export const MOTION_OUTPUT_ASPECTS: Record<string, MotionAspectRatio[]> = {
+  '480p': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+  '720p': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   '1080p': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
 }
 
 export function motionOutputAspects(resolution: string): MotionAspectRatio[] {
-  return MOTION_OUTPUT_ASPECTS[resolution] ?? MOTION_OUTPUT_ASPECTS['1080p']
+  return MOTION_OUTPUT_ASPECTS[resolution] ?? MOTION_OUTPUT_ASPECTS['720p']
 }
 
 /**
@@ -442,7 +444,7 @@ export function validateBrowserMotionMetadata(
 
 /**
  * A recreation clip is never the output source: it is read once for its
- * narrative, so only input readiness matters (format, 4–30s, readable
+ * narrative, so only input readiness matters (format, 5–30s, readable
  * metadata). Its own framing is not the requested 9:16 output framing and must
  * not be judged against it.
  */
@@ -499,9 +501,9 @@ export function validateMotionOutput(
   const raw = metadata.browserMetadata
   const seconds = Math.round(raw.video_duration)
   if (
-    raw.duration < 4 ||
-    raw.video_duration < 4 ||
-    seconds < 4 ||
+    raw.duration < 5 ||
+    raw.video_duration < 5 ||
+    seconds < 5 ||
     seconds > 30 ||
     !motionDurationsAgree(raw)
   ) {
@@ -536,9 +538,9 @@ export function motionVideoFailureMessage(
     case 'size':
       return 'Video file exceeds 200 MB limit.'
     case 'duration':
-      return 'Video duration must be between 4 and 30 seconds.'
+      return 'Video duration must be between 5 and 30 seconds.'
     case 'duration-short':
-      return 'The reference video is too short. Choose a clip of at least 4 seconds.'
+      return 'The reference video is too short. Choose a clip of at least 5 seconds.'
     case 'duration-long':
       return 'The reference video is too long. Choose a clip of 30 seconds or fewer.'
     case 'dimensions':
@@ -554,7 +556,7 @@ export function motionVideoFailureMessage(
     case 'audio':
       return 'Video audio encoding is not supported. Use AAC or MP3, or PCM in MOV.'
     case 'output-duration':
-      return 'The current service cannot follow this reference duration. Choose a video from 4 to 30 seconds.'
+      return 'The current service cannot follow this reference duration. Choose a video from 5 to 30 seconds.'
     case 'output-aspect':
       return 'The current service cannot preserve this reference frame at the selected resolution. Choose another video or resolution.'
     default:

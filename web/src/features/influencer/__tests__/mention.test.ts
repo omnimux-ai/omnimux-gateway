@@ -15,6 +15,12 @@ describe('mention utilities', () => {
       expect(normalizeMentionText('<picture 10> dances')).toBe(
         '@Image 10 dances'
       )
+      expect(normalizeMentionText('<picture 30> poses')).toBe(
+        '@Image 30 poses'
+      )
+      expect(normalizeMentionText('<picture 31> stays untouched')).toBe(
+        '<picture 31> stays untouched'
+      )
     })
 
     it('normalizes <Video X> into @Video X', () => {

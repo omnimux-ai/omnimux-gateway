@@ -126,9 +126,9 @@ function createInput(kind, flags) {
     if (!["cats", "dogs"].includes(input.tier) && !(input.brief || "").trim() && !input.image_url && !Object.values(input.selection || {}).some((v) => v.length)) throw invalid("provide a brief, selection, or reference image");
   }
   if (kind === "video") {
-    input.mode ??= "motion"; input.resolution ??= "1080p";
+    input.mode ??= "motion"; input.resolution ??= "720p";
     if (!["motion", "replace", "recreate"].includes(input.mode)) throw invalid("mode must be motion, replace, or recreate", "--mode");
-    if (input.resolution !== "1080p") throw invalid("resolution must be 1080p", "--resolution");
+    if (!["480p", "720p", "1080p"].includes(input.resolution)) throw invalid("resolution must be 480p, 720p, or 1080p", "--resolution");
     if (input.aspect_ratio !== undefined && !["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].includes(input.aspect_ratio)) throw invalid("unsupported resolution/aspect ratio pair", "--aspect-ratio");
     if (input.character_task_id !== undefined) requireId(input.character_task_id);
     if (input.video_task_id !== undefined) requireId(input.video_task_id);
@@ -137,9 +137,9 @@ function createInput(kind, flags) {
       if (input.aspect_ratio !== undefined && input.aspect_ratio !== "9:16") throw invalid("recreate mode only supports 9:16 aspect ratio", "--aspect-ratio");
       if (typeof input.prompt !== "string" || !input.prompt.trim()) throw invalid("recreate mode requires a compiled --prompt", "--prompt");
       text(input.prompt, "prompt", 4000);
-      if (input.duration_sec === undefined) throw invalid("recreate mode requires --duration-sec (4-30)", "--duration-sec");
+      if (input.duration_sec === undefined) throw invalid("recreate mode requires --duration-sec (5-30)", "--duration-sec");
       input.duration_sec = positiveInt(input.duration_sec, "--duration-sec", undefined, 30);
-      if (input.duration_sec < 4) throw invalid("--duration-sec must be an integer between 4 and 30", "--duration-sec");
+      if (input.duration_sec < 5) throw invalid("--duration-sec must be an integer between 5 and 30", "--duration-sec");
     } else {
       if (input.duration_sec !== undefined) throw invalid("--duration-sec is only supported for --mode recreate", "--duration-sec");
       if (input.video_url !== undefined && input.video_task_id !== undefined) throw invalid("--video and --video-task are exclusive");
@@ -150,7 +150,7 @@ function createInput(kind, flags) {
     if (input.image_urls !== undefined && !Array.isArray(input.image_urls)) throw invalid("image_urls must be an ordered array");
     input.image_urls = (input.image_urls || []).map((v) => material(v, "image"));
     const count = input.image_urls.length + (input.character_task_id ? 1 : 0);
-    if (count < 1 || count > 10) throw invalid("video requires 1-10 total character and reference images", "--image");
+    if (count < 1 || count > 30) throw invalid("video requires 1-30 total character and reference images", "--image");
   }
   return input;
 }
@@ -160,15 +160,15 @@ function analyzeInput(flags) {
   input.video_url = material(input.video_url, "video");
   if (input.image_urls !== undefined && !Array.isArray(input.image_urls)) throw invalid("image_urls must be an ordered array", "--image");
   input.image_urls = (input.image_urls || []).map((v) => material(v, "image"));
-  if (input.image_urls.length < 1 || input.image_urls.length > 10) throw invalid("recreate analyze requires 1-10 reference images", "--image");
+  if (input.image_urls.length < 1 || input.image_urls.length > 30) throw invalid("recreate analyze requires 1-30 reference images", "--image");
   if (input.image_tags !== undefined) {
     if (!Array.isArray(input.image_tags)) throw invalid("image_tags must be an array", "--image-tag");
     if (input.image_tags.length > input.image_urls.length) throw invalid("image_tags cannot exceed image_urls", "--image-tag");
     input.image_tags = input.image_tags.map((tag) => text(tag, "image_tags", 20).trim());
   }
   if (input.prompt !== undefined) text(input.prompt, "prompt", 1200);
-  input.resolution ??= "1080p";
-  if (input.resolution !== "1080p") throw invalid("resolution must be 1080p", "--resolution");
+  input.resolution ??= "720p";
+  if (!["480p", "720p", "1080p"].includes(input.resolution)) throw invalid("resolution must be 480p, 720p, or 1080p", "--resolution");
   return input;
 }
 function positiveInt(value, field, fallback, max) {

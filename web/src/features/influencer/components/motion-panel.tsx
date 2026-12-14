@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Images, Palette, Wand2 } from 'lucide-react'
+import { Images, Palette, Settings2, Wand2 } from 'lucide-react'
 import {
   useEffect,
   useMemo,
@@ -29,7 +29,11 @@ import { useTranslation } from 'react-i18next'
 import { Switch } from '@/components/ui/switch'
 
 import { fetchMotionOptions } from '../api'
-import { MOTION_MAX_IMAGES, type MotionForm } from '../hooks/use-motion'
+import {
+  MOTION_MAX_IMAGES,
+  MOTION_RESOLUTIONS,
+  type MotionForm,
+} from '../hooks/use-motion'
 import type { ToolHandoffState } from '../hooks/use-tool-handoff'
 import { toastInfluencerError } from '../lib/error-copy'
 import { getAvailableMentions } from '../lib/mention'
@@ -77,7 +81,7 @@ const MODE_COPY: Record<
     title: 'Motion Control',
     description: 'Keep the motion. Reimagine the character and scene.',
     videoLabel: 'Add a reference video to extract motion',
-    videoHint: 'Video duration: 4 to 30 seconds',
+    videoHint: 'Video duration: 5 to 30 seconds',
     placeholder:
       'Optional: what to change in the scene, props, motion, style or sound. Leave empty for a same-style remake…',
   },
@@ -88,7 +92,7 @@ const MODE_COPY: Record<
     title: 'Object Swap',
     description: 'Replace only what you choose. Keep the scene and motion.',
     videoLabel: 'Add a reference video to extract motion',
-    videoHint: 'Video duration: 4 to 30 seconds',
+    videoHint: 'Video duration: 5 to 30 seconds',
     placeholder: 'Describe the scene to keep…',
   },
   recreate: {
@@ -99,7 +103,7 @@ const MODE_COPY: Record<
     description:
       'Decompose a viral clip into beats, then generate with your own product.',
     videoLabel: 'Add a reference recreate video',
-    videoHint: 'Video duration: 4 to 30 seconds',
+    videoHint: 'Video duration: 5 to 30 seconds',
     placeholder:
       'Optional: describe how to adapt the structure to your own product…',
   },
@@ -353,7 +357,7 @@ export function MotionPanel(props: Props) {
               />
               <CharacterSlot
                 label={t('Add character, product or clothing images')}
-                hint={t('Up to 10 reference images')}
+                hint={t('Up to 30 reference images')}
                 characters={motion.characters}
                 max={MOTION_MAX_IMAGES}
                 busy={props.submitting}
@@ -415,6 +419,22 @@ export function MotionPanel(props: Props) {
               placeholder={t(copy.placeholder)}
               onChange={motion.setPrompt}
             />
+          </PanelCard>
+
+          {/* 5. 参数：清晰度决定档位；时长与画幅只读跟随原片，不重复展示。 */}
+          <PanelCard icon={Settings2} label={t('Parameters')}>
+            <div className='flex items-center gap-2'>
+              <span className='inf-param-label'>{t('Resolution')}</span>
+              <SegmentedToggle
+                value={motion.resolution}
+                onChange={motion.setResolution}
+                options={MOTION_RESOLUTIONS.map((value) => ({
+                  value,
+                  label: value.toUpperCase(),
+                }))}
+                ariaLabel={t('Resolution')}
+              />
+            </div>
           </PanelCard>
         </>
       )}

@@ -213,7 +213,7 @@ describe('tool page hands the parsed video to the workbench', () => {
     expect(rows[0].textContent).toContain('Recreate')
   })
 
-  it('keeps the result card and reports the duration when the clip is outside 4–30 s', async () => {
+  it('keeps the result card and reports the duration when the clip is outside 5–30 s', async () => {
     serve({ durationMs: 45000 })
     await renderParsed()
 
@@ -221,7 +221,7 @@ describe('tool page hands the parsed video to the workbench', () => {
 
     expect(navigate).not.toHaveBeenCalled()
     expect(toastError).toHaveBeenCalledWith(
-      'Reference videos must be 4–30 seconds (current 00:45)'
+      'Reference videos must be 5–30 seconds (current 00:45)'
     )
     expect(handoffCalls()).toHaveLength(0)
     expect(takeGuestHandoff()).toBeNull()

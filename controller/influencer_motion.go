@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
 
@@ -32,15 +34,17 @@ import (
 const ActionInfluencerMotion = constant.TaskActionInfluencerMotion
 
 const (
-	influencerMotionModel       = "magi-2"
-	influencerMotionAspectRatio = "9:16"
-	// Web motion output floor is 4s (MAGI-2 accepts 4-30 whole seconds).
-	// CLI callers keep the same 4s floor on the input reference clip duration.
-	influencerMotionMinSeconds   = 4
+	influencerMotionModel             = "seedance-2-5"
+	influencerMotionDefaultResolution = "720p"
+	influencerMotionAspectRatio       = "9:16"
+	// Web motion output floor is 5s (Seedance 2.5 plus lines accept 5-30 whole
+	// seconds). CLI motion keeps a 4s floor on the input clip duration and
+	// bills/renders at the 5s output floor; replace and recreate require 5-30s.
+	influencerMotionMinSeconds   = 5
 	influencerMotionCLIMinInput  = 4
 	influencerMotionMaxSeconds   = 30
 	influencerMotionMaxPromptLen = 4000
-	influencerMotionMaxImages    = 10
+	influencerMotionMaxImages    = 30
 	influencerMotionMaxTagLen    = 20
 	influencerMotionKind         = "motion"
 	// fork: viral recreation — the reference clip is decomposition material only and
@@ -56,12 +60,16 @@ const (
 // influencerMotionGroups maps the output resolution to the price tier group the
 // upstream line is bound to. A request always carries one of these groups.
 var influencerMotionGroups = map[string]string{
-	"1080p": "default",
+	"480p":  "seedance-2-5-480p-plus",
+	"720p":  "seedance-2-5-720p-plus",
+	"1080p": "seedance-2-5-1080p-plus",
 }
 
-// influencerMotionOutputRatios is the output framing the bound upstream line
-// accepts at 1080p (MAGI-2 supports 1080p single tier across all 6 ratios).
+// influencerMotionOutputRatios is the output framing supported per resolution
+// tier on the bound Seedance 2.5 plus lines.
 var influencerMotionOutputRatios = map[string][]string{
+	"480p":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+	"720p":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
 	"1080p": {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
 }
 
@@ -184,7 +192,7 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 	resolution := strings.TrimSpace(req.Resolution)
 	group, ok := influencerMotionGroups[resolution]
 	if !ok {
-		influencerAbort(c, "resolution must be 1080p")
+		influencerAbort(c, "resolution must be 480p, 720p, or 1080p")
 		return nil, nil, nil, false
 	}
 	// Keep explicit output compatibility for the product API; browser requests
@@ -230,7 +238,7 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 		return nil, nil, nil, false
 	}
 	if len(subjectURLs) > influencerMotionMaxImages {
-		influencerAbort(c, "subject_image_urls exceeds 10 images")
+		influencerAbort(c, "subject_image_urls exceeds 30 images")
 		return nil, nil, nil, false
 	}
 	for _, u := range subjectURLs {
@@ -436,15 +444,15 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 		}
 	}
 	out := map[string]any{
-		"model":          influencerMotionModel,
-		"group":          group,
-		"prompt":         fullPrompt,
-		"duration":       outputSeconds,
-		"aspect_ratio":   aspectRatio,
-		"resolution":     resolution,
-		"generate_audio": true,
-		"image_urls":     subjectURLs,
-		"video_urls":     []string{prepared.URL},
+		"model":        influencerMotionModel,
+		"group":        group,
+		"operation":    "video_multi_ref",
+		"prompt":       fullPrompt,
+		"seconds":      strconv.Itoa(outputSeconds),
+		"aspect_ratio": aspectRatio,
+		"resolution":   resolution,
+		"images":       subjectURLs,
+		"video_urls":   []string{prepared.URL},
 	}
 	meta := map[string]any{
 		"kind":                 influencerMotionKind,
@@ -503,7 +511,7 @@ func influencerBrowserVideoOutput(req influencerMotionRequest, resolution string
 	tolerance := 2 * (1/metadata.FrameRate + 0.001)
 	minSeconds := influencerMotionMinSeconds
 	if req.Mode == influencerMotionModeRecreate {
-		// The recreation planner derives the output from the clip and accepts 4s.
+		// The recreation planner derives the output from the clip and accepts 5s.
 		minSeconds = service.InfluencerRecreateMinSeconds
 	}
 	// The provider renders whole seconds, so the request follows the picture
@@ -861,12 +869,48 @@ func setInfluencerMotionTaskRequest(c *gin.Context, out map[string]any) {
 	c.Set("task_request", influencerMotionTaskRequestBody(out))
 }
 
-// writeInfluencerMotionTaskRequestBody also replaces the request's body storage.
-// Native task adaptors validate and build from that storage rather than from the
-// task_request context key, so planner output written only to the map would be
-// lost before the provider request is built.
+// writeInfluencerMotionTaskRequestBody also replaces the request's body storage
+// and pinned plugin contexts. Task adaptors validate and build from that state
+// rather than from the pre-planner request, so planner output written only to out
+// would otherwise be overwritten during relay validation or retries.
 func writeInfluencerMotionTaskRequestBody(c *gin.Context, out map[string]any) error {
-	return influencerRewriteBody(c, influencerMotionTaskRequestBody(out))
+	taskRequest := influencerMotionTaskRequestBody(out)
+	raw, err := common.Marshal(taskRequest)
+	if err != nil {
+		return err
+	}
+	common.CleanupBodyStorage(c)
+	if err := influencerRewriteBody(c, taskRequest); err != nil {
+		return err
+	}
+	var decoded any
+	if err := common.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	jsonBody := map[string]any{
+		"kind":  string(pluginruntime.BodyJSON),
+		"value": decoded,
+	}
+	if protocolValue, present := c.Get(pluginruntime.ContextKeyProtocolRequest); present {
+		if protocolContext, ok := protocolValue.(pluginruntime.ProtocolRequestContext); ok {
+			protocolContext.Body = jsonBody
+			protocolContext.BodyText = json.RawMessage(raw)
+			protocolContext.RequestBody = decoded
+			c.Set(pluginruntime.ContextKeyProtocolRequest, protocolContext)
+		}
+	}
+	if routeValue, present := c.Get(pluginruntime.ContextKeyRouteRequest); present {
+		if routeContext, ok := routeValue.(pluginruntime.RouteRequestContext); ok {
+			routeContext.Body = jsonBody
+			routeContext.BodyText = json.RawMessage(raw)
+			routeContext.RequestBody = decoded
+			c.Set(pluginruntime.ContextKeyRouteRequest, routeContext)
+		}
+	}
+	if _, present := c.Get(pluginruntime.ContextKeyRequestBodyText); present {
+		c.Set(pluginruntime.ContextKeyRequestBodyText, json.RawMessage(raw))
+	}
+	return nil
 }
 
 // InfluencerMotionOptions publishes the workbench's current output-framing
@@ -875,7 +919,7 @@ func writeInfluencerMotionTaskRequestBody(c *gin.Context, out map[string]any) er
 // server inspection policy and never narrow input ratios to output choices.
 func InfluencerMotionOptions(c *gin.Context) {
 	resolutions := make(map[string]any, len(influencerMotionOutputRatios))
-	for _, resolution := range []string{"1080p"} {
+	for _, resolution := range []string{"480p", "720p", "1080p"} {
 		resolutions[resolution] = map[string]any{
 			"group":         influencerMotionGroups[resolution],
 			"aspect_ratios": influencerMotionOutputRatios[resolution],
@@ -885,7 +929,7 @@ func InfluencerMotionOptions(c *gin.Context) {
 	replaceRules, _ := service.GetInfluencerVideoInputRules("replace")
 	recreateRules, _ := service.GetInfluencerVideoInputRules("recreate")
 	common.ApiSuccess(c, gin.H{
-		"version":           "motion-contract-v4",
+		"version":           "motion-contract-v5",
 		"resolutions":       resolutions,
 		"input_constraints": gin.H{"motion": motionRules, "replace": replaceRules, "recreate": recreateRules},
 	})

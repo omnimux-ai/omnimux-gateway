@@ -23,7 +23,7 @@ import (
 
 // fork: influencer viral-recreation analysis. The workbench posts the reference
 // clip plus the caller's own reference images; the server decomposes the clip and
-// compiles one MAGI-2 prompt. The response is the only place the clip's
+// compiles one Seedance 2.5 prompt. The response is the only place the clip's
 // structure is ever exposed to the browser, and the later generation request
 // carries images and the prompt only.
 
@@ -38,7 +38,7 @@ const influencerRecreateMaxIntentRunes = 1200
 const influencerCreditsPerUSD = 10
 
 // influencerRecreateQualityChoices lists the supported output resolution tiers.
-var influencerRecreateQualityChoices = []string{"1080p"}
+var influencerRecreateQualityChoices = []string{"480p", "720p", "1080p"}
 
 // ActionInfluencerRecreateAnalysis marks a decomposition job in the shared
 // generation queue. It is not a provider submission: the worker plans only.
@@ -119,10 +119,10 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 	}
 	resolution := strings.TrimSpace(req.Resolution)
 	if resolution == "" {
-		resolution = "1080p"
+		resolution = influencerMotionDefaultResolution
 	}
 	if _, ok := influencerMotionGroups[resolution]; !ok {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "分辨率必须是 1080p")
+		influencerError(c, http.StatusBadRequest, "invalid_request", "分辨率必须是 480p、720p 或 1080p")
 		return
 	}
 	userID := c.GetInt("id")
@@ -348,14 +348,14 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 		return nil, nil, nil, false
 	}
 	out := map[string]any{
-		"model":          influencerMotionModel,
-		"group":          influencerMotionGroups[resolution],
-		"prompt":         "",
-		"duration":       seconds,
-		"aspect_ratio":   influencerMotionAspectRatio,
-		"resolution":     resolution,
-		"generate_audio": true,
-		"image_urls":     subjectURLs,
+		"model":        influencerMotionModel,
+		"group":        influencerMotionGroups[resolution],
+		"operation":    "video_multi_ref",
+		"prompt":       "",
+		"seconds":      strconv.Itoa(seconds),
+		"aspect_ratio": influencerMotionAspectRatio,
+		"resolution":   resolution,
+		"images":       subjectURLs,
 	}
 	meta := map[string]any{
 		"kind":               influencerMotionKind,
@@ -394,10 +394,10 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 		return nil, nil, nil, "提示词不可用：" + reason
 	}
 	// The submit body repeats the analysis-derived length; the mode has no user
-	// duration choice. The shared motion line accepts 4-30 whole seconds.
+	// duration choice. The shared motion line accepts 5-30 whole seconds.
 	seconds := req.DurationSec
 	if seconds < service.InfluencerRecreateMinSeconds || seconds > service.InfluencerRecreateMaxSeconds {
-		return nil, nil, nil, "爆款复刻时长跟随参考视频（4 到 30 秒）"
+		return nil, nil, nil, "爆款复刻时长跟随参考视频（5 到 30 秒）"
 	}
 	if req.AspectRatio != nil {
 		if ratio := strings.TrimSpace(*req.AspectRatio); ratio != "" && ratio != influencerMotionAspectRatio {
@@ -405,19 +405,19 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 		}
 	}
 	// fork: the recreation now submits on the same audited line as motion/replace
-	// (magi-2, 1080p single tier), so all three modes share one public generation
-	// model id. The clip still never travels with this request; the body is the
-	// MAGI-2 contract (integer duration, `image_urls`, `generate_audio`) without `video_urls`.
+	// (seedance-2-5, resolution tier groups), so all three modes share one public
+	// generation model id. The clip still never travels with this request; the body
+	// is the Seedance 2.5 contract (string seconds, `images`) without `video_urls`.
 	group := influencerMotionGroups[resolution]
 	out := map[string]any{
-		"model":          influencerMotionModel,
-		"group":          group,
-		"prompt":         trimmed,
-		"duration":       seconds,
-		"aspect_ratio":   influencerMotionAspectRatio,
-		"resolution":     resolution,
-		"generate_audio": true,
-		"image_urls":     subjectURLs,
+		"model":        influencerMotionModel,
+		"group":        group,
+		"operation":    "video_multi_ref",
+		"prompt":       trimmed,
+		"seconds":      strconv.Itoa(seconds),
+		"aspect_ratio": influencerMotionAspectRatio,
+		"resolution":   resolution,
+		"images":       subjectURLs,
 	}
 	meta := map[string]any{
 		"kind":               influencerMotionKind,
@@ -440,7 +440,7 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 // live model price, so the amount shown on the generate button is the amount the
 // pre-charge will take instead of a parallel estimate.
 func influencerRecreatePricing(c *gin.Context, seconds int) map[string]float64 {
-	if seconds <= 0 {
+	if seconds < service.InfluencerRecreateMinSeconds || seconds > service.InfluencerRecreateMaxSeconds {
 		return nil
 	}
 	return influencerRecreatePricingFor(seconds, c.GetString("group"))
@@ -450,7 +450,7 @@ func influencerRecreatePricing(c *gin.Context, seconds int) map[string]float64 {
 // from the configured task billing expression and scales it by each resolution
 // tier group's ratio. The worker has no request context, so it passes the account's group.
 func influencerRecreatePricingFor(seconds int, userGroup string) map[string]float64 {
-	if seconds <= 0 {
+	if seconds < service.InfluencerRecreateMinSeconds || seconds > service.InfluencerRecreateMaxSeconds {
 		return nil
 	}
 	exprStr, ok := billing_setting.ResolveTaskBillingExpr("", influencerMotionModel, "")

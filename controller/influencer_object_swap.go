@@ -71,14 +71,17 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, meta influencerVideoPl
 		return errors.New("参考视频拆解时长不可用，视频生成未开始")
 	}
 	out["prompt"] = plan.Prompt
-	// In-flight legacy recreate tasks submitted before cutover still target
-	// seedance-2-5 (`seconds` + `images`); preserve their wire contract so
-	// unpinned compatible channels still decode them.
+	// Seedance 2.5 uses string `seconds` and `images`; preserve `duration` +
+	// `image_urls` + `generate_audio` only if an in-flight legacy magi-2 task
+	// finishes during a rolling upgrade.
 	modelName, _ := out["model"].(string)
 	normalizedModel := strings.ToLower(strings.TrimSpace(modelName))
 	if normalizedModel == "seedance-2-5" || normalizedModel == "seedance-2.5" {
 		out["seconds"] = strconv.Itoa(plan.DurationSec)
 		out["images"] = meta.SubjectImageURLs
+		delete(out, "duration")
+		delete(out, "image_urls")
+		delete(out, "generate_audio")
 	} else {
 		out["duration"] = plan.DurationSec
 		out["image_urls"] = meta.SubjectImageURLs

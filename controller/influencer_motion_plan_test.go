@@ -236,7 +236,7 @@ func TestPlanInfluencerMotionPromptLeavesObjectSwapUntouched(t *testing.T) {
 	err = prepareInfluencerMotionPrompt(context.Background(), task, probe.body, scanner, "correction")
 	require.Error(t, err)
 	assert.Equal(t, influencerMotionPrompts["replace"], probe.body["prompt"])
-	assert.Equal(t, []any{motionTestImage}, probe.body["image_urls"])
+	assert.Equal(t, []any{motionTestImage}, probe.body["images"])
 	assert.Equal(t, []any{motionTestFrozenVideo}, probe.body["video_urls"])
 }
 

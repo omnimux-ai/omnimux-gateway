@@ -50,12 +50,16 @@ func TestTransferTikTokHandoffVideoReturnsBytesInsideTheRecreateWindow(t *testin
 	assert.InDelta(t, 15, media.Duration, 0.001)
 }
 
-func TestTransferTikTokHandoffVideoRejectsDurationsOutsideFourToThirtySeconds(t *testing.T) {
-	for _, seconds := range []float64{3.9, 30.1} {
+func TestTransferTikTokHandoffVideoRejectsDurationsOutsideFiveToThirtySeconds(t *testing.T) {
+	for _, seconds := range []float64{4.0, 4.9, 30.1} {
 		target := tiktokHandoffFixture(t, []byte("mp4-bytes"), 0, seconds)
 		_, _, err := TransferTikTokHandoffVideo(context.Background(), target)
 		assert.ErrorIs(t, err, ErrTikTokHandoffDuration, "%.1fs", seconds)
 	}
+	target := tiktokHandoffFixture(t, []byte("mp4-bytes"), 0, 5.0)
+	data, _, err := TransferTikTokHandoffVideo(context.Background(), target)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("mp4-bytes"), data)
 }
 
 func TestTransferTikTokHandoffVideoRejectsADeclaredSizeAboveTheCap(t *testing.T) {
@@ -65,7 +69,9 @@ func TestTransferTikTokHandoffVideoRejectsADeclaredSizeAboveTheCap(t *testing.T)
 }
 
 func TestTikTokHandoffDurationAllowedIncludesBothBounds(t *testing.T) {
-	assert.True(t, TikTokHandoffDurationAllowed(4))
+	assert.False(t, TikTokHandoffDurationAllowed(4))
+	assert.True(t, TikTokHandoffDurationAllowed(5))
 	assert.True(t, TikTokHandoffDurationAllowed(30))
+	assert.False(t, TikTokHandoffDurationAllowed(31))
 	assert.False(t, TikTokHandoffDurationAllowed(0))
 }

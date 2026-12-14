@@ -1045,7 +1045,7 @@ export const es: LandingCopy = {
     downloadMp4: 'Descargar MP4',
     recreateMine: 'Recrear',
     durationRange:
-      'El video de referencia debe durar entre 4 y 30 segundos (actual: {duration})',
+      'El video de referencia debe durar entre 5 y 30 segundos (actual: {duration})',
     breakdown: 'Desglosar la estructura viral',
     photoCount: '{count} fotos',
     imageAlt: 'Foto {n}',

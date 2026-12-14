@@ -41,13 +41,13 @@ func GetInfluencerVideoInputRules(mode string) (InfluencerVideoInputConstraints,
 	minimum := 2.0
 	switch mode {
 	case "motion":
-		// motion output is floored to 4s at the gateway, so a >=2s source is safe.
+		// motion output is floored to 5s at the gateway, so a >=2s source is safe.
 	case "replace":
-		// replace renders output_seconds == source_seconds; MAGI-2 accepts 4-30 whole seconds.
-		minimum = 4
+		// replace renders output_seconds == source_seconds; Seedance 2.5 accepts 5-30 whole seconds.
+		minimum = 5
 	case "recreate":
 		// Viral recreation derives its whole-second output from the clip; the
-		// planner accepts 4–30s and the same bound applies before enqueue.
+		// planner accepts 5–30s and the same bound applies before enqueue.
 		minimum = InfluencerRecreateMinSeconds
 	default:
 		return InfluencerVideoInputConstraints{}, errors.New("参考方式无效")
