@@ -808,6 +808,10 @@ func executeTaskSubmissionWith(
 	sameChannelRetries := 0
 
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+		relayInfo.RetryIndex = retryParam.GetRetry()
+		relayInfo.RuntimeHeadersOverride = nil
+		relayInfo.UseRuntimeHeadersOverride = false
+
 		if strictRawImage && rawImageAttempts >= 2 {
 			break
 		}

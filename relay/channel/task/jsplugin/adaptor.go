@@ -148,6 +148,9 @@ func (a *TaskAdaptor) ValidateRequestForQuote(c *gin.Context, info *relaycommon.
 }
 
 func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInfo, estimateOnly bool) *dto.TaskError {
+	if !estimateOnly {
+		c.Set(pluginruntime.ContextKeyEffectiveImageRequest, nil)
+	}
 	if estimateOnly && info.ChannelType != constant.ChannelTypeNewAPI {
 		switch strings.TrimSpace(a.plugin.Meta.Auth.Type) {
 		case "", "none", "api_key":
@@ -159,6 +162,22 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin == a.plugin {
 			if protocolValue, present := c.Get(pluginruntime.ContextKeyProtocolRequest); present {
 				if protocolContext, valid := protocolValue.(pluginruntime.ProtocolRequestContext); valid {
+					if pinned.Protocol == pluginruntime.ProtocolOpenAIImage {
+						var err error
+						protocolContext, err = applyImageProtocolParamOverride(protocolContext, info)
+						if err != nil {
+							taskErr := service.TaskErrorWrapperLocal(err, "channel_param_override_invalid", http.StatusBadRequest)
+							taskErr.NoRetry = true
+							if fixed, ok := relaycommon.AsParamOverrideReturnError(err); ok {
+								taskErr.Code, taskErr.Message = fixed.Code, fixed.Message
+								taskErr.StatusCode, taskErr.NoRetry = fixed.StatusCode, fixed.SkipRetry
+							}
+							return taskErr
+						}
+						if !estimateOnly {
+							c.Set(pluginruntime.ContextKeyEffectiveImageRequest, protocolContext)
+						}
+					}
 					resolvedValue, requestBodyText, callErr := a.plugin.Engine.CallPathWithMemberJSON(
 						context.WithoutCancel(c.Request.Context()), 0, a.plugin.Meta.JSONTextMember("requestBody"),
 						"protocols", []string{pinned.Protocol, "decodeRequest"}, protocolContext.JSValueFor(a.plugin.Meta),

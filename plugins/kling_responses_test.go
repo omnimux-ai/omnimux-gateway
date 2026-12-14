@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -100,5 +101,42 @@ func TestKlingResponsesProtocol(t *testing.T) {
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
 		assert.Equal(t, 2.0, facts["units"], "kling-v1 std costs 0.2 credits per second")
+	})
+
+	t.Run("accepts single vendor API keys alongside accessKey|secretKey", func(t *testing.T) {
+		source, err := builtinplugins.Source("kling")
+		require.NoError(t, err)
+		plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "kling"})
+		require.NoError(t, err)
+		build := func(apiKey string) (string, error) {
+			val, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+				"baseUrl":       "https://api-singapore.klingai.com",
+				"apiKey":        apiKey,
+				"upstreamModel": "kling-v1",
+				"action":        "text_to_video",
+				"requestBody":   map[string]any{"model": "kling-v1", "prompt": "a cat", "duration": "5"},
+			})
+			if err != nil {
+				return "", err
+			}
+			headers := alibabaObject(t, alibabaObject(t, val)["headers"])
+			auth, _ := headers["Authorization"].(string)
+			return auth, nil
+		}
+
+		auth, err := build("  single-vendor-key  ")
+		require.NoError(t, err)
+		assert.Equal(t, "Bearer single-vendor-key", auth)
+
+		jwtAuth, err := build("ak|sk")
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(jwtAuth, "Bearer "), jwtAuth)
+		assert.Len(t, strings.Split(strings.TrimPrefix(jwtAuth, "Bearer "), "."), 3)
+
+		_, err = build("   ")
+		require.ErrorContains(t, err, "api_key is empty")
+
+		_, err = build("a|b|c")
+		require.ErrorContains(t, err, "accessKey|secretKey")
 	})
 }
