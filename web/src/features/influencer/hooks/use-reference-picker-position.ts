@@ -68,7 +68,9 @@ export function useReferencePickerPosition(props: {
         )
         rect = anchor.getBoundingClientRect()
       }
-      const anchorTop = Math.max(rect.top, visible.top)
+      // Clamp scrolled anchors to the visible sidebar top without perturbing un-scrolled anchors.
+      const anchorTop =
+        sidebar.scrollTop > 0 ? Math.max(rect.top, visible.top) : rect.top
       panel.style.top = `${anchorTop - origin + workspace.scrollTop}px`
       panel.style.maxHeight = `${Math.max(0, bottom - anchorTop)}px`
       panel.style.visibility = 'visible'
