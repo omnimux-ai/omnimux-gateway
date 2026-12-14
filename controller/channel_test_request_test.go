@@ -86,6 +86,7 @@ func TestChannelTestOpenAIChatCompatibility(t *testing.T) {
 		wantLimit   string
 	}{
 		{name: "GPT6 automatic", model: "gpt-6-astra", upstream: "gpt-6-astra", channelType: constant.ChannelTypeOpenAI, wantLimit: "max_completion_tokens"},
+		{name: "GPT6.3 automatic", model: "gpt-6.3-astra", upstream: "gpt-6.3-astra", channelType: constant.ChannelTypeOpenAI, wantLimit: "max_completion_tokens"},
 		{name: "GPT6 explicit Azure stream", model: "gpt-6-astra", upstream: "gpt-6-astra", endpoint: string(constant.EndpointTypeOpenAI), channelType: constant.ChannelTypeAzure, stream: true, wantLimit: "max_completion_tokens"},
 		{name: "GPT6 sol", model: "gpt-6-sol", upstream: "gpt-6-sol", channelType: constant.ChannelTypeOpenAI, wantLimit: "max_completion_tokens"},
 		{name: "GPT6 luna", model: "gpt-6-luna", upstream: "gpt-6-luna", channelType: constant.ChannelTypeOpenAI, wantLimit: "max_completion_tokens"},
@@ -141,6 +142,9 @@ func TestOpenAIChatSamplingCompatibility(t *testing.T) {
 		{name: "chat variant", model: "gpt-5.2-chat-latest", wantRole: "developer", wantParams: `{}`},
 		{name: "codex model name keeps max", model: "gpt-5.1-codex-max", wantRole: "developer", wantParams: `{}`},
 		{name: "GPT6", model: "gpt-6-astra", wantRole: "developer", wantParams: `{}`},
+		{name: "GPT6.3", model: "gpt-6.3-astra", wantRole: "developer", wantParams: `{}`},
+		{name: "GPT6.3 xhigh effort suffix", model: "gpt-6.3-astra-xhigh", wantModel: "gpt-6.3-astra", wantEffort: "xhigh", wantRole: "developer", wantParams: `{}`},
+		{name: "GPT6.3 max effort suffix", model: "gpt-6.3-astra-max", wantModel: "gpt-6.3-astra", wantEffort: "max", wantRole: "developer", wantParams: `{}`},
 		{name: "GPT6 snapshot", model: "gpt-6-astra-2026-09-03", wantRole: "developer", wantParams: `{}`},
 		{name: "GPT6 effort suffix", model: "gpt-6-astra-high", wantModel: "gpt-6-astra", wantEffort: "high", wantRole: "developer", wantParams: `{}`},
 		{name: "GPT6 sol none keeps sampling", model: "gpt-6-sol", wantRole: "developer", wantParams: sampling},
