@@ -3,8 +3,10 @@ package research
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -150,6 +152,9 @@ func parseDouyinVideo(raw []byte, target TargetURL, requestedQuality string) (*R
 	if !aweme.IsObject() {
 		if reason := root.Get("data.filter_list.0.reason"); reason.Exists() {
 			return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, fmt.Sprintf("Douyin video unavailable (filter reason %d)", reason.Int()), false)
+		}
+		if reason := strings.TrimSpace(root.Get("data.filter_detail.filter_reason").String()); reason != "" {
+			return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, fmt.Sprintf("Douyin video unavailable (filter reason %s)", reason), false)
 		}
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response missing Douyin video detail", false)
 	}
@@ -374,13 +379,15 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 	if !note.IsObject() {
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream failed to resolve Xiaohongshu note", false)
 	}
-	if strings.EqualFold(strings.TrimSpace(note.Get("type").String()), "normal") {
+	noteType := strings.TrimSpace(note.Get("type").String())
+	if strings.EqualFold(noteType, "normal") {
 		return nil, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "only Xiaohongshu video notes are supported; image notes cannot be extracted as MP4", false)
 	}
 
 	variants := collectXiaohongshuVariants(note)
 	if len(variants) == 0 {
-		if note.Get("images_list").IsArray() && len(note.Get("images_list").Array()) > 0 {
+		if !strings.EqualFold(noteType, "video") && !note.Get("video").IsObject() &&
+			note.Get("images_list").IsArray() && len(note.Get("images_list").Array()) > 0 {
 			return nil, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "only Xiaohongshu video notes are supported; image notes cannot be extracted as MP4", false)
 		}
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream returned no allowed Xiaohongshu video stream", false)
@@ -398,20 +405,45 @@ func parseXiaohongshuVideo(raw []byte, target TargetURL, requestedQuality string
 
 	title := SanitizeText(firstNonEmpty(note.Get("title").String(), note.Get("display_title").String(), note.Get("desc").String()))
 	desc := SanitizeText(firstNonEmpty(note.Get("desc").String(), title))
+	parentUser := root.Get("data.data.0.user")
 	handle := SanitizeText(firstNonEmpty(
 		note.Get("user.userid").String(),
 		note.Get("user.user_id").String(),
 		note.Get("user.red_id").String(),
+		parentUser.Get("userid").String(),
+		parentUser.Get("user_id").String(),
+		parentUser.Get("red_id").String(),
 	))
-	authorName := SanitizeText(firstNonEmpty(note.Get("user.nickname").String(), note.Get("nickname").String(), handle))
+	authorName := SanitizeText(firstNonEmpty(
+		note.Get("user.nickname").String(),
+		note.Get("nickname").String(),
+		parentUser.Get("nickname").String(),
+		parentUser.Get("name").String(),
+		handle,
+	))
 
+	streamObj := firstObject(
+		note.Get("video_info_v2.media.stream"),
+		note.Get("video.media.stream"),
+		note.Get("video.media_str_json.stream"),
+	)
 	durationSec := parseOptionalPositiveInt(
 		note.Get("video_info_v2.media.video.duration"),
-		note.Get("video.duration"),
-		note.Get("duration"),
+		note.Get("video.media_str_json.video.duration"),
 	)
 	if durationSec == nil {
-		durationSec = msResultToSeconds(note.Get("video_info_v2.media.stream.h264.0.duration"))
+		rawDur := firstExistingResult(note.Get("video.duration"), note.Get("duration"))
+		if rawDur.Exists() && rawDur.Int() > 0 {
+			if rawDur.Float() > 1000 {
+				durationSec = msResultToSeconds(rawDur)
+			} else {
+				v := int(rawDur.Int())
+				durationSec = &v
+			}
+		}
+	}
+	if durationSec == nil {
+		durationSec = msResultToSeconds(streamObj.Get("h264.0.duration"))
 	}
 
 	interact := note.Get("interact_info")
@@ -470,7 +502,11 @@ func unwrapXiaohongshuNote(root gjson.Result) gjson.Result {
 }
 
 func collectXiaohongshuVariants(note gjson.Result) []ResolvedVideoVariant {
-	streamObj := firstObject(note.Get("video_info_v2.media.stream"), note.Get("video.media.stream"))
+	streamObj := firstObject(
+		note.Get("video_info_v2.media.stream"),
+		note.Get("video.media.stream"),
+		note.Get("video.media_str_json.stream"),
+	)
 	ranked := make([]rankedVideoVariant, 0, 4)
 	if streamObj.IsObject() {
 		for _, codec := range xhsCodecsOrder {
@@ -511,10 +547,13 @@ func collectXiaohongshuVariants(note gjson.Result) []ResolvedVideoVariant {
 
 	variants := rankAndDedupeVideoVariants(ranked)
 	if len(variants) == 0 {
-		fallbackURL := pickValidPlatformURL(
+		fallbackURL := pickValidPlatformURLFromArrays(
 			PlatformXiaohongshu,
-			note.Get("video_info_v2.media.video.url").String(),
-			note.Get("video.url").String(),
+			note.Get("video.master_url"),
+			note.Get("video.video_url"),
+			note.Get("video.backup_urls"),
+			note.Get("video_info_v2.media.video.url"),
+			note.Get("video.url"),
 		)
 		if fallbackURL != "" {
 			variants = append(variants, ResolvedVideoVariant{
@@ -522,6 +561,7 @@ func collectXiaohongshuVariants(note gjson.Result) []ResolvedVideoVariant {
 				UpstreamURL: fallbackURL,
 				Width:       parseOptionalPositiveInt(note.Get("video_info_v2.media.video.width"), note.Get("video.width")),
 				Height:      parseOptionalPositiveInt(note.Get("video_info_v2.media.video.height"), note.Get("video.height")),
+				Codec:       normalizeCodecLabel(note.Get("video.video_codec").String()),
 			})
 		}
 	}
@@ -1077,7 +1117,7 @@ func collectXMP4Variants(mediaEntry gjson.Result) []ResolvedVideoVariant {
 // Bilibili (2-step progressive MP4)
 // ---------------------------------------------------------------------------
 
-func (s *Service) extractBilibiliVideo(ctx context.Context, target TargetURL, requestedQuality string) (*ResolvedVideo, *ResearchError) {
+func (s *Service) extractBilibiliVideo(ctx context.Context, target TargetURL, requestedQuality string) (*ResolvedVideo, int, *ResearchError) {
 	infoQuery := map[string]string{}
 	if strings.HasPrefix(strings.ToLower(target.VideoID), "av") {
 		infoQuery["aid"] = strings.TrimPrefix(strings.ToLower(target.VideoID), "av")
@@ -1087,16 +1127,16 @@ func (s *Service) extractBilibiliVideo(ctx context.Context, target TargetURL, re
 
 	infoRaw, infoErr := s.doManagedGET(ctx, modelHintBilibiliVideo, s.Config.PathBilibiliVideo, infoQuery)
 	if infoErr != nil {
-		return nil, infoErr
+		return nil, 1, infoErr
 	}
 
 	infoRoot := gjson.ParseBytes(infoRaw)
 	if !infoRoot.IsObject() {
-		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream returned non-object Bilibili video metadata", false)
+		return nil, 1, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream returned non-object Bilibili video metadata", false)
 	}
 	info := unwrapBilibiliDataObject(infoRoot)
 	if !info.IsObject() {
-		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response missing Bilibili video metadata", false)
+		return nil, 1, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response missing Bilibili video metadata", false)
 	}
 
 	bvid := strings.TrimSpace(info.Get("bvid").String())
@@ -1105,10 +1145,16 @@ func (s *Service) extractBilibiliVideo(ctx context.Context, target TargetURL, re
 	}
 	cid, pageDuration, pageErr := selectBilibiliPartCID(info, target.Page)
 	if pageErr != nil {
-		return nil, pageErr
+		return nil, 1, pageErr
 	}
 	if bvid == "" || cid <= 0 {
-		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream Bilibili metadata missing bvid or cid", false)
+		return nil, 1, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream Bilibili metadata missing bvid or cid", false)
+	}
+
+	if pubRaw, ok := s.fetchBilibiliPublicPlayURL(ctx, bvid, cid); ok {
+		if resolved, parseErr := parseBilibiliVideo(info, pageDuration, bvid, pubRaw, target, requestedQuality); parseErr == nil {
+			return resolved, 1, nil
+		}
 	}
 
 	playRaw, playErr := s.doManagedGET(ctx, modelHintBilibiliPlayURL, s.Config.PathBilibiliPlayURL, map[string]string{
@@ -1116,9 +1162,69 @@ func (s *Service) extractBilibiliVideo(ctx context.Context, target TargetURL, re
 		"cid":   strconv.FormatInt(cid, 10),
 	})
 	if playErr != nil {
-		return nil, playErr
+		return nil, 2, playErr
 	}
-	return parseBilibiliVideo(info, pageDuration, bvid, playRaw, target, requestedQuality)
+	resolved, parseErr := parseBilibiliVideo(info, pageDuration, bvid, playRaw, target, requestedQuality)
+	if parseErr != nil {
+		return nil, 2, parseErr
+	}
+	return resolved, 2, nil
+}
+
+func (s *Service) fetchBilibiliPublicPlayURL(ctx context.Context, bvid string, cid int64) ([]byte, bool) {
+	baseEndpoint := strings.TrimSpace(s.Config.BilibiliPublicPlayURL)
+	if baseEndpoint == "" {
+		return nil, false
+	}
+	parsed, err := url.Parse(baseEndpoint)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return nil, false
+	}
+	q := parsed.Query()
+	q.Set("bvid", bvid)
+	q.Set("cid", strconv.FormatInt(cid, 10))
+	q.Set("qn", "64")
+	q.Set("fnval", "1")
+	q.Set("platform", "html5")
+	q.Set("high_quality", "1")
+	parsed.RawQuery = q.Encode()
+
+	timeout := s.Config.RequestTimeout
+	if timeout <= 0 {
+		timeout = defaultRequestTimeout
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Referer", "https://www.bilibili.com/")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := s.publicHTTPClient().Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResponseBody+1))
+	if err != nil || len(raw) > maxUpstreamResponseBody {
+		return nil, false
+	}
+	root := gjson.ParseBytes(raw)
+	if !root.IsObject() {
+		return nil, false
+	}
+	code := root.Get("code")
+	if !code.Exists() || code.Int() != 0 {
+		return nil, false
+	}
+	return raw, true
 }
 
 func selectBilibiliPartCID(info gjson.Result, requestedPage int) (int64, *int, *ResearchError) {

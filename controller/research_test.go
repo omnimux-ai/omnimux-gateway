@@ -711,11 +711,26 @@ func TestResearchVideoMultiPlatformAndMediaIsolation(t *testing.T) {
 	)
 	var observedMediaHeaders []http.Header
 	mediaMode := "ok"
+	biliPublicMode := "durl"
 	biliMode := "durl"
 
 	engine, user, grantedPAT, _ := setupResearchControllerFixture(
 		t,
 		func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "api.bilibili.com" {
+				if biliPublicMode == "durl" {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(`{"code":0,"data":{"quality":64,"format":"mp4720","durl":[{"url":"https://upos-hz-mirrorakam.akamaized.net/prog.mp4","size":528}]}}`)),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusBadGateway,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"code":-502}`)),
+				}, nil
+			}
 			observedMediaHeaders = append(observedMediaHeaders, r.Header.Clone())
 			if mediaMode == "redirect_evil" {
 				return &http.Response{
@@ -866,9 +881,22 @@ func TestResearchVideoMultiPlatformAndMediaIsolation(t *testing.T) {
 	require.Equal(t, http.StatusOK, xRec.Code)
 	assert.Empty(t, observedMediaHeaders[len(observedMediaHeaders)-1].Get("Referer"))
 
-	// Bilibili sends Referer and blocks cross-domain redirect (502).
-	var beforeBili model.User
-	require.NoError(t, model.DB.First(&beforeBili, user.Id).Error)
+	// Bilibili public HTML5 progressive settles 1x ($0.01 = 5000 quota), sends Referer, and blocks cross-domain redirect (502);
+	// when public HTML5 fails, managed fallback settles 2x ($0.02 = 10000 quota).
+	var beforeBiliPub model.User
+	require.NoError(t, model.DB.First(&beforeBiliPub, user.Id).Error)
+	biliPubRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://www.bilibili.com/video/BV1xx411c7XD"}`)
+	require.Equal(t, http.StatusOK, biliPubRec.Code, biliPubRec.Body.String())
+	var biliPubEnv struct {
+		Data research.VideoResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(biliPubRec.Body.Bytes(), &biliPubEnv))
+	assert.InDelta(t, 0.01, biliPubEnv.Data.CostUSD, 1e-6)
+	var afterBiliPub model.User
+	require.NoError(t, model.DB.First(&afterBiliPub, user.Id).Error)
+	assert.Equal(t, beforeBiliPub.Quota-5000, afterBiliPub.Quota)
+
+	biliPublicMode = "fail"
 	biliRec := doResearchRequest(engine, "/api/research/v1/video", grantedPAT, `{"url":"https://www.bilibili.com/video/BV1xx411c7XD"}`)
 	require.Equal(t, http.StatusOK, biliRec.Code, biliRec.Body.String())
 	var biliEnv struct {
@@ -878,7 +906,7 @@ func TestResearchVideoMultiPlatformAndMediaIsolation(t *testing.T) {
 	assert.InDelta(t, 0.02, biliEnv.Data.CostUSD, 1e-6)
 	var afterBili model.User
 	require.NoError(t, model.DB.First(&afterBili, user.Id).Error)
-	assert.Equal(t, beforeBili.Quota-10000, afterBili.Quota)
+	assert.Equal(t, afterBiliPub.Quota-10000, afterBili.Quota)
 
 	biliMediaRec := httptest.NewRecorder()
 	engine.ServeHTTP(biliMediaRec, httptest.NewRequest(http.MethodGet, biliEnv.Data.StreamURL, nil))

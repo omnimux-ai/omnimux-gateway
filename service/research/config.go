@@ -101,6 +101,7 @@ type Config struct {
 	PathInstagramVideo      string
 	PathBilibiliVideo       string
 	PathBilibiliPlayURL     string
+	BilibiliPublicPlayURL   string
 	PathRedditSearch        string
 	PathRedditSubredditFeed string
 	PathWeChatChannelsVideo string
@@ -169,6 +170,7 @@ func LoadConfig() Config {
 		PathInstagramVideo:         common.GetEnvOrDefaultString("RESEARCH_PATH_INSTAGRAM_VIDEO", "/api/v1/instagram/v1/fetch_post_by_url"),
 		PathBilibiliVideo:          common.GetEnvOrDefaultString("RESEARCH_PATH_BILIBILI_VIDEO", "/api/v1/bilibili/web/fetch_one_video"),
 		PathBilibiliPlayURL:        common.GetEnvOrDefaultString("RESEARCH_PATH_BILIBILI_PLAYURL", "/api/v1/bilibili/web/fetch_video_playurl"),
+		BilibiliPublicPlayURL:      strings.TrimSpace(common.GetEnvOrDefaultString("RESEARCH_BILIBILI_PUBLIC_PLAYURL", "https://api.bilibili.com/x/player/playurl")),
 		PathRedditSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SEARCH", "/api/v1/reddit/app/fetch_dynamic_search"),
 		PathRedditSubredditFeed:    common.GetEnvOrDefaultString("RESEARCH_PATH_REDDIT_SUBREDDIT", "/api/v1/reddit/app/fetch_subreddit_feed"),
 		PathWeChatChannelsVideo:    common.GetEnvOrDefaultString("RESEARCH_PATH_WECHAT_CHANNELS_VIDEO", "/api/v1/wechat_channels/v2/fetch_video_detail"),
