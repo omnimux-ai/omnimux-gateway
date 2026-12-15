@@ -221,7 +221,7 @@ export function CnAgentDemo() {
                     <li key={name}>
                       <img src={tiles[index].poster} alt='' loading='lazy' decoding='async' />
                       {name}
-                      <span className='plat p-tiktok'>
+                      <span className='plat'>
                         <IconTikTok size={13} decorative />
                         {copy.schedPlatform}
                       </span>

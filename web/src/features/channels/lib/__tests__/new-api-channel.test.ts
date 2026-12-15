@@ -78,6 +78,7 @@ describe('New API channel', () => {
     expect(getChannelTypeConfig(24).icon).toBe('Gemini')
     expect(getChannelTypeConfig(43).icon).toBe('DeepSeek')
     expect(getChannelTypeConfig(66).icon).toBe('ElevenLabs')
+    expect(getChannelTypeIcon(66)).toBe('ElevenLabs')
     expect(getChannelTypeConfig(999999).icon).toBe('OpenAI')
   })
 

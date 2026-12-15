@@ -92,12 +92,15 @@ const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   WorkBuddy: IconWorkBuddy,
 }
 
+const CUSTOM_ICONS_LOWER = new Map(
+  Object.entries(CUSTOM_ICONS).map(([key, icon]) => [key.toLowerCase(), icon])
+)
+
 const CUSTOM_ICON_ALIASES: Record<string, ComponentType<{ size?: number }>> = {
   'sand ai': IconSandAI,
   'sand-ai': IconSandAI,
   sandai: IconSandAI,
   sand: IconSandAI,
-  workbuddy: IconWorkBuddy,
 }
 
 const ICON_METADATA = new Map(toc.map((icon) => [icon.id, icon]))
@@ -190,6 +193,7 @@ export function getLobeIcon(
   const baseKey = segments[0]
   const CustomIcon =
     CUSTOM_ICONS[baseKey] ??
+    CUSTOM_ICONS_LOWER.get(baseKey.toLowerCase()) ??
     CUSTOM_ICON_ALIASES[trimmedName.toLowerCase()] ??
     CUSTOM_ICON_ALIASES[baseKey.toLowerCase()]
   if (CustomIcon) return <CustomIcon size={size} />

@@ -79,7 +79,9 @@ export function CnTools() {
               const sourceBrand = SOURCE_BRANDS[index]
               let sourceIcon = null
               if (sourceBrand === 'omnimux') {
-                sourceIcon = <img src='/logo.svg' alt='' width={16} height={16} />
+                sourceIcon = (
+                  <img src='/logo.svg' alt='' width={16} height={16} />
+                )
               } else if (sourceBrand) {
                 sourceIcon = <AgentBrandIcon brand={sourceBrand} size={16} />
               }

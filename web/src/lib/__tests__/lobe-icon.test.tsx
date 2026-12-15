@@ -178,11 +178,19 @@ describe('Lobe icons', () => {
     expect(getLobeIconNames()).not.toContain('workbuddy')
   })
 
-  it('resolves lowercase Lobe icon names case-insensitively instead of rendering fallback initials', async () => {
+  it('resolves lowercase Lobe and custom icon names case-insensitively instead of rendering fallback initials', async () => {
     render(getLobeIcon('openai.role="img".aria-label="Lowercase OpenAI"', 20))
     expect(
       await screen.findByRole('img', { name: 'Lowercase OpenAI' })
     ).toHaveAttribute('width', '20')
+
+    const { container } = render(
+      <>
+        {getLobeIcon('facebook', 18)}
+        {getLobeIcon('tiktok', 18)}
+      </>
+    )
+    expect(container.querySelectorAll('svg')).toHaveLength(2)
   })
 
   it('keeps every DEFAULT_PRICING_DATA vendor icon registered in the icon catalog', () => {

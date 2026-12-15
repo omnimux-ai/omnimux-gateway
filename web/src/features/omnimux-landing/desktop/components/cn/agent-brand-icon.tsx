@@ -45,19 +45,11 @@ const AGENT_BRAND_COMPONENTS: Record<AgentBrandKey, BrandSvgComponent> = {
 }
 
 /**
- * Landing-only static agent host brand marks: imports exact @lobehub/icons
- * subpaths and local SVG components so the landing chunk never pulls in the
- * full icon registry.
+ * Landing-only decorative static agent host brand marks: imports exact
+ * @lobehub/icons subpaths and local SVG components so the landing chunk never
+ * pulls in the full icon registry. Always paired with a visible brand label.
  */
-export function AgentBrandIcon(props: {
-  brand: AgentBrandKey
-  size?: number
-  decorative?: boolean
-}) {
+export function AgentBrandIcon(props: { brand: AgentBrandKey; size?: number }) {
   const BrandIcon = AGENT_BRAND_COMPONENTS[props.brand]
-  const size = props.size ?? 16
-  if (props.decorative === false) {
-    return <BrandIcon size={size} />
-  }
-  return <BrandIcon size={size} aria-hidden='true' />
+  return <BrandIcon size={props.size ?? 16} aria-hidden='true' />
 }

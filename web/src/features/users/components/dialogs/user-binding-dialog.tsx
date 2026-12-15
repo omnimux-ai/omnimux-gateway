@@ -17,15 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import {
-  Mail,
-  Globe,
-  Link2,
-  Unlink,
-  Loader2,
-  Eye,
-  EyeOff,
-} from 'lucide-react'
+import { Mail, Globe, Link2, Unlink, Loader2, Eye, EyeOff } from 'lucide-react'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -128,7 +120,7 @@ const BUILTIN_BINDINGS: ReadonlyArray<{
     key: 'wechat',
     field: 'wechat_id',
     label: 'WeChat',
-    icon: <IconWeChat className='h-4 w-4' />,
+    icon: <IconWeChat className='h-4 w-4' aria-hidden='true' />,
     statusKey: 'wechat_login',
   },
   {
@@ -149,7 +141,7 @@ const BUILTIN_BINDINGS: ReadonlyArray<{
     key: 'linuxdo',
     field: 'linux_do_id',
     label: 'LinuxDO',
-    icon: <IconLinuxDo className='h-4 w-4' />,
+    icon: <IconLinuxDo className='h-4 w-4' aria-hidden='true' />,
     statusKey: 'linuxdo_oauth',
   },
 ]

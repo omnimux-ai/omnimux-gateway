@@ -982,6 +982,9 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @media (max-width: 900px) {
+  .omc .agent-tabs {
+    border-radius: 16px;
+  }
   .omc .agent-steps {
     grid-template-columns: 1fr;
     gap: 16px;
@@ -1027,7 +1030,6 @@ For commercial licensing, please contact support@quantumnous.com
 @media (max-width: 600px) {
   .omc .agent-tabs {
     width: 100%;
-    border-radius: 16px;
   }
   .omc .agent-tabs button,
   .omc .agent-copy,

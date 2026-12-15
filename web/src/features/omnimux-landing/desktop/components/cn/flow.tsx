@@ -538,7 +538,7 @@ export function CnFlow() {
                           <div className='t'>
                             <b>{post.title}</b>
                             <span>
-                              <span className={`plat p-${media.platform}`}>
+                              <span className='plat'>
                                 <PlatformIcon size={13} decorative />
                                 {post.platformLabel}
                               </span>
