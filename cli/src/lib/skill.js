@@ -158,7 +158,12 @@ function resolvePackageSkillRoot(proc = process) {
     };
   }
 
-  if (process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS !== "1") {
+  const argv = Array.isArray(proc.argv) ? proc.argv : [];
+  const rawArgv1 = argv[1] ? String(argv[1]) : "";
+  const isCompiledBinary =
+    rawArgv1.startsWith("/$bunfs/") || rawArgv1.toLowerCase().startsWith("b:/~bun/");
+
+  if (process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS !== "1" && !isCompiledBinary) {
     const fromModule = path.resolve(__dirname, "..", "..", "skill");
     if (isSkillRoot(fromModule)) {
       return {
@@ -168,7 +173,6 @@ function resolvePackageSkillRoot(proc = process) {
       };
     }
 
-    const argv = Array.isArray(proc.argv) ? proc.argv : [];
     const argv1 = argv[1] ? realpathOrSelf(String(argv[1])) : "";
     const argv1Norm = argv1.replace(/\\/g, "/");
     const m = argv1Norm.match(/^(.*\/(?:node_modules\/)?@omnimux\/cli)(?:\/|$)/);

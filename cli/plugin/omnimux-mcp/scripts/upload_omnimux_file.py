@@ -5,6 +5,7 @@ Zero-dependency local file inspection and presigned upload helper for OmniMux MC
 Security properties:
 - Enforces https:// upload URLs (blocks plain http:// by default).
 - Resolves target hostname and blocks private/loopback/link-local/reserved IPs (anti-SSRF).
+- Explicitly rejects symlink inputs and prepare files on both inspect and put.
 - Rejects expired presign tickets when `expires_at` is present.
 - Refuses all HTTP redirects (3xx) so credentials or uploads never cross origins.
 - Strips Authorization and Cookie headers unconditionally before uploading.
@@ -113,6 +114,8 @@ def parse_iso8601_utc(raw: str) -> datetime | None:
 
 
 def cmd_inspect(file_path: Path) -> dict:
+    if file_path.is_symlink():
+        raise ValueError(f"refusing symlink input: {file_path}")
     if not file_path.exists() or not file_path.is_file():
         raise ValueError(f"file does not exist or is not a regular file: {file_path}")
     size = file_path.stat().st_size
@@ -175,6 +178,10 @@ def extract_presign_fields(doc: dict) -> tuple[str, str, dict[str, str], str]:
 
 
 def cmd_put(prepare_json: Path, file_path: Path, allow_local_test: bool) -> dict:
+    if prepare_json.is_symlink():
+        raise ValueError(f"refusing symlink prepare JSON: {prepare_json}")
+    if file_path.is_symlink():
+        raise ValueError(f"refusing symlink input: {file_path}")
     if not prepare_json.exists() or not prepare_json.is_file():
         raise ValueError(f"prepare JSON not found: {prepare_json}")
     if not file_path.exists() or not file_path.is_file():
