@@ -38,7 +38,10 @@ function resolveSelfInvocation() {
 
 function timeoutForLeaf(leafName, rawParams) {
   if (leafName.endsWith(".wait")) {
-    const requested = rawParams && typeof rawParams.timeout === "number" ? rawParams.timeout : 600;
+    const requested =
+      rawParams && typeof rawParams === "object" && !Array.isArray(rawParams) && typeof rawParams.timeout === "number"
+        ? rawParams.timeout
+        : 600;
     if (Number.isFinite(requested) && requested > 0) {
       return Math.min(Math.max((requested + 30) * 1000, DEFAULT_TIMEOUT_MS), WAIT_TIMEOUT_MS);
     }
@@ -242,9 +245,10 @@ function createMcpRequestHandler(options = {}) {
           };
         }
 
+        const rawArgs = params.arguments === undefined ? {} : params.arguments;
         let argv;
         try {
-          argv = buildArgvFromMcpCall(descriptor, params.arguments || {});
+          argv = buildArgvFromMcpCall(descriptor, rawArgs);
         } catch (err) {
           const typed = toWireError(asCliError(err));
           const envelope = sanitizeDeep({

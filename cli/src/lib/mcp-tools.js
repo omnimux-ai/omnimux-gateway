@@ -17,6 +17,7 @@ const MCP_EXCLUDED_LEAVES = new Set([
   "login",
   "logout",
   "config",
+  "scan-config",
   "update",
   "skill",
   "mcp.serve",
@@ -41,6 +42,10 @@ const TRI_STATE_BOOLEANS = new Set([
   "music-usage-confirmed",
   "refresh",
 ]);
+
+const MCP_FLAG_PROP_OVERRIDES = {
+  "files.upload:path": "upload_path",
+};
 
 const VALID_MCP_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -103,7 +108,10 @@ function compileLeafDescriptors(leaf) {
 
   for (const flag of leaf.flags || []) {
     const flagToken = normalizeFlagToken(flag.name);
-    const propName = normalizePropName(flagToken);
+    if (leaf.dryRun && flagToken === "dry-run") continue;
+    if (leaf.risk === "high-risk-write" && flagToken === "yes") continue;
+    const propName =
+      MCP_FLAG_PROP_OVERRIDES[`${leaf.name}:${flagToken}`] || normalizePropName(flagToken);
     if (Object.hasOwn(properties, propName)) continue;
     properties[propName] = flagSchemaProperty(flag);
     if (flag.required) required.push(propName);

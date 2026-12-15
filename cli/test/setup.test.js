@@ -61,6 +61,13 @@ test("setup check returns diagnostics without leaking secret token values", () =
     assert.equal(env.meta.command, "setup.check");
     assert.equal(env.data.auth.access_token_present, true);
     assert.equal(env.data.auth.user_id_present, true);
+    assert.equal(env.data.skills.package_available, true);
+    assert.ok(env.data.skills.package_skill_count >= 1);
+    assert.equal(typeof env.data.skills.package_source, "string");
+    assert.equal(env.data.skills.user_installed, 0);
+    assert.equal(env.data.skills.project_installed, 0);
+    assert.equal(env.data.skills.drift, false);
+    assert.equal(env.data.skills.drift_count, 0);
     assert.ok(env.data.mcp_server_entry && Array.isArray(env.data.mcp_server_entry.args));
     assert.ok(env.data.mcp_server_entry.args.includes("mcp"));
     assert.ok(env.data.hosts && env.data.hosts.cursor && env.data.hosts.antigravity);
@@ -185,7 +192,33 @@ test("mergeMcpJsonFile refuses corrupt JSON files and refuses secret-bearing con
         }),
       /secret material/
     );
+    assert.throws(
+      () =>
+        mergeMcpJsonFile(cleanFile, "omnimux", {
+          command: "omnimux",
+          args: ["mcp", "serve"],
+          env: { TOKEN: ["sk", "live", "super", "secret", "value", "1234567890"].join("-") },
+        }),
+      /secret material/
+    );
+    assert.throws(
+      () =>
+        mergeMcpJsonFile(cleanFile, "omnimux", {
+          command: "omnimux",
+          args: ["mcp", "serve"],
+          env: { AUTH: ["Bearer", "testtoken1234567890"].join(" ") },
+        }),
+      /secret material/
+    );
     assert.equal(fs.existsSync(cleanFile), false);
+
+    const badServersFile = path.join(sb.root, "bad-servers.json");
+    fs.writeFileSync(badServersFile, JSON.stringify({ mcpServers: [] }));
+    assert.throws(
+      () => mergeMcpJsonFile(badServersFile, "omnimux", { command: "omnimux", args: ["mcp", "serve"] }),
+      /non-object mcpServers/
+    );
+    assert.equal(fs.readFileSync(badServersFile, "utf8"), JSON.stringify({ mcpServers: [] }));
 
     const toml = buildCodexTomlSnippet("omnimux", {
       command: "omnimux",

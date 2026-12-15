@@ -133,7 +133,7 @@ This skill follows these security guidelines to protect API keys:
 | `wallet` | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Top-up methods, subscriptions, vouchers, checkout URL |
 | `inspiration` | `omnimux inspiration public\|categories\|list\|item\|publish\|share` | Inspiration catalog browse, query, and share links |
 | `mcp` | `omnimux mcp serve\|tools [--read-only]` | Expose CLI tools & Skill resources over stdio MCP |
-| `setup` | `omnimux setup check \| --host <name> [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, or generic MCP host |
+| `setup` | `omnimux setup check \| --host <name> [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, Antigravity, or generic MCP host |
 
 ## Discovery and generic invocation
 

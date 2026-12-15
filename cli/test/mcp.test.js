@@ -120,6 +120,7 @@ test("mcp-tools excludes secret/admin-adjacent/recursive leaves and validates to
   assert.ok(names.has("omnimux_social_seats"));
   assert.ok(names.has("omnimux_whoami"));
   assert.ok(names.has("omnimux_login_status"));
+  assert.ok(!names.has("omnimux_scan_config"));
 
   const readOnlyTools = listMcpTools({ readOnly: true });
   assert.ok(readOnlyTools.length > 0 && readOnlyTools.length < allTools.length);
@@ -174,6 +175,22 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
   assert.throws(
     () => buildArgvFromMcpCall(charCreate, { unknown_param: 1 }),
     /unknown tool parameter/
+  );
+
+  const filesUpload = findMcpTool("omnimux_files_upload");
+  assert.ok(filesUpload);
+  assert.ok(filesUpload.inputSchema.properties.path);
+  assert.ok(filesUpload.inputSchema.properties.upload_path);
+  assert.deepEqual(
+    buildArgvFromMcpCall(filesUpload, { path: "./a.png", upload_path: "videos", dry_run: true }),
+    ["files", "upload", "./a.png", "--path", "videos", "--dry-run"]
+  );
+
+  const readTool = findMcpTool("omnimux_read");
+  assert.ok(readTool);
+  assert.deepEqual(
+    buildArgvFromMcpCall(readTool, { url: "https://example.com", dry_run: true }),
+    ["read", "https://example.com", "--dry-run"]
   );
 });
 
@@ -300,4 +317,15 @@ test("mcp request handler handles invalid JSON-RPC and unknown methods cleanly",
   const handler = createMcpRequestHandler({ readOnly: false });
   assert.equal((await handler({ jsonrpc: "2.0", id: 9, method: "nope/unknown" })).error.code, -32601);
   assert.equal(await handler({ jsonrpc: "2.0", method: "notifications/initialized" }), null);
+
+  for (const badArgs of ["", false, 0, []]) {
+    const res = await handler({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: { name: "omnimux_voices", arguments: badArgs },
+    });
+    assert.equal(res.result.isError, true);
+    assert.equal(res.result.structuredContent.error.subtype, "invalid_argument");
+  }
 });

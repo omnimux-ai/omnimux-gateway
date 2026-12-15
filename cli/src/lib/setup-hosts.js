@@ -19,7 +19,11 @@ const { resolveAccessToken } = require("./secrets");
 const skillLib = require("./skill");
 
 const SUPPORTED_HOSTS = ["claude", "codex", "cursor", "workbuddy", "antigravity", "generic"];
-const SECRET_LEAK_RE = /(?:sk-[A-Za-z0-9]{10,}|OMNIMUX_ACCESS_TOKEN)/;
+const SECRET_LEAK_PATTERNS = [
+  /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{4,}/,
+  /\bOMNIMUX_ACCESS_TOKEN\b/,
+  /\bBearer\s+[A-Za-z0-9_.\-/+=]{4,}/i,
+];
 
 function resolveExecutableOnPath(binName) {
   const pathEnv = process.env.PATH || "";
@@ -101,7 +105,7 @@ function buildCodexTomlSnippet(serverName, entry) {
 }
 
 function assertNoSecretsInText(text) {
-  if (SECRET_LEAK_RE.test(text)) {
+  if (SECRET_LEAK_PATTERNS.some((re) => re.test(text))) {
     throw new ConfigError("refusing to write configuration containing secret material", {
       subtype: "secret_policy",
     });
@@ -131,10 +135,15 @@ function readJsonObjectIfExists(filePath) {
 
 function previewMergedMcpJson(filePath, serverName, serverEntry) {
   const { exists, data } = readJsonObjectIfExists(filePath);
-  const existingServers =
-    data.mcpServers && typeof data.mcpServers === "object" && !Array.isArray(data.mcpServers)
-      ? data.mcpServers
-      : {};
+  if (
+    data.mcpServers !== undefined &&
+    (data.mcpServers === null || typeof data.mcpServers !== "object" || Array.isArray(data.mcpServers))
+  ) {
+    throw new ConfigError(`refusing to overwrite config with non-object mcpServers: ${filePath}`, {
+      subtype: "invalid_config_json",
+    });
+  }
+  const existingServers = data.mcpServers || {};
   const next = {
     ...data,
     mcpServers: {
@@ -235,6 +244,7 @@ function planHostSetup(options = {}) {
   let command = null;
   let tomlSnippet = null;
   let note = "";
+  let mcpScope;
 
   if (host === "claude") {
     const cliArgs = ["mcp", "add-json", "-s", scope, "omnimux", JSON.stringify(entry)];
@@ -264,10 +274,18 @@ function planHostSetup(options = {}) {
     } else if (targets.codex.cli) {
       action = "exec_cli";
       command = { bin: "codex", args: cliArgs };
+      if (scope === "project") {
+        mcpScope = "user";
+        note = `Codex MCP registration writes user-level ${targets.codex.configToml}; skills still respect --scope project.`;
+      }
     } else {
       action = "snippet";
       command = { bin: "codex", args: cliArgs };
-      note = `codex CLI not found on PATH; paste the TOML snippet into ${targets.codex.configToml}`;
+      mcpScope = "user";
+      note =
+        scope === "project"
+          ? `codex CLI not found on PATH; paste the user-level TOML snippet into ${targets.codex.configToml} (skills still respect --scope project).`
+          : `codex CLI not found on PATH; paste the TOML snippet into ${targets.codex.configToml}`;
     }
   } else if (host === "cursor") {
     action = "write_json";
@@ -301,6 +319,7 @@ function planHostSetup(options = {}) {
   return {
     host,
     scope,
+    ...(mcpScope ? { mcp_scope: mcpScope } : {}),
     read_only: Boolean(options.readOnly),
     action,
     ...(targetPath ? { target_path: targetPath } : {}),
@@ -372,6 +391,10 @@ function runSetupCheck(options = {}) {
   const tokenRes = resolveAccessToken();
   const userIdRes = resolveUserId();
   const skillStatus = skillLib.skillStatus({ cwd });
+  const skillCatalog = Array.isArray(skillStatus.catalog) ? skillStatus.catalog : [];
+  const agentSkills = Array.isArray(skillStatus.agent_skills) ? skillStatus.agent_skills : [];
+  const skillDrifts = Array.isArray(skillStatus.drifts) ? skillStatus.drifts : [];
+  const pkgSkillRoot = skillStatus.package_skill || {};
   const targets = hostConfigTargets({ scope: "user", cwd, configFile: null });
   const projectTargets = hostConfigTargets({ scope: "project", cwd, configFile: null });
 
@@ -395,12 +418,13 @@ function runSetupCheck(options = {}) {
       user_id_source: userIdRes.source,
     },
     skills: {
-      package_available: skillStatus.package_skill_count > 0,
-      package_skill_count: skillStatus.package_skill_count,
-      package_source: skillStatus.package_source,
-      user_installed: skillStatus.user_installed_count,
-      project_installed: skillStatus.project_installed_count,
-      drift: Boolean(skillStatus.drift && skillStatus.drift.has_drift),
+      package_available: Boolean(pkgSkillRoot.skillRoot && skillCatalog.length > 0),
+      package_skill_count: skillCatalog.length,
+      package_source: pkgSkillRoot.source || null,
+      user_installed: agentSkills.filter((a) => a && a.scope === "user").length,
+      project_installed: agentSkills.filter((a) => a && a.scope === "project").length,
+      drift: skillDrifts.length > 0,
+      drift_count: skillDrifts.length,
     },
     hosts: {
       claude: {

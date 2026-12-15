@@ -59,6 +59,7 @@ omnimux influencer upscale create --media-type video --video clip.mp4 --model vo
 ## 创建视频
 
 ```bash
+omnimux influencer video inspect --video reference.mp4 --mode motion
 omnimux influencer video create --character <task_id> --video reference.mp4 --request-id video-001 --dry-run
 omnimux influencer video create --character <task_id> --video reference.mp4 --request-id video-001 --yes
 ```
