@@ -606,6 +606,32 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	assert.False(t, found)
 	_, found = sharedCatalog.Resolve("desktop", AssetRef{AssetID: duplicate.ID, Revision: duplicate.Revision, Usage: "preview"})
 	assert.False(t, found)
+
+	// A look may pin an older revision of an otherwise available item.
+	// Withdrawing a shared file must retire just that look and old pin.
+	ResetCache()
+	writeWithdrawals([]string{})
+	replacement := c.Items[0]
+	require.Equal(t, "r2", replacement.Revision)
+	replacement.ThumbURL = replacement.Variants[0].URL
+	look := Preset{ID: "daily", Title: "Daily", Surfaces: []string{"web"}, Framing: "half_body", AspectRatio: "3:4", References: []AssetRef{old}}
+	withLook := upload("releases/$hash.json", AssetCatalog{Schema: 1, Categories: c.Categories, Items: []Asset{replacement, duplicate}, Presets: []Preset{look}})
+	current := pointer{Version: withLook, History: []string{first}}
+	require.NoError(t, publish(current))
+	public, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, public.Presets, 1)
+	writeWithdrawals([]string{duplicate.ID}, withLook, first)
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, public.Presets)
+	_, found = public.Resolve("web", old)
+	assert.False(t, found)
+	_, found = public.Resolve("web", pin)
+	assert.True(t, found)
+	require.NoError(t, publish(pointer{Version: release(replacement), History: []string{withLook, first}}))
+
 	// The first emergency write can precede alias expansion by the
 	// publisher. The retained sources must still hide an old canonical ID.
 	a.ID, a.Aliases = "merged-coat", []string{"coat"}

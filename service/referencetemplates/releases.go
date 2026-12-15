@@ -187,17 +187,19 @@ func (d *directory) refresh(ctx context.Context) error {
 		}
 		restricted, err := d.source.project(policy.Revoked)
 		if err != nil {
+			// Stop serving the old view but still read a replacement pointer.
+			// Otherwise a failed projection could prevent every future repair.
 			d.snapshot.Store(nil)
-			return err
+		} else {
+			d.snapshot.Store(restricted)
 		}
-		d.snapshot.Store(restricted)
 	}
 	raw, err := readObject(ctx, store, "active.json", 1<<20)
 	if err != nil {
 		return err
 	}
 	digest := sha256.Sum256(append(raw, ledger...))
-	if digest == d.digest {
+	if digest == d.digest && d.snapshot.Load() != nil {
 		return nil
 	}
 	var p pointer
@@ -467,7 +469,10 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			}
 		}
 		slices.Sort(queue)
-		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+strings.Join(queue, "|"))))
+		// A new ledger source may identify a previously unknown shared
+		// rendition even if the set of revoked IDs did not change.
+		media := slices.Sorted(maps.Keys(c.withheld))
+		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+strings.Join(queue, "|")+"\n"+strings.Join(media, "\n"))))
 	}
 	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return revoked[a.ID] })
 	live := make(map[string]*Asset)
@@ -495,8 +500,12 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			c.current[id] = now
 		}
 	}
+	withdrawnRevisions := make(map[assetRevision]bool)
 	for _, a := range d.historical {
 		if revoked[a.ID] || c.sharesWithdrawnMedia(a) {
+			for _, id := range append([]string{a.ID}, a.Aliases...) {
+				withdrawnRevisions[assetRevision{id, a.Revision}] = true
+			}
 			continue
 		}
 		if now, listed := live[d.identities[a.ID]]; listed && now == nil && c.current[a.ID] == nil {
@@ -530,7 +539,10 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		}
 	}
 	c.Presets = slices.DeleteFunc(c.Presets, func(preset Preset) bool {
-		return slices.ContainsFunc(preset.References, func(ref AssetRef) bool { return revoked[ref.AssetID] })
+		return slices.ContainsFunc(preset.References, func(ref AssetRef) bool {
+			key := assetRevision{ref.AssetID, ref.Revision}
+			return revoked[ref.AssetID] || withdrawnRevisions[key] && c.revisions[key] == nil
+		})
 	})
 	presetIDs := make(map[string]bool)
 	for _, preset := range c.Presets {
