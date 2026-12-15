@@ -178,15 +178,31 @@ function AgentPageView(props: AgentPageProps) {
                   <small>{page.hubSub}</small>
                 </div>
                 <div className='agent-flow-col end'>
-                  {page.flowCaps.map((cap) => (
-                    <div className='agent-cap' key={cap.title}>
-                      <Icon name='spark' />
-                      <span>
-                        <b>{cap.title}</b>
-                        <span>{cap.body}</span>
-                      </span>
-                    </div>
-                  ))}
+                  {page.flowCaps.map((cap) => {
+                    let offset = 0
+                    const bodyNodes = cap.body
+                      .split(/(--[a-z0-9-]+)/gi)
+                      .map((part) => {
+                        const tokenKey = `${cap.title}-${offset}-${part}`
+                        offset += part.length
+                        return part.startsWith('--') ? (
+                          <code className='agent-flag' key={tokenKey}>
+                            {part}
+                          </code>
+                        ) : (
+                          part
+                        )
+                      })
+                    return (
+                      <div className='agent-cap' key={cap.title}>
+                        <Icon name='spark' />
+                        <span>
+                          <b>{cap.title}</b>
+                          <span>{bodyNodes}</span>
+                        </span>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
               <div className='agent-flow-labels'>

@@ -129,6 +129,29 @@ describe('Agent entry pages', () => {
     }
   })
 
+  it('wraps inline CLI flags in non-wrapping code.agent-flag elements without altering capability copy', () => {
+    const zhView = renderPage('skills', 'zh-CN')
+    const zhFlow = zhView.container.querySelector('.agent-flow') as HTMLElement
+    const zhFlags = [
+      ...zhFlow.querySelectorAll('.agent-cap code.agent-flag'),
+    ].map((node) => node.textContent)
+    expect(zhFlags).toEqual(['--target', '--dir', '--only'])
+    const zhBodies = [
+      ...zhFlow.querySelectorAll('.agent-cap > span > span'),
+    ].map((node) => node.textContent)
+    expect(zhBodies).toContain('支持 --target claude/codex/workbuddy 与 --dir')
+    zhView.unmount()
+
+    const enView = renderPage('skills', 'en')
+    const enFlags = [
+      ...enView.container.querySelectorAll(
+        '.agent-flow .agent-cap code.agent-flag'
+      ),
+    ].map((node) => node.textContent)
+    expect(enFlags).toEqual(['--target', '--dir', '--only'])
+    enView.unmount()
+  })
+
   it('swaps install step to split-flow login and doctor/setup with accessible ARIA states', () => {
     const view = renderPage('cli')
     const stepBody = view.container.querySelector(
