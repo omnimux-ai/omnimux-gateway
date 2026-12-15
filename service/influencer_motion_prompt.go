@@ -62,7 +62,9 @@ const (
 	influencerMotionPlannerMaxOutputTokens = 16384
 )
 
-func influencerMotionPlannerGroup() (string, error) {
+// ResolveInfluencerMotionPlannerGroup returns the single configured low-cost
+// group for internal motion planning, failing closed on multi-group or auto values.
+func ResolveInfluencerMotionPlannerGroup() (string, error) {
 	return resolveInfluencerPlannerGroup(InfluencerMotionPlannerGroup, influencerMotionPlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
@@ -210,6 +212,10 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 	if !strings.HasPrefix(in.VideoURL, "https://") || len(in.ImageURLs) == 0 {
 		return InfluencerMotionPlan{}, errors.New("motion plan input is incomplete")
 	}
+	if _, err := ResolveInfluencerMotionPlannerGroup(); err != nil {
+		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
+		return InfluencerMotionPlan{}, fmt.Errorf("motion planner group config invalid: %w", err)
+	}
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
 	if err != nil {
 		return InfluencerMotionPlan{}, err
@@ -301,6 +307,10 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	defer cancel()
 	if !strings.HasPrefix(in.VideoURL, "https://") || len(in.ImageURLs) == 0 {
 		return InfluencerMotionPlan{}, errors.New("motion plan input is incomplete")
+	}
+	if _, err := ResolveInfluencerMotionPlannerGroup(); err != nil {
+		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
+		return InfluencerMotionPlan{}, fmt.Errorf("motion depth planner group config invalid: %w", err)
 	}
 
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
@@ -583,7 +593,7 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 		}
 		return nil
 	}
-	group, err := influencerMotionPlannerGroup()
+	group, err := ResolveInfluencerMotionPlannerGroup()
 	if err != nil {
 		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
 		return "", err

@@ -149,6 +149,10 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	default:
 		in.Resolution = "720p"
 	}
+	if _, err := influencerRecreatePlannerGroup(); err != nil {
+		common.SysError(common.LogText("influencer recreate planner invalid group config: %v", err))
+		return InfluencerRecreatePlan{}, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+	}
 
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerRecreateMaxVideoBytes)
 	if err != nil {

@@ -695,105 +695,112 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 		LegacyOutcome:   "not_sent",
 	}
 
-	var depthPlanErr error
-	if detailsObj.DepthEnabled {
-		stepCtx, cancelStep := context.WithCancel(ctx)
-		defer cancelStep()
+	var (
+		depthPlanErr error
+		legacyErr    error
+	)
+	if _, configErr := service.ResolveInfluencerMotionPlannerGroup(); configErr != nil {
+		common.SysError(common.LogText("influencer motion planner invalid group config: %v", configErr))
+		legacyErr = configErr
+	} else {
+		if detailsObj.DepthEnabled {
+			stepCtx, cancelStep := context.WithCancel(ctx)
+			defer cancelStep()
 
-		var (
-			depthPlan    service.InfluencerMotionPlan
-			depthURL     string
-			discardDepth func()
-			depthErr     error
-			wg           sync.WaitGroup
-		)
-		wg.Go(func() {
-			depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
-			if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
-				cancelStep()
-			}
-		})
-		wg.Go(func() {
-			depthURL, discardDepth, depthErr = influencerMotionDepthConverter(stepCtx, task.UserId, videos[0])
-			if depthErr != nil || strings.TrimSpace(depthURL) == "" {
-				cancelStep()
-			}
-		})
-		wg.Wait()
-
-		detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
-		if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
-			finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
-			detailsObj.DepthUsed = true
-			detailsObj.Path = model.GenerationMotionPathDepth
-			detailsObj.DepthOutcome = "received"
-			details, marshalErr := common.Marshal(detailsObj)
-			if marshalErr != nil {
-				if discardDepth != nil {
-					discardDepth()
+			var (
+				depthPlan    service.InfluencerMotionPlan
+				depthURL     string
+				discardDepth func()
+				depthErr     error
+				wg           sync.WaitGroup
+			)
+			wg.Go(func() {
+				depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
+				if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
+					cancelStep()
 				}
-				return errors.New("动作规划结果无法保存，视频生成未开始")
-			}
-			if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-				State:    model.GenerationMotionPlanReady,
-				Path:     model.GenerationMotionPathDepth,
-				Prompt:   finalPrompt,
-				VideoURL: depthURL,
-				Details:  details,
-			}); err != nil {
-				if discardDepth != nil {
-					discardDepth()
+			})
+			wg.Go(func() {
+				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(stepCtx, task.UserId, videos[0])
+				if depthErr != nil || strings.TrimSpace(depthURL) == "" {
+					cancelStep()
 				}
-				return errors.New("动作规划结果未确认保存，视频生成未开始")
-			}
-			out["prompt"] = finalPrompt
-			setInfluencerMotionVideoURL(out, depthURL)
-			return nil
-		}
-		if discardDepth != nil {
-			discardDepth()
-		}
-		if ctx.Err() != nil || slices.ContainsFunc(depthPlan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
-			detailsObj.DepthOutcome = "unknown"
-		} else {
-			detailsObj.DepthOutcome = "failed"
-		}
-		if depthPlanErr != nil {
-			common.SysLog("influencer motion depth prompt failed: " + depthPlanErr.Error())
-		}
-		if depthErr != nil {
-			common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
-		}
-	}
+			})
+			wg.Wait()
 
-	var legacyErr error
-	if ctx.Err() == nil {
-		var plan service.InfluencerMotionPlan
-		plan, legacyErr = influencerMotionPlanner(ctx, in)
-		detailsObj.Traces = append(detailsObj.Traces, plan.Traces...)
-		if legacyErr == nil && strings.TrimSpace(plan.Prompt) != "" {
-			finalPrompt := applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
-			detailsObj.Path = model.GenerationMotionPathLegacy
-			detailsObj.LegacyOutcome = "received"
-			details, err := common.Marshal(detailsObj)
-			if err != nil {
-				return errors.New("动作规划结果无法保存，视频生成未开始")
+			detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
+			if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
+				finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+				detailsObj.DepthUsed = true
+				detailsObj.Path = model.GenerationMotionPathDepth
+				detailsObj.DepthOutcome = "received"
+				details, marshalErr := common.Marshal(detailsObj)
+				if marshalErr != nil {
+					if discardDepth != nil {
+						discardDepth()
+					}
+					return errors.New("动作规划结果无法保存，视频生成未开始")
+				}
+				if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+					State:    model.GenerationMotionPlanReady,
+					Path:     model.GenerationMotionPathDepth,
+					Prompt:   finalPrompt,
+					VideoURL: depthURL,
+					Details:  details,
+				}); err != nil {
+					if discardDepth != nil {
+						discardDepth()
+					}
+					return errors.New("动作规划结果未确认保存，视频生成未开始")
+				}
+				out["prompt"] = finalPrompt
+				setInfluencerMotionVideoURL(out, depthURL)
+				return nil
 			}
-			if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-				State:   model.GenerationMotionPlanReady,
-				Path:    model.GenerationMotionPathLegacy,
-				Prompt:  finalPrompt,
-				Details: details,
-			}); err != nil {
-				return errors.New("动作规划结果未确认保存，视频生成未开始")
+			if discardDepth != nil {
+				discardDepth()
 			}
-			out["prompt"] = finalPrompt
-			return nil
+			if ctx.Err() != nil || slices.ContainsFunc(depthPlan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+				detailsObj.DepthOutcome = "unknown"
+			} else {
+				detailsObj.DepthOutcome = "failed"
+			}
+			if depthPlanErr != nil {
+				common.SysLog("influencer motion depth prompt failed: " + depthPlanErr.Error())
+			}
+			if depthErr != nil {
+				common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
+			}
 		}
-		if ctx.Err() != nil || slices.ContainsFunc(plan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
-			detailsObj.LegacyOutcome = "unknown"
-		} else {
-			detailsObj.LegacyOutcome = "failed"
+
+		if ctx.Err() == nil {
+			var plan service.InfluencerMotionPlan
+			plan, legacyErr = influencerMotionPlanner(ctx, in)
+			detailsObj.Traces = append(detailsObj.Traces, plan.Traces...)
+			if legacyErr == nil && strings.TrimSpace(plan.Prompt) != "" {
+				finalPrompt := applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
+				detailsObj.Path = model.GenerationMotionPathLegacy
+				detailsObj.LegacyOutcome = "received"
+				details, err := common.Marshal(detailsObj)
+				if err != nil {
+					return errors.New("动作规划结果无法保存，视频生成未开始")
+				}
+				if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+					State:   model.GenerationMotionPlanReady,
+					Path:    model.GenerationMotionPathLegacy,
+					Prompt:  finalPrompt,
+					Details: details,
+				}); err != nil {
+					return errors.New("动作规划结果未确认保存，视频生成未开始")
+				}
+				out["prompt"] = finalPrompt
+				return nil
+			}
+			if ctx.Err() != nil || slices.ContainsFunc(plan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+				detailsObj.LegacyOutcome = "unknown"
+			} else {
+				detailsObj.LegacyOutcome = "failed"
+			}
 		}
 	}
 

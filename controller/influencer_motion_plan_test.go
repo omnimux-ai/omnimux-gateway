@@ -733,3 +733,97 @@ func TestInfluencerMotionAllowStaticFallbackEnvParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanInfluencerMotionPromptRejectsInvalidPlannerGroupBeforeDepthConversion(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		sharedEnv string
+		motionEnv string
+	}{
+		{name: "shared comma list", sharedEnv: "group-a,group-b,group-c"},
+		{name: "mode comma list overrides valid shared", sharedEnv: "shared-low", motionEnv: "low,default"},
+		{name: "mode auto", sharedEnv: "shared-low", motionEnv: "auto"},
+		{name: "shared uppercase auto", sharedEnv: " AUTO "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("INFLUENCER_PLANNER_GROUP", tc.sharedEnv)
+			t.Setenv("INFLUENCER_MOTION_PLANNER_GROUP", tc.motionEnv)
+			t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "")
+
+			var depthPlannerCalls, depthConvCalls atomic.Int32
+			legacyCalls := stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "unused"}, nil, nil)
+			stubMotionDepthPipeline(
+				t,
+				true,
+				func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+					depthPlannerCalls.Add(1)
+					return service.InfluencerMotionPlan{}, nil
+				},
+				func(context.Context, int, string) (string, func(), error) {
+					depthConvCalls.Add(1)
+					return "https://files.example/depth.mp4", nil, nil
+				},
+			)
+
+			out := map[string]any{
+				"prompt":     "fixed",
+				"video_urls": []any{"https://files.example/orig.mp4"},
+				"image_urls": []any{"https://files.example/char.png"},
+			}
+			_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+			err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+			require.Error(t, err)
+			assert.Equal(t, "动作规划失败或未完成，视频生成未开始", err.Error())
+			assert.NotContains(t, err.Error(), "INFLUENCER_")
+			assert.NotContains(t, err.Error(), "group-a")
+			assert.Zero(t, depthConvCalls.Load(), "depth converter sidecar must not be called on invalid group config")
+			assert.Zero(t, depthPlannerCalls.Load(), "depth planner must not be called on invalid group config")
+			assert.Zero(t, legacyCalls.Load(), "legacy planner must not be called on invalid group config")
+
+			var stored model.Task
+			require.NoError(t, model.DB.First(&stored, task.ID).Error)
+			require.NotNil(t, stored.PrivateData.MotionPreparation)
+			assert.Equal(t, model.GenerationMotionPlanFailed, stored.PrivateData.MotionPreparation.State)
+			var details influencerMotionPlanDetails
+			require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+			assert.True(t, details.DepthEnabled)
+			assert.False(t, details.DepthUsed)
+			assert.Equal(t, "not_sent", details.DepthOutcome)
+			assert.Equal(t, "not_sent", details.LegacyOutcome)
+		})
+	}
+
+	t.Run("valid mode env overrides comma shared env and proceeds with depth conversion", func(t *testing.T) {
+		t.Setenv("INFLUENCER_PLANNER_GROUP", "group-a,group-b")
+		t.Setenv("INFLUENCER_MOTION_PLANNER_GROUP", "motion-low")
+
+		var depthPlannerCalls, depthConvCalls atomic.Int32
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				depthPlannerCalls.Add(1)
+				return service.InfluencerMotionPlan{Prompt: "【素材分工】depth"}, nil
+			},
+			func(context.Context, int, string) (string, func(), error) {
+				depthConvCalls.Add(1)
+				return "https://files.example/depth.mp4", nil, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, int32(1), depthPlannerCalls.Load())
+		assert.Equal(t, int32(1), depthConvCalls.Load())
+		require.NotNil(t, task.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanReady, task.PrivateData.MotionPreparation.State)
+		assert.Equal(t, "https://files.example/depth.mp4", task.PrivateData.MotionPreparation.VideoURL)
+	})
+}

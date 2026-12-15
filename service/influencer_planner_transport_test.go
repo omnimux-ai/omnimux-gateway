@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -527,5 +529,79 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "planned answer", reply)
 		assert.Equal(t, "/v1beta/models/gemini-4-argon:generateContent", gotPath)
+	})
+}
+
+func TestLogInvalidInfluencerPlannerGroupEnvs(t *testing.T) {
+	captureSysErrors := func(t *testing.T, fn func()) string {
+		t.Helper()
+		var buf bytes.Buffer
+		common.LogWriterMu.Lock()
+		prevWriter := gin.DefaultErrorWriter
+		gin.DefaultErrorWriter = &buf
+		common.LogWriterMu.Unlock()
+		defer func() {
+			common.LogWriterMu.Lock()
+			gin.DefaultErrorWriter = prevWriter
+			common.LogWriterMu.Unlock()
+		}()
+		common.SetLogLanguage("")
+		t.Cleanup(func() { common.SetLogLanguage("") })
+		fn()
+		return buf.String()
+	}
+
+	clearAll := func(t *testing.T) {
+		t.Helper()
+		for _, envKey := range influencerPlannerGroupEnvKeys {
+			t.Setenv(envKey, "")
+		}
+	}
+
+	t.Run("unset or valid single groups emit no startup error", func(t *testing.T) {
+		clearAll(t)
+		t.Setenv(influencerPlannerGroupEnv, "shared-low")
+		t.Setenv(influencerMotionPlannerGroupEnv, "motion-low")
+
+		var errs []error
+		logged := captureSysErrors(t, func() {
+			errs = LogInvalidInfluencerPlannerGroupEnvs()
+		})
+		assert.Empty(t, errs)
+		assert.Empty(t, logged)
+	})
+
+	t.Run("reports comma-separated and auto values across all planner envs", func(t *testing.T) {
+		clearAll(t)
+		t.Setenv(influencerPlannerGroupEnv, "group-a,group-b")
+		t.Setenv(influencerMotionPlannerGroupEnv, "motion-a, motion-b")
+		t.Setenv(influencerRecreatePlannerGroupEnv, "auto")
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, " AUTO ")
+		t.Setenv(tiktokToolAIGroupEnv, "tool-a,default")
+
+		var errs []error
+		logged := captureSysErrors(t, func() {
+			errs = LogInvalidInfluencerPlannerGroupEnvs()
+		})
+		require.Len(t, errs, len(influencerPlannerGroupEnvKeys))
+		for _, envKey := range influencerPlannerGroupEnvKeys {
+			assert.Contains(t, logged, envKey)
+		}
+		assert.Contains(t, logged, InfluencerPlannerDefaultGroup)
+	})
+
+	t.Run("flags invalid shared env even when mode env overrides with valid single group", func(t *testing.T) {
+		clearAll(t)
+		t.Setenv(influencerPlannerGroupEnv, "legacy-a,legacy-b")
+		t.Setenv(influencerMotionPlannerGroupEnv, "motion-low")
+
+		var errs []error
+		logged := captureSysErrors(t, func() {
+			errs = LogInvalidInfluencerPlannerGroupEnvs()
+		})
+		require.Len(t, errs, 1)
+		assert.Contains(t, errs[0].Error(), influencerPlannerGroupEnv)
+		assert.Contains(t, logged, influencerPlannerGroupEnv)
+		assert.Contains(t, logged, InfluencerPlannerDefaultGroup)
 	})
 }

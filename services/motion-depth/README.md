@@ -26,6 +26,8 @@ INFLUENCER_MOTION_DEPTH_TOKEN=<bearer-token>
 INFLUENCER_MOTION_DEPTH_TIMEOUT=180
 ```
 
+> **Planner Group Requirement (PR #264+):** Depth video conversion runs concurrently with the internal `gpt-6.3-astra` motion planner. Leave `INFLUENCER_MOTION_PLANNER_GROUP` / `INFLUENCER_PLANNER_GROUP` unset (default `gpt-6.3-astra-planner`) or set a single low-cost group name without commas and never `auto`, and ensure matching gateway channels exist for that group. Legacy comma-separated multi-group values are flagged at startup and fail closed before calling this sidecar.
+
 ## HTTP Contract
 
 - **Request**: `POST /` with `Content-Type: application/json` and required `Authorization: Bearer <DEPTH_SERVICE_AUTH_TOKEN>`.

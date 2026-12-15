@@ -67,6 +67,10 @@ func main() {
 
 	common.SysLog("OmniMux " + common.Version + " started")
 
+	// fork: surface legacy comma-separated or "auto" planner group env values at
+	// startup without blocking unrelated gateway relay traffic.
+	service.LogInvalidInfluencerPlannerGroupEnvs()
+
 	// fork: OmniMux — a model's capability contract is configuration. Pointing
 	// this at a specs directory serves the contracts projected from those files,
 	// so correcting a model needs no code change and no rebuild. An unreadable
