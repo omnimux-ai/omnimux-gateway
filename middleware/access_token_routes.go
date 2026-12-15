@@ -431,6 +431,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// Browser-session-only TikTok transcript AI endpoints (no PAT access).
 	"POST /api/tools/tiktok/translate": accessTokenSessionRule,
 	"POST /api/tools/tiktok/breakdown": accessTokenSessionRule,
+
+	// fork: omnimux-oauth-as — browser-session-only OAuth 2.1 consent & grant management
+	"GET /api/oauth2/consent/:flow":           accessTokenSessionRule,
+	"POST /api/oauth2/consent/:flow":          accessTokenSessionRule,
+	"GET /api/user/oauth_grants":              accessTokenSessionRule,
+	"PATCH /api/user/oauth_grants/:grant_id":  accessTokenSessionRule,
+	"DELETE /api/user/oauth_grants/:grant_id": accessTokenSessionRule,
 }
 
 var (

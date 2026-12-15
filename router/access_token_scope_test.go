@@ -129,6 +129,13 @@ var accessTokenExemptRoutes = []string{
 	// API key authentication (TokenAuthReadOnly).
 	"GET /api/usage/token/",
 	"GET /api/log/token",
+
+	// fork: omnimux-oauth-as — anonymous OAuth 2.1 AS endpoints.
+	"GET /api/oauth2/jwks",
+	"POST /api/oauth2/register",
+	"GET /api/oauth2/authorize",
+	"POST /api/oauth2/token",
+	"POST /api/oauth2/revoke",
 }
 
 // accessTokenHelperRoutes are declared through handlePermissionRoute outside
@@ -150,6 +157,7 @@ func newAccessTokenScopeTestEngine(t *testing.T) *gin.Engine {
 		SetTaskPluginProtocolRouter(engine)
 		SetVideoRouter(engine)
 		SetTaskRouter(engine)
+		SetMcpRouter(engine)
 	})
 	return engine
 }

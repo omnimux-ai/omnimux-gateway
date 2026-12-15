@@ -400,6 +400,11 @@ func migrateDB() error {
 		// with their sheet parameters and durable asset keys
 		&InfluencerPreset{},
 		&UserAccessToken{},
+		// fork: omnimux-oauth-as — isolated tables for OAuth 2.1 AS & MCP spend caps
+		&OmnimuxOAuthSigningKey{},
+		&OmnimuxOAuthClient{},
+		&OmnimuxOAuthGrant{},
+		&OmnimuxOAuthRefreshToken{},
 	)
 	if err != nil {
 		return err
