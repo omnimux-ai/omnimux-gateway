@@ -7,7 +7,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -376,6 +376,40 @@ try {
     const reason = decision === 'deny' ? ` — ${String(result.permissionDecisionReason).split('\n')[0].slice(0, 60)}` : ''
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}: ${decision}${reason}`)
   }
+
+  // Read-only git probes in guard-worktree must always pass --no-optional-locks and GIT_OPTIONAL_LOCKS=0
+  total += 1
+  const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim()
+  const spyBin = join(fallbackTmp, 'spy-bin')
+  const spyLog = join(fallbackTmp, 'git-calls.log')
+  mkdirSync(spyBin, { recursive: true })
+  writeFileSync(
+    join(spyBin, 'git'),
+    `#!/bin/sh\nprintf '%s|%s\\n' "\${GIT_OPTIONAL_LOCKS:-UNSET}" "$*" >> "${spyLog}"\nexec "${realGit}" "$@"\n`,
+    { mode: 0o755 },
+  )
+  const spyRes = spawnSync(process.execPath, [guard], {
+    cwd: isoPrimary,
+    env: { ...process.env, PATH: `${spyBin}:${process.env.PATH || ''}` },
+    input: JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'write',
+      cwd: isoPrimary,
+      tool_input: { file_path: join(isoPrimary, 'README.md') },
+    }),
+    encoding: 'utf8',
+  })
+  const spyLines = existsSync(spyLog) ? readFileSync(spyLog, 'utf8').trim().split('\n').filter(Boolean) : []
+  const spyOk =
+    spyRes.status === 0 &&
+    spyLines.length > 0 &&
+    spyLines.every((line) => {
+      const [optLocks, argv] = line.split('|')
+      return optLocks === '0' && argv.startsWith('--no-optional-locks ')
+    }) &&
+    !existsSync(join(isoPrimary, '.git/index.lock'))
+  if (!spyOk) failed += 1
+  console.log(`${spyOk ? 'ok  ' : 'FAIL'}  read-only guard probes always pass --no-optional-locks and GIT_OPTIONAL_LOCKS=0 (${spyLines.length} calls)`)
 } finally {
   rmSync(fallbackTmp, { recursive: true, force: true })
 }

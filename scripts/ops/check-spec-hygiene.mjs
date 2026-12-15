@@ -308,7 +308,12 @@ export function evaluateSpecHygiene({
 function detectChangedSpecs(rootDir, baseRef) {
   const candidates = new Set()
   const runGit = (args) =>
-    execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    execFileSync('git', ['--no-optional-locks', ...args], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
 
   try {
     runGit(['rev-parse', '--is-inside-work-tree'])

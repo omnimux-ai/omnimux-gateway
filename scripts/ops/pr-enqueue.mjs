@@ -105,8 +105,8 @@ export function parseArgs(argv) {
   return options
 }
 
-function execProgram(run, cwd, program, args) {
-  const res = run(program, args, { cwd, encoding: 'utf8', timeout: 60_000 })
+function execProgram(run, cwd, program, args, extraOpts = {}) {
+  const res = run(program, args, { cwd, encoding: 'utf8', timeout: 60_000, ...extraOpts })
   if (res.error) throw new EnqueueError(`${program} failed: ${res.error.message}`, 2)
   if (res.status !== 0) {
     const detail = (res.stderr || res.stdout || `exit ${res.status}`).trim()
@@ -116,7 +116,10 @@ function execProgram(run, cwd, program, args) {
 }
 
 function inspectLocalWorktree(cwd, run, expectedHead) {
-  const git = (...args) => execProgram(run, cwd, 'git', args).trim()
+  const git = (...args) =>
+    execProgram(run, cwd, 'git', ['--no-optional-locks', ...args], {
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    }).trim()
   const top = realpathSync(git('rev-parse', '--show-toplevel'))
   const commonGitDir = realpathSync(git('rev-parse', '--path-format=absolute', '--git-common-dir'))
   if (basename(commonGitDir) !== '.git' || dirname(top) !== resolve(dirname(commonGitDir), '.worktrees')) {

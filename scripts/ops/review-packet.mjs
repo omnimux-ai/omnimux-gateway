@@ -79,9 +79,10 @@ export function parseArgs(argv) {
 }
 
 function git(cwd, args) {
-  const result = spawnSync('git', ['-c', 'core.quotepath=false', ...args], {
+  const result = spawnSync('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], {
     cwd,
     encoding: 'utf8',
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
     maxBuffer: 512 * 1024 * 1024,
   })
   if (result.error) throw new ReviewPacketError(`无法执行 git ${args.join(' ')}：${result.error.message}`)
