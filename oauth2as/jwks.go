@@ -328,7 +328,7 @@ func IssueAccessToken(grant *model.OmnimuxOAuthGrant, issuer string, now time.Ti
 // VerifyAccessToken validates the JWT signature, issuer, audience, expiry,
 // backing grant revocation status, user enabled state, and users.auth_version.
 func VerifyAccessToken(raw, expectedIssuer, expectedResource string) (*VerifiedGrant, error) {
-	if strings.TrimSpace(raw) == "" {
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(expectedIssuer) == "" || strings.TrimSpace(expectedResource) == "" {
 		return nil, ErrAccessTokenInvalid
 	}
 	claims := &AccessTokenClaims{}
@@ -352,6 +352,7 @@ func VerifyAccessToken(raw, expectedIssuer, expectedResource string) (*VerifiedG
 		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(expectedIssuer),
 		jwt.WithAudience(expectedResource),
+		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {

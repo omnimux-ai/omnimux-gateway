@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -294,6 +295,10 @@ func TestOAuthDCRValidationAndSSRFProtection(t *testing.T) {
 		{"userinfo", `{"redirect_uris":["https://user:pass@example.com/cb"]}`},
 		{"ssrf_jwks_uri", `{"redirect_uris":["https://example.com/cb"],"jwks_uri":"http://169.254.169.254/jwks"}`},
 		{"ssrf_sector_uri", `{"redirect_uris":["https://example.com/cb"],"sector_identifier_uri":"https://evil.example/sec.json"}`},
+		{"single_label_internal", `{"redirect_uris":["https://metadata/cb"]}`},
+		{"integer_ip_literal", `{"redirect_uris":["https://2130706433/cb"]}`},
+		{"octal_ip_literal", `{"redirect_uris":["https://0177.0.0.1/cb"]}`},
+		{"short_ip_literal", `{"redirect_uris":["https://127.1/cb"]}`},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -301,6 +306,26 @@ func TestOAuthDCRValidationAndSSRFProtection(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, res.Code)
 		})
 	}
+
+	t.Run("rate_limit_blocks_hostname_rotation_from_same_ip", func(t *testing.T) {
+		resetDCRRateLimiterForTest()
+		for i := range dcrIPWindowLimit {
+			body := fmt.Sprintf(`{"redirect_uris":["https://rot-%d.example.com/cb"]}`, i)
+			req := httptest.NewRequest(http.MethodPost, "/api/oauth2/register", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.RemoteAddr = "198.51.100.7:12345"
+			rec := httptest.NewRecorder()
+			env.engine.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusCreated, rec.Code)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/oauth2/register", strings.NewReader(`{"redirect_uris":["https://rot-over.example.com/cb"]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "198.51.100.7:12345"
+		rec := httptest.NewRecorder()
+		env.engine.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+		assert.Contains(t, rec.Body.String(), "too_many_requests")
+	})
 }
 
 func registerTestClient(t *testing.T, env *oauthTestEnv, authMethod string, redirectURI string) (string, string) {
@@ -632,6 +657,40 @@ func TestOAuthSpendCapAndUserGrantManagement(t *testing.T) {
 	assert.Contains(t, listRes.Body.String(), vg.Grant.GrantID)
 	assert.NotContains(t, listRes.Body.String(), "clean-relay-token-secret")
 
+	// Reject AllowIps token and invalid spend-cap boundaries on PATCH /api/user/oauth_grants/:grant_id.
+	ipPatchBody, _ := common.Marshal(map[string]any{"bound_api_token_id": env.ipTokenID})
+	ipPatchRes := doReq(env.engine, http.MethodPatch, "/api/user/oauth_grants/"+vg.Grant.GrantID, string(ipPatchBody), "application/json", "Bearer "+env.browserJWT)
+	require.Equal(t, http.StatusBadRequest, ipPatchRes.Code)
+	assert.Contains(t, ipPatchRes.Body.String(), "TOKEN_ALLOW_IPS_INCOMPATIBLE")
+
+	invalidPatches := []string{
+		`{"max_single_quota":-1,"max_daily_quota":100}`,
+		fmt.Sprintf(`{"max_single_quota":%d,"max_daily_quota":%d}`, int64(common.MaxWalletQuota)+1, int64(common.MaxWalletQuota)+1),
+		`{"max_single_quota":1,"max_daily_quota":0}`,
+		`{"max_single_quota":200,"max_daily_quota":100}`,
+	}
+	for _, badBody := range invalidPatches {
+		badPatchRes := doReq(env.engine, http.MethodPatch, "/api/user/oauth_grants/"+vg.Grant.GrantID, badBody, "application/json", "Bearer "+env.browserJWT)
+		assert.Equal(t, http.StatusBadRequest, badPatchRes.Code, badBody)
+		assert.Contains(t, badPatchRes.Body.String(), "OAUTH_QUOTA_INVALID")
+	}
+
+	// Direct model-layer guards must reject maxDaily == 0 && maxSingle > 0.
+	_, err = model.UpdateOmnimuxOAuthGrant(env.user.Id, vg.Grant.GrantID, 1, 0, env.cleanTokenID)
+	require.ErrorIs(t, err, model.ErrOAuthGrantInvalidQuota)
+	badGrant := &model.OmnimuxOAuthGrant{
+		GrantID:          "omg_invalid_cap",
+		UserId:           env.user.Id,
+		ClientID:         clientID,
+		UserAuthVersion:  1,
+		Resource:         "https://omnimux.example.com/api/mcp",
+		Scopes:           `["profile:read"]`,
+		MaxSingleQuota:   1,
+		MaxDailyQuota:    0,
+		DailySpentDayUTC: "2026-12-15",
+	}
+	require.ErrorIs(t, model.CreateOmnimuxOAuthGrantWithTx(model.DB, badGrant), model.ErrOAuthGrantInvalidQuota)
+
 	patchBody := `{"max_single_quota":0,"max_daily_quota":0}`
 	patchRes := doReq(env.engine, http.MethodPatch, "/api/user/oauth_grants/"+vg.Grant.GrantID, patchBody, "application/json", "Bearer "+env.browserJWT)
 	require.Equal(t, http.StatusOK, patchRes.Code)
@@ -644,6 +703,192 @@ func TestOAuthSpendCapAndUserGrantManagement(t *testing.T) {
 
 	_, err = VerifyAccessToken(tokOut.AccessToken, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
 	require.Error(t, err)
+}
+
+func TestOAuthRevokeConfidentialDenyOriginAndJWTGuards(t *testing.T) {
+	env := setupOAuthTestEnv(t)
+
+	// 1. Register public client A, confidential basic client B, confidential post client C, and auth-code-only client D.
+	clientA, _ := registerTestClient(t, env, "none", "http://127.0.0.1:45701/cb")
+	clientB, secretB := registerTestClient(t, env, "client_secret_basic", "https://client-b.example.com/cb")
+	clientC, secretC := registerTestClient(t, env, "client_secret_post", "https://client-c.example.com/cb")
+
+	regDRes := doReq(env.engine, http.MethodPost, "/api/oauth2/register", `{
+		"client_name": "No Refresh Client",
+		"redirect_uris": ["http://127.0.0.1:45704/cb"],
+		"grant_types": ["authorization_code"],
+		"token_endpoint_auth_method": "none"
+	}`, "application/json", "")
+	require.Equal(t, http.StatusCreated, regDRes.Code)
+	var clientDOut struct {
+		ClientID string `json:"client_id"`
+	}
+	require.NoError(t, common.Unmarshal(regDRes.Body.Bytes(), &clientDOut))
+
+	// Exchange for auth-code-only client D must NOT issue refresh_token.
+	verD, chD := pkcePair("no-refresh-client-verifier-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	codeD, _ := completePKCEAuth(t, env, clientDOut.ClientID, "http://127.0.0.1:45704/cb", verD, chD, "mcp", 0)
+	formD := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {codeD},
+		"redirect_uri":  {"http://127.0.0.1:45704/cb"},
+		"client_id":     {clientDOut.ClientID},
+		"code_verifier": {verD},
+	}
+	tokDRes := doReq(env.engine, http.MethodPost, "/api/oauth2/token", formD.Encode(), "application/x-www-form-urlencoded", "")
+	require.Equal(t, http.StatusOK, tokDRes.Code)
+	var tokDMap map[string]any
+	require.NoError(t, common.Unmarshal(tokDRes.Body.Bytes(), &tokDMap))
+	assert.Nil(t, tokDMap["refresh_token"])
+
+	// 2. Confidential client_secret_basic & client_secret_post code exchange, refresh rotation, and 401 WWW-Authenticate.
+	verB, chB := pkcePair("conf-basic-verifier-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123")
+	codeB, _ := completePKCEAuth(t, env, clientB, "https://client-b.example.com/cb", verB, chB, "mcp", 0)
+	basicB := "Basic " + base64.StdEncoding.EncodeToString([]byte(clientB+":"+secretB))
+	formB := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {codeB},
+		"redirect_uri":  {"https://client-b.example.com/cb"},
+		"code_verifier": {verB},
+	}
+	tokBRes := doReq(env.engine, http.MethodPost, "/api/oauth2/token", formB.Encode(), "application/x-www-form-urlencoded", basicB)
+	require.Equal(t, http.StatusOK, tokBRes.Code)
+	var tokB struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, common.Unmarshal(tokBRes.Body.Bytes(), &tokB))
+
+	// Unauthenticated refresh on confidential client B must return 401 + WWW-Authenticate without rotating.
+	unauthRef := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokB.RefreshToken}}
+	unauthRefRes := doReq(env.engine, http.MethodPost, "/api/oauth2/token", unauthRef.Encode(), "application/x-www-form-urlencoded", "")
+	assert.Equal(t, http.StatusUnauthorized, unauthRefRes.Code)
+	assert.Contains(t, unauthRefRes.Header().Get("WWW-Authenticate"), "Basic")
+
+	// Authenticated refresh on confidential client B succeeds.
+	authRefB := doReq(env.engine, http.MethodPost, "/api/oauth2/token", unauthRef.Encode(), "application/x-www-form-urlencoded", basicB)
+	require.Equal(t, http.StatusOK, authRefB.Code)
+	var tokBRot struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, common.Unmarshal(authRefB.Body.Bytes(), &tokBRot))
+
+	verC, chC := pkcePair("conf-post-verifier-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
+	codeC, _ := completePKCEAuth(t, env, clientC, "https://client-c.example.com/cb", verC, chC, "mcp", 0)
+	formC := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {codeC},
+		"redirect_uri":  {"https://client-c.example.com/cb"},
+		"client_id":     {clientC},
+		"client_secret": {secretC},
+		"code_verifier": {verC},
+	}
+	tokCRes := doReq(env.engine, http.MethodPost, "/api/oauth2/token", formC.Encode(), "application/x-www-form-urlencoded", "")
+	require.Equal(t, http.StatusOK, tokCRes.Code)
+
+	// 3. RFC 7009 /api/oauth2/revoke ownership & confidential-client auth checks.
+	verA, chA := pkcePair("public-revoke-verifier-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ01")
+	codeA, _ := completePKCEAuth(t, env, clientA, "http://127.0.0.1:45701/cb", verA, chA, "mcp", 0)
+	formA := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {codeA},
+		"redirect_uri":  {"http://127.0.0.1:45701/cb"},
+		"client_id":     {clientA},
+		"code_verifier": {verA},
+	}
+	tokARes := doReq(env.engine, http.MethodPost, "/api/oauth2/token", formA.Encode(), "application/x-www-form-urlencoded", "")
+	require.Equal(t, http.StatusOK, tokARes.Code)
+	var tokA struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, common.Unmarshal(tokARes.Body.Bytes(), &tokA))
+
+	// Invalid client secret on /revoke -> 401 + WWW-Authenticate.
+	badRevoke := doReq(env.engine, http.MethodPost, "/api/oauth2/revoke", url.Values{"token": {tokB.RefreshToken}}.Encode(), "application/x-www-form-urlencoded", "Basic "+base64.StdEncoding.EncodeToString([]byte(clientB+":wrong-secret")))
+	assert.Equal(t, http.StatusUnauthorized, badRevoke.Code)
+	assert.Contains(t, badRevoke.Header().Get("WWW-Authenticate"), "Basic")
+
+	// Cross-client clientB cannot revoke clientA's grant.
+	crossRevoke := doReq(env.engine, http.MethodPost, "/api/oauth2/revoke", url.Values{"token": {tokA.RefreshToken}}.Encode(), "application/x-www-form-urlencoded", basicB)
+	assert.Equal(t, http.StatusOK, crossRevoke.Code)
+	_, err := VerifyAccessToken(tokA.AccessToken, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
+	require.NoError(t, err)
+
+	// Unauthenticated caller omitting client_id/auth cannot revoke confidential clientB's token.
+	unauthRevokeB := doReq(env.engine, http.MethodPost, "/api/oauth2/revoke", url.Values{"token": {tokBRot.RefreshToken}}.Encode(), "application/x-www-form-urlencoded", "")
+	assert.Equal(t, http.StatusOK, unauthRevokeB.Code)
+	_, err = VerifyAccessToken(tokBRot.AccessToken, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
+	require.NoError(t, err)
+
+	// Owning public clientA revoking its own refresh token invalidates access & refresh tokens.
+	ownRevokeA := doReq(env.engine, http.MethodPost, "/api/oauth2/revoke", url.Values{"token": {tokA.RefreshToken}, "client_id": {clientA}}.Encode(), "application/x-www-form-urlencoded", "")
+	assert.Equal(t, http.StatusOK, ownRevokeA.Code)
+	_, err = VerifyAccessToken(tokA.AccessToken, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
+	require.Error(t, err)
+	revokedRefA := doReq(env.engine, http.MethodPost, "/api/oauth2/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokA.RefreshToken}, "client_id": {clientA}}.Encode(), "application/x-www-form-urlencoded", "")
+	assert.Equal(t, http.StatusBadRequest, revokedRefA.Code)
+
+	// 4. VerifyAccessToken rejects empty issuer/resource and signed EdDSA JWT missing exp.
+	_, err = VerifyAccessToken(tokBRot.AccessToken, "", "https://omnimux.example.com/api/mcp")
+	require.ErrorIs(t, err, ErrAccessTokenInvalid)
+	_, err = VerifyAccessToken(tokBRot.AccessToken, "https://omnimux.example.com", "")
+	require.ErrorIs(t, err, ErrAccessTokenInvalid)
+
+	vgB, err := VerifyAccessToken(tokBRot.AccessToken, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
+	require.NoError(t, err)
+	key, err := activeSigningKey()
+	require.NoError(t, err)
+	noExpClaims := AccessTokenClaims{
+		GrantID:     vgB.Grant.GrantID,
+		AuthVersion: vgB.Grant.UserAuthVersion,
+		Scopes:      []string{"profile:read"},
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:   "https://omnimux.example.com",
+			Subject:  fmt.Sprintf("%d", env.user.Id),
+			Audience: jwt.ClaimStrings{"https://omnimux.example.com/api/mcp"},
+		},
+	}
+	noExpTok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, noExpClaims)
+	noExpTok.Header["kid"] = key.kid
+	noExpRaw, err := noExpTok.SignedString(key.priv)
+	require.NoError(t, err)
+	_, err = VerifyAccessToken(noExpRaw, "https://omnimux.example.com", "https://omnimux.example.com/api/mcp")
+	require.Error(t, err)
+
+	// 5. Consent deny + one-time flow burn, and SessionCookieOriginGuard under SessionCookieSecure=true.
+	authDenyRes := doReq(env.engine, http.MethodGet, "/api/oauth2/authorize?response_type=code&client_id="+clientA+"&redirect_uri="+url.QueryEscape("http://127.0.0.1:45701/cb")+"&state=deny1&code_challenge="+chA+"&code_challenge_method=S256", "", "", "")
+	require.Equal(t, http.StatusFound, authDenyRes.Code)
+	denyLoc, _ := url.Parse(authDenyRes.Header().Get("Location"))
+	denyFlow := denyLoc.Query().Get("flow")
+
+	denyRes := doReq(env.engine, http.MethodPost, "/api/oauth2/consent/"+denyFlow, `{"decision":"deny"}`, "application/json", "Bearer "+env.browserJWT)
+	require.Equal(t, http.StatusOK, denyRes.Code)
+	assert.Contains(t, denyRes.Body.String(), "error=access_denied")
+	retryDenyRes := doReq(env.engine, http.MethodPost, "/api/oauth2/consent/"+denyFlow, `{"decision":"deny"}`, "application/json", "Bearer "+env.browserJWT)
+	assert.Equal(t, http.StatusBadRequest, retryDenyRes.Code)
+
+	common.SessionCookieSecure = true
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/oauth2/consent/" + denyFlow, `{"decision":"deny"}`},
+		{http.MethodPatch, "/api/user/oauth_grants/" + vgB.Grant.GrantID, `{"max_single_quota":0,"max_daily_quota":0}`},
+		{http.MethodDelete, "/api/user/oauth_grants/" + vgB.Grant.GrantID, ""},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Host = "omnimux.example.com"
+		req.Header.Set("Origin", "https://evil.example.com")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+env.browserJWT)
+		rec := httptest.NewRecorder()
+		env.engine.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusForbidden, rec.Code, tc.method+" "+tc.path)
+		assert.Contains(t, rec.Body.String(), "AUTH_ORIGIN_FORBIDDEN")
+	}
 }
 
 type ddlRecorder struct {

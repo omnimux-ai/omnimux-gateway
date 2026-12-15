@@ -132,10 +132,14 @@ var accessTokenExemptRoutes = []string{
 
 	// fork: omnimux-oauth-as — anonymous OAuth 2.1 AS endpoints.
 	"GET /api/oauth2/jwks",
+	"OPTIONS /api/oauth2/jwks",
 	"POST /api/oauth2/register",
+	"OPTIONS /api/oauth2/register",
 	"GET /api/oauth2/authorize",
 	"POST /api/oauth2/token",
+	"OPTIONS /api/oauth2/token",
 	"POST /api/oauth2/revoke",
+	"OPTIONS /api/oauth2/revoke",
 }
 
 // accessTokenHelperRoutes are declared through handlePermissionRoute outside
@@ -615,5 +619,49 @@ func TestAccessTokenTikTokToolAIRoutesRejectPAT(t *testing.T) {
 		engine.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), "login_required")
+	}
+}
+
+func TestSetRouterMcpCORSIsolationAndPreflight(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	SetRouter(engine, WebAssets{IndexPage: []byte(searchPageTestShell)})
+
+	// Public OAuth discovery & token/DCR/JWKS endpoints emit wildcard ACAO without AllowCredentials.
+	publicChecks := []struct {
+		method     string
+		path       string
+		wantStatus int
+	}{
+		{http.MethodGet, "/.well-known/oauth-authorization-server", http.StatusOK},
+		{http.MethodOptions, "/.well-known/oauth-authorization-server", http.StatusNoContent},
+		{http.MethodOptions, "/.well-known/oauth-protected-resource", http.StatusNoContent},
+		{http.MethodOptions, "/.well-known/oauth-protected-resource/api/mcp", http.StatusNoContent},
+		{http.MethodOptions, "/api/oauth2/jwks", http.StatusNoContent},
+		{http.MethodOptions, "/api/oauth2/register", http.StatusNoContent},
+		{http.MethodOptions, "/api/oauth2/token", http.StatusNoContent},
+		{http.MethodOptions, "/api/oauth2/revoke", http.StatusNoContent},
+	}
+	for _, tc := range publicChecks {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Origin", "https://inspector.example.com")
+		if tc.method == http.MethodOptions {
+			req.Header.Set("Access-Control-Request-Method", "POST")
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assert.Equal(t, tc.wantStatus, rec.Code, tc.method+" "+tc.path)
+		assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"), tc.method+" "+tc.path)
+		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Credentials"), tc.method+" "+tc.path)
+	}
+
+	// Interactive authorize, consent, and grant management MUST NOT leak wildcard CORS or AllowCredentials.
+	for _, path := range []string{"/api/oauth2/authorize", "/api/oauth2/consent/flow-xyz", "/api/user/oauth_grants"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Origin", "https://evil.example.com")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"), path)
+		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Credentials"), path)
 	}
 }

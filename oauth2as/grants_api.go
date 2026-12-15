@@ -108,6 +108,10 @@ func HandleUpdateUserGrant(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "code": "OAUTH_GRANT_NOT_FOUND", "message": "connected OAuth grant not found"})
 		return
 	}
+	if c.Request == nil || c.Request.Body == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_REQUEST", "message": "invalid request body"})
+		return
+	}
 	var req updateGrantRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_REQUEST", "message": "invalid request body"})

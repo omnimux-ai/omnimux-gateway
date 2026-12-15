@@ -1,6 +1,7 @@
 package oauth2as
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,22 +11,41 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 )
 
 const (
-	maxDCRBodyBytes    = 16 * 1024
-	maxDCRRedirectURIs = 10
-	dcrWindowDuration  = time.Hour
-	dcrWindowLimit     = 30
+	maxDCRBodyBytes      = 16 * 1024
+	maxDCRRedirectURIs   = 10
+	dcrWindowDuration    = time.Hour
+	dcrIPWindowLimit     = 30
+	dcrIPHostWindowLimit = 20
+	dcrMaxBuckets        = 4096
 )
+
+const dcrRedisFixedWindowScript = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+if count > tonumber(ARGV[1]) then
+  return 0
+end
+return 1
+`
 
 var (
 	cgnatPrefix       = netip.MustParsePrefix("100.64.0.0/10")
@@ -50,27 +70,88 @@ func resetDCRRateLimiterForTest() {
 	dcrRateLimiter.buckets = make(map[string]dcrWindowBucket)
 }
 
-func allowDCRRegistration(ipHash, hostKey string, now time.Time) bool {
-	key := ipHash + ":" + hostKey
-	dcrRateLimiter.mu.Lock()
-	defer dcrRateLimiter.mu.Unlock()
-	if len(dcrRateLimiter.buckets) > 4096 {
-		for k, b := range dcrRateLimiter.buckets {
-			if !b.resetAt.After(now) {
-				delete(dcrRateLimiter.buckets, k)
-			}
+func pruneAndBoundDCRBucketsLocked(now time.Time) {
+	if len(dcrRateLimiter.buckets) < dcrMaxBuckets {
+		return
+	}
+	for k, b := range dcrRateLimiter.buckets {
+		if !b.resetAt.After(now) {
+			delete(dcrRateLimiter.buckets, k)
 		}
 	}
+	for len(dcrRateLimiter.buckets) >= dcrMaxBuckets {
+		var oldestKey string
+		var oldestReset time.Time
+		for k, b := range dcrRateLimiter.buckets {
+			if oldestKey == "" || b.resetAt.Before(oldestReset) {
+				oldestKey = k
+				oldestReset = b.resetAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(dcrRateLimiter.buckets, oldestKey)
+	}
+}
+
+func canTakeDCRBucketLocked(key string, limit int, now time.Time) bool {
 	bucket, ok := dcrRateLimiter.buckets[key]
 	if !ok || !bucket.resetAt.After(now) {
-		dcrRateLimiter.buckets[key] = dcrWindowBucket{count: 1, resetAt: now.Add(dcrWindowDuration)}
 		return true
 	}
-	if bucket.count >= dcrWindowLimit {
-		return false
+	return bucket.count < limit
+}
+
+func takeDCRBucketLocked(key string, now time.Time) {
+	bucket, ok := dcrRateLimiter.buckets[key]
+	if !ok || !bucket.resetAt.After(now) {
+		pruneAndBoundDCRBucketsLocked(now)
+		dcrRateLimiter.buckets[key] = dcrWindowBucket{count: 1, resetAt: now.Add(dcrWindowDuration)}
+		return
 	}
 	bucket.count++
 	dcrRateLimiter.buckets[key] = bucket
+}
+
+func takeDCRRedisKey(ctx context.Context, key string, limit int) (bool, error) {
+	ttlSeconds := strconv.FormatInt(int64(dcrWindowDuration.Seconds()), 10)
+	res, err := common.RDB.Eval(ctx, dcrRedisFixedWindowScript, []string{key}, limit, ttlSeconds).Int64()
+	if err != nil {
+		return false, err
+	}
+	return res == 1, nil
+}
+
+func allowDCRRegistration(ctx context.Context, ipHash, hostKey string, now time.Time) bool {
+	ipKey := "ip:" + ipHash
+	ipHostKey := "iphost:" + ipHash + ":" + hostKey
+	if common.RedisEnabled && common.RDB != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		okIP, err := takeDCRRedisKey(ctx, "rateLimit:v2:oauth_dcr:"+ipKey, dcrIPWindowLimit)
+		if err == nil {
+			if !okIP {
+				return false
+			}
+			okHost, hostErr := takeDCRRedisKey(ctx, "rateLimit:v2:oauth_dcr:"+ipHostKey, dcrIPHostWindowLimit)
+			if hostErr == nil {
+				return okHost
+			}
+			err = hostErr
+		}
+		logger.LogWarn(ctx, common.LogText("oauth dcr redis rate limiter fallback to memory: %s", err.Error()))
+	}
+
+	dcrRateLimiter.mu.Lock()
+	defer dcrRateLimiter.mu.Unlock()
+	if !canTakeDCRBucketLocked(ipKey, dcrIPWindowLimit, now) ||
+		!canTakeDCRBucketLocked(ipHostKey, dcrIPHostWindowLimit, now) {
+		return false
+	}
+	takeDCRBucketLocked(ipKey, now)
+	takeDCRBucketLocked(ipHostKey, now)
 	return true
 }
 
@@ -97,26 +178,58 @@ func isLoopbackHostname(host string) bool {
 	return addr.Unmap().IsLoopback()
 }
 
+func isValidPublicTLD(tld string) bool {
+	if len(tld) < 2 {
+		return false
+	}
+	if strings.HasPrefix(tld, "xn--") {
+		if len(tld) <= 4 {
+			return false
+		}
+		for i := 4; i < len(tld); i++ {
+			ch := tld[i]
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return false
+			}
+		}
+		return true
+	}
+	for i := range len(tld) {
+		ch := tld[i]
+		if ch < 'a' || ch > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
 func isDisallowedPrivateHost(host string) bool {
 	lower := strings.ToLower(strings.TrimSuffix(host, "."))
 	if lower == "" || lower == "localhost" || strings.HasSuffix(lower, ".localhost") ||
 		strings.HasSuffix(lower, ".local") || strings.HasSuffix(lower, ".internal") ||
-		strings.Contains(lower, "*") {
+		strings.HasSuffix(lower, ".arpa") || strings.Contains(lower, "*") {
 		return true
 	}
 	addr, err := netip.ParseAddr(lower)
-	if err != nil {
+	if err == nil {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
+			addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+			return true
+		}
+		if addr.Is4() && (cgnatPrefix.Contains(addr) || ipv4ThisNetPrefix.Contains(addr)) {
+			return true
+		}
 		return false
 	}
-	addr = addr.Unmap()
-	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+	if !strings.Contains(lower, ".") || strings.HasPrefix(lower, ".") || strings.Contains(lower, "..") {
 		return true
 	}
-	if addr.Is4() && (cgnatPrefix.Contains(addr) || ipv4ThisNetPrefix.Contains(addr)) {
+	idx := strings.LastIndex(lower, ".")
+	if idx <= 0 || idx+1 >= len(lower) {
 		return true
 	}
-	return false
+	return !isValidPublicTLD(lower[idx+1:])
 }
 
 // ValidateRedirectURI enforces strict OAuth 2.1 redirect URI hygiene:
@@ -177,6 +290,10 @@ func randomBytesHex(n int) (string, error) {
 
 func HandleRegister(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
+	if c.Request == nil || c.Request.Body == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_client_metadata", "error_description": "request body is required"})
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxDCRBodyBytes+1))
 	if err != nil || len(body) > maxDCRBodyBytes {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_client_metadata", "error_description": "request body is too large"})
@@ -257,7 +374,7 @@ func HandleRegister(c *gin.Context) {
 
 	ipHash := hashTokenSHA256("dcr-ip:" + c.ClientIP())
 	now := time.Now().UTC()
-	if !allowDCRRegistration(ipHash, firstHost, now) {
+	if !allowDCRRegistration(c.Request.Context(), ipHash, firstHost, now) {
 		c.Header("Retry-After", "3600")
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too_many_requests", "error_description": "client registration rate limit exceeded"})
 		return

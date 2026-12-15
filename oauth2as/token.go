@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,9 @@ type tokenRequestParams struct {
 func writeTokenError(c *gin.Context, status int, errCode, desc string) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
+	if status == http.StatusUnauthorized {
+		c.Header("WWW-Authenticate", `Basic realm="omnimux-oauth2"`)
+	}
 	c.JSON(status, gin.H{
 		"error":             errCode,
 		"error_description": desc,
@@ -50,6 +54,9 @@ func writeTokenError(c *gin.Context, status int, errCode, desc string) {
 
 func parseTokenRequestParams(c *gin.Context) (tokenRequestParams, error) {
 	var params tokenRequestParams
+	if c.Request == nil || c.Request.Body == nil {
+		return params, errors.New("request body is required")
+	}
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxTokenBodyBytes+1))
 	if err != nil || len(body) > maxTokenBodyBytes {
 		return params, errors.New("request body is too large")
@@ -249,32 +256,37 @@ func handleAuthorizationCodeGrant(c *gin.Context, params tokenRequestParams) {
 		return
 	}
 	user, err := model.GetUserCache(grant.UserId)
-	if err != nil || user == nil || user.Status != common.UserStatusEnabled || user.AuthVersion != grant.UserAuthVersion {
+	if err != nil || user == nil || user.Status != common.UserStatusEnabled || user.AuthVersion <= 0 || user.AuthVersion != grant.UserAuthVersion {
 		writeTokenError(c, http.StatusBadRequest, "invalid_grant", "user account state invalidated grant")
 		return
 	}
 
 	now := time.Now().UTC()
-	plainRefresh, err := randomOAuthIdentifier("omr_", 43)
-	if err != nil {
-		writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to issue refresh token")
-		return
-	}
-	familyID, err := randomBytesHex(16)
-	if err != nil {
-		writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to issue refresh family")
-		return
-	}
-	refreshRow := &model.OmnimuxOAuthRefreshToken{
-		TokenHash: hashTokenSHA256(plainRefresh),
-		GrantID:   grant.GrantID,
-		FamilyID:  familyID,
-		ExpiresAt: now.Add(time.Duration(RefreshTokenTTLSeconds) * time.Second),
-		CreatedAt: now,
-	}
-	if err := model.CreateOmnimuxOAuthRefreshTokenWithTx(model.DB, refreshRow); err != nil {
-		writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to store refresh token")
-		return
+	grantTypes, _ := client.GetGrantTypes()
+	plainRefresh := ""
+	if slices.Contains(grantTypes, "refresh_token") {
+		var rtErr error
+		plainRefresh, rtErr = randomOAuthIdentifier("omr_", 43)
+		if rtErr != nil {
+			writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to issue refresh token")
+			return
+		}
+		familyID, famErr := randomBytesHex(16)
+		if famErr != nil {
+			writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to issue refresh family")
+			return
+		}
+		refreshRow := &model.OmnimuxOAuthRefreshToken{
+			TokenHash: hashTokenSHA256(plainRefresh),
+			GrantID:   grant.GrantID,
+			FamilyID:  familyID,
+			ExpiresAt: now.Add(time.Duration(RefreshTokenTTLSeconds) * time.Second),
+			CreatedAt: now,
+		}
+		if err := model.CreateOmnimuxOAuthRefreshTokenWithTx(model.DB, refreshRow); err != nil {
+			writeTokenError(c, http.StatusInternalServerError, "server_error", "failed to store refresh token")
+			return
+		}
 	}
 
 	accessJWT, expiresIn, err := IssueAccessToken(grant, codePayload.Issuer, now)
@@ -283,13 +295,16 @@ func handleAuthorizationCodeGrant(c *gin.Context, params tokenRequestParams) {
 		return
 	}
 	scopes, _ := grant.GetScopes()
-	c.JSON(http.StatusOK, gin.H{
-		"access_token":  accessJWT,
-		"token_type":    "Bearer",
-		"expires_in":    expiresIn,
-		"refresh_token": plainRefresh,
-		"scope":         strings.Join(scopes, " "),
-	})
+	resp := gin.H{
+		"access_token": accessJWT,
+		"token_type":   "Bearer",
+		"expires_in":   expiresIn,
+		"scope":        strings.Join(scopes, " "),
+	}
+	if plainRefresh != "" {
+		resp["refresh_token"] = plainRefresh
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 func handleRefreshTokenGrant(c *gin.Context, params tokenRequestParams) {
@@ -313,12 +328,18 @@ func handleRefreshTokenGrant(c *gin.Context, params tokenRequestParams) {
 	nextExpiry := now.Add(time.Duration(RefreshTokenTTLSeconds) * time.Second)
 
 	grant, rotErr := model.RotateOmnimuxOAuthRefreshToken(hashTokenSHA256(plainIn), hashTokenSHA256(nextPlain), nextExpiry, now, func(tx *gorm.DB, g *model.OmnimuxOAuthGrant) error {
-		if client == nil {
+		owningClient := client
+		if owningClient == nil {
 			loadedClient, cErr := model.GetOmnimuxOAuthClientByIDWithTx(tx, g.ClientID)
 			if cErr != nil || loadedClient.TokenEndpointAuthMethod != "none" {
 				return errRefreshClientUnauthorized
 			}
-		} else if client.ClientID != g.ClientID {
+			owningClient = loadedClient
+		} else if owningClient.ClientID != g.ClientID {
+			return errRefreshClientMismatch
+		}
+		grantTypes, _ := owningClient.GetGrantTypes()
+		if !slices.Contains(grantTypes, "refresh_token") {
 			return errRefreshClientMismatch
 		}
 		if res := strings.TrimSpace(params.Resource); res != "" && res != g.Resource {
@@ -378,6 +399,7 @@ func HandleRevoke(c *gin.Context) {
 	}
 	client, authErr := authenticateTokenClient(c, params, false)
 	if authErr != nil {
+		c.Header("WWW-Authenticate", `Basic realm="omnimux-oauth2"`)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_client"})
 		return
 	}
@@ -387,7 +409,10 @@ func HandleRevoke(c *gin.Context) {
 	}
 	tok := strings.TrimSpace(params.Token)
 	if tok != "" {
-		_ = model.RevokeOmnimuxOAuthByRefreshHash(hashTokenSHA256(tok), clientID, time.Now().UTC())
+		if err := model.RevokeOmnimuxOAuthByRefreshHash(hashTokenSHA256(tok), clientID, time.Now().UTC()); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
+			return
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{})
 }

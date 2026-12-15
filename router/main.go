@@ -15,12 +15,13 @@ import (
 func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetApiRouter(router)
 	SetDashboardRouter(router)
+	// fork: omnimux-mcp — register OAuth 2.1 AS & grant management routes before SetRelayRouter
+	// so root-engine wildcard CORS (AllowCredentials: true) never leaks onto OAuth endpoints.
+	SetMcpRouter(router)
 	SetRelayRouter(router)
 	SetTaskPluginProtocolRouter(router)
 	SetVideoRouter(router)
 	SetTaskRouter(router)
-	// fork: omnimux-mcp — register OAuth 2.1 AS & grant management routes
-	SetMcpRouter(router)
 	pluginDispatcher := SetPluginRouter(router)
 	frontendBaseUrl := os.Getenv("FRONTEND_BASE_URL")
 	if common.IsMasterNode && frontendBaseUrl != "" {

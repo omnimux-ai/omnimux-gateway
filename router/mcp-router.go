@@ -22,40 +22,49 @@ func oauthPublicCORS() gin.HandlerFunc {
 	}
 }
 
+func oauthPreflightOK(c *gin.Context) {
+	c.Status(http.StatusNoContent)
+}
+
 // SetMcpRouter registers the OAuth 2.1 Authorization Server endpoints and
 // user-facing grant management routes.
 func SetMcpRouter(router *gin.Engine) {
-	wellKnown := router.Group("/.well-known", oauthPublicCORS())
+	wellKnown := router.Group("/.well-known", middleware.RouteTag("api"), middleware.GlobalAPIRateLimit(), oauthPublicCORS())
 	{
-		wellKnown.GET("/oauth-protected-resource", oauth2as.HandleProtectedResourceMetadata)
-		wellKnown.GET("/oauth-protected-resource/api/mcp", oauth2as.HandleProtectedResourceMetadata)
+		for _, p := range []string{"/oauth-protected-resource", "/oauth-protected-resource/api/mcp"} {
+			wellKnown.GET(p, oauth2as.HandleProtectedResourceMetadata)
+			wellKnown.OPTIONS(p, oauthPreflightOK)
+		}
 		wellKnown.GET("/oauth-authorization-server", oauth2as.HandleAuthServerMetadata)
+		wellKnown.OPTIONS("/oauth-authorization-server", oauthPreflightOK)
 	}
 
-	oauthPublic := router.Group("/api/oauth2", oauthPublicCORS(), middleware.GlobalAPIRateLimit())
+	oauthPublic := router.Group("/api/oauth2", middleware.RouteTag("api"), middleware.BodyStorageCleanup(), middleware.GlobalAPIRateLimit(), oauthPublicCORS())
 	{
 		oauthPublic.GET("/jwks", oauth2as.HandleJWKS)
+		oauthPublic.OPTIONS("/jwks", oauthPreflightOK)
 		oauthPublic.POST("/register", middleware.DisableCache(), oauth2as.HandleRegister)
+		oauthPublic.OPTIONS("/register", oauthPreflightOK)
 		oauthPublic.POST("/token", middleware.DisableCache(), oauth2as.HandleToken)
+		oauthPublic.OPTIONS("/token", oauthPreflightOK)
 		oauthPublic.POST("/revoke", middleware.DisableCache(), oauth2as.HandleRevoke)
+		oauthPublic.OPTIONS("/revoke", oauthPreflightOK)
 	}
 
-	oauthAuthorize := router.Group("/api/oauth2", middleware.GlobalAPIRateLimit())
+	oauthAuthorize := router.Group("/api/oauth2", middleware.RouteTag("api"), middleware.GlobalAPIRateLimit())
 	{
 		oauthAuthorize.GET("/authorize", middleware.DisableCache(), oauth2as.HandleAuthorize)
 	}
 
 	// Browser-session-only consent & grant management routes (no wildcard CORS,
 	// Origin-guarded mutations, PAT rejected via accessTokenSessionRule).
-	consent := router.Group("/api/oauth2/consent")
-	consent.Use(middleware.UserAuth(), middleware.DisableCache())
+	consent := router.Group("/api/oauth2/consent", middleware.RouteTag("api"), middleware.AccessTokenAudit(), middleware.BodyStorageCleanup(), middleware.GlobalAPIRateLimit(), middleware.UserAuth(), middleware.DisableCache())
 	{
 		consent.GET("/:flow", oauth2as.HandleGetConsent)
 		consent.POST("/:flow", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), oauth2as.HandleSubmitConsent)
 	}
 
-	grants := router.Group("/api/user/oauth_grants")
-	grants.Use(middleware.UserAuth(), middleware.DisableCache())
+	grants := router.Group("/api/user/oauth_grants", middleware.RouteTag("api"), middleware.AccessTokenAudit(), middleware.BodyStorageCleanup(), middleware.GlobalAPIRateLimit(), middleware.UserAuth(), middleware.DisableCache())
 	{
 		grants.GET("", oauth2as.HandleListUserGrants)
 		grants.PATCH("/:grant_id", middleware.SessionCookieOriginGuard(), middleware.UserCriticalRateLimit("oauth-grants"), oauth2as.HandleUpdateUserGrant)

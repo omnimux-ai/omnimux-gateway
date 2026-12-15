@@ -418,6 +418,10 @@ func HandleSubmitConsent(c *gin.Context) {
 		return
 	}
 	flowToken := strings.TrimSpace(c.Param("flow"))
+	if c.Request == nil || c.Request.Body == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_REQUEST", "message": "invalid request body"})
+		return
+	}
 	var req consentSubmitRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_REQUEST", "message": "invalid request body"})

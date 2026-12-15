@@ -253,7 +253,7 @@ func CreateOmnimuxOAuthGrantWithTx(tx *gorm.DB, grant *OmnimuxOAuthGrant) error 
 	if grant.MaxSingleQuota < 0 || grant.MaxDailyQuota < 0 || grant.MaxSingleQuota > common.MaxWalletQuota || grant.MaxDailyQuota > common.MaxWalletQuota {
 		return ErrOAuthGrantInvalidQuota
 	}
-	if grant.MaxDailyQuota > 0 && grant.MaxSingleQuota > grant.MaxDailyQuota {
+	if grant.MaxSingleQuota > grant.MaxDailyQuota {
 		return ErrOAuthGrantInvalidQuota
 	}
 	if grant.CreatedAt.IsZero() {
@@ -295,7 +295,7 @@ func UpdateOmnimuxOAuthGrant(userID int, grantID string, maxSingleQuota, maxDail
 	if maxSingleQuota < 0 || maxDailyQuota < 0 || maxSingleQuota > common.MaxWalletQuota || maxDailyQuota > common.MaxWalletQuota {
 		return nil, ErrOAuthGrantInvalidQuota
 	}
-	if maxDailyQuota > 0 && maxSingleQuota > maxDailyQuota {
+	if maxSingleQuota > maxDailyQuota {
 		return nil, ErrOAuthGrantInvalidQuota
 	}
 	var updated OmnimuxOAuthGrant
@@ -337,6 +337,11 @@ func UpdateOmnimuxOAuthGrant(userID int, grantID string, maxSingleQuota, maxDail
 func RevokeOmnimuxOAuthGrant(userID int, grantID string, now time.Time) error {
 	now = now.UTC()
 	return DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&OmnimuxOAuthGrant{}).Where("grant_id = ? AND user_id = ?", grantID, userID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+				return err
+			}
+		}
 		var grant OmnimuxOAuthGrant
 		if err := lockForUpdate(tx).Where("grant_id = ? AND user_id = ?", grantID, userID).First(&grant).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -542,6 +547,11 @@ func RevokeOmnimuxOAuthByRefreshHash(tokenHash, expectedClientID string, now tim
 	}
 	now = now.UTC()
 	return DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&OmnimuxOAuthRefreshToken{}).Where("token_hash = ?", tokenHash).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+				return err
+			}
+		}
 		var token OmnimuxOAuthRefreshToken
 		if err := lockForUpdate(tx).Where("token_hash = ?", tokenHash).First(&token).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -549,15 +559,20 @@ func RevokeOmnimuxOAuthByRefreshHash(tokenHash, expectedClientID string, now tim
 			}
 			return err
 		}
-		if expectedClientID != "" {
-			var grant OmnimuxOAuthGrant
-			if err := lockForUpdate(tx).Where("grant_id = ?", token.GrantID).First(&grant).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return nil
-				}
-				return err
+		var grant OmnimuxOAuthGrant
+		if err := lockForUpdate(tx).Where("grant_id = ?", token.GrantID).First(&grant).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
 			}
+			return err
+		}
+		if expectedClientID != "" {
 			if grant.ClientID != expectedClientID {
+				return nil
+			}
+		} else {
+			client, err := GetOmnimuxOAuthClientByIDWithTx(tx, grant.ClientID)
+			if err != nil || client.TokenEndpointAuthMethod != "none" {
 				return nil
 			}
 		}
