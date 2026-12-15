@@ -290,6 +290,8 @@ type influencerTaskMeta struct {
 	AspectRatio     string                        `json:"aspect_ratio,omitempty"`
 	UserPrompt      string                        `json:"user_prompt,omitempty"`
 	Model           string                        `json:"model,omitempty"`
+	ModelVersion    string                        `json:"model_version,omitempty"`
+	PresetID        string                        `json:"preset_id,omitempty"`
 	ViewMode        string                        `json:"view_mode,omitempty"`
 	Resolution      string                        `json:"resolution,omitempty"`
 	IdentityLock    *bool                         `json:"identity_lock,omitempty"`

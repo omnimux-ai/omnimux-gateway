@@ -169,7 +169,33 @@ func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (u
 	return trimmed, trimmed, "", "", nil
 }
 
+type influencerStylingBuildOptions struct {
+	Resolution               string
+	ModelVersion             string
+	PresetID                 string
+	RejectTemplateSubjects   bool
+	RequireSubstantiveChange bool
+}
+
+func stylingHasSubstantiveChange(selection influencer.Selection, refCount int, userPrompt string) bool {
+	if refCount > 0 || strings.TrimSpace(userPrompt) != "" {
+		return true
+	}
+	for _, picks := range selection {
+		for _, pick := range picks {
+			if strings.TrimSpace(pick) != "" && pick != "keep_original" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func buildInfluencerStyling(ctx context.Context, userID int, modelName, group string, req influencerStylingRequest) (map[string]any, map[string]any, string, error) {
+	return buildInfluencerStylingWithOptions(ctx, userID, modelName, group, req, influencerStylingBuildOptions{})
+}
+
+func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelName, group string, req influencerStylingRequest, opts influencerStylingBuildOptions) (map[string]any, map[string]any, string, error) {
 	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
 		return nil, nil, "invalid_request", fmt.Errorf("subject_images requires 1 to 3 reference images")
 	}
@@ -183,6 +209,9 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 	selection, verr := influencer.ValidateStylingSelection(req.Selection)
 	if verr != nil {
 		return nil, nil, "invalid_selection", verr
+	}
+	if opts.RequireSubstantiveChange && !stylingHasSubstantiveChange(selection, len(req.References), req.UserPrompt) {
+		return nil, nil, "invalid_request", fmt.Errorf("provide a prompt, attach a reference image, or change at least one styling option")
 	}
 
 	framing := strings.TrimSpace(req.Framing)
@@ -204,6 +233,15 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 	upstreamURLs := make([]string, 0, len(req.SubjectImages)+len(req.References))
 	metaSubjects := make([]string, 0, len(req.SubjectImages))
 	for _, raw := range req.SubjectImages {
+		if opts.RejectTemplateSubjects {
+			trimmedRaw := strings.TrimSpace(raw)
+			if _, _, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmedRaw); isTpl {
+				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_images cannot use reference templates")
+			}
+			if _, _, isCDN := referencetemplates.IsTrustedTemplateAssetURL(trimmedRaw); isCDN {
+				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_images cannot use reference templates")
+			}
+		}
 		upstreamURL, metaURL, _, _, err := normalizeStylingImageURL(ctx, userID, raw)
 		if err != nil {
 			return nil, nil, "invalid_reference_image", err
@@ -274,13 +312,30 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 	}
 	switch modelName {
 	case "gpt-image-2.6":
+		res := "1k"
+		if opts.Resolution != "" {
+			res = strings.ToLower(opts.Resolution)
+		}
+		ver := "flare"
+		if opts.ModelVersion != "" {
+			ver = opts.ModelVersion
+		}
 		out["size"] = aspectRatio
-		out["resolution"] = "1k"
-		out["version"] = "flare"
+		out["resolution"] = res
+		out["version"] = ver
 	case "nano-banana-3":
+		res := "1K"
+		if opts.Resolution != "" {
+			res = strings.ToUpper(opts.Resolution)
+		}
 		out["aspect_ratio"] = aspectRatio
-		out["resolution"] = "1K"
-	case "nano-banana-2", "nano-banana-pro", "nano-banana-2-lite":
+		out["resolution"] = res
+	case "nano-banana-2", "nano-banana-pro":
+		out["aspect_ratio"] = aspectRatio
+		if opts.Resolution != "" {
+			out["resolution"] = strings.ToUpper(opts.Resolution)
+		}
+	case "nano-banana-2-lite":
 		out["aspect_ratio"] = aspectRatio
 	}
 
@@ -294,6 +349,15 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 		"aspect_ratio":   aspectRatio,
 		"user_prompt":    userPrompt,
 		"size":           aspectRatio,
+	}
+	if opts.Resolution != "" {
+		meta["resolution"] = strings.ToUpper(opts.Resolution)
+	}
+	if opts.ModelVersion != "" {
+		meta["model_version"] = opts.ModelVersion
+	}
+	if opts.PresetID != "" {
+		meta["preset_id"] = opts.PresetID
 	}
 	return out, meta, "", nil
 }
