@@ -365,6 +365,10 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 		ids := map[string]bool{}
 		for i := range snap.Items {
 			a := &snap.Items[i]
+			// A release predating language curation never grants mobile access.
+			if a.Market == "" {
+				a.Market = MarketNonCN
+			}
 			if !a.valid(seed, origins) || !subcategories[a.Category][a.SubCategory] || slices.ContainsFunc(a.SubCategories, func(id string) bool { return !subcategories[a.Category][id] }) {
 				return nil, fmt.Errorf("%w at item %d", errInvalidRelease, i)
 			}
@@ -503,8 +507,23 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			c.current[id] = now
 		}
 	}
+	// A normal delisting preserves pinned mobile references. Keep the
+	// newest published grant per identity so a prior market change still
+	// applies, even after a rename followed by removal from the listing.
+	c.lastListed = make(map[string]*Asset)
+	latest := make(map[string]*Asset)
 	withdrawnRevisions := make(map[assetRevision]bool)
 	for _, a := range d.historical {
+		if c.current[a.ID] == nil {
+			identity := d.identities[a.ID]
+			if identity == "" {
+				identity = a.ID
+			}
+			if latest[identity] == nil {
+				latest[identity] = a
+			}
+			c.lastListed[a.ID] = latest[identity]
+		}
 		if revoked[a.ID] || c.sharesWithdrawnMedia(a) {
 			for _, id := range append([]string{a.ID}, a.Aliases...) {
 				withdrawnRevisions[assetRevision{id, a.Revision}] = true
@@ -533,7 +552,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		for _, entry := range group.Items {
 			a := c.current[entry.AssetID]
 			if a == nil || entry.Usage != "" && !slices.Contains(a.Usages, entry.Usage) ||
-				slices.ContainsFunc(group.Surfaces, func(surface string) bool { return !a.Visible(surface) }) {
+				slices.ContainsFunc(group.Surfaces, func(surface string) bool { return !slices.Contains(a.Surfaces, surface) }) {
 				return nil, errInvalidRelease
 			}
 			if _, ok := a.variant(entry.Variant); entry.Variant != "" && !ok {

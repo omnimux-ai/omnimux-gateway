@@ -332,6 +332,9 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			upstreamURL, metaURL, tplID, tplVariant = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant
 			hasCatalogPins = true
 		} else {
+			if surface == "app" && (ref.TemplateID != "" || referencetemplates.IsCatalogTemplateAssetURL(ctx, ref.URL)) {
+				return nil, nil, "invalid_reference_image", fmt.Errorf("mobile catalog references require a revision")
+			}
 			var err error
 			upstreamURL, metaURL, tplID, tplVariant, err = normalizeStylingImageURL(ctx, userID, ref.URL)
 			if err != nil {

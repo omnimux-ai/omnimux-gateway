@@ -352,11 +352,12 @@ test("mcp discovers public asset facets and resolves the selected revision witho
     for (const field of ["asset_id", "revision", "variant", "usage"]) {
       assert.ok(instructions.includes(field), field);
     }
+    assert.equal(list.inputSchema.properties.market?.type, "string");
     assert.equal(list.inputSchema.properties.facets?.type, "object");
     assert.equal(Object.hasOwn(list.inputSchema.properties, "facet.<key>"), false);
     assert.equal(resolve.annotations.readOnlyHint, true);
 
-    const args = { usage: "costume", facets: { gender: "female", category: "modern & casual" } };
+    const args = { usage: "costume", market: "non-cn", facets: { gender: "female", category: "modern & casual" } };
     const page1 = await client.request("tools/call", { name: list.name, arguments: { ...args, page: 1 } });
     assert.equal(page1.result.isError, false);
     const page2 = await client.request("tools/call", {
@@ -379,7 +380,7 @@ test("mcp discovers public asset facets and resolves the selected revision witho
     });
     assert.equal(invalid.result.isError, true);
     assert.equal(invalid.result.structuredContent.error.type, "usage");
-    const query = { surface: "cli", usage: "costume", "facet.gender": "female", "facet.category": "modern & casual" };
+    const query = { surface: "cli", usage: "costume", market: "non-cn", "facet.gender": "female", "facet.category": "modern & casual" };
     assert.deepEqual(requests, [
       { method: "GET", path: "/api/assets/v1/items", query: { ...query, page: "1" }, body: null, authorized: false },
       { method: "GET", path: "/api/assets/v1/items", query: { ...query, page: "2", version: "catalog-1" }, body: null, authorized: false },

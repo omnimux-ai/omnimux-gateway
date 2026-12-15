@@ -19,6 +19,15 @@ func assetFailure(c *gin.Context, status int, message string) {
 }
 
 func readAssetDirectory(c *gin.Context, surface string) (*referencetemplates.AssetCatalog, *referencetemplates.SurfaceIndex) {
+	if markets, present := c.GetQueryArray("market"); present {
+		market := markets[0]
+		if len(markets) != 1 || market != referencetemplates.MarketCN && market != referencetemplates.MarketNonCN ||
+			surface == "app" && market != referencetemplates.MarketCN ||
+			surface != "app" && !strings.HasSuffix(c.FullPath(), "/items") {
+			assetFailure(c, http.StatusBadRequest, "unsupported asset market")
+			return nil, nil
+		}
+	}
 	catalog, err := referencetemplates.CurrentCatalog(c.Request.Context())
 	if err != nil {
 		assetFailure(c, http.StatusServiceUnavailable, "asset catalog is unavailable")
@@ -37,7 +46,7 @@ func readAssetDirectory(c *gin.Context, surface string) (*referencetemplates.Ass
 }
 
 func assetNotModified(c *gin.Context, version string) bool {
-	sum := sha256.Sum256([]byte(version + "\x00" + c.Request.URL.RequestURI()))
+	sum := sha256.Sum256([]byte("market-v1\x00" + version + "\x00" + c.Request.URL.RequestURI()))
 	tag := fmt.Sprintf(`W/"%x"`, sum[:16])
 	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
 	c.Header("ETag", tag)
@@ -108,7 +117,7 @@ func GetAssetItems(c *gin.Context) {
 			Q: c.Query("q"), Variant: c.Query("variant"), Modality: c.Query("modality"), Facets: facets, Page: page, PageSize: pageSize,
 		},
 		Category: c.Query("category"), Subcategory: c.Query("subcategory"), Usage: c.Query("usage"),
-		MediaType: c.Query("media_type"), Collection: c.Query("collection"),
+		MediaType: c.Query("media_type"), Market: c.Query("market"), Collection: c.Query("collection"),
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": view.Search(filter)})
 }
@@ -125,7 +134,10 @@ func ResolveAssets(c *gin.Context) {
 		return
 	}
 	if req.Surface == "" {
-		req.Surface = "web"
+		req.Surface = c.DefaultQuery("surface", "web")
+	} else if surface, present := c.GetQuery("surface"); present && surface != req.Surface {
+		assetFailure(c, http.StatusBadRequest, "conflicting asset surfaces")
+		return
 	}
 	catalog, view := readAssetDirectory(c, req.Surface)
 	if view == nil {

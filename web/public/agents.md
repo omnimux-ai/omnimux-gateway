@@ -98,7 +98,9 @@ omnimux mcp serve [--read-only]
 
 ## Find public reference assets
 
-Public catalog queries require no sign-in or generation. Check `omnimux schema assets.list` for client support, then run `omnimux assets catalog` to verify the target Gateway and discover its filters. Search with `omnimux assets list --usage scene --media-type image`. Keep the first page's version for subsequent pages with `--catalog-version`. Restart from page one if the catalog version changes.
+Public catalog queries require no sign-in or generation.
+
+Check `markets` in the catalog before requesting a language group with `omnimux assets list --market cn` or `--market non-cn`. MCP accepts the same `market` field. App visibility additionally requires explicit mobile approval. Check `omnimux schema assets.list` for client support, then run `omnimux assets catalog` to verify the target Gateway and discover its filters. Search with `omnimux assets list --usage scene --media-type image`. Keep the first page's version for subsequent pages with `--catalog-version`. Restart from page one if the catalog version changes.
 
 For read-only MCP, start with `omnimux_assets_catalog` and `omnimux_assets_list`. Store the chosen `asset_id`, `revision`, `variant` and `usage`. Call `omnimux_assets_resolve` before reuse. If resolution fails, stop using the reference. Public search excludes personal uploads, products and community recommendations.
 

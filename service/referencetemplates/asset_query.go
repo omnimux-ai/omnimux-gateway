@@ -14,6 +14,7 @@ type SurfaceIndex struct {
 	Collections []Collection `json:"collections"`
 	Presets     []PresetView `json:"presets"`
 	Usages      []string     `json:"usages"`
+	Markets     []string     `json:"markets"`
 	MediaTypes  []string     `json:"media_types"`
 	Items       []*Asset     `json:"-"`
 	groups      map[string][]*Asset
@@ -26,7 +27,7 @@ type PresetView struct {
 
 type AssetFilter struct {
 	QueryFilter
-	Category, Subcategory, Usage, MediaType, Collection string
+	Category, Subcategory, Usage, MediaType, Collection, Market string
 }
 
 type AssetPage struct {
@@ -50,7 +51,7 @@ func (c *AssetCatalog) buildViews() {
 	for _, surface := range []string{"web", "app", "desktop", "cli"} {
 		idx := &SurfaceIndex{
 			Version: c.Version, Categories: []Category{}, Collections: []Collection{}, Presets: []PresetView{},
-			Usages: []string{}, MediaTypes: []string{}, Items: []*Asset{},
+			Usages: []string{}, Markets: []string{}, MediaTypes: []string{}, Items: []*Asset{},
 			SlotCounts: map[Slot]int{}, groups: map[string][]*Asset{},
 		}
 		var templates []TemplateView
@@ -61,6 +62,9 @@ func (c *AssetCatalog) buildViews() {
 				continue
 			}
 			idx.Items = append(idx.Items, a)
+			if !slices.Contains(idx.Markets, a.Market) {
+				idx.Markets = append(idx.Markets, a.Market)
+			}
 			if !slices.Contains(idx.MediaTypes, a.MediaType) {
 				idx.MediaTypes = append(idx.MediaTypes, a.MediaType)
 			}
@@ -94,24 +98,35 @@ func (c *AssetCatalog) buildViews() {
 			if !slices.Contains(group.Surfaces, surface) || len(group.Items) == 0 {
 				continue
 			}
+			// Older releases may include unclassified items in shared collections.
+			group.Items = slices.DeleteFunc(slices.Clone(group.Items), func(ref CollectionItem) bool {
+				return !c.current[ref.AssetID].Visible(surface)
+			})
+			if len(group.Items) == 0 {
+				continue
+			}
 			idx.Collections = append(idx.Collections, group)
 			for _, ref := range group.Items {
 				idx.groups[group.ID] = append(idx.groups[group.ID], c.current[ref.AssetID])
 			}
 		}
 		for _, preset := range c.Presets {
-			if slices.Contains(preset.Surfaces, surface) {
-				ref := preset.References[0]
-				asset := c.revisions[assetRevision{ref.AssetID, ref.Revision}]
-				cover := asset.ThumbURL
-				for _, look := range seedLooks {
-					if look.ID == preset.ID && look.CoverURL != "" && slices.Equal(look.References, preset.References) {
-						cover = look.CoverURL
-						break
-					}
-				}
-				idx.Presets = append(idx.Presets, PresetView{Preset: preset, CoverURL: cover})
+			if !slices.Contains(preset.Surfaces, surface) || slices.ContainsFunc(preset.References, func(ref AssetRef) bool {
+				_, ok := c.Resolve(surface, ref)
+				return !ok
+			}) {
+				continue
 			}
+			ref := preset.References[0]
+			asset := c.revisions[assetRevision{ref.AssetID, ref.Revision}]
+			cover := asset.ThumbURL
+			for _, look := range seedLooks {
+				if look.ID == preset.ID && look.CoverURL != "" && slices.Equal(look.References, preset.References) {
+					cover = look.CoverURL
+					break
+				}
+			}
+			idx.Presets = append(idx.Presets, PresetView{Preset: preset, CoverURL: cover})
 		}
 		c.views[surface] = idx
 	}
@@ -134,7 +149,7 @@ func (idx *SurfaceIndex) Search(q AssetFilter) AssetPage {
 	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	var matching []TemplateView
 	for _, a := range rows {
-		if q.Category != "" && q.Category != a.Category || q.MediaType != "" && q.MediaType != a.MediaType ||
+		if q.Market != "" && q.Market != a.Market || q.Category != "" && q.Category != a.Category || q.MediaType != "" && q.MediaType != a.MediaType ||
 			q.Subcategory != "" && a.SubCategory != q.Subcategory && !slices.Contains(a.SubCategories, q.Subcategory) ||
 			q.Usage != "" && !slices.Contains(a.Usages, q.Usage) || !matchesFacets(a.Facets, q.Facets) {
 			continue

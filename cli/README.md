@@ -155,6 +155,8 @@ Global flags: `--base-url <url>`, `--pretty`, `--version`, `--check` / `--force`
 
 The assets commands read the public catalog on the configured Gateway. Run `omnimux schema assets.list` for the available filters.
 
+Use `omnimux assets list --market cn` or `--market non-cn` to select a language group. Check `markets` in the catalog first. The CLI has its own visibility rules, so a matching group does not guarantee mobile availability.
+
 ```bash
 omnimux assets catalog
 omnimux assets list --usage costume --media-type image --facet.gender=female

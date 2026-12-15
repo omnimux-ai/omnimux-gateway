@@ -6,7 +6,7 @@ const FACET_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const LIST_NAMES = {
   "catalog-version": "version", "query": "q", "category": "category", "subcategory": "subcategory",
   "usage": "usage", "media-type": "media_type", "variant": "variant", "modality": "modality",
-  "collection": "collection", "page": "page", "page-size": "page_size",
+  "collection": "collection", "market": "market", "page": "page", "page-size": "page_size",
 };
 
 function parseFacetFilters(value) {
@@ -87,6 +87,7 @@ async function run(ctx) {
       }
     }
     if (flags.usage && flags.usage !== "browse" && !USAGES.includes(flags.usage)) throw new UsageError("unsupported --usage");
+    if (flags.market && !["cn", "non-cn"].includes(flags.market)) throw new UsageError("unsupported --market");
     if (flags["media-type"] && !["image", "video", "audio", "other"].includes(flags["media-type"])) {
       throw new UsageError("unsupported --media-type");
     }

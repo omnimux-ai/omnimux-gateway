@@ -204,7 +204,7 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 					{Key: pin.Variant, URL: rawURL, Width: 200, Height: 300, Format: "webp"},
 				},
 			},
-			Revision: pin.Revision, Category: category, MediaType: "image", Usages: []string{pin.Usage}, Surfaces: []string{surface},
+			Revision: pin.Revision, Market: "cn", Category: category, MediaType: "image", Usages: []string{pin.Usage}, Surfaces: []string{surface},
 		}
 	}
 	snapshot, err := common.Marshal(referencetemplates.AssetCatalog{
@@ -265,6 +265,11 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
 
+	// The public web URL is valid on its own, but cannot replace a mobile pin.
+	payload["references"] = []influencerStylingRefInput{{Slot: coatRef.Usage, URL: webPortraitURL}}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "mobile catalog references require a revision")
 	payload["subject_images"] = []string{appCoatURL + "?size=200"}
 	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
@@ -638,7 +643,20 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 		engine.ServeHTTP(rec, req)
 		return rec
 	}
-	list := request("/items?surface=app&usage=costume&media_type=image&facet.gender=female", "", "")
+	// Older seed packs have no explicit language assignment.
+	app := request("/items?surface=app", "", "")
+	require.Equal(t, 200, app.Code)
+	var empty struct {
+		Data referencetemplates.AssetPage `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(app.Body.Bytes(), &empty))
+	require.Zero(t, empty.Data.Total)
+	assert.Empty(t, empty.Data.Items)
+	assert.Equal(t, 404, request("/items/costume-new-chinese?surface=app&market=cn", "", "").Code)
+	assert.Equal(t, 400, request("/items?surface=app&market=non-cn", "", "").Code)
+	assert.Equal(t, 400, request("/items?market=other", "", "").Code)
+	assert.Equal(t, 400, request("/items?surface=app&market=cn&market=non-cn", "", "").Code)
+	list := request("/items?surface=web&usage=costume&media_type=image&facet.gender=female", "", "")
 	require.Equal(t, 200, list.Code)
 	var page struct {
 		Data referencetemplates.AssetPage `json:"data"`
@@ -653,8 +671,8 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	require.NotEmpty(t, page.Data.Version)
 	etag := list.Header().Get("ETag")
 	require.NotEmpty(t, etag)
-	assert.Equal(t, 304, request("/items?surface=app&usage=costume&media_type=image&facet.gender=female", etag, "").Code)
-	assert.Equal(t, 200, request("/items?surface=app&usage=costume&media_type=image&facet.gender=female&page=2&version="+page.Data.Version, etag, "").Code)
+	assert.Equal(t, 304, request("/items?surface=web&usage=costume&media_type=image&facet.gender=female", etag, "").Code)
+	assert.Equal(t, 200, request("/items?surface=web&usage=costume&media_type=image&facet.gender=female&page=2&version="+page.Data.Version, etag, "").Code)
 	assert.Equal(t, 409, request("/items?version=stale", etag, "").Code)
 	assert.Equal(t, 400, request("/items?page_size=61", "", "").Code)
 	assert.Equal(t, 400, request("/catalog?surface=unknown", "", "").Code)
@@ -663,7 +681,7 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	assert.Equal(t, 200, request("/snapshot?surface=desktop", "", "").Code)
 	assert.Equal(t, 200, request("/collections?surface=app", "", "").Code)
 	assert.Equal(t, 404, request("/items/missing", "*", "").Code)
-	detail := request("/items/costume-new-chinese?surface=app", "", "")
+	detail := request("/items/costume-new-chinese?surface=web", "", "")
 	require.Equal(t, 200, detail.Code)
 	var result struct {
 		Data struct {
@@ -678,6 +696,10 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	}
 	body, err := common.Marshal(gin.H{"items": refs, "surface": "app"})
 	require.NoError(t, err)
+	assert.Equal(t, 404, request("/resolve", "", string(body)).Code)
+	body, err = common.Marshal(gin.H{"items": refs, "surface": "web"})
+	require.NoError(t, err)
+	assert.Equal(t, 400, request("/resolve?surface=app", "", string(body)).Code)
 	resolved := request("/resolve", "", string(body))
 	require.Equal(t, 200, resolved.Code)
 	assert.Equal(t, "no-store", resolved.Header().Get("Cache-Control"))

@@ -112,6 +112,9 @@ func (a Asset) validVoicePreview(meta map[string]any, origins map[string]bool) b
 }
 
 func (a Asset) valid(seed *loadedCatalog, origins map[string]bool) bool {
+	if a.Market != MarketCN && a.Market != MarketNonCN {
+		return false
+	}
 	if !safeTokenPattern.MatchString(a.ID) || !safeTokenPattern.MatchString(a.Revision) || !safeTokenPattern.MatchString(a.Category) || len(a.Surfaces) == 0 || !slices.Contains([]string{"image", "video", "audio", "other"}, a.MediaType) {
 		return false
 	}

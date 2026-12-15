@@ -10,10 +10,17 @@ import (
 	"github.com/QuantumNous/new-api/service/influencer"
 )
 
+// Market is an editorial language assignment, independent of translated titles.
+const (
+	MarketCN    = "cn"
+	MarketNonCN = "non-cn"
+)
+
 // Asset separates a library category from the operations allowed for its media.
 // Existing template IDs and variant keys remain usable by saved creations.
 type Asset struct {
 	TemplateView
+	Market        string         `json:"market"`
 	Revision      string         `json:"revision"`
 	Aliases       []string       `json:"aliases,omitempty"`
 	Category      string         `json:"category"`
@@ -83,8 +90,17 @@ func (c *AssetCatalog) validPreset(p Preset) bool {
 			return false
 		}
 		used[ref.Usage] = true
+		// Validate the declared grants independently from language filtering.
+		// A legacy recipe may still be usable on one of its other surfaces.
+		pinned := c.revisions[assetRevision{ref.AssetID, ref.Revision}]
+		if pinned == nil || c.current[pinned.ID] == nil {
+			return false
+		}
+		if _, ok := pinned.variant(ref.Variant); !ok {
+			return false
+		}
 		for _, surface := range p.Surfaces {
-			if _, ok := c.Resolve(surface, ref); !ok {
+			if !pinned.grants(surface, ref.Usage) || !c.current[pinned.ID].grants(surface, ref.Usage) {
 				return false
 			}
 		}
@@ -100,6 +116,8 @@ type AssetRef struct {
 }
 
 type ResolvedAsset struct {
+	Market           string `json:"market"`
+	Usage            string `json:"usage"`
 	RequestedAssetID string `json:"requested_asset_id,omitempty"`
 	AssetID          string `json:"asset_id"`
 	Revision         string `json:"revision"`
@@ -119,6 +137,7 @@ type AssetCatalog struct {
 	Presets       []Preset     `json:"presets,omitempty"`
 	views         map[string]*SurfaceIndex
 	current       map[string]*Asset
+	lastListed    map[string]*Asset
 	revisions     map[assetRevision]*Asset
 	creativeMedia map[string]struct{}
 	withheld      map[string]bool
@@ -131,7 +150,7 @@ type assetRevision struct {
 }
 
 func (a Asset) Visible(surface string) bool {
-	return slices.Contains(a.Surfaces, surface)
+	return (surface != "app" || a.Market == MarketCN) && slices.Contains(a.Surfaces, surface)
 }
 
 func (c *AssetCatalog) Find(id string) (Asset, bool) {
@@ -142,8 +161,8 @@ func (c *AssetCatalog) Find(id string) (Asset, bool) {
 	return *a, true
 }
 
-func (a Asset) permits(surface, usage string) bool {
-	return a.Visible(surface) && slices.Contains(a.Usages, usage)
+func (a Asset) grants(surface, usage string) bool {
+	return slices.Contains(a.Surfaces, surface) && slices.Contains(a.Usages, usage)
 }
 
 func (a Asset) variant(key string) (VariantView, bool) {
@@ -160,11 +179,15 @@ func (a Asset) variant(key string) (VariantView, bool) {
 
 func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, bool) {
 	a := c.revisions[assetRevision{ref.AssetID, ref.Revision}]
-	if a == nil || ref.Usage == "browse" || !a.permits(surface, ref.Usage) {
+	if a == nil || ref.Usage == "browse" || !a.Visible(surface) || !slices.Contains(a.Usages, ref.Usage) {
 		return ResolvedAsset{}, false
 	}
 	// A previous revision must not restore a use removed by a later release.
-	if now := c.current[a.ID]; now != nil && !now.permits(surface, ref.Usage) {
+	now := c.current[a.ID]
+	if now == nil && surface == "app" {
+		now = c.lastListed[a.ID]
+	}
+	if now != nil && (!now.Visible(surface) || !slices.Contains(now.Usages, ref.Usage)) {
 		return ResolvedAsset{}, false
 	}
 	v, ok := a.variant(ref.Variant)
@@ -189,7 +212,7 @@ func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, boo
 	if title == "" {
 		title = a.TitleKey
 	}
-	resolved := ResolvedAsset{AssetID: a.ID, Revision: a.Revision, Variant: v.Key, URL: raw, Title: title}
+	resolved := ResolvedAsset{Market: a.Market, Usage: ref.Usage, AssetID: a.ID, Revision: a.Revision, Variant: v.Key, URL: raw, Title: title}
 	if ref.AssetID != a.ID {
 		resolved.RequestedAssetID = ref.AssetID
 	}
@@ -254,9 +277,9 @@ func seedCatalog(pack *loadedCatalog) *AssetCatalog {
 			sub = "city"
 		}
 		a := Asset{
-			TemplateView: v, Category: category, SubCategory: sub, MediaType: "image",
+			TemplateView: v, Market: MarketNonCN, Category: category, SubCategory: sub, MediaType: "image",
 			Revision: pack.byID[v.ID].revision(), Usages: usages,
-			Surfaces: []string{"web", "app", "desktop", "cli"},
+			Surfaces: []string{"web", "desktop", "cli"},
 		}
 		v0, _ := a.variant("")
 		a.MediaURL = v0.URL

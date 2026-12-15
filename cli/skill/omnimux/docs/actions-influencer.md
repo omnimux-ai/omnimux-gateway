@@ -13,7 +13,9 @@ omnimux assets get "$ASSET_ID" --catalog-version "$VERSION"
 omnimux assets resolve "$ASSET_ID" --revision "$REVISION" --variant "$VARIANT" --usage costume
 ```
 
-`VERSION` 来自第一页的 `data.version`。遇到 `api/catalog_version_changed` 时丢弃旧页，按 `recovery` 从第一页重新查询。MCP 的 `omnimux_assets_list` 接收 `catalog_version` 和对象形式的 `facets`，例如 `{"gender":"female"}`。
+`VERSION` 来自第一页的 `data.version`。
+
+按语言分组查询时，先从目录 `markets` 核对支持范围，再用 `--market cn` 或 `--market non-cn`。MCP 列表传同名参数 `market`。遇到 `api/catalog_version_changed` 时丢弃旧页，按 `recovery` 从第一页重新查询。MCP 的 `omnimux_assets_list` 接收 `catalog_version` 和对象形式的 `facets`，例如 `{"gender":"female"}`。
 
 `ASSET_ID` 和 `REVISION` 取自选中条目的 `id` 和 `revision`，`VARIANT` 取用户所选视图的 `key`。按 `asset_id`、`revision`、`variant`、`usage` 保存引用。使用前按用途解析，相对媒体路径以当前 Gateway 为基准。若已撤销或用途不符，请重新选择。旧版模板查询仍可用于兼容工作流。
 

@@ -77,6 +77,7 @@ const LEAVES = [
       { name: "query", type: "string", description: "Search public assets by title, ID, or tags" },
       { name: "category", type: "string", description: "Category ID" },
       { name: "subcategory", type: "string", description: "Subcategory ID" },
+      { name: "market", type: "string", description: "Content selection: cn or non-cn. Omit to search all permitted CLI assets" },
       { name: "usage", type: "string", description: "Use permitted for the asset, such as costume or scene" },
       { name: "media-type", type: "string", description: "image, video, audio, or other" },
       { name: "collection", type: "string", description: "Collection ID" },

@@ -19,7 +19,7 @@ async function runAssets(args, respond) {
 test("assets list pins the CLI surface and passes encoded flags with a version", async () => {
   assert.equal(COMMANDS.assets.auth, "base");
   assert.equal(getLeaf("assets.resolve").risk, "read");
-  const query = ["list", "-q", "城市 & 街景", "--category", "scene", "--subcategory=city",
+  const query = ["list", "-q", "城市 & 街景", "--category", "scene", "--subcategory=city", "--market=cn",
     "--media-type", "image", "--usage=scene", "--facet.gender=female", "--collection=featured",
     "--variant", "back", "--modality=photo", "--page", "2", "--page-size=4", "--catalog-version=r1"];
   const data = { version: "r1", items: [], page: 2, has_more: false };
@@ -28,7 +28,7 @@ test("assets list pins the CLI surface and passes encoded flags with a version",
     const url = new URL(path, "https://example.test");
     assert.equal(url.pathname, "/api/assets/v1/items");
     assert.deepEqual(Object.fromEntries(url.searchParams), {
-      surface: "cli", q: "城市 & 街景", category: "scene", subcategory: "city", media_type: "image",
+      surface: "cli", q: "城市 & 街景", category: "scene", subcategory: "city", market: "cn", media_type: "image",
       usage: "scene", "facet.gender": "female", collection: "featured", variant: "back", modality: "photo",
       page: "2", page_size: "4", version: "r1",
     });
@@ -97,7 +97,7 @@ test("assets resolve sends the selected revision and rejects an unexpected varia
 
 test("assets rejects invalid pagination, surface overrides, and incomplete references before calling the API", async () => {
   for (const args of [
-    ["list", "--page-size", "61"], ["list", "--surface=app"], ["get", "../draft"],
+    ["list", "--page-size", "61"], ["list", "--surface=app"], ["list", "--market=bad"], ["list", "--market"], ["get", "../draft"],
     ["list", "--category", "--page=2"], ["list", "--category"], ["list", "--query"], ["list", "-q"],
     ["list", "--facets=malformed"], ["list", "--facets=null"], ["list", "--facets=[]"],
     ["list", '--facets={"gender":false}'], ["list", '--facets={"gender":" "}'],

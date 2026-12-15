@@ -431,6 +431,72 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	release := func(items ...Asset) string {
 		return upload("releases/$hash.json", AssetCatalog{Schema: 1, Items: items, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}}})
 	}
+	t.Run("language scope applies to discovery and historical pins", func(t *testing.T) {
+		coat := a
+		coat.Surfaces = []string{"web", "app"}
+		coat.Market = MarketCN
+		legacy := coat
+		legacy.ID, legacy.Aliases, legacy.Market = "legacy", nil, ""
+		legacy.Variants = []VariantView{{Key: "back", URL: "https://media.example/other.webp", Format: "webp", Width: 200, Height: 300}}
+		ref := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+		recipe := seedLooks[0].Preset
+		recipe.Surfaces = coat.Surfaces
+		recipe.References = []AssetRef{{AssetID: legacy.ID, Revision: "r1", Usage: "costume", Variant: "back"}}
+		first := upload("releases/$hash.json", AssetCatalog{
+			Schema: 1, Items: []Asset{legacy, coat}, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}},
+			Collections: []Collection{{ID: "picks", Title: "Collection", Surfaces: coat.Surfaces,
+				Items: []CollectionItem{{AssetID: legacy.ID}, {AssetID: "old-coat"}}}},
+			Presets: []Preset{recipe},
+		})
+		require.NoError(t, publish(pointer{Version: first}))
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		app := c.Surface("app")
+		assert.Equal(t, []string{MarketCN}, app.Markets)
+		require.Len(t, app.Items, 1)
+		assert.Equal(t, coat.ID, app.Items[0].ID)
+		require.Len(t, app.Collections, 1)
+		assert.Equal(t, []CollectionItem{{AssetID: "old-coat"}}, app.Collections[0].Items)
+		assert.Equal(t, 1, app.Search(AssetFilter{Collection: "picks"}).Total)
+		assert.Empty(t, app.Presets)
+		web := c.Surface("web")
+		assert.Len(t, web.Presets, 1)
+		assert.Equal(t, 2, web.Search(AssetFilter{Collection: "picks"}).Total)
+		assert.Equal(t, 1, web.Search(AssetFilter{Market: MarketNonCN}).Total)
+		resolved, ok := c.Resolve("app", ref)
+		require.True(t, ok)
+		assert.Equal(t, MarketCN, resolved.Market)
+		assert.Equal(t, ref.Usage, resolved.Usage)
+		_, ok = c.Resolve("app", recipe.References[0])
+		assert.False(t, ok)
+
+		// Ordinary removal keeps a CN pin. A change of market must survive
+		// the same removal even when the published name or revision changed.
+		removed := release(legacy)
+		require.NoError(t, publish(pointer{Version: removed, History: []string{first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.True(t, ok)
+		coat.Market = MarketNonCN
+		require.NoError(t, publish(pointer{Version: release(coat), History: []string{first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.False(t, ok)
+		coat.ID, coat.Aliases, coat.Revision = "renamed", []string{"coat"}, "r2"
+		changed := release(coat)
+		require.NoError(t, publish(pointer{Version: changed, History: []string{first}}))
+		require.NoError(t, publish(pointer{Version: removed, History: []string{changed, first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.False(t, ok)
+		_, ok = c.Resolve("web", ref)
+		assert.True(t, ok)
+		coat.Market = "unknown"
+		assert.Error(t, publish(pointer{Version: release(coat)}))
+	})
 	cli := a
 	cli.Surfaces = []string{"cli"}
 	require.NoError(t, publish(pointer{Version: release(cli)}))
@@ -445,6 +511,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	embedded.Variants = []VariantView{{Key: "back", URL: TemplateAssetPath(embedded.ID, "back"), Width: 200, Height: 300}}
 	require.Error(t, publish(pointer{Version: release(embedded)}))
 	embedded.Surfaces = []string{"web", "app"}
+	embedded.Market = MarketCN
 	require.NoError(t, publish(pointer{Version: release(embedded)}))
 	_, err := GetWebAsset(embedded.ID, "back")
 	require.NoError(t, err)
