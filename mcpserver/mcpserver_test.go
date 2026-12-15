@@ -596,8 +596,66 @@ func TestMCPEstimateToken402DraftResumeAndSpendCap(t *testing.T) {
 	assert.True(t, isErr)
 	assert.Equal(t, "estimate_params_mismatch", errMap["code"])
 
-	// 3. Re-calling with matching params consumes the estimate_token (already consumed above in ConsumeAuthFlow)
-	// Let's mint a fresh estimate_token and verify insufficient balance -> 402 draft_id resume!
+	// 3. Re-calling with matching size:"1024x1024" MUST pass billingParamsHash (not estimate_params_mismatch)
+	// and consume estToken once cleanly (even if downstream fails due to no channel configured in test DB).
+	rec = env.callMCP(t, tok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      210,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "omnimux_relay_execute",
+			"arguments": map[string]any{
+				"mode":           "image",
+				"model":          "flux-pro",
+				"size":           "1024x1024",
+				"prompt":         "cat",
+				"estimate_token": estToken,
+			},
+		},
+	})
+	matchMap, isReplayErr := decodeToolResult(t, rec)
+	assert.True(t, isReplayErr)
+	assert.Equal(t, "invalid_estimate_token", matchMap["code"])
+
+	rec = env.callMCP(t, tok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      211,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "omnimux_estimate_cost",
+			"arguments": map[string]any{
+				"action": "relay_image",
+				"model":  "flux-pro",
+				"n":      1,
+				"size":   "1024x1024",
+			},
+		},
+	})
+	est2, isErr2 := decodeToolResult(t, rec)
+	require.False(t, isErr2)
+	estToken2, ok := est2["estimate_token"].(string)
+	require.True(t, ok && estToken2 != "")
+
+	rec = env.callMCP(t, tok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      212,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "omnimux_relay_execute",
+			"arguments": map[string]any{
+				"mode":           "image",
+				"model":          "flux-pro",
+				"size":           "1024x1024",
+				"prompt":         "cat",
+				"estimate_token": estToken2,
+			},
+		},
+	})
+	matchRes, _ := decodeToolResult(t, rec)
+	assert.NotEqual(t, "estimate_params_mismatch", matchRes["code"])
+	assert.NotEqual(t, "invalid_estimate_token", matchRes["code"])
+
+	// 4. Insufficient balance -> 402 draft_id resume with topup_url="/wallet"!
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", env.user.Id).Update("quota", 100).Error)
 
 	rec = env.callMCP(t, tok, "", map[string]any{
@@ -636,6 +694,7 @@ func TestMCPEstimateToken402DraftResumeAndSpendCap(t *testing.T) {
 	draftMap, isErr := decodeToolResult(t, rec)
 	require.True(t, isErr)
 	assert.Equal(t, "insufficient_balance", draftMap["code"])
+	assert.Equal(t, "/wallet", draftMap["topup_url"])
 	draftID, ok := draftMap["draft_id"].(string)
 	require.True(t, ok && draftID != "")
 

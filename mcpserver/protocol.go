@@ -322,15 +322,11 @@ func writeToolFailureResult(c *gin.Context, reqID json.RawMessage, f *toolFailur
 }
 
 func isNotificationRequest(req jsonRPCRequest) bool {
-	if strings.HasPrefix(req.Method, "notifications/") && len(req.ID) == 0 {
-		return true
-	}
-	rawID := strings.TrimSpace(string(req.ID))
-	return rawID == "" || rawID == "null"
+	return len(req.ID) == 0
 }
 
 func writeJSONRPCResult(c *gin.Context, status int, id json.RawMessage, result any) {
-	if len(id) == 0 {
+	if len(id) == 0 || strings.TrimSpace(string(id)) == "" {
 		id = json.RawMessage("null")
 	}
 	writeJSON(c, status, jsonRPCResponse{
@@ -341,7 +337,7 @@ func writeJSONRPCResult(c *gin.Context, status int, id json.RawMessage, result a
 }
 
 func writeJSONRPCError(c *gin.Context, status int, id json.RawMessage, code int, msg string, data any) {
-	if len(id) == 0 {
+	if len(id) == 0 || strings.TrimSpace(string(id)) == "" {
 		id = json.RawMessage("null")
 	}
 	writeJSON(c, status, jsonRPCResponse{

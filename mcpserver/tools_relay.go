@@ -34,7 +34,7 @@ func handleRelayExecute(ctx context.Context, verified *oauth2as.VerifiedGrant, a
 		return nil, &toolFailure{Code: "invalid_request", Status: http.StatusBadRequest, Message: "model is required"}
 	}
 
-	tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, modelName)
+	tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, verified.User.Group, modelName)
 	if tErr != nil {
 		return nil, tErr
 	}
@@ -139,11 +139,15 @@ func handleRelayExecute(ctx context.Context, verified *oauth2as.VerifiedGrant, a
 	nVal, _ := intArg(workingArgs, "n")
 	durVal, _ := intArg(workingArgs, "duration_sec")
 	maxTok, _ := intArg(workingArgs, "max_tokens")
+	resolution := stringArg(workingArgs, "size")
+	if resolution == "" {
+		resolution = stringArg(workingArgs, "resolution")
+	}
 	estReq := costEstimateRequest{
 		Action:      estimateAction,
 		Model:       modelName,
 		Group:       requestedGroup,
-		Resolution:  stringArg(workingArgs, "size"),
+		Resolution:  resolution,
 		DurationSec: durVal,
 		N:           nVal,
 		MaxTokens:   maxTok,

@@ -425,6 +425,20 @@ func redactValue(v any) any {
 	switch val := v.(type) {
 	case string:
 		return redactSecrets(val)
+	case []string:
+		out := make([]string, len(val))
+		for i, elem := range val {
+			out[i] = redactSecrets(elem)
+		}
+		return out
+	case []map[string]any:
+		out := make([]map[string]any, len(val))
+		for i, elem := range val {
+			if cleaned, ok := redactValue(elem).(map[string]any); ok {
+				out[i] = cleaned
+			}
+		}
+		return out
 	case []any:
 		out := make([]any, len(val))
 		for i, elem := range val {

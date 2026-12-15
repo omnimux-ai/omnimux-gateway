@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/oauth2as"
 	"github.com/gin-gonic/gin"
 )
 
@@ -33,17 +34,17 @@ func SetAgentDiscoveryRouter(router *gin.Engine) {
 		}
 
 		llmsHandler := func(c *gin.Context) {
-			siteURL := publicDiscoveryBaseURL(c)
+			siteURL := oauth2as.CanonicalIssuer(c)
 			serveText("text/plain; charset=utf-8", renderLLMsTxt(siteURL))(c)
 		}
 		mcpMDHandler := func(c *gin.Context) {
-			serveText("text/markdown; charset=utf-8", renderMCPMarkdown(publicDiscoveryBaseURL(c)))(c)
+			serveText("text/markdown; charset=utf-8", renderMCPMarkdown(oauth2as.CanonicalIssuer(c)))(c)
 		}
 		cliMDHandler := func(c *gin.Context) {
-			serveText("text/markdown; charset=utf-8", renderCLIMarkdown(publicDiscoveryBaseURL(c)))(c)
+			serveText("text/markdown; charset=utf-8", renderCLIMarkdown(oauth2as.CanonicalIssuer(c)))(c)
 		}
 		skillsMDHandler := func(c *gin.Context) {
-			serveText("text/markdown; charset=utf-8", renderSkillsMarkdown(publicDiscoveryBaseURL(c)))(c)
+			serveText("text/markdown; charset=utf-8", renderSkillsMarkdown(oauth2as.CanonicalIssuer(c)))(c)
 		}
 
 		discovery.GET("/llms.txt", llmsHandler)
@@ -55,20 +56,6 @@ func SetAgentDiscoveryRouter(router *gin.Engine) {
 		discovery.GET("/skills.md", skillsMDHandler)
 		discovery.HEAD("/skills.md", skillsMDHandler)
 	}
-}
-
-func publicDiscoveryBaseURL(c *gin.Context) string {
-	host := strings.TrimSpace(c.Request.Host)
-	if host == "" {
-		return "https://omnimux.ai"
-	}
-	scheme := "https"
-	if proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")); proto == "http" || proto == "https" {
-		scheme = proto
-	} else if c.Request.TLS == nil && (strings.HasPrefix(host, "localhost") || strings.HasPrefix(host, "127.0.0.1")) {
-		scheme = "http"
-	}
-	return scheme + "://" + host
 }
 
 // prefersAgentMarkdown returns true ONLY when the caller explicitly lists
@@ -135,7 +122,7 @@ func tryServeAgentMarkdown(c *gin.Context, urlPath string) bool {
 		return false
 	}
 	base := stripDiscoveryLangPrefix(urlPath)
-	siteURL := publicDiscoveryBaseURL(c)
+	siteURL := oauth2as.CanonicalIssuer(c)
 	var body string
 	switch base {
 	case "/":

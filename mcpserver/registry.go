@@ -126,6 +126,7 @@ func allRegisteredTools() []registeredTool {
 					"model":           prop("string", "Target model name (when applicable)."),
 					"group":           prop("string", "Optional billing group."),
 					"resolution":      prop("string", "Optional resolution tier such as 1K, 2K, 720p, 1080p."),
+					"size":            prop("string", "Optional image/video size alias (used identically to resolution)."),
 					"duration_sec":    prop("integer", "Optional video duration in seconds (1-3600)."),
 					"n":               prop("integer", "Optional generation count multiplier (1-128)."),
 					"max_tokens":      prop("integer", "Optional token budget for relay_chat."),

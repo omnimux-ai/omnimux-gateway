@@ -327,11 +327,15 @@ func handleEstimateCost(ctx context.Context, verified *oauth2as.VerifiedGrant, a
 	maxTok, _ := intArg(args, "max_tokens")
 	asrVal, _ := boolArg(args, "asr_fallback")
 
+	resolution := stringArg(args, "resolution")
+	if resolution == "" {
+		resolution = stringArg(args, "size")
+	}
 	estReq := costEstimateRequest{
 		Action:         action,
 		Model:          stringArg(args, "model"),
 		Group:          stringArg(args, "group"),
-		Resolution:     stringArg(args, "resolution"),
+		Resolution:     resolution,
 		DurationSec:    durVal,
 		N:              nVal,
 		MaxTokens:      maxTok,
@@ -430,7 +434,7 @@ func handleTaskGet(ctx context.Context, verified *oauth2as.VerifiedGrant, args m
 	case "influencer_request":
 		res, err = dispatchRequest(ctx, http.MethodGet, "/api/influencer/v1/requests/"+url.PathEscape(id), nil, nil, injectGrantUserContext(verified, true))
 	case "video_task":
-		tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, "")
+		tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, verified.User.Group, "")
 		if tErr != nil {
 			return nil, tErr
 		}

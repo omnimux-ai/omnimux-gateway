@@ -152,7 +152,7 @@ func (r costEstimateRequest) billingParamsHash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func validateTokenSlotBridge(userID, boundTokenID int, modelName string) (*model.Token, *toolFailure) {
+func validateTokenSlotBridge(userID, boundTokenID int, userGroup, modelName string) (*model.Token, *toolFailure) {
 	if boundTokenID <= 0 {
 		return nil, &toolFailure{
 			Code:    "bound_token_required",
@@ -195,6 +195,16 @@ func validateTokenSlotBridge(userID, boundTokenID int, modelName string) (*model
 			Code:    "token_ip_restricted",
 			Status:  http.StatusForbidden,
 			Message: "Bound API token has IP allowlist restrictions, which cannot be used over cloud MCP. Bind a dedicated API token with AllowIps empty.",
+		}
+	}
+	if token.Group != "" {
+		usable := service.GetUserUsableGroups(userGroup)
+		if _, ok := usable[token.Group]; !ok || (!ratio_setting.ContainsGroupRatio(token.Group) && token.Group != "auto") {
+			return nil, &toolFailure{
+				Code:    "token_group_forbidden",
+				Status:  http.StatusForbidden,
+				Message: fmt.Sprintf("Bound API token group %q is not permitted or unavailable for this account.", token.Group),
+			}
 		}
 	}
 	if strings.TrimSpace(modelName) != "" && token.ModelLimitsEnabled {
@@ -317,7 +327,7 @@ func saveDraftOn402(verified *oauth2as.VerifiedGrant, toolName, action string, p
 		"current_raw_quota": currentQuota,
 		"current_credits":   creditsFromQuota(currentQuota),
 		"shortfall_credits": creditsFromQuota(shortfall),
-		"topup_url":         "/topup",
+		"topup_url":         "/wallet",
 		"resume_hint":       fmt.Sprintf("After topping up credits, re-call %s with draft_id=%q.", toolName, draftID),
 	}, nil
 }
