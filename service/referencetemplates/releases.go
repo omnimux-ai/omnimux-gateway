@@ -365,6 +365,7 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 		ids := map[string]bool{}
 		for i := range snap.Items {
 			a := &snap.Items[i]
+			a.publishedIn = version
 			// A release predating language curation never grants mobile access.
 			if a.Market == "" {
 				a.Market = MarketNonCN
@@ -440,6 +441,51 @@ func (d *releaseData) expandWithdrawals(queue []string, revoked map[string]bool)
 	return queue
 }
 
+// mobileGrants retains the last explicit grant for each name on delisting.
+// A simple rename, including a rollback, may have a single newer target.
+// After a split only names explicitly assigned in that release are safe.
+func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]*Asset {
+	byName := maps.Clone(c.current)
+	newest := make(map[string]*Asset)
+	split := make(map[string]bool)
+	// Current rows precede history, which is already newest first. Ledger-only
+	// rows can revoke permission but can never establish it.
+	for a := range d.mediaRows {
+		if a.publishedIn == "" {
+			continue
+		}
+		if _, known := byName[a.ID]; !known {
+			byName[a.ID] = a
+		}
+		for _, alias := range a.Aliases {
+			if _, known := byName[alias]; !known {
+				byName[alias] = byName[a.ID]
+			}
+		}
+		if identity := d.identities[a.ID]; identity != "" {
+			if first := newest[identity]; first == nil {
+				newest[identity] = byName[a.ID]
+			} else if first.publishedIn == a.publishedIn {
+				split[identity] = true
+			}
+		}
+	}
+	for id, identity := range d.identities {
+		explicit, target := byName[id], newest[identity]
+		if target == nil || explicit == nil {
+			continue
+		}
+		if split[identity] {
+			if explicit.publishedIn != target.publishedIn {
+				delete(byName, id)
+			}
+		} else if explicit.Visible("app") {
+			byName[id] = target
+		}
+	}
+	return byName
+}
+
 // project never mutates the source or any earlier view still used by readers.
 func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 	seed := d.seed
@@ -500,28 +546,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			return nil, err
 		}
 	}
-	// Follow only explicit mobile renames, newest release first. A former
-	// merge does not let one sibling confer its grant on a delisted sibling.
-	// Stale names from an undone merge have no unambiguous mobile target.
-	c.lastListed = maps.Clone(c.current)
-	for _, a := range d.historical {
-		latest, known := c.lastListed[a.ID]
-		if !known {
-			latest = a
-			for _, alias := range a.Aliases {
-				if _, claimed := c.lastListed[alias]; claimed {
-					latest = nil
-					break
-				}
-			}
-			c.lastListed[a.ID] = latest
-		}
-		for _, alias := range a.Aliases {
-			if _, claimed := c.lastListed[alias]; !claimed {
-				c.lastListed[alias] = latest
-			}
-		}
-	}
+	c.lastListed = d.mobileGrants(c)
 	// Apply current permissions to all prior names, including A → B → C
 	// where C lists B as an alias but no longer mentions A.
 	for id, identity := range d.identities {

@@ -20,6 +20,7 @@ const (
 // Existing template IDs and variant keys remain usable by saved creations.
 type Asset struct {
 	TemplateView
+	publishedIn   string         // snapshot digest, kept across warm history reuse
 	Market        string         `json:"market"`
 	Revision      string         `json:"revision"`
 	Aliases       []string       `json:"aliases,omitempty"`

@@ -494,6 +494,40 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		assert.False(t, ok)
 		_, ok = c.Resolve("web", ref)
 		assert.True(t, ok)
+		// Rolling back a single rename still has a unique current target.
+		coat.Market = MarketCN
+		renamed := release(coat)
+		require.NoError(t, publish(pointer{Version: first, History: []string{renamed}}))
+		for _, cold := range []bool{false, true} {
+			if cold {
+				ResetCache()
+			}
+			c, err = CurrentCatalog(ctx)
+			require.NoError(t, err)
+			resolved, ok = c.Resolve("app", AssetRef{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"})
+			require.True(t, ok)
+			assert.Equal(t, coat.Revision, resolved.Revision)
+			_, ok = c.FindVisible(coat.ID, "app")
+			assert.True(t, ok)
+		}
+		// A rollback can select a restricted predecessor after two renames.
+		newest := coat
+		newest.ID, newest.Aliases, newest.Revision = "latest", []string{coat.ID}, "r3"
+		prior := a
+		prior.Market, prior.Surfaces = MarketNonCN, coat.Surfaces
+		restricted := release(prior)
+		newestVersion := release(newest)
+		ref = AssetRef{AssetID: newest.ID, Revision: newest.Revision, Usage: "costume", Variant: "back"}
+		for _, target := range []pointer{
+			{Version: restricted, History: []string{newestVersion, renamed}},
+			{Version: removed, History: []string{restricted, newestVersion, renamed}},
+		} {
+			require.NoError(t, publish(target))
+			c, err = CurrentCatalog(ctx)
+			require.NoError(t, err)
+			_, ok = c.Resolve("app", ref)
+			assert.False(t, ok)
+		}
 		coat.Market = "unknown"
 		assert.Error(t, publish(pointer{Version: release(coat)}))
 	})
