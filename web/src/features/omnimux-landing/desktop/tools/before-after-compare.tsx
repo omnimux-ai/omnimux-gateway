@@ -29,15 +29,20 @@ export interface BeforeAfterCompareProps {
   beforeNode?: ReactNode
   afterNode?: ReactNode
   initialSplit?: number
+  aspectRatio?: '4:3' | '3:4'
 }
 
 /** Interactive drag-slider stage comparing input reference vs generated output. */
 export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
   const [split, setSplit] = useState(props.initialSplit ?? 52)
   const stageStyle = { '--split': `${split}%` } as CSSProperties
+  const wrapClass =
+    props.aspectRatio === '3:4'
+      ? 'tool-compare-wrap tool-compare-wrap-portrait'
+      : 'tool-compare-wrap'
 
   return (
-    <div className='tool-compare-wrap'>
+    <div className={wrapClass}>
       <div className='tool-compare-legend'>
         <span>{props.beforeLabel}</span>
         <span>{props.afterLabel}</span>

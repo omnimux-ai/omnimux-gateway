@@ -166,6 +166,41 @@ const GPT_IMAGE_26 = makeModel({
   },
 })
 
+const MUSE_PERMISSIVE_IMAGE = makeModel({
+  id: 106,
+  model_name: 'muse-image',
+  contract: {
+    model_id: 'muse-image',
+    family: 'image',
+    reference_images: {
+      min: 0,
+      max: 5,
+      formats: ['png', 'jpeg', 'gif'],
+      max_bytes_each: 40 * 1024 * 1024,
+    },
+    operations: [
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 5,
+            allowedMimes: ['png', 'jpeg', 'gif'],
+            maxSizeMb: 40,
+          },
+        ],
+        parameters: [],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
 const SEEDREAM_TEXT_ONLY = makeModel({
   id: 102,
   model_name: 'seedream-5-5',
@@ -597,5 +632,39 @@ describe('AI Image Generator & catalog filtering', () => {
     const main = screen.getByRole('main')
     expect(within(main).getByText('AI 图片生成')).toBeInTheDocument()
     expect(within(main).queryByText('Amazon AI 人像合规标记')).toBeNull()
+  })
+
+  it('re-screens existing reference files when switching to a stricter MIME or size model before upload', async () => {
+    authState.user = { id: 7, username: 'creator' }
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [GPT_IMAGE_26, MUSE_PERMISSIVE_IMAGE],
+        usable_group: { default: 'Standard' },
+        group_ratio: { default: 1 },
+      },
+    })
+
+    renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
+    const modelSelect = (await screen.findByLabelText(
+      /生成模型/
+    )) as HTMLSelectElement
+    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+
+    const gifRef = new File([new Uint8Array([1])], 'motion-ref.gif', {
+      type: 'image/gif',
+    })
+    fireEvent.change(screen.getByLabelText('添加参考图'), {
+      target: { files: [gifRef] },
+    })
+    expect(screen.getByAltText('motion-ref.gif')).toBeInTheDocument()
+
+    // Switch back to stricter gpt-image-2.6 (png/jpeg only): immediate alert and upload blocked.
+    fireEvent.change(modelSelect, { target: { value: 'gpt-image-2.6' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '不支持的文件格式（image/gif）'
+    )
+    fireEvent.click(screen.getByRole('button', { name: '生成图片' }))
+    expect(mockApiPost).not.toHaveBeenCalled()
   })
 })

@@ -122,6 +122,92 @@ const GPT_IMAGE_26 = makeModel({
   },
 })
 
+const STRICT_TRYON_MODEL = makeModel({
+  id: 106,
+  model_name: 'gemini-3.1-flash-image',
+  contract: {
+    model_id: 'gemini-3.1-flash-image',
+    family: 'image',
+    aspect_ratios: ['1:1', '3:4', '16:9'],
+    reference_images: {
+      min: 0,
+      max: 14,
+      formats: ['png', 'jpeg'],
+      max_bytes_each: 7 * 1024 * 1024,
+    },
+    operations: [
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 14,
+            allowedMimes: ['png', 'jpeg'],
+            maxSizeMb: 7,
+          },
+        ],
+        parameters: [
+          {
+            name: 'aspect_ratio',
+            type: 'enum',
+            enum: ['1:1', '3:4', '16:9'],
+            default: '1:1',
+          },
+        ],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const MUSE_PERMISSIVE_MODEL = makeModel({
+  id: 107,
+  model_name: 'muse-image',
+  contract: {
+    model_id: 'muse-image',
+    family: 'image',
+    aspect_ratios: ['1:1', '3:4'],
+    reference_images: {
+      min: 0,
+      max: 10,
+      formats: ['png', 'jpeg', 'gif'],
+      max_bytes_each: 40 * 1024 * 1024,
+    },
+    operations: [
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 10,
+            allowedMimes: ['png', 'jpeg', 'gif'],
+            maxSizeMb: 40,
+          },
+        ],
+        parameters: [
+          {
+            name: 'aspect_ratio',
+            type: 'enum',
+            enum: ['1:1', '3:4'],
+            default: '3:4',
+          },
+        ],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
 const SEEDREAM_5_0_PRO = makeModel({
   id: 105,
   model_name: 'seedream-5-0-pro',
@@ -433,5 +519,244 @@ describe('AI Virtual Try-On page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Image Creation' }))
     const main = screen.getByRole('main')
     expect(within(main).getByText('AI Virtual Try-On')).toBeInTheDocument()
+  })
+
+  it('re-screens selected files on model switch and direct upload rejections before network calls', async () => {
+    authState.user = { id: 9, username: 'stylist' }
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [STRICT_TRYON_MODEL, MUSE_PERMISSIVE_MODEL],
+        usable_group: { default: 'Standard' },
+        group_ratio: { default: 1 },
+      },
+    })
+
+    renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
+    const modelSelect = (await screen.findByLabelText(
+      /推理模型/
+    )) as HTMLSelectElement
+    expect(modelSelect.value).toBe('gemini-3.1-flash-image')
+
+    // Direct bad-MIME & oversized rejections fail immediately without populating slots.
+    const badGif = new File([new Uint8Array([1])], 'look.gif', {
+      type: 'image/gif',
+    })
+    fireEvent.change(screen.getByLabelText('选择模特图'), {
+      target: { files: [badGif] },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '不支持的图片格式（image/gif）'
+    )
+    expect(screen.queryByAltText('look.gif')).toBeNull()
+
+    const bigPng = new File([new Uint8Array([2])], 'oversize.png', {
+      type: 'image/png',
+    })
+    Object.defineProperty(bigPng, 'size', { value: 8 * 1024 * 1024 })
+    fireEvent.change(screen.getByLabelText('选择服装图'), {
+      target: { files: [bigPng] },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '单张图片大小不能超过 7 MB'
+    )
+    expect(screen.queryByAltText('oversize.png')).toBeNull()
+
+    // Upload under permissive model, then switch to stricter model and confirm re-screen blocks submit.
+    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+    fireEvent.change(screen.getByLabelText('选择模特图'), {
+      target: { files: [badGif] },
+    })
+    fireEvent.change(screen.getByLabelText('选择服装图'), {
+      target: {
+        files: [
+          new File([new Uint8Array([3])], 'jacket.png', { type: 'image/png' }),
+        ],
+      },
+    })
+    expect(screen.getByAltText('look.gif')).toBeInTheDocument()
+
+    fireEvent.change(modelSelect, {
+      target: { value: 'gemini-3.1-flash-image' },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '不支持的图片格式（image/gif）'
+    )
+    fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
+    expect(mockApiPost).not.toHaveBeenCalled()
+
+    // Repeat with oversized PNG carried across model switch.
+    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+    fireEvent.change(screen.getByLabelText('选择模特图'), {
+      target: { files: [bigPng] },
+    })
+    fireEvent.change(modelSelect, {
+      target: { value: 'gemini-3.1-flash-image' },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '单张图片大小不能超过 7 MB'
+    )
+    fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
+    expect(mockApiPost).not.toHaveBeenCalled()
+  })
+
+  it('handles single-slot missing, clearSlot cleanup, single-mode submit, and portrait vs landscape compare ratio', async () => {
+    authState.user = { id: 9, username: 'stylist' }
+    let uploadSeq = 0
+
+    mockApiGet.mockImplementation(async (url: string) => {
+      if (url === '/api/pricing') {
+        return {
+          data: {
+            success: true,
+            data: [GPT_IMAGE_26],
+            usable_group: { default: 'Standard' },
+            group_ratio: { default: 1 },
+          },
+        }
+      }
+      if (url === '/api/task/self') {
+        return {
+          data: {
+            success: true,
+            data: {
+              items: [
+                {
+                  task_id: 'task_single_1',
+                  status: 'SUCCESS',
+                  progress: '100%',
+                  properties: { origin_model_name: 'gpt-image-2.6' },
+                },
+              ],
+            },
+          },
+        }
+      }
+      if (url === '/api/task/task_single_1/artifacts') {
+        return {
+          data: {
+            success: true,
+            data: {
+              artifacts: [
+                {
+                  key: 'image',
+                  type: 'image',
+                  content_url: 'https://cdn.example.com/single-tryon.png',
+                },
+              ],
+            },
+          },
+        }
+      }
+      return { data: { success: true } }
+    })
+
+    mockApiPost.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/files/upload/stream') {
+        uploadSeq += 1
+        return {
+          data: {
+            success: true,
+            data: {
+              file_url: `https://cdn.example.com/slot-${uploadSeq}.png`,
+            },
+          },
+        }
+      }
+      if (url === '/pg/images/edits') {
+        return { data: { task_id: 'task_single_1' } }
+      }
+      return { data: {} }
+    })
+
+    const { container } = renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
+    await screen.findByLabelText(/推理模型/)
+
+    // Default 3:4 portrait compare container active initially.
+    expect(
+      container.querySelector('.tool-compare-wrap-portrait')
+    ).toBeInTheDocument()
+
+    // Switch ratio to landscape 16:9 flips compare stage back to 4:3, then back to 3:4.
+    const ratioSelect = screen.getByLabelText(/画幅比例/) as HTMLSelectElement
+    fireEvent.change(ratioSelect, { target: { value: '16:9' } })
+    expect(container.querySelector('.tool-compare-wrap-portrait')).toBeNull()
+    fireEvent.change(ratioSelect, { target: { value: '3:4' } })
+    expect(
+      container.querySelector('.tool-compare-wrap-portrait')
+    ).toBeInTheDocument()
+
+    // Single-slot missing (model only) blocks upload.
+    fireEvent.change(screen.getByLabelText('选择模特图'), {
+      target: {
+        files: [
+          new File([new Uint8Array([1])], 'model.png', { type: 'image/png' }),
+        ],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '请同时上传模特人像图与服装参考图'
+    )
+    expect(mockApiPost).not.toHaveBeenCalled()
+
+    // Upload garment, then remove it -> revokes blob URL and re-blocks submit.
+    fireEvent.change(screen.getByLabelText('选择服装图'), {
+      target: {
+        files: [
+          new File([new Uint8Array([2])], 'top.png', { type: 'image/png' }),
+        ],
+      },
+    })
+    const removeButtons = screen.getAllByRole('button', { name: '移除' })
+    expect(removeButtons).toHaveLength(2)
+    fireEvent.click(removeButtons[1])
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:garment-photo')
+    fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '请同时上传模特人像图与服装参考图'
+    )
+    expect(mockApiPost).not.toHaveBeenCalled()
+
+    // Re-upload garment and submit default single-garment mode.
+    fireEvent.change(screen.getByLabelText('选择服装图'), {
+      target: {
+        files: [
+          new File([new Uint8Array([3])], 'top-v2.png', { type: 'image/png' }),
+        ],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        '/pg/images/edits',
+        expect.objectContaining({
+          model: 'gpt-image-2.6',
+          prompt: expect.stringContaining('single-garment'),
+        }),
+        expect.anything()
+      )
+    })
+  })
+
+  it('shows error banner on catalog fetch failure and recovers on retry click', async () => {
+    mockApiGet
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: [GPT_IMAGE_26],
+          usable_group: {},
+          group_ratio: {},
+        },
+      })
+
+    renderWithQuery(<VirtualTryOnPage locale='en' />)
+    const retryButton = await screen.findByRole('button', { name: 'Retry' })
+    fireEvent.click(retryButton)
+    const modelSelect = (await screen.findByLabelText(
+      /Try-on model/
+    )) as HTMLSelectElement
+    expect(modelSelect.value).toBe('gpt-image-2.6')
   })
 })
