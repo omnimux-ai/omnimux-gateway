@@ -247,8 +247,8 @@ function setupApiMock() {
   )
 }
 
-function renderWorkbench() {
-  const client = createAppQueryClient()
+function renderWorkbench(onInternalServerError?: () => void) {
+  const client = createAppQueryClient(onInternalServerError)
   return {
     client,
     ...render(
@@ -528,13 +528,17 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     ).toBeEnabled()
     unmount()
 
-    // Error state shows Retry action and recovers on click without getting stuck cached.
+    // Error state (including HTTP 500) keeps /influencer mounted instead of redirecting to /500, shows Retry, and recovers on click.
     failCount = 1
     let shouldFail = true
+    const onInternalServerError = vi.fn()
     get.mockImplementation((url: string) => {
       if (url === '/pg/influencer/upscale/options') {
         if (shouldFail) {
-          return Promise.reject(new Error('network error'))
+          return Promise.reject({
+            isAxiosError: true,
+            response: { status: 500, data: { message: 'internal error' } },
+          })
         }
         return Promise.resolve({
           data: { success: true, data: upscaleOptions },
@@ -560,7 +564,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       return Promise.resolve({ data: { success: true, data: {} } })
     })
 
-    renderWorkbench()
+    renderWorkbench(onInternalServerError)
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
 
     const retryBtn = await screen.findByRole(
@@ -568,6 +572,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       { name: 'Retry' },
       { timeout: 4000 }
     )
+    expect(onInternalServerError).not.toHaveBeenCalled()
     expect(
       screen.getByText('Failed to load upscale options')
     ).toBeInTheDocument()

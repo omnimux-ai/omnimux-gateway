@@ -221,6 +221,15 @@ export function StylingReferencePicker(props: Props) {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
         return
       }
+      const ownDialog = searchWrapRef.current?.closest(
+        '[data-slot="dialog-content"]'
+      )
+      const openDialogs = document.querySelectorAll(
+        '[data-slot="dialog-content"][data-open]'
+      )
+      for (const dlg of openDialogs) {
+        if (dlg !== ownDialog) return
+      }
       const target = event.target
       if (
         target instanceof HTMLElement &&
@@ -402,6 +411,10 @@ export function StylingReferencePicker(props: Props) {
               type='button'
               className='inf-header-search-clear'
               aria-label={t('Clear search')}
+              aria-hidden={
+                !headerSearchExpanded || !hasSearchQuery || undefined
+              }
+              inert={!headerSearchExpanded || !hasSearchQuery}
               tabIndex={headerSearchExpanded && hasSearchQuery ? 0 : -1}
               onClick={() => {
                 setSearchText('')

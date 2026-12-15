@@ -1308,6 +1308,9 @@ describe('Influencer Image Styling sub-mode', () => {
     ).toHaveLength(1)
     expect(triggerBtn).toHaveAttribute('aria-hidden', 'true')
     await waitFor(() => expect(searchInput).toHaveFocus())
+    expect(
+      screen.queryByRole('button', { name: 'Clear search' })
+    ).not.toBeInTheDocument()
 
     await user.type(searchInput, 'dance')
     expect(searchWrap).toHaveAttribute('data-has-query', 'true')

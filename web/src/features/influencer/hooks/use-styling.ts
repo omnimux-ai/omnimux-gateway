@@ -412,11 +412,9 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
             ? sanitizeStylingSelection(input.selection, nextRefs)
             : defaultStylingSelection(taxonomy),
           locks: {},
-          viewMode: nextViewMode,
+          viewMode: modeSpec.id,
           lastSingleAspectRatio:
-            nextViewMode === 'portrait'
-              ? nextRatio
-              : prev.lastSingleAspectRatio,
+            modeSpec.id === 'portrait' ? nextRatio : prev.lastSingleAspectRatio,
           aspectRatio: nextRatio,
           userPrompt: input.userPrompt ?? '',
           promptOpen: Boolean(input.userPrompt?.trim()),

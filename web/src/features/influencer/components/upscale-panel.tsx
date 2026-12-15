@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDown, Images, Settings2, SlidersHorizontal } from 'lucide-react'
+import {
+  ChevronDown,
+  Images,
+  Loader2,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -144,8 +150,15 @@ export function UpscalePanel(props: Props) {
           type='button'
           variant='outline'
           size='sm'
+          disabled={upscale.optionsRetrying}
           onClick={upscale.retryOptions}
         >
+          {upscale.optionsRetrying ? (
+            <Loader2
+              className='mr-1.5 size-3.5 animate-spin'
+              aria-hidden='true'
+            />
+          ) : null}
           {t('Retry')}
         </Button>
       </div>
@@ -182,7 +195,7 @@ export function UpscalePanel(props: Props) {
               <span className='truncate'>
                 {meta ? t(meta.labelKey) : model.id}
               </span>
-              <span className='flex items-center gap-1'>
+              <span className='flex shrink-0 items-center gap-1'>
                 {meta?.badge ? (
                   <Badge variant='secondary'>{meta.badge}</Badge>
                 ) : null}

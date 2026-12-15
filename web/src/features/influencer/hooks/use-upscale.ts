@@ -332,7 +332,7 @@ export function useUpscale({
     enabled: enabled && !isGuest,
     staleTime: 60_000,
     retry: 1,
-    meta: { errorToast: false },
+    meta: { errorToast: false, fullPageError: false },
   })
 
   const options = useMemo<UpscaleOptionsPayload>(() => {
@@ -343,6 +343,7 @@ export function useUpscale({
 
   const optionsPending =
     !isGuest && optionsQuery.isPending && !optionsQuery.data
+  const optionsRetrying = !isGuest && optionsQuery.isFetching && !optionsPending
   const optionsError = !isGuest && optionsQuery.isError && !optionsQuery.data
   const retryOptions = useCallback(() => {
     void optionsQuery.refetch()
@@ -1135,6 +1136,7 @@ export function useUpscale({
   return {
     options,
     optionsPending,
+    optionsRetrying,
     optionsError,
     retryOptions,
     serviceUnavailable,
