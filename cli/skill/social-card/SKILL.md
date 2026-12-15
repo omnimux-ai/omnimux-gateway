@@ -154,7 +154,7 @@ Seed 已包含字体加载、主题 token、三种海报尺寸、背景层和所
 
 **用户无图且需要图**（三选一选了 B 或 C）：
 - **B（网络搜索）**：用可见的图片搜索能力（Unsplash/Pexels/Flickr/Wallhaven 等来源），中文关键词加 `locale: "zh"`。返回 URL 直接用。取图后向用户披露来源并询问是否标注。详见 `references/production-workflow.md`。
-- **C（AI 生成）**：用可见的图片生成能力（如 `omnimux tokens exec` + `POST /v1/images/generations`），仅 1-2 页需要时生成，匹配页面视觉角色而非通用装饰。
+- **C（AI 生成）**：用可见的图片生成能力（见同目录执行适配文档，如 `OMNIMUX.md` 或 `OMNIMUX-MCP.md`），仅 1-2 页需要时生成，匹配页面视觉角色而非通用装饰。
 
 **URL 内容提取**：社媒 URL（X/小红书/TikTok/抖音/Instagram）与普通网页都用当前环境可见的 URL 抓取能力；没有可用能力时请用户提供正文或截图。提取阶段最多 3 次成功调用，超过则停下问用户。
 

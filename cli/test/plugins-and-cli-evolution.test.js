@@ -271,6 +271,21 @@ test("upload_omnimux_file.py enforces HTTPS, SSRF, expiry, no-redirect, header s
     assert.equal(inspJson.file_size, sampleBytes.length);
     assert.equal(inspJson.sha256, expectedSha);
 
+    // Reject symlinks on both inspect and put
+    const symlinkFile = path.join(tmpRoot, "sample-link.txt");
+    fs.symlinkSync(sampleFile, symlinkFile);
+    const failSymlinkInspect = runPy(UPLOAD_PY, ["inspect", symlinkFile]);
+    assert.notEqual(failSymlinkInspect.status, 0);
+    assert.match(failSymlinkInspect.stderr, /symlink/i);
+
+    const symlinkPrep = path.join(tmpRoot, "symlink-prep.json");
+    fs.writeFileSync(symlinkPrep, JSON.stringify({ upload_url: `${srv.baseUrl}/upload` }));
+    const failSymlinkPut = runPy(UPLOAD_PY, ["put", symlinkPrep, symlinkFile, "--allow-localhost-http"], {
+      OMNIMUX_TEST_ALLOW_LOCALHOST: "1",
+    });
+    assert.notEqual(failSymlinkPut.status, 0);
+    assert.match(failSymlinkPut.stderr, /symlink/i);
+
     // Reject plain http:// without test opt-in
     const httpPrep = path.join(tmpRoot, "http.json");
     fs.writeFileSync(httpPrep, JSON.stringify({ upload_url: `${srv.baseUrl}/upload` }));
@@ -529,6 +544,16 @@ test("embedded core skill bundle works offline when forced and still fails close
   const chk = spawnSync("node", [BUILD_EMBEDDED, "--check"], { encoding: "utf8" });
   assert.equal(chk.status, 0, chk.stderr);
 
+  const skillLib = require("../src/lib/skill");
+  const prevForce = process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS;
+  delete process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS;
+  try {
+    assert.equal(skillLib.resolvePackageSkillRoot({ argv: ["bun", "/$bunfs/root/bin.js"] }).source, "embedded");
+    assert.equal(skillLib.resolvePackageSkillRoot({ argv: ["bun.exe", "B:/~BUN/root/bin.js"] }).source, "embedded");
+  } finally {
+    if (prevForce !== undefined) process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS = prevForce;
+  }
+
   const sb = makeSandbox();
   try {
     const embEnv = { OMNIMUX_FORCE_EMBEDDED_SKILLS: "1" };
@@ -752,5 +777,60 @@ test("mcp serve negotiates 2025-11-25 and 2025-06-18 protocol versions and serve
     } else {
       process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS = prevForce;
     }
+  }
+});
+
+test("business methodology SKILL.md files contain no direct omnimux CLI subcommand invocations", () => {
+  const skillDir = path.join(CLI_ROOT, "skill");
+  const manifest = JSON.parse(fs.readFileSync(path.join(skillDir, "manifest.json"), "utf8"));
+  const directCliRe =
+    /\bomnimux\s+(?:tokens|run|read|login|doctor|setup|mcp|skill|discover|inspect|influencer|research|social|wallet|files|runs)\b/g;
+
+  const businessSkills = (manifest.skills || []).filter(
+    (entry) => entry && entry.id && !String(entry.id).startsWith("omnimux")
+  );
+  assert.ok(businessSkills.length >= 16, `expected >=16 methodology skills, got ${businessSkills.length}`);
+
+  for (const entry of businessSkills) {
+    const skillMdPath = path.join(skillDir, entry.path, "SKILL.md");
+    const content = fs.readFileSync(skillMdPath, "utf8");
+    const matches = [...content.matchAll(directCliRe)].map((m) => m[0]);
+    assert.deepEqual(
+      matches,
+      [],
+      `${entry.id}/SKILL.md must stay runtime-agnostic (found CLI invocations: ${matches.join(", ")})`
+    );
+  }
+});
+
+test("buildPluginPackage PLUGIN-SHA256SUMS matches omnimux-plugins.zip and every staged file", async () => {
+  const { buildPluginPackage } = await import(BUILD_PLUGINS);
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-plugin-sums-"));
+  try {
+    const res = buildPluginPackage({
+      outDir: tmpRoot,
+      baseUrl: "https://gw.example.com",
+      includeSkills: "none",
+    });
+    const sumLines = fs
+      .readFileSync(res.sumsPath, "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    assert.equal(sumLines.length, res.fileCount + 1, "expected checksum for zip plus every staged file");
+
+    for (const line of sumLines) {
+      const m = line.match(/^([0-9a-f]{64})  (.+)$/);
+      assert.ok(m, `malformed checksum line: ${line}`);
+      const [, expectedHex, relPath] = m;
+      const diskPath = path.resolve(res.outDir, relPath);
+      assert.ok(diskPath.startsWith(path.resolve(res.outDir) + path.sep), `unsafe checksum path: ${relPath}`);
+      assert.ok(fs.existsSync(diskPath), `missing checksummed artifact: ${relPath}`);
+      const actualHex = crypto.createHash("sha256").update(fs.readFileSync(diskPath)).digest("hex");
+      assert.equal(actualHex, expectedHex, `SHA-256 mismatch for ${relPath}`);
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

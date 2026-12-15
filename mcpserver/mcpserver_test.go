@@ -2,9 +2,13 @@ package mcpserver_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -92,6 +96,7 @@ func setupMCPTestEnv(t *testing.T) *mcpTestEnv {
 		&model.OmnimuxOAuthGrant{},
 		&model.OmnimuxOAuthRefreshToken{},
 	))
+	require.NoError(t, model.InitLogDB())
 	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 	require.NoError(t, oauth2as.EnsureSigningKey())
 	mcpserver.ResetGuardsForTest()
@@ -982,4 +987,403 @@ func TestMCPCoreToolsTaskCacheAndSocialConfirmGuard(t *testing.T) {
 	t2, isErr2 := decodeToolResult(t, rec2)
 	require.False(t, isErr2)
 	assert.Equal(t, true, t2["cached"])
+}
+
+func TestMCPTier1HostContractEndToEnd(t *testing.T) {
+	env := setupMCPTestEnv(t)
+	router.SetWebRouter(env.engine, router.WebAssets{
+		IndexPage: []byte("<!doctype html><html><head></head><body></body></html>"),
+	}, func(c *gin.Context) { c.Next() })
+
+	ts := httptest.NewServer(env.engine)
+	t.Cleanup(ts.Close)
+
+	prevServerAddr := system_setting.ServerAddress
+	prevCookieSecure := common.SessionCookieSecure
+	system_setting.ServerAddress = ts.URL
+	common.SessionCookieSecure = true
+	t.Cleanup(func() {
+		system_setting.ServerAddress = prevServerAddr
+		common.SessionCookieSecure = prevCookieSecure
+	})
+
+	now := time.Now().Unix()
+	sid := "sess-tier1-e2e-001"
+	require.NoError(t, model.CreateUserSession(&model.UserSession{
+		SID:             sid,
+		UserID:          env.user.Id,
+		Version:         1,
+		UserAuthVersion: env.user.AuthVersion,
+		Status:          model.UserSessionStatusActive,
+		RefreshHash:     "refresh-" + sid,
+		LoginMethod:     "password",
+		LastActiveAt:    now,
+		ExpiresAt:       now + 3600,
+	}))
+	browserJWT, _, err := service.IssueAccessToken(service.AuthIdentity{
+		UserID:          env.user.Id,
+		SessionID:       sid,
+		UserAuthVersion: env.user.AuthVersion,
+		SessionVersion:  1,
+	})
+	require.NoError(t, err)
+
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	doHTTP := func(method, rawURL, body, contentType, bearer string, headers map[string]string) (*http.Response, []byte) {
+		t.Helper()
+		var bodyReader io.Reader
+		if body != "" {
+			bodyReader = strings.NewReader(body)
+		}
+		req, reqErr := http.NewRequest(method, rawURL, bodyReader)
+		require.NoError(t, reqErr)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, respErr := client.Do(req)
+		require.NoError(t, respErr)
+		defer resp.Body.Close()
+		rawBytes, readErr := io.ReadAll(resp.Body)
+		require.NoError(t, readErr)
+		return resp, rawBytes
+	}
+
+	callLiveMCP := func(bearer, query string, payload any) (*http.Response, []byte) {
+		t.Helper()
+		raw, err := common.Marshal(payload)
+		require.NoError(t, err)
+		u := ts.URL + "/api/mcp"
+		if query != "" {
+			u += "?" + query
+		}
+		return doHTTP(http.MethodPost, u, string(raw), "application/json", bearer, nil)
+	}
+
+	// 1. Unauthenticated initialize -> 401 + RFC 9728; GET/DELETE -> 405; OPTIONS -> 204
+	unauthInit, _ := callLiveMCP("", "", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+	assert.Equal(t, http.StatusUnauthorized, unauthInit.StatusCode)
+	assert.Contains(t, unauthInit.Header.Get("WWW-Authenticate"), `resource_metadata="`+ts.URL+`/.well-known/oauth-protected-resource/api/mcp"`)
+
+	getMCP, _ := doHTTP(http.MethodGet, ts.URL+"/api/mcp", "", "", "", nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, getMCP.StatusCode)
+	delMCP, _ := doHTTP(http.MethodDelete, ts.URL+"/api/mcp", "", "", "", nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, delMCP.StatusCode)
+	optMCP, _ := doHTTP(http.MethodOptions, ts.URL+"/api/mcp", "", "", "", nil)
+	assert.Equal(t, http.StatusNoContent, optMCP.StatusCode)
+	assert.Contains(t, optMCP.Header.Get("Access-Control-Allow-Methods"), "POST")
+	assert.Contains(t, optMCP.Header.Get("Access-Control-Expose-Headers"), "MCP-Protocol-Version")
+
+	// 2. Discovery chain: RFC 9728, RFC 8414, JWKS, /llms.txt, /mcp.md, and /mcp Accept: text/markdown
+	prmResp, prmBody := doHTTP(http.MethodGet, ts.URL+"/.well-known/oauth-protected-resource/api/mcp", "", "", "", nil)
+	require.Equal(t, http.StatusOK, prmResp.StatusCode)
+	var prm map[string]any
+	require.NoError(t, common.Unmarshal(prmBody, &prm))
+	assert.Equal(t, ts.URL+"/api/mcp", prm["resource"])
+
+	asmResp, asmBody := doHTTP(http.MethodGet, ts.URL+"/.well-known/oauth-authorization-server", "", "", "", nil)
+	require.Equal(t, http.StatusOK, asmResp.StatusCode)
+	var asm map[string]any
+	require.NoError(t, common.Unmarshal(asmBody, &asm))
+	assert.Equal(t, ts.URL, asm["issuer"])
+	assert.Equal(t, ts.URL+"/api/oauth2/register", asm["registration_endpoint"])
+	assert.Equal(t, ts.URL+"/api/oauth2/authorize", asm["authorization_endpoint"])
+	assert.Equal(t, ts.URL+"/api/oauth2/token", asm["token_endpoint"])
+
+	jwksResp, jwksBody := doHTTP(http.MethodGet, ts.URL+"/api/oauth2/jwks", "", "", "", nil)
+	require.Equal(t, http.StatusOK, jwksResp.StatusCode)
+	var jwks struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Crv string `json:"crv"`
+			Alg string `json:"alg"`
+		} `json:"keys"`
+	}
+	require.NoError(t, common.Unmarshal(jwksBody, &jwks))
+	require.NotEmpty(t, jwks.Keys)
+	assert.Equal(t, "OKP", jwks.Keys[0].Kty)
+	assert.Equal(t, "Ed25519", jwks.Keys[0].Crv)
+	assert.Equal(t, "EdDSA", jwks.Keys[0].Alg)
+
+	llmsResp, llmsBody := doHTTP(http.MethodGet, ts.URL+"/llms.txt", "", "", "", nil)
+	assert.Equal(t, http.StatusOK, llmsResp.StatusCode)
+	assert.Contains(t, string(llmsBody), ts.URL+"/api/mcp")
+
+	mcpMDResp, mcpMDBody := doHTTP(http.MethodGet, ts.URL+"/mcp.md", "", "", "", nil)
+	assert.Equal(t, http.StatusOK, mcpMDResp.StatusCode)
+	assert.Contains(t, mcpMDResp.Header.Get("Content-Type"), "text/markdown")
+	assert.Contains(t, string(mcpMDBody), ts.URL+"/api/mcp")
+
+	mcpNegResp, mcpNegBody := doHTTP(http.MethodGet, ts.URL+"/mcp", "", "", "", map[string]string{"Accept": "text/markdown"})
+	assert.Equal(t, http.StatusOK, mcpNegResp.StatusCode)
+	assert.Contains(t, mcpNegResp.Header.Get("Content-Type"), "text/markdown")
+	assert.Contains(t, mcpNegResp.Header.Get("Vary"), "Accept")
+	assert.Contains(t, string(mcpNegBody), "# OmniMux Remote MCP Server")
+
+	// 3. Full OAuth 2.1 DCR -> PKCE S256 -> Browser Consent -> Token exchange
+	redirectURI := "http://127.0.0.1:43123/callback"
+	dcrPayload, err := common.Marshal(map[string]any{
+		"client_name":                "Tier-1 Host Harness",
+		"redirect_uris":              []string{redirectURI},
+		"token_endpoint_auth_method": "none",
+	})
+	require.NoError(t, err)
+	dcrResp, dcrBody := doHTTP(http.MethodPost, ts.URL+"/api/oauth2/register", string(dcrPayload), "application/json", "", nil)
+	require.Equal(t, http.StatusCreated, dcrResp.StatusCode, string(dcrBody))
+	var dcrOut struct {
+		ClientID string `json:"client_id"`
+	}
+	require.NoError(t, common.Unmarshal(dcrBody, &dcrOut))
+	require.NotEmpty(t, dcrOut.ClientID)
+
+	authorizeGrant := func(stateVal string) (string, string) {
+		t.Helper()
+		verifier := "tier1-pkce-verifier-" + common.GetUUID() + "-0123456789ABCDEFGH"
+		sum := sha256.Sum256([]byte(verifier))
+		challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+		authURL := fmt.Sprintf(
+			"%s/api/oauth2/authorize?response_type=code&client_id=%s&redirect_uri=%s&state=%s&code_challenge=%s&code_challenge_method=S256&resource=%s&scope=mcp",
+			ts.URL,
+			url.QueryEscape(dcrOut.ClientID),
+			url.QueryEscape(redirectURI),
+			url.QueryEscape(stateVal),
+			url.QueryEscape(challenge),
+			url.QueryEscape(ts.URL+"/api/mcp"),
+		)
+		authResp, _ := doHTTP(http.MethodGet, authURL, "", "", "", nil)
+		require.Equal(t, http.StatusFound, authResp.StatusCode)
+		loc, parseErr := url.Parse(authResp.Header.Get("Location"))
+		require.NoError(t, parseErr)
+		assert.Equal(t, "/oauth/consent", loc.Path)
+		flow := loc.Query().Get("flow")
+		require.NotEmpty(t, flow)
+
+		consentGetResp, consentGetBody := doHTTP(http.MethodGet, ts.URL+"/api/oauth2/consent/"+flow, "", "", browserJWT, nil)
+		require.Equal(t, http.StatusOK, consentGetResp.StatusCode, string(consentGetBody))
+		assert.NotContains(t, string(consentGetBody), "mcp-clean-slot-key-1234567890")
+		assert.NotContains(t, string(consentGetBody), "IP Restricted Slot")
+
+		approveRaw, mErr := common.Marshal(map[string]any{
+			"decision": "approve",
+			"scopes": []string{
+				"profile:read",
+				"wallet:read",
+				"usage:read",
+				"files:read",
+				"files:write",
+				"research:read",
+				"influencer:read",
+				"influencer_creation:read",
+				"influencer_creation:write",
+				"inspiration:read",
+				"inspiration:write",
+				"social:read",
+				"model_relay:execute",
+			},
+			"max_single_quota":   500_000,
+			"max_daily_quota":    2_000_000,
+			"bound_api_token_id": env.cleanTokenID,
+		})
+		require.NoError(t, mErr)
+		consentPostResp, consentPostBody := doHTTP(
+			http.MethodPost,
+			ts.URL+"/api/oauth2/consent/"+flow,
+			string(approveRaw),
+			"application/json",
+			browserJWT,
+			map[string]string{"Origin": ts.URL},
+		)
+		require.Equal(t, http.StatusOK, consentPostResp.StatusCode, string(consentPostBody))
+		var approved struct {
+			Data struct {
+				RedirectURL string `json:"redirect_url"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(consentPostBody, &approved))
+		cbURL, cbErr := url.Parse(approved.Data.RedirectURL)
+		require.NoError(t, cbErr)
+		assert.Equal(t, stateVal, cbURL.Query().Get("state"))
+		assert.Equal(t, ts.URL, cbURL.Query().Get("iss"))
+		code := cbURL.Query().Get("code")
+		require.NotEmpty(t, code)
+
+		form := url.Values{}
+		form.Set("grant_type", "authorization_code")
+		form.Set("code", code)
+		form.Set("redirect_uri", redirectURI)
+		form.Set("client_id", dcrOut.ClientID)
+		form.Set("code_verifier", verifier)
+		form.Set("resource", ts.URL+"/api/mcp")
+		tokResp, tokBody := doHTTP(http.MethodPost, ts.URL+"/api/oauth2/token", form.Encode(), "application/x-www-form-urlencoded", "", nil)
+		require.Equal(t, http.StatusOK, tokResp.StatusCode, string(tokBody))
+		var tokOut struct {
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+		}
+		require.NoError(t, common.Unmarshal(tokBody, &tokOut))
+		require.NotEmpty(t, tokOut.AccessToken)
+		require.NotEmpty(t, tokOut.RefreshToken)
+		return tokOut.AccessToken, tokOut.RefreshToken
+	}
+
+	accessTok, refreshTok := authorizeGrant("tier1-state-1")
+
+	// 4. Streamable HTTP MCP JSON-RPC flow over real HTTP
+	initResp, _ := callLiveMCP(accessTok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      10,
+		"method":  "initialize",
+		"params":  map[string]any{"protocolVersion": "2025-11-25"},
+	})
+	assert.Equal(t, http.StatusOK, initResp.StatusCode)
+	assert.Equal(t, "2025-11-25", initResp.Header.Get("MCP-Protocol-Version"))
+
+	notifResp, _ := callLiveMCP(accessTok, "", map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	assert.Equal(t, http.StatusAccepted, notifResp.StatusCode)
+
+	pingResp, _ := callLiveMCP(accessTok, "", map[string]any{"jsonrpc": "2.0", "id": 11, "method": "ping"})
+	assert.Equal(t, http.StatusOK, pingResp.StatusCode)
+
+	listResp, listBody := callLiveMCP(accessTok, "", map[string]any{"jsonrpc": "2.0", "id": 12, "method": "tools/list"})
+	require.Equal(t, http.StatusOK, listResp.StatusCode)
+	var toolsList struct {
+		Result struct {
+			Tools []struct {
+				Name        string         `json:"name"`
+				InputSchema map[string]any `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, common.Unmarshal(listBody, &toolsList))
+	require.Len(t, toolsList.Result.Tools, 14)
+	for _, tool := range toolsList.Result.Tools {
+		assert.NotContains(t, tool.Name, "admin")
+		assertNoJSONSchemaCombinators(t, tool.InputSchema, tool.Name)
+	}
+
+	slicedResp, slicedBody := callLiveMCP(accessTok, "toolsets=account,media", map[string]any{"jsonrpc": "2.0", "id": 13, "method": "tools/list"})
+	require.Equal(t, http.StatusOK, slicedResp.StatusCode)
+	require.NoError(t, common.Unmarshal(slicedBody, &toolsList))
+	var slicedNames []string
+	for _, tool := range toolsList.Result.Tools {
+		slicedNames = append(slicedNames, tool.Name)
+	}
+	assert.ElementsMatch(t, []string{
+		"omnimux_account_info",
+		"omnimux_usage_logs",
+		"omnimux_models_list",
+		"omnimux_estimate_cost",
+		"omnimux_file_upload",
+		"omnimux_task_get",
+	}, slicedNames)
+
+	decodeHTTPJSONTool := func(resp *http.Response, body []byte) map[string]any {
+		t.Helper()
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		var rpc struct {
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+				IsError bool `json:"isError"`
+			} `json:"result"`
+			Error *map[string]any `json:"error"`
+		}
+		require.NoError(t, common.Unmarshal(body, &rpc))
+		require.Nil(t, rpc.Error)
+		require.False(t, rpc.Result.IsError, string(body))
+		require.NotEmpty(t, rpc.Result.Content)
+		var out map[string]any
+		require.NoError(t, common.UnmarshalJsonStr(rpc.Result.Content[0].Text, &out))
+		return out
+	}
+
+	modelsResp, modelsBody := callLiveMCP(accessTok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      14,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "omnimux_models_list",
+			"arguments": map[string]any{"limit": 10},
+		},
+	})
+	modelsOut := decodeHTTPJSONTool(modelsResp, modelsBody)
+	assert.Equal(t, true, modelsOut["success"])
+
+	accResp, accBody := callLiveMCP(accessTok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      15,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "omnimux_account_info",
+			"arguments": map[string]any{"include_subscriptions": false},
+		},
+	})
+	accOut := decodeHTTPJSONTool(accResp, accBody)
+	assert.Equal(t, true, accOut["success"])
+	grantInfo, _ := accOut["grant"].(map[string]any)
+	require.NotNil(t, grantInfo)
+	assert.Equal(t, float64(10), grantInfo["max_single_credits"])
+	assert.Equal(t, float64(40), grantInfo["max_daily_credits"])
+
+	estResp, estBody := callLiveMCP(accessTok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      16,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "omnimux_estimate_cost",
+			"arguments": map[string]any{
+				"action": "relay_image",
+				"model":  "flux-pro",
+				"n":      1,
+				"size":   "1024x1024",
+			},
+		},
+	})
+	estOut := decodeHTTPJSONTool(estResp, estBody)
+	assert.NotEmpty(t, estOut["estimate_token"])
+
+	// 5. Security revocation flows over live HTTP:
+	// (a) Refresh rotation -> replay revoked refresh -> new access token immediately 401
+	rotForm := url.Values{}
+	rotForm.Set("grant_type", "refresh_token")
+	rotForm.Set("refresh_token", refreshTok)
+	rotForm.Set("client_id", dcrOut.ClientID)
+	rotResp, rotBody := doHTTP(http.MethodPost, ts.URL+"/api/oauth2/token", rotForm.Encode(), "application/x-www-form-urlencoded", "", nil)
+	require.Equal(t, http.StatusOK, rotResp.StatusCode, string(rotBody))
+	var rotOut struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, common.Unmarshal(rotBody, &rotOut))
+	require.NotEqual(t, refreshTok, rotOut.RefreshToken)
+
+	rotPingResp, _ := callLiveMCP(rotOut.AccessToken, "", map[string]any{"jsonrpc": "2.0", "id": 17, "method": "ping"})
+	assert.Equal(t, http.StatusOK, rotPingResp.StatusCode)
+
+	replayResp, _ := doHTTP(http.MethodPost, ts.URL+"/api/oauth2/token", rotForm.Encode(), "application/x-www-form-urlencoded", "", nil)
+	assert.Equal(t, http.StatusBadRequest, replayResp.StatusCode)
+
+	revokedPingResp, _ := callLiveMCP(rotOut.AccessToken, "", map[string]any{"jsonrpc": "2.0", "id": 18, "method": "ping"})
+	assert.Equal(t, http.StatusUnauthorized, revokedPingResp.StatusCode)
+
+	// (b) Second grant invalidated immediately when users.auth_version bumps
+	accessTok2, _ := authorizeGrant("tier1-state-2")
+	okPing2, _ := callLiveMCP(accessTok2, "", map[string]any{"jsonrpc": "2.0", "id": 19, "method": "ping"})
+	assert.Equal(t, http.StatusOK, okPing2.StatusCode)
+
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", env.user.Id).Update("auth_version", env.user.AuthVersion+1).Error)
+	revokedPing2, _ := callLiveMCP(accessTok2, "", map[string]any{"jsonrpc": "2.0", "id": 20, "method": "ping"})
+	assert.Equal(t, http.StatusUnauthorized, revokedPing2.StatusCode)
 }

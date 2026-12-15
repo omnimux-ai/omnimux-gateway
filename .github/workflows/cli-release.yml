@@ -206,6 +206,8 @@ jobs:
         run: |
           set -euo pipefail
           (cd cli && bun run build:binaries)
+          node cli/scripts/build-plugins.mjs --out-dir cli/dist/plugins
+          (cd cli/dist/plugins && sha256sum -c PLUGIN-SHA256SUMS)
           cp cli/scripts/install.sh cli/scripts/install.ps1 cli/dist/
           (
             cd cli/dist
@@ -238,6 +240,26 @@ jobs:
             const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
             if (!out.ok) process.exit(1);
           '
+          "$BIN" doctor --offline | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok) process.exit(1);
+          '
+          "$BIN" skill read omnimux | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const content = String(out.data?.content || "");
+            const lines = content.split(/\r?\n/);
+            const closeIdx = lines.indexOf("---", 1);
+            const body = closeIdx > 1 ? lines.slice(closeIdx + 1).join("\n").trim() : "";
+            if (!out.ok || lines[0] !== "---" || closeIdx <= 1 || !body) process.exit(1);
+          '
+          "$BIN" skill install --user --mode copy | node -e '
+            const out = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            if (!out.ok) process.exit(1);
+          '
+          if [ ! -f "$SMOKE_HOME/.agents/skills/omnimux/SKILL.md" ]; then
+            echo "::error::Missing installed embedded core skill in $SMOKE_HOME/.agents/skills/omnimux/SKILL.md"
+            exit 1
+          fi
 
       - name: Freeze and smoke-test exact npm tarball
         env:
@@ -254,7 +276,7 @@ jobs:
           trap 'rm -rf "$PACK_DIR" "$SMOKE_PREFIX" "$SMOKE_HOME"' EXIT
 
           mkdir -p cli/release-candidate/assets cli/release-candidate/npm
-          cp cli/dist/omnimux-* cli/dist/SHA256SUMS cli/dist/install.sh cli/dist/install.ps1 cli/release-candidate/assets/
+          cp cli/dist/omnimux-* cli/dist/SHA256SUMS cli/dist/install.sh cli/dist/install.ps1 cli/dist/plugins/omnimux-plugins.zip cli/dist/plugins/PLUGIN-SHA256SUMS cli/release-candidate/assets/
           (cd cli && npm pack --pack-destination "$PACK_DIR")
           tgzs=("$PACK_DIR/"*.tgz)
           if [ "${#tgzs[@]}" -ne 1 ]; then

@@ -280,6 +280,7 @@ describe('classifyCliCommits and summarizeReleaseStatus', () => {
   it('distinguishes user-facing paths from internal docs and tests', () => {
     assert.equal(isUserFacingCliPath('cli/src/commands/skill.js'), true)
     assert.equal(isUserFacingCliPath('cli/skill/omnimux/SKILL.md'), true)
+    assert.equal(isUserFacingCliPath('cli/plugin/omnimux-mcp/SKILL.md'), true)
     assert.equal(isUserFacingCliPath('cli/scripts/install.sh'), true)
     assert.equal(isUserFacingCliPath('cli/docs/schema.md'), true)
     assert.equal(isUserFacingCliPath('cli/package.json'), true)
