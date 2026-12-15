@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -99,6 +101,10 @@ func WatchCatalog(ctx context.Context) {
 }
 
 func readObject(ctx context.Context, store storage.StorageDriver, key string, limit int64) ([]byte, error) {
+	// Bound each object read. The history retained for a cold restart can
+	// legitimately take longer than one read deadline in aggregate.
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	r, _, size, err := store.Get(ctx, catalogPrefix+key)
 	if err != nil {
 		return nil, errors.New("asset catalog object unavailable")
@@ -121,8 +127,6 @@ func (d *directory) refresh(ctx context.Context) error {
 		return errInvalidRelease
 	}
 	d.nextAttempt = time.Now().Add(5 * time.Second)
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
 	store := storage.GetStorageDriver()
 	// Read the independent, cumulative withdrawal ledger before the release
 	// pointer. Cold starts and replicas that skipped a release must also see it.
@@ -209,7 +213,7 @@ func (d *directory) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	source, err := loadRelease(ctx, store, p, policy.Sources, seed)
+	source, err := loadRelease(ctx, store, p, policy.Sources, seed, d.source)
 	if err != nil {
 		return err
 	}
@@ -224,6 +228,8 @@ func (d *directory) refresh(ctx context.Context) error {
 }
 
 type releaseData struct {
+	versions   []string
+	origins    map[string]bool
 	known      map[string]bool
 	listing    AssetCatalog
 	seed       *loadedCatalog
@@ -304,22 +310,33 @@ func catalogMediaPrefixes() map[string]bool {
 	return origins
 }
 
-func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog) (*releaseData, error) {
+func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog, previous *releaseData) (*releaseData, error) {
 	origins := catalogMediaPrefixes()
 	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed, known: make(map[string]bool)}
+	data.versions = append([]string{p.Version}, p.History...)
+	data.origins = origins
+	// Only reuse the exact validated history of an append-only publication.
+	// A rollback or reordered history must establish its own precedence.
+	reuse := previous != nil && previous.seed == seed && maps.Equal(previous.origins, origins)
+	if reuse && slices.Equal(data.versions, previous.versions) {
+		// refresh already applied the cumulative ledger to this source.
+		return previous, nil
+	}
+	reuse = reuse && slices.Equal(p.History, previous.versions)
 	c := &data.listing
-	var historical []*Asset
 	retained := make(map[assetRevision]*Asset)
-	aliases := make(map[string][]string)
 	// Active first, then newest historical references. Retain only distinct
 	// revisions; old listings and collection membership are never returned.
 	// Both inputs are already bounded to 1 MiB. Deduplicate the overlap
 	// without a fixed release-count cutoff or quadratic history scans.
-	for n, version := range append([]string{p.Version}, p.History...) {
+	for n, version := range data.versions {
 		if !digestPattern.MatchString(version) || data.known[version] {
 			return nil, errInvalidRelease
 		}
 		data.known[version] = true
+		if n > 0 && reuse {
+			continue
+		}
 		snap, err := readRelease(ctx, store, version)
 		if err != nil {
 			return nil, err
@@ -354,32 +371,34 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 					return nil, errInvalidRelease
 				}
 				ids[id] = true
-				if id != a.ID {
-					aliases[id] = append(aliases[id], a.ID)
-					aliases[a.ID] = append(aliases[a.ID], id)
-				}
 			}
 			key := assetRevision{a.ID, a.Revision}
 			if n == 0 {
 				c.Items = append(c.Items, *a)
 				retained[key] = &c.Items[len(c.Items)-1]
 			} else {
-				if prev := retained[key]; prev != nil && slices.Equal(prev.Aliases, a.Aliases) &&
-					slices.Equal(prev.Variants, a.Variants) && prev.MediaURL == a.MediaURL &&
-					prev.CoverURL == a.CoverURL && prev.ThumbURL == a.ThumbURL {
-					continue
-				}
-				// Copy retained rows so a single historic reference doesn't
-				// keep the entire decoded snapshot's backing array alive.
-				copyOfAsset := *a
-				historical = append(historical, &copyOfAsset)
-				retained[key] = &copyOfAsset
+				data.retainRevision(a, retained)
 			}
 		}
 	}
-	data.historical = historical
-	data.aliases = aliases
-	data.identities = publishedIdentities(aliases)
+	if reuse {
+		for i := range previous.listing.Items {
+			data.retainRevision(&previous.listing.Items[i], retained)
+		}
+		for _, a := range previous.historical {
+			data.retainRevision(a, retained)
+		}
+	}
+	// Build identities only from published revisions. Ledger-only sources
+	// may extend revocations but cannot confer access to an alias.
+	data.aliases = make(map[string][]string)
+	for a := range data.mediaRows {
+		for _, id := range a.Aliases {
+			data.aliases[id] = append(data.aliases[id], a.ID)
+			data.aliases[a.ID] = append(data.aliases[a.ID], id)
+		}
+	}
+	data.identities = publishedIdentities(data.aliases)
 	for _, version := range sources {
 		if !data.known[version] {
 			if err := data.includeWithdrawalSource(ctx, store, version); err != nil {
@@ -388,6 +407,19 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 		}
 	}
 	return data, nil
+}
+
+func (d *releaseData) retainRevision(a *Asset, retained map[assetRevision]*Asset) {
+	key := assetRevision{a.ID, a.Revision}
+	if prev := retained[key]; prev != nil && slices.Equal(prev.Aliases, a.Aliases) &&
+		slices.Equal(prev.Variants, a.Variants) && prev.MediaURL == a.MediaURL &&
+		prev.CoverURL == a.CoverURL && prev.ThumbURL == a.ThumbURL && reflect.DeepEqual(prev.Meta, a.Meta) {
+		return
+	}
+	// A single retained reference must not keep the full listing alive.
+	row := *a
+	d.historical = append(d.historical, &row)
+	retained[key] = &row
 }
 
 // project never mutates the source or any earlier view still used by readers.
@@ -414,12 +446,41 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			}
 		}
 	}
+	// Gather every withdrawn rendition before indexing any public row.
+	// Distinct IDs (notably voice previews) can share the very same file.
 	if len(queue) > 0 {
+		for a := range d.mediaRows {
+			if revoked[a.ID] {
+				for locator := range a.mediaLocators {
+					c.withheld[locator] = true
+				}
+			}
+		}
+		for i := range c.Items {
+			a := &c.Items[i]
+			if !revoked[a.ID] && c.sharesWithdrawnMedia(a) {
+				revoked[a.ID] = true
+				queue = append(queue, a.ID)
+				for _, id := range a.Aliases {
+					revoked[id] = true
+				}
+			}
+		}
 		slices.Sort(queue)
 		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+strings.Join(queue, "|"))))
 	}
-	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return c.withhold(a) })
+	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return revoked[a.ID] })
+	live := make(map[string]*Asset)
 	for i := range c.Items {
+		if identity := d.identities[c.Items[i].ID]; identity != "" {
+			if _, split := live[identity]; split {
+				// Rollback can undo an earlier merge. Only explicit current
+				// IDs are unambiguous in a split group.
+				live[identity] = nil
+			} else {
+				live[identity] = &c.Items[i]
+			}
+		}
 		if err := c.index(&c.Items[i], true); err != nil {
 			return nil, err
 		}
@@ -427,8 +488,18 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			return nil, err
 		}
 	}
+	// Apply current permissions to all prior names, including A → B → C
+	// where C lists B as an alias but no longer mentions A.
+	for id, identity := range d.identities {
+		if now := live[identity]; now != nil && c.current[id] == nil {
+			c.current[id] = now
+		}
+	}
 	for _, a := range d.historical {
-		if c.withhold(*a) {
+		if revoked[a.ID] || c.sharesWithdrawnMedia(a) {
+			continue
+		}
+		if now, listed := live[d.identities[a.ID]]; listed && now == nil && c.current[a.ID] == nil {
 			continue
 		}
 		if err := c.index(a, false); err != nil {
@@ -437,9 +508,6 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		if err := c.addTemplate(*a, seed, false, d.identities); err != nil {
 			return nil, err
 		}
-	}
-	for _, a := range d.denyOnly {
-		c.withhold(*a)
 	}
 	// Never let a withdrawn attachment reappear in a curated collection.
 	collectionIDs := make(map[string]bool)
@@ -477,27 +545,58 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 	return c, nil
 }
 
-func (c *AssetCatalog) withhold(a Asset) bool {
-	if !c.revoked[a.ID] {
-		return false
+func (d *releaseData) mediaRows(yield func(*Asset) bool) {
+	for i := range d.listing.Items {
+		if !yield(&d.listing.Items[i]) {
+			return
+		}
 	}
-	deny := func(raw string) {
-		if raw != "" {
-			if u, err := url.Parse(raw); err == nil {
-				c.withheld[mediaLocator(*u)] = true
+	for _, rows := range [][]*Asset{d.historical, d.denyOnly} {
+		for _, a := range rows {
+			if !yield(a) {
+				return
 			}
 		}
 	}
-	for _, v := range a.Variants {
-		deny(v.URL)
+}
+
+func (a *Asset) mediaLocators(yield func(string) bool) {
+	visit := func(raw string) bool {
+		if raw == "" {
+			return true
+		}
+		u, err := url.Parse(raw)
+		return err != nil || yield(mediaLocator(*u))
 	}
-	deny(a.MediaURL)
-	deny(a.CoverURL)
-	deny(a.ThumbURL)
-	for _, key := range []string{"source_media_url", "source_cover_url"} {
-		if raw, ok := a.Meta[key].(string); ok {
-			deny(raw)
+	for _, v := range a.Variants {
+		if !visit(v.URL) {
+			return
 		}
 	}
-	return true
+	if !visit(a.MediaURL) || !visit(a.CoverURL) || !visit(a.ThumbURL) {
+		return
+	}
+	for _, key := range []string{"source_media_url", "source_cover_url"} {
+		if raw, ok := a.Meta[key].(string); ok && !visit(raw) {
+			return
+		}
+	}
+	preview, _ := a.Meta["preview"].(map[string]any)
+	candidates, _ := preview["candidates"].([]any)
+	for _, candidate := range candidates {
+		if raw, ok := candidate.(string); ok && !visit(raw) {
+			return
+		}
+	}
+}
+
+func (c *AssetCatalog) sharesWithdrawnMedia(a *Asset) bool {
+	if len(c.withheld) > 0 {
+		for locator := range a.mediaLocators {
+			if c.withheld[locator] {
+				return true
+			}
+		}
+	}
+	return false
 }

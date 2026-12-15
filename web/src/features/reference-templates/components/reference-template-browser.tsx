@@ -470,7 +470,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                     onClick={() => openLightbox(item, activeVariant)}
                     aria-label={`${t('Preview')} ${title}`}
                     title={t('Preview')}
-                    className='bg-background/85 text-foreground hover:bg-background absolute top-1.5 right-1.5 rounded-full p-1.5 opacity-90 backdrop-blur-xs transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
+                    className='bg-background/85 text-foreground hover:bg-background absolute top-1.5 right-1.5 inline-flex size-11 items-center justify-center rounded-full p-1.5 opacity-90 backdrop-blur-xs transition-opacity md:size-auto md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
                   >
                     <Maximize2 className='size-3' aria-hidden='true' />
                   </button>
@@ -497,9 +497,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                               }))
                             }
                             className={cn(
-                              'rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                              'min-h-11 min-w-11 rounded px-1.5 py-0.5 text-xs font-medium transition-colors md:min-h-6 md:min-w-0 md:text-[10px]',
                               picked
-                                ? 'bg-primary/15 text-primary'
+                                ? 'bg-primary/15 text-foreground'
                                 : 'text-muted-foreground hover:text-foreground'
                             )}
                           >
@@ -529,7 +529,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
               variant='outline'
               disabled={isFetchingNextPage}
               onClick={() => void fetchNextPage()}
-              className='h-7 text-xs'
+              className='h-11 text-xs md:h-7'
             >
               {isFetchingNextPage ? (
                 <Loader2
@@ -673,7 +673,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
             onChange={(event) => setSearchText(event.target.value)}
             placeholder={t('Search templates')}
             aria-label={t('Search templates')}
-            className='h-8 pl-8 text-xs'
+            className='h-11 pl-8 text-sm md:h-8 md:text-xs'
           />
         </div>
 
@@ -709,9 +709,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                   aria-pressed={!activeValue}
                   onClick={() => selectFilter('')}
                   className={cn(
-                    'shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                    'min-h-11 shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors md:min-h-6 md:text-[11px]',
                     !activeValue
-                      ? 'border-primary/50 bg-primary/10 text-primary'
+                      ? 'border-primary/50 bg-primary/10 text-foreground'
                       : 'border-border/70 text-muted-foreground hover:text-foreground'
                   )}
                 >
@@ -727,9 +727,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                       aria-pressed={selected}
                       onClick={() => selectFilter(selected ? '' : opt.id)}
                       className={cn(
-                        'shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                        'min-h-11 shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors md:min-h-6 md:text-[11px]',
                         selected
-                          ? 'border-primary/50 bg-primary/10 text-primary'
+                          ? 'border-primary/50 bg-primary/10 text-foreground'
                           : 'border-border/70 text-muted-foreground hover:text-foreground'
                       )}
                     >
@@ -751,7 +751,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
           if (!open) setPreviewSelection(null)
         }}
         title={lightboxTitle}
-        contentClassName='sm:max-w-2xl'
+        contentClassName='sm:max-w-2xl [&>[data-slot=dialog-close]]:size-11'
         footer={previewFooter}
       >
         {previewItem && activeLightboxVariant ? (
@@ -788,7 +788,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                       className={cn(
                         'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                         active
-                          ? 'border-primary bg-primary/15 text-primary'
+                          ? 'border-primary bg-primary/15 text-foreground'
                           : 'border-border text-muted-foreground hover:text-foreground'
                       )}
                     >
@@ -815,7 +815,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                       className={cn(
                         'rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                         active
-                          ? 'border-primary bg-primary/15 text-primary'
+                          ? 'border-primary bg-primary/15 text-foreground'
                           : 'border-border text-muted-foreground hover:text-foreground'
                       )}
                     >

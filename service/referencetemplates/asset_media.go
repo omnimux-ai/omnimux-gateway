@@ -293,6 +293,13 @@ func IsCatalogTemplateAssetURL(ctx context.Context, raw string) bool {
 		return true
 	}
 	u, err := url.Parse(strings.TrimSpace(raw))
+	// Clients resolve relative template paths against the gateway origin.
+	// A path match can exclude a subject image, never establish trust.
+	if err == nil {
+		if _, _, ok := ParseTemplateReferenceURL(path.Clean(u.Path)); ok {
+			return true
+		}
+	}
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return false
 	}

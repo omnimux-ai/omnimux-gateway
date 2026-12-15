@@ -319,16 +319,19 @@ describe('Influencer Image Styling sub-mode', () => {
     mockReferenceLayout()
     getMock.mockImplementation(
       (url: string, config?: { params?: Record<string, string> }) => {
-        if (url === '/api/influencer/taxonomy')
+        if (url === '/api/influencer/taxonomy') {
           return Promise.resolve(TAXONOMY_RESPONSE)
-        if (url === '/api/influencer/presets')
+        }
+        if (url === '/api/influencer/presets') {
           return Promise.resolve({
             data: { success: true, data: { items: [] } },
           })
-        if (url === '/api/task/self')
+        }
+        if (url === '/api/task/self') {
           return Promise.resolve({
             data: { success: true, data: { items: [], total: 0 } },
           })
+        }
         if (url === '/api/user/self/groups') {
           return Promise.resolve({
             data: { success: true, data: { default: { ratio: 1 } } },
@@ -351,8 +354,9 @@ describe('Influencer Image Styling sub-mode', () => {
             },
           })
         }
-        if (url === '/api/assets/v1/catalog')
+        if (url === '/api/assets/v1/catalog') {
           return Promise.resolve(TEMPLATES_RESPONSE)
+        }
         if (url === '/api/assets/v1/items') {
           const slot = config?.params?.usage
           const filtered = {
@@ -621,10 +625,12 @@ describe('Influencer Image Styling sub-mode', () => {
     const client = createAppQueryClient()
 
     getMock.mockImplementation((url: string) => {
-      if (url === '/api/influencer/taxonomy')
+      if (url === '/api/influencer/taxonomy') {
         return Promise.resolve(TAXONOMY_RESPONSE)
-      if (url === '/api/influencer/presets')
+      }
+      if (url === '/api/influencer/presets') {
         return Promise.resolve({ data: { success: true, data: { items: [] } } })
+      }
       if (url === '/api/user/self/groups') {
         return Promise.resolve({
           data: { success: true, data: { default: { ratio: 1 } } },

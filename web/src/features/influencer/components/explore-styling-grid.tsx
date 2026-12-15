@@ -60,8 +60,8 @@ export function ExploreStylingGrid(props: Props) {
               style={{ aspectRatio: '3 / 4' }}
               className='w-full bg-[var(--inf-surface-2)] object-cover'
             />
-            <div className='absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pt-10 pb-2.5'>
-              <span className='line-clamp-1 text-xs font-medium text-white'>
+            <div className='absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 pt-10 pb-2.5'>
+              <span className='line-clamp-2 text-xs font-medium text-white'>
                 {title}
               </span>
               <button

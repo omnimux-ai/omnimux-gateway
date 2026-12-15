@@ -166,8 +166,9 @@ export function parseStylingMeta(
       pins.data.length !== subjects.length ||
       !Array.isArray(parsed.subject_images) ||
       subjects.length !== parsed.subject_images.length)
-  )
+  ) {
     return null
+  }
   const refs = Array.isArray(parsed.references)
     ? parsed.references.filter(
         (item): item is StylingReferenceMeta =>

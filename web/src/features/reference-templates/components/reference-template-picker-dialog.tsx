@@ -81,7 +81,7 @@ export function ReferenceTemplatePickerDialog(
       open={props.open}
       onOpenChange={props.onOpenChange}
       title={dialogTitle}
-      contentClassName='sm:max-w-4xl'
+      contentClassName='sm:max-w-4xl [&>[data-slot=dialog-close]]:size-11'
     >
       <div className='flex flex-col gap-3'>
         {multiSlot ? (
@@ -101,15 +101,15 @@ export function ReferenceTemplatePickerDialog(
                   aria-checked={active}
                   onClick={() => setActiveSlot(slot)}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                    'inline-flex min-h-11 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors md:min-h-6',
                     active
-                      ? 'border-primary bg-primary/15 text-primary'
+                      ? 'border-primary bg-primary/15 text-foreground'
                       : 'border-border/70 text-muted-foreground hover:text-foreground'
                   )}
                 >
                   <span>{t(SLOT_TAB_LABELS[slot])}</span>
                   {typeof count === 'number' && count > 0 ? (
-                    <span className='tabular-nums opacity-65'>{count}</span>
+                    <span className='tabular-nums'>{count}</span>
                   ) : null}
                 </button>
               )

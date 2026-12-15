@@ -304,6 +304,7 @@ func TestParseAndResolveTemplateReferenceURL(t *testing.T) {
 	assert.Equal(t, "back", variant2)
 
 	_, _, externalOK := ParseTemplateReferenceURL("https://evil.example/api/reference-templates/pose-stand-front/asset")
+	assert.True(t, IsCatalogTemplateAssetURL(t.Context(), "https://gateway.example/api/reference-templates/pose-stand-front/asset/depth?size=1"))
 	assert.False(t, externalOK)
 
 	t.Setenv(envReferenceTemplatesDir, "")
@@ -478,6 +479,19 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	renamed.ID, renamed.Aliases = "final-coat", []string{"renamed-coat"}
 	last := release(renamed)
 	require.NoError(t, publish(pointer{Version: last, History: []string{middle, first}}))
+	restricted := renamed
+	restricted.Surfaces = []string{"desktop"}
+	restricted.Revision = "restricted"
+	require.NoError(t, publish(pointer{Version: release(restricted), History: []string{middle, first}}))
+	pinned := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+	limited, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	_, webAllowed := limited.Resolve("web", pinned)
+	assert.False(t, webAllowed)
+	_, desktopAllowed := limited.Resolve("desktop", pinned)
+	assert.True(t, desktopAllowed)
+	_, _, webTrusted := IsTrustedTemplateAssetURL(v.URL)
+	assert.False(t, webTrusted)
 	require.NoError(t, publish(pointer{Version: first, History: []string{last, middle}}))
 	owner, _, trusted := IsTrustedTemplateAssetURL(v.URL)
 	require.True(t, trusted)
@@ -503,7 +517,11 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	a.Revision = "r2"
 	a.Variants[0].URL = "https://media.example/2.webp"
 	second := release(a)
+	// A warm append can rely on the already verified, immutable first
+	// version, even if its object is temporarily unavailable.
+	require.NoError(t, testStorage.Delete(ctx, catalogPrefix+"releases/"+first+".json"))
 	require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
+	require.Equal(t, first, release(c.Items[0]))
 	c, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
 	got, ok = c.Resolve("web", old)
@@ -572,6 +590,22 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	_, err = GetAsset("coat", "back")
 	assert.Error(t, err)
 	assert.Error(t, CheckAssetURL(ctx, restored.URL+"?cache=0"))
+	// A different public ID may use exactly the same file for preview.
+	// The revoked record is present only in the independent ledger.
+	duplicate := cli
+	duplicate.ID, duplicate.Aliases = "duplicate", nil
+	duplicate.Usages, duplicate.Surfaces = []string{"preview"}, []string{"desktop"}
+	duplicate.MediaURL = v.URL
+	duplicate.Variants = []VariantView{v}
+	shared := release(duplicate)
+	require.NoError(t, publish(pointer{Version: shared}))
+	sharedCatalog, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, sharedCatalog.Items)
+	_, found = sharedCatalog.Find(duplicate.ID)
+	assert.False(t, found)
+	_, found = sharedCatalog.Resolve("desktop", AssetRef{AssetID: duplicate.ID, Revision: duplicate.Revision, Usage: "preview"})
+	assert.False(t, found)
 	// The first emergency write can precede alias expansion by the
 	// publisher. The retained sources must still hide an old canonical ID.
 	a.ID, a.Aliases = "merged-coat", []string{"coat"}
