@@ -493,6 +493,8 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 `OMNIMUX_MODEL_CATALOG_ALLOW_UNCONTRACTED=1` 是应急开关。若契约载荷本身不可读，
 网关保持发布现有 Served 目录，不得把 `/api/pricing` 清空。
 
+`/api/user/models` 与 `/v1/models` 同样遵循上述契约出版门禁与 `models.status != 1` 元数据禁用过滤（且 `/api/user/models` 未传 `group` 时不展开 `"auto"`）。`/api/user/groups` 与 `/api/user/self/groups` 在 `abilities` 表可用时仅暴露至少含有一条启用能力的分组，当全部可用自动分组均无活跃能力时同时省略 `"auto"`。
+
 #### 定价目录的模型分组
 
 `GET /api/pricing` 的每个模型行返回以下展示字段。模型行依次按更新时间、创建时间和元数据 ID 倒序排列，三项相同时按模型名升序排列。行内 `enable_groups` 与 `group_order` 按当前调用者的 `usable_group` 裁剪（保留 `"all"` 通配项，若存在），不再向无权或匿名调用方暴露不可选的私有或未映射分组；`enable_groups` 按组名升序排列；当所有可见模型行均未使用 `"all"` 通配项时，响应顶层的 `usable_group` 与 `group_ratio` 仅保留被可见模型行实际引用的分组键。两者受 `usable_group`（及 `"all"`）约束；`billing_quote.groups` 与 `effective_video.groups` 则进一步要求分组存在于当前账号的 `group_ratio` 且不包含 `"auto"`（`billing_quote.groups` 还会将 `"all"` 展开为各计费分组）。
@@ -521,6 +523,8 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 ```
 
 保存前读取当前文档，使用精确的 `ModelPricingGroups` 键，提交完整 `models` 和读到的 `version`。保存会校验当前目录中的模型和分组并推进版本，遇到 HTTP `409` 时重新读取后再编辑。每次 `GET /api/pricing` 在现有定价缓存之外按主键读取一个 option。共享同一主库的实例在保存后的下一次成功读取生效，无配置缓存同步等待。
+
+另可通过只读管理诊断端点 `GET /api/option/catalog_health`（需 root 权限及 `option:read` access token 作用域，响应头为 `Cache-Control: private, no-store`）一次汇总全库渠道、能力、模型元数据、选项与契约间的配置漂移，返回 `healthy`、`catalog_contract_gate`、`auto_group_coverage_gaps`、`empty_usable_groups`、`literal_auto_channels`、`disabled_model_abilities`、`uncontracted_served`、`unserved_live_contracts` 与 `pricing_group_config_issues`。
 
 下方命令需要 `curl` 7.55 或更新版本和 Python 3。设置 `GATEWAY_URL` 和 `GATEWAY_ROOT_ACCESS_TOKEN` 环境变量后，以只读方式检查当前完整发布目录，包含普通调用者不可见的模型。检查直接从数据库读取目录及适用的渠道设置。配置或目录读取失败时返回 HTTP `503`。命令只检查一个 URL，请求未压缩的正文，并要求完整的 HTTP `200` 响应。HTTP/1.x 响应使用单一且匹配正文长度的 `Content-Length`，或使用 `chunked`。分块响应先校验原始块大小、换行和终止块，再解析正文。正文须为一个字段名无重复的有效 UTF-8 JSON 对象。存在缺项或无法检查时以非零状态退出，缺失或失配的模型写入标准错误。全部登记时应得到 `[]`。
 
@@ -691,7 +695,9 @@ PY
 ### 6.9 视频分组的有效能力
 
 `/api/pricing` 的模型行和 `/api/model_contract/:model` 的 `data` 可在 `contract` 同级返回
-`effective_video`。其 `groups` 把当前账号可选的逻辑分组映射到完整操作变体，`version` 随该视角下
+`effective_video`。当主库已初始化时，`/api/model_contract/:model` 还按当前调用方可见分组返回
+`served`（布尔，当前视角下是否存在可见在售分组）、`reachable_groups`（升序可用分组列表，排除字面 `"auto"`）
+与 `auto_reachable`（布尔，当前账户的自动分组是否覆盖至少一个可达分组，含 `"all"` 通配在自动分组非空时的覆盖），并设置 `Cache-Control: private, no-store`。`effective_video` 的 `groups` 把当前账号可选的逻辑分组映射到完整操作变体，`version` 随该视角下
 的能力内容变化。模式、素材槽和参数需要同时匹配一个变体。相同操作 ID 可以有多个变体，参数上的
 `required: true` 表示调用方须显式传值。变体默认沿用模型级契约的 `modeKind` 和素材角色，
 已核验的 profile 可以将 `modeKind` 收窄到实际接受的素材类型。

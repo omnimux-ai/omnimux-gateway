@@ -293,6 +293,24 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	case "AutoGroups":
+		if err = setting.ValidateAutoGroups(option.Value.(string)); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		var groups []string
+		if err = common.Unmarshal([]byte(option.Value.(string)), &groups); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if len(ratio_setting.GetGroupRatioCopy()) > 0 {
+			for _, group := range groups {
+				if !ratio_setting.ContainsGroupRatio(group) {
+					common.ApiErrorT(c, "Auto group {{group}} is not defined in group ratios", map[string]any{"group": group})
+					return
+				}
+			}
+		}
 	case "gemini.safety_settings":
 		err = model_setting.ValidateGeminiSafetySettings(option.Value.(string))
 		if err != nil {

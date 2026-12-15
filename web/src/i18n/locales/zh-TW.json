@@ -9948,6 +9948,11 @@
     "Connected MCP clients": "已授權的 MCP 用戶端",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "已透過 OAuth 2.1 授權接入的外部 AI 用戶端。可檢視授予權限、調整消費積分上限或立即撤銷存取。",
     "Revoke client access": "撤銷用戶端授權",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "確定撤銷 {{client}} 的授權？其存取權杖與重新整理權杖將立即失效。"
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "確定撤銷 {{client}} 的授權？其存取權杖與重新整理權杖將立即失效。",
+    "Auto group {{group}} is not defined in group ratios": "Auto 分組 {{group}} 未在分組倍率中定義",
+    "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups 必須為非空且不重複的分組名稱 JSON 陣列（不能包含 auto）",
+    "Channel group cannot contain reserved group {{group}}": "渠道分組不能包含保留分組 {{group}}",
+    "Group {{group}} is unavailable or unauthorized": "分組 {{group}} 不可用或無權存取",
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups 必須為包含有效非空分組名稱的 JSON 物件"
   }
 }

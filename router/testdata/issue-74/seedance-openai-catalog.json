@@ -1,6 +1,7 @@
 {
   "/api/model_contract/seedance-2-5": {
     "data": {
+      "auto_reachable": false,
       "contract": {
         "aspect_ratios": [
           "16:9",
@@ -1176,6 +1177,12 @@
         },
         "version": "bdcd08f7e2f4ed46"
       },
+      "reachable_groups": [
+        "seedance-2-5-1080p-plus",
+        "seedance-2-5-480p-eco",
+        "seedance-2-5-720p"
+      ],
+      "served": true,
       "version": "bdb812ec7be2c65b"
     },
     "message": "",

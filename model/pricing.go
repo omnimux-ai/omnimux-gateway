@@ -244,6 +244,39 @@ func isCatalogPublished(row Pricing) bool {
 		modelcontracts.ActiveVideoCapabilities().Managed(row.ModelName)
 }
 
+// GetDisabledModelsFor returns the subset of modelNames whose resolved model
+// metadata row (exact, prefix, suffix, or contains) is explicitly disabled (status != 1).
+func GetDisabledModelsFor(modelNames []string) map[string]struct{} {
+	if DB == nil || len(modelNames) == 0 {
+		return nil
+	}
+	var allMeta []Model
+	if err := DB.Find(&allMeta).Error; err != nil {
+		return nil
+	}
+	metaMap := resolveModelMetadata(allMeta, modelNames)
+	disabled := make(map[string]struct{})
+	for _, name := range modelNames {
+		if meta, ok := metaMap[name]; ok && meta != nil && meta.Status != 1 {
+			disabled[name] = struct{}{}
+		}
+	}
+	return disabled
+}
+
+// IsModelCatalogPublished reports whether modelName passes the public catalog
+// contract publication gate under the current deployment mode.
+func IsModelCatalogPublished(modelName string) bool {
+	if !catalogContractGateEnabled() || modelcontracts.Count() == 0 {
+		return true
+	}
+	contract, ok := modelcontracts.For(modelName)
+	if !ok {
+		return false
+	}
+	return isCatalogPublished(Pricing{ModelName: modelName, Contract: &contract})
+}
+
 // catalogContractGateEnabled reports whether the public catalog publication
 // gate is active. Self-use mode serves bring-your-own catalogs, and the env
 // var is an explicit emergency/BYO escape hatch.

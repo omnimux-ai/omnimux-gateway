@@ -9948,6 +9948,11 @@
     "Connected MCP clients": "Connected MCP clients",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.",
     "Revoke client access": "Revoke client access",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Revoke {{client}}? Its refresh and access tokens will stop working immediately."
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Revoke {{client}}? Its refresh and access tokens will stop working immediately.",
+    "Auto group {{group}} is not defined in group ratios": "Auto group {{group}} is not defined in group ratios",
+    "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups must be a JSON array of non-empty unique group names excluding auto",
+    "Channel group cannot contain reserved group {{group}}": "Channel group cannot contain reserved group {{group}}",
+    "Group {{group}} is unavailable or unauthorized": "Group {{group}} is unavailable or unauthorized",
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups must be a JSON object with valid non-empty group names"
   }
 }

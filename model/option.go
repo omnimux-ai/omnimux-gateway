@@ -248,6 +248,12 @@ func validateOptionValue(key string, value string) error {
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
 	}
+	if key == "AutoGroups" {
+		return setting.ValidateAutoGroups(value)
+	}
+	if key == "UserUsableGroups" {
+		return setting.ValidateUserUsableGroups(value)
+	}
 	return nil
 }
 

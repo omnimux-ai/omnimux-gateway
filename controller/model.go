@@ -237,12 +237,19 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
+	disabledModels := model.GetDisabledModelsFor(models)
 	for _, modelName := range models {
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)
 			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
 				continue
 			}
+		}
+		if _, disabled := disabledModels[modelName]; disabled {
+			continue
+		}
+		if !model.IsModelCatalogPublished(modelName) {
+			continue
 		}
 		if !helper.HasModelBillingConfig(modelName) {
 			continue
