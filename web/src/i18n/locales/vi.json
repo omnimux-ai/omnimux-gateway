@@ -9948,6 +9948,11 @@
     "Connected MCP clients": "Ứng dụng MCP đã kết nối",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "Các công cụ AI bên ngoài đã được ủy quyền qua OAuth 2.1. Xem lại quyền, điều chỉnh giới hạn credit hoặc thu hồi quyền truy cập ngay lập tức.",
     "Revoke client access": "Thu hồi quyền truy cập ứng dụng",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Thu hồi quyền của {{client}}? Token truy cập và token làm mới của ứng dụng sẽ ngừng hoạt động ngay lập tức."
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Thu hồi quyền của {{client}}? Token truy cập và token làm mới của ứng dụng sẽ ngừng hoạt động ngay lập tức.",
+    "Auto group {{group}} is not defined in group ratios": "Nhóm Auto {{group}} chưa được định nghĩa trong tỷ lệ nhóm",
+    "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups phải là một mảng JSON gồm các tên nhóm duy nhất không rỗng và không chứa auto",
+    "Channel group cannot contain reserved group {{group}}": "Nhóm kênh không được chứa nhóm dành riêng {{group}}",
+    "Group {{group}} is unavailable or unauthorized": "Nhóm {{group}} không khả dụng hoặc không có quyền truy cập",
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups phải là một đối tượng JSON chứa các tên nhóm hợp lệ không rỗng"
   }
 }

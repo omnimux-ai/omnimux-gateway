@@ -1,6 +1,7 @@
 {
   "/api/model_contract/example-group-video": {
     "data": {
+      "auto_reachable": true,
       "contract": {
         "aspect_ratios": [
           "adaptive",
@@ -464,6 +465,11 @@
         },
         "version": "440cab363f0d88f1"
       },
+      "reachable_groups": [
+        "default",
+        "narrow"
+      ],
+      "served": true,
       "version": "88455baa08722bf1"
     },
     "message": "",

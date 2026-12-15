@@ -934,6 +934,11 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		updateData.Models = *models
 	}
 	if group != nil && *group != "" {
+		for rawGroup := range strings.SplitSeq(*group, ",") {
+			if strings.TrimSpace(rawGroup) == "auto" {
+				return common.NewMessage("Channel group cannot contain reserved group {{group}}", map[string]any{"group": "auto"})
+			}
+		}
 		shouldReCreateAbilities = true
 		updateData.Group = *group
 	}

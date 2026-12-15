@@ -656,6 +656,9 @@ func GetUserModels(c *gin.Context) {
 	switch {
 	case group == "":
 		for g := range groups {
+			if g == "auto" {
+				continue
+			}
 			groupsToQuery = append(groupsToQuery, g)
 		}
 	case group == "auto":
@@ -667,10 +670,22 @@ func GetUserModels(c *gin.Context) {
 			groupsToQuery = []string{group}
 		}
 	}
+	enabledModels := service.GetGroupsEnabledModels(groupsToQuery)
+	disabledModels := model.GetDisabledModelsFor(enabledModels)
+	visibleModels := make([]string, 0, len(enabledModels))
+	for _, modelName := range enabledModels {
+		if _, disabled := disabledModels[modelName]; disabled {
+			continue
+		}
+		if !model.IsModelCatalogPublished(modelName) {
+			continue
+		}
+		visibleModels = append(visibleModels, modelName)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    service.GetGroupsEnabledModels(groupsToQuery),
+		"data":    visibleModels,
 	})
 }
 

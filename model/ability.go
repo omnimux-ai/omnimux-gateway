@@ -57,6 +57,25 @@ func GetEnabledModels() []string {
 	return models
 }
 
+// GetActiveAbilityGroups returns the set of groups that have at least one enabled ability row.
+// When the database or abilities table is unavailable (for example, minimal tests), ok is false.
+func GetActiveAbilityGroups() (map[string]struct{}, bool) {
+	if DB == nil {
+		return nil, false
+	}
+	var groups []string
+	if err := DB.Table("abilities").Where("enabled = ?", true).Distinct(commonGroupCol).Pluck(commonGroupCol, &groups).Error; err != nil {
+		return nil, false
+	}
+	active := make(map[string]struct{}, len(groups))
+	for _, groupName := range groups {
+		if trimmed := strings.TrimSpace(groupName); trimmed != "" {
+			active[trimmed] = struct{}{}
+		}
+	}
+	return active, true
+}
+
 func GetAllEnableAbilities() []Ability {
 	var abilities []Ability
 	DB.Find(&abilities, "enabled = ?", true)

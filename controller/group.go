@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -31,7 +32,13 @@ func GetUserGroups(c *gin.Context) {
 		userGroup, _ = model.GetUserGroup(userId, false)
 	}
 	userUsableGroups := service.GetUserUsableGroups(userGroup)
+	activeGroups, hasActiveGroups := model.GetActiveAbilityGroups()
 	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
+		if hasActiveGroups {
+			if _, active := activeGroups[groupName]; !active {
+				continue
+			}
+		}
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {
 			usableGroups[groupName] = map[string]any{
@@ -41,9 +48,15 @@ func GetUserGroups(c *gin.Context) {
 		}
 	}
 	if _, ok := userUsableGroups["auto"]; ok {
-		usableGroups["auto"] = map[string]any{
-			"ratio": "auto",
-			"desc":  setting.GetUsableGroupDescription("auto"),
+		autoVisible := !hasActiveGroups || slices.ContainsFunc(service.GetUserAutoGroup(userGroup), func(g string) bool {
+			_, active := activeGroups[g]
+			return active
+		})
+		if autoVisible {
+			usableGroups["auto"] = map[string]any{
+				"ratio": "auto",
+				"desc":  setting.GetUsableGroupDescription("auto"),
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{

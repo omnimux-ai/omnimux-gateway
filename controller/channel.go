@@ -655,6 +655,19 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		}
 	}
 
+	if err := validateChannelGroup(channel.Group); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func validateChannelGroup(group string) error {
+	for rawGroup := range strings.SplitSeq(group, ",") {
+		if strings.TrimSpace(rawGroup) == "auto" {
+			return common.NewMessage("Channel group cannot contain reserved group {{group}}", map[string]any{"group": "auto"})
+		}
+	}
 	return nil
 }
 
@@ -1000,6 +1013,12 @@ func EditTagChannels(c *gin.Context) {
 			return
 		}
 		channelTag.HeaderOverride = common.GetPointer[string](trimmed)
+	}
+	if channelTag.Groups != nil {
+		if err := validateChannelGroup(*channelTag.Groups); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
 	if err != nil {
