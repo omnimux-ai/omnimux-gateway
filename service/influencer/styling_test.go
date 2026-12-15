@@ -144,4 +144,12 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	assert.Contains(t, companionOptionPrompt, "Ming-style wooden horseshoe armchair")
 	assert.Contains(t, companionOptionPrompt, "poised domestic cat")
 	assert.Contains(t, companionOptionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
+
+	legacyKeepRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "pose-stand-front", Variant: "mannequin"}},
+		Selection:    Selection{"pose": {"keep_original"}, "body_type": {"keep_original"}},
+		Framing:      "half_body",
+	})
+	assert.Contains(t, legacyKeepRefPrompt, "Pose: follow the provided pose reference image accurately.")
 }

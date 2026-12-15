@@ -266,8 +266,13 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		if cat == nil {
 			continue
 		}
-		picks := in.Selection[catID]
-		if len(picks) == 0 && cat.DefaultOption != "" {
+		picks := make([]string, 0, len(in.Selection[catID]))
+		for _, rawID := range in.Selection[catID] {
+			if trimmed := strings.TrimSpace(rawID); trimmed != "" && trimmed != "keep_original" {
+				picks = append(picks, trimmed)
+			}
+		}
+		if len(picks) == 0 && cat.DefaultOption != "" && cat.DefaultOption != "keep_original" {
 			picks = []string{cat.DefaultOption}
 		}
 		_, hasVisualRef := refBySlot[catID]
@@ -293,6 +298,18 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 			}
 		}
 		if len(fragments) == 0 {
+			if hasVisualRef {
+				if catID == "animal" {
+					hasAnimal = true
+				} else if catID == "furniture" {
+					hasFurniture = true
+				}
+				paramsBuilder.WriteString("\n- ")
+				paramsBuilder.WriteString(cat.LabelEN)
+				paramsBuilder.WriteString(": follow the provided ")
+				paramsBuilder.WriteString(catID)
+				paramsBuilder.WriteString(" reference image accurately.")
+			}
 			continue
 		}
 		if catID == "animal" {

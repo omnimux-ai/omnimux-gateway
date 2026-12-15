@@ -639,4 +639,83 @@ describe('Influencer Image Styling sub-mode', () => {
       )
     })
   })
+
+  it('never picks hidden 9th slot option during Randomize and strips stale cached keep_original entries', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9999)
+
+    const staleTaxonomyResponse = {
+      ...TAXONOMY_RESPONSE,
+      data: {
+        ...TAXONOMY_RESPONSE.data,
+        styling: {
+          ...TAXONOMY_RESPONSE.data.styling,
+          categories: TAXONOMY_RESPONSE.data.styling.categories.map((cat) =>
+            cat.id === 'body_type'
+              ? {
+                  ...cat,
+                  default_option: 'keep_original',
+                  options: [
+                    { id: 'keep_original', label_en: 'Keep original' },
+                    ...cat.options,
+                  ],
+                }
+              : cat
+          ),
+        },
+      },
+    }
+
+    let useFresh = false
+    getMock.mockImplementation((url: string) => {
+      if (url === '/api/influencer/taxonomy') {
+        return Promise.resolve(useFresh ? TAXONOMY_RESPONSE : staleTaxonomyResponse)
+      }
+      if (url === '/api/pricing') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: [{ model_name: 'gpt-image-2.6', model_price: 0.04, enable_groups: ['default'] }],
+            group_ratio: { default: 1 },
+          },
+        })
+      }
+      if (url === '/api/user/groups') {
+        return Promise.resolve({ data: { success: true, data: { default: { ratio: 1 } } } })
+      }
+      return Promise.resolve({ data: { success: true, data: {} } })
+    })
+
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
+    expect(screen.queryByRole('button', { name: 'Keep original' })).not.toBeInTheDocument()
+
+    // Simulate background refetch replacing cached taxonomy with clean styling taxonomy
+    useFresh = true
+    await client.invalidateQueries({ queryKey: ['influencer', 'taxonomy'] })
+    rerender(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    // No active indicator dot should linger on Build from stale keep_original default
+    await waitFor(() => {
+      const buildCard = screen.getByRole('button', { name: 'Build' }).closest('.inf-acc') as HTMLElement
+      expect(buildCard.querySelector('.inf-acc-active-dot')).toBeNull()
+    })
+
+    // With Math.random = 0.9999, Randomize on Outfit (9 options capped to 8) must pick 8th card (Athleisure), never 9th (Vintage denim)
+    await user.click(screen.getByRole('button', { name: 'Outfit' }))
+    await user.click(screen.getByRole('button', { name: 'Randomize' }))
+    expect(screen.getByRole('button', { name: 'Athleisure' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: 'Vintage denim' })).not.toBeInTheDocument()
+    randomSpy.mockRestore()
+  })
 })

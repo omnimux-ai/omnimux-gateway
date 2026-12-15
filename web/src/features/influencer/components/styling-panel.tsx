@@ -33,6 +33,7 @@ import {
   MAX_STYLING_SUBJECTS,
   STYLING_ASPECT_RATIOS,
   STYLING_FRAMINGS,
+  visibleStylingOptions,
 } from '../lib/styling'
 import type {
   LookLocks,
@@ -104,8 +105,6 @@ function variantBadgeKeys(ref: StylingReferenceMeta): string[] {
   return keys
 }
 
-const MAX_BUILT_IN_SLOT_CARDS = 8
-
 export function StylingPanel(props: Props) {
   const { t } = useTranslation()
 
@@ -175,9 +174,7 @@ export function StylingPanel(props: Props) {
         const isTemplateSelected = Boolean(activeRef)
         const hasActive = selected.length > 0 || isTemplateSelected
         const cardKind = cat.kind ?? 'media'
-        const visibleOptions = slot
-          ? cat.options.slice(0, MAX_BUILT_IN_SLOT_CARDS)
-          : cat.options
+        const visibleOptions = visibleStylingOptions(cat)
         const badgeKeys = pinnedRef ? variantBadgeKeys(pinnedRef) : []
         const pinnedLabel = pinnedRef?.title ? t(pinnedRef.title) : t('Selected')
 

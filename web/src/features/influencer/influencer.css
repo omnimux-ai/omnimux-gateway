@@ -1653,7 +1653,7 @@
   display: flex; align-items: center; justify-content: center; gap: 6px;
 }
 .influencer-page .inf-reference-thumb-multi {
-  flex: none; width: 64px; height: 84px; object-fit: cover; border-radius: 8px;
+  flex: none; width: 58px; height: 78px; object-fit: cover; border-radius: 8px;
   border: 1px solid var(--inf-line);
 }
 .influencer-page .inf-reference-target { display: flex; align-items: center; justify-content: center; gap: 12px; }
@@ -1673,8 +1673,13 @@
 .influencer-page .inf-reference-slot .inf-slot-title { font-size: 14px; font-weight: 600; line-height: 1.4; }
 .influencer-page .inf-reference-slot .inf-slot-hint { font-size: 12px; line-height: 1.4; color: var(--inf-txt-2); }
 .influencer-page .inf-reference-optional {
-  position: absolute; top: 4px; right: 8px; pointer-events: none;
+  position: absolute; top: 4px; right: 8px; z-index: 2; pointer-events: none;
   font-size: 12px; font-weight: 500; color: var(--inf-txt-3);
+}
+.influencer-page .inf-reference-slot.filled .inf-reference-optional {
+  padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--inf-surface) 84%, transparent);
+  backdrop-filter: blur(4px);
 }
 .influencer-page .inf-reference-remove {
   position: absolute; bottom: 4px; right: 4px; z-index: 2; width: 36px; height: 36px;
@@ -1792,6 +1797,10 @@
 .influencer-page .inf-opt-tpl-remove:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.9);
   transform: scale(1.06);
+}
+.influencer-page .inf-opt-tpl-remove:focus-visible {
+  outline: 2px solid var(--inf-brand);
+  outline-offset: 1px;
 }
 .influencer-page .inf-opt-tpl-remove:disabled {
   opacity: 0.5;

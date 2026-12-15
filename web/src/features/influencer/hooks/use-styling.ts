@@ -26,6 +26,7 @@ import {
   defaultStylingSelection,
   referencesRecordToList,
   stylingReferencesFromArray,
+  visibleStylingOptions,
 } from '../lib/styling'
 import type {
   LookLocks,
@@ -102,7 +103,10 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     if (!taxonomy) return
     setState((prev) => ({
       ...prev,
-      selection: { ...defaultStylingSelection(taxonomy), ...prev.selection },
+      selection: sanitizeStylingSelection(
+        { ...defaultStylingSelection(taxonomy), ...prev.selection },
+        prev.references
+      ),
     }))
   }, [taxonomy])
 
@@ -257,7 +261,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
   const rollableCount = useMemo(() => {
     if (!taxonomy) return 0
     return taxonomy.categories.filter((cat) => {
-      if (!cat.options.length) return false
+      if (!visibleStylingOptions(cat).length) return false
       if (cat.template_slot && state.references[cat.template_slot]) return false
       return !state.locks[cat.id]?.length
     }).length
@@ -268,14 +272,15 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     setState((prev) => {
       const next: Selection = {}
       for (const cat of taxonomy.categories) {
-        if (!cat.options.length) continue
+        const options = visibleStylingOptions(cat)
+        if (!options.length) continue
         if (cat.template_slot && prev.references[cat.template_slot]) continue
         const pinned = prev.locks[cat.id]
         if (pinned?.length) {
           next[cat.id] = [...pinned]
           continue
         }
-        const pick = cat.options[Math.floor(Math.random() * cat.options.length)]
+        const pick = options[Math.floor(Math.random() * options.length)]
         if (pick) {
           next[cat.id] = [pick.id]
         }
