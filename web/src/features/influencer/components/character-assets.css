@@ -33,6 +33,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .influencer-page .inf-character-picker-header {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -40,6 +41,7 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 16px;
   padding: 16px 24px;
   border-bottom: 1px solid var(--inf-line);
+  container-type: inline-size;
 }
 .influencer-page .inf-character-picker-header h3,
 .influencer-page .inf-picker-head-group h3 {
@@ -49,14 +51,23 @@ For commercial licensing, please contact support@quantumnous.com
   font-weight: 600;
   white-space: nowrap;
 }
+.influencer-page .inf-picker-head-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+  transition: opacity 130ms ease-out;
+}
 .influencer-page .inf-picker-head-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   min-width: 0;
-  flex: 1 1 auto;
-  transition: opacity 130ms ease-out;
+}
+.influencer-page
+  .inf-character-picker-header[data-search-obscures-header='true']
+  .inf-picker-head-wrap {
+  opacity: 0;
+  pointer-events: none;
 }
 .influencer-page .inf-picker-header-right {
   position: relative;
@@ -68,7 +79,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .influencer-page .inf-header-search {
   --inf-search-h: 36px;
-  --inf-search-w: 240px;
+  --inf-search-w: 220px;
   position: relative;
   width: var(--inf-search-h);
   height: var(--inf-search-h);
@@ -76,6 +87,11 @@ For commercial licensing, please contact support@quantumnous.com
   transition:
     opacity 140ms ease-out,
     transform 140ms ease-out;
+}
+.influencer-page
+  .inf-character-picker-header[data-search-obscures-header='true']
+  .inf-header-search {
+  --inf-search-w: min(320px, calc(100cqi - 46px));
 }
 .influencer-page .inf-header-search[data-hidden='true'] {
   opacity: 0;
@@ -534,22 +550,46 @@ For commercial licensing, please contact support@quantumnous.com
     overscroll-behavior: contain;
   }
 }
+@media (max-width: 1099px) {
+  .influencer-page
+    .inf-character-picker-header[data-search-open='true']
+    .inf-picker-head-wrap {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .influencer-page .inf-header-search {
+    --inf-search-w: min(320px, calc(100cqi - 46px));
+  }
+}
 @media (max-width: 767px) {
   .influencer-page
     .inf-character-picker.inf-character-picker-wide
     .inf-character-grid {
     max-height: min(428px, calc(75dvh - 110px));
   }
-  .influencer-page
-    .inf-character-picker-header[data-search-open='true']
-    .inf-picker-head-group {
-    opacity: 0;
-    pointer-events: none;
+  .influencer-page .inf-character-picker-header {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .influencer-page .inf-character-picker .inf-character-icon {
+    width: 44px;
+    height: 44px;
   }
   .influencer-page .inf-header-search {
-    --inf-search-w: min(calc(100vw - 110px), 340px);
+    --inf-search-h: 44px;
+    --inf-search-w: min(340px, calc(100cqi - 54px));
+  }
+  .influencer-page .inf-character-picker button.inf-header-search-trigger {
+    min-height: 0;
+    height: 100%;
+  }
+  .influencer-page .inf-character-picker button.inf-header-search-clear {
+    min-height: 0;
+    width: 32px;
+    height: 32px;
   }
   .influencer-page .inf-header-search-input {
+    padding: 0 42px 0 var(--inf-search-h);
     font-size: 16px;
   }
 }
@@ -658,21 +698,30 @@ For commercial licensing, please contact support@quantumnous.com
   .influencer-page .inf-character-upload .inf-upload-progress > i {
     transition: none;
   }
+  .influencer-page .inf-picker-head-wrap,
   .influencer-page .inf-header-search,
-  .influencer-page .inf-header-search-trigger,
-  .influencer-page .inf-header-search-pill,
-  .influencer-page .inf-header-search-icon,
-  .influencer-page .inf-header-search-input,
-  .influencer-page .inf-header-search-clear {
-    transition-duration: 140ms;
-    transition-property: opacity, background-color, box-shadow, color;
-  }
+  .influencer-page .inf-header-search[data-hidden='true'],
+  .influencer-page .inf-header-search .inf-header-search-trigger,
+  .influencer-page .inf-header-search .inf-header-search-pill,
+  .influencer-page .inf-header-search[data-open='true'] .inf-header-search-pill,
+  .influencer-page .inf-header-search .inf-header-search-icon,
   .influencer-page .inf-header-search[data-open='true'] .inf-header-search-icon,
-  .influencer-page .inf-header-search-input,
+  .influencer-page .inf-header-search .inf-header-search-input,
+  .influencer-page
+    .inf-header-search[data-open='true']
+    .inf-header-search-input,
+  .influencer-page .inf-header-search .inf-header-search-clear,
   .influencer-page
     .inf-header-search[data-open='true'][data-has-query='true']
     .inf-header-search-clear {
+    transition-duration: 140ms;
     transition-delay: 0ms;
+    transition-property: opacity, background-color, box-shadow, color;
+  }
+  .influencer-page .inf-header-search .inf-header-search-clear,
+  .influencer-page
+    .inf-header-search[data-open='true'][data-has-query='true']
+    .inf-header-search-clear {
     filter: none;
   }
 }

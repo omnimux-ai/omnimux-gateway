@@ -18,7 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Loader2, Search, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -104,25 +112,49 @@ export function StylingReferencePicker(props: Props) {
   const searchWrapRef = useRef<HTMLDivElement>(null)
   const searchTriggerRef = useRef<HTMLButtonElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const pendingFocusRef = useRef<'input' | 'trigger' | null>(null)
   const ownerId = useAuthStore((s) => s.auth.user?.id)
 
   useEffect(() => {
     if (!props.target) return
     setSourceTab(props.target.kind === 'slot' ? 'templates' : 'assets')
+    pendingFocusRef.current = null
     setSearchOpen(false)
     setSearchText('')
   }, [props.target])
 
+  const isTemplatesTab = sourceTab === 'templates'
+  const headerSearchExpanded = isTemplatesTab && searchOpen
+
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current
+    if (!target) return
+    pendingFocusRef.current = null
+    if (target === 'input' && headerSearchExpanded) {
+      searchInputRef.current?.focus({ preventScroll: true })
+    } else if (
+      target === 'trigger' &&
+      isTemplatesTab &&
+      !headerSearchExpanded
+    ) {
+      searchTriggerRef.current?.focus({ preventScroll: true })
+    }
+  }, [headerSearchExpanded, isTemplatesTab])
+
   const openSearch = useCallback(() => {
     if (sourceTab !== 'templates') return
+    pendingFocusRef.current = 'input'
     setSearchOpen(true)
-    window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus({ preventScroll: true })
-    })
   }, [sourceTab])
+
+  const collapseSearch = useCallback((restoreFocus: boolean) => {
+    pendingFocusRef.current = restoreFocus ? 'trigger' : null
+    setSearchOpen(false)
+  }, [])
 
   const handleSourceTabChange = useCallback(
     (next: 'assets' | 'templates') => {
+      pendingFocusRef.current = null
       setSourceTab(next)
       if (next !== 'templates') {
         setSearchOpen(false)
@@ -131,6 +163,23 @@ export function StylingReferencePicker(props: Props) {
       }
     },
     [searchText]
+  )
+
+  const handleSearchBlurCapture = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      if (!searchOpen) return
+      const nextTarget = event.relatedTarget
+      if (
+        nextTarget instanceof Node &&
+        searchWrapRef.current?.contains(nextTarget)
+      ) {
+        return
+      }
+      if (searchText.trim().length === 0) {
+        collapseSearch(false)
+      }
+    },
+    [collapseSearch, searchOpen, searchText]
   )
 
   const open = props.target !== null
@@ -145,25 +194,28 @@ export function StylingReferencePicker(props: Props) {
         return
       }
       if (searchText.trim().length === 0) {
-        setSearchOpen(false)
+        collapseSearch(false)
       }
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        searchOpen &&
-        document.activeElement === searchInputRef.current
-      ) {
-        event.preventDefault()
-        event.stopPropagation()
-        if (searchText.trim().length > 0) {
-          setSearchText('')
-        } else {
-          setSearchOpen(false)
-          searchTriggerRef.current?.focus({ preventScroll: true })
+      if (event.key === 'Escape' && searchOpen) {
+        const active = document.activeElement
+        const target = event.target
+        const insideSearch =
+          (active instanceof Node && searchWrapRef.current?.contains(active)) ||
+          (target instanceof Node && searchWrapRef.current?.contains(target))
+        if (insideSearch) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (searchText.trim().length > 0) {
+            setSearchText('')
+            searchInputRef.current?.focus({ preventScroll: true })
+          } else {
+            collapseSearch(true)
+          }
+          return
         }
-        return
       }
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
         return
@@ -187,7 +239,7 @@ export function StylingReferencePicker(props: Props) {
       document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [open, openSearch, searchOpen, searchText, sourceTab])
+  }, [collapseSearch, open, openSearch, searchOpen, searchText, sourceTab])
 
   const imageHistory = referenceImageTasks(props.historyItems).filter(
     (record) => Boolean(taskAbsoluteImageUrl(record))
@@ -212,8 +264,6 @@ export function StylingReferencePicker(props: Props) {
 
   const templateSlot: ReferenceTemplateSlot =
     props.target?.kind === 'slot' ? props.target.slot : 'portrait'
-  const isTemplatesTab = sourceTab === 'templates'
-  const headerSearchExpanded = isTemplatesTab && searchOpen
   const hasSearchQuery = searchText.trim().length > 0
   const title =
     props.target?.kind === 'slot'
@@ -314,6 +364,9 @@ export function StylingReferencePicker(props: Props) {
           data-open={headerSearchExpanded ? 'true' : 'false'}
           data-has-query={hasSearchQuery ? 'true' : 'false'}
           data-hidden={isTemplatesTab ? 'false' : 'true'}
+          aria-hidden={!isTemplatesTab || undefined}
+          inert={!isTemplatesTab}
+          onBlurCapture={handleSearchBlurCapture}
         >
           <button
             ref={searchTriggerRef}
@@ -321,13 +374,19 @@ export function StylingReferencePicker(props: Props) {
             className='inf-header-search-trigger'
             aria-label={t('Search templates')}
             aria-expanded={headerSearchExpanded}
+            aria-hidden={headerSearchExpanded || !isTemplatesTab || undefined}
+            inert={headerSearchExpanded || !isTemplatesTab}
             tabIndex={isTemplatesTab && !headerSearchExpanded ? 0 : -1}
             onClick={openSearch}
           />
           <span className='inf-header-search-icon' aria-hidden='true'>
             <Search className='size-4' />
           </span>
-          <div className='inf-header-search-pill'>
+          <div
+            className='inf-header-search-pill'
+            aria-hidden={!headerSearchExpanded || undefined}
+            inert={!headerSearchExpanded}
+          >
             <input
               ref={searchInputRef}
               type='search'

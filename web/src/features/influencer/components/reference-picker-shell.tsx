@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { Loader2, X } from 'lucide-react'
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type DragEventHandler,
   type ReactNode,
   type RefObject,
@@ -52,11 +54,19 @@ interface ReferencePickerShellProps {
   onDrop?: DragEventHandler<HTMLElement>
 }
 
+const SEARCH_PILL_WIDTH_PX = 220
+const SEARCH_PILL_COLLAPSED_PX = 36
+const SEARCH_COLLISION_GAP_PX = 16
+
 /** Shared desktop panel and mobile dialog for immediate reference selection. */
 export function ReferencePickerShell(props: ReferencePickerShellProps) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
   const panelRef = useRef<HTMLElement>(null)
+  const headWrapRef = useRef<HTMLDivElement>(null)
+  const headerRightRef = useRef<HTMLDivElement>(null)
+  const [compactViewport, setCompactViewport] = useState(false)
+  const [headerCollision, setHeaderCollision] = useState(false)
   const { open, onClose } = props
   useReferencePickerPosition({
     enabled: open && !isMobile,
@@ -64,6 +74,48 @@ export function ReferencePickerShell(props: ReferencePickerShellProps) {
     anchorRef: props.anchorRef,
     onClose,
   })
+
+  useEffect(() => {
+    const mql = window.matchMedia('(max-width: 1099px)')
+    const sync = () => setCompactViewport(mql.matches || isMobile)
+    sync()
+    mql.addEventListener('change', sync)
+    return () => mql.removeEventListener('change', sync)
+  }, [isMobile])
+
+  useLayoutEffect(() => {
+    if (!open || !props.headerSearchOpen || compactViewport) {
+      setHeaderCollision(false)
+      return
+    }
+    const measure = () => {
+      const head = headWrapRef.current
+      const right = headerRightRef.current
+      if (!head || !right) {
+        setHeaderCollision(false)
+        return
+      }
+      const headRect = head.getBoundingClientRect()
+      const rightRect = right.getBoundingClientRect()
+      // JSDOM returns zero-sized rects; only measure rendered browsers.
+      if (headRect.width === 0 || rightRect.width === 0) {
+        setHeaderCollision(false)
+        return
+      }
+      const expandedLeftEdge =
+        rightRect.left - (SEARCH_PILL_WIDTH_PX - SEARCH_PILL_COLLAPSED_PX)
+      setHeaderCollision(
+        headRect.right + SEARCH_COLLISION_GAP_PX > expandedLeftEdge
+      )
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [open, props.headerSearchOpen, compactViewport])
+
+  const headerObscured = Boolean(
+    props.headerSearchOpen && (compactViewport || headerCollision)
+  )
 
   useEffect(() => {
     if (!open || isMobile) return
@@ -110,9 +162,17 @@ export function ReferencePickerShell(props: ReferencePickerShellProps) {
         <header
           className='inf-character-picker-header'
           data-search-open={props.headerSearchOpen ? 'true' : 'false'}
+          data-search-obscures-header={headerObscured ? 'true' : 'false'}
         >
-          {props.headerContent || <h3>{props.title}</h3>}
-          <div className='inf-picker-header-right'>
+          <div
+            ref={headWrapRef}
+            className='inf-picker-head-wrap'
+            aria-hidden={headerObscured || undefined}
+            inert={headerObscured}
+          >
+            {props.headerContent || <h3>{props.title}</h3>}
+          </div>
+          <div ref={headerRightRef} className='inf-picker-header-right'>
             {props.headerActions}
             <Button
               type='button'

@@ -1263,6 +1263,7 @@ describe('Influencer Image Styling sub-mode', () => {
       return Promise.resolve({ data: { success: true, data: {} } })
     })
 
+    const onClose = vi.fn()
     const { container } = render(
       <QueryClientProvider client={client}>
         <div className='influencer-page'>
@@ -1272,7 +1273,7 @@ describe('Influencer Image Styling sub-mode', () => {
             uploadedCharacters={[]}
             pendingUploads={[]}
             historyItems={[]}
-            onClose={vi.fn()}
+            onClose={onClose}
             onUploadFiles={vi.fn()}
             onSelectSubject={vi.fn()}
             onSelectSlotTemplate={vi.fn()}
@@ -1282,22 +1283,30 @@ describe('Influencer Image Styling sub-mode', () => {
       </QueryClientProvider>
     )
 
-    const searchWrap = container.querySelector(
-      '.inf-header-search'
-    ) as HTMLElement
+    const searchWrap = container.querySelector('.inf-header-search')
+    expect(searchWrap).toBeInstanceOf(HTMLElement)
+    const searchPill = container.querySelector('.inf-header-search-pill')
+    expect(searchPill).toBeInstanceOf(HTMLElement)
     const triggerBtn = screen.getByRole('button', { name: 'Search templates' })
+    const closeBtn = screen.getByRole('button', { name: 'Close panel' })
+
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+    expect(searchWrap).toHaveAttribute('data-hidden', 'false')
+    expect(searchPill).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search templates' })
+    ).not.toBeInTheDocument()
+
+    await user.click(triggerBtn)
+    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
     const searchInput = screen.getByRole('searchbox', {
       name: 'Search templates',
     })
-    expect(searchWrap).toHaveAttribute('data-open', 'false')
-    expect(searchWrap).toHaveAttribute('data-hidden', 'false')
     // Duplicate inline browser search input should not appear inside body.
     expect(
       screen.getAllByRole('searchbox', { name: 'Search templates' })
     ).toHaveLength(1)
-
-    await user.click(triggerBtn)
-    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
+    expect(triggerBtn).toHaveAttribute('aria-hidden', 'true')
     await waitFor(() => expect(searchInput).toHaveFocus())
 
     await user.type(searchInput, 'dance')
@@ -1306,35 +1315,108 @@ describe('Influencer Image Styling sub-mode', () => {
     const pickerBody = container.querySelector('.inf-character-picker-body')
     expect(pickerBody).toBeTruthy()
 
-    // Outside click with non-empty query keeps header search open.
+    // Outside pointerdown and focus blur with non-empty query keep header search open.
     if (pickerBody) fireEvent.pointerDown(pickerBody)
+    fireEvent.blur(searchInput, { relatedTarget: closeBtn })
     expect(searchWrap).toHaveAttribute('data-open', 'true')
 
-    // Clear button resets query while keeping input open & focused.
+    // Pressing Escape on the Clear button clears query, returns focus to input, and does not close picker.
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' })
+    clearBtn.focus()
+    expect(clearBtn).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(searchInput).toHaveValue('')
+    expect(searchInput).toHaveFocus()
+    expect(searchWrap).toHaveAttribute('data-open', 'true')
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Clear button click resets non-empty query while keeping input open & focused.
+    await user.type(searchInput, 'pose')
     await user.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(searchInput).toHaveValue('')
     expect(searchWrap).toHaveAttribute('data-open', 'true')
     expect(searchInput).toHaveFocus()
 
-    // Two-stage Escape: first clears query, second collapses & refocuses trigger.
-    await user.type(searchInput, 'pose')
-    await user.keyboard('{Escape}')
-    expect(searchInput).toHaveValue('')
-    expect(searchWrap).toHaveAttribute('data-open', 'true')
+    // Second Escape on empty input collapses & refocuses trigger.
     await user.keyboard('{Escape}')
     expect(searchWrap).toHaveAttribute('data-open', 'false')
+    expect(searchPill).toHaveAttribute('aria-hidden', 'true')
     expect(triggerBtn).toHaveFocus()
 
-    // '/' shortcut opens search from outside inputs, and empty outside click collapses it.
+    // '/' shortcut opens search from outside inputs; moving focus out while empty collapses it.
     triggerBtn.blur()
     await user.keyboard('/')
     await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
     await waitFor(() => expect(searchInput).toHaveFocus())
+    fireEvent.blur(searchInput, { relatedTarget: closeBtn })
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+
+    // Empty outside pointerdown collapses search too.
+    await user.click(triggerBtn)
+    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
     if (pickerBody) fireEvent.pointerDown(pickerBody)
     expect(searchWrap).toHaveAttribute('data-open', 'false')
 
-    // Switching to My assets hides the search control.
+    // Switching to My assets hides the search control from UI and a11y tree.
     await user.click(screen.getByRole('radio', { name: 'My assets' }))
     expect(searchWrap).toHaveAttribute('data-hidden', 'true')
+    expect(searchWrap).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      screen.queryByRole('button', { name: 'Search templates' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('marks header tabs inert and aria-hidden when search obscures compact headers', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    const origMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 1099px)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    })
+    try {
+      const { container } = render(
+        <QueryClientProvider client={client}>
+          <div className='influencer-page'>
+            <StylingReferencePicker
+              target={{ kind: 'slot', slot: 'pose' }}
+              selectedUrls={[]}
+              uploadedCharacters={[]}
+              pendingUploads={[]}
+              historyItems={[]}
+              onClose={vi.fn()}
+              onUploadFiles={vi.fn()}
+              onSelectSubject={vi.fn()}
+              onSelectSlotTemplate={vi.fn()}
+              onSelectSlotUpload={vi.fn()}
+            />
+          </div>
+        </QueryClientProvider>
+      )
+
+      const header = container.querySelector('.inf-character-picker-header')
+      const headWrap = container.querySelector('.inf-picker-head-wrap')
+      expect(header).toHaveAttribute('data-search-obscures-header', 'false')
+      expect(headWrap).not.toHaveAttribute('aria-hidden')
+
+      await user.click(screen.getByRole('button', { name: 'Search templates' }))
+      expect(header).toHaveAttribute('data-search-obscures-header', 'true')
+      expect(headWrap).toHaveAttribute('aria-hidden', 'true')
+      expect(headWrap).toHaveAttribute('inert')
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: origMatchMedia,
+      })
+    }
   })
 })

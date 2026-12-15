@@ -387,7 +387,6 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	req.ViewMode = strings.TrimSpace(req.ViewMode)
 	req.Prompt = strings.TrimSpace(req.Prompt)
 	req.AspectRatio = strings.TrimSpace(req.AspectRatio)
-	req.ViewMode = strings.TrimSpace(req.ViewMode)
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.Resolution = strings.TrimSpace(req.Resolution)
 
