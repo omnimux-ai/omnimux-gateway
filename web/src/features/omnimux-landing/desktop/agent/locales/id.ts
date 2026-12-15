@@ -335,7 +335,7 @@ export const id: Record<'cli' | 'skills', AgentPageContent> = {
     title: 'OmniMux CLI | Riset, Influencer AI & TikTok',
     description:
       'Pasang @omnimux/cli untuk ekstrak MP4 8 platform, styling & upscale AI, draf tiktok_direct, omnimux doctor, dan stdio MCP lokal.',
-    badge: 'Agent-First CLI v0.7 / agents.md',
+    badge: 'Agent-First CLI v0.8 / agents.md',
     h1: 'Satu pintu terminal untuk riset, studio AI, dan kirim ke TikTok',
     subtitle:
       'Dirancang untuk Claude Code, Codex, Cursor, dan WorkBuddy dengan split-flow auth, diagnostik doctor, dan 20 skills bertingkat.',

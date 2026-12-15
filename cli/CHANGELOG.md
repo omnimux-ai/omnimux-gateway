@@ -1,5 +1,26 @@
 # Changelog — `@omnimux/cli`
 
+## 0.8.0
+
+### Added
+
+- `omnimux doctor [--offline]` diagnostics checking install channel, non-secret config, PAT/`sk-` hygiene, `default_token_id`, multi-host skill sync drift (`dangling_link`), gateway `/api/status` + `/api/user/self`, and remote `/api/mcp` discovery readiness.
+- Multi-host tiered `omnimux skill` sync (`9` Core default via `--profile core` + `11` Library via `--profile all` or `--only <ids>`), `--target agents|claude|codex|workbuddy|auto|all`, `--dir <path>`, dangling-symlink resilience, and `src/data/embedded-core-skills.js` (`cli/scripts/build-embedded-skills.mjs`) fallback for standalone binaries.
+- Three Core business skills (`omnimux-research`, `omnimux-influencer`, `omnimux-social`), updated `OMNIMUX.md` runtime bindings across all 16 existing skills, and expanded `cli/skill/omnimux/docs/{setup,actions-research,actions-run,actions-social}.md`.
+- `omnimux mcp` (`serve`, `tools [--read-only]`, `remote [--check] [--toolsets]`), `omnimux setup` (`check`, `--host`, `--transport stdio|http`, `--toolsets`, `--print-config`, `--dry-run`, `--yes`), and portable `.plugin` bundle packaging (`cli/scripts/build-plugins.mjs`, `cli/plugin/omnimux-mcp/` with Python helper scripts).
+- `omnimux inspiration` (`status`, `categories`, `public`, `get`, `list`, `item`, `tags`, `publish`, `share`) and `omnimux social seats`.
+- `omnimux influencer` expansions: `video inspect`, `recreate analyze`/`wait` + `--mode recreate` (64 MiB validation), `styling create`, `upscale create` (4K image and video), unauthenticated public catalog commands (`taxonomy`, `presets`, `explore`, `templates`, `styles`), and `seedance-2-5` dynamic generation tiers.
+- Unified 8-platform `omnimux research video` MP4 extraction including WeChat Channels (`wx`) streaming decryption proxy.
+
+### Changed
+
+- Aligned `video inspect` duration bounds and typed HTTP error subtypes (`ERROR_CONTRACT.md`).
+- Hardened `setup check` secret guards, `mcp` excluded read-only leaves (`doctor`, `skill.*`, umbrella `inspiration`), and Python plugin helper alignment with gateway presign/task schemas.
+
+### Availability
+
+- Streamable HTTP remote MCP (`omnimux mcp remote`, `omnimux setup --transport http`) requires a gateway instance with `/api/mcp` and OAuth metadata routes enabled; `stdio` (`omnimux mcp serve`) remains the default transport, and `omnimux doctor` marks absent remote MCP discovery as `warn` without failing overall health.
+
 ## 0.7.0
 
 ### Added

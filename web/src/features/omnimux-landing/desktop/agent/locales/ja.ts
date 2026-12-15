@@ -325,7 +325,7 @@ export const ja: Record<'cli' | 'skills', AgentPageContent> = {
     title: 'OmniMux CLI | Agent 調査、動画と TikTok',
     description:
       '@omnimux/cli で 8 媒体 MP4 抽出、AI インフルエンサー造形や超解像、tiktok_direct 下書き、doctor 診断、ローカル Stdio MCP を実行。',
-    badge: 'Agent-First CLI v0.7 / agents.md',
+    badge: 'Agent-First CLI v0.8 / agents.md',
     h1: '調査、デジタル人物、TikTok 連携を 1 つの CLI から',
     subtitle:
       'Claude Code、Codex、Cursor、WorkBuddy 向けにデバイスコード認証、omnimux doctor、20 件の公式 Skills を備えています。',
