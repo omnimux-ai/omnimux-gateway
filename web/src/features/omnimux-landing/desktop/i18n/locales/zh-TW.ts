@@ -44,6 +44,7 @@ export const zhTW: LandingCopy = {
       photo: 'TikTok 圖文下載',
       transcript: 'TikTok 字幕提取',
       aiImageGenerator: 'AI 圖片生成',
+      virtualTryOn: 'AI 虛擬試穿',
       complianceTagger: 'Amazon AI 合規標記',
       allTools: '全部工具',
       agentGroup: 'Agent',

@@ -136,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(67)
+    expect(urls).toHaveLength(73)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(67)
+    ]).toHaveLength(73)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -148,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(67)
+    expect(urlBlocks).toHaveLength(73)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(54)
+    expect(multiLocaleBlocks).toHaveLength(60)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -382,6 +382,12 @@ describe('public page metadata', () => {
       '/ja/tools/ai-image-generator',
       '/es/tools/ai-image-generator',
       '/id/tools/ai-image-generator',
+      '/tools/virtual-try-on',
+      '/zh/tools/virtual-try-on',
+      '/zh-tw/tools/virtual-try-on',
+      '/ja/tools/virtual-try-on',
+      '/es/tools/virtual-try-on',
+      '/id/tools/virtual-try-on',
       '/mcp',
       '/zh/mcp',
       '/zh-tw/mcp',
@@ -418,7 +424,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(64)
+    expect(titles.size).toBe(70)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'

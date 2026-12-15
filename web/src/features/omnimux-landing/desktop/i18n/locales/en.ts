@@ -47,6 +47,7 @@ export const en: LandingCopy = {
       photo: 'TikTok photo download',
       transcript: 'TikTok transcript',
       aiImageGenerator: 'AI image generator',
+      virtualTryOn: 'AI virtual try-on',
       complianceTagger: 'Amazon AI tagger',
       allTools: 'All tools',
       agentGroup: 'Agent',

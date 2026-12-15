@@ -259,6 +259,7 @@ export interface LandingCopy {
       photo: string
       transcript: string
       aiImageGenerator: string
+      virtualTryOn: string
       complianceTagger: string
       allTools: string
       agentGroup: string
