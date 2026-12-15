@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   COMPLIANCE_TAGGER_PAGES,
+  IMAGE_GENERATOR_PAGES,
   TOOL_LOCALE_TAGS as LOCALE_TAGS,
   TOOL_LOCALES,
   TOOL_PAGES,
@@ -104,6 +105,29 @@ export function toolSearchPages(
       title: page.title,
       description: page.description,
       alternates: taggerAlternates,
+      ogLocale: LOCALE_TAGS[locale].og,
+      graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
+      summary: render.summary(page.h1, toolBody(brand, page, render), brand),
+    })
+  }
+
+  const imageGenAlternates = [
+    ...TOOL_LOCALES.map((locale) => ({
+      hreflang: LOCALE_TAGS[locale].hreflang,
+      path: IMAGE_GENERATOR_PAGES[locale].path,
+    })),
+    {
+      hreflang: 'x-default',
+      path: IMAGE_GENERATOR_PAGES.en.path,
+    },
+  ]
+  for (const locale of TOOL_LOCALES) {
+    const page = IMAGE_GENERATOR_PAGES[locale]
+    pages.push({
+      path: page.path,
+      title: page.title,
+      description: page.description,
+      alternates: imageGenAlternates,
       ogLocale: LOCALE_TAGS[locale].og,
       graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
       summary: render.summary(page.h1, toolBody(brand, page, render), brand),

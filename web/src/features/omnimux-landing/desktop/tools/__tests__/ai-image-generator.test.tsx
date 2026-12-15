@@ -1,0 +1,471 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { PricingModel } from '@/features/pricing/types'
+
+import { ImageGeneratorPage } from '../image-generator-page'
+import {
+  filterImageGeneratorModels,
+  filterTryOnModels,
+} from '../lib/image-tool-models'
+import { ToolsHubPage } from '../tools-hub-page'
+
+const mockNavigate = vi.fn()
+const mockApiGet = vi.fn()
+const mockApiPost = vi.fn()
+const authState = { user: null as { id: number; username: string } | null }
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => mockNavigate,
+  Link: (props: {
+    to: string
+    className?: string
+    children: React.ReactNode
+  }) => (
+    <a href={props.to} className={props.className}>
+      {props.children}
+    </a>
+  ),
+}))
+vi.mock('@/stores/auth-store', () => ({
+  useAuthStore: (select: (state: { auth: typeof authState }) => unknown) =>
+    select({ auth: authState }),
+}))
+vi.mock('@/hooks/use-sidebar-config', () => ({
+  useIsSidebarModuleVisible: () => false,
+}))
+vi.mock('@/lib/chatwoot', () => ({
+  syncChatwootLocale: vi.fn(),
+}))
+vi.mock('@/lib/api', () => ({
+  api: {
+    get: (...args: unknown[]) => mockApiGet(...args),
+    post: (...args: unknown[]) => mockApiPost(...args),
+  },
+}))
+
+function makeModel(overrides: Partial<PricingModel>): PricingModel {
+  return {
+    id: 1,
+    model_name: 'gpt-image-2.6',
+    quota_type: 1,
+    model_ratio: 0,
+    completion_ratio: 0,
+    enable_groups: ['default'],
+    ...overrides,
+  }
+}
+
+const GPT_IMAGE_26 = makeModel({
+  id: 101,
+  model_name: 'gpt-image-2.6',
+  contract: {
+    model_id: 'gpt-image-2.6',
+    family: 'image',
+    aspect_ratios: ['auto', '1:1', '3:4', '16:9'],
+    resolutions: ['1K', '2K'],
+    output_formats: ['png', 'webp'],
+    reference_images: {
+      min: 0,
+      max: 16,
+      formats: ['png', 'jpeg'],
+      max_bytes_each: 20 * 1024 * 1024,
+    },
+    operations: [
+      {
+        id: 'text_to_image',
+        executable: true,
+        inputs: [{ slot: 'prompt', type: 'text', required: true }],
+        parameters: [
+          {
+            name: 'aspect_ratio',
+            type: 'enum',
+            enum: ['auto', '1:1', '3:4', '16:9'],
+            default: '1:1',
+          },
+          {
+            name: 'resolution',
+            type: 'enum',
+            enum: ['1K', '2K'],
+            default: '2K',
+          },
+          {
+            name: 'output_format',
+            type: 'enum',
+            enum: ['png', 'webp'],
+            default: 'png',
+          },
+        ],
+        output: { type: 'image' },
+      },
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 16,
+            allowedMimes: ['png', 'jpeg'],
+            maxSizeMb: 20,
+          },
+        ],
+        parameters: [
+          {
+            name: 'aspect_ratio',
+            type: 'enum',
+            enum: ['auto', '1:1', '3:4', '16:9'],
+            default: '1:1',
+          },
+          {
+            name: 'resolution',
+            type: 'enum',
+            enum: ['1K', '2K'],
+            default: '2K',
+          },
+          {
+            name: 'output_format',
+            type: 'enum',
+            enum: ['png', 'webp'],
+            default: 'png',
+          },
+        ],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const SEEDREAM_TEXT_ONLY = makeModel({
+  id: 102,
+  model_name: 'seedream-5-5',
+  contract: {
+    model_id: 'seedream-5-5',
+    family: 'image',
+    aspect_ratios: ['1:1', '16:9'],
+    resolutions: ['1K', '2K'],
+    operations: [
+      {
+        id: 'text_to_image',
+        executable: true,
+        inputs: [{ slot: 'prompt', type: 'text', required: true }],
+        parameters: [
+          {
+            name: 'resolution',
+            type: 'enum',
+            enum: ['1K', '2K'],
+            default: '1K',
+          },
+        ],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const SUNBURST_SINGLE_REF = makeModel({
+  id: 103,
+  model_name: 'gpt-image-2.5-sunburst',
+  contract: {
+    model_id: 'gpt-image-2.5-sunburst',
+    family: 'image',
+    reference_images: { min: 0, max: 1 },
+    operations: [
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 1,
+          },
+        ],
+        parameters: [],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const VOLC_UPSCALE = makeModel({
+  id: 104,
+  model_name: 'volc-image-upscale',
+  contract: {
+    model_id: 'volc-image-upscale',
+    family: 'image',
+    operations: [
+      {
+        id: 'image_upscale',
+        executable: true,
+        inputs: [
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 1,
+            max: 1,
+          },
+        ],
+        parameters: [],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const SEEDANCE_VIDEO = makeModel({
+  id: 201,
+  model_name: 'seedance-2-5',
+  contract: {
+    model_id: 'seedance-2-5',
+    family: 'video',
+  },
+})
+
+function renderWithQuery(node: React.ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
+  )
+}
+
+describe('AI Image Generator & catalog filtering', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    authState.user = null
+    sessionStorage.clear()
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:mock-preview'),
+      revokeObjectURL: vi.fn(),
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('filters live image generation models and excludes upscale/1-ref models for try-on', () => {
+    const allModels = [
+      VOLC_UPSCALE,
+      SEEDANCE_VIDEO,
+      SEEDREAM_TEXT_ONLY,
+      SUNBURST_SINGLE_REF,
+      GPT_IMAGE_26,
+    ]
+    const imageModels = filterImageGeneratorModels(allModels).map(
+      (m) => m.model_name
+    )
+    expect(imageModels).toEqual([
+      'gpt-image-2.6',
+      'seedream-5-5',
+      'gpt-image-2.5-sunburst',
+    ])
+
+    const tryOnModels = filterTryOnModels(allModels).map((m) => m.model_name)
+    expect(tryOnModels).toEqual(['gpt-image-2.6'])
+  })
+
+  it('submits text-only generation and multi-ref edit through existing /pg/images/* endpoints', async () => {
+    authState.user = { id: 7, username: 'creator' }
+    mockApiGet.mockImplementation(async (url: string) => {
+      if (url === '/api/pricing') {
+        return {
+          data: {
+            success: true,
+            data: [GPT_IMAGE_26, SEEDREAM_TEXT_ONLY],
+            usable_group: { default: 'Standard' },
+            group_ratio: { default: 1 },
+          },
+        }
+      }
+      if (url === '/api/task/self') {
+        return {
+          data: {
+            success: true,
+            data: {
+              items: [
+                {
+                  task_id: 'task_img_1',
+                  status: 'SUCCESS',
+                  progress: '100%',
+                  properties: { origin_model_name: 'gpt-image-2.6' },
+                },
+              ],
+            },
+          },
+        }
+      }
+      if (url === '/api/task/task_img_1/artifacts') {
+        return {
+          data: {
+            success: true,
+            data: {
+              artifacts: [
+                {
+                  key: 'image',
+                  type: 'image',
+                  content_url: 'https://cdn.example.com/generated.png',
+                },
+              ],
+            },
+          },
+        }
+      }
+      return { data: { success: true } }
+    })
+
+    mockApiPost.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/files/upload/stream') {
+        return {
+          data: {
+            success: true,
+            data: { file_url: 'https://cdn.example.com/uploaded-ref.png' },
+          },
+        }
+      }
+      if (url === '/pg/images/generations' || url === '/pg/images/edits') {
+        return { data: { task_id: 'task_img_1' } }
+      }
+      return { data: {} }
+    })
+
+    renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
+
+    const modelSelect = await screen.findByLabelText(/生成模型/)
+    expect((modelSelect as HTMLSelectElement).value).toBe('gpt-image-2.6')
+
+    // Switch to text-only seedream-5-5: reference slot hides and generations endpoint is used.
+    fireEvent.change(modelSelect, { target: { value: 'seedream-5-5' } })
+    expect(screen.getByText(/仅支持纯文生图/)).toBeInTheDocument()
+
+    const submitBtn = screen.getByRole('button', { name: '生成图片' })
+    fireEvent.click(submitBtn)
+
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        '/pg/images/generations',
+        expect.objectContaining({
+          model: 'seedream-5-5',
+          resolution: '1K',
+        }),
+        expect.anything()
+      )
+    })
+
+    // Switch back to gpt-image-2.6, attach reference PNG, and submit via /pg/images/edits.
+    fireEvent.change(modelSelect, { target: { value: 'gpt-image-2.6' } })
+    const fileInput = await screen.findByLabelText('添加参考图')
+    const pngFile = new File([new Uint8Array([1, 2, 3])], 'serum.png', {
+      type: 'image/png',
+    })
+    fireEvent.change(fileInput, { target: { files: [pngFile] } })
+
+    fireEvent.click(screen.getByRole('button', { name: '生成图片' }))
+
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        '/api/v1/files/upload/stream',
+        expect.any(FormData)
+      )
+      expect(mockApiPost).toHaveBeenCalledWith(
+        '/pg/images/edits',
+        expect.objectContaining({
+          model: 'gpt-image-2.6',
+          images: ['https://cdn.example.com/uploaded-ref.png'],
+        }),
+        expect.anything()
+      )
+    })
+
+    expect(
+      await screen.findByRole('link', { name: '下载图片' })
+    ).toHaveAttribute('href', 'https://cdn.example.com/generated.png')
+    expect(
+      screen.getByRole('link', { name: '去写入 Amazon 合规标记' })
+    ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
+  })
+
+  it('saves form draft and redirects to /sign-in when unauthenticated, then restores on reload', async () => {
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [GPT_IMAGE_26, SEEDREAM_TEXT_ONLY],
+        usable_group: {},
+        group_ratio: {},
+      },
+    })
+
+    const first = renderWithQuery(<ImageGeneratorPage locale='en' />)
+    const modelSelect = (await screen.findByLabelText(
+      /Generation model/
+    )) as HTMLSelectElement
+    fireEvent.change(modelSelect, { target: { value: 'seedream-5-5' } })
+
+    const promptInput = screen.getByRole('textbox')
+    fireEvent.change(promptInput, {
+      target: { value: 'Minimalist glass perfume bottle' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to generate' }))
+    expect(mockNavigate).toHaveBeenCalledWith({
+      href: '/sign-in?redirect=%2Ftools%2Fai-image-generator',
+    })
+    first.unmount()
+
+    renderWithQuery(<ImageGeneratorPage locale='en' />)
+    const restoredModel = (await screen.findByLabelText(
+      /Generation model/
+    )) as HTMLSelectElement
+    expect(restoredModel.value).toBe('seedream-5-5')
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      'Minimalist glass perfume bottle'
+    )
+  })
+
+  it('lists AI Image Generator under image category on /tools hub', () => {
+    renderWithQuery(<ToolsHubPage locale='zh-CN' />)
+    const imageTab = screen.getByRole('tab', { name: '图片创作' })
+    fireEvent.click(imageTab)
+
+    const main = screen.getByRole('main')
+    expect(within(main).getByText('AI 图片生成')).toBeInTheDocument()
+    expect(within(main).queryByText('Amazon AI 人像合规标记')).toBeNull()
+  })
+})

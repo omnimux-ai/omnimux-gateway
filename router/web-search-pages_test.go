@@ -27,6 +27,7 @@ func searchPageTestManifest(t *testing.T) []byte {
 		"/acceptable-use": "Acceptable use", "/inspiration": "Inspiration", "/inspiration/tiktok": "TikTok Ad Library",
 		"/tools": "AI Content Tools", "/zh/tools": "AI 内容工具", "/zh-tw/tools": "AI 內容工具", "/ja/tools": "AI コンテンツツール", "/es/tools": "Herramientas IA", "/id/tools": "Alat Konten AI",
 		"/tools/synthetic-performer-tagger": "Amazon AI Disclosure Tagger", "/zh/tools/synthetic-performer-tagger": "Amazon AI 人像合规标记", "/zh-tw/tools/synthetic-performer-tagger": "Amazon AI 人像合規標記", "/ja/tools/synthetic-performer-tagger": "Amazon AI 人物開示タグ", "/es/tools/synthetic-performer-tagger": "Etiquetador IA Amazon", "/id/tools/synthetic-performer-tagger": "Penanda Kepatuhan AI Amazon",
+		"/tools/ai-image-generator": "AI Image Generator", "/zh/tools/ai-image-generator": "AI 图片生成器", "/zh-tw/tools/ai-image-generator": "AI 圖片生成器", "/ja/tools/ai-image-generator": "AI 画像生成ツール", "/es/tools/ai-image-generator": "Generador de Imágenes IA", "/id/tools/ai-image-generator": "Generator Gambar AI",
 		"/tools/tiktok-video-downloader": "TikTok Video Downloader", "/tools/tiktok-photo-downloader": "TikTok Photo Downloader", "/tools/tiktok-transcript-generator": "TikTok Transcript Generator",
 		"/zh/tools/tiktok-video-downloader": "TikTok 视频下载", "/zh/tools/tiktok-photo-downloader": "TikTok 图文下载", "/zh/tools/tiktok-transcript-generator": "TikTok 字幕提取",
 		"/zh-tw/tools/tiktok-video-downloader": "TikTok 影片下載", "/zh-tw/tools/tiktok-photo-downloader": "TikTok 圖文下載", "/zh-tw/tools/tiktok-transcript-generator": "TikTok 逐字稿工具",

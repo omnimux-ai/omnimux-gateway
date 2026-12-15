@@ -121,6 +121,11 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           icon: 'subs' as IconName,
         },
         {
+          href: STANDALONE_TOOL_PATHS[toolLocale].aiImageGenerator,
+          label: toolsMenu.aiImageGenerator,
+          icon: 'img' as IconName,
+        },
+        {
           href: STANDALONE_TOOL_PATHS[toolLocale].complianceTagger,
           label: toolsMenu.complianceTagger,
           icon: 'shield' as IconName,
