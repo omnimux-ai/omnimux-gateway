@@ -103,7 +103,7 @@ func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
 		prodEngine.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code, accept)
 		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"), accept)
-		assert.Contains(t, rec.Header().Get("Vary"), "Accept", accept)
+		assert.Equal(t, "Accept-Encoding, Accept", rec.Header().Get("Vary"), accept)
 		assert.Contains(t, rec.Body.String(), "<!doctype html>", accept)
 	}
 }

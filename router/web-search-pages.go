@@ -356,9 +356,6 @@ func (pages webSearchPages) serve(c *gin.Context) {
 	}
 	page, public := pages.public[urlPath]
 	status := http.StatusOK
-	if isMarkdownNegotiablePath(urlPath) {
-		c.Header("Vary", "Accept")
-	}
 	if public {
 		if isAPISubdomainHost(c.Request.Host, searchPageCanonicalHost(pages.public["/"])) {
 			middleware.SetHTMLCacheHeaders(c, false)
@@ -374,6 +371,9 @@ func (pages webSearchPages) serve(c *gin.Context) {
 		}
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
+	}
+	if isMarkdownNegotiablePath(urlPath) {
+		c.Header("Vary", "Accept-Encoding, Accept")
 	}
 	c.Data(status, "text/html; charset=utf-8", page)
 }
