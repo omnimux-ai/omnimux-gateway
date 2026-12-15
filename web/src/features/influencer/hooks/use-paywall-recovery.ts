@@ -36,6 +36,7 @@ import {
   type MultiViewSubmitBody,
   type SheetSubmitBody,
   type StylingSubmitBody,
+  type UpscaleSubmitBody,
 } from '../api'
 import { submitFailureText, toastInfluencerError } from '../lib/error-copy'
 import {
@@ -86,6 +87,10 @@ export interface UsePaywallRecoveryOptions {
     body: MotionSubmitBody,
     onError?: (error: unknown) => void
   ) => Promise<TaskRecord | null>
+  submitUpscale?: (
+    body: UpscaleSubmitBody,
+    onError?: (error: unknown) => void
+  ) => Promise<TaskRecord | null>
   submitMultiView: (
     body: MultiViewSubmitBody,
     storedChildren?: readonly TaskRecord[]
@@ -113,6 +118,7 @@ export function usePaywallRecovery({
   submitSheet,
   submitStyling,
   submitMotion,
+  submitUpscale,
   submitMultiView,
   confirmMultiViewTerminal,
   onGenerationAccepted,
@@ -192,8 +198,14 @@ export function usePaywallRecovery({
       if (submitInFlight.current || currentAccount.current !== accountId) {
         return false
       }
-      const origin: PaywallOrigin =
-        generation.origin === 'styling' ? 'image' : generation.origin
+      let origin: PaywallOrigin
+      if (generation.origin === 'upscale') {
+        origin = generation.body.media_type === 'video' ? 'video' : 'image'
+      } else if (generation.origin === 'styling') {
+        origin = 'image'
+      } else {
+        origin = generation.origin
+      }
       const target: PaywallTarget = { origin, required, generation }
       const onError = (error: unknown) => {
         if (currentAccount.current !== accountId) return
@@ -233,6 +245,11 @@ export function usePaywallRecovery({
         case 'video':
           request = submitMotion(generation.body, onError)
           break
+        case 'upscale':
+          request = submitUpscale
+            ? submitUpscale(generation.body, onError)
+            : Promise.resolve(null)
+          break
         case 'multiview':
           request = submitMultiView(
             generation.body,
@@ -263,6 +280,7 @@ export function usePaywallRecovery({
       openPaywall,
       queryClient,
       submitMotion,
+      submitUpscale,
       submitMultiView,
       submitSheet,
       submitStyling,
@@ -407,7 +425,9 @@ export function usePaywallRecovery({
     if (!('task' in paywall.request)) return true
     const generation = currentPaywallTarget.current?.generation
     if (!generation) return false
-    if (generation.origin === 'video') return true
+    if (generation.origin === 'video' || generation.origin === 'upscale') {
+      return true
+    }
     try {
       const [latestPricing, latestGroups] = await fetchPaymentImageCatalog()
       return Boolean(

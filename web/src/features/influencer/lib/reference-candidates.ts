@@ -16,9 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import type { MotionVideoMetadata, TaskRecord } from '../types'
-import { taskImageUrl, taskKind, taskVideoUrl } from './history'
+import { isVideoTask, taskImageUrl, taskVideoUrl } from './history'
 import { motionAspectRatio } from './motion'
 import { artifactTaskId } from './preview-reference'
 
@@ -216,11 +215,7 @@ function playableProjection(url: string): string | null {
 export function referenceVideoCandidate(
   task: TaskRecord
 ): ReferenceVideoCandidate | null {
-  if (
-    !task.task_id?.trim() ||
-    !successful(task) ||
-    taskKind(task) !== 'motion'
-  ) {
+  if (!task.task_id?.trim() || !successful(task) || !isVideoTask(task)) {
     return null
   }
   const artifact = task.artifacts?.find(videoArtifact)
@@ -272,11 +267,7 @@ export function referenceImageTasks(
   items: readonly TaskRecord[]
 ): TaskRecord[] {
   return items.filter((task) => {
-    if (
-      !task.task_id?.trim() ||
-      !successful(task) ||
-      taskKind(task) === 'motion'
-    ) {
+    if (!task.task_id?.trim() || !successful(task) || isVideoTask(task)) {
       return false
     }
     if (

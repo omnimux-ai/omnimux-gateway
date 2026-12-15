@@ -51,6 +51,10 @@ interface Props {
   onPreviewImage?: (url: string) => void
   /** Every file from one drop selection, in picker order. */
   onPickDirectFiles: (files: File[]) => void
+  /** Accepted file input MIME/extension list; defaults to design/motion images. */
+  accept?: string
+  /** Whether the underlying file input permits multiple selection. */
+  multiple?: boolean
 }
 
 /** Stable upload frame with an independently scrolling character gallery. */
@@ -99,8 +103,10 @@ export function CharacterSlot(props: Props) {
         event.preventDefault()
         setDragging(false)
         if (props.busy || isFull) return
-        const files = [...(event.dataTransfer.files ?? [])].filter((file) =>
-          file.type.startsWith('image/')
+        const files = [...(event.dataTransfer.files ?? [])].filter(
+          (file) =>
+            file.type.startsWith('image/') ||
+            /\.(png|jpe?g|webp|bmp)$/i.test(file.name)
         )
         if (files.length > 0) props.onPickDirectFiles(files)
       }}
@@ -108,8 +114,8 @@ export function CharacterSlot(props: Props) {
       <input
         ref={inputRef}
         type='file'
-        accept='image/png,image/jpeg,image/webp'
-        multiple
+        accept={props.accept ?? 'image/png,image/jpeg,image/webp'}
+        multiple={props.multiple ?? max > 1}
         className='hidden'
         aria-hidden='true'
         tabIndex={-1}

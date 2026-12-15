@@ -77,6 +77,14 @@ interface Props {
   onToggleUrl: (source: MotionCharacterSource) => void
   /** Opens the selected image in the shared preview window. */
   onPreviewImage?: (url: string) => void
+  /** Optional custom accept filter (e.g. PNG/JPEG/BMP for sharp 2x upscale). */
+  accept?: string
+  /** Whether picking local files supports multi-select. */
+  multiple?: boolean
+  /** Optional override description for dialog accessibility/copy. */
+  description?: string
+  /** Optional handler invoked when selecting an owned history image task by ID. */
+  onSelectHistoryTask?: (task: TaskRecord, fallbackUrl: string) => void
 }
 
 /** Local uploads and generated images share one grid, with up to 30 selections. */
@@ -180,6 +188,19 @@ export function CharacterPickerPanel(props: Props) {
     url: string,
     selected: boolean
   ) => {
+    if (!task && (!url || !url.startsWith('https://'))) {
+      return
+    }
+    if (
+      task &&
+      !selected &&
+      props.onSelectHistoryTask &&
+      task.task_id &&
+      (max <= 1 || !url.startsWith('https://'))
+    ) {
+      props.onSelectHistoryTask(task, url || taskImageUrl(task) || '')
+      return
+    }
     if (!url || !url.startsWith('https://')) return
     if (!task || selected || source.characterType) {
       props.onToggleUrl(source)
@@ -217,16 +238,19 @@ export function CharacterPickerPanel(props: Props) {
         <ReferencePickerTabs value={filter} onChange={setFilter} />
       }
       title={t('Select reference images')}
-      description={t(
-        'Choose generated characters or upload character, product or clothing images (up to {{count}})',
-        { count: max }
-      )}
+      description={
+        props.description ??
+        t(
+          'Choose generated characters or upload character, product or clothing images (up to {{count}})',
+          { count: max }
+        )
+      }
     >
       <input
         ref={fileInputRef}
         type='file'
-        accept='image/png,image/jpeg,image/webp'
-        multiple
+        accept={props.accept ?? 'image/png,image/jpeg,image/webp'}
+        multiple={props.multiple ?? max > 1}
         className='hidden'
         aria-hidden='true'
         tabIndex={-1}
@@ -253,8 +277,11 @@ export function CharacterPickerPanel(props: Props) {
         ))}
         {sources.map(({ source, displayUrl, fallbackUrl, task }, index) => {
           const url = source.url
-          const selectable = url.startsWith('https://')
-          const selected = selectedUrlSet.has(url)
+          const selectable =
+            url.startsWith('https://') ||
+            Boolean(props.onSelectHistoryTask && task?.task_id)
+          const selected =
+            selectedUrlSet.has(url) || selectedUrlSet.has(fallbackUrl)
           return (
             <PickerMediaCard
               key={url}

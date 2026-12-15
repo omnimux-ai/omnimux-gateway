@@ -41,7 +41,11 @@ import type {
   StylingReferenceMeta,
   StylingTaxonomy,
   TaskRecord,
+  UpscaleOptionsPayload,
+  UpscaleSubmitBody,
 } from './types'
+
+export type { UpscaleSubmitBody } from './types'
 
 const TAXONOMY_PATH = '/api/influencer/taxonomy'
 const SHEET_PATH = '/pg/influencer/sheet'
@@ -56,6 +60,9 @@ export const IMAGE_SIZE = '1024x576'
 /** Video tasks from the workbench's video tab carry their own action. */
 export const INFLUENCER_MOTION_ACTION = 'influencer_motion'
 const MOTION_PATH = '/pg/influencer/motion'
+/** Upscale tasks submitted from the upscale workbench tab carry their own action. */
+export const INFLUENCER_UPSCALE_ACTION = 'influencer_upscale'
+const UPSCALE_PATH = '/pg/influencer/upscale'
 const GROUPS_PATH = '/api/user/self/groups'
 const UPLOAD_PATH = '/api/v1/files/upload/stream'
 const PRESETS_PATH = '/api/influencer/presets'
@@ -366,6 +373,51 @@ export async function submitMotion(body: MotionSubmitBody): Promise<string> {
   return taskId
 }
 
+/**
+ * Reads dashboard-session upscale options for the workbench UI without requiring
+ * CLI feature flags or PAT scopes.
+ */
+export async function fetchUpscaleOptions(): Promise<UpscaleOptionsPayload | null> {
+  try {
+    const res = await api.get(`${UPSCALE_PATH}/options`)
+    const body = res.data as {
+      success?: boolean
+      data?: UpscaleOptionsPayload
+    }
+    if (!body?.success || !body.data?.upscale) return null
+    return body.data
+  } catch {
+    return null
+  }
+}
+
+/** Submits a dashboard-session image or video upscale task to the generation queue. */
+export async function submitUpscale(body: UpscaleSubmitBody): Promise<string> {
+  let res
+  try {
+    res = await api.post(UPSCALE_PATH, body, {
+      skipErrorHandler: true,
+    } as Record<string, unknown>)
+  } catch (error) {
+    throw createServerError(error)
+  }
+  const data = res.data as {
+    task_id?: string
+    id?: string
+    error?: { message?: string }
+    message?: string
+  }
+  const taskId = data?.task_id ?? data?.id
+  if (!taskId) {
+    throw new Error(
+      data?.error?.message ??
+        data?.message ??
+        'Could not submit the upscale task. Please try again.'
+    )
+  }
+  return taskId
+}
+
 export interface TaskListParams {
   /** Which workbench surface to list; defaults to character sheets. */
   action?: string
@@ -535,6 +587,22 @@ export async function uploadReferenceAsset(
 ): Promise<UploadedReference> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const extensionMimeMap: Record<string, string> = {
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    ts: 'video/mp2t',
+    flv: 'video/x-flv',
+    wmv: 'video/x-ms-wmv',
+    m4v: 'video/x-m4v',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+  }
+  const fallbackMime = extensionMimeMap[extension] ?? ''
   let videoMime = { mp4: 'video/mp4', mov: 'video/quicktime' }[
     extension as 'mp4' | 'mov'
   ]
@@ -544,6 +612,14 @@ export async function uploadReferenceAsset(
         ? 'video/quicktime'
         : 'video/mp4'
   }
+  // OSes can map .ts to text/vnd.trolltech.linguist; prefer the known video/* MIME over a non-video file.type.
+  const resolvedMimeType =
+    videoMime ||
+    (fallbackMime.startsWith('video/') && !file.type.startsWith('video/')
+      ? fallbackMime
+      : file.type) ||
+    fallbackMime ||
+    'application/octet-stream'
   let ticket: UploadTicket | undefined
   let response: { data: unknown } | undefined
   try {
@@ -551,20 +627,7 @@ export async function uploadReferenceAsset(
       '/api/v1/files/upload/presign',
       {
         file_name: file.name,
-        mime_type:
-          videoMime ||
-          file.type ||
-          (
-            {
-              mp4: 'video/mp4',
-              mov: 'video/quicktime',
-              png: 'image/png',
-              jpg: 'image/jpeg',
-              jpeg: 'image/jpeg',
-              webp: 'image/webp',
-            } as Record<string, string>
-          )[file.name.split('.').pop()?.toLowerCase() ?? ''] ||
-          'application/octet-stream',
+        mime_type: resolvedMimeType,
         file_size: file.size,
         ...(options
           ? { purpose: options.purpose, video_metadata: options.videoMetadata }

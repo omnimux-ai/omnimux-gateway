@@ -69,6 +69,7 @@ import {
 } from './components/styling-reference-picker'
 import { StylingSettingsSummary } from './components/styling-settings-summary'
 import { SubscribePaywall } from './components/subscribe-paywall'
+import { UpscalePanel } from './components/upscale-panel'
 import { VideoPickerPanel } from './components/video-picker-panel'
 import { WorkbenchModeTabs } from './components/workbench-mode-tabs'
 import { useBuilder } from './hooks/use-builder'
@@ -89,9 +90,15 @@ import {
   useMotionSubmit,
   useSheetSubmit,
   useStylingSubmit,
+  useUpscaleSubmit,
 } from './hooks/use-tasks'
 import { useToolHandoff } from './hooks/use-tool-handoff'
 import { useUploadLibrary } from './hooks/use-upload-library'
+import {
+  imageUpscaleAccept,
+  useUpscale,
+  videoUpscaleAccept,
+} from './hooks/use-upscale'
 import { normalizeSelection } from './lib/builder-draft'
 import { imageModels, quoteCredits, resolveImageRoute } from './lib/catalog'
 import { submitFailureText, toastInfluencerError } from './lib/error-copy'
@@ -101,6 +108,7 @@ import { takeGuestDraft } from './lib/guest'
 import { hiddenTaskIds, hideTask } from './lib/hidden'
 import {
   isSuccessStatus,
+  isVideoTask,
   parentTaskId,
   parseStylingMeta,
   parseTaskMeta,
@@ -108,6 +116,7 @@ import {
   resolveTaskCharacterSource,
   taskImageUrl,
   taskKind,
+  taskVideoUrl,
 } from './lib/history'
 import type { PaywallOrigin } from './lib/insufficient-credits'
 import {
@@ -185,19 +194,23 @@ export function InfluencerWorkbench() {
   const stylingPickerTargetRef = useRef<StylingPickerTarget | null>(null)
   const motion = useMotion()
   const accountId = useAuthStore((state) => state.auth.user?.id)
+  const upscale = useUpscale({ isGuest, authUserId: accountId })
   const resetMotion = motion.reset
+  const resetUpscale = upscale.resetForAccountSwitch
 
   const closeVideoPicker = motion.closeVideoPicker
   const closeCharacterPicker = motion.closeCharacterPicker
+  const closeUpscalePickers = upscale.closePickers
   const onWorkbenchModeChange = useCallback(
     (next: WorkbenchMode) => {
       closeVideoPicker()
       closeCharacterPicker()
+      closeUpscalePickers()
       setStylingPickerTarget(null)
       setWorkbenchMode(next)
       writeWorkbenchMode(next)
     },
-    [closeVideoPicker, closeCharacterPicker]
+    [closeVideoPicker, closeCharacterPicker, closeUpscalePickers]
   )
 
   const toolHandoff = useToolHandoff({
@@ -314,24 +327,34 @@ export function InfluencerWorkbench() {
   const { submitting, submit } = sheetSubmit
   const stylingSubmit = useStylingSubmit()
   const motionSubmit = useMotionSubmit()
+  const upscaleSubmit = useUpscaleSubmit()
   const multiView = useMultiViewSubmit()
   const submissionBusy =
     submitting ||
     stylingSubmit.submitting ||
     motionSubmit.submitting ||
+    upscaleSubmit.submitting ||
     multiView.submittingParent !== null
   const generationBusy =
     submissionBusy ||
     motion.characterUploading ||
     motion.videoMetadataLoading ||
-    motion.videoPreparing
+    motion.videoPreparing ||
+    upscale.imageUploading ||
+    upscale.videoUploading
   const pending = useMemo(
     () => [
       ...sheetSubmit.tasks,
       ...stylingSubmit.tasks,
       ...motionSubmit.tasks,
+      ...upscaleSubmit.tasks,
     ],
-    [sheetSubmit.tasks, stylingSubmit.tasks, motionSubmit.tasks]
+    [
+      sheetSubmit.tasks,
+      stylingSubmit.tasks,
+      motionSubmit.tasks,
+      upscaleSubmit.tasks,
+    ]
   )
   const submittedGenerations = useMemo(
     () => [...pending, ...Object.values(multiView.childByParent)],
@@ -424,10 +447,11 @@ export function InfluencerWorkbench() {
     resetMotion()
     resetBuilder()
     resetStylingAll()
+    resetUpscale()
     setStylingPickerTarget(null)
     stylingPickerTargetRef.current = null
     setMultiViewParent(null)
-  }, [accountId, resetMotion, resetBuilder, resetStylingAll])
+  }, [accountId, resetMotion, resetBuilder, resetStylingAll, resetUpscale])
   const [publishTask, setPublishTask] = useState<TaskRecord | null>(null)
   const [publishing, setPublishing] = useState(false)
   const recreateHandled = useRef(false)
@@ -436,6 +460,7 @@ export function InfluencerWorkbench() {
   /** 窄屏下左侧面板在 Explore 之上，套用预设后需要把它滚回视野。 */
   const builderRef = useRef<HTMLElement | null>(null)
   const assetsRef = useRef<HTMLElement>(null)
+  const upscaleAssetsRef = useRef<HTMLElement>(null)
   const stylingAssetsRef = useRef<HTMLDivElement>(null)
 
   const onSourceChange = useCallback((next: InfluencerSource) => {
@@ -587,6 +612,7 @@ export function InfluencerWorkbench() {
     submitSheet: submit,
     submitStyling: stylingSubmit.submit,
     submitMotion: submitMotionTask,
+    submitUpscale: upscaleSubmit.submit,
     submitMultiView: submitMultiViewTask,
     confirmMultiViewTerminal,
     onGenerationAccepted,
@@ -759,6 +785,23 @@ export function InfluencerWorkbench() {
     t,
   ])
 
+  const doSubmitUpscale = useCallback(async () => {
+    if (
+      upscale.isImageUploading() ||
+      upscale.isVideoUploading() ||
+      generationBusy ||
+      isSubmitInFlight()
+    ) {
+      return
+    }
+    const validation = upscale.buildSubmitBody()
+    if (!validation.ok) {
+      toast.error(validation.message)
+      return
+    }
+    await submitGeneration({ origin: 'upscale', body: validation.body }, null)
+  }, [generationBusy, isSubmitInFlight, submitGeneration, upscale])
+
   /** 被硬冲突修正掉的选项必须说出来，否则用户只会看到自己没点过的一项消失。 */
   const notifyRemovedPicks = useCallback(
     (removed: RemovedPick[]) => {
@@ -878,7 +921,7 @@ export function InfluencerWorkbench() {
 
   const onTurnToMotion = (task: TaskRecord): void => {
     if (
-      taskKind(task) === 'motion' ||
+      isVideoTask(task) ||
       !isSuccessStatus(task) ||
       turnToMotionDisabledReason(task)
     ) {
@@ -898,6 +941,31 @@ export function InfluencerWorkbench() {
       })
   }
 
+  const upscaleTaskDisabledReason = (task: TaskRecord): string | undefined => {
+    if (!isSuccessStatus(task) || !task.task_id) {
+      return t('No preview available')
+    }
+    const url = isVideoTask(task) ? taskVideoUrl(task) : taskImageUrl(task)
+    return url ? undefined : t('No preview available')
+  }
+
+  const onUpscaleTask = useCallback(
+    (task: TaskRecord) => {
+      requireLogin('generate', currentDraft(), () => {
+        if (upscale.isImageUploading() || upscale.isVideoUploading()) return
+        if (!upscale.applySourceTask(task)) {
+          toast.error(t('No preview available'))
+          return
+        }
+        onWorkbenchModeChange('upscale')
+        setViewTask(null)
+        setMobileCreating(true)
+        toast.success(t('Form filled from task'))
+      })
+    },
+    [currentDraft, onWorkbenchModeChange, requireLogin, setViewTask, t, upscale]
+  )
+
   const onApplyStylingPreset = useCallback(
     (preset: StylingPreset) => {
       styling.applyPreset(preset)
@@ -911,11 +979,7 @@ export function InfluencerWorkbench() {
   )
 
   const doSubmitStyling = useCallback(async (): Promise<boolean> => {
-    if (
-      stylingUploader.uploading ||
-      generationBusy ||
-      isSubmitInFlight()
-    ) {
+    if (stylingUploader.uploading || generationBusy || isSubmitInFlight()) {
       return false
     }
     if (styling.state.subjectImages.length === 0) {
@@ -1018,8 +1082,16 @@ export function InfluencerWorkbench() {
   const onRegenerate = useCallback(
     (task: TaskRecord) => {
       requireLogin('regenerate', currentDraft(), () => {
-        if (builder.isImageUploading() || motion.isCharacterUploading()) return
-        if (taskKind(task) === 'motion') {
+        if (
+          builder.isImageUploading() ||
+          motion.isCharacterUploading() ||
+          upscale.isImageUploading() ||
+          upscale.isVideoUploading()
+        ) {
+          return
+        }
+        const kind = taskKind(task)
+        if (kind === 'motion') {
           const body = parseStoredMotionPayload(task.properties?.input)
           if (!body) return
           void motion.restoreTask(body).then((accepted) => {
@@ -1027,7 +1099,14 @@ export function InfluencerWorkbench() {
             onWorkbenchModeChange('video')
             toast.success(t('Form filled from task'))
           })
-        } else if (taskKind(task) === 'styling') {
+        } else if (kind === 'image_upscale' || kind === 'video_upscale') {
+          if (!upscale.restoreFromTask(task, historyQ.items)) {
+            toast.error(t('This task does not carry upscale parameters'))
+            return
+          }
+          onWorkbenchModeChange('upscale')
+          toast.success(t('Form filled from task'))
+        } else if (kind === 'styling') {
           const stylingMeta = parseStylingMeta(task)
           if (!stylingMeta) {
             toast.error(t('This task does not carry styling parameters'))
@@ -1056,8 +1135,10 @@ export function InfluencerWorkbench() {
     },
     [
       builder,
+      historyQ.items,
       motion,
       styling,
+      upscale,
       requireLogin,
       currentDraft,
       onRecreate,
@@ -1558,6 +1639,28 @@ export function InfluencerWorkbench() {
     />
   )
 
+  const upscaleFooter = (
+    <GenerateBar
+      quote={null}
+      canGenerate={
+        (isGuest || upscale.canSubmit) &&
+        !upscale.imageUploading &&
+        !upscale.videoUploading &&
+        !upscaleSubmit.submitting &&
+        !submissionBusy
+      }
+      submitting={upscaleSubmit.submitting}
+      isGuest={isGuest}
+      ctaLabel='Start upscale'
+      ctaTitle={isGuest ? undefined : upscale.disabledReason}
+      onGenerate={() => {
+        requireLogin('generate', currentDraft(), () => {
+          void doSubmitUpscale()
+        })
+      }}
+    />
+  )
+
   // 右栏内容：探索区是 hero + 三个 tab 的灵感货架；历史区签名前多一层游客态。
   // 抽成变量避免在 JSX 里堆嵌套三元。
   let rightContent
@@ -1606,6 +1709,10 @@ export function InfluencerWorkbench() {
   const activeImageFooter =
     imageSubMode === 'styling' ? stylingFooter : builderFooter
 
+  let activeFooter = activeImageFooter
+  if (workbenchMode === 'video') activeFooter = videoFooter
+  else if (workbenchMode === 'upscale') activeFooter = upscaleFooter
+
   const stylingSlotUrl =
     stylingPickerTarget?.kind === 'slot'
       ? styling.state.references[stylingPickerTarget.slot]?.url
@@ -1647,7 +1754,7 @@ export function InfluencerWorkbench() {
               value={workbenchMode}
               onChange={onWorkbenchModeChange}
             />
-            {workbenchMode !== 'video' ? (
+            {workbenchMode === 'image' ? (
               <>
                 <CharacterModeSwitch
                   value={imageSubMode}
@@ -1657,7 +1764,10 @@ export function InfluencerWorkbench() {
                     if (source === 'explore') {
                       if (next === 'styling' && exploreTab === 'influencers') {
                         onExploreTabChange('styling')
-                      } else if (next === 'design' && exploreTab === 'styling') {
+                      } else if (
+                        next === 'design' &&
+                        exploreTab === 'styling'
+                      ) {
                         onExploreTabChange('influencers')
                       }
                     }
@@ -1683,8 +1793,23 @@ export function InfluencerWorkbench() {
                 onBeforeImagePick={beforeMotionImagePick}
               />
             </div>
+            {workbenchMode === 'upscale' ? (
+              <UpscalePanel
+                assetsRef={upscaleAssetsRef}
+                isGuest={isGuest}
+                upscale={upscale}
+                submitting={upscaleSubmit.submitting || submissionBusy}
+                onPreviewImage={onPreviewImage}
+                onPreviewVideo={onPreviewVideo}
+                onBeforePick={() => {
+                  if (!isGuest) return true
+                  requireLogin('generate', currentDraft(), () => {})
+                  return false
+                }}
+              />
+            ) : null}
           </div>
-          {workbenchMode !== 'video' ? activeImageFooter : videoFooter}
+          {activeFooter}
         </aside>
 
         {/* 右侧卡片：顶部固定模型配置作为卡片页眉，下方画廊独立滚动 */}
@@ -1718,7 +1843,7 @@ export function InfluencerWorkbench() {
           </div>
         </section>
 
-        {workbenchMode !== 'video' && imageSubMode === 'styling' ? (
+        {workbenchMode === 'image' && imageSubMode === 'styling' ? (
           <StylingReferencePicker
             target={stylingPickerTarget}
             anchorRef={stylingAssetsRef}
@@ -1855,6 +1980,111 @@ export function InfluencerWorkbench() {
             }}
           />
         )}
+        {workbenchMode === 'upscale' && (
+          <CharacterPickerPanel
+            anchorRef={upscaleAssetsRef}
+            open={upscale.imagePickerOpen}
+            onClose={upscale.closeImagePicker}
+            characters={upscale.imageSlotCharacters}
+            max={upscale.activeImageModel.max_images}
+            accept={imageUpscaleAccept(upscale.activeImageModel.id)}
+            multiple={upscale.activeImageModel.max_images > 1}
+            description={
+              upscale.activeImageModel.max_images <= 1
+                ? t('Select an image to upscale')
+                : t('Select up to {{count}} images to upscale', {
+                    count: upscale.activeImageModel.max_images,
+                  })
+            }
+            uploadedCharacters={upscale.uploadedImages}
+            uploads={upscale.imageUploads}
+            historyItems={historyQ.items}
+            busy={submissionBusy || upscale.imageUploading}
+            hasMore={historyQ.hasMore}
+            isFetchingMore={historyQ.isFetchingMore}
+            loadMoreFailed={historyQ.loadMoreFailed}
+            onLoadMore={historyQ.loadMore}
+            onUploadFiles={(files) => {
+              if (isGuest) {
+                requireLogin('generate', currentDraft(), () => {})
+                return
+              }
+              void upscale.pickImageFiles(files)
+            }}
+            onRetryUpload={(id) => void upscale.retryImageUpload(id)}
+            onDismissUpload={upscale.dismissImageUpload}
+            onToggleUrl={upscale.toggleImageSource}
+            onSelectHistoryTask={upscale.selectHistoryImageTask}
+            onPreviewImage={onPreviewImage}
+          />
+        )}
+        {workbenchMode === 'upscale' && (
+          <VideoPickerPanel
+            anchorRef={upscaleAssetsRef}
+            open={upscale.videoPickerOpen}
+            onClose={upscale.closeVideoPicker}
+            accept={videoUpscaleAccept(
+              upscale.options.upscale.video.containers
+            )}
+            historyItems={historyQ.items.filter(
+              (task) =>
+                !hiddenIds.has(task.task_id) &&
+                referenceVideoCandidate(task) !== null
+            )}
+            selectedTaskId={
+              upscale.videoSource?.kind === 'history'
+                ? upscale.videoSource.taskId
+                : undefined
+            }
+            selectedVideoUrl={
+              upscale.videoSource?.kind === 'history'
+                ? upscale.videoSource.previewUrl
+                : undefined
+            }
+            uploadedVideos={upscale.uploadedVideos}
+            selectedUploadUrl={
+              upscale.videoSource?.kind === 'upload'
+                ? upscale.videoSource.url
+                : undefined
+            }
+            onSelectUpload={(source) => {
+              if (
+                upscale.videoSource?.kind === 'upload' &&
+                upscale.videoSource.url === source.url
+              ) {
+                upscale.clearVideo()
+              } else {
+                upscale.selectUploadedVideo(source)
+              }
+            }}
+            preparationPhase={upscale.videoUploading ? 'uploading' : null}
+            uploadProgress={upscale.videoUploadProgress}
+            busy={
+              upscale.videoUploading ||
+              upscaleSubmit.submitting ||
+              submissionBusy
+            }
+            isInitialLoading={historyQ.isInitialLoading}
+            error={historyQ.error}
+            hasMore={historyQ.hasMore}
+            isFetchingMore={historyQ.isFetchingMore}
+            loadMoreFailed={historyQ.loadMoreFailed}
+            onLoadMore={historyQ.loadMore}
+            onRetry={() => void historyQ.retry?.()}
+            onPreviewVideo={onPreviewVideo}
+            onUploadFile={upscale.pickVideoFile}
+            onSelectTask={(task) => {
+              if (
+                upscale.videoSource?.kind === 'history' &&
+                upscale.videoSource.taskId === task.task_id
+              ) {
+                upscale.clearVideo()
+              } else {
+                upscale.selectHistoryVideoTask(task)
+              }
+            }}
+          />
+        )}
       </div>
 
       <nav
@@ -1896,6 +2126,7 @@ export function InfluencerWorkbench() {
                 motion.closeVideoPicker()
                 motion.closeCharacterPicker()
                 setStylingPickerTarget(null)
+                upscale.closePickers()
               }
               setMobileCreating(item.id === 'create')
               if (item.id === 'explore' || item.id === 'history') {
@@ -1955,6 +2186,8 @@ export function InfluencerWorkbench() {
             onTopUp: onTopUpTask,
             onTurnToMotion,
             turnToMotionDisabledReason: turnToMotionDisabledReason(viewTask),
+            onUpscale: onUpscaleTask,
+            upscaleDisabledReason: upscaleTaskDisabledReason(viewTask),
             onDelete,
             deleteDisabledReason: hasActiveMultiView(taskKey(viewTask))
               ? t('Remove after the multi-view generation finishes')

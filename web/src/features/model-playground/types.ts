@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 /**
  * Model page playground contracts.
  *
@@ -49,6 +48,7 @@ export type PlaygroundOperation =
   | 'video_multi_ref'
   | 'video_edit'
   | 'video_extend'
+  | 'video_upscale'
   | 'end_frame'
   | 'document_to_video'
   | 'webpage_to_video'

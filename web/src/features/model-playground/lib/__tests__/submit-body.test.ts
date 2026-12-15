@@ -350,4 +350,103 @@ describe('toSubmitBody for contract-only operation slots', () => {
     expect(body.link_url).toBe('https://example.com/article')
     expect(body).not.toHaveProperty('url')
   })
+
+  test('shapes video_upscale into single video_url without operation or conflicting limit', () => {
+    const upscaleModel: PricingModel = {
+      id: 4,
+      model_name: 'volc-video-upscale-standard',
+      quota_type: 1,
+      model_ratio: 1,
+      completion_ratio: 1,
+      enable_groups: ['default'],
+      tags: 'Video Generation,async,task',
+      output_modalities: ['video'],
+      contract: {
+        model_id: 'volc-video-upscale-standard',
+        family: 'video',
+        operations: [
+          {
+            id: 'video_upscale',
+            executable: true,
+            inputs: [
+              {
+                slot: 'source_video',
+                type: 'video',
+                role: 'source',
+                required: true,
+                min: 1,
+                max: 1,
+                allowedMimes: ['video/mp4'],
+                maxSizeMb: 200,
+              },
+            ],
+            parameters: [
+              {
+                name: 'resolution',
+                type: 'enum',
+                enum: ['480p', '720p', '1080p', '2k', '4k'],
+              },
+              {
+                name: 'resolution_limit',
+                type: 'integer',
+                minimum: 128,
+                maximum: 2160,
+              },
+              { name: 'fps', type: 'number', minimum: 15, maximum: 120 },
+              {
+                name: 'bitrate_level',
+                type: 'enum',
+                enum: ['low', 'medium', 'high'],
+              },
+              {
+                name: 'scene',
+                type: 'enum',
+                enum: ['common', 'ugc', 'aigc'],
+              },
+            ],
+            output: { type: 'video' },
+          },
+        ],
+      },
+    }
+
+    const schema = buildOperationSchema(upscaleModel, 'video_upscale')
+    const withPreset = toSubmitBody(
+      'volc-video-upscale-standard',
+      'video_upscale',
+      schema,
+      {
+        ...defaultParams(schema),
+        source_video: ['https://cdn/clip.mp4'],
+        resolution: '1080p',
+        resolution_limit: 720,
+        scene: '',
+        fps: 60,
+      }
+    )
+
+    expect(withPreset.video_url).toBe('https://cdn/clip.mp4')
+    expect(withPreset.operation).toBeUndefined()
+    expect(withPreset.source_video).toBeUndefined()
+    expect(withPreset.resolution).toBe('1080p')
+    expect(withPreset.resolution_limit).toBeUndefined()
+    expect(withPreset.scene).toBeUndefined()
+    expect(withPreset.fps).toBe(60)
+
+    const withLimit = toSubmitBody(
+      'volc-video-upscale-standard',
+      'video_upscale',
+      schema,
+      {
+        ...defaultParams(schema),
+        source_video: ['https://cdn/clip.mp4'],
+        resolution: '',
+        resolution_limit: 1080,
+        bitrate_level: 'high',
+      }
+    )
+    expect(withLimit.resolution).toBeUndefined()
+    expect(withLimit.resolution_limit).toBe(1080)
+    expect(withLimit.bitrate_level).toBe('high')
+  })
 })

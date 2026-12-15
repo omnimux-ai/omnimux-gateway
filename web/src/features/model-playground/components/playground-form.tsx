@@ -90,6 +90,7 @@ function controlParityId(key: string): string | undefined {
     first_frame: 'playground.form.first-frame',
     last_frame: 'playground.form.last-frame',
     source_videos: 'playground.form.source-video',
+    source_video: 'playground.form.source-video',
     file: 'playground.form.file',
     url: 'playground.form.url',
     size_mode: 'playground.form.size-mode',
@@ -187,9 +188,7 @@ function MediaControl(props: {
   const imageActionsAvailable = orderedImages || props.replaceSingleFirstFrame
   const disabled = props.disabled || props.uploading
   const showTemplatePicker = Boolean(
-    props.onOpenTemplatePicker &&
-      control.accept?.includes('image/') &&
-      !isFull
+    props.onOpenTemplatePicker && control.accept?.includes('image/') && !isFull
   )
   const replaceInput = useRef<HTMLInputElement>(null)
   const replaceIndex = useRef<number | undefined>(undefined)

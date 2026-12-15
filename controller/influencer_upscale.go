@@ -23,6 +23,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
@@ -182,6 +183,171 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 	return imageAvailable, videoAvailable, payload
 }
 
+type preparedUpscaleRequest struct {
+	resolvedGroup string
+	queuePath     string
+	out           map[string]any
+	meta          map[string]any
+	cleanupFns    []func()
+	accepted      bool
+}
+
+func (p *preparedUpscaleRequest) release() {
+	if p == nil || p.accepted {
+		return
+	}
+	for _, fn := range p.cleanupFns {
+		if fn != nil {
+			fn()
+		}
+	}
+}
+
+func attachPreparedVideoUpscaleProbe(c *gin.Context, task *model.Task) {
+	if task == nil || task.PrivateData.GenerationQueue == nil {
+		return
+	}
+	if rawProbe, exists := common.GetContextKey(c, constant.ContextKeyVideoUpscaleProbe); exists && rawProbe != nil {
+		switch typed := rawProbe.(type) {
+		case *dto.VideoUpscaleProbeResult:
+			if typed != nil {
+				copied := *typed
+				task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
+			}
+		case dto.VideoUpscaleProbeResult:
+			copied := typed
+			task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
+		}
+	}
+}
+
+func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest) bool {
+	req.MediaType = strings.ToLower(strings.TrimSpace(req.MediaType))
+	req.Model = strings.TrimSpace(req.Model)
+	req.SourceTaskID = strings.TrimSpace(req.SourceTaskID)
+	req.ImageURL = strings.TrimSpace(req.ImageURL)
+	req.VideoURL = strings.TrimSpace(req.VideoURL)
+	req.Resolution = strings.TrimSpace(req.Resolution)
+	req.OutputFormat = strings.TrimSpace(req.OutputFormat)
+	req.BitrateLevel = strings.TrimSpace(req.BitrateLevel)
+	req.Scene = strings.TrimSpace(req.Scene)
+	req.EnhanceStyle = strings.TrimSpace(req.EnhanceStyle)
+	for i := range req.ImageURLs {
+		req.ImageURLs[i] = strings.TrimSpace(req.ImageURLs[i])
+		if req.ImageURLs[i] == "" {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "image_urls cannot contain empty URLs")
+			return false
+		}
+	}
+
+	if req.MediaType != "image" && req.MediaType != "video" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "media_type must be image or video")
+		return false
+	}
+	if req.Model == "" {
+		if req.MediaType == "image" {
+			req.Model = nanoBanana3ModelName
+		} else {
+			req.Model = service.ModelVolcVideoUpscaleGen
+		}
+	}
+	return true
+}
+
+// GetInfluencerUpscaleOptions returns read-only image and video upscale capability
+// options for dashboard sessions without requiring PAT scopes or CLI switches.
+func GetInfluencerUpscaleOptions(c *gin.Context) {
+	imageAvailable, videoAvailable, payload := resolveInfluencerCLIUpscaleOptions(c)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"availability": gin.H{
+				"image_upscale": imageAvailable,
+				"video_upscale": videoAvailable,
+			},
+			"upscale": payload,
+		},
+	})
+}
+
+// PostInfluencerUpscale accepts browser-session image or video upscaling
+// requests from the workbench, reusing the CLI validation/probe/freeze pipeline.
+func PostInfluencerUpscale(c *gin.Context) {
+	if c.GetBool("use_access_token") || c.GetInt("id") <= 0 {
+		influencerError(c, http.StatusUnauthorized, "unauthorized", "a dashboard login session is required")
+		return
+	}
+	var req influencerCLIUpscaleRequest
+	if !decodeInfluencerCLIRequest(
+		c,
+		&req,
+		"media_type",
+		"model",
+		"source_task_id",
+		"image_url",
+		"image_urls",
+		"video_url",
+		"resolution",
+		"resolution_limit",
+		"output_format",
+		"fps",
+		"bitrate_level",
+		"bitrate",
+		"scene",
+		"enhance_style",
+	) {
+		return
+	}
+	if !normalizeUpscaleRequestFields(c, &req) {
+		return
+	}
+
+	var (
+		prep *preparedUpscaleRequest
+		ok   bool
+	)
+	if req.MediaType == "image" {
+		prep, ok = prepareInfluencerImageUpscale(c, req)
+	} else {
+		prep, ok = prepareInfluencerVideoUpscale(c, req)
+	}
+	if !ok {
+		return
+	}
+	defer prep.release()
+
+	task, err := buildInfluencerGenerationTask(c.GetInt("id"), prep.resolvedGroup, prep.queuePath, ActionInfluencerUpscale, prep.out, prep.meta, c.GetString("influencer_reference_preflight"))
+	if err != nil {
+		influencerError(c, http.StatusInternalServerError, "internal_error", "failed to prepare upscale")
+		return
+	}
+	task.PrivateData.GenerationQueue.Routing = generationRequestRouting(c, prep.resolvedGroup, prep.queuePath)
+	attachPreparedVideoUpscaleProbe(c, task)
+	attachInfluencerImageInputs(c, task)
+	if apiErr := checkInfluencerGenerationFunding(c, task, prep.out, prep.meta); apiErr != nil {
+		writeInfluencerFundingError(c, apiErr)
+		return
+	}
+	if err := task.InsertWithContext(c.Request.Context()); err != nil {
+		influencerError(c, http.StatusServiceUnavailable, "generation_queue_unavailable", "failed to save generation request")
+		return
+	}
+	prep.accepted = true
+	service.TrackFirstVideoStart(task, "workbench")
+	c.Set("influencer_image_inputs_retained", true)
+	if _, _, err := service.EnqueueSystemTask(model.SystemTaskTypeGenerationQueue, nil); err != nil {
+		common.SysError("generation scanner wakeup failed")
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"id":           task.TaskID,
+		"task_id":      task.TaskID,
+		"status":       "queued",
+		"queue_status": task.Status,
+		"created_at":   task.SubmitTime,
+		"model":        task.Properties.OriginModelName,
+	})
+}
+
 // PostInfluencerCLIUpscale accepts image or video upscaling requests via
 // POST /api/influencer/v1/upscales with idempotency, ownership, and SSRF checks.
 func PostInfluencerCLIUpscale(c *gin.Context) {
@@ -207,35 +373,8 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	) {
 		return
 	}
-
-	req.MediaType = strings.ToLower(strings.TrimSpace(req.MediaType))
-	req.Model = strings.TrimSpace(req.Model)
-	req.SourceTaskID = strings.TrimSpace(req.SourceTaskID)
-	req.ImageURL = strings.TrimSpace(req.ImageURL)
-	req.VideoURL = strings.TrimSpace(req.VideoURL)
-	req.Resolution = strings.TrimSpace(req.Resolution)
-	req.OutputFormat = strings.TrimSpace(req.OutputFormat)
-	req.BitrateLevel = strings.TrimSpace(req.BitrateLevel)
-	req.Scene = strings.TrimSpace(req.Scene)
-	req.EnhanceStyle = strings.TrimSpace(req.EnhanceStyle)
-	for i := range req.ImageURLs {
-		req.ImageURLs[i] = strings.TrimSpace(req.ImageURLs[i])
-		if req.ImageURLs[i] == "" {
-			influencerError(c, http.StatusBadRequest, "invalid_request", "image_urls cannot contain empty URLs")
-			return
-		}
-	}
-
-	if req.MediaType != "image" && req.MediaType != "video" {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "media_type must be image or video")
+	if !normalizeUpscaleRequestFields(c, &req) {
 		return
-	}
-	if req.Model == "" {
-		if req.MediaType == "image" {
-			req.Model = nanoBanana3ModelName
-		} else {
-			req.Model = service.ModelVolcVideoUpscaleGen
-		}
 	}
 
 	kind := "image_upscale"
@@ -249,18 +388,25 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 		return
 	}
 
+	var prep *preparedUpscaleRequest
 	if req.MediaType == "image" {
-		handleInfluencerImageUpscale(c, req, payloadHash)
+		prep, ok = prepareInfluencerImageUpscale(c, req)
+	} else {
+		prep, ok = prepareInfluencerVideoUpscale(c, req)
+	}
+	if !ok {
 		return
 	}
-	handleInfluencerVideoUpscale(c, req, payloadHash)
+	defer prep.release()
+	submitted := acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, prep.resolvedGroup, prep.queuePath, ActionInfluencerUpscale, prep.out, prep.meta)
+	prep.accepted = submitted || c.GetBool("influencer_image_inputs_retained")
 }
 
-func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleRequest, payloadHash string) {
+func prepareInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleRequest) (*preparedUpscaleRequest, bool) {
 	if req.VideoURL != "" || req.ResolutionLimit != nil || req.FPS != nil ||
 		req.BitrateLevel != "" || req.Bitrate != nil || req.Scene != "" || req.EnhanceStyle != "" {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "video upscale parameters are not allowed when media_type is image")
-		return
+		return nil, false
 	}
 
 	sourceCount := 0
@@ -275,29 +421,29 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	}
 	if sourceCount != 1 {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "provide exactly one of source_task_id, image_url, or image_urls")
-		return
+		return nil, false
 	}
 
 	modelName := strings.TrimSpace(req.Model)
 	if modelName != nanoBanana3ModelName && modelName != service.ModelVolcImageUpscale {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported image upscale model: "+modelName)
-		return
+		return nil, false
 	}
 
 	var resolvedResolution, resolvedFormat string
 	if modelName == service.ModelVolcImageUpscale {
 		if len(req.ImageURLs) > 1 {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "volc-image-upscale accepts only a single input image")
-			return
+			return nil, false
 		}
 		if req.Resolution != "" || req.OutputFormat != "" {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "volc-image-upscale performs fixed 2x enhancement and does not accept resolution or output_format")
-			return
+			return nil, false
 		}
 	} else {
 		if len(req.ImageURLs) > nanoBanana3MaxImages {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "nano-banana-3 accepts at most 14 input images")
-			return
+			return nil, false
 		}
 		resolvedResolution = "2K"
 		if req.Resolution != "" {
@@ -306,7 +452,7 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 				resolvedResolution = strings.ToUpper(req.Resolution)
 			default:
 				influencerError(c, http.StatusBadRequest, "invalid_request", "nano-banana-3 upscale resolution must be 2K, 4K, or 8K")
-				return
+				return nil, false
 			}
 		}
 		if req.OutputFormat != "" {
@@ -317,7 +463,7 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 				resolvedFormat = "jpeg"
 			default:
 				influencerError(c, http.StatusBadRequest, "invalid_request", "output_format must be png or jpeg")
-				return
+				return nil, false
 			}
 		}
 	}
@@ -325,7 +471,7 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	resolvedGroup, available := resolveInfluencerCLIImageModelGroup(c, modelName)
 	if !available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible image upscale route is currently unavailable")
-		return
+		return nil, false
 	}
 
 	ctx := c.Request.Context()
@@ -333,15 +479,11 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	validateFrozenURL := func(rawURL string) bool {
 		return isInfluencerMediaURL(rawURL) && isIsolatedPublicFileURL(c, rawURL) && service.ValidateSSRFProtectedFetchURL(rawURL) == nil
 	}
-	var cleanupFns []func()
-	accepted := false
+	prep := &preparedUpscaleRequest{resolvedGroup: resolvedGroup}
+	prepared := false
 	defer func() {
-		if !accepted {
-			for _, fn := range cleanupFns {
-				if fn != nil {
-					fn()
-				}
-			}
+		if !prepared {
+			prep.release()
 		}
 	}()
 
@@ -349,20 +491,20 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	if req.SourceTaskID != "" {
 		src, ok := ownedInfluencerCLITask(c, req.SourceTaskID)
 		if !ok {
-			return
+			return nil, false
 		}
 		if _, hasArtifact := influencerCLIArtifactURL(c, src, "image"); !hasArtifact {
-			return
+			return nil, false
 		}
 		imgBytes, err := readOwnedUpscaleTaskArtifactBytes(ctx, src, "image", nanoBanana3MaxBytes)
 		if err != nil {
 			influencerError(c, http.StatusBadRequest, "creation_material_unavailable", err.Error())
-			return
+			return nil, false
 		}
 		cfgFormat, err := validateUpscaleImagePayload(modelName, imgBytes)
 		if err != nil {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
-			return
+			return nil, false
 		}
 		ext := cfgFormat
 		if ext == "jpeg" {
@@ -371,9 +513,9 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 		frozenURL, discard, err := service.FreezeInfluencerMediaBytes(ctx, userID, imgBytes, ext, "image/"+cfgFormat, validateFrozenURL)
 		if err != nil {
 			influencerError(c, service.InfluencerVideoInspectionStatus(err), "invalid_reference_image", err.Error())
-			return
+			return nil, false
 		}
-		cleanupFns = append(cleanupFns, discard)
+		prep.cleanupFns = append(prep.cleanupFns, discard)
 		imageURLs = []string{frozenURL}
 	} else {
 		rawList := req.ImageURLs
@@ -384,7 +526,7 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 		for _, rawURL := range rawList {
 			if err := validateInfluencerUpscaleImageURL(ctx, userID, modelName, rawURL); err != nil {
 				influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
-				return
+				return nil, false
 			}
 			imageURLs = append(imageURLs, rawURL)
 		}
@@ -434,24 +576,28 @@ func handleInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReques
 		}
 	}
 
-	accepted = acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, queuePath, ActionInfluencerUpscale, out, meta)
+	prep.queuePath = queuePath
+	prep.out = out
+	prep.meta = meta
+	prepared = true
+	return prep, true
 }
 
-func handleInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleRequest, payloadHash string) {
+func prepareInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleRequest) (*preparedUpscaleRequest, bool) {
 	if req.ImageURL != "" || len(req.ImageURLs) > 0 || req.OutputFormat != "" {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "image upscale parameters are not allowed when media_type is video")
-		return
+		return nil, false
 	}
 	if (req.SourceTaskID == "") == (req.VideoURL == "") {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "provide exactly one of source_task_id or video_url")
-		return
+		return nil, false
 	}
 
 	modelName := strings.TrimSpace(req.Model)
 	spec, ok := service.VideoUpscaleInputSpecForModel(modelName)
 	if !ok {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported video upscale model: "+modelName)
-		return
+		return nil, false
 	}
 
 	out := map[string]any{"model": modelName}
@@ -467,13 +613,13 @@ func handleInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleReques
 
 	if err := applyValidatedVideoUpscaleParams(modelName, req, out, meta); err != nil {
 		influencerError(c, http.StatusBadRequest, "invalid_request", err.Error())
-		return
+		return nil, false
 	}
 
 	resolvedGroup, available := resolveInfluencerCLIImageModelGroup(c, modelName)
 	if !available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video upscale route is currently unavailable")
-		return
+		return nil, false
 	}
 
 	ctx := c.Request.Context()
@@ -483,49 +629,49 @@ func handleInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	if req.SourceTaskID != "" {
 		src, owned := ownedInfluencerCLITask(c, req.SourceTaskID)
 		if !owned {
-			return
+			return nil, false
 		}
 		if _, hasArtifact := influencerCLIArtifactURL(c, src, "video"); !hasArtifact {
-			return
+			return nil, false
 		}
 		videoBytes, err = readOwnedUpscaleTaskArtifactBytes(ctx, src, "video", service.VideoUpscaleMaxInputBytes)
 		if err != nil {
 			influencerError(c, http.StatusBadRequest, "creation_material_unavailable", err.Error())
-			return
+			return nil, false
 		}
 	} else {
 		videoBytes, err = readOrFetchUpscaleVideoBytes(ctx, userID, req.VideoURL)
 		if err != nil {
 			influencerError(c, http.StatusBadRequest, "reference_video_invalid", err.Error())
-			return
+			return nil, false
 		}
 	}
 
 	tempFile, err := os.CreateTemp("", "influencer-video-upscale-*")
 	if err != nil {
 		influencerError(c, http.StatusServiceUnavailable, "reference_video_unavailable", "视频准备暂不可用，请稍后重试")
-		return
+		return nil, false
 	}
 	tempPath := tempFile.Name()
 	defer os.Remove(tempPath)
 	if _, writeErr := tempFile.Write(videoBytes); writeErr != nil {
 		_ = tempFile.Close()
 		influencerError(c, http.StatusServiceUnavailable, "reference_video_unavailable", "视频准备暂不可用，请稍后重试")
-		return
+		return nil, false
 	}
 	if closeErr := tempFile.Close(); closeErr != nil {
 		influencerError(c, http.StatusServiceUnavailable, "reference_video_unavailable", "视频准备暂不可用，请稍后重试")
-		return
+		return nil, false
 	}
 
 	probe, err := service.ProbeVideoUpscaleFile(ctx, tempPath)
 	if err != nil {
 		influencerError(c, service.InfluencerVideoInspectionStatus(err), "reference_video_invalid", err.Error())
-		return
+		return nil, false
 	}
 	if err := service.ValidateVideoUpscaleInput(spec, probe); err != nil {
 		influencerError(c, http.StatusBadRequest, "reference_video_invalid", err.Error())
-		return
+		return nil, false
 	}
 
 	validateFrozenURL := func(rawURL string) bool {
@@ -535,14 +681,8 @@ func handleInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	frozenURL, discard, err := service.FreezeInfluencerMediaBytes(ctx, userID, videoBytes, ext, mimeType, validateFrozenURL)
 	if err != nil {
 		influencerError(c, service.InfluencerVideoInspectionStatus(err), "reference_video_invalid", err.Error())
-		return
+		return nil, false
 	}
-	accepted := false
-	defer func() {
-		if !accepted {
-			discard()
-		}
-	}()
 
 	probe.SourceURL = frozenURL
 	out["video_url"] = frozenURL
@@ -556,7 +696,13 @@ func handleInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleReques
 	c.Set(ctxInfluencerRouting, routing)
 	applyInfluencerRoutingContext(c, routing)
 
-	accepted = acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, "/pg/videos", ActionInfluencerUpscale, out, meta)
+	return &preparedUpscaleRequest{
+		resolvedGroup: resolvedGroup,
+		queuePath:     "/pg/videos",
+		out:           out,
+		meta:          meta,
+		cleanupFns:    []func(){discard},
+	}, true
 }
 
 func applyValidatedVideoUpscaleParams(modelName string, req influencerCLIUpscaleRequest, out, meta map[string]any) error {

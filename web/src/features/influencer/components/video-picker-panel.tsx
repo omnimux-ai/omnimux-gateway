@@ -68,6 +68,8 @@ interface VideoPickerPanelProps {
   onSelectTask: (task: TaskRecord) => void
   /** Opens the shared playback window; the picker itself never plays media. */
   onPreviewVideo: (url: string) => void
+  /** Optional custom accept filter (defaults to MP4/MOV). */
+  accept?: string
 }
 
 /** Receives eligible history from the parent; selection is committed by its callback. */
@@ -152,7 +154,7 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
       <input
         ref={fileInputRef}
         type='file'
-        accept='video/mp4,video/quicktime,.mp4,.mov'
+        accept={props.accept ?? 'video/mp4,video/quicktime,.mp4,.mov'}
         className='hidden'
         aria-hidden='true'
         tabIndex={-1}

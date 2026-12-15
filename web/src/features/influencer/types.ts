@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import type { BillingUsageSchema } from '@/features/pricing/types'
 
 import type { BrowserVideoMetadata } from './lib/browser-video-metadata'
@@ -171,7 +170,13 @@ export interface InfluencerTaskMeta {
   user_prompt?: string
 }
 
-export type InfluencerTaskKind = 'sheet' | 'multiview' | 'motion' | 'styling'
+export type InfluencerTaskKind =
+  | 'sheet'
+  | 'multiview'
+  | 'motion'
+  | 'styling'
+  | 'image_upscale'
+  | 'video_upscale'
 
 export type ImageSubMode = 'design' | 'styling'
 
@@ -338,8 +343,8 @@ export interface PresetParamRow {
   options: string[]
 }
 
-/** The workbench's two surfaces: the character builder and the video form. */
-export type WorkbenchMode = 'image' | 'video'
+/** The workbench's three surfaces: character builder, video form, and HD upscale. */
+export type WorkbenchMode = 'image' | 'video' | 'upscale'
 
 /**
  * How the driving video is used. `motion` clones the body movement and keeps
@@ -453,3 +458,97 @@ export type MotionVideoSource =
       artifactKey?: string
       metadata?: MotionVideoMetadata
     }
+
+export type UpscaleMediaType = 'image' | 'video'
+
+export interface UpscaleImageModelOption {
+  id: string
+  available: boolean
+  max_images: number
+  resolutions?: string[]
+  default_resolution?: string
+  output_formats?: string[]
+  scale_factor?: number
+  min_width?: number
+  max_width?: number
+  min_height?: number
+  max_height?: number
+  max_bytes?: number
+  formats?: string[]
+}
+
+export interface UpscaleVideoModelOption {
+  id: string
+  available: boolean
+  resolutions: string[]
+  default_resolution?: string
+  supports_resolution_limit: boolean
+  resolution_limit_min?: number
+  resolution_limit_max?: number
+  fps_min: number
+  fps_max: number
+  bitrate_levels: string[]
+  bitrate_min_kbps: number
+  bitrate_max_kbps: number
+  scenes?: string[]
+  enhance_styles?: string[]
+  require_sdr: boolean
+  min_short_edge: number
+  max_short_edge: number
+  min_long_edge: number
+  max_long_edge: number
+}
+
+export interface UpscaleOptionsPayload {
+  availability: {
+    image_upscale: boolean
+    video_upscale: boolean
+  }
+  upscale: {
+    image: {
+      default_model: string
+      models: UpscaleImageModelOption[]
+    }
+    video: {
+      default_model: string
+      max_input_bytes: number
+      max_input_seconds: number
+      containers: string[]
+      models: UpscaleVideoModelOption[]
+    }
+  }
+}
+
+export interface UpscaleSubmitBody {
+  media_type: UpscaleMediaType
+  model?: string
+  source_task_id?: string
+  image_url?: string
+  image_urls?: string[]
+  video_url?: string
+  resolution?: string
+  resolution_limit?: number
+  output_format?: string
+  fps?: number
+  bitrate_level?: string
+  bitrate?: number
+  scene?: string
+  enhance_style?: string
+}
+
+export interface UpscaleTaskMeta {
+  media_type: UpscaleMediaType
+  model?: string
+  source_task_id?: string
+  image_url?: string
+  image_urls?: string[]
+  video_url?: string
+  resolution?: string
+  resolution_limit?: number
+  output_format?: string
+  fps?: number
+  bitrate_level?: string
+  bitrate?: number
+  scene?: string
+  enhance_style?: string
+}

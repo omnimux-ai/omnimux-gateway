@@ -1,9 +1,3 @@
-import type {
-  MediaRole,
-  PlaygroundOperation,
-  PlaygroundParamSchema,
-  PlaygroundParams,
-} from '../types'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -22,8 +16,22 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type {
+  MediaRole,
+  PlaygroundOperation,
+  PlaygroundParamSchema,
+  PlaygroundParams,
+} from '../types'
+import { isDeclared } from './model-id'
 import { vendorSubTaskFields } from './operation-matrix'
 import { submitParams } from './param-schema'
+
+/** Volcengine MediaKit video upscale models expect a bare `video_url` without `operation`. */
+const VOLC_VIDEO_UPSCALE_MODELS = new Set([
+  'volc-video-upscale-gen',
+  'volc-video-upscale-standard',
+  'volc-video-upscale-fast',
+])
 
 /**
  * Where each media slot lands on the wire.
@@ -41,12 +49,13 @@ const WIRE_BY_SLOT: Record<string, { field: string; role?: MediaRole }> = {
   reference_image: { field: 'images' },
   reference_audio: { field: 'audios' },
   source_videos: { field: 'video_urls' },
+  source_video: { field: 'video_url' },
   file: { field: 'file_url' },
   url: { field: 'link_url' },
 }
 
 /** Fields that carry one URL rather than an array. */
-const SINGLE_URL_FIELDS = new Set(['file_url', 'link_url'])
+const SINGLE_URL_FIELDS = new Set(['file_url', 'link_url', 'video_url'])
 
 /** Frame roles are emitted in this order so first/last never swap. */
 const ROLE_ORDER: MediaRole[] = ['first_frame', 'last_frame']
@@ -146,7 +155,54 @@ export function toSubmitBody(
     delete body.quality_tier
   }
 
-  if (operation) {
+  const isVolcVideoUpscale =
+    operation === 'video_upscale' ||
+    isDeclared(modelId, VOLC_VIDEO_UPSCALE_MODELS)
+
+  if (isVolcVideoUpscale) {
+    if (
+      Array.isArray(body.video_urls) &&
+      typeof body.video_urls[0] === 'string'
+    ) {
+      if (typeof body.video_url !== 'string' || !body.video_url) {
+        body.video_url = body.video_urls[0]
+      }
+      delete body.video_urls
+    }
+    if (typeof body.prompt === 'string' && body.prompt.trim() === '') {
+      delete body.prompt
+    }
+    for (const key of [
+      'bitrate_level',
+      'scene',
+      'enhance_style',
+      'resolution',
+    ] as const) {
+      if (typeof body[key] === 'string' && body[key].trim() === '') {
+        delete body[key]
+      }
+    }
+    for (const key of ['fps', 'bitrate', 'resolution_limit'] as const) {
+      const value = body[key]
+      if (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        (typeof value === 'number' && (!Number.isFinite(value) || value <= 0))
+      ) {
+        delete body[key]
+      }
+    }
+    if (
+      typeof body.resolution === 'string' &&
+      body.resolution.trim() !== '' &&
+      'resolution_limit' in body
+    ) {
+      delete body.resolution_limit
+    }
+  }
+
+  if (operation && !isDeclared(modelId, VOLC_VIDEO_UPSCALE_MODELS)) {
     body.operation = operation
     for (const [field, value] of Object.entries(
       vendorSubTaskFields(modelId, operation)
