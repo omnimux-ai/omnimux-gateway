@@ -28,6 +28,8 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/sora"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -1559,16 +1561,18 @@ func TestInfluencerCLIOptionsIncludesDesignModelsAndViewModes(t *testing.T) {
 	assert.Equal(t, []any{"closeup", "half_body", "full_body"}, character["framings"])
 
 	modelsRaw := character["models"].([]any)
-	modelAvail := map[string]bool{}
+	modelByID := map[string]map[string]any{}
 	for _, entry := range modelsRaw {
 		item := entry.(map[string]any)
-		modelAvail[item["id"].(string)] = item["available"].(bool)
+		modelByID[item["id"].(string)] = item
 	}
-	assert.Equal(t, true, modelAvail["nano-banana-3"])
-	assert.Equal(t, true, modelAvail["gpt-image-2.6"])
-	assert.Equal(t, true, modelAvail["seedream-5-5"])
-	assert.Equal(t, false, modelAvail["nano-banana-2"])
-	assert.Equal(t, false, modelAvail["nano-banana-pro"])
+	assert.Equal(t, true, modelByID["nano-banana-3"]["available"])
+	assert.Equal(t, true, modelByID["gpt-image-2.6"]["available"])
+	assert.Equal(t, []any{"flare", "sunburst"}, modelByID["gpt-image-2.6"]["versions"])
+	assert.Equal(t, "flare", modelByID["gpt-image-2.6"]["default_version"])
+	assert.Equal(t, true, modelByID["seedream-5-5"]["available"])
+	assert.Equal(t, false, modelByID["nano-banana-2"]["available"])
+	assert.Equal(t, false, modelByID["nano-banana-pro"]["available"])
 }
 
 func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T) {
@@ -2117,5 +2121,528 @@ func TestInfluencerCLILiveNanoBananaModelsOptionsAndDispatch(t *testing.T) {
 			},
 		})
 		assert.Equal(t, http.StatusBadRequest, rec21Ref.Code)
+	})
+}
+
+func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	require.NoError(t, model.DB.Create(&model.Ability{
+		Group:     "default",
+		Model:     "nano-banana-2-lite",
+		ChannelId: 2,
+		Enabled:   true,
+	}).Error)
+
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), `"group"`)
+
+	data := resp["data"].(map[string]any)
+	availability := data["availability"].(map[string]any)
+	assert.Equal(t, true, availability["styling"])
+
+	styling := data["styling"].(map[string]any)
+	stylingTax, okTax := styling["taxonomy"].(map[string]any)
+	require.True(t, okTax)
+	assert.NotEmpty(t, stylingTax["categories"])
+	assert.Equal(t, influencer.StylingETag(), styling["taxonomy_etag"])
+	assert.Equal(t, "gpt-image-2.6", styling["default_model"])
+	assert.Equal(t, "3:4", styling["default_aspect_ratio"])
+	assert.Equal(t, "half_body", styling["default_framing"])
+	assert.Equal(t, float64(3), styling["max_subject_images"])
+	assert.Equal(t, float64(len(stylingAllowedRefSlots)), styling["max_reference_images"])
+	assert.Equal(t, float64(maxStylingPromptRunes), styling["max_prompt_characters"])
+	assert.Equal(t, []any{"costume", "pose", "scene", "style", "accessory", "furniture", "animal"}, styling["reference_slots"])
+
+	modelsByID := map[string]map[string]any{}
+	for _, raw := range styling["models"].([]any) {
+		item := raw.(map[string]any)
+		modelsByID[item["id"].(string)] = item
+	}
+	gpt26 := modelsByID["gpt-image-2.6"]
+	require.NotNil(t, gpt26)
+	assert.Equal(t, true, gpt26["available"])
+	assert.Equal(t, []any{"flare", "sunburst"}, gpt26["versions"])
+	assert.Equal(t, "flare", gpt26["default_version"])
+	assert.Equal(t, []any{"1K", "2K"}, gpt26["resolutions"])
+	assert.Equal(t, float64(16), gpt26["max_reference_images"])
+
+	assert.Equal(t, true, modelsByID["nano-banana-3"]["available"])
+	assert.Equal(t, []any{"1K", "2K"}, modelsByID["nano-banana-3"]["resolutions"])
+	assert.Equal(t, true, modelsByID["nano-banana-2-lite"]["available"])
+	assert.Equal(t, []any{"1K"}, modelsByID["nano-banana-2-lite"]["resolutions"])
+	assert.Equal(t, false, modelsByID["nano-banana-2"]["available"])
+	assert.Equal(t, false, modelsByID["nano-banana-pro"]["available"])
+}
+
+func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	require.NoError(t, model.DB.Create(&model.Ability{
+		Group:     "default",
+		Model:     "nano-banana-2-lite",
+		ChannelId: 2,
+		Enabled:   true,
+	}).Error)
+
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	subjectURL := createInfluencerCLIImageUpload(t, 41, "uploads/styling-bare-face.png", pngData)
+	cdnFurnitureURL := "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp"
+	cdnAnimalURL := "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp"
+
+	adaptor := &sora.TaskAdaptor{}
+	verifyRelayValidateAndBuild := func(t *testing.T, modelName, reqPath string, rawBody []byte) map[string]any {
+		t.Helper()
+		relayPath := strings.Replace(reqPath, "/pg/", "/v1/", 1)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, relayPath, bytes.NewReader(rawBody))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: modelName,
+			RequestURLPath:  relayPath,
+			ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: modelName},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+		require.Nil(t, taskErr, "sora adaptor rejected %s %s payload: %s", modelName, relayPath, string(rawBody))
+
+		reader, buildErr := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, buildErr, "sora adaptor BuildRequestBody failed for %s", modelName)
+		var buf bytes.Buffer
+		_, readErr := buf.ReadFrom(reader)
+		require.NoError(t, readErr)
+		var built map[string]any
+		require.NoError(t, common.Unmarshal(buf.Bytes(), &built))
+		_, hasGroup := built["group"]
+		assert.False(t, hasGroup, "upstream built payload must omit gateway group for %s", modelName)
+		return built
+	}
+
+	var stylingTaskID string
+	submitPayload := gin.H{
+		"request_id":     "cli-styling-sunburst-1",
+		"model":          "gpt-image-2.6",
+		"model_version":  "sunburst",
+		"resolution":     "2K",
+		"aspect_ratio":   "3:4",
+		"framing":        "half_body",
+		"preset_id":      "styling-new-chinese-chic",
+		"subject_images": []string{subjectURL},
+		"references": []gin.H{
+			{"slot": "costume", "url": "/api/reference-templates/costume-new-chinese/asset/front", "title": "New Chinese silk"},
+			{"slot": "furniture", "url": cdnFurnitureURL},
+			{"slot": "animal", "url": cdnAnimalURL},
+		},
+		"selection": gin.H{"makeup": []string{"soft_glam"}},
+		"prompt":    "Preserve mole under left eye.",
+	}
+
+	t.Run("submit sunburst 2K, tasks filter, idempotent replay & dispatch expansion", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", submitPayload)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		data := resp["data"].(map[string]any)
+		stylingTaskID = data["task_id"].(string)
+		assert.Equal(t, "styling", data["kind"])
+
+		input := data["input"].(map[string]any)
+		assert.Equal(t, "gpt-image-2.6", input["model"])
+		assert.Equal(t, "sunburst", input["model_version"])
+		assert.Equal(t, "2K", input["resolution"])
+		assert.Equal(t, "3:4", input["aspect_ratio"])
+		assert.Equal(t, "half_body", input["framing"])
+		assert.Equal(t, "styling-new-chinese-chic", input["preset_id"])
+		assert.Equal(t, "Preserve mole under left eye.", input["prompt"])
+		assert.Equal(t, []any{subjectURL}, input["subject_images"])
+		assert.Len(t, input["references"], 3)
+
+		var saved model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", stylingTaskID).First(&saved).Error)
+		assert.Equal(t, ActionInfluencerSheet, saved.Action)
+		assert.Equal(t, "/pg/images/edits", saved.PrivateData.GenerationQueue.Path)
+
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(saved.PrivateData.GenerationQueue.Body, &out))
+		_, hasQueueGroup := out["group"]
+		assert.False(t, hasQueueGroup)
+		assert.Equal(t, "gpt-image-2.6", out["model"])
+		assert.Equal(t, "sunburst", out["version"])
+		assert.Equal(t, "2k", out["resolution"])
+		assert.Equal(t, "3:4", out["size"])
+		assert.Equal(t, float64(1), out["n"])
+		assert.Equal(t, []any{
+			subjectURL,
+			referencetemplates.TemplateSentinelURL("costume-new-chinese", "front"),
+			cdnFurnitureURL,
+			cdnAnimalURL,
+		}, out["image_urls"])
+		assert.Contains(t, out["prompt"], "featured furniture piece")
+		assert.Contains(t, out["prompt"], "companion animal or creature")
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", saved.PrivateData.GenerationQueue.Path, saved.PrivateData.GenerationQueue.Body)
+
+		// Replay returns same task_id; mismatched payload triggers 409 conflict.
+		recReplay, respReplay := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", submitPayload)
+		require.Equal(t, http.StatusOK, recReplay.Code, recReplay.Body.String())
+		assert.Equal(t, stylingTaskID, respReplay["data"].(map[string]any)["task_id"])
+
+		conflictPayload := gin.H{
+			"request_id":     "cli-styling-sunburst-1",
+			"model":          "gpt-image-2.6",
+			"subject_images": []string{subjectURL},
+			"prompt":         "Changed prompt triggers conflict.",
+		}
+		recConflict, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", conflictPayload)
+		assert.Equal(t, http.StatusConflict, recConflict.Code)
+
+		// GET /tasks?kind=styling lists it; GET /characters excludes styling tasks.
+		recTasks, respTasks := influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks?kind=styling", nil)
+		require.Equal(t, http.StatusOK, recTasks.Code, recTasks.Body.String())
+		taskItems := respTasks["data"].(map[string]any)["items"].([]any)
+		require.Len(t, taskItems, 1)
+		assert.Equal(t, stylingTaskID, taskItems[0].(map[string]any)["task_id"])
+
+		recChars, respChars := influencerCLIAPIRequest(t, engine, http.MethodGet, "/characters", nil)
+		require.Equal(t, http.StatusOK, recChars.Code)
+		assert.Empty(t, respChars["data"].(map[string]any)["items"])
+
+		// Queue pre-dispatch expands sentinel URI to data URL and preserves trusted CDN URLs.
+		saved.Status = model.TaskStatusClaimed
+		require.NoError(t, saved.Update())
+		cDispatch, _ := gin.CreateTestContext(httptest.NewRecorder())
+		cDispatch.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(saved.PrivateData.GenerationQueue.Body))
+		require.True(t, prepareInfluencerStylingDispatch(context.Background(), cDispatch, &saved, saved.PrivateData.GenerationQueue))
+
+		var expanded map[string]any
+		require.NoError(t, common.Unmarshal(saved.PrivateData.GenerationQueue.Body, &expanded))
+		expandedURLs := expanded["image_urls"].([]any)
+		require.Len(t, expandedURLs, 4)
+		assert.Equal(t, subjectURL, expandedURLs[0])
+		assert.True(t, strings.HasPrefix(expandedURLs[1].(string), "data:image/webp;base64,"))
+		assert.Equal(t, cdnFurnitureURL, expandedURLs[2])
+		assert.Equal(t, cdnAnimalURL, expandedURLs[3])
+	})
+
+	t.Run("all non-gpt styling models wire mapping, tiered billing, and no group leak", func(t *testing.T) {
+		for _, extraModel := range []string{"nano-banana-2", "nano-banana-pro"} {
+			require.NoError(t, model.DB.Create(&model.Ability{
+				Group:     "default",
+				Model:     extraModel,
+				ChannelId: 2,
+				Enabled:   true,
+			}).Error)
+		}
+		withTieredBillingConfig(t, map[string]string{
+			"nano-banana-3":      "tiered_expr",
+			"gpt-image-2.6":      "tiered_expr",
+			"nano-banana-2-lite": "tiered_expr",
+			"nano-banana-2":      "tiered_expr",
+			"nano-banana-pro":    "tiered_expr",
+		}, map[string]string{
+			"nano-banana-3":      `tier("ext", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+			"gpt-image-2.6":      `tier("flare", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+			"nano-banana-2-lite": `tier("default", 0.02) * u("image_count")`,
+			"nano-banana-2":      `tier("default", u("resolution") == "2K" ? 0.06 : 0.03) * u("image_count")`,
+			"nano-banana-pro":    `tier("default", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")`,
+		})
+
+		recNB3, respNB3 := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-nb3-1",
+			"model":          "nano-banana-3",
+			"resolution":     "2K",
+			"aspect_ratio":   "9:16",
+			"subject_images": []string{subjectURL},
+			"selection":      gin.H{"makeup": []string{"fresh_daily"}},
+		})
+		require.Equal(t, http.StatusOK, recNB3.Code, recNB3.Body.String())
+		nb3ID := respNB3["data"].(map[string]any)["task_id"].(string)
+		var nb3Task model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", nb3ID).First(&nb3Task).Error)
+		var nb3Out map[string]any
+		require.NoError(t, common.Unmarshal(nb3Task.PrivateData.GenerationQueue.Body, &nb3Out))
+		_, hasNB3Group := nb3Out["group"]
+		assert.False(t, hasNB3Group)
+		assert.Equal(t, "2K", nb3Out["resolution"])
+		assert.Equal(t, "9:16", nb3Out["aspect_ratio"])
+		verifyRelayValidateAndBuild(t, "nano-banana-3", nb3Task.PrivateData.GenerationQueue.Path, nb3Task.PrivateData.GenerationQueue.Body)
+
+		recLite, respLite := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-lite-1",
+			"model":          "nano-banana-2-lite",
+			"resolution":     "1K",
+			"aspect_ratio":   "3:4",
+			"subject_images": []string{subjectURL},
+			"prompt":         "Natural indoor window glow",
+		})
+		require.Equal(t, http.StatusOK, recLite.Code, recLite.Body.String())
+		liteID := respLite["data"].(map[string]any)["task_id"].(string)
+		var liteTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", liteID).First(&liteTask).Error)
+		var liteOut map[string]any
+		require.NoError(t, common.Unmarshal(liteTask.PrivateData.GenerationQueue.Body, &liteOut))
+		_, hasLiteGroup := liteOut["group"]
+		assert.False(t, hasLiteGroup)
+		assert.Equal(t, "3:4", liteOut["aspect_ratio"])
+		assert.NotContains(t, liteOut, "resolution")
+		verifyRelayValidateAndBuild(t, "nano-banana-2-lite", liteTask.PrivateData.GenerationQueue.Path, liteTask.PrivateData.GenerationQueue.Body)
+
+		for _, m := range []string{"nano-banana-2", "nano-banana-pro"} {
+			recM, respM := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+				"request_id":     "cli-styling-" + m + "-1",
+				"model":          m,
+				"resolution":     "2K",
+				"aspect_ratio":   "3:4",
+				"subject_images": []string{subjectURL},
+				"prompt":         "Warm studio beauty key light",
+			})
+			require.Equal(t, http.StatusOK, recM.Code, recM.Body.String())
+			taskID := respM["data"].(map[string]any)["task_id"].(string)
+			var task model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+			var outMap map[string]any
+			require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &outMap))
+			_, hasGroup := outMap["group"]
+			assert.False(t, hasGroup, "%s queue body must not contain gateway group", m)
+			assert.Equal(t, "2K", outMap["resolution"])
+			assert.Equal(t, "3:4", outMap["aspect_ratio"])
+			verifyRelayValidateAndBuild(t, m, task.PrivateData.GenerationQueue.Path, task.PrivateData.GenerationQueue.Body)
+		}
+	})
+
+	t.Run("validation and billing-bound rejections", func(t *testing.T) {
+		badCases := []struct {
+			name    string
+			payload gin.H
+		}{
+			{
+				name: "rejects group field",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-group",
+					"model":          "gpt-image-2.6",
+					"group":          "default",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects template URL in subject_images",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-tpl-subj",
+					"subject_images": []string{"/api/reference-templates/portrait-short-natural/asset/default"},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects Shisei CDN URL in subject_images",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-cdn-subj",
+					"subject_images": []string{cdnFurnitureURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects model_version on nano-banana-3",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-ver-nb3",
+					"model":          "nano-banana-3",
+					"model_version":  "sunburst",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects unsupported model_version",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-ver-val",
+					"model":          "gpt-image-2.6",
+					"model_version":  "ultra",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects 2K on nano-banana-2-lite",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-lite-2k",
+					"model":          "nano-banana-2-lite",
+					"resolution":     "2K",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects unsupported 4K resolution",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-4k",
+					"model":          "gpt-image-2.6",
+					"resolution":     "4K",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects duplicate reference slot",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-dup-slot",
+					"subject_images": []string{subjectURL},
+					"references": []gin.H{
+						{"slot": "costume", "url": "/api/reference-templates/costume-new-chinese/asset/front"},
+						{"slot": "costume", "url": "/api/reference-templates/costume-smart-trench/asset/default"},
+					},
+				},
+			},
+			{
+				name: "rejects unsupported reference slot",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-slot",
+					"subject_images": []string{subjectURL},
+					"references": []gin.H{
+						{"slot": "makeup", "url": cdnFurnitureURL},
+					},
+				},
+			},
+			{
+				name: "rejects empty styling change",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-noop",
+					"subject_images": []string{subjectURL},
+					"selection":      gin.H{"makeup": []string{"keep_original"}},
+				},
+			},
+			{
+				name: "rejects more than 3 subject images",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-4subj",
+					"subject_images": []string{subjectURL, subjectURL, subjectURL, subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects invalid aspect_ratio",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-ratio",
+					"aspect_ratio":   "4:3",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects invalid framing",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-framing",
+					"framing":        "knee_up",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects preset_id over 64 runes",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-preset",
+					"preset_id":      strings.Repeat("a", 65),
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects invalid selection",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-selection",
+					"subject_images": []string{subjectURL},
+					"selection":      gin.H{"makeup": []string{"unknown_makeup_option"}},
+				},
+			},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				rec, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", tc.payload)
+				assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			})
+		}
+
+		t.Run("write switch false rejects new styling writes while preserving idempotent replay", func(t *testing.T) {
+			t.Setenv("INFLUENCER_CLI_CREATION_ENABLED", "false")
+			recDisabled, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+				"request_id":     "cli-styling-disabled-new",
+				"subject_images": []string{subjectURL},
+				"prompt":         "Studio look",
+			})
+			assert.Equal(t, http.StatusServiceUnavailable, recDisabled.Code)
+
+			recReplay, respReplay := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", submitPayload)
+			require.Equal(t, http.StatusOK, recReplay.Code, recReplay.Body.String())
+			assert.Equal(t, stylingTaskID, respReplay["data"].(map[string]any)["task_id"])
+		})
+	})
+
+	t.Run("styling output artifact hands off cleanly to multiview_8 characters with sunburst", func(t *testing.T) {
+		var completedStyling model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", stylingTaskID).First(&completedStyling).Error)
+		completedStyling.Status = model.TaskStatusSuccess
+		completedStyling.PrivateData.ResultURL = "https://example.test/styled-result.webp"
+		require.NoError(t, completedStyling.Update())
+
+		styledArtifactURL, err := service.BuildTaskArtifactContentURL(stylingTaskID, "image")
+		require.NoError(t, err)
+
+		recMV, respMV := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id":    "cli-styling-to-360-1",
+			"model":         "gpt-image-2.6",
+			"model_version": "sunburst",
+			"view_mode":     "multiview_8",
+			"resolution":    "2K",
+			"identity_lock": true,
+			"reference_images": []gin.H{
+				{"slot": "front", "url": styledArtifactURL},
+			},
+		})
+		require.Equal(t, http.StatusOK, recMV.Code, recMV.Body.String())
+		mvID := respMV["data"].(map[string]any)["task_id"].(string)
+
+		var mvTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", mvID).First(&mvTask).Error)
+		var mvOut map[string]any
+		require.NoError(t, common.Unmarshal(mvTask.PrivateData.GenerationQueue.Body, &mvOut))
+		assert.Equal(t, "sunburst", mvOut["version"])
+		assert.Equal(t, "2k", mvOut["resolution"])
+		assert.Equal(t, []any{styledArtifactURL}, mvOut["image_urls"])
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", mvTask.PrivateData.GenerationQueue.Path, mvTask.PrivateData.GenerationQueue.Body)
+
+		// Omitting model_version on /characters preserves pre-PR idempotent payload_hash parity.
+		const legacyReqID = "cli-char-pre-pr-hash-parity-1"
+		recNoVer, respNoVer := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": legacyReqID,
+			"model":      "gpt-image-2.6",
+			"view_mode":  "dual_sheet",
+			"prompt":     "clean studio portrait",
+		})
+		require.Equal(t, http.StatusOK, recNoVer.Code, recNoVer.Body.String())
+		noVerTaskID := respNoVer["data"].(map[string]any)["task_id"].(string)
+
+		var receipt model.InfluencerGenerationRequest
+		require.NoError(t, model.DB.Where("task_id = ?", noVerTaskID).First(&receipt).Error)
+		cHash, _ := gin.CreateTestContext(httptest.NewRecorder())
+		prePRHash, okHash := influencerCLIHash(cHash, legacyReqID, gin.H{
+			"kind":             "character_design",
+			"tier":             "normal",
+			"selection":        influencer.Selection{},
+			"prompt":           "clean studio portrait",
+			"model":            "gpt-image-2.6",
+			"view_mode":        "dual_sheet",
+			"aspect_ratio":     "16:9",
+			"framing":          "",
+			"resolution":       "",
+			"reference_images": []influencerCLIReferenceImage{},
+			"identity_lock":    false,
+		})
+		require.True(t, okHash)
+		assert.Equal(t, prePRHash, receipt.PayloadHash)
+
+		// Unsupported model_version on non-gpt-image-2.6 character request returns 400.
+		recBadVer, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id":    "cli-char-bad-ver-1",
+			"model":         "nano-banana-3",
+			"model_version": "sunburst",
+			"view_mode":     "dual_sheet",
+			"prompt":        "clean studio portrait",
+		})
+		assert.Equal(t, http.StatusBadRequest, recBadVer.Code)
 	})
 }
