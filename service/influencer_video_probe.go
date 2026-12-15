@@ -10,19 +10,15 @@ import (
 	"math/big"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 )
 
 const influencerVideoProbeOutputBytes = 2 * 1024 * 1024
-
-// These two MOV notices describe a missing pre-zero AAC index entry; all other
-// diagnostics, including skipped external tracks, remain fail-closed.
-var influencerVideoAACPrerollWarning = regexp.MustCompile(`^\[mov[^]]* @[^]]*\] st: ([0-7]) edit list:? 1 (?:Missing key frame while searching for timestamp: 0|Cannot find an index entry before timestamp: 0)$`)
 
 var influencerVideoProbeSlots = make(chan struct{}, 2)
 
@@ -138,7 +134,7 @@ func probeInfluencerVideoFile(parent context.Context, path string) (InfluencerVi
 	if err := influencerVideoMOVEdits(ctx, file, info.Size(), 0, info.Size(), 0, new(int)); err != nil {
 		return empty, err
 	}
-	header, err := probeInfluencerVideoStream(ctx, file, false)
+	header, err := probeInfluencerVideoStream(ctx, file)
 	if err != nil {
 		return empty, err
 	}
@@ -150,26 +146,28 @@ func probeInfluencerVideoFile(parent context.Context, path string) (InfluencerVi
 	if err := ValidateInfluencerVideoMetadata(media); err != nil {
 		return empty, err
 	}
-	full, err := probeInfluencerVideoStream(ctx, file, true)
-	if err != nil {
-		return empty, err
-	}
-	media, err = influencerVideoMetadataFromProbe(full, true)
-	if err != nil {
-		return empty, err
-	}
-	media.SizeBytes = info.Size()
-	if err := ValidateInfluencerVideoMetadata(media); err != nil {
-		return empty, err
-	}
 	return media, nil
 }
 
-// probeInfluencerVideoStream runs one bounded ffprobe pass over an opened,
-// seekable media file. full selects the decode-everything entries used by the
-// input acceptance gate; header-only passes reuse the same command and parser,
-// so a generated-output probe reads headers without decoding the timeline.
-func probeInfluencerVideoStream(ctx context.Context, file *os.File, full bool) (influencerVideoProbeResult, error) {
+func logInfluencerVideoProbeFailure(stage string, err error, rawStderr string) {
+	summary := strings.Join(strings.Fields(rawStderr), " ")
+	if len(summary) > 512 {
+		cut := 512
+		for cut > 0 && !utf8.RuneStart(summary[cut]) {
+			cut--
+		}
+		summary = summary[:cut] + "..."
+	}
+	if err != nil {
+		common.SysError("influencer video probe failed (" + stage + "): " + err.Error() + "; stderr=" + summary)
+		return
+	}
+	common.SysError("influencer video probe failed (" + stage + "): stderr=" + summary)
+}
+
+// probeInfluencerVideoStream runs one bounded header-only ffprobe pass over an
+// opened, seekable media file without granting file or network protocols.
+func probeInfluencerVideoStream(ctx context.Context, file *os.File) (influencerVideoProbeResult, error) {
 	var result influencerVideoProbeResult
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return result, ErrInfluencerVideoUnavailable
@@ -182,11 +180,19 @@ func probeInfluencerVideoStream(ctx context.Context, file *os.File, full bool) (
 	defer cancel()
 	// cache in the deployed 5.1 build uses an unlinked /tmp file; TMPDIR
 	// does not isolate it. max_alloc caps one allocation, not process RSS.
-	args := []string{"-v", "warning", "-threads", "1", "-flags2", "+skip_manual", "-max_alloc", "16777216", "-protocol_whitelist", "cache,pipe", "-format_whitelist", "mov", "-read_ahead_limit", strconv.FormatInt(InfluencerVideoMaxBytes, 10), "-enable_drefs", "0", "-use_absolute_path", "0"}
-	if full {
-		args = append(args, "-count_frames", "-show_packets", "-show_frames")
+	args := []string{
+		"-v", "warning",
+		"-threads", "1",
+		"-max_alloc", "33554432",
+		"-protocol_whitelist", "cache,pipe",
+		"-format_whitelist", "mov",
+		"-read_ahead_limit", strconv.FormatInt(InfluencerVideoMaxBytes, 10),
+		"-enable_drefs", "0",
+		"-use_absolute_path", "0",
+		"-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,duration,nb_frames,nb_read_frames,sample_aspect_ratio,time_base,sample_rate,start_pts:stream_disposition=attached_pic:stream_side_data=rotation:format=duration,format_name,start_time:format_tags=major_brand",
+		"-of", "json",
+		"cache:pipe:0",
 	}
-	args = append(args, "-show_entries", "packet=stream_index,pts,duration,flags:packet_side_data=side_data_type,skip_samples,discard_padding:frame=media_type,stream_index,pts,best_effort_timestamp,duration,pkt_duration,nb_samples:stream=index,codec_type,codec_name,width,height,avg_frame_rate,duration,nb_frames,nb_read_frames,sample_aspect_ratio,time_base,sample_rate,start_pts:stream_disposition=attached_pic:stream_side_data=rotation:format=duration,format_name,start_time:format_tags=major_brand", "-of", "json", "cache:pipe:0")
 	command := exec.CommandContext(probeCtx, tool, args...)
 	command.Stdin = io.LimitReader(file, InfluencerVideoMaxBytes+1)
 	stdout := &influencerVideoProbeBuffer{limit: influencerVideoProbeOutputBytes, cancel: cancel}
@@ -201,26 +207,23 @@ func probeInfluencerVideoStream(ctx context.Context, file *os.File, full bool) (
 		return result, err
 	}
 	if runErr != nil {
+		logInfluencerVideoProbeFailure("exec", runErr, stderr.String())
 		return result, errors.New("无法完整读取视频，请检查文件")
 	}
 	if err := common.Unmarshal(stdout.Bytes(), &result); err != nil {
 		return result, errors.New("视频检查结果无效")
 	}
-	for _, line := range strings.Split(strings.TrimSpace(stderr.String()), "\n") {
-		if line == "" || (strings.HasPrefix(line, "[cache @") && strings.Contains(line, "Inner protocol failed to seekback end")) {
+	for line := range strings.SplitSeq(strings.TrimSpace(stderr.String()), "\n") {
+		if line == "" {
 			continue
 		}
-		match := influencerVideoAACPrerollWarning.FindStringSubmatch(line)
-		allowed := false
-		if len(match) == 2 {
-			index, _ := strconv.Atoi(match[1])
-			for _, stream := range result.Streams {
-				if stream.Index == index && stream.Kind == "audio" && stream.Codec == "aac" {
-					allowed = true
-				}
-			}
-		}
-		if !allowed {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "skipped opening external track") ||
+			strings.Contains(lower, "external track") ||
+			strings.Contains(lower, "not on whitelist") ||
+			strings.Contains(lower, "not in whitelist") ||
+			strings.Contains(lower, "unsafe file name") {
+			logInfluencerVideoProbeFailure("security_stderr", nil, stderr.String())
 			return result, errors.New("无法完整读取视频，请检查文件")
 		}
 	}
@@ -268,7 +271,7 @@ func probeInfluencerVideoPayload(parent context.Context, data []byte, maxBytes i
 	if _, err := file.Write(data); err != nil {
 		return empty, ErrInfluencerVideoUnavailable
 	}
-	header, err := probeInfluencerVideoStream(ctx, file, false)
+	header, err := probeInfluencerVideoStream(ctx, file)
 	if err != nil {
 		return empty, err
 	}
@@ -309,6 +312,7 @@ func influencerVideoMetadataFromProbe(result influencerVideoProbeResult, full bo
 	}
 	media.Duration = duration
 	videoCount, audioCount := 0, 0
+	var videoDuration float64
 	streamIndexes := make(map[int]*big.Rat)
 	for _, stream := range result.Streams {
 		base, err := influencerVideoTimeBase(stream.TimeBase)
@@ -359,6 +363,9 @@ func influencerVideoMetadataFromProbe(result influencerVideoProbeResult, full bo
 				return media, errors.New("视频时间线无效")
 			}
 			media.Duration = math.Max(media.Duration, value)
+			if stream.Kind == "video" {
+				videoDuration = value
+			}
 		}
 		if full && stream.Kind == "video" {
 			decoded, err := strconv.Atoi(stream.DecodedCount)
@@ -377,6 +384,11 @@ func influencerVideoMetadataFromProbe(result influencerVideoProbeResult, full bo
 		return media, errors.New("参考视频必须包含一条有效视频画面")
 	}
 	if !full {
+		if videoDuration > 0 {
+			media.VideoDuration = videoDuration
+		} else {
+			media.VideoDuration = media.Duration
+		}
 		return media, nil
 	}
 	if len(result.Events) > 0 {
