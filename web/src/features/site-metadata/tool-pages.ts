@@ -23,6 +23,7 @@ import {
   TOOL_LOCALES,
   TOOL_PAGES,
   TOOLS_HUB_PAGES,
+  VIRTUAL_TRY_ON_PAGES,
   type ToolKind,
   type ToolPageContent,
   type ToolsHubPageCopy,
@@ -128,6 +129,29 @@ export function toolSearchPages(
       title: page.title,
       description: page.description,
       alternates: imageGenAlternates,
+      ogLocale: LOCALE_TAGS[locale].og,
+      graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
+      summary: render.summary(page.h1, toolBody(brand, page, render), brand),
+    })
+  }
+
+  const tryOnAlternates = [
+    ...TOOL_LOCALES.map((locale) => ({
+      hreflang: LOCALE_TAGS[locale].hreflang,
+      path: VIRTUAL_TRY_ON_PAGES[locale].path,
+    })),
+    {
+      hreflang: 'x-default',
+      path: VIRTUAL_TRY_ON_PAGES.en.path,
+    },
+  ]
+  for (const locale of TOOL_LOCALES) {
+    const page = VIRTUAL_TRY_ON_PAGES[locale]
+    pages.push({
+      path: page.path,
+      title: page.title,
+      description: page.description,
+      alternates: tryOnAlternates,
       ogLocale: LOCALE_TAGS[locale].og,
       graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
       summary: render.summary(page.h1, toolBody(brand, page, render), brand),

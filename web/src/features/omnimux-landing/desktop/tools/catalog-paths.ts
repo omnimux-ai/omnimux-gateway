@@ -21,7 +21,10 @@ For commercial licensing, please contact support@quantumnous.com
 
 import type { ToolLocale } from './paths'
 
-export type StandaloneToolKind = 'complianceTagger' | 'aiImageGenerator'
+export type StandaloneToolKind =
+  | 'complianceTagger'
+  | 'aiImageGenerator'
+  | 'virtualTryOn'
 
 export const TOOLS_HUB_PATHS: Record<ToolLocale, string> = {
   en: '/tools',
@@ -39,25 +42,31 @@ export const STANDALONE_TOOL_PATHS: Record<
   en: {
     complianceTagger: '/tools/synthetic-performer-tagger',
     aiImageGenerator: '/tools/ai-image-generator',
+    virtualTryOn: '/tools/virtual-try-on',
   },
   'zh-CN': {
     complianceTagger: '/zh/tools/synthetic-performer-tagger',
     aiImageGenerator: '/zh/tools/ai-image-generator',
+    virtualTryOn: '/zh/tools/virtual-try-on',
   },
   'zh-TW': {
     complianceTagger: '/zh-tw/tools/synthetic-performer-tagger',
     aiImageGenerator: '/zh-tw/tools/ai-image-generator',
+    virtualTryOn: '/zh-tw/tools/virtual-try-on',
   },
   ja: {
     complianceTagger: '/ja/tools/synthetic-performer-tagger',
     aiImageGenerator: '/ja/tools/ai-image-generator',
+    virtualTryOn: '/ja/tools/virtual-try-on',
   },
   es: {
     complianceTagger: '/es/tools/synthetic-performer-tagger',
     aiImageGenerator: '/es/tools/ai-image-generator',
+    virtualTryOn: '/es/tools/virtual-try-on',
   },
   id: {
     complianceTagger: '/id/tools/synthetic-performer-tagger',
     aiImageGenerator: '/id/tools/ai-image-generator',
+    virtualTryOn: '/id/tools/virtual-try-on',
   },
 }
