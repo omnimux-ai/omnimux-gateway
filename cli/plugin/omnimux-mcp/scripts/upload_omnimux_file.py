@@ -30,6 +30,7 @@ from pathlib import Path
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
 SENSITIVE_HEADER_KEYS = {"authorization", "cookie", "proxy-authorization"}
+SKIP_PRESIGN_HEADER_KEYS = SENSITIVE_HEADER_KEYS | {"host", "content-length"}
 
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -145,17 +146,29 @@ def extract_presign_fields(doc: dict) -> tuple[str, str, dict[str, str], str]:
     if not url:
         raise ValueError("prepare JSON missing upload_url / presigned_url")
 
-    method = str(data.get("method") or "PUT").strip().upper()
+    method = str(data.get("upload_method") or data.get("method") or "PUT").strip().upper()
     if method not in {"PUT", "POST"}:
         raise ValueError(f"unsupported upload HTTP method: {method}")
 
-    raw_headers = data.get("headers") if isinstance(data.get("headers"), dict) else {}
+    merged_raw: dict = {}
+    for hdr_key in ("headers", "upload_headers"):
+        candidate = data.get(hdr_key)
+        if isinstance(candidate, dict):
+            merged_raw.update(candidate)
+
     headers: dict[str, str] = {}
-    for k, v in raw_headers.items():
-        lk = str(k).strip().lower()
-        if lk in SENSITIVE_HEADER_KEYS:
+    lower_seen: dict[str, str] = {}
+    for k, v in merged_raw.items():
+        ks = str(k).strip()
+        lk = ks.lower()
+        if not lk or lk in SKIP_PRESIGN_HEADER_KEYS:
             continue
-        headers[str(k)] = str(v)
+        if not isinstance(v, str) or v == "":
+            continue
+        if lk in lower_seen:
+            headers.pop(lower_seen[lk], None)
+        lower_seen[lk] = ks
+        headers[ks] = v
 
     expires_at = str(data.get("expires_at") or "").strip()
     return url, method, headers, expires_at

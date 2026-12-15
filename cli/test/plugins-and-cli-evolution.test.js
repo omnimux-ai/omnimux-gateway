@@ -347,6 +347,38 @@ test("upload_omnimux_file.py enforces HTTPS, SSRF, expiry, no-redirect, header s
     assert.equal(receivedPut.headers.cookie, undefined);
     assert.equal(receivedPut.headers["proxy-authorization"], undefined);
     assert.equal(receivedPut.headers["x-custom-signed"], "ok");
+
+    // Real gateway dto.FilePresignResponse schema: upload_method + upload_headers
+    receivedPut = null;
+    const gwPrep = path.join(tmpRoot, "gateway-presign.json");
+    fs.writeFileSync(
+      gwPrep,
+      JSON.stringify({
+        data: {
+          upload_url: `${srv.baseUrl}/upload`,
+          upload_method: "PUT",
+          upload_headers: {
+            "If-None-Match": "*",
+            "Content-Disposition": 'attachment; filename="clip.txt"',
+            Host: "spoofed.invalid",
+            Authorization: "Bearer leaked-token",
+            "Content-Length": "999999",
+          },
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+      })
+    );
+    const gwRes = await runPyAsync(
+      UPLOAD_PY,
+      ["put", gwPrep, sampleFile, "--allow-localhost-http"],
+      { OMNIMUX_TEST_ALLOW_LOCALHOST: "1" }
+    );
+    assert.equal(gwRes.status, 0, gwRes.stderr);
+    assert.equal(receivedPut.headers["if-none-match"], "*");
+    assert.equal(receivedPut.headers["content-disposition"], 'attachment; filename="clip.txt"');
+    assert.equal(receivedPut.headers["content-length"], String(sampleBytes.length));
+    assert.notEqual(receivedPut.headers.host, "spoofed.invalid");
+    assert.equal(receivedPut.headers.authorization, undefined);
   } finally {
     await srv.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -374,6 +406,16 @@ test("download_omnimux_results.py prevents traversal/SSRF/oversize, deduplicates
     if (req.url === "/large.bin") {
       res.writeHead(200, { "Content-Length": "500" });
       res.end("x".repeat(500));
+      return;
+    }
+    if (req.url === "/video-gen.mp4") {
+      res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": "9" });
+      res.end("video-gen");
+      return;
+    }
+    if (req.url === "/legacy-gen.mp4") {
+      res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": "10" });
+      res.end("legacy-gen");
       return;
     }
     res.writeHead(404);
@@ -437,6 +479,46 @@ test("download_omnimux_results.py prevents traversal/SSRF/oversize, deduplicates
     assert.equal(fs.readFileSync(path.join(dlData.output_dir, "clip_2.mp4"), "utf8"), "video-2");
     const leftoverParts = fs.readdirSync(dlData.output_dir).filter((n) => n.endsWith(".part"));
     assert.deepEqual(leftoverParts, []);
+
+    // Real video_task TaskModel2Dto scalar fallbacks: result_url & legacy_content_url
+    const videoTaskJson = path.join(tmpRoot, "video-task.json");
+    fs.writeFileSync(
+      videoTaskJson,
+      JSON.stringify({
+        data: {
+          task_id: "vid-task-1",
+          status: "succeeded",
+          result_url: `${srv.baseUrl}/video-gen.mp4`,
+        },
+      })
+    );
+    const vidDl = await runPyAsync(
+      DOWNLOAD_PY,
+      [videoTaskJson, "--out-dir", outDir, "--allow-localhost-http"],
+      { OMNIMUX_TEST_ALLOW_LOCALHOST: "1" }
+    );
+    assert.equal(vidDl.status, 0, vidDl.stderr);
+    const vidData = JSON.parse(vidDl.stdout);
+    assert.equal(fs.readFileSync(vidData.files[0].path, "utf8"), "video-gen");
+
+    const legacyTaskJson = path.join(tmpRoot, "legacy-task.json");
+    fs.writeFileSync(
+      legacyTaskJson,
+      JSON.stringify({
+        data: {
+          task_id: "legacy-task-1",
+          legacy_content_url: `${srv.baseUrl}/legacy-gen.mp4`,
+        },
+      })
+    );
+    const legDl = await runPyAsync(
+      DOWNLOAD_PY,
+      [legacyTaskJson, "--out-dir", outDir, "--allow-localhost-http"],
+      { OMNIMUX_TEST_ALLOW_LOCALHOST: "1" }
+    );
+    assert.equal(legDl.status, 0, legDl.stderr);
+    const legData = JSON.parse(legDl.stdout);
+    assert.equal(fs.readFileSync(legData.files[0].path, "utf8"), "legacy-gen");
   } finally {
     await srv.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -455,6 +537,7 @@ test("embedded core skill bundle works offline when forced and still fails close
     assert.equal(st.status, 0, st.stderr);
     const stJson = JSON.parse(st.stdout);
     assert.equal(stJson.data.package_skill.source, "embedded");
+    assert.equal(stJson.data.package_skill.embedded, undefined);
     assert.equal(stJson.data.catalog.length, 1);
     assert.equal(stJson.data.catalog[0].id, "omnimux");
 
@@ -578,6 +661,7 @@ test("setup --transport http, --toolsets validation, mcp remote --check, and doc
       ["setup", "--host", "claude", "--transport", "http", "--read-only", "--base-url", "https://gw.example.com", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "stdio", "--toolsets", "account", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "websocket", "--dry-run"],
+      ["setup", "--host", "claude", "--transport=", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "http", "--toolsets", "bogus", "--base-url", "https://gw.example.com", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "http", "--toolsets=", "--base-url", "https://gw.example.com", "--dry-run"],
     ]) {

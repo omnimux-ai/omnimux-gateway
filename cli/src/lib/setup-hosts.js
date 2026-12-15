@@ -252,7 +252,10 @@ function planHostSetup(options = {}) {
   if (scope !== "user" && scope !== "project") {
     throw new UsageError("--scope must be user or project", { param: "--scope" });
   }
-  const transport = String(options.transport || "stdio").trim().toLowerCase();
+  const transport =
+    options.transport === undefined || options.transport === null
+      ? "stdio"
+      : String(options.transport).trim().toLowerCase();
   if (!SUPPORTED_TRANSPORTS.includes(transport)) {
     throw new UsageError(
       `unsupported transport "${options.transport || ""}"; expected one of: ${SUPPORTED_TRANSPORTS.join(", ")}`,

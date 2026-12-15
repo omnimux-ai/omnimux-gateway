@@ -1142,7 +1142,12 @@ function skillStatus(options = {}) {
     success: true,
     cli_version: PKG.version,
     registry_schema: registry.schema,
-    package_skill: rootInfo,
+    package_skill: {
+      skillRoot: rootInfo.skillRoot,
+      packageRoot: rootInfo.packageRoot,
+      source: rootInfo.source,
+      ...(rootInfo.error ? { error: rootInfo.error } : {}),
+    },
     catalog: catalog.map((s) => ({ id: s.id, role: s.role, tier: s.tier, requires: s.requires })),
     agent_skills: agentSkills,
     drifts,

@@ -32,7 +32,7 @@ function parseSetupArgs(args, globalFlags = {}) {
     sub,
     host: undefined,
     scope: globalFlags.project ? "project" : "user",
-    transport: globalFlags.transport ? String(globalFlags.transport) : "stdio",
+    transport: globalFlags.transport !== undefined ? String(globalFlags.transport) : "stdio",
     toolsets: globalFlags.toolsets !== undefined ? globalFlags.toolsets : undefined,
     readOnly: Boolean(globalFlags.readOnly),
     printConfig: Boolean(globalFlags.printConfig),

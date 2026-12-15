@@ -128,7 +128,7 @@ def extract_urls(doc: dict) -> list[tuple[str, str]]:
                     name = str(item.get("filename") or item.get("name") or f"asset_{idx+1}")
                     out.append((name, u.strip()))
     if not out:
-        for key in ("content_url", "url"):
+        for key in ("result_url", "legacy_content_url", "content_url", "url"):
             u = data.get(key)
             if isinstance(u, str) and u.strip():
                 out.append(("output", u.strip()))
