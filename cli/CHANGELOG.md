@@ -1,5 +1,20 @@
 # Changelog — `@omnimux/cli`
 
+## 0.9.0
+
+### Added
+
+- Public asset catalog command domain `omnimux assets` (`catalog`, `list`, `get`, `collections`, `resolve`) with versioned pagination (`--catalog-version`), language group filtering (`--market cn|non-cn`), and structured attribute facet filters (`--facet.<key>=<value>`, `--facets '{...}'`), plus matching read-only Stdio MCP tools (`omnimux_assets_catalog`, `omnimux_assets_list`, `omnimux_assets_get`, `omnimux_assets_collections`, `omnimux_assets_resolve`).
+- Revision-pinned saved asset references in `omnimux influencer styling create --input` (`template_id`, `revision`, and optional `variant` without requiring raw media URLs; resolved server-side by the gateway).
+
+### Changed
+
+- Documented `api/catalog_version_changed` mid-pagination recovery in `cli/docs/ERROR_CONTRACT.md`, refreshed `omnimux` and `omnimux-influencer` skills plus `cli/README.md`, and rejected missing filter values before issuing unfiltered asset requests.
+
+### Availability
+
+- Public asset catalog commands require a gateway exposing `/api/assets/v1` (live on `omnimux.ai`).
+
 ## 0.8.0
 
 ### Added
