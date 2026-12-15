@@ -15,6 +15,7 @@ const RouteTagKey = "route_tag"
 const (
 	socialOAuthLogPrefix       = "/api/social/v1/oauth/"
 	socialPublicMediaLogPrefix = "/api/social/v1/public/media/"
+	oauth2ConsentLogPrefix     = "/api/oauth2/consent/"
 	redactedLogPlaceholder     = "[REDACTED]"
 )
 
@@ -98,17 +99,19 @@ func redactAccessLogPathParts(pathPart, queryPart string, hasQuery bool) string 
 	}
 	cleaned := path.Clean(pathPart)
 
-	// Signed public media proxy URLs carry a bearer-like token in the path.
+	// Signed public media proxy URLs and one-time OAuth consent flows carry bearer-like tokens in the path.
 	// Redact the token segment(s) and drop any query string.
-	if strings.HasPrefix(collapsed, socialPublicMediaLogPrefix) {
-		rest := strings.TrimPrefix(collapsed, socialPublicMediaLogPrefix)
-		if strings.Trim(rest, "/") != "" {
-			return socialPublicMediaLogPrefix + redactedLogPlaceholder
+	for _, prefix := range []string{socialPublicMediaLogPrefix, oauth2ConsentLogPrefix} {
+		if strings.HasPrefix(collapsed, prefix) {
+			rest := strings.TrimPrefix(collapsed, prefix)
+			if strings.Trim(rest, "/") != "" {
+				return prefix + redactedLogPlaceholder
+			}
+			return prefix
 		}
-		return socialPublicMediaLogPrefix
-	}
-	if strings.HasPrefix(cleaned, socialPublicMediaLogPrefix) {
-		return socialPublicMediaLogPrefix + redactedLogPlaceholder
+		if strings.HasPrefix(cleaned, prefix) {
+			return prefix + redactedLogPlaceholder
+		}
 	}
 
 	// OAuth launch and callback routes carry one-time tickets, codes, state, and scopes in query params.
@@ -131,6 +134,7 @@ func redactAccessLogPathParts(pathPart, queryPart string, hasQuery bool) string 
 
 func hasOAuthLogPrefix(p string) bool {
 	return strings.HasPrefix(p, "/api/oauth/") ||
+		strings.HasPrefix(p, "/api/oauth2/") ||
 		strings.HasPrefix(p, "/oauth/") ||
 		strings.HasPrefix(p, socialOAuthLogPrefix)
 }

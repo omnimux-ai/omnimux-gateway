@@ -52,4 +52,12 @@ func cleanupAuthArtifacts() {
 	if err := model.DeleteExpiredUserAccessTokens(accessTokenExpiredBefore); err != nil {
 		common.SysError(common.LogText("failed to delete expired access tokens: %s", err.Error()))
 	}
+	// fork: omnimux-oauth-as — purge stale orphan DCR clients and expired refresh tokens
+	if err := model.DeleteOrphanDynamicOAuthClients(now.Add(-24 * time.Hour)); err != nil {
+		common.SysError(common.LogText("failed to delete orphan oauth clients: %s", err.Error()))
+	}
+	oauthRefreshCutoff := now.Add(-time.Duration(common.UserSessionRevokedRetentionDays) * 24 * time.Hour)
+	if err := model.DeleteExpiredOmnimuxOAuthRefreshTokens(oauthRefreshCutoff); err != nil {
+		common.SysError(common.LogText("failed to delete expired oauth refresh tokens: %s", err.Error()))
+	}
 }
