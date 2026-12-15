@@ -26,6 +26,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/gin-gonic/gin"
 )
 
@@ -687,6 +688,22 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 
 // Frozen videos and audio retain their accepted bytes and original expiry.
 func preflightInfluencerFrozenMedia(ctx context.Context, userID int, out map[string]any) error {
+	// fork: all motion, replacement and recreation jobs cross this point,
+	// including recovered work and CLI tasks with an already compiled prompt.
+	for _, field := range []string{"image_urls", "images"} {
+		if _, exists := out[field]; !exists {
+			continue
+		}
+		images, ok := influencerMediaURLs(out, field, "")
+		if !ok {
+			return errors.New("invalid image references")
+		}
+		for _, image := range images {
+			if err := referencetemplates.CheckAssetURL(ctx, image); err != nil {
+				return err
+			}
+		}
+	}
 	driver := storage.GetStorageDriver()
 	for _, field := range []string{"video_urls", "audio_urls", "videos", "audios"} {
 		if _, exists := out[field]; !exists {

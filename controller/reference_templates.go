@@ -110,7 +110,7 @@ func GetReferenceTemplateByID(c *gin.Context) {
 	}
 	etag := fmt.Sprintf(`"%s"`, influencerPresetDigest(encoded))
 	c.Header("ETag", etag)
-	c.Header("Cache-Control", "public, max-age=300")
+	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
 	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)
 		return

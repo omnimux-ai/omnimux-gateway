@@ -85,3 +85,11 @@ test("assets rejects invalid pagination, surface overrides, and incomplete refer
     await assert.rejects(runAssets(args, () => assert.fail("unexpected API call")), { type: "usage" });
   }
 });
+
+test("browse is a listing filter only", async () => {
+  await runAssets(["list", "--usage=browse"], (_, path) => {
+    assert.match(path, /usage=browse/);
+    return { version: "r1", items: [] };
+  });
+  await assert.rejects(runAssets(["resolve", "coat", "--revision=r1", "--usage=browse"], () => assert.fail()), /usage/);
+});

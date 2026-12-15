@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -228,10 +229,6 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 	if !envBool("ASSET_CATALOG_ENABLED") {
 		return nil
 	}
-	c, err := CurrentCatalog(ctx)
-	if err != nil {
-		return err
-	}
 	// Only a denial is inferred from an absolute path. Never trust an
 	// unrecognized host as a source of embedded templates.
 	u, parseErr := url.Parse(strings.TrimSpace(raw))
@@ -241,7 +238,29 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
 	u.Host = strings.ToLower(u.Host)
 	u.RawPath = ""
-	if id, _, ok := ParseTemplateReferenceURL(path.Clean(u.Path)); ok && c.revoked[id] {
+	c := activeDirectory.snapshot.Load()
+	id, _, template := ParseTemplateReferenceURL(path.Clean(u.Path))
+	if c == nil {
+		// The private upload host can also serve public templates. Keep its
+		// ordinary file paths independent when the catalog cannot cold-start.
+		managed := template || strings.HasPrefix(u.Path, "/reference-templates/") || strings.HasPrefix(u.Path, "/asset-catalog/")
+		for origin := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
+			origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+			if origin != "" && origin != activeCDNBase() && strings.HasPrefix(u.String(), origin+"/") {
+				managed = true
+				break
+			}
+		}
+		if !managed {
+			return nil
+		}
+		var err error
+		c, err = CurrentCatalog(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if template && c.revoked[id] {
 		return errTemplateNotFound
 	}
 	if c.withheld[raw] || c.withheld[u.String()] {

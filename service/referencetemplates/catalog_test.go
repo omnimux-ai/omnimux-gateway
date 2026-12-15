@@ -367,6 +367,10 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		require.NoError(t, err)
 		return hash
 	}
+	writeWithdrawals := func(ids []string) {
+		upload("revocations.json", map[string]any{"schema": 1, "revoked": ids})
+	}
+	writeWithdrawals([]string{})
 	publish := func(p pointer) error {
 		upload("active.json", p)
 		return activeDirectory.refresh(ctx)
@@ -431,6 +435,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	assert.Empty(t, archived.Items)
 	_, ok = archived.Resolve("web", pin)
 	assert.True(t, ok)
+	writeWithdrawals([]string{"coat"})
 	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64), Revoked: []string{"coat"}}))
 	archived, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
@@ -451,6 +456,16 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	assert.Error(t, CheckAssetURL(ctx, "https://gateway.example"+TemplateAssetPath("old-coat", "back")))
 	assert.Error(t, CheckAssetURL(ctx, TemplateSentinelURL("coat", "back")))
 	assert.NoError(t, CheckAssetURL(ctx, "https://gateway.example/uploads/own.png"))
+	// A cold replica must deny even if the release pointer predates the
+	// takedown and no longer contains the duplicated withdrawal list.
+	ResetCache()
+	require.NoError(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	_, err = GetAsset("coat", "back")
+	assert.Error(t, err)
+	writeWithdrawals([]string{})
 	assert.Error(t, publish(pointer{Version: first}))
 	hidden, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
@@ -463,6 +478,9 @@ func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
 	t.Cleanup(storage.ResetGlobalDriver)
 	ResetCache()
 	t.Cleanup(ResetCache)
+	require.NoError(t, CheckAssetURL(t.Context(), activeCDNBase()+"/uploads/mine.webp"))
+	require.NoError(t, CheckAssetURL(t.Context(), "https://user.example/photo.jpg"))
+	require.Error(t, CheckAssetURL(t.Context(), activeCDNBase()+"/reference-templates/old.webp"))
 	_, err := CurrentCatalog(context.Background())
 	require.Error(t, err)
 	_, err = QueryCatalog(QueryFilter{})

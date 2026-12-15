@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -509,4 +510,18 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	assert.NotContains(t, failed.Body.String(), "/asset/back")
 	assert.Equal(t, 400, request("/resolve", "", `{"items":[]}`).Code)
 	assert.Equal(t, 400, request("/resolve", "", strings.Repeat(" ", 1<<16)+string(body)).Code)
+}
+
+func TestQueuedVideoAssetPreflight(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	for _, field := range []string{"images", "image_urls"} {
+		input := map[string]any{field: []any{"https://user.example/photo.png"}}
+		require.NoError(t, preflightInfluencerFrozenMedia(t.Context(), 1, input))
+		input[field] = []string{"https://user.example/photo.png", "https://cdn.example/asset-catalog/v1/media/unavailable.webp"}
+		require.Error(t, preflightInfluencerFrozenMedia(t.Context(), 1, input))
+	}
 }

@@ -55,7 +55,7 @@ async function run(ctx) {
         throw new UsageError(`invalid --${key}`);
       }
     }
-    if (flags.usage && !USAGES.includes(flags.usage)) throw new UsageError("unsupported --usage");
+    if (flags.usage && flags.usage !== "browse" && !USAGES.includes(flags.usage)) throw new UsageError("unsupported --usage");
     if (flags["media-type"] && !["image", "video", "audio", "other"].includes(flags["media-type"])) {
       throw new UsageError("unsupported --media-type");
     }

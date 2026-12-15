@@ -66,7 +66,7 @@ func GetAssetSnapshot(c *gin.Context) {
 		return
 	}
 	if _, view := readAssetDirectory(c, "desktop"); view != nil && !assetNotModified(c, view.Version) {
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "categories": view.Categories, "items": view.Items, "collections": view.Collections}})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "categories": view.Categories, "items": view.Items, "collections": view.Collections, "presets": view.Presets}})
 	}
 }
 

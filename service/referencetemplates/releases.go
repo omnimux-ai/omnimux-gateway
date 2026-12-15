@@ -38,7 +38,8 @@ type directory struct {
 	mu          sync.Mutex
 	snapshot    atomic.Pointer[AssetCatalog]
 	digest      [32]byte
-	active      pointer
+	source      *releaseData
+	withdrawals []string
 	nextAttempt time.Time
 }
 
@@ -47,7 +48,8 @@ func (d *directory) reset() {
 	defer d.mu.Unlock()
 	d.snapshot.Store(nil)
 	d.digest = [32]byte{}
-	d.active = pointer{}
+	d.source = nil
+	d.withdrawals = nil
 	d.nextAttempt = time.Time{}
 }
 
@@ -115,6 +117,41 @@ func (d *directory) refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	store := storage.GetStorageDriver()
+	// Read the independent, cumulative withdrawal ledger before the release
+	// pointer. Cold starts and replicas that skipped a release must also see it.
+	ledger, err := readObject(ctx, store, "revocations.json", 1<<20)
+	if err != nil {
+		return err
+	}
+	var policy struct {
+		Schema  int      `json:"schema"`
+		Revoked []string `json:"revoked"`
+	}
+	if common.Unmarshal(ledger, &policy) != nil || policy.Schema != 1 || policy.Revoked == nil {
+		return errInvalidRelease
+	}
+	denied := make(map[string]bool, len(policy.Revoked))
+	for _, id := range policy.Revoked {
+		if !safeTokenPattern.MatchString(id) || denied[id] {
+			return errInvalidRelease
+		}
+		denied[id] = true
+	}
+	for _, id := range d.withdrawals {
+		if !denied[id] {
+			return errInvalidRelease
+		}
+	}
+	if len(policy.Revoked) > len(d.withdrawals) && d.source != nil {
+		// Reproject the last good release without storage I/O, even when
+		// the new pointer is missing or its referenced snapshot is corrupt.
+		restricted, err := d.source.project(policy.Revoked)
+		if err != nil {
+			return err
+		}
+		d.snapshot.Store(restricted)
+	}
+	d.withdrawals = policy.Revoked
 	raw, err := readObject(ctx, store, "active.json", 1<<20)
 	if err != nil {
 		return err
@@ -127,60 +164,45 @@ func (d *directory) refresh(ctx context.Context) error {
 	if common.Unmarshal(raw, &p) != nil || !digestPattern.MatchString(p.Version) || len(p.History) > 256 {
 		return errInvalidRelease
 	}
+	for _, id := range p.Revoked {
+		if !denied[id] {
+			return errInvalidRelease
+		}
+	}
 	seed, err := loadSeedCatalog()
 	if err != nil {
 		return err
 	}
-	// Rolling the release back must never roll its withdrawal list back.
-	for _, id := range d.active.Revoked {
-		if !slices.Contains(p.Revoked, id) {
-			return errInvalidRelease
-		}
-	}
-	c, err := loadRelease(ctx, store, p, seed)
+	source, err := loadRelease(ctx, store, p, seed)
 	if err != nil {
-		// A broken new snapshot must not suppress a simultaneous takedown.
-		if d.active.Version != "" && len(p.Revoked) > len(d.active.Revoked) {
-			last := d.active
-			last.Revoked = p.Revoked
-			if restricted, retryErr := loadRelease(ctx, store, last, seed); retryErr == nil {
-				d.snapshot.Store(restricted)
-				d.active = last
-			}
-		}
 		return err
 	}
-	d.active = p
+	c, err := source.project(policy.Revoked)
+	if err != nil {
+		return err
+	}
+	d.source = source
 	d.digest = digest
 	d.snapshot.Store(c)
 	return nil
 }
 
-func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, seed *loadedCatalog) (*AssetCatalog, error) {
-	revoked := map[string]bool{}
-	for _, id := range p.Revoked {
-		if !safeTokenPattern.MatchString(id) {
-			return nil, errInvalidRelease
-		}
-		if revoked[id] {
-			return nil, errInvalidRelease
-		}
-		revoked[id] = true
-	}
+type releaseData struct {
+	listing    AssetCatalog
+	seed       *loadedCatalog
+	historical []*Asset
+	aliases    map[string][]string
+}
+
+func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, seed *loadedCatalog) (*releaseData, error) {
 	origins := map[string]bool{activeCDNBase(): true}
 	for s := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
 		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" {
 			origins[s] = true
 		}
 	}
-	c := &AssetCatalog{Schema: 1, Version: p.Version, current: make(map[string]*Asset), revisions: make(map[assetRevision]*Asset), withheld: map[string]bool{}, revoked: revoked, legacy: &loadedCatalog{
-		mode: SourceModeReplace, byID: map[string]loadedTemplate{}, byURL: map[string]templateRefKey{}, slotCounts: map[Slot]int{},
-	}}
-	if len(p.Revoked) > 0 {
-		ids := slices.Clone(p.Revoked)
-		slices.Sort(ids)
-		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(p.Version+"|"+strings.Join(ids, "|"))))
-	}
+	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed}
+	c := &data.listing
 	seen := map[string]bool{}
 	var historical []*Asset
 	retained := make(map[assetRevision]*Asset)
@@ -253,14 +275,38 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, se
 			}
 		}
 	}
-	queue := slices.Clone(p.Revoked)
+	data.historical = historical
+	data.aliases = aliases
+	return data, nil
+}
+
+// project never mutates the source or any earlier view still used by readers.
+func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
+	seed := d.seed
+	revoked := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		revoked[id] = true
+	}
+	c := &AssetCatalog{
+		Schema: 1, Version: d.listing.Version,
+		Categories: d.listing.Categories, Collections: slices.Clone(d.listing.Collections),
+		Items: slices.Clone(d.listing.Items), Presets: slices.Clone(d.listing.Presets),
+		current: make(map[string]*Asset), revisions: make(map[assetRevision]*Asset),
+		withheld: map[string]bool{}, revoked: revoked,
+		legacy: &loadedCatalog{mode: SourceModeReplace, byID: map[string]loadedTemplate{}, byURL: map[string]templateRefKey{}, slotCounts: map[Slot]int{}},
+	}
+	queue := slices.Clone(ids)
 	for i := 0; i < len(queue); i++ {
-		for _, id := range aliases[queue[i]] {
+		for _, id := range d.aliases[queue[i]] {
 			if !revoked[id] {
 				revoked[id] = true
 				queue = append(queue, id)
 			}
 		}
+	}
+	if len(queue) > 0 {
+		slices.Sort(queue)
+		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+strings.Join(queue, "|"))))
 	}
 	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return c.withhold(a) })
 	for i := range c.Items {
@@ -271,7 +317,7 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, se
 			return nil, err
 		}
 	}
-	for _, a := range historical {
+	for _, a := range d.historical {
 		if c.withhold(*a) {
 			continue
 		}
@@ -290,7 +336,7 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, se
 			return nil, errInvalidRelease
 		}
 		collectionIDs[group.ID] = true
-		group.Items = slices.DeleteFunc(group.Items, func(entry CollectionItem) bool { return revoked[entry.AssetID] })
+		group.Items = slices.DeleteFunc(slices.Clone(group.Items), func(entry CollectionItem) bool { return revoked[entry.AssetID] })
 		for _, entry := range group.Items {
 			a := c.current[entry.AssetID]
 			if a == nil || entry.Usage != "" && !slices.Contains(a.Usages, entry.Usage) ||

@@ -668,12 +668,6 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 	if !videoOK || len(videos) != 1 || !imageOK || len(images) == 0 {
 		return errors.New("动作交换素材不完整，视频生成未开始")
 	}
-	// fork: check again when a queued motion request starts or resumes.
-	for _, image := range images {
-		if err := referencetemplates.CheckAssetURL(ctx, image); err != nil {
-			return errors.New("动作交换参考图已不可用，视频生成未开始")
-		}
-	}
 	preparation, begun, err := model.BeginGenerationMotionPreparation(ctx, task, scanner, runnerID)
 	if err != nil {
 		return errors.New("动作规划准备状态不可确认，视频生成未开始")
