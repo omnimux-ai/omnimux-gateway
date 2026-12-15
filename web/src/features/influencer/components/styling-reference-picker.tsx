@@ -280,7 +280,9 @@ export function StylingReferencePicker(props: Props) {
                   key={`up:${item.url}`}
                   kind='image'
                   displaySrc={
-                    uploadThumbnails.get(item.url) ?? item.previewUrl ?? item.url
+                    uploadThumbnails.get(item.url) ??
+                    item.previewUrl ??
+                    item.url
                   }
                   fallbackSrc={item.url}
                   title={item.fileName || t('Uploaded image')}
@@ -323,7 +325,11 @@ export function StylingReferencePicker(props: Props) {
               )
             })}
             {props.hasMore || props.loadMoreFailed ? (
-              <div ref={sentinelRef} className='inf-picker-sentinel' aria-hidden />
+              <div
+                ref={sentinelRef}
+                className='inf-picker-sentinel'
+                aria-hidden
+              />
             ) : null}
           </div>
           {props.hasMore || props.loadMoreFailed ? (

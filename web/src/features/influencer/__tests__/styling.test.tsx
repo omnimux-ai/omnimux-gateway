@@ -1,5 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -418,7 +424,9 @@ describe('Influencer Image Styling sub-mode', () => {
     })
     await user.click(stylingTab)
 
-    expect(await screen.findByText('Select reference images')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Select reference images')
+    ).toBeInTheDocument()
     expect(screen.getByText('Character reference 0/3')).toBeInTheDocument()
     expect(screen.queryByText('Reference slots')).not.toBeInTheDocument()
     expect(screen.queryByText('Keep original')).not.toBeInTheDocument()
@@ -1005,12 +1013,16 @@ describe('Influencer Image Styling sub-mode', () => {
 
     const { rerender, container } = render(renderPicker([], { hasMore: true }))
 
-    const panel = container.querySelector('.inf-character-picker') as HTMLElement
+    const panel = container.querySelector(
+      '.inf-character-picker'
+    ) as HTMLElement
     const grid = container.querySelector('.inf-character-grid') as HTMLElement
     expect(panel).toHaveClass('inf-character-picker-wide')
     expect(grid).not.toBeNull()
     expect(container.querySelector('.inf-picker-grid')).toBeNull()
-    expect(within(panel).getByRole('heading', { name: 'Character reference' })).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('heading', { name: 'Character reference' })
+    ).toBeInTheDocument()
     expect(within(panel).getByText('0/3')).toBeInTheDocument()
 
     // Empty sentinel stays inside grid while Load more button renders outside grid
@@ -1024,7 +1036,9 @@ describe('Influencer Image Styling sub-mode', () => {
 
     // Retry loading more state
     rerender(renderPicker([], { loadMoreFailed: true }))
-    expect(within(panel).getByRole('button', { name: 'Retry loading more' })).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('button', { name: 'Retry loading more' })
+    ).toBeInTheDocument()
 
     // Drop allowed PNG file uploads; unsupported GIF is ignored
     const pngFile = new File(['img'], 'drop.png', { type: 'image/png' })
@@ -1034,12 +1048,20 @@ describe('Influencer Image Styling sub-mode', () => {
     onUploadFiles.mockClear()
 
     // Preview card
-    await user.click(within(panel).getByRole('button', { name: 'Preview: Look 1' }))
-    expect(onPreviewImage).toHaveBeenCalledWith('https://cdn.example.com/u1.png')
+    await user.click(
+      within(panel).getByRole('button', { name: 'Preview: Look 1' })
+    )
+    expect(onPreviewImage).toHaveBeenCalledWith(
+      'https://cdn.example.com/u1.png'
+    )
 
     // Pick 1/3 and 2/3 without closing
     await user.click(within(panel).getByRole('button', { name: 'Look 1' }))
-    expect(onSelectSubject).toHaveBeenCalledWith('https://cdn.example.com/u1.png', 'Look 1', 'upload')
+    expect(onSelectSubject).toHaveBeenCalledWith(
+      'https://cdn.example.com/u1.png',
+      'Look 1',
+      'upload'
+    )
     expect(onClose).not.toHaveBeenCalled()
 
     rerender(renderPicker(['https://cdn.example.com/u1.png']))
@@ -1048,21 +1070,37 @@ describe('Influencer Image Styling sub-mode', () => {
     await user.click(within(panel).getByRole('button', { name: 'Look 2' }))
     expect(onClose).not.toHaveBeenCalled()
 
-    rerender(renderPicker(['https://cdn.example.com/u1.png', 'https://cdn.example.com/u2.png']))
+    rerender(
+      renderPicker([
+        'https://cdn.example.com/u1.png',
+        'https://cdn.example.com/u2.png',
+      ])
+    )
     expect(within(panel).getByText('2/3')).toBeInTheDocument()
 
     // Clicking an already-selected card removes it; simulate parent removal to 1/3 before adding 2nd & 3rd
     await user.click(within(panel).getByRole('button', { name: 'Look 1' }))
-    expect(onRemoveSubject).toHaveBeenCalledWith('https://cdn.example.com/u1.png')
+    expect(onRemoveSubject).toHaveBeenCalledWith(
+      'https://cdn.example.com/u1.png'
+    )
     expect(onClose).not.toHaveBeenCalled()
 
     rerender(renderPicker(['https://cdn.example.com/u2.png']))
     await user.click(within(panel).getByRole('button', { name: 'Look 1' }))
-    rerender(renderPicker(['https://cdn.example.com/u2.png', 'https://cdn.example.com/u1.png']))
+    rerender(
+      renderPicker([
+        'https://cdn.example.com/u2.png',
+        'https://cdn.example.com/u1.png',
+      ])
+    )
 
     // Selecting the 3rd image closes the picker automatically
     await user.click(within(panel).getByRole('button', { name: 'Look 3' }))
-    expect(onSelectSubject).toHaveBeenLastCalledWith('https://cdn.example.com/u3.png', 'Look 3', 'upload')
+    expect(onSelectSubject).toHaveBeenLastCalledWith(
+      'https://cdn.example.com/u3.png',
+      'Look 3',
+      'upload'
+    )
     expect(onClose).toHaveBeenCalledTimes(1)
 
     // At 3/3 subject capacity, Upload image and unselected cards are disabled, and drop is blocked
@@ -1073,7 +1111,9 @@ describe('Influencer Image Styling sub-mode', () => {
         'https://cdn.example.com/u3.png',
       ])
     )
-    expect(within(panel).getByRole('button', { name: 'Upload image' })).toBeDisabled()
+    expect(
+      within(panel).getByRole('button', { name: 'Upload image' })
+    ).toBeDisabled()
     expect(within(panel).getByRole('button', { name: 'Look 4' })).toBeDisabled()
     fireEvent.drop(panel, { dataTransfer: { files: [pngFile] } })
     expect(onUploadFiles).not.toHaveBeenCalled()
@@ -1082,8 +1122,15 @@ describe('Influencer Image Styling sub-mode', () => {
     onClose.mockClear()
     const onSelectSlotUpload =
       vi.fn<(slot: StylingRefSlot, ref: StylingReferenceMeta) => void>()
-    rerender(renderPicker([], { target: { kind: 'slot', slot: 'pose' }, onSelectSlotUpload }))
-    expect(within(panel).getByRole('heading', { name: 'Pose' })).toBeInTheDocument()
+    rerender(
+      renderPicker([], {
+        target: { kind: 'slot', slot: 'pose' },
+        onSelectSlotUpload,
+      })
+    )
+    expect(
+      within(panel).getByRole('heading', { name: 'Pose' })
+    ).toBeInTheDocument()
     expect(within(panel).queryByText('0/3')).not.toBeInTheDocument()
     await user.click(within(panel).getByRole('radio', { name: 'My assets' }))
     await user.click(within(panel).getByRole('button', { name: 'Look 1' }))
@@ -1123,19 +1170,33 @@ describe('Influencer Image Styling sub-mode', () => {
       />
     )
 
-    const preview = container.querySelector('.inf-settings-preview') as HTMLParagraphElement
+    const preview = container.querySelector(
+      '.inf-settings-preview'
+    ) as HTMLParagraphElement
     expect(preview.textContent).toBe('3:4 / Half body')
     expect(preview.textContent).not.toContain('Character reference')
-    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show more' })
+    ).not.toBeInTheDocument()
 
     // Simulate vertical overflow on preview element
-    Object.defineProperty(preview, 'clientHeight', { configurable: true, value: 36 })
-    Object.defineProperty(preview, 'scrollHeight', { configurable: true, value: 72 })
+    Object.defineProperty(preview, 'clientHeight', {
+      configurable: true,
+      value: 36,
+    })
+    Object.defineProperty(preview, 'scrollHeight', {
+      configurable: true,
+      value: 72,
+    })
 
     rerender(
       <StylingSettingsSummary
         references={{
-          costume: { slot: 'costume', url: '/o.png', title: 'Oversized suit jacket' },
+          costume: {
+            slot: 'costume',
+            url: '/o.png',
+            title: 'Oversized suit jacket',
+          },
         }}
         selection={{}}
         framing='half_body'
@@ -1146,6 +1207,8 @@ describe('Influencer Image Styling sub-mode', () => {
 
     const showMore = await screen.findByRole('button', { name: 'Show more' })
     await user.click(showMore)
-    expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Show less' })
+    ).toBeInTheDocument()
   })
 })
