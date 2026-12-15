@@ -2067,6 +2067,14 @@ For commercial licensing, please contact support@quantumnous.com
     width: 44px;
     height: 44px;
   }
+  .influencer-page .inf-upscale-chip,
+  .influencer-page .inf-upscale-adv-trigger,
+  .influencer-page .inf-upscale-input {
+    min-height: 44px;
+  }
+  .influencer-page .inf-upscale-input {
+    font-size: 16px;
+  }
 }
 
 /* 视频卡片的时长角标与标题条（渐变底板保证可读性） */
@@ -2484,4 +2492,159 @@ For commercial licensing, please contact support@quantumnous.com
   background: var(--inf-ink-hover);
   border-color: var(--inf-ink-hover);
   color: var(--inf-surface);
+}
+
+/* HD upscale consolidated settings card and monochrome capsule controls */
+.influencer-page .inf-upscale-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px;
+}
+.influencer-page .inf-upscale-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.influencer-page .inf-upscale-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--inf-txt-2);
+}
+.influencer-page .inf-upscale-chip {
+  min-height: 36px;
+  width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--inf-line);
+  background: var(--inf-surface);
+  color: var(--inf-txt-2);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+.influencer-page
+  .inf-upscale-chip:not(.inf-upscale-chip-active):hover:not(:disabled) {
+  color: var(--inf-txt);
+  border-color: var(--inf-line-2);
+}
+.influencer-page .inf-upscale-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.influencer-page .inf-upscale-chip:focus-visible {
+  outline: 2px solid var(--inf-brand-light);
+  outline-offset: 1px;
+}
+.influencer-page .inf-upscale-chip.inf-upscale-chip-active {
+  background: var(--inf-txt);
+  color: var(--inf-surface);
+  border-color: var(--inf-txt);
+  font-weight: 600;
+}
+.influencer-page
+  .inf-upscale-chip.inf-upscale-chip-active:hover:not(:disabled) {
+  background: var(--inf-ink-hover);
+  border-color: var(--inf-ink-hover);
+  color: var(--inf-surface);
+}
+.influencer-page .inf-upscale-chip:disabled {
+  opacity: 0.52;
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--inf-line-2);
+  color: var(--inf-txt-2);
+  cursor: not-allowed;
+}
+.influencer-page .inf-upscale-adv {
+  border-top: 1px solid var(--inf-line);
+  padding-top: 10px;
+  margin-top: -2px;
+}
+.influencer-page .inf-upscale-adv-trigger {
+  min-height: 36px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--inf-txt-3);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.influencer-page .inf-upscale-adv-trigger:hover {
+  color: var(--inf-txt);
+}
+.influencer-page .inf-upscale-adv-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.influencer-page .inf-upscale-adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+}
+.influencer-page .inf-upscale-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.influencer-page .inf-upscale-input-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 152px;
+  flex: none;
+}
+.influencer-page .inf-upscale-input {
+  height: 36px;
+  padding-left: 10px;
+  padding-right: 40px;
+  border-radius: 10px;
+  border-color: var(--inf-line);
+  background: var(--inf-surface);
+  color: var(--inf-txt);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.influencer-page .inf-upscale-input-wide-unit {
+  padding-right: 46px;
+}
+.influencer-page .inf-upscale-input-unit {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  font-size: 13px;
+  color: var(--inf-txt-3);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .influencer-page .inf-upscale-chip,
+  .influencer-page .inf-upscale-adv-trigger {
+    transition-duration: 0.01ms !important;
+  }
 }

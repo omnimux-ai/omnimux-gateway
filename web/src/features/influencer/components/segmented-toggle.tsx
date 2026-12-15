@@ -77,7 +77,7 @@ export function SegmentedToggle<T extends string>(props: Props<T>) {
             title={option.ariaLabel ?? option.label}
             onClick={() => props.onChange(option.value)}
             className={cn(
-              'inline-flex items-center transition-all duration-150',
+              'inline-flex items-center transition-[background-color,color,box-shadow] duration-150',
               isPill
                 ? cn(
                     'rounded-full',
