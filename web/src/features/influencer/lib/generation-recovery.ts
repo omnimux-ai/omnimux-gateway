@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import {
   IMAGE_SIZE,
   SHEET_SIZE,
@@ -24,6 +23,7 @@ import {
   type MultiViewSubmitBody,
   type SheetSubmitBody,
   type StylingSubmitBody,
+  type UpscaleSubmitBody,
 } from '../api'
 import type {
   MotionAspectRatio,
@@ -41,6 +41,7 @@ import {
   parentTaskId,
   parseStylingMeta,
   parseTaskMeta,
+  parseUpscaleMeta,
   taskKind,
 } from './history'
 import type { PaywallOrigin } from './insufficient-credits'
@@ -49,8 +50,8 @@ import {
   matchingImageArtifactUrl,
   publicReferenceUrl,
 } from './reference-candidates'
-import { parseReplayableMotionPayload } from './submit-payload'
 import { resolveStylingRoute } from './styling'
+import { parseReplayableMotionPayload } from './submit-payload'
 import { conflictMessage, isAnimalTier, totalSelected } from './taxonomy'
 import { quoteVideoCredits } from './video-quote'
 
@@ -66,6 +67,7 @@ export type GenerationRequest =
   | { origin: 'styling'; body: StylingSubmitBody }
   | { origin: 'video'; body: MotionSubmitBody }
   | { origin: 'multiview'; body: MultiViewSubmitBody }
+  | { origin: 'upscale'; body: UpscaleSubmitBody }
 
 export interface PaywallTarget {
   origin: PaywallOrigin
@@ -99,7 +101,7 @@ export function sheetSubmitBody(
 }
 
 export function quoteImageGenerationRoute(
-  generation: Exclude<GenerationRequest, { origin: 'video' }>,
+  generation: Exclude<GenerationRequest, { origin: 'video' | 'upscale' }>,
   pricing: PricingResponse | undefined,
   groups: Record<string, { ratio: number }> | undefined
 ): ReturnType<typeof quoteHistoricalImageRoute> {
@@ -131,6 +133,18 @@ export function historicalPaywallTarget(
 ): PaywallTarget {
   const { task, accepted } = request
   const kind = taskKind(task)
+  if (kind === 'image_upscale' || kind === 'video_upscale') {
+    const origin: PaywallOrigin = kind === 'video_upscale' ? 'video' : 'image'
+    if (accepted?.generation?.origin === 'upscale') return accepted
+    const meta = parseUpscaleMeta(task)
+    return meta
+      ? {
+          origin,
+          required: null,
+          generation: { origin: 'upscale', body: meta },
+        }
+      : { origin, required: null }
+  }
   if (kind === 'motion') {
     if (accepted?.generation?.origin === 'video') return accepted
     const body = parseReplayableMotionPayload(
@@ -159,11 +173,7 @@ export function historicalPaywallTarget(
         : topUpOnly
     }
     const stylingMeta = parseStylingMeta(task)
-    if (
-      !savedModel ||
-      !savedGroup ||
-      !stylingMeta?.subject_images?.length
-    ) {
+    if (!savedModel || !savedGroup || !stylingMeta?.subject_images?.length) {
       return topUpOnly
     }
     const quote = resolveStylingRoute(

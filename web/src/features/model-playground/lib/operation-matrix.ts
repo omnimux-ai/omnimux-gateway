@@ -33,6 +33,7 @@ export const OPERATION_LABEL_KEYS: Record<PlaygroundOperation, string> = {
   video_multi_ref: 'Reference to video',
   video_edit: 'Video edit',
   video_extend: 'Video extend',
+  video_upscale: 'Video upscale',
   end_frame: 'End frame',
   document_to_video: 'Document to video',
   webpage_to_video: 'Webpage to video',

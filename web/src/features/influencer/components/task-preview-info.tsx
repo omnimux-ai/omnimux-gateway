@@ -70,6 +70,8 @@ export function TaskPreviewInfo(props: {
   let type = t('Character')
   if (kind === 'motion') type = t('Motion video')
   if (kind === 'multiview') type = t('Multi-view')
+  if (kind === 'image_upscale') type = t('Image upscale')
+  if (kind === 'video_upscale') type = t('Video upscale')
   const timestamp = getTaskTimestamp(props.task)
   const rows = [
     { label: t('Type'), value: type },
@@ -77,6 +79,47 @@ export function TaskPreviewInfo(props: {
   ]
   if (info.resolution) {
     rows.push({ label: t('Resolution'), value: info.resolution })
+  }
+  if (info.resolutionLimit) {
+    rows.push({
+      label: t('Short-edge limit'),
+      value: `${formatNumber(info.resolutionLimit, locale)} px`,
+    })
+  }
+  if (info.fps) {
+    rows.push({
+      label: t('FPS'),
+      value: formatNumber(info.fps, locale),
+    })
+  }
+  if (info.outputFormat) {
+    rows.push({
+      label: t('Format'),
+      value: info.outputFormat.toUpperCase(),
+    })
+  }
+  if (info.scene) {
+    const sceneKey: Record<string, string> = {
+      common: 'General',
+      ugc: 'UGC',
+      short_series: 'Short series',
+      aigc: 'AIGC',
+      old_film: 'Old film',
+    }
+    rows.push({
+      label: t('Scene'),
+      value: t(sceneKey[info.scene] ?? info.scene),
+    })
+  }
+  if (info.enhanceStyle) {
+    const styleKey: Record<string, string> = {
+      hd: 'HD',
+      natural: 'Natural',
+    }
+    rows.push({
+      label: t('Enhance style'),
+      value: t(styleKey[info.enhanceStyle] ?? info.enhanceStyle),
+    })
   }
   if (info.size) rows.push({ label: t('Size'), value: info.size })
   if (info.durationSec) {

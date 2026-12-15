@@ -147,6 +147,58 @@ function resolveGroupDimensionDefault(
   return values.size === 1 ? [...values][0] : undefined
 }
 
+function isMediaKitUpscale(
+  modelName: string,
+  operation: PlaygroundParamSchema['operation']
+): boolean {
+  return (
+    operation === 'video_upscale' ||
+    modelName.trim().toLowerCase().startsWith('volc-video-upscale-')
+  )
+}
+
+function bucketMediaKitResolution(
+  rawResolution: unknown,
+  rawResolutionLimit: unknown,
+  allowed?: string[]
+): string | undefined {
+  if (!allowed?.length) return undefined
+  if (typeof rawResolution === 'string' && rawResolution.trim() !== '') {
+    const token = rawResolution.trim().toLowerCase()
+    const exact = allowed.find((item) => item.toLowerCase() === token)
+    if (exact) return exact
+    if (
+      ['240p', '360p', '480p', '540p', '720p'].includes(token) &&
+      allowed.includes('720p')
+    ) {
+      return '720p'
+    }
+  }
+  const limit = parsePositiveNumber(rawResolutionLimit)
+  if (limit !== null) {
+    if (limit <= 720 && allowed.includes('720p')) return '720p'
+    if (limit <= 1080 && allowed.includes('1080p')) return '1080p'
+    if (limit <= 1440 && allowed.includes('2k')) return '2k'
+    if (allowed.includes('4k')) return '4k'
+  }
+  return allowed.includes('720p') ? '720p' : allowed[0]
+}
+
+function deriveMediaKitFpsTier(
+  rawFps: unknown,
+  allowed?: string[]
+): string | undefined {
+  const fps = parsePositiveNumber(rawFps)
+  let tier = 'lte30'
+  if (fps !== null) {
+    if (fps <= 30) tier = 'lte30'
+    else if (fps <= 60) tier = '30_60'
+    else tier = '60_120'
+  }
+  if (!allowed?.length || allowed.includes(tier)) return tier
+  return allowed[0]
+}
+
 /**
  * Projects form parameters onto the billing usage schema, mapping playground
  * control keys (`duration`, `n`, `size`, reference media) to gateway task
@@ -191,6 +243,18 @@ function buildUsageFacts(
           return null
         }
         facts[field] = numeric
+      } else if (
+        field === 'resolution' &&
+        isMediaKitUpscale(modelName, schema.operation)
+      ) {
+        const resolved = bucketMediaKitResolution(
+          raw,
+          params.resolution_limit,
+          definition.enum
+        )
+        if (resolved !== undefined) {
+          facts[field] = resolved
+        }
       } else {
         facts[field] = String(raw)
       }
@@ -266,10 +330,23 @@ function buildUsageFacts(
           }
         }
       }
-      const resolved =
-        matchedAlt ?? resolveTierDefault(modelName, definition.enum)
+      const resolved = isMediaKitUpscale(modelName, schema.operation)
+        ? bucketMediaKitResolution(
+            matchedAlt ?? params.resolution,
+            params.resolution_limit,
+            definition.enum
+          )
+        : (matchedAlt ?? resolveTierDefault(modelName, definition.enum))
       if (resolved !== undefined) {
         facts[field] = resolved
+      }
+      continue
+    }
+
+    if (field === 'fps_tier') {
+      const derived = deriveMediaKitFpsTier(params.fps, definition.enum)
+      if (derived !== undefined) {
+        facts[field] = derived
       }
       continue
     }

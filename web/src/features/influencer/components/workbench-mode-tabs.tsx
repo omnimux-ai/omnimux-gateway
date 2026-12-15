@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -43,6 +42,7 @@ export function WorkbenchModeTabs(props: Props) {
     () => [
       { value: 'image', label: t('Character design') },
       { value: 'video', label: t('Motion video') },
+      { value: 'upscale', label: t('HD upscale') },
     ],
     [t]
   )

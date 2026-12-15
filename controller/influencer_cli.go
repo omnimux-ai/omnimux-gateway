@@ -170,18 +170,7 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		return false
 	}
 	task.PrivateData.GenerationQueue.Routing = generationRequestRouting(c, group, path)
-	if rawProbe, exists := common.GetContextKey(c, constant.ContextKeyVideoUpscaleProbe); exists && rawProbe != nil {
-		switch typed := rawProbe.(type) {
-		case *dto.VideoUpscaleProbeResult:
-			if typed != nil {
-				copied := *typed
-				task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
-			}
-		case dto.VideoUpscaleProbeResult:
-			copied := typed
-			task.PrivateData.GenerationQueue.VideoUpscaleProbe = &copied
-		}
-	}
+	attachPreparedVideoUpscaleProbe(c, task)
 	attachInfluencerImageInputs(c, task)
 	if apiErr := checkInfluencerGenerationFunding(c, task, out, meta); apiErr != nil {
 		// Another request with this ID can commit while the quote is running.

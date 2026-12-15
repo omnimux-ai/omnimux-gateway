@@ -591,9 +591,10 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), failedTask.Status)
 	assert.Nil(t, failedTask.PrivateData.BillingContext)
 
-	userAfterFail, err := model.GetUserById(user.Id, false)
-	require.NoError(t, err)
-	assert.Equal(t, initialQuota-441, userAfterFail.Quota, "failed sync upscale must refund pre-consumed quota")
+	require.Eventually(t, func() bool {
+		userAfterFail, lookupErr := model.GetUserById(user.Id, false)
+		return lookupErr == nil && userAfterFail.Quota == initialQuota-441
+	}, 2*time.Second, 20*time.Millisecond, "failed sync upscale must refund pre-consumed quota")
 
 	// 3. External public HTTPS URL (no model.File record) + post-200 decode failure -> full refund.
 	failUpstream.Store(false)
@@ -618,13 +619,17 @@ func TestInfluencerUpscaleSyncVolcImageE2E(t *testing.T) {
 	assert.Contains(t, failedPost200.FailReason, "decode upstream image")
 	assert.Zero(t, failedPost200.Quota)
 
-	userAfterPost200Fail, err := model.GetUserById(user.Id, false)
-	require.NoError(t, err)
-	assert.Equal(t, initialQuota-441, userAfterPost200Fail.Quota, "post-200 decode failure must refund settled quota")
-
-	var refundLogCount int64
-	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("user_id = ? AND type = ? AND quota = ?", user.Id, model.LogTypeRefund, 441).Count(&refundLogCount).Error)
-	assert.EqualValues(t, 1, refundLogCount)
+	require.Eventually(t, func() bool {
+		userAfterPost200Fail, lookupErr := model.GetUserById(user.Id, false)
+		if lookupErr != nil || userAfterPost200Fail.Quota != initialQuota-441 {
+			return false
+		}
+		var refundLogCount int64
+		if countErr := model.LOG_DB.Model(&model.Log{}).Where("user_id = ? AND type = ? AND quota = ?", user.Id, model.LogTypeRefund, 441).Count(&refundLogCount).Error; countErr != nil {
+			return false
+		}
+		return refundLogCount == 1
+	}, 2*time.Second, 20*time.Millisecond, "post-200 decode failure must refund settled quota and emit refund log")
 }
 
 func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
@@ -849,4 +854,115 @@ func TestInfluencerUpscaleVideoVolcMediaKitE2E(t *testing.T) {
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, strings.TrimPrefix(contentURL, system_setting.ServerAddress), nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, upscaledMP4Bytes, w.Body.Bytes())
+}
+
+func TestInfluencerWebUpscaleSessionRoutes(t *testing.T) {
+	mp4Bytes := generateTestMP4Bytes(t, 1280, 720, 30, "2.0")
+	cliEngine, user, _, _ := setupInfluencerUpscaleEnv(t, 100000)
+	t.Setenv("INFLUENCER_CLI_CREATION_ENABLED", "false")
+
+	chOpenAI := model.Channel{Id: 31, Name: "web-nb3-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: "nano-banana-3", Group: "upscale-group", Key: "k"}
+	chMediaKit := model.Channel{Id: 32, Name: "web-mk-ch", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Models: "volc-video-upscale-gen,volc-video-upscale-standard,volc-video-upscale-fast", Group: "upscale-group", Key: "mk-key"}
+	chMediaKit.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+	require.NoError(t, model.DB.Create(&chOpenAI).Error)
+	require.NoError(t, model.DB.Create(&chMediaKit).Error)
+	for _, b := range []model.Ability{
+		{Group: "upscale-group", Model: "nano-banana-3", ChannelId: chOpenAI.Id, Enabled: true},
+		{Group: "upscale-group", Model: "volc-video-upscale-gen", ChannelId: chMediaKit.Id, Enabled: true},
+	} {
+		require.NoError(t, model.DB.Create(&b).Error)
+	}
+
+	// Register browser-session /pg/influencer/upscale* routes without PAT flags.
+	sessionEngine := gin.New()
+	pgGroup := sessionEngine.Group("/pg", func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		user.ToBaseUser().WriteContext(c)
+		c.Set("use_access_token", false)
+	})
+	pgGroup.GET("/influencer/upscale/options", GetInfluencerUpscaleOptions)
+	pgGroup.POST("/influencer/upscale", PostInfluencerUpscale)
+
+	// 1. Options succeed for session even when CLI creation switch is disabled.
+	optReq := httptest.NewRequest(http.MethodGet, "/pg/influencer/upscale/options", nil)
+	optRec := httptest.NewRecorder()
+	sessionEngine.ServeHTTP(optRec, optReq)
+	require.Equal(t, http.StatusOK, optRec.Code, optRec.Body.String())
+	var optResp map[string]any
+	require.NoError(t, common.Unmarshal(optRec.Body.Bytes(), &optResp))
+	optData := optResp["data"].(map[string]any)
+	optAvail := optData["availability"].(map[string]any)
+	assert.Equal(t, true, optAvail["image_upscale"])
+	assert.Equal(t, true, optAvail["video_upscale"])
+
+	// 2. Rejects PAT access token usage.
+	patEngine := gin.New()
+	patEngine.POST("/pg/influencer/upscale", func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("use_access_token", true)
+		c.Next()
+	}, PostInfluencerUpscale)
+	patReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/upscale", strings.NewReader(`{"media_type":"image","image_url":"https://8.8.8.8/in.png"}`))
+	patReq.Header.Set("Content-Type", "application/json")
+	patRec := httptest.NewRecorder()
+	patEngine.ServeHTTP(patRec, patReq)
+	assert.Equal(t, http.StatusUnauthorized, patRec.Code)
+
+	// 3. Rejects unknown request_id field on session endpoint.
+	badBody := []byte(`{"request_id":"should-not-accept","media_type":"image","image_url":"https://8.8.8.8/in.png"}`)
+	badReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/upscale", bytes.NewReader(badBody))
+	badReq.Header.Set("Content-Type", "application/json")
+	badRec := httptest.NewRecorder()
+	sessionEngine.ServeHTTP(badRec, badReq)
+	assert.Equal(t, http.StatusBadRequest, badRec.Code)
+
+	// 4. Image upscale submission succeeds without request_id and enqueues ActionInfluencerUpscale.
+	imgURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/web-img.png", makeTestImageBytes(t, 128, 128))
+	imgBody := []byte(fmt.Sprintf(`{"media_type":"image","model":"nano-banana-3","image_url":%q,"resolution":"4K","output_format":"png"}`, imgURL))
+	imgReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/upscale", bytes.NewReader(imgBody))
+	imgReq.Header.Set("Content-Type", "application/json")
+	imgRec := httptest.NewRecorder()
+	sessionEngine.ServeHTTP(imgRec, imgReq)
+	require.Equal(t, http.StatusOK, imgRec.Code, imgRec.Body.String())
+	var imgResp map[string]any
+	require.NoError(t, common.Unmarshal(imgRec.Body.Bytes(), &imgResp))
+	imgTaskID, _ := imgResp["task_id"].(string)
+	require.NotEmpty(t, imgTaskID)
+	assert.Equal(t, "queued", imgResp["status"])
+
+	var imgTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", imgTaskID).First(&imgTask).Error)
+	assert.Equal(t, ActionInfluencerUpscale, imgTask.Action)
+	assert.Equal(t, "nano-banana-3", imgTask.Properties.OriginModelName)
+
+	// 5. Video upscale submission works with owned MP4 upload and writes VideoUpscaleProbe.
+	vidURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/web-vid.mp4", mp4Bytes)
+	vidBody := []byte(fmt.Sprintf(`{"media_type":"video","model":"volc-video-upscale-gen","video_url":%q,"resolution":"1080p","fps":60}`, vidURL))
+	vidReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/upscale", bytes.NewReader(vidBody))
+	vidReq.Header.Set("Content-Type", "application/json")
+	vidRec := httptest.NewRecorder()
+	sessionEngine.ServeHTTP(vidRec, vidReq)
+	require.Equal(t, http.StatusOK, vidRec.Code, vidRec.Body.String())
+	var vidResp map[string]any
+	require.NoError(t, common.Unmarshal(vidRec.Body.Bytes(), &vidResp))
+	vidTaskID, _ := vidResp["task_id"].(string)
+	require.NotEmpty(t, vidTaskID)
+
+	var vidTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", vidTaskID).First(&vidTask).Error)
+	assert.Equal(t, ActionInfluencerUpscale, vidTask.Action)
+	require.NotNil(t, vidTask.PrivateData.GenerationQueue)
+	require.NotNil(t, vidTask.PrivateData.GenerationQueue.VideoUpscaleProbe)
+	assert.Equal(t, 1280, vidTask.PrivateData.GenerationQueue.VideoUpscaleProbe.Width)
+	assert.Contains(t, vidTask.PrivateData.GenerationQueue.VideoUpscaleProbe.SourceURL, "/influencer-reference/frozen/")
+
+	// 6. Keep CLI engine reference valid & confirm CLI remains blocked when switch is false.
+	cliRec, _ := influencerCLIAPIRequest(t, cliEngine, http.MethodPost, "/upscales", gin.H{
+		"request_id": "cli-disabled-check-1",
+		"media_type": "image",
+		"image_url":  imgURL,
+	})
+	assert.Equal(t, http.StatusServiceUnavailable, cliRec.Code)
 }

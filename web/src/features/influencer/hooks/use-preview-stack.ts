@@ -18,7 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { fetchTaskRecord, INFLUENCER_MOTION_ACTION } from '../api'
+import {
+  fetchTaskRecord,
+  INFLUENCER_MOTION_ACTION,
+  INFLUENCER_UPSCALE_ACTION,
+} from '../api'
 import { taskKind } from '../lib/history'
 import {
   classifyReference,
@@ -123,10 +127,20 @@ export function usePreviewStack({
         return
       }
       // Not on a loaded history page: read that one owned record.
+      const primaryAction =
+        media === 'video' ? INFLUENCER_MOTION_ACTION : undefined
       void fetchTaskRecord(found.taskId, {
-        action: media === 'video' ? INFLUENCER_MOTION_ACTION : undefined,
+        action: primaryAction,
         with_artifacts: true,
       })
+        .then(async (first) => {
+          if (first && first.task_id === found.taskId) return first
+          const upscale = await fetchTaskRecord(found.taskId, {
+            action: INFLUENCER_UPSCALE_ACTION,
+            with_artifacts: true,
+          })
+          return upscale
+        })
         .then((task) => {
           push(
             task && task.task_id === found.taskId

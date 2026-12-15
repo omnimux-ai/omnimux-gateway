@@ -28,6 +28,7 @@ import {
   HISTORY_GRID_RATIO,
   taskImageUrl,
   taskCardImageUrl,
+  isVideoTaskKind,
   taskBrowserMediaUrl,
   taskKind,
   taskVideoUrl,
@@ -95,7 +96,7 @@ export function TaskCard(props: Props) {
   }
   if (inReview) activityLabel = t('Needs review')
   const kind = taskKind(task)
-  const isVideo = kind === 'motion'
+  const isVideo = isVideoTaskKind(kind)
   const sourceUrl = isVideo ? taskVideoUrl(task) : taskImageUrl(task)
   const img = isVideo ? null : sourceUrl
   // The gateway's stored cover wins: it is already on our own storage, while
@@ -263,7 +264,7 @@ export function TaskCard(props: Props) {
             {props.onTopUp ? (
               <Button
                 type='button'
-                className='rounded-full bg-foreground px-3 text-xs text-background hover:bg-foreground/90'
+                className='bg-foreground text-background hover:bg-foreground/90 rounded-full px-3 text-xs'
                 onClick={() => props.onTopUp?.(task)}
               >
                 {t('Top up')}

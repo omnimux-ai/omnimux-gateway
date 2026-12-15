@@ -41,7 +41,11 @@ import type {
   StylingReferenceMeta,
   StylingTaxonomy,
   TaskRecord,
+  UpscaleOptionsPayload,
+  UpscaleSubmitBody,
 } from './types'
+
+export type { UpscaleSubmitBody } from './types'
 
 const TAXONOMY_PATH = '/api/influencer/taxonomy'
 const SHEET_PATH = '/pg/influencer/sheet'
@@ -56,6 +60,9 @@ export const IMAGE_SIZE = '1024x576'
 /** Video tasks from the workbench's video tab carry their own action. */
 export const INFLUENCER_MOTION_ACTION = 'influencer_motion'
 const MOTION_PATH = '/pg/influencer/motion'
+/** Upscale tasks submitted from the upscale workbench tab carry their own action. */
+export const INFLUENCER_UPSCALE_ACTION = 'influencer_upscale'
+const UPSCALE_PATH = '/pg/influencer/upscale'
 const GROUPS_PATH = '/api/user/self/groups'
 const UPLOAD_PATH = '/api/v1/files/upload/stream'
 const PRESETS_PATH = '/api/influencer/presets'
@@ -362,6 +369,51 @@ export async function submitMotion(body: MotionSubmitBody): Promise<string> {
   return taskId
 }
 
+/**
+ * Reads dashboard-session upscale options for the workbench UI without requiring
+ * CLI feature flags or PAT scopes.
+ */
+export async function fetchUpscaleOptions(): Promise<UpscaleOptionsPayload | null> {
+  try {
+    const res = await api.get(`${UPSCALE_PATH}/options`)
+    const body = res.data as {
+      success?: boolean
+      data?: UpscaleOptionsPayload
+    }
+    if (!body?.success || !body.data?.upscale) return null
+    return body.data
+  } catch {
+    return null
+  }
+}
+
+/** Submits a dashboard-session image or video upscale task to the generation queue. */
+export async function submitUpscale(body: UpscaleSubmitBody): Promise<string> {
+  let res
+  try {
+    res = await api.post(UPSCALE_PATH, body, {
+      skipErrorHandler: true,
+    } as Record<string, unknown>)
+  } catch (error) {
+    throw createServerError(error)
+  }
+  const data = res.data as {
+    task_id?: string
+    id?: string
+    error?: { message?: string }
+    message?: string
+  }
+  const taskId = data?.task_id ?? data?.id
+  if (!taskId) {
+    throw new Error(
+      data?.error?.message ??
+        data?.message ??
+        'Could not submit the upscale task. Please try again.'
+    )
+  }
+  return taskId
+}
+
 export interface TaskListParams {
   /** Which workbench surface to list; defaults to character sheets. */
   action?: string
@@ -554,10 +606,17 @@ export async function uploadReferenceAsset(
             {
               mp4: 'video/mp4',
               mov: 'video/quicktime',
+              mkv: 'video/x-matroska',
+              avi: 'video/x-msvideo',
+              ts: 'video/mp2t',
+              flv: 'video/x-flv',
+              wmv: 'video/x-ms-wmv',
+              m4v: 'video/x-m4v',
               png: 'image/png',
               jpg: 'image/jpeg',
               jpeg: 'image/jpeg',
               webp: 'image/webp',
+              bmp: 'image/bmp',
             } as Record<string, string>
           )[file.name.split('.').pop()?.toLowerCase() ?? ''] ||
           'application/octet-stream',

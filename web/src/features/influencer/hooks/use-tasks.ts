@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import {
   CancelledError,
   useInfiniteQuery,
@@ -33,16 +32,20 @@ import {
   loadTaskRecord,
   INFLUENCER_ACTION,
   INFLUENCER_MOTION_ACTION,
+  INFLUENCER_UPSCALE_ACTION,
   submitMotion,
   submitSheet,
   submitStyling,
+  submitUpscale,
   type MotionSubmitBody,
   type SheetSubmitBody,
   type StylingSubmitBody,
   type TaskPage,
+  type UpscaleSubmitBody,
 } from '../api'
 import {
   isTerminalStatus,
+  isVideoTask,
   sortTasksByTime,
   taskImageUrl,
   taskVideoUrl,
@@ -69,6 +72,9 @@ function needsHistoryMedia(item: TaskRecord, action: string): boolean {
   if (item.action && item.action !== action) return false
   if (action === INFLUENCER_MOTION_ACTION) {
     return !taskVideoUrl(item) || !item.poster_url
+  }
+  if (action === INFLUENCER_UPSCALE_ACTION) {
+    return isVideoTask(item) ? !taskVideoUrl(item) : !taskImageUrl(item)
   }
   return !taskImageUrl(item)
 }
@@ -284,10 +290,13 @@ function useActionHistory(
                       }
                       // Enrichment cannot regress an already confirmed source or
                       // replace current task metadata with a delayed snapshot.
-                      const hasMain =
-                        action === INFLUENCER_MOTION_ACTION
-                          ? Boolean(taskVideoUrl(record))
-                          : Boolean(taskImageUrl(record))
+                      const isVideo =
+                        action === INFLUENCER_MOTION_ACTION ||
+                        (action === INFLUENCER_UPSCALE_ACTION &&
+                          isVideoTask(record))
+                      const hasMain = isVideo
+                        ? Boolean(taskVideoUrl(record))
+                        : Boolean(taskImageUrl(record))
                       return {
                         ...record,
                         artifacts:
@@ -361,40 +370,53 @@ export function useInfluencerHistory(
     INFLUENCER_MOTION_ACTION,
     false
   )
+  const upscale = useActionHistory(
+    enabled && (!action || action === INFLUENCER_UPSCALE_ACTION),
+    INFLUENCER_UPSCALE_ACTION,
+    false
+  )
 
   const items = useMemo(() => {
     const seen = new Set<string | number>()
     const merged: TaskRecord[] = []
-    for (const task of [...sheet.items, ...video.items]) {
+    for (const task of [...sheet.items, ...video.items, ...upscale.items]) {
       const id = task.task_id || task.id
       if (id && seen.has(id)) continue
       if (id) seen.add(id)
       merged.push(task)
     }
     return sortTasksByTime(merged)
-  }, [sheet.items, video.items])
+  }, [sheet.items, video.items, upscale.items])
 
   const loadSheetMore = sheet.loadMore
   const loadVideoMore = video.loadMore
+  const loadUpscaleMore = upscale.loadMore
   const loadMore = useCallback(() => {
     loadSheetMore()
     loadVideoMore()
-  }, [loadSheetMore, loadVideoMore])
+    loadUpscaleMore()
+  }, [loadSheetMore, loadVideoMore, loadUpscaleMore])
 
   if (action === INFLUENCER_ACTION) return sheet
   if (action === INFLUENCER_MOTION_ACTION) return video
+  if (action === INFLUENCER_UPSCALE_ACTION) return upscale
 
   return {
     items,
-    total: sheet.total + video.total,
-    hasMore: sheet.hasMore || video.hasMore,
+    total: sheet.total + video.total + upscale.total,
+    hasMore: sheet.hasMore || video.hasMore || upscale.hasMore,
     isInitialLoading:
-      items.length === 0 && (sheet.isInitialLoading || video.isInitialLoading),
-    isFetchingMore: sheet.isFetchingMore || video.isFetchingMore,
-    loadMoreFailed: sheet.loadMoreFailed || video.loadMoreFailed,
+      items.length === 0 &&
+      (sheet.isInitialLoading ||
+        video.isInitialLoading ||
+        upscale.isInitialLoading),
+    isFetchingMore:
+      sheet.isFetchingMore || video.isFetchingMore || upscale.isFetchingMore,
+    loadMoreFailed:
+      sheet.loadMoreFailed || video.loadMoreFailed || upscale.loadMoreFailed,
     loadMore,
-    error: sheet.error ?? video.error,
-    retry: () => Promise.all([sheet.retry(), video.retry()]),
+    error: sheet.error ?? video.error ?? upscale.error,
+    retry: () => Promise.all([sheet.retry(), video.retry(), upscale.retry()]),
   }
 }
 
@@ -583,4 +605,12 @@ export function useStylingSubmit() {
 /** Submit a character video and follow it to a terminal state. */
 export function useMotionSubmit() {
   return useTaskSubmit<MotionSubmitBody>(submitMotion, INFLUENCER_MOTION_ACTION)
+}
+
+/** Submit an image or video upscale task and follow it to a terminal state. */
+export function useUpscaleSubmit() {
+  return useTaskSubmit<UpscaleSubmitBody>(
+    submitUpscale,
+    INFLUENCER_UPSCALE_ACTION
+  )
 }

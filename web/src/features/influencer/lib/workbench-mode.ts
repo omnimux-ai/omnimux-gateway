@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import type { WorkbenchMode } from '../types'
 
 const KEY = 'influencer:workbench-mode'
@@ -29,7 +28,7 @@ const KEY = 'influencer:workbench-mode'
 export const DEFAULT_WORKBENCH_MODE: WorkbenchMode = 'image'
 
 export function isWorkbenchMode(value: unknown): value is WorkbenchMode {
-  return value === 'image' || value === 'video'
+  return value === 'image' || value === 'video' || value === 'upscale'
 }
 
 export function readWorkbenchMode(): WorkbenchMode {

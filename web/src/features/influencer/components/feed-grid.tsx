@@ -16,15 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
   isTerminalStatus,
   sortTasksByTime,
+  isVideoTask,
   taskImageUrl,
-  taskKind,
   taskVideoUrl,
 } from '../lib/history'
 import type { TaskRecord } from '../types'
@@ -78,12 +77,12 @@ export function FeedGrid(props: Props) {
       const preferStored =
         stored && (isTerminalStatus(stored.status) || task.status === 'QUEUED')
       if (preferStored) {
-        const storedMedia =
-          taskKind(stored) === 'motion'
-            ? taskVideoUrl(stored)
-            : taskImageUrl(stored)
-        const pendingMedia =
-          taskKind(task) === 'motion' ? taskVideoUrl(task) : taskImageUrl(task)
+        const storedMedia = isVideoTask(stored)
+          ? taskVideoUrl(stored)
+          : taskImageUrl(stored)
+        const pendingMedia = isVideoTask(task)
+          ? taskVideoUrl(task)
+          : taskImageUrl(task)
         const keepConfirmedPreview =
           stored.status === 'SUCCESS' &&
           task.status === 'SUCCESS' &&

@@ -20,8 +20,13 @@ import type { TaskRecord } from '../types'
 
 export interface TaskPreviewInfoData {
   resolution?: string
+  resolutionLimit?: number
+  fps?: number
   size?: string
   durationSec?: number
+  outputFormat?: string
+  scene?: string
+  enhanceStyle?: string
   images: string[]
   video?: string
 }
@@ -51,6 +56,9 @@ export function taskPreviewInfo(task: TaskRecord): TaskPreviewInfoData {
   const raw = input as Record<string, unknown>
   const images: string[] = []
   const candidates = [raw.image_url, raw.subject_image_url]
+  if (Array.isArray(raw.image_urls)) {
+    candidates.push(...raw.image_urls)
+  }
   if (Array.isArray(raw.subject_image_urls)) {
     candidates.push(...raw.subject_image_urls)
   }
@@ -74,6 +82,16 @@ export function taskPreviewInfo(task: TaskRecord): TaskPreviewInfoData {
       typeof raw.resolution === 'string' && raw.resolution.trim()
         ? raw.resolution
         : undefined,
+    resolutionLimit:
+      typeof raw.resolution_limit === 'number' &&
+      Number.isFinite(raw.resolution_limit) &&
+      raw.resolution_limit > 0
+        ? raw.resolution_limit
+        : undefined,
+    fps:
+      typeof raw.fps === 'number' && Number.isFinite(raw.fps) && raw.fps > 0
+        ? raw.fps
+        : undefined,
     size:
       typeof storedSize === 'string' && storedSize.trim()
         ? storedSize
@@ -83,6 +101,16 @@ export function taskPreviewInfo(task: TaskRecord): TaskPreviewInfoData {
       Number.isFinite(raw.duration_sec) &&
       raw.duration_sec > 0
         ? raw.duration_sec
+        : undefined,
+    outputFormat:
+      typeof raw.output_format === 'string' && raw.output_format.trim()
+        ? raw.output_format
+        : undefined,
+    scene:
+      typeof raw.scene === 'string' && raw.scene.trim() ? raw.scene : undefined,
+    enhanceStyle:
+      typeof raw.enhance_style === 'string' && raw.enhance_style.trim()
+        ? raw.enhance_style
         : undefined,
     images,
     video: referenceUrl(raw.video_url),

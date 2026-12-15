@@ -25,6 +25,7 @@ import type {
   StylingFramingId,
   StylingReferenceMeta,
   TaskRecord,
+  UpscaleTaskMeta,
 } from '../types'
 import { selectionSchema } from './builder-draft'
 import { isAnimalTier, isCharacterTier } from './taxonomy'
@@ -178,12 +179,99 @@ export function parseStylingMeta(
   }
 }
 
+/** Extracts saved upscale inputs from properties.input for replay and inspection. */
+export function parseUpscaleMeta(record: TaskRecord): UpscaleTaskMeta | null {
+  const kind = taskKind(record)
+  if (kind !== 'image_upscale' && kind !== 'video_upscale') return null
+  const parsed = readTaskMeta(record)
+  if (!parsed) return null
+  const mediaType =
+    parsed.media_type === 'video' || kind === 'video_upscale'
+      ? 'video'
+      : 'image'
+  const imageUrls = Array.isArray(parsed.image_urls)
+    ? parsed.image_urls.filter(
+        (value): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+      )
+    : undefined
+  return {
+    media_type: mediaType,
+    model: typeof parsed.model === 'string' ? parsed.model : undefined,
+    source_task_id:
+      typeof parsed.source_task_id === 'string'
+        ? parsed.source_task_id
+        : undefined,
+    image_url:
+      typeof parsed.image_url === 'string' ? parsed.image_url : undefined,
+    image_urls: imageUrls?.length ? imageUrls : undefined,
+    video_url:
+      typeof parsed.video_url === 'string' ? parsed.video_url : undefined,
+    resolution:
+      typeof parsed.resolution === 'string' ? parsed.resolution : undefined,
+    resolution_limit:
+      typeof parsed.resolution_limit === 'number' &&
+      Number.isFinite(parsed.resolution_limit)
+        ? parsed.resolution_limit
+        : undefined,
+    output_format:
+      typeof parsed.output_format === 'string'
+        ? parsed.output_format
+        : undefined,
+    fps:
+      typeof parsed.fps === 'number' && Number.isFinite(parsed.fps)
+        ? parsed.fps
+        : undefined,
+    bitrate_level:
+      typeof parsed.bitrate_level === 'string'
+        ? parsed.bitrate_level
+        : undefined,
+    bitrate:
+      typeof parsed.bitrate === 'number' && Number.isFinite(parsed.bitrate)
+        ? parsed.bitrate
+        : undefined,
+    scene: typeof parsed.scene === 'string' ? parsed.scene : undefined,
+    enhance_style:
+      typeof parsed.enhance_style === 'string'
+        ? parsed.enhance_style
+        : undefined,
+  }
+}
+
+export function isVideoTaskKind(kind: InfluencerTaskKind): boolean {
+  return kind === 'motion' || kind === 'video_upscale'
+}
+
+export function isVideoTask(record: TaskRecord): boolean {
+  return isVideoTaskKind(taskKind(record))
+}
+
 /** A row without a kind is a character sheet: derived rows are the exception. */
 export function taskKind(record: TaskRecord): InfluencerTaskKind {
   if (record.action === 'influencer_motion') return 'motion'
   const meta = readTaskMeta(record)
+  if (record.action === 'influencer_upscale') {
+    if (meta?.media_type === 'video') return 'video_upscale'
+    if (meta?.media_type === 'image') return 'image_upscale'
+    if (typeof meta?.video_url === 'string' && meta.video_url.trim()) {
+      return 'video_upscale'
+    }
+    const hasVideoArtifact = record.artifacts?.some(
+      (artifact) =>
+        artifact.key === 'video' ||
+        artifact.type?.toLowerCase() === 'video' ||
+        /^video\//i.test(artifact.mime_type ?? '')
+    )
+    return hasVideoArtifact ? 'video_upscale' : 'image_upscale'
+  }
   const kind = meta?.kind
-  if (kind === 'multiview' || kind === 'motion' || kind === 'styling') {
+  if (
+    kind === 'multiview' ||
+    kind === 'motion' ||
+    kind === 'styling' ||
+    kind === 'image_upscale' ||
+    kind === 'video_upscale'
+  ) {
     return kind
   }
   if (!kind && Array.isArray(meta?.subject_images)) {

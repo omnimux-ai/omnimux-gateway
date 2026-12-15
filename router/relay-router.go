@@ -193,6 +193,15 @@ func SetRelayRouter(router *gin.Engine) {
 			"/influencer/recreate/:task_id",
 			controller.GetInfluencerRecreateAnalysis,
 		)
+		playgroundTaskRouter.GET(
+			"/influencer/upscale/options",
+			controller.GetInfluencerUpscaleOptions,
+		)
+		playgroundTaskRouter.POST(
+			"/influencer/upscale",
+			middleware.UserCriticalRateLimit("influencer_upscale"),
+			controller.PostInfluencerUpscale,
+		)
 	}
 	relayV1Router := router.Group("/v1")
 	relayV1Router.Use(middleware.RouteTag("relay"))

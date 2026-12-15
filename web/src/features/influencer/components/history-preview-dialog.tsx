@@ -38,8 +38,10 @@ import { cn } from '@/lib/utils'
 import { describeFailReason } from '../lib/fail-reason'
 import {
   isSuccessStatus,
+  isVideoTask,
   parseStylingMeta,
   parseTaskMeta,
+  parseUpscaleMeta,
   taskAbsoluteImageUrl,
   taskBrowserMediaUrl,
   taskImageUrl,
@@ -55,11 +57,7 @@ import {
 import { STYLING_FRAMINGS } from '../lib/styling'
 import { parseStoredMotionPayload } from '../lib/submit-payload'
 import { isTerminalStatus } from '../lib/task-status'
-import type {
-  InfluencerTaxonomy,
-  StylingTaxonomy,
-  TaskRecord,
-} from '../types'
+import type { InfluencerTaxonomy, StylingTaxonomy, TaskRecord } from '../types'
 import { FailReasonDetail } from './fail-reason-detail'
 import { FullscreenPreviewDialog } from './fullscreen-preview-dialog'
 import { PreviewDetails } from './preview-details'
@@ -80,6 +78,8 @@ export interface TaskPreviewActions {
   onRestyleResult?: (task: TaskRecord) => void
   onTurnToMotion?: (task: TaskRecord) => void
   turnToMotionDisabledReason?: string
+  onUpscale?: (task: TaskRecord) => void
+  upscaleDisabledReason?: string
 }
 
 /** Existing form-filling actions for an upload or an untraceable reference. */
@@ -116,8 +116,8 @@ function historicalDetails(
       if (stylingMeta.aspect_ratio) tags.push(stylingMeta.aspect_ratio)
       if (stylingMeta.framing) {
         const framingLabel =
-          STYLING_FRAMINGS.find((f) => f.id === stylingMeta.framing)?.labelKey ??
-          stylingMeta.framing
+          STYLING_FRAMINGS.find((f) => f.id === stylingMeta.framing)
+            ?.labelKey ?? stylingMeta.framing
         tags.push(framingLabel)
       }
       if (stylingMeta.selection) {
@@ -293,7 +293,8 @@ function taskView(input: {
   onDelete: (task: TaskRecord) => void
 }): RailView {
   const { t, task, actions } = input
-  const video = taskKind(task) === 'motion'
+  const kind = taskKind(task)
+  const video = isVideoTask(task)
   const success = ['success', 'succeeded'].includes(
     (task.status ?? '').toLowerCase()
   )
@@ -310,10 +311,14 @@ function taskView(input: {
   const failurePending =
     failure.kind === 'empty' && !isTerminalStatus(task.status)
   const unreadableMotion =
-    video && !parseStoredMotionPayload(task.properties?.input)
+    kind === 'motion' && !parseStoredMotionPayload(task.properties?.input)
+  const unreadableUpscale =
+    (kind === 'image_upscale' || kind === 'video_upscale') &&
+    !parseUpscaleMeta(task)
   const cannotReuse =
     unreadableMotion ||
-    (!video && taskKind(task) === 'sheet' && !parseTaskMeta(task))
+    unreadableUpscale ||
+    (kind === 'sheet' && !parseTaskMeta(task))
   const media = success ? (
     <TaskMediaPreview
       identity={task.task_id || String(task.id)}
@@ -417,6 +422,20 @@ function taskView(input: {
             >
               <Video aria-hidden='true' />
               {t('Turn to motion')}
+            </Button>
+          ) : null}
+          {url && isSuccessStatus(task) && actions.onUpscale ? (
+            <Button
+              variant='ghost'
+              className={SECONDARY_CLASS}
+              disabled={
+                input.mediaUnavailable || Boolean(actions.upscaleDisabledReason)
+              }
+              title={actions.upscaleDisabledReason}
+              onClick={() => actions.onUpscale?.(task)}
+            >
+              <Sparkles aria-hidden='true' />
+              {t('HD upscale')}
             </Button>
           ) : null}
           {canDeriveMultiView(task) ? (

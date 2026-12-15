@@ -608,6 +608,7 @@ const SLOT_LABEL_KEYS: Record<string, string> = {
   reference_videos: 'Reference videos',
   reference_audios: 'Reference audio',
   source_videos: 'Source video',
+  source_video: 'Source video',
   reference_image: 'Reference image',
   reference_audio: 'Reference audio',
   file: 'Document',
@@ -625,6 +626,12 @@ const PARAM_LABEL_KEYS: Record<string, string> = {
   duration: 'Duration (seconds)',
   generate_audio: 'Generate audio',
   output_format: 'Output format',
+  resolution_limit: 'Short edge limit',
+  fps: 'Frame rate',
+  bitrate_level: 'Bitrate level',
+  bitrate: 'Target bitrate',
+  scene: 'Scene',
+  enhance_style: 'Enhance style',
 }
 
 function slotLabelKey(slot: string): string {
@@ -687,7 +694,12 @@ function applyProvisionedResolutions(
  */
 function contractParameterControl(param: ContractParameter): ParamControl {
   const labelKey = paramLabelKey(param.name)
-  const advanced = param.name === 'seed'
+  const advanced =
+    param.name === 'seed' ||
+    param.name === 'fps' ||
+    param.name === 'bitrate_level' ||
+    param.name === 'bitrate' ||
+    param.name === 'resolution_limit'
 
   if (param.fixed !== undefined) {
     const value = String(param.fixed)
@@ -890,6 +902,17 @@ function legacyOperationInputs(
       return [
         {
           slot: 'source_videos',
+          type: 'video',
+          role: 'source',
+          required: true,
+          min: 1,
+          max: 1,
+        },
+      ]
+    case 'video_upscale':
+      return [
+        {
+          slot: 'source_video',
           type: 'video',
           role: 'source',
           required: true,

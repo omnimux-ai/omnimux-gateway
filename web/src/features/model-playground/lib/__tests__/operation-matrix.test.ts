@@ -95,6 +95,20 @@ describe('operationsFor', () => {
     expect(operationsFor(subject)).toEqual(['video_multi_ref'])
   })
 
+  test('exposes video_upscale only when marked executable', () => {
+    const stubUpscale = model(
+      [operation('video_upscale', { executable: false })],
+      'volc-video-upscale-gen'
+    )
+    expect(operationsFor(stubUpscale)).toEqual([])
+
+    const liveUpscale = model(
+      [operation('video_upscale', { executable: true })],
+      'volc-video-upscale-gen'
+    )
+    expect(operationsFor(liveUpscale)).toEqual(['video_upscale'])
+  })
+
   test('skips operations whose output is not video', () => {
     const subject = model([
       operation('text_to_video'),

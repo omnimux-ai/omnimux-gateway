@@ -477,4 +477,35 @@ describe('estimateQuote', () => {
       estimateQuote(seedance25, { duration: '5' }, schema)?.usd
     ).toBeCloseTo(4, 6)
   })
+
+  test('buckets volc-video-upscale resolution, resolution_limit, and fps into 12-tier pricing', () => {
+    const mediaKit = model({
+      model_name: 'volc-video-upscale-standard',
+      tags: 'Video Generation,async,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("resolution") == "1080p" && u("fps_tier") == "30_60" ? tier("1080p_60", u("seconds") * 0.08) : u("resolution") == "720p" && u("fps_tier") == "lte30" ? tier("720p_30", u("seconds") * 0.04) : tier("fallback", u("seconds") * 0.12)',
+      billing_usage_schema: {
+        seconds: { type: 'number', unit: 'second' },
+        resolution: { enum: ['720p', '1080p', '2k', '4k'] },
+        fps_tier: { enum: ['lte30', '30_60', '60_120'] },
+      },
+    })
+    const schema = buildParamSchema(mediaKit)
+
+    // 480p and omitted fps bucket onto 720p + lte30.
+    expect(
+      estimateQuote(mediaKit, { duration: '10', resolution: '480p' }, schema)
+        ?.usd
+    ).toBeCloseTo(0.4, 6)
+
+    // resolution_limit=1080 and fps=60 bucket onto 1080p + 30_60.
+    expect(
+      estimateQuote(
+        mediaKit,
+        { duration: '5', resolution: '', resolution_limit: 1080, fps: 60 },
+        schema
+      )?.usd
+    ).toBeCloseTo(0.4, 6)
+  })
 })
