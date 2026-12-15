@@ -2,6 +2,7 @@ package referencetemplates
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
@@ -58,6 +59,7 @@ type variantRecord struct {
 	localRootReal string
 	localRelPath  string
 	cdnURL        string
+	contentDigest string
 }
 
 type templateRefKey struct {
@@ -79,6 +81,8 @@ type loadedCatalog struct {
 	byID       map[string]loadedTemplate
 	byURL      map[string]templateRefKey
 	cacheKey   string
+	seedOnce   sync.Once
+	seed       *AssetCatalog
 }
 
 var (
@@ -88,6 +92,7 @@ var (
 
 // ResetCache clears the in-memory cached template catalog (intended for tests).
 func ResetCache() {
+	activeDirectory.reset()
 	catalogMu.Lock()
 	defer catalogMu.Unlock()
 	cachedPack = nil
@@ -116,8 +121,9 @@ func QueryCatalog(q QueryFilter) (*CatalogView, error) {
 		} else if pageSize > maxPageSize {
 			pageSize = maxPageSize
 		}
-		start := (page - 1) * pageSize
-		if start >= total {
+		if page-1 > total/pageSize {
+			window = nil
+		} else if start := (page - 1) * pageSize; start >= total {
 			window = nil
 		} else {
 			end := min(total, start+pageSize)
@@ -287,6 +293,17 @@ func activeCDNBase() string {
 }
 
 func loadActiveCatalog() (*loadedCatalog, error) {
+	if !envBool("ASSET_CATALOG_ENABLED") {
+		return loadSeedCatalog()
+	}
+	c, err := CurrentCatalog(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return c.legacy, nil
+}
+
+func loadSeedCatalog() (*loadedCatalog, error) {
 	dir := strings.TrimSpace(os.Getenv(envReferenceTemplatesDir))
 	rawMode := strings.ToLower(strings.TrimSpace(os.Getenv(envReferenceTemplatesMode)))
 	disableShisei := envBool(envReferenceTemplatesDisableShisei)
@@ -646,14 +663,14 @@ func buildTemplateEntry(
 			}
 			contentType = "image/" + format
 		}
-		var etag string
-		if len(rawBytes) > 0 {
-			sum := sha256.Sum256(rawBytes)
-			etag = fmt.Sprintf(`"%x"`, sum[:8])
-		} else {
-			sum := sha256.Sum256([]byte(spec.ID + ":" + v.Key + ":" + v.File))
-			etag = fmt.Sprintf(`"%x"`, sum[:8])
+		if len(rawBytes) == 0 && embedPath != "" {
+			rawBytes, err = embeddedPackFS.ReadFile(embedPath)
+			if err != nil {
+				return loadedTemplate{}, err
+			}
 		}
+		sum := sha256.Sum256(rawBytes)
+		etag := fmt.Sprintf(`"%x"`, sum[:8])
 		urlPath := TemplateAssetPath(spec.ID, v.Key)
 		vv := VariantView{
 			Key:      v.Key,
@@ -668,11 +685,12 @@ func buildTemplateEntry(
 		}
 		variantsView = append(variantsView, vv)
 		variantsData[v.Key] = variantRecord{
-			view:         vv,
-			etag:         etag,
-			contentType:  contentType,
-			embedPath:    embedPath,
-			localRelPath: localRelPath,
+			view:          vv,
+			contentDigest: fmt.Sprintf("%x", sum),
+			etag:          etag,
+			contentType:   contentType,
+			embedPath:     embedPath,
+			localRelPath:  localRelPath,
 		}
 	}
 

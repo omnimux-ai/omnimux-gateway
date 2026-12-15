@@ -1176,7 +1176,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			return
 		}
 		seenSlots[slot] = struct{}{}
-		if req.References[i].URL == "" {
+		if req.References[i].URL == "" && (req.References[i].TemplateID == "" || req.References[i].Revision == "") {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "reference url is required")
 			return
 		}

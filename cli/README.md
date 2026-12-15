@@ -115,6 +115,7 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 |---------|-------------|
 | `omnimux models` | Models available to you |
 | `omnimux pricing` | Public model price list (no token needed) |
+| `omnimux assets catalog\|list\|get\|collections\|resolve` | Search public assets and resolve a saved revision and variant |
 | `omnimux groups` | Your groups and ratios |
 | `omnimux balance` | Balance and usage (adds `derived.*_usd` fields) |
 | `omnimux tokens` | List API tokens (keys always masked) |
@@ -145,6 +146,20 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux help` | Usage overview |
 
 Global flags: `--base-url <url>`, `--pretty`, `--version`, `--check` / `--force` (for `update`), `--no-auto-update`.
+
+### Public assets
+
+The assets commands read the public catalog on the configured Gateway. Run `omnimux schema assets.list` for the available filters.
+
+```bash
+omnimux assets catalog
+omnimux assets list --usage costume --media-type image --facet.gender=female
+omnimux assets get costume-new-chinese
+omnimux assets collections
+omnimux assets resolve costume-new-chinese --revision <revision> --variant back --usage costume
+```
+
+When requesting the next page, reuse the filters and pass the first page's `data.version` as `--catalog-version`. If the catalog changes mid-query, discard the accumulated pages and start the search again. Persist the asset ID, its `revision`, and the variant key. Resolve the reference for its intended usage before passing it to a creation tool. Resolve any relative media path against the configured Gateway origin.
 
 ### Auto-update (default on)
 

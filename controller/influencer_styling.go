@@ -39,6 +39,7 @@ type influencerStylingRefInput struct {
 	Slot       string `json:"slot"`
 	URL        string `json:"url"`
 	TemplateID string `json:"template_id,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 	Variant    string `json:"variant,omitempty"`
 	Title      string `json:"title,omitempty"`
 }
@@ -142,6 +143,9 @@ func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (u
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return "", "", "", "", fmt.Errorf("image URL is required")
+	}
+	if err := referencetemplates.CheckAssetURL(ctx, trimmed); err != nil {
+		return "", "", "", "", err
 	}
 	if id, v, ok := referencetemplates.ParseTemplateReferenceURL(trimmed); ok {
 		asset, err := referencetemplates.GetAsset(id, v)
@@ -263,6 +267,23 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		}
 		seenSlots[slot] = struct{}{}
 
+		// Preserve the chosen variant across a publication between selection
+		// and submission. Legacy callers still submit URL-only references.
+		if ref.Revision != "" {
+			directory, loadErr := referencetemplates.CurrentCatalog(ctx)
+			if loadErr != nil {
+				return nil, nil, "invalid_reference_image", loadErr
+			}
+			surface := "web"
+			if opts.RejectTemplateSubjects {
+				surface = "cli"
+			}
+			resolved, ok := directory.Resolve(surface, referencetemplates.AssetRef{AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot})
+			if !ok || (ref.URL != "" && ref.URL != resolved.URL) {
+				return nil, nil, "invalid_reference_image", fmt.Errorf("asset revision unavailable for %s", slot)
+			}
+			ref.URL = resolved.URL
+		}
 		upstreamURL, metaURL, tplID, tplVariant, err := normalizeStylingImageURL(ctx, userID, ref.URL)
 		if err != nil {
 			return nil, nil, "invalid_reference_image", err
@@ -285,6 +306,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		metaRefs = append(metaRefs, influencerStylingMetaRef{
 			Slot:       slot,
 			URL:        metaURL,
+			Revision:   ref.Revision,
 			TemplateID: tplID,
 			Variant:    tplVariant,
 			Title:      title,
@@ -394,6 +416,9 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 			trimmed := strings.TrimSpace(raw)
 			if trimmed == "" {
 				return false, fmt.Errorf("empty image URL in %s", field)
+			}
+			if err := referencetemplates.CheckAssetURL(ctx, trimmed); err != nil {
+				return false, err
 			}
 			if id, variant, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
 				resolved, err := referencetemplates.ResolveUpstreamImage(id, variant)

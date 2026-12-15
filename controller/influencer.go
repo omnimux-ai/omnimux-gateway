@@ -294,6 +294,7 @@ type influencerStylingMetaRef struct {
 	Slot       string `json:"slot"`
 	URL        string `json:"url"`
 	TemplateID string `json:"template_id,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 	Variant    string `json:"variant,omitempty"`
 	Title      string `json:"title,omitempty"`
 }

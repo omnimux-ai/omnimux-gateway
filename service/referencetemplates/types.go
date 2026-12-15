@@ -105,6 +105,7 @@ type PackManifest struct {
 
 // VariantView is the public API shape of a template variant (omitting filesystem paths).
 type VariantView struct {
+	SHA256   string `json:"sha256,omitempty"`
 	Key      string `json:"key"`
 	LabelKey string `json:"label_key,omitempty"`
 	Label    string `json:"label,omitempty"`

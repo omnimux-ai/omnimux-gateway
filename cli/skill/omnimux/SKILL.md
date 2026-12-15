@@ -128,6 +128,7 @@ This skill follows these security guidelines to protect API keys:
 | `read` | `omnimux read <url>` | Convert webpage URL to Markdown/JSON (`/v1/reader`) |
 | `run` | `omnimux run <model> ...` | Call any `/v1/*` model endpoint with optional `--wait` |
 | `files` | `omnimux files quota\|upload\|upload-url` | Inspect file quota or upload media assets |
+| `assets` | `omnimux assets catalog\|list\|get\|collections\|resolve` | Find public reference assets and resolve specific variants |
 | `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, artifacts, and usage logs |
 | `whoami` | `omnimux whoami` | Signed-in account profile, groups, and quota summary |
 | `wallet` | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Top-up methods, subscriptions, vouchers, checkout URL |
@@ -178,5 +179,7 @@ omnimux skill update --project
 For generation after methodology, use this skill's token rules + the business skill's `OMNIMUX.md` if present.
 
 ## Character and reference-video creation
+
+Use `omnimux schema assets.list` to discover public assets by usage, category, and other filters. Keep the catalog version fixed across pages with `--catalog-version`. On `api/catalog_version_changed`, discard the accumulated pages and restart using `recovery`. Save the asset ID, revision, and selected variant key. Before using a saved reference, run `omnimux assets resolve <asset_id> --revision <revision> --variant <key> --usage <usage>`. Resolve relative media paths against the configured Gateway origin.
 
 Use [the creation guide](docs/actions-influencer.md) for the complete owner-scoped workflow. Start with `omnimux influencer options` and `omnimux schema influencer.video.create`. Create a character, optionally generate multiviews, recreate a reference video, query/wait, and download to explicit `--output`. Creation uses account credits and requires existing user approval before `--yes`; it returns acceptance rather than a finished artifact. Preserve client request IDs through uncertain outcomes. Old credentials require a new explicit creation grant. Offline `--dry-run` never uploads, reads secrets, writes recovery receipts, or updates the CLI.

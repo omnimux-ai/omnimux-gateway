@@ -1,0 +1,148 @@
+package controller
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
+	"github.com/gin-gonic/gin"
+)
+
+func assetFailure(c *gin.Context, status int, message string) {
+	c.Header("Cache-Control", "no-store")
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+
+func readAssetDirectory(c *gin.Context, surface string) (*referencetemplates.AssetCatalog, *referencetemplates.SurfaceIndex) {
+	catalog, err := referencetemplates.CurrentCatalog(c.Request.Context())
+	if err != nil {
+		assetFailure(c, http.StatusServiceUnavailable, "asset catalog is unavailable")
+		return nil, nil
+	}
+	view := catalog.Surface(surface)
+	if view == nil {
+		assetFailure(c, http.StatusBadRequest, "unsupported surface")
+		return nil, nil
+	}
+	if version := c.Query("version"); version != "" && version != view.Version {
+		assetFailure(c, http.StatusConflict, "asset catalog has changed")
+		return nil, nil
+	}
+	return catalog, view
+}
+
+func assetNotModified(c *gin.Context, version string) bool {
+	sum := sha256.Sum256([]byte(version + "\x00" + c.Request.URL.RequestURI()))
+	tag := fmt.Sprintf(`W/"%x"`, sum[:16])
+	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
+	c.Header("ETag", tag)
+	if !common.ETagMatches(c.GetHeader("If-None-Match"), tag) {
+		return false
+	}
+	c.Status(http.StatusNotModified)
+	return true
+}
+
+func GetAssetCatalog(c *gin.Context) {
+	if _, view := readAssetDirectory(c, c.DefaultQuery("surface", "web")); view != nil && !assetNotModified(c, view.Version) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": view})
+	}
+}
+
+func GetAssetCollections(c *gin.Context) {
+	if _, view := readAssetDirectory(c, c.DefaultQuery("surface", "web")); view != nil && !assetNotModified(c, view.Version) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "collections": view.Collections}})
+	}
+}
+
+func GetAssetSnapshot(c *gin.Context) {
+	if c.Query("surface") != "desktop" {
+		assetFailure(c, http.StatusBadRequest, "desktop surface required")
+		return
+	}
+	if _, view := readAssetDirectory(c, "desktop"); view != nil && !assetNotModified(c, view.Version) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "categories": view.Categories, "items": view.Items, "collections": view.Collections}})
+	}
+}
+
+func GetAssetItem(c *gin.Context) {
+	surface := c.DefaultQuery("surface", "web")
+	catalog, view := readAssetDirectory(c, surface)
+	if view == nil {
+		return
+	}
+	item, found := catalog.Find(c.Param("id"))
+	if !found || !item.Visible(surface) {
+		assetFailure(c, http.StatusNotFound, "asset not found")
+		return
+	}
+	if !assetNotModified(c, view.Version) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "item": item}})
+	}
+}
+
+func GetAssetItems(c *gin.Context) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, sizeErr := strconv.Atoi(c.DefaultQuery("page_size", "24"))
+	if err != nil || sizeErr != nil || page < 1 || pageSize < 1 || pageSize > 60 {
+		assetFailure(c, http.StatusBadRequest, "invalid asset pagination")
+		return
+	}
+	_, view := readAssetDirectory(c, c.DefaultQuery("surface", "web"))
+	if view == nil || assetNotModified(c, view.Version) {
+		return
+	}
+	facets := map[string]string{}
+	for k, values := range c.Request.URL.Query() {
+		if key, ok := strings.CutPrefix(k, "facet."); ok && key != "" && len(values) > 0 {
+			facets[key] = values[0]
+		}
+	}
+	filter := referencetemplates.AssetFilter{
+		QueryFilter: referencetemplates.QueryFilter{
+			Q: c.Query("q"), Variant: c.Query("variant"), Modality: c.Query("modality"), Facets: facets, Page: page, PageSize: pageSize,
+		},
+		Category: c.Query("category"), Subcategory: c.Query("subcategory"), Usage: c.Query("usage"),
+		MediaType: c.Query("media_type"), Collection: c.Query("collection"),
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": view.Search(filter)})
+}
+
+func ResolveAssets(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req struct {
+		Surface string                        `json:"surface"`
+		Items   []referencetemplates.AssetRef `json:"items"`
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
+	if err != nil || common.Unmarshal(body, &req) != nil || len(req.Items) < 1 || len(req.Items) > 60 {
+		assetFailure(c, http.StatusBadRequest, "expected 1 to 60 asset references")
+		return
+	}
+	if req.Surface == "" {
+		req.Surface = "web"
+	}
+	catalog, view := readAssetDirectory(c, req.Surface)
+	if view == nil {
+		return
+	}
+	results := make([]referencetemplates.ResolvedAsset, len(req.Items))
+	for i, ref := range req.Items {
+		if ref.AssetID == "" || ref.Revision == "" || ref.Usage == "" {
+			assetFailure(c, http.StatusBadRequest, "incomplete asset reference")
+			return
+		}
+		resolved, found := catalog.Resolve(req.Surface, ref)
+		if !found {
+			assetFailure(c, http.StatusNotFound, "asset reference is unavailable")
+			return
+		}
+		results[i] = resolved
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": view.Version, "items": results}})
+}

@@ -78,7 +78,7 @@ func GetReferenceTemplates(c *gin.Context) {
 	}
 	etag := fmt.Sprintf(`"%s-%x"`, view.ETag, hasher.Sum(nil)[:4])
 	c.Header("ETag", etag)
-	c.Header("Cache-Control", "public, max-age=300")
+	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
 	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)
 		return
@@ -145,7 +145,7 @@ func GetReferenceTemplateAsset(c *gin.Context) {
 	}
 
 	c.Header("ETag", asset.ETag)
-	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
 	c.Header("X-Content-Type-Options", "nosniff")
 	if common.ETagMatches(c.GetHeader("If-None-Match"), asset.ETag) {
 		c.Status(http.StatusNotModified)

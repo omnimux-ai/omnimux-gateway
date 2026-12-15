@@ -20,6 +20,7 @@ import (
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 
 	"github.com/gin-gonic/gin"
 )
@@ -242,7 +243,7 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 		return nil, nil, nil, false
 	}
 	for _, u := range subjectURLs {
-		if !isInfluencerMediaURL(u) {
+		if !isInfluencerMediaURL(u) || referencetemplates.CheckAssetURL(c.Request.Context(), u) != nil {
 			influencerAbort(c, "subject images must be public https addresses")
 			return nil, nil, nil, false
 		}
@@ -666,6 +667,12 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 	images, imageOK := influencerMediaURLs(out, "image_urls", "images")
 	if !videoOK || len(videos) != 1 || !imageOK || len(images) == 0 {
 		return errors.New("动作交换素材不完整，视频生成未开始")
+	}
+	// fork: check again when a queued motion request starts or resumes.
+	for _, image := range images {
+		if err := referencetemplates.CheckAssetURL(ctx, image); err != nil {
+			return errors.New("动作交换参考图已不可用，视频生成未开始")
+		}
 	}
 	preparation, begun, err := model.BeginGenerationMotionPreparation(ctx, task, scanner, runnerID)
 	if err != nil {

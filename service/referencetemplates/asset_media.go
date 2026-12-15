@@ -1,0 +1,251 @@
+package referencetemplates
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+)
+
+func allowedLocation(raw string, origins map[string]bool) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(u.Path, "\\\x00") || path.Clean(u.Path) != u.Path || u.Path == "/" {
+		return false
+	}
+	for origin := range origins {
+		if strings.HasPrefix(raw, origin+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// A public snapshot must not pass through arbitrary source metadata.
+func (a Asset) validMetadata(origins map[string]bool) bool {
+	for key, value := range a.Meta {
+		switch key {
+		case "prompt_text", "voice_type", "voice_name", "language", "voice_category", "resource_id", "section", "license":
+			if _, ok := value.(string); !ok {
+				return false
+			}
+		case "source_cover_url", "source_media_url":
+			raw, ok := value.(string)
+			if !ok || !allowedLocation(raw, origins) {
+				return false
+			}
+		case "playable":
+			if _, ok := value.(bool); !ok {
+				return false
+			}
+		case "duration", "bytes":
+			switch value.(type) {
+			case string, float64:
+			default:
+				return false
+			}
+		case "dims":
+			dims, ok := value.(map[string]any)
+			if !ok {
+				return false
+			}
+			for k, v := range dims {
+				if _, ok := v.(string); !ok || !slices.Contains([]string{"type", "gender", "age", "figure", "name", "industry", "scene", "pose", "outfit"}, k) {
+					return false
+				}
+			}
+		case "preview":
+			preview, ok := value.(map[string]any)
+			if !ok || !a.validVoicePreview(preview, origins) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (a Asset) validVoicePreview(meta map[string]any, origins map[string]bool) bool {
+	if meta["purpose"] != "official-voice-preview" || a.Category != "audio" || a.Meta["source_media_url"] != nil {
+		return false
+	}
+	for _, u := range a.Usages {
+		if u != "preview" && u != "browse" {
+			return false
+		}
+	}
+	if meta["state"] == "unverified" {
+		return a.MediaType == "other" && len(meta) == 2 && a.CoverURL == "" && a.MediaURL == "" && len(a.Variants) == 0 && a.Meta["playable"] != true
+	}
+	if a.MediaType != "audio" || meta["state"] != "verified-file" || a.MediaURL == "" || meta["primary_url"] != a.MediaURL || len(a.Variants) != 1 || a.Variants[0].URL != a.MediaURL {
+		return false
+	}
+	if len(meta) == 3 {
+		return true
+	}
+	candidates, ok := meta["candidates"].([]any)
+	if !ok || len(meta) != 4 {
+		return false
+	}
+	for _, candidate := range candidates {
+		if raw, ok := candidate.(string); !ok || !allowedLocation(raw, origins) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a Asset) valid(seed *loadedCatalog, origins map[string]bool) bool {
+	if !safeTokenPattern.MatchString(a.ID) || !safeTokenPattern.MatchString(a.Revision) || !safeTokenPattern.MatchString(a.Category) || len(a.Surfaces) == 0 || !slices.Contains([]string{"image", "video", "audio", "other"}, a.MediaType) {
+		return false
+	}
+	for _, alias := range a.Aliases {
+		if !safeTokenPattern.MatchString(alias) {
+			return false
+		}
+	}
+	for _, surface := range a.Surfaces {
+		if !slices.Contains([]string{"web", "app", "cli", "desktop"}, surface) {
+			return false
+		}
+	}
+	if !a.validMetadata(origins) || len(a.Usages) == 0 {
+		return false
+	}
+	if a.Safety == "legacy-desktop" || a.Origin == "legacy-desktop" {
+		if a.Safety != "legacy-desktop" || a.Origin != "legacy-desktop" || !slices.Equal(a.Surfaces, []string{"desktop"}) {
+			return false
+		}
+	} else if a.Safety != "sfw" {
+		return false
+	}
+	creative := false
+	for _, usage := range a.Usages {
+		if ValidSlot(Slot(usage)) || usage == "hair" {
+			creative = true
+		} else if !slices.Contains([]string{"preview", "save", "share", "download", "browse"}, usage) {
+			return false
+		}
+	}
+	if creative && (a.MediaType != "image" || a.Safety != "sfw" || len(a.Variants) == 0) {
+		return false
+	}
+	seen := map[string]bool{}
+	local := map[string]bool{}
+	for _, v := range a.Variants {
+		if !safeTokenPattern.MatchString(v.Key) || seen[v.Key] || v.SHA256 != "" && !digestPattern.MatchString(v.SHA256) {
+			return false
+		}
+		seen[v.Key] = true
+		if strings.HasPrefix(v.URL, "/") {
+			original, found := seed.byID[a.ID].variants[v.Key]
+			if !found || original.view.URL != v.URL || original.cdnURL != "" || v.SHA256 != "" && original.contentDigest != v.SHA256 {
+				return false
+			}
+			local[v.URL] = true
+		} else if !allowedLocation(v.URL, origins) {
+			return false
+		}
+		if creative {
+			if v.Width < 1 || v.Height < 1 || v.Width > maxTemplateDimension || v.Height > maxTemplateDimension {
+				return false
+			}
+			if !local[v.URL] {
+				parsed, _ := url.Parse(v.URL)
+				if !slices.Contains([]string{".jpg", ".jpeg", ".png", ".webp"}, strings.ToLower(path.Ext(parsed.Path))) {
+					return false
+				}
+			}
+		}
+	}
+	if len(a.Variants) > 0 && !seen[a.DefaultVariant] {
+		return false
+	}
+	for _, raw := range []string{a.ThumbURL, a.MediaURL, a.CoverURL} {
+		if raw != "" && !local[raw] && !allowedLocation(raw, origins) {
+			return false
+		}
+	}
+	return true
+}
+
+// Only approved creative references enter the legacy template trust index.
+// A listing, poster, ordinary video or voice preview is never enough.
+func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool) error {
+	if !a.Visible("web") && !a.Visible("cli") {
+		return nil
+	}
+	if !ValidSlot(a.Slot) || !slices.Contains(a.Usages, string(a.Slot)) {
+		return nil
+	}
+	if now := c.current[a.ID]; now != nil && (!slices.Contains(now.Usages, string(a.Slot)) || !now.Visible("web") && !now.Visible("cli")) {
+		return nil
+	}
+	cat := c.legacy
+	entry, existing := cat.byID[a.ID]
+	if !existing {
+		entry = loadedTemplate{view: a.TemplateView, variants: make(map[string]variantRecord)}
+	}
+	for _, v := range a.Variants {
+		rec := seed.byID[a.ID].variants[v.Key]
+		if !strings.HasPrefix(v.URL, "/") {
+			rec = variantRecord{view: v, cdnURL: v.URL, etag: fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(v.URL)))}
+			ref := templateRefKey{id: a.ID, variant: v.Key}
+			if old, found := cat.byURL[v.URL]; found && old != ref {
+				if !current && c.current[a.ID] != nil && c.current[a.ID].ID == old.id && v.Key == old.variant {
+					continue
+				}
+				return errInvalidRelease
+			}
+			cat.byURL[v.URL] = ref
+		}
+		// Historical embedded permalinks and queued sentinels must keep reading
+		// their original bytes even after a newer revision moved to a CDN.
+		if _, found := entry.variants[v.Key]; !found || rec.cdnURL == "" {
+			entry.variants[v.Key] = rec
+		}
+	}
+	cat.byID[a.ID] = entry
+	for _, alias := range a.Aliases {
+		if _, found := cat.byID[alias]; !found {
+			cat.byID[alias] = entry
+		}
+	}
+	if current && a.Visible("web") {
+		cat.ordered = append(cat.ordered, a.TemplateView)
+		cat.slotCounts[a.Slot]++
+	}
+	return nil
+}
+
+// CheckAssetURL prevents withdrawn public references from falling through to
+// normal user-upload handling. Managed catalogs without a valid initial release
+// cannot vouch for any template reference.
+func CheckAssetURL(ctx context.Context, raw string) error {
+	if !envBool("ASSET_CATALOG_ENABLED") {
+		return nil
+	}
+	c, err := CurrentCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	// Only a denial is inferred from an absolute path. Never trust an
+	// unrecognized host as a source of embedded templates.
+	u, parseErr := url.Parse(strings.TrimSpace(raw))
+	if parseErr != nil {
+		return errTemplateNotFound
+	}
+	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
+	u.Host = strings.ToLower(u.Host)
+	u.RawPath = ""
+	if id, _, ok := ParseTemplateReferenceURL(path.Clean(u.Path)); ok && c.revoked[id] {
+		return errTemplateNotFound
+	}
+	if c.withheld[raw] || c.withheld[u.String()] {
+		return errTemplateNotFound
+	}
+	return nil
+}

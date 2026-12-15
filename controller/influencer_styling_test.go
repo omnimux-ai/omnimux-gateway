@@ -168,6 +168,34 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	assert.Equal(t, influencerTaskKindStyling, meta["kind"])
 	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
 
+	// A selection pinned to the same rendition works without a client URL.
+	directory, err := referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	coat, found := directory.Find("costume-new-chinese")
+	require.True(t, found)
+	assert.NotContains(t, coat.Usages, "download")
+	pinned := influencerStylingRequest{
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		References:    []influencerStylingRefInput{{Slot: "costume", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back"}},
+	}
+	body, pinnedMeta, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", pinned)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://8.8.8.8/me.png", referencetemplates.TemplateSentinelURL(coat.ID, "back")}, body["image_urls"])
+	refs := pinnedMeta["references"].([]influencerStylingMetaRef)
+	require.Len(t, refs, 1)
+	assert.Equal(t, coat.Revision, refs[0].Revision)
+	assert.Equal(t, "back", refs[0].Variant)
+	for _, invalid := range []influencerStylingRefInput{
+		{Slot: "costume", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back", URL: referencetemplates.TemplateAssetPath(coat.ID, "front")},
+		{Slot: "costume", TemplateID: coat.ID, Revision: "missing", Variant: "back"},
+		{Slot: "scene", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back"},
+	} {
+		pinned.References[0] = invalid
+		_, _, code, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", pinned)
+		require.Error(t, err)
+		assert.Equal(t, "invalid_reference_image", code)
+	}
+
 	cdnCostumeURL := "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp"
 	cdnFurnitureURL := "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp"
 	cdnAnimalURL := "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp"
@@ -398,4 +426,87 @@ func TestInfluencerStylingIsolationFromMultiViewPresetAndCLI(t *testing.T) {
 	parsed, ok := parseInfluencerTaskMeta(string(metaJSON))
 	require.True(t, ok)
 	assert.Equal(t, influencerTaskKindStyling, parsed.Kind)
+}
+
+func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "false")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_DISABLE_SHISEI", "false")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	engine := gin.New()
+	engine.GET("/catalog", GetAssetCatalog)
+	engine.GET("/collections", GetAssetCollections)
+	engine.GET("/items", GetAssetItems)
+	engine.GET("/items/:id", GetAssetItem)
+	engine.GET("/snapshot", GetAssetSnapshot)
+	engine.POST("/resolve", ResolveAssets)
+	request := func(target, tag, body string) *httptest.ResponseRecorder {
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("If-None-Match", tag)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	list := request("/items?surface=app&usage=costume&media_type=image&facet.gender=female", "", "")
+	require.Equal(t, 200, list.Code)
+	var page struct {
+		Data referencetemplates.AssetPage `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(list.Body.Bytes(), &page))
+	assert.Len(t, page.Data.Items, 24)
+	assert.True(t, page.Data.HasMore)
+	for _, item := range page.Data.Items {
+		assert.Equal(t, "female", item.Facets["gender"])
+		assert.Contains(t, item.Usages, "costume")
+	}
+	require.NotEmpty(t, page.Data.Version)
+	etag := list.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	assert.Equal(t, 304, request("/items?surface=app&usage=costume&media_type=image&facet.gender=female", etag, "").Code)
+	assert.Equal(t, 200, request("/items?surface=app&usage=costume&media_type=image&facet.gender=female&page=2&version="+page.Data.Version, etag, "").Code)
+	assert.Equal(t, 409, request("/items?version=stale", etag, "").Code)
+	assert.Equal(t, 400, request("/items?page_size=61", "", "").Code)
+	assert.Equal(t, 400, request("/catalog?surface=unknown", "", "").Code)
+	assert.Equal(t, 200, request("/catalog?surface=web", "", "").Code)
+	assert.Equal(t, 400, request("/snapshot?surface=app", "", "").Code)
+	assert.Equal(t, 200, request("/snapshot?surface=desktop", "", "").Code)
+	assert.Equal(t, 200, request("/collections?surface=app", "", "").Code)
+	assert.Equal(t, 404, request("/items/missing", "*", "").Code)
+	detail := request("/items/costume-new-chinese?surface=app", "", "")
+	require.Equal(t, 200, detail.Code)
+	var result struct {
+		Data struct {
+			Item referencetemplates.Asset `json:"item"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(detail.Body.Bytes(), &result))
+	coat := result.Data.Item
+	refs := []referencetemplates.AssetRef{
+		{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"},
+		{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "front"},
+	}
+	body, err := common.Marshal(gin.H{"items": refs, "surface": "app"})
+	require.NoError(t, err)
+	resolved := request("/resolve", "", string(body))
+	require.Equal(t, 200, resolved.Code)
+	assert.Equal(t, "no-store", resolved.Header().Get("Cache-Control"))
+	var response struct {
+		Data struct {
+			Items []referencetemplates.ResolvedAsset `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(resolved.Body.Bytes(), &response))
+	require.Len(t, response.Data.Items, 2)
+	assert.Equal(t, referencetemplates.TemplateAssetPath(coat.ID, "back"), response.Data.Items[0].URL)
+	assert.Equal(t, referencetemplates.TemplateAssetPath(coat.ID, "front"), response.Data.Items[1].URL)
+	failed := request("/resolve", "", strings.Replace(string(body), `"front"`, `"missing"`, 1))
+	assert.Equal(t, 404, failed.Code)
+	assert.NotContains(t, failed.Body.String(), "/asset/back")
+	assert.Equal(t, 400, request("/resolve", "", `{"items":[]}`).Code)
+	assert.Equal(t, 400, request("/resolve", "", strings.Repeat(" ", 1<<16)+string(body)).Code)
 }

@@ -195,6 +195,12 @@ cd .. && make model-contract-check
 
 See [`./.env.example`](./.env.example) and [`./docs/authentication.md`](./docs/authentication.md) for the complete variable reference and multi-node session guidance.
 
+### Public asset catalog
+
+Use `GET /api/assets/v1/catalog`, `items`, `items/:id`, and `collections` for discovery. The desktop client can cache a complete `snapshot?surface=desktop`. Pin the response `version` for pagination and restart at page 1 on HTTP 409. Persist `asset_id`, `revision`, `variant`, and the intended `usage`. Call `POST /api/assets/v1/resolve` before use. The public surface selects a presentation and grants no private access.
+
+By default the gateway uses its existing reference template pack. To enable managed releases, stage `asset-catalog/v1/releases/<sha256>.json` in the configured storage driver, then atomically publish `asset-catalog/v1/active.json` with `version`, `history` (previous hashes, newest first), and a cumulative `revoked` ID list. Set `ASSET_CATALOG_ENABLED=true` and allow additional trusted HTTPS media origins via comma-separated `ASSET_CATALOG_MEDIA_ORIGINS`. A managed cold start requires a valid release. The gateway checks once a minute and keeps the last valid catalog on failure. Keep historical releases and their immutable media available for pinned references. Include all revocations on rollback and remove withdrawn objects from the CDN separately. The legacy `/api/reference-templates` endpoint projects compatible web items.
+
 <a id="repository-map"></a>
 
 ## Repository Map

@@ -12,6 +12,8 @@ Commands:
   models                            List models available to you
   voices [--query=q] [--scene=s]    Search and list available voice timbres and IDs
   pricing                           Public model price list (no token needed)
+  assets catalog|list|get|collections|resolve
+                                    Search public assets and resolve a saved media revision
   groups                            Your groups and ratios
   balance                           Balance and usage
   tokens                            List API tokens (keys always masked)

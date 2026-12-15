@@ -2,12 +2,19 @@ package referencetemplates
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/storage"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -338,4 +345,126 @@ func TestGetTemplateByIDAndDefensiveCopy(t *testing.T) {
 	assert.Error(t, err)
 	_, err = GetTemplate("../invalid")
 	assert.Error(t, err)
+}
+
+func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testing.T) {
+	ctx := t.Context()
+	testStorage := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(testStorage)
+	t.Cleanup(storage.ResetGlobalDriver)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_CDN_BASE", "")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	ResetCache()
+	t.Cleanup(ResetCache)
+
+	upload := func(path string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = testStorage.Upload(ctx, catalogPrefix+strings.ReplaceAll(path, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+	publish := func(p pointer) error {
+		upload("active.json", p)
+		return activeDirectory.refresh(ctx)
+	}
+	v := VariantView{Key: "back", URL: "https://media.example/1.webp", Format: "webp", Width: 200, Height: 300}
+	a := Asset{TemplateView: TemplateView{ID: "coat", Slot: SlotCostume, Title: "New coat", Safety: "sfw", DefaultVariant: "back", ThumbURL: v.URL, Variants: []VariantView{v}}, Aliases: []string{"old-coat"}, Revision: "r1", Category: "costume", MediaType: "image", Usages: []string{"costume", "preview"}, Surfaces: []string{"web", "desktop"}}
+	release := func(items ...Asset) string {
+		return upload("releases/$hash.json", AssetCatalog{Schema: 1, Items: items, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}}})
+	}
+	first := release(a)
+	require.NoError(t, publish(pointer{Version: first}))
+	c, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	old := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+	got, ok := c.Resolve("web", old)
+	require.True(t, ok)
+	assert.Equal(t, "coat", got.AssetID)
+	assert.Equal(t, v.URL, got.URL)
+	_, ok = c.Resolve("app", old)
+	assert.False(t, ok)
+	bad := old
+	bad.Usage = "save"
+	_, ok = c.Resolve("desktop", bad)
+	assert.False(t, ok)
+	a.Revision = "r2"
+	a.Variants[0].URL = "https://media.example/2.webp"
+	second := release(a)
+	require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
+	c, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	got, ok = c.Resolve("web", old)
+	require.True(t, ok)
+	assert.Equal(t, v.URL, got.URL)
+	assert.NoError(t, CheckAssetURL(ctx, v.URL))
+	_, _, ok = IsTrustedTemplateAssetURL(v.URL)
+	assert.True(t, ok)
+	view, err := QueryCatalog(QueryFilter{Slot: SlotCostume})
+	require.NoError(t, err)
+	require.Len(t, view.Items, 1)
+	assert.Equal(t, a.Variants[0].URL, view.Items[0].Variants[0].URL)
+	// Failure to read or validate a replacement must leave one consistent
+	// version in the old API and the new one.
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64)}))
+	a.Variants[0].URL = "https://unapproved.example/x.webp"
+	assert.Error(t, publish(pointer{Version: release(a)}))
+	still, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, second, still.Version)
+
+	require.NoError(t, publish(pointer{Version: first, History: []string{second}}))
+	rolled, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	pin := old
+	pin.Revision = "r2"
+	restored, ok := rolled.Resolve("web", pin)
+	require.True(t, ok)
+	assert.Equal(t, "https://media.example/2.webp", restored.URL)
+	unlisted := release([]Asset{}...)
+	require.NoError(t, publish(pointer{Version: unlisted, History: []string{second, first}}))
+	archived, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, archived.Items)
+	_, ok = archived.Resolve("web", pin)
+	assert.True(t, ok)
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64), Revoked: []string{"coat"}}))
+	archived, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	_, ok = archived.Resolve("web", pin)
+	assert.False(t, ok)
+	require.NoError(t, publish(pointer{Version: first, History: []string{second}, Revoked: []string{"coat"}}))
+	hidden, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, first, hidden.Version)
+	assert.Empty(t, hidden.Items)
+	_, ok = hidden.Resolve("web", pin)
+	assert.False(t, ok)
+	_, err = GetAsset("old-coat", "back")
+	assert.Error(t, err)
+	assert.Error(t, CheckAssetURL(ctx, v.URL))
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	assert.Error(t, CheckAssetURL(ctx, restored.URL+"?cache=0"))
+	assert.Error(t, CheckAssetURL(ctx, "https://gateway.example"+TemplateAssetPath("old-coat", "back")))
+	assert.Error(t, CheckAssetURL(ctx, TemplateSentinelURL("coat", "back")))
+	assert.NoError(t, CheckAssetURL(ctx, "https://gateway.example/uploads/own.png"))
+	assert.Error(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+}
+
+func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))
+	t.Cleanup(storage.ResetGlobalDriver)
+	ResetCache()
+	t.Cleanup(ResetCache)
+	_, err := CurrentCatalog(context.Background())
+	require.Error(t, err)
+	_, err = QueryCatalog(QueryFilter{})
+	require.Error(t, err)
 }
