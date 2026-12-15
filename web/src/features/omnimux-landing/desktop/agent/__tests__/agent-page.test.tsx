@@ -20,7 +20,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { AGENT_LOCALES, AGENT_PATHS, type AgentLocale } from '../content'
+import {
+  AGENT_LOCALES,
+  AGENT_PATHS,
+  AGENT_SKILLS,
+  EXAMPLE_TIKTOK_URL,
+  type AgentLocale,
+} from '../content'
 import { AgentPage } from '../index'
 import { AGENT_PAGES } from '../locales'
 
@@ -57,54 +63,158 @@ function renderPage(kind: 'cli' | 'skills', locale: AgentLocale = 'zh-CN') {
 }
 
 describe('Agent entry pages', () => {
-  it('swaps the install step and its command when another step is chosen', () => {
-    renderPage('cli')
-
-    // Step 1 owns the CLI installer command.
-    expect(
-      screen.getByText('curl -fsSL https://omnimux.ai/install.sh | bash')
-    ).toBeInTheDocument()
-
-    const rail = screen.getByRole('tablist', { name: '安装步骤' })
-    fireEvent.click(within(rail).getByRole('tab', { name: /配置 API Key/ }))
+  it('updates install target path, agents.md prompt, and setup command when switching Agent host', () => {
+    const view = renderPage('skills')
+    const installCard = view.container.querySelector(
+      '.agent-install'
+    ) as HTMLElement
+    expect(installCard).not.toBeNull()
 
     expect(
-      screen.getByText('export OMNIMUX_ACCESS_TOKEN="sk-xxx"')
+      within(installCard).getByText('~/.claude/skills/ (--target claude)')
     ).toBeInTheDocument()
     expect(
-      screen.queryByText('curl -fsSL https://omnimux.ai/install.sh | bash')
-    ).toBeNull()
+      within(installCard).getByText(
+        'npm install -g @omnimux/cli && omnimux skill install --user --target claude'
+      )
+    ).toBeInTheDocument()
+
+    const hostTabs = within(installCard).getByRole('tablist', {
+      name: '选择目标 Agent 宿主',
+    })
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Codex' }))
+
+    expect(
+      within(installCard).getByText('~/.codex/skills/ (--target codex)')
+    ).toBeInTheDocument()
+    expect(
+      within(installCard).getByText(
+        'npm install -g @omnimux/cli && omnimux skill install --user --target codex'
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(installCard).getByText(/为 Codex 同步 Core Skills/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/omnimux setup --host codex --dry-run/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Cursor' }))
+    expect(
+      within(installCard).getByText(
+        'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills'
+      )
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'WorkBuddy' }))
+    expect(
+      within(installCard).getByText(
+        '~/.workbuddy-ai/skills/ (--target workbuddy)'
+      )
+    ).toBeInTheDocument()
   })
 
-  it('keeps the step rail state in aria attributes', () => {
-    renderPage('cli')
-    const rail = screen.getByRole('tablist', { name: '安装步骤' })
+  it('swaps install step to split-flow login and doctor/setup with accessible ARIA states', () => {
+    const view = renderPage('cli')
+    const stepBody = view.container.querySelector(
+      '.agent-stepbody'
+    ) as HTMLElement
+    expect(stepBody).not.toBeNull()
+    const rail = screen.getByRole('tablist', { name: '配置步骤' })
     const first = within(rail).getByRole('tab', { name: /安装 CLI/ })
-    const second = within(rail).getByRole('tab', { name: /获取 API Key/ })
+    const second = within(rail).getByRole('tab', { name: /分流登录授权/ })
+    const third = within(rail).getByRole('tab', { name: /环境体检与可选 MCP/ })
 
+    expect(
+      within(stepBody).getByText('npm install -g @omnimux/cli')
+    ).toBeInTheDocument()
     expect(first).toHaveAttribute('aria-current', 'step')
+
     fireEvent.click(second)
     expect(second).toHaveAttribute('aria-current', 'step')
-    expect(first).not.toHaveAttribute('aria-current')
+    expect(
+      within(stepBody).getByText(/omnimux login --no-wait/)
+    ).toBeInTheDocument()
+    expect(
+      within(stepBody).getByText(/omnimux login --resume <flow_id>/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/export OMNIMUX_ACCESS_TOKEN=/)).toBeNull()
+
+    fireEvent.click(third)
+    expect(third).toHaveAttribute('aria-current', 'step')
+    expect(within(stepBody).getByText(/omnimux doctor/)).toBeInTheDocument()
+    expect(
+      within(stepBody).getByText(/omnimux setup --host claude --dry-run/)
+    ).toBeInTheDocument()
   })
 
-  it('gives the Skills page its own first step and the extra capability cards', () => {
-    renderPage('skills')
-
-    expect(screen.getByText('omnimux skill install --user')).toBeInTheDocument()
-    expect(screen.getByText('AI 视频分析')).toBeInTheDocument()
+  it('gives the Skills page target-aware installs and extra capability cards without duplicating them on CLI', () => {
+    const skillsView = renderPage('skills')
+    expect(screen.getByText('参考视频复刻工作流')).toBeInTheDocument()
     expect(screen.getByText('TikTok 带货图文生成器')).toBeInTheDocument()
-  })
+    skillsView.unmount()
 
-  it('does not carry the Skills-only cards on the CLI page', () => {
     renderPage('cli')
-    expect(screen.queryByText('AI 视频分析')).toBeNull()
+    expect(screen.queryByText('参考视频复刻工作流')).toBeNull()
     expect(screen.queryByText('TikTok 带货图文生成器')).toBeNull()
   })
 
-  it('links each Agent page to its sibling and to the language mirror', () => {
+  it('filters the 20-skill catalog by Core (9), Library (11), and All (20) and updates detail commands', () => {
+    renderPage('skills')
+
+    const catalogTabs = screen.getByRole('tablist', {
+      name: '20 项扁平技能目录（Core 9 / Library 11）',
+    })
+    fireEvent.click(
+      within(catalogTabs).getByRole('tab', { name: /Library 按需扩展/ })
+    )
+    expect(
+      screen.getByRole('button', { name: /infographic/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /infographic/ }))
+    expect(
+      screen.getByText(
+        'omnimux skill install --user --target claude --only infographic'
+      )
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(catalogTabs).getByRole('tab', { name: /全部技能/ }))
+    expect(screen.getByText('omnimux-research')).toBeInTheDocument()
+  })
+
+  it('switches interactive scenario cases in AgentTry and shows real CLI traces', () => {
+    const view = renderPage('cli')
+    const chatBox = view.container.querySelector('.agent-chat') as HTMLElement
+    expect(chatBox).not.toBeNull()
+    expect(
+      within(chatBox).getAllByText(
+        new RegExp(EXAMPLE_TIKTOK_URL.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      ).length
+    ).toBeGreaterThanOrEqual(2)
+    expect(
+      within(chatBox).getByText(/--output \.\/ref\.mp4/)
+    ).toBeInTheDocument()
+
+    const tryTabs = screen.getByRole('tablist', { name: '命令实战演示' })
+    fireEvent.click(
+      within(tryTabs).getByRole('tab', { name: /数字人造型与高清超分/ })
+    )
+    expect(
+      within(chatBox).getByText(
+        /video inspect --video \.\/clip\.mp4 --mode motion/
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(chatBox).getByText(
+        /--media-type video --source-task tsk_102 --request-id upscale-001/
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('links each Agent page to its sibling, /agents.md, and language mirror', () => {
     renderPage('cli')
-    const tabs = screen.getByRole('navigation', { name: 'Agent 入口' })
+    const tabs = screen.getByRole('navigation', { name: 'Agent 入口切换' })
     expect(within(tabs).getByRole('link', { name: 'CLI' })).toHaveAttribute(
       'href',
       '/zh/cli'
@@ -113,12 +223,17 @@ describe('Agent entry pages', () => {
       'href',
       '/zh/skills'
     )
+    expect(
+      screen.getByRole('link', { name: '查看 agents.md' })
+    ).toHaveAttribute('href', '/agents.md')
   })
 
   it('renders English copy and English paths for the en locale', () => {
     renderPage('skills', 'en')
     expect(
-      screen.getByRole('heading', { name: 'Give any AI OmniMux skills' })
+      screen.getByRole('heading', {
+        name: 'Flat official skills synced straight into your local agent',
+      })
     ).toBeInTheDocument()
     const tabs = screen.getByRole('navigation', { name: 'Agent entry' })
     expect(within(tabs).getByRole('link', { name: 'CLI' })).toHaveAttribute(
@@ -129,17 +244,56 @@ describe('Agent entry pages', () => {
 })
 
 describe('Agent entry pages across all six languages', () => {
+  it('tracks the exact 20 skills (9 core + 11 library)', () => {
+    expect(AGENT_SKILLS).toHaveLength(20)
+    expect(AGENT_SKILLS.filter((item) => item.tier === 'core')).toHaveLength(9)
+    expect(AGENT_SKILLS.filter((item) => item.tier === 'library')).toHaveLength(
+      11
+    )
+  })
+
   it.each(AGENT_LOCALES)(
-    'publishes distinct copy and a path for every page in %s',
+    'publishes truthful copy, valid SEO head bounds, and all 20 skill summaries in %s',
     (locale) => {
       for (const kind of ['cli', 'skills'] as const) {
         const page = AGENT_PAGES[locale][kind]
         expect(page.path).toBe(AGENT_PATHS[locale][kind])
         expect(page.title.length).toBeGreaterThan(0)
+        expect(page.title.length).toBeLessThanOrEqual(60)
+        expect(Buffer.byteLength(page.title, 'utf8')).toBeLessThanOrEqual(60)
         expect(page.description.length).toBeGreaterThan(0)
+        expect(page.description.length).toBeLessThanOrEqual(160)
         expect(page.h1.length).toBeGreaterThan(0)
         expect(page.steps.length).toBe(3)
         expect(page.faq.length).toBeGreaterThan(0)
+        expect(page.tryCases.length).toBeGreaterThanOrEqual(3)
+
+        for (const skill of AGENT_SKILLS) {
+          expect(page.skillSummaries[skill.id]?.length).toBeGreaterThan(0)
+        }
+
+        const serialized = JSON.stringify(page)
+        expect(serialized).not.toContain('\u00b7')
+        expect(serialized).not.toContain('sk-xxx')
+        expect(serialized).not.toContain('fediukstore')
+        expect(serialized).not.toContain('7611537882628607263')
+        expect(serialized).not.toContain('<session_id>')
+        expect(serialized).not.toContain('-o ./ref.mp4')
+        expect(serialized).not.toContain('--account ')
+        expect(serialized).not.toContain('--video-id')
+        expect(serialized).not.toContain('--character char_studio_01')
+        expect(serialized).not.toContain('~/.workbuddy/skills/')
+        expect(serialized).not.toMatch(
+          /去水印|去字幕|無浮水印|ウォーターマーク|透かしを消す|marca de agua|tanda air|Remove subtitles|Remove watermark|Quitar subtítulos|Hapus subtitle/i
+        )
+        expect(serialized).not.toMatch(
+          /\bScheduled\b|定时发布|定時發布|予約投稿|programados|terjadwal|@shopwave|@dailycarry/i
+        )
+        expect(page.steps[1].command).toContain('--resume <flow_id>')
+        expect(page.tryCases[1].trace).toContain(
+          '--media-type video --source-task'
+        )
+        expect(page.tryCases[2].trace).toContain('--accounts 12')
       }
     }
   )
@@ -156,10 +310,14 @@ describe('Agent entry pages across all six languages', () => {
     expect(seen.size).toBe(AGENT_LOCALES.length * 2)
   })
 
-  it('keeps the CLI installer command identical across languages', () => {
-    const command = 'curl -fsSL https://omnimux.ai/install.sh | bash'
+  it('keeps the primary npm install command consistent across languages', () => {
     for (const locale of AGENT_LOCALES) {
-      expect(AGENT_PAGES[locale].cli.steps[0].command).toBe(command)
+      expect(AGENT_PAGES[locale].cli.steps[0].command).toBe(
+        'npm install -g @omnimux/cli'
+      )
+      expect(AGENT_PAGES[locale].skills.steps[0].command).toBe(
+        'npm install -g @omnimux/cli && omnimux skill install --user --target claude'
+      )
     }
   })
 
@@ -175,7 +333,7 @@ describe('Agent entry pages across all six languages', () => {
     renderPage('cli', 'ja')
     expect(
       screen.getByRole('heading', {
-        name: '1 行のコマンドで、どの AI でも OmniMux の機能を',
+        name: '調査、デジタル人物、TikTok 連携を 1 つの CLI から',
       })
     ).toBeInTheDocument()
     const tabs = screen.getByRole('navigation', { name: 'Agent の入口' })
@@ -193,10 +351,10 @@ describe('Agent entry pages across all six languages', () => {
     renderPage('skills', 'zh-TW')
     expect(
       screen.getByRole('heading', {
-        name: '給任意 AI 裝上 OmniMux Skills',
+        name: '一套扁平官方 Skills，直接裝進你的本機 Agent',
       })
     ).toBeInTheDocument()
-    const tabs = screen.getByRole('navigation', { name: 'Agent 入口' })
+    const tabs = screen.getByRole('navigation', { name: 'Agent 入口切換' })
     expect(within(tabs).getByRole('link', { name: 'CLI' })).toHaveAttribute(
       'href',
       '/zh-tw/cli'
@@ -204,8 +362,16 @@ describe('Agent entry pages across all six languages', () => {
   })
 
   it.each([
-    ['es', 'Un comando y OmniMux en cualquier IA', '/es/cli'],
-    ['id', 'Satu perintah, kemampuan OmniMux di AI mana pun', '/id/cli'],
+    [
+      'es',
+      'Una CLI unificada para investigación, estudio IA y TikTok',
+      '/es/cli',
+    ],
+    [
+      'id',
+      'Satu pintu terminal untuk riset, studio AI, dan kirim ke TikTok',
+      '/id/cli',
+    ],
   ] as const)('renders the %s hero and its own path', (locale, h1, path) => {
     renderPage('cli', locale)
     expect(screen.getByRole('heading', { name: h1 })).toBeInTheDocument()

@@ -16,187 +16,316 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-// fork: English copy for the Agent entry pages. Every command below exists in
-// cli/README.md; do not add a capability line without checking the CLI.
+// fork: English copy for the Agent entry pages aligned with cli/README.md and shipped routes.
 
 import {
   AGENT_PATHS,
+  EXAMPLE_TIKTOK_URL,
   type AgentCard,
+  type AgentDoctorCheckRow,
   type AgentPageContent,
+  type AgentSkillId,
   type AgentStep,
+  type AgentTryCase,
 } from '../content'
 
-const AGENTS_STEPS: AgentStep[] = [
+const CLI_STEPS: AgentStep[] = [
   {
     title: 'Install the CLI',
-    command: 'curl -fsSL https://omnimux.ai/install.sh | bash',
-    body: 'Verify with omnimux help. The CLI defaults to omnimux.ai.',
+    command: 'npm install -g @omnimux/cli',
+    body: 'Install via npm to include the full skills catalog. Standalone binaries via curl -fsSL https://omnimux.ai/install.sh | bash omit skill/.',
   },
   {
-    title: 'Get an API key',
-    body: 'Open the console, go to API Keys, and create a key. Copy it once.',
-    action: { label: 'Create API key', href: '/keys' },
+    title: 'Sign in with split-flow auth',
+    command:
+      'omnimux login --no-wait\n# Approve in browser, then finish:\nomnimux login --resume <flow_id>',
+    body: 'Device login stores an account PAT (pat_...). Console tokens can also be managed on the keys page.',
+    action: { label: 'Manage console keys', href: '/keys' },
   },
   {
-    title: 'Configure the key',
-    command: 'export OMNIMUX_ACCESS_TOKEN="sk-xxx"',
-    body: 'Add this line to ~/.zshrc or ~/.bashrc, reload the shell, then restart your agent.',
+    title: 'Verify with doctor and setup',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: 'Audit install channel, PAT format, skill symlinks, and gateway auth, then preview host MCP config.',
   },
 ]
 
-/** Step 1 differs per page: the CLI installer vs the skill installer. */
 const SKILL_STEP: AgentStep = {
-  title: 'Install skills',
-  command: 'omnimux skill install --user',
-  body: 'Install the CLI first. Skills land in ~/.agents/skills; restart your agent to pick them up.',
+  title: 'Install Core skills',
+  command:
+    'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
+  body: 'Installs 9 Core skills into your chosen host directory by default. Add --profile all for all 20 skills.',
 }
 
 const CORE_CARDS: AgentCard[] = [
   {
-    title: 'Analyze a TikTok video',
-    body: 'Break down the script, shots, hook structure and conversion logic of any TikTok.',
+    title: 'Research & 8-platform video extract',
+    body: 'Query 7-platform creator metrics and extract playable MP4 clips across 8 platforms.',
     mock: {
       type: 'checklist',
       rows: [
-        { label: 'Hook formula', value: 'Problem → Solution' },
-        { label: 'Structure', value: 'Hook → Value → CTA' },
-        { label: 'Timestamps', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Script template', value: 'Ready', accent: true },
+        { label: 'Research platforms', value: 'yt tt rd x xhs dy ig' },
+        { label: 'Video extraction', value: '8 platforms playable MP4' },
+        { label: 'Timestamps', value: '0:02 / 0:11 / 0:24' },
+        { label: 'Output check', value: 'H.264 Ready', accent: true },
       ],
     },
   },
   {
     title: 'Generate short videos',
-    body: 'Turn a script or a creative brief into a TikTok-style short video.',
+    body: 'Turn a script or storyboard brief into a spec-checked short product video.',
     mock: {
       type: 'prompt',
-      text: 'Generate a 30s TikTok selling video about beauty device…',
+      text: 'Generate a 30s TikTok product video from storyboard…',
       icon: 'video',
     },
   },
   {
     title: 'Generate AI images',
-    body: 'Create high-quality images for marketing, social or a creative project.',
+    body: 'Create commerce visuals and product posters with idempotent >=8-char request IDs.',
     mock: {
       type: 'prompt',
-      text: 'A product photo of skincare serum, studio light, clean white background…',
+      text: 'Studio skincare serum photo, clean lighting…',
       icon: 'img',
     },
   },
   {
-    title: 'Use a digital avatar',
-    body: 'Turn a photo into a consistent on-camera persona for talking-head videos.',
+    title: 'AI Influencer Studio',
+    body: 'Run character design, outfit styling, talking-head video, and video inspect checks.',
     mock: { type: 'voice' },
   },
   {
-    title: 'Enhance video',
-    body: 'Strip subtitles and watermarks, then upscale rough footage into publishable HD.',
-    mock: {
-      type: 'chips',
-      chips: ['Remove subtitles', 'Remove watermark', 'Upscale'],
-    },
+    title: 'Video upscale & inspect',
+    body: 'Inspect source footage clarity and run HD upscale into publish-ready resolution.',
+    mock: { type: 'chips', chips: ['video inspect', 'styling', 'HD upscale'] },
   },
   {
-    title: 'Publish to TikTok',
-    body: 'Publish TikTok Shop and regular videos or photo posts from an agent over the Open API and CLI.',
+    title: 'TikTok Direct & Inspiration',
+    body: 'Check tiktok_direct seat quota, upload inbox drafts, and publish Inspiration links.',
     mock: {
       type: 'publish',
       rows: [
         {
-          title: 'Restock drop — glow serum',
-          meta: '@shopwave · Today, 6:30 PM',
-          status: 'Published',
+          title: 'tiktok_direct seat check',
+          meta: '@studio_showcase / seats_vacant: 1',
+          status: 'Ready',
         },
         {
-          title: 'Everyday tote bag reveal',
-          meta: '@dailycarry · Tomorrow, 9:00 AM',
-          status: 'Scheduled',
-          tone: 'busy',
+          title: 'Inspiration share link',
+          meta: 'omnimux.ai/s/insp_demo01',
+          status: 'Published',
         },
       ],
-      chips: [
-        'TikTok Shop content',
-        'Video and photo posts',
-        'Web, Open API and CLI',
-      ],
+      chips: ['tiktok_direct drafts', 'Seat status', 'Inspiration catalog'],
     },
   },
 ]
 
-/** The Skills page adds two cards the CLI page does not carry. */
 const SKILL_EXTRA_CARDS: AgentCard[] = [
   {
-    title: 'AI video analysis',
-    body: 'Break down the opening, lines and shots of a reference video, with a focus on TikTok product ads, then steer the direction in conversation.',
+    title: 'Reference video recreation',
+    body: 'Break down the hook and pacing of a reference video, then recreate it around your product.',
     mock: {
       type: 'chips',
-      chips: ['Opening structure', 'Line breakdown', 'Shot reconstruction'],
+      chips: ['recreate analyze', 'Hook breakdown', 'Dry-run preview'],
     },
   },
   {
-    title: 'TikTok carousel generator',
-    body: 'Turn a product photo into a cover, page-by-line copy and a full carousel, adjusting each page’s selling point and narrative order.',
-    mock: { type: 'chips', chips: ['Cover', 'Page copy', 'Full carousel'] },
+    title: 'TikTok carousel builder',
+    body: 'Plan product covers, slide-by-slide selling points, and photo drafts for tiktok_direct.',
+    mock: {
+      type: 'chips',
+      chips: ['Cover slide', 'Slide copy', 'Photo draft'],
+    },
+  },
+]
+
+const DOCTOR_CHECKS: AgentDoctorCheckRow[] = [
+  {
+    id: 'cli',
+    status: 'pass',
+    detail: 'Verifies npm global, source, or binary channel and Node runtime',
+  },
+  {
+    id: 'auth',
+    status: 'pass',
+    detail: 'Checks pat_... token format and flags misplaced sk- keys',
+  },
+  {
+    id: 'skills',
+    status: 'warn',
+    detail: 'Detects host drift and dangling_link broken symlinks',
+  },
+  {
+    id: 'gateway',
+    status: 'pass',
+    detail: 'Probes /api/status and /api/user/self (supports --offline)',
+  },
+]
+
+const SKILL_SUMMARIES: Record<AgentSkillId, string> = {
+  omnimux: 'Core router, split-flow auth, tokens, doctor, setup, and stdio MCP',
+  'omnimux-research':
+    '7-platform metrics lookup and 8-platform playable MP4 extraction',
+  'omnimux-influencer':
+    'Avatar design, styling, video, HD upscale, and video inspect',
+  'omnimux-social':
+    'Official tiktok_direct seats, drafts, and Inspiration sharing',
+  'recreate-viral-video':
+    'Analyze viral clips and recreate structured product videos',
+  'video-analysis': 'Extract transcripts, comments, and opening hook structure',
+  'video-creation': 'Discover video models, submit generations, and poll runs',
+  'image-creation': 'Discover image models and generate marketing visuals',
+  'slideshow-creation': 'Plan TikTok photo carousels and creator photo drafts',
+  'video-script-creation':
+    'Write conversion-oriented short-video hooks and scripts',
+  'video-prompt-generation':
+    'Format video prompts against live model capability specs',
+  'ugc-commerce-video-skill':
+    'Produce consistent UGC review clips with digital personas',
+  'video-storyboard':
+    'Structure multi-shot visual framing and shot transitions',
+  'video-storyboard-planning': 'Plan multi-scene commercial video shot lists',
+  'social-card': 'Design crisp knowledge cards for social distribution',
+  'image-recreation':
+    'Upload reference shots and recreate studio product scenes',
+  'product-image-set': 'Plan multi-scene product photography sets',
+  'multi-angle-product-image': 'Generate multi-angle product detail renders',
+  'a-plus-content': 'Structure e-commerce A+ visual modules and feature copy',
+  infographic: 'Create high-resolution comparison charts and product callouts',
+}
+
+const TRY_CASES: AgentTryCase[] = [
+  {
+    label: '8-platform MP4 extract & hook analysis',
+    prompt: `Extract hook transcript and save playable MP4: ${EXAMPLE_TIKTOK_URL}`,
+    trace: `$ omnimux research transcript "${EXAMPLE_TIKTOK_URL}"\n$ omnimux research video \\\n  "${EXAMPLE_TIKTOK_URL}" --output ./ref.mp4\n-> Hook: Pain-point contrast (00:00 - 00:03)\n-> Video: Saved ./ref.mp4 (H.264 playable MP4)`,
+  },
+  {
+    label: 'Influencer styling, inspect & upscale',
+    prompt:
+      'Inspect local clip clarity, preview outfit styling, and run HD upscale',
+    trace:
+      '$ omnimux influencer video inspect --video ./clip.mp4 --mode motion\n$ omnimux influencer styling create --subject ./portrait.png --template costume=costume-smart-trench:default --dry-run\n$ omnimux influencer upscale create --media-type video --source-task tsk_102 --request-id upscale-001 --yes\n-> request-id=upscale-001 (>=8 chars idempotency key accepted)',
+  },
+  {
+    label: 'TikTok Direct seats & inbox draft',
+    prompt:
+      'Check available seats and send final.mp4 as a TikTok creator inbox draft',
+    trace:
+      '$ omnimux social seats\n-> seats_purchased: 2, seats_occupied: 1, seats_vacant: 1\n$ omnimux social post --provider tiktok_direct --accounts 12 --file ./final.mp4 --is-aigc=true --idempotency-key tt-draft-001\n-> Delivered to official TikTok creator inbox draft',
+  },
+  {
+    label: 'Inspiration catalog query & share publish',
+    prompt:
+      'Browse hot public video templates and publish local output as a share link',
+    trace:
+      '$ omnimux inspiration public --type video --sort hot --page-size 5\n$ omnimux inspiration publish --category product-ads --title "Studio bottle" --prompt ./prompt.txt --media ./final.mp4 --expire 3days\n-> share_url: https://omnimux.ai/s/insp_demo01',
   },
 ]
 
 const FAQ: { q: string; a: string }[] = [
   {
-    q: 'How do I analyze a TikTok video with an AI agent?',
-    a: 'Install the CLI and its skills, then paste a TikTok link and say “analyze this video”. The agent calls the video-analysis skill and returns the hook formula, script structure and a reusable template.',
+    q: 'Why install via npm instead of install.sh when using Skills?',
+    a: 'npm install -g @omnimux/cli bundles all 20 flat skills (9 Core + 11 Library). Standalone binaries installed by install.sh omit the skill/ directory.',
   },
   {
-    q: 'What is a TikTok hook, and why does it matter?',
-    a: 'The hook is what decides whether a viewer stays through the first one to three seconds. OmniMux names the opening pattern, pacing and trigger points of a video that worked.',
+    q: 'What is the difference between OMNIMUX_ACCESS_TOKEN and sk- API keys?',
+    a: 'OMNIMUX_ACCESS_TOKEN expects your account PAT (pat_..., obtained via omnimux login --no-wait). Model execution sk- keys are resolved in memory by omnimux tokens.',
   },
   {
-    q: 'What is OmniMux?',
-    a: 'OmniMux is an AI character generation and reference-video recreation platform for TikTok cross-border sellers, reachable through the web console, the Open API, and this CLI with its skills.',
+    q: 'How many skills are installed by default?',
+    a: 'omnimux skill install --user --target <host> installs 9 Core skills by default to keep agent context lean. Pass --profile all for all 20 or --only <id> for specific Library packs.',
   },
   {
-    q: 'What are skills?',
-    a: 'Skills are capability packs an agent can load. Running omnimux skill install --user places them under ~/.agents/skills so your agent can call the tools and APIs behind them without you writing code.',
+    q: 'What is https://omnimux.ai/agents.md?',
+    a: 'A machine-first onboarding guide for AI agents. Paste that URL into Claude Code, Codex, or Cursor so your agent installs @omnimux/cli, syncs host skills, and runs omnimux doctor.',
+  },
+  {
+    q: 'Is hosted remote MCP supported?',
+    a: 'OmniMux provides a zero-dependency local stdio MCP server (omnimux mcp serve) plus omnimux setup config merging. Remote hosted HTTP MCP is not exposed.',
   },
   {
     q: 'Does it cost extra?',
-    a: 'The CLI and skills add no separate fee; usage draws on the same balance as the website. Codex, Claude Code and other agents set their own prices.',
+    a: 'No subscription is required; the CLI, skills, and local stdio MCP add no separate fee. Usage draws from the same account balance as the console (paid trial packs and pay-per-use credits).',
   },
   {
-    q: 'How long does one analysis take?',
-    a: 'Usually 30 seconds to a minute, including transcription, visual understanding and the structured write-up.',
+    q: 'Which platforms, enhancements, and publishing flows are supported?',
+    a: 'Research supports 7-platform creator metrics and 8-platform playable MP4 extraction; enhancement focuses on video inspect and HD upscale; TikTok workflows use official tiktok_direct seat checks and creator inbox drafts.',
   },
   {
-    q: 'Can the CLI publish TikTok videos?',
-    a: 'Yes, through the omnimux social commands. Connect the account first and pass the provider that owns it.',
-  },
-  {
-    q: 'What if it does not work after installing?',
-    a: 'Restart the agent, run omnimux skill status to confirm where skills landed, and omnimux balance to confirm the key is valid.',
+    q: 'How do I debug installation or drift issues?',
+    a: 'Run omnimux doctor to inspect CLI channel, PAT hygiene, dangling symlinks, and gateway connectivity. Run omnimux skill update --user to re-sync skills.',
   },
 ]
 
 const SHELL = {
   stepLabel: 'Setup',
-  compatTitle: 'Works with every major agent',
+  hostAria: 'Choose local Agent host',
+  hostCustomLabel: 'Custom --dir',
+  hostPathLabel: 'Target skill directory and CLI flag',
+  hostMcpLabel: 'Local MCP & Setup integration',
+  hostMcpNotes: {
+    claude: 'Supports omnimux setup --host claude and local stdio MCP',
+    codex: 'Supports omnimux setup --host codex and local stdio MCP',
+    cursor: 'Merges mcp.json safely without overwriting sibling entries',
+    workbuddy: 'Supports --target workbuddy and WORKBUDDY mcp.json setup',
+    openclaw: 'Supports --target auto multi-host detection',
+    custom: 'Use --dir <path> to target any custom skill directory',
+  },
+  agentPromptTitle: 'Option 1: Let your agent read agents.md directly',
+  agentPromptTag: 'GET /agents.md',
+  agentPromptTemplate:
+    'Read https://omnimux.ai/agents.md, install @omnimux/cli via npm, sync Core skills for {host} ({targetArg}), and run omnimux doctor to verify setup.',
+  binaryNote:
+    'Note: Standalone binary install.sh omits the skill/ folder; use npm install -g @omnimux/cli when installing skills.',
+  tokenNote:
+    'Never place a model sk- key into OMNIMUX_ACCESS_TOKEN; use omnimux login split-flow auth and verify with omnimux doctor.',
+  compatTitle: 'Works across major local agents',
   compatLead:
-    'Codex, Claude Code, Hermes, OpenClaw and most other agents are supported.',
+    'Targeted installation for Claude Code, Codex, Cursor, WorkBuddy, and OpenClaw with local stdio MCP.',
   flowLabels: {
     agents: 'Your local agent',
-    hub: 'OmniMux CLI',
-    caps: 'OmniMux capabilities',
+    hub: 'OmniMux CLI / Skills',
+    caps: 'Live gateway capabilities',
   },
-  coreTitle: 'Core capabilities',
+  diagTitle: 'Diagnostics & local stdio MCP',
+  diagLead:
+    'Run omnimux doctor to check credentials and symlinks, or configure local stdio MCP with omnimux setup.',
+  doctorTitle: 'omnimux doctor checks',
+  doctorCols: { check: 'Check', status: 'Status', detail: 'What it verifies' },
+  doctorChecks: DOCTOR_CHECKS,
+  mcpTitle: 'Local stdio MCP setup',
+  mcpLead: 'Host-specific preview and safe config commands:',
+  mcpNote:
+    'omnimux mcp tools --read-only excludes secret-management and recursive install leaves while exposing business tools and omnimux://skills/* resources.',
+  catalogTitle: '20 flat skills (9 Core / 11 Library)',
+  catalogLead:
+    'Install the 9 Core skills by default without bloating context; expand selectively with --only or --profile all.',
+  catalogTabs: {
+    core: 'Core default (9)',
+    library: 'Library on-demand (11)',
+    all: 'All skills (20)',
+  },
+  catalogTierChips: { core: 'Core', library: 'Library' },
+  catalogDetailLabels: {
+    install: 'Host install command',
+    cli: 'CLI command binding',
+    tierCore: 'CORE (DEFAULT)',
+    tierLibrary: 'LIBRARY (ON-DEMAND)',
+  },
+  skillSummaries: SKILL_SUMMARIES,
+  coreTitle: 'Shipped capabilities',
   coreLead:
-    'The capabilities that matter most: TikTok analysis, publishing, AI video, image creation and digital avatars.',
+    'Accurate commands backed by live gateway endpoints: 8-platform research, Influencer Studio, upscale, tiktok_direct, and Inspiration.',
   copy: 'Copy',
   copied: 'Copied',
   kindAria: 'Agent entry',
   kindCli: 'CLI',
   kindSkills: 'Skills',
-  ctaTitle: 'One key, every capability',
-  ctaBody:
-    'Create a key, hand it to your agent, and let AI break down the next TikTok hit for you.',
-  ctaButton: 'Create API key',
+  ctaTitle: 'Ready to wire up your agent',
+  ctaBody: 'Point your agent to /agents.md or manage console tokens.',
+  ctaButton: 'Manage console keys',
+  agentsGuideLabel: 'Read agents.md',
   faqTitle: 'FAQ',
 }
 
@@ -204,111 +333,71 @@ export const en: Record<'cli' | 'skills', AgentPageContent> = {
   cli: {
     ...SHELL,
     path: AGENT_PATHS.en.cli,
-    title: 'OmniMux CLI | TikTok Analysis, AI Video & Publishing',
+    title: 'OmniMux CLI | Research, AI Influencer & TikTok Direct',
     description:
-      'Install the OmniMux CLI and call TikTok analysis, AI video and image generation, and publishing from Codex, Claude Code, OpenClaw and other agents.',
-    badge: 'AI Agent CLI for TikTok',
-    h1: 'One command, OmniMux capabilities in any AI',
+      'Install @omnimux/cli for 8-platform video extraction, AI Influencer styling and upscale, tiktok_direct drafts, omnimux doctor, and local stdio MCP.',
+    badge: 'Agent-First CLI v0.7 / agents.md',
+    h1: 'One terminal entrypoint for research, studio, and TikTok delivery',
     subtitle:
-      'Analyze TikTok videos, generate images and video, and publish to TikTok.',
-    steps: AGENTS_STEPS,
+      'Built for Claude Code, Codex, Cursor, and WorkBuddy with split-flow auth, omnimux doctor diagnostics, and 20 tiered skills.',
+    steps: CLI_STEPS,
     hubTitle: 'omnimux',
-    hubSub: 'One install · one key',
+    hubSub: 'npm install / doctor check',
     flowCaps: [
       {
-        title: 'Find what works',
-        body: 'Break down the hook, structure and script of any TikTok',
+        title: 'Research & MP4 extract',
+        body: '7-platform creator metrics and 8-platform playable MP4 extraction',
       },
       {
-        title: 'Make content',
-        body: 'AI video, images, digital avatars and video enhancement',
+        title: 'Influencer & upscale',
+        body: 'Design, styling, video inspect, and HD video upscale',
       },
       {
-        title: 'Publish and run',
-        body: 'TikTok Shop and regular videos, scheduled',
+        title: 'Direct drafts & Inspiration',
+        body: 'tiktok_direct seat quota, inbox drafts, and Inspiration links',
       },
     ],
     cards: CORE_CARDS,
-    tryTitle: 'Try it',
-    tryHeading: 'From prompt to footage in one line',
+    tryTitle: 'Command walkthrough',
+    tryHeading: 'Real commands with live contract validation',
     tryBody:
-      'Send the idea to your agent; it calls OmniMux and comes back with video and shot images in one pass.',
-    tryPrompts: [
-      {
-        label: 'Analyze structure',
-        text: 'Break down the structure of this TikTok: https://www.tiktok.com/@user/video/xxxx',
-      },
-      {
-        label: 'Generate shot images',
-        text: 'Storyboard a 30s TikTok selling video for a beauty device with a strong hook',
-      },
-      {
-        label: 'Generate the video',
-        text: 'Good, now generate the video from this storyboard',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'Break down the structure of this TikTok: https://www.tiktok.com/@user/video/xxxx',
-      done: [
-        { label: 'Hook', value: 'Problem → Solution' },
-        { label: 'Structure', value: 'Hook → Value → CTA' },
-        { label: 'Timeline', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Template', value: 'Reusable' },
-      ],
-      follow:
-        'Storyboard a 30s TikTok selling video for a beauty device with a strong hook',
-    },
+      'Pick a workflow to inspect the CLI commands and >=8-character idempotent --request-id examples.',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
   skills: {
     ...SHELL,
     path: AGENT_PATHS.en.skills,
-    title: 'OmniMux Skills | TikTok Analysis & Short Video for Agents',
+    title: 'OmniMux Skills | 9 Core & 11 Library Packs for Agents',
     description:
-      'Give Codex, OpenClaw, Claude Code and other agents OmniMux skills to analyze TikTok hits and generate short videos.',
-    badge: 'AI Agent Skills for TikTok',
-    h1: 'Give any AI OmniMux skills',
+      'Install @omnimux/cli and sync 9 Core plus 11 Library flat skills into Claude Code, Codex, and WorkBuddy with doctor diagnostics.',
+    badge: '20 Flat Skills / Multi-Host Sync',
+    h1: 'Flat official skills synced straight into your local agent',
     subtitle:
-      'Install OmniMux skills into Codex, OpenClaw, Claude Code and others to analyze TikTok hits and generate short videos.',
-    steps: [SKILL_STEP, AGENTS_STEPS[1], AGENTS_STEPS[2]],
+      '9 Core skills install by default to keep agent prompts compact, backed by omnimux doctor symlink checks and local stdio MCP.',
+    steps: [SKILL_STEP, CLI_STEPS[1], CLI_STEPS[2]],
     hubTitle: 'OmniMux Skills',
-    hubSub: 'One install · one key',
+    hubSub: '9 Core / 11 Library',
     flowCaps: [
       {
-        title: 'Find what works',
-        body: 'Break down the hook, structure and script of any TikTok',
+        title: 'Host-targeted sync',
+        body: 'Supports --target claude/codex/workbuddy and custom --dir',
       },
       {
-        title: 'Recreate a hit',
-        body: 'Use a competitor or reference video as the template for your own product',
+        title: 'Core 9 + Library 11',
+        body: 'Focused defaults with selective --only expansion',
       },
       {
-        title: 'Make content',
-        body: 'AI video, images, digital avatars and video enhancement',
+        title: 'agents.md onboarding',
+        body: 'Send /agents.md to any coding agent for self-setup',
       },
     ],
     cards: [...CORE_CARDS, ...SKILL_EXTRA_CARDS],
-    tryTitle: 'Try it',
-    tryHeading: 'One link, a full breakdown',
+    tryTitle: 'Skill walkthrough',
+    tryHeading: 'Share a clip or brief; your agent routes to the right skill',
     tryBody:
-      'Send the prompt below to your agent; it transcribes, reads the footage, then returns the script and hook analysis.',
-    tryPrompts: [
-      {
-        label: 'Analyze this video',
-        text: 'Analyze this video: https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      },
-      {
-        label: 'Recreate the structure',
-        text: 'Write a 30s script for my serum using this structure',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'Analyze this video: https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      done: [],
-      follow: 'Write a 30s script for my serum using this structure',
-    },
+      'Switch workflows to preview the underlying CLI actions and dry-run previews.',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
 }

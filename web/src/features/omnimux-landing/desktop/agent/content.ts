@@ -28,6 +28,290 @@ export type AgentKind = 'cli' | 'skills'
 /** The six languages the desktop landing page ships. */
 export type AgentLocale = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'es' | 'id'
 
+export type AgentHostId =
+  | 'claude'
+  | 'codex'
+  | 'cursor'
+  | 'workbuddy'
+  | 'openclaw'
+  | 'custom'
+
+export interface AgentHostSpec {
+  id: AgentHostId
+  label: string
+  targetFlag: string | null
+  skillPath: string
+  cliInstall: string
+  skillsInstall: string
+  setupCommand: string
+  mcpNoteKey:
+    | 'claude'
+    | 'codex'
+    | 'cursor'
+    | 'workbuddy'
+    | 'openclaw'
+    | 'custom'
+}
+
+export const AGENT_HOSTS: readonly AgentHostSpec[] = [
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    targetFlag: 'claude',
+    skillPath: '~/.claude/skills/ (--target claude)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
+    setupCommand:
+      'omnimux setup --host claude --dry-run\nomnimux setup --host claude --yes',
+    mcpNoteKey: 'claude',
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    targetFlag: 'codex',
+    skillPath: '~/.codex/skills/ (--target codex)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --user --target codex',
+    setupCommand:
+      'omnimux setup --host codex --dry-run\nomnimux mcp serve --read-only',
+    mcpNoteKey: 'codex',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    targetFlag: null,
+    skillPath: '~/.cursor/skills/ (--dir ~/.cursor/skills)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills',
+    setupCommand:
+      'omnimux setup --host cursor --dry-run\nomnimux setup --host cursor --yes',
+    mcpNoteKey: 'cursor',
+  },
+  {
+    id: 'workbuddy',
+    label: 'WorkBuddy',
+    targetFlag: 'workbuddy',
+    skillPath: '~/.workbuddy-ai/skills/ (--target workbuddy)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --user --target workbuddy',
+    setupCommand:
+      'omnimux setup --host workbuddy --dry-run\nomnimux setup --host workbuddy --yes',
+    mcpNoteKey: 'workbuddy',
+  },
+  {
+    id: 'openclaw',
+    label: 'OpenClaw',
+    targetFlag: 'auto',
+    skillPath: '~/.agents/skills/ (--target auto)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --user --target auto',
+    setupCommand: 'omnimux setup check\nomnimux mcp tools --read-only',
+    mcpNoteKey: 'openclaw',
+  },
+  {
+    id: 'custom',
+    label: 'Custom --dir',
+    targetFlag: null,
+    skillPath: '<path> (--dir <path>)',
+    cliInstall: 'npm install -g @omnimux/cli',
+    skillsInstall:
+      'npm install -g @omnimux/cli && omnimux skill install --dir <path>',
+    setupCommand:
+      'omnimux setup --print-config --host antigravity\nomnimux mcp serve',
+    mcpNoteKey: 'custom',
+  },
+] as const
+
+/** Compatible hosts rendered in the flow overview. */
+export const AGENT_NAMES = [
+  'Claude Code',
+  'Codex',
+  'Cursor',
+  'WorkBuddy',
+  'OpenClaw',
+] as const
+
+export type AgentSkillTier = 'core' | 'library'
+
+export type AgentSkillId =
+  | 'omnimux'
+  | 'omnimux-research'
+  | 'omnimux-influencer'
+  | 'omnimux-social'
+  | 'recreate-viral-video'
+  | 'video-analysis'
+  | 'video-creation'
+  | 'image-creation'
+  | 'slideshow-creation'
+  | 'video-script-creation'
+  | 'video-prompt-generation'
+  | 'ugc-commerce-video-skill'
+  | 'video-storyboard'
+  | 'video-storyboard-planning'
+  | 'social-card'
+  | 'image-recreation'
+  | 'product-image-set'
+  | 'multi-angle-product-image'
+  | 'a-plus-content'
+  | 'infographic'
+
+export interface AgentSkillSpec {
+  id: AgentSkillId
+  tier: AgentSkillTier
+  cliCommand: string
+}
+
+/** Exact 20-skill flat catalog shipped in @omnimux/cli/skill/manifest.json. */
+export const AGENT_SKILLS: readonly AgentSkillSpec[] = [
+  {
+    id: 'omnimux',
+    tier: 'core',
+    cliCommand: 'omnimux doctor && omnimux discover',
+  },
+  {
+    id: 'omnimux-research',
+    tier: 'core',
+    cliCommand: 'omnimux research transcript / search / channel / video',
+  },
+  {
+    id: 'omnimux-influencer',
+    tier: 'core',
+    cliCommand:
+      'omnimux influencer character / styling / video / upscale / video inspect',
+  },
+  {
+    id: 'omnimux-social',
+    tier: 'core',
+    cliCommand:
+      'omnimux social seats / post --provider tiktok_direct && omnimux inspiration list',
+  },
+  {
+    id: 'recreate-viral-video',
+    tier: 'core',
+    cliCommand: 'omnimux influencer recreate analyze / video',
+  },
+  {
+    id: 'video-analysis',
+    tier: 'core',
+    cliCommand: 'omnimux research transcript / comments',
+  },
+  {
+    id: 'video-creation',
+    tier: 'core',
+    cliCommand: 'omnimux discover -q video && omnimux run <model>',
+  },
+  {
+    id: 'image-creation',
+    tier: 'core',
+    cliCommand: 'omnimux discover -q image && omnimux run <model>',
+  },
+  {
+    id: 'slideshow-creation',
+    tier: 'core',
+    cliCommand:
+      'omnimux social post --provider tiktok_direct --accounts <id> --media <url1,url2> --photo-cover-index 0',
+  },
+  {
+    id: 'video-script-creation',
+    tier: 'library',
+    cliCommand: 'omnimux research transcript && omnimux run <chat-model>',
+  },
+  {
+    id: 'video-prompt-generation',
+    tier: 'library',
+    cliCommand: 'omnimux inspect <video-model>',
+  },
+  {
+    id: 'ugc-commerce-video-skill',
+    tier: 'library',
+    cliCommand: 'omnimux influencer video / recreate',
+  },
+  {
+    id: 'video-storyboard',
+    tier: 'library',
+    cliCommand:
+      'omnimux influencer character multiview <parent_task_id> / run <model>',
+  },
+  {
+    id: 'video-storyboard-planning',
+    tier: 'library',
+    cliCommand: 'omnimux discover && omnimux runs list',
+  },
+  {
+    id: 'social-card',
+    tier: 'library',
+    cliCommand: 'omnimux run <image-model> --request-id social-card-01',
+  },
+  {
+    id: 'image-recreation',
+    tier: 'library',
+    cliCommand: 'omnimux files upload && omnimux run <image-model>',
+  },
+  {
+    id: 'product-image-set',
+    tier: 'library',
+    cliCommand: 'omnimux run <image-model> --request-id product-set-01',
+  },
+  {
+    id: 'multi-angle-product-image',
+    tier: 'library',
+    cliCommand:
+      'omnimux influencer character multiview <parent_task_id> / styling',
+  },
+  {
+    id: 'a-plus-content',
+    tier: 'library',
+    cliCommand: 'omnimux discover -q image && omnimux files upload',
+  },
+  {
+    id: 'infographic',
+    tier: 'library',
+    cliCommand: 'omnimux run <image-model> --request-id infographic-001',
+  },
+] as const
+
+export function findAgentHost(hostId: AgentHostId): AgentHostSpec {
+  for (const host of AGENT_HOSTS) {
+    if (host.id === hostId) return host
+  }
+  return AGENT_HOSTS[0]
+}
+
+export function formatHostTargetArg(host: AgentHostSpec): string {
+  if (host.targetFlag) {
+    return `--target ${host.targetFlag}`
+  }
+  if (host.id === 'cursor') {
+    return '--dir ~/.cursor/skills'
+  }
+  return '--dir <path>'
+}
+
+export function formatHostSkillInstall(
+  host: AgentHostSpec,
+  onlySkillId?: AgentSkillId
+): string {
+  if (onlySkillId) {
+    if (host.targetFlag) {
+      return `omnimux skill install --user --target ${host.targetFlag} --only ${onlySkillId}`
+    }
+    if (host.id === 'cursor') {
+      return `omnimux skill install --dir ~/.cursor/skills --only ${onlySkillId}`
+    }
+    return `omnimux skill install --dir <path> --only ${onlySkillId}`
+  }
+  return host.skillsInstall
+}
+
+/** Original illustrative TikTok clip URL used across interactive examples. */
+export const EXAMPLE_TIKTOK_URL =
+  'https://www.tiktok.com/@studio_showcase/video/7100000000123'
+
 /** The three installation steps share one shape on both pages. */
 export interface AgentStep {
   title: string
@@ -35,7 +319,7 @@ export interface AgentStep {
   body: string
   /** Copyable command; rendered in a mono block with a copy button. */
   command?: string
-  /** Step 2/3 carry a link instead of a command. */
+  /** Optional link button under the step description. */
   action?: { label: string; href: string }
 }
 
@@ -84,6 +368,18 @@ export interface AgentCard {
   mock: AgentMock
 }
 
+export interface AgentDoctorCheckRow {
+  id: 'cli' | 'auth' | 'skills' | 'gateway'
+  status: 'pass' | 'warn'
+  detail: string
+}
+
+export interface AgentTryCase {
+  label: string
+  prompt: string
+  trace: string
+}
+
 export interface AgentPageContent {
   path: string
   /** SEO <title>. */
@@ -95,6 +391,17 @@ export interface AgentPageContent {
   subtitle: string
   steps: AgentStep[]
   stepLabel: string
+  hostAria: string
+  hostCustomLabel: string
+  hostPathLabel: string
+  hostMcpLabel: string
+  hostMcpNotes: Record<AgentHostSpec['mcpNoteKey'], string>
+  agentPromptTitle: string
+  agentPromptTag: string
+  /** Template supporting {host} and {targetArg} placeholders. */
+  agentPromptTemplate: string
+  binaryNote: string
+  tokenNote: string
   compatTitle: string
   compatLead: string
   /** Column captions under the flow diagram. */
@@ -102,39 +409,44 @@ export interface AgentPageContent {
   hubTitle: string
   hubSub: string
   flowCaps: { title: string; body: string }[]
+  diagTitle: string
+  diagLead: string
+  doctorTitle: string
+  doctorCols: { check: string; status: string; detail: string }
+  doctorChecks: AgentDoctorCheckRow[]
+  mcpTitle: string
+  mcpLead: string
+  mcpNote: string
+  catalogTitle: string
+  catalogLead: string
+  catalogTabs: { core: string; library: string; all: string }
+  catalogTierChips: { core: string; library: string }
+  catalogDetailLabels: {
+    install: string
+    cli: string
+    tierCore: string
+    tierLibrary: string
+  }
+  skillSummaries: Record<AgentSkillId, string>
   coreTitle: string
   coreLead: string
   cards: AgentCard[]
   tryTitle: string
   tryHeading: string
   tryBody: string
-  tryPrompts: { label: string; text: string }[]
-  tryChat: {
-    prompt: string
-    done: { label: string; value: string }[]
-    follow: string
-  }
+  tryCases: AgentTryCase[]
   faqTitle: string
   faq: { q: string; a: string }[]
   ctaTitle: string
   ctaBody: string
   ctaButton: string
+  agentsGuideLabel: string
   copy: string
   copied: string
   kindAria: string
   kindCli: string
   kindSkills: string
 }
-
-/** The Agent names the CLI/Skills support, in the reference page's order. */
-export const AGENT_NAMES = [
-  'Codex',
-  'Claude Code',
-  'OpenClaw',
-  'Hermes',
-  'DouBao',
-  'WorkBuddy',
-] as const
 
 /**
  * One URL per language, matching the landing page's own convention: English
