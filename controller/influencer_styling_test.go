@@ -3,6 +3,8 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -122,6 +124,61 @@ func TestReferenceTemplatesHTTPControllerAndTaxonomy(t *testing.T) {
 	missingRec := httptest.NewRecorder()
 	engine.ServeHTTP(missingRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/nonexistent/asset", nil))
 	assert.Equal(t, http.StatusNotFound, missingRec.Code)
+}
+
+func TestInfluencerStylingReusesPinnedIdentityAfterMerge(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	driver := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(driver)
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	upload := func(key string, value any) string {
+		t.Helper()
+		body, err := common.Marshal(value)
+		require.NoError(t, err)
+		version := fmt.Sprintf("%x", sha256.Sum256(body))
+		_, err = driver.Upload(t.Context(), "asset-catalog/v1/"+strings.ReplaceAll(key, "$hash", version), body, "application/json")
+		require.NoError(t, err)
+		return version
+	}
+	release := func(id, revision string, aliases ...string) string {
+		t.Helper()
+		return upload("releases/$hash.json", referencetemplates.AssetCatalog{
+			Schema: 1, Categories: []referencetemplates.Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}},
+			Items: []referencetemplates.Asset{{
+				TemplateView: referencetemplates.TemplateView{
+					ID: id, Title: "Coat", Slot: referencetemplates.SlotCostume, Safety: "sfw", DefaultVariant: "back",
+					Variants: []referencetemplates.VariantView{
+						{Key: "front", URL: "https://media.example/" + revision + ".webp", Width: 100, Height: 100, Format: "webp"},
+						{Key: "back", URL: "https://media.example/back.webp", Width: 100, Height: 100, Format: "webp"},
+					},
+				},
+				Revision: revision, Aliases: aliases, Category: "costume", MediaType: "image", Usages: []string{"costume"}, Surfaces: []string{"web"},
+			}},
+		})
+	}
+	past := release("old", "r1")
+	current := release("merged", "r2", "old")
+	upload("active.json", map[string]any{"version": current, "history": []string{past}})
+	upload("revocations.json", map[string]any{"schema": 1, "revoked": []string{}})
+	request := influencerStylingRequest{
+		SubjectImages: []string{"https://media.example/r2.webp"},
+		References:    []influencerStylingRefInput{{Slot: "costume", TemplateID: "old", Revision: "r1"}},
+	}
+	_, meta, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", request)
+	require.NoError(t, err)
+	ref := meta["references"].([]influencerStylingMetaRef)[0]
+	assert.Equal(t, "old", ref.TemplateID)
+	assert.Equal(t, "r1", ref.Revision)
+	assert.Equal(t, "back", ref.Variant)
+	catalog, err := referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	media, ok := catalog.Resolve("web", referencetemplates.AssetRef{AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: "costume"})
+	require.True(t, ok)
+	assert.Equal(t, ref.URL, media.URL)
 }
 
 func TestInfluencerStylingValidationAndBuild(t *testing.T) {

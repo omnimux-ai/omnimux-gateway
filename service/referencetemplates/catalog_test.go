@@ -406,7 +406,19 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	missingSlot := cli
 	missingSlot.Slot = ""
 	require.Error(t, publish(pointer{Version: release(missingSlot)}))
-	_, err := GetTemplate(cli.ID)
+	privatePath := cli
+	privatePath.ThumbURL = activeCDNBase() + "/uploads/own.webp"
+	require.Error(t, publish(pointer{Version: release(privatePath)}))
+	embedded := cli
+	embedded.ID = "costume-new-chinese"
+	embedded.Variants = []VariantView{{Key: "back", URL: TemplateAssetPath(embedded.ID, "back"), Width: 200, Height: 300}}
+	require.Error(t, publish(pointer{Version: release(embedded)}))
+	embedded.Surfaces = []string{"web", "app"}
+	require.NoError(t, publish(pointer{Version: release(embedded)}))
+	_, err := GetWebAsset(embedded.ID, "back")
+	require.NoError(t, err)
+	require.NoError(t, publish(pointer{Version: release(cli)}))
+	_, err = GetTemplate(cli.ID)
 	require.Error(t, err)
 	_, err = GetWebAsset(cli.ID, "back")
 	require.Error(t, err)
@@ -585,6 +597,7 @@ func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
 	require.NoError(t, CheckAssetURL(t.Context(), activeCDNBase()+"/uploads/mine.webp"))
 	require.NoError(t, CheckAssetURL(t.Context(), "https://user.example/photo.jpg"))
 	require.Error(t, CheckAssetURL(t.Context(), activeCDNBase()+"/reference-templates/old.webp"))
+	require.Error(t, CheckAssetURL(t.Context(), activeCDNBase()+"/asset-catalog/v1/image.webp"))
 	_, err := CurrentCatalog(context.Background())
 	require.Error(t, err)
 	_, err = QueryCatalog(QueryFilter{})

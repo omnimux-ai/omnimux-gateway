@@ -283,15 +283,18 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 				return nil, nil, "invalid_reference_image", fmt.Errorf("asset revision unavailable for %s", slot)
 			}
 			ref.URL = resolved.URL
+			ref.TemplateID, ref.Variant = resolved.AssetID, resolved.Variant
 		}
 		upstreamURL, metaURL, tplID, tplVariant, err := normalizeStylingImageURL(ctx, userID, ref.URL)
 		if err != nil {
 			return nil, nil, "invalid_reference_image", err
 		}
-		if tplID == "" {
+		// A historical revision may share its URL with a renamed current
+		// template. The resolved pin owns its identity, not the URL index.
+		if tplID == "" || ref.Revision != "" {
 			tplID = strings.TrimSpace(ref.TemplateID)
 		}
-		if tplVariant == "" {
+		if tplVariant == "" || ref.Revision != "" {
 			tplVariant = strings.TrimSpace(ref.Variant)
 		}
 		title := strings.TrimSpace(ref.Title)

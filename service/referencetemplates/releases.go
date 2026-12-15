@@ -285,13 +285,21 @@ func publishedIdentities(aliases map[string][]string) map[string]string {
 	return group
 }
 
-func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog) (*releaseData, error) {
-	origins := map[string]bool{activeCDNBase(): true}
+func catalogMediaPrefixes() map[string]bool {
+	// Public references share the default host with private uploads. Keep
+	// the same namespace boundaries when validating and when unavailable.
+	base := activeCDNBase()
+	origins := map[string]bool{base + "/reference-templates": true, base + "/asset-catalog": true}
 	for s := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
-		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" {
+		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" && !strings.EqualFold(s, base) {
 			origins[s] = true
 		}
 	}
+	return origins
+}
+
+func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog) (*releaseData, error) {
+	origins := catalogMediaPrefixes()
 	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed, known: make(map[string]bool)}
 	c := &data.listing
 	var historical []*Asset

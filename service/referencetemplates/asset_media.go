@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -149,6 +148,11 @@ func (a Asset) valid(seed *loadedCatalog, origins map[string]bool) bool {
 		}
 		seen[v.Key] = true
 		if strings.HasPrefix(v.URL, "/") {
+			// Embedded permalinks are served exclusively by the legacy Web
+			// template handler. Client-exclusive media needs its own CDN URL.
+			if !a.Visible("web") || !ValidSlot(a.Slot) || !slices.Contains(a.Usages, string(a.Slot)) {
+				return false
+			}
 			original, found := seed.byID[a.ID].variants[v.Key]
 			if !found || original.view.URL != v.URL || original.cdnURL != "" || v.SHA256 != "" && original.contentDigest != v.SHA256 {
 				return false
@@ -256,9 +260,8 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 		// The private upload host can also serve public templates. Keep its
 		// ordinary file paths independent when the catalog cannot cold-start.
 		managed := template || strings.HasPrefix(u.Path, "/reference-templates/") || strings.HasPrefix(u.Path, "/asset-catalog/")
-		for origin := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
-			origin = strings.TrimRight(strings.TrimSpace(origin), "/")
-			if origin != "" && origin != activeCDNBase() && strings.HasPrefix(u.String(), origin+"/") {
+		for prefix := range catalogMediaPrefixes() {
+			if strings.HasPrefix(u.String(), prefix+"/") {
 				managed = true
 				break
 			}
