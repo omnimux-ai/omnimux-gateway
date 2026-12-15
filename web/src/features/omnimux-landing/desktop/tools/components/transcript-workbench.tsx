@@ -46,6 +46,7 @@ import {
   type TranscriptExportFormat,
 } from '../lib/transcript-format'
 import { useViralRecreateEntry } from '../lib/workbench-handoff'
+import { ToolSelect } from './tool-select'
 
 const EMPTY_TRACKS: ToolTranscriptTrack[] = []
 const EMPTY_CUES: readonly ToolTranscriptCue[] = []
@@ -947,20 +948,18 @@ export function TranscriptWorkbench(props: TranscriptWorkbenchProps) {
 
                       <div className='tx-translate-wrap'>
                         {!props.isDemo ? (
-                          <select
-                            className='tx-lang-select'
-                            aria-label={copy.transcriptTranslateTargetAria}
+                          <ToolSelect
+                            variant='compact'
+                            ariaLabel={copy.transcriptTranslateTargetAria}
                             value={targetLang}
-                            onChange={(event) =>
-                              setTargetLang(event.target.value as ToolLocale)
+                            options={TOOL_LOCALES.map((loc) => ({
+                              value: loc,
+                              label: TARGET_LANG_NAMES[loc],
+                            }))}
+                            onValueChange={(nextValue) =>
+                              setTargetLang(nextValue as ToolLocale)
                             }
-                          >
-                            {TOOL_LOCALES.map((loc) => (
-                              <option key={loc} value={loc}>
-                                {TARGET_LANG_NAMES[loc]}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         ) : null}
                         <button
                           type='button'

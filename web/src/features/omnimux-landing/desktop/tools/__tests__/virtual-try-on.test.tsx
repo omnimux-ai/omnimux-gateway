@@ -25,6 +25,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -395,16 +396,17 @@ describe('AI Virtual Try-On page', () => {
       return { data: {} }
     })
 
+    const user = userEvent.setup()
     renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
 
-    const modelSelect = (await screen.findByLabelText(
-      /推理模型/
-    )) as HTMLSelectElement
-    const optionValues = [...modelSelect.options].map((opt) => opt.value)
+    const modelSelect = await screen.findByLabelText(/推理模型/)
+    await user.click(modelSelect)
+    const optionValues = screen
+      .getAllByRole('option')
+      .map((opt) => opt.textContent?.trim())
     expect(optionValues).toEqual(['gpt-image-2.6', 'seedream-5-0-pro'])
-    expect((screen.getByLabelText(/画幅比例/) as HTMLSelectElement).value).toBe(
-      '3:4'
-    )
+    await user.click(screen.getByRole('option', { name: 'gpt-image-2.6' }))
+    expect(screen.getByLabelText(/画幅比例/)).toHaveTextContent('3:4')
 
     // Missing both uploads blocks submission before network calls.
     fireEvent.click(screen.getByRole('button', { name: '生成试穿效果' }))
@@ -476,15 +478,17 @@ describe('AI Virtual Try-On page', () => {
       },
     })
 
+    const user = userEvent.setup()
     const first = renderWithQuery(
       <StrictMode>
         <VirtualTryOnPage locale='en' />
       </StrictMode>
     )
-    const modelSelect = (await screen.findByLabelText(
-      /Try-on model/
-    )) as HTMLSelectElement
-    fireEvent.change(modelSelect, { target: { value: 'seedream-5-0-pro' } })
+    const modelSelect = await screen.findByLabelText(/Try-on model/)
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'seedream-5-0-pro' })
+    )
     fireEvent.click(screen.getByRole('tab', { name: 'Full outfit' }))
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'tucked blazer styling' },
@@ -501,10 +505,8 @@ describe('AI Virtual Try-On page', () => {
         <VirtualTryOnPage locale='en' />
       </StrictMode>
     )
-    const restoredModel = (await screen.findByLabelText(
-      /Try-on model/
-    )) as HTMLSelectElement
-    expect(restoredModel.value).toBe('seedream-5-0-pro')
+    const restoredModel = await screen.findByLabelText(/Try-on model/)
+    expect(restoredModel).toHaveTextContent('seedream-5-0-pro')
     expect(screen.getByRole('tab', { name: 'Full outfit' })).toHaveAttribute(
       'aria-selected',
       'true'
@@ -532,11 +534,10 @@ describe('AI Virtual Try-On page', () => {
       },
     })
 
+    const user = userEvent.setup()
     renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
-    const modelSelect = (await screen.findByLabelText(
-      /推理模型/
-    )) as HTMLSelectElement
-    expect(modelSelect.value).toBe('gemini-3.1-flash-image')
+    const modelSelect = await screen.findByLabelText(/推理模型/)
+    expect(modelSelect).toHaveTextContent('gemini-3.1-flash-image')
 
     // Direct bad-MIME & oversized rejections fail immediately without populating slots.
     const badGif = new File([new Uint8Array([1])], 'look.gif', {
@@ -563,7 +564,8 @@ describe('AI Virtual Try-On page', () => {
     expect(screen.queryByAltText('oversize.png')).toBeNull()
 
     // Upload under permissive model, then switch to stricter model and confirm re-screen blocks submit.
-    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+    await user.click(modelSelect)
+    await user.click(await screen.findByRole('option', { name: 'muse-image' }))
     fireEvent.change(screen.getByLabelText('选择模特图'), {
       target: { files: [badGif] },
     })
@@ -576,9 +578,10 @@ describe('AI Virtual Try-On page', () => {
     })
     expect(screen.getByAltText('look.gif')).toBeInTheDocument()
 
-    fireEvent.change(modelSelect, {
-      target: { value: 'gemini-3.1-flash-image' },
-    })
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'gemini-3.1-flash-image' })
+    )
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '不支持的图片格式（image/gif）'
     )
@@ -586,13 +589,15 @@ describe('AI Virtual Try-On page', () => {
     expect(mockApiPost).not.toHaveBeenCalled()
 
     // Repeat with oversized PNG carried across model switch.
-    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+    await user.click(modelSelect)
+    await user.click(await screen.findByRole('option', { name: 'muse-image' }))
     fireEvent.change(screen.getByLabelText('选择模特图'), {
       target: { files: [bigPng] },
     })
-    fireEvent.change(modelSelect, {
-      target: { value: 'gemini-3.1-flash-image' },
-    })
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'gemini-3.1-flash-image' })
+    )
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '单张图片大小不能超过 7 MB'
     )
@@ -669,6 +674,7 @@ describe('AI Virtual Try-On page', () => {
       return { data: {} }
     })
 
+    const user = userEvent.setup()
     const { container } = renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
     await screen.findByLabelText(/推理模型/)
 
@@ -678,10 +684,12 @@ describe('AI Virtual Try-On page', () => {
     ).toBeInTheDocument()
 
     // Switch ratio to landscape 16:9 flips compare stage back to 4:3, then back to 3:4.
-    const ratioSelect = screen.getByLabelText(/画幅比例/) as HTMLSelectElement
-    fireEvent.change(ratioSelect, { target: { value: '16:9' } })
+    const ratioSelect = screen.getByLabelText(/画幅比例/)
+    await user.click(ratioSelect)
+    await user.click(await screen.findByRole('option', { name: '16:9' }))
     expect(container.querySelector('.tool-compare-wrap-portrait')).toBeNull()
-    fireEvent.change(ratioSelect, { target: { value: '3:4' } })
+    await user.click(ratioSelect)
+    await user.click(await screen.findByRole('option', { name: '3:4' }))
     expect(
       container.querySelector('.tool-compare-wrap-portrait')
     ).toBeInTheDocument()
@@ -754,9 +762,7 @@ describe('AI Virtual Try-On page', () => {
     renderWithQuery(<VirtualTryOnPage locale='en' />)
     const retryButton = await screen.findByRole('button', { name: 'Retry' })
     fireEvent.click(retryButton)
-    const modelSelect = (await screen.findByLabelText(
-      /Try-on model/
-    )) as HTMLSelectElement
-    expect(modelSelect.value).toBe('gpt-image-2.6')
+    const modelSelect = await screen.findByLabelText(/Try-on model/)
+    expect(modelSelect).toHaveTextContent('gpt-image-2.6')
   })
 })

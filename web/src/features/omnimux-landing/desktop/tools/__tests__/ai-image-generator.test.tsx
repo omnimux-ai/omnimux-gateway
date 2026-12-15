@@ -25,6 +25,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -498,13 +499,17 @@ describe('AI Image Generator & catalog filtering', () => {
       return { data: {} }
     })
 
+    const user = userEvent.setup()
     renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
 
     const modelSelect = await screen.findByLabelText(/生成模型/)
-    expect((modelSelect as HTMLSelectElement).value).toBe('gpt-image-2.6')
+    expect(modelSelect).toHaveTextContent('gpt-image-2.6')
 
     // Switch to text-only seedream-5-5: reference slot hides and generations endpoint is used.
-    fireEvent.change(modelSelect, { target: { value: 'seedream-5-5' } })
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'seedream-5-5' })
+    )
     expect(screen.getByText(/仅支持纯文生图/)).toBeInTheDocument()
 
     const submitBtn = screen.getByRole('button', { name: '生成图片' })
@@ -522,7 +527,10 @@ describe('AI Image Generator & catalog filtering', () => {
     })
 
     // Switch back to gpt-image-2.6, attach reference PNG, and submit via /pg/images/edits.
-    fireEvent.change(modelSelect, { target: { value: 'gpt-image-2.6' } })
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'gpt-image-2.6' })
+    )
     const fileInput = await screen.findByLabelText('添加参考图')
     const pngFile = new File([new Uint8Array([1, 2, 3])], 'serum.png', {
       type: 'image/png',
@@ -589,15 +597,17 @@ describe('AI Image Generator & catalog filtering', () => {
       },
     })
 
+    const user = userEvent.setup()
     const first = renderWithQuery(
       <StrictMode>
         <ImageGeneratorPage locale='en' />
       </StrictMode>
     )
-    const modelSelect = (await screen.findByLabelText(
-      /Generation model/
-    )) as HTMLSelectElement
-    fireEvent.change(modelSelect, { target: { value: 'seedream-5-5' } })
+    const modelSelect = await screen.findByLabelText(/Generation model/)
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'seedream-5-5' })
+    )
 
     const promptInput = screen.getByRole('textbox')
     fireEvent.change(promptInput, {
@@ -615,10 +625,8 @@ describe('AI Image Generator & catalog filtering', () => {
         <ImageGeneratorPage locale='en' />
       </StrictMode>
     )
-    const restoredModel = (await screen.findByLabelText(
-      /Generation model/
-    )) as HTMLSelectElement
-    expect(restoredModel.value).toBe('seedream-5-5')
+    const restoredModel = await screen.findByLabelText(/Generation model/)
+    expect(restoredModel).toHaveTextContent('seedream-5-5')
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
       'Minimalist glass perfume bottle'
     )
@@ -645,11 +653,11 @@ describe('AI Image Generator & catalog filtering', () => {
       },
     })
 
+    const user = userEvent.setup()
     renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
-    const modelSelect = (await screen.findByLabelText(
-      /生成模型/
-    )) as HTMLSelectElement
-    fireEvent.change(modelSelect, { target: { value: 'muse-image' } })
+    const modelSelect = await screen.findByLabelText(/生成模型/)
+    await user.click(modelSelect)
+    await user.click(await screen.findByRole('option', { name: 'muse-image' }))
 
     const gifRef = new File([new Uint8Array([1])], 'motion-ref.gif', {
       type: 'image/gif',
@@ -660,7 +668,10 @@ describe('AI Image Generator & catalog filtering', () => {
     expect(screen.getByAltText('motion-ref.gif')).toBeInTheDocument()
 
     // Switch back to stricter gpt-image-2.6 (png/jpeg only): immediate alert and upload blocked.
-    fireEvent.change(modelSelect, { target: { value: 'gpt-image-2.6' } })
+    await user.click(modelSelect)
+    await user.click(
+      await screen.findByRole('option', { name: 'gpt-image-2.6' })
+    )
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '不支持的文件格式（image/gif）'
     )

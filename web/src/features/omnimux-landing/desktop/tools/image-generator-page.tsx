@@ -48,6 +48,7 @@ import type { LandingLang } from '../i18n/types'
 import { BeforeAfterCompare } from './before-after-compare'
 import { IMAGE_GENERATOR_PAGES } from './catalog-content'
 import { STANDALONE_TOOL_PATHS, TOOLS_HUB_PATHS } from './catalog-paths'
+import { ToolSelect } from './components/tool-select'
 import {
   buildImageSubmitPayload,
   clearToolDraft,
@@ -820,23 +821,15 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                             {page.modelHint}
                           </span>
                         </label>
-                        <select
+                        <ToolSelect
                           id='img-gen-model'
-                          className='tool-select'
                           value={selectedModel.model_name}
-                          onChange={(event) =>
-                            handleModelChange(event.target.value)
-                          }
-                        >
-                          {models.map((item) => (
-                            <option
-                              key={item.model_name}
-                              value={item.model_name}
-                            >
-                              {item.display_name || item.model_name}
-                            </option>
-                          ))}
-                        </select>
+                          options={models.map((item) => ({
+                            value: item.model_name,
+                            label: item.display_name || item.model_name,
+                          }))}
+                          onValueChange={handleModelChange}
+                        />
                       </div>
 
                       <div
@@ -1002,29 +995,26 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                                       {controlLabel(control, props.locale)}
                                     </span>
                                   </label>
-                                  <select
+                                  <ToolSelect
                                     id={id}
-                                    className='tool-select'
                                     value={currentVal}
-                                    onChange={(event) =>
+                                    options={control.options.map((opt) => ({
+                                      value: opt.value,
+                                      label: optionText(
+                                        opt.value,
+                                        opt.labelKey,
+                                        props.locale
+                                      ),
+                                    }))}
+                                    onValueChange={(nextValue) =>
                                       updateParam(
                                         control.key,
                                         control.numeric
-                                          ? Number(event.target.value)
-                                          : event.target.value
+                                          ? Number(nextValue)
+                                          : nextValue
                                       )
                                     }
-                                  >
-                                    {control.options.map((opt) => (
-                                      <option key={opt.value} value={opt.value}>
-                                        {optionText(
-                                          opt.value,
-                                          opt.labelKey,
-                                          props.locale
-                                        )}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  />
                                 </div>
                               )
                             }
