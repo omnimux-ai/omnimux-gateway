@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -39,7 +39,6 @@ import type {
 
 interface Props {
   taxonomy?: StylingTaxonomy
-  subjectCount: number
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   selection: Selection
   framing: StylingFramingId
@@ -51,16 +50,14 @@ interface Props {
 export function StylingSettingsSummary(props: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [overflows, setOverflows] = useState(false)
+  const previewRef = useRef<HTMLParagraphElement>(null)
 
   const framingLabel =
     STYLING_FRAMINGS.find((item) => item.id === props.framing)?.labelKey ??
     props.framing
 
-  const tokens: string[] = [
-    `${t('Character reference')} ${props.subjectCount}/3`,
-    props.aspectRatio,
-    t(framingLabel),
-  ]
+  const tokens: string[] = [props.aspectRatio, t(framingLabel)]
   for (const slot of STYLING_REF_SLOTS) {
     const ref = props.references[slot]
     if (!ref) continue
@@ -77,6 +74,19 @@ export function StylingSettingsSummary(props: Props) {
   }
   const summaryText = tokens.join(' / ')
 
+  useLayoutEffect(() => {
+    const el = previewRef.current
+    if (!el) return
+    const measure = () => {
+      setOverflows(el.scrollHeight > el.clientHeight + 1)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [summaryText, open])
+
   return (
     <Collapsible
       open={open}
@@ -86,11 +96,13 @@ export function StylingSettingsSummary(props: Props) {
     >
       <div className='inf-settings-head'>
         <span className='inf-settings-title'>{t('Summary')}</span>
-        <CollapsibleTrigger
-          render={<Button variant='ghost' className='inf-settings-action' />}
-        >
-          {open ? t('Show less') : t('Show more')}
-        </CollapsibleTrigger>
+        {overflows || open ? (
+          <CollapsibleTrigger
+            render={<Button variant='ghost' className='inf-settings-action' />}
+          >
+            {open ? t('Show less') : t('Show more')}
+          </CollapsibleTrigger>
+        ) : null}
         <Button
           variant='ghost'
           className='inf-settings-action'
@@ -101,7 +113,7 @@ export function StylingSettingsSummary(props: Props) {
         </Button>
       </div>
       {!open ? (
-        <p className='inf-settings-preview' aria-live='polite'>
+        <p ref={previewRef} className='inf-settings-preview' aria-live='polite'>
           {summaryText}
         </p>
       ) : null}
