@@ -40,6 +40,7 @@ type directory struct {
 	digest      [32]byte
 	source      *releaseData
 	withdrawals []string
+	sources     []string
 	nextAttempt time.Time
 }
 
@@ -50,6 +51,7 @@ func (d *directory) reset() {
 	d.digest = [32]byte{}
 	d.source = nil
 	d.withdrawals = nil
+	d.sources = nil
 	d.nextAttempt = time.Time{}
 }
 
@@ -126,9 +128,25 @@ func (d *directory) refresh(ctx context.Context) error {
 	var policy struct {
 		Schema  int      `json:"schema"`
 		Revoked []string `json:"revoked"`
+		Sources []string `json:"sources"`
 	}
-	if common.Unmarshal(ledger, &policy) != nil || policy.Schema != 1 || policy.Revoked == nil {
+	if common.Unmarshal(ledger, &policy) != nil || policy.Schema != 1 || policy.Revoked == nil ||
+		len(policy.Sources) > 257 || (len(policy.Revoked) == 0) != (len(policy.Sources) == 0) {
 		return errInvalidRelease
+	}
+	// A pointer restored independently of the ledger may omit the only
+	// snapshot that links a revoked ID to an old alias or queued CDN URL.
+	sources := make(map[string]bool, len(policy.Sources))
+	for _, version := range policy.Sources {
+		if !digestPattern.MatchString(version) || sources[version] {
+			return errInvalidRelease
+		}
+		sources[version] = true
+	}
+	for _, version := range d.sources {
+		if !sources[version] {
+			return errInvalidRelease
+		}
 	}
 	denied := make(map[string]bool, len(policy.Revoked))
 	for _, id := range policy.Revoked {
@@ -152,11 +170,12 @@ func (d *directory) refresh(ctx context.Context) error {
 		d.snapshot.Store(restricted)
 	}
 	d.withdrawals = policy.Revoked
+	d.sources = policy.Sources
 	raw, err := readObject(ctx, store, "active.json", 1<<20)
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(raw)
+	digest := sha256.Sum256(append(raw, ledger...))
 	if digest == d.digest {
 		return nil
 	}
@@ -173,7 +192,7 @@ func (d *directory) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	source, err := loadRelease(ctx, store, p, seed)
+	source, err := loadRelease(ctx, store, p, policy.Sources, seed)
 	if err != nil {
 		return err
 	}
@@ -191,10 +210,11 @@ type releaseData struct {
 	listing    AssetCatalog
 	seed       *loadedCatalog
 	historical []*Asset
+	denyOnly   []*Asset
 	aliases    map[string][]string
 }
 
-func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, seed *loadedCatalog) (*releaseData, error) {
+func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog) (*releaseData, error) {
 	origins := map[string]bool{activeCDNBase(): true}
 	for s := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
 		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" {
@@ -209,7 +229,16 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, se
 	aliases := make(map[string][]string)
 	// Active first, then newest historical references. Retain only distinct
 	// revisions; old listings and collection membership are never returned.
-	for n, version := range append([]string{p.Version}, p.History...) {
+	versions := append([]string{p.Version}, p.History...)
+	for _, version := range sources {
+		if !slices.Contains(versions, version) {
+			versions = append(versions, version)
+		}
+	}
+	if len(versions) > 257 {
+		return nil, errInvalidRelease
+	}
+	for n, version := range versions {
 		if !digestPattern.MatchString(version) || seen[version] {
 			return nil, errInvalidRelease
 		}
@@ -270,7 +299,13 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, se
 				// Copy retained rows so a single historic reference doesn't
 				// keep the entire decoded snapshot's backing array alive.
 				copyOfAsset := *a
-				historical = append(historical, &copyOfAsset)
+				if n > len(p.History) {
+					// A candidate may have been staged but lost the active
+					// pointer CAS. The ledger cannot authorize its publication.
+					data.denyOnly = append(data.denyOnly, &copyOfAsset)
+				} else {
+					historical = append(historical, &copyOfAsset)
+				}
 				retained[key] = &copyOfAsset
 			}
 		}
@@ -327,6 +362,9 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		if err := c.addTemplate(*a, seed, false); err != nil {
 			return nil, err
 		}
+	}
+	for _, a := range d.denyOnly {
+		c.withhold(*a)
 	}
 	// Never let a withdrawn attachment reappear in a curated collection.
 	collectionIDs := make(map[string]bool)

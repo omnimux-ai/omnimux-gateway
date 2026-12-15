@@ -59,7 +59,9 @@ type variantRecord struct {
 	localRootReal string
 	localRelPath  string
 	cdnURL        string
+	sourceURL     string
 	contentDigest string
+	hideFromWeb   bool
 }
 
 type templateRefKey struct {
@@ -68,8 +70,9 @@ type templateRefKey struct {
 }
 
 type loadedTemplate struct {
-	view     TemplateView
-	variants map[string]variantRecord
+	view        TemplateView
+	variants    map[string]variantRecord
+	hideFromWeb bool
 }
 
 type loadedCatalog struct {
@@ -161,7 +164,7 @@ func GetTemplate(id string) (*TemplateView, error) {
 		return nil, err
 	}
 	entry, ok := cat.byID[cleanID]
-	if !ok {
+	if !ok || entry.hideFromWeb {
 		return nil, errTemplateNotFound
 	}
 	cloned := cloneTemplateView(entry.view)
@@ -200,8 +203,17 @@ func IsTrustedTemplateAssetURL(rawURL string) (id string, variant string, ok boo
 	return ref.id, ref.variant, true
 }
 
-// GetAsset returns validated bytes (for embedded/local packs) or CDN redirect metadata (for CDN packs).
+// GetWebAsset applies the legacy Web projection to a public media request.
+func GetWebAsset(id, variant string) (*AssetContent, error) {
+	return getAsset(id, variant, true)
+}
+
+// GetAsset also serves validated inputs to the generation queue and CLI.
 func GetAsset(id, variant string) (*AssetContent, error) {
+	return getAsset(id, variant, false)
+}
+
+func getAsset(id, variant string, web bool) (*AssetContent, error) {
 	cat, err := loadActiveCatalog()
 	if err != nil {
 		return nil, err
@@ -213,7 +225,7 @@ func GetAsset(id, variant string) (*AssetContent, error) {
 	}
 	targetVariant := resolveTargetVariant(entry, variant)
 	rec, ok := entry.variants[targetVariant]
-	if !ok {
+	if !ok || web && (entry.hideFromWeb || rec.hideFromWeb) {
 		return nil, errTemplateNotFound
 	}
 	if rec.cdnURL != "" {
@@ -348,6 +360,8 @@ func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBa
 	order := make([]string, 0, 1024)
 	hasher := sha256.New()
 
+	// The CDN override changes response URLs even with an identical manifest.
+	_, _ = fmt.Fprintf(hasher, "cdn:%s\x00", cdnBase)
 	appendPack := func(entries []loadedTemplate, digest []byte) {
 		_, _ = hasher.Write(digest)
 		for _, entry := range entries {
@@ -638,6 +652,7 @@ func buildTemplateEntry(
 				etag:        etag,
 				contentType: contentType,
 				cdnURL:      cleanCDN,
+				sourceURL:   strings.TrimSpace(v.URL),
 			}
 			variantsView = append(variantsView, vv)
 			variantsData[v.Key] = rec

@@ -161,6 +161,8 @@ omnimux assets resolve costume-new-chinese --revision <revision> --variant back 
 
 When requesting the next page, reuse the filters and pass the first page's `data.version` as `--catalog-version`. If the catalog changes mid-query, discard the accumulated pages and start the search again. Persist the asset ID, its `revision`, and the variant key. Resolve the reference for its intended usage before passing it to a creation tool. Resolve any relative media path against the configured Gateway origin.
 
+For `omnimux influencer styling create --input styling.json`, a saved entry in `references` can omit the URL. For example, use `{"slot":"costume","template_id":"costume-new-chinese","revision":"<revision>","variant":"back"}` with the revision from `assets get`. The Gateway resolves the selected image when it accepts the request. Omitting `variant` selects that revision's default.
+
 ### Auto-update (default on)
 
 On normal command runs, the CLI checks and runs self-update before executing the command (at most once per 24h, 5s fetch timeout):

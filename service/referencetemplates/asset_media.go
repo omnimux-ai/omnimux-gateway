@@ -187,8 +187,12 @@ func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool) e
 	}
 	cat := c.legacy
 	entry, existing := cat.byID[a.ID]
+	web := a.Visible("web")
+	if now := c.current[a.ID]; now != nil {
+		web = web && now.Visible("web")
+	}
 	if !existing {
-		entry = loadedTemplate{view: a.TemplateView, variants: make(map[string]variantRecord)}
+		entry = loadedTemplate{view: a.TemplateView, variants: make(map[string]variantRecord), hideFromWeb: !web}
 	}
 	for _, v := range a.Variants {
 		rec := seed.byID[a.ID].variants[v.Key]
@@ -206,6 +210,7 @@ func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool) e
 		// Historical embedded permalinks and queued sentinels must keep reading
 		// their original bytes even after a newer revision moved to a CDN.
 		if _, found := entry.variants[v.Key]; !found || rec.cdnURL == "" {
+			rec.hideFromWeb = !web
 			entry.variants[v.Key] = rec
 		}
 	}

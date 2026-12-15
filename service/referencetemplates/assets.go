@@ -249,7 +249,8 @@ func seedCatalog(pack *loadedCatalog) *AssetCatalog {
 func (entry loadedTemplate) revision() string {
 	pairs := make([][2]string, 0, len(entry.variants))
 	for key, rec := range entry.variants {
-		identity := rec.cdnURL
+		// A deployment can route the same manifest through another CDN.
+		identity := rec.sourceURL
 		if identity == "" {
 			identity = rec.contentDigest
 		}

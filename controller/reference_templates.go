@@ -138,7 +138,7 @@ func parsePositiveIntQuery(raw string) int {
 func GetReferenceTemplateAsset(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	variant := strings.TrimSpace(c.Param("variant"))
-	asset, err := referencetemplates.GetAsset(id, variant)
+	asset, err := referencetemplates.GetWebAsset(id, variant)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return

@@ -347,6 +347,26 @@ func TestGetTemplateByIDAndDefensiveCopy(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestAssetSeedCDNChangeRefreshesCacheWithoutBreakingPins(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "")
+	t.Setenv(envReferenceTemplatesDir, "")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
+	t.Setenv(envReferenceTemplatesCDNBase, "")
+	ResetCache()
+	t.Cleanup(ResetCache)
+	initial, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	item, found := initial.Find("shisei-pose-p001")
+	require.True(t, found)
+	t.Setenv(envReferenceTemplatesCDNBase, "https://media.example")
+	changed, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	assert.NotEqual(t, initial.Version, changed.Version)
+	pinned, ok := changed.Resolve("web", AssetRef{AssetID: item.ID, Revision: item.Revision, Usage: "pose", Variant: "clay_front"})
+	require.True(t, ok)
+	assert.True(t, strings.HasPrefix(pinned.URL, "https://media.example/"))
+}
+
 func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testing.T) {
 	ctx := t.Context()
 	testStorage := storage.NewLocalStorageDriver(t.TempDir())
@@ -367,8 +387,8 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		require.NoError(t, err)
 		return hash
 	}
-	writeWithdrawals := func(ids []string) {
-		upload("revocations.json", map[string]any{"schema": 1, "revoked": ids})
+	writeWithdrawals := func(ids []string, sources ...string) {
+		upload("revocations.json", map[string]any{"schema": 1, "revoked": ids, "sources": sources})
 	}
 	writeWithdrawals([]string{})
 	publish := func(p pointer) error {
@@ -380,8 +400,19 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	release := func(items ...Asset) string {
 		return upload("releases/$hash.json", AssetCatalog{Schema: 1, Items: items, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}}})
 	}
+	cli := a
+	cli.Surfaces = []string{"cli"}
+	require.NoError(t, publish(pointer{Version: release(cli)}))
+	_, err := GetTemplate(cli.ID)
+	require.Error(t, err)
+	_, err = GetWebAsset(cli.ID, "back")
+	require.Error(t, err)
+	_, err = GetAsset(cli.ID, "back")
+	require.NoError(t, err)
 	first := release(a)
 	require.NoError(t, publish(pointer{Version: first}))
+	_, err = GetWebAsset(a.ID, "back")
+	require.NoError(t, err)
 	c, err := CurrentCatalog(ctx)
 	require.NoError(t, err)
 	old := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
@@ -435,7 +466,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	assert.Empty(t, archived.Items)
 	_, ok = archived.Resolve("web", pin)
 	assert.True(t, ok)
-	writeWithdrawals([]string{"coat"})
+	writeWithdrawals([]string{"coat"}, second, first)
 	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64), Revoked: []string{"coat"}}))
 	archived, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
@@ -465,6 +496,31 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	assert.Empty(t, hidden.Items)
 	_, err = GetAsset("coat", "back")
 	assert.Error(t, err)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL+"?cache=0"))
+	// The first emergency write can precede alias expansion by the
+	// publisher. The retained sources must still hide an old canonical ID.
+	a.ID, a.Aliases = "merged-coat", []string{"coat"}
+	a.Variants[0].URL = "https://media.example/merged.webp"
+	staged := a
+	staged.ID, staged.Aliases = "draft", nil
+	staged.Variants = []VariantView{{Key: "back", URL: "https://media.example/draft.webp", Width: 200, Height: 300}}
+	merged := release(a, staged)
+	ResetCache()
+	writeWithdrawals([]string{"merged-coat"}, merged, second, first)
+	require.NoError(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	assert.Error(t, CheckAssetURL(ctx, a.Variants[0].URL))
+	_, ok = hidden.Resolve("web", AssetRef{AssetID: "draft", Revision: staged.Revision, Usage: "costume", Variant: "back"})
+	assert.False(t, ok)
+	_, err = GetTemplate("draft")
+	assert.Error(t, err)
+	_, ok = hidden.Resolve("web", old)
+	assert.False(t, ok)
+	writeWithdrawals([]string{"merged-coat"}, first)
+	assert.Error(t, publish(pointer{Version: first}))
 	writeWithdrawals([]string{})
 	assert.Error(t, publish(pointer{Version: first}))
 	hidden, err = CurrentCatalog(ctx)
