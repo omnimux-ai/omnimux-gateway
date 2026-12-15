@@ -109,12 +109,12 @@ resolve_worktree_branch() {
 }
 
 primary_untracked_lines() {
-  git -C "${ROOT}" ls-files --others --exclude-standard -- . ':!.worktrees' ':!.worktrees/*' 2>/dev/null || true
+  GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" ls-files --others --exclude-standard -- . ':!.worktrees' ':!.worktrees/*' 2>/dev/null || true
 }
 
 primary_is_clean() {
-  if [ -n "$(git -C "${ROOT}" diff --name-only 2>/dev/null)" ] || \
-     [ -n "$(git -C "${ROOT}" diff --cached --name-only 2>/dev/null)" ] || \
+  if [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --name-only 2>/dev/null)" ] || \
+     [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --cached --name-only 2>/dev/null)" ] || \
      [ -n "$(primary_untracked_lines)" ]; then
     return 1
   fi
@@ -128,7 +128,7 @@ print_wt() {
     "${ROOT}"/*) rel="${wt#${ROOT}/}" ;;
     *) rel="${wt}" ;;
   esac
-  dirty="$(git -C "${wt}" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  dirty="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
   printf '  %-52s %-34s dirty:%s\n' "${rel}" "${branch}" "${dirty}"
 }
 
@@ -229,7 +229,7 @@ cmd_audit() {
     [ "${cur_wt}" = "${ROOT}" ] && return 0
     count=$((count + 1))
     local dirty merge_state cleanable
-    dirty="$(git -C "${cur_wt}" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    dirty="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${cur_wt}" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
     if [ -z "${cur_branch}" ] || [ "${cur_branch}" = "(detached)" ]; then
       merge_state="detached"
     elif [ "${has_upstream_main}" -eq 1 ] && git -C "${ROOT}" merge-base --is-ancestor "${cur_branch}" "${UPSTREAM}/${MAIN}" 2>/dev/null; then
@@ -304,7 +304,7 @@ cmd_ship() {
   branch="$(git -C "${wt}" symbolic-ref --short HEAD 2>/dev/null || true)"
   [ -n "${branch}" ] || die "worktree ${task} is in detached HEAD state; cannot ship"
 
-  if [ -n "$(git -C "${wt}" status --porcelain 2>/dev/null)" ]; then
+  if [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" status --porcelain 2>/dev/null)" ]; then
     die "worktree ${wt#${ROOT}/} has uncommitted changes; commit or clean them before ship"
   fi
 
@@ -315,8 +315,8 @@ cmd_ship() {
   fi
   if ! primary_is_clean; then
     {
-      git -C "${ROOT}" diff --name-only
-      git -C "${ROOT}" diff --cached --name-only
+      GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --name-only
+      GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --cached --name-only
       primary_untracked_lines
     } | sed 's/^/    /' >&2 || true
     die "primary checkout is not clean (paths above); run: ./scripts/ops/worktree.sh rescue-primary"
@@ -352,7 +352,7 @@ cmd_ship() {
   if git -C "${ROOT}" show-ref --verify --quiet "refs/heads/${branch}"; then
     if git -C "${ROOT}" branch -d "${branch}" >/dev/null 2>&1; then
       :
-    elif git -C "${ROOT}" diff --quiet "${branch}" "${pr_merge}" -- 2>/dev/null; then
+    elif GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --quiet "${branch}" "${pr_merge}" -- 2>/dev/null; then
       git -C "${ROOT}" branch -D "${branch}" >/dev/null 2>&1 || true
     else
       echo "    note: branch ${branch} kept (tree differs from ${pr_merge}; inspect before deleting)" >&2
@@ -438,7 +438,7 @@ cmd_remove() {
   local branch
   branch="$(resolve_worktree_branch "${wt}" "${task}")"
 
-  if [ -n "$(git -C "${wt}" status --porcelain 2>/dev/null)" ]; then
+  if [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" status --porcelain 2>/dev/null)" ]; then
     if [ "${discard}" -eq 1 ]; then
       say "discarding uncommitted changes in ${wt#${ROOT}/}"
     else
@@ -532,7 +532,7 @@ clean_one() {
     skipped=$((skipped + 1))
     return 0
   fi
-  if [ -n "$(git -C "${wt}" status --porcelain 2>/dev/null)" ]; then
+  if [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" status --porcelain 2>/dev/null)" ]; then
     say "skip ${rel}: uncommitted changes (use: worktree.sh remove <task> --discard)"
     skipped=$((skipped + 1))
     return 0
@@ -668,17 +668,17 @@ cmd_rescue_primary() {
   local -a tracked_paths=()
   while IFS= read -r -d '' path; do
     [ -n "${path}" ] && tracked_paths+=("${path}")
-  done < <(git -C "${ROOT}" diff --no-renames --name-only -z HEAD)
+  done < <(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --no-renames --name-only -z HEAD)
 
   local -a staged_paths=()
   while IFS= read -r -d '' path; do
     [ -n "${path}" ] && staged_paths+=("${path}")
-  done < <(git -C "${ROOT}" diff --no-renames --cached --name-only -z)
+  done < <(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --no-renames --cached --name-only -z)
 
   local -a untracked_paths=()
   while IFS= read -r -d '' path; do
     [ -n "${path}" ] && untracked_paths+=("${path}")
-  done < <(git -C "${ROOT}" ls-files --others --exclude-standard -z -- . ':!.worktrees' ':!.worktrees/*')
+  done < <(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" ls-files --others --exclude-standard -z -- . ':!.worktrees' ':!.worktrees/*')
 
   say "creating rescue worktree ${wt#${ROOT}/} on ${branch} at ${primary_head}..."
   git -C "${ROOT}" worktree add -b "${branch}" "${wt}" "${primary_head}" || die "failed to create rescue worktree"
@@ -717,8 +717,8 @@ cmd_rescue_primary() {
 
   # Double-verify: diff relative to HEAD and SHA-256 of every migrated file must match identically.
   local src_diff dst_diff src_diff_hash dst_diff_hash
-  src_diff="$(git -C "${ROOT}" diff --binary --full-index HEAD)"
-  dst_diff="$(git -C "${wt}" diff --binary --full-index HEAD)"
+  src_diff="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${ROOT}" diff --binary --full-index HEAD)"
+  dst_diff="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" diff --binary --full-index HEAD)"
   src_diff_hash="$(hash_string "${src_diff}")"
   dst_diff_hash="$(hash_string "${dst_diff}")"
   if [ "${src_diff_hash}" != "${dst_diff_hash}" ]; then
@@ -727,7 +727,7 @@ cmd_rescue_primary() {
 
   local src_untracked dst_untracked
   src_untracked="$(primary_untracked_lines)"
-  dst_untracked="$(git -C "${wt}" ls-files --others --exclude-standard -- . ':!.worktrees' ':!.worktrees/*')"
+  dst_untracked="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${wt}" ls-files --others --exclude-standard -- . ':!.worktrees' ':!.worktrees/*')"
   if [ "${src_untracked}" != "${dst_untracked}" ]; then
     die "double-verification failed: untracked file list mismatch (primary kept untouched; inspect ${wt#${ROOT}/})"
   fi
