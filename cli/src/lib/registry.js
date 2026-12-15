@@ -82,12 +82,15 @@ const LEAVES = [
       { name: "collection", type: "string", description: "Collection ID" },
       { name: "variant", type: "string", description: "Require a matching variant key" },
       { name: "modality", type: "string", description: "Require a matching variant modality" },
-      { name: "facet.<key>", type: "string", description: "Match an attribute, such as --facet.gender=female" },
+      { name: "facets", type: "object", description: 'Match attribute names to non-empty string values, such as {"gender":"female"}' },
       { name: "page", type: "number", description: "Page number starting at 1" },
       { name: "page-size", type: "number", description: "Items per page, defaults to 24 and accepts up to 60" },
       { name: "catalog-version", type: "string", description: "Use the version returned by the first page" },
     ],
-    examples: ["omnimux assets list --usage costume --media-type image --facet.gender=female"],
+    examples: [
+      "omnimux assets list --usage costume --media-type image --facet.gender=female",
+      `omnimux assets list --usage costume --facets '{"gender":"female","category":"modern"}'`,
+    ],
   },
   {
     name: "assets.get",

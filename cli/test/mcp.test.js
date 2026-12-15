@@ -313,6 +313,78 @@ test("mcp serve --read-only filters out write tools and blocks direct write tool
   }
 });
 
+test("mcp discovers public asset facets and resolves the selected revision without generation", async () => {
+  const item = { id: "my-coat", revision: "rev-1", variants: [{ key: "front" }, { key: "back" }] };
+  const resolved = { asset_id: item.id, revision: item.revision, variant: "back", url: "https://example.test/back.webp" };
+  const requests = [];
+  const mockServer = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString();
+    const url = new URL(req.url, "http://127.0.0.1");
+    requests.push({
+      method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams),
+      body: body ? JSON.parse(body) : null, authorized: Boolean(req.headers.authorization),
+    });
+    let data;
+    if (url.pathname === "/api/assets/v1/items" && req.method === "GET") {
+      const page = Number(url.searchParams.get("page"));
+      data = { version: "catalog-1", page, has_more: page === 1, items: page === 1 ? [] : [item] };
+    } else if (url.pathname === "/api/assets/v1/resolve" && req.method === "POST") {
+      data = { version: "catalog-1", items: [resolved] };
+    }
+    res.writeHead(data ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(data ? { success: true, data } : { success: false }));
+  });
+
+  await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+  const client = spawnMcpClient(["--read-only", "--base-url", `http://127.0.0.1:${mockServer.address().port}`]);
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26" });
+    client.notify("notifications/initialized");
+    const { result: { tools } } = await client.request("tools/list");
+    const list = tools.find((tool) => tool.name === "omnimux_assets_list");
+    const resolve = tools.find((tool) => tool.name === "omnimux_assets_resolve");
+    assert.equal(list.inputSchema.properties.facets?.type, "object");
+    assert.equal(Object.hasOwn(list.inputSchema.properties, "facet.<key>"), false);
+    assert.equal(resolve.annotations.readOnlyHint, true);
+
+    const args = { usage: "costume", facets: { gender: "female", category: "modern & casual" } };
+    const page1 = await client.request("tools/call", { name: list.name, arguments: { ...args, page: 1 } });
+    assert.equal(page1.result.isError, false);
+    const page2 = await client.request("tools/call", {
+      name: list.name,
+      arguments: { ...args, page: 2, catalog_version: page1.result.structuredContent.data.version },
+    });
+    assert.equal(page2.result.isError, false);
+    const [chosen] = page2.result.structuredContent.data.items;
+    const back = chosen.variants.find((variant) => variant.key === "back");
+    const resolution = await client.request("tools/call", {
+      name: resolve.name,
+      arguments: { asset_id: chosen.id, revision: chosen.revision, variant: back.key, usage: "costume" },
+    });
+    assert.equal(resolution.result.isError, false);
+    assert.deepEqual(resolution.result.structuredContent.data.items, [resolved]);
+
+    const invalid = await client.request("tools/call", {
+      name: list.name,
+      arguments: { facets: { gender: ["female"] } },
+    });
+    assert.equal(invalid.result.isError, true);
+    assert.equal(invalid.result.structuredContent.error.type, "usage");
+    const query = { surface: "cli", usage: "costume", "facet.gender": "female", "facet.category": "modern & casual" };
+    assert.deepEqual(requests, [
+      { method: "GET", path: "/api/assets/v1/items", query: { ...query, page: "1" }, body: null, authorized: false },
+      { method: "GET", path: "/api/assets/v1/items", query: { ...query, page: "2", version: "catalog-1" }, body: null, authorized: false },
+      { method: "POST", path: "/api/assets/v1/resolve", query: {}, authorized: false,
+        body: { surface: "cli", items: [{ asset_id: item.id, revision: item.revision, variant: "back", usage: "costume" }] } },
+    ]);
+  } finally {
+    await client.close();
+    await new Promise((resolve) => mockServer.close(resolve));
+  }
+});
+
 test("mcp request handler handles invalid JSON-RPC and unknown methods cleanly", async () => {
   const handler = createMcpRequestHandler({ readOnly: false });
   assert.equal((await handler({ jsonrpc: "2.0", id: 9, method: "nope/unknown" })).error.code, -32601);

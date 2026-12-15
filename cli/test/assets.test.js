@@ -46,6 +46,25 @@ test("assets returns a fresh first-page recovery when a pinned version expires",
   });
 });
 
+test("assets combines structured and dotted filters when recovering an expired catalog version", async () => {
+  const args = ["list", '--facets={"gender":"any","category":"modern & casual"}', "--facet.gender=female",
+    "--page=2", "--catalog-version=old"];
+  await assert.rejects(runAssets(args, (method, path) => {
+    assert.equal(method, "GET");
+    const url = new URL(path, "https://example.test");
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      surface: "cli", "facet.gender": "female", "facet.category": "modern & casual", page: "2", version: "old",
+    });
+    throw new ApiError("catalog moved", { status: 409 });
+  }), {
+    subtype: "catalog_version_changed",
+    recovery: {
+      command: "omnimux",
+      args: ["assets", "list", "--facet.gender=female", "--facet.category=modern & casual"],
+    },
+  });
+});
+
 test("assets catalog, detail, and collections use the public CLI view", async () => {
   for (const [args, expected] of [
     [[], "/api/assets/v1/catalog?surface=cli"],
@@ -80,6 +99,9 @@ test("assets rejects invalid pagination, surface overrides, and incomplete refer
   for (const args of [
     ["list", "--page-size", "61"], ["list", "--surface=app"], ["get", "../draft"],
     ["list", "--category", "--page=2"],
+    ["list", "--facets=malformed"], ["list", "--facets=null"], ["list", "--facets=[]"],
+    ["list", '--facets={"gender":false}'], ["list", '--facets={"gender":" "}'],
+    ["list", '--facets={"bad.key":"value"}'], ["get", "my-coat", "--facets={}"],
     ["resolve", "my-coat", "--usage=costume"], ["resolve", "my-coat", "--revision=rev-1"],
   ]) {
     await assert.rejects(runAssets(args, () => assert.fail("unexpected API call")), { type: "usage" });

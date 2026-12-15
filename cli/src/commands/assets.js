@@ -2,11 +2,29 @@ const { ApiError, UsageError } = require("../lib/errors");
 const { TOKEN, USAGES, listAssets, requestCatalog, validateReference } = require("../lib/asset-catalog");
 
 const ACTIONS = ["catalog", "list", "get", "collections", "resolve"];
+const FACET_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const LIST_NAMES = {
   "catalog-version": "version", "query": "q", "category": "category", "subcategory": "subcategory",
   "usage": "usage", "media-type": "media_type", "variant": "variant", "modality": "modality",
   "collection": "collection", "page": "page", "page-size": "page_size",
 };
+
+function parseFacetFilters(value) {
+  let facets;
+  try {
+    facets = JSON.parse(value);
+  } catch {
+    throw new UsageError("--facets requires a JSON object");
+  }
+  if (facets === null || typeof facets !== "object" || Array.isArray(facets)) {
+    throw new UsageError("--facets requires a JSON object");
+  }
+  const entries = Object.entries(facets);
+  if (entries.some(([key, filter]) => !FACET_KEY.test(key) || typeof filter !== "string" || !filter.trim())) {
+    throw new UsageError("--facets requires valid attribute names and non-empty string values");
+  }
+  return entries.map(([key, filter]) => [`facet.${key}`, filter]);
+}
 
 function readFlags(args, accepted, globalFlags, supportsFacets) {
   const flags = Object.fromEntries(Object.entries(globalFlags).filter(([, value]) => value !== undefined));
@@ -19,11 +37,18 @@ function readFlags(args, accepted, globalFlags, supportsFacets) {
     }
     const start = arg.indexOf("=");
     const name = arg.slice(2, start < 0 ? undefined : start);
-    const facet = supportsFacets && /^facet\.[a-z0-9][a-z0-9_-]{0,63}$/.test(name);
-    if (!arg.startsWith("--") || (!accepted.includes(name) && !facet)) throw new UsageError(`unknown assets flag: --${name}`);
+    const facet = supportsFacets && name.startsWith("facet.") && FACET_KEY.test(name.slice("facet.".length));
+    const facetObject = supportsFacets && name === "facets";
+    if (!arg.startsWith("--") || (!accepted.includes(name) && !facet && !facetObject)) {
+      throw new UsageError(`unknown assets flag: --${name}`);
+    }
     const value = start < 0 ? args[++i] : arg.slice(start + 1);
     if (!value?.trim() || (start < 0 && value.startsWith("--"))) throw new UsageError(`missing value for --${name}`);
-    flags[name] = value;
+    if (facetObject) {
+      for (const [key, filter] of parseFacetFilters(value)) flags[key] = filter;
+    } else {
+      flags[name] = value;
+    }
   }
   if (Object.entries(flags).some(([key, value]) =>
     (!accepted.includes(key) && !key.startsWith("facet.")) || !value.trim() || value.startsWith("--")
