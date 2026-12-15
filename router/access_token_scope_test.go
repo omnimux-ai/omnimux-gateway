@@ -140,6 +140,12 @@ var accessTokenExemptRoutes = []string{
 	"OPTIONS /api/oauth2/token",
 	"POST /api/oauth2/revoke",
 	"OPTIONS /api/oauth2/revoke",
+
+	// fork: omnimux-mcp — OAuth 2.1 Bearer JWT resource server (not dashboard session/PAT auth).
+	"POST /api/mcp",
+	"OPTIONS /api/mcp",
+	"GET /api/mcp",
+	"DELETE /api/mcp",
 }
 
 // accessTokenHelperRoutes are declared through handlePermissionRoute outside

@@ -13,6 +13,8 @@ import (
 const (
 	AuthFlowPurposeOAuthRequest = "omnimux_oauth_req"
 	AuthFlowPurposeOAuthCode    = "omnimux_oauth_code"
+	AuthFlowPurposeMCPEstimate  = "omnimux_mcp_est"
+	AuthFlowPurposeMCPDraft     = "omnimux_mcp_draft"
 
 	OAuthSigningKeySlotActive = "active"
 	OAuthSigningKeyStatusLive = "active"
