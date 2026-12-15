@@ -46,6 +46,8 @@ export const es: LandingCopy = {
       video: 'Descargar vídeo de TikTok',
       photo: 'Descargar fotos de TikTok',
       transcript: 'Transcripción de TikTok',
+      complianceTagger: 'Etiquetador IA Amazon',
+      allTools: 'Todas las herramientas',
       agentGroup: 'Agente',
       mcp: 'MCP',
       cli: 'CLI',

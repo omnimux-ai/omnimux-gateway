@@ -136,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(49)
+    expect(urls).toHaveLength(61)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(49)
+    ]).toHaveLength(61)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -148,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(49)
+    expect(urlBlocks).toHaveLength(61)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(36)
+    expect(multiLocaleBlocks).toHaveLength(48)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -364,6 +364,18 @@ describe('public page metadata', () => {
       '/ja/tools/tiktok-transcript-generator',
       '/es/tools/tiktok-transcript-generator',
       '/id/tools/tiktok-transcript-generator',
+      '/tools',
+      '/zh/tools',
+      '/zh-tw/tools',
+      '/ja/tools',
+      '/es/tools',
+      '/id/tools',
+      '/tools/synthetic-performer-tagger',
+      '/zh/tools/synthetic-performer-tagger',
+      '/zh-tw/tools/synthetic-performer-tagger',
+      '/ja/tools/synthetic-performer-tagger',
+      '/es/tools/synthetic-performer-tagger',
+      '/id/tools/synthetic-performer-tagger',
       '/mcp',
       '/zh/mcp',
       '/zh-tw/mcp',
@@ -400,7 +412,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(46)
+    expect(titles.size).toBe(58)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'

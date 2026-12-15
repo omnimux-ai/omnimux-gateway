@@ -43,6 +43,8 @@ export const ja: LandingCopy = {
       video: 'TikTok 動画ダウンロード',
       photo: 'TikTok 画像ダウンロード',
       transcript: 'TikTok 字幕抽出',
+      complianceTagger: 'Amazon AI 開示タグ',
+      allTools: 'すべてのツール',
       agentGroup: 'エージェント',
       mcp: 'MCP',
       cli: 'CLI',

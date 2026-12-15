@@ -48,6 +48,8 @@ import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SShareIdRouteImport } from './routes/s/$shareId'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as SkillsIndexRouteImport } from './routes/skills/index'
+import { Route as ToolsIndexRouteImport } from './routes/tools/index'
+import { Route as ToolsSyntheticPerformerTaggerRouteImport } from './routes/tools/synthetic-performer-tagger'
 import { Route as ToolsTiktokPhotoDownloaderRouteImport } from './routes/tools/tiktok-photo-downloader'
 import { Route as ToolsTiktokTranscriptGeneratorRouteImport } from './routes/tools/tiktok-transcript-generator'
 import { Route as ToolsTiktokVideoDownloaderRouteImport } from './routes/tools/tiktok-video-downloader'
@@ -81,12 +83,16 @@ import { Route as AuthenticatedWalletIndexRouteImport } from './routes/_authenti
 import { Route as EsCliIndexRouteImport } from './routes/es/cli/index'
 import { Route as EsMcpIndexRouteImport } from './routes/es/mcp/index'
 import { Route as EsSkillsIndexRouteImport } from './routes/es/skills/index'
+import { Route as EsToolsIndexRouteImport } from './routes/es/tools/index'
+import { Route as EsToolsSyntheticPerformerTaggerRouteImport } from './routes/es/tools/synthetic-performer-tagger'
 import { Route as EsToolsTiktokPhotoDownloaderRouteImport } from './routes/es/tools/tiktok-photo-downloader'
 import { Route as EsToolsTiktokTranscriptGeneratorRouteImport } from './routes/es/tools/tiktok-transcript-generator'
 import { Route as EsToolsTiktokVideoDownloaderRouteImport } from './routes/es/tools/tiktok-video-downloader'
 import { Route as IdCliIndexRouteImport } from './routes/id/cli/index'
 import { Route as IdMcpIndexRouteImport } from './routes/id/mcp/index'
 import { Route as IdSkillsIndexRouteImport } from './routes/id/skills/index'
+import { Route as IdToolsIndexRouteImport } from './routes/id/tools/index'
+import { Route as IdToolsSyntheticPerformerTaggerRouteImport } from './routes/id/tools/synthetic-performer-tagger'
 import { Route as IdToolsTiktokPhotoDownloaderRouteImport } from './routes/id/tools/tiktok-photo-downloader'
 import { Route as IdToolsTiktokTranscriptGeneratorRouteImport } from './routes/id/tools/tiktok-transcript-generator'
 import { Route as IdToolsTiktokVideoDownloaderRouteImport } from './routes/id/tools/tiktok-video-downloader'
@@ -94,6 +100,8 @@ import { Route as InspirationModelsModelSlugRouteImport } from './routes/inspira
 import { Route as JaCliIndexRouteImport } from './routes/ja/cli/index'
 import { Route as JaMcpIndexRouteImport } from './routes/ja/mcp/index'
 import { Route as JaSkillsIndexRouteImport } from './routes/ja/skills/index'
+import { Route as JaToolsIndexRouteImport } from './routes/ja/tools/index'
+import { Route as JaToolsSyntheticPerformerTaggerRouteImport } from './routes/ja/tools/synthetic-performer-tagger'
 import { Route as JaToolsTiktokPhotoDownloaderRouteImport } from './routes/ja/tools/tiktok-photo-downloader'
 import { Route as JaToolsTiktokTranscriptGeneratorRouteImport } from './routes/ja/tools/tiktok-transcript-generator'
 import { Route as JaToolsTiktokVideoDownloaderRouteImport } from './routes/ja/tools/tiktok-video-downloader'
@@ -101,12 +109,16 @@ import { Route as PricingModelIdIndexRouteImport } from './routes/pricing/$model
 import { Route as ZhTwCliIndexRouteImport } from './routes/zh-tw/cli/index'
 import { Route as ZhTwMcpIndexRouteImport } from './routes/zh-tw/mcp/index'
 import { Route as ZhTwSkillsIndexRouteImport } from './routes/zh-tw/skills/index'
+import { Route as ZhTwToolsIndexRouteImport } from './routes/zh-tw/tools/index'
+import { Route as ZhTwToolsSyntheticPerformerTaggerRouteImport } from './routes/zh-tw/tools/synthetic-performer-tagger'
 import { Route as ZhTwToolsTiktokPhotoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-photo-downloader'
 import { Route as ZhTwToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh-tw/tools/tiktok-transcript-generator'
 import { Route as ZhTwToolsTiktokVideoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-video-downloader'
 import { Route as ZhCliIndexRouteImport } from './routes/zh/cli/index'
 import { Route as ZhMcpIndexRouteImport } from './routes/zh/mcp/index'
 import { Route as ZhSkillsIndexRouteImport } from './routes/zh/skills/index'
+import { Route as ZhToolsIndexRouteImport } from './routes/zh/tools/index'
+import { Route as ZhToolsSyntheticPerformerTaggerRouteImport } from './routes/zh/tools/synthetic-performer-tagger'
 import { Route as ZhToolsTiktokPhotoDownloaderRouteImport } from './routes/zh/tools/tiktok-photo-downloader'
 import { Route as ZhToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh/tools/tiktok-transcript-generator'
 import { Route as ZhToolsTiktokVideoDownloaderRouteImport } from './routes/zh/tools/tiktok-video-downloader'
@@ -322,6 +334,17 @@ const SkillsIndexRoute = SkillsIndexRouteImport.update({
   path: '/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ToolsIndexRoute = ToolsIndexRouteImport.update({
+  id: '/tools/',
+  path: '/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsSyntheticPerformerTaggerRoute =
+  ToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/tools/synthetic-performer-tagger',
+    path: '/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ToolsTiktokPhotoDownloaderRoute =
   ToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/tools/tiktok-photo-downloader',
@@ -513,6 +536,17 @@ const EsSkillsIndexRoute = EsSkillsIndexRouteImport.update({
   path: '/es/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EsToolsIndexRoute = EsToolsIndexRouteImport.update({
+  id: '/es/tools/',
+  path: '/es/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EsToolsSyntheticPerformerTaggerRoute =
+  EsToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/es/tools/synthetic-performer-tagger',
+    path: '/es/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const EsToolsTiktokPhotoDownloaderRoute =
   EsToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/es/tools/tiktok-photo-downloader',
@@ -546,6 +580,17 @@ const IdSkillsIndexRoute = IdSkillsIndexRouteImport.update({
   path: '/id/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IdToolsIndexRoute = IdToolsIndexRouteImport.update({
+  id: '/id/tools/',
+  path: '/id/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IdToolsSyntheticPerformerTaggerRoute =
+  IdToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/id/tools/synthetic-performer-tagger',
+    path: '/id/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const IdToolsTiktokPhotoDownloaderRoute =
   IdToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/id/tools/tiktok-photo-downloader',
@@ -585,6 +630,17 @@ const JaSkillsIndexRoute = JaSkillsIndexRouteImport.update({
   path: '/ja/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JaToolsIndexRoute = JaToolsIndexRouteImport.update({
+  id: '/ja/tools/',
+  path: '/ja/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JaToolsSyntheticPerformerTaggerRoute =
+  JaToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/ja/tools/synthetic-performer-tagger',
+    path: '/ja/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const JaToolsTiktokPhotoDownloaderRoute =
   JaToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/ja/tools/tiktok-photo-downloader',
@@ -623,6 +679,17 @@ const ZhTwSkillsIndexRoute = ZhTwSkillsIndexRouteImport.update({
   path: '/zh-tw/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ZhTwToolsIndexRoute = ZhTwToolsIndexRouteImport.update({
+  id: '/zh-tw/tools/',
+  path: '/zh-tw/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ZhTwToolsSyntheticPerformerTaggerRoute =
+  ZhTwToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/zh-tw/tools/synthetic-performer-tagger',
+    path: '/zh-tw/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ZhTwToolsTiktokPhotoDownloaderRoute =
   ZhTwToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/zh-tw/tools/tiktok-photo-downloader',
@@ -656,6 +723,17 @@ const ZhSkillsIndexRoute = ZhSkillsIndexRouteImport.update({
   path: '/zh/skills/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ZhToolsIndexRoute = ZhToolsIndexRouteImport.update({
+  id: '/zh/tools/',
+  path: '/zh/tools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ZhToolsSyntheticPerformerTaggerRoute =
+  ZhToolsSyntheticPerformerTaggerRouteImport.update({
+    id: '/zh/tools/synthetic-performer-tagger',
+    path: '/zh/tools/synthetic-performer-tagger',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ZhToolsTiktokPhotoDownloaderRoute =
   ZhToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/zh/tools/tiktok-photo-downloader',
@@ -799,6 +877,7 @@ export interface FileRoutesByFullPath {
   '/oauth/$provider': typeof OauthProviderRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
+  '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
@@ -812,6 +891,7 @@ export interface FileRoutesByFullPath {
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/tools/': typeof ToolsIndexRoute
   '/user/reset': typeof authUserResetRoute
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -823,19 +903,24 @@ export interface FileRoutesByFullPath {
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
+  '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/inspiration/models/$modelSlug': typeof InspirationModelsModelSlugRoute
+  '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
+  '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
+  '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
@@ -858,19 +943,24 @@ export interface FileRoutesByFullPath {
   '/es/cli/': typeof EsCliIndexRoute
   '/es/mcp/': typeof EsMcpIndexRoute
   '/es/skills/': typeof EsSkillsIndexRoute
+  '/es/tools/': typeof EsToolsIndexRoute
   '/id/cli/': typeof IdCliIndexRoute
   '/id/mcp/': typeof IdMcpIndexRoute
   '/id/skills/': typeof IdSkillsIndexRoute
+  '/id/tools/': typeof IdToolsIndexRoute
   '/ja/cli/': typeof JaCliIndexRoute
   '/ja/mcp/': typeof JaMcpIndexRoute
   '/ja/skills/': typeof JaSkillsIndexRoute
+  '/ja/tools/': typeof JaToolsIndexRoute
   '/pricing/$modelId/': typeof PricingModelIdIndexRoute
   '/zh-tw/cli/': typeof ZhTwCliIndexRoute
   '/zh-tw/mcp/': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills/': typeof ZhTwSkillsIndexRoute
+  '/zh-tw/tools/': typeof ZhTwToolsIndexRoute
   '/zh/cli/': typeof ZhCliIndexRoute
   '/zh/mcp/': typeof ZhMcpIndexRoute
   '/zh/skills/': typeof ZhSkillsIndexRoute
+  '/zh/tools/': typeof ZhToolsIndexRoute
   '/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
   '/system-settings/content/$section': typeof AuthenticatedSystemSettingsContentSectionRoute
@@ -914,6 +1004,7 @@ export interface FileRoutesByTo {
   '/oauth/$provider': typeof OauthProviderRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
+  '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
@@ -927,6 +1018,7 @@ export interface FileRoutesByTo {
   '/rankings': typeof RankingsIndexRoute
   '/setup': typeof SetupIndexRoute
   '/skills': typeof SkillsIndexRoute
+  '/tools': typeof ToolsIndexRoute
   '/user/reset': typeof authUserResetRoute
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -938,19 +1030,24 @@ export interface FileRoutesByTo {
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
+  '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/inspiration/models/$modelSlug': typeof InspirationModelsModelSlugRoute
+  '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
+  '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
+  '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
@@ -973,19 +1070,24 @@ export interface FileRoutesByTo {
   '/es/cli': typeof EsCliIndexRoute
   '/es/mcp': typeof EsMcpIndexRoute
   '/es/skills': typeof EsSkillsIndexRoute
+  '/es/tools': typeof EsToolsIndexRoute
   '/id/cli': typeof IdCliIndexRoute
   '/id/mcp': typeof IdMcpIndexRoute
   '/id/skills': typeof IdSkillsIndexRoute
+  '/id/tools': typeof IdToolsIndexRoute
   '/ja/cli': typeof JaCliIndexRoute
   '/ja/mcp': typeof JaMcpIndexRoute
   '/ja/skills': typeof JaSkillsIndexRoute
+  '/ja/tools': typeof JaToolsIndexRoute
   '/pricing/$modelId': typeof PricingModelIdIndexRoute
   '/zh-tw/cli': typeof ZhTwCliIndexRoute
   '/zh-tw/mcp': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills': typeof ZhTwSkillsIndexRoute
+  '/zh-tw/tools': typeof ZhTwToolsIndexRoute
   '/zh/cli': typeof ZhCliIndexRoute
   '/zh/mcp': typeof ZhMcpIndexRoute
   '/zh/skills': typeof ZhSkillsIndexRoute
+  '/zh/tools': typeof ZhToolsIndexRoute
   '/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
   '/system-settings/content/$section': typeof AuthenticatedSystemSettingsContentSectionRoute
@@ -1034,6 +1136,7 @@ export interface FileRoutesById {
   '/oauth/$provider': typeof OauthProviderRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
+  '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
@@ -1047,6 +1150,7 @@ export interface FileRoutesById {
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/tools/': typeof ToolsIndexRoute
   '/(auth)/user/reset': typeof authUserResetRoute
   '/_authenticated/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/_authenticated/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -1058,19 +1162,24 @@ export interface FileRoutesById {
   '/_authenticated/models/$section': typeof AuthenticatedModelsSectionRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
+  '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/inspiration/models/$modelSlug': typeof InspirationModelsModelSlugRoute
+  '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
+  '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
+  '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
@@ -1093,19 +1202,24 @@ export interface FileRoutesById {
   '/es/cli/': typeof EsCliIndexRoute
   '/es/mcp/': typeof EsMcpIndexRoute
   '/es/skills/': typeof EsSkillsIndexRoute
+  '/es/tools/': typeof EsToolsIndexRoute
   '/id/cli/': typeof IdCliIndexRoute
   '/id/mcp/': typeof IdMcpIndexRoute
   '/id/skills/': typeof IdSkillsIndexRoute
+  '/id/tools/': typeof IdToolsIndexRoute
   '/ja/cli/': typeof JaCliIndexRoute
   '/ja/mcp/': typeof JaMcpIndexRoute
   '/ja/skills/': typeof JaSkillsIndexRoute
+  '/ja/tools/': typeof JaToolsIndexRoute
   '/pricing/$modelId/': typeof PricingModelIdIndexRoute
   '/zh-tw/cli/': typeof ZhTwCliIndexRoute
   '/zh-tw/mcp/': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills/': typeof ZhTwSkillsIndexRoute
+  '/zh-tw/tools/': typeof ZhTwToolsIndexRoute
   '/zh/cli/': typeof ZhCliIndexRoute
   '/zh/mcp/': typeof ZhMcpIndexRoute
   '/zh/skills/': typeof ZhSkillsIndexRoute
+  '/zh/tools/': typeof ZhToolsIndexRoute
   '/_authenticated/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/_authenticated/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
   '/_authenticated/system-settings/content/$section': typeof AuthenticatedSystemSettingsContentSectionRoute
@@ -1153,6 +1267,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/oauth/consent'
     | '/s/$shareId'
+    | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
@@ -1166,6 +1281,7 @@ export interface FileRouteTypes {
     | '/rankings/'
     | '/setup/'
     | '/skills/'
+    | '/tools/'
     | '/user/reset'
     | '/chat/$chatId'
     | '/dashboard/$section'
@@ -1177,19 +1293,24 @@ export interface FileRouteTypes {
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
+    | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/inspiration/models/$modelSlug'
+    | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
+    | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
+    | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
@@ -1212,19 +1333,24 @@ export interface FileRouteTypes {
     | '/es/cli/'
     | '/es/mcp/'
     | '/es/skills/'
+    | '/es/tools/'
     | '/id/cli/'
     | '/id/mcp/'
     | '/id/skills/'
+    | '/id/tools/'
     | '/ja/cli/'
     | '/ja/mcp/'
     | '/ja/skills/'
+    | '/ja/tools/'
     | '/pricing/$modelId/'
     | '/zh-tw/cli/'
     | '/zh-tw/mcp/'
     | '/zh-tw/skills/'
+    | '/zh-tw/tools/'
     | '/zh/cli/'
     | '/zh/mcp/'
     | '/zh/skills/'
+    | '/zh/tools/'
     | '/system-settings/auth/$section'
     | '/system-settings/billing/$section'
     | '/system-settings/content/$section'
@@ -1268,6 +1394,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/oauth/consent'
     | '/s/$shareId'
+    | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
@@ -1281,6 +1408,7 @@ export interface FileRouteTypes {
     | '/rankings'
     | '/setup'
     | '/skills'
+    | '/tools'
     | '/user/reset'
     | '/chat/$chatId'
     | '/dashboard/$section'
@@ -1292,19 +1420,24 @@ export interface FileRouteTypes {
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
+    | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/inspiration/models/$modelSlug'
+    | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
+    | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
+    | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
@@ -1327,19 +1460,24 @@ export interface FileRouteTypes {
     | '/es/cli'
     | '/es/mcp'
     | '/es/skills'
+    | '/es/tools'
     | '/id/cli'
     | '/id/mcp'
     | '/id/skills'
+    | '/id/tools'
     | '/ja/cli'
     | '/ja/mcp'
     | '/ja/skills'
+    | '/ja/tools'
     | '/pricing/$modelId'
     | '/zh-tw/cli'
     | '/zh-tw/mcp'
     | '/zh-tw/skills'
+    | '/zh-tw/tools'
     | '/zh/cli'
     | '/zh/mcp'
     | '/zh/skills'
+    | '/zh/tools'
     | '/system-settings/auth/$section'
     | '/system-settings/billing/$section'
     | '/system-settings/content/$section'
@@ -1387,6 +1525,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/oauth/consent'
     | '/s/$shareId'
+    | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
@@ -1400,6 +1539,7 @@ export interface FileRouteTypes {
     | '/rankings/'
     | '/setup/'
     | '/skills/'
+    | '/tools/'
     | '/(auth)/user/reset'
     | '/_authenticated/chat/$chatId'
     | '/_authenticated/dashboard/$section'
@@ -1411,19 +1551,24 @@ export interface FileRouteTypes {
     | '/_authenticated/models/$section'
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
+    | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
+    | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/inspiration/models/$modelSlug'
+    | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
+    | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
+    | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
@@ -1446,19 +1591,24 @@ export interface FileRouteTypes {
     | '/es/cli/'
     | '/es/mcp/'
     | '/es/skills/'
+    | '/es/tools/'
     | '/id/cli/'
     | '/id/mcp/'
     | '/id/skills/'
+    | '/id/tools/'
     | '/ja/cli/'
     | '/ja/mcp/'
     | '/ja/skills/'
+    | '/ja/tools/'
     | '/pricing/$modelId/'
     | '/zh-tw/cli/'
     | '/zh-tw/mcp/'
     | '/zh-tw/skills/'
+    | '/zh-tw/tools/'
     | '/zh/cli/'
     | '/zh/mcp/'
     | '/zh/skills/'
+    | '/zh/tools/'
     | '/_authenticated/system-settings/auth/$section'
     | '/_authenticated/system-settings/billing/$section'
     | '/_authenticated/system-settings/content/$section'
@@ -1497,6 +1647,7 @@ export interface RootRouteChildren {
   OauthProviderRoute: typeof OauthProviderRoute
   OauthConsentRoute: typeof OauthConsentRoute
   SShareIdRoute: typeof SShareIdRoute
+  ToolsSyntheticPerformerTaggerRoute: typeof ToolsSyntheticPerformerTaggerRoute
   ToolsTiktokPhotoDownloaderRoute: typeof ToolsTiktokPhotoDownloaderRoute
   ToolsTiktokTranscriptGeneratorRoute: typeof ToolsTiktokTranscriptGeneratorRoute
   ToolsTiktokVideoDownloaderRoute: typeof ToolsTiktokVideoDownloaderRoute
@@ -1510,38 +1661,49 @@ export interface RootRouteChildren {
   RankingsIndexRoute: typeof RankingsIndexRoute
   SetupIndexRoute: typeof SetupIndexRoute
   SkillsIndexRoute: typeof SkillsIndexRoute
+  ToolsIndexRoute: typeof ToolsIndexRoute
+  EsToolsSyntheticPerformerTaggerRoute: typeof EsToolsSyntheticPerformerTaggerRoute
   EsToolsTiktokPhotoDownloaderRoute: typeof EsToolsTiktokPhotoDownloaderRoute
   EsToolsTiktokTranscriptGeneratorRoute: typeof EsToolsTiktokTranscriptGeneratorRoute
   EsToolsTiktokVideoDownloaderRoute: typeof EsToolsTiktokVideoDownloaderRoute
+  IdToolsSyntheticPerformerTaggerRoute: typeof IdToolsSyntheticPerformerTaggerRoute
   IdToolsTiktokPhotoDownloaderRoute: typeof IdToolsTiktokPhotoDownloaderRoute
   IdToolsTiktokTranscriptGeneratorRoute: typeof IdToolsTiktokTranscriptGeneratorRoute
   IdToolsTiktokVideoDownloaderRoute: typeof IdToolsTiktokVideoDownloaderRoute
   InspirationModelsModelSlugRoute: typeof InspirationModelsModelSlugRoute
+  JaToolsSyntheticPerformerTaggerRoute: typeof JaToolsSyntheticPerformerTaggerRoute
   JaToolsTiktokPhotoDownloaderRoute: typeof JaToolsTiktokPhotoDownloaderRoute
   JaToolsTiktokTranscriptGeneratorRoute: typeof JaToolsTiktokTranscriptGeneratorRoute
   JaToolsTiktokVideoDownloaderRoute: typeof JaToolsTiktokVideoDownloaderRoute
+  ZhTwToolsSyntheticPerformerTaggerRoute: typeof ZhTwToolsSyntheticPerformerTaggerRoute
   ZhTwToolsTiktokPhotoDownloaderRoute: typeof ZhTwToolsTiktokPhotoDownloaderRoute
   ZhTwToolsTiktokTranscriptGeneratorRoute: typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   ZhTwToolsTiktokVideoDownloaderRoute: typeof ZhTwToolsTiktokVideoDownloaderRoute
+  ZhToolsSyntheticPerformerTaggerRoute: typeof ZhToolsSyntheticPerformerTaggerRoute
   ZhToolsTiktokPhotoDownloaderRoute: typeof ZhToolsTiktokPhotoDownloaderRoute
   ZhToolsTiktokTranscriptGeneratorRoute: typeof ZhToolsTiktokTranscriptGeneratorRoute
   ZhToolsTiktokVideoDownloaderRoute: typeof ZhToolsTiktokVideoDownloaderRoute
   EsCliIndexRoute: typeof EsCliIndexRoute
   EsMcpIndexRoute: typeof EsMcpIndexRoute
   EsSkillsIndexRoute: typeof EsSkillsIndexRoute
+  EsToolsIndexRoute: typeof EsToolsIndexRoute
   IdCliIndexRoute: typeof IdCliIndexRoute
   IdMcpIndexRoute: typeof IdMcpIndexRoute
   IdSkillsIndexRoute: typeof IdSkillsIndexRoute
+  IdToolsIndexRoute: typeof IdToolsIndexRoute
   JaCliIndexRoute: typeof JaCliIndexRoute
   JaMcpIndexRoute: typeof JaMcpIndexRoute
   JaSkillsIndexRoute: typeof JaSkillsIndexRoute
+  JaToolsIndexRoute: typeof JaToolsIndexRoute
   PricingModelIdIndexRoute: typeof PricingModelIdIndexRoute
   ZhTwCliIndexRoute: typeof ZhTwCliIndexRoute
   ZhTwMcpIndexRoute: typeof ZhTwMcpIndexRoute
   ZhTwSkillsIndexRoute: typeof ZhTwSkillsIndexRoute
+  ZhTwToolsIndexRoute: typeof ZhTwToolsIndexRoute
   ZhCliIndexRoute: typeof ZhCliIndexRoute
   ZhMcpIndexRoute: typeof ZhMcpIndexRoute
   ZhSkillsIndexRoute: typeof ZhSkillsIndexRoute
+  ZhToolsIndexRoute: typeof ZhToolsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1819,6 +1981,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SkillsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tools/': {
+      id: '/tools/'
+      path: '/tools'
+      fullPath: '/tools/'
+      preLoaderRoute: typeof ToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/synthetic-performer-tagger': {
+      id: '/tools/synthetic-performer-tagger'
+      path: '/tools/synthetic-performer-tagger'
+      fullPath: '/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof ToolsSyntheticPerformerTaggerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tools/tiktok-photo-downloader': {
       id: '/tools/tiktok-photo-downloader'
       path: '/tools/tiktok-photo-downloader'
@@ -2050,6 +2226,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EsSkillsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/es/tools/': {
+      id: '/es/tools/'
+      path: '/es/tools'
+      fullPath: '/es/tools/'
+      preLoaderRoute: typeof EsToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/es/tools/synthetic-performer-tagger': {
+      id: '/es/tools/synthetic-performer-tagger'
+      path: '/es/tools/synthetic-performer-tagger'
+      fullPath: '/es/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof EsToolsSyntheticPerformerTaggerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/es/tools/tiktok-photo-downloader': {
       id: '/es/tools/tiktok-photo-downloader'
       path: '/es/tools/tiktok-photo-downloader'
@@ -2090,6 +2280,20 @@ declare module '@tanstack/react-router' {
       path: '/id/skills'
       fullPath: '/id/skills/'
       preLoaderRoute: typeof IdSkillsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/id/tools/': {
+      id: '/id/tools/'
+      path: '/id/tools'
+      fullPath: '/id/tools/'
+      preLoaderRoute: typeof IdToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/id/tools/synthetic-performer-tagger': {
+      id: '/id/tools/synthetic-performer-tagger'
+      path: '/id/tools/synthetic-performer-tagger'
+      fullPath: '/id/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof IdToolsSyntheticPerformerTaggerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/id/tools/tiktok-photo-downloader': {
@@ -2141,6 +2345,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JaSkillsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ja/tools/': {
+      id: '/ja/tools/'
+      path: '/ja/tools'
+      fullPath: '/ja/tools/'
+      preLoaderRoute: typeof JaToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ja/tools/synthetic-performer-tagger': {
+      id: '/ja/tools/synthetic-performer-tagger'
+      path: '/ja/tools/synthetic-performer-tagger'
+      fullPath: '/ja/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof JaToolsSyntheticPerformerTaggerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ja/tools/tiktok-photo-downloader': {
       id: '/ja/tools/tiktok-photo-downloader'
       path: '/ja/tools/tiktok-photo-downloader'
@@ -2190,6 +2408,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ZhTwSkillsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/zh-tw/tools/': {
+      id: '/zh-tw/tools/'
+      path: '/zh-tw/tools'
+      fullPath: '/zh-tw/tools/'
+      preLoaderRoute: typeof ZhTwToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh-tw/tools/synthetic-performer-tagger': {
+      id: '/zh-tw/tools/synthetic-performer-tagger'
+      path: '/zh-tw/tools/synthetic-performer-tagger'
+      fullPath: '/zh-tw/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof ZhTwToolsSyntheticPerformerTaggerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/zh-tw/tools/tiktok-photo-downloader': {
       id: '/zh-tw/tools/tiktok-photo-downloader'
       path: '/zh-tw/tools/tiktok-photo-downloader'
@@ -2230,6 +2462,20 @@ declare module '@tanstack/react-router' {
       path: '/zh/skills'
       fullPath: '/zh/skills/'
       preLoaderRoute: typeof ZhSkillsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh/tools/': {
+      id: '/zh/tools/'
+      path: '/zh/tools'
+      fullPath: '/zh/tools/'
+      preLoaderRoute: typeof ZhToolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh/tools/synthetic-performer-tagger': {
+      id: '/zh/tools/synthetic-performer-tagger'
+      path: '/zh/tools/synthetic-performer-tagger'
+      fullPath: '/zh/tools/synthetic-performer-tagger'
+      preLoaderRoute: typeof ZhToolsSyntheticPerformerTaggerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/zh/tools/tiktok-photo-downloader': {
@@ -2557,6 +2803,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthProviderRoute: OauthProviderRoute,
   OauthConsentRoute: OauthConsentRoute,
   SShareIdRoute: SShareIdRoute,
+  ToolsSyntheticPerformerTaggerRoute: ToolsSyntheticPerformerTaggerRoute,
   ToolsTiktokPhotoDownloaderRoute: ToolsTiktokPhotoDownloaderRoute,
   ToolsTiktokTranscriptGeneratorRoute: ToolsTiktokTranscriptGeneratorRoute,
   ToolsTiktokVideoDownloaderRoute: ToolsTiktokVideoDownloaderRoute,
@@ -2570,39 +2817,51 @@ const rootRouteChildren: RootRouteChildren = {
   RankingsIndexRoute: RankingsIndexRoute,
   SetupIndexRoute: SetupIndexRoute,
   SkillsIndexRoute: SkillsIndexRoute,
+  ToolsIndexRoute: ToolsIndexRoute,
+  EsToolsSyntheticPerformerTaggerRoute: EsToolsSyntheticPerformerTaggerRoute,
   EsToolsTiktokPhotoDownloaderRoute: EsToolsTiktokPhotoDownloaderRoute,
   EsToolsTiktokTranscriptGeneratorRoute: EsToolsTiktokTranscriptGeneratorRoute,
   EsToolsTiktokVideoDownloaderRoute: EsToolsTiktokVideoDownloaderRoute,
+  IdToolsSyntheticPerformerTaggerRoute: IdToolsSyntheticPerformerTaggerRoute,
   IdToolsTiktokPhotoDownloaderRoute: IdToolsTiktokPhotoDownloaderRoute,
   IdToolsTiktokTranscriptGeneratorRoute: IdToolsTiktokTranscriptGeneratorRoute,
   IdToolsTiktokVideoDownloaderRoute: IdToolsTiktokVideoDownloaderRoute,
   InspirationModelsModelSlugRoute: InspirationModelsModelSlugRoute,
+  JaToolsSyntheticPerformerTaggerRoute: JaToolsSyntheticPerformerTaggerRoute,
   JaToolsTiktokPhotoDownloaderRoute: JaToolsTiktokPhotoDownloaderRoute,
   JaToolsTiktokTranscriptGeneratorRoute: JaToolsTiktokTranscriptGeneratorRoute,
   JaToolsTiktokVideoDownloaderRoute: JaToolsTiktokVideoDownloaderRoute,
+  ZhTwToolsSyntheticPerformerTaggerRoute:
+    ZhTwToolsSyntheticPerformerTaggerRoute,
   ZhTwToolsTiktokPhotoDownloaderRoute: ZhTwToolsTiktokPhotoDownloaderRoute,
   ZhTwToolsTiktokTranscriptGeneratorRoute:
     ZhTwToolsTiktokTranscriptGeneratorRoute,
   ZhTwToolsTiktokVideoDownloaderRoute: ZhTwToolsTiktokVideoDownloaderRoute,
+  ZhToolsSyntheticPerformerTaggerRoute: ZhToolsSyntheticPerformerTaggerRoute,
   ZhToolsTiktokPhotoDownloaderRoute: ZhToolsTiktokPhotoDownloaderRoute,
   ZhToolsTiktokTranscriptGeneratorRoute: ZhToolsTiktokTranscriptGeneratorRoute,
   ZhToolsTiktokVideoDownloaderRoute: ZhToolsTiktokVideoDownloaderRoute,
   EsCliIndexRoute: EsCliIndexRoute,
   EsMcpIndexRoute: EsMcpIndexRoute,
   EsSkillsIndexRoute: EsSkillsIndexRoute,
+  EsToolsIndexRoute: EsToolsIndexRoute,
   IdCliIndexRoute: IdCliIndexRoute,
   IdMcpIndexRoute: IdMcpIndexRoute,
   IdSkillsIndexRoute: IdSkillsIndexRoute,
+  IdToolsIndexRoute: IdToolsIndexRoute,
   JaCliIndexRoute: JaCliIndexRoute,
   JaMcpIndexRoute: JaMcpIndexRoute,
   JaSkillsIndexRoute: JaSkillsIndexRoute,
+  JaToolsIndexRoute: JaToolsIndexRoute,
   PricingModelIdIndexRoute: PricingModelIdIndexRoute,
   ZhTwCliIndexRoute: ZhTwCliIndexRoute,
   ZhTwMcpIndexRoute: ZhTwMcpIndexRoute,
   ZhTwSkillsIndexRoute: ZhTwSkillsIndexRoute,
+  ZhTwToolsIndexRoute: ZhTwToolsIndexRoute,
   ZhCliIndexRoute: ZhCliIndexRoute,
   ZhMcpIndexRoute: ZhMcpIndexRoute,
   ZhSkillsIndexRoute: ZhSkillsIndexRoute,
+  ZhToolsIndexRoute: ZhToolsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
