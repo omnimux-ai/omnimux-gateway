@@ -348,7 +348,7 @@ export const es: Record<'cli' | 'skills', AgentPageContent> = {
     title: 'OmniMux CLI | Investigación, IA e Hilos TikTok',
     description:
       'Instala @omnimux/cli para extraer MP4 en 8 redes, styling y reescalado IA, borradores tiktok_direct, doctor y MCP stdio local.',
-    badge: 'Agent-First CLI v0.7 / agents.md',
+    badge: 'Agent-First CLI v0.8 / agents.md',
     h1: 'Una CLI unificada para investigación, estudio IA y TikTok',
     subtitle:
       'Pensada para Claude Code, Codex, Cursor y WorkBuddy con login dividido, diagnóstico omnimux doctor y 20 skills por niveles.',

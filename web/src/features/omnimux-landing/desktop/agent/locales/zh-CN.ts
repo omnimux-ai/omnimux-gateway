@@ -329,7 +329,7 @@ export const zhCN: Record<'cli' | 'skills', AgentPageContent> = {
     title: 'OmniMux CLI | Agent 调研、创作与 TikTok 投递',
     description:
       '安装 @omnimux/cli，通过多宿主 Skills、omnimux doctor 与本地 Stdio MCP 在 Agent 中调用 8 平台视频抽取、数字人超分与 TikTok 直连草稿。',
-    badge: 'Agent-First CLI v0.7 / agents.md',
+    badge: 'Agent-First CLI v0.8 / agents.md',
     h1: '一个终端入口，把全栈调研与创作能力接入你的 Agent',
     subtitle:
       '支持 Claude Code、Codex、Cursor 与 WorkBuddy；自带分流设备登录、omnimux doctor 自检与 20 项分层官方 Skills。',
