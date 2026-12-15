@@ -8,6 +8,8 @@ Pay-per-generation credits with volume top-up discounts are the billing model. N
 
 ## Primary surfaces
 
+For public reference images, check `omnimux schema assets.list` and `omnimux assets catalog` on the target Gateway. See [Find public reference assets](/agents.md#find-public-reference-assets) for read-only MCP search and revision-specific resolution.
+
 - [Home](https://omnimux.ai/): desktop workflow, download, model tools and FAQs
 - [Agent Onboarding (Markdown)](https://omnimux.ai/agents.md): machine-readable setup, safety rules, and verification guide for AI Agents
 - [OmniMux MCP](https://omnimux.ai/mcp): connect AI clients via hosted Streamable HTTP (OAuth 2.1 PKCE) or local stdio MCP (`zh`: `https://omnimux.ai/zh/mcp`, Markdown: `https://omnimux.ai/mcp.md`)

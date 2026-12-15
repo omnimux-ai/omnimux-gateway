@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { IconTikTok } from '@/assets/brand-icons'
+
 import { useCopy } from '../../i18n/context'
 import { REEL_MEDIA } from './data'
 import { useDemoClock } from './hooks'
@@ -219,7 +221,10 @@ export function CnAgentDemo() {
                     <li key={name}>
                       <img src={tiles[index].poster} alt='' loading='lazy' decoding='async' />
                       {name}
-                      <span className='plat p-tiktok'>{copy.schedPlatform}</span>
+                      <span className='plat'>
+                        <IconTikTok size={13} decorative />
+                        {copy.schedPlatform}
+                      </span>
                       <time>{copy.schedTimes[index]}</time>
                     </li>
                   ))}

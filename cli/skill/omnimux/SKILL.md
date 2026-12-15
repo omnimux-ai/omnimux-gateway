@@ -65,6 +65,10 @@ omnimux doctor
 2. **Pick the matching action doc** from the table below and read it before running complex workflows.
 3. **Check live state:** Run `omnimux doctor` if configuration, skills, or login state is uncertain.
 
+## Public reference assets
+
+For public scenes, outfits, poses and other references, check `omnimux schema assets.list` and `omnimux assets catalog` before searching. No login or generation is needed. Use [the reference guide](docs/actions-influencer.md) for filters, pagination and resolution. Save `asset_id`, `revision`, `variant` and `usage`. Resolve again for that use before reuse. If resolution fails, stop using that reference.
+
 ## Actions & reference docs
 
 | Domain / Action | Purpose | Details |
@@ -97,6 +101,7 @@ omnimux doctor
 | `files` | `omnimux files quota\|upload\|upload-url` | Inspect quota or upload media assets |
 | `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, download artifacts, inspect usage logs |
 | `research` | `omnimux research transcript\|search\|channel\|comments\|video` | Multi-platform research & 8-platform MP4 extraction |
+| `assets` | `omnimux assets catalog\|list\|get\|collections\|resolve` | Find public reference assets and resolve specific variants |
 | `influencer` | `omnimux influencer <catalog\|character\|styling\|upscale\|recreate\|video\|task\|request>` | AI Influencer Studio workflows (`video inspect`, `recreate`, `styling`, `upscale`) |
 | `social` | `omnimux social status\|seats\|accounts\|connect\|creator-info\|media\|post\|post-status --provider tiktok_direct` | Official TikTok direct drafts, seat balance & delivery status |
 | `inspiration` | `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Inspiration catalog browse, query, and share links |

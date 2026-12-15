@@ -18,6 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
 
+import {
+  IconFacebookSocial,
+  IconInstagram,
+  IconTikTok,
+  IconYouTube,
+} from '@/assets/brand-icons'
 import { TOPUP_LADDER } from '@/features/pricing/constants'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -25,6 +31,13 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { useLanding } from '../../i18n/context'
 import { Icon } from './icons'
+
+const PROOF_PLATFORM_ICONS = {
+  tiktok: IconTikTok,
+  instagram: IconInstagram,
+  facebook: IconFacebookSocial,
+  youtube: IconYouTube,
+} as const
 
 export function CnProof() {
   const { lang, copy: landingCopy } = useLanding()
@@ -171,9 +184,17 @@ export function CnProof() {
         </div>
 
         <div className='platforms' aria-label={copy.platformsAria}>
-          {copy.platforms.map((platform) => (
-            <span key={platform}>{platform}</span>
-          ))}
+          {copy.platforms.map((platform) => {
+            const key =
+              platform.toLowerCase() as keyof typeof PROOF_PLATFORM_ICONS
+            const PlatformIcon = PROOF_PLATFORM_ICONS[key]
+            return (
+              <span key={platform}>
+                {PlatformIcon ? <PlatformIcon size={20} decorative /> : null}
+                <span>{platform}</span>
+              </span>
+            )
+          })}
         </div>
 
         <div className='badges'>

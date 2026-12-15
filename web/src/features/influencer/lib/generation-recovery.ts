@@ -192,6 +192,7 @@ export function historicalPaywallTarget(
           model: savedModel,
           group: savedGroup,
           subject_images: stylingMeta.subject_images,
+          subject_pins: stylingMeta.subject_pins,
           references: stylingMeta.references,
           selection: stylingMeta.selection,
           framing: stylingMeta.framing ?? 'half_body',

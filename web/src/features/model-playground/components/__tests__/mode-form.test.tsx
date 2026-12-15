@@ -581,15 +581,18 @@ describe('playground mode-aware form', () => {
 
   test('shows Reference templates only on image slots and appends picked CDN URL directly', async () => {
     const user = userEvent.setup()
-    const uploadSpy = vi.spyOn(getGenerationTransport(), 'uploadReference')
+    const transport = getGenerationTransport()
+    const uploadSpy = vi.spyOn(transport, 'uploadReference')
+    const submitSpy = vi
+      .spyOn(transport, 'submit')
+      .mockRejectedValue(new Error('Test stops after capturing the request'))
     const apiSpy = vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (url === '/api/reference-templates') {
+      if (url === '/api/assets/v1/items' || url === '/api/assets/v1/catalog') {
         return Promise.resolve({
           data: {
             success: true,
             data: {
-              etag: 'pg-tpl',
-              source_mode: 'merge',
+              version: 'pg-tpl',
               total: 1,
               slot_counts: { pose: 111, furniture: 41, animal: 100 },
               slots: [
@@ -603,6 +606,8 @@ describe('playground mode-aware form', () => {
               items: [
                 {
                   id: 'shisei-furn-f024',
+                  revision: 'chair-r1',
+                  media_type: 'image',
                   slot: 'furniture',
                   title: 'Ming Horseshoe Armchair (Huanghuali)',
                   tags: ['furniture'],
@@ -612,12 +617,12 @@ describe('playground mode-aware form', () => {
                   origin: 'shisei',
                   sort_order: 1,
                   default_variant: 'front',
-                  thumb_url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                  thumb_url: 'https://files.example.test/test/furn-f024.webp',
                   variants: [
                     {
                       key: 'front',
                       label: 'Front',
-                      url: 'https://files.omnimux.ai/test/furn-f024.webp',
+                      url: 'https://files.example.test/test/furn-f024.webp',
                       width: 900,
                       height: 1200,
                       format: 'webp',
@@ -631,6 +636,24 @@ describe('playground mode-aware form', () => {
       }
       return Promise.resolve({ data: { success: true, data: {} } } as never)
     })
+    const resolveSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          version: 'pg-tpl',
+          items: [
+            {
+              asset_id: 'shisei-furn-f024',
+              revision: 'chair-r1',
+              variant: 'front',
+              url: 'https://files.example.test/test/furn-f024.webp',
+            },
+          ],
+        },
+      },
+    })
+    const migratedMedia =
+      'https://files.example.test/test/furn-f024-rehosted.webp'
 
     try {
       const { unmount } = renderSection(
@@ -657,13 +680,90 @@ describe('playground mode-aware form', () => {
         })
       )
 
+      await screen.findByAltText('furn-f024.webp')
       expect(requestParameters().image_urls).toContain(
-        'https://files.omnimux.ai/test/furn-f024.webp'
+        'https://files.example.test/test/furn-f024.webp'
+      )
+      expect(resolveSpy).toHaveBeenCalledWith(
+        '/api/assets/v1/resolve',
+        {
+          surface: 'web',
+          items: [
+            {
+              asset_id: 'shisei-furn-f024',
+              revision: 'chair-r1',
+              variant: 'front',
+              usage: 'furniture',
+            },
+          ],
+        },
+        expect.anything()
       )
       expect(uploadSpy).not.toHaveBeenCalled()
+
+      const ownedImage = 'https://example.com/owned.png'
+      setReferenceImages([
+        ownedImage,
+        'https://files.example.test/test/furn-f024.webp',
+      ])
+      resolveSpy.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            version: 'pg-tpl-2',
+            items: [
+              {
+                asset_id: 'chair-current',
+                requested_asset_id: 'shisei-furn-f024',
+                revision: 'chair-r1',
+                variant: 'front',
+                url: migratedMedia,
+              },
+            ],
+          },
+        },
+      })
+      await user.click(screen.getByRole('button', { name: 'Generate' }))
+      await waitFor(() =>
+        expect(submitSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            params: expect.objectContaining({
+              image_urls: [ownedImage, migratedMedia],
+            }),
+          })
+        )
+      )
+
+      // A mismatched asset ID must not replace a pinned input, even if every
+      // other field matches. Clearing the return-to-JSON text keeps the same inputs.
+      submitSpy.mockClear()
+      resolveSpy.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            version: 'pg-tpl-3',
+            items: [
+              {
+                asset_id: 'unrelated',
+                revision: 'chair-r1',
+                variant: 'front',
+                url: migratedMedia,
+              },
+            ],
+          },
+        },
+      })
+      await user.click(await screen.findByRole('button', { name: 'Generate' }))
+      await waitFor(() => expect(resolveSpy).toHaveBeenCalledTimes(3))
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled()
+      )
+      expect(submitSpy).not.toHaveBeenCalled()
     } finally {
       apiSpy.mockRestore()
+      resolveSpy.mockRestore()
       uploadSpy.mockRestore()
+      submitSpy.mockRestore()
     }
   })
 })

@@ -112,7 +112,9 @@ function git(args, cwd, preserveEnvironment = false) {
     env.LC_ALL = 'C'
     env.LANGUAGE = 'C'
   }
-  return spawnSync('git', args, {
+  // Read-only guard probes must never acquire optional .git/index.lock.
+  env.GIT_OPTIONAL_LOCKS = '0'
+  return spawnSync('git', ['--no-optional-locks', ...args], {
     cwd,
     env,
     encoding: 'utf8',

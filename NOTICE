@@ -57,6 +57,9 @@ The TypeSafe icon (plugins/tasks/typesafe/icon.png) is the official brand mark o
 Sand AI Brand Mark
 The Sand AI brand mark (web/src/assets/custom/icon-sand-ai.tsx and the sand-ai icon_path in modelcontracts/brands.go / modelcontracts/contracts.json) is the official brand mark of Sand AI (https://sand.ai/), derived from https://sand.ai/migrated/assets/svg/favicon.svg, owned by Sand AI.
 
+WorkBuddy Brand Mark
+The WorkBuddy brand mark (web/src/assets/custom/icon-workbuddy.tsx) is the official brand mark of WorkBuddy (https://www.workbuddy.ai/), derived from the official WorkBuddy website logo asset (https://download.codebuddy.ai/web/workbuddy-ai/255c2f3a3a270a6ca379c47b85debe19ecb83d8b/assets/logo.svg), owned by Tencent / WorkBuddy.
+
 Shisei (https://github.com/wquguru/shisei)
 Reference template metadata cataloged in service/referencetemplates/data/shisei_manifest.json and mirrored CC0 WebP assets are sourced from the Shisei project. Code and documentation in Shisei are licensed under the Apache License, Version 2.0; Shisei images (images/ and Release zips) and own metadata are dedicated to the public domain under CC0 1.0 Universal. OmniMux synthesizes original bilingual pose labels and does not use or redistribute any non-licensed third-party pose identifiers or catalogs noted in Shisei's upstream NOTICE.
 

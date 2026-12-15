@@ -1178,6 +1178,46 @@ test("influencer process: styling create uploads local assets, preserves templat
   });
 });
 
+test("influencer process: styling input submits pinned catalog references without media URLs", async (t) => {
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/influencer/v1/styling" && call.method === "POST") {
+      json(res, 200, task({ request_id: call.body.request_id, kind: "styling" }));
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+  const inputFile = path.join(fx.root, "styling.json");
+  const refs = [
+    { slot: "costume", template_id: "costume-smart-trench", revision: "rev-1", variant: "back" },
+    { slot: "scene", template_id: "scene-city", revision: "rev-2" },
+  ];
+  const input = {
+    request_id: "styling-pinned-001",
+    subject_images: ["https://files.example.test/subject.png"],
+    references: refs,
+  };
+  const args = ["influencer", "styling", "create", "--input", inputFile, "--yes"];
+
+  for (const invalidRef of [
+    { ...refs[0], template_id: undefined },
+    { ...refs[0], revision: undefined },
+    { ...refs[0], revision: "../current" },
+    { ...refs[0], variant: ["back"] },
+    { ...refs[0], url: "http://files.example.test/costume.jpg" },
+  ]) {
+    fs.writeFileSync(inputFile, JSON.stringify({ ...input, references: [invalidRef] }));
+    const bad = await fx.run(args);
+    assert.equal(bad.code, 3, bad.stderr);
+    assert.equal(envelopes(bad).error.type, "usage");
+  }
+  assert.equal(fx.calls.length, 0);
+
+  fs.writeFileSync(inputFile, JSON.stringify(input));
+  const ok = await fx.run(args);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(fx.calls.map(({ body, method, url }) => ({ body, method, url })), [
+    { body: input, method: "POST", url: "/api/influencer/v1/styling" },
+  ]);
+});
+
 test("influencer process: upscale create validates image/video constraints and submits to /upscales", async (t) => {
   const submitted = [];
   const fx = await fixture(t, (_req, res, call) => {

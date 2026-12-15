@@ -2,6 +2,7 @@ package referencetemplates
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
@@ -43,6 +44,9 @@ const (
 //go:embed data/catalog.json data/shisei_manifest.json data/assets/*/*.webp
 var embeddedPackFS embed.FS
 
+//go:embed data/styling-presets.json
+var embeddedStylingPresets []byte
+
 var (
 	safeTokenPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
@@ -58,6 +62,9 @@ type variantRecord struct {
 	localRootReal string
 	localRelPath  string
 	cdnURL        string
+	sourceURL     string
+	contentDigest string
+	hideFromWeb   bool
 }
 
 type templateRefKey struct {
@@ -66,8 +73,9 @@ type templateRefKey struct {
 }
 
 type loadedTemplate struct {
-	view     TemplateView
-	variants map[string]variantRecord
+	view        TemplateView
+	variants    map[string]variantRecord
+	hideFromWeb bool
 }
 
 type loadedCatalog struct {
@@ -78,7 +86,10 @@ type loadedCatalog struct {
 	ordered    []TemplateView
 	byID       map[string]loadedTemplate
 	byURL      map[string]templateRefKey
+	permalinks map[templateRefKey]variantRecord
 	cacheKey   string
+	seedOnce   sync.Once
+	seed       *AssetCatalog
 }
 
 var (
@@ -88,6 +99,7 @@ var (
 
 // ResetCache clears the in-memory cached template catalog (intended for tests).
 func ResetCache() {
+	activeDirectory.reset()
 	catalogMu.Lock()
 	defer catalogMu.Unlock()
 	cachedPack = nil
@@ -116,8 +128,9 @@ func QueryCatalog(q QueryFilter) (*CatalogView, error) {
 		} else if pageSize > maxPageSize {
 			pageSize = maxPageSize
 		}
-		start := (page - 1) * pageSize
-		if start >= total {
+		if page-1 > total/pageSize {
+			window = nil
+		} else if start := (page - 1) * pageSize; start >= total {
 			window = nil
 		} else {
 			end := min(total, start+pageSize)
@@ -155,7 +168,7 @@ func GetTemplate(id string) (*TemplateView, error) {
 		return nil, err
 	}
 	entry, ok := cat.byID[cleanID]
-	if !ok {
+	if !ok || entry.hideFromWeb {
 		return nil, errTemplateNotFound
 	}
 	cloned := cloneTemplateView(entry.view)
@@ -194,21 +207,33 @@ func IsTrustedTemplateAssetURL(rawURL string) (id string, variant string, ok boo
 	return ref.id, ref.variant, true
 }
 
-// GetAsset returns validated bytes (for embedded/local packs) or CDN redirect metadata (for CDN packs).
+// GetWebAsset applies the legacy Web projection to a public media request.
+func GetWebAsset(id, variant string) (*AssetContent, error) {
+	return getAsset(id, variant, true)
+}
+
+// GetAsset also serves validated inputs to the generation queue and CLI.
 func GetAsset(id, variant string) (*AssetContent, error) {
+	return getAsset(id, variant, false)
+}
+
+func getAsset(id, variant string, web bool) (*AssetContent, error) {
 	cat, err := loadActiveCatalog()
 	if err != nil {
 		return nil, err
 	}
 	cleanID := strings.TrimSpace(id)
-	entry, ok := cat.byID[cleanID]
-	if !ok {
-		return nil, errTemplateNotFound
-	}
-	targetVariant := resolveTargetVariant(entry, variant)
-	rec, ok := entry.variants[targetVariant]
-	if !ok {
-		return nil, errTemplateNotFound
+	rec, pinned := cat.permalinks[templateRefKey{id: cleanID, variant: strings.TrimSpace(variant)}]
+	if !pinned {
+		entry, ok := cat.byID[cleanID]
+		if !ok {
+			return nil, errTemplateNotFound
+		}
+		targetVariant := resolveTargetVariant(entry, variant)
+		rec, ok = entry.variants[targetVariant]
+		if !ok || web && (entry.hideFromWeb || rec.hideFromWeb) {
+			return nil, errTemplateNotFound
+		}
 	}
 	if rec.cdnURL != "" {
 		return &AssetContent{
@@ -287,6 +312,17 @@ func activeCDNBase() string {
 }
 
 func loadActiveCatalog() (*loadedCatalog, error) {
+	if !envBool("ASSET_CATALOG_ENABLED") {
+		return loadSeedCatalog()
+	}
+	c, err := CurrentCatalog(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return c.legacy, nil
+}
+
+func loadSeedCatalog() (*loadedCatalog, error) {
 	dir := strings.TrimSpace(os.Getenv(envReferenceTemplatesDir))
 	rawMode := strings.ToLower(strings.TrimSpace(os.Getenv(envReferenceTemplatesMode)))
 	disableShisei := envBool(envReferenceTemplatesDisableShisei)
@@ -331,6 +367,8 @@ func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBa
 	order := make([]string, 0, 1024)
 	hasher := sha256.New()
 
+	// The CDN override changes response URLs even with an identical manifest.
+	_, _ = fmt.Fprintf(hasher, "cdn:%s\x00", cdnBase)
 	appendPack := func(entries []loadedTemplate, digest []byte) {
 		_, _ = hasher.Write(digest)
 		for _, entry := range entries {
@@ -401,6 +439,7 @@ func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBa
 			}
 		}
 	}
+	_, _ = hasher.Write(embeddedStylingPresets)
 	etag := fmt.Sprintf("%x", hasher.Sum(nil))[:16]
 	return &loadedCatalog{
 		mode:       mode,
@@ -621,6 +660,7 @@ func buildTemplateEntry(
 				etag:        etag,
 				contentType: contentType,
 				cdnURL:      cleanCDN,
+				sourceURL:   strings.TrimSpace(v.URL),
 			}
 			variantsView = append(variantsView, vv)
 			variantsData[v.Key] = rec
@@ -646,14 +686,14 @@ func buildTemplateEntry(
 			}
 			contentType = "image/" + format
 		}
-		var etag string
-		if len(rawBytes) > 0 {
-			sum := sha256.Sum256(rawBytes)
-			etag = fmt.Sprintf(`"%x"`, sum[:8])
-		} else {
-			sum := sha256.Sum256([]byte(spec.ID + ":" + v.Key + ":" + v.File))
-			etag = fmt.Sprintf(`"%x"`, sum[:8])
+		if len(rawBytes) == 0 && embedPath != "" {
+			rawBytes, err = embeddedPackFS.ReadFile(embedPath)
+			if err != nil {
+				return loadedTemplate{}, err
+			}
 		}
+		sum := sha256.Sum256(rawBytes)
+		etag := fmt.Sprintf(`"%x"`, sum[:8])
 		urlPath := TemplateAssetPath(spec.ID, v.Key)
 		vv := VariantView{
 			Key:      v.Key,
@@ -668,11 +708,12 @@ func buildTemplateEntry(
 		}
 		variantsView = append(variantsView, vv)
 		variantsData[v.Key] = variantRecord{
-			view:         vv,
-			etag:         etag,
-			contentType:  contentType,
-			embedPath:    embedPath,
-			localRelPath: localRelPath,
+			view:          vv,
+			contentDigest: fmt.Sprintf("%x", sum),
+			etag:          etag,
+			contentType:   contentType,
+			embedPath:     embedPath,
+			localRelPath:  localRelPath,
 		}
 	}
 

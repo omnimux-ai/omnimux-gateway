@@ -105,6 +105,14 @@ omnimux mcp serve [--read-only]
 
 `mcp serve` speaks stdio JSON-RPC 2.0, exposes read/execution tools (excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
 
+## Find public reference assets
+
+Public catalog queries require no sign-in or generation.
+
+Check `markets` in the catalog before requesting a language group with `omnimux assets list --market cn` or `--market non-cn`. MCP accepts the same `market` field. App visibility additionally requires explicit mobile approval. Check `omnimux schema assets.list` for client support, then run `omnimux assets catalog` to verify the target Gateway and discover its filters. Search with `omnimux assets list --usage scene --media-type image`. Keep the first page's version for subsequent pages with `--catalog-version`. Restart from page one if the catalog version changes.
+
+For read-only MCP, start with `omnimux_assets_catalog` and `omnimux_assets_list`. Store the chosen `asset_id`, `revision`, `variant` and `usage`. Call `omnimux_assets_resolve` before reuse. If resolution fails, stop using the reference. Public search excludes personal uploads, products and community recommendations.
+
 ## Sign in (Agent split-flow)
 
 Never run interactive `omnimux login` and block waiting inside a single non-interactive turn. Use the split device-code flow:

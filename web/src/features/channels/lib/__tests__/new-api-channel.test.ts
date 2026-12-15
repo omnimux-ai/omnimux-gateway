@@ -73,6 +73,13 @@ describe('New API channel', () => {
       'Enter API key for this channel'
     )
     expect(getChannelTypeConfig(CHANNEL_TYPE_NEW_API).icon).toBe('NewAPI')
+    expect(getChannelTypeConfig(1).icon).toBe('OpenAI')
+    expect(getChannelTypeConfig(14).icon).toBe('Claude')
+    expect(getChannelTypeConfig(24).icon).toBe('Gemini')
+    expect(getChannelTypeConfig(43).icon).toBe('DeepSeek')
+    expect(getChannelTypeConfig(66).icon).toBe('ElevenLabs')
+    expect(getChannelTypeIcon(66)).toBe('ElevenLabs')
+    expect(getChannelTypeConfig(999999).icon).toBe('OpenAI')
   })
 
   test('requires a non-blank Base URL', () => {

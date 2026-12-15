@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { BillingUsageSchema } from '@/features/pricing/types'
+import type { ReferenceTemplatePin } from '@/features/reference-templates'
 
 import type { BrowserVideoMetadata } from './lib/browser-video-metadata'
 
@@ -164,6 +165,7 @@ export interface InfluencerTaskMeta {
   /** Image styling fields (`kind === 'styling'`). */
   model?: string
   subject_images?: string[]
+  subject_pins?: (ReferenceTemplatePin | null)[]
   references?: StylingReferenceMeta[]
   framing?: StylingFramingId
   aspect_ratio?: StylingAspectRatio
@@ -197,6 +199,7 @@ export interface StylingReferenceMeta {
   slot: StylingRefSlot
   url: string
   template_id?: string
+  revision?: string
   variant?: string
   title?: string
 }
@@ -234,9 +237,6 @@ export interface StylingTaxonomy {
 }
 
 export interface StylingPreset {
-  id: string
-  titleKey: string
-  coverUrl: string
   framing: StylingFramingId
   aspectRatio: StylingAspectRatio
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>

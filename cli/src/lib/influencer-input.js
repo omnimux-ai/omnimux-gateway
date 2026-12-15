@@ -532,9 +532,18 @@ function createInput(kind, flags) {
         }
         if (seenSlots.has(ref.slot)) throw invalid(`duplicate reference slot: ${ref.slot}`, "--ref");
         seenSlots.add(ref.slot);
+        const { template_id: templateId, revision, variant, url } = ref;
+        if (revision !== undefined && revision !== "") {
+          if (typeof templateId !== "string" || !TEMPLATE_TOKEN.test(templateId) ||
+              typeof revision !== "string" || !TEMPLATE_TOKEN.test(revision) ||
+              (variant !== undefined && variant !== "" && (typeof variant !== "string" || !TEMPLATE_TOKEN.test(variant)))) {
+            throw invalid("pinned styling reference requires a valid template_id, revision, and optional variant", "--ref");
+          }
+          if (url === undefined || url === "") return ref;
+        }
         return {
           ...ref,
-          url: material(ref.url, "image", { allowTemplateRef: true }),
+          url: material(url, "image", { allowTemplateRef: true }),
         };
       });
     }

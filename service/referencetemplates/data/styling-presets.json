@@ -1,0 +1,442 @@
+[
+  {
+    "id": "styling-urban-minimal",
+    "title": "Minimalist commute",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "fresh_daily"
+      ],
+      "style": [
+        "natural_photo"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "costume-smart-trench",
+        "revision": "b4d49e3415f6429caae3ad1845ee722a320ce257b7d2f178e32fbecdb1bff31c",
+        "variant": "default",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "scene-sunlit-studio",
+        "revision": "a9850e0aa075e1b2de73a4b8e423fd8f3656b1c5a6df6d1b160f9a3333aec891",
+        "variant": "default",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "pose-stand-three-quarter",
+        "revision": "1b27f50131c69f598cbe0832678ecb70fa6c15a01b5cb88bd2ef5a882e60fc5c",
+        "variant": "mannequin",
+        "usage": "pose"
+      }
+    ],
+    "cover_url": "/images/influencer/styling/preset-urban-minimal.webp"
+  },
+  {
+    "id": "styling-new-chinese-chic",
+    "title": "New Chinese courtyard",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "soft_glam"
+      ],
+      "hair": [
+        "low_bun"
+      ],
+      "accessory": [
+        "hair_clip"
+      ],
+      "scene": [
+        "garden_courtyard"
+      ],
+      "style": [
+        "magazine_editorial"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "costume-new-chinese",
+        "revision": "78c6965f22f3a4e4d5f18892eeed29a202eb3726ccfc51b32494ea7d221be1e2",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "pose-stand-front",
+        "revision": "be536c16910768bdf8658a625bdca69cef89a944d8941eeed17b54b4494bbb8d",
+        "variant": "mannequin",
+        "usage": "pose"
+      }
+    ],
+    "cover_url": "/images/influencer/styling/preset-new-chinese-chic.webp"
+  },
+  {
+    "id": "styling-cafe-film",
+    "title": "Afternoon film cafe",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "no_makeup"
+      ],
+      "pose": [
+        "seated_poise"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "costume-summer-linen",
+        "revision": "bcc437572bf760430bdf35434532b7ebb1ecdd599a4f2a6dba60e915f30f031c",
+        "variant": "default",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "scene-warm-cafe",
+        "revision": "d5ccfbad900d634a4e768688ec9b3503ad5e41f4e6be7d081ee8ad81de8dc563",
+        "variant": "default",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "style-film-35mm",
+        "revision": "158ce3a7dac99183033f2e40a6d385be37430aeee645d580f2d5b22d3f914fe8",
+        "variant": "default",
+        "usage": "style"
+      },
+      {
+        "asset_id": "accessory-metal-sunglasses",
+        "revision": "449b841ddc7a7ddce547617e72cfe8f8558d1458b830f2b000db738c1a5ef89b",
+        "variant": "default",
+        "usage": "accessory"
+      }
+    ],
+    "cover_url": "/images/influencer/styling/preset-cafe-film.webp"
+  },
+  {
+    "id": "styling-evening-editorial",
+    "title": "Monochrome evening editorial",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "editorial_bold"
+      ],
+      "hair": [
+        "sleek_straight"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "costume-evening-blazer",
+        "revision": "9b5c53581f80e394805c80c101d1a20ee04d9132ac8a87e8267f20c213590b58",
+        "variant": "default",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "style-mono-editorial",
+        "revision": "671de1bea2b214442789984d0a151f0123d413996a61562bf6cff005d2554ed0",
+        "variant": "default",
+        "usage": "style"
+      },
+      {
+        "asset_id": "pose-editorial-walk",
+        "revision": "66ea0922a011e44972f4733ef73e05e19b26c45472281e7d6174ed8462a9f14e",
+        "variant": "depth",
+        "usage": "pose"
+      }
+    ],
+    "cover_url": "/images/influencer/styling/preset-evening-editorial.webp"
+  },
+  {
+    "id": "styling-hanfu-heritage",
+    "title": "Chinese classic garden look",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "full_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "retro_red_lip"
+      ],
+      "hair": [
+        "braided_updo"
+      ],
+      "hair_colour": [
+        "hc_black"
+      ],
+      "style": [
+        "korean_soft"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-costume-c030",
+        "revision": "5438c649e06b9b2deeece377bac46dea79c47cf4b2fd0da7cd21be03f3944a63",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-pose-p017",
+        "revision": "e766bff1850ae2a3d3db59d08c5742127f8e6b584abfb1aab59bdd4894de76a1",
+        "variant": "clay_front",
+        "usage": "pose"
+      },
+      {
+        "asset_id": "shisei-scene-e050",
+        "revision": "a2e350aaf566f1122f204c9bb0984947e9b46bf712eab2e5cc58f9011d5f1e82",
+        "variant": "eye",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "shisei-prop-t013",
+        "revision": "f07281fa364309be8af598bf64868ba14ba44f72b09654d75c5e469b8c1a4260",
+        "variant": "front",
+        "usage": "accessory"
+      }
+    ]
+  },
+  {
+    "id": "styling-cyber-street-neon",
+    "title": "Neon street bomber look",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "full_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "cool_smoky"
+      ],
+      "hair": [
+        "wolf_cut"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-costume-c120",
+        "revision": "7374bfd018aba13f903273db36caa9f27e4490c414ebf9d4756fa672417afeab",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-pose-p015",
+        "revision": "efaf436447de5f3d6ebb7f1d309f67305e686188db6635caae8bbe33087b3b54",
+        "variant": "clay_front",
+        "usage": "pose"
+      },
+      {
+        "asset_id": "shisei-scene-e020",
+        "revision": "861a0290887b50688c49ec06915877173d74bd9060f8515c38620b42934557f8",
+        "variant": "eye",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "shisei-light-l048",
+        "revision": "fc1f505cfbd8fcf751bb23e6e03e1dfe4144f805ae65f1de4697c311ac3fc27a",
+        "variant": "front",
+        "usage": "style"
+      }
+    ]
+  },
+  {
+    "id": "styling-french-atelier",
+    "title": "French knit studio look",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "fresh_daily"
+      ],
+      "hair": [
+        "french_bob"
+      ],
+      "hair_colour": [
+        "hc_chestnut"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-costume-c127",
+        "revision": "9067a809563d3417d7bba291a5c7c243dde0077ab280027220261c8fb5fd73ed",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-scene-e012",
+        "revision": "831bb4819193ba423ff12f9f6ee485679c8e1a7f2c5b874b8627add31e0331bc",
+        "variant": "eye",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "shisei-acc-c407",
+        "revision": "52ad45760086299a9490b9fa96cec5fe42b7f842107370a8aa2a754c787bef30",
+        "variant": "front",
+        "usage": "accessory"
+      },
+      {
+        "asset_id": "shisei-light-l013",
+        "revision": "8748acc990f010ade89298ef0e7b5c9503d244a6695db79d22d86d44a2cfbda8",
+        "variant": "front",
+        "usage": "style"
+      }
+    ]
+  },
+  {
+    "id": "styling-coastal-furisode",
+    "title": "Coastal editorial portrait",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "half_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "soft_glam"
+      ],
+      "hair": [
+        "soft_waves"
+      ],
+      "hair_colour": [
+        "hc_darkbrown"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-costume-c061",
+        "revision": "a4d65ac0247b15d49843dd72f4d4df00771c3faf45e4a5058fa1287988d26378",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-pose-u001",
+        "revision": "347e7f4fd6206658ee2cf00a4e9ad3ce8d40ff28ab4a5581e1ea12c8a85dbe44",
+        "variant": "clay_above",
+        "usage": "pose"
+      },
+      {
+        "asset_id": "shisei-scene-e039",
+        "revision": "8a68d81da569f385f737eb8edc82af57ae554bbc20adb36068e9ccb70e44ef28",
+        "variant": "above",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "shisei-light-l036",
+        "revision": "836daaf11ad0922f96ff0dcb3a6d0375639ffa85f14f8eb768588b9387970a27",
+        "variant": "front",
+        "usage": "style"
+      }
+    ]
+  },
+  {
+    "id": "styling-ming-chair-tea",
+    "title": "Ming chair studio portrait",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "full_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "soft_glam"
+      ],
+      "hair": [
+        "low_bun"
+      ],
+      "hair_colour": [
+        "hc_black"
+      ],
+      "style": [
+        "magazine_editorial"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-furn-f024",
+        "revision": "66afa3752a0e4f06cc8fe740159bdccf18b238ad8cba5fc913743abf49bea3a2",
+        "variant": "front",
+        "usage": "furniture"
+      },
+      {
+        "asset_id": "shisei-costume-c030",
+        "revision": "5438c649e06b9b2deeece377bac46dea79c47cf4b2fd0da7cd21be03f3944a63",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-pose-p001",
+        "revision": "5320cd1e611e3ae68b82369e387097505feb3923979cf2bbae2a7edc244dbf98",
+        "variant": "clay_front",
+        "usage": "pose"
+      },
+      {
+        "asset_id": "shisei-scene-e050",
+        "revision": "a2e350aaf566f1122f204c9bb0984947e9b46bf712eab2e5cc58f9011d5f1e82",
+        "variant": "eye",
+        "usage": "scene"
+      }
+    ]
+  },
+  {
+    "id": "styling-pet-companion-walk",
+    "title": "Autumn park pet portrait",
+    "surfaces": [
+      "web"
+    ],
+    "framing": "full_body",
+    "aspect_ratio": "3:4",
+    "selection": {
+      "makeup": [
+        "fresh_daily"
+      ],
+      "hair": [
+        "soft_waves"
+      ],
+      "hair_colour": [
+        "hc_chestnut"
+      ]
+    },
+    "references": [
+      {
+        "asset_id": "shisei-animal-a004",
+        "revision": "6ae8ce7b2501e6f91227d978c4d90c7e6af3f21dc37dd5fb9d380a828999f735",
+        "variant": "front",
+        "usage": "animal"
+      },
+      {
+        "asset_id": "shisei-costume-c127",
+        "revision": "9067a809563d3417d7bba291a5c7c243dde0077ab280027220261c8fb5fd73ed",
+        "variant": "front",
+        "usage": "costume"
+      },
+      {
+        "asset_id": "shisei-scene-e012",
+        "revision": "831bb4819193ba423ff12f9f6ee485679c8e1a7f2c5b874b8627add31e0331bc",
+        "variant": "eye",
+        "usage": "scene"
+      },
+      {
+        "asset_id": "shisei-light-l013",
+        "revision": "8748acc990f010ade89298ef0e7b5c9503d244a6695db79d22d86d44a2cfbda8",
+        "variant": "front",
+        "usage": "style"
+      }
+    ]
+  }
+]

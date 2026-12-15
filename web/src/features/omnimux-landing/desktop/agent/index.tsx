@@ -24,6 +24,7 @@ import '../desktop-cn.css'
 import './agent.css'
 import { syncChatwootLocale } from '@/lib/chatwoot'
 
+import { AgentBrandIcon } from '../components/cn/agent-brand-icon'
 import { DownloadProvider } from '../components/cn/download'
 import { CnFooter } from '../components/cn/footer'
 import { Icon, IconSprite } from '../components/cn/icons'
@@ -37,7 +38,7 @@ import { AgentMcpPanel } from './components/agent-mcp-panel'
 import { AgentSkillCatalog } from './components/agent-skill-catalog'
 import { AgentTry } from './components/agent-try'
 import {
-  AGENT_NAMES,
+  AGENT_FLOW_HOSTS,
   AGENT_PATHS,
   type AgentHostId,
   type AgentKind,
@@ -177,10 +178,12 @@ function AgentPageView(props: AgentPageProps) {
               </div>
               <div className='agent-flow'>
                 <div className='agent-flow-col'>
-                  {AGENT_NAMES.map((name) => (
-                    <div className='agent-chip' key={name}>
-                      <i aria-hidden='true'>{name.charAt(0)}</i>
-                      <span>{name}</span>
+                  {AGENT_FLOW_HOSTS.map((host) => (
+                    <div className='agent-chip' key={host.id}>
+                      <i aria-hidden='true'>
+                        <AgentBrandIcon brand={host.id} size={18} />
+                      </i>
+                      <span>{host.label}</span>
                     </div>
                   ))}
                 </div>

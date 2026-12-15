@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ReferenceTemplateBrowser } from '../components/reference-template-browser'
 import { ReferenceTemplatePickerDialog } from '../components/reference-template-picker-dialog'
-import type { ReferenceTemplateCatalog } from '../types'
+import type { ReferenceTemplatePage } from '../types'
 
 const { getMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -18,9 +18,12 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-const MOCK_CATALOG: ReferenceTemplateCatalog = {
-  etag: 'test-etag',
-  source_mode: 'embedded',
+const MOCK_CATALOG: ReferenceTemplatePage = {
+  version: 'catalog-1',
+  page: 1,
+  page_size: 24,
+  has_more: false,
+  modalities: [],
   total: 2,
   slots: [
     {
@@ -43,6 +46,10 @@ const MOCK_CATALOG: ReferenceTemplateCatalog = {
     {
       id: 'pose-stand-front',
       slot: 'pose',
+      revision: 'pose-r1',
+      category: 'pose',
+      media_type: 'image',
+      usages: ['pose'],
       title_key: 'Front standing',
       tags: ['pose', 'standing'],
       facets: { posture: 'standing' },
@@ -78,12 +85,36 @@ function renderWithQuery(ui: React.ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
-    <QueryClientProvider client={client}>{ui}</QueryClientProvider>
-  )
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
 describe('ReferenceTemplateBrowser', () => {
+  it('defers images without thumbnails until an explicit preview', async () => {
+    const item = { ...MOCK_CATALOG.items[0], thumb_url: '' }
+    getMock.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.endsWith('/pose-stand-front')
+            ? { version: MOCK_CATALOG.version, item }
+            : { ...MOCK_CATALOG, items: [item] },
+        },
+      })
+    )
+    const user = userEvent.setup()
+    renderWithQuery(<ReferenceTemplateBrowser slot='pose' onSelect={vi.fn()} />)
+    const preview = await screen.findByRole('button', {
+      name: 'Preview Front standing',
+    })
+    expect(
+      screen.queryByRole('img', { name: 'Front standing' })
+    ).not.toBeInTheDocument()
+    await user.click(preview)
+    expect(
+      await screen.findByRole('img', { name: 'Front standing' })
+    ).toHaveAttribute('src', item.variants[0].url)
+  })
+
   it('switches pose variants between mannequin and depth map and forwards selected variant', async () => {
     getMock.mockResolvedValue({
       data: { success: true, data: MOCK_CATALOG },
@@ -108,6 +139,7 @@ describe('ReferenceTemplateBrowser', () => {
     expect(onSelect).toHaveBeenCalledWith({
       id: 'pose-stand-front',
       slot: 'pose',
+      revision: 'pose-r1',
       variant: 'depth',
       url: '/api/reference-templates/pose-stand-front/asset/depth',
       title: 'Front standing',
@@ -117,10 +149,12 @@ describe('ReferenceTemplateBrowser', () => {
     await user.click(standingChip)
     await waitFor(() => {
       expect(getMock).toHaveBeenCalledWith(
-        '/api/reference-templates',
+        '/api/assets/v1/items',
         expect.objectContaining({
           params: expect.objectContaining({
-            slot: 'pose',
+            surface: 'web',
+            media_type: 'image',
+            usage: 'pose',
             'facet.posture': 'standing',
           }),
         })
@@ -131,7 +165,7 @@ describe('ReferenceTemplateBrowser', () => {
   it('loads additional pages on Load more, highlights selectedUrls, displays title_zh in zh, and confirms selection from preview lightbox', async () => {
     const user = userEvent.setup()
     const onSelect = vi.fn()
-    const page1: ReferenceTemplateCatalog = {
+    const page1: ReferenceTemplatePage = {
       ...MOCK_CATALOG,
       slots: [
         {
@@ -145,6 +179,10 @@ describe('ReferenceTemplateBrowser', () => {
         {
           id: 'costume-linen-set',
           slot: 'costume',
+          revision: 'linen-r1',
+          category: 'costume',
+          media_type: 'image',
+          usages: ['costume'],
           title: 'Linen blazer',
           title_zh: '亚麻西装',
           tags: [],
@@ -172,12 +210,16 @@ describe('ReferenceTemplateBrowser', () => {
       page_size: 24,
       has_more: true,
     }
-    const page2: ReferenceTemplateCatalog = {
+    const page2: ReferenceTemplatePage = {
       ...page1,
       items: [
         {
           id: 'costume-trench-coat',
           slot: 'costume',
+          revision: 'trench-r2',
+          category: 'costume',
+          media_type: 'image',
+          usages: ['costume'],
           title: 'Trench coat',
           title_zh: '风衣套装',
           tags: [],
@@ -205,7 +247,15 @@ describe('ReferenceTemplateBrowser', () => {
     }
 
     getMock.mockImplementation(
-      (_url: string, config?: { params?: Record<string, unknown> }) => {
+      (url: string, config?: { params?: Record<string, unknown> }) => {
+        if (url === '/api/assets/v1/items/costume-trench-coat') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: { version: page2.version, item: page2.items[0] },
+            },
+          })
+        }
         const page = Number(config?.params?.page ?? 1)
         return Promise.resolve({
           data: { success: true, data: page === 2 ? page2 : page1 },
@@ -230,9 +280,13 @@ describe('ReferenceTemplateBrowser', () => {
       await user.click(screen.getByRole('button', { name: 'Load more' }))
       await waitFor(() => {
         expect(getMock).toHaveBeenCalledWith(
-          '/api/reference-templates',
+          '/api/assets/v1/items',
           expect.objectContaining({
-            params: expect.objectContaining({ slot: 'costume', page: '2' }),
+            params: expect.objectContaining({
+              usage: 'costume',
+              page: '2',
+              version: page1.version,
+            }),
           })
         )
       })
@@ -246,9 +300,16 @@ describe('ReferenceTemplateBrowser', () => {
         await screen.findByRole('button', { name: 'Use template' })
       )
 
+      expect(getMock).toHaveBeenCalledWith(
+        '/api/assets/v1/items/costume-trench-coat',
+        expect.objectContaining({
+          params: { surface: 'web', version: page1.version },
+        })
+      )
       expect(onSelect).toHaveBeenCalledWith({
         id: 'costume-trench-coat',
         slot: 'costume',
+        revision: 'trench-r2',
         variant: 'default',
         url: 'https://files.omnimux.ai/test/costume-2.webp',
         title: '风衣套装',
@@ -258,6 +319,135 @@ describe('ReferenceTemplateBrowser', () => {
     }
   })
 
+  it('starts again from page one when the active catalog version changes', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const item = MOCK_CATALOG.items[0]
+    getMock
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { ...MOCK_CATALOG, has_more: true },
+        },
+      })
+      .mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            ...MOCK_CATALOG,
+            version: 'catalog-2',
+            items: [{ ...item, title_key: 'New pose', revision: 'pose-r2' }],
+          },
+        },
+      })
+    renderWithQuery(
+      <ReferenceTemplateBrowser slot='pose' onSelect={onSelect} />
+    )
+    await screen.findByRole('button', { name: 'Front standing' })
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    const newCard = await screen.findByRole('button', { name: 'New pose' })
+    expect(screen.queryByRole('button', { name: 'Front standing' })).toBeNull()
+    expect(getMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/assets/v1/items',
+      expect.objectContaining({
+        params: expect.objectContaining({ page: '2', version: 'catalog-1' }),
+      })
+    )
+    expect(getMock).toHaveBeenNthCalledWith(
+      3,
+      '/api/assets/v1/items',
+      expect.objectContaining({
+        params: expect.not.objectContaining({ version: expect.anything() }),
+      })
+    )
+    await user.click(newCard)
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ revision: 'pose-r2' })
+    )
+  })
+
+  it('filters the approved city images using the shared taxonomy and loads thumbnails', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const street = {
+      ...MOCK_CATALOG.items[0],
+      id: 'street-city',
+      revision: 'street-r1',
+      slot: 'style',
+      title_key: 'City street',
+      category: 'scene',
+      sub_category: 'city',
+      usages: ['style', 'scene'],
+      thumb_url: '/test/street-thumb.webp',
+      default_variant: 'front',
+      variants: [
+        {
+          key: 'front',
+          url: '/test/street-original.webp',
+          width: 1200,
+          height: 900,
+          format: 'webp',
+        },
+      ],
+    }
+    getMock.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data:
+            url === '/api/assets/v1/catalog'
+              ? {
+                  version: MOCK_CATALOG.version,
+                  categories: [
+                    {
+                      id: 'scene',
+                      zh: '场景',
+                      en: 'Scene',
+                      sub_categories: [
+                        { id: 'city', zh: '城市街景', en: 'City streets' },
+                        { id: 'indoor', zh: '室内场景', en: 'Indoors' },
+                      ],
+                    },
+                  ],
+                }
+              : { ...MOCK_CATALOG, items: [street], total: 1 },
+        },
+      })
+    )
+
+    renderWithQuery(
+      <ReferenceTemplateBrowser slot='scene' onSelect={onSelect} />
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'City streets' })
+    )
+    expect(
+      await screen.findByRole('img', { name: 'City street' })
+    ).toHaveAttribute('src', '/test/street-thumb.webp')
+    expect(getMock).toHaveBeenCalledWith(
+      '/api/assets/v1/items',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          surface: 'web',
+          usage: 'scene',
+          media_type: 'image',
+          category: 'scene',
+          subcategory: 'city',
+        }),
+      })
+    )
+    await user.click(await screen.findByRole('button', { name: 'City street' }))
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slot: 'scene',
+        revision: 'street-r1',
+        url: '/test/street-original.webp',
+      })
+    )
+  })
+
   it('switches between multiple slots in ReferenceTemplatePickerDialog with live counts and emits selection', async () => {
     const user = userEvent.setup()
     const onSelect = vi.fn()
@@ -265,7 +455,7 @@ describe('ReferenceTemplateBrowser', () => {
 
     getMock.mockImplementation(
       (_url: string, config?: { params?: Record<string, unknown> }) => {
-        const slot = config?.params?.slot
+        const slot = config?.params?.usage
         if (slot === 'furniture') {
           return Promise.resolve({
             data: {
@@ -284,6 +474,8 @@ describe('ReferenceTemplateBrowser', () => {
                 items: [
                   {
                     id: 'shisei-furn-f024',
+                    revision: 'chair-r1',
+                    media_type: 'image',
                     slot: 'furniture',
                     title: 'Ming Horseshoe Armchair (Huanghuali)',
                     tags: ['furniture'],
@@ -346,6 +538,7 @@ describe('ReferenceTemplateBrowser', () => {
     expect(onSelect).toHaveBeenCalledWith({
       id: 'shisei-furn-f024',
       slot: 'furniture',
+      revision: 'chair-r1',
       variant: 'front',
       url: 'https://files.omnimux.ai/test/furn-f024.webp',
       title: 'Ming Horseshoe Armchair (Huanghuali)',
@@ -388,6 +581,8 @@ describe('ReferenceTemplateBrowser', () => {
           items: [
             {
               id: 'costume-sample',
+              revision: 'costume-r1',
+              media_type: 'image',
               slot: 'costume',
               title: 'Sample outfit',
               tags: [],
@@ -397,7 +592,8 @@ describe('ReferenceTemplateBrowser', () => {
               origin: 'omnimux-original',
               sort_order: 1,
               default_variant: 'default',
-              thumb_url: '/api/reference-templates/costume-sample/asset/default',
+              thumb_url:
+                '/api/reference-templates/costume-sample/asset/default',
               variants: [
                 {
                   key: 'default',
@@ -415,7 +611,9 @@ describe('ReferenceTemplateBrowser', () => {
       },
     })
 
-    renderWithQuery(<ReferenceTemplateBrowser slot='costume' onSelect={vi.fn()} />)
+    renderWithQuery(
+      <ReferenceTemplateBrowser slot='costume' onSelect={vi.fn()} />
+    )
 
     const subjectGroup = await screen.findByLabelText('Subject')
     const categoryGroup = screen.getByLabelText('Category')

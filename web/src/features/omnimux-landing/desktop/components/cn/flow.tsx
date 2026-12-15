@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { IconInstagram, IconTikTok, IconYouTube } from '@/assets/brand-icons'
 import type { DownloadCtaIntent } from '@/lib/download-cta'
 
 import { useCopy } from '../../i18n/context'
@@ -36,6 +37,12 @@ const STEP_ICONS: readonly IconName[] = [
   'send',
   'chart',
 ]
+
+const PUBLISH_PLATFORM_ICONS = {
+  tiktok: IconTikTok,
+  instagram: IconInstagram,
+  youtube: IconYouTube,
+} as const
 
 const FLOW_BREAKDOWN_VIDEO_INTENT: DownloadCtaIntent = {
   cta_id: 'flow_breakdown_video_download',
@@ -523,13 +530,16 @@ export function CnFlow() {
                   <ul className='posts'>
                     {copy.publish.posts.map((post, index) => {
                       const media = POSTS_MEDIA[index]
+                      const PlatformIcon =
+                        PUBLISH_PLATFORM_ICONS[media.platform]
                       return (
                         <li key={post.title}>
                           <img src={media.poster} alt='' loading='lazy' />
                           <div className='t'>
                             <b>{post.title}</b>
                             <span>
-                              <span className={`plat p-${media.platform}`}>
+                              <span className='plat'>
+                                <PlatformIcon size={13} decorative />
                                 {post.platformLabel}
                               </span>
                               {post.account} · {post.time}

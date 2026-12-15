@@ -3,6 +3,8 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -123,6 +126,194 @@ func TestReferenceTemplatesHTTPControllerAndTaxonomy(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, missingRec.Code)
 }
 
+func TestInfluencerStylingReusesPinnedIdentityAfterMerge(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	driver := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(driver)
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	upload := func(key string, value any) string {
+		t.Helper()
+		body, err := common.Marshal(value)
+		require.NoError(t, err)
+		version := fmt.Sprintf("%x", sha256.Sum256(body))
+		_, err = driver.Upload(t.Context(), "asset-catalog/v1/"+strings.ReplaceAll(key, "$hash", version), body, "application/json")
+		require.NoError(t, err)
+		return version
+	}
+	release := func(id, revision string, aliases ...string) string {
+		t.Helper()
+		return upload("releases/$hash.json", referencetemplates.AssetCatalog{
+			Schema: 1, Categories: []referencetemplates.Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}},
+			Items: []referencetemplates.Asset{{
+				TemplateView: referencetemplates.TemplateView{
+					ID: id, Title: "Coat", Slot: referencetemplates.SlotCostume, Safety: "sfw", DefaultVariant: "back",
+					Variants: []referencetemplates.VariantView{
+						{Key: "front", URL: "https://media.example/" + revision + ".webp", Width: 100, Height: 100, Format: "webp"},
+						{Key: "back", URL: "https://media.example/back.webp", Width: 100, Height: 100, Format: "webp"},
+					},
+				},
+				Revision: revision, Aliases: aliases, Category: "costume", MediaType: "image", Usages: []string{"costume"}, Surfaces: []string{"web"},
+			}},
+		})
+	}
+	past := release("old", "r1")
+	current := release("merged", "r2", "old")
+	upload("active.json", map[string]any{"version": current, "history": []string{past}})
+	upload("revocations.json", map[string]any{"schema": 1, "revoked": []string{}})
+	request := influencerStylingRequest{
+		SubjectImages: []string{"https://media.example/r2.webp"},
+		References:    []influencerStylingRefInput{{Slot: "costume", TemplateID: "old", Revision: "r1"}},
+	}
+	_, meta, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", request)
+	require.NoError(t, err)
+	ref := meta["references"].([]influencerStylingMetaRef)[0]
+	assert.Equal(t, "old", ref.TemplateID)
+	assert.Equal(t, "r1", ref.Revision)
+	assert.Equal(t, "back", ref.Variant)
+	catalog, err := referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	media, ok := catalog.Resolve("web", referencetemplates.AssetRef{AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: "costume"})
+	require.True(t, ok)
+	assert.Equal(t, ref.URL, media.URL)
+}
+
+func TestInfluencerStylingCatalogInputs(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://8.8.8.8/asset-catalog")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	subjectURL := createInfluencerCLIImageUpload(t, 41, "uploads/subject.png", testMinimalPNGBytes(t))
+	driver := storage.GetStorageDriver()
+	const appCoatURL = "https://8.8.8.8/asset-catalog/media/mobile-coat-back.webp"
+	const webPortraitURL = "https://8.8.8.8/asset-catalog/media/portrait-front.webp"
+	coatRef := referencetemplates.AssetRef{AssetID: "mobile-coat", Revision: "r1", Variant: "back", Usage: "costume"}
+	portraitRef := referencetemplates.AssetRef{AssetID: "web-portrait", Revision: "r1", Variant: "front", Usage: "portrait"}
+	fixture := func(pin referencetemplates.AssetRef, category, surface, rawURL string) referencetemplates.Asset {
+		return referencetemplates.Asset{
+			TemplateView: referencetemplates.TemplateView{
+				ID: pin.AssetID, Title: pin.AssetID, Slot: referencetemplates.Slot(pin.Usage), Safety: "sfw",
+				DefaultVariant: pin.Variant,
+				Variants: []referencetemplates.VariantView{
+					{Key: pin.Variant, URL: rawURL, Width: 200, Height: 300, Format: "webp"},
+				},
+			},
+			Revision: pin.Revision, Market: "cn", Category: category, MediaType: "image", Usages: []string{pin.Usage}, Surfaces: []string{surface},
+		}
+	}
+	snapshot, err := common.Marshal(referencetemplates.AssetCatalog{
+		Schema: 1,
+		Categories: []referencetemplates.Category{
+			{ID: "costume", ZH: "服饰", EN: "Costumes"},
+			{ID: "character", ZH: "角色", EN: "Portraits"},
+		},
+		Items: []referencetemplates.Asset{
+			fixture(coatRef, "costume", "app", appCoatURL),
+			fixture(portraitRef, "character", "web", webPortraitURL),
+		},
+	})
+	require.NoError(t, err)
+	version := fmt.Sprintf("%x", sha256.Sum256(snapshot))
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/releases/"+version+".json", snapshot, "application/json")
+	require.NoError(t, err)
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/active.json", []byte(fmt.Sprintf(`{"version":%q,"history":[]}`, version)), "application/json")
+	require.NoError(t, err)
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/revocations.json", []byte(`{"schema":1,"revoked":[]}`), "application/json")
+	require.NoError(t, err)
+
+	payload := gin.H{
+		"request_id": "app-pin-1", "model": "gpt-image-2.6", "subject_images": []string{subjectURL},
+		"references": []influencerStylingRefInput{{Slot: coatRef.Usage, TemplateID: coatRef.AssetID, Revision: coatRef.Revision, Variant: coatRef.Variant}},
+	}
+	rec, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+	payload["surface"] = "desktop"
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid styling asset surface")
+	payload["surface"] = "app"
+	rec, response := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var saved model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", response["data"].(map[string]any)["task_id"]).First(&saved).Error)
+	queue := saved.PrivateData.GenerationQueue
+	require.NotNil(t, queue)
+	var body map[string]any
+	require.NoError(t, common.Unmarshal(queue.Body, &body))
+	assert.Equal(t, []any{subjectURL, appCoatURL}, body["image_urls"])
+	meta, ok := parseInfluencerTaskMeta(saved.Properties.Input)
+	require.True(t, ok)
+	require.Len(t, meta.References, 1)
+	assert.Equal(t, "app", meta.AssetSurface)
+	assert.Equal(t, coatRef.Revision, meta.References[0].Revision)
+	assert.Equal(t, coatRef.Variant, meta.References[0].Variant)
+	dispatch, _ := gin.CreateTestContext(httptest.NewRecorder())
+	dispatch.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(queue.Body))
+	require.True(t, prepareInfluencerStylingDispatch(t.Context(), dispatch, &saved, queue))
+
+	// The same published address sent as an arbitrary URL is an unowned upload.
+	payload["request_id"] = "app-url-1"
+	payload["references"] = []influencerStylingRefInput{{Slot: coatRef.Usage, URL: appCoatURL}}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+
+	// The public web URL is valid on its own, but cannot replace a mobile pin.
+	payload["references"] = []influencerStylingRefInput{{Slot: coatRef.Usage, URL: webPortraitURL}}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "mobile catalog references require a revision")
+	payload["subject_images"] = []string{appCoatURL + "?size=200"}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "subject_images cannot use reference templates")
+
+	out, metadata, _, err := buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{"https://old.example/portrait.webp", subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&portraitRef, nil},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{webPortraitURL, subjectURL}, out["image_urls"])
+	assert.Equal(t, []string{webPortraitURL, subjectURL}, metadata["subject_images"])
+	assert.Equal(t, []*referencetemplates.AssetRef{&portraitRef, nil}, metadata["subject_pins"])
+	webTask, err := buildInfluencerGenerationTask(41, "default", "/pg/images/edits", ActionInfluencerSheet, out, metadata, "")
+	require.NoError(t, err)
+	webQueue := webTask.PrivateData.GenerationQueue
+	require.NotNil(t, webQueue)
+	webDispatch, _ := gin.CreateTestContext(httptest.NewRecorder())
+	webDispatch.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(webQueue.Body))
+	assert.True(t, prepareInfluencerStylingDispatch(t.Context(), webDispatch, webTask, webQueue))
+
+	_, _, code, err := buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{subjectURL, subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&portraitRef},
+	})
+	require.Error(t, err)
+	assert.Equal(t, "invalid_request", code)
+	_, _, code, err = buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&coatRef},
+	})
+	require.Error(t, err)
+	assert.Equal(t, "invalid_reference_image", code)
+
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/revocations.json", []byte(`{"schema":1,"revoked":["mobile-coat"]}`), "application/json")
+	require.NoError(t, err)
+	referencetemplates.ResetCache()
+	saved.Status = model.TaskStatusClaimed
+	require.NoError(t, saved.Update())
+	assert.False(t, prepareInfluencerStylingDispatch(t.Context(), dispatch, &saved, queue))
+	require.NoError(t, model.DB.Where("task_id = ?", saved.TaskID).First(&saved).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), saved.Status)
+}
+
 func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	db := setupInfluencerRoutingTest(t)
 	require.NoError(t, db.AutoMigrate(&model.File{}))
@@ -167,6 +358,34 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	}, out["image_urls"])
 	assert.Equal(t, influencerTaskKindStyling, meta["kind"])
 	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
+
+	// A selection pinned to the same rendition works without a client URL.
+	directory, err := referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	coat, found := directory.Find("costume-new-chinese")
+	require.True(t, found)
+	assert.NotContains(t, coat.Usages, "download")
+	pinned := influencerStylingRequest{
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		References:    []influencerStylingRefInput{{Slot: "costume", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back"}},
+	}
+	body, pinnedMeta, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", pinned)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://8.8.8.8/me.png", referencetemplates.TemplateSentinelURL(coat.ID, "back")}, body["image_urls"])
+	refs := pinnedMeta["references"].([]influencerStylingMetaRef)
+	require.Len(t, refs, 1)
+	assert.Equal(t, coat.Revision, refs[0].Revision)
+	assert.Equal(t, "back", refs[0].Variant)
+	for _, invalid := range []influencerStylingRefInput{
+		{Slot: "costume", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back", URL: referencetemplates.TemplateAssetPath(coat.ID, "front")},
+		{Slot: "costume", TemplateID: coat.ID, Revision: "missing", Variant: "back"},
+		{Slot: "scene", TemplateID: coat.ID, Revision: coat.Revision, Variant: "back"},
+	} {
+		pinned.References[0] = invalid
+		_, _, code, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", pinned)
+		require.Error(t, err)
+		assert.Equal(t, "invalid_reference_image", code)
+	}
 
 	cdnCostumeURL := "https://files.omnimux.ai/reference-templates/shisei/v1/costume/grey/w900/costume_C115_front.webp"
 	cdnFurnitureURL := "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp"
@@ -398,4 +617,118 @@ func TestInfluencerStylingIsolationFromMultiViewPresetAndCLI(t *testing.T) {
 	parsed, ok := parseInfluencerTaskMeta(string(metaJSON))
 	require.True(t, ok)
 	assert.Equal(t, influencerTaskKindStyling, parsed.Kind)
+}
+
+func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "false")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_DISABLE_SHISEI", "false")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	engine := gin.New()
+	engine.GET("/catalog", GetAssetCatalog)
+	engine.GET("/collections", GetAssetCollections)
+	engine.GET("/items", GetAssetItems)
+	engine.GET("/items/:id", GetAssetItem)
+	engine.GET("/snapshot", GetAssetSnapshot)
+	engine.POST("/resolve", ResolveAssets)
+	request := func(target, tag, body string) *httptest.ResponseRecorder {
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("If-None-Match", tag)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	// Older seed packs have no explicit language assignment.
+	app := request("/items?surface=app", "", "")
+	require.Equal(t, 200, app.Code)
+	var empty struct {
+		Data referencetemplates.AssetPage `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(app.Body.Bytes(), &empty))
+	require.Zero(t, empty.Data.Total)
+	assert.Empty(t, empty.Data.Items)
+	assert.Equal(t, 404, request("/items/costume-new-chinese?surface=app&market=cn", "", "").Code)
+	assert.Equal(t, 400, request("/items?surface=app&market=non-cn", "", "").Code)
+	assert.Equal(t, 400, request("/items?market=other", "", "").Code)
+	assert.Equal(t, 400, request("/items?surface=app&market=cn&market=non-cn", "", "").Code)
+	list := request("/items?surface=web&usage=costume&media_type=image&facet.gender=female", "", "")
+	require.Equal(t, 200, list.Code)
+	var page struct {
+		Data referencetemplates.AssetPage `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(list.Body.Bytes(), &page))
+	assert.Len(t, page.Data.Items, 24)
+	assert.True(t, page.Data.HasMore)
+	for _, item := range page.Data.Items {
+		assert.Equal(t, "female", item.Facets["gender"])
+		assert.Contains(t, item.Usages, "costume")
+	}
+	require.NotEmpty(t, page.Data.Version)
+	etag := list.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	assert.Equal(t, 304, request("/items?surface=web&usage=costume&media_type=image&facet.gender=female", etag, "").Code)
+	assert.Equal(t, 200, request("/items?surface=web&usage=costume&media_type=image&facet.gender=female&page=2&version="+page.Data.Version, etag, "").Code)
+	assert.Equal(t, 409, request("/items?version=stale", etag, "").Code)
+	assert.Equal(t, 400, request("/items?page_size=61", "", "").Code)
+	assert.Equal(t, 400, request("/catalog?surface=unknown", "", "").Code)
+	assert.Equal(t, 200, request("/catalog?surface=web", "", "").Code)
+	assert.Equal(t, 400, request("/snapshot?surface=app", "", "").Code)
+	assert.Equal(t, 200, request("/snapshot?surface=desktop", "", "").Code)
+	assert.Equal(t, 200, request("/collections?surface=app", "", "").Code)
+	assert.Equal(t, 404, request("/items/missing", "*", "").Code)
+	detail := request("/items/costume-new-chinese?surface=web", "", "")
+	require.Equal(t, 200, detail.Code)
+	var result struct {
+		Data struct {
+			Item referencetemplates.Asset `json:"item"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(detail.Body.Bytes(), &result))
+	coat := result.Data.Item
+	refs := []referencetemplates.AssetRef{
+		{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"},
+		{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "front"},
+	}
+	body, err := common.Marshal(gin.H{"items": refs, "surface": "app"})
+	require.NoError(t, err)
+	assert.Equal(t, 404, request("/resolve", "", string(body)).Code)
+	body, err = common.Marshal(gin.H{"items": refs, "surface": "web"})
+	require.NoError(t, err)
+	assert.Equal(t, 400, request("/resolve?surface=app", "", string(body)).Code)
+	resolved := request("/resolve", "", string(body))
+	require.Equal(t, 200, resolved.Code)
+	assert.Equal(t, "no-store", resolved.Header().Get("Cache-Control"))
+	var response struct {
+		Data struct {
+			Items []referencetemplates.ResolvedAsset `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(resolved.Body.Bytes(), &response))
+	require.Len(t, response.Data.Items, 2)
+	assert.Equal(t, referencetemplates.TemplateAssetPath(coat.ID, "back"), response.Data.Items[0].URL)
+	assert.Equal(t, referencetemplates.TemplateAssetPath(coat.ID, "front"), response.Data.Items[1].URL)
+	failed := request("/resolve", "", strings.Replace(string(body), `"front"`, `"missing"`, 1))
+	assert.Equal(t, 404, failed.Code)
+	assert.NotContains(t, failed.Body.String(), "/asset/back")
+	assert.Equal(t, 400, request("/resolve", "", `{"items":[]}`).Code)
+	assert.Equal(t, 400, request("/resolve", "", strings.Repeat(" ", 1<<16)+string(body)).Code)
+}
+
+func TestQueuedVideoAssetPreflight(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+	for _, field := range []string{"images", "image_urls"} {
+		input := map[string]any{field: []any{"https://user.example/photo.png"}}
+		require.NoError(t, preflightInfluencerFrozenMedia(t.Context(), 1, input))
+		input[field] = []string{"https://user.example/photo.png", "https://cdn.example/asset-catalog/v1/media/unavailable.webp"}
+		require.Error(t, preflightInfluencerFrozenMedia(t.Context(), 1, input))
+	}
 }
