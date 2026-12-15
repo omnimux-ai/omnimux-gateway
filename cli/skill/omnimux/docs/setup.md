@@ -124,4 +124,16 @@ omnimux skill update --project        # re-sync; migrates 0.2.6 whole-tree link 
 
 Prefer **user-level link** for daily work. Use **project-level** when the repo should list skills for that project only.
 
+## MCP Server and Host Setup
+
+```bash
+omnimux mcp tools [--read-only]
+omnimux mcp serve [--read-only]
+omnimux setup check
+omnimux setup --host claude|codex|cursor|workbuddy|antigravity|generic [--print-config|--dry-run|--yes]
+```
+
+- `mcp serve` runs a zero-dependency stdio JSON-RPC 2.0 server exposing safe CLI tools (plus `omnimux://skills/<id>` resources) while isolating execution per child process and keeping confirmation (`confirm_yes` / `--yes`) and secret redaction enforced.
+- `setup` never writes credentials to host files; `antigravity` emits a snippet unless `--config-file <path>` is passed explicitly.
+
 The CLI contains no admin endpoints — that boundary is enforced by a source-scanning test (`test/no-admin.test.js`). If you need instance administration, switch to the `newapi` skill.

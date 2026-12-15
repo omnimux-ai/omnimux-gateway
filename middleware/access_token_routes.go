@@ -398,6 +398,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/influencer/v1/characters/:task_id/multiview": accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/styling":                       accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/videos":                        accessTokenScopeRule("influencer_creation:write"),
+	"POST /api/influencer/v1/videos/inspect":                accessTokenScopeRule("influencer_creation:read"),
 	"POST /api/influencer/v1/upscales":                      accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/recreations/analyze":           accessTokenScopeRule("influencer_creation:write"),
 	"GET /api/influencer/v1/recreations/:task_id":           accessTokenScopeRule("influencer_creation:read"),

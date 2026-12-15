@@ -19,6 +19,7 @@ const ALLOWED_GLOBALS = {
   "styling:create": ["model"],
   "upscale:create": ["model", "scene"],
   "video:create": ["mode"],
+  "video:inspect": ["mode"],
   "recreate:analyze": [],
   "recreate:wait": ["timeout"],
   "character:list": ["page_size"],
@@ -102,6 +103,9 @@ async function run(ctx) {
   } else if (group === "video" && action === "create") {
     if (positional.length) throw invalid("video create takes no positional arguments");
     data = await client.create(ctx, "video", flags);
+  } else if (group === "video" && action === "inspect") {
+    if (positional.length) throw invalid("video inspect takes no positional arguments");
+    data = await client.inspectVideo(ctx, flags);
   } else if (group === "recreate" && action === "analyze") {
     if (positional.length) throw invalid("recreate analyze takes no positional arguments");
     data = await client.analyzeRecreate(ctx, flags);

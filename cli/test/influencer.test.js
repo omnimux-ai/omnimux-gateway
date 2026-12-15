@@ -16,7 +16,7 @@ const LEAVES = [
   ...PUBLIC_LEAVES,
   "influencer.options", "influencer.character.create", "influencer.character.list",
   "influencer.character.get", "influencer.character.multiview", "influencer.styling.create",
-  "influencer.upscale.create", "influencer.video.create",
+  "influencer.upscale.create", "influencer.video.create", "influencer.video.inspect",
   "influencer.recreate.analyze", "influencer.recreate.get", "influencer.recreate.wait",
   "influencer.task.list", "influencer.task.get", "influencer.task.wait",
   "influencer.task.download", "influencer.request.get",
@@ -1292,4 +1292,32 @@ test("influencer process: character design flow uploads slotted refs and task li
     const call = fx.calls.filter((c) => c.url.startsWith("/api/influencer/v1/tasks?")).at(-1);
     assert.equal(new URL(call.url, fx.baseUrl).searchParams.get("kind"), kind);
   }
+});
+
+test("influencer process: video inspect validates XOR inputs, uploads local clip, and calls /videos/inspect", async (t) => {
+  const inspectBodies = [];
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/v1/files/upload/stream") {
+      json(res, 200, { file_id: "vid_1", file_url: "https://files.example.test/sample.mp4" });
+    } else if (call.url === "/api/influencer/v1/videos/inspect" && call.method === "POST") {
+      inspectBodies.push(call.body);
+      json(res, 200, { duration: 10.5, width: 1080, height: 1920, frame_rate: 30, video_codec: "h264", audio_codec: "aac" });
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+
+  const clip = path.join(fx.root, "sample.mp4");
+  fs.writeFileSync(clip, "mp4-bytes");
+
+  const badXor = await fx.run(["influencer", "video", "inspect", "--video", clip, "--video-task", "task-1"]);
+  assert.equal(badXor.code, 3);
+  assert.equal(fx.calls.length, 0);
+
+  const localRes = await fx.run(["influencer", "video", "inspect", "--video", clip, "--mode", "recreate"]);
+  assert.equal(localRes.code, 0, localRes.stderr);
+  assert.equal(envelopes(localRes).data.duration, 10.5);
+  assert.deepEqual(inspectBodies[0], { mode: "recreate", video_url: "https://files.example.test/sample.mp4" });
+
+  const taskRes = await fx.run(["influencer", "video", "inspect", "--video-task", "task-owned-9"]);
+  assert.equal(taskRes.code, 0, taskRes.stderr);
+  assert.deepEqual(inspectBodies[1], { mode: "motion", video_task_id: "task-owned-9" });
 });

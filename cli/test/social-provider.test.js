@@ -360,3 +360,18 @@ test('putBinary and hosted uploadLocalFile preserve fallback Content-Type and fo
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('social seats queries /api/social/v1/seats without requiring --provider', async () => {
+  const calls = [];
+  await run({
+    args: ['seats'],
+    flags: {},
+    api: async (...args) => {
+      calls.push(args);
+      return { success: true, data: { billing_mode: 'seat', seats_purchased: 2, seats_occupied: 1, seats_vacant: 1 } };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'GET');
+  assert.equal(calls[0][1], '/api/social/v1/seats');
+});

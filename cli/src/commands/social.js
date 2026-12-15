@@ -384,6 +384,7 @@ async function run(ctx) {
       {
         commands: {
           status: "GET /api/social/v1/status",
+          seats: "GET /api/social/v1/seats",
           accounts: "list connected accounts: --provider tiktok_direct",
           connect: "start OAuth: --provider tiktok_direct --platform tiktok [--redirect-url <url>]",
           disconnect: "disconnect account: social disconnect <accountId> --provider tiktok_direct",
@@ -432,6 +433,12 @@ async function run(ctx) {
         }
       }
       printJson(out, ctx.flags);
+      return;
+    }
+    case "seats": {
+      const data = await ctx.api("GET", "/api/social/v1/seats");
+      const seats = unwrapApiData(data);
+      printJson({ seats, summary: seatsSummary(seats) }, ctx.flags);
       return;
     }
     case "accounts": {

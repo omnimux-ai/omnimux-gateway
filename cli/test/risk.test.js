@@ -85,3 +85,14 @@ test("spawn: tokens exec --dry-run is dry_run_unsupported", () => {
   const env = JSON.parse(r.stderr);
   assert.equal(env.error.subtype, "dry_run_unsupported");
 });
+
+test("enforceRiskGate: setup allows --print-config and requires --yes otherwise", () => {
+  assert.throws(
+    () => enforceRiskGate("setup", {}),
+    (err) => err instanceof ConfirmationRequiredError && err.exitCode === 10
+  );
+  const printed = enforceRiskGate("setup", { printConfig: true });
+  assert.ok(printed.leaf);
+  const dry = enforceRiskGate("setup", { dryRun: true });
+  assert.equal(dry.dryRun, true);
+});

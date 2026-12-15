@@ -136,6 +136,10 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux whoami` | Display signed-in user profile, groups, USD quota, and `default_token_id` |
 | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Inspect payment methods, order history, plans/subscriptions, redeem vouchers, or create hosted browser checkout links |
 | `omnimux research transcript\|search\|channel\|comments\|video` | Extract TikTok/YouTube hooks, query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig`, and extract MP4 videos across WeChat Channels, TikTok, Douyin, Xiaohongshu, Kuaishou, Instagram, X, and Bilibili |
+| `omnimux social status\|seats\|accounts\|post\|...` | Social Ops (official TikTok direct): capability status, seat quota, media upload, drafts/posts |
+| `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Public & cloud inspiration catalog discovery and share-link publishing |
+| `omnimux mcp serve\|tools [--read-only]` | Zero-dependency Stdio MCP server exposing CLI tools and Skill resources |
+| `omnimux setup [check\|--host <name>]` | Inspect host integrations and install/preview MCP & skill configs |
 | `omnimux update [--check] [--force]` | Self-update (npm global or release binary). Also migrates legacy `geminix.cc` `base_url` → official default |
 | `omnimux upgrade` | Alias for `update` |
 | `omnimux help` | Usage overview |
@@ -234,6 +238,7 @@ omnimux influencer character multiview <character_task_id> --request-id views-00
 omnimux influencer styling create --subject portrait.png --template costume=costume-smart-trench:default --request-id style-001 --yes
 omnimux influencer upscale create --media-type image --source-task <character_task_id> --resolution 4K --request-id upscale-001 --yes
 omnimux influencer video create --character <character_task_id> --video reference.mp4 --request-id video-001 --yes
+omnimux influencer video inspect --video reference.mp4 --mode motion
 omnimux influencer recreate analyze --video reference.mp4 --image product.jpg --image-tag hero
 omnimux influencer recreate wait <analysis_task_id> --timeout 600
 omnimux influencer video create --mode recreate --image product.jpg --duration-sec 8 --prompt "<compiled_prompt>" --request-id recreate-001 --yes
