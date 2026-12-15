@@ -8,6 +8,9 @@ const path = require("path");
 const skillRoot = path.join(__dirname, "..", "skill");
 
 const EXPECTED_BUSINESS = [
+  "omnimux-research",
+  "omnimux-influencer",
+  "omnimux-social",
   "recreate-viral-video",
   "slideshow-creation",
   "video-script-creation",
@@ -26,13 +29,25 @@ const EXPECTED_BUSINESS = [
   "infographic",
 ];
 
+const EXPECTED_CORE = new Set([
+  "omnimux",
+  "omnimux-research",
+  "omnimux-influencer",
+  "omnimux-social",
+  "recreate-viral-video",
+  "video-analysis",
+  "video-creation",
+  "image-creation",
+  "slideshow-creation",
+]);
+
 test("package skill tree is flat with full P0-P2 catalog", () => {
   assert.equal(fs.existsSync(path.join(skillRoot, "packs")), false);
   assert.ok(fs.existsSync(path.join(skillRoot, "manifest.json")));
   const manifest = JSON.parse(fs.readFileSync(path.join(skillRoot, "manifest.json"), "utf8"));
   assert.ok(Array.isArray(manifest.skills));
-  // shared + 16 business
-  assert.ok(manifest.skills.length >= 17, `expected >=17 skills, got ${manifest.skills.length}`);
+  // shared + 19 business (9 core + 11 library)
+  assert.ok(manifest.skills.length >= 20, `expected >=20 skills, got ${manifest.skills.length}`);
 
   const ids = new Set(manifest.skills.map((s) => s.id));
   assert.ok(ids.has("omnimux"));
@@ -41,6 +56,10 @@ test("package skill tree is flat with full P0-P2 catalog", () => {
   }
 
   for (const s of manifest.skills) {
+    assert.ok(s.tier === "core" || s.tier === "library", `${s.id} invalid tier: ${s.tier}`);
+    if (EXPECTED_CORE.has(s.id)) {
+      assert.equal(s.tier, "core", `${s.id} should be core tier`);
+    }
     const dir = path.join(skillRoot, s.path);
     assert.ok(fs.existsSync(path.join(dir, "SKILL.md")), `${s.id} SKILL.md`);
     const body = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
@@ -64,9 +83,48 @@ test("business skills are methodology-first with OMNIMUX.md", () => {
   }
 });
 
-test("no Gxgen exclusive relatedTools blocks in business skills", () => {
+test("no Gxgen exclusive relatedTools blocks or stale OMNIMUX bindings in business skills", () => {
+  const hubMd = fs.readFileSync(path.join(skillRoot, "omnimux", "SKILL.md"), "utf8");
+  assert.doesNotMatch(hubMd, /GeeLark/i, "omnimux SKILL.md must not contain vendor names");
+
   for (const id of EXPECTED_BUSINESS) {
     const body = fs.readFileSync(path.join(skillRoot, id, "SKILL.md"), "utf8");
     assert.doesNotMatch(body, /^  relatedTools:/m, id);
+    const omMd = fs.readFileSync(path.join(skillRoot, id, "OMNIMUX.md"), "utf8");
+    assert.doesNotMatch(omMd, /cli\/skill\/SKILL\.md/, `${id}/OMNIMUX.md stale hub path`);
+    assert.doesNotMatch(omMd, /api\.example\.com/, `${id}/OMNIMUX.md stale example host`);
+    assert.doesNotMatch(omMd, /GeeLark/i, `${id}/OMNIMUX.md vendor name`);
+  }
+});
+
+test("skill docs and registry have no unshipped watermark claims or short --request-id examples", () => {
+  const researchSkillMd = fs.readFileSync(path.join(skillRoot, "omnimux-research", "SKILL.md"), "utf8");
+  assert.doesNotMatch(researchSkillMd, /无水印|watermark-free|without watermark/i);
+
+  const registrySrc = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "registry.js"), "utf8");
+  const filesToCheck = [{ name: "cli/src/lib/registry.js", text: registrySrc }];
+  for (const dir of [skillRoot, path.join(skillRoot, "omnimux", "docs")]) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isFile() && ent.name.endsWith(".md")) {
+        filesToCheck.push({ name: full, text: fs.readFileSync(full, "utf8") });
+      } else if (ent.isDirectory()) {
+        for (const sub of fs.readdirSync(full)) {
+          if (sub.endsWith(".md")) {
+            const subPath = path.join(full, sub);
+            filesToCheck.push({ name: subPath, text: fs.readFileSync(subPath, "utf8") });
+          }
+        }
+      }
+    }
+  }
+
+  for (const file of filesToCheck) {
+    for (const m of file.text.matchAll(/--request-id(?:=|\s+)["']?([A-Za-z0-9._:-]+)["']?/g)) {
+      assert.ok(
+        m[1].length >= 8 && m[1].length <= 128,
+        `${file.name} literal --request-id ${m[1]} must be 8-128 chars`
+      );
+    }
   }
 });

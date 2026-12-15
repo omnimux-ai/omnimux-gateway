@@ -32,18 +32,21 @@ Commands:
   config [status|get|set|unset]     View/set base_url, user_id, access_token, default_token_id, auto_update
   update [--check] [--force]        Self-update CLI (npm or binary); syncs registered skills
   upgrade                           Alias for update
-  skill status|list                 Flat skill catalog + user/project installs + drift
+  skill status|list                 Flat skill catalog + user/project/host installs + drift
   skill read <id>                   Read package SKILL.md (npm/source; not embedded in binary)
-  skill install --user|--project [--mode=link|copy] [--only=id,...]
-                                    Install each package skill as .agents/skills/<id> (default link)
-  skill update [--user|--project]   Re-sync / migrate legacy whole-tree installs to flat layout
-  skill uninstall --user|--project  Remove skill installs for a scope
+  skill install --user|--project|--dir <path> [--target=agents|claude|codex|workbuddy|auto|all] [--profile=core|all] [--mode=link|copy] [--only=id,...]
+                                    Install package skills as flat sibling dirs (default: core profile)
+  skill update [--user|--project|--dir <path>]
+                                    Re-sync / migrate legacy whole-tree installs to flat layout
+  skill uninstall --user|--project|--dir <path>
+                                    Remove skill installs for a scope or directory
+  doctor [--offline]                Check CLI channel, config, auth status, skills, and gateway health
   social status|seats|accounts|connect|disconnect|creator-info|media|post|post-status
                                     Social Ops (official TikTok direct via OmniMux)
   inspiration status|categories|public|get|list|item|tags|publish|share
                                     Browse public/cloud inspiration catalog & publish share links
   hosted status|skus|channels|channel|brand|post|batch|tasks|task|cancel|upload|buy|addon|renew|order
-                                    Hosted distribution channels (GeeLark cloud accounts)
+                                    Legacy hosted distribution channel commands (opt-in instances only)
   influencer taxonomy               Public character & styling attribute taxonomies (no token needed)
   influencer presets list|get       Public character presets (published + built-in, no token needed)
   influencer explore list|get       Public motion presets & community trends (no token needed)
@@ -96,6 +99,10 @@ Global flags:
   --check            Report only for update (no install)
   --force            Reinstall latest even if already up to date (update)
   --user / --project Skill install scope
+  --dir <path>       Custom skill install directory
+  --target <host>    User skill host target: agents|claude|codex|workbuddy|auto|all
+  --profile <tier>   Skill install profile: core (default) | all
+  --offline          Skip online HTTP checks (doctor only)
   --mode=link|copy   Skill install mode (link keeps pace with CLI package upgrades)
   --no-auto-update   Skip background self-update for this invocation
   --version          Print version (JSON envelope)

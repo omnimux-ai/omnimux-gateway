@@ -46,34 +46,31 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 	}
 	servePage := appRoutes.serve(searchPages)
 
-	// CLI install one-liner: always serve /install.sh from the embedded
-	// frontend public asset when present; otherwise redirect to this
-	// repository's raw copy so curl -fsSL https://omnimux.ai/install.sh works
-	// even if SPA NoRoute would otherwise swallow the path.
-	router.GET("/install.sh", func(c *gin.Context) {
-		c.Set(middleware.RouteTagKey, "web")
-		data, err := assets.BuildFS.ReadFile("web/dist/install.sh")
-		if err != nil {
-			c.Redirect(http.StatusFound, "https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.sh")
-			return
-		}
-		c.Header("Cache-Control", "no-cache")
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("Content-Type", "text/x-shellscript; charset=utf-8")
-		c.Data(http.StatusOK, "text/x-shellscript; charset=utf-8", data)
-	})
+	// CLI install one-liner and agent onboarding guide: serve from embedded
+	// frontend public assets when present; otherwise redirect to raw GitHub
+	// copies so direct curl requests work even when SPA NoRoute would otherwise
+	// swallow the path.
+	router.GET("/install.sh", serveEmbeddedAssetOrRaw(
+		assets.BuildFS.ReadFile,
+		"web/dist/install.sh",
+		"https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.sh",
+		"text/x-shellscript; charset=utf-8",
+	))
+	router.GET("/install.ps1", serveEmbeddedAssetOrRaw(
+		assets.BuildFS.ReadFile,
+		"web/dist/install.ps1",
+		"https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.ps1",
+		"text/plain; charset=utf-8",
+	))
 
-	router.GET("/install.ps1", func(c *gin.Context) {
-		c.Set(middleware.RouteTagKey, "web")
-		data, err := assets.BuildFS.ReadFile("web/dist/install.ps1")
-		if err != nil {
-			c.Redirect(http.StatusFound, "https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.ps1")
-			return
-		}
-		c.Header("Cache-Control", "no-cache")
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Data(http.StatusOK, "text/plain; charset=utf-8", data)
-	})
+	serveAgentsGuide := serveEmbeddedAssetOrRaw(
+		assets.BuildFS.ReadFile,
+		"web/dist/agents.md",
+		"https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/agents.md",
+		"text/markdown; charset=utf-8",
+	)
+	router.GET("/agents.md", serveAgentsGuide)
+	router.HEAD("/agents.md", serveAgentsGuide)
 
 	// fork: seo-audit-batch1 — there is no Chinese marketing homepage, so the
 	// bare language prefix goes to the homepage in one permanent hop. Both
@@ -151,4 +148,23 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 			servePage(c)
 		},
 	)
+}
+
+func serveEmbeddedAssetOrRaw(readFile func(string) ([]byte, error), distPath, rawURL, contentType string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(middleware.RouteTagKey, "web")
+		data, err := readFile(distPath)
+		if err != nil {
+			c.Redirect(http.StatusFound, rawURL)
+			return
+		}
+		c.Header("Cache-Control", "no-cache")
+		c.Header("X-Content-Type-Options", "nosniff")
+		if c.Request.Method == http.MethodHead {
+			c.Header("Content-Type", contentType)
+			c.Status(http.StatusOK)
+			return
+		}
+		c.Data(http.StatusOK, contentType, data)
+	}
 }

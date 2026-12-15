@@ -1,182 +1,149 @@
 ---
 name: omnimux
-description: "User-level assistant for OmniMux CLI: install/auth, models, pricing, groups, balance, tokens, secret-safe key use (tokens copy/apply/exec), skill install/update, character and reference-video generation. Use for OmniMux account and gateway CLI tasks. Not for creative methodology jobs (sibling skills: video/image/slideshow/social). Not for instance admin (use newapi)."
+description: "User-level hub for OmniMux CLI: install/login/doctor, discover/inspect/run models, webpage reading, multi-platform research & video extraction, AI Influencer Studio (character/styling/upscale/recreate), official TikTok direct drafts, voices, wallet, and secret-safe token handling. Use for OmniMux account, CLI, and execution tasks. Not for instance admin (use newapi)."
 ---
 
 # SKILL: omnimux
 
-OmniMux is a unified AI gateway (built on the open-source [new-api](https://github.com/QuantumNous/new-api) project). This skill is the **shared** surface for the **`omnimux` CLI** — install, auth, models, pricing, groups, balance, and secret-safe token handling.
+OmniMux ("Your Content Commerce Team") is built on the open-source [new-api](https://github.com/QuantumNous/new-api) project. This skill is the **shared** CLI hub for **`@omnimux/cli`** (`omnimux`): installation, browser device-code auth, diagnostics (`doctor`), model discovery and invocation (`discover`/`inspect`/`run`), multi-platform research (`research`), AI character/styling/upscale/recreate creation (`influencer`), official TikTok direct drafts (`social`), and secret-safe API token management.
 
-**Product boundary:** OmniMux's consumer focus is AI character generation and reference-video recreation. This skill owns **account + secrets + CLI**; command availability does not prove enabled production capabilities, automatic social publishing, or a requirement for website users to choose model IDs or routing groups. Verify capabilities and prices against the configured instance. Creative methodology lives in **sibling Agent skills** installed as flat peers under `.agents/skills/<id>/`. Repository positioning authority: [brand guide](../../../docs/brand/README.md); distributed packs must not rely on repository-only links at runtime.
-
-**Boundary:** this skill is for OmniMux **end users** working against a configured instance. For operating/administering an instance itself (channels, inventory, health, smoke tests), use the `newapi` skill instead.
+**Product boundary:** This skill owns **account, diagnostics, secrets, and CLI execution** for end users on a configured instance. Creative methodologies and domain workflows live in **sibling peer skills** installed flat under each host's skills directory (default Core profile: 9 skills; full Library profile: 20 skills). Command availability does not guarantee every feature is enabled on a target server — verify with `omnimux doctor`, `omnimux discover`, `omnimux inspect`, or `omnimux influencer options`. For gateway administration (channels, inventory, health, smoke tests), use the separate `newapi` skill.
 
 ## Output contract (Agent RPC) — branch table
 
-Every `omnimux` command (except `tokens exec` **after** the child starts) uses:
+Every `omnimux` command (except `tokens exec` **after** the child spawns) outputs:
 
 | Stream | Shape |
-|--------|--------|
+|--------|-------|
 | Success stdout | `{ "ok": true, "data": ..., "meta": { "command", "cli_version", "contract_version" } }` |
 | Error stderr | `{ "ok": false, "error": { "type", "subtype", "message", "hint?", "recovery?", "retryable" }, "meta": ... }` |
 
-**Branch only on** `ok`, `error.type`, `error.subtype`, `error.retryable`, `error.recovery`, exit code. **Never** parse `message` text for control flow.
+**Branch only on** `ok`, `error.type`, `error.subtype`, `error.retryable`, `error.recovery`, and exit code. **Never** branch on `message` prose.
 
 | `error.type` | exit | Action |
-|--------------|------|--------|
-| `usage` | 3 | Fix argv; `omnimux schema` |
-| `config` / `auth` | 2 | Use `error.recovery` or login/config |
-| `api` | 1 | Branch subtype |
-| `network` | 4 | Retry with backoff |
-| `internal` | 5 | Report; do not blind-retry |
-| `confirmation` | 10 | Check existing approval against action/risk; use `--yes` only when covered |
+|---|---|---|
+| `usage` | 3 | Fix argv; inspect `omnimux schema <leaf>` |
+| `config` / `auth` | 2 | Follow `error.recovery`, `omnimux doctor`, or `omnimux login --no-wait` |
+| `api` | 1 | Branch on `subtype`; respect `retryable` and `retry_after_sec` |
+| `network` | 4 | Retry with backoff; preserve request/idempotency keys |
+| `internal` | 5 | Report bug; do not blind-retry |
+| `confirmation` | 10 | Verify existing explicit user approval covers `error.action` + `error.risk`; use `--yes` only when covered |
 
-Discover: `omnimux schema` · `omnimux skill read omnimux` · full text: package `docs/ERROR_CONTRACT.md`.
+Discoverability: `omnimux schema`, `omnimux schema <leaf>`, `omnimux skill read <id>`, package `docs/ERROR_CONTRACT.md`.
 
-Optional success `meta.notices.update` / `meta.notices.skills` — follow `recovery`; suppress with `OMNIMUX_NO_UPDATE_NOTIFIER=1` / `OMNIMUX_NO_SKILLS_NOTIFIER=1`.
+Optional success `meta.notices.update` / `meta.notices.skills` carry upgrade/drift hints — suppressible with `OMNIMUX_NO_UPDATE_NOTIFIER=1` / `OMNIMUX_NO_SKILLS_NOTIFIER=1`.
 
-### Login split-flow (required for Agents)
+## Login split-flow (required for Agents)
+
+Never poll synchronously in the same turn while waiting for browser approval:
 
 ```bash
-# Turn 1 — do not poll in the same turn
+# Turn 1 — start flow and end turn so the user can approve in browser
 omnimux login --no-wait
-# → data.verification_url, data.user_code, data.flow_id  (never device_code)
+# -> data.verification_url, data.user_code, data.flow_id  (never device_code)
 
-# Turn 2 — after user confirms authorization
+# Turn 2 — after user confirms browser approval
 omnimux login --resume <flow_id>
 
-omnimux login status --verify
+# Verify environment, auth, skills, and connectivity
+omnimux doctor
 ```
 
-### High-risk writes (exit 10)
+## Safety & confirmation rules
 
-If stderr shows `error.type == "confirmation"` and exit code **10**:
+1. **Discover before choosing models or parameters:** Run `omnimux discover -q <topic>` and `omnimux inspect <model>` (or `omnimux influencer options` / `omnimux influencer taxonomy`) rather than guessing model IDs or limits.
+2. **Never expose `sk-` keys or account PATs:** Never print tokens, read `~/.config/omnimux/secrets.json`, read `.env` credentials, or read clipboard contents after `omnimux tokens copy`.
+3. **Do NOT put an `sk-` key in `OMNIMUX_ACCESS_TOKEN`:** `OMNIMUX_ACCESS_TOKEN` is the account PAT used alongside `OMNIMUX_USER_ID` (managed by `omnimux login`). For `/v1/*` model calls, store a non-secret token ID via `omnimux config set default_token_id <id>` and let `omnimux run` / `omnimux read` resolve the `sk-` key strictly in memory (or use `tokens exec` with `__OMNIMUX_TOKEN_{id}__` for external tools).
+4. **Preview first with `--dry-run`:** Always run `--dry-run` before paid or mutating operations when supported (`run`, `read`, `files upload`, `influencer *.create`, `influencer recreate analyze`, `tokens create/apply`, `wallet redeem/topup`).
+5. **High-risk confirmation (exit 10) & payments:** When stderr returns `error.type == "confirmation"`, inspect `error.action` and `error.risk`. Pass `--yes` only if the user already approved that exact action/risk; otherwise ask first. `wallet topup` creates a hosted checkout URL only — humans complete real-money payments in the browser.
+6. **Idempotent recovery on unknown outcomes:** Retain `--request-id` (for `influencer`) and `--idempotency-key` (for `social post`) across timeouts or uncertain results. Query `omnimux influencer request get <id>` or `omnimux runs get <task_id>` before ever retrying; never switch IDs to recover an unknown charge.
+7. **External social writes (`social post`):** Run `omnimux social creator-info <account_id> --provider tiktok_direct` first, display the target account, draft/post options, and compliance flags (`--is-aigc`, `--privacy-level`, etc.), and get explicit approval before calling `social post`.
 
-1. Inspect `error.action`, `error.risk`, the target, and any new side effects.
-2. Reuse existing explicit approval only when it covers that exact action and risk. Otherwise explain the missing scope and wait for approval; continue independent authorized work.
-3. With approval satisfied, re-run with `--yes` (prefer `error.recovery.args`) and verify the result. The flag records authorization; it never creates it.
-4. Keep human-only payment and browser handoff boundaries. Do not submit a real-money payment even if the CLI accepts `--yes`.
+## How to execute
 
-Preview first with `--dry-run` when supported (`tokens create/apply`, `update`, and influencer creation).
+1. **First invocation:** Read `docs/setup.md` for installation (`npm install -g @omnimux/cli`), multi-host skill installation, authentication, and secret isolation.
+2. **Pick the matching action doc** from the table below and read it before running complex workflows.
+3. **Check live state:** Run `omnimux doctor` if configuration, skills, or login state is uncertain.
 
-## Security Guidelines
+## Actions & reference docs
 
-This skill follows these security guidelines to protect API keys:
+| Domain / Action | Purpose | Details |
+| --- | --- | --- |
+| `doctor` | Check CLI channel, config, auth, skill sync, gateway health | `docs/setup.md` |
+| `login` / `logout` / `config` / `update` / `skill` | Auth, non-secret config, self-update, multi-host skill sync | `docs/setup.md` |
+| `discover` / `inspect` / `read` / `run` / `files` / `runs` | Search models + health, inspect contracts, extract URLs, invoke `/v1/*` & `/suno/*`, upload media, track tasks | `docs/actions-run.md` |
+| `voices` / `models` / `pricing` / `groups` / `balance` / `whoami` / `wallet` | Search 68 TTS 3.0 voices, inspect models/pricing/balance/profile/orders/topup | `docs/actions-query.md`, `docs/actions-run.md` |
+| `tokens` (`create`, `switch-group`, `copy`, `apply`, `exec`, `scan-config`) | Manage tokens and inject/execute `sk-` keys safely | `docs/actions-token.md`, `docs/actions-config.md`, `docs/actions-exec.md` |
+| `research` (`transcript`, `search`, `channel`, `comments`, `video`) | Extract opening hooks, search 7 platforms, inspect creator metrics & comments, download MP4 from 8 platforms | `docs/actions-research.md` |
+| `influencer` (`taxonomy`, `presets`, `explore`, `templates`, `styles`, `options`, `character`, `styling`, `upscale`, `recreate`, `video`, `task`, `request`) | Unauthenticated catalog queries, character design (`gpt-image-2.6`), 8-slot styling, image/video upscale, viral recreate, motion/replace video | `docs/actions-influencer.md` |
+| `social` & `inspiration` | Official `tiktok_direct` account connection, `creator-info`, single-video & photo-carousel (`MEDIA_UPLOAD`) inbox drafts, `inspiration` sharing | `docs/actions-social.md` |
+| `hosted` | Legacy opt-in distribution channel commands (not part of standard consumer offering) | `docs/actions-hosted.md` |
 
-1. Do not expose any `sk-` key value in chat, files, code, logs, or command arguments. To use keys securely, tell the user to run `omnimux tokens copy` (clipboard), `omnimux tokens apply` (config file), or `omnimux tokens exec` (CLI command).
-2. All OmniMux API calls that need secrets must go through the `omnimux` CLI (including `omnimux tokens exec` with `__OMNIMUX_TOKEN_{id}__` placeholders). Do not put real `sk-` keys into `curl`, `wget`, `fetch`, chat, or files.
-3. Do not read `.env` files, environment variables containing credentials, `~/.config/omnimux/secrets.json`, or clipboard contents after `omnimux tokens copy`. Use `omnimux config` for a secret-safe config status.
-4. When working with config files that may contain API keys, use `omnimux scan-config` to get a sanitized view rather than reading them directly. Note: `scan-config` is best-effort and not guaranteed to redact every secret in every format.
-5. After `omnimux tokens create`, do not make any follow-up call to retrieve or list the key. Report success and tell the user they can use `omnimux tokens copy <id>`, `omnimux tokens apply <id> <file>`, or `omnimux tokens exec <id> -- <command>` to securely use the key.
-6. Do not modify the CLI or its output to disable masking or redirect secrets.
-7. Never print access tokens, `sk-` keys, or infrastructure credentials as a workaround for missing configuration.
-8. Do not attempt default passwords or login brute-force. If auth is missing, ask the user to configure a non-empty access token via `omnimux login (preferred) or omnimux config set access_token`.
+## Command quick reference
 
-## How to Execute
-
-1. **First invocation only** — read `docs/setup.md` for installation, configuration, auth model, and output conventions.
-2. Match the action from the table below.
-3. Read the corresponding doc file for detailed steps.
-4. If no arguments or unrecognized action, show the help table below (or run `omnimux help`).
-
-## Actions
-
-| Action | Description | Details |
-| -------- | ------------- | --------- |
-| `models` | List available models (user) | `docs/actions-query.md` |
-| `pricing` | List public model pricing | `docs/actions-query.md` |
-| `groups` | List user groups | `docs/actions-query.md` |
-| `balance` | Show account balance | `docs/actions-query.md` |
-| `tokens` | List API tokens | `docs/actions-token.md` |
-| `tokens create` | Create a new API token | `docs/actions-token.md` |
-| `tokens switch-group` | Change a token's group | `docs/actions-token.md` |
-| `tokens copy` | Copy real key to clipboard (never shown) | `docs/actions-token.md` |
-| `tokens apply` | Apply token key to a config file securely | `docs/actions-config.md` |
-| `tokens exec` | Execute a command with the token key securely substituted | `docs/actions-exec.md` |
-| `inspiration` | Public & cloud inspiration search, public feed, share/publish | `omnimux schema` |
-| `mcp serve/tools` | Stdio MCP server exposing CLI tools & `omnimux://skills/*` | `omnimux mcp tools` |
-| `setup` | Inspect host integrations and generate/install MCP config | `omnimux setup check` |
-| `scan-config` | Inspect config structure with best-effort secret redaction | `docs/actions-config.md` |
-| `config` | View/set base_url, user_id, access token | `docs/setup.md` |
-| `update` / `upgrade` | Self-update CLI; migrate legacy geminix base_url; sync registered skills | `docs/setup.md` |
-| `skill status` | Package skill source + user/project installs + drift | `docs/setup.md` |
-| `skill install` | Install editor skill (`--user` / `--project`, `--mode=link\|copy`) | `docs/setup.md` |
-| `skill update` | Re-sync skills from package after CLI upgrade | `docs/setup.md` |
-| `hosted` | Hosted distribution channels (GeeLark cloud accounts) | `docs/actions-hosted.md` |
-
-### `help` (or no arguments) — Show available actions
-
-| Action | Usage | Description |
-| -------- | ------- | ------------- |
-| `models` | `omnimux models` | List available models |
-| `pricing` | `omnimux pricing` | Public model pricing |
-| `groups` | `omnimux groups` | List user groups |
-| `balance` | `omnimux balance` | Show account balance |
-| `tokens` | `omnimux tokens` | List API tokens |
-| `tokens create` | `omnimux tokens create <name> [--group=xxx] [--quota=usd]` | Create a new API token |
-| `tokens switch-group` | `omnimux tokens switch-group <token_id> <group>` | Change a token's group |
-| `tokens copy` | `omnimux tokens copy <token_id>` | Copy real key to clipboard (never shown) |
-| `tokens apply` | `omnimux tokens apply <token_id> <file_path>` | Apply token key to a config file securely |
-| `tokens exec` | `omnimux tokens exec <token_id> [--timeout=sec] -- <command...>` | Execute a command with the token key securely substituted (child timeout: 300s default) |
-| `scan-config` | `omnimux scan-config <file_path>` | Inspect config structure with best-effort secret redaction |
-| `config` | `omnimux config [get\|set\|unset] ...` | CLI configuration (`base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update`) |
-| `update` | `omnimux update [--check] [--force]` | Self-update CLI (npm or binary); migrates legacy base_url |
-| `upgrade` | `omnimux upgrade` | Alias for `update` |
-| `hosted` | `omnimux hosted <action> ...` | Hosted distribution channels (GeeLark cloud accounts) |
-| `discover` | `omnimux discover -q <kw>` | Search CLI commands & gateway models with health/pricing |
-| `inspect` | `omnimux inspect <model>` | Show model contract, pricing, and measured health |
-| `read` | `omnimux read <url>` | Convert webpage URL to Markdown/JSON (`/v1/reader`) |
-| `run` | `omnimux run <model> ...` | Call any `/v1/*` model endpoint with optional `--wait` |
-| `files` | `omnimux files quota\|upload\|upload-url` | Inspect file quota or upload media assets |
-| `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, artifacts, and usage logs |
-| `whoami` | `omnimux whoami` | Signed-in account profile, groups, and quota summary |
-| `wallet` | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Top-up methods, subscriptions, vouchers, checkout URL |
-| `inspiration` | `omnimux inspiration public\|categories\|list\|item\|publish\|share` | Inspiration catalog browse, query, and share links |
-| `mcp` | `omnimux mcp serve\|tools [--read-only]` | Expose CLI tools & Skill resources over stdio MCP |
+| Command | Usage | Summary |
+| --- | --- | --- |
+| `doctor` | `omnimux doctor [--offline]` | Environment, auth, skill-sync, and gateway health check |
 | `setup` | `omnimux setup check \| --host <name> [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, Antigravity, or generic MCP host |
+| `mcp` | `omnimux mcp serve\|tools [--read-only]` | Expose safe CLI tools & `omnimux://skills/*` resources over stdio MCP |
+| `login` | `omnimux login [--no-wait \| --resume <id> \| status --verify]` | Device-code browser login |
+| `config` | `omnimux config [status\|get\|set\|unset] ...` | `base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update` |
+| `skill` | `omnimux skill status\|list\|read\|install\|update\|uninstall ...` | Multi-host flat skill management (`--user`, `--project`, `--dir`, `--target`, `--profile`) |
+| `update` | `omnimux update [--check] [--force]` | Self-update CLI and sync registered skills |
+| `discover` | `omnimux discover [-q <kw>] [--family=...] [-u]` | Search CLI commands & live gateway models with health/pricing |
+| `inspect` | `omnimux inspect <model>` | Show model contract, pricing, and measured health |
+| `read` | `omnimux read <url> [--format=markdown\|json]` | Convert public webpage via `/v1/reader` |
+| `run` | `omnimux run <model> [-i '<json>'] [--prompt '...'] [-w [sec]] [-o <file>]` | Invoke `/v1/*` or `/suno/*` with in-memory `sk-` lookup |
+| `files` | `omnimux files quota\|upload\|upload-url` | Inspect quota or upload media assets |
+| `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, download artifacts, inspect usage logs |
+| `research` | `omnimux research transcript\|search\|channel\|comments\|video` | Multi-platform research & 8-platform MP4 extraction |
+| `influencer` | `omnimux influencer <catalog\|character\|styling\|upscale\|recreate\|video\|task\|request>` | AI Influencer Studio workflows (`video inspect`, `recreate`, `styling`, `upscale`) |
+| `social` | `omnimux social status\|seats\|accounts\|connect\|creator-info\|media\|post\|post-status --provider tiktok_direct` | Official TikTok direct drafts, seat balance & delivery status |
+| `inspiration` | `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Inspiration catalog browse, query, and share links |
+| `voices` | `omnimux voices [--query=q] [--scene=s] [--language=l]` | Search 68 Doubao TTS 3.0 voices |
+| `models` / `pricing` / `groups` / `balance` / `whoami` / `wallet` | `omnimux <cmd>` | Account, pricing, balance, subscriptions & topup URLs |
+| `tokens` / `scan-config` | `omnimux tokens [create\|switch-group\|copy\|apply\|exec]` | Secret-safe token operations |
 
-## Discovery and generic invocation
+## Sibling peer skills (Core vs Library)
 
-Prefer `omnimux discover -q <topic>` -> `omnimux inspect <model>` -> `omnimux run <model> ... --dry-run` before sending paid requests. For webpage extraction, prefer `omnimux read <url> --format=markdown`. `omnimux research search` and `channel` also support `ig` (Instagram) alongside `yt`, `tt`, `rd`, `x`, `xhs`, and `dy`. Store a non-secret `default_token_id` via `omnimux config set default_token_id <id>` so `read`/`run`/`runs` resolve `/v1/*` API keys strictly in memory without exposing `sk-` values. Note: `wallet topup` and `wallet redeem` require a Personal Access Token with `wallet:write` granted in the console (browser device login grants read-only `wallet:read` by default).
+`omnimux skill install` installs flat sibling directories under each target skill root (`~/.agents/skills/<id>` by default, or `~/.claude/skills/<id>`, `~/.codex/skills/<id>` via `--target`, or `--dir <path>`). Default profile is **`core`** (9 skills) to keep agent context focused; install the full catalog with `--profile all` or add individual skills with `--only <id1,id2>`.
 
-Auto-update is **on by default** (throttled 24h). Disable with `omnimux config set auto_update false`, `OMNIMUX_AUTO_UPDATE=0`, or `--no-auto-update`.
+### Core profile (`--profile core`, default)
 
-Admin/instance-operations actions (channels, inventory, health, smoke, diagnose) are intentionally **not** part of this skill — the `omnimux` CLI has no admin commands by design.
-
-## Sibling creative skills (flat Agent surface)
-
-`omnimux skill install` places **one directory per skill** under `.agents/skills/<id>/` so Agents can match each skill's `description` directly. There is no nested `packs/` routing layer.
-
-| Skill id | When to load |
+| Skill ID | Focus |
 | --- | --- |
-| `recreate-viral-video` | Viral/reference video → safe original plan |
-| `slideshow-creation` | Multi-page social 图文 (Xiaohongshu / Douyin / TikTok Photo) |
-| `video-script-creation` | Short-video scripts / VO / hooks (text-first) |
-| `video-analysis` | Break down structure, shots, pacing, proof |
-| `video-creation` | Video production director → generation-ready plan / out |
-| `video-prompt-generation` | Script/storyboard → model prompt packs |
-| `video-storyboard` | Lightweight shot list / lens table |
-| `video-storyboard-planning` | Deeper storyboard / scene planning |
-| `ugc-commerce-video-skill` | UGC commerce short-video conversion scripts |
-| `image-creation` | General image creative director |
-| `image-recreation` | Reference-image safe adaptation |
-| `social-card` | Social covers / card decks |
-| `product-image-set` | Ecommerce listing image sets |
-| `multi-angle-product-image` | Same-SKU multi-angle consistency |
-| `a-plus-content` | A+ / detail-page modules |
-| `infographic` | Infographic / structured knowledge visuals |
+| `omnimux` | Shared CLI hub: auth, `doctor`, `discover`/`inspect`/`run`, tokens & secrets |
+| `omnimux-research` | Viral search (7 platforms), hooks/comments, 8-platform MP4 extraction, webpage reader |
+| `omnimux-influencer` | Unauthenticated catalogs, character design, 8-slot styling, 4K/video upscale, recreate & motion |
+| `omnimux-social` | Official `tiktok_direct` creator-info, video & photo carousel (`MEDIA_UPLOAD`) drafts, `inspiration` |
+| `recreate-viral-video` | Viral/reference video structure transfer & original recreation planning |
+| `video-analysis` | Shot, hook, pacing, and conversion breakdown |
+| `video-creation` | Talking-head & multi-take video production planning + generation handoff |
+| `image-creation` | General image creative direction + generation/styling/upscale handoff |
+| `slideshow-creation` | Multi-page social carousels (Xiaohongshu / Douyin / TikTok Photo) |
 
-Install / refresh:
+### Library profile (`--profile all` or `--only <id>`)
+
+| Skill ID | Focus |
+| --- | --- |
+| `video-script-creation` | Short-video scripts, hooks, and voiceover copy |
+| `video-prompt-generation` | Script/storyboard to model prompt packs |
+| `ugc-commerce-video-skill` | UGC e-commerce short-video conversion scripts |
+| `video-storyboard` | Lightweight shot list and lens table |
+| `video-storyboard-planning` | Deep storyboard and scene planning |
+| `image-recreation` | Reference-image safe adaptation |
+| `social-card` | Social covers and card decks |
+| `product-image-set` | E-commerce listing image sets |
+| `multi-angle-product-image` | Same-SKU multi-angle consistency |
+| `a-plus-content` | A+ and detail-page content modules |
+| `infographic` | Structured knowledge visuals and infographics |
+
+Install and maintain:
 
 ```bash
-omnimux skill install --user
-omnimux skill install --project
+npm install -g @omnimux/cli
+omnimux skill install --user --target auto          # installs Core (9 skills)
+omnimux skill install --user --profile all          # installs all 20 skills
 omnimux skill status
-omnimux skill update --project
+omnimux doctor
 ```
-
-For generation after methodology, use this skill's token rules + the business skill's `OMNIMUX.md` if present.
-
-## Character and reference-video creation
-
-Use [the creation guide](docs/actions-influencer.md) for the complete owner-scoped workflow. Start with `omnimux influencer options` and `omnimux schema influencer.video.create`. Create a character, optionally generate multiviews, recreate a reference video, query/wait, and download to explicit `--output`. Creation uses account credits and requires existing user approval before `--yes`; it returns acceptance rather than a finished artifact. Preserve client request IDs through uncertain outcomes. Old credentials require a new explicit creation grant. Offline `--dry-run` never uploads, reads secrets, writes recovery receipts, or updates the CLI.

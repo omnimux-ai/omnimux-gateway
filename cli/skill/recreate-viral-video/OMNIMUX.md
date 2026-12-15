@@ -2,90 +2,66 @@
 
 This file is **host runtime only**. Methodology, evidence grades, compliance, and output contracts remain in `SKILL.md` and `docs/`.
 
-Product fit: social-media operations — turn reference / viral structure into an original plan for the user's product or topic, then optionally generate media through OmniMux APIs.
+Product fit: turn reference / viral structure into an original plan for the user's product or topic, then optionally execute via OmniMux Research, Influencer Recreate, or generic model APIs.
 
 ## When to load this pack
 
 1. User wants reference-video **safe adaptation** (structure transfer, not 1:1 copy).
 2. Read pack root `SKILL.md`, then `docs/usage.md` as needed.
-3. Use hub skill `omnimux` (`cli/skill/SKILL.md`) for install, auth, models, pricing, and secret-safe token use.
+3. Pair with sibling skill **`omnimux`** (`omnimux skill read omnimux`) for auth, `doctor`, `discover`/`inspect`/`run`, and secret-safe execution, plus **`omnimux-research`** and **`omnimux-influencer`** when fetching links or generating studio videos.
 
 Do **not** claim you watched a URL-only reference. Do **not** skip fit-grade and risk sections when the user asks for a full recreation plan.
 
 ## OmniMux CLI prerequisites
 
 ```bash
-omnimux config            # secret-safe status
-omnimux models            # discover available models on the instance
-omnimux pricing           # public pricing when planning cost
-omnimux balance           # optional: check quota before paid generation
-omnimux tokens            # list user API tokens (keys masked)
+omnimux doctor            # check auth, skill sync, and gateway connectivity
+omnimux discover -q video # find live video/image models with health & pricing
+omnimux inspect <model>   # inspect model contract before paid runs
 ```
 
-All mutating API calls that need an `sk-` key must go through `omnimux tokens exec` with placeholder `__OMNIMUX_TOKEN_{id}__`. Never paste real keys into chat, files, or skill prompts. Details: hub `docs/actions-exec.md`.
+Never expose `sk-` keys or put `sk-` inside `OMNIMUX_ACCESS_TOKEN`. Configure a non-secret `default_token_id` (`omnimux config set default_token_id <id>`) so `omnimux run` and `omnimux read` resolve keys strictly in memory (or use `omnimux tokens exec` for custom external scripts).
 
 ## Capability map (methodology vs execution)
 
 | User goal | Owner | Surface |
 | --- | --- | --- |
-| Structure breakdown, fit grade A–D, original script / storyboard / prompt pack | This pack | `SKILL.md` + docs/prompts/schemas |
-| List models / pricing / balance | Hub CLI | `omnimux models` / `pricing` / `balance` |
-| Submit **image** generation | Hub CLI + OpenAI-compatible API | `POST {base}/v1/images/generations` via `tokens exec` |
-| Submit **video** generation (async task) | Hub CLI + OpenAI-compatible API | `POST {base}/v1/video/generations` then `GET {base}/v1/video/generations/{task_id}` via `tokens exec` |
+| Fetch opening hooks, comments, or 8-platform MP4 reference | Research CLI | `omnimux research transcript\|comments\|video` |
+| Fetch product landing page context | Reader CLI | `omnimux read <url> --format=markdown` |
+| Structure breakdown, fit grade A–D, original script / storyboard / prompt pack | This pack | `SKILL.md` + `docs/` + `prompts/` + `schemas/` |
+| Automated viral breakdown + prompt compile + 9:16 recreate | Influencer CLI | `omnimux influencer recreate analyze\|wait` -> `video create --mode recreate` |
+| Submit custom **image** or **video** model generation | Run CLI | `omnimux discover` -> `omnimux inspect` -> `omnimux run <model> --dry-run` -> `omnimux run <model> -w 300 -o ./out.json` |
+| Upload completed drafts to TikTok inbox | Social CLI | Sibling skill `omnimux-social` (`omnimux social post --provider tiktok_direct`) |
 
-This pack does **not** own billing, channel routing, or provider selection. Pick models that exist on the user's OmniMux instance (`omnimux models` / `pricing`).
+## Reference research & two-step recreation (when user provides links/media)
 
-## Generation handoff (optional)
+```bash
+# 1. Inspect hooks, comments, or extract reference MP4 (with authorization)
+omnimux research transcript "<url>" --head-sec=15 --pretty
+omnimux research comments "<url>" --top=6 --pretty
+omnimux research video "<url>" --quality=highest --output ./reference.mp4
 
-Only after the user explicitly wants media output (not analysis-only):
+# 2. Studio viral recreate (analyzes narrative structure without copying original frames)
+omnimux influencer recreate analyze --video ./reference.mp4 --image ./product.jpg --image-tag hero --prompt "Adapt for my product" --dry-run
+omnimux influencer recreate analyze --video ./reference.mp4 --image ./product.jpg --image-tag hero --prompt "Adapt for my product"
+omnimux influencer recreate wait <analysis_task_id> --timeout 600
+omnimux influencer video create --mode recreate --image ./product.jpg --duration-sec <duration_sec> --prompt "<compiled_prompt>" --request-id recreate-001 --yes
+omnimux influencer task wait <task_id> --timeout 600
+omnimux influencer task download <task_id> --output ./recreated.mp4
+```
+
+## Custom model generation handoff (optional)
+
+Only after the user explicitly wants custom `/v1/*` generation (not methodology-only):
 
 1. Finish methodology output (at least fit grade + original prompt / storyboard + negative constraints).
-2. Resolve `base_url` from `omnimux config` (default production instance when unset).
-3. Choose a video (or image) model id the instance actually exposes.
-4. Confirm paid / long-running generation with the user before calling APIs.
-5. Call APIs via `omnimux tokens exec` so the key never enters the conversation.
-
-### Example: text-to-image (shape only)
-
-```bash
-# TOKEN_ID from `omnimux tokens` (never put a real sk- here)
-omnimux tokens exec TOKEN_ID --timeout=300 -- curl -sS \
-  -X POST "https://api.example.com/v1/images/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<image-model-id>","prompt":"<from final_video_prompt or image brief>","n":1}'
-```
-
-Replace the host with the user's configured OmniMux API base (often the same host as console, or `api.` on production). Use `omnimux config` / hub setup docs for the live base URL.
-
-### Example: video generation + poll (shape only)
-
-```bash
-omnimux tokens exec TOKEN_ID --timeout=600 -- curl -sS \
-  -X POST "https://api.example.com/v1/video/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<video-model-id>","prompt":"<from generation_handoff.final_prompt>"}'
-
-# Then poll with the returned task id (field names vary by channel; use the JSON the API returns):
-omnimux tokens exec TOKEN_ID --timeout=60 -- curl -sS \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  "https://api.example.com/v1/video/generations/<task_id>"
-```
-
-If the chosen model requires image/video references, pass only **user-provided or authorized** media URLs / base64 per that model's contract. Never download or re-host copyrighted full videos as "reference" without user rights.
-
-## Social-media ops suggested flow
-
-1. **Brief** — product, audience, platform, must-not-say constraints.
-2. **Evidence** — classify reference evidence grade (see `SKILL.md`).
-3. **Adapt** — this pack: structure → fit grade → original plan / prompt pack.
-4. **Generate** (optional) — OmniMux image/video APIs via `tokens exec`.
-5. **Publish** — out of scope for this pack (human or later publish skills).
+2. Run `omnimux discover -q <topic>` and `omnimux inspect <model>` to verify a healthy model and accepted fields.
+3. Preview with `omnimux run <model> -i '<json>' --dry-run`.
+4. Confirm paid / long-running execution with the user, then run `omnimux run <model> -i '<json>' -w 600 -o ./result.json` (retain `task_id` and check `omnimux runs get <task_id>` if interrupted).
 
 ## Hard rules
 
 - Do not invent OmniMux admin or channel endpoints; this stack is **user-level** only.
-- Do not hardcode a single upstream vendor as required for success.
-- Do not treat a returned `task_id` alone as success when the user asked for a finished video; report status and artifact URL when available, else partial + next poll step.
-- Prefer methodology completion over premature generation when inputs are weak.
+- Do not hardcode a single upstream vendor or model ID as required for success.
+- Do not treat an accepted `task_id` alone as finished delivery; wait or check `runs artifacts` / `influencer task download`.
+- Prefer methodology completion over premature paid generation when inputs are weak.
