@@ -25,6 +25,13 @@ import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -95,8 +102,7 @@ export function HostedPoolPage() {
   const rows = poolQuery.data
   const counts = countByStatus(rows ?? [])
   const visibleRows = useMemo(
-    () =>
-      filterPoolRows(rows ?? [], { query, status, allocatableOnly }),
+    () => filterPoolRows(rows ?? [], { query, status, allocatableOnly }),
     [allocatableOnly, query, rows, status]
   )
   const toggleMutation = useMutation({
@@ -160,22 +166,32 @@ export function HostedPoolPage() {
             </div>
             <div className='space-y-1'>
               <Label htmlFor='hosted-pool-status'>{t('Status')}</Label>
-              <select
-                id='hosted-pool-status'
-                className='border-input bg-background h-8 rounded-lg border px-2.5 text-sm'
-                value={status}
-                onChange={(event) =>
-                  setStatus(event.target.value as PoolStatusFilter)
-                }
-              >
-                {STATUS_FILTERS.map((value) => (
-                  <option key={value} value={value}>
-                    {value === 'all'
+              <Select
+                items={STATUS_FILTERS.map((value) => ({
+                  value,
+                  label:
+                    value === 'all'
                       ? t('All statuses')
-                      : t(ACCOUNT_STATUS_LABEL[value])}
-                  </option>
-                ))}
-              </select>
+                      : t(ACCOUNT_STATUS_LABEL[value]),
+                }))}
+                value={status}
+                onValueChange={(next) => {
+                  if (next) setStatus(next as PoolStatusFilter)
+                }}
+              >
+                <SelectTrigger id='hosted-pool-status' className='w-40'>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  {STATUS_FILTERS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value === 'all'
+                        ? t('All statuses')
+                        : t(ACCOUNT_STATUS_LABEL[value])}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className='flex h-8 items-center gap-2'>
               <Switch

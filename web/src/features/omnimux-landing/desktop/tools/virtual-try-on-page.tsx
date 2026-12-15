@@ -48,6 +48,7 @@ import type { LandingLang } from '../i18n/types'
 import { BeforeAfterCompare } from './before-after-compare'
 import { VIRTUAL_TRY_ON_PAGES } from './catalog-content'
 import { STANDALONE_TOOL_PATHS, TOOLS_HUB_PATHS } from './catalog-paths'
+import { ToolSelect } from './components/tool-select'
 import {
   buildImageSubmitPayload,
   clearToolDraft,
@@ -791,23 +792,15 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                           >
                             <span>{page.modelLabel}</span>
                           </label>
-                          <select
+                          <ToolSelect
                             id='tryon-model'
-                            className='tool-select'
                             value={selectedModel.model_name}
-                            onChange={(event) =>
-                              handleModelChange(event.target.value)
-                            }
-                          >
-                            {models.map((item) => (
-                              <option
-                                key={item.model_name}
-                                value={item.model_name}
-                              >
-                                {item.display_name || item.model_name}
-                              </option>
-                            ))}
-                          </select>
+                            options={models.map((item) => ({
+                              value: item.model_name,
+                              label: item.display_name || item.model_name,
+                            }))}
+                            onValueChange={handleModelChange}
+                          />
                           <span className='tool-field-hint'>
                             {page.modelHint}
                           </span>
@@ -821,27 +814,24 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                             >
                               <span>{page.ratioLabel}</span>
                             </label>
-                            <select
+                            <ToolSelect
                               id='tryon-ratio'
-                              className='tool-select'
                               value={String(
                                 params[ratioControl.key] ??
                                   ratioControl.defaultValue ??
                                   '3:4'
                               )}
-                              onChange={(event) =>
+                              options={ratioControl.options.map((opt) => ({
+                                value: opt.value,
+                                label: opt.value,
+                              }))}
+                              onValueChange={(nextValue) =>
                                 setParams((prev) => ({
                                   ...prev,
-                                  [ratioControl.key]: event.target.value,
+                                  [ratioControl.key]: nextValue,
                                 }))
                               }
-                            >
-                              {ratioControl.options.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.value}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
                         ) : null}
                       </div>
