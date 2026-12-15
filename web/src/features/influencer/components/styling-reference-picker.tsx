@@ -208,6 +208,7 @@ export function StylingReferencePicker(props: Props) {
         if (insideSearch) {
           event.preventDefault()
           event.stopPropagation()
+          event.stopImmediatePropagation()
           if (searchText.trim().length > 0) {
             setSearchText('')
             searchInputRef.current?.focus({ preventScroll: true })
@@ -234,10 +235,10 @@ export function StylingReferencePicker(props: Props) {
     }
 
     document.addEventListener('pointerdown', handlePointerDown, true)
-    document.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('keydown', handleKeyDown, true)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true)
-      document.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [collapseSearch, open, openSearch, searchOpen, searchText, sourceTab])
 
