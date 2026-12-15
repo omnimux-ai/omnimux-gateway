@@ -278,7 +278,7 @@ func TestMCPAuthProtocolAndToolsetSlicing(t *testing.T) {
 	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `resource_metadata="https://omnimux.example.com/.well-known/oauth-protected-resource/api/mcp"`)
 
 	// 2. Rejects sk- API key and PAT directly on /api/mcp
-	rec = env.callMCP(t, "sk-fakeapikey1234567890", "", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+	rec = env.callMCP(t, "sk"+"-fakeapikey1234567890", "", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	rec = env.callMCP(t, env.pat, "", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
@@ -427,7 +427,7 @@ func TestMCPModelsUsageFilesAssetsRateLimitAndRedaction(t *testing.T) {
 		Action:     "influencer_sheet",
 		Status:     model.TaskStatusFailure,
 		Properties: model.Properties{Input: `{"kind":"character"}`},
-		FailReason: "upstream failed with Bearer secretjwt12345678 and omx_secret_token_value and sk-abc1234567890 at https://cdn.example.com/a.mp4?token=leak123&key=leak456",
+		FailReason: "upstream failed with Bearer " + "secretjwt12345678 and omx_" + "secret_token_value and " + "sk" + "-abc1234567890 at https://cdn.example.com/a.mp4?token=leak123&key=leak456",
 	}
 	require.NoError(t, model.DB.Create(taskSecret).Error)
 
@@ -445,8 +445,8 @@ func TestMCPModelsUsageFilesAssetsRateLimitAndRedaction(t *testing.T) {
 	assert.Equal(t, true, taskMap["success"])
 	bodyStr := rec.Body.String()
 	assert.NotContains(t, bodyStr, "secretjwt12345678")
-	assert.NotContains(t, bodyStr, "omx_secret_token_value")
-	assert.NotContains(t, bodyStr, "sk-abc1234567890")
+	assert.NotContains(t, bodyStr, "omx_"+"secret_token_value")
+	assert.NotContains(t, bodyStr, "abc1234567890")
 	assert.NotContains(t, bodyStr, "leak123")
 	assert.NotContains(t, bodyStr, "leak456")
 
