@@ -15,9 +15,9 @@
 2. **OmniMux 已具备显著先发资产，无需推倒重来**：
    - 仓内已拥有完整的用户级 CLI（`@omnimux/cli` `0.7.0`，Agent RPC `contract_version: 1`、`omnimux schema`、分段设备登录、严格 `sk-` 脱敏、`no-admin` 静态守卫与 17 个平铺 Skills）、基于 `user_access_tokens`（`nap_` 前缀 PAT）与 `auth_flows`（HMAC 一次性流程 + `X-Security-Proof`）的细粒度鉴权底座、`/api/v1/files/upload/{presign,confirm,url}` 文件直传基础设施、`/api/pricing` 与 `/api/model_contract/:model` 契约体系，以及 `/api/influencer/v1/*`、`/api/research/v1/*`、`/api/social/v1/*`、`/api/inspiration/v1/*`、`/v1/tasks/*`、`/v1/reader` 等内容电商接口。
 3. **OmniMux 的最优跟进路线**：
-   - **不在 Go 网关外另起 BFF 服务**，而是在 `omnimux-gateway` 内原生新增 `/api/mcp`（无状态 POST-only Streamable HTTP）与 OAuth 2.1 Authorization Server（复用 `auth_flows` 与 `user_access_tokens` Scope 矩阵）；
-   - **重点攻克 `new-api` 历史架构下的「无明文 `sk-` 模型桥接」难题**：OAuth 2.1 Token 直接驱动业务域接口，模型/异步任务调用则在 OAuth 授权页绑定用户选定的受限 API Token 槽，由 Go 网关进程内解析并复用原生计费原语（`SettleBilling`、`PostConsumeQuota`、`RefundTaskQuota`、`RecalculateTaskQuota`），确保客户端与大模型对话零接触 `sk-` 明文；
-   - **方法论真源单一化**：保持 `cli/skill/<id>/SKILL.md` 纯方法论内容唯一真源，通过执行层适配器（`omnimux` CLI 适配 vs `omnimux-mcp` MCP 适配）在同仓编译出合规的 `omnimux-plugins.zip` 便携插件包与单文件二进制内嵌 Skills，同时上线 `/agents.md`、`/llms.txt` 与 `Accept: text/markdown` 协商。
+   - **不在 Go 网关外另起 BFF 服务**，而是在 `omnimux-gateway` 内原生新增 `/api/mcp`（无状态 POST-only Streamable HTTP，默认收敛为 14 个高内聚工具并支持 `?toolsets=` 切片）与独立 `omnimux_oauth_*` 表体系的 OAuth 2.1 Authorization Server（复用 `auth_flows`、PAT Scope 白名单与 `users.auth_version` 绑定）；
+   - **把计费封顶与单次确认防线前置到 P0**：通过 OAuth Grant 单次/日累计积分上限（Spend Cap）与服务端签发的单次消费 `estimate_token` 防御提示注入与重放扣费，同时复用原生计费原语（`SettleBilling`、`PostConsumeQuota`、`RefundTaskQuota`、`RecalculateTaskQuota`）及既有的进程内受限 API Token 槽桥接（`AllowIps` 禁绑），确保客户端与大模型零接触 `sk-` 明文；
+   - **方法论真源单一化与体积分级**：保持 `cli/skill/<id>/SKILL.md` 纯方法论内容唯一真源，剥离执行适配层，仅将 56 KB Core Runtime Bundle 内嵌进单文件二进制与轻量化 `omnimux-plugins.zip` 便携插件包，16 套方法论包（5.3 MB）按需校验下载；同时上线 `/agents.md`、`/llms.txt` 与 `Accept: text/markdown` 协商。
 
 ---
 
@@ -42,7 +42,7 @@
 | `/api/auth/oauth2/authorize`（缺 `client_id`） | `/api/auth/[...all]` | `302` 跳转至 `/api/auth/error?error=invalid_client&error_description=client_id+is+required` |
 
 **核心架构取舍（无状态 POST-only）**：
-- `GET /api/mcp` 与 `DELETE /api/mcp` 返回 `405`，说明其 MCP Server **不依赖服务端常驻 SSE 下行流或内存态会话表**，彻底适配 Vercel Serverless 无状态函数生命周期与水平扩展。
+- `GET /api/mcp` 与 `DELETE /api/mcp` 返回 `405`，说明其 MCP Server **不依赖服务端常驻 SSE 下行流或内存态会话表**，以无状态模式适配 Vercel Serverless 函数生命周期与水平扩展。
 - 所有耗时任务（AI 视频生成、图片生成、视频解析、TikTok 发布）均拆分为「同步提交返回 `task_id` / `job_id` + 客户端按 `retry_after_seconds` 轮询状态工具」。
 
 ### 1.2 OAuth 2.1 认证授权与单工作区绑定
@@ -172,13 +172,13 @@
 | 维度 | CreatOK 方案（已核实部分） | OmniMux 现状（仓内实证） | 主要差距与跟进重点 |
 | --- | --- | --- | --- |
 | **远程 MCP 端点** | `https://www.creatok.ai/api/mcp`，无状态 POST Streamable HTTP | 暂无 `/api/mcp` 端点 | 需在 Go 网关直接实现 MCP JSON-RPC 2.0 处理器与能力/工具路由 |
-| **外部 Agent 鉴权** | OAuth 2.1（DCR + PKCE `S256` + RFC 9728/8414 + JWKS） | 有 `nap_` PAT + `auth_flows` + CLI Device Login，但缺 OAuth 2.1 AS / DCR | 需基于 `auth_flows` + `user_access_tokens` 扩展 OAuth 2.1 Authorization Server |
-| **生成计费与密钥隔离** | 统一走账户积分池，无用户可见 API Key | 双层凭据体系：面板 `nap_` PAT 管用户接口，`/v1/*` 生成接口需独立 `sk-` API Token | **核心差异点**：MCP 不可要求用户传明文 `sk-`，须在网关内完成 OAuth 身份到受限 Token 槽与原生计费原语的桥接 |
-| **大文件传输** | 公网 URL 导入 + 本地脚本 `inspect` -> `prepare` -> 无凭据 PUT -> `finalize` + 下载脚本 | 已有 `/api/v1/files/upload/{presign,confirm,url}` 与 CLI `upload.js` | 缺少面向 MCP 的沙箱化 Python 本地辅助脚本与 `upload_prepare`/`finalize` 语义包装 |
-| **计费口径与确认** | 估价工具 + 月度套餐额度/每日调研次数 | 按次消耗积分（`1 USD = 10 积分`，`raw_quota ÷ 500000 = USD`），预充值阶梯折扣（`fork: plans-disabled`） | 角色生图等部分入口已有报价，但视频生成等仍缺统一逐次预估价接口；须补齐 `omnimux_credits_estimate` 并复用 `model/pricing_quote.go` |
-| **写操作幂等与防呆** | 全非只读接口要求 `idempotency_key` + 预览删除 + `confirmed=true` | CLI 有 `exit 10` / `--yes` 与 `--dry-run`，但部分后端写接口尚未统一强制 `Idempotency-Key` | 须为 MCP 写操作与付费提交补齐服务端幂等去重表/缓存与 `RESULT_UNKNOWN` 恢复语义 |
-| **插件包分发** | 同仓构建 `creatok-plugins.zip`（`agent-plugins.org` 1.0.0 + `.codex-plugin`），市集上架 | 仅分发 CLI 与 `cli/skill/`，尚无 `mcp.json` / `plugin.json` 插件打包流 | 需从 `cli/skill/` 单一真源拆解适配层，自动编译 `omnimux-plugins.zip` 并校验 `SHA256SUMS` |
-| **CLI 与 Skills 绑定** | `@creatok/cli` Go 二进制内嵌 Skills + `postinstall` 同步 + `creatok doctor` | `@omnimux/cli` 的 npm 版带 `skill/`，但 `bun build --compile` 单文件二进制未内嵌 Skills，缺 `doctor` | 需让独立二进制也内嵌 `cli/skill/` 清单，并新增 `omnimux doctor` |
+| **外部 Agent 鉴权** | OAuth 2.1（DCR + PKCE `S256` + RFC 9728/8414 + JWKS） | 有 `nap_` PAT + `auth_flows` + CLI Device Login，但缺 OAuth 2.1 AS / DCR | 须在独立 `omnimux_oauth_*` 表上扩展 OAuth 2.1 AS（绑定 `users.auth_version`，不挤占 PAT 20 条上限） |
+| **生成计费与密钥隔离** | 统一走账户积分池，无用户可见 API Key | 双层凭据体系：面板 `nap_` PAT 管用户接口，`/v1/*` 生成接口需独立 `sk-` API Token | **核心差异点**：MCP 不可要求用户传明文 `sk-`，须在网关内完成 OAuth 身份到受限 Token 槽（禁绑含 `AllowIps` 令牌）与原生计费原语的桥接 |
+| **大文件传输** | 公网 URL 导入 + 本地脚本 `inspect` -> `prepare` -> 无凭据 PUT -> `finalize` + 下载脚本 | 已有 `/api/v1/files/upload/{presign,confirm,url}` 与 CLI `upload.js` | 缺少面向 MCP 的沙箱化 Python 本地辅助脚本与 `upload_prepare`/`confirm` 语义包装 |
+| **计费口径与确认** | 估价工具 + 月度套餐额度/每日调研次数 | 按次消耗积分（`1 USD = 10 积分`，`raw_quota ÷ 500000 = USD`），预充值阶梯折扣（`fork: plans-disabled`） | `controller/research.go` 已走 `PreConsumeBilling` 扣费；须在 P0 前置统一 `omnimux_credits_estimate`、`estimate_token` 与 OAuth Grant 消费封顶 |
+| **写操作幂等与防呆** | 全非只读接口要求 `idempotency_key` + 预览删除 + `confirmed=true` | 已有 4 套领域幂等（`task_plugin`、`influencer`、`social`、`hosted`）与 CLI `exit 10`，`file`/`research` 尚未统一 | 禁止在 MCP 层新建第 5 套平行幂等表；统一透传至既有领域幂等，并以单次 `estimate_token` 兜底压缩重试 |
+| **插件包分发** | 同仓构建 `creatok-plugins.zip`（`agent-plugins.org` 1.0.0 + `.codex-plugin`），市集上架 | 仅分发 CLI 与 `cli/skill/`（实测 435 文件 / 5.4 MB），尚无 `mcp.json` / `plugin.json` 插件打包流 | 从 `cli/skill/` 单一真源剥离适配器，仅打入 `< 200 KB` Core 包避免体积膨胀与市集拒审 |
+| **CLI 与 Skills 绑定** | `@creatok/cli` Go 二进制内嵌 Skills + `postinstall` 同步 + `creatok doctor` | `@omnimux/cli` 的 npm 版带 `skill/`，但 `bun build --compile` 单文件二进制未内嵌 Skills，缺 `doctor` | 仅将 56 KB Core Runtime Bundle 内嵌进单文件二进制，16 套方法论按需下载校验，并新增 `omnimux doctor` |
 | **自接入与发现** | `/zh/mcp` + `agents.md` + `llms.txt` + `Accept: text/markdown` | `web-search-pages.go` 已有 `/cli` 与 `/skills`，尚无 `/mcp`、`/agents.md` 与 Markdown 协商 | 需新增 `/agents.md`、`/llms.txt`、`.md` 路由与官网 `/mcp` 落地页（前端变更须先做 HTML 演示确认） |
 
 ---
@@ -198,14 +198,14 @@ flowchart TD
         T3["轨道三: 用户级 CLI @omnimux/cli (Agent RPC + 内嵌 Skills + tokens exec + doctor)"]
     end
     subgraph UnifiedAPI["L1 网关协议与鉴权层 (omnimux-gateway)"]
-        MCP["/api/mcp (无状态 POST Streamable HTTP)"]
-        OAuth["/.well-known/* + /api/oauth2/* (OAuth 2.1 AS + DCR + PKCE)"]
+        MCP["/api/mcp (无状态 POST + 14 高内聚工具 + toolsets 切片 + 舱壁隔离)"]
+        OAuth["/.well-known/* + /api/oauth2/* (OAuth 2.1 AS + DCR + PKCE + Spend Cap)"]
         REST["现有 REST API (/api/influencer/v1, /api/research/v1, /api/social/v1, /api/v1/files, /v1/*)"]
     end
     subgraph Core["L0 核心领域与强约束底座"]
-        Auth["PAT Scope 矩阵 + AuthFlow + 无明文 sk- Token 槽桥接"]
+        Auth["工具级 Scope 白名单 + omnimux_oauth_* (绑定 auth_version) + 无明文 Token 槽"]
         Billing["原生计费原语 (SettleBilling / PostConsumeQuota / RefundTaskQuota / pricing_quote)"]
-        Contracts["modelcontracts/contracts.json + 幂等键账本 + 三库兼容模型 (SQLite/MySQL/PG)"]
+        Contracts["modelcontracts/contracts.json + 透传领域幂等 + estimate_token + 三库兼容"]
     end
 
     L3 --> Tracks
@@ -237,43 +237,47 @@ flowchart TD
   - `POST /api/mcp`：接收 JSON-RPC 2.0 请求（`initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`），直接从请求体及 `Authorization: Bearer <token>` 还原上下文并返回 `application/json`（预留按 `Accept` 升级短生命周期 `text/event-stream` 响应扩展位）。
   - `OPTIONS /api/mcp`：返回 `204`，暴露 `WWW-Authenticate`、`Mcp-Session-Id`、`MCP-Protocol-Version` 与 CORS 允许头，支持浏览器与云端 Agent 客户端。
   - `GET /api/mcp`、`DELETE /api/mcp`：显式返回 `405 Method Not Allowed`（或在未来确需服务端主动通知时再按节点拓扑开放，初期坚持无状态更稳健）。
-- **长耗时操作**：生成、分析、转码、社交投稿准备全部异步化，提交工具即时返回 `task_id` / `job_id` 与建议轮询间隔 `retry_after_seconds`，由客户端调用 `omnimux_task_get` 或 `omnimux_social_post_status_get` 追查终态。
+- **长耗时操作**：生成、分析、转码、社交投稿准备全部异步化，提交工具即时返回 `task_id` / `job_id` 与建议轮询间隔 `retry_after_seconds`，由客户端调用 `omnimux_task_get` 或 `omnimux_social_publish`（`action: "post_status"`）追查终态。
 
 #### 3.2.2 OAuth 2.1 Authorization Server 扩展设计
 在现有 `oauth/`（客户端第三方登录）之外，新增服务端的 OAuth 2.1 Provider 模块（充分复用 `go.mod` 已有的 `golang-jwt/jwt/v5`、`go-jose/go-jose/v4` 与现有数据库模型）：
 1. **标准发现端点**：
    - `GET /.well-known/oauth-protected-resource/api/mcp`（及兼容根路径 `/.well-known/oauth-protected-resource`）：声明 `resource: "https://omnimux.ai/api/mcp"`、`authorization_servers: ["https://omnimux.ai"]`、`scopes_supported`、`bearer_methods_supported: ["header"]`。
    - `GET /.well-known/oauth-authorization-server`：声明 `authorization_endpoint`（`/api/oauth2/authorize`）、`token_endpoint`（`/api/oauth2/token`）、`registration_endpoint`（`/api/oauth2/register`）、`revocation_endpoint`（`/api/oauth2/revoke`）、`jwks_uri`（`/api/oauth2/jwks`）、`code_challenge_methods_supported: ["S256"]`、`grant_types_supported: ["authorization_code", "refresh_token"]`、`token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"]`、`authorization_response_iss_parameter_supported: true`。
-2. **数据表与 `auth_flows` / `user_access_tokens` 复用**：
-   - 新增动态客户端注册表 `oauth_clients`（存储 `client_id`、公开/机密类型、`redirect_uris`、客户端元数据及限流归属，对匿名 DCR 施加强 IP 限流、TTL 清理与严格 `redirect_uri` 校验，仅允许 HTTPS 回调与 RFC 8252 `http://127.0.0.1` / `http://localhost` 回环回调，拒绝通配符与局域网 SSRF 目标）。
-   - 授权码流程状态直接复用 `auth_flows`（新增 `purpose = "oauth2_auth_code"`，存储 HMAC 摘要、`code_challenge`、`code_challenge_method=S256`、`client_id`、`redirect_uri`、`resource`、批准的 `scopes` 与绑定策略，单次原子消费）。
-   - 签发的 MCP Access Token 绑定 `aud = "https://omnimux.ai/api/mcp"`（RFC 8707 Resource Indicator），底层映射或签发带 `resource:action` Scope 矩阵的用户权限上下文，继续受现有 `ACCESS_TOKEN_ROUTE_UNDECLARED` fail-closed 保护；Refresh Token 强制**单次轮换（Rotation）+ 重放检测整链吊销**。
-   - 考虑到未来多组织扩展，Access Token 与 Grant 记录设计预留 `workspace_id` / `group_scope` 绑定字段；当前个人账户默认绑定唯一当前用户账户与选定授权范围。
+2. **数据表、状态流转与生命周期隔离**：
+   - 新增 **4 张带 `omnimux_` 前缀的独立数据表**（与 `user_access_tokens` 的 20 条上限、`DeviceSlot` 及改密不自动失效策略独立解耦）：`omnimux_oauth_signing_keys`（多节点共享加密 Ed25519 JWKS）、`omnimux_oauth_clients`（DCR 动态客户端，24h 未授权孤儿清理）、`omnimux_oauth_grants`（绑定 `user_id`、`users.auth_version`、`MaxSingleQuota` / `MaxDailyQuota` Spend Cap 与可选 `BoundAPITokenID`）、`omnimux_oauth_refresh_tokens`（单次轮换与重放检测整族吊销）。
+   - 对匿名 DCR `/api/oauth2/register` 施加基于来源哈希与回调域名的分级限流、禁止服务端抓取 `jwks_uri`/`logo_uri`（防 SSRF），`redirect_uri` 仅允许公网 `https://`（拒绝内网/私网 IP、通配符与 fragment）或 RFC 8252 `127.0.0.1` / `[::1]` / `localhost` 回环。
+   - 授权请求与授权码短状态复用 `auth_flows`（`purpose = "omnimux_oauth_req"` 与 `"omnimux_oauth_code"`，60 秒单次原子消费）。
+   - 签发的短期 EdDSA Access Token（15 分钟）绑定 `aud = "https://omnimux.ai/api/mcp"`（RFC 8707），每次鉴权实时核验 `grant.RevokedAt == nil` 与 `user.AuthVersion == grant.UserAuthVersion`（用户改密或吊销会话毫秒级失效）；Scope 严格限制在个人安全白名单内（禁止 `api_key:reveal`、`account_security:*`、`wallet:write` 及全部管理端权限），并由网关 MCP 分发器执行工具级 Fail-Closed Scope 校验。
 
 #### 3.2.3 关键难题解法：无明文 `sk-` 桥接模型与任务调用
 OmniMux 继承了 `new-api` 的双层凭据模型：面板接口认用户账户或 `nap_` PAT，而 `/v1/*` 模型推理与生成接口认 API Token（`sk-` 密钥，承载分组 `group` 与独立 `remain_quota` 上限）。若 MCP 支持通用模型调用，**绝对不能让用户把 `sk-` 密钥贴进客户端配置或发给 AI 对话**。
 
 设计**「网关内进程级 Token 槽桥接（In-Process Token Slot Bridging）」**方案：
 - **A 类工具（用户账号直结算）**：账户、研究（`/api/research/v1/*`）、角色工作台（`/api/influencer/v1/*`）、文件存储（`/api/v1/files/*`）、灵感（`/api/inspiration/v1/*`）、TikTok 社媒（`/api/social/v1/*`）直接以 OAuth 授权用户的 `user_id` 上下文进入现有 Service，按账户余额与分组倍率扣费。
-- **B 类工具（需走 `/v1/*` 通用模型/任务管线）**：在 OAuth 网页 Consent 页面增加可选的「模型调用凭据绑定」步骤——用户选择**已有 API Token 之一（按名称与分组展示，不显示明文）**或由系统为该 OAuth 客户端创建一个**自动命名、受用户选定分组与单次授权额度上限约束的托管 API Token**，并将其 `token_id` 持久化在 OAuth Grant 记录中。
-- 当 MCP 工具 `omnimux_model_run` 或 `omnimux_task_submit` 被调用时，Go 网关通过 OAuth Access Token 解析出关联 `token_id`，**仅在 Go 进程内部内存加载对应的令牌分组、限额与鉴权上下文**，直接调用内部 `service/` 计费原语（`SettleBilling`、`PostConsumeQuota`、`RefundTaskQuota`、`RecalculateTaskQuota`）与分发链路；全链路不生成、不回传、不记录任何 `sk-` 明文字符串，同时 100% 保留按 Token 分组（如 `desktop-720p` / `default`）和独立额度上限隔离风控的能力。
+- **B 类工具（需走 `/v1/*` 通用模型/任务管线）**：在 OAuth 网页 Consent 页面增加可选的「模型调用凭据绑定」步骤——用户选择**已有且未设置 `AllowIps` IP 白名单的 API Token 之一（按名称与分组展示，不显示明文）**或由系统为该 OAuth 客户端创建一个**自动命名、无 IP 白名单限制、受用户选定分组与 Grant Spend Cap 约束的托管 API Token**，并将其 `token_id` 持久化在 `OmnimuxOAuthGrant` 记录中。禁止绑定设置了 `AllowIps` 的既有令牌，避免云端宿主 NAT 全部失败或弱化用户原本的 IP 白名单承诺。
+- 当 MCP 工具 `omnimux_model_run` 或 `omnimux_web_read` 被调用时，Go 网关通过 OAuth Access Token 解析出关联 `token_id`，**仅在 Go 进程内部内存加载对应的令牌分组、限额与鉴权上下文**，直接调用内部 `service/` 计费原语（`SettleBilling`、`PostConsumeQuota`、`RefundTaskQuota`、`RecalculateTaskQuota`）与分发链路；全链路不生成、不回传、不记录任何 `sk-` 明文字符串，同时完整保留按 Token 分组（如 `desktop-720p` / `default`）和独立额度上限隔离风控的能力。
 
-#### 3.2.4 首批 MCP 工具契约设计（User-Level Only）
+#### 3.2.4 首批 MCP 工具契约设计（14 个高内聚工具，User-Level Only）
 
-所有工具名统一使用 `omnimux_` 前缀，参数命名与 `modelcontracts/contracts.json`、`/api/influencer/v1/*`、`cli/src/lib/registry.js` 保持语义对齐：
+为控制宿主上下文税（避免 70+ 平铺工具每轮固定占用 15K 至 30K Tokens），OmniMux 将全部能力收敛为 **14 个高内聚工具**（支持 `?toolsets=core,files,research,commerce,social,relay` 按场景切片加载，工具逻辑名不超过 40 字符且入参 Schema 强制扁平 `type: "object"`）：
 
 | 域 | 逻辑工具名 | 底层复用的现有服务/路由 | 关键设计约束 |
 | --- | --- | --- | --- |
 | **能力与账户** | `omnimux_capabilities_get` | `modelcontracts/contracts.json` + `/api/pricing` + `/api/model_contract/:model` + `/api/influencer/taxonomy` | 返回当前可用模型展示名（`label`）、内部 `model_id`、输入限制、上传上限与功能开关；禁止下游硬编码静态清单 |
-| **账户与配额** | `omnimux_account_get` | `controller.GetSelf` + `GetUserGroups` + `/api/v1/files/quota` | 返回账户余额（按 `raw_quota ÷ 500000 = USD` 与 `1 USD = 10 积分` 同步展示积分与美元）、可用分组与文件空间配额 |
-| **统一估价** | `omnimux_credits_estimate` | `model/pricing_quote.go` + `pkg/billingexpr` | **新增统一只读预估接口**：对生图、视频、超分、角色、拆解等传入归一化参数，返回预计消耗积分、分组倍率与临时 `estimate_token`（无法静态确定时明确标为预估区间或按模型契约说明） |
-| **任务追踪** | `omnimux_task_get` | `/api/influencer/v1/tasks/:task_id` + `/v1/tasks/:key` | 统一返回任务状态、进度、`retry_after_seconds` 与短时效下载链接 |
-| **文件三段式直传** | `omnimux_file_import_url` / `omnimux_file_upload_prepare` / `omnimux_file_upload_confirm` / `omnimux_file_get` | `/api/v1/files/upload/{url,presign,confirm}` + `/download/:file_id` | 复用已有文件存储控制器；`prepare` 返回仅含必要头的短时效预签名 PUT URL，严禁 JSON Base64 传大媒体 |
-| **角色与视频复刻** | `omnimux_influencer_character_create` / `multiview` / `styling` / `video` / `upscale` / `recreate_analyze` | `/api/influencer/v1/*` | 全部付费提交必须支持 `idempotency_key` 与 `confirmed` / `estimate_token`；严格校验 `INFLUENCER_CLI_CREATION_ENABLED` 与可用分组 |
-| **跨平台调研** | `omnimux_research_transcript` / `search` / `channel` / `comments` / `video` | `/api/research/v1/*` | 只读能力，按现有路由限流与平台白名单（`yt`/`tt`/`rd`/`x`/`xhs`/`dy`/`ig` 等）执行 |
-| **灵感与分享** | `omnimux_inspiration_list` / `get` / `publish` / `share` | `/api/inspiration/v1/*` | 区分普通用户本地分享有效期限制与云端灵感库公开读写边界 |
-| **TikTok 官方直连** | `omnimux_social_accounts_list` / `creator_info_get` / `media_presign` / `post_prepare` / `post_submit` / `post_status_get` | `/api/social/v1/*` | 明确限定 `provider=tiktok_direct`；提交必须先刷新 `creator_info`、展示完整发布摘要并传 `confirmed=true`；按现行线上状态主要面向草稿上传（`video.upload`） |
-| **通用网页与模型** | `omnimux_web_read` / `omnimux_model_run` | `/v1/reader` + 进程内 Token 槽桥接 | 仅在用户绑定了模型调用 Token 槽且明确确认估价后执行 |
+| **账户与配额** | `omnimux_account_get` | `controller.GetSelf` + `GetUserGroups` + `/api/v1/files/quota` | 返回账户余额（`raw_quota ÷ 500000 = USD` 与 `1 USD = 10 积分`）、可用分组、文件配额与当前 Grant 消费封顶余量 |
+| **统一估价** | `omnimux_credits_estimate` | `model/pricing_quote.go` + `pkg/billingexpr` + `common.QuotaRoundChecked` | **P0 前置**：对调研、生图、视频、超分、角色、拆解传入归一化参数，返回预计积分与 10 分钟单次消费 `estimate_token`（兼作防压缩重扣幂等兜底） |
+| **任务追踪** | `omnimux_task_get` | `/api/influencer/v1/tasks/:task_id` + `/v1/tasks/:key` | 统一返回任务状态、进度、2 秒短缓存节流与 `retry_after_seconds`；附带桌面端画布/剪辑深链 |
+| **续接草稿** | `omnimux_draft_resume` | `draft_store`（24h 挂起草稿） | 当付费任务触发 `402` 余额不足时保存已校验参数并返回 `draft_id`，用户充值后凭该句柄无损续跑 |
+| **文件三段式直传** | `omnimux_file_transfer` | `/api/v1/files/upload/{url,presign,confirm}` + `/quota` | 单工具通过 `action`（`import_url` / `upload_prepare` / `upload_confirm` / `quota`）收敛，严禁 Base64 传大媒体，`upload_confirm` 补齐 `idempotency_key` |
+| **跨平台调研** | `omnimux_research_query` | `/api/research/v1/{transcript,search,channel,comments,video}` | 实查 `controller/research.go` 走 `PreConsumeBilling` 扣费；默认支持 `dry_run: true` 免费估价，真实执行走 `estimate_token` + Spend Cap |
+| **角色浏览** | `omnimux_influencer_browse` | `/api/influencer/v1/{options,characters,tasks,requests}` + 公开目录 | 按 `resource` 枚举浏览资产、模板、风格与任务历史 |
+| **角色与视频复刻** | `omnimux_influencer_create` | `/api/influencer/v1/*` | 按 `action`（`character` / `multiview` / `styling` / `video` / `upscale` / `recreate_analyze`）提交，复用领域幂等 + `estimate_token` + Spend Cap |
+| **灵感与分享** | `omnimux_inspiration` | `/api/inspiration/v1/*` | 按 `action`（`list` / `get` / `publish` / `share`）区分云端灵感与普通用户本地分享有效期限制 |
+| **TikTok 账号与状态** | `omnimux_social_accounts` | `/api/social/v1/accounts*` | 限定 `provider=tiktok_direct`，返回绑定账号与实时 `creator_info` |
+| **TikTok 官方投稿** | `omnimux_social_publish` | `/api/social/v1/{media/presign,posts,posts/:id}` | 仅声明当前主线 `video.upload` 草稿上传；提交须带单次确认令牌与领域 `idempotency_key` |
+| **网页读取** | `omnimux_web_read` | `/v1/reader` + 进程内 Token 槽桥接 | 需绑定有效且无 `AllowIps` 限制的 API Token 槽并经 `estimate_token` |
+| **通用模型任务** | `omnimux_model_run` | `/v1/*` + `/v1/tasks/*` + 进程内 Token 槽桥接 | 需绑定有效 Token 槽并复用领域幂等与原生计费原语，全程零 `sk-` 明文暴露 |
 
 #### 3.2.5 安全、计费与幂等交互时序
 
@@ -297,20 +301,20 @@ sequenceDiagram
 
     alt "存在本地媒体文件"
         Client->>Client: "本地 upload_omnimux_file.py inspect"
-        Client->>MCP: "omnimux_file_upload_prepare (filename, mime, bytes)"
+        Client->>MCP: "omnimux_file_transfer (action=upload_prepare, filename, mime, bytes)"
         MCP-->>Client: "短时效 upload_url + file_token"
         Client->>OSS: "upload_omnimux_file.py put (零凭据直传, 禁重定向)"
-        Client->>MCP: "omnimux_file_upload_confirm (file_token, idempotency_key)"
+        Client->>MCP: "omnimux_file_transfer (action=upload_confirm, file_token, idempotency_key)"
         MCP-->>Client: "正式 file_id"
     end
 
     Client->>MCP: "omnimux_credits_estimate (model_id, normalized_options)"
     MCP->>Core: "model/pricing_quote & billingexpr 计算"
-    MCP-->>Client: "预计消耗积分 + estimate_token"
+    MCP-->>Client: "预计消耗积分 + 单次 estimate_token"
     Note over Client: "向用户展示模型展示名、参数与积分并获明确确认"
 
-    Client->>MCP: "omnimux_influencer_video (confirmed=true, idempotency_key)"
-    MCP->>Core: "校验幂等键 -> 预扣费/入队"
+    Client->>MCP: "omnimux_influencer_create (action=video, estimate_token, idempotency_key)"
+    MCP->>Core: "消费 estimate_token + Spend Cap -> 预扣费/入队"
     MCP-->>Client: "task_id + retry_after_seconds"
     loop "轮询直至终态"
         Client->>MCP: "omnimux_task_get (task_id)"
@@ -324,7 +328,7 @@ sequenceDiagram
   - DCR `/api/oauth2/register` 必须防匿名滥用（速率限制、客户端数量/过期回收、禁止自动抓取不受信任的 `jwks_uri`/`logo_uri` 引发 SSRF）。
   - 审计日志（含未来 MCP 调用日志）严禁记录 `Authorization` 头、授权码、Refresh Token、`nap_` 或 `sk-` 明文及预签名上传 URL，仅记录 `token_ref`（摘要前缀）、`client_id`、`user_id`、`tool_name` 与 `request_id`。
 - **三数据库兼容性（SQLite / MySQL >= 5.7.8 / PostgreSQL >= 9.6）**：
-  - 若新增 `oauth_clients`、`oauth_grants`、`idempotency_records` 等 GORM 模型，严禁使用数据库方言专属 JSON/自增语法或 `gorm:"default:true"`，事务锁复用 `lockForUpdate(tx)`，JSON 序列化统一走 `common.Marshal` / `common.Unmarshal`，并在交付前必须在**真实 SQLite、MySQL、PostgreSQL** 上验证新库建表、旧版升级与连续启动两次的迁移幂等性。
+  - 新增 `omnimux_oauth_signing_keys`、`omnimux_oauth_clients`、`omnimux_oauth_grants`、`omnimux_oauth_refresh_tokens` 四张 `omnimux_` 前缀表（不自建第 5 套平行 MCP 幂等表，写操作幂等一律透传复用既有领域实现）。严禁使用数据库方言专属 JSON/自增语法或 `gorm:"default:true"`，事务锁复用 `lockForUpdate(tx)`，JSON 序列化统一走 `common.Marshal` / `common.Unmarshal`，并在交付前必须在**真实 SQLite、MySQL、PostgreSQL** 上验证新库建表、旧版升级与连续启动两次的迁移幂等性。
 
 ---
 
@@ -352,8 +356,9 @@ sequenceDiagram
 
 远程 MCP 并不能完全替代 CLI。在 **无远程 OAuth MCP 支持的轻量终端 Agent、CI/CD 批处理、本地环境变量注入（`tokens apply` / `tokens exec`）以及本地多步音视频文件处理** 场景下，`@omnimux/cli` 仍是不可替代的核心轨道。二者应当互补演进：
 
-1. **解决二进制版与 npm 版的 Skills 断层**：
-   - 现状中 `cli/README.md` 明确提示独立二进制安装路径不附带 `cli/skill/`。应利用 `bun build --compile` 的静态资源嵌入或构建期打包清单（参考 CreatOK 将 Skills 打入单文件二进制的做法），使 `curl -fsSL https://omnimux.ai/install.sh | bash` 装出的 `omnimux` 二进制也能直接执行 `omnimux skill install --user` 与 `omnimux skill update`，消除两条安装路径的功能割裂。
+1. **解决二进制版与 npm 版的 Skills 断层（分级按需分发）**：
+   - 实测仓库 `cli/skill/` 目录包含 **435 个文件、5.4 MB**（其中共享入口 `cli/skill/omnimux` 仅 56 KB，16 套电商方法论合计约 5.3 MB，例如 `social-card` 单目录即达 2.0 MB）。若将全量 435 个文件直接硬塞进 4 平台单文件二进制与便携插件包，会造成包体膨胀、启动慢与市集拒审风险。
+   - 因此采用**分层内嵌策略**：仅将 **Core Runtime Bundle（`cli/skill/omnimux/` 56 KB + `manifest.json`）** 静态编译内嵌进 `bun build --compile` 产出的 4 平台二进制及 `< 200 KB` 便携核心插件包；对 16 套方法论包提供 `omnimux skill install --pack commerce|video|image|all`，从 `cli-vX.Y.Z` GitHub Release 附带的 `omnimux-skills-pack.tar.gz` 校验 `SHA256SUMS` 后按需安装（npm 安装版继续零网络直链本地 `skill/`）。
 2. **新增 `omnimux doctor` 诊断命令**：
    - 遵循 `contract_version: 1` JSON 信封，一键检查：`base_url` 连通性、当前登录态（Device Login `nap_` 有效期与 Scope 完整性，不打印任何密钥）、`default_token_id` 有效性、本地安装 Skills 与当前 CLI 版本的漂移状态，以及远程 `/api/mcp`（含 `/.well-known/oauth-protected-resource/api/mcp`）的可达性。
 3. **统一认证体验（Device Login 与 OAuth 2.1 并行）**：
@@ -384,34 +389,55 @@ sequenceDiagram
 | 建议项 | 核心作用 | 优先级 | 必要性 | 潜在风险 / 代价 | 实施难度与 ROI |
 | --- | --- | --- | --- | --- | --- |
 | **Go 网关原生内置 `/api/mcp`**（对比：独立 Node/TS MCP BFF） | 直接复用既有 Service、Casbin/PAT Scope、三库连接与原生计费原语，零跨进程延迟与配置同步漂移 | `P0` | 极高（主推） | Go 生态需自行封装或引入轻量 MCP JSON-RPC 路由；随网关同进程发版 | **中 / 高 ROI**：省去独立 BFF 鉴权透传与双倍运维成本 |
-| **基于 `auth_flows` + `user_access_tokens` 原生扩展 OAuth 2.1 AS**（对比：引入外部 IdP 服务） | 保持无状态部署与 AGPL-3.0 开源闭环，天然对接既有用户表、2FA/Passkey 与 PAT Scope 体系 | `P0` | 极高（主推） | 须严格自实现 PKCE `S256`、DCR 限流、Refresh 轮换与三库迁移并经受 OWASP 核查 | **中偏高 / 高 ROI**：复用现有 `auth_flows` 与 `jwt/v5` / `go-jose/v4` |
-| **无状态 POST-only Streamable HTTP + 异步任务轮询**（对比：有状态 SSE 长连接） | 彻底兼容无状态多实例负载均衡与 Serverless/CDN 代理，避免断线丢任务与重复扣费 | `P0` | 极高（主推） | 需客户端按 `retry_after_seconds` 轮询，无法主动服务端推流进度 | **低 / 极高 ROI**：现有异步生成模型本来就是轮询模型 |
-| **同仓「单一方法论真源 + 编译生成插件包」**（对比：另建仓库手写两份 Skills） | 消除 `cli/skill/` 与 MCP 插件包之间的方法论内容漂移，CI 一次性校验供应方词与清单一致性 | `P1` | 高（主推） | 需要对部分尚混合写入 CLI 命令的 `SKILL.md` 做一次适配层剥离（`OMNIMUX.md` vs `OMNIMUX-MCP.md`） | **低 / 极高 ROI**：长期维护成本下降最明显 |
-| **OAuth 授权页绑定受限 API Token 槽做无明文 `sk-` 桥接**（对比：由 Agent 传 `sk-` 或完全绕开 Token 模型） | 全程零暴露 `sk-` 明文，同时完整保留 `new-api` 的分组倍率与独立额度上限风控 | `P1` | 高（主推） | OAuth 授权页交互略增一步“选择或新建受限模型调用槽”，需完善异常回滚与额度提示 | **中 / 高 ROI**：解决原生 `new-api` 生态接 MCP 的最大安全痛点 |
-| **CLI 单文件二进制内嵌 Skills + `omnimux doctor`**（对比：仅 npm 版附带 Skills） | 让一条 `curl \| bash` 安装的二进制用户也能直接同步 Skills 并诊断 MCP/CLI 连通性 | `P1` | 中高（推荐） | 略微增加二进制产物体积（纯 Markdown 文本约数百 KB），需补充打包集成测试 | **低 / 高 ROI**：显著降低终端用户排障成本 |
+| **基于 `auth_flows` + 独立 `omnimux_oauth_*` 表扩展 OAuth 2.1 AS**（对比：复用 `user_access_tokens` 或引入外部 IdP） | 保持开源闭环并绑定 `users.auth_version` 改密即刻失效，同时避开 PAT 20 条上限与 `DeviceSlot` 碰撞 | `P0` | 极高（主推） | 须严格自实现 PKCE `S256`、DCR 限流、Refresh 轮换与三库迁移并经受 OWASP 核查 | **中偏高 / 高 ROI**：复用现有 `auth_flows`、`jwt/v5` 与 `go-jose/v4` |
+| **无状态 POST-only Streamable HTTP + 14 个高内聚工具**（对比：70+ 平铺工具或有状态 SSE 长连接） | 兼容无状态负载均衡并把宿主上下文税压至 <= 3K Tokens，同时用独立并发舱壁与 2s 缓存保护主库 | `P0` | 极高（主推） | 需客户端按 `retry_after_seconds` 轮询，无法主动服务端推流进度 | **低 / 极高 ROI**：现有异步生成模型本来就是轮询模型 |
+| **同仓「单一方法论真源 + Core(56KB) 分级打包」**（对比：整包 5.4 MB 硬塞或双仓手写） | 消除两端 Skills 漂移并控制插件包 `< 200 KB`，避免 435 个方法论文件撑爆二进制与市集审核 | `P1` | 高（主推） | 需剥离 `cli/skill/` 中各业务 `SKILL.md` 导语与正文残余的 CLI 执行耦合至 `OMNIMUX.md` / `OMNIMUX-MCP.md`，并新增按需 pack 安装 | **低 / 极高 ROI**：长期维护与分发成本最优 |
+| **OAuth 授权页绑定无 `AllowIps` API Token 槽**（对比：由 Agent 传 `sk-` 或忽略 IP 白名单） | 全程零暴露 `sk-` 明文，保留分组倍率与额度隔离，同时不破坏原有 IP 白名单安全承诺 | `P1` | 高（主推） | OAuth 同意页需筛选掉设了 `AllowIps` 的令牌并引导新建受限托管槽 | **中 / 高 ROI**：解决原生 `new-api` 生态接 MCP 的最大安全痛点 |
+| **CLI 内嵌 56 KB Core + 按需 Pack + `omnimux doctor`**（对比：仅 npm 版附带 Skills） | 让一条 `curl \| bash` 安装的二进制用户立即可用 Core Skills 并一键诊断 MCP/CLI 连通性 | `P1` | 中高（推荐） | 需补 `omnimux-skills-pack.tar.gz` 随 `cli-v*` 发布的 `SHA256SUMS` 校验单测 | **低 / 高 ROI**：显著降低终端用户排障成本 |
 
 ### 4.2 分阶段实施路线图
 
-#### P0：最小可用远程 MCP + OAuth 2.1 + 自接入发现（核心闭环）
-1. **OAuth 2.1 AS 落地**：实现 `/.well-known/oauth-protected-resource/api/mcp`、`/.well-known/oauth-authorization-server`、`/api/oauth2/{register,authorize,token,revoke,jwks}`，支持 PKCE `S256` 与 Refresh 轮换，授权同意页复用现有安全登录会话；完成 **SQLite / MySQL / PostgreSQL** 三库新增表迁移及两次启动幂等测试与 OWASP ASVS 回归测试。
-2. **Go `/api/mcp` 骨架与首批工具**：实现无状态 `POST`/`OPTIONS` Streamable HTTP 与 JSON-RPC 2.0 分发；首批开放只读与基础工具：`omnimux_capabilities_get`、`omnimux_account_get`、`omnimux_task_get`、`omnimux_research_*`、`omnimux_file_upload_{prepare,confirm}`、`omnimux_file_import_url` 与核心读接口；配套 Go 路由隔离测试确保零 `AdminAuth`/`RootAuth` 暴露。
-3. **Agent 自接入文档**：在 `router/web-search-pages.go` 上线 `/llms.txt`、`/agents.md` 与主要页面的 `Accept: text/markdown` 协商，打通 Claude Code / Codex / Cursor 原生一分钟连入闭环。
+#### P0：最小可用安全闭环（OAuth 2.1 + `/api/mcp` + 估价与封顶 + `/agents.md`）
+1. **OAuth 2.1 AS 落地**：实现 `/.well-known/oauth-protected-resource/api/mcp`、`/.well-known/oauth-authorization-server`、`/api/oauth2/{register,authorize,token,revoke,jwks}` 与独立 `omnimux_oauth_*` 四表，支持 PKCE `S256`、Refresh 单次轮换重放吊销、改密 `auth_version` 同步失效与 Grant Spend Cap；授权同意页与控制台「已连接应用」先交付独立 HTML 演示确认再编码；完成 **SQLite / MySQL / PostgreSQL** 三库迁移幂等测试与 OWASP ASVS 回归测试。
+2. **Go `/api/mcp` 骨架与首批 6 个核心工具**：实现无状态 `POST`/`OPTIONS` Streamable HTTP、工具级 Fail-Closed Scope 白名单、Schema 扁平化门禁测试与用户/Grant 级限流；前置上线 `omnimux_credits_estimate`（含 10 分钟单次 `estimate_token` 兜底防重扣）、`omnimux_capabilities_get`、`omnimux_account_get`、`omnimux_task_get`（2s 缓存）、`omnimux_file_transfer` 与 `omnimux_research_query`（支持 `dry_run` 预览，实扣经 `estimate_token` + Spend Cap）。
+3. **Agent 自接入文档**：在 `router/web-search-pages.go`（经独立 `router/web-agent-discovery.go` 挂载）上线 `/llms.txt`、`/agents.md` 与主要页面的 `Accept: text/markdown` 协商，打通 Claude Code / Codex / Cursor 原生连入闭环。
 
-#### P1：全业务闭环 + 估价与幂等门控 + 便携插件包 + CLI 对齐
-1. **统一估价与写操作幂等**：落地 `omnimux_credits_estimate`（统一 `model/pricing_quote.go` 与 `pkg/billingexpr`，覆盖角色/生图/视频可用契约），为所有付费与外发写操作补齐服务端 `Idempotency-Key` 去重与 `RESULT_UNKNOWN` 状态回查。
-2. **全量内容电商工具与 `sk-` 槽桥接**：开放 `omnimux_influencer_*`、`omnimux_inspiration_*`、`omnimux_social_*`（TikTok 官方直连草稿发布 + `confirmed=true` 硬门控），并上线进程内 API Token 槽桥接使 `omnimux_model_run` 可无明文调用标准模型。
-3. **便携插件包流水线**：完成 `cli/skill/` 剩余 Skill 的方法论与执行适配器分离，构建产出 `omnimux-plugins.zip`（含 `mcp.json`、`plugin.json`、`.codex-plugin/plugin.json`、沙箱化 `upload_omnimux_file.py` 与 `download_omnimux_results.py`）并纳入 CI 校验。
-4. **CLI 同步增强**：将 `cli/skill/` 内嵌到 `bun build --compile` 四平台二进制产物，新增 `omnimux doctor` 与可选 `omnimux login --oauth`。
+#### P1：全业务闭环 + 无明文 `sk-` 槽桥接 + 便携插件包 + CLI 分级对齐
+1. **全量内容电商工具、Token 槽桥接与 `402` 续接**：补齐剩余 8 个工具使默认集定格在 14 个高内聚工具（开放 `omnimux_influencer_*`、`omnimux_inspiration`、`omnimux_social_*`、`omnimux_web_read`、`omnimux_model_run`、`omnimux_draft_resume`），写操作全部透传复用领域幂等 + `estimate_token`，上线 `402` 24 小时 `draft_id` 无损续接与桌面端深链返回。
+2. **便携插件包流水线**：剥离 `cli/skill/` 残余执行耦合，构建产出 `< 200 KB` Core 便携包 `omnimux-plugins.zip`（含 `mcp.json`、`plugin.json`、`.codex-plugin/plugin.json`、沙箱化 `upload_omnimux_file.py` 与 `download_omnimux_results.py`）及 `PLUGIN-SHA256SUMS` 并纳入 CI 校验。
+3. **CLI 同步增强**：将 56 KB Core Runtime Bundle 内嵌进 `bun build --compile` 四平台二进制，16 套方法论支持 `omnimux skill install --pack` 校验下载，新增 `omnimux doctor`。
 
-#### P2：官网 `/mcp` 落地页、市集生态与交互体验升级
+#### P2：官网 `/mcp` 落地页、跨端商品同步与生态回归
 1. **官网 `/mcp` 多语言落地页**：先制作高保真 HTML 演示获人工确认后再合入前端代码，补充 `/mcp.md` 同步与多客户端接入指南。
-2. **第三方连接器市集上架**：基于便携插件包规范适配 Codex 插件市场、豆包工作、WorkBuddy 等官方连接器通道。
-3. **交互式卡片协议调研与演进**：待主流 MCP 宿主对 MCP Apps（`ui://`）或交互式确认卡片形成稳定事实标准后，评估为 `omnimux_credits_estimate` 与 `omnimux_social_post_prepare` 增配客户端富交互确认组件，文本确认继续保留为通用降级基线。
+2. **桌面端商品简报轻同步与市集生态**：评估新增轻量 `omnimux_product_briefs` 云端同步接口打通桌面 `omnimux-products`；基于便携插件包适配 Codex、豆包工作、WorkBuddy 等官方连接器通道。
+3. **Tier-1 自动化契约回归与交互卡片调研**：构建标准 Streamable HTTP + OAuth 2.1 客户端回归矩阵；待 MCP Apps（`ui://`）与 Elicitation 形成稳定标准后再按需评估引入富交互确认卡片，文本与网页确认继续保留为通用降级基线。
+
+---
+
+## 第五部分：二阶与三阶系统影响推演与架构加固防线
+
+多轨方案上线后的主要风险不在接口能否跑通，而在五条隐性传导链引发的二阶、三阶反噬。本节记录基于本仓源码的推演结论与对应的硬性架构防线：
+
+1. **鉴权与安全链（单路由穿透、改密残留与提示注入）**：
+   - *风险传导*：`middleware/access_token_routes.go` 按 `Method + FullPath` 拦截未声明路由，单一 `POST /api/mcp` 会使其失灵；若复用 `user_access_tokens` 会触发 20 条上限、挤占 `DeviceSlot` 且在改密（递增 `users.auth_version`）后无法即时踢下外部 Agent；`confirmed: true` 由 LLM 填报，易被网页或评论中的间接提示注入诱导消费；云端宿主共享 NAT 出口 IP 会使基于 IP 的限流误伤并发用户或被 `AllowIps` 阻断。
+   - *架构防线*：建立工具级静态 Fail-Closed 注册表并由 CI 单测强制校验；独立 `omnimux_oauth_*` 表每次验签比对 `users.auth_version`；服务端强制执行 Grant 单次/日累计 Spend Cap 与单次 `estimate_token`；鉴权后按 `user_id + grant_id` 限流；禁止向 OAuth Grant 绑定设置了 `AllowIps` 的既有 API Token。
+2. **账务与幂等链（五套脑裂与上下文压缩失忆）**：
+   - *风险传导*：仓内已有 `task_plugin_idempotency`、`influencer`、`social`、`hosted` 四套领域幂等，若在 MCP 层再建平行幂等表会与底层扣费状态分裂；长对话触发上下文压缩后 LLM 往往新编 `idempotency_key` 导致重试重扣；实查 `controller/research.go` 确有 `PreConsumeBilling` 扣费路径，若 P0 不带估价封顶极易失控。
+   - *架构防线*：MCP 层不建第 5 套平行幂等表，统一透传至既有领域幂等（仅补齐 `file confirm` 与 `research` 缺口），并以服务端签发的 10 分钟单次 `estimate_token` 关联 `task_id` 兜底压缩重试；`omnimux_credits_estimate` 与 Spend Cap 全部前置至 P0。
+3. **上下文税、体积膨胀与轮询负载链**：
+   - *风险传导*：70+ 工具定义每轮对话固定占用 15K 至 30K Tokens 会促使开发者主动停用 MCP；实测 `cli/skill/` 已有 435 文件 / 5.4 MB，整包内嵌会撑爆单文件二进制与市集包体积；无状态长任务高频轮询可能穿透数据库连接池拖垮 `/v1/*` 中继。
+   - *架构防线*：默认工具集压至 14 个高内聚工具并支持 `?toolsets=` 切片；Skills 分级为 56 KB Core 内嵌 + 5.3 MB 方法论按需校验包；`omnimux_task_get` 增加 2 秒缓存与退避限流，`/api/mcp` 配置独立并发舱壁与超时预算。
+4. **产品定位与跨端状态割裂链**：
+   - *风险传导*：外部 Agent 仅把网关当作无头出片通道会导致去品牌化与低切换成本，且桌面端 `omnimux-products` 商品资产对云端 MCP 不可见；按次预充值用户遇 `402` 中断若无续接手段将直接流失。
+   - *架构防线*：产物附带 `desktop_handoff_url` 引导回流 `omnimux-client` 画布与剪辑台；余额不足返回中性 `402` 详情与 24 小时有效的 `draft_id` 支持充值后续跑；P2 推进云端轻量商品简报同步。
+5. **上游 `fork-sync` 冲突与多宿主方言碎片链**：
+   - *风险传导*：改动分散写入 `middleware/auth.go`、`model/main.go`、`router/api-router.go` 会推高每次同步上游 `QuantumNous/new-api` 的合并冲突成本；外部宿主对嵌套 JSON Schema（`oneOf`/`$ref`）和长工具名兼容性各异，市集审核滞后还会放大接口破坏性变更的杀伤力。
+   - *架构防线*：新增逻辑全部收敛进独立模块与 `omnimux_` 前缀表，上游热点文件仅留 1 至 3 行 `// fork:` 挂钩；CI 静态检查强制工具 Schema 为扁平 `type: "object"` 且工具名 <= 40 字符；工具契约坚持只增不删的 Additive-Only 演进，对外明确 Tier-1（自动化回归覆盖）与 Tier-2（标准兼容、拒绝宿主特判分支）维护边界。
 
 ---
 
 ## 参考与核查依据（仓内文件路径与外部公开来源）
 
 - **仓内架构与规范**：[authentication.md](../authentication.md)、[brand/README.md](../brand/README.md)、[file-storage-api-zh.md](../api/file-storage-api-zh.md)、[inspiration-publish-api-zh.md](../api/inspiration-publish-api-zh.md)、[model-governance/CONTRACT.md](../model-governance/CONTRACT.md)、[pkg/billingexpr/expr.md](../../pkg/billingexpr/expr.md)
-- **仓内源码入口**：[router/api-router.go](../../router/api-router.go)、[router/web-search-pages.go](../../router/web-search-pages.go)、[model/pricing_quote.go](../../model/pricing_quote.go)、[cli/README.md](../../cli/README.md)、[cli/AGENTS.md](../../cli/AGENTS.md)、[cli/docs/ERROR_CONTRACT.md](../../cli/docs/ERROR_CONTRACT.md)、[cli/skill/manifest.json](../../cli/skill/manifest.json)、[cli/test/no-admin.test.js](../../cli/test/no-admin.test.js)
+- **仓内源码入口**：[router/api-router.go](../../router/api-router.go)、[router/web-search-pages.go](../../router/web-search-pages.go)、[model/pricing_quote.go](../../model/pricing_quote.go)、[middleware/access_token_routes.go](../../middleware/access_token_routes.go)、[controller/research.go](../../controller/research.go)、[cli/README.md](../../cli/README.md)、[cli/AGENTS.md](../../cli/AGENTS.md)、[cli/docs/ERROR_CONTRACT.md](../../cli/docs/ERROR_CONTRACT.md)、[cli/skill/manifest.json](../../cli/skill/manifest.json)、[cli/test/no-admin.test.js](../../cli/test/no-admin.test.js)
 - **外部公开调研来源**：`https://www.creatok.ai/zh/mcp`、`https://www.creatok.ai/llms.txt`、`https://www.creatok.ai/agents.md`、`https://www.creatok.ai/mcp.md`、`https://www.creatok.ai/cli.md`、`https://www.creatok.ai/skills.md`、`https://www.creatok.ai/.well-known/oauth-protected-resource/api/mcp`、`https://www.creatok.ai/.well-known/oauth-authorization-server/api/auth`、`https://www.creatok.ai/api/auth/jwks`、npm `@creatok/cli@1.2.31`、GitHub `EchoSell/creatok-skills`（含 `plugins/creatok-plugins.zip`）
