@@ -61,6 +61,12 @@ function readFlags(args, accepted, globalFlags, supportsFacets) {
 async function run(ctx) {
   const [action = "catalog", ...rest] = ctx.args;
   if (!ACTIONS.includes(action)) throw new UsageError("usage: omnimux assets catalog|list|get|collections|resolve");
+  // The global parser consumes these options even when the last value is missing.
+  for (const name of ["query", "category"]) {
+    if (Object.hasOwn(ctx.flags, name) && ctx.flags[name] === undefined) {
+      throw new UsageError(`missing value for --${name}`);
+    }
+  }
   const isList = action === "list";
   const accepted = isList ? Object.keys(LIST_NAMES) : action === "resolve" ? ["revision", "variant", "usage"]
     : ["catalog-version"];

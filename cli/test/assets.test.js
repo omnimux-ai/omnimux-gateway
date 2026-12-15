@@ -98,7 +98,7 @@ test("assets resolve sends the selected revision and rejects an unexpected varia
 test("assets rejects invalid pagination, surface overrides, and incomplete references before calling the API", async () => {
   for (const args of [
     ["list", "--page-size", "61"], ["list", "--surface=app"], ["get", "../draft"],
-    ["list", "--category", "--page=2"],
+    ["list", "--category", "--page=2"], ["list", "--category"], ["list", "--query"], ["list", "-q"],
     ["list", "--facets=malformed"], ["list", "--facets=null"], ["list", "--facets=[]"],
     ["list", '--facets={"gender":false}'], ["list", '--facets={"gender":" "}'],
     ["list", '--facets={"bad.key":"value"}'], ["get", "my-coat", "--facets={}"],
