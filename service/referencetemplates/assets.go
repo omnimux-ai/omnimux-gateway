@@ -197,6 +197,12 @@ func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, boo
 }
 
 func (c *AssetCatalog) index(a *Asset, current bool) error {
+	// Both legacy packs and incomplete releases can use the original as
+	// their thumbnail. Only expose independent thumbnails in public lists.
+	if current && a.MediaType == "image" && a.ThumbURL != "" && (a.ThumbURL == a.MediaURL ||
+		slices.ContainsFunc(a.Variants, func(v VariantView) bool { return v.URL == a.ThumbURL })) {
+		a.ThumbURL = ""
+	}
 	for _, id := range append([]string{a.ID}, a.Aliases...) {
 		key := assetRevision{id, a.Revision}
 		// Latest membership takes precedence after an approved merge.

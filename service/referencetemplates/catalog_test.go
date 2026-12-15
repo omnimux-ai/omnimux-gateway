@@ -373,6 +373,18 @@ func TestAssetSeedCDNChangeRefreshesCacheWithoutBreakingPins(t *testing.T) {
 	}
 	item, found := initial.Find("shisei-pose-p001")
 	require.True(t, found)
+	legacy, err := GetTemplate(item.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, legacy.ThumbURL)
+	for _, row := range initial.Surface("web").Items {
+		if row.ThumbURL == "" {
+			continue
+		}
+		require.NotEqual(t, row.MediaURL, row.ThumbURL, "seed list must not preload %s", row.ID)
+		for _, variant := range row.Variants {
+			require.NotEqual(t, variant.URL, row.ThumbURL, "seed list must not preload %s/%s", row.ID, variant.Key)
+		}
+	}
 	t.Setenv(envReferenceTemplatesCDNBase, "https://media.example")
 	changed, err := CurrentCatalog(t.Context())
 	require.NoError(t, err)

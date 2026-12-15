@@ -480,13 +480,6 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return revoked[a.ID] })
 	live := make(map[string]*Asset)
 	for i := range c.Items {
-		a := &c.Items[i]
-		// Incomplete imports may still point their thumbnail at an original.
-		// Keep preview and selection available without eager list downloads.
-		if a.MediaType == "image" && a.ThumbURL != "" && (a.ThumbURL == a.MediaURL ||
-			slices.ContainsFunc(a.Variants, func(v VariantView) bool { return v.URL == a.ThumbURL })) {
-			a.ThumbURL = ""
-		}
 		if identity := d.identities[c.Items[i].ID]; identity != "" {
 			if _, split := live[identity]; split {
 				// Rollback can undo an earlier merge. Only explicit current
