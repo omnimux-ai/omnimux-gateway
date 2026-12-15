@@ -28,8 +28,8 @@ For commercial licensing, please contact support@quantumnous.com
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--inf-radius-panel);
-  background: var(--inf-surface);
-  box-shadow: inset 0 0 0 1px var(--inf-line-2);
+  background: var(--inf-surface-2);
+  box-shadow: var(--shadow-md);
 }
 
 .influencer-page .inf-character-picker-header {
@@ -41,11 +41,40 @@ For commercial licensing, please contact support@quantumnous.com
   padding: 16px 24px;
   border-bottom: 1px solid var(--inf-line);
 }
-.influencer-page .inf-character-picker-header h3 {
+.influencer-page .inf-character-picker-header h3,
+.influencer-page .inf-picker-head-group h3 {
   margin: 0;
   min-width: 0;
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
+}
+.influencer-page .inf-picker-head-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.influencer-page .inf-picker-count {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--inf-line);
+  background: var(--inf-surface-soft);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--inf-txt-2);
+  white-space: nowrap;
+}
+.influencer-page .inf-picker-count-active {
+  border-color: color-mix(in srgb, var(--inf-brand) 45%, transparent);
+  background: color-mix(in srgb, var(--inf-brand) 14%, transparent);
+  color: var(--inf-txt);
 }
 .influencer-page .inf-character-picker-body {
   min-height: 0;
@@ -280,16 +309,30 @@ For commercial licensing, please contact support@quantumnous.com
     z-index: 30;
     width: min(600px, calc(100% - 352px));
     max-height: calc(100% - 24px);
+    outline: 1px solid var(--inf-line-2);
+    outline-offset: -1px;
   }
   .influencer-page .inf-character-picker.inf-character-picker-wide {
-    width: min(780px, calc(100% - 352px));
+    width: min(720px, calc(100% - 352px));
   }
   .influencer-page .inf-character-picker.inf-character-picker-wide .inf-character-picker-body {
     height: min(640px, calc(100dvh - 150px));
     flex: 1 1 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 16px 20px;
+    padding: 16px 24px;
+  }
+  .influencer-page .inf-character-picker.inf-character-picker-wide .inf-character-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 767px) {
+  .influencer-page .inf-character-picker.inf-character-picker-wide .inf-character-grid {
+    max-height: min(428px, calc(75dvh - 110px));
   }
 }
 

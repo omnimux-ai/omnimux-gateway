@@ -132,6 +132,13 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     }))
   }, [])
 
+  const removeSubjectImage = useCallback((url: string) => {
+    setState((prev) => ({
+      ...prev,
+      subjectImages: prev.subjectImages.filter((item) => item.url !== url),
+    }))
+  }, [])
+
   const setReference = useCallback(
     (slot: StylingRefSlot, ref: StylingReferenceMeta | null) => {
       setState((prev) => {
@@ -401,6 +408,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     rollableCount,
     addSubjectImages,
     clearSubjectImages,
+    removeSubjectImage,
     setReference,
     activatePinnedReference,
     toggleGroup,

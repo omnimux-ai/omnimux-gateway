@@ -37,7 +37,7 @@ import {
   taskImageUrl,
 } from '../lib/history'
 import { referenceImageTasks } from '../lib/reference-candidates'
-import { STYLING_REF_LABELS } from '../lib/styling'
+import { MAX_STYLING_SUBJECTS, STYLING_REF_LABELS } from '../lib/styling'
 import type {
   MotionCharacterSource,
   PendingCharacterUpload,
@@ -50,6 +50,12 @@ import { PickerMediaCard } from './picker-media-card'
 import { ReferenceUploadCard } from './reference-picker-controls'
 import { ReferencePickerShell } from './reference-picker-shell'
 import { SegmentedToggle } from './segmented-toggle'
+
+const ALLOWED_STYLING_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+])
 
 export type StylingPickerTarget =
   | { kind: 'subject' }
@@ -75,6 +81,8 @@ interface Props {
     title?: string,
     source?: 'upload' | 'history' | 'template'
   ) => void
+  onRemoveSubject?: (url: string) => void
+  onPreviewImage?: (url: string) => void
   onSelectSlotTemplate: (
     slot: StylingRefSlot,
     selection: ReferenceTemplateSelection
@@ -110,7 +118,12 @@ export function StylingReferencePicker(props: Props) {
       : []
   )
   const sentinelRef = useAutoLoadMore({
-    enabled: Boolean(props.target && sourceTab === 'assets' && props.hasMore),
+    enabled: Boolean(
+      props.target &&
+      sourceTab === 'assets' &&
+      props.hasMore &&
+      !props.isFetchingMore
+    ),
     rootRef,
     onLoadMore: () => props.onLoadMore?.(),
   })
@@ -123,6 +136,27 @@ export function StylingReferencePicker(props: Props) {
       ? t(STYLING_REF_LABELS[props.target.slot])
       : t('Character reference')
 
+  const isSubjectTarget = props.target?.kind === 'subject'
+  const atSubjectLimit = props.selectedUrls.length >= MAX_STYLING_SUBJECTS
+  const uploadDisabled = isSubjectTarget && atSubjectLimit
+
+  const selectSubject = (
+    url: string,
+    label?: string,
+    source: 'upload' | 'history' | 'template' = 'upload'
+  ) => {
+    if (props.selectedUrls.includes(url)) {
+      props.onRemoveSubject?.(url)
+      return
+    }
+    if (props.selectedUrls.length >= MAX_STYLING_SUBJECTS) return
+    const nextCount = props.selectedUrls.length + 1
+    props.onSelectSubject(url, label, source)
+    if (nextCount >= MAX_STYLING_SUBJECTS) {
+      props.onClose()
+    }
+  }
+
   const handleChooseUrl = (
     url: string,
     label?: string,
@@ -130,8 +164,7 @@ export function StylingReferencePicker(props: Props) {
   ) => {
     if (!props.target) return
     if (props.target.kind === 'subject') {
-      props.onSelectSubject(url, label, source)
-      props.onClose()
+      selectSubject(url, label, source)
       return
     }
     props.onSelectSlotUpload(props.target.slot, {
@@ -147,20 +180,42 @@ export function StylingReferencePicker(props: Props) {
       open={open}
       anchorRef={props.anchorRef}
       title={title}
-      wide={sourceTab === 'templates'}
+      wide
       busy={props.pendingUploads.some((item) => item.status === 'uploading')}
       onClose={props.onClose}
+      onDrop={(event) => {
+        event.preventDefault()
+        if (sourceTab !== 'assets' || uploadDisabled) return
+        const files = [...(event.dataTransfer?.files ?? [])].filter((file) =>
+          ALLOWED_STYLING_IMAGE_TYPES.has(file.type)
+        )
+        if (files.length) props.onUploadFiles(files)
+      }}
       headerContent={
-        <SegmentedToggle
-          value={sourceTab}
-          onChange={setSourceTab}
-          ariaLabel={t('Source')}
-          options={[
-            { value: 'assets', label: t('My assets') },
-            { value: 'templates', label: t('Reference templates') },
-          ]}
-          className='inf-pill'
-        />
+        <div className='inf-picker-head-group'>
+          <h3>{title}</h3>
+          {isSubjectTarget ? (
+            <span
+              className={
+                props.selectedUrls.length > 0
+                  ? 'inf-picker-count inf-picker-count-active'
+                  : 'inf-picker-count'
+              }
+            >
+              {props.selectedUrls.length}/{MAX_STYLING_SUBJECTS}
+            </span>
+          ) : null}
+          <SegmentedToggle
+            value={sourceTab}
+            onChange={setSourceTab}
+            ariaLabel={t('Source')}
+            options={[
+              { value: 'assets', label: t('My assets') },
+              { value: 'templates', label: t('Reference templates') },
+            ]}
+            className='inf-pill'
+          />
+        </div>
       }
     >
       <input
@@ -168,6 +223,7 @@ export function StylingReferencePicker(props: Props) {
         type='file'
         accept='image/png,image/jpeg,image/webp'
         multiple={props.target?.kind === 'subject'}
+        disabled={uploadDisabled}
         className='sr-only'
         aria-label={t('Upload image')}
         onChange={(event) => {
@@ -185,8 +241,7 @@ export function StylingReferencePicker(props: Props) {
           onSelect={(selection) => {
             if (!props.target) return
             if (props.target.kind === 'subject') {
-              props.onSelectSubject(selection.url, selection.title, 'template')
-              props.onClose()
+              selectSubject(selection.url, selection.title, 'template')
               return
             }
             props.onSelectSlotTemplate(props.target.slot, selection)
@@ -194,10 +249,11 @@ export function StylingReferencePicker(props: Props) {
           }}
         />
       ) : (
-        <div ref={rootRef} className='flex flex-col gap-3'>
-          <div className='inf-picker-grid'>
+        <>
+          <div ref={rootRef} className='inf-character-grid'>
             <ReferenceUploadCard
               label={t('Upload image')}
+              disabled={uploadDisabled}
               onClick={() => fileRef.current?.click()}
             />
             {props.pendingUploads.map((item) => (
@@ -214,12 +270,20 @@ export function StylingReferencePicker(props: Props) {
                 <PickerMediaCard
                   key={`up:${item.url}`}
                   kind='image'
-                  displaySrc={uploadThumbnails.get(item.url) ?? item.previewUrl ?? item.url}
+                  displaySrc={
+                    uploadThumbnails.get(item.url) ?? item.previewUrl ?? item.url
+                  }
                   fallbackSrc={item.url}
                   title={item.fileName || t('Uploaded image')}
                   selected={selected}
+                  disabled={isSubjectTarget && !selected && atSubjectLimit}
                   onSelect={() =>
                     handleChooseUrl(item.url, item.fileName, 'upload')
+                  }
+                  onPreview={
+                    props.onPreviewImage
+                      ? () => props.onPreviewImage?.(item.url)
+                      : undefined
                   }
                 />
               )
@@ -237,34 +301,37 @@ export function StylingReferencePicker(props: Props) {
                   fallbackSrc={taskImageUrl(record) ?? submitUrl}
                   title={t('History asset')}
                   selected={selected}
-                  onSelect={() => handleChooseUrl(submitUrl, undefined, 'history')}
+                  disabled={isSubjectTarget && !selected && atSubjectLimit}
+                  onSelect={() =>
+                    handleChooseUrl(submitUrl, undefined, 'history')
+                  }
+                  onPreview={
+                    props.onPreviewImage
+                      ? () => props.onPreviewImage?.(submitUrl)
+                      : undefined
+                  }
                 />
               )
             })}
+            {props.hasMore || props.loadMoreFailed ? (
+              <div ref={sentinelRef} className='inf-picker-sentinel' aria-hidden />
+            ) : null}
           </div>
-          {props.hasMore || props.isFetchingMore || props.loadMoreFailed ? (
-            <div
-              ref={sentinelRef}
-              className='flex items-center justify-center py-2'
+          {props.hasMore || props.loadMoreFailed ? (
+            <Button
+              type='button'
+              variant='ghost'
+              className='inf-reference-picker-more'
+              disabled={props.isFetchingMore}
+              onClick={() => props.onLoadMore?.()}
             >
               {props.isFetchingMore ? (
-                <Loader2
-                  className='text-muted-foreground size-4 animate-spin'
-                  aria-hidden='true'
-                />
+                <Loader2 className='size-4 animate-spin' aria-hidden='true' />
               ) : null}
-              {!props.isFetchingMore && props.loadMoreFailed ? (
-                <Button
-                  size='sm'
-                  variant='ghost'
-                  onClick={() => props.onLoadMore?.()}
-                >
-                  {t('Retry')}
-                </Button>
-              ) : null}
-            </div>
+              {props.loadMoreFailed ? t('Retry loading more') : t('Load more')}
+            </Button>
           ) : null}
-        </div>
+        </>
       )}
     </ReferencePickerShell>
   )

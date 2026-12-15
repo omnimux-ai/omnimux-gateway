@@ -1593,7 +1593,6 @@ export function InfluencerWorkbench() {
       summary={
         <StylingSettingsSummary
           taxonomy={stylingTaxonomy}
-          subjectCount={styling.state.subjectImages.length}
           references={styling.state.references}
           selection={styling.state.selection}
           framing={styling.state.framing}
@@ -1871,6 +1870,8 @@ export function InfluencerWorkbench() {
             onSelectSubject={(url, title, source = 'upload') =>
               styling.addSubjectImages([{ url, title, source }])
             }
+            onRemoveSubject={styling.removeSubjectImage}
+            onPreviewImage={onPreviewImage}
             onSelectSlotTemplate={(slot, selection) =>
               styling.setReference(slot, {
                 slot,

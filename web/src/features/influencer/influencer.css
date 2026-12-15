@@ -537,16 +537,20 @@ For commercial licensing, please contact support@quantumnous.com
   justify-content: center;
   border-radius: 999px;
   border: 1px solid var(--inf-line);
-  background: var(--inf-surface-soft);
-  color: var(--inf-txt);
+  background: transparent;
+  color: var(--inf-txt-2);
   cursor: pointer;
   box-shadow: none;
   transition:
     background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
     transform 0.15s ease;
 }
 .influencer-page .inf-dice:hover {
-  background: var(--inf-surface-2);
+  border-color: var(--inf-line-2);
+  background: var(--inf-surface-soft);
+  color: var(--inf-txt);
 }
 .influencer-page .inf-dice:active {
   transform: translateY(1px);
@@ -2176,7 +2180,7 @@ For commercial licensing, please contact support@quantumnous.com
   justify-content: center;
   height: 104px;
   padding: 8px 12px;
-  border: 1px dashed var(--inf-line-2);
+  border: 1.5px dashed var(--inf-line-2);
   border-radius: 8px;
   background: var(--inf-surface);
 }
@@ -2190,11 +2194,11 @@ For commercial licensing, please contact support@quantumnous.com
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--inf-surface-2);
-  color: var(--inf-txt);
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--inf-txt-2);
 }
 .influencer-page .inf-reference-thumbnail {
   flex: none;
@@ -2383,6 +2387,25 @@ For commercial licensing, please contact support@quantumnous.com
 .influencer-page .inf-opt.inf-opt-tpl-dim:hover {
   border-color: var(--inf-brand-light);
   opacity: 0.96;
+}
+.dark
+  .influencer-page
+  .inf-styling-panel
+  .inf-opt:not(.inf-opt-more-tpl)
+  .inf-thumb {
+  filter: brightness(0.92) contrast(1.02);
+}
+.dark
+  .influencer-page
+  .inf-styling-panel
+  .inf-opt:not(.inf-opt-more-tpl):hover
+  .inf-thumb,
+.dark
+  .influencer-page
+  .inf-styling-panel
+  .inf-opt.sel:not(.inf-opt-more-tpl)
+  .inf-thumb {
+  filter: brightness(0.98) contrast(1.02);
 }
 .influencer-page .inf-opt-tpl-tile .inf-lbl {
   white-space: nowrap;

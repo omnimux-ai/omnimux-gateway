@@ -307,7 +307,9 @@ export function MediaSlot(props: Props) {
               <span className='inf-reference-copy'>
                 {!filled ? (
                   <span className='inf-slot-title'>
-                    {t('Upload a reference image')}
+                    {props.onOpenPicker
+                      ? t('Select reference images')
+                      : t('Upload a reference image')}
                   </span>
                 ) : null}
                 {props.uploading ? (
