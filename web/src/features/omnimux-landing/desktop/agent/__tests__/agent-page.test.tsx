@@ -237,6 +237,29 @@ describe('Agent entry pages', () => {
 
   it('renders interactive MCP remote HTTP, local stdio, toolset slicing, and read-only filter on /mcp', () => {
     const view = renderPage('mcp', 'en')
+    const installCard = view.container.querySelector(
+      '.agent-install'
+    ) as HTMLElement
+    expect(installCard).not.toBeNull()
+
+    // Step 2 on /mcp verifies HTTP transport for remote hosts and stdio check for custom
+    const rail = screen.getByRole('tablist', { name: 'Setup' })
+    fireEvent.click(
+      within(rail).getByRole('tab', { name: /Verify active tools/ })
+    )
+    expect(
+      within(installCard).getByText(
+        /omnimux setup --host claude --transport http --dry-run/
+      )
+    ).toBeInTheDocument()
+    const hostTabs = within(installCard).getByRole('tablist', {
+      name: 'Choose local Agent host',
+    })
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Custom --dir' }))
+    expect(
+      within(installCard).getByText(/omnimux mcp tools --read-only/)
+    ).toBeInTheDocument()
+
     const mcpBox = view.container.querySelector('.agent-mcp-box') as HTMLElement
     expect(mcpBox).not.toBeNull()
 
@@ -258,23 +281,45 @@ describe('Agent entry pages', () => {
     ).toBeInTheDocument()
     expect(within(mcpBox).getByText('Active tools: 2')).toBeInTheDocument()
 
-    // Switch to Local Stdio Bridge (omits unsupported --toolsets, keeps valid omnimux mcp serve)
-    fireEvent.click(
-      within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
-    )
-    expect(within(mcpBox).getByText(/"mcp"[\s\S]*"serve"/)).toBeInTheDocument()
-    expect(within(mcpBox).queryByText(/--toolsets/)).toBeNull()
-
-    // Toggle Read-only tools filter
-    fireEvent.click(
-      within(mcpBox).getByRole('button', { name: 'Read-only tools only' })
-    )
+    // Toggle Read-only tools filter in remote HTTP mode
+    const readOnlyButton = within(mcpBox).getByRole('button', {
+      name: 'Read-only tools only',
+    })
+    fireEvent.click(readOnlyButton)
     expect(within(mcpBox).getByText('Active tools: 1')).toBeInTheDocument()
     expect(
       within(mcpBox).getByText('omnimux_social_accounts')
     ).toBeInTheDocument()
     expect(within(mcpBox).queryByText('omnimux_social_post')).toBeNull()
+    expect(
+      within(mcpBox).getByText(/oauth scopes selected on \/oauth\/consent/i)
+    ).toBeInTheDocument()
+
+    // Switch to Local Stdio Bridge: hides Remote HTTP toolset pills and 14-tool grid,
+    // shows unconditional surface separation note and `omnimux mcp tools --read-only`.
+    fireEvent.click(
+      within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
+    )
+    expect(within(mcpBox).getByText(/"mcp"[\s\S]*"serve"/)).toBeInTheDocument()
     expect(within(mcpBox).getByText(/"--read-only"/)).toBeInTheDocument()
+    expect(within(mcpBox).queryByText(/--toolsets/)).toBeNull()
+    expect(within(mcpBox).queryByText(/Active tools:/)).toBeNull()
+    expect(within(mcpBox).queryByText('omnimux_social_accounts')).toBeNull()
+    expect(within(mcpBox).queryByRole('button', { name: 'social' })).toBeNull()
+    expect(
+      within(mcpBox).getByText(/CLI-leaf omnimux_\* tools/i)
+    ).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux mcp tools --read-only')
+    ).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByRole('link', { name: 'Manage console keys' })
+    ).toHaveAttribute('href', '/keys')
+
+    // Turn off read-only in stdio mode
+    fireEvent.click(readOnlyButton)
+    expect(within(mcpBox).queryByText(/"--read-only"/)).toBeNull()
+    expect(within(mcpBox).getByText('omnimux mcp tools')).toBeInTheDocument()
   })
 
   it('renders English copy and English paths for the en locale', () => {
@@ -328,6 +373,12 @@ describe('Agent entry pages across all six languages', () => {
         for (const tool of AGENT_MCP_TOOLS) {
           expect(page.mcpSection.tools[tool.name]?.length).toBeGreaterThan(0)
         }
+        expect(page.mcpSection.stdioInspectLabel.length).toBeGreaterThan(0)
+        expect(page.mcpSection.stdioAuthHint.length).toBeGreaterThan(0)
+        expect(page.mcpSection.keysLinkLabel.length).toBeGreaterThan(0)
+        expect(page.mcpSection.stdioToolsetNote).toContain('omnimux://skills/*')
+        expect(page.mcpSection.stdioToolsetNote).toContain('--read-only')
+        expect(page.mcpSection.stdioToolsetNote).toContain('?toolsets=')
 
         const serialized = JSON.stringify(page)
         expect(serialized).not.toContain('\u00b7')

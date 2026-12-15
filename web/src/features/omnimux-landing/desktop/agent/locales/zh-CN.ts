@@ -318,11 +318,12 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: '托管 Streamable HTTP 与本地 Stdio MCP',
-    lead: '免安装客户端可通过 OAuth 2.1 PKCE 直连云端端点，本地终端宿主可通过 @omnimux/cli 启用 Stdio 桥接，并按 Toolset 精确裁剪工具集。',
+    lead: '免安装客户端可通过 OAuth 2.1 PKCE 直连云端端点（7 组 Toolset / 14 项 OAuth 工具），本地终端亦可通过 @omnimux/cli 桥接 CLI 叶子工具与技能资源。',
     remoteTab: '远程 HTTP (OAuth 2.1)',
     stdioTab: '本地 Stdio 桥接',
     endpointLabel: 'MCP 服务端点',
     configLabel: '客户端配置片段',
+    stdioInspectLabel: '查看本地 Stdio 工具与技能目录',
     readOnlyFilter: '仅看只读工具',
     allToolsets: '全部 Toolset (7)',
     toolCountLabel: '当前生效工具数：{count}',
@@ -330,12 +331,15 @@ const SHELL = {
     writeBadge: '写入 / 计费',
     anyGrantScope: '任意已授权 OAuth 令牌',
     stdioToolsetNote:
-      '本地 Stdio 默认暴露全部 14 项工具；按 Toolset 裁剪请切换远程 HTTP（?toolsets=），本地仅支持传入 --read-only 过滤写操作。',
+      '本地 Stdio（omnimux mcp serve）暴露的是本地 CLI 叶子工具（omnimux_*）与 omnimux://skills/* 资源，并非远程 HTTP 的 14 项 OAuth 工具；?toolsets= 仅用于远程 HTTP，本地可通过 --read-only 隐藏写入操作。',
     remoteReadOnlyNote:
       '远程 HTTP 通过 /oauth/consent 勾选的只读 Scope 控制写入权限；预览列表已按当前条件过滤。',
     oauthHint:
       '远程接入在 /oauth/consent 完成 OAuth 2.1 PKCE 授权，可自定义单次与每日积分上限，并在安全中心随时撤销。',
     securityLinkLabel: '管理已授权 MCP 客户端',
+    stdioAuthHint:
+      '本地 Stdio 使用本机 omnimux login 签发的账户 PAT（OMNIMUX_ACCESS_TOKEN），无需浏览器 OAuth 授权流程。',
+    keysLinkLabel: '管理控制台密钥',
     toolsets: {
       account: {
         label: 'account',
@@ -405,8 +409,9 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: '验证工具与裁剪范围',
-    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
-    body: '7 个 Toolset 共暴露 14 项强类型工具，可通过 ?toolsets= 或 --read-only 按场景收窄权限。',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: '远程 HTTP 在 7 组 ?toolsets= 下提供 14 项强类型工具；本地 Stdio 提供 CLI 叶子工具与 omnimux://skills/*，可传 --read-only 过滤写入。',
   },
 ]
 
@@ -416,11 +421,13 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     path: AGENT_PATHS['zh-CN'].mcp,
     title: 'OmniMux MCP | 云端 Streamable HTTP 与本地 Stdio 接入',
     description:
-      '通过 OAuth 2.1 PKCE 将 Claude Code、Cursor、Codex 与 WorkBuddy 直连至 https://omnimux.ai/api/mcp，或运行本地 Stdio MCP，支持 7 组 Toolset 与 14 项工具。',
+      '通过 OAuth 2.1 PKCE 将 Claude Code、Cursor、Codex 与 WorkBuddy 直连至 https://omnimux.ai/api/mcp（7 组 Toolset / 14 项工具），或运行本地 omnimux mcp serve。',
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: '通过 OmniMux MCP，让 AI 客户端零配置直连创作者与创作工作流',
     subtitle:
-      '原生 Streamable HTTP 搭配 OAuth 2.1 花费限额控制，并兼容本地 Stdio 桥接；14 项强类型工具覆盖调研、数字人、媒体、社媒投递与模型中继。',
+      '原生 Streamable HTTP 提供 OAuth 2.1 限额控制与 14 项工具，同时保留本地 @omnimux/cli Stdio 桥接用于调用 CLI 叶子工具与技能资源。',
+    compatLead:
+      '支持 Claude Code、Codex、Cursor、WorkBuddy 与 OpenClaw 通过远程 HTTP OAuth 2.1 或本地 Stdio MCP 接入。',
     steps: MCP_STEPS,
     hubTitle: 'OmniMux MCP',
     hubSub: 'HTTP OAuth 2.1 / 本地 Stdio',
@@ -430,12 +437,12 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
         body: '单次与日额度保护、绑定 API Key，随时在 /security 撤销',
       },
       {
-        title: '7 个 Toolset 按需裁剪',
-        body: '通过 ?toolsets= 或 --read-only 保持模型上下文精简安全',
+        title: '按需裁剪工具范围',
+        body: '远程 HTTP 用 ?toolsets= 拆分，本地 Stdio 用 --read-only 限制写入',
       },
       {
-        title: '云端与本地双模一致',
-        body: '远程 https://omnimux.ai/api/mcp 与本地 omnimux mcp serve 对等',
+        title: '云端与本地双轨互补',
+        body: '远程 /api/mcp 提供 14 项 OAuth 工具，本地 mcp serve 暴露 CLI 工具与技能',
       },
     ],
     cards: CORE_CARDS,

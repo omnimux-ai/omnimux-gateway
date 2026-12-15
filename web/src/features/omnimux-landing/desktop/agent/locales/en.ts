@@ -325,11 +325,12 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'Hosted Streamable HTTP & local stdio MCP',
-    lead: 'Connect zero-install clients over OAuth 2.1 PKCE or bridge local terminals via @omnimux/cli, scoped by toolsets.',
+    lead: 'Connect zero-install clients over OAuth 2.1 PKCE (14 curated tools in 7 toolsets), or run @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
     remoteTab: 'Remote HTTP (OAuth 2.1)',
     stdioTab: 'Local Stdio Bridge',
     endpointLabel: 'MCP server endpoint',
     configLabel: 'Client configuration snippet',
+    stdioInspectLabel: 'Inspect local stdio CLI tools & skills',
     readOnlyFilter: 'Read-only tools only',
     allToolsets: 'All toolsets (7)',
     toolCountLabel: 'Active tools: {count}',
@@ -337,12 +338,15 @@ const SHELL = {
     writeBadge: 'Write / Metered',
     anyGrantScope: 'Any authenticated OAuth grant',
     stdioToolsetNote:
-      'Local stdio serves all 14 tools; use ?toolsets= with Remote HTTP to slice toolsets, or --read-only for stdio read-only tools.',
+      'Local stdio (omnimux mcp serve) serves CLI-leaf omnimux_* tools and omnimux://skills/* Markdown resources instead of the 14 Remote HTTP tools. ?toolsets= applies only to Remote HTTP; pass --read-only here to hide mutating CLI leaves.',
     remoteReadOnlyNote:
       'Remote HTTP enforces read-only permissions through the OAuth scopes selected on /oauth/consent.',
     oauthHint:
       'Remote connections authenticate through OAuth 2.1 PKCE at /oauth/consent with configurable single-request and daily credit limits.',
     securityLinkLabel: 'Manage connected clients',
+    stdioAuthHint:
+      'Local stdio uses your local omnimux login PAT (OMNIMUX_ACCESS_TOKEN) rather than OAuth 2.1 browser consent.',
+    keysLinkLabel: 'Manage console keys',
     toolsets: {
       account: {
         label: 'account',
@@ -429,8 +433,9 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: 'Verify active tools',
-    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
-    body: 'Confirm active tools (14 across 7 toolsets) and filter scopes with ?toolsets= or --read-only when needed.',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'Remote HTTP serves 14 typed tools across 7 ?toolsets= groups; local stdio exposes CLI-leaf omnimux_* tools and omnimux://skills/* (use --read-only to filter writes).',
   },
 ]
 
@@ -440,11 +445,13 @@ export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     path: AGENT_PATHS.en.mcp,
     title: 'OmniMux MCP | Hosted HTTP OAuth 2.1 & Local Stdio Tools',
     description:
-      'Connect Claude Code, Cursor, Codex, and WorkBuddy to https://omnimux.ai/api/mcp over OAuth 2.1 PKCE or local stdio MCP across 7 toolsets and 14 typed tools.',
+      'Connect Claude Code, Cursor, Codex, and WorkBuddy to https://omnimux.ai/api/mcp over OAuth 2.1 PKCE (14 tools, 7 toolsets) or local omnimux mcp serve.',
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'Connect your AI client directly over OmniMux MCP',
     subtitle:
-      'Streamable HTTP with OAuth 2.1 spend caps and optional local stdio bridge: 14 typed tools across research, Influencer Studio, media, social, and relay.',
+      'Streamable HTTP with OAuth 2.1 spend caps (14 curated tools in 7 toolsets), paired with @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
+    compatLead:
+      'Supports Claude Code, Codex, Cursor, WorkBuddy, and OpenClaw over Remote HTTP OAuth 2.1 or local stdio MCP.',
     steps: MCP_STEPS,
     hubTitle: 'OmniMux MCP',
     hubSub: 'HTTP OAuth 2.1 / Local Stdio',
@@ -454,12 +461,12 @@ export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
         body: 'Scoped tokens, credit caps, and instant revoke in /security',
       },
       {
-        title: '7 modular toolsets',
-        body: 'Slice context cleanly via ?toolsets= or --read-only',
+        title: 'Scoped HTTP & stdio filters',
+        body: 'Filter Remote HTTP via ?toolsets= or local stdio via --read-only',
       },
       {
-        title: 'Dual transport parity',
-        body: 'Remote https://omnimux.ai/api/mcp or local omnimux mcp serve',
+        title: 'Cloud HTTP & local stdio',
+        body: '14 OAuth tools at /api/mcp, or CLI tools & skills via mcp serve',
       },
     ],
     cards: CORE_CARDS,

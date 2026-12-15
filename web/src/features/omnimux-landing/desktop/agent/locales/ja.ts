@@ -313,11 +313,12 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'ホスト型 Streamable HTTP とローカル Stdio MCP',
-    lead: 'インストール不要のクライアントは OAuth 2.1 PKCE でクラウドへ直接接続でき、ローカル環境は @omnimux/cli 経由で Toolset 単位に機能を絞り込めます。',
+    lead: 'インストール不要のクライアントは OAuth 2.1 PKCE でクラウドの 14 ツールへ直結し、ローカル環境は @omnimux/cli で CLI ツール群とスキル資源に接続します。',
     remoteTab: 'リモート HTTP (OAuth 2.1)',
     stdioTab: 'ローカル Stdio ブリッジ',
     endpointLabel: 'MCP サーバーエンドポイント',
     configLabel: 'クライアント設定スニペット',
+    stdioInspectLabel: 'ローカル Stdio の CLI ツール・スキルを確認',
     readOnlyFilter: '読み取り専用のみ',
     allToolsets: '全 Toolset (7)',
     toolCountLabel: '有効ツール数: {count}',
@@ -325,12 +326,15 @@ const SHELL = {
     writeBadge: '書き込み / 従量課金',
     anyGrantScope: '任意の認証済み OAuth トークン',
     stdioToolsetNote:
-      'ローカル Stdio は全 14 ツールを提供します。Toolset 単位の分割はリモート HTTP（?toolsets=）、ローカルでの制限は --read-only を使用してください。',
+      'ローカル Stdio（omnimux mcp serve）はリモート HTTP の 14 OAuth ツールではなく、ローカル CLI の omnimux_* ツールと omnimux://skills/* を提供します。?toolsets= はリモート HTTP 専用で、ローカルでは --read-only で更新系を除外できます。',
     remoteReadOnlyNote:
       'リモート HTTP では /oauth/consent で選択する OAuth スコープによって読み取り専用制御を行います。',
     oauthHint:
       'リモート接続は /oauth/consent で OAuth 2.1 PKCE 認可を行い、1回上限と日次上限を設定し、セキュリティ画面から即時失効できます。',
     securityLinkLabel: '連携済みクライアントを管理',
+    stdioAuthHint:
+      'ローカル Stdio はブラウザ OAuth ではなく、omnimux login で取得したローカル PAT（OMNIMUX_ACCESS_TOKEN）で認証します。',
+    keysLinkLabel: 'コンソールキー管理',
     toolsets: {
       account: {
         label: 'account',
@@ -413,8 +417,9 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: '動作ツールと絞り込みを検証',
-    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
-    body: '7 Toolset / 14 ツールを提供し、?toolsets= や --read-only で必要な範囲だけ公開できます。',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'リモート HTTP は 7 ?toolsets= に分かれた 14 ツールを提供し、ローカル Stdio は CLI ツール群と omnimux://skills/* を提供します（--read-only 対応）。',
   },
 ]
 
@@ -424,11 +429,13 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     path: AGENT_PATHS.ja.mcp,
     title: 'OmniMux MCP | HTTP OAuth 2.1 と Stdio',
     description:
-      'Claude Code、Cursor、Codex、WorkBuddy を OAuth 2.1 PKCE で https://omnimux.ai/api/mcp に接続、またはローカル Stdio MCP で 7 Toolset・14 ツールを利用できます。',
+      'Claude Code、Cursor、Codex、WorkBuddy を https://omnimux.ai/api/mcp（7 Toolset / 14 ツール）へ OAuth 2.1 接続、またはローカル Stdio を利用できます。',
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'OmniMux MCP で AI クライアントをリサーチと制作ワークフローへ直結',
     subtitle:
-      'OAuth 2.1 利用上限付き Streamable HTTP とローカル Stdio ブリッジの両方に対応し、7 Toolset・14 ツールを提供します。',
+      'OAuth 2.1 上限付き Streamable HTTP（7 Toolset / 14 ツール）と、CLI ツール群やスキル資源を扱うローカル @omnimux/cli Stdio の両方式に対応します。',
+    compatLead:
+      'Claude Code、Codex、Cursor、WorkBuddy、OpenClaw でリモート HTTP OAuth 2.1 とローカル Stdio MCP の両方に対応します。',
     steps: MCP_STEPS,
     hubTitle: 'OmniMux MCP',
     hubSub: 'HTTP OAuth 2.1 / ローカル Stdio',
@@ -438,12 +445,12 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
         body: '1回・日次クレジット上限、API キー紐付け、/security で即時失効',
       },
       {
-        title: '7 Toolset の柔軟な分割',
-        body: '?toolsets= や --read-only でコンテキスト肥大を防止',
+        title: '方式別の柔軟な絞り込み',
+        body: 'リモート HTTP は ?toolsets=、ローカル Stdio は --read-only で制限',
       },
       {
-        title: 'クラウド・ローカル同一契約',
-        body: 'https://omnimux.ai/api/mcp と omnimux mcp serve が同じツールを提供',
+        title: 'クラウド HTTP とローカル Stdio',
+        body: '/api/mcp の 14 OAuth ツールと omnimux mcp serve の CLI ツールを使い分け',
       },
     ],
     cards: CORE_CARDS,

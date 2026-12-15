@@ -94,6 +94,10 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
     )
   }, [mode, remoteEndpoint, readOnlyOnly])
 
+  const stdioInspectCommand = readOnlyOnly
+    ? 'omnimux mcp tools --read-only'
+    : 'omnimux mcp tools'
+
   return (
     <div className='agent-panel-box agent-mcp-box'>
       <div className='agent-mcp-top'>
@@ -126,31 +130,33 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
         </button>
       </div>
 
-      <div
-        className='agent-mcp-pills'
-        role='group'
-        aria-label={section.allToolsets}
-      >
-        <button
-          type='button'
-          className='agent-mcp-pill'
-          aria-pressed={selectedToolset === 'all'}
-          onClick={() => setSelectedToolset('all')}
+      {mode === 'remote' && (
+        <div
+          className='agent-mcp-pills'
+          role='group'
+          aria-label={section.allToolsets}
         >
-          {section.allToolsets}
-        </button>
-        {AGENT_MCP_TOOLSET_IDS.map((id) => (
           <button
-            key={id}
             type='button'
             className='agent-mcp-pill'
-            aria-pressed={selectedToolset === id}
-            onClick={() => setSelectedToolset(id)}
+            aria-pressed={selectedToolset === 'all'}
+            onClick={() => setSelectedToolset('all')}
           >
-            {section.toolsets[id].label}
+            {section.allToolsets}
           </button>
-        ))}
-      </div>
+          {AGENT_MCP_TOOLSET_IDS.map((id) => (
+            <button
+              key={id}
+              type='button'
+              className='agent-mcp-pill'
+              aria-pressed={selectedToolset === id}
+              onClick={() => setSelectedToolset(id)}
+            >
+              {section.toolsets[id].label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className='agent-mcp-snippets'>
         {mode === 'remote' && (
@@ -187,7 +193,7 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
               <Icon name={copiedText === configSnippet ? 'check' : 'copy'} />
             </button>
           </div>
-          {mode === 'stdio' && selectedToolset !== 'all' && (
+          {mode === 'stdio' && (
             <p className='agent-panel-note'>{section.stdioToolsetNote}</p>
           )}
           {mode === 'remote' && readOnlyOnly && (
@@ -196,43 +202,79 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
         </div>
       </div>
 
-      <div className='agent-mcp-meta-row'>
-        <p className='agent-panel-note'>{section.oauthHint}</p>
-        <Link className='agent-mcp-sec-link' to='/security'>
-          {section.securityLinkLabel}
-        </Link>
-      </div>
+      {mode === 'remote' ? (
+        <>
+          <div className='agent-mcp-meta-row'>
+            <p className='agent-panel-note'>{section.oauthHint}</p>
+            <Link className='agent-mcp-sec-link' to='/security'>
+              {section.securityLinkLabel}
+            </Link>
+          </div>
 
-      <div className='agent-mcp-tools-head'>
-        <strong>
-          {section.toolCountLabel.replace(
-            '{count}',
-            String(visibleTools.length)
-          )}
-        </strong>
-        {selectedToolset !== 'all' && (
-          <span>{section.toolsets[selectedToolset].summary}</span>
-        )}
-      </div>
+          <div className='agent-mcp-tools-head'>
+            <strong>
+              {section.toolCountLabel.replace(
+                '{count}',
+                String(visibleTools.length)
+              )}
+            </strong>
+            {selectedToolset !== 'all' && (
+              <span>{section.toolsets[selectedToolset].summary}</span>
+            )}
+          </div>
 
-      <div className='agent-mcp-tools-grid'>
-        {visibleTools.map((tool) => (
-          <article className='agent-mcp-tool-card' key={tool.name}>
-            <div className='agent-mcp-tool-head'>
-              <code>{tool.name}</code>
-              <span
-                className={tool.readOnly ? 'agent-stat ok' : 'agent-stat warn'}
-              >
-                {tool.readOnly ? section.readOnlyBadge : section.writeBadge}
-              </span>
-            </div>
-            <p>{section.tools[tool.name]}</p>
-            <span className='agent-mcp-scope'>
-              {tool.scope || section.anyGrantScope}
+          <div className='agent-mcp-tools-grid'>
+            {visibleTools.map((tool) => (
+              <article className='agent-mcp-tool-card' key={tool.name}>
+                <div className='agent-mcp-tool-head'>
+                  <code>{tool.name}</code>
+                  <span
+                    className={
+                      tool.readOnly ? 'agent-stat ok' : 'agent-stat warn'
+                    }
+                  >
+                    {tool.readOnly ? section.readOnlyBadge : section.writeBadge}
+                  </span>
+                </div>
+                <p>{section.tools[tool.name]}</p>
+                <span className='agent-mcp-scope'>
+                  {tool.scope || section.anyGrantScope}
+                </span>
+              </article>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className='agent-mcp-meta-row'>
+            <p className='agent-panel-note'>{section.stdioAuthHint}</p>
+            <Link className='agent-mcp-sec-link' to='/keys'>
+              {section.keysLinkLabel}
+            </Link>
+          </div>
+
+          <div className='agent-mcp-snippet-block'>
+            <span className='agent-meta-label'>
+              {section.stdioInspectLabel}
             </span>
-          </article>
-        ))}
-      </div>
+            <div className='agent-code agent-code-multi'>
+              <pre>{stdioInspectCommand}</pre>
+              <button
+                className='agent-copy'
+                type='button'
+                aria-label={
+                  copiedText === stdioInspectCommand ? page.copied : page.copy
+                }
+                onClick={() => void copyToClipboard(stdioInspectCommand)}
+              >
+                <Icon
+                  name={copiedText === stdioInspectCommand ? 'check' : 'copy'}
+                />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }

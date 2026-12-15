@@ -42,6 +42,7 @@ export interface AgentHostSpec {
   targetFlag: string | null
   skillPath: string
   mcpInstall: string
+  mcpVerifyCommand: string
   cliInstall: string
   skillsInstall: string
   setupCommand: string
@@ -62,6 +63,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     skillPath: '~/.claude/skills/ (--target claude)',
     mcpInstall:
       'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    mcpVerifyCommand:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
@@ -75,6 +78,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: 'codex',
     skillPath: '~/.codex/skills/ (--target codex)',
     mcpInstall: 'npx -y @omnimux/cli setup --host codex --transport http --yes',
+    mcpVerifyCommand:
+      'omnimux setup --host codex --transport http --dry-run\nomnimux setup check',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target codex',
@@ -89,6 +94,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     skillPath: '~/.cursor/skills/ (--dir ~/.cursor/skills)',
     mcpInstall:
       'npx -y @omnimux/cli setup --host cursor --transport http --yes',
+    mcpVerifyCommand:
+      'omnimux setup --host cursor --transport http --dry-run\nomnimux setup check',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills',
@@ -103,6 +110,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     skillPath: '~/.workbuddy-ai/skills/ (--target workbuddy)',
     mcpInstall:
       'npx -y @omnimux/cli setup --host workbuddy --transport http --yes',
+    mcpVerifyCommand:
+      'omnimux setup --host workbuddy --transport http --dry-run\nomnimux setup check',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target workbuddy',
@@ -117,6 +126,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     skillPath: '~/.agents/skills/ (--target auto)',
     mcpInstall:
       'npx -y @omnimux/cli setup --print-config --host generic --transport http',
+    mcpVerifyCommand:
+      'omnimux setup --print-config --host generic --transport http\nomnimux setup check',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target auto',
@@ -129,6 +140,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: null,
     skillPath: '<path> (--dir <path>)',
     mcpInstall: 'npx -y @omnimux/cli mcp serve',
+    mcpVerifyCommand: 'omnimux doctor\nomnimux mcp tools --read-only',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir <path>',
@@ -527,6 +539,7 @@ export interface AgentMcpSectionContent {
   stdioTab: string
   endpointLabel: string
   configLabel: string
+  stdioInspectLabel: string
   readOnlyFilter: string
   allToolsets: string
   toolCountLabel: string
@@ -537,6 +550,8 @@ export interface AgentMcpSectionContent {
   remoteReadOnlyNote: string
   oauthHint: string
   securityLinkLabel: string
+  stdioAuthHint: string
+  keysLinkLabel: string
   toolsets: Record<AgentMcpToolsetId, { label: string; summary: string }>
   tools: Record<AgentMcpToolName, string>
 }

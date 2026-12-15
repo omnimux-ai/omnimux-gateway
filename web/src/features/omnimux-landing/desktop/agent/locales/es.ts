@@ -336,11 +336,12 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'Streamable HTTP alojado y puente stdio local',
-    lead: 'Conecta clientes sin instalación mediante OAuth 2.1 PKCE o usa @omnimux/cli por stdio local filtrando exactamente los toolsets necesarios.',
+    lead: 'Conecta clientes sin instalación mediante OAuth 2.1 PKCE (14 herramientas en 7 toolsets), o usa @omnimux/cli por stdio local para exponer herramientas CLI y skills.',
     remoteTab: 'HTTP Remoto (OAuth 2.1)',
     stdioTab: 'Puente Stdio Local',
     endpointLabel: 'Endpoint MCP remoto',
     configLabel: 'Fragmento de configuración',
+    stdioInspectLabel: 'Inspeccionar herramientas CLI y skills locales',
     readOnlyFilter: 'Solo herramientas de lectura',
     allToolsets: 'Todos los toolsets (7)',
     toolCountLabel: 'Herramientas activas: {count}',
@@ -348,12 +349,15 @@ const SHELL = {
     writeBadge: 'Escritura / Medido',
     anyGrantScope: 'Cualquier sesión OAuth autenticada',
     stdioToolsetNote:
-      'El puente stdio local expone las 14 herramientas; usa ?toolsets= en HTTP remoto para filtrar toolsets o --read-only en stdio.',
+      'Stdio local (omnimux mcp serve) expone herramientas hoja CLI omnimux_* y recursos omnimux://skills/*, no las 14 herramientas OAuth remotas. ?toolsets= aplica solo a HTTP remoto; en stdio usa --read-only.',
     remoteReadOnlyNote:
       'En HTTP remoto el acceso de solo lectura se define mediante los permisos seleccionados en /oauth/consent.',
     oauthHint:
       'El acceso remoto usa OAuth 2.1 PKCE en /oauth/consent con límites por solicitud y diarios, revocable en cualquier momento desde /security.',
     securityLinkLabel: 'Gestionar clientes conectados',
+    stdioAuthHint:
+      'Stdio local usa tu PAT de omnimux login (OMNIMUX_ACCESS_TOKEN) sin pasar por el consentimiento OAuth del navegador.',
+    keysLinkLabel: 'Gestionar claves',
     toolsets: {
       account: {
         label: 'account',
@@ -442,8 +446,9 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: 'Verifica herramientas activas',
-    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
-    body: 'Expone 14 herramientas en 7 toolsets con filtrado dinámico mediante ?toolsets= o --read-only.',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'HTTP remoto sirve 14 herramientas en 7 grupos (?toolsets=); stdio local expone herramientas CLI omnimux_* y omnimux://skills/* con filtro --read-only.',
   },
 ]
 
@@ -453,11 +458,13 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     path: AGENT_PATHS.es.mcp,
     title: 'OmniMux MCP | Streamable HTTP OAuth 2.1 y Stdio Local',
     description:
-      'Conecta Claude Code, Cursor, Codex y WorkBuddy a https://omnimux.ai/api/mcp con OAuth 2.1 PKCE o puente stdio local en 7 toolsets y 14 herramientas.',
+      'Conecta Claude Code, Cursor, Codex y WorkBuddy a https://omnimux.ai/api/mcp con OAuth 2.1 (7 toolsets, 14 herramientas) o usa omnimux mcp serve en local.',
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'Conecta tu cliente IA directamente mediante OmniMux MCP',
     subtitle:
-      'HTTP Streamable con límites OAuth 2.1 y puente stdio local: 14 herramientas tipadas para investigación, estudio IA, social y model relay.',
+      'HTTP Streamable con límites OAuth 2.1 (14 herramientas en 7 toolsets), junto a @omnimux/cli por stdio local para herramientas CLI y recursos de skills.',
+    compatLead:
+      'Compatible con Claude Code, Codex, Cursor, WorkBuddy y OpenClaw vía HTTP remoto OAuth 2.1 o puente stdio local.',
     steps: MCP_STEPS,
     hubTitle: 'OmniMux MCP',
     hubSub: 'HTTP OAuth 2.1 / Stdio Local',
@@ -467,12 +474,12 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
         body: 'Permisos acotados, topes diarios y revocación en /security',
       },
       {
-        title: '7 toolsets modulares',
-        body: 'Recorta el contexto con ?toolsets= o --read-only',
+        title: 'Filtros por transporte',
+        body: 'Recorta HTTP remoto con ?toolsets= y stdio local con --read-only',
       },
       {
-        title: 'Paridad remoto y local',
-        body: 'https://omnimux.ai/api/mcp o omnimux mcp serve local',
+        title: 'HTTP remoto y puente stdio',
+        body: '14 herramientas OAuth en /api/mcp o herramientas CLI vía mcp serve',
       },
     ],
     cards: CORE_CARDS,

@@ -60,7 +60,10 @@ export function AgentInstall(props: {
       resolvedCommand = host.cliInstall
     }
   } else if (step === 2) {
-    resolvedCommand = `omnimux doctor\n${host.setupCommand}`
+    resolvedCommand =
+      props.kind === 'mcp'
+        ? host.mcpVerifyCommand
+        : `omnimux doctor\n${host.setupCommand}`
   }
 
   return (
