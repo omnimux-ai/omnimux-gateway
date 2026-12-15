@@ -391,7 +391,7 @@ sequenceDiagram
 | **Go 网关原生内置 `/api/mcp`**（对比：独立 Node/TS MCP BFF） | 直接复用既有 Service、Casbin/PAT Scope、三库连接与原生计费原语，零跨进程延迟与配置同步漂移 | `P0` | 极高（主推） | Go 生态需自行封装或引入轻量 MCP JSON-RPC 路由；随网关同进程发版 | **中 / 高 ROI**：省去独立 BFF 鉴权透传与双倍运维成本 |
 | **基于 `auth_flows` + 独立 `omnimux_oauth_*` 表扩展 OAuth 2.1 AS**（对比：复用 `user_access_tokens` 或引入外部 IdP） | 保持开源闭环并绑定 `users.auth_version` 改密即刻失效，同时避开 PAT 20 条上限与 `DeviceSlot` 碰撞 | `P0` | 极高（主推） | 须严格自实现 PKCE `S256`、DCR 限流、Refresh 轮换与三库迁移并经受 OWASP 核查 | **中偏高 / 高 ROI**：复用现有 `auth_flows`、`jwt/v5` 与 `go-jose/v4` |
 | **无状态 POST-only Streamable HTTP + 14 个高内聚工具**（对比：70+ 平铺工具或有状态 SSE 长连接） | 兼容无状态负载均衡并把宿主上下文税压至 <= 3K Tokens，同时用独立并发舱壁与 2s 缓存保护主库 | `P0` | 极高（主推） | 需客户端按 `retry_after_seconds` 轮询，无法主动服务端推流进度 | **低 / 极高 ROI**：现有异步生成模型本来就是轮询模型 |
-| **同仓「单一方法论真源 + Core(56KB) 分级打包」**（对比：整包 5.4 MB 硬塞或双仓手写） | 消除两端 Skills 漂移并控制插件包 `< 200 KB`，避免 435 个方法论文件撑爆二进制与市集审核 | `P1` | 高（主推） | 需剥离 `cli/skill/{image-creation,social-card,recreate-viral-video}` 少量 CLI 残留并新增按需 pack 安装 | **低 / 极高 ROI**：长期维护与分发成本最优 |
+| **同仓「单一方法论真源 + Core(56KB) 分级打包」**（对比：整包 5.4 MB 硬塞或双仓手写） | 消除两端 Skills 漂移并控制插件包 `< 200 KB`，避免 435 个方法论文件撑爆二进制与市集审核 | `P1` | 高（主推） | 需剥离 `cli/skill/` 中各业务 `SKILL.md` 导语与正文残余的 CLI 执行耦合至 `OMNIMUX.md` / `OMNIMUX-MCP.md`，并新增按需 pack 安装 | **低 / 极高 ROI**：长期维护与分发成本最优 |
 | **OAuth 授权页绑定无 `AllowIps` API Token 槽**（对比：由 Agent 传 `sk-` 或忽略 IP 白名单） | 全程零暴露 `sk-` 明文，保留分组倍率与额度隔离，同时不破坏原有 IP 白名单安全承诺 | `P1` | 高（主推） | OAuth 同意页需筛选掉设了 `AllowIps` 的令牌并引导新建受限托管槽 | **中 / 高 ROI**：解决原生 `new-api` 生态接 MCP 的最大安全痛点 |
 | **CLI 内嵌 56 KB Core + 按需 Pack + `omnimux doctor`**（对比：仅 npm 版附带 Skills） | 让一条 `curl \| bash` 安装的二进制用户立即可用 Core Skills 并一键诊断 MCP/CLI 连通性 | `P1` | 中高（推荐） | 需补 `omnimux-skills-pack.tar.gz` 随 `cli-v*` 发布的 `SHA256SUMS` 校验单测 | **低 / 高 ROI**：显著降低终端用户排障成本 |
 
@@ -416,7 +416,7 @@ sequenceDiagram
 
 ## 第五部分：二阶与三阶系统影响推演与架构加固防线
 
-多轨方案上线后的主要风险不在接口能否跑通，而在六条隐性传导链引发的二阶、三阶反噬。本节记录基于本仓源码的推演结论与对应的硬性架构防线：
+多轨方案上线后的主要风险不在接口能否跑通，而在五条隐性传导链引发的二阶、三阶反噬。本节记录基于本仓源码的推演结论与对应的硬性架构防线：
 
 1. **鉴权与安全链（单路由穿透、改密残留与提示注入）**：
    - *风险传导*：`middleware/access_token_routes.go` 按 `Method + FullPath` 拦截未声明路由，单一 `POST /api/mcp` 会使其失灵；若复用 `user_access_tokens` 会触发 20 条上限、挤占 `DeviceSlot` 且在改密（递增 `users.auth_version`）后无法即时踢下外部 Agent；`confirmed: true` 由 LLM 填报，易被网页或评论中的间接提示注入诱导消费；云端宿主共享 NAT 出口 IP 会使基于 IP 的限流误伤并发用户或被 `AllowIps` 阻断。
