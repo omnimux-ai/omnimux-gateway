@@ -57,6 +57,7 @@ import {
   resolveImageModelGroup,
   resolveImageToolSchema,
   saveToolDraft,
+  screenSelectedFilesForControl,
   validateImageReferenceCount,
   type ReferenceCountIssue,
 } from './lib/image-tool-models'
@@ -525,28 +526,37 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
   const handleModelChange = useCallback(
     (nextModelId: string) => {
       setSelectedModelId(nextModelId)
-      setFormError('')
+      if (generation.error || generation.task?.status === 'failed') {
+        generation.reset()
+      }
       const nextModel = models.find((item) => item.model_name === nextModelId)
-      if (!nextModel) return
+      if (!nextModel) {
+        setFormError('')
+        return
+      }
       const nextResolved = resolveImageToolSchema(nextModel, false)
       setParams(defaultParams(nextResolved.schema))
-      setRefFiles((prev) => {
-        if (!nextResolved.mediaControl) {
-          for (const item of prev) URL.revokeObjectURL(item.previewUrl)
-          return []
+
+      const maxCount = nextResolved.mediaControl?.maxCount
+      let kept = refFiles
+      if (!nextResolved.mediaControl) {
+        for (const item of refFiles) URL.revokeObjectURL(item.previewUrl)
+        kept = []
+        setRefFiles([])
+      } else if (maxCount !== undefined && refFiles.length > maxCount) {
+        kept = refFiles.slice(0, maxCount)
+        for (const dropped of refFiles.slice(maxCount)) {
+          URL.revokeObjectURL(dropped.previewUrl)
         }
-        const maxCount = nextResolved.mediaControl.maxCount
-        if (maxCount !== undefined && prev.length > maxCount) {
-          const kept = prev.slice(0, maxCount)
-          for (const dropped of prev.slice(maxCount)) {
-            URL.revokeObjectURL(dropped.previewUrl)
-          }
-          return kept
-        }
-        return prev
-      })
+        setRefFiles(kept)
+      }
+      const screenIssue = screenSelectedFilesForControl(
+        nextResolved.mediaControl,
+        kept.map((item) => item.file)
+      )
+      setFormError(screenIssue ? mediaIssueText(screenIssue, props.locale) : '')
     },
-    [models]
+    [generation, models, props.locale, refFiles]
   )
 
   const handleSelectFiles = useCallback(
@@ -617,6 +627,19 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
           setFormError(refCountIssueText(refIssue, props.locale))
           return
         }
+        if (refFiles.length > 0) {
+          const mediaIssue = screenSelectedFilesForControl(
+            resolvedSchema.mediaControl,
+            refFiles.map((item) => item.file)
+          )
+          if (mediaIssue) {
+            setFormError(mediaIssueText(mediaIssue, props.locale))
+            return
+          }
+        }
+      }
+      if (generation.error || generation.task?.status === 'failed') {
+        generation.reset()
       }
       setFormError('')
 
@@ -787,7 +810,7 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                   selectedModel &&
                   resolvedSchema ? (
                     <>
-                      <div className='tool-field'>
+                      <div className='tool-gen-field'>
                         <label
                           className='tool-field-label'
                           htmlFor='img-gen-model'
@@ -836,7 +859,7 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                         ))}
                       </div>
 
-                      <div className='tool-field'>
+                      <div className='tool-gen-field'>
                         <label
                           className='tool-field-label'
                           htmlFor='img-gen-prompt'
@@ -967,7 +990,10 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                                 rawValue ?? control.defaultValue ?? ''
                               )
                               return (
-                                <div className='tool-field' key={control.key}>
+                                <div
+                                  className='tool-gen-field'
+                                  key={control.key}
+                                >
                                   <label
                                     className='tool-field-label'
                                     htmlFor={id}
@@ -1034,7 +1060,10 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                                 rawValue ?? control.defaultValue ?? 0
                               )
                               return (
-                                <div className='tool-field' key={control.key}>
+                                <div
+                                  className='tool-gen-field'
+                                  key={control.key}
+                                >
                                   <label
                                     className='tool-field-label'
                                     htmlFor={id}

@@ -17,6 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { contractOperations } from '@/features/model-playground/lib/contract-schema'
+import {
+  acceptTypes,
+  screenMediaSelection,
+  type MediaSelectionIssue,
+} from '@/features/model-playground/lib/media-validation'
 import { operationsFor } from '@/features/model-playground/lib/operation-matrix'
 import {
   buildOperationSchema,
@@ -342,6 +347,24 @@ export function resolveImageModelGroup(
   if (available.length === 0) return undefined
   const group = getCheapestAvailableGroup(model, usableGroup, groupRatio)
   return group || undefined
+}
+
+/** Screens already-selected files when switching models or right before network upload. */
+export function screenSelectedFilesForControl(
+  mediaControl: ParamControl | null,
+  files: File[]
+): MediaSelectionIssue | null {
+  if (!mediaControl || files.length === 0) return null
+  const { issue } = screenMediaSelection(
+    {
+      accept: acceptTypes(mediaControl.accept),
+      maxCount: undefined,
+      maxBytes: mediaControl.maxBytes,
+    },
+    0,
+    files
+  )
+  return issue
 }
 
 export function saveToolDraft(

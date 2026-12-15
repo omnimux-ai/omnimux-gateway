@@ -57,6 +57,7 @@ import {
   resolveImageModelGroup,
   resolveImageToolSchema,
   saveToolDraft,
+  screenSelectedFilesForControl,
   validateImageReferenceCount,
 } from './lib/image-tool-models'
 import { TOOL_LOCALES, type ToolLocale } from './paths'
@@ -87,6 +88,13 @@ function findRatioControl(controls: ParamControl[]): ParamControl | undefined {
       (control.key === 'aspect_ratio' || control.key === 'ratio') &&
       Boolean(control.options && control.options.length >= 2)
   )
+}
+
+function isLandscapeRatio(value: string): boolean {
+  const [wRaw, hRaw] = value.split(':')
+  const w = Number(wRaw)
+  const h = Number(hRaw)
+  return Number.isFinite(w) && Number.isFinite(h) && w > h
 }
 
 function defaultParamsWithTryOnRatio(
@@ -134,37 +142,37 @@ function StudioTryOnArtwork(props: { variant: 'before' | 'after' }) {
   const glowId = useId()
   if (props.variant === 'before') {
     return (
-      <svg viewBox='0 0 600 450' width='100%' height='100%'>
-        <rect width='600' height='450' fill='var(--panel-2)' />
-        <circle cx='300' cy='112' r='42' fill='var(--hair-3)' />
+      <svg viewBox='0 0 450 600' width='100%' height='100%'>
+        <rect width='450' height='600' fill='var(--panel-2)' />
+        <circle cx='225' cy='150' r='44' fill='var(--hair-3)' />
         <path
-          d='M220 175 L258 162 L342 162 L380 175 L368 242 L342 238 L342 365 L258 365 L258 238 L232 242 Z'
+          d='M140 218 L182 204 L268 204 L310 218 L296 292 L268 288 L268 430 L182 430 L182 288 L154 292 Z'
           fill='var(--fg-2)'
         />
-        <rect x='262' y='365' width='34' height='75' fill='var(--panel-3)' />
-        <rect x='304' y='365' width='34' height='75' fill='var(--panel-3)' />
+        <rect x='186' y='430' width='34' height='110' fill='var(--panel-3)' />
+        <rect x='230' y='430' width='34' height='110' fill='var(--panel-3)' />
       </svg>
     )
   }
 
   return (
-    <svg viewBox='0 0 600 450' width='100%' height='100%'>
+    <svg viewBox='0 0 450 600' width='100%' height='100%'>
       <defs>
-        <radialGradient id={glowId} cx='50%' cy='36%' r='54%'>
+        <radialGradient id={glowId} cx='50%' cy='38%' r='54%'>
           <stop offset='0%' stopColor='var(--violet)' stopOpacity='0.34' />
           <stop offset='100%' stopColor='var(--ink)' stopOpacity='0' />
         </radialGradient>
       </defs>
-      <rect width='600' height='450' fill='var(--ink)' />
-      <rect width='600' height='450' fill={`url(#${glowId})`} />
-      <circle cx='300' cy='112' r='42' fill='var(--hair-3)' />
+      <rect width='450' height='600' fill='var(--ink)' />
+      <rect width='450' height='600' fill={`url(#${glowId})`} />
+      <circle cx='225' cy='150' r='44' fill='var(--hair-3)' />
       <path
-        d='M214 176 L260 158 L300 218 L340 158 L386 176 L372 254 L346 250 L346 372 L254 372 L254 250 L228 254 Z'
+        d='M134 218 L184 200 L225 266 L266 200 L316 218 L300 304 L272 300 L272 438 L178 438 L178 300 L150 304 Z'
         fill='var(--violet)'
       />
-      <path d='M266 164 L300 222 L334 164 L300 278 Z' fill='var(--fg)' />
-      <rect x='262' y='372' width='34' height='68' fill='var(--panel-3)' />
-      <rect x='304' y='372' width='34' height='68' fill='var(--panel-3)' />
+      <path d='M190 206 L225 270 L260 206 L225 328 Z' fill='var(--fg)' />
+      <rect x='186' y='438' width='34' height='102' fill='var(--panel-3)' />
+      <rect x='230' y='438' width='34' height='102' fill='var(--panel-3)' />
     </svg>
   )
 }
@@ -329,9 +337,14 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
   const handleModelChange = useCallback(
     (nextModelId: string) => {
       setSelectedModelId(nextModelId)
-      setFormError('')
+      if (generation.error || generation.task?.status === 'failed') {
+        generation.reset()
+      }
       const nextModel = models.find((item) => item.model_name === nextModelId)
-      if (!nextModel) return
+      if (!nextModel) {
+        setFormError('')
+        return
+      }
       const nextResolved = resolveImageToolSchema(nextModel, true)
       setParams(
         defaultParamsWithTryOnRatio(
@@ -339,8 +352,16 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
           defaultParams(nextResolved.schema)
         )
       )
+      const selectedFiles = [modelSlot?.file, garmentSlot?.file].filter(
+        (file): file is File => Boolean(file)
+      )
+      const screenIssue = screenSelectedFilesForControl(
+        nextResolved.mediaControl,
+        selectedFiles
+      )
+      setFormError(screenIssue ? mediaIssueText(screenIssue, props.locale) : '')
     },
-    [models]
+    [garmentSlot, generation, modelSlot, models, props.locale]
   )
 
   const handlePickSlotFile = useCallback(
@@ -425,6 +446,17 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
         setFormError(page.statusFailed)
         return
       }
+      const mediaIssue = screenSelectedFilesForControl(
+        resolvedSchema.mediaControl,
+        [modelSlot.file, garmentSlot.file]
+      )
+      if (mediaIssue) {
+        setFormError(mediaIssueText(mediaIssue, props.locale))
+        return
+      }
+      if (generation.error || generation.task?.status === 'failed') {
+        generation.reset()
+      }
       setFormError('')
 
       try {
@@ -471,6 +503,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
       page.path,
       page.statusFailed,
       params,
+      props.locale,
       resolvedSchema,
       selectedModel,
       transport,
@@ -519,6 +552,10 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
 
   const succeededResultUrl =
     activeTask?.status === 'succeeded' ? activeTask.media[0]?.url : undefined
+  const activeRatioValue = ratioControl
+    ? String(params[ratioControl.key] ?? ratioControl.defaultValue ?? '3:4')
+    : '3:4'
+  const compareAspectRatio = isLandscapeRatio(activeRatioValue) ? '4:3' : '3:4'
 
   return (
     <div className='omc js'>
@@ -747,7 +784,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                       </div>
 
                       <div className='tool-gen-grid'>
-                        <div className='tool-field'>
+                        <div className='tool-gen-field'>
                           <label
                             className='tool-field-label'
                             htmlFor='tryon-model'
@@ -777,7 +814,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         </div>
 
                         {ratioControl?.options ? (
-                          <div className='tool-field'>
+                          <div className='tool-gen-field'>
                             <label
                               className='tool-field-label'
                               htmlFor='tryon-ratio'
@@ -809,7 +846,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         ) : null}
                       </div>
 
-                      <div className='tool-field'>
+                      <div className='tool-gen-field'>
                         <label
                           className='tool-field-label'
                           htmlFor='tryon-note'
@@ -859,6 +896,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         beforeLabel={page.previewBeforeLabel}
                         afterLabel={page.previewAfterLabel}
                         sliderAriaLabel={page.previewSliderAria}
+                        aspectRatio={compareAspectRatio}
                         beforeSrc={modelSlot?.previewUrl}
                         afterSrc={succeededResultUrl}
                         beforeNode={
@@ -895,6 +933,7 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         beforeLabel={page.previewBeforeLabel}
                         afterLabel={page.previewAfterLabel}
                         sliderAriaLabel={page.previewSliderAria}
+                        aspectRatio={compareAspectRatio}
                         beforeNode={<StudioTryOnArtwork variant='before' />}
                         afterNode={<StudioTryOnArtwork variant='after' />}
                       />
