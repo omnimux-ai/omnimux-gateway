@@ -28,7 +28,12 @@ import { useAuthStore } from '@/stores/auth-store'
 import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import { AGENT_PATHS, type AgentLocale } from '../../agent/content'
 import { LANDING_LANGS, useLanding } from '../../i18n/context'
-import { TOOL_PATHS, type ToolLocale } from '../../tools/content'
+import {
+  STANDALONE_TOOL_PATHS,
+  TOOL_PATHS,
+  TOOLS_HUB_PATHS,
+  type ToolLocale,
+} from '../../tools/content'
 import { CnAccountMenu } from './account-menu'
 import type { IconName } from './data'
 import { useDownload } from './download-context'
@@ -114,6 +119,16 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           href: TOOL_PATHS[toolLocale].transcript,
           label: toolsMenu.transcript,
           icon: 'subs' as IconName,
+        },
+        {
+          href: STANDALONE_TOOL_PATHS[toolLocale].complianceTagger,
+          label: toolsMenu.complianceTagger,
+          icon: 'shield' as IconName,
+        },
+        {
+          href: TOOLS_HUB_PATHS[toolLocale],
+          label: toolsMenu.allTools,
+          icon: 'grid' as IconName,
         },
       ],
     },

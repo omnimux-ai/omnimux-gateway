@@ -23,7 +23,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { CnNav } from '../../desktop/components/cn/nav'
 import { LANDING_COPIES, LandingLangProvider } from '../../desktop/i18n'
 import type { LandingLang } from '../../desktop/i18n/types'
-import { TOOL_PATHS } from '../../desktop/tools/content'
+import {
+  STANDALONE_TOOL_PATHS,
+  TOOL_PATHS,
+  TOOLS_HUB_PATHS,
+} from '../../desktop/tools/content'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: (props: { to: string; children: React.ReactNode }) => (
@@ -75,7 +79,13 @@ describe('landing nav tools menu', () => {
       'href',
       '/zh/tools/tiktok-transcript-generator'
     )
-    // The two Agent entry pages hang off the same menu.
+    // The compliance tagger, tools hub, and Agent entry pages hang off the same menu.
+    expect(
+      within(menu).getByRole('link', { name: 'Amazon AI 合规标记' })
+    ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
+    expect(
+      within(menu).getByRole('link', { name: '全部工具' })
+    ).toHaveAttribute('href', '/zh/tools')
     expect(within(menu).getByRole('link', { name: 'CLI' })).toHaveAttribute(
       'href',
       '/zh/cli'
@@ -84,9 +94,8 @@ describe('landing nav tools menu', () => {
       'href',
       '/zh/skills'
     )
-    // Names only: no descriptions, and no "全部工具" entry (no such page).
+    // Names only: no descriptions.
     expect(within(menu).queryByText(/MP4|原图/)).toBeNull()
-    expect(within(menu).queryByText(/全部工具/)).toBeNull()
   })
 
   it('no longer offers a For AI navigation entry', () => {
@@ -111,6 +120,8 @@ describe('landing nav tools menu', () => {
       expect(hrefs).toContain(TOOL_PATHS[lang].video)
       expect(hrefs).toContain(TOOL_PATHS[lang].photo)
       expect(hrefs).toContain(TOOL_PATHS[lang].transcript)
+      expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].complianceTagger)
+      expect(hrefs).toContain(TOOLS_HUB_PATHS[lang])
       view.unmount()
     }
   )

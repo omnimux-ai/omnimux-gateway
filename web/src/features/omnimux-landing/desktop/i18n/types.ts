@@ -258,6 +258,8 @@ export interface LandingCopy {
       video: string
       photo: string
       transcript: string
+      complianceTagger: string
+      allTools: string
       agentGroup: string
       mcp: string
       cli: string

@@ -25,6 +25,8 @@ func searchPageTestManifest(t *testing.T) []byte {
 		"/": "Home", "/ai-influencer-studio": "AI Influencer Studio", "/pricing": "Pricing",
 		"/about": "About", "/privacy": "Privacy", "/terms": "Terms", "/refunds": "Refunds",
 		"/acceptable-use": "Acceptable use", "/inspiration": "Inspiration", "/inspiration/tiktok": "TikTok Ad Library",
+		"/tools": "AI Content Tools", "/zh/tools": "AI 内容工具", "/zh-tw/tools": "AI 內容工具", "/ja/tools": "AI コンテンツツール", "/es/tools": "Herramientas IA", "/id/tools": "Alat Konten AI",
+		"/tools/synthetic-performer-tagger": "Amazon AI Disclosure Tagger", "/zh/tools/synthetic-performer-tagger": "Amazon AI 人像合规标记", "/zh-tw/tools/synthetic-performer-tagger": "Amazon AI 人像合規標記", "/ja/tools/synthetic-performer-tagger": "Amazon AI 人物開示タグ", "/es/tools/synthetic-performer-tagger": "Etiquetador IA Amazon", "/id/tools/synthetic-performer-tagger": "Penanda Kepatuhan AI Amazon",
 		"/tools/tiktok-video-downloader": "TikTok Video Downloader", "/tools/tiktok-photo-downloader": "TikTok Photo Downloader", "/tools/tiktok-transcript-generator": "TikTok Transcript Generator",
 		"/zh/tools/tiktok-video-downloader": "TikTok 视频下载", "/zh/tools/tiktok-photo-downloader": "TikTok 图文下载", "/zh/tools/tiktok-transcript-generator": "TikTok 字幕提取",
 		"/zh-tw/tools/tiktok-video-downloader": "TikTok 影片下載", "/zh-tw/tools/tiktok-photo-downloader": "TikTok 圖文下載", "/zh-tw/tools/tiktok-transcript-generator": "TikTok 逐字稿工具",

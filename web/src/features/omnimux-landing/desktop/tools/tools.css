@@ -1370,3 +1370,273 @@ For commercial licensing, please contact support@quantumnous.com
     min-height: 44px;
   }
 }
+
+/* fork: /tools hub index & local compliance tagger */
+.omc .tool-hub-hero {
+  padding-bottom: 16px;
+}
+.omc .tool-hub-sec,
+.omc .tool-tagger-sec {
+  padding-top: 16px;
+}
+.omc .tool-hub-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.omc .tool-hub-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.omc .tool-hub-tab {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hair);
+  color: var(--fg-2);
+  font-size: 14px;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+.omc .tool-hub-tab:hover {
+  color: var(--fg);
+  border-color: var(--hair-2);
+}
+.omc .tool-hub-tab[aria-selected='true'] {
+  background: var(--panel-3);
+  border-color: var(--hair-3);
+  color: var(--fg);
+  font-weight: 500;
+}
+.omc .tool-hub-search {
+  width: min(320px, 100%);
+}
+.omc .tool-hub-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hair-2);
+  background: var(--ink);
+  color: var(--fg);
+  font-size: 16px;
+}
+.omc .tool-hub-search input::placeholder {
+  color: var(--fg-3);
+}
+.omc .tool-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.omc .tool-hub-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--hair);
+  background: var(--panel);
+  text-align: left;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+.omc .tool-hub-card:hover {
+  border-color: var(--hair-3);
+  background: var(--panel-2);
+}
+.omc .tool-hub-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.omc .tool-hub-icon {
+  color: var(--violet-hi);
+  display: inline-flex;
+}
+.omc .tool-hub-title {
+  margin-top: 12px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .tool-hub-desc {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.omc .tool-hub-route {
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+.omc .tool-hub-empty {
+  padding: 32px;
+  border-radius: 16px;
+  background: var(--panel);
+  text-align: center;
+  color: var(--fg-2);
+  font-size: 14px;
+}
+.omc .tool-hub-studio {
+  margin-top: 48px;
+  padding: 24px;
+  border-radius: 20px;
+  border: 1px solid var(--hair);
+  background: var(--panel);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.omc .tool-hub-studio p {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.omc .tagger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.omc .tagger-surface {
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.omc .tagger-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.omc .tagger-drop {
+  background: var(--ink);
+  border: 1px dashed var(--hair-3);
+  border-radius: 16px;
+  padding: 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+.omc .tagger-drop.active {
+  border-color: var(--violet-hi);
+  background: var(--wash);
+}
+.omc .tagger-drop-icon {
+  color: var(--violet-hi);
+}
+.omc .tagger-drop-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.omc .tagger-drop-sub,
+.omc .tagger-local-note {
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.omc .tagger-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.omc .tagger-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.omc .tagger-queue-head h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .tagger-queue-head span {
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.omc .tagger-empty {
+  background: var(--panel-3);
+  border-radius: 16px;
+  padding: 24px;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.omc .tagger-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.omc .tagger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.omc .tagger-table th,
+.omc .tagger-table td {
+  padding: 12px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--hair);
+  white-space: nowrap;
+}
+.omc .tagger-table th {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+.omc .tagger-filename {
+  display: inline-block;
+  color: var(--fg);
+  margin-right: 8px;
+}
+.omc .tagger-filesize,
+.omc .tagger-wait {
+  font-size: 13px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.omc .tagger-status-ok {
+  color: var(--ok);
+}
+.omc .tagger-status-warn {
+  color: var(--busy);
+}
+.omc .tagger-status-err {
+  color: var(--fg-2);
+}
+@media (max-width: 900px) {
+  .omc .tool-hub-grid,
+  .omc .tagger-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .omc .tool-hub-tab {
+    min-height: 44px;
+  }
+}

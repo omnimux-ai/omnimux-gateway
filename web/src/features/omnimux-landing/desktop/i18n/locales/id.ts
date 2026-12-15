@@ -46,6 +46,8 @@ export const id: LandingCopy = {
       video: 'Unduh video TikTok',
       photo: 'Unduh foto TikTok',
       transcript: 'Transkrip TikTok',
+      complianceTagger: 'Penanda AI Amazon',
+      allTools: 'Semua alat',
       agentGroup: 'Agen',
       mcp: 'MCP',
       cli: 'CLI',

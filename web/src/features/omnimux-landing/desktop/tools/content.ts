@@ -29,4 +29,17 @@ export {
   type ToolLocale,
   type ToolPageContent,
 } from './paths'
+export {
+  STANDALONE_TOOL_PATHS,
+  TOOLS_HUB_PATHS,
+  type StandaloneToolKind,
+} from './catalog-paths'
+export {
+  COMPLIANCE_TAGGER_PAGES,
+  TOOLS_HUB_PAGES,
+  type ComplianceTaggerPageContent,
+  type HubCategory,
+  type HubToolCardCopy,
+  type ToolsHubPageCopy,
+} from './catalog-content'
 export { TOOL_PAGES } from './locales'
