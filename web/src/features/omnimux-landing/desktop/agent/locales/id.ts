@@ -241,7 +241,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Apakah server MCP jarak jauh tersedia?',
-    a: 'Tersedia server stdio MCP lokal tanpa dependensi (omnimux mcp serve) beserta omnimux setup; endpoint HTTP MCP jarak jauh tidak disediakan.',
+    a: 'Tersedia keduanya: hubungkan klien OAuth 2.1 PKCE ke https://omnimux.ai/api/mcp dengan filter ?toolsets= serta batas kredit, atau jalankan omnimux mcp serve secara lokal.',
   },
   {
     q: 'Apakah ada biaya tambahan?',
@@ -319,8 +319,99 @@ const SHELL = {
   copy: 'Salin',
   copied: 'Tersalin',
   kindAria: 'Masuk Agent',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: 'Streamable HTTP Terkelola & Bridge Stdio Lokal',
+    lead: 'Hubungkan klien tanpa instalasi lewat OAuth 2.1 PKCE (14 alat dalam 7 toolset), atau jalankan bridge stdio @omnimux/cli untuk alat CLI lokal serta resource skill.',
+    remoteTab: 'HTTP Jarak Jauh (OAuth 2.1)',
+    stdioTab: 'Bridge Stdio Lokal',
+    endpointLabel: 'Endpoint server MCP',
+    configLabel: 'Cuplikan konfigurasi klien',
+    stdioInspectLabel: 'Periksa daftar alat CLI & skills stdio lokal',
+    readOnlyFilter: 'Khusus alat baca-saja',
+    allToolsets: 'Semua toolset (7)',
+    toolCountLabel: 'Alat aktif: {count}',
+    readOnlyBadge: 'Baca-saja',
+    writeBadge: 'Tulis / Berbayar',
+    anyGrantScope: 'Setiap grant OAuth terautentikasi',
+    stdioToolsetNote:
+      'Stdio lokal (omnimux mcp serve) mengekspos alat CLI omnimux_* dan resource omnimux://skills/*, bukan 14 alat OAuth HTTP jarak jauh. Filter ?toolsets= hanya untuk HTTP jarak jauh; gunakan --read-only di stdio.',
+    remoteReadOnlyNote:
+      'Pada HTTP jarak jauh, izin baca-saja dikontrol lewat cakupan OAuth yang disetujui di /oauth/consent.',
+    oauthHint:
+      'Koneksi jarak jauh diautentikasi lewat OAuth 2.1 PKCE di /oauth/consent dengan batas kredit per permintaan & harian yang dapat dicabut kapan saja di /security.',
+    securityLinkLabel: 'Kelola klien terhubung',
+    stdioAuthHint:
+      'Stdio lokal memakai PAT akun dari omnimux login (OMNIMUX_ACCESS_TOKEN) tanpa alur persetujuan OAuth browser.',
+    keysLinkLabel: 'Kelola kunci konsol',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary:
+          'Membaca profil akun, saldo kredit dompet, dan riwayat penggunaan.',
+      },
+      media: {
+        label: 'media',
+        summary:
+          'Melihat daftar model aktif, estimasi biaya, unggah aset, dan pantau tugas.',
+      },
+      influencer: {
+        label: 'influencer',
+        summary:
+          'Mengelola aset karakter digital, memulai generasi, dan menganalisis video.',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary:
+          'Menelusuri template inspirasi publik dan contoh skrip kreatif.',
+      },
+      social: {
+        label: 'social',
+        summary: 'Melihat kursi akun TikTok aktif dan mengirim draf postingan.',
+      },
+      research: {
+        label: 'research',
+        summary: 'Mengambil analitik kreator, transkrip video, dan tautan MP4.',
+      },
+      relay: {
+        label: 'relay',
+        summary:
+          'Menjalankan relay model AI sesuai batas grant dan API key terikat.',
+      },
+    },
+    tools: {
+      omnimux_account_info:
+        'Mengambil profil akun, tier, dan sisa saldo kredit.',
+      omnimux_usage_logs:
+        'Membaca catatan pemakaian permintaan dan konsumsi kredit.',
+      omnimux_models_list:
+        'Menampilkan model teks, gambar, audio, dan video yang aktif.',
+      omnimux_estimate_cost:
+        'Memperkirakan biaya kredit sebelum memulai tugas generasi.',
+      omnimux_file_upload:
+        'Mengunggah file media input dan memperoleh referensi gateway.',
+      omnimux_task_get:
+        'Memantau status serta hasil tugas generasi media asinkron.',
+      omnimux_influencer_assets:
+        'Menampilkan daftar karakter digital dan slot gaya tersimpan.',
+      omnimux_influencer_create:
+        'Memulai tugas pembuatan gambar atau video AI Influencer.',
+      omnimux_influencer_analyze:
+        'Menganalisis struktur dan ciri visual video referensi.',
+      omnimux_inspiration:
+        'Mencari referensi inspirasi publik dan hook konten.',
+      omnimux_social_accounts:
+        'Menampilkan kursi akun sosial terhubung dan kuotanya.',
+      omnimux_social_post:
+        'Mengirim draf video atau karosel ke kotak masuk akun TikTok terhubung.',
+      omnimux_research:
+        'Mengambil metrik kreator lintas platform, teks video, dan MP4.',
+      omnimux_relay_execute:
+        'Menjalankan inferensi model via gateway dalam batas kredit.',
+    },
+  },
   ctaTitle: 'Siap menghubungkan alur kerja Agent',
   ctaBody: 'Arahkan agent ke /agents.md atau kelola token akun di konsol.',
   ctaButton: 'Kelola kunci konsol',
@@ -328,7 +419,65 @@ const SHELL = {
   faqTitle: 'Pertanyaan umum',
 }
 
-export const id: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: 'Hubungkan endpoint atau bridge',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: 'Klien modern langsung memakai Streamable HTTP tanpa instalasi; lingkungan lokal dapat menjalankan omnimux mcp serve.',
+  },
+  {
+    title: 'Setujui izin & batas kredit',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: 'Lewat layar OAuth 2.1 PKCE, pilih izin dari 14 ruang lingkup, ikat API key penagihan, dan batasi kredit per permintaan/hari.',
+    action: { label: 'Klien MCP terhubung', href: '/security' },
+  },
+  {
+    title: 'Verifikasi alat aktif',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'HTTP jarak jauh menyediakan 14 alat di 7 ?toolsets=; stdio lokal mengekspos alat CLI omnimux_* dan omnimux://skills/* dengan filter --read-only.',
+  },
+]
+
+export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS.id.mcp,
+    title: 'OmniMux MCP | HTTP OAuth 2.1 & Bridge Stdio Lokal',
+    description:
+      'Hubungkan Claude Code, Cursor, Codex, dan WorkBuddy ke https://omnimux.ai/api/mcp via OAuth 2.1 (7 toolset, 14 alat) atau jalankan omnimux mcp serve lokal.',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: 'Hubungkan klien AI Anda langsung melalui OmniMux MCP',
+    subtitle:
+      'Streamable HTTP dengan batas kredit OAuth 2.1 (14 alat di 7 toolset), dilengkapi bridge stdio @omnimux/cli untuk alat CLI lokal dan resource skill.',
+    compatLead:
+      'Mendukung Claude Code, Codex, Cursor, WorkBuddy, dan OpenClaw melalui HTTP jarak jauh OAuth 2.1 atau bridge stdio lokal.',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / Stdio Lokal',
+    flowCaps: [
+      {
+        title: 'Persetujuan OAuth 2.1 PKCE',
+        body: 'Izin granular, batas kredit, dan pencabutan cepat di /security',
+      },
+      {
+        title: 'Filter sesuai mode',
+        body: 'Saring HTTP jarak jauh via ?toolsets= dan stdio via --read-only',
+      },
+      {
+        title: 'HTTP cloud & stdio lokal',
+        body: '14 alat OAuth di /api/mcp atau alat CLI & skills via mcp serve',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'Alur alat MCP',
+    tryHeading: 'Pemanggilan alat dengan batas biaya terkontrol',
+    tryBody:
+      'Tinjau alur eksekusi alat MCP nyata untuk riset, kreasi, dan pengiriman draf.',
+    tryCases: TRY_CASES,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS.id.cli,

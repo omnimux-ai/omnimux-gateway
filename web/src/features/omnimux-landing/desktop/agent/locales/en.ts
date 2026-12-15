@@ -242,7 +242,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Is hosted remote MCP supported?',
-    a: 'OmniMux provides a zero-dependency local stdio MCP server (omnimux mcp serve) plus omnimux setup config merging. Remote hosted HTTP MCP is not exposed.',
+    a: 'Both are live: connect zero-install OAuth 2.1 PKCE clients to https://omnimux.ai/api/mcp with ?toolsets= slicing and spend caps, or run local stdio via omnimux mcp serve.',
   },
   {
     q: 'Does it cost extra?',
@@ -320,8 +320,97 @@ const SHELL = {
   copy: 'Copy',
   copied: 'Copied',
   kindAria: 'Agent entry',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: 'Hosted Streamable HTTP & local stdio MCP',
+    lead: 'Connect zero-install clients over OAuth 2.1 PKCE (14 curated tools in 7 toolsets), or run @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
+    remoteTab: 'Remote HTTP (OAuth 2.1)',
+    stdioTab: 'Local Stdio Bridge',
+    endpointLabel: 'MCP server endpoint',
+    configLabel: 'Client configuration snippet',
+    stdioInspectLabel: 'Inspect local stdio CLI tools & skills',
+    readOnlyFilter: 'Read-only tools only',
+    allToolsets: 'All toolsets (7)',
+    toolCountLabel: 'Active tools: {count}',
+    readOnlyBadge: 'Read-only',
+    writeBadge: 'Write / Metered',
+    anyGrantScope: 'Any authenticated OAuth grant',
+    stdioToolsetNote:
+      'Local stdio (omnimux mcp serve) serves CLI-leaf omnimux_* tools and omnimux://skills/* Markdown resources instead of the 14 Remote HTTP tools. ?toolsets= applies only to Remote HTTP; pass --read-only here to hide mutating CLI leaves.',
+    remoteReadOnlyNote:
+      'Remote HTTP enforces read-only permissions through the OAuth scopes selected on /oauth/consent.',
+    oauthHint:
+      'Remote connections authenticate through OAuth 2.1 PKCE at /oauth/consent with configurable single-request and daily credit limits.',
+    securityLinkLabel: 'Manage connected clients',
+    stdioAuthHint:
+      'Local stdio uses your local omnimux login PAT (OMNIMUX_ACCESS_TOKEN) rather than OAuth 2.1 browser consent.',
+    keysLinkLabel: 'Manage console keys',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary: 'Read account profile, wallet balance, and usage spend logs.',
+      },
+      media: {
+        label: 'media',
+        summary:
+          'Discover AI models, estimate quota cost, upload assets, and poll async tasks.',
+      },
+      influencer: {
+        label: 'influencer',
+        summary:
+          'List digital characters, launch creation tasks, and analyze source clips.',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary: 'Browse inspiration catalog references and creative examples.',
+      },
+      social: {
+        label: 'social',
+        summary: 'Inspect connected TikTok seats and deliver drafts or posts.',
+      },
+      research: {
+        label: 'research',
+        summary:
+          'Query creator analytics, viral rankings, transcripts, and playable MP4 links.',
+      },
+      relay: {
+        label: 'relay',
+        summary:
+          'Execute model relay requests billed to your bound API key or grant limit.',
+      },
+    },
+    tools: {
+      omnimux_account_info: 'Fetch account identity, tier, and credit balance.',
+      omnimux_usage_logs:
+        'Read recent request usage and credit consumption logs.',
+      omnimux_models_list:
+        'List enabled text, image, audio, and video model IDs.',
+      omnimux_estimate_cost:
+        'Preview estimated credit cost before running a generation.',
+      omnimux_file_upload:
+        'Upload source media and obtain gateway file references.',
+      omnimux_task_get:
+        'Poll status and outputs of an async media generation task.',
+      omnimux_influencer_assets:
+        'List saved AI Influencer characters and asset slots.',
+      omnimux_influencer_create:
+        'Start a digital character image or video creation job.',
+      omnimux_influencer_analyze:
+        'Analyze a reference video structure and creative traits.',
+      omnimux_inspiration:
+        'Search public inspiration templates and creative hooks.',
+      omnimux_social_accounts:
+        'List connected social publishing seats and quotas.',
+      omnimux_social_post:
+        'Deliver a video or photo-carousel draft to a connected TikTok inbox.',
+      omnimux_research:
+        'Fetch cross-platform creator metrics, transcripts, and MP4 links.',
+      omnimux_relay_execute:
+        'Run a metered AI model request within grant spend caps.',
+    },
+  },
   ctaTitle: 'Ready to wire up your agent',
   ctaBody: 'Point your agent to /agents.md or manage console tokens.',
   ctaButton: 'Manage console keys',
@@ -329,7 +418,65 @@ const SHELL = {
   faqTitle: 'FAQ',
 }
 
-export const en: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: 'Connect MCP endpoint or bridge',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: 'Use the hosted Streamable HTTP endpoint for zero-install OAuth 2.1 clients, or run omnimux mcp serve for local stdio.',
+  },
+  {
+    title: 'Approve scopes & spend caps',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: 'Sign in during OAuth 2.1 PKCE login to pick exact permissions, select a billing API key, and cap per-request and daily credits.',
+    action: { label: 'Connected MCP clients', href: '/security' },
+  },
+  {
+    title: 'Verify active tools',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'Remote HTTP serves 14 typed tools across 7 ?toolsets= groups; local stdio exposes CLI-leaf omnimux_* tools and omnimux://skills/* (use --read-only to filter writes).',
+  },
+]
+
+export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS.en.mcp,
+    title: 'OmniMux MCP | Hosted HTTP OAuth 2.1 & Local Stdio Tools',
+    description:
+      'Connect Claude Code, Cursor, Codex, and WorkBuddy to https://omnimux.ai/api/mcp over OAuth 2.1 PKCE (14 tools, 7 toolsets) or local omnimux mcp serve.',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: 'Connect your AI client directly over OmniMux MCP',
+    subtitle:
+      'Streamable HTTP with OAuth 2.1 spend caps (14 curated tools in 7 toolsets), paired with @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
+    compatLead:
+      'Supports Claude Code, Codex, Cursor, WorkBuddy, and OpenClaw over Remote HTTP OAuth 2.1 or local stdio MCP.',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / Local Stdio',
+    flowCaps: [
+      {
+        title: 'OAuth 2.1 PKCE consent',
+        body: 'Scoped tokens, credit caps, and instant revoke in /security',
+      },
+      {
+        title: 'Scoped HTTP & stdio filters',
+        body: 'Filter Remote HTTP via ?toolsets= or local stdio via --read-only',
+      },
+      {
+        title: 'Cloud HTTP & local stdio',
+        body: '14 OAuth tools at /api/mcp, or CLI tools & skills via mcp serve',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'MCP workflow traces',
+    tryHeading: 'Typed tool calls with gateway-enforced spend caps',
+    tryBody:
+      'Preview real request flows executed through MCP tools and bounded OAuth tokens.',
+    tryCases: TRY_CASES,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS.en.cli,

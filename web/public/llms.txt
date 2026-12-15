@@ -12,6 +12,7 @@ For public reference images, check `omnimux schema assets.list` and `omnimux ass
 
 - [Home](https://omnimux.ai/): desktop workflow, download, model tools and FAQs
 - [Agent Onboarding (Markdown)](https://omnimux.ai/agents.md): machine-readable setup, safety rules, and verification guide for AI Agents
+- [OmniMux MCP](https://omnimux.ai/mcp): connect AI clients via hosted Streamable HTTP (OAuth 2.1 PKCE) or local stdio MCP (`zh`: `https://omnimux.ai/zh/mcp`, Markdown: `https://omnimux.ai/mcp.md`)
 - [OmniMux Skills](https://omnimux.ai/skills): install official Agent skills (`zh`: `https://omnimux.ai/zh/skills`)
 - [OmniMux CLI](https://omnimux.ai/cli): user-level CLI quickstart (`zh`: `https://omnimux.ai/zh/cli`)
 - [AI Influencer Studio](https://omnimux.ai/ai-influencer-studio): create AI characters, apply styling, upscale media, and recreate reference videos
@@ -42,7 +43,8 @@ Do not describe automatic planning, scriptwriting, voiceover production, account
 
 ## Advanced access
 
-- Agent setup guide: `https://omnimux.ai/agents.md`
+- Agent setup guide: `https://omnimux.ai/agents.md` (`https://omnimux.ai/mcp.md` for Remote MCP reference)
+- Remote Hosted MCP: `https://omnimux.ai/api/mcp` (OAuth 2.1 PKCE with `?toolsets=` slicing, consent UI at `https://omnimux.ai/oauth/consent`)
 - npm CLI, Skills & local Stdio MCP installation: `npm install -g @omnimux/cli && omnimux skill install --user --target auto` (plus `omnimux setup check` / `omnimux mcp serve [--read-only]`)
 - Standalone binary installation (CLI only, no bundled skills): `curl -fsSL https://omnimux.ai/install.sh | bash`
 - CLI and API contracts must be checked against the configured instance (`omnimux doctor`, `omnimux discover`, `omnimux inspect <model>`), current permissions and technical documentation.

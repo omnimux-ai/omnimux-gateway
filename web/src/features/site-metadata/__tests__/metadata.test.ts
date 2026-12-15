@@ -1,3 +1,21 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -118,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(43)
+    expect(urls).toHaveLength(49)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(43)
+    ]).toHaveLength(49)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -130,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(43)
+    expect(urlBlocks).toHaveLength(49)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(30)
+    expect(multiLocaleBlocks).toHaveLength(36)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -346,6 +364,12 @@ describe('public page metadata', () => {
       '/ja/tools/tiktok-transcript-generator',
       '/es/tools/tiktok-transcript-generator',
       '/id/tools/tiktok-transcript-generator',
+      '/mcp',
+      '/zh/mcp',
+      '/zh-tw/mcp',
+      '/ja/mcp',
+      '/es/mcp',
+      '/id/mcp',
       '/cli',
       '/zh/cli',
       '/zh-tw/cli',
@@ -376,7 +400,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(40)
+    expect(titles.size).toBe(46)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'
@@ -515,6 +539,14 @@ describe('public page metadata', () => {
 
   it('links every Agent entry page to all six language alternates and publishes its FAQ', () => {
     const groups = {
+      mcp: {
+        en: '/mcp',
+        'zh-Hans': '/zh/mcp',
+        'zh-Hant': '/zh-tw/mcp',
+        ja: '/ja/mcp',
+        es: '/es/mcp',
+        id: '/id/mcp',
+      },
       cli: {
         en: '/cli',
         'zh-Hans': '/zh/cli',

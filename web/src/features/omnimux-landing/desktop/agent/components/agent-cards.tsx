@@ -122,14 +122,15 @@ export function AgentCards(props: { cards: AgentCard[] }) {
   )
 }
 
-/** The other Agent page, so each page can point at its sibling. */
+/** Sibling Agent entry tabs: MCP, CLI, and Skills. */
 export function AgentKindTabs(props: {
-  current: 'cli' | 'skills'
-  paths: { cli: string; skills: string }
+  current: 'mcp' | 'cli' | 'skills'
+  paths: { mcp: string; cli: string; skills: string }
   label: string
-  labels: { cli: string; skills: string }
+  labels: { mcp: string; cli: string; skills: string }
 }) {
   const items = [
+    { key: 'mcp' as const, path: props.paths.mcp, icon: 'link' as const },
     { key: 'cli' as const, path: props.paths.cli, icon: 'term' as const },
     {
       key: 'skills' as const,

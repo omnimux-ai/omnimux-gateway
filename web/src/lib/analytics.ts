@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { AGENT_PATHS } from '@/features/omnimux-landing/desktop/agent/content'
 import {
   HOME_HERO_CTA_EVENT,
@@ -220,7 +219,11 @@ const staticPaths = new Set([
   '/zh/tools/tiktok-photo-downloader',
   '/zh/tools/tiktok-video-downloader',
   '/zh/tools/tiktok-transcript-generator',
-  ...Object.values(AGENT_PATHS).flatMap(({ cli, skills }) => [cli, skills]),
+  ...Object.values(AGENT_PATHS).flatMap(({ mcp, cli, skills }) => [
+    mcp,
+    cli,
+    skills,
+  ]),
 ])
 
 function staticPath(pathname: string): string {

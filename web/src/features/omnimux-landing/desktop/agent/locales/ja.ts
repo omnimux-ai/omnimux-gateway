@@ -230,7 +230,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'リモートホスト型 HTTP MCP はありますか？',
-    a: 'ゼロ依存のローカル Stdio MCP（omnimux mcp serve）と omnimux setup による設定統合を提供しており、リモート HTTP MCP は公開していません。',
+    a: '両対応です。OAuth 2.1 PKCE と ?toolsets= 分割・利用上限付きの https://omnimux.ai/api/mcp に直接接続でき、ローカル環境向けには omnimux mcp serve も利用できます。',
   },
   {
     q: '追加料金はかかりますか？',
@@ -308,8 +308,92 @@ const SHELL = {
   copy: 'コピー',
   copied: 'コピー済み',
   kindAria: 'Agent の入口',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: 'ホスト型 Streamable HTTP とローカル Stdio MCP',
+    lead: 'インストール不要のクライアントは OAuth 2.1 PKCE でクラウドの 14 ツールへ直結し、ローカル環境は @omnimux/cli で CLI ツール群とスキル資源に接続します。',
+    remoteTab: 'リモート HTTP (OAuth 2.1)',
+    stdioTab: 'ローカル Stdio ブリッジ',
+    endpointLabel: 'MCP サーバーエンドポイント',
+    configLabel: 'クライアント設定スニペット',
+    stdioInspectLabel: 'ローカル Stdio の CLI ツール・スキルを確認',
+    readOnlyFilter: '読み取り専用のみ',
+    allToolsets: '全 Toolset (7)',
+    toolCountLabel: '有効ツール数: {count}',
+    readOnlyBadge: '読み取り専用',
+    writeBadge: '書き込み / 従量課金',
+    anyGrantScope: '任意の認証済み OAuth トークン',
+    stdioToolsetNote:
+      'ローカル Stdio（omnimux mcp serve）はリモート HTTP の 14 OAuth ツールではなく、ローカル CLI の omnimux_* ツールと omnimux://skills/* を提供します。?toolsets= はリモート HTTP 専用で、ローカルでは --read-only で更新系を除外できます。',
+    remoteReadOnlyNote:
+      'リモート HTTP では /oauth/consent で選択する OAuth スコープによって読み取り専用制御を行います。',
+    oauthHint:
+      'リモート接続は /oauth/consent で OAuth 2.1 PKCE 認可を行い、1回上限と日次上限を設定し、セキュリティ画面から即時失効できます。',
+    securityLinkLabel: '連携済みクライアントを管理',
+    stdioAuthHint:
+      'ローカル Stdio はブラウザ OAuth ではなく、omnimux login で取得したローカル PAT（OMNIMUX_ACCESS_TOKEN）で認証します。',
+    keysLinkLabel: 'コンソールキー管理',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary: 'アカウント情報、クレジット残高、利用ログを参照します。',
+      },
+      media: {
+        label: 'media',
+        summary:
+          'モデル一覧確認、コスト見積もり、素材アップロード、タスク監視を行います。',
+      },
+      influencer: {
+        label: 'influencer',
+        summary:
+          'デジタル人物アセット取得、生成実行、参考動画の解析を行います。',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary: '公開インスピレーション事例やプロンプト例を検索します。',
+      },
+      social: {
+        label: 'social',
+        summary: '連携済み TikTok アカウント状態の確認と下書き送信を行います。',
+      },
+      research: {
+        label: 'research',
+        summary:
+          'SNS クリエイター指標、文字起こし、再生可能な MP4 を取得します。',
+      },
+      relay: {
+        label: 'relay',
+        summary:
+          '設定された上限および API キー制約のもとでモデル中継を実行します。',
+      },
+    },
+    tools: {
+      omnimux_account_info:
+        'アカウント基本情報、プラン、クレジット残高を取得します。',
+      omnimux_usage_logs: '最近のリクエスト履歴と消費クレジットを取得します。',
+      omnimux_models_list:
+        '利用可能なテキスト・画像・音声・動画モデルを一覧表示します。',
+      omnimux_estimate_cost: '生成実行前の概算クレジットを見積もります。',
+      omnimux_file_upload:
+        '素材ファイルをアップロードしてゲートウェイ参照を取得します。',
+      omnimux_task_get: '非同期メディア生成タスクの状態と結果を取得します。',
+      omnimux_influencer_assets:
+        '保存済み AI インフルエンサー資産とスロットを参照します。',
+      omnimux_influencer_create:
+        'デジタル人物の画像・動画生成ジョブを開始します。',
+      omnimux_influencer_analyze: '参照動画の構成と制作要素を解析します。',
+      omnimux_inspiration: '公開インスピレーションテンプレートを検索します。',
+      omnimux_social_accounts: '連携済み SNS 投稿席枠とクォータを参照します。',
+      omnimux_social_post:
+        '連携済み TikTok アカウントの受信トレイへ動画やカルーセルの下書きを送信します。',
+      omnimux_research:
+        '複数媒体の指標、字幕テキスト、再生可能な MP4 URL を取得します。',
+      omnimux_relay_execute:
+        '利用上限の範囲内でゲートウェイ経由のモデル推論を実行します。',
+    },
+  },
   ctaTitle: 'Agent 連携を始める',
   ctaBody:
     'agents.md ガイドを読み込むか、コンソールでアカウントトークンを管理してください。',
@@ -318,7 +402,65 @@ const SHELL = {
   faqTitle: 'よくある質問',
 }
 
-export const ja: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: 'MCP エンドポイントまたはローカル接続',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: 'Streamable HTTP 対応クライアントはそのまま接続でき、ローカル用途では omnimux mcp serve を使用できます。',
+  },
+  {
+    title: 'ブラウザで権限と利用上限を承認',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: 'OAuth 2.1 PKCE 画面で 14 種のスコープ、課金 API キー、1回・日次のクレジット上限を選択できます。',
+    action: { label: '連携済み MCP クライアント管理', href: '/security' },
+  },
+  {
+    title: '動作ツールと絞り込みを検証',
+    command:
+      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    body: 'リモート HTTP は 7 ?toolsets= に分かれた 14 ツールを提供し、ローカル Stdio は CLI ツール群と omnimux://skills/* を提供します（--read-only 対応）。',
+  },
+]
+
+export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS.ja.mcp,
+    title: 'OmniMux MCP | HTTP OAuth 2.1 と Stdio',
+    description:
+      'Claude Code、Cursor、Codex、WorkBuddy を https://omnimux.ai/api/mcp（7 Toolset / 14 ツール）へ OAuth 2.1 接続、またはローカル Stdio を利用できます。',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: 'OmniMux MCP で AI クライアントをリサーチと制作ワークフローへ直結',
+    subtitle:
+      'OAuth 2.1 上限付き Streamable HTTP（7 Toolset / 14 ツール）と、CLI ツール群やスキル資源を扱うローカル @omnimux/cli Stdio の両方式に対応します。',
+    compatLead:
+      'Claude Code、Codex、Cursor、WorkBuddy、OpenClaw でリモート HTTP OAuth 2.1 とローカル Stdio MCP の両方に対応します。',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / ローカル Stdio',
+    flowCaps: [
+      {
+        title: 'OAuth 2.1 PKCE 上限管理',
+        body: '1回・日次クレジット上限、API キー紐付け、/security で即時失効',
+      },
+      {
+        title: '方式別の柔軟な絞り込み',
+        body: 'リモート HTTP は ?toolsets=、ローカル Stdio は --read-only で制限',
+      },
+      {
+        title: 'クラウド HTTP とローカル Stdio',
+        body: '/api/mcp の 14 OAuth ツールと omnimux mcp serve の CLI ツールを使い分け',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'MCP 実行例',
+    tryHeading: '利用上限付き型安全ツール呼び出し',
+    tryBody:
+      'シナリオを切り替えて、リサーチ・人物生成・TikTok 下書き送信の実際の契約を確認できます。',
+    tryCases: TRY_CASES,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS.ja.cli,

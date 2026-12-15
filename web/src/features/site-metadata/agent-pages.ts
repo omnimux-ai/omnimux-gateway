@@ -1,3 +1,21 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
 import {
   AGENT_LOCALES,
   AGENT_LOCALE_TAGS,
@@ -10,7 +28,7 @@ import { AGENT_PAGES } from '../omnimux-landing/desktop/agent/locales'
 import type { SearchPage, SearchPageRenderers, SiteBrand } from './metadata'
 
 /**
- * fork: the Agent entry pages (/cli and /skills) publish one URL per language.
+ * fork: the Agent entry pages (/mcp, /cli and /skills) publish one URL per language.
  * Each page names all six language alternates plus x-default (English) and
  * carries steps, core cards, and FAQ so crawler-visible HTML cannot drift.
  */
@@ -19,7 +37,7 @@ export function agentSearchPages(
   render: SearchPageRenderers
 ): (SearchPage & { path: string })[] {
   const pages: (SearchPage & { path: string })[] = []
-  for (const kind of ['cli', 'skills'] as AgentKind[]) {
+  for (const kind of ['mcp', 'cli', 'skills'] as AgentKind[]) {
     const alternates = [
       ...AGENT_LOCALES.map((locale) => ({
         hreflang: AGENT_LOCALE_TAGS[locale].hreflang,
@@ -75,11 +93,15 @@ function agentBody(
   const faq = page.faq
     .map((item) => `<h3>${escapeHtml(item.q)}</h3>${paragraph(item.a)}`)
     .join('')
-  const siblingPath =
-    kind === 'cli' ? AGENT_PATHS[locale].skills : AGENT_PATHS[locale].cli
-  const siblingLabel = kind === 'cli' ? page.kindSkills : page.kindCli
+  const siblingEntries: Record<AgentKind, { label: string; href: string }> = {
+    mcp: { label: page.kindMcp, href: AGENT_PATHS[locale].mcp },
+    cli: { label: page.kindCli, href: AGENT_PATHS[locale].cli },
+    skills: { label: page.kindSkills, href: AGENT_PATHS[locale].skills },
+  }
   const related = [
-    { label: siblingLabel, href: siblingPath },
+    ...(['mcp', 'cli', 'skills'] as const)
+      .filter((item) => item !== kind)
+      .map((item) => siblingEntries[item]),
     { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
   ]
     .map(
@@ -96,6 +118,11 @@ function agentGraph(
   kind: AgentKind,
   inLanguage: string
 ): Record<string, unknown> {
+  const appNames: Record<AgentKind, string> = {
+    mcp: `${brand.brandName} MCP`,
+    cli: `${brand.brandName} CLI`,
+    skills: `${brand.brandName} Skills`,
+  }
   const url = `${brand.siteUrl}${page.path}`
   return {
     '@context': 'https://schema.org',
@@ -129,10 +156,7 @@ function agentGraph(
       },
       {
         '@type': 'SoftwareApplication',
-        name:
-          kind === 'cli'
-            ? `${brand.brandName} CLI`
-            : `${brand.brandName} Skills`,
+        name: appNames[kind],
         url,
         applicationCategory: 'DeveloperApplication',
         operatingSystem: 'macOS, Linux',

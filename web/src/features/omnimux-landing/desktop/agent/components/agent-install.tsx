@@ -53,10 +53,18 @@ export function AgentInstall(props: {
   const currentStep = page.steps[step] ?? page.steps[0]
   let resolvedCommand = currentStep.command
   if (step === 0) {
-    resolvedCommand =
-      props.kind === 'skills' ? host.skillsInstall : host.cliInstall
+    if (props.kind === 'skills') {
+      resolvedCommand = host.skillsInstall
+    } else if (props.kind === 'mcp') {
+      resolvedCommand = host.mcpInstall
+    } else {
+      resolvedCommand = host.cliInstall
+    }
   } else if (step === 2) {
-    resolvedCommand = `omnimux doctor\n${host.setupCommand}`
+    resolvedCommand =
+      props.kind === 'mcp'
+        ? host.mcpVerifyCommand
+        : `omnimux doctor\n${host.setupCommand}`
   }
 
   return (
@@ -160,8 +168,12 @@ export function AgentInstall(props: {
             </Link>
           )}
           <p>{currentStep.body}</p>
-          {step === 0 && <p className='agent-step-note'>{page.binaryNote}</p>}
-          {step === 1 && <p className='agent-step-note'>{page.tokenNote}</p>}
+          {step === 0 && props.kind !== 'mcp' && (
+            <p className='agent-step-note'>{page.binaryNote}</p>
+          )}
+          {step === 1 && props.kind !== 'mcp' && (
+            <p className='agent-step-note'>{page.tokenNote}</p>
+          )}
         </div>
       </div>
     </div>

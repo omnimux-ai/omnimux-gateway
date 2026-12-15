@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -397,7 +396,7 @@ describe('Umami adapter', () => {
     }
   )
 
-  it('preserves all twelve public CLI and Skills paths on navigation downloads', async () => {
+  it('preserves all eighteen public MCP, CLI, and Skills paths on navigation downloads', async () => {
     const { createAnalyticsTracker } = await import('../analytics')
     const { DOWNLOAD_DESTINATION } = await import('../download-cta')
     const { AGENT_PATHS } =
@@ -423,7 +422,7 @@ describe('Umami adapter', () => {
       track({ ...analyticsEvent(name, data), pathname: url })
     }
 
-    expect(expected).toHaveLength(12)
+    expect(expected).toHaveLength(18)
     expect(sent).toMatchObject(expected)
   })
 

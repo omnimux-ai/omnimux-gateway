@@ -44,6 +44,7 @@ export const zhTW: LandingCopy = {
       photo: 'TikTok 圖文下載',
       transcript: 'TikTok 字幕提取',
       agentGroup: 'Agent',
+      mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
     },

@@ -167,6 +167,7 @@ const SUPPRESSED_CHATWOOT_EXACT_PATHS = new Set([
   '/user/reset',
   '/otp',
   '/oauth',
+  '/oauth/consent',
   '/cli/login',
   '/setup',
   '/chat2link',
