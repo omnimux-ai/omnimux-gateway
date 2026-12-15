@@ -18,7 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
 
-import { render, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, test } from 'vitest'
 
 const { createInstance } = await import('i18next')
@@ -159,5 +160,82 @@ describe('hosted pool page', () => {
 
     assert.match(root.textContent ?? '', /No hosted channels yet/)
     assert.doesNotMatch(root.textContent ?? '', /630202623882428895/)
+  })
+
+  test('filters pool rows when selecting a status from the status dropdown and resets to all statuses', async () => {
+    apiClient.get = async () => ({
+      data: {
+        success: true,
+        data: [
+          {
+            id: 10,
+            phone_id: '630202623882428895',
+            remark: '10 美区',
+            group: '美区',
+            country_name: 'USA',
+            platform: 'tiktok',
+            region: 'us',
+            status: 'reserved',
+            allocatable: false,
+            readiness: 0,
+            buyer: null,
+            brand: null,
+          },
+          {
+            id: 11,
+            phone_id: '630202623882428896',
+            remark: '11 日区',
+            group: '日区',
+            country_name: 'Japan',
+            platform: 'tiktok',
+            region: 'jp',
+            status: 'available',
+            allocatable: true,
+            readiness: 95,
+            buyer: null,
+            brand: null,
+          },
+        ],
+      },
+    })
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const user = userEvent.setup()
+    const { container: root } = render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <HostedPoolPage />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    await waitFor(() => {
+      assert.match(root.textContent ?? '', /630202623882428895/)
+      assert.match(root.textContent ?? '', /630202623882428896/)
+    })
+
+    const statusTrigger = screen.getByRole('combobox', { name: 'Status' })
+    assert.equal(statusTrigger.id, 'hosted-pool-status')
+    assert.match(statusTrigger.textContent ?? '', /All statuses/)
+
+    await user.click(statusTrigger)
+    await user.click(await screen.findByRole('option', { name: 'Available' }))
+    assert.match(statusTrigger.textContent ?? '', /Available/)
+    assert.match(root.textContent ?? '', /630202623882428896/)
+    assert.doesNotMatch(root.textContent ?? '', /630202623882428895/)
+
+    await user.click(statusTrigger)
+    await user.click(await screen.findByRole('option', { name: 'Quarantined' }))
+    assert.doesNotMatch(root.textContent ?? '', /630202623882428895/)
+    assert.doesNotMatch(root.textContent ?? '', /630202623882428896/)
+    assert.match(root.textContent ?? '', /No hosted channels yet/)
+
+    await user.click(statusTrigger)
+    await user.click(
+      await screen.findByRole('option', { name: 'All statuses' })
+    )
+    assert.match(root.textContent ?? '', /630202623882428895/)
+    assert.match(root.textContent ?? '', /630202623882428896/)
   })
 })

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LandingLangProvider } from '../../i18n'
@@ -753,5 +754,136 @@ describe('TikTok tool resolve flow', () => {
     expect(screen.getByText('Instagram Reel Sample')).toBeInTheDocument()
     fireEvent.click(loadBtns[0])
     expect(onPickUrl).toHaveBeenCalledWith(VIDEO_URL)
+  })
+
+  it('switches translation target language via compact ToolSelect and posts the chosen target_lang', async () => {
+    const transcriptPayload = {
+      data: {
+        success: true,
+        data: {
+          kind: 'transcript',
+          id: '7470610564927032609',
+          author: { unique_id: 'mythicshadowws', nickname: 'M' },
+          description: 'Morning skincare demo desc',
+          created_at: 1739404800,
+          cover_url: '/api/tools/tiktok/file/image?u=c',
+          video: {
+            duration_ms: 15000,
+            width: 720,
+            height: 1280,
+            preview_url: '/api/tools/tiktok/file/video?u=v',
+            download_url: '/api/tools/tiktok/file/video?u=v&dl=1',
+          },
+          transcript: {
+            has_captions: true,
+            tracks: [
+              {
+                id: 'en-auto',
+                lang: 'eng-US',
+                language_code: 'en',
+                is_auto_generated: true,
+                cues: [{ start_ms: 0, end_ms: 3200, text: 'First hook line' }],
+              },
+            ],
+          },
+          quota_exhausted: false,
+        },
+      },
+    }
+
+    authState.user = { id: 42 }
+    api.get.mockResolvedValue(config({ pass_valid: true, logged_in: true }))
+    api.post.mockImplementation((path: string, body: unknown) => {
+      if (path.endsWith('/resolve')) return Promise.resolve(transcriptPayload)
+      if (path.endsWith('/translate')) {
+        const targetLang = (body as { target_lang?: string } | undefined)
+          ?.target_lang
+        if (targetLang === 'ja') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                target_lang: 'ja',
+                cues: [{ start_ms: 0, end_ms: 3200, text: '最初のフック行' }],
+              },
+            },
+          })
+        }
+        if (targetLang === 'es') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                target_lang: 'es',
+                cues: [
+                  {
+                    start_ms: 0,
+                    end_ms: 3200,
+                    text: 'Primera linea de gancho',
+                  },
+                ],
+              },
+            },
+          })
+        }
+        return Promise.reject(new Error(`Unexpected target_lang ${targetLang}`))
+      }
+      return Promise.reject(new Error(`Unexpected POST ${path}`))
+    })
+
+    const user = userEvent.setup()
+    render(
+      <LandingLangProvider lang='en'>
+        <ToolForm kind='transcript' locale='en' />
+      </LandingLangProvider>
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: VIDEO_URL },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /get transcript/i }))
+    await screen.findByText('First hook line')
+
+    const langSelect = screen.getByRole('combobox', {
+      name: 'Translation target language',
+    })
+    expect(langSelect).toHaveTextContent('简体中文')
+
+    await user.click(langSelect)
+    await user.click(await screen.findByRole('option', { name: '日本語' }))
+    expect(langSelect).toHaveTextContent('日本語')
+
+    fireEvent.click(screen.getByRole('button', { name: /^translate$/i }))
+    expect(await screen.findByText('最初のフック行')).toBeInTheDocument()
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/tools/tiktok/translate',
+      {
+        video_id: '7470610564927032609',
+        track_id: 'en-auto',
+        target_lang: 'ja',
+      },
+      expect.anything()
+    )
+
+    await user.click(langSelect)
+    await user.click(await screen.findByRole('option', { name: 'Español' }))
+    expect(langSelect).toHaveTextContent('Español')
+
+    fireEvent.click(screen.getByRole('button', { name: /^translate$/i }))
+    expect(
+      await screen.findByText('Primera linea de gancho')
+    ).toBeInTheDocument()
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/tools/tiktok/translate',
+      {
+        video_id: '7470610564927032609',
+        track_id: 'en-auto',
+        target_lang: 'es',
+      },
+      expect.anything()
+    )
   })
 })
