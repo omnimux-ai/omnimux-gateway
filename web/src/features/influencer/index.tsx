@@ -1558,8 +1558,15 @@ export function InfluencerWorkbench() {
       locks={styling.locks}
       assetsRef={stylingAssetsRef}
       disabled={submissionBusy || stylingUploader.uploading}
+      uploading={stylingUploader.uploading}
       onOpenPicker={openStylingPicker}
-      onRemoveSubject={styling.removeSubjectImage}
+      onUploadSubjectFiles={(files) => {
+        if (!beforeReferencePick()) return
+        stylingPickerTargetRef.current = { kind: 'subject' }
+        void stylingUploader.pickFiles(files)
+      }}
+      onClearSubjects={styling.clearSubjectImages}
+      onActivatePinnedReference={styling.activatePinnedReference}
       onClearReference={(slot) => styling.setReference(slot, null)}
       onPreviewImage={onPreviewImage}
       onToggleGroup={styling.toggleGroup}
@@ -1587,7 +1594,7 @@ export function InfluencerWorkbench() {
         <StylingSettingsSummary
           taxonomy={stylingTaxonomy}
           subjectCount={styling.state.subjectImages.length}
-          refCount={styling.referencesList.length}
+          references={styling.state.references}
           selection={styling.state.selection}
           framing={styling.state.framing}
           aspectRatio={styling.state.aspectRatio}

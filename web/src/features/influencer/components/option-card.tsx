@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Check, Lock, RotateCcw } from 'lucide-react'
+import { Check, Lock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -62,26 +62,17 @@ export function OptionCard(props: Props) {
   const animalText =
     props.kind === 'text' &&
     ['animal_breed', 'coat_pattern'].includes(props.categoryId ?? '')
-  const keepOriginal = props.option.id === 'keep_original'
-  const labeled = Boolean(props.alwaysLabel || (keepOriginal && !compact))
+  const labeled = Boolean(props.alwaysLabel)
   const cls = `inf-opt inf-opt-${props.kind}${gender ? ' inf-opt-gender' : ''}${tier ? ' inf-opt-tier' : ''}${compact ? ' inf-opt-compact' : ''}${animalText ? ' inf-opt-animal-text' : ''}${labeled ? ' inf-opt-labeled' : ''}${props.selected ? ' sel' : ''}${props.locked ? ' inf-opt-locked' : ''}`
 
   let visual
   if (props.kind === 'color') {
-    if (keepOriginal && !props.option.swatch) {
-      visual = (
-        <span className='inf-swatch flex items-center justify-center'>
-          <RotateCcw className='h-4 w-4 opacity-75' aria-hidden='true' />
-        </span>
-      )
-    } else {
-      visual = (
-        <span
-          className='inf-swatch'
-          style={{ background: props.option.swatch ?? 'var(--inf-surface-soft)' }}
-        />
-      )
-    }
+    visual = (
+      <span
+        className='inf-swatch'
+        style={{ background: props.option.swatch ?? 'var(--inf-surface-soft)' }}
+      />
+    )
   } else if (props.categoryId === 'age') {
     visual = <CategoryGlyph icon={ICON_SPECS.age} className='h-6 w-6' />
   } else if (props.kind !== 'text') {
@@ -93,12 +84,6 @@ export function OptionCard(props: Props) {
           src={props.option.imageUrl}
           alt=''
         />
-      )
-    } else if (keepOriginal) {
-      visual = (
-        <span className='inf-thumb flex items-center justify-center'>
-          <RotateCcw className='h-6 w-6 opacity-70' aria-hidden='true' />
-        </span>
       )
     } else {
       visual = <span className='inf-thumb' />

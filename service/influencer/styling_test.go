@@ -13,8 +13,11 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	assert.NotEmpty(t, StylingETag())
 	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9"}, tax.AspectRatios)
 	assert.Len(t, tax.Framings, 3)
-	assert.Len(t, tax.Categories, 9)
+	assert.Len(t, tax.Categories, 11)
 	assert.NotNil(t, StylingCategoryByID("hair_colour"))
+	assert.NotNil(t, StylingCategoryByID("furniture"))
+	assert.NotNil(t, StylingCategoryByID("animal"))
+	assert.Nil(t, StylingOptionByID("body_type", "keep_original"))
 	assert.True(t, ValidStylingAspectRatio("3:4"))
 	assert.False(t, ValidStylingAspectRatio("21:9"))
 	assert.True(t, ValidStylingFraming("half_body"))
@@ -25,10 +28,15 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 		"makeup":      {"fresh_daily"},
 		"hair_colour": {"hc_chestnut"},
 		"accessory":   {"sunglasses", "silk_scarf", "hair_clip"},
+		"furniture":   {"ming_armchair"},
+		"animal":      {"companion_dog"},
 	})
 	require.NoError(t, err)
+	assert.NotContains(t, sel, "body_type")
 	assert.Equal(t, []string{"hc_chestnut"}, sel["hair_colour"])
 	assert.Equal(t, []string{"sunglasses", "silk_scarf", "hair_clip"}, sel["accessory"])
+	assert.Equal(t, []string{"ming_armchair"}, sel["furniture"])
+	assert.Equal(t, []string{"companion_dog"}, sel["animal"])
 
 	_, err = ValidateStylingSelection(Selection{
 		"unknown_group": {"keep_original"},
@@ -114,4 +122,34 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	assert.Contains(t, companionPrompt, "Reference image 3 defines a companion animal")
 	assert.Contains(t, companionPrompt, "side profile angle")
 	assert.Contains(t, companionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
+
+	minimalPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		Framing:      "half_body",
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, minimalPrompt, "SUBJECT IDENTITY LOCK")
+	assert.NotContains(t, minimalPrompt, "STYLING PARAMETERS:")
+	assert.NotContains(t, minimalPrompt, "Keep original")
+
+	companionOptionPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		Selection: Selection{
+			"furniture": {"ming_armchair"},
+			"animal":    {"sitting_cat"},
+		},
+		Framing:     "full_body",
+		AspectRatio: "3:4",
+	})
+	assert.Contains(t, companionOptionPrompt, "Ming-style wooden horseshoe armchair")
+	assert.Contains(t, companionOptionPrompt, "poised domestic cat")
+	assert.Contains(t, companionOptionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
+
+	legacyKeepRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "pose-stand-front", Variant: "mannequin"}},
+		Selection:    Selection{"pose": {"keep_original"}, "body_type": {"keep_original"}},
+		Framing:      "half_body",
+	})
+	assert.Contains(t, legacyKeepRefPrompt, "Pose: follow the provided pose reference image accurately.")
 }

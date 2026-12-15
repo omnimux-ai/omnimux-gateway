@@ -21,7 +21,7 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 	nativeDispatch := func(lines []*model.Channel) (influencerPlannerExchange, error) {
 		return influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
 			Model:           "gemini-4-argon",
-			Groups:          []string{"gemini-4-argon-multimodal"},
+			Group:           "gemini-4-argon-multimodal",
 			MaxRoutes:       influencerMotionPlannerMaxRoutes,
 			Protocol:        influencerPlannerProtocolGeminiNative,
 			System:          "system",
@@ -180,57 +180,117 @@ func TestPlanInfluencerMotionRecordsTransportTraces(t *testing.T) {
 }
 
 func TestInfluencerPlannerTransportOpenAISSETracesAndFailover(t *testing.T) {
-	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("X-Request-Id", "req-sse-2")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"ok\\\":true}\"},\"finish_reason\":\"stop\"}]}\n\n")
-		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":12,\"total_tokens\":112}}\n\n")
-		_, _ = io.WriteString(w, "data: [DONE]\n\n")
-	}))
-	defer backup.Close()
+	t.Run("fails over within single low-cost group across priority tiers", func(t *testing.T) {
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("X-Request-Id", "req-sse-2")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"ok\\\":true}\"},\"finish_reason\":\"stop\"}]}\n\n")
+			_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":12,\"total_tokens\":112}}\n\n")
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		}))
+		defer backup.Close()
 
-	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer primary.Close()
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
 
-	session := newInfluencerPlannerSession()
-	exchange, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
-		Model:     InfluencerRecreatePlannerModel,
-		Groups:    []string{"g1", "g2"},
-		MaxRoutes: 2,
-		Protocol:  influencerPlannerProtocolOpenAIChat,
-		System:    "sys",
-		Content:   []map[string]any{{"type": "text", "text": "hello"}},
-		Session:   session,
-		SelectChannel: func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-			if retry > 0 {
-				return nil, nil
-			}
-			if group == "g1" {
-				return recreateLine(10, primary.URL, "k1"), nil
-			}
-			ch := recreateLine(10, backup.URL, "k2")
-			ch.Type = constant.ChannelTypeOpenAI
-			return ch, nil
-		},
-		LogPrefix:      "test sse planner",
-		UserSafeErrors: true,
+		session := newInfluencerPlannerSession()
+		var queriedGroups []string
+		exchange, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     InfluencerRecreatePlannerModel,
+			Group:     "g1",
+			MaxRoutes: 2,
+			Protocol:  influencerPlannerProtocolOpenAIChat,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			Session:   session,
+			SelectChannel: func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+				queriedGroups = append(queriedGroups, group)
+				switch retry {
+				case 0:
+					return recreateLine(100, primary.URL, "k1"), nil
+				case 1:
+					ch := recreateLine(90, backup.URL, "k2")
+					ch.Type = constant.ChannelTypeOpenAI
+					return ch, nil
+				default:
+					return nil, nil
+				}
+			},
+			LogPrefix:      "test sse planner",
+			UserSafeErrors: true,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"g1", "g1"}, queriedGroups)
+		assert.Equal(t, `{"ok":true}`, exchange.Text)
+		assert.Equal(t, "received", exchange.Outcome)
+		assert.Equal(t, "req-sse-2", exchange.RequestID)
+		assert.Equal(t, "stop", exchange.FinishReason)
+		assert.JSONEq(t, `{"prompt_tokens":100,"completion_tokens":12,"total_tokens":112}`, string(exchange.Usage))
+
+		traces := session.snapshotTraces()
+		require.Len(t, traces, 2)
+		assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), traces[0].Transport)
+		assert.Equal(t, "rejected", traces[0].Outcome)
+		assert.Equal(t, "g1", traces[0].Group)
+		assert.Equal(t, "received", traces[1].Outcome)
+		assert.Equal(t, "g1", traces[1].Group)
 	})
-	require.NoError(t, err)
-	assert.Equal(t, `{"ok":true}`, exchange.Text)
-	assert.Equal(t, "received", exchange.Outcome)
-	assert.Equal(t, "req-sse-2", exchange.RequestID)
-	assert.Equal(t, "stop", exchange.FinishReason)
-	assert.JSONEq(t, `{"prompt_tokens":100,"completion_tokens":12,"total_tokens":112}`, string(exchange.Usage))
 
-	traces := session.snapshotTraces()
-	require.Len(t, traces, 2)
-	assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), traces[0].Transport)
-	assert.Equal(t, "rejected", traces[0].Outcome)
-	assert.Equal(t, "g1", traces[0].Group)
-	assert.Equal(t, "received", traces[1].Outcome)
-	assert.Equal(t, "g2", traces[1].Group)
+	t.Run("fails closed when single group is exhausted without falling back to default", func(t *testing.T) {
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+
+		var queriedGroups []string
+		exchange, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     InfluencerRecreatePlannerModel,
+			Group:     "low-cost-only",
+			MaxRoutes: 2,
+			Protocol:  influencerPlannerProtocolOpenAIChat,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+				queriedGroups = append(queriedGroups, group)
+				if retry == 0 {
+					return recreateLine(100, primary.URL, "k1"), nil
+				}
+				return nil, nil
+			},
+			LogPrefix:      "test sse planner",
+			UserSafeErrors: true,
+		})
+		require.Error(t, err)
+		assert.Equal(t, []string{"low-cost-only", "low-cost-only"}, queriedGroups)
+		assert.NotContains(t, queriedGroups, "default")
+		assert.Equal(t, "rejected", exchange.Outcome)
+	})
+
+	t.Run("rejects invalid multi-group, empty, and auto configs before selecting channel", func(t *testing.T) {
+		for _, invalidGroup := range []string{"g1,g2", "g1,default", "", "   ", "auto", " AUTO "} {
+			var selectorCalls int
+			ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+				Model:     InfluencerRecreatePlannerModel,
+				Group:     invalidGroup,
+				MaxRoutes: 2,
+				Protocol:  influencerPlannerProtocolOpenAIChat,
+				System:    "sys",
+				Content:   []map[string]any{{"type": "text", "text": "hello"}},
+				SelectChannel: func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
+					selectorCalls++
+					return nil, nil
+				},
+				LogPrefix:      "test sse planner",
+				UserSafeErrors: true,
+			})
+			require.Error(t, err, invalidGroup)
+			assert.Contains(t, err.Error(), "暂未配置可用线路")
+			assert.Equal(t, "not_sent", ex.Outcome)
+			assert.Zero(t, selectorCalls)
+		}
+	})
 }
 
 func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
@@ -266,22 +326,106 @@ func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
 	assert.Len(t, session.snapshotTraces(), 8)
 }
 
-func TestResolveInfluencerPlannerGroupsAndProtocol(t *testing.T) {
-	t.Run("env precedence, deduplication, and empty fallback", func(t *testing.T) {
+func TestResolveInfluencerPlannerGroupAndProtocol(t *testing.T) {
+	assert.Equal(t, "gpt-6.3-astra-planner", InfluencerPlannerDefaultGroup)
+
+	t.Run("env precedence, single-group validation, and fail-closed on multi-group or auto", func(t *testing.T) {
 		const modeEnv = "TEST_PLANNER_MODE_GROUP"
 		const sharedEnv = "TEST_PLANNER_SHARED_GROUP"
 
-		t.Setenv(modeEnv, " , ")
-		t.Setenv(sharedEnv, "shared-a, shared-b, shared-a")
-		assert.Equal(t, []string{"shared-a", "shared-b"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
+		cases := []struct {
+			name      string
+			defaultG  string
+			modeVal   string
+			sharedVal string
+			want      string
+			wantErr   bool
+		}{
+			{
+				name:      "whitespace mode env falls through to shared env",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				modeVal:   "   ",
+				sharedVal: " shared-low ",
+				want:      "shared-low",
+			},
+			{
+				name:      "mode env overrides shared env even when shared env has commas",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				modeVal:   " mode-low ",
+				sharedVal: "bad-a, bad-b",
+				want:      "mode-low",
+			},
+			{
+				name:     "unset envs resolve to dedicated default low-cost group",
+				defaultG: InfluencerPlannerDefaultGroup,
+				want:     "gpt-6.3-astra-planner",
+			},
+			{
+				name:      "comma multi-group in mode env fails closed without falling back",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				modeVal:   "low, default",
+				sharedVal: "shared-low",
+				wantErr:   true,
+			},
+			{
+				name:     "duplicate group with comma fails closed",
+				defaultG: InfluencerPlannerDefaultGroup,
+				modeVal:  "low, low",
+				wantErr:  true,
+			},
+			{
+				name:     "trailing comma fails closed",
+				defaultG: InfluencerPlannerDefaultGroup,
+				modeVal:  "low,",
+				wantErr:  true,
+			},
+			{
+				name:      "comma whitespace only fails closed without falling back",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				modeVal:   " , ",
+				sharedVal: "shared-low",
+				wantErr:   true,
+			},
+			{
+				name:      "comma multi-group in shared env fails closed",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				sharedVal: "low,default",
+				wantErr:   true,
+			},
+			{
+				name:      "auto group in mode env fails closed",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				modeVal:   " auto ",
+				sharedVal: "shared-low",
+				wantErr:   true,
+			},
+			{
+				name:      "auto group in shared env fails closed",
+				defaultG:  InfluencerPlannerDefaultGroup,
+				sharedVal: "AUTO",
+				wantErr:   true,
+			},
+			{
+				name:     "empty default fails closed",
+				defaultG: "   ",
+				wantErr:  true,
+			},
+		}
 
-		t.Setenv(modeEnv, "mode-a, mode-b, mode-a")
-		assert.Equal(t, []string{"mode-a", "mode-b"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
-
-		t.Setenv(modeEnv, "")
-		t.Setenv(sharedEnv, "")
-		assert.Equal(t, []string{"default"}, resolveInfluencerPlannerGroups("default", modeEnv, sharedEnv))
-		assert.Nil(t, resolveInfluencerPlannerGroups("   ", modeEnv, sharedEnv))
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv(modeEnv, tc.modeVal)
+				t.Setenv(sharedEnv, tc.sharedVal)
+				got, err := resolveInfluencerPlannerGroup(tc.defaultG, modeEnv, sharedEnv)
+				if tc.wantErr {
+					require.Error(t, err)
+					assert.Empty(t, got)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
 	})
 
 	t.Run("protocol selection follows model family", func(t *testing.T) {
@@ -293,7 +437,7 @@ func TestResolveInfluencerPlannerGroupsAndProtocol(t *testing.T) {
 }
 
 func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
-	t.Run("defaults to gpt-6.3-astra over openai_chat", func(t *testing.T) {
+	t.Run("defaults to gpt-6.3-astra over openai_chat in dedicated planner group", func(t *testing.T) {
 		var gotPath string
 		var gotBody map[string]any
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -309,7 +453,7 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-			assert.Equal(t, "default", group)
+			assert.Equal(t, "gpt-6.3-astra-planner", group)
 			assert.Equal(t, "gpt-6.3-astra", modelName)
 			if retry > 0 {
 				return nil, nil
@@ -322,6 +466,41 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 		assert.Equal(t, "planned answer", reply)
 		assert.Equal(t, "/v1/chat/completions", gotPath)
 		assert.Equal(t, "gpt-6.3-astra", gotBody["model"])
+	})
+
+	t.Run("ResolveTikTokToolAIGroup precedence and fail-closed validation", func(t *testing.T) {
+		t.Setenv(influencerPlannerGroupEnv, "")
+		t.Setenv(tiktokToolAIGroupEnv, "")
+		group, err := ResolveTikTokToolAIGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "gpt-6.3-astra-planner", group)
+
+		t.Setenv(influencerPlannerGroupEnv, "shared-low")
+		group, err = ResolveTikTokToolAIGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "shared-low", group)
+
+		t.Setenv(tiktokToolAIGroupEnv, "tool-low")
+		group, err = ResolveTikTokToolAIGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "tool-low", group)
+
+		for _, bad := range []string{"low,default", "auto"} {
+			t.Setenv(tiktokToolAIGroupEnv, bad)
+			_, err = ResolveTikTokToolAIGroup()
+			require.Error(t, err, bad)
+		}
+
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		var selectorCalls int
+		influencerMotionSelectChannel = func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
+			selectorCalls++
+			return nil, nil
+		}
+		_, err = tiktokToolAIChatViaChannel(context.Background(), InfluencerMotionPlannerModel, "low,default", "sys", "hello", nil)
+		require.Error(t, err)
+		assert.Zero(t, selectorCalls)
 	})
 
 	t.Run("preserves gemini_native routing for gemini model overrides", func(t *testing.T) {

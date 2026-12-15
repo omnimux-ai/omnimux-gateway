@@ -55,8 +55,12 @@ interface Props {
   /** Filled state caption for catalogue clips; uploads never pass a file name. */
   caption?: string
   accept: string
+  /** Top-right corner hint in `variant='reference'`; defaults to Optional. */
+  cornerLabel?: string
   /** Filled state. Absent means the slot is empty. */
   previewUrl?: string
+  /** Multi-image preview list for `variant='reference'` when up to N photos share one slot. */
+  previewUrls?: string[]
   /** Overrides the badge; a template knows its own length without a file. */
   badge?: string
   busy?: boolean
@@ -72,6 +76,8 @@ interface Props {
   /** When present, a selected image opens in the same shared preview window. */
   onPreviewImage?: (url: string) => void
   onPick: (file: File) => void
+  /** Optional multi-file drop handler for multi-photo `variant='reference'` slots. */
+  onPickFiles?: (files: File[]) => void
   onClear: () => void
 }
 
@@ -114,12 +120,20 @@ export function MediaSlot(props: Props) {
     setClipSeconds(null)
   }, [props.previewUrl])
 
+  let activeUrls: string[] = []
+  if (props.previewUrls?.length) {
+    activeUrls = props.previewUrls.filter(Boolean)
+  } else if (props.previewUrl) {
+    activeUrls = [props.previewUrl]
+  }
+  const primaryUrl = activeUrls[0]
+
   useEffect(() => {
-    if (!props.previewUrl && restoreFocus.current) {
+    if (!primaryUrl && restoreFocus.current) {
       triggerRef.current?.focus()
       restoreFocus.current = false
     }
-  }, [props.previewUrl])
+  }, [primaryUrl])
 
   const openBusy = props.onOpenPicker
     ? (props.pickerBusy ?? props.busy)
@@ -133,6 +147,11 @@ export function MediaSlot(props: Props) {
   const takeFiles = (files: FileList | null) => {
     if (props.busy || !files?.length) return
     if (props.onBeforePick?.() === false) return
+    if (props.variant === 'reference' && props.onPickFiles) {
+      setFailedUrl('')
+      props.onPickFiles([...files])
+      return
+    }
     if (
       (props.variant === 'reference' || props.kind === 'video') &&
       files.length !== 1
@@ -150,7 +169,7 @@ export function MediaSlot(props: Props) {
 
   // A chosen template has no file to show yet, but the slot is no longer
   // empty — falling back to the empty layout would read as "nothing picked".
-  const filled = Boolean(props.previewUrl || props.caption || props.badge)
+  const filled = Boolean(activeUrls.length > 0 || props.caption || props.badge)
   const badge =
     props.badge ??
     (clipSeconds !== null ? `${Math.round(clipSeconds)}s` : undefined)
@@ -192,11 +211,42 @@ export function MediaSlot(props: Props) {
     props.onClear()
   }
   const previewFailed = Boolean(
-    props.previewUrl && failedUrl === props.previewUrl
+    primaryUrl && activeUrls.length === 1 && failedUrl === primaryUrl
   )
   const error = previewFailed
     ? t('Reference image is unavailable. Replace or remove it.')
     : ''
+
+  let referenceMedia: ReactNode
+  if (activeUrls.length > 1) {
+    referenceMedia = (
+      <div className='inf-reference-thumbnails'>
+        {activeUrls.map((url) => (
+          <img
+            key={url}
+            className='inf-reference-thumb-multi'
+            src={url}
+            alt=''
+          />
+        ))}
+      </div>
+    )
+  } else if (primaryUrl && !previewFailed) {
+    referenceMedia = (
+      <img
+        className='inf-reference-thumbnail'
+        src={primaryUrl}
+        alt=''
+        onError={() => setFailedUrl(primaryUrl)}
+      />
+    )
+  } else {
+    referenceMedia = (
+      <span className='inf-reference-icon'>
+        <ImageIcon className='size-4' aria-hidden='true' />
+      </span>
+    )
+  }
 
   return (
     <div
@@ -239,18 +289,7 @@ export function MediaSlot(props: Props) {
       {props.variant === 'reference' ? (
         <div className='inf-reference-inner'>
           <div className='inf-reference-target'>
-            {props.previewUrl && !previewFailed ? (
-              <img
-                className='inf-reference-thumbnail'
-                src={props.previewUrl}
-                alt=''
-                onError={() => setFailedUrl(props.previewUrl ?? '')}
-              />
-            ) : (
-              <span className='inf-reference-icon'>
-                <ImageIcon className='size-4' aria-hidden='true' />
-              </span>
-            )}
+            {referenceMedia}
             <Button
               ref={triggerRef}
               type='button'
@@ -277,7 +316,9 @@ export function MediaSlot(props: Props) {
               </span>
             </Button>
           </div>
-          <span className='inf-reference-optional'>{t('Optional')}</span>
+          <span className='inf-reference-optional'>
+            {props.cornerLabel ?? t('Optional')}
+          </span>
           {filled ? (
             <Button
               type='button'
@@ -343,7 +384,7 @@ export function MediaSlot(props: Props) {
             ) : null}
           </button>
         ))}
-      {props.previewUrl &&
+      {primaryUrl &&
       !previewFailed &&
       (props.kind === 'video' ? props.onPreviewVideo : props.onPreviewImage) ? (
         <Button
@@ -353,13 +394,12 @@ export function MediaSlot(props: Props) {
           className='inf-slot-preview'
           aria-label={`${t('Preview')}: ${props.label}`}
           onClick={() => {
-            const url = props.previewUrl
-            if (!url) return
+            if (!primaryUrl) return
             if (props.kind === 'video') {
-              props.onPreviewVideo?.(url)
+              props.onPreviewVideo?.(primaryUrl)
               return
             }
-            props.onPreviewImage?.(url)
+            props.onPreviewImage?.(primaryUrl)
           }}
         >
           <Maximize2 className='size-6' aria-hidden='true' />

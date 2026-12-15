@@ -257,6 +257,29 @@ describe('MediaSlot tool handoff state', () => {
   })
 })
 
+describe('MediaSlot reference multi-preview & cornerLabel', () => {
+  it('renders custom cornerLabel and multi-image thumbnails while staying interactive', async () => {
+    const onPickFiles = vi.fn()
+    const { container } = renderSlot({
+      variant: 'reference',
+      label: 'Character reference',
+      cornerLabel: 'Character reference 2/3',
+      previewUrls: ['/one.png', '/two.png'],
+      onPickFiles,
+    })
+    expect(screen.getByText('Character reference 2/3')).toBeInTheDocument()
+    const imgs = container.querySelectorAll('.inf-reference-thumb-multi')
+    expect(imgs).toHaveLength(2)
+
+    const files = [
+      new File(['a'], 'a.png', { type: 'image/png' }),
+      new File(['b'], 'b.png', { type: 'image/png' }),
+    ]
+    fireDrop(container.firstElementChild as HTMLElement, files)
+    expect(onPickFiles).toHaveBeenCalledWith(files)
+  })
+})
+
 /** jsdom has no drag pipeline, so the drop event is dispatched directly. */
 function fireDrop(target: HTMLElement, files: File[]): void {
   const event = new Event('drop', { bubbles: true, cancelable: true })

@@ -32,7 +32,9 @@
     "costume",
     "pose",
     "scene",
-    "style"
+    "style",
+    "furniture",
+    "animal"
   ],
   "categories": [
     {
@@ -41,9 +43,7 @@
       "kind": "media",
       "max": 1,
       "default_open": true,
-      "default_option": "keep_original",
       "options": [
-        { "id": "keep_original", "label_en": "Keep original", "fragment": "preserve the subject's natural body build and proportions from the reference photos" },
         { "id": "slim", "label_en": "Slim", "fragment": "slender, lean body proportions", "imageUrl": "https://files.omnimux.ai/influencer/options/14004bb552d183e1.webp" },
         { "id": "athletic", "label_en": "Athletic", "fragment": "toned, athletic proportions with defined posture", "imageUrl": "https://files.omnimux.ai/influencer/options/4d7f145aa265af04.webp" },
         { "id": "muscular", "label_en": "Muscular", "fragment": "well-defined muscular athletic build", "imageUrl": "https://files.omnimux.ai/influencer/options/29da01a9f2dec63e.webp" },
@@ -58,9 +58,7 @@
       "kind": "color",
       "max": 1,
       "default_open": true,
-      "default_option": "keep_original",
       "options": [
-        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original makeup look and natural skin texture from the reference photos" },
         { "id": "no_makeup", "label_en": "Bare skin", "fragment": "bare fresh skin with realistic pores and zero heavy cosmetics", "swatch": "#f0d9cd" },
         { "id": "fresh_daily", "label_en": "Fresh natural", "fragment": "clean daily beauty makeup with dewy skin, groomed brows, and soft neutral lip tint", "swatch": "#e4988a" },
         { "id": "soft_glam", "label_en": "Soft glam", "fragment": "refined soft-glam makeup with subtle luminous sculpting and warm satin lips", "swatch": "#d46e66" },
@@ -75,9 +73,7 @@
       "kind": "media",
       "max": 1,
       "default_open": false,
-      "default_option": "keep_original",
       "options": [
-        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original hairstyle and hair color from the reference photos" },
         { "id": "sleek_straight", "label_en": "Sleek straight", "fragment": "sleek, glossy straight hair parted cleanly", "imageUrl": "https://files.omnimux.ai/influencer/options/a3e745dbb859375e.webp" },
         { "id": "soft_waves", "label_en": "Soft waves", "fragment": "loose, airy effortless waves framing the face", "imageUrl": "https://files.omnimux.ai/influencer/options/a353499f086d853a.webp" },
         { "id": "french_bob", "label_en": "French bob", "fragment": "jaw-length effortless French bob with wispy fringe", "imageUrl": "https://files.omnimux.ai/influencer/options/90035c5aeb6c6996.webp" },
@@ -94,9 +90,7 @@
       "kind": "color",
       "max": 1,
       "default_open": false,
-      "default_option": "keep_original",
       "options": [
-        { "id": "keep_original", "label_en": "Keep original", "fragment": "keep the subject's original natural hair color from the reference photos" },
         { "id": "hc_black", "label_en": "Jet black", "fragment": "jet black hair", "swatch": "#151515" },
         { "id": "hc_darkbrown", "label_en": "Dark brown", "fragment": "dark espresso brown hair", "swatch": "#39281f" },
         { "id": "hc_chestnut", "label_en": "Chestnut", "fragment": "warm chestnut brown hair", "swatch": "#794a33" },
@@ -194,6 +188,38 @@
         { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L016_front.webp" },
         { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic Rembrandt chiaroscuro lighting with rich shadow detail and depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L038_front.webp" },
         { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L045_front.webp" }
+      ]
+    },
+    {
+      "id": "furniture",
+      "label_en": "Furniture",
+      "kind": "media",
+      "max": 1,
+      "default_open": false,
+      "template_slot": "furniture",
+      "options": [
+        { "id": "ming_armchair", "label_en": "Ming armchair", "fragment": "paired with an authentic carved Ming-style wooden horseshoe armchair with natural wood grain and grounded contact shadows", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F024_front.webp" },
+        { "id": "accent_armchair", "label_en": "Accent armchair", "fragment": "paired with a sculptural upholstered single accent armchair in realistic scale and perspective", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F003_front.webp" },
+        { "id": "rattan_chair", "label_en": "Rattan chair", "fragment": "paired with a woven natural rattan lounge chair adding airy editorial texture", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F004_front.webp" },
+        { "id": "marble_table", "label_en": "Marble bistro table", "fragment": "alongside a sleek round marble-top cafe bistro table with subtle natural surface reflections", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F017_front.webp" },
+        { "id": "oak_dining_chair", "label_en": "Oak dining chair", "fragment": "paired with a minimalist solid oak dining chair with clean architectural lines", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F001_front.webp" },
+        { "id": "step_ladder", "label_en": "Wooden step ladder", "fragment": "beside a rustic natural wood studio step ladder prop positioned with grounded floor shadows", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/furniture/grey/w900/furniture_F036_front.webp" }
+      ]
+    },
+    {
+      "id": "animal",
+      "label_en": "Animals",
+      "kind": "media",
+      "max": 1,
+      "default_open": false,
+      "template_slot": "animal",
+      "options": [
+        { "id": "sitting_cat", "label_en": "Sitting cat", "fragment": "accompanied naturally by a poised domestic cat sitting calmly beside or held gently by the subject with realistic fur detail", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A001_front.webp" },
+        { "id": "companion_dog", "label_en": "Companion dog", "fragment": "accompanied naturally by an attentive medium companion dog sitting at realistic scale with natural lighting and fur texture", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A004_front.webp" },
+        { "id": "standing_rabbit", "label_en": "Rabbit", "fragment": "accompanied naturally by a small fluffy rabbit perched attentively with fine soft fur detail", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A007_front.webp" },
+        { "id": "standing_horse", "label_en": "Horse", "fragment": "composed alongside a graceful standing horse at true anatomical scale under coherent natural scene lighting", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A080_front.webp" },
+        { "id": "deer_standing", "label_en": "Deer", "fragment": "accompanied in an editorial outdoor atmosphere by a poised spotted deer standing calmly at realistic scale", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A096_front.webp" },
+        { "id": "sitting_fox", "label_en": "Fox", "fragment": "accompanied by an alert sitting red fox rendered with detailed coat texture and grounded shadows", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/animal/plain/w900/animal_A097_front.webp" }
       ]
     }
   ]

@@ -17,24 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Frame, Images, Layers, Plus, X } from 'lucide-react'
-import type { RefObject } from 'react'
+import { Frame, Plus, X } from 'lucide-react'
+import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { useReferenceTemplateCounts } from '@/features/reference-templates'
 import { cn } from '@/lib/utils'
 
 import type { StylingState } from '../hooks/use-styling'
+import { categoryIconSpec } from '../lib/category-icon-keys'
 import {
   MAX_STYLING_PROMPT_LENGTH,
   MAX_STYLING_SUBJECTS,
   STYLING_ASPECT_RATIOS,
   STYLING_FRAMINGS,
-  STYLING_REF_LABELS,
-  STYLING_REF_SLOTS,
+  visibleStylingOptions,
 } from '../lib/styling'
 import type {
   LookLocks,
@@ -45,7 +44,7 @@ import type {
   StylingTaxonomy,
 } from '../types'
 import { AccHead } from './builder-panel'
-import { categoryIconSpec } from '../lib/category-icon-keys'
+import { MediaSlot } from './media-slot'
 import { OptionCard } from './option-card'
 import { PanelCard } from './panel-card'
 import type { StylingPickerTarget } from './styling-reference-picker'
@@ -56,8 +55,11 @@ interface Props {
   locks: LookLocks
   assetsRef: RefObject<HTMLDivElement | null>
   disabled?: boolean
+  uploading?: boolean
   onOpenPicker: (target: StylingPickerTarget) => void
-  onRemoveSubject: (url: string) => void
+  onUploadSubjectFiles: (files: File[]) => void
+  onClearSubjects: () => void
+  onActivatePinnedReference: (slot: StylingRefSlot) => void
   onClearReference: (slot: StylingRefSlot) => void
   onPreviewImage?: (url: string, label?: string) => void
   onToggleGroup: (catId: string) => void
@@ -105,7 +107,6 @@ function variantBadgeKeys(ref: StylingReferenceMeta): string[] {
 
 export function StylingPanel(props: Props) {
   const { t } = useTranslation()
-  const { data: slotCounts } = useReferenceTemplateCounts()
 
   const aspectRatios = props.taxonomy?.aspect_ratios?.length
     ? props.taxonomy.aspect_ratios
@@ -128,197 +129,130 @@ export function StylingPanel(props: Props) {
   )
 
   return (
-    <div className='inf-panel-pad inf-styling-panel flex flex-col gap-2'>
+    <div
+      ref={props.assetsRef}
+      className='inf-panel-pad inf-styling-panel flex flex-col gap-2'
+    >
       <span id='inf-styling-lock-desc' className='sr-only'>
         {t('Locked')}
       </span>
 
-      <div ref={props.assetsRef} className='flex flex-col gap-2'>
-        <PanelCard
-          icon={Images}
-          label={t('Character reference')}
-        action={
-          <span className='inf-badge'>
-            {props.state.subjectImages.length}/{MAX_STYLING_SUBJECTS}
-          </span>
+      <MediaSlot
+        kind='image'
+        variant='reference'
+        label={t('Character reference')}
+        cornerLabel={`${t('Character reference')} ${props.state.subjectImages.length}/${MAX_STYLING_SUBJECTS}`}
+        hint=''
+        accept='image/jpeg,image/png,image/webp'
+        previewUrls={props.state.subjectImages.map((item) => item.url)}
+        busy={props.disabled}
+        uploading={props.uploading}
+        onOpenPicker={() => props.onOpenPicker({ kind: 'subject' })}
+        onPreviewImage={
+          props.onPreviewImage
+            ? (url) => props.onPreviewImage?.(url, t('Character reference'))
+            : undefined
         }
-      >
-        <div className='grid grid-cols-3 gap-2'>
-          {props.state.subjectImages.map((item, index) => (
-            <div key={item.url} className='inf-styling-thumb-tile group'>
-              <button
-                type='button'
-                onClick={() =>
-                  props.onPreviewImage?.(
-                    item.url,
-                    item.title ?? t('Character reference')
-                  )
-                }
-                aria-label={item.title ?? t('Character reference')}
-                className='block h-full w-full cursor-pointer'
-              >
-                <img
-                  src={item.url}
-                  alt={item.title ?? t('Character reference')}
-                  className='h-full w-full object-cover'
-                />
-              </button>
-              <button
-                type='button'
-                disabled={props.disabled}
-                onClick={() => props.onRemoveSubject(item.url)}
-                aria-label={`${t('Remove')} ${item.title || index + 1}`}
-                className='inf-styling-thumb-remove'
-              >
-                <X className='size-3' aria-hidden='true' />
-              </button>
-            </div>
-          ))}
-          {props.state.subjectImages.length < MAX_STYLING_SUBJECTS ? (
-            <button
-              type='button'
-              disabled={props.disabled}
-              onClick={() => props.onOpenPicker({ kind: 'subject' })}
-              className='inf-styling-add-tile'
-              aria-label={t('Add portrait')}
-            >
-              <Plus className='size-4' aria-hidden='true' />
-              <span>{t('Add portrait')}</span>
-            </button>
-          ) : null}
-        </div>
-      </PanelCard>
-
-      <PanelCard icon={Layers} label={t('Reference slots')}>
-        <div className='flex flex-col gap-1.5'>
-          {STYLING_REF_SLOTS.map((slot) => {
-            const ref = props.state.references[slot]
-            const badgeKeys = ref ? variantBadgeKeys(ref) : []
-            const count = slotCounts?.[slot]
-            const slotLabel = t(STYLING_REF_LABELS[slot])
-            return (
-              <div
-                key={slot}
-                className={cn(
-                  'inf-styling-slot-row',
-                  ref && 'inf-styling-slot-row-filled'
-                )}
-              >
-                {ref ? (
-                  <button
-                    type='button'
-                    onClick={() =>
-                      props.onPreviewImage?.(
-                        ref.url,
-                        ref.title ? t(ref.title) : slotLabel
-                      )
-                    }
-                    aria-label={`${t('Preview')} ${ref.title ? t(ref.title) : slotLabel}`}
-                    className='shrink-0 cursor-pointer overflow-hidden rounded-[7px]'
-                  >
-                    <img
-                      src={ref.url}
-                      alt={ref.title ? t(ref.title) : slotLabel}
-                      className='inf-styling-slot-thumb'
-                    />
-                  </button>
-                ) : (
-                  <span className='inf-styling-slot-empty' aria-hidden='true'>
-                    <Plus className='size-3.5' aria-hidden='true' />
-                  </span>
-                )}
-
-                <button
-                  type='button'
-                  disabled={props.disabled}
-                  aria-label={slotLabel}
-                  onClick={() => props.onOpenPicker({ kind: 'slot', slot })}
-                  className='flex min-w-0 flex-1 items-center justify-between gap-2 text-left'
-                >
-                  <span className='flex min-w-0 flex-1 flex-col'>
-                    <span className='truncate text-xs font-medium'>
-                      {slotLabel}
-                    </span>
-                    {ref ? (
-                      <span className='text-muted-foreground truncate text-[11px]'>
-                        {ref.title ? t(ref.title) : t('Selected')}
-                      </span>
-                    ) : null}
-                  </span>
-                  {!ref && typeof count === 'number' && count > 0 ? (
-                    <span
-                      aria-hidden='true'
-                      className='text-muted-foreground text-[11px] tabular-nums'
-                    >
-                      {count}
-                    </span>
-                  ) : null}
-                </button>
-
-                {badgeKeys.map((key) => (
-                  <span key={key} className='inf-styling-variant-tag'>
-                    {t(key)}
-                  </span>
-                ))}
-
-                {ref ? (
-                  <button
-                    type='button'
-                    disabled={props.disabled}
-                    onClick={() => props.onClearReference(slot)}
-                    aria-label={t('Clear')}
-                    className='text-muted-foreground hover:text-foreground rounded-md p-1 transition-colors'
-                  >
-                    <X className='size-3.5' aria-hidden='true' />
-                  </button>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      </PanelCard>
-      </div>
+        onPick={(file) => {
+          if (!props.disabled) props.onUploadSubjectFiles([file])
+        }}
+        onPickFiles={(files) => {
+          if (!props.disabled) props.onUploadSubjectFiles(files)
+        }}
+        onClear={() => {
+          if (!props.disabled) props.onClearSubjects()
+        }}
+      />
 
       {orderedCategories.map((cat) => {
         const open = props.state.openGroups.includes(cat.id)
         const selected = props.state.selection[cat.id] ?? []
         const lockedIds = props.locks[cat.id] ?? []
-        const hasVisualRef =
-          cat.id in props.state.references &&
-          Boolean(props.state.references[cat.id as StylingRefSlot])
+        const slot = cat.template_slot
+        const activeRef = slot ? props.state.references[slot] : undefined
+        const pinnedRef = slot ? props.state.pinnedReferences[slot] : undefined
+        const isTemplateSelected = Boolean(activeRef)
+        const hasActive = selected.length > 0 || isTemplateSelected
         const cardKind = cat.kind ?? 'media'
+        const visibleOptions = visibleStylingOptions(cat)
+        const badgeKeys = pinnedRef ? variantBadgeKeys(pinnedRef) : []
+        const pinnedLabel = pinnedRef?.title ? t(pinnedRef.title) : t('Selected')
+
+        let trailingTile: ReactNode = null
+        if (slot && pinnedRef) {
+          trailingTile = (
+            <div className='inf-opt-tpl-wrap'>
+              <Button
+                type='button'
+                variant='ghost'
+                disabled={props.disabled}
+                aria-label={pinnedLabel}
+                aria-pressed={isTemplateSelected}
+                onClick={() => {
+                  if (isTemplateSelected) {
+                    props.onOpenPicker({ kind: 'slot', slot })
+                    return
+                  }
+                  props.onActivatePinnedReference(slot)
+                }}
+                className={cn(
+                  'inf-opt inf-opt-media inf-opt-labeled inf-opt-tpl-tile',
+                  isTemplateSelected ? 'sel' : 'inf-opt-tpl-dim'
+                )}
+              >
+                <span className='inf-opt-visual'>
+                  <img
+                    className='inf-thumb'
+                    loading='lazy'
+                    src={pinnedRef.url}
+                    alt=''
+                  />
+                  {badgeKeys.length > 0 ? (
+                    <span className='inf-opt-tpl-badges'>
+                      {badgeKeys.map((key) => (
+                        <span key={key} className='inf-opt-tpl-badge'>
+                          {t(key)}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                </span>
+                <span className='inf-lbl'>{pinnedLabel}</span>
+              </Button>
+              <button
+                type='button'
+                disabled={props.disabled}
+                onClick={() => props.onClearReference(slot)}
+                aria-label={`${t('Remove')} ${pinnedLabel}`}
+                className='inf-opt-tpl-remove'
+              >
+                <X className='size-3' aria-hidden='true' />
+              </button>
+            </div>
+          )
+        } else if (slot) {
+          trailingTile = (
+            <button
+              type='button'
+              disabled={props.disabled}
+              onClick={() => props.onOpenPicker({ kind: 'slot', slot })}
+              aria-label={t('More templates')}
+              className='inf-opt inf-opt-more-tpl'
+            >
+              <Plus className='size-4' aria-hidden='true' />
+              <span>{t('More templates')}</span>
+            </button>
+          )
+        }
+
         return (
           <div key={cat.id} className='inf-acc'>
             <AccHead
               icon={categoryIconSpec(cat.id)}
               name={t(cat.label_en)}
-              count={cat.options.length}
               badge={
-                hasVisualRef ? (
-                  <span className='inf-styling-ref-priority-badge shrink-0'>
-                    {t('Ref first')}
-                  </span>
-                ) : undefined
-              }
-              action={
-                cat.template_slot ? (
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    disabled={props.disabled}
-                    onClick={() => {
-                      if (cat.template_slot) {
-                        props.onOpenPicker({
-                          kind: 'slot',
-                          slot: cat.template_slot,
-                        })
-                      }
-                    }}
-                    className='inf-acc-tpl-btn'
-                  >
-                    {t('Templates')}
-                  </Button>
+                hasActive ? (
+                  <span className='inf-acc-active-dot' aria-hidden='true' />
                 ) : undefined
               }
               open={open}
@@ -326,7 +260,7 @@ export function StylingPanel(props: Props) {
             />
             {open ? (
               <div className='inf-acc-body'>
-                {cat.options.map((opt) => (
+                {visibleOptions.map((opt) => (
                   <OptionCard
                     key={opt.id}
                     categoryId={cat.id}
@@ -339,6 +273,7 @@ export function StylingPanel(props: Props) {
                     onClick={() => props.onPickOption(cat.id, opt.id, cat.max)}
                   />
                 ))}
+                {trailingTile}
               </div>
             ) : null}
           </div>

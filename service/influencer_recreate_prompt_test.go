@@ -512,9 +512,12 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		assert.NotContains(t, err.Error(), "secret")
 	})
 
-	t.Run("ordered multi-group failover deduplicates, handles equal priority, and persists session skip", func(t *testing.T) {
-		t.Setenv(influencerRecreatePlannerGroupEnv, "group-primary, group-backup, group-primary")
-		assert.Equal(t, []string{"group-primary", "group-backup"}, influencerRecreatePlannerGroups())
+	t.Run("routes within single configured group and persists session skip", func(t *testing.T) {
+		assert.Equal(t, "gpt-6.3-astra-planner", InfluencerRecreatePlannerDefaultGroup)
+		t.Setenv(influencerRecreatePlannerGroupEnv, "group-low-only")
+		group, err := influencerRecreatePlannerGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "group-low-only", group)
 
 		primaryHits, backupHits := 0, 0
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -535,16 +538,13 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
 			groupsQueried = append(groupsQueried, group)
-			if retry > 0 {
-				return nil, nil
-			}
-			switch group {
-			case "group-primary":
-				return recreateLine(90, primary.URL, "k1"), nil
-			case "group-backup":
+			switch retry {
+			case 0:
+				return recreateLine(100, primary.URL, "k1"), nil
+			case 1:
 				return recreateLine(90, backup.URL, "k2"), nil
 			default:
-				return nil, assert.AnError
+				return nil, nil
 			}
 		}
 
@@ -555,20 +555,64 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		assert.Equal(t, 1, primaryHits)
 		assert.Equal(t, 1, backupHits)
 
-		// Second turn with identical session skips failed (group-primary, 90) directly.
+		// Second turn with identical session skips failed (group-low-only, 100) directly.
 		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, session)
 		require.NoError(t, err)
 		assert.Equal(t, 1, primaryHits)
 		assert.Equal(t, 2, backupHits)
-		assert.Equal(t, []string{"group-primary", "group-primary", "group-backup", "group-primary", "group-primary", "group-backup"}, groupsQueried)
+		assert.Equal(t, []string{"group-low-only", "group-low-only", "group-low-only", "group-low-only"}, groupsQueried)
+		assert.NotContains(t, groupsQueried, "default")
+	})
 
-		// Also falls through when first group selector returns an error.
-		t.Setenv(influencerRecreatePlannerGroupEnv, "missing-group, group-backup")
-		groupsQueried = nil
-		reply, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
-		require.NoError(t, err)
-		assert.Equal(t, `{"ok":true}`, reply)
-		assert.Equal(t, []string{"missing-group", "group-backup"}, groupsQueried)
+	t.Run("fails closed when low-cost group channels fail or selector errors without falling back to default", func(t *testing.T) {
+		t.Setenv(influencerRecreatePlannerGroupEnv, "")
+		t.Setenv(influencerPlannerGroupEnv, "cheap-planner")
+
+		previous := influencerRecreateSelectChannel
+		t.Cleanup(func() { influencerRecreateSelectChannel = previous })
+		var groupsQueried []string
+		influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			groupsQueried = append(groupsQueried, group)
+			return nil, assert.AnError
+		}
+		_, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "暂未配置可用线路")
+		assert.Equal(t, []string{"cheap-planner"}, groupsQueried)
+	})
+
+	t.Run("fails closed on comma multi-group or auto env without querying channels or leaking group names", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			modeVal   string
+			sharedVal string
+		}{
+			{name: "mode comma list", modeVal: "group-primary, group-backup", sharedVal: "cheap-shared"},
+			{name: "mode comma with default", modeVal: "cheap-low,default"},
+			{name: "shared comma list", sharedVal: "cheap-low,default"},
+			{name: "mode auto", modeVal: "auto", sharedVal: "cheap-shared"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv(influencerRecreatePlannerGroupEnv, tc.modeVal)
+				t.Setenv(influencerPlannerGroupEnv, tc.sharedVal)
+
+				previous := influencerRecreateSelectChannel
+				t.Cleanup(func() { influencerRecreateSelectChannel = previous })
+				var selectorCalls int
+				influencerRecreateSelectChannel = func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
+					selectorCalls++
+					return nil, nil
+				}
+
+				_, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "暂未配置可用线路")
+				assert.NotContains(t, err.Error(), "group-primary")
+				assert.NotContains(t, err.Error(), "default")
+				assert.NotContains(t, err.Error(), "INFLUENCER_")
+				assert.Zero(t, selectorCalls)
+			})
+		}
 	})
 
 	t.Run("fails closed when no 6.3 channel exists", func(t *testing.T) {

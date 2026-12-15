@@ -28,29 +28,42 @@ const (
 	influencerPlannerProtocolGeminiNative influencerPlannerProtocol = "gemini_native"
 	influencerPlannerProtocolOpenAIChat   influencerPlannerProtocol = "openai_chat"
 	influencerPlannerGroupEnv                                       = "INFLUENCER_PLANNER_GROUP"
+	// fork: pin internal unbilled gpt-6.3-astra planners and tools to a dedicated
+	// low-cost group so they never inherit or fall back to the general "default"
+	// group's higher-cost channels.
+	InfluencerPlannerDefaultGroup = "gpt-6.3-astra-planner"
 )
 
-func resolveInfluencerPlannerGroups(fallback string, envKeys ...string) []string {
+func validateInfluencerPlannerGroup(raw string) (string, error) {
+	if strings.Contains(raw, ",") {
+		return "", errors.New("planner group must be a single group name without commas")
+	}
+	group := strings.TrimSpace(raw)
+	if group == "" {
+		return "", errors.New("planner group is empty")
+	}
+	if strings.EqualFold(group, "auto") {
+		return "", errors.New("planner group must not be auto")
+	}
+	return group, nil
+}
+
+func resolveInfluencerPlannerGroup(defaultGroup string, envKeys ...string) (string, error) {
 	for _, envKey := range envKeys {
 		raw := os.Getenv(envKey)
-		var groups []string
-		seen := make(map[string]bool)
-		for part := range strings.SplitSeq(raw, ",") {
-			group := strings.TrimSpace(part)
-			if group == "" || seen[group] {
-				continue
-			}
-			seen[group] = true
-			groups = append(groups, group)
+		if strings.Contains(raw, ",") {
+			return "", fmt.Errorf("planner group env %s must specify a single group without commas", envKey)
 		}
-		if len(groups) > 0 {
-			return groups
+		group := strings.TrimSpace(raw)
+		if group == "" {
+			continue
 		}
+		if strings.EqualFold(group, "auto") {
+			return "", fmt.Errorf("planner group env %s must not be auto", envKey)
+		}
+		return group, nil
 	}
-	if trimmed := strings.TrimSpace(fallback); trimmed != "" {
-		return []string{trimmed}
-	}
-	return nil
+	return validateInfluencerPlannerGroup(defaultGroup)
 }
 
 func influencerPlannerProtocolForModel(modelName string) influencerPlannerProtocol {
@@ -210,7 +223,7 @@ type influencerPlannerChannelSelector func(group, modelName string, retry int, f
 
 type influencerPlannerDispatchConfig struct {
 	Model           string
-	Groups          []string
+	Group           string
 	MaxRoutes       int
 	Protocol        influencerPlannerProtocol
 	System          string
@@ -287,10 +300,16 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		Model:   cfg.Model,
 		Outcome: "not_sent",
 	}
-	if len(cfg.Groups) > 0 {
-		result.Group = cfg.Groups[0]
+	group, groupErr := validateInfluencerPlannerGroup(cfg.Group)
+	if groupErr != nil {
+		common.SysError(common.LogText("%s invalid group config: %v", cfg.LogPrefix, groupErr))
+		if cfg.UserSafeErrors {
+			return result, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		}
+		return result, groupErr
 	}
-	if cfg.SelectChannel == nil || cfg.MaxRoutes <= 0 || len(cfg.Groups) == 0 {
+	result.Group = group
+	if cfg.SelectChannel == nil || cfg.MaxRoutes <= 0 {
 		if cfg.UserSafeErrors {
 			return result, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 		}
@@ -312,94 +331,92 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 	}
 
 	var lastErr error
-	for _, group := range cfg.Groups {
-		seenPriority := make(map[int64]bool, cfg.MaxRoutes)
-		for attempt := range cfg.MaxRoutes {
-			channel, selectErr := cfg.SelectChannel(group, cfg.Model, attempt, nil)
-			if selectErr != nil {
-				common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
-				if cfg.UserSafeErrors {
-					lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
-				} else {
-					lastErr = selectErr
-				}
-				break
-			}
-			if channel == nil {
-				break
-			}
-			priority := channel.GetPriority()
-			if seenPriority[priority] {
-				break
-			}
-			seenPriority[priority] = true
-			routeKey := influencerPlannerRouteKey{group: group, priority: priority}
-			if cfg.Session.isFailed(routeKey) {
-				continue
-			}
-
-			key, _, keyErr := channel.GetNextEnabledKey()
-			if keyErr != nil || key == "" {
-				if cfg.UserSafeErrors {
-					common.SysError(common.LogText("%s channel %d has no usable key", cfg.LogPrefix, channel.Id))
-					lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
-				} else {
-					lastErr = errors.New("planner channel has no usable key")
-				}
-				cfg.Session.markFailed(routeKey)
-				continue
-			}
-
-			started := time.Now()
-			var (
-				exchange influencerPlannerExchange
-				handOff  bool
-				callErr  error
-			)
-			if cfg.Protocol == influencerPlannerProtocolGeminiNative {
-				exchange, handOff, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, group, channel, key, preparedParts)
+	seenPriority := make(map[int64]bool, cfg.MaxRoutes)
+	for attempt := range cfg.MaxRoutes {
+		channel, selectErr := cfg.SelectChannel(group, cfg.Model, attempt, nil)
+		if selectErr != nil {
+			common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
+			if cfg.UserSafeErrors {
+				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 			} else {
-				exchange, handOff, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, group, channel, key)
+				lastErr = selectErr
 			}
-			exchange.Model = cfg.Model
-			exchange.Group = group
-			exchange.Transport = string(cfg.Protocol)
-			exchange.LatencyMs = time.Since(started).Milliseconds()
-			if len(exchange.Usage) > 0 {
-				if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
-					exchange.Media = modalities
-				}
-			}
+			break
+		}
+		if channel == nil {
+			break
+		}
+		priority := channel.GetPriority()
+		if seenPriority[priority] {
+			break
+		}
+		seenPriority[priority] = true
+		routeKey := influencerPlannerRouteKey{group: group, priority: priority}
+		if cfg.Session.isFailed(routeKey) {
+			continue
+		}
 
-			if callErr == nil {
-				if cfg.Check != nil {
-					if checkErr := cfg.Check(exchange); checkErr != nil {
-						if cfg.UserSafeErrors {
-							common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
-							lastErr = errors.New("视频分析结果不可用，请稍后重试")
-						} else {
-							common.SysLog(fmt.Sprintf("%s rejected channel %d: %v", cfg.LogPrefix, channel.Id, checkErr))
-							lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
-						}
-						cfg.Session.recordExchange(exchange)
-						result = exchange
-						cfg.Session.markFailed(routeKey)
-						continue
-					}
-				}
-				cfg.Session.recordExchange(exchange)
-				common.SysLog(common.LogText("%s used channel %d in %s", cfg.LogPrefix, channel.Id, time.Since(started).Round(time.Millisecond)))
-				return exchange, nil
-			}
-
-			cfg.Session.recordExchange(exchange)
-			result = exchange
-			lastErr = callErr
-			if !handOff {
-				return result, callErr
+		key, _, keyErr := channel.GetNextEnabledKey()
+		if keyErr != nil || key == "" {
+			if cfg.UserSafeErrors {
+				common.SysError(common.LogText("%s channel %d has no usable key", cfg.LogPrefix, channel.Id))
+				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+			} else {
+				lastErr = errors.New("planner channel has no usable key")
 			}
 			cfg.Session.markFailed(routeKey)
+			continue
 		}
+
+		started := time.Now()
+		var (
+			exchange influencerPlannerExchange
+			handOff  bool
+			callErr  error
+		)
+		if cfg.Protocol == influencerPlannerProtocolGeminiNative {
+			exchange, handOff, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, group, channel, key, preparedParts)
+		} else {
+			exchange, handOff, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, group, channel, key)
+		}
+		exchange.Model = cfg.Model
+		exchange.Group = group
+		exchange.Transport = string(cfg.Protocol)
+		exchange.LatencyMs = time.Since(started).Milliseconds()
+		if len(exchange.Usage) > 0 {
+			if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
+				exchange.Media = modalities
+			}
+		}
+
+		if callErr == nil {
+			if cfg.Check != nil {
+				if checkErr := cfg.Check(exchange); checkErr != nil {
+					if cfg.UserSafeErrors {
+						common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
+						lastErr = errors.New("视频分析结果不可用，请稍后重试")
+					} else {
+						common.SysLog(fmt.Sprintf("%s rejected channel %d: %v", cfg.LogPrefix, channel.Id, checkErr))
+						lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
+					}
+					cfg.Session.recordExchange(exchange)
+					result = exchange
+					cfg.Session.markFailed(routeKey)
+					continue
+				}
+			}
+			cfg.Session.recordExchange(exchange)
+			common.SysLog(common.LogText("%s used channel %d in %s", cfg.LogPrefix, channel.Id, time.Since(started).Round(time.Millisecond)))
+			return exchange, nil
+		}
+
+		cfg.Session.recordExchange(exchange)
+		result = exchange
+		lastErr = callErr
+		if !handOff {
+			return result, callErr
+		}
+		cfg.Session.markFailed(routeKey)
 	}
 
 	if lastErr == nil {

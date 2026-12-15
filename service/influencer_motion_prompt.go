@@ -39,11 +39,12 @@ var influencerMotionDepthJointSystem string
 
 const (
 	// InfluencerMotionPlannerModel and InfluencerMotionPlannerGroup name the
-	// internal vision call. Internal model requests route to the unified
-	// gpt-6.3-astra multimodal model (overridable via env) and its channel
-	// priority orders candidate lines (0 = highest priority).
+	// internal vision call and its dedicated low-cost group. Internal model
+	// requests route to gpt-6.3-astra strictly inside that single configured
+	// group (overridable via env), using channel priority (0 = highest) within
+	// the group without cross-group fallback.
 	InfluencerMotionPlannerModel    = "gpt-6.3-astra"
-	InfluencerMotionPlannerGroup    = "default"
+	InfluencerMotionPlannerGroup    = InfluencerPlannerDefaultGroup
 	influencerMotionPlannerGroupEnv = "INFLUENCER_MOTION_PLANNER_GROUP"
 
 	// An inline-video multimodal planner turn is measured in minutes, not
@@ -55,14 +56,14 @@ const (
 	influencerMotionMaxFrameBytes = 8 * 1024 * 1024
 	influencerMotionMaxReplyBytes = 2 * 1024 * 1024
 
-	// influencerMotionPlannerMaxRoutes bounds candidate route retries per group.
-	// The planner relies on group priority ordering rather than guessing pricing.
+	// influencerMotionPlannerMaxRoutes bounds candidate route retries inside
+	// the single low-cost group.
 	influencerMotionPlannerMaxRoutes       = 4
 	influencerMotionPlannerMaxOutputTokens = 16384
 )
 
-func influencerMotionPlannerGroups() []string {
-	return resolveInfluencerPlannerGroups(InfluencerMotionPlannerGroup, influencerMotionPlannerGroupEnv, influencerPlannerGroupEnv)
+func influencerMotionPlannerGroup() (string, error) {
+	return resolveInfluencerPlannerGroup(InfluencerMotionPlannerGroup, influencerMotionPlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
 // InfluencerMotionPlanInput is everything the planner may read. VideoURL is
@@ -582,18 +583,22 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 		}
 		return nil
 	}
-	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, influencerMotionPlannerGroups(), system, content, exchangeCheck, session)
+	group, err := influencerMotionPlannerGroup()
+	if err != nil {
+		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
+		return "", err
+	}
+	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, group, system, content, exchangeCheck, session)
 	return result.Text, err
 }
 
-// influencerPlannerChatViaChannel calls one planner model across the ordered
-// candidate groups via the shared multimodal planner transport.
-func influencerPlannerChatViaChannel(ctx context.Context, modelName string, groups []string, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
+// influencerPlannerChatViaChannel calls one planner model strictly within a
+// single configured group via the shared multimodal planner transport.
+func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
 	transportSession := session.ensureTransport()
-	primaryGroup := ""
-	if len(groups) > 0 {
-		primaryGroup = groups[0]
-		session.syncToTransport(primaryGroup, transportSession)
+	validatedGroup, groupErr := validateInfluencerPlannerGroup(group)
+	if groupErr == nil {
+		session.syncToTransport(validatedGroup, transportSession)
 	}
 	var exchangeCheck func(influencerPlannerExchange) error
 	if check != nil {
@@ -612,7 +617,7 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName string, grou
 	}
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
 		Model:           modelName,
-		Groups:          groups,
+		Group:           group,
 		MaxRoutes:       influencerMotionPlannerMaxRoutes,
 		Protocol:        influencerPlannerProtocolForModel(modelName),
 		System:          system,
@@ -623,8 +628,8 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName string, grou
 		Check:           exchangeCheck,
 		LogPrefix:       "influencer planner",
 	})
-	if primaryGroup != "" {
-		session.syncFromTransport(primaryGroup, transportSession)
+	if groupErr == nil {
+		session.syncFromTransport(validatedGroup, transportSession)
 	}
 	return influencerPlannerChatResult{
 		Text:         exchange.Text,
