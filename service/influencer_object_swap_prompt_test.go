@@ -237,7 +237,7 @@ func objectSwapOpenAISSE(t *testing.T, text, responseID, usageJSON string) strin
 
 func TestObjectSwapPlannerUsesAstraDefaultGroup(t *testing.T) {
 	assert.Equal(t, "gpt-6.3-astra", InfluencerObjectSwapPlannerModel)
-	assert.Equal(t, "default", InfluencerObjectSwapPlannerGroup)
+	assert.Equal(t, "gpt-6.3-astra-planner", InfluencerObjectSwapPlannerGroup)
 }
 
 func TestPlanInfluencerObjectSwapUsesAstraOpenAILine(t *testing.T) {
@@ -448,17 +448,19 @@ func TestPlanInfluencerObjectSwapRejectsProseReply(t *testing.T) {
 	assert.Equal(t, "received", plan.Trace.Outcome)
 }
 
-func TestPlanInfluencerObjectSwapMultiGroupFailoverAndEnvPrecedence(t *testing.T) {
+func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testing.T) {
 	t.Run("mode env overrides shared planner env", func(t *testing.T) {
 		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
-		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-g1, swap-g2")
-		assert.Equal(t, []string{"swap-g1", "swap-g2"}, influencerObjectSwapPlannerGroups())
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-g1")
+		group, err := influencerObjectSwapPlannerGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "swap-g1", group)
 	})
 
-	t.Run("records actual backup group on failover", func(t *testing.T) {
+	t.Run("fails over inside single configured group and records actual group", func(t *testing.T) {
 		stubMotionMedia(t)
 		stubObjectSwapFrames(t, [][]byte{[]byte("frame-1")}, []float64{1.0}, nil)
-		t.Setenv(influencerPlannerGroupEnv, "swap-primary, swap-backup")
+		t.Setenv(influencerPlannerGroupEnv, "swap-low-only")
 		t.Setenv(influencerObjectSwapPlannerGroupEnv, "")
 
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -471,17 +473,16 @@ func TestPlanInfluencerObjectSwapMultiGroupFailoverAndEnvPrecedence(t *testing.T
 		}))
 		defer backup.Close()
 
+		var queriedGroups []string
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, InfluencerObjectSwapPlannerModel, modelName)
-			if retry > 0 {
-				return nil, nil
-			}
-			switch group {
-			case "swap-primary":
+			queriedGroups = append(queriedGroups, group)
+			switch retry {
+			case 0:
 				return plannerLine(100, primary.URL, "k1"), nil
-			case "swap-backup":
+			case 1:
 				return plannerLine(90, backup.URL, "k2"), nil
 			default:
 				return nil, nil
@@ -493,10 +494,67 @@ func TestPlanInfluencerObjectSwapMultiGroupFailoverAndEnvPrecedence(t *testing.T
 			ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "swap-backup", plan.Trace.Group)
+		assert.Equal(t, []string{"swap-low-only", "swap-low-only"}, queriedGroups)
+		assert.Equal(t, "swap-low-only", plan.Trace.Group)
 		assert.Equal(t, 90, plan.Trace.ChannelID)
 		assert.Equal(t, "swap-backup-id", plan.Trace.RequestID)
 		assert.Equal(t, influencerObjectSwapTransportFrames, plan.Trace.Transport)
+	})
+
+	t.Run("fails closed with Outcome not_sent when multi-group env is configured", func(t *testing.T) {
+		stubMotionMedia(t)
+		stubObjectSwapFrames(t, [][]byte{[]byte("frame-1")}, []float64{1.0}, nil)
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-primary, default")
+		t.Setenv(influencerPlannerGroupEnv, "swap-shared")
+
+		var selectorCalls int
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		influencerMotionSelectChannel = func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
+			selectorCalls++
+			return nil, nil
+		}
+
+		plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+			VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+			ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+		})
+		require.Error(t, err)
+		assert.Empty(t, plan.Prompt)
+		assert.Equal(t, "not_sent", plan.Trace.Outcome)
+		assert.Zero(t, selectorCalls)
+	})
+
+	t.Run("fails closed when single low-cost group is exhausted without falling back to default", func(t *testing.T) {
+		stubMotionMedia(t)
+		stubObjectSwapFrames(t, [][]byte{[]byte("frame-1")}, []float64{1.0}, nil)
+		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-low-only")
+
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+
+		var queriedGroups []string
+		previous := influencerMotionSelectChannel
+		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			queriedGroups = append(queriedGroups, group)
+			if retry == 0 {
+				return plannerLine(100, primary.URL, "k1"), nil
+			}
+			return nil, nil
+		}
+
+		plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+			VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+			ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+		})
+		require.Error(t, err)
+		assert.Empty(t, plan.Prompt)
+		assert.Equal(t, []string{"swap-low-only", "swap-low-only"}, queriedGroups)
+		assert.NotContains(t, queriedGroups, "default")
+		assert.Equal(t, "rejected", plan.Trace.Outcome)
 	})
 }
 

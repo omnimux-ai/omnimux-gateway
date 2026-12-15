@@ -2,18 +2,21 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 )
 
 const (
 	// InfluencerRecreatePlannerModel and InfluencerRecreatePlannerDefaultGroup
-	// identify the internal OpenAI-compatible multimodal model used for viral
-	// video recreation decomposition, image reading, and prompt composition.
+	// identify the internal OpenAI-compatible multimodal model and dedicated
+	// low-cost group used for viral video recreation decomposition, image
+	// reading, and prompt composition.
 	InfluencerRecreatePlannerModel        = "gpt-6.3-astra"
-	InfluencerRecreatePlannerDefaultGroup = "default"
+	InfluencerRecreatePlannerDefaultGroup = InfluencerPlannerDefaultGroup
 	influencerRecreatePlannerGroupEnv     = "INFLUENCER_RECREATE_PLANNER_GROUP"
 
 	influencerRecreateAnalysisMaxTokens = 16384
@@ -75,13 +78,13 @@ var InfluencerRecreateChat = influencerRecreateChatViaChannel
 // planner; tests replace it to verify fail-closed routing without a database.
 var influencerRecreateSelectChannel = model.GetRandomSatisfiedChannel
 
-func influencerRecreatePlannerGroups() []string {
-	return resolveInfluencerPlannerGroups(InfluencerRecreatePlannerDefaultGroup, influencerRecreatePlannerGroupEnv, influencerPlannerGroupEnv)
+func influencerRecreatePlannerGroup() (string, error) {
+	return resolveInfluencerPlannerGroup(InfluencerRecreatePlannerDefaultGroup, influencerRecreatePlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
 // influencerRecreateChatViaChannel routes one recreation planner turn strictly
-// to gpt-6.3-astra across the configured ordered groups via the shared
-// multimodal planner transport.
+// to gpt-6.3-astra inside the single configured low-cost group via the shared
+// multimodal planner transport, never falling back across groups.
 func influencerRecreateChatViaChannel(
 	ctx context.Context,
 	system string,
@@ -90,6 +93,11 @@ func influencerRecreateChatViaChannel(
 	check func(string) error,
 	session *influencerRecreatePlanSession,
 ) (string, error) {
+	group, err := influencerRecreatePlannerGroup()
+	if err != nil {
+		common.SysError(common.LogText("influencer recreate planner invalid group config: %v", err))
+		return "", errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+	}
 	var exchangeCheck func(influencerPlannerExchange) error
 	if check != nil {
 		exchangeCheck = func(ex influencerPlannerExchange) error {
@@ -98,7 +106,7 @@ func influencerRecreateChatViaChannel(
 	}
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
 		Model:           InfluencerRecreatePlannerModel,
-		Groups:          influencerRecreatePlannerGroups(),
+		Group:           group,
 		MaxRoutes:       influencerMotionPlannerMaxRoutes,
 		Protocol:        influencerPlannerProtocolOpenAIChat,
 		System:          system,

@@ -24,7 +24,7 @@ var influencerObjectSwapSystem string
 
 const (
 	InfluencerObjectSwapPlannerModel    = "gpt-6.3-astra"
-	InfluencerObjectSwapPlannerGroup    = "default"
+	InfluencerObjectSwapPlannerGroup    = InfluencerPlannerDefaultGroup
 	influencerObjectSwapPlannerGroupEnv = "INFLUENCER_OBJECT_SWAP_PLANNER_GROUP"
 	InfluencerObjectSwapPromptLimit     = 6000
 	// fork: the understanding line reads ordered sample frames instead of one
@@ -38,8 +38,8 @@ const (
 	InfluencerObjectSwapFrameBox      = 512
 )
 
-func influencerObjectSwapPlannerGroups() []string {
-	return resolveInfluencerPlannerGroups(InfluencerObjectSwapPlannerGroup, influencerObjectSwapPlannerGroupEnv, influencerPlannerGroupEnv)
+func influencerObjectSwapPlannerGroup() (string, error) {
+	return resolveInfluencerPlannerGroup(InfluencerObjectSwapPlannerGroup, influencerObjectSwapPlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
 // Object-swap media transports. Frames are the default; the single inline clip
@@ -98,9 +98,9 @@ var InfluencerObjectSwapChat = influencerObjectSwapChatViaChannel
 // PlanInfluencerObjectSwapPrompt sends the actual video and every image in one
 // request. Any failure leaves Prompt empty; callers must not submit a fallback.
 func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectSwapPlanInput) (InfluencerObjectSwapPlan, error) {
-	defaultGroup := InfluencerObjectSwapPlannerGroup
-	if groups := influencerObjectSwapPlannerGroups(); len(groups) > 0 {
-		defaultGroup = groups[0]
+	defaultGroup := ""
+	if group, err := influencerObjectSwapPlannerGroup(); err == nil {
+		defaultGroup = group
 	}
 	plan := InfluencerObjectSwapPlan{Trace: InfluencerObjectSwapPlanTrace{
 		Model: InfluencerObjectSwapPlannerModel, Group: defaultGroup, Outcome: "not_sent",
@@ -433,15 +433,20 @@ func influencerObjectSwapReplyUsable(reply string) error {
 }
 
 // influencerObjectSwapChatViaChannel routes the joint understanding request
-// to gpt-6.3-astra across configured ordered groups via the shared multimodal
-// planner transport.
+// strictly inside the single configured low-cost group for gpt-6.3-astra via
+// the shared multimodal planner transport, never falling back across groups.
 func influencerObjectSwapChatViaChannel(ctx context.Context, system string, content []map[string]any) (InfluencerObjectSwapChatResult, error) {
-	groups := influencerObjectSwapPlannerGroups()
-	defaultGroup := InfluencerObjectSwapPlannerGroup
-	if len(groups) > 0 {
-		defaultGroup = groups[0]
+	group, err := influencerObjectSwapPlannerGroup()
+	if err != nil {
+		common.SysError(common.LogText("influencer object swap planner invalid group config: %v", err))
+		return InfluencerObjectSwapChatResult{
+			Trace: InfluencerObjectSwapPlanTrace{
+				Model:   InfluencerObjectSwapPlannerModel,
+				Outcome: "not_sent",
+			},
+		}, err
 	}
-	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, groups, system, content, func(exchange influencerPlannerChatResult) error {
+	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, group, system, content, func(exchange influencerPlannerChatResult) error {
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil)
 	modelName := exchange.Model
@@ -450,7 +455,7 @@ func influencerObjectSwapChatViaChannel(ctx context.Context, system string, cont
 	}
 	groupName := exchange.Group
 	if groupName == "" {
-		groupName = defaultGroup
+		groupName = group
 	}
 	result := InfluencerObjectSwapChatResult{
 		Content: exchange.Text,

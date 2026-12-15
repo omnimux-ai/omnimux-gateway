@@ -797,4 +797,47 @@ func TestTikTokToolAITranslateAndBreakdown(t *testing.T) {
 	usedAfterBurst, err := tiktokToolCounters.get(context.Background(), burstDailyKey)
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), usedAfterBurst)
+
+	// Invalid multi-group or auto config fails closed before calling service.TikTokToolAIChat.
+	t.Run("config group precedence and fail-closed on multi-group or auto", func(t *testing.T) {
+		t.Setenv("TIKTOK_TOOL_AI_GROUP", "")
+		t.Setenv("INFLUENCER_PLANNER_GROUP", "")
+		cfg := tiktokToolAIConfig()
+		require.NoError(t, cfg.groupErr)
+		assert.Equal(t, "gpt-6.3-astra-planner", cfg.group)
+
+		t.Setenv("INFLUENCER_PLANNER_GROUP", "shared-low")
+		cfg = tiktokToolAIConfig()
+		require.NoError(t, cfg.groupErr)
+		assert.Equal(t, "shared-low", cfg.group)
+
+		t.Setenv("TIKTOK_TOOL_AI_GROUP", "tool-low")
+		cfg = tiktokToolAIConfig()
+		require.NoError(t, cfg.groupErr)
+		assert.Equal(t, "tool-low", cfg.group)
+
+		for idx, envCase := range []struct {
+			name      string
+			toolEnv   string
+			sharedEnv string
+		}{
+			{name: "tool comma list", toolEnv: "low,default", sharedEnv: "shared-low"},
+			{name: "shared comma list", toolEnv: "", sharedEnv: "low,default"},
+			{name: "tool auto", toolEnv: "auto", sharedEnv: "shared-low"},
+		} {
+			t.Run(envCase.name, func(t *testing.T) {
+				t.Setenv("TIKTOK_TOOL_AI_GROUP", envCase.toolEnv)
+				t.Setenv("INFLUENCER_PLANNER_GROUP", envCase.sharedEnv)
+				uid := 202 + idx
+				callsBefore := aiCalls
+				trBad := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"en"}`, nil, uid)
+				assert.Equal(t, http.StatusBadGateway, trBad.Code)
+				assert.Equal(t, "upstream_failed", tiktokToolCode(trBad))
+				bdBad := tiktokToolRequest(t, BreakdownTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/breakdown", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"en"}`, nil, uid)
+				assert.Equal(t, http.StatusBadGateway, bdBad.Code)
+				assert.Equal(t, "upstream_failed", tiktokToolCode(bdBad))
+				assert.Equal(t, callsBefore, aiCalls)
+			})
+		}
+	})
 }

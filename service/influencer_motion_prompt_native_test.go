@@ -92,7 +92,7 @@ func TestInfluencerMotionNativePartsTranslateInlineMedia(t *testing.T) {
 
 func TestInfluencerMotionChatUsesAstraOpenAILine(t *testing.T) {
 	assert.Equal(t, "gpt-6.3-astra", InfluencerMotionPlannerModel)
-	assert.Equal(t, "default", InfluencerMotionPlannerGroup)
+	assert.Equal(t, "gpt-6.3-astra-planner", InfluencerMotionPlannerGroup)
 
 	var path, authorization, accept string
 	var body map[string]any
@@ -360,21 +360,25 @@ func TestInfluencerMotionChatPropagatesSelectorFailure(t *testing.T) {
 	assert.ErrorIs(t, err, assert.AnError)
 }
 
-func TestInfluencerMotionChatMultiGroupFailoverAndEnvPrecedence(t *testing.T) {
+func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T) {
 	t.Run("mode env overrides shared planner env", func(t *testing.T) {
-		t.Setenv(influencerPlannerGroupEnv, "shared-g1, shared-g2")
-		t.Setenv(influencerMotionPlannerGroupEnv, "motion-g1, motion-g2")
-		assert.Equal(t, []string{"motion-g1", "motion-g2"}, influencerMotionPlannerGroups())
+		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
+		t.Setenv(influencerMotionPlannerGroupEnv, "motion-g1")
+		group, err := influencerMotionPlannerGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "motion-g1", group)
 	})
 
 	t.Run("falls back to shared planner env when mode env is unset", func(t *testing.T) {
-		t.Setenv(influencerPlannerGroupEnv, "shared-g1, shared-g2, shared-g1")
+		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
 		t.Setenv(influencerMotionPlannerGroupEnv, "")
-		assert.Equal(t, []string{"shared-g1", "shared-g2"}, influencerMotionPlannerGroups())
+		group, err := influencerMotionPlannerGroup()
+		require.NoError(t, err)
+		assert.Equal(t, "shared-g1", group)
 	})
 
-	t.Run("secondary group equal priority is not poisoned across turns", func(t *testing.T) {
-		t.Setenv(influencerMotionPlannerGroupEnv, "group-primary, group-backup")
+	t.Run("fails over across priority tiers inside single configured group and persists session skip", func(t *testing.T) {
+		t.Setenv(influencerMotionPlannerGroupEnv, "motion-low")
 
 		var primaryHits, backupHits int
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -395,16 +399,13 @@ func TestInfluencerMotionChatMultiGroupFailoverAndEnvPrecedence(t *testing.T) {
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, InfluencerMotionPlannerModel, modelName)
 			queried = append(queried, group)
-			if retry > 0 {
-				return nil, nil
-			}
-			switch group {
-			case "group-primary":
-				return plannerLine(90, primary.URL, "k1"), nil
-			case "group-backup":
+			switch retry {
+			case 0:
+				return plannerLine(100, primary.URL, "k1"), nil
+			case 1:
 				return plannerLine(90, backup.URL, "k2"), nil
 			default:
-				return nil, assert.AnError
+				return nil, nil
 			}
 		}
 
@@ -420,35 +421,42 @@ func TestInfluencerMotionChatMultiGroupFailoverAndEnvPrecedence(t *testing.T) {
 		assert.Equal(t, "planned answer", reply)
 		assert.Equal(t, 1, primaryHits)
 		assert.Equal(t, 2, backupHits)
-		assert.Equal(t, []string{"group-primary", "group-primary", "group-backup", "group-primary", "group-primary", "group-backup"}, queried)
+		assert.Equal(t, []string{"motion-low", "motion-low", "motion-low", "motion-low"}, queried)
+		assert.NotContains(t, queried, "default")
 	})
 
-	t.Run("continues to next group when earlier group selection errors", func(t *testing.T) {
-		t.Setenv(influencerMotionPlannerGroupEnv, "missing-group, group-backup")
-		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, plannerOpenAISuccessSSE)
-		}))
-		defer backup.Close()
-
+	t.Run("fails closed without crossing groups when single group errors or is rejected", func(t *testing.T) {
+		t.Setenv(influencerMotionPlannerGroupEnv, "missing-group")
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		var queried []string
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 			queried = append(queried, group)
-			if group == "missing-group" {
-				return nil, assert.AnError
-			}
-			if retry > 0 {
-				return nil, nil
-			}
-			return plannerLine(90, backup.URL, "k2"), nil
+			return nil, assert.AnError
 		}
 
-		reply, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
-		require.NoError(t, err)
-		assert.Equal(t, "planned answer", reply)
-		assert.Equal(t, []string{"missing-group", "group-backup"}, queried)
+		_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.Error(t, err)
+		assert.Equal(t, []string{"missing-group"}, queried)
+	})
+
+	t.Run("fails closed on comma multi-group or auto env with zero selector calls", func(t *testing.T) {
+		for _, bad := range []string{"motion-g1, default", "motion-g1, motion-g2", "auto"} {
+			t.Setenv(influencerMotionPlannerGroupEnv, bad)
+			t.Setenv(influencerPlannerGroupEnv, "shared-low")
+
+			previous := influencerMotionSelectChannel
+			t.Cleanup(func() { influencerMotionSelectChannel = previous })
+			var selectorCalls int
+			influencerMotionSelectChannel = func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
+				selectorCalls++
+				return nil, nil
+			}
+
+			_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+			require.Error(t, err, bad)
+			assert.Zero(t, selectorCalls)
+		}
 	})
 }
 
