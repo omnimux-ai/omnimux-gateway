@@ -11,23 +11,53 @@ const {
   buildRemoteMcpUrl,
   discoverRemoteMcp,
 } = require("../lib/remote-mcp");
-const { listMcpTools, MCP_EXCLUDED_LEAVES } = require("../lib/mcp-tools");
+const {
+  SUPPORTED_MCP_SURFACES,
+  DEFAULT_MCP_SURFACE,
+  DEFAULT_STDIO_MCP_TOOLSETS,
+  STDIO_MCP_TOOLSETS,
+  MCP_EXCLUDED_LEAVES,
+  normalizeMcpSurface,
+  normalizeStdioToolsets,
+  listMcpTools,
+} = require("../lib/mcp-tools");
 const { startMcpServer } = require("../lib/mcp-server");
 
 function parseMcpFlags(args, globalFlags = {}) {
   let readOnly = Boolean(globalFlags.readOnly);
+  let surfaceRaw = globalFlags.surface;
+  let toolsetsRaw = globalFlags.toolsets;
   const rest = [];
   for (let i = 0; i < args.length; i++) {
     const a = String(args[i]);
     if (a === "--read-only") {
       readOnly = true;
+    } else if (a === "--surface") {
+      if (i + 1 >= args.length) {
+        throw new UsageError("--surface requires a value", { param: "--surface" });
+      }
+      surfaceRaw = args[++i];
+    } else if (a.startsWith("--surface=")) {
+      surfaceRaw = a.slice("--surface=".length);
+    } else if (a === "--toolsets") {
+      if (i + 1 >= args.length) {
+        throw new UsageError("--toolsets requires a value", { param: "--toolsets" });
+      }
+      toolsetsRaw = args[++i];
+    } else if (a.startsWith("--toolsets=")) {
+      toolsetsRaw = a.slice("--toolsets=".length);
     } else if (a.startsWith("-")) {
       throw new UsageError(`unknown mcp flag: ${a}`, { param: a });
     } else {
       rest.push(a);
     }
   }
-  return { readOnly, rest };
+  return {
+    readOnly,
+    surface: normalizeMcpSurface(surfaceRaw),
+    toolsets: normalizeStdioToolsets(toolsetsRaw),
+    rest,
+  };
 }
 
 function parseMcpRemoteFlags(args, globalFlags = {}) {
@@ -65,27 +95,40 @@ async function run(ctx) {
   const action = sub || "help";
 
   if (action === "serve") {
-    const { readOnly, rest } = parseMcpFlags(rawRest, ctx.flags);
+    const { readOnly, surface, toolsets, rest } = parseMcpFlags(rawRest, ctx.flags);
     if (rest.length) {
       throw new UsageError(`unexpected mcp serve argument: ${rest[0]}`);
     }
     await startMcpServer({
       readOnly,
+      surface,
+      toolsets,
       baseUrl: ctx.flags && ctx.flags.baseUrl ? String(ctx.flags.baseUrl) : "",
     });
     return;
   }
 
   if (action === "tools") {
-    const { readOnly, rest } = parseMcpFlags(rawRest, ctx.flags);
+    const { readOnly, surface, toolsets, rest } = parseMcpFlags(rawRest, ctx.flags);
     if (rest.length) {
       throw new UsageError(`unexpected mcp tools argument: ${rest[0]}`);
     }
-    const tools = listMcpTools({ readOnly });
+    const tools = listMcpTools({ readOnly, surface, toolsets });
+    const effectiveToolsets =
+      toolsets.length > 0
+        ? toolsets
+        : surface === "curated"
+          ? [...DEFAULT_STDIO_MCP_TOOLSETS]
+          : [];
     ctx.out.ok({
       read_only: readOnly,
+      surface,
+      supported_surfaces: SUPPORTED_MCP_SURFACES,
+      toolsets: effectiveToolsets,
+      default_toolsets: DEFAULT_STDIO_MCP_TOOLSETS,
+      available_toolsets: STDIO_MCP_TOOLSETS,
       total: tools.length,
-      excluded_leaves: Array.from(MCP_EXCLUDED_LEAVES).sort(),
+      ...(surface === "full" ? { excluded_leaves: Array.from(MCP_EXCLUDED_LEAVES).sort() } : {}),
       tools: tools.map((t) => ({
         name: t.name,
         cli_leaf: t.annotations && t.annotations.title,
@@ -129,8 +172,12 @@ async function run(ctx) {
   if (action === "help") {
     ctx.out.ok({
       usage:
-        "omnimux mcp serve [--read-only] [--base-url <url>] | omnimux mcp tools [--read-only] | omnimux mcp remote [--toolsets <csv>] [--check] [--base-url <url>]",
+        "omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only] [--base-url <url>] | omnimux mcp tools [--surface curated|full] [--toolsets <csv>] [--read-only] | omnimux mcp remote [--toolsets <csv>] [--check] [--base-url <url>]",
       subcommands: ["serve", "tools", "remote"],
+      default_surface: DEFAULT_MCP_SURFACE,
+      supported_surfaces: SUPPORTED_MCP_SURFACES,
+      default_toolsets: DEFAULT_STDIO_MCP_TOOLSETS,
+      available_toolsets: STDIO_MCP_TOOLSETS,
     });
     return;
   }

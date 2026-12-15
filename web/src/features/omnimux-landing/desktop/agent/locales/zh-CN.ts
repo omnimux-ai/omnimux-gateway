@@ -331,7 +331,7 @@ const SHELL = {
     writeBadge: '写入 / 计费',
     anyGrantScope: '任意已授权 OAuth 令牌',
     stdioToolsetNote:
-      '本地 Stdio（omnimux mcp serve）暴露的是本地 CLI 叶子工具（omnimux_*）与 omnimux://skills/* 资源，并非远程 HTTP 的 14 项 OAuth 工具；?toolsets= 仅用于远程 HTTP，本地可通过 --read-only 隐藏写入操作。',
+      '本地 Stdio（omnimux mcp serve）默认收敛为 18 项高内聚领域工具（保留 omnimux_assets_catalog/list/resolve）与 omnimux://skills/* 资源，并支持 --toolsets 与 --read-only（需全量叶子工具可传 --surface full）；远程 HTTP 端点通过 ?toolsets= 分片 14 项 OAuth 工具。',
     remoteReadOnlyNote:
       '远程 HTTP 通过 /oauth/consent 勾选的只读 Scope 控制写入权限；预览列表已按当前条件过滤。',
     oauthHint:

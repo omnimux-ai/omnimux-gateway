@@ -12,7 +12,7 @@ const readline = require("readline");
 const { execFile } = require("child_process");
 
 const PKG = require("../../package.json");
-const { listMcpTools, findMcpTool, buildArgvFromMcpCall } = require("./mcp-tools");
+const { listMcpTools, findMcpTool, resolveMcpCall } = require("./mcp-tools");
 const { sanitize } = require("./mask");
 const { sanitizeDeep } = require("./output");
 const { CONTRACT_VERSION, asCliError, toWireError } = require("./errors");
@@ -164,6 +164,8 @@ function readSkillResource(uri, cwd) {
 
 function createMcpRequestHandler(options = {}) {
   const readOnly = Boolean(options.readOnly);
+  const surface = options.surface;
+  const toolsets = options.toolsets;
   const baseUrl = options.baseUrl ? String(options.baseUrl) : "";
   const cwd = options.cwd || process.cwd();
   const childRunner = options.invokeCliChild || invokeCliChild;
@@ -226,7 +228,7 @@ function createMcpRequestHandler(options = {}) {
           jsonrpc: "2.0",
           id,
           result: {
-            tools: listMcpTools({ readOnly }),
+            tools: listMcpTools({ readOnly, surface, toolsets }),
           },
         };
       }
@@ -240,7 +242,7 @@ function createMcpRequestHandler(options = {}) {
             error: { code: -32602, message: "tools/call requires a non-empty tool name" },
           };
         }
-        const descriptor = findMcpTool(toolName, { readOnly });
+        const descriptor = findMcpTool(toolName, { readOnly, surface, toolsets });
         if (!descriptor) {
           return {
             jsonrpc: "2.0",
@@ -250,16 +252,16 @@ function createMcpRequestHandler(options = {}) {
         }
 
         const rawArgs = params.arguments === undefined ? {} : params.arguments;
-        let argv;
+        let resolved;
         try {
-          argv = buildArgvFromMcpCall(descriptor, rawArgs);
+          resolved = resolveMcpCall(descriptor, rawArgs);
         } catch (err) {
           const typed = toWireError(asCliError(err));
           const envelope = sanitizeDeep({
             ok: false,
             error: typed,
             meta: {
-              command: descriptor.leaf.name,
+              command: descriptor.leaf ? descriptor.leaf.name : descriptor.toolName,
               cli_version: PKG.version,
               contract_version: CONTRACT_VERSION,
             },
@@ -275,10 +277,10 @@ function createMcpRequestHandler(options = {}) {
           };
         }
 
-        const { envelope } = await childRunner(argv, {
+        const { envelope } = await childRunner(resolved.argv, {
           baseUrl,
-          leafName: descriptor.leaf.name,
-          timeoutMs: timeoutForLeaf(descriptor.leaf.name, params.arguments),
+          leafName: resolved.leafName,
+          timeoutMs: timeoutForLeaf(resolved.leafName, params.arguments),
           env: options.env,
         });
 

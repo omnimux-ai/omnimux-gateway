@@ -349,7 +349,7 @@ const SHELL = {
     writeBadge: 'Escritura / Medido',
     anyGrantScope: 'Cualquier sesión OAuth autenticada',
     stdioToolsetNote:
-      'Stdio local (omnimux mcp serve) expone herramientas hoja CLI omnimux_* y recursos omnimux://skills/*, no las 14 herramientas OAuth remotas. ?toolsets= aplica solo a HTTP remoto; en stdio usa --read-only.',
+      'Stdio local (omnimux mcp serve) expone por defecto 18 herramientas de dominio curadas (manteniendo omnimux_assets_catalog/list/resolve) y recursos omnimux://skills/*, con --toolsets y --read-only (o --surface full para todas las hojas CLI); en HTTP remoto usa ?toolsets= para sus 14 herramientas OAuth.',
     remoteReadOnlyNote:
       'En HTTP remoto el acceso de solo lectura se define mediante los permisos seleccionados en /oauth/consent.',
     oauthHint:

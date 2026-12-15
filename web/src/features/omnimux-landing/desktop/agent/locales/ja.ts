@@ -326,7 +326,7 @@ const SHELL = {
     writeBadge: '書き込み / 従量課金',
     anyGrantScope: '任意の認証済み OAuth トークン',
     stdioToolsetNote:
-      'ローカル Stdio（omnimux mcp serve）はリモート HTTP の 14 OAuth ツールではなく、ローカル CLI の omnimux_* ツールと omnimux://skills/* を提供します。?toolsets= はリモート HTTP 専用で、ローカルでは --read-only で更新系を除外できます。',
+      'ローカル Stdio（omnimux mcp serve）は既定で 18 個のドメイン集約ツール（omnimux_assets_catalog/list/resolve を維持）と omnimux://skills/* を提供し、--toolsets や --read-only（全リーフ出力は --surface full）に対応します。リモート HTTP は ?toolsets= で 14 OAuth ツールを分割します。',
     remoteReadOnlyNote:
       'リモート HTTP では /oauth/consent で選択する OAuth スコープによって読み取り専用制御を行います。',
     oauthHint:

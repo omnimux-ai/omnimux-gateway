@@ -18,6 +18,11 @@ const { resolveBaseUrl, resolveUserId } = require("./config");
 const { resolveAccessToken } = require("./secrets");
 const skillLib = require("./skill");
 const { normalizeToolsets, buildRemoteMcpUrl } = require("./remote-mcp");
+const {
+  DEFAULT_MCP_SURFACE,
+  normalizeMcpSurface,
+  normalizeStdioToolsets,
+} = require("./mcp-tools");
 
 const SUPPORTED_HOSTS = ["claude", "codex", "cursor", "workbuddy", "antigravity", "generic"];
 const SUPPORTED_TRANSPORTS = ["stdio", "http"];
@@ -85,6 +90,10 @@ function resolveCliInvocation() {
 function buildMcpServerEntry(options = {}) {
   const inv = options.invocation || resolveCliInvocation();
   const args = [...inv.argsPrefix, "mcp", "serve"];
+  const surface = normalizeMcpSurface(options.surface);
+  if (surface !== DEFAULT_MCP_SURFACE) args.push("--surface", surface);
+  const toolsets = normalizeStdioToolsets(options.toolsets);
+  if (toolsets.length > 0) args.push("--toolsets", toolsets.join(","));
   if (options.readOnly) args.push("--read-only");
   if (options.baseUrl) args.push("--base-url", String(options.baseUrl));
   return {
@@ -262,21 +271,25 @@ function planHostSetup(options = {}) {
       { param: "--transport" }
     );
   }
-  const toolsets = normalizeToolsets(options.toolsets);
-  if (transport === "stdio" && toolsets.length > 0) {
-    throw new UsageError("--toolsets requires --transport http", { param: "--toolsets" });
+  const isHttp = transport === "http";
+  if (isHttp && options.surface !== undefined && options.surface !== null && options.surface !== false) {
+    throw new UsageError("--surface is only supported with --transport stdio", { param: "--surface" });
   }
-  if (transport === "http" && options.readOnly) {
+  if (isHttp && options.readOnly) {
     throw new UsageError(
       "--read-only is not supported with --transport http (remote /api/mcp enforces OAuth scopes server-side)",
       { param: "--read-only" }
     );
   }
+  const toolsets = isHttp
+    ? normalizeToolsets(options.toolsets)
+    : normalizeStdioToolsets(options.toolsets);
+  const surface = isHttp ? null : normalizeMcpSurface(options.surface);
 
   const cwd = options.cwd || process.cwd();
   let remoteUrl = null;
   let entry;
-  if (transport === "http") {
+  if (isHttp) {
     const resolvedBase = resolveBaseUrl(options.baseUrl);
     if (!resolvedBase.value) {
       throw new ConfigError("base_url is required for --transport http; pass --base-url <url>", {
@@ -288,6 +301,8 @@ function planHostSetup(options = {}) {
   } else {
     entry = buildMcpServerEntry({
       readOnly: Boolean(options.readOnly),
+      surface,
+      toolsets,
       baseUrl: options.baseUrl ? String(options.baseUrl) : "",
     });
   }
@@ -385,7 +400,8 @@ function planHostSetup(options = {}) {
     host,
     scope,
     transport,
-    ...(transport === "http" && toolsets.length > 0 ? { toolsets } : {}),
+    ...(surface ? { surface } : {}),
+    ...(toolsets.length > 0 ? { toolsets } : {}),
     ...(mcpScope ? { mcp_scope: mcpScope } : {}),
     read_only: Boolean(options.readOnly),
     action,

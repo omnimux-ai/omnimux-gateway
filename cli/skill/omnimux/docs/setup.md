@@ -132,13 +132,13 @@ Auto-update is enabled by default (throttled to at most once per 24h; never prin
 ## MCP Server and Host Setup
 
 ```bash
-omnimux mcp tools [--read-only]
-omnimux mcp serve [--read-only]
+omnimux mcp tools [--surface curated|full] [--toolsets <csv>] [--read-only]
+omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only]
 omnimux setup check
-omnimux setup --host claude|codex|cursor|workbuddy|antigravity|generic [--print-config|--dry-run|--yes]
+omnimux setup --host claude|codex|cursor|workbuddy|antigravity|generic [--surface curated|full] [--toolsets <csv>] [--print-config|--dry-run|--yes]
 ```
 
-- `mcp serve` runs a zero-dependency stdio JSON-RPC 2.0 server exposing safe CLI tools (plus `omnimux://skills/<id>` resources) while isolating execution per child process and keeping confirmation (`confirm_yes` / `--yes`) and secret redaction enforced.
+- `mcp serve` runs a zero-dependency stdio JSON-RPC 2.0 server exposing **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, `omnimux_assets_resolve`) plus `omnimux://skills/<id>` resources, keeping host tool counts lean for 40/80-tool clients. Pass `--toolsets <csv>` to slice domains (including opt-in `hosted`), `--read-only` to hide mutating tools (`12` read-only tools), or `--surface full` for every exposed CLI leaf. Child execution preserves confirmation (`confirm_yes` / `--yes`) and secret redaction.
 - `setup` never writes credentials to host files; `antigravity` emits a snippet unless `--config-file <path>` is passed explicitly.
 
 This CLI contains zero admin endpoints (`test/no-admin.test.js`). For instance administration, switch to the `newapi` skill.

@@ -338,7 +338,7 @@ const SHELL = {
     writeBadge: 'Write / Metered',
     anyGrantScope: 'Any authenticated OAuth grant',
     stdioToolsetNote:
-      'Local stdio (omnimux mcp serve) serves CLI-leaf omnimux_* tools and omnimux://skills/* Markdown resources instead of the 14 Remote HTTP tools. ?toolsets= applies only to Remote HTTP; pass --read-only here to hide mutating CLI leaves.',
+      'Local stdio (omnimux mcp serve) defaults to 18 curated domain tools (including omnimux_assets_catalog/list/resolve) plus omnimux://skills/* Markdown resources instead of all CLI-leaf omnimux_* tools (pass --surface full for every leaf). Both transports support toolset slicing: use --toolsets or --read-only locally, and ?toolsets= on Remote HTTP.',
     remoteReadOnlyNote:
       'Remote HTTP enforces read-only permissions through the OAuth scopes selected on /oauth/consent.',
     oauthHint:

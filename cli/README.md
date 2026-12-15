@@ -141,7 +141,7 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux research transcript\|search\|channel\|comments\|video` | Extract TikTok/YouTube hooks, query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig`, and extract MP4 videos across WeChat Channels, TikTok, Douyin, Xiaohongshu, Kuaishou, Instagram, X, and Bilibili |
 | `omnimux social status\|seats\|accounts\|connect\|disconnect\|creator-info\|media\|post\|post-status` | Official TikTok direct (`--provider tiktok_direct`) seat quota, account connection, creator-info check, and video / photo-carousel inbox drafts |
 | `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Public & cloud inspiration catalog discovery, category filtering, and share-link publishing |
-| `omnimux mcp serve\|tools [--read-only]` | Zero-dependency Stdio MCP server exposing CLI tools and `omnimux://skills/*` resources |
+| `omnimux mcp serve\|tools [--surface curated\|full] [--toolsets <csv>] [--read-only]` | Zero-dependency Stdio MCP server exposing 18 curated domain tools by default (or full CLI leaves with `--surface full`) and `omnimux://skills/*` resources |
 | `omnimux setup [check\|--host <name>]` | Inspect host integrations and install/preview MCP & skill configs |
 | `omnimux skill status\|list\|read\|install\|update\|uninstall` | Manage flat Agent skills (`--user`, `--project`, `--dir`, `--target`, `--profile core\|all`) |
 | `omnimux update [--check] [--force]` | Self-update (npm global or release binary). Also migrates legacy `geminix.cc` `base_url` → official default |

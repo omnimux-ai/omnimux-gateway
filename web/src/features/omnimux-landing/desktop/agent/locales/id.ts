@@ -337,7 +337,7 @@ const SHELL = {
     writeBadge: 'Tulis / Berbayar',
     anyGrantScope: 'Setiap grant OAuth terautentikasi',
     stdioToolsetNote:
-      'Stdio lokal (omnimux mcp serve) mengekspos alat CLI omnimux_* dan resource omnimux://skills/*, bukan 14 alat OAuth HTTP jarak jauh. Filter ?toolsets= hanya untuk HTTP jarak jauh; gunakan --read-only di stdio.',
+      'Stdio lokal (omnimux mcp serve) default ke 18 alat domain terkurasi (tetap menyertakan omnimux_assets_catalog/list/resolve) serta resource omnimux://skills/*, mendukung --toolsets dan --read-only (atau --surface full untuk semua leaf CLI); untuk HTTP jarak jauh pakai ?toolsets=.',
     remoteReadOnlyNote:
       'Pada HTTP jarak jauh, izin baca-saja dikontrol lewat cakupan OAuth yang disetujui di /oauth/consent.',
     oauthHint:
