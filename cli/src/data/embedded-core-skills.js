@@ -2,7 +2,7 @@
 // Source: cli/skill/omnimux/ and cli/skill/manifest.json
 module.exports = {
   "schema_version": 1,
-  "cli_version": "0.8.0",
+  "cli_version": "0.9.0",
   "total_catalog_skills": 20,
   "skill": {
     "id": "omnimux",
