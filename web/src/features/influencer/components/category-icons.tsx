@@ -110,6 +110,12 @@ const ICONS = {
   scene: mk('0 0 24 24', [
     { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm3 10 4-4 3 3 3-4 4 5' },
   ]),
+  furniture: mk('0 0 24 24', [
+    { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M6 12V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5M4 12a2 2 0 0 1 2 2v3h12v-3a2 2 0 1 1 4 0v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4a2 2 0 0 1 2-2m2 8v2m12-2v2' },
+  ]),
+  animal: mk('0 0 24 24', [
+    { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M12 13c-2.6 0-4.5 2-4.5 4.2 0 1.4 1.1 2.3 2.5 2.3.8 0 1.3-.3 2-.3s1.2.3 2 .3c1.4 0 2.5-.9 2.5-2.3 0-2.2-1.9-4.2-4.5-4.2zM6.5 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm3.5-3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm3.5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z' },
+  ]),
 }
 
 /** One rendered icon from the spec table above. */

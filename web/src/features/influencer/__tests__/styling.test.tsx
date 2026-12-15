@@ -75,16 +75,21 @@ const TAXONOMY_RESPONSE = {
         { id: 'half_body', label_en: 'Half body' },
         { id: 'full_body', label_en: 'Full body' },
       ],
-      category_priority: ['body_type', 'makeup', 'pose'],
+      category_priority: [
+        'body_type',
+        'makeup',
+        'costume',
+        'pose',
+        'furniture',
+        'animal',
+      ],
       categories: [
         {
           id: 'body_type',
           label_en: 'Build',
           max: 1,
           default_open: true,
-          default_option: 'keep_original',
           options: [
-            { id: 'keep_original', label_en: 'Keep original' },
             { id: 'slim', label_en: 'Slim' },
           ],
         },
@@ -93,10 +98,26 @@ const TAXONOMY_RESPONSE = {
           label_en: 'Makeup',
           max: 1,
           default_open: true,
-          default_option: 'keep_original',
           options: [
-            { id: 'keep_original', label_en: 'Keep original' },
             { id: 'fresh_daily', label_en: 'Fresh natural' },
+          ],
+        },
+        {
+          id: 'costume',
+          label_en: 'Outfit',
+          max: 1,
+          default_open: false,
+          template_slot: 'costume',
+          options: [
+            { id: 'c1', label_en: 'Smart casual' },
+            { id: 'c2', label_en: 'Tailored office' },
+            { id: 'c3', label_en: 'French trench' },
+            { id: 'c4', label_en: 'Urban street' },
+            { id: 'c5', label_en: 'New Chinese' },
+            { id: 'c6', label_en: 'Chinese classic' },
+            { id: 'c7', label_en: 'Evening glam' },
+            { id: 'c8', label_en: 'Athleisure' },
+            { id: 'c9', label_en: 'Vintage denim' },
           ],
         },
         {
@@ -104,8 +125,29 @@ const TAXONOMY_RESPONSE = {
           label_en: 'Pose',
           max: 1,
           default_open: false,
+          template_slot: 'pose',
           options: [
             { id: 'relaxed_stand', label_en: 'Relaxed stance' },
+          ],
+        },
+        {
+          id: 'furniture',
+          label_en: 'Furniture',
+          max: 1,
+          default_open: false,
+          template_slot: 'furniture',
+          options: [
+            { id: 'ming_armchair', label_en: 'Ming armchair' },
+          ],
+        },
+        {
+          id: 'animal',
+          label_en: 'Animals',
+          max: 1,
+          default_open: false,
+          template_slot: 'animal',
+          options: [
+            { id: 'companion_dog', label_en: 'Companion dog' },
           ],
         },
       ],
@@ -278,7 +320,7 @@ describe('Influencer Image Styling sub-mode', () => {
     vi.restoreAllMocks()
   })
 
-  it('switches cleanly between Character design and Image styling, picks templates with Ref first badge, applies look preserving portrait, and submits styling payload', async () => {
+  it('converges Image styling to MediaSlot subject picker, count-free accordions, 8 built-in cards + More templates in-place replacement, and mutual exclusion', async () => {
     const user = userEvent.setup()
     const client = createAppQueryClient()
 
@@ -291,30 +333,61 @@ describe('Influencer Image Styling sub-mode', () => {
     const stylingTab = await screen.findByRole('radio', { name: 'Image styling' })
     await user.click(stylingTab)
 
-    expect(await screen.findByText('Character reference')).toBeInTheDocument()
-    expect(screen.getByText('Reference slots')).toBeInTheDocument()
+    expect(await screen.findByText('Upload a reference image')).toBeInTheDocument()
+    expect(screen.getByText('Character reference 0/3')).toBeInTheDocument()
+    expect(screen.queryByText('Reference slots')).not.toBeInTheDocument()
+    expect(screen.queryByText('Keep original')).not.toBeInTheDocument()
+    expect(screen.queryByText('Ref first')).not.toBeInTheDocument()
 
-    // Select portrait sample from Reference templates tab
-    await user.click(screen.getByRole('button', { name: 'Add portrait' }))
+    // Select portrait sample from Reference templates tab via reused MediaSlot
+    await user.click(screen.getByRole('button', { name: 'Character reference' }))
     await user.click(await screen.findByRole('radio', { name: 'Reference templates' }))
     await user.click(await screen.findByRole('button', { name: 'Short crop portrait' }))
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
 
-    // Select pose depth template via Reference slots section
-    const slotsSection = screen.getByText('Reference slots').closest('section')
-    expect(slotsSection).toBeTruthy()
-    await user.click(within(slotsSection as HTMLElement).getByRole('button', { name: 'Pose' }))
+    // Outfit truncates 9 options to 8 built-in cards + 9th More templates card
+    await user.click(screen.getByRole('button', { name: 'Outfit' }))
+    expect(screen.getByRole('button', { name: 'Athleisure' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Vintage denim' })).not.toBeInTheDocument()
+    const outfitCard = screen.getByRole('button', { name: 'Outfit' }).closest('.inf-acc') as HTMLElement
+    expect(within(outfitCard).getByRole('button', { name: 'More templates' })).toBeInTheDocument()
+    expect(within(outfitCard).queryByText('9')).not.toBeInTheDocument()
+
+    // Open Pose accordion -> click More templates -> select Depth map -> replaces More templates in-place
+    const poseBtn = screen.getByRole('button', { name: 'Pose' })
+    const poseCard = poseBtn.closest('.inf-acc') as HTMLElement
+    expect(within(poseBtn).queryByText('1')).not.toBeInTheDocument()
+    await user.click(poseBtn)
+    await user.click(within(poseCard).getByRole('button', { name: 'More templates' }))
     await user.click(await screen.findByRole('radio', { name: 'Depth map' }))
     await user.click(await screen.findByRole('button', { name: 'Front standing' }))
 
-    expect(screen.getByText('Depth map')).toBeInTheDocument()
-    expect(screen.getByText('Ref first')).toBeInTheDocument()
+    expect(screen.queryByText('Ref first')).not.toBeInTheDocument()
+    const pinnedPoseTile = within(poseCard).getByRole('button', { name: 'Front standing' })
+    expect(pinnedPoseTile).toHaveAttribute('aria-pressed', 'true')
+    expect(within(poseCard).getByText('Depth map')).toBeInTheDocument()
+    expect(within(poseCard).queryByRole('button', { name: 'More templates' })).not.toBeInTheDocument()
+
+    // Mutual exclusion: clicking built-in Pose card dims the pinned template for 1-click switch-back
+    const relaxedBtn = within(poseCard).getByRole('button', { name: 'Relaxed stance' })
+    await user.click(relaxedBtn)
+    expect(relaxedBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(pinnedPoseTile).toHaveAttribute('aria-pressed', 'false')
+
+    // One-click switch back activates pinned template and clears built-in selection
+    await user.click(pinnedPoseTile)
+    expect(pinnedPoseTile).toHaveAttribute('aria-pressed', 'true')
+    expect(relaxedBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // Clearing pinned template restores More templates
+    await user.click(within(poseCard).getByRole('button', { name: 'Remove Front standing' }))
+    expect(within(poseCard).getByRole('button', { name: 'More templates' })).toBeInTheDocument()
 
     // Switch to Styling looks shelf & Apply look while preserving the user portrait
     await user.click(screen.getByRole('radio', { name: 'Styling looks' }))
     const applyBtns = await screen.findAllByRole('button', { name: 'Apply look' })
     await user.click(applyBtns[0])
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
 
     // Submit styling generation
     const generateBtn = screen.getByRole('button', { name: /Generate/i })
@@ -335,9 +408,10 @@ describe('Influencer Image Styling sub-mode', () => {
       )
     })
 
-    // Switching back to Character builder leaves BuilderPanel intact
+    // Switching back to Character builder leaves BuilderPanel + AccHead counts + Optional label intact
     await user.click(screen.getByRole('radio', { name: 'Character builder' }))
     expect(screen.getByText('Character type')).toBeInTheDocument()
+    expect(screen.getByText('Optional')).toBeInTheDocument()
   })
 
   it('shows Restyle and hides multi-view for styling history tasks in preview dialog', async () => {
@@ -452,12 +526,14 @@ describe('Influencer Image Styling sub-mode', () => {
     )
 
     await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
-    await user.click(await screen.findByRole('button', { name: 'Add portrait' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Character reference' })
+    )
 
     const historyButtons = await screen.findAllByRole('button', { name: 'History asset' })
     expect(historyButtons).toHaveLength(1)
     await user.click(historyButtons[0])
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
 
     const generateBtn = screen.getByRole('button', { name: /Generate/i })
     await waitFor(() => expect(generateBtn).toBeEnabled())
@@ -506,7 +582,7 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(freshNaturalBtn).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('exposes Furniture and Animals slots and submits both references to styling generation', async () => {
+  it('exposes Furniture and Animals accordions with More templates and submits both references to styling generation', async () => {
     const user = userEvent.setup()
     const client = createAppQueryClient()
 
@@ -518,22 +594,22 @@ describe('Influencer Image Styling sub-mode', () => {
 
     await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
 
-    await user.click(screen.getByRole('button', { name: 'Add portrait' }))
+    await user.click(screen.getByRole('button', { name: 'Character reference' }))
     await user.click(await screen.findByRole('radio', { name: 'Reference templates' }))
     await user.click(await screen.findByRole('button', { name: 'Short crop portrait' }))
 
-    const slotsSection = screen.getByText('Reference slots').closest('section')
-    expect(slotsSection).toBeTruthy()
-    const slotContainer = slotsSection as HTMLElement
-
-    await user.click(within(slotContainer).getByRole('button', { name: 'Furniture' }))
+    const furnitureCard = screen.getByRole('button', { name: 'Furniture' }).closest('.inf-acc') as HTMLElement
+    await user.click(within(furnitureCard).getByRole('button', { name: 'Furniture' }))
+    await user.click(within(furnitureCard).getByRole('button', { name: 'More templates' }))
     await user.click(
       await screen.findByRole('button', {
         name: 'Ming Horseshoe Armchair (Huanghuali)',
       })
     )
 
-    await user.click(within(slotContainer).getByRole('button', { name: 'Animals' }))
+    const animalCard = screen.getByRole('button', { name: 'Animals' }).closest('.inf-acc') as HTMLElement
+    await user.click(within(animalCard).getByRole('button', { name: 'Animals' }))
+    await user.click(within(animalCard).getByRole('button', { name: 'More templates' }))
     await user.click(
       await screen.findByRole('button', {
         name: 'Medium Dog Sitting (Base)',
@@ -562,5 +638,84 @@ describe('Influencer Image Styling sub-mode', () => {
         expect.any(Object)
       )
     })
+  })
+
+  it('never picks hidden 9th slot option during Randomize and strips stale cached keep_original entries', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9999)
+
+    const staleTaxonomyResponse = {
+      ...TAXONOMY_RESPONSE,
+      data: {
+        ...TAXONOMY_RESPONSE.data,
+        styling: {
+          ...TAXONOMY_RESPONSE.data.styling,
+          categories: TAXONOMY_RESPONSE.data.styling.categories.map((cat) =>
+            cat.id === 'body_type'
+              ? {
+                  ...cat,
+                  default_option: 'keep_original',
+                  options: [
+                    { id: 'keep_original', label_en: 'Keep original' },
+                    ...cat.options,
+                  ],
+                }
+              : cat
+          ),
+        },
+      },
+    }
+
+    let useFresh = false
+    getMock.mockImplementation((url: string) => {
+      if (url === '/api/influencer/taxonomy') {
+        return Promise.resolve(useFresh ? TAXONOMY_RESPONSE : staleTaxonomyResponse)
+      }
+      if (url === '/api/pricing') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: [{ model_name: 'gpt-image-2.6', model_price: 0.04, enable_groups: ['default'] }],
+            group_ratio: { default: 1 },
+          },
+        })
+      }
+      if (url === '/api/user/groups') {
+        return Promise.resolve({ data: { success: true, data: { default: { ratio: 1 } } } })
+      }
+      return Promise.resolve({ data: { success: true, data: {} } })
+    })
+
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole('radio', { name: 'Image styling' }))
+    expect(screen.queryByRole('button', { name: 'Keep original' })).not.toBeInTheDocument()
+
+    // Simulate background refetch replacing cached taxonomy with clean styling taxonomy
+    useFresh = true
+    await client.invalidateQueries({ queryKey: ['influencer', 'taxonomy'] })
+    rerender(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    // No active indicator dot should linger on Build from stale keep_original default
+    await waitFor(() => {
+      const buildCard = screen.getByRole('button', { name: 'Build' }).closest('.inf-acc') as HTMLElement
+      expect(buildCard.querySelector('.inf-acc-active-dot')).toBeNull()
+    })
+
+    // With Math.random = 0.9999, Randomize on Outfit (9 options capped to 8) must pick 8th card (Athleisure), never 9th (Vintage denim)
+    await user.click(screen.getByRole('button', { name: 'Outfit' }))
+    await user.click(screen.getByRole('button', { name: 'Randomize' }))
+    expect(screen.getByRole('button', { name: 'Athleisure' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: 'Vintage denim' })).not.toBeInTheDocument()
+    randomSpy.mockRestore()
   })
 })

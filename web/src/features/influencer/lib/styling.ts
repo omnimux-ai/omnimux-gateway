@@ -32,7 +32,9 @@ import type {
   PricingRow,
   Selection,
   StylingAspectRatio,
+  StylingCategoryItem,
   StylingFramingId,
+  StylingOptionItem,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
@@ -85,6 +87,7 @@ export const STYLING_FRAMINGS: ReadonlyArray<{
 
 export const MAX_STYLING_SUBJECTS = 3
 export const MAX_STYLING_PROMPT_LENGTH = 2000
+export const MAX_BUILT_IN_SLOT_CARDS = 8
 
 export interface StylingRouteQuote {
   model: string
@@ -231,20 +234,22 @@ export function availableStylingModels(
   })
 }
 
+/** Cap template-capable categories at 8 built-in cards and strip legacy placeholders. */
+export function visibleStylingOptions(
+  cat: StylingCategoryItem
+): StylingOptionItem[] {
+  const clean = cat.options.filter((opt) => opt.id !== 'keep_original')
+  return cat.template_slot ? clean.slice(0, MAX_BUILT_IN_SLOT_CARDS) : clean
+}
+
 export function defaultStylingSelection(
   taxonomy?: StylingTaxonomy
 ): Selection {
   const next: Selection = {}
-  const categories = taxonomy?.categories ?? []
-  for (const cat of categories) {
-    if (cat.default_option) {
+  for (const cat of taxonomy?.categories ?? []) {
+    if (cat.default_option && cat.default_option !== 'keep_original') {
       next[cat.id] = [cat.default_option]
     }
-  }
-  if (!categories.length) {
-    next.body_type = ['keep_original']
-    next.makeup = ['keep_original']
-    next.hair = ['keep_original']
   }
   return next
 }

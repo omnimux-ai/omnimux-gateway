@@ -27,18 +27,20 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 
-import { STYLING_FRAMINGS } from '../lib/styling'
+import { STYLING_FRAMINGS, STYLING_REF_LABELS, STYLING_REF_SLOTS } from '../lib/styling'
 import type {
   Selection,
   StylingAspectRatio,
   StylingFramingId,
+  StylingRefSlot,
+  StylingReferenceMeta,
   StylingTaxonomy,
 } from '../types'
 
 interface Props {
   taxonomy?: StylingTaxonomy
   subjectCount: number
-  refCount: number
+  references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   selection: Selection
   framing: StylingFramingId
   aspectRatio: StylingAspectRatio
@@ -46,32 +48,27 @@ interface Props {
   onReset: () => void
 }
 
-export function StylingSettingsSummary({
-  taxonomy,
-  subjectCount,
-  refCount,
-  selection,
-  framing,
-  aspectRatio,
-  disabled,
-  onReset,
-}: Props) {
+export function StylingSettingsSummary(props: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
 
   const framingLabel =
-    STYLING_FRAMINGS.find((item) => item.id === framing)?.labelKey ?? framing
+    STYLING_FRAMINGS.find((item) => item.id === props.framing)?.labelKey ??
+    props.framing
 
   const tokens: string[] = [
-    `${t('Character reference')} ${subjectCount}/3`,
-    aspectRatio,
+    `${t('Character reference')} ${props.subjectCount}/3`,
+    props.aspectRatio,
     t(framingLabel),
   ]
-  if (refCount > 0) {
-    tokens.push(`${t('Reference slots')} ${refCount}`)
+  for (const slot of STYLING_REF_SLOTS) {
+    const ref = props.references[slot]
+    if (!ref) continue
+    const refTitle = ref.title ? t(ref.title) : t('Selected')
+    tokens.push(`${t(STYLING_REF_LABELS[slot])} ${refTitle}`)
   }
-  for (const cat of taxonomy?.categories ?? []) {
-    const picks = selection[cat.id] ?? []
+  for (const cat of props.taxonomy?.categories ?? []) {
+    const picks = props.selection[cat.id] ?? []
     for (const id of picks) {
       if (id === 'keep_original') continue
       const opt = cat.options.find((item) => item.id === id)
@@ -97,8 +94,8 @@ export function StylingSettingsSummary({
         <Button
           variant='ghost'
           className='inf-settings-action'
-          disabled={disabled}
-          onClick={onReset}
+          disabled={props.disabled}
+          onClick={props.onReset}
         >
           {t('Reset')}
         </Button>

@@ -44,6 +44,8 @@ const CATEGORY_ICON_KEY: Record<string, keyof typeof ICON_SPECS> = {
   facial_hair: 'facialHair',
   distinctive: 'distinctive',
   accessory: 'accessories',
+  furniture: 'furniture',
+  animal: 'animal',
 }
 
 /** Look up the SVG icon spec matching a builder or styling taxonomy category. */
