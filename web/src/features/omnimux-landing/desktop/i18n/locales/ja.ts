@@ -44,6 +44,7 @@ export const ja: LandingCopy = {
       photo: 'TikTok 画像ダウンロード',
       transcript: 'TikTok 字幕抽出',
       aiImageGenerator: 'AI 画像生成',
+      virtualTryOn: 'AI バーチャル試着',
       complianceTagger: 'Amazon AI 開示タグ',
       allTools: 'すべてのツール',
       agentGroup: 'エージェント',
@@ -555,9 +556,9 @@ export const ja: LandingCopy = {
       cta: 'デスクトップ版をダウンロード',
     },
     cli: {
-      title: 'Codex・Claude Code などの Agent',
-      desc: 'OmniMux CLI をインストールすると、普段使っている Agent から動画・画像・分析ツールを利用できます。',
-      cta: 'CLI をインストール',
+      title: 'MCP・CLI・Agent Skills',
+      desc: 'インストール不要の OAuth 2.1 HTTP MCP（14 ツール）、@omnimux/cli ローカル Stdio（18 ツール）、20 件の Agent Skills で Claude Code や Codex と連携できます。',
+      cta: 'Agent 連携を見る',
     },
     ext: {
       title: 'ブラウザ拡張機能',

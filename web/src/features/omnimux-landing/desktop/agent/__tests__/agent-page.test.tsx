@@ -26,6 +26,8 @@ import {
   AGENT_MCP_TOOLSET_IDS,
   AGENT_PATHS,
   AGENT_SKILLS,
+  AGENT_STDIO_TOOLS,
+  AGENT_STDIO_TOOLSET_IDS,
   EXAMPLE_TIKTOK_URL,
   type AgentKind,
   type AgentLocale,
@@ -96,11 +98,21 @@ describe('Agent entry pages', () => {
       )
     ).toBeInTheDocument()
     expect(
-      within(installCard).getByText(/为 Codex 同步 Core Skills/)
+      within(installCard).getByText(
+        /按当前宿主 Codex 选择推荐接入方式.*--target codex/
+      )
     ).toBeInTheDocument()
+    expect(screen.queryByText('omnimux doctor 检查项目')).toBeNull()
+    const bridge = view.container.querySelector(
+      '.agent-track-bridge'
+    ) as HTMLElement
+    expect(bridge).not.toBeNull()
     expect(
-      screen.getByText(/omnimux setup --host codex --dry-run/)
-    ).toBeInTheDocument()
+      within(bridge).getByRole('link', { name: /MCP 直连协议/ })
+    ).toHaveAttribute('href', '/zh/mcp')
+    expect(
+      within(bridge).getByRole('link', { name: /命令行与环境变量/ })
+    ).toHaveAttribute('href', '/zh/cli')
 
     fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Cursor' }))
     expect(
@@ -200,6 +212,73 @@ describe('Agent entry pages', () => {
     expect(screen.queryByText('TikTok 带货图文生成器')).toBeNull()
   })
 
+  it('converges section responsibilities across /mcp, /cli, and /skills', () => {
+    const mcpView = renderPage('mcp')
+    expect(mcpView.container.querySelector('.agent-mcp-box')).not.toBeNull()
+    expect(mcpView.container.querySelector('.agent-flow')).not.toBeNull()
+    expect(mcpView.container.querySelector('.agent-caps')).toBeNull()
+    expect(screen.queryByText('当前宿主技能目录与目标参数')).toBeNull()
+    expect(screen.queryByText('omnimux doctor 检查项目')).toBeNull()
+    expect(
+      screen.queryByRole('tablist', {
+        name: '20 项扁平技能目录（Core 9 / Library 11）',
+      })
+    ).toBeNull()
+    const mcpBridge = mcpView.container.querySelector(
+      '.agent-track-bridge'
+    ) as HTMLElement
+    expect(within(mcpBridge).getAllByRole('link')).toHaveLength(2)
+    expect(
+      within(mcpBridge).getByRole('link', { name: /命令行与环境变量/ })
+    ).toHaveAttribute('href', '/zh/cli')
+    expect(
+      within(mcpBridge).getByRole('link', { name: /Agent 技能包/ })
+    ).toHaveAttribute('href', '/zh/skills')
+    mcpView.unmount()
+
+    const cliView = renderPage('cli')
+    expect(cliView.container.querySelector('.agent-mcp-box')).toBeNull()
+    expect(cliView.container.querySelector('.agent-flow')).toBeNull()
+    expect(cliView.container.querySelector('.agent-caps')).not.toBeNull()
+    expect(screen.getByText('omnimux doctor 检查项目')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('tablist', {
+        name: '20 项扁平技能目录（Core 9 / Library 11）',
+      })
+    ).toBeNull()
+    const cliInstall = cliView.container.querySelector(
+      '.agent-install'
+    ) as HTMLElement
+    const cliHostTabs = within(cliInstall).getByRole('tablist', {
+      name: '选择目标 Agent 宿主',
+    })
+    fireEvent.click(within(cliHostTabs).getByRole('tab', { name: 'Codex' }))
+    expect(
+      screen.getByText(/omnimux setup --host codex --dry-run/)
+    ).toBeInTheDocument()
+    const cliBridge = cliView.container.querySelector(
+      '.agent-track-bridge'
+    ) as HTMLElement
+    expect(
+      within(cliBridge).getByRole('link', { name: /MCP 直连协议/ })
+    ).toHaveAttribute('href', '/zh/mcp')
+    expect(
+      within(cliBridge).getByRole('link', { name: /Agent 技能包/ })
+    ).toHaveAttribute('href', '/zh/skills')
+    cliView.unmount()
+
+    const skillsView = renderPage('skills')
+    expect(skillsView.container.querySelector('.agent-mcp-box')).toBeNull()
+    expect(skillsView.container.querySelector('.agent-flow')).not.toBeNull()
+    expect(skillsView.container.querySelector('.agent-caps')).not.toBeNull()
+    expect(screen.queryByText('omnimux doctor 检查项目')).toBeNull()
+    expect(
+      screen.getByRole('tablist', {
+        name: '20 项扁平技能目录（Core 9 / Library 11）',
+      })
+    ).toBeInTheDocument()
+  })
+
   it('filters the 20-skill catalog by Core (9), Library (11), and All (20) and updates detail commands', () => {
     renderPage('skills')
 
@@ -280,22 +359,53 @@ describe('Agent entry pages', () => {
     ) as HTMLElement
     expect(installCard).not.toBeNull()
 
-    // Step 2 on /mcp verifies HTTP transport for remote hosts and stdio check for custom
+    // Step 0 on /mcp shows host-native HTTP OAuth commands or local stdio setup
+    expect(
+      within(installCard).getByText(
+        'claude mcp add --transport http --scope user omnimux https://omnimux.ai/api/mcp'
+      )
+    ).toBeInTheDocument()
+
+    const hostTabs = within(installCard).getByRole('tablist', {
+      name: 'Choose local Agent host',
+    })
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Codex' }))
+    expect(
+      within(installCard).getByText(
+        /codex mcp add omnimux --url https:\/\/omnimux\.ai\/api\/mcp/
+      )
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Cursor' }))
+    expect(
+      within(installCard).getByText(/"url": "https:\/\/omnimux\.ai\/api\/mcp"/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'WorkBuddy' }))
+    expect(
+      within(installCard).getByText(/omnimux setup --host workbuddy --yes/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Custom --dir' }))
+    expect(
+      within(installCard).getByText('npx -y @omnimux/cli mcp serve')
+    ).toBeInTheDocument()
+
+    // Step 2 verifies host-appropriate tool inspection commands
     const rail = screen.getByRole('tablist', { name: 'Setup' })
     fireEvent.click(
       within(rail).getByRole('tab', { name: /Verify active tools/ })
     )
     expect(
-      within(installCard).getByText(
-        /omnimux setup --host claude --transport http --dry-run/
-      )
-    ).toBeInTheDocument()
-    const hostTabs = within(installCard).getByRole('tablist', {
-      name: 'Choose local Agent host',
-    })
-    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Custom --dir' }))
-    expect(
       within(installCard).getByText(/omnimux mcp tools --read-only/)
+    ).toBeInTheDocument()
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'WorkBuddy' }))
+    expect(
+      within(installCard).getByText(/omnimux setup check/)
+    ).toBeInTheDocument()
+    fireEvent.click(within(hostTabs).getByRole('tab', { name: 'Claude Code' }))
+    expect(
+      within(installCard).getByText(/claude mcp get omnimux/)
     ).toBeInTheDocument()
 
     const mcpBox = view.container.querySelector('.agent-mcp-box') as HTMLElement
@@ -333,23 +443,21 @@ describe('Agent entry pages', () => {
       within(mcpBox).getByText(/oauth scopes selected on \/oauth\/consent/i)
     ).toBeInTheDocument()
 
-    // Switch to Local Stdio Bridge: hides Remote HTTP toolset pills and 14-tool grid,
-    // shows unconditional surface separation note and `omnimux mcp tools --read-only`.
+    // Switch to Local Stdio Bridge: displays 9 stdio toolset pills + 18 curated domain tools
+    // (12 with --read-only), standalone assets tools, opt-in hosted group, and --surface full toggle.
     fireEvent.click(
       within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
     )
+    expect(AGENT_STDIO_TOOLSET_IDS).toHaveLength(9)
+    expect(AGENT_STDIO_TOOLS).toHaveLength(20)
+
     const stdioSnippetPre = within(mcpBox)
       .getByText(/"mcp"[\s\S]*"serve"/)
       .closest('pre') as HTMLElement
     expect(stdioSnippetPre).not.toBeNull()
     expect(stdioSnippetPre.textContent).not.toContain('--toolsets')
     expect(within(mcpBox).getByText(/"--read-only"/)).toBeInTheDocument()
-    expect(within(mcpBox).queryByText(/Active tools:/)).toBeNull()
-    expect(within(mcpBox).queryByText('omnimux_social_accounts')).toBeNull()
-    expect(within(mcpBox).queryByRole('button', { name: 'social' })).toBeNull()
-    expect(
-      within(mcpBox).getByText(/18 curated domain tools/i)
-    ).toBeInTheDocument()
+    expect(within(mcpBox).getByText('Active tools: 12')).toBeInTheDocument()
     expect(
       within(mcpBox).getByText('omnimux mcp tools --read-only')
     ).toBeInTheDocument()
@@ -357,10 +465,57 @@ describe('Agent entry pages', () => {
       within(mcpBox).getByRole('link', { name: 'Manage console keys' })
     ).toHaveAttribute('href', '/keys')
 
-    // Turn off read-only in stdio mode
+    // Turn off read-only in stdio mode -> full 18 default curated tools
     fireEvent.click(readOnlyButton)
     expect(within(mcpBox).queryByText(/"--read-only"/)).toBeNull()
+    expect(within(mcpBox).getByText('Active tools: 18')).toBeInTheDocument()
     expect(within(mcpBox).getByText('omnimux mcp tools')).toBeInTheDocument()
+    expect(within(mcpBox).queryByText('omnimux_hosted_read')).toBeNull()
+
+    // Slice to standalone Asset Library toolset (3 read-only tools)
+    fireEvent.click(
+      within(mcpBox).getByRole('button', { name: 'Asset Library' })
+    )
+    expect(within(mcpBox).getByText('Active tools: 3')).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux_assets_catalog')
+    ).toBeInTheDocument()
+    expect(within(mcpBox).getByText('omnimux_assets_list')).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux_assets_resolve')
+    ).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux mcp tools --toolsets assets')
+    ).toBeInTheDocument()
+    expect(stdioSnippetPre.textContent).toContain('--toolsets')
+    expect(stdioSnippetPre.textContent).toContain('assets')
+
+    // Switch to opt-in Extended Hosted toolset (2 tools)
+    fireEvent.click(
+      within(mcpBox).getByRole('button', { name: 'Extended Hosted (opt-in)' })
+    )
+    expect(within(mcpBox).getByText('Active tools: 2')).toBeInTheDocument()
+    expect(within(mcpBox).getByText('omnimux_hosted_read')).toBeInTheDocument()
+    expect(within(mcpBox).getByText('omnimux_hosted_write')).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux mcp tools --toolsets hosted')
+    ).toBeInTheDocument()
+
+    // Toggle --surface full -> adds --surface full flags and shows 80-tool cap guidance
+    fireEvent.click(
+      within(mcpBox).getByRole('button', {
+        name: 'Include extended surface (--surface full)',
+      })
+    )
+    expect(within(mcpBox).queryByText(/Active tools:/)).toBeNull()
+    expect(
+      within(mcpBox).getByText(/stay well below the 80-tool cap/i)
+    ).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText(
+        'omnimux mcp tools --surface full --toolsets hosted'
+      )
+    ).toBeInTheDocument()
   })
 
   it('renders English copy and English paths for the en locale', () => {
@@ -413,6 +568,29 @@ describe('Agent entry pages across all six languages', () => {
         }
         for (const tool of AGENT_MCP_TOOLS) {
           expect(page.mcpSection.tools[tool.name]?.length).toBeGreaterThan(0)
+        }
+        for (const toolsetId of AGENT_STDIO_TOOLSET_IDS) {
+          expect(
+            page.mcpSection.stdioToolsets[toolsetId]?.label.length
+          ).toBeGreaterThan(0)
+          expect(
+            page.mcpSection.stdioToolsets[toolsetId]?.summary.length
+          ).toBeGreaterThan(0)
+        }
+        for (const tool of AGENT_STDIO_TOOLS) {
+          expect(page.mcpSection.stdioTools[tool.name]?.length).toBeGreaterThan(
+            0
+          )
+        }
+        expect(page.mcpSection.stdioAllToolsets.length).toBeGreaterThan(0)
+        expect(page.mcpSection.stdioSurfaceFullToggle.length).toBeGreaterThan(0)
+        expect(page.mcpSection.stdioFullSurfaceNote.length).toBeGreaterThan(0)
+        expect(page.trackBridge.label.length).toBeGreaterThan(0)
+        expect(page.trackBridge.links).toHaveLength(2)
+        for (const link of page.trackBridge.links) {
+          expect(link.kind).not.toBe(kind)
+          expect(link.title.length).toBeGreaterThan(0)
+          expect(link.summary.length).toBeGreaterThan(0)
         }
         expect(page.mcpSection.stdioInspectLabel.length).toBeGreaterThan(0)
         expect(page.mcpSection.stdioAuthHint.length).toBeGreaterThan(0)

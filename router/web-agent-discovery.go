@@ -206,6 +206,13 @@ func renderMCPMarkdown(siteURL string) string {
 - omnimux_research (research): 7-platform search, transcripts, comments, creator feeds, video resolution (supports dry_run=true)
 - omnimux_relay_execute (relay): Execute chat, responses, image, or video via grant's bound API token slot (AllowIps must be empty)
 
+## Local Stdio MCP Alternative
+
+For hosts needing local disk uploads, 8-platform MP4 downloads, or bundled skills over stdio:
+
+- Command: npx -y @omnimux/cli mcp serve (18 curated tools across 8 default toolsets: account, media, assets, influencer, inspiration, social, research, relay; preserving standalone omnimux_assets_catalog, omnimux_assets_list, omnimux_assets_resolve)
+- Flags: --read-only (12 tools), --toolsets <csv> (replaces default groups, e.g. --toolsets hosted for the 2 opt-in hosted tools or comma-joined with defaults), or --surface full (97 CLI leaves); also exposes omnimux://skills/* Markdown resources
+
 ## Safety & Billing Guardrails
 
 - Always call omnimux_estimate_cost or dry_run=true before expensive jobs.
@@ -219,20 +226,28 @@ func renderCLIMarkdown(siteURL string) string {
 - **Install**: npm install -g @omnimux/cli (Node >= 18)
 - **Full Agent Guide**: %[1]s/agents.md
 
+## Remote MCP Alternative (Zero Local Install)
+
+- **Endpoint**: %[1]s/api/mcp (Streamable HTTP + OAuth 2.1 PKCE)
+- **Guide**: %[1]s/mcp (%[1]s/mcp.md)
+
 ## Key Commands
 
 - omnimux doctor — check installation, credentials, skills sync, and gateway connectivity
 - omnimux login --no-wait --no-open / omnimux login --resume <flow_id> — split device-code login
 - omnimux discover -q <topic> && omnimux inspect <model> — find models and exact parameter bounds
-- omnimux mcp serve — start local stdio MCP server for hosts without shell access
+- omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only] — start local stdio MCP server (18 curated tools by default)
 `, siteURL)
 }
 
 func renderSkillsMarkdown(siteURL string) string {
 	return fmt.Sprintf(`# OmniMux Agent Skills
 
-- **Install Core Skills**: omnimux skill install --user
+Skills are 20 reusable content-commerce workflows (9 Core + 11 Library) that run on top of OmniMux MCP (omnimux://skills/* resources) or @omnimux/cli (flat local files).
+
+- **Install Core Skills via CLI**: omnimux skill install --user
 - **Install All Library Skills**: omnimux skill install --user --profile all
+- **Zero-Install Remote MCP**: %[1]s/mcp (%[1]s/mcp.md)
 - **Full Guide**: %[1]s/agents.md
 
 ## Supported Hosts

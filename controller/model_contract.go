@@ -2,12 +2,14 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/modelcontracts"
+	"github.com/QuantumNous/new-api/service"
 )
 
 // GetModelContract publishes one model's declared capability contract and, for
@@ -36,19 +38,50 @@ func GetModelContract(c *gin.Context) {
 		"contract": contract,
 		"version":  modelcontracts.Version(&document),
 	}
-	if contract.GatewayProtocol == modelcontracts.VideoProtocolGenerations ||
-		modelcontracts.ActiveVideoCapabilities().Managed(modelID) {
+	var pricing model.Pricing
+	var groupRatios map[string]float64
+	if model.DB != nil {
 		c.Header("Cache-Control", "private, no-store")
-		_, _, groupRatios := pricingGroupView(c)
-		pricing := model.Pricing{ModelName: modelID, Contract: &contract}
+		var userGroup string
+		var usableGroup map[string]string
+		userGroup, usableGroup, groupRatios = pricingGroupView(c)
+		autoGroups := service.GetUserAutoGroup(userGroup)
+		pricing = model.Pricing{ModelName: modelID, Contract: &contract}
+		var matched *model.Pricing
 		for _, row := range model.GetCatalogPricing() {
 			if row.ModelName == modelID {
-				pricing = row
+				copyRow := row
+				matched = &copyRow
 				break
 			}
 			if row.ModelName == contract.ModelID {
-				pricing = row
+				copyRow := row
+				matched = &copyRow
 			}
+		}
+		reachableGroups := make([]string, 0)
+		if matched != nil && len(usableGroup) > 0 {
+			pricing = *matched
+			for _, group := range filterVisiblePricingGroups(matched.EnableGroup, usableGroup) {
+				if group == "auto" {
+					continue
+				}
+				reachableGroups = append(reachableGroups, group)
+			}
+			slices.Sort(reachableGroups)
+		}
+		response["served"] = len(reachableGroups) > 0
+		response["reachable_groups"] = reachableGroups
+		response["auto_reachable"] = slices.ContainsFunc(reachableGroups, func(group string) bool {
+			return (group == "all" && len(autoGroups) > 0) || slices.Contains(autoGroups, group)
+		})
+	}
+	if contract.GatewayProtocol == modelcontracts.VideoProtocolGenerations ||
+		modelcontracts.ActiveVideoCapabilities().Managed(modelID) {
+		c.Header("Cache-Control", "private, no-store")
+		if model.DB == nil {
+			_, _, groupRatios = pricingGroupView(c)
+			pricing = model.Pricing{ModelName: modelID, Contract: &contract}
 		}
 		if effective := pricing.VideoCapabilitiesForGroups(groupRatios); effective != nil {
 			response["effective_video"] = effective

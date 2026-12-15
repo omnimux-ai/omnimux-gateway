@@ -44,6 +44,7 @@ export const zhTW: LandingCopy = {
       photo: 'TikTok 圖文下載',
       transcript: 'TikTok 字幕提取',
       aiImageGenerator: 'AI 圖片生成',
+      virtualTryOn: 'AI 虛擬試穿',
       complianceTagger: 'Amazon AI 合規標記',
       allTools: '全部工具',
       agentGroup: 'Agent',
@@ -530,9 +531,9 @@ export const zhTW: LandingCopy = {
       cta: '下載桌面版',
     },
     cli: {
-      title: 'Codex、Claude Code 等 Agent',
-      desc: '安裝 OmniMux CLI，在常用的 Agent 中呼叫影片、圖片和分析工具。',
-      cta: '安裝 CLI',
+      title: 'MCP、CLI 與 Agent Skills',
+      desc: '支援免安裝遠端 HTTP OAuth 2.1（14 工具）、@omnimux/cli 本機 Stdio（18 工具）與 20 項扁平 Skills，統一接入 Claude Code、Codex 與桌面端 Agent。',
+      cta: '檢視 Agent 接入',
     },
     ext: {
       title: '瀏覽器擴充功能',

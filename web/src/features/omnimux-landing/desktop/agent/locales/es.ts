@@ -274,19 +274,25 @@ const SHELL = {
   hostAria: 'Selecciona tu host Agent local',
   hostCustomLabel: '--dir personalizado',
   hostPathLabel: 'Ruta de destino y parámetro CLI',
-  hostMcpLabel: 'Soporte MCP local y Setup',
+  hostMcpLabel: 'Modo recomendado por host',
   hostMcpNotes: {
-    claude: 'Admite omnimux setup --host claude y MCP stdio local',
-    codex: 'Admite omnimux setup --host codex y MCP stdio local',
-    cursor: 'Fusiona mcp.json sin sobrescribir configuraciones existentes',
-    workbuddy: 'Admite --target workbuddy y configuración mcp.json',
-    openclaw: 'Admite autodetección multi-host con --target auto',
-    custom: 'Usa --dir <path> para cualquier directorio de proyecto o host',
+    claude:
+      'Usa HTTP OAuth 2.1 nativo (14 herramientas) por defecto, más stdio local de 18 herramientas',
+    codex:
+      'Usa codex mcp add nativo (14 herramientas) por defecto, más stdio local de 18 herramientas',
+    cursor:
+      'Configura Streamable HTTP remoto en mcp.json o fusiona stdio local con setup',
+    workbuddy:
+      'Usa omnimux setup --host workbuddy para 18 herramientas curadas (bajo límite de 80) + skills',
+    openclaw:
+      'Ideal con @omnimux/cli, --target auto para skills y comandos en script',
+    custom:
+      'Conecta vía https://omnimux.ai/api/mcp o ejecuta omnimux mcp serve en cualquier proyecto',
   },
-  agentPromptTitle: 'Opción 1: Indica a tu agent que lea agents.md',
+  agentPromptTitle: 'Indica a tu agent que lea agents.md y elija vía',
   agentPromptTag: 'GET /agents.md',
   agentPromptTemplate:
-    'Lee https://omnimux.ai/agents.md, instala @omnimux/cli con npm, sincroniza las Core skills para {host} ({targetArg}) y ejecuta omnimux doctor para verificar.',
+    'Lee https://omnimux.ai/agents.md y configura OmniMux para {host}: HTTP OAuth 2.1 remoto cuando exista soporte nativo, @omnimux/cli stdio local (18 herramientas) en escritorio o CLI + Skills ({targetArg}) en terminal, y verifica la conexión.',
   binaryNote:
     'Nota: El binario autónomo de install.sh excluye skill/; usa npm install -g @omnimux/cli para gestionar skills.',
   tokenNote:
@@ -422,6 +428,115 @@ const SHELL = {
       omnimux_relay_execute:
         'Invoca modelos mediante relay sujeto al límite autorizado.',
     },
+    stdioAllToolsets: 'Curado por defecto (18)',
+    stdioSurfaceFullToggle: 'Incluir superficie extendida (--surface full)',
+    stdioFullSurfaceNote:
+      'Expone 18 herramientas curadas de dominio por defecto para mantenerse por debajo del límite de 80 en WorkBuddy. Activa --surface full para toda la CLI o filtra con --toolsets (incluyendo hosted junto a los grupos por defecto).',
+    stdioToolsets: {
+      account: {
+        label: 'Cuenta y modelos',
+        summary:
+          'Consulta saldo, registros de consumo y modelos activos (solo lectura).',
+      },
+      media: {
+        label: 'Medios y tareas',
+        summary:
+          'Sube archivos locales, consulta tareas asíncronas y lee páginas web.',
+      },
+      assets: {
+        label: 'Biblioteca de activos',
+        summary:
+          'Explora, lista y resuelve entradas independientes de activos (solo lectura).',
+      },
+      influencer: {
+        label: 'AI Influencer',
+        summary:
+          'Lista activos de personajes y lanza generación o análisis de vídeo.',
+      },
+      inspiration: {
+        label: 'Inspiración',
+        summary:
+          'Explora casos de inspiración pública o publica enlaces compartidos.',
+      },
+      social: {
+        label: 'Entrega TikTok',
+        summary:
+          'Revisa cupos tiktok_direct y entrega borradores a la bandeja.',
+      },
+      research: {
+        label: 'Investigación',
+        summary:
+          'Extrae métricas en 7 plataformas, subtítulos y MP4 en 8 redes.',
+      },
+      relay: {
+        label: 'Relay de modelos',
+        summary: 'Ejecuta inferencia unificada sujeta a límites OAuth o PAT.',
+      },
+      hosted: {
+        label: 'Hosted extendido (opcional)',
+        summary:
+          'Al usar --toolsets hosted se muestran solo estas 2 herramientas opcionales; únelas con comas o usa --surface full para conservar las predeterminadas.',
+      },
+    },
+    stdioTools: {
+      omnimux_account_info:
+        'Obtiene identidad de cuenta, plan y saldo disponible (solo lectura).',
+      omnimux_usage_logs:
+        'Consulta logs recientes de peticiones y consumo de créditos (solo lectura).',
+      omnimux_models_list:
+        'Lista los modelos de texto, imagen, audio y vídeo habilitados (solo lectura).',
+      omnimux_file_upload:
+        'Sube archivos locales y devuelve referencias de gateway.',
+      omnimux_task_get:
+        'Consulta estado y salidas de tareas asíncronas (solo lectura).',
+      omnimux_web_read:
+        'Extrae contenido limpio y metadatos de páginas web (solo lectura).',
+      omnimux_assets_catalog:
+        'Consulta categorías y conteos del catálogo de activos (solo lectura).',
+      omnimux_assets_list:
+        'Lista activos reutilizables locales o alojados (solo lectura).',
+      omnimux_assets_resolve:
+        'Resuelve un ID de activo en referencias descargables (solo lectura).',
+      omnimux_influencer_assets:
+        'Lista personajes digitales guardados y ranuras (solo lectura).',
+      omnimux_influencer_create:
+        'Inicia creación de imagen, styling o vídeo AI Influencer.',
+      omnimux_influencer_analyze:
+        'Analiza gancho, ritmo y estructura de un vídeo de referencia.',
+      omnimux_inspiration_browse:
+        'Explora la biblioteca pública de inspiración (solo lectura).',
+      omnimux_inspiration_publish:
+        'Publica resultados como enlaces compartibles de Inspiration.',
+      omnimux_social_accounts:
+        'Lista plazas sociales conectadas y cupos diarios (solo lectura).',
+      omnimux_social_post:
+        'Entrega borradores de vídeo o carrusel a la bandeja de TikTok.',
+      omnimux_research:
+        'Extrae métricas, subtítulos y MP4 reproducibles en 8 redes (solo lectura).',
+      omnimux_relay_execute:
+        'Invoca modelos mediante relay sujeto al límite autorizado.',
+      omnimux_hosted_read:
+        'Grupo opcional: llamadas extra de solo lectura alojadas (solo lectura).',
+      omnimux_hosted_write:
+        'Grupo opcional: operaciones extra de escritura alojadas.',
+    },
+  },
+  trackBridge: {
+    label: 'Tres vías convergentes',
+    links: [
+      {
+        kind: 'cli' as const,
+        title: 'CLI y diagnóstico (@omnimux/cli)',
+        summary:
+          'Ejecuta flujos en terminal, omnimux doctor y automatización en scripts.',
+      },
+      {
+        kind: 'skills' as const,
+        title: 'Agent Skills (9 Core + 11 Library)',
+        summary:
+          'Sincroniza guías de trabajo ligeras en los directorios locales de skills.',
+      },
+    ],
   },
   ctaTitle: 'Listo para conectar tu agent',
   ctaBody:
@@ -446,8 +561,7 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: 'Verifica herramientas activas',
-    command:
-      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    command: 'claude mcp get omnimux\nomnimux mcp tools --surface curated',
     body: 'HTTP remoto sirve 14 herramientas en 7 grupos (?toolsets=); stdio local expone por defecto 18 herramientas de dominio curadas y omnimux://skills/* (--toolsets, --read-only o --surface full).',
   },
 ]
@@ -455,6 +569,8 @@ const MCP_STEPS: AgentStep[] = [
 export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   mcp: {
     ...SHELL,
+    agentPromptTemplate:
+      'Lee https://omnimux.ai/agents.md y conecta {host} a OmniMux MCP: prioriza HTTP remoto OAuth 2.1 en https://omnimux.ai/api/mcp si hay soporte nativo, o usa stdio local con @omnimux/cli (18 herramientas curadas) y verifica las herramientas activas.',
     path: AGENT_PATHS.es.mcp,
     title: 'OmniMux MCP | Streamable HTTP OAuth 2.1 y Stdio Local',
     description:
@@ -492,11 +608,28 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   cli: {
     ...SHELL,
+    trackBridge: {
+      label: 'Tres vías convergentes',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'Protocolo MCP (14 / 18 herramientas)',
+          summary:
+            'Conecta Claude Code, Codex y WorkBuddy vía HTTP remoto OAuth 2.1 o stdio local.',
+        },
+        {
+          kind: 'skills' as const,
+          title: 'Agent Skills (20 Packs)',
+          summary:
+            'Sincroniza 9 Core + 11 Library en el directorio local de tu agent.',
+        },
+      ],
+    },
     path: AGENT_PATHS.es.cli,
     title: 'OmniMux CLI | Investigación, IA e Hilos TikTok',
     description:
       'Instala @omnimux/cli para extraer MP4 en 8 redes, styling y reescalado IA, borradores tiktok_direct, doctor y MCP stdio local.',
-    badge: 'Agent-First CLI v0.8 / agents.md',
+    badge: 'Agent-First CLI v0.9 / agents.md',
     h1: 'Una CLI unificada para investigación, estudio IA y TikTok',
     subtitle:
       'Pensada para Claude Code, Codex, Cursor y WorkBuddy con login dividido, diagnóstico omnimux doctor y 20 skills por niveles.',
@@ -527,6 +660,23 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   skills: {
     ...SHELL,
+    trackBridge: {
+      label: 'Tres vías convergentes',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'Protocolo MCP (14 / 18 herramientas)',
+          summary:
+            'Conecta HTTP remoto OAuth 2.1 sin instalación o puente stdio local de 18 herramientas.',
+        },
+        {
+          kind: 'cli' as const,
+          title: 'CLI y diagnóstico (@omnimux/cli)',
+          summary:
+            'Automatiza flujos multimedia, login por dispositivo y control omnimux doctor.',
+        },
+      ],
+    },
     path: AGENT_PATHS.es.skills,
     title: 'OmniMux Skills | 9 Core y 11 Packs por Niveles',
     description:

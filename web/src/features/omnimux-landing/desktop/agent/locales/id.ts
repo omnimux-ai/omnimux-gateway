@@ -262,19 +262,25 @@ const SHELL = {
   hostAria: 'Pilih host Agent lokal',
   hostCustomLabel: '--dir kustom',
   hostPathLabel: 'Direktori skill tujuan dan flag CLI',
-  hostMcpLabel: 'Dukungan MCP lokal & Setup',
+  hostMcpLabel: 'Mode host & panduan penyiapan',
   hostMcpNotes: {
-    claude: 'Mendukung omnimux setup --host claude dan stdio MCP lokal',
-    codex: 'Mendukung omnimux setup --host codex dan stdio MCP lokal',
-    cursor: 'Menggabungkan mcp.json secara aman tanpa menimpa entri lain',
-    workbuddy: 'Mendukung sinkronisasi --target workbuddy dan mcp.json',
-    openclaw: 'Mendukung deteksi multi-host otomatis lewat --target auto',
-    custom: 'Gunakan --dir <path> untuk direktori proyek atau host kustom',
+    claude:
+      'Default HTTP OAuth 2.1 native (14 alat), dilengkapi bridge stdio lokal 18 alat',
+    codex:
+      'Default codex mcp add native (14 alat), dilengkapi bridge stdio lokal 18 alat',
+    cursor:
+      'Konfigurasikan Streamable HTTP jarak jauh di mcp.json atau gabungkan stdio lokal lewat setup',
+    workbuddy:
+      'Gunakan omnimux setup --host workbuddy untuk 18 alat terkurasi (di bawah batas 80) + skills',
+    openclaw:
+      'Paling cocok memakai @omnimux/cli, sinkron --target auto, dan alur skrip',
+    custom:
+      'Hubungkan via https://omnimux.ai/api/mcp atau jalankan omnimux mcp serve di folder mana saja',
   },
-  agentPromptTitle: 'Cara 1: Minta agent membaca agents.md langsung',
+  agentPromptTitle: 'Minta agent membaca agents.md untuk memilih jalur',
   agentPromptTag: 'GET /agents.md',
   agentPromptTemplate:
-    'Baca https://omnimux.ai/agents.md, pasang @omnimux/cli lewat npm, sinkronkan Core skills untuk {host} ({targetArg}), lalu jalankan omnimux doctor.',
+    'Baca https://omnimux.ai/agents.md lalu siapkan OmniMux untuk {host}: pakai Remote HTTP OAuth 2.1 jika didukung native, stdio lokal @omnimux/cli (18 alat) untuk desktop, atau CLI + Skills ({targetArg}) di terminal, lalu verifikasi koneksi.',
   binaryNote:
     'Catatan: Biner mandiri install.sh mengecualikan folder skill/; gunakan npm install -g @omnimux/cli bila memakai skills.',
   tokenNote:
@@ -411,6 +417,115 @@ const SHELL = {
       omnimux_relay_execute:
         'Menjalankan inferensi model via gateway dalam batas kredit.',
     },
+    stdioAllToolsets: 'Default terkurasi (18)',
+    stdioSurfaceFullToggle: 'Sertakan perintah tambahan (--surface full)',
+    stdioFullSurfaceNote:
+      'Default hanya menampilkan 18 alat domain terkurasi agar klien seperti WorkBuddy tetap aman di bawah batas 80 alat. Aktifkan --surface full untuk seluruh CLI atau saring dengan --toolsets (gabungkan hosted dengan daftar default bila perlu).',
+    stdioToolsets: {
+      account: {
+        label: 'Akun & Model',
+        summary:
+          'Cek identitas akun, log penggunaan, dan daftar model aktif (baca-saja).',
+      },
+      media: {
+        label: 'Media & Tugas',
+        summary:
+          'Unggah file lokal, pantau tugas asinkron, dan baca halaman web.',
+      },
+      assets: {
+        label: 'Pustaka Aset',
+        summary:
+          'Jelajahi, daftar, dan selesaikan entri aset kreator terpisah (baca-saja).',
+      },
+      influencer: {
+        label: 'AI Influencer',
+        summary:
+          'Lihat aset karakter serta mulai pembuatan atau analisis video.',
+      },
+      inspiration: {
+        label: 'Inspirasi',
+        summary: 'Jelajahi referensi inspirasi publik atau bagikan tautan.',
+      },
+      social: {
+        label: 'Kirim TikTok',
+        summary:
+          'Cek kuota tiktok_direct dan kirim draf ke kotak masuk TikTok.',
+      },
+      research: {
+        label: 'Riset Kreator',
+        summary:
+          'Ambil metrik 7 platform, transkrip, dan tautan MP4 8 platform.',
+      },
+      relay: {
+        label: 'Relay Model',
+        summary:
+          'Jalankan inferensi model terpadu dalam batas kredit OAuth atau PAT.',
+      },
+      hosted: {
+        label: 'Hosted Tambahan (opsional)',
+        summary:
+          'Menggunakan --toolsets hosted hanya menampilkan 2 alat opsional ini; gabungkan dengan koma atau pakai --surface full untuk tetap menyertakan default.',
+      },
+    },
+    stdioTools: {
+      omnimux_account_info:
+        'Ambil identitas akun, paket, dan sisa saldo kredit (baca-saja).',
+      omnimux_usage_logs:
+        'Baca riwayat permintaan terbaru dan pemakaian kredit (baca-saja).',
+      omnimux_models_list:
+        'Tampilkan model teks, gambar, audio, dan video aktif (baca-saja).',
+      omnimux_file_upload:
+        'Unggah media lokal dan peroleh referensi berkas gateway.',
+      omnimux_task_get:
+        'Pantau status dan hasil tugas generasi asinkron (baca-saja).',
+      omnimux_web_read:
+        'Ekstrak teks bersih dan metadata halaman web (baca-saja).',
+      omnimux_assets_catalog:
+        'Lihat kategori katalog aset dan ringkasan jumlahnya (baca-saja).',
+      omnimux_assets_list:
+        'Daftar aset lokal atau cloud yang cocok dengan filter (baca-saja).',
+      omnimux_assets_resolve:
+        'Selesaikan ID aset menjadi tautan berkas siap pakai (baca-saja).',
+      omnimux_influencer_assets:
+        'Tampilkan daftar karakter digital dan slot tersimpan (baca-saja).',
+      omnimux_influencer_create:
+        'Mulai tugas pembuatan gambar, styling, atau video AI Influencer.',
+      omnimux_influencer_analyze:
+        'Analisis struktur hook dan pola visual video referensi.',
+      omnimux_inspiration_browse:
+        'Jelajahi katalog inspirasi publik dan ide konten (baca-saja).',
+      omnimux_inspiration_publish:
+        'Publikasikan hasil karya ke halaman berbagi Inspiration.',
+      omnimux_social_accounts:
+        'Tampilkan kursi akun TikTok terhubung dan sisa kuota (baca-saja).',
+      omnimux_social_post:
+        'Kirim draf video atau karosel ke kotak masuk akun TikTok.',
+      omnimux_research:
+        'Ambil metrik kreator, transkrip, dan MP4 dari 8 platform (baca-saja).',
+      omnimux_relay_execute:
+        'Jalankan inferensi model via gateway dalam batas kredit.',
+      omnimux_hosted_read:
+        'Grup opsional: panggilan baca-saja hosted tambahan (baca-saja).',
+      omnimux_hosted_write:
+        'Grup opsional: operasi tulis dan kirim hosted tambahan.',
+    },
+  },
+  trackBridge: {
+    label: 'Tiga jalur terpadu',
+    links: [
+      {
+        kind: 'cli' as const,
+        title: 'CLI & Diagnostik (@omnimux/cli)',
+        summary:
+          'Jalankan skrip terminal, cek omnimux doctor, dan alur kerja terautomasi.',
+      },
+      {
+        kind: 'skills' as const,
+        title: 'Agent Skills (9 Core + 11 Library)',
+        summary:
+          'Sinkronkan panduan alur kerja ringkas ke direktori skill lokal agent.',
+      },
+    ],
   },
   ctaTitle: 'Siap menghubungkan alur kerja Agent',
   ctaBody: 'Arahkan agent ke /agents.md atau kelola token akun di konsol.',
@@ -434,8 +549,7 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: 'Verifikasi alat aktif',
-    command:
-      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    command: 'claude mcp get omnimux\nomnimux mcp tools --surface curated',
     body: 'HTTP jarak jauh menyediakan 14 alat di 7 ?toolsets=; stdio lokal default menyediakan 18 alat domain terkurasi dan omnimux://skills/* (--toolsets, --read-only, atau --surface full).',
   },
 ]
@@ -443,6 +557,8 @@ const MCP_STEPS: AgentStep[] = [
 export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   mcp: {
     ...SHELL,
+    agentPromptTemplate:
+      'Baca https://omnimux.ai/agents.md lalu hubungkan {host} ke OmniMux MCP: utamakan Remote HTTP OAuth 2.1 di https://omnimux.ai/api/mcp bila didukung native, atau gunakan stdio lokal @omnimux/cli (18 alat terkurasi), lalu verifikasi daftar alat.',
     path: AGENT_PATHS.id.mcp,
     title: 'OmniMux MCP | HTTP OAuth 2.1 & Bridge Stdio Lokal',
     description:
@@ -480,11 +596,28 @@ export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   cli: {
     ...SHELL,
+    trackBridge: {
+      label: 'Tiga jalur terpadu',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'Protokol MCP (14 / 18 alat)',
+          summary:
+            'Hubungkan Claude Code, Codex, dan WorkBuddy via HTTP OAuth 2.1 atau stdio lokal.',
+        },
+        {
+          kind: 'skills' as const,
+          title: 'Agent Skills (20 Paket)',
+          summary:
+            'Sinkronkan 9 Core + 11 Library ke direktori skill lokal milik agent.',
+        },
+      ],
+    },
     path: AGENT_PATHS.id.cli,
     title: 'OmniMux CLI | Riset, Influencer AI & TikTok',
     description:
       'Pasang @omnimux/cli untuk ekstrak MP4 8 platform, styling & upscale AI, draf tiktok_direct, omnimux doctor, dan stdio MCP lokal.',
-    badge: 'Agent-First CLI v0.8 / agents.md',
+    badge: 'Agent-First CLI v0.9 / agents.md',
     h1: 'Satu pintu terminal untuk riset, studio AI, dan kirim ke TikTok',
     subtitle:
       'Dirancang untuk Claude Code, Codex, Cursor, dan WorkBuddy dengan split-flow auth, diagnostik doctor, dan 20 skills bertingkat.',
@@ -515,6 +648,23 @@ export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   skills: {
     ...SHELL,
+    trackBridge: {
+      label: 'Tiga jalur terpadu',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'Protokol MCP (14 / 18 alat)',
+          summary:
+            'Pakai Streamable HTTP OAuth 2.1 tanpa instalasi atau bridge stdio lokal 18 alat.',
+        },
+        {
+          kind: 'cli' as const,
+          title: 'CLI & Diagnostik (@omnimux/cli)',
+          summary:
+            'Jalankan alur kerja media berbasis skrip, otorisasi perangkat, dan omnimux doctor.',
+        },
+      ],
+    },
     path: AGENT_PATHS.id.skills,
     title: 'OmniMux Skills | 9 Core & 11 Paket Library',
     description:

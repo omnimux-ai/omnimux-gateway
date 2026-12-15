@@ -1073,6 +1073,67 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 /* MCP endpoint & toolsets interactive panel */
+.omc .agent-track-bridge {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--hair);
+}
+.omc .agent-track-bridge-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+.omc .agent-track-bridge-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.omc .agent-track-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  color: var(--fg);
+  text-decoration: none;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.omc .agent-track-link:hover {
+  border-color: var(--hair-3);
+  background: var(--panel-3);
+}
+.omc .agent-track-link-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.omc .agent-track-link-copy b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .agent-track-link-copy span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.omc .agent-mcp-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .omc .agent-mcp-box {
   display: flex;
   flex-direction: column;
@@ -1106,7 +1167,7 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 8px;
 }
 .omc .agent-mcp-pill {
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 12px;
   border-radius: 16px;
   border: 1px solid var(--hair);
@@ -1139,6 +1200,9 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 12px;
 }
 .omc .agent-mcp-sec-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
   font-size: 13px;
   font-weight: 600;
   color: var(--fg);
@@ -1197,7 +1261,8 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--fg-3);
 }
 @media (max-width: 900px) {
-  .omc .agent-mcp-tools-grid {
+  .omc .agent-mcp-tools-grid,
+  .omc .agent-track-bridge-links {
     grid-template-columns: 1fr;
   }
 }

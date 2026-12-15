@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,6 +26,26 @@ func init() {
 
 func ContainsAutoGroup(group string) bool {
 	return slices.Contains(autoGroups, group)
+}
+
+// ValidateAutoGroups ensures AutoGroups is a JSON array of non-empty unique group names excluding "auto".
+func ValidateAutoGroups(jsonString string) error {
+	var groups []string
+	if err := common.Unmarshal([]byte(jsonString), &groups); err != nil || groups == nil {
+		return common.NewMessage("AutoGroups must be a JSON array of non-empty unique group names excluding auto")
+	}
+	seen := make(map[string]struct{}, len(groups))
+	for _, group := range groups {
+		trimmed := strings.TrimSpace(group)
+		if trimmed == "" || trimmed != group || strings.Contains(group, ",") || group == "auto" {
+			return common.NewMessage("AutoGroups must be a JSON array of non-empty unique group names excluding auto")
+		}
+		if _, exists := seen[group]; exists {
+			return common.NewMessage("AutoGroups must be a JSON array of non-empty unique group names excluding auto")
+		}
+		seen[group] = struct{}{}
+	}
+	return nil
 }
 
 func UpdateAutoGroupsByJsonString(jsonString string) error {

@@ -1,6 +1,7 @@
 {
   "/api/model_contract/example-mixed-video": {
     "data": {
+      "auto_reachable": true,
       "contract": {
         "aspect_ratios": [
           "16:9",
@@ -288,6 +289,11 @@
         },
         "version": "a75fb6473ea06d40"
       },
+      "reachable_groups": [
+        "default",
+        "narrow"
+      ],
+      "served": true,
       "version": "22cab45a3442a991"
     },
     "message": "",

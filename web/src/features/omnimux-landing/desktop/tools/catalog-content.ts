@@ -26,13 +26,19 @@ import { TOOL_PATHS, type ToolLocale, type ToolPageContent } from './paths'
 export type HubCategory = 'all' | 'creative' | 'image' | 'video'
 
 export interface HubToolCardCopy {
-  id: 'video' | 'photo' | 'transcript' | 'complianceTagger' | 'aiImageGenerator'
+  id:
+    | 'video'
+    | 'photo'
+    | 'transcript'
+    | 'complianceTagger'
+    | 'aiImageGenerator'
+    | 'virtualTryOn'
   category: Exclude<HubCategory, 'all'>
   title: string
   description: string
   href: string
   routeLabel: string
-  icon: 'video' | 'img' | 'subs' | 'shield'
+  icon: 'video' | 'img' | 'subs' | 'shield' | 'shirt'
 }
 
 export interface ToolsHubPageCopy {
@@ -116,6 +122,45 @@ export interface ImageGeneratorPageContent extends ToolPageContent {
   tagResultCta: string
 }
 
+export interface VirtualTryOnPageContent extends ToolPageContent {
+  modeAria: string
+  modeSingle: string
+  modeOutfit: string
+  modelSlotTitle: string
+  modelSlotHint: string
+  modelPickLabel: string
+  garmentSlotTitle: string
+  garmentSlotHint: string
+  garmentPickLabel: string
+  replaceLabel: string
+  removeLabel: string
+  missingBothError: string
+  sizeLimitHint: string
+  modelLabel: string
+  modelHint: string
+  catalogLoading: string
+  catalogError: string
+  retryCatalog: string
+  noModels: string
+  ratioLabel: string
+  noteLabel: string
+  notePlaceholder: string
+  submitLabel: string
+  signInToGenerate: string
+  submittingLabel: string
+  statusQueued: string
+  statusRunning: string
+  statusSucceeded: string
+  statusFailed: string
+  previewBeforeLabel: string
+  previewAfterLabel: string
+  previewSliderAria: string
+  resultTitle: string
+  resultEmpty: string
+  downloadResult: string
+  tagResultCta: string
+}
+
 export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
   en: {
     path: TOOLS_HUB_PATHS.en,
@@ -144,6 +189,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
         routeLabel: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
         icon: 'img',
+      },
+      {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'AI Virtual Try-On',
+        description:
+          'Upload a model portrait and garment photo to preview realistic apparel fitting on multi-reference models.',
+        href: STANDALONE_TOOL_PATHS.en.virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS.en.virtualTryOn,
+        icon: 'shirt',
       },
       {
         id: 'video',
@@ -220,6 +275,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'img',
       },
       {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'AI 虚拟试穿',
+        description:
+          '上传模特人像与服装单品图，通过多参考图编辑接口合成上身试穿效果图。',
+        href: STANDALONE_TOOL_PATHS['zh-CN'].virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-CN'].virtualTryOn,
+        icon: 'shirt',
+      },
+      {
         id: 'video',
         category: 'video',
         title: 'TikTok 视频下载',
@@ -290,6 +355,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'img',
       },
       {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'AI 虛擬試穿',
+        description:
+          '上傳模特兒人像與服裝參考圖，透過多圖編輯介面快速合成上身試穿效果。',
+        href: STANDALONE_TOOL_PATHS['zh-TW'].virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-TW'].virtualTryOn,
+        icon: 'shirt',
+      },
+      {
         id: 'video',
         category: 'video',
         title: 'TikTok 影片下載',
@@ -358,6 +433,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
         routeLabel: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
         icon: 'img',
+      },
+      {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'AI バーチャル試着',
+        description:
+          'モデル写真と衣服画像を組み合わせて自然な着用プレビュー画像を生成します。',
+        href: STANDALONE_TOOL_PATHS.ja.virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS.ja.virtualTryOn,
+        icon: 'shirt',
       },
       {
         id: 'video',
@@ -432,6 +517,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'img',
       },
       {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'Probador Virtual IA',
+        description:
+          'Combina retrato de modelo y prenda en un solo flujo de edición con múltiples referencias.',
+        href: STANDALONE_TOOL_PATHS.es.virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS.es.virtualTryOn,
+        icon: 'shirt',
+      },
+      {
         id: 'video',
         category: 'video',
         title: 'Descargador de vídeos TikTok',
@@ -502,6 +597,16 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
         routeLabel: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
         icon: 'img',
+      },
+      {
+        id: 'virtualTryOn',
+        category: 'image',
+        title: 'Coba Pakaian AI',
+        description:
+          'Unggah foto model dan referensi pakaian untuk menghasilkan pratinjau pemakaian realistis.',
+        href: STANDALONE_TOOL_PATHS.id.virtualTryOn,
+        routeLabel: STANDALONE_TOOL_PATHS.id.virtualTryOn,
+        icon: 'shirt',
       },
       {
         id: 'video',
@@ -1547,3 +1652,536 @@ export const IMAGE_GENERATOR_PAGES: Record<
     ],
   },
 }
+
+export const VIRTUAL_TRY_ON_PAGES: Record<ToolLocale, VirtualTryOnPageContent> =
+  {
+    en: {
+      path: STANDALONE_TOOL_PATHS.en.virtualTryOn,
+      title: 'Virtual Try-On AI | OmniMux',
+      description:
+        'Upload a model photo and garment reference to preview single-item or full-outfit try-on renders on multi-reference image models.',
+      h1: 'AI Virtual Try-On',
+      subtitle:
+        'Combine a model portrait and garment reference on live multi-image edit models without leaving your browser.',
+      modeAria: 'Try-on mode',
+      modeSingle: 'Single garment',
+      modeOutfit: 'Full outfit',
+      modelSlotTitle: 'Model portrait',
+      modelSlotHint:
+        'Front or 3/4 portrait with clear lighting (JPG, PNG, WebP)',
+      modelPickLabel: 'Select model image',
+      garmentSlotTitle: 'Garment reference',
+      garmentSlotHint: 'Flat-lay or studio garment photo on clean background',
+      garmentPickLabel: 'Select garment image',
+      replaceLabel: 'Replace',
+      removeLabel: 'Remove',
+      missingBothError:
+        'Please upload both a model portrait image and a garment image before generating.',
+      sizeLimitHint: 'Max {size} MB per image',
+      modelLabel: 'Try-on model',
+      modelHint:
+        'Filtered to live image models supporting 2 or more references.',
+      catalogLoading: 'Loading try-on models...',
+      catalogError: 'Could not load active try-on models from the gateway.',
+      retryCatalog: 'Retry',
+      noModels: 'No multi-reference image models are available right now.',
+      ratioLabel: 'Aspect ratio',
+      noteLabel: 'Styling note (optional)',
+      notePlaceholder:
+        'Optional fit, studio lighting, or styling detail (e.g. tucked blouse, natural linen folds)',
+      submitLabel: 'Generate try-on',
+      signInToGenerate: 'Sign in to generate',
+      submittingLabel: 'Generating try-on...',
+      statusQueued: 'Task queued on gateway...',
+      statusRunning: 'Synthesizing try-on result...',
+      statusSucceeded: 'Try-on complete',
+      statusFailed: 'Try-on failed',
+      previewBeforeLabel: 'Original model look',
+      previewAfterLabel: 'Fitted garment preview',
+      previewSliderAria: 'Compare before and after virtual try-on',
+      resultTitle: 'Before & after preview',
+      resultEmpty:
+        'Upload a model photo and garment photo to inspect live before-and-after results.',
+      downloadResult: 'Download result',
+      tagResultCta: 'Add Amazon AI Compliance Tag',
+      stepsTitle: 'Three steps to try on apparel',
+      steps: [
+        {
+          title: 'Upload model and garment',
+          body: 'Add one clear person portrait and one apparel reference image in JPG, PNG, or WebP format.',
+        },
+        {
+          title: 'Select mode and model',
+          body: 'Switch between single garment replacement or full outfit styling and choose an active multi-reference model.',
+        },
+        {
+          title: 'Compare and export',
+          body: 'Inspect the fitted output with the before-and-after slider, download the image, or embed Amazon AI compliance tags.',
+        },
+      ],
+      faqTitle: 'Frequently asked questions',
+      faq: [
+        {
+          q: 'Which models appear in the try-on list?',
+          a: 'Only live gateway image models whose contracts support two or more reference images on image editing routes.',
+        },
+        {
+          q: 'Are single-garment and full-outfit modes handled automatically?',
+          a: 'Yes. Choosing Single garment or Full outfit adapts the composition instruction while preserving pose and facial identity.',
+        },
+        {
+          q: 'Are my mode and styling note kept when signing in?',
+          a: 'Yes. Selected model, mode, ratio, and styling note persist in session storage across sign-in redirects; local image files should be re-selected once signed in.',
+        },
+      ],
+      related: [
+        { label: 'All tools', href: TOOLS_HUB_PATHS.en },
+        {
+          label: 'AI Image Generator',
+          href: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
+        },
+        {
+          label: 'Amazon AI Compliance Tagger',
+          href: STANDALONE_TOOL_PATHS.en.complianceTagger,
+        },
+        { label: 'Model Pricing', href: '/pricing' },
+        { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+      ],
+    },
+    'zh-CN': {
+      path: STANDALONE_TOOL_PATHS['zh-CN'].virtualTryOn,
+      title: 'AI 虚拟试穿 | OmniMux',
+      description:
+        '上传模特人像与服装单品图，自动筛选支持双参考图编辑的现网图像模型，在浏览器内完成单件换装或整套穿搭试穿对比。',
+      h1: 'AI 虚拟试穿',
+      subtitle:
+        '传入模特图与服装参考图，借助网关支持多图编辑的现网图像模型生成上身效果图并支持滑动对比。',
+      modeAria: '试穿模式',
+      modeSingle: '单件服装',
+      modeOutfit: '整套穿搭',
+      modelSlotTitle: '模特人像图',
+      modelSlotHint: '光线清晰的正脸或半身人像（JPG、PNG、WebP）',
+      modelPickLabel: '选择模特图',
+      garmentSlotTitle: '服装参考图',
+      garmentSlotHint: '清晰平铺图、挂拍图或白底服装商品图',
+      garmentPickLabel: '选择服装图',
+      replaceLabel: '更换',
+      removeLabel: '移除',
+      missingBothError: '请同时上传模特人像图与服装参考图后再生成试穿效果。',
+      sizeLimitHint: '单张不超过 {size} MB',
+      modelLabel: '推理模型',
+      modelHint: '仅展示契约支持 2 张及以上参考图的现网活跃模型。',
+      catalogLoading: '正在加载多图试穿模型...',
+      catalogError: '无法读取网关多图图像模型列表。',
+      retryCatalog: '重试加载',
+      noModels: '当前暂无支持双参考图编辑的模型。',
+      ratioLabel: '画幅比例',
+      noteLabel: '穿搭补充描述（可选）',
+      notePlaceholder: '补充版型、塞衣角或面料垂坠等细节要求（可留空）',
+      submitLabel: '生成试穿效果',
+      signInToGenerate: '登录后生成',
+      submittingLabel: '正在生成试穿效果...',
+      statusQueued: '任务已提交排队...',
+      statusRunning: '正在合成试穿效果...',
+      statusSucceeded: '试穿生成完成',
+      statusFailed: '试穿生成失败',
+      previewBeforeLabel: '原始模特造型',
+      previewAfterLabel: '试穿换装效果',
+      previewSliderAria: '拖动对比试穿前后效果',
+      resultTitle: '试穿效果对比',
+      resultEmpty:
+        '上传模特与服装图片后生成对比预览，生成后可拖动对比前后差异。',
+      downloadResult: '下载成片',
+      tagResultCta: '去写入 Amazon 合规标记',
+      stepsTitle: '三步完成虚拟试穿',
+      steps: [
+        {
+          title: '双槽位上传图片',
+          body: '分别选择 1 张模特人像图与 1 张服装单品图，自动按模型上限核验尺寸。',
+        },
+        {
+          title: '选择试穿模式与比例',
+          body: '按需求切换单件服装替换或整套穿搭融合，并选择多图能力模型。',
+        },
+        {
+          title: '对比保存或合规标记',
+          body: '通过滑动对比条检查衣物版型与人脸一致性，可下载成片或跳转写入合规标签。',
+        },
+      ],
+      faqTitle: '常见问题',
+      faq: [
+        {
+          q: '为什么部分文生图或单参考图模型没有出现在这里？',
+          a: '虚拟试穿至少需要同时传入模特图与服装图两张参考，页面依据现网契约自动过滤单图上限或纯文生图模型。',
+        },
+        {
+          q: '直接调用哪些现有网关接口？',
+          a: '与网关现有上传及图像编辑链路一致，先上传两张参考图再向多图编辑接口发起异步生成任务，无需新增后端接口。',
+        },
+        {
+          q: '未登录前选择的参数会在登录后保留吗？',
+          a: '所选模型、试穿模式、画幅比例与补充说明会暂存会话存储并在登录回跳后恢复；本地图片文件需登录后重新选取。',
+        },
+      ],
+      related: [
+        { label: '全部工具', href: TOOLS_HUB_PATHS['zh-CN'] },
+        {
+          label: 'AI 图片生成',
+          href: STANDALONE_TOOL_PATHS['zh-CN'].aiImageGenerator,
+        },
+        {
+          label: 'Amazon AI 人像合规标记',
+          href: STANDALONE_TOOL_PATHS['zh-CN'].complianceTagger,
+        },
+        { label: '模型定价', href: '/pricing' },
+        { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
+      ],
+    },
+    'zh-TW': {
+      path: STANDALONE_TOOL_PATHS['zh-TW'].virtualTryOn,
+      title: 'AI 虛擬試穿 | OmniMux',
+      description:
+        '上傳模特兒人像與服裝參考圖，自動篩選支援雙參考圖編輯的現網模型，在瀏覽器完成單件試穿與整套穿搭前後對比。',
+      h1: 'AI 虛擬試穿',
+      subtitle:
+        '上傳模特兒照片與服裝參考圖，透過支援多圖編輯的現網圖像模型合成真實上身試穿效果。',
+      modeAria: '試穿模式',
+      modeSingle: '單件服裝',
+      modeOutfit: '整套穿搭',
+      modelSlotTitle: '模特兒人像圖',
+      modelSlotHint: '光線清晰的正面或半身人像（JPG、PNG、WebP）',
+      modelPickLabel: '選擇模特兒圖片',
+      garmentSlotTitle: '服裝參考圖',
+      garmentSlotHint: '清晰平拍圖、掛拍圖或白底商品圖',
+      garmentPickLabel: '選擇服裝圖片',
+      replaceLabel: '更換',
+      removeLabel: '移除',
+      missingBothError: '請同時上傳模特兒人像與服裝參考圖後再送出生成。',
+      sizeLimitHint: '單張上限 {size} MB',
+      modelLabel: '推理模型',
+      modelHint: '僅顯示契約支援 2 張以上參考圖的現網模型。',
+      catalogLoading: '正在載入多圖試穿模型...',
+      catalogError: '無法讀取閘道多圖模型清單。',
+      retryCatalog: '重新載入',
+      noModels: '目前沒有支援雙參考圖編輯的模型。',
+      ratioLabel: '畫幅比例',
+      noteLabel: '穿搭補充說明（可選）',
+      notePlaceholder: '補充版型、光影或穿搭細節要求（可留空）',
+      submitLabel: '生成試穿效果',
+      signInToGenerate: '登入後生成',
+      submittingLabel: '正在生成試穿效果...',
+      statusQueued: '任務排隊中...',
+      statusRunning: '正在合成試穿結果...',
+      statusSucceeded: '試穿生成完成',
+      statusFailed: '試穿生成失敗',
+      previewBeforeLabel: '原始模特兒造型',
+      previewAfterLabel: '試穿換裝效果',
+      previewSliderAria: '拖曳比較試穿前後效果',
+      resultTitle: '試穿效果對比',
+      resultEmpty: '上傳模特兒與服裝圖片後執行生成，完成即可拖曳比較前後差異。',
+      downloadResult: '下載成品',
+      tagResultCta: '前往寫入 Amazon 合規標記',
+      stepsTitle: '三步驟完成虛擬試穿',
+      steps: [
+        {
+          title: '上傳人像與服裝圖',
+          body: '於雙槽位分別上傳 1 張模特兒照片與 1 張服裝參考圖。',
+        },
+        {
+          title: '切換試穿模式與模型',
+          body: '選擇單件替換或整套穿搭，並挑選支援多圖參考的活躍模型。',
+        },
+        {
+          title: '對比下載並合規標記',
+          body: '拖曳對比條檢視成品後下載，或接續寫入 Amazon 合規標籤。',
+        },
+      ],
+      faqTitle: '常見問題',
+      faq: [
+        {
+          q: '清單中為何不包含單圖或純文生圖模型？',
+          a: '虛擬試穿需同時傳入人像與服裝兩張參考圖，頁面會依模型契約自動篩除上限小於 2 的模型。',
+        },
+        {
+          q: '未登入前設定的條件會保留嗎？',
+          a: '模型、試穿模式、比例與補充說明會暫存並在登入回跳後自動恢復，本地圖片檔需於登入後重新挑選。',
+        },
+      ],
+      related: [
+        { label: '全部工具', href: TOOLS_HUB_PATHS['zh-TW'] },
+        {
+          label: 'AI 圖片生成',
+          href: STANDALONE_TOOL_PATHS['zh-TW'].aiImageGenerator,
+        },
+        {
+          label: 'Amazon AI 人像合規標記',
+          href: STANDALONE_TOOL_PATHS['zh-TW'].complianceTagger,
+        },
+        { label: '模型定價', href: '/pricing' },
+        { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
+      ],
+    },
+    ja: {
+      path: STANDALONE_TOOL_PATHS.ja.virtualTryOn,
+      title: 'AI バーチャル試着 | OmniMux',
+      description:
+        'モデル人物写真と衣服画像をアップロードし、複数参照画像対応の画像編集モデルで自然な着用イメージを生成して前後比較できます。',
+      h1: 'AI バーチャル試着',
+      subtitle:
+        'モデル写真と衣服画像を組み合わせ、複数参照画像対応モデルで自然な試着画像を生成します。',
+      modeAria: '試着モード',
+      modeSingle: '単品ウェア',
+      modeOutfit: '全身コーデ',
+      modelSlotTitle: 'モデル人物画像',
+      modelSlotHint: '明るい照明の正面または上半身写真（JPG、PNG、WebP）',
+      modelPickLabel: 'モデル画像を選択',
+      garmentSlotTitle: '衣服参照画像',
+      garmentSlotHint: '平置きや白背景の商品カット推奨',
+      garmentPickLabel: '衣服画像を選択',
+      replaceLabel: '変更',
+      removeLabel: '削除',
+      missingBothError:
+        'モデル画像と衣服画像の2枚をどちらも選択してから実行してください。',
+      sizeLimitHint: '1ファイル上限 {size} MB',
+      modelLabel: '使用モデル',
+      modelHint: '2枚以上の参照画像に対応する稼働モデルのみ表示します。',
+      catalogLoading: '対応モデルを読み込み中...',
+      catalogError: '試着対応モデルの読み込みに失敗しました。',
+      retryCatalog: '再試行',
+      noModels: '複数参照対応モデルが見つかりませんでした。',
+      ratioLabel: 'アスペクト比',
+      noteLabel: '着用メモ（任意）',
+      notePlaceholder: 'サイズ感やシルエットの補足を任意で入力できます',
+      submitLabel: '試着を生成',
+      signInToGenerate: 'ログインして生成',
+      submittingLabel: '試着画像を生成中...',
+      statusQueued: 'タスクをキューに登録しました...',
+      statusRunning: '着用イメージを生成しています...',
+      statusSucceeded: '生成が完了しました',
+      statusFailed: '生成に失敗しました',
+      previewBeforeLabel: '元のモデル画像',
+      previewAfterLabel: '試着プレビュー',
+      previewSliderAria: '試着前後のイメージを比較',
+      resultTitle: 'ビフォー・アフター比較',
+      resultEmpty:
+        'モデル画像と衣服画像を設定して実行すると、生成結果を比較・保存できます。',
+      downloadResult: '結果をダウンロード',
+      tagResultCta: 'Amazon AI 開示タグを付与',
+      stepsTitle: '3ステップでバーチャル試着',
+      steps: [
+        {
+          title: 'モデルと衣服画像を登録',
+          body: '人物写真と試着させたい衣服画像をそれぞれの枠に指定します。',
+        },
+        {
+          title: 'モードとモデルを選択',
+          body: '単品試着または全身コーデを選び、契約上限に合うモデルを指定します。',
+        },
+        {
+          title: '比較して保存',
+          body: 'スライダーで着用感を確認して保存したり、開示タグ付与へ進めます。',
+        },
+      ],
+      faqTitle: 'よくある質問',
+      faq: [
+        {
+          q: '選択できるモデルが限定されるのはなぜですか？',
+          a: 'モデル画像と衣服画像の最低2枚を同時に渡す必要があるため、複数参照に対応したモデルのみ抽出しています。',
+        },
+        {
+          q: 'ログイン前の設定は保持されますか？',
+          a: 'モデル、モード、比率、メモは保存されますが、ローカル画像ファイルはログイン後に再度選択してください。',
+        },
+      ],
+      related: [
+        { label: 'すべてのツール', href: TOOLS_HUB_PATHS.ja },
+        {
+          label: 'AI 画像生成',
+          href: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
+        },
+        {
+          label: 'Amazon AI 人物開示タグ',
+          href: STANDALONE_TOOL_PATHS.ja.complianceTagger,
+        },
+        { label: '料金', href: '/pricing' },
+        { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
+      ],
+    },
+    es: {
+      path: STANDALONE_TOOL_PATHS.es.virtualTryOn,
+      title: 'Probador Virtual IA | OmniMux',
+      description:
+        'Combina un retrato de modelo y una foto de prenda usando modelos de edición multireferencia con comparativa antes y después.',
+      h1: 'Probador Virtual IA',
+      subtitle:
+        'Sube la foto del modelo y la prenda para generar vistas previas realistas sobre modelos multireferencia.',
+      modeAria: 'Modo de prueba',
+      modeSingle: 'Prenda individual',
+      modeOutfit: 'Conjunto completo',
+      modelSlotTitle: 'Retrato del modelo',
+      modelSlotHint:
+        'Foto frontal o plano medio bien iluminado (JPG, PNG, WebP)',
+      modelPickLabel: 'Elegir foto del modelo',
+      garmentSlotTitle: 'Referencia de prenda',
+      garmentSlotHint: 'Imagen limpia de la prenda sobre fondo neutro',
+      garmentPickLabel: 'Elegir foto de prenda',
+      replaceLabel: 'Cambiar',
+      removeLabel: 'Quitar',
+      missingBothError:
+        'Sube tanto la imagen del modelo como la imagen de la prenda antes de continuar.',
+      sizeLimitHint: 'Máximo {size} MB por archivo',
+      modelLabel: 'Modelo de prueba',
+      modelHint:
+        'Solo modelos activos que aceptan 2 o más imágenes de referencia.',
+      catalogLoading: 'Cargando modelos compatibles...',
+      catalogError: 'No se pudo cargar el catálogo multireferencia.',
+      retryCatalog: 'Reintentar',
+      noModels: 'No hay modelos multireferencia disponibles en este momento.',
+      ratioLabel: 'Proporción',
+      noteLabel: 'Nota de estilo (opcional)',
+      notePlaceholder:
+        'Detalle opcional de caída, ajuste o iluminación (puede dejarse vacío)',
+      submitLabel: 'Generar prueba',
+      signInToGenerate: 'Inicia sesión para generar',
+      submittingLabel: 'Generando prueba...',
+      statusQueued: 'Tarea en cola en el gateway...',
+      statusRunning: 'Sintetizando prenda sobre modelo...',
+      statusSucceeded: 'Prueba completada',
+      statusFailed: 'Error en la prueba virtual',
+      previewBeforeLabel: 'Look original del modelo',
+      previewAfterLabel: 'Resultado con prenda aplicada',
+      previewSliderAria: 'Comparar vista previa antes y después',
+      resultTitle: 'Comparativa antes y después',
+      resultEmpty:
+        'Sube ambas imágenes y pulsa Generar prueba para comparar el resultado en directo.',
+      downloadResult: 'Descargar imagen',
+      tagResultCta: 'Etiquetar cumplimiento Amazon AI',
+      stepsTitle: 'Tres pasos para probar prendas',
+      steps: [
+        {
+          title: 'Sube modelo y prenda',
+          body: 'Carga el retrato del modelo y la prenda de referencia en sus ranuras correspondientes.',
+        },
+        {
+          title: 'Ajusta modo y proporción',
+          body: 'Elige prenda individual o conjunto completo y un modelo multireferencia activo.',
+        },
+        {
+          title: 'Compara y descarga',
+          body: 'Revisa el resultado con el deslizador o aplica metadatos locales Amazon AI.',
+        },
+      ],
+      faqTitle: 'Preguntas frecuentes',
+      faq: [
+        {
+          q: '¿Por qué aparecen solo ciertos modelos?',
+          a: 'La prueba virtual requiere enviar modelo y prenda a la vez, filtrando solo contratos con 2 o más referencias.',
+        },
+        {
+          q: '¿Se guardan mis ajustes al iniciar sesión?',
+          a: 'Se conservan el modelo, modo, proporción y nota; al regresar tras iniciar sesión solo vuelve a seleccionar las fotos.',
+        },
+      ],
+      related: [
+        { label: 'Todas las herramientas', href: TOOLS_HUB_PATHS.es },
+        {
+          label: 'Generador de Imágenes IA',
+          href: STANDALONE_TOOL_PATHS.es.aiImageGenerator,
+        },
+        {
+          label: 'Etiquetador IA Amazon',
+          href: STANDALONE_TOOL_PATHS.es.complianceTagger,
+        },
+        { label: 'Precios', href: '/pricing' },
+        { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+      ],
+    },
+    id: {
+      path: STANDALONE_TOOL_PATHS.id.virtualTryOn,
+      title: 'Coba Pakaian AI | OmniMux',
+      description:
+        'Unggah foto model dan pakaian pada model multi-referensi gateway untuk menghasilkan pratinjau pemakaian dengan slider sebelum-sesudah.',
+      h1: 'AI Coba Pakaian',
+      subtitle:
+        'Gabungkan potret model dan foto busana di browser memakai model edit multi-referensi aktif pada gateway.',
+      modeAria: 'Mode coba pakaian',
+      modeSingle: 'Satu item busana',
+      modeOutfit: 'Satu setelan lengkap',
+      modelSlotTitle: 'Potret model',
+      modelSlotHint: 'Foto wajah atau setengah badan terang (JPG, PNG, WebP)',
+      modelPickLabel: 'Pilih foto model',
+      garmentSlotTitle: 'Referensi pakaian',
+      garmentSlotHint: 'Foto produk pakaian rapi di atas latar bersih',
+      garmentPickLabel: 'Pilih foto pakaian',
+      replaceLabel: 'Ganti',
+      removeLabel: 'Hapus',
+      missingBothError:
+        'Mohon unggah foto model dan foto pakaian terlebih dahulu sebelum memproses.',
+      sizeLimitHint: 'Maksimal {size} MB per gambar',
+      modelLabel: 'Model pemrosesan',
+      modelHint:
+        'Menampilkan model gambar aktif dengan kuota minimal 2 referensi.',
+      catalogLoading: 'Memuat model multi-referensi...',
+      catalogError: 'Gagal memuat model gambar multi-referensi.',
+      retryCatalog: 'Coba lagi',
+      noModels: 'Tidak ada model multi-referensi aktif saat ini.',
+      ratioLabel: 'Rasio aspek',
+      noteLabel: 'Catatan gaya (opsional)',
+      notePlaceholder:
+        'Catatan tambahan mengenai jatuhnya bahan atau pencahayaan',
+      submitLabel: 'Buat pratinjau',
+      signInToGenerate: 'Masuk untuk membuat',
+      submittingLabel: 'Sedang memproses...',
+      statusQueued: 'Tugas masuk antrean gateway...',
+      statusRunning: 'Menyusun hasil coba pakaian...',
+      statusSucceeded: 'Pratinjau selesai',
+      statusFailed: 'Pembuatan pratinjau gagal',
+      previewBeforeLabel: 'Tampilan model awal',
+      previewAfterLabel: 'Hasil pasang busana',
+      previewSliderAria: 'Bandingkan foto sebelum dan sesudah coba pakaian',
+      resultTitle: 'Perbandingan sebelum & sesudah',
+      resultEmpty:
+        'Unggah foto model serta foto pakaian untuk menjalankan pratinjau langsung.',
+      downloadResult: 'Unduh hasil',
+      tagResultCta: 'Tambah Tag Kepatuhan AI Amazon',
+      stepsTitle: 'Tiga langkah coba pakaian AI',
+      steps: [
+        {
+          title: 'Unggah model dan busana',
+          body: 'Masukkan satu foto model dan satu foto referensi pakaian pada masing-masing slot.',
+        },
+        {
+          title: 'Pilih mode serta model',
+          body: 'Tentukan mode satu busana atau setelan penuh bersama rasio aspek pilihan.',
+        },
+        {
+          title: 'Bandingkan dan simpan',
+          body: 'Geser pratinjau hasil lalu unduh gambar atau beri tag kepatuhan AI Amazon.',
+        },
+      ],
+      faqTitle: 'Pertanyaan umum',
+      faq: [
+        {
+          q: 'Mengapa hanya sebagian model yang muncul di halaman ini?',
+          a: 'Proses coba pakaian mengirim 2 gambar sekaligus, sehingga hanya model dengan kontrak 2+ referensi yang ditampilkan.',
+        },
+        {
+          q: 'Apakah pilihan saya tersimpan ketika diminta masuk akun?',
+          a: 'Model, mode, rasio, dan catatan tetap tersimpan sementara; Anda cukup memilih ulang gambar lokal setelah masuk.',
+        },
+      ],
+      related: [
+        { label: 'Semua alat', href: TOOLS_HUB_PATHS.id },
+        {
+          label: 'Generator Gambar AI',
+          href: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
+        },
+        {
+          label: 'Penanda Kepatuhan AI Amazon',
+          href: STANDALONE_TOOL_PATHS.id.complianceTagger,
+        },
+        { label: 'Harga model', href: '/pricing' },
+        { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+      ],
+    },
+  }

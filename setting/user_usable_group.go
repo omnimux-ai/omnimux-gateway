@@ -1,8 +1,8 @@
 package setting
 
 import (
-	"encoding/json"
 	"maps"
+	"strings"
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
@@ -29,11 +29,26 @@ func UserUsableGroups2JSONString() string {
 	userUsableGroupsMutex.RLock()
 	defer userUsableGroupsMutex.RUnlock()
 
-	jsonBytes, err := json.Marshal(userUsableGroups)
+	jsonBytes, err := common.Marshal(userUsableGroups)
 	if err != nil {
 		common.SysLog(common.LogText("error marshalling user groups: %s", err.Error()))
 	}
 	return string(jsonBytes)
+}
+
+// ValidateUserUsableGroups ensures UserUsableGroups is a JSON object with valid non-empty group keys.
+func ValidateUserUsableGroups(jsonStr string) error {
+	var groups map[string]string
+	if err := common.Unmarshal([]byte(jsonStr), &groups); err != nil || groups == nil {
+		return common.NewMessage("UserUsableGroups must be a JSON object with valid non-empty group names")
+	}
+	for groupName := range groups {
+		trimmed := strings.TrimSpace(groupName)
+		if trimmed == "" || trimmed != groupName || strings.Contains(groupName, ",") {
+			return common.NewMessage("UserUsableGroups must be a JSON object with valid non-empty group names")
+		}
+	}
+	return nil
 }
 
 func UpdateUserUsableGroupsByJSONString(jsonStr string) error {
@@ -41,7 +56,7 @@ func UpdateUserUsableGroupsByJSONString(jsonStr string) error {
 	defer userUsableGroupsMutex.Unlock()
 
 	userUsableGroups = make(map[string]string)
-	return json.Unmarshal([]byte(jsonStr), &userUsableGroups)
+	return common.Unmarshal([]byte(jsonStr), &userUsableGroups)
 }
 
 func GetUsableGroupDescription(groupName string) string {

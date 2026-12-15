@@ -7,6 +7,8 @@ DEV_API_SERVICE = new-api
 DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
 DEV_SQLITE_PATH ?= one-api.db
+# fork: default to -trimpath so parallel git worktrees share GOCACHE keys instead of duplicating path-keyed archives.
+GO_BUILD_FLAGS ?= -trimpath
 
 .PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test model-contract-check
 
@@ -21,7 +23,7 @@ build-all-web: build-web
 
 start-api:
 	@echo "Starting api dev server..."
-	@cd $(API_DIR) && go run main.go &
+	@cd $(API_DIR) && go run $(GO_BUILD_FLAGS) main.go &
 
 dev-api:
 	@echo "Starting api services (docker)..."
@@ -44,19 +46,19 @@ test:
 	@echo "Testing root Go module..."
 	@root_module=$$(GOWORK=off go list -m); \
 		root_packages=$$(GOWORK=off go list -e ./... | grep -vxF "$$root_module"); \
-		GOWORK=off go test $$root_packages
+		GOWORK=off go test $(GO_BUILD_FLAGS) $$root_packages
 	@echo "Testing relaykit Go module..."
-	@cd relaykit && GOWORK=off go test ./...
+	@cd relaykit && GOWORK=off go test $(GO_BUILD_FLAGS) ./...
 	@echo "Testing tokenkit Go module..."
-	@cd tokenkit && GOWORK=off go test ./...
+	@cd tokenkit && GOWORK=off go test $(GO_BUILD_FLAGS) ./...
 	@echo "Testing inspiration service Go module..."
-	@cd services/inspiration && GOWORK=off go test ./...
+	@cd services/inspiration && GOWORK=off go test $(GO_BUILD_FLAGS) ./...
 
 # One command for the model capability contract workflow. A new or changed model
 # is not ready until this passes.
 model-contract-check:
 	@echo "Checking model capability contract..."
-	@GOWORK=off go test ./modelcontracts
+	@GOWORK=off go test $(GO_BUILD_FLAGS) ./modelcontracts
 	@node scripts/ops/check-spec-traceability.mjs
 	@node scripts/ops/check-spec-hygiene.mjs
 	@# Three gates read scripts/ops/config-baseline/models.json, which is operations

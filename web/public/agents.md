@@ -1,24 +1,32 @@
-# OmniMux CLI & Skills for AI Agents
+# OmniMux MCP, CLI & Skills for AI Agents
 
 Fetch the canonical guide at `https://omnimux.ai/agents.md` (`curl -fsSL https://omnimux.ai/agents.md`).
 
-OmniMux ("Your Content Commerce Team") is an AI content-commerce system built on the open-source `new-api` gateway by QuantumNous (`https://github.com/omnimux-ai/omnimux-gateway` and `https://github.com/omnimux-ai/omnimux-client`, AGPL-3.0). End-user AI Agents interact with OmniMux through **`@omnimux/cli`** (`omnimux`) and its embedded **Skills**, using pay-per-generation credits (no subscription).
+OmniMux ("Your Content Commerce Team") is an AI content-commerce system built on the open-source `new-api` gateway by QuantumNous (`https://github.com/omnimux-ai/omnimux-gateway` and `https://github.com/omnimux-ai/omnimux-client`, AGPL-3.0). End-user AI Agents connect across two execution tracks plus portable workflow Skills, using pay-per-generation credits (no subscription).
 
 ## Start here
 
-1. **Check existing setup first**: Run `omnimux doctor` (or `omnimux doctor --offline`). If CLI, Core skills, and auth already pass against the intended instance (`https://omnimux.ai` by default), skip setup and go straight to the user's task.
-2. **Confirm target host environment**: Skills ship inside the npm package `@omnimux/cli` (Node >= 18 or Bun). The standalone installer binary from `install.sh` / `install.ps1` does **not** bundle `skill/` unless `OMNIMUX_SKILL_SOURCE` points to a source checkout. If the current environment cannot run `npm` or local shells, give the user the exact commands for their host machine.
+### Choose the right track by host
+
+| Track | Endpoint / Binary | Tools & Skills | Best fit |
+| --- | --- | --- | --- |
+| **Remote Hosted MCP** (default zero-install) | `https://omnimux.ai/api/mcp` (Streamable HTTP + OAuth 2.1 PKCE + DCR) | 14 typed tools across 7 `?toolsets=` groups, OAuth consent spend caps | **Claude Code**, **Codex**, **Cursor**, cloud IDEs, chat clients |
+| **Local Stdio MCP** (`@omnimux/cli` `omnimux mcp serve`) | Local Node >= 18 stdio JSON-RPC 2.0 | 18 curated domain tools across 8 default toolsets (preserving standalone `omnimux_assets_catalog`, `omnimux_assets_list`, `omnimux_assets_resolve`; `12` with `--read-only`, `--toolsets <csv>` allowlist such as `hosted` or comma-joined `...,hosted`, or `--surface full` for 97 leaves) + `omnimux://skills/*` resources | **WorkBuddy**, **Antigravity**, local file uploads, 8-platform MP4 downloads, bundled MCP skills |
+| **CLI & Local Skills** (`@omnimux/cli`) | `omnimux` CLI (npm or standalone binary) | Direct shell commands (`discover/inspect/run`, `research video`, `tokens exec`, `doctor`) + 20 flat skills (`9 Core` + `11 Library`) | **OpenClaw**, **Hermes**, terminal automation, CI & scheduled jobs |
+
+1. **Check existing setup first**: Reuse an existing authenticated Remote MCP connection if read checks succeed (`omnimux_account_info` / `omnimux_models_list`). For local CLI hosts, run `omnimux doctor` (or `omnimux doctor --offline`).
+2. **Confirm target host environment**: Remote Streamable HTTP (`https://omnimux.ai/api/mcp`) requires zero local packages. Skills and Local Stdio MCP ship in `@omnimux/cli` (Node >= 18 or Bun); the standalone installer binary from `install.sh` / `install.ps1` does **not** bundle `skill/` unless `OMNIMUX_SKILL_SOURCE` points to a source checkout. If the current environment cannot run `npm` or local shells, prefer Remote MCP or give the user the exact commands for their host machine.
 3. **Detect pure setup vs task-driven request**:
-   - **Setup only**: install/update CLI + Core skills, run the split browser login flow, and verify with `omnimux doctor` + `omnimux whoami`.
-   - **Concrete creative/research task**: ensure `omnimux doctor` passes, then read and follow the matching skill (`omnimux-research`, `omnimux-influencer`, `omnimux-social`, `recreate-viral-video`, `video-analysis`, `video-creation`, `image-creation`, or `slideshow-creation`).
+   - **Setup only**: connect Remote MCP via OAuth 2.1 PKCE (with workspace/scope selection) OR install `@omnimux/cli`, run the split browser login flow, and verify with read-only checks.
+   - **Concrete creative/research task**: ensure auth passes, then read and follow the matching skill (`omnimux-research`, `omnimux-influencer`, `omnimux-social`, `recreate-viral-video`, `video-analysis`, `video-creation`, `image-creation`, or `slideshow-creation`).
 4. **Never expose secrets or misuse `OMNIMUX_ACCESS_TOKEN`**:
-   - `OMNIMUX_ACCESS_TOKEN` stores the **account Personal Access Token** (used alongside `OMNIMUX_USER_ID`), managed automatically by `omnimux login`.
+   - `OMNIMUX_ACCESS_TOKEN` stores the **account Personal Access Token** (used alongside `OMNIMUX_USER_ID`), managed automatically by `omnimux login`. Remote MCP uses OAuth 2.1 tokens in the host's credential store.
    - **Never** write an `sk-` API key into `OMNIMUX_ACCESS_TOKEN`, shell profiles, chat, or source files.
-   - For `/v1/*` model calls (`omnimux run`, `omnimux read`), configure a non-secret `default_token_id` (`omnimux config set default_token_id <id>`) so the CLI resolves the `sk-` key strictly in memory.
+   - For CLI `/v1/*` model calls (`omnimux run`, `omnimux read`), configure a non-secret `default_token_id` (`omnimux config set default_token_id <id>`) so the CLI resolves the `sk-` key strictly in memory.
 
 ## Install & configure by host
 
-All supported hosts install the same `@omnimux/cli` package, optionally configure the local stdio MCP server (`omnimux mcp serve`, exposing safe CLI tools and `omnimux://skills/*` resources), and install flat sibling skill directories (`SKILL.md` + `OMNIMUX.md`). Pick the matching host below, or inspect host integrations first with `omnimux setup check`:
+Choose **Remote Hosted MCP** for zero-install OAuth 2.1 access, or install `@omnimux/cli` for Local Stdio MCP (`18` curated tools by default), direct shell commands, and flat local Skills (`~/.agents/skills/`). Inspect local integrations anytime with `omnimux setup check`.
 
 ```sh
 omnimux setup check
@@ -26,27 +34,93 @@ omnimux setup check
 
 ### Claude Code
 
+Default (zero-install Remote Streamable HTTP + OAuth 2.1):
+
+```sh
+claude mcp add --transport http --scope user omnimux https://omnimux.ai/api/mcp
+```
+
+In an interactive Claude Code session, run `/mcp`, select `omnimux`, and approve OAuth access in the browser.
+
+Optional (Local Stdio 18 tools + local filesystem/MP4 extraction & `~/.claude/skills/<id>`):
+
 ```sh
 npm install -g @omnimux/cli
 omnimux skill install --user --target claude
-# Optional: register local stdio MCP + skills via interactive host setup (preview first with --dry-run):
 omnimux setup --host claude --dry-run
 ```
 
-Skills land in `~/.claude/skills/<id>` (9 Core skills by default; add `--profile all` for all 20). Restart Claude Code or start a new session to reload skills, then authenticate and verify below.
+Add `--profile all` to install all 20 skills (default installs 9 Core skills). Restart Claude Code or start a new session to reload local skills.
 
 ### Codex
+
+Default (zero-install Remote Streamable HTTP + OAuth 2.1):
+
+```sh
+codex mcp add omnimux --url https://omnimux.ai/api/mcp
+codex mcp login omnimux
+codex mcp list
+```
+
+If the terminal has no local browser, run `codex mcp login omnimux --no-browser`.
+
+Optional (Local Stdio 18 tools + `~/.codex/skills/<id>`):
 
 ```sh
 npm install -g @omnimux/cli
 omnimux skill install --user --target codex
-# Optional: preview/configure local stdio MCP + skills:
 omnimux setup --host codex --dry-run
 ```
 
-Skills land in `~/.codex/skills/<id>`. Start a new Codex session to discover updated skills, then authenticate and verify below.
+Start a new Codex session to discover updated local skills.
 
-### OpenClaw & Hermes
+### Cursor
+
+Default (zero-install Remote Streamable HTTP in `~/.cursor/mcp.json` or `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "omnimux": {
+      "url": "https://omnimux.ai/api/mcp"
+    }
+  }
+}
+```
+
+Sign in via the OAuth 2.1 prompt in Cursor **Customize -> MCP**.
+
+Optional (Local Stdio 18 tools + `~/.cursor/skills/` + Antigravity/generic snippets):
+
+```sh
+npm install -g @omnimux/cli
+omnimux skill install --dir ~/.cursor/skills
+omnimux setup --host cursor --dry-run
+omnimux setup --host antigravity --print-config
+```
+
+### WorkBuddy & Doubao Work
+
+Default for WorkBuddy Desktop (Local Stdio MCP with 18 curated domain tools, safely below the 80-tool limit, plus bundled `omnimux://skills/*` resources):
+
+```sh
+npm install -g @omnimux/cli
+omnimux skill install --user --target workbuddy
+omnimux setup --host workbuddy --dry-run
+omnimux setup --host workbuddy --yes
+```
+
+For zero-install Remote Streamable HTTP instead (`https://omnimux.ai/api/mcp`), run:
+
+```sh
+npx -y @omnimux/cli setup --host workbuddy --transport http --dry-run
+```
+
+In Doubao Work / WorkBuddy UI when connecting remotely, add `https://omnimux.ai/api/mcp` and complete browser OAuth 2.1 consent.
+
+### OpenClaw, Hermes & generic terminal Agents
+
+Terminal-first hosts should install `@omnimux/cli` and flat sibling Skills:
 
 ```sh
 npm install -g @omnimux/cli
@@ -59,30 +133,10 @@ omnimux skill install --user --target auto
 omnimux skill install --dir <host-skills-directory>
 ```
 
-### Cursor, Antigravity & generic terminal Agents
-
-```sh
-npm install -g @omnimux/cli
-omnimux skill install --user
-# Optional stdio MCP setup snippet / config:
-omnimux setup --host cursor --dry-run
-omnimux setup --host antigravity --print-config
-```
-
 Or install project-scoped skills inside a repository (`<repo>/.agents/skills/<id>`):
 
 ```sh
 omnimux skill install --project
-```
-
-### WorkBuddy & Doubao Work
-
-If your local WorkBuddy or Doubao environment provides a terminal with Node >= 18:
-
-```sh
-npm install -g @omnimux/cli
-omnimux skill install --user --target workbuddy   # or --dir <host-skills-directory>
-omnimux setup --host workbuddy --dry-run
 ```
 
 ### Remote Hosted MCP Server (Streamable HTTP + OAuth 2.1)
@@ -103,7 +157,7 @@ omnimux mcp tools [--surface curated|full] [--toolsets <csv>] [--read-only]
 omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only]
 ```
 
-`mcp serve` speaks stdio JSON-RPC 2.0, exposes **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve`; `12` with `--read-only`, or opt into `--toolsets hosted` / `--surface full` for all CLI leaves while still excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
+`mcp serve` speaks stdio JSON-RPC 2.0, exposes **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve`; `12` with `--read-only`, `--toolsets <csv>` allowlist selecting specific groups such as `hosted` or comma-joining `account,...,hosted`, or `--surface full` for 97 CLI leaves while still excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
 
 ## Find public reference assets
 
@@ -127,15 +181,18 @@ omnimux login --resume <flow_id>
 
 ## Verify the setup
 
-Run these read-only checks and report the observed status without echoing any credential values:
+For **Remote Hosted MCP** connections, call read-only MCP tools `omnimux_account_info` and `omnimux_models_list` (zero credits) and confirm the connected workspace and limits.
+
+For **CLI & Local Stdio MCP** hosts, run these read-only checks without echoing any credential values:
 
 ```sh
 omnimux doctor
 omnimux whoami
+omnimux mcp tools
 omnimux pricing
 ```
 
-`omnimux doctor` confirms CLI channel (`npm` vs `binary`), non-secret config, credential presence (including flagging accidental `sk-` values in `OMNIMUX_ACCESS_TOKEN`), skill sync status (`0` drift), and gateway `/api/status` + `/api/user/self` verification.
+`omnimux doctor` confirms CLI channel (`npm` vs `binary`), non-secret config, credential presence (including flagging accidental `sk-` values in `OMNIMUX_ACCESS_TOKEN`), skill sync status (`0` drift), remote `/api/mcp` discovery, and gateway `/api/status` + `/api/user/self` verification.
 
 ## Skill profiles (Core vs Library)
 

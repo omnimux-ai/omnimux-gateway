@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +17,35 @@ import (
 
 	"omnimux-inspiration/internal/store"
 )
+
+func migrationsDir() (string, error) {
+	if _, source, _, ok := runtime.Caller(0); ok && filepath.IsAbs(source) {
+		candidate := filepath.Join(filepath.Dir(source), "..", "..", "migrations")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate, nil
+		}
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("locate migrations: getwd: %w", err)
+	}
+	dir := wd
+	for {
+		goMod := filepath.Join(dir, "go.mod")
+		candidate := filepath.Join(dir, "migrations")
+		if modInfo, modErr := os.Stat(goMod); modErr == nil && !modInfo.IsDir() {
+			if migInfo, migErr := os.Stat(candidate); migErr == nil && migInfo.IsDir() {
+				return candidate, nil
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "", errors.New("locate migrations: neither source path nor module-root migrations directory exists")
+}
 
 // OpenDB returns a migrated, per-test database. SQLite is the default; setting
 // INSPIRATION_TEST_MYSQL_DSN selects MySQL and requires CREATE/DROP DATABASE rights.
@@ -59,11 +90,11 @@ func OpenDB(t *testing.T) *store.DB {
 		t.Fatal("get test connection:", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate migrations")
+	migDir, err := migrationsDir()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := db.Migrate(filepath.Join(filepath.Dir(source), "..", "..", "migrations")); err != nil {
+	if _, err := db.Migrate(migDir); err != nil {
 		t.Fatal("migrate test database:", err)
 	}
 	return db

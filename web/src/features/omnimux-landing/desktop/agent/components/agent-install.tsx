@@ -91,19 +91,6 @@ export function AgentInstall(props: {
         })}
       </div>
 
-      <div className='agent-host-meta'>
-        <div>
-          <span className='agent-meta-label'>{page.hostPathLabel}</span>
-          <code className='agent-meta-value'>{host.skillPath}</code>
-        </div>
-        <div>
-          <span className='agent-meta-label'>{page.hostMcpLabel}</span>
-          <span className='agent-meta-value'>
-            {page.hostMcpNotes[host.mcpNoteKey]}
-          </span>
-        </div>
-      </div>
-
       <div className='agent-prompt-banner'>
         <div className='agent-prompt-head'>
           <strong>{page.agentPromptTitle}</strong>
@@ -119,6 +106,21 @@ export function AgentInstall(props: {
           >
             <Icon name={copiedText === agentPrompt ? 'check' : 'copy'} />
           </button>
+        </div>
+      </div>
+
+      <div className='agent-host-meta'>
+        {props.kind !== 'mcp' && (
+          <div>
+            <span className='agent-meta-label'>{page.hostPathLabel}</span>
+            <code className='agent-meta-value'>{host.skillPath}</code>
+          </div>
+        )}
+        <div>
+          <span className='agent-meta-label'>{page.hostMcpLabel}</span>
+          <span className='agent-meta-value'>
+            {page.hostMcpNotes[host.mcpNoteKey]}
+          </span>
         </div>
       </div>
 
