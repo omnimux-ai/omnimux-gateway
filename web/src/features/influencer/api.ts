@@ -38,9 +38,9 @@ import type {
   PublishedPresetRow,
   Selection,
   StylingAspectRatio,
-  StylingFramingId,
   StylingReferenceMeta,
   StylingTaxonomy,
+  StylingViewModeId,
   TaskRecord,
   UpscaleOptionsPayload,
   UpscaleSubmitBody,
@@ -378,18 +378,24 @@ export async function submitMotion(body: MotionSubmitBody): Promise<string> {
  * Reads dashboard-session upscale options for the workbench UI without requiring
  * CLI feature flags or PAT scopes.
  */
-export async function fetchUpscaleOptions(): Promise<UpscaleOptionsPayload | null> {
+export async function fetchUpscaleOptions(): Promise<UpscaleOptionsPayload> {
+  let res
   try {
-    const res = await api.get(`${UPSCALE_PATH}/options`)
-    const body = res.data as {
-      success?: boolean
-      data?: UpscaleOptionsPayload
-    }
-    if (!body?.success || !body.data?.upscale) return null
-    return body.data
-  } catch {
-    return null
+    res = await api.get(`${UPSCALE_PATH}/options`, {
+      skipErrorHandler: true,
+    } as Record<string, unknown>)
+  } catch (error) {
+    throw createServerError(error)
   }
+  const body = res.data as {
+    success?: boolean
+    data?: UpscaleOptionsPayload
+    message?: string
+  }
+  if (!body?.success || !body.data?.upscale) {
+    throw new Error(body?.message ?? 'Failed to load upscale options')
+  }
+  return body.data
 }
 
 /** Submits a dashboard-session image or video upscale task to the generation queue. */
@@ -796,7 +802,8 @@ export interface StylingSubmitBody {
   subject_pins?: (ReferenceTemplatePin | null)[]
   references?: StylingReferenceMeta[]
   selection?: Selection
-  framing: StylingFramingId
+  view_mode?: StylingViewModeId
+  framing?: string
   aspect_ratio: StylingAspectRatio
   user_prompt?: string
 }

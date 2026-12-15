@@ -387,6 +387,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	req.ViewMode = strings.TrimSpace(req.ViewMode)
 	req.Prompt = strings.TrimSpace(req.Prompt)
 	req.AspectRatio = strings.TrimSpace(req.AspectRatio)
+	req.ViewMode = strings.TrimSpace(req.ViewMode)
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.Resolution = strings.TrimSpace(req.Resolution)
 
@@ -983,6 +984,7 @@ type influencerCLIStylingRequest struct {
 	ModelVersion  string                      `json:"model_version,omitempty"`
 	Resolution    string                      `json:"resolution,omitempty"`
 	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
+	ViewMode      string                      `json:"view_mode,omitempty"`
 	Framing       string                      `json:"framing,omitempty"`
 	SubjectImages []string                    `json:"subject_images"`
 	References    []influencerStylingRefInput `json:"references,omitempty"`
@@ -1095,6 +1097,8 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context) (bool, gin.H) {
 		"default_model":         "gpt-image-2.6",
 		"aspect_ratios":         []string{"3:4", "9:16", "1:1", "16:9"},
 		"default_aspect_ratio":  "3:4",
+		"view_modes":            influencer.IdentityViewModes,
+		"default_view_mode":     influencer.IdentityViewModePortrait,
 		"framings":              []string{"closeup", "half_body", "full_body"},
 		"default_framing":       "half_body",
 		"reference_slots":       []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal"},
@@ -1117,6 +1121,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"model_version",
 		"resolution",
 		"aspect_ratio",
+		"view_mode",
 		"framing",
 		"subject_images",
 		"references",
@@ -1133,6 +1138,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	req.ModelVersion = strings.TrimSpace(req.ModelVersion)
 	req.Resolution = strings.TrimSpace(req.Resolution)
 	req.AspectRatio = strings.TrimSpace(req.AspectRatio)
+	req.ViewMode = strings.TrimSpace(req.ViewMode)
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.PresetID = strings.TrimSpace(req.PresetID)
 	req.Prompt = strings.TrimSpace(req.Prompt)
@@ -1200,21 +1206,34 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		return
 	}
 
-	framing := req.Framing
-	if framing == "" {
-		framing = "half_body"
+	viewMode := req.ViewMode
+	if viewMode == "" {
+		viewMode = influencer.IdentityViewModePortrait
 	}
-	if !influencer.ValidStylingFraming(framing) {
+	if !influencer.ValidStylingViewMode(viewMode) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported view_mode: "+viewMode)
+		return
+	}
+
+	framing := req.Framing
+	if framing != "" && !influencer.ValidStylingFraming(framing) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported framing: "+framing)
 		return
+	}
+	if viewMode != influencer.IdentityViewModePortrait {
+		framing = ""
 	}
 
 	aspectRatio := req.AspectRatio
 	if aspectRatio == "" {
-		aspectRatio = "3:4"
+		aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
 	}
 	if !influencer.ValidStylingAspectRatio(aspectRatio) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported aspect_ratio: "+aspectRatio)
+		return
+	}
+	if allowed := influencer.StylingViewModeAllowedRatios(viewMode); len(allowed) > 0 && !slices.Contains(allowed, aspectRatio) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "aspect_ratio is not supported for selected view_mode")
 		return
 	}
 
@@ -1223,7 +1242,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_selection", verr.Error())
 		return
 	}
-	if !stylingHasSubstantiveChange(selection, len(req.References), req.Prompt) {
+	if !stylingHasSubstantiveChange(selection, len(req.References), req.Prompt, viewMode) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "provide a prompt, attach a reference image, or change at least one styling option")
 		return
 	}
@@ -1281,6 +1300,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"model_version":  normalizedModelVersion,
 		"resolution":     normalizedReqRes,
 		"aspect_ratio":   aspectRatio,
+		"view_mode":      viewMode,
 		"framing":        framing,
 		"subject_images": req.SubjectImages,
 		"references":     req.References,
@@ -1347,6 +1367,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			SubjectImages: req.SubjectImages,
 			References:    req.References,
 			Selection:     selection,
+			ViewMode:      viewMode,
 			Framing:       framing,
 			AspectRatio:   aspectRatio,
 			UserPrompt:    req.Prompt,

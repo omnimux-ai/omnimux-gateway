@@ -26,6 +26,7 @@ import type {
   StylingAspectRatio,
   StylingFramingId,
   StylingReferenceMeta,
+  StylingViewModeId,
   TaskRecord,
   UpscaleTaskMeta,
 } from '../types'
@@ -189,6 +190,10 @@ export function parseStylingMeta(
     subject_images: subjects,
     subject_pins: pins.data,
     references: refs,
+    view_mode:
+      typeof parsed.view_mode === 'string'
+        ? (parsed.view_mode as StylingViewModeId)
+        : undefined,
     framing:
       typeof parsed.framing === 'string'
         ? (parsed.framing as StylingFramingId)

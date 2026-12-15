@@ -9839,7 +9839,7 @@
     "Enhance style": "Phong cách nâng cấp",
     "HD upscale": "Nâng cấp HD",
     "Image upscale": "Nâng cấp ảnh",
-    "Detail restore": "Khôi phục chi tiết",
+    "Detail enhance": "Tăng cường chi tiết",
     "2x sharpen": "Làm nét 2x",
     "Generative HD": "HD tạo sinh",
     "Standard HD": "HD tiêu chuẩn",
@@ -9948,6 +9948,13 @@
     "Connected MCP clients": "Ứng dụng MCP đã kết nối",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "Các công cụ AI bên ngoài đã được ủy quyền qua OAuth 2.1. Xem lại quyền, điều chỉnh giới hạn credit hoặc thu hồi quyền truy cập ngay lập tức.",
     "Revoke client access": "Thu hồi quyền truy cập ứng dụng",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Thu hồi quyền của {{client}}? Token truy cập và token làm mới của ứng dụng sẽ ngừng hoạt động ngay lập tức."
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Thu hồi quyền của {{client}}? Token truy cập và token làm mới của ứng dụng sẽ ngừng hoạt động ngay lập tức.",
+    "Single": "Ảnh đơn",
+    "Dual sheet": "2 góc nhìn",
+    "3-view": "3 góc nhìn",
+    "4-expressions": "4 biểu cảm",
+    "8-view": "8 góc nhìn",
+    "This view mode uses {{ratio}}": "Chế độ này dùng tỷ lệ {{ratio}}",
+    "Failed to load upscale options": "Không thể tải tùy chọn nâng cấp"
   }
 }

@@ -6,6 +6,38 @@
     "1:1",
     "16:9"
   ],
+  "view_modes": [
+    {
+      "id": "portrait",
+      "label_en": "Single",
+      "allowed_aspect_ratios": ["3:4", "9:16", "1:1", "16:9"],
+      "default_aspect_ratio": "3:4"
+    },
+    {
+      "id": "dual_sheet",
+      "label_en": "Dual sheet",
+      "allowed_aspect_ratios": ["16:9"],
+      "default_aspect_ratio": "16:9"
+    },
+    {
+      "id": "turnaround_3",
+      "label_en": "3-view",
+      "allowed_aspect_ratios": ["16:9"],
+      "default_aspect_ratio": "16:9"
+    },
+    {
+      "id": "expression_4",
+      "label_en": "4-expressions",
+      "allowed_aspect_ratios": ["1:1"],
+      "default_aspect_ratio": "1:1"
+    },
+    {
+      "id": "multiview_8",
+      "label_en": "8-view",
+      "allowed_aspect_ratios": ["16:9"],
+      "default_aspect_ratio": "16:9"
+    }
+  ],
   "framings": [
     {
       "id": "closeup",

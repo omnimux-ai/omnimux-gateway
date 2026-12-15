@@ -9839,7 +9839,7 @@
     "Enhance style": "Стиль улучшения",
     "HD upscale": "HD-улучшение",
     "Image upscale": "Улучшение фото",
-    "Detail restore": "Детальное восстановление",
+    "Detail enhance": "Усиление деталей",
     "2x sharpen": "Резкость 2x",
     "Generative HD": "Генеративное HD",
     "Standard HD": "Стандартное HD",
@@ -9948,6 +9948,13 @@
     "Connected MCP clients": "Подключенные MCP-клиенты",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "Внешние AI-инструменты, авторизованные через OAuth 2.1. Просматривайте права, меняйте лимиты или отзывайте доступ мгновенно.",
     "Revoke client access": "Отозвать доступ клиента",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Отозвать доступ {{client}}? Токены доступа и обновления перестанут работать немедленно."
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Отозвать доступ {{client}}? Токены доступа и обновления перестанут работать немедленно.",
+    "Single": "Один кадр",
+    "Dual sheet": "2 ракурса",
+    "3-view": "3 ракурса",
+    "4-expressions": "4 эмоции",
+    "8-view": "8 ракурсов",
+    "This view mode uses {{ratio}}": "Для этого режима используется соотношение {{ratio}}",
+    "Failed to load upscale options": "Не удалось загрузить параметры улучшения"
   }
 }

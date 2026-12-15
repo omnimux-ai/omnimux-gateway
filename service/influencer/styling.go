@@ -21,6 +21,14 @@ type StylingFraming struct {
 	Fragment string `json:"fragment"`
 }
 
+// StylingViewMode describes one output view layout option for personal image styling.
+type StylingViewMode struct {
+	ID                  string   `json:"id"`
+	LabelEN             string   `json:"label_en"`
+	AllowedAspectRatios []string `json:"allowed_aspect_ratios"`
+	DefaultAspectRatio  string   `json:"default_aspect_ratio"`
+}
+
 // StylingOption describes a single selectable styling parameter option.
 type StylingOption struct {
 	ID       string `json:"id"`
@@ -46,6 +54,7 @@ type StylingCategory struct {
 type StylingTaxonomyData struct {
 	Version          int               `json:"version"`
 	AspectRatios     []string          `json:"aspect_ratios"`
+	ViewModes        []StylingViewMode `json:"view_modes"`
 	Framings         []StylingFraming  `json:"framings"`
 	CategoryPriority []string          `json:"category_priority"`
 	Categories       []StylingCategory `json:"categories"`
@@ -64,6 +73,7 @@ type StylingPromptInput struct {
 	SubjectCount int
 	References   []StylingReferenceSlot
 	Selection    Selection
+	ViewMode     string
 	Framing      string
 	AspectRatio  string
 	UserPrompt   string
@@ -78,8 +88,8 @@ func init() {
 	if err := common.Unmarshal(stylingTaxonomyBytes, &stylingTaxonomy); err != nil {
 		panic(fmt.Sprintf("influencer styling taxonomy embedded data is invalid: %v", err))
 	}
-	if len(stylingTaxonomy.AspectRatios) == 0 || len(stylingTaxonomy.Framings) == 0 || len(stylingTaxonomy.Categories) == 0 {
-		panic("influencer styling taxonomy must declare aspect_ratios, framings, and categories")
+	if len(stylingTaxonomy.AspectRatios) == 0 || len(stylingTaxonomy.ViewModes) == 0 || len(stylingTaxonomy.Framings) == 0 || len(stylingTaxonomy.Categories) == 0 {
+		panic("influencer styling taxonomy must declare aspect_ratios, view_modes, framings, and categories")
 	}
 	stylingTaxonomyETag = fmt.Sprintf("%x", sha256.Sum256(stylingTaxonomyBytes))[:16]
 }
@@ -108,6 +118,39 @@ func ValidStylingFraming(framing string) bool {
 		}
 	}
 	return false
+}
+
+// ValidStylingViewMode checks whether mode is accepted by image styling.
+func ValidStylingViewMode(mode string) bool {
+	trimmed := strings.TrimSpace(mode)
+	for _, vm := range stylingTaxonomy.ViewModes {
+		if vm.ID == trimmed {
+			return true
+		}
+	}
+	return false
+}
+
+// StylingViewModeAllowedRatios returns supported aspect ratios for a styling view mode.
+func StylingViewModeAllowedRatios(mode string) []string {
+	trimmed := strings.TrimSpace(mode)
+	for _, vm := range stylingTaxonomy.ViewModes {
+		if vm.ID == trimmed {
+			return slices.Clone(vm.AllowedAspectRatios)
+		}
+	}
+	return nil
+}
+
+// StylingViewModeDefaultRatio returns the default aspect ratio for a styling view mode.
+func StylingViewModeDefaultRatio(mode string) string {
+	trimmed := strings.TrimSpace(mode)
+	for _, vm := range stylingTaxonomy.ViewModes {
+		if vm.ID == trimmed && vm.DefaultAspectRatio != "" {
+			return vm.DefaultAspectRatio
+		}
+	}
+	return "3:4"
 }
 
 // StylingCategoryByID returns the styling category matching id, or nil.
@@ -230,8 +273,24 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 
 // BuildStylingPrompt constructs the identity-locking multi-reference prompt for personal image styling.
 func BuildStylingPrompt(in StylingPromptInput) string {
+	viewMode := strings.TrimSpace(in.ViewMode)
+	if viewMode == "" {
+		viewMode = IdentityViewModePortrait
+	}
+
 	var b strings.Builder
-	b.WriteString("Create one cohesive, photorealistic editorial portrait photograph styling the real person shown in ")
+	switch viewMode {
+	case IdentityViewModeDualSheet:
+		b.WriteString("Create ONE character styling reference sheet on a 16:9 landscape canvas with two side-by-side views (left: chest-up close-up, right: front full-body standing) featuring the real person shown in ")
+	case IdentityViewModeTurnaround3:
+		b.WriteString("Create ONE 3-view character turnaround reference sheet on a 16:9 landscape canvas with three equal-width vertical full-body standing columns featuring the real person shown in ")
+	case IdentityViewModeExpression4:
+		b.WriteString("Create ONE 4-panel facial expression reference sheet on a 1:1 square canvas arranged in a clean 2x2 close-up grid featuring the real person shown in ")
+	case IdentityViewModeMultiView8:
+		b.WriteString("Create ONE 8-panel 360-degree character turnaround sheet on a wide 16:9 canvas arranged in two rows featuring the real person shown in ")
+	default:
+		b.WriteString("Create one cohesive, photorealistic editorial portrait photograph styling the real person shown in ")
+	}
 	if in.SubjectCount <= 1 {
 		b.WriteString("Reference image 1.")
 	} else {
@@ -337,22 +396,52 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 	}
 
 	b.WriteString("\n\nCOMPOSITION: ")
-	b.WriteString(stylingFramingFragment(in.Framing))
-	if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" {
-		b.WriteString(", formatted at ")
-		b.WriteString(ratio)
-		b.WriteString(" aspect ratio")
-	}
 	if _, ok := refBySlot["animal"]; ok {
 		hasAnimal = true
 	}
 	if _, ok := refBySlot["furniture"]; ok {
 		hasFurniture = true
 	}
-	if hasAnimal || hasFurniture {
-		b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
-	} else {
-		b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+	switch viewMode {
+	case IdentityViewModeDualSheet:
+		b.WriteString("Two side-by-side views on a clean seamless studio backdrop (#FFFFFF) separated by a thin clean white gap at 16:9 aspect ratio:\n")
+		b.WriteString("LEFT HALF: large front-facing chest-up portrait highlighting facial identity, makeup, neckline, and upper accessories.\n")
+		b.WriteString("RIGHT HALF: front-facing full-body standing view centered cleanly showing complete silhouette, outfit, stance, and footwear within 90-94% panel height.\n")
+		b.WriteString("LAYOUT PRIORITY: these fixed 16:9 two-view panels take strict precedence over conflicting framing notes; keep identical face, hair, makeup, outfit, and references across both panels with zero text, labels, borders, or extra views.")
+	case IdentityViewModeTurnaround3:
+		b.WriteString("Three equal standing full-body columns aligned at identical head and shoe-sole baselines on a clean seamless light studio backdrop (#FFFFFF) at 16:9 aspect ratio:\n")
+		b.WriteString("1. Left: front-facing full-body standing view.\n")
+		b.WriteString("2. Center: 90-degree side profile full-body standing view.\n")
+		b.WriteString("3. Right: full-body back view showing rear hairstyle and garment tailoring.\n")
+		b.WriteString("LAYOUT PRIORITY: these fixed 3-column turnaround panels take strict precedence over conflicting single-frame hints; keep identical person, outfit, hair, makeup, and references across all three views with zero text, labels, or watermarks.")
+	case IdentityViewModeExpression4:
+		b.WriteString("Four chest-up close-up portraits arranged in a clean 2x2 grid separated by thin white dividing lines on a neutral seamless studio backdrop at 1:1 aspect ratio:\n")
+		b.WriteString("1. Top-left: warm natural smile facing straight into the camera.\n")
+		b.WriteString("2. Top-right: poised, confident gaze directly at the lens.\n")
+		b.WriteString("3. Bottom-left: playful subtle wink with charming expression.\n")
+		b.WriteString("4. Bottom-right: subtle three-quarter turn glancing calmly toward the camera.\n")
+		b.WriteString("LAYOUT PRIORITY: this fixed 1:1 2x2 close-up grid takes strict precedence over conflicting scene or full-body hints; preserve identical person, makeup, hairstyle, and styling across every panel with zero text or labels.")
+	case IdentityViewModeMultiView8:
+		b.WriteString("Eight-panel 360-degree studio turnaround sheet separated by thin white dividing lines on a neutral grey seamless backdrop at 16:9 aspect ratio:\n")
+		b.WriteString("Top row (five full-body standing panels at identical scale): 1. Front view, 2. Three-quarter front view, 3. Side profile view, 4. Three-quarter back view, 5. Back view.\n")
+		b.WriteString("Bottom row (three large chest-up close-up portraits): 6. Front serene closed-lip smile, 7. Three-quarter thoughtful gaze, 8. Front poised confident gaze.\n")
+		b.WriteString("LAYOUT PRIORITY: this fixed 16:9 8-panel turnaround sheet takes strict precedence over conflicting single-frame hints; keep identical person, styling, outfit, and references in every panel with zero text, labels, or watermarks.")
+	default:
+		if strings.TrimSpace(in.Framing) != "" {
+			b.WriteString(stylingFramingFragment(in.Framing))
+		} else {
+			b.WriteString("natural balanced editorial framing matched cleanly to the outfit silhouette and pose")
+		}
+		if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" {
+			b.WriteString(", formatted at ")
+			b.WriteString(ratio)
+			b.WriteString(" aspect ratio")
+		}
+		if hasAnimal || hasFurniture {
+			b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+		} else {
+			b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+		}
 	}
 
 	if extra := strings.TrimSpace(in.UserPrompt); extra != "" {

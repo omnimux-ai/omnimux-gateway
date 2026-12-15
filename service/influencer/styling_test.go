@@ -12,6 +12,7 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	require.NotNil(t, tax)
 	assert.NotEmpty(t, StylingETag())
 	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9"}, tax.AspectRatios)
+	assert.Len(t, tax.ViewModes, 5)
 	assert.Len(t, tax.Framings, 3)
 	assert.Len(t, tax.Categories, 11)
 	assert.NotNil(t, StylingCategoryByID("hair_colour"))
@@ -20,6 +21,10 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	assert.Nil(t, StylingOptionByID("body_type", "keep_original"))
 	assert.True(t, ValidStylingAspectRatio("3:4"))
 	assert.False(t, ValidStylingAspectRatio("21:9"))
+	assert.True(t, ValidStylingViewMode("turnaround_3"))
+	assert.False(t, ValidStylingViewMode("panoramic"))
+	assert.Equal(t, []string{"16:9"}, StylingViewModeAllowedRatios("turnaround_3"))
+	assert.Equal(t, "1:1", StylingViewModeDefaultRatio("expression_4"))
 	assert.True(t, ValidStylingFraming("half_body"))
 	assert.False(t, ValidStylingFraming("aerial"))
 
@@ -152,4 +157,42 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:      "half_body",
 	})
 	assert.Contains(t, legacyKeepRefPrompt, "Pose: follow the provided pose reference image accurately.")
+
+	turnaroundPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModeTurnaround3,
+		AspectRatio:  "16:9",
+	})
+	assert.Contains(t, turnaroundPrompt, "3-view character turnaround reference sheet")
+	assert.Contains(t, turnaroundPrompt, "Three equal standing full-body columns")
+
+	expressionPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModeExpression4,
+		AspectRatio:  "1:1",
+	})
+	assert.Contains(t, expressionPrompt, "4-panel facial expression reference sheet")
+	assert.Contains(t, expressionPrompt, "Four chest-up close-up portraits arranged in a clean 2x2 grid")
+
+	dualPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModeDualSheet,
+		AspectRatio:  "16:9",
+	})
+	assert.Contains(t, dualPrompt, "LEFT HALF:")
+	assert.Contains(t, dualPrompt, "RIGHT HALF:")
+
+	multi8Prompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModeMultiView8,
+		AspectRatio:  "16:9",
+	})
+	assert.Contains(t, multi8Prompt, "8-panel 360-degree character turnaround sheet")
+
+	naturalPortraitPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModePortrait,
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, naturalPortraitPrompt, "natural balanced editorial framing")
 }

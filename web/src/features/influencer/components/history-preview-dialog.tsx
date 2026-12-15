@@ -54,7 +54,7 @@ import {
   type PreviewEntry,
   type PreviewMediaKind,
 } from '../lib/preview-reference'
-import { STYLING_FRAMINGS } from '../lib/styling'
+import { resolveStylingViewMode, STYLING_FRAMINGS } from '../lib/styling'
 import { parseStoredMotionPayload } from '../lib/submit-payload'
 import { isTerminalStatus } from '../lib/task-status'
 import type { InfluencerTaxonomy, StylingTaxonomy, TaskRecord } from '../types'
@@ -114,7 +114,14 @@ function historicalDetails(
     const tags: string[] = []
     if (stylingMeta) {
       if (stylingMeta.aspect_ratio) tags.push(stylingMeta.aspect_ratio)
-      if (stylingMeta.framing) {
+      if (stylingMeta.view_mode) {
+        tags.push(
+          resolveStylingViewMode(
+            stylingMeta.view_mode,
+            stylingTaxonomy ?? undefined
+          ).labelKey
+        )
+      } else if (stylingMeta.framing) {
         const framingLabel =
           STYLING_FRAMINGS.find((f) => f.id === stylingMeta.framing)
             ?.labelKey ?? stylingMeta.framing

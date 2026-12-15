@@ -27,6 +27,7 @@ import {
   defaultStylingOpenGroups,
   defaultStylingSelection,
   referencesRecordToList,
+  resolveStylingViewMode,
   stylingReferencesFromArray,
   visibleStylingOptions,
 } from '../lib/styling'
@@ -34,11 +35,11 @@ import type {
   LookLocks,
   Selection,
   StylingAspectRatio,
-  StylingFramingId,
   StylingPreset,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
+  StylingViewModeId,
 } from '../types'
 
 export interface StylingSubjectItem {
@@ -57,7 +58,8 @@ export interface StylingState {
   selection: Selection
   locks: LookLocks
   openGroups: string[]
-  framing: StylingFramingId
+  viewMode: StylingViewModeId
+  lastSingleAspectRatio: StylingAspectRatio
   aspectRatio: StylingAspectRatio
   promptOpen: boolean
   userPrompt: string
@@ -89,7 +91,8 @@ function initialStylingState(taxonomy?: StylingTaxonomy): StylingState {
     selection: defaultStylingSelection(taxonomy),
     locks: {},
     openGroups: defaultStylingOpenGroups(taxonomy),
-    framing: 'half_body',
+    viewMode: 'portrait',
+    lastSingleAspectRatio: '3:4',
     aspectRatio: '3:4',
     promptOpen: false,
     userPrompt: '',
@@ -245,12 +248,38 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     })
   }, [])
 
-  const setFraming = useCallback((framing: StylingFramingId) => {
-    setState((prev) => ({ ...prev, framing }))
-  }, [])
+  const setViewMode = useCallback(
+    (viewMode: StylingViewModeId) => {
+      setState((prev) => {
+        const mode = resolveStylingViewMode(viewMode, taxonomy)
+        const lastSingle =
+          prev.viewMode === 'portrait' && viewMode !== 'portrait'
+            ? prev.aspectRatio
+            : prev.lastSingleAspectRatio
+        let nextRatio = mode.defaultAspectRatio
+        if (viewMode === 'portrait') {
+          nextRatio = lastSingle
+        } else if (mode.allowedAspectRatios.includes(prev.aspectRatio)) {
+          nextRatio = prev.aspectRatio
+        }
+        return {
+          ...prev,
+          viewMode,
+          lastSingleAspectRatio: lastSingle,
+          aspectRatio: nextRatio,
+        }
+      })
+    },
+    [taxonomy]
+  )
 
   const setAspectRatio = useCallback((aspectRatio: StylingAspectRatio) => {
-    setState((prev) => ({ ...prev, aspectRatio }))
+    setState((prev) => ({
+      ...prev,
+      aspectRatio,
+      lastSingleAspectRatio:
+        prev.viewMode === 'portrait' ? aspectRatio : prev.lastSingleAspectRatio,
+    }))
   }, [])
 
   const setPromptOpen = useCallback((promptOpen: boolean) => {
@@ -307,7 +336,8 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
       selection: defaultStylingSelection(taxonomy),
       locks: {},
       openGroups: defaultStylingOpenGroups(taxonomy),
-      framing: 'half_body',
+      viewMode: 'portrait',
+      lastSingleAspectRatio: '3:4',
       aspectRatio: '3:4',
       promptOpen: false,
       userPrompt: '',
@@ -336,7 +366,8 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
             ...sanitizeStylingSelection(preset.selection, nextRefs),
           },
           locks: {},
-          framing: preset.framing,
+          viewMode: 'portrait',
+          lastSingleAspectRatio: preset.aspectRatio,
           aspectRatio: preset.aspectRatio,
           userPrompt: preset.userPrompt ?? '',
           promptOpen: Boolean(preset.userPrompt?.trim()),
@@ -352,13 +383,19 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
       subjectPins?: (ReferenceTemplatePin | null)[]
       references?: StylingReferenceMeta[]
       selection?: Selection
-      framing?: StylingFramingId
+      viewMode?: StylingViewModeId
       aspectRatio?: StylingAspectRatio
       userPrompt?: string
       model?: string
     }) => {
       setState((prev) => {
         const nextRefs = stylingReferencesFromArray(input.references)
+        const nextViewMode = input.viewMode ?? 'portrait'
+        const modeSpec = resolveStylingViewMode(nextViewMode, taxonomy)
+        const rawRatio = input.aspectRatio ?? modeSpec.defaultAspectRatio
+        const nextRatio = modeSpec.allowedAspectRatios.includes(rawRatio)
+          ? rawRatio
+          : modeSpec.defaultAspectRatio
         return {
           ...prev,
           subjectImages: (input.subjectImages ?? [])
@@ -375,8 +412,12 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
             ? sanitizeStylingSelection(input.selection, nextRefs)
             : defaultStylingSelection(taxonomy),
           locks: {},
-          framing: input.framing ?? 'half_body',
-          aspectRatio: input.aspectRatio ?? '3:4',
+          viewMode: nextViewMode,
+          lastSingleAspectRatio:
+            nextViewMode === 'portrait'
+              ? nextRatio
+              : prev.lastSingleAspectRatio,
+          aspectRatio: nextRatio,
           userPrompt: input.userPrompt ?? '',
           promptOpen: Boolean(input.userPrompt?.trim()),
           preferredModel: input.model ?? prev.preferredModel,
@@ -398,7 +439,8 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
         selection: defaultStylingSelection(taxonomy),
         locks: {},
         openGroups: defaultStylingOpenGroups(taxonomy),
-        framing: 'half_body',
+        viewMode: 'portrait',
+        lastSingleAspectRatio: '3:4',
         aspectRatio: '3:4',
         promptOpen: false,
         userPrompt: '',
@@ -418,7 +460,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     activatePinnedReference,
     toggleGroup,
     pickOption,
-    setFraming,
+    setViewMode,
     setAspectRatio,
     setPromptOpen,
     setUserPrompt,

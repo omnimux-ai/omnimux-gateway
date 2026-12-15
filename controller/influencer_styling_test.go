@@ -351,6 +351,39 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	assert.Equal(t, "1k", out["resolution"])
 	assert.Equal(t, "flare", out["version"])
 	assert.Equal(t, "3:4", out["size"])
+	assert.Equal(t, influencer.IdentityViewModePortrait, meta["view_mode"])
+
+	// Multi-view mode auto-resolves default ratio, preserves 1K resolution, and omits framing.
+	mvOut, mvMeta, _, mvErr := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		ViewMode:      influencer.IdentityViewModeTurnaround3,
+	})
+	require.NoError(t, mvErr)
+	assert.Equal(t, "1k", mvOut["resolution"])
+	assert.Equal(t, "16:9", mvOut["size"])
+	assert.Contains(t, mvOut["prompt"], "3-view character turnaround reference sheet")
+	assert.Equal(t, influencer.IdentityViewModeTurnaround3, mvMeta["view_mode"])
+	assert.NotContains(t, mvMeta, "framing")
+
+	// Rejects invalid view_mode and incompatible aspect_ratio for a fixed-ratio view mode.
+	_, _, _, badVMErr := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		ViewMode:      "panoramic",
+	})
+	assert.Error(t, badVMErr)
+
+	_, _, _, badRatioVMErr := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		ViewMode:      influencer.IdentityViewModeTurnaround3,
+		AspectRatio:   "3:4",
+	})
+	assert.Error(t, badRatioVMErr)
 	assert.Equal(t, []string{
 		"https://8.8.8.8/me.png",
 		referencetemplates.TemplateSentinelURL("pose-stand-front", "depth"),

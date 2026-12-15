@@ -55,8 +55,6 @@ interface Props {
   /** Filled state caption for catalogue clips; uploads never pass a file name. */
   caption?: string
   accept: string
-  /** Top-right corner hint in `variant='reference'`; defaults to Optional. */
-  cornerLabel?: string
   /** Filled state. Absent means the slot is empty. */
   previewUrl?: string
   /** Multi-image preview list for `variant='reference'` when up to N photos share one slot. */
@@ -318,9 +316,6 @@ export function MediaSlot(props: Props) {
               </span>
             </Button>
           </div>
-          <span className='inf-reference-optional'>
-            {props.cornerLabel ?? t('Optional')}
-          </span>
           {filled ? (
             <Button
               type='button'

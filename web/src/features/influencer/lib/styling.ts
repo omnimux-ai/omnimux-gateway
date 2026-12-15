@@ -38,6 +38,7 @@ import type {
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
+  StylingViewModeId,
 } from '../types'
 
 export const STYLING_MODELS = [
@@ -85,6 +86,68 @@ export const STYLING_FRAMINGS: ReadonlyArray<{
   { id: 'full_body', labelKey: 'Full body' },
 ]
 
+export interface StylingViewModeItem {
+  id: StylingViewModeId
+  labelKey: string
+  allowedAspectRatios: readonly StylingAspectRatio[]
+  defaultAspectRatio: StylingAspectRatio
+}
+
+export const STYLING_VIEW_MODES: readonly StylingViewModeItem[] = [
+  {
+    id: 'portrait',
+    labelKey: 'Single',
+    allowedAspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    defaultAspectRatio: '3:4',
+  },
+  {
+    id: 'dual_sheet',
+    labelKey: 'Dual sheet',
+    allowedAspectRatios: ['16:9'],
+    defaultAspectRatio: '16:9',
+  },
+  {
+    id: 'turnaround_3',
+    labelKey: '3-view',
+    allowedAspectRatios: ['16:9'],
+    defaultAspectRatio: '16:9',
+  },
+  {
+    id: 'expression_4',
+    labelKey: '4-expressions',
+    allowedAspectRatios: ['1:1'],
+    defaultAspectRatio: '1:1',
+  },
+  {
+    id: 'multiview_8',
+    labelKey: '8-view',
+    allowedAspectRatios: ['16:9'],
+    defaultAspectRatio: '16:9',
+  },
+]
+
+export function resolveStylingViewModes(
+  taxonomy?: StylingTaxonomy
+): StylingViewModeItem[] {
+  if (taxonomy?.view_modes?.length) {
+    return taxonomy.view_modes.map((item) => ({
+      id: item.id,
+      labelKey: item.label_en,
+      allowedAspectRatios: item.allowed_aspect_ratios,
+      defaultAspectRatio: item.default_aspect_ratio,
+    }))
+  }
+  return [...STYLING_VIEW_MODES]
+}
+
+export function resolveStylingViewMode(
+  id: StylingViewModeId | undefined,
+  taxonomy?: StylingTaxonomy
+): StylingViewModeItem {
+  const list = resolveStylingViewModes(taxonomy)
+  return list.find((item) => item.id === id) ?? list[0]
+}
+
 export const MAX_STYLING_SUBJECTS = 3
 export const MAX_STYLING_PROMPT_LENGTH = 2000
 export const MAX_BUILT_IN_SLOT_CARDS = 8
@@ -97,7 +160,9 @@ export interface StylingRouteQuote {
 
 const CREDITS_PER_USD = 10
 
-function stylingFactsForModel(modelName: string): Record<string, string | number> {
+function stylingFactsForModel(
+  modelName: string
+): Record<string, string | number> {
   if (modelName === 'gpt-image-2.6') {
     return { image_count: 1, version: 'flare', resolution: '1K' }
   }
@@ -242,9 +307,7 @@ export function visibleStylingOptions(
   return cat.template_slot ? clean.slice(0, MAX_BUILT_IN_SLOT_CARDS) : clean
 }
 
-export function defaultStylingSelection(
-  taxonomy?: StylingTaxonomy
-): Selection {
+export function defaultStylingSelection(taxonomy?: StylingTaxonomy): Selection {
   const next: Selection = {}
   for (const cat of taxonomy?.categories ?? []) {
     if (cat.default_option && cat.default_option !== 'keep_original') {
@@ -254,9 +317,7 @@ export function defaultStylingSelection(
   return next
 }
 
-export function defaultStylingOpenGroups(
-  taxonomy?: StylingTaxonomy
-): string[] {
+export function defaultStylingOpenGroups(taxonomy?: StylingTaxonomy): string[] {
   const open = (taxonomy?.categories ?? [])
     .filter((cat) => cat.default_open)
     .map((cat) => cat.id)

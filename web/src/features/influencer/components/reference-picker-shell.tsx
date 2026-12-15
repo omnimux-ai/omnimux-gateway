@@ -41,6 +41,8 @@ interface ReferencePickerShellProps {
   title: string
   description?: string
   headerContent?: ReactNode
+  headerActions?: ReactNode
+  headerSearchOpen?: boolean
   wide?: boolean
   busy?: boolean
   busyLabel?: string
@@ -105,18 +107,24 @@ export function ReferencePickerShell(props: ReferencePickerShellProps) {
       )}
     >
       {(!isMobile || props.headerContent) && (
-        <header className='inf-character-picker-header'>
+        <header
+          className='inf-character-picker-header'
+          data-search-open={props.headerSearchOpen ? 'true' : 'false'}
+        >
           {props.headerContent || <h3>{props.title}</h3>}
-          <Button
-            type='button'
-            variant='ghost'
-            size='icon'
-            className='inf-character-icon'
-            onClick={props.onClose}
-            aria-label={t('Close panel')}
-          >
-            <X className='size-4' aria-hidden='true' />
-          </Button>
+          <div className='inf-picker-header-right'>
+            {props.headerActions}
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              className='inf-character-icon'
+              onClick={props.onClose}
+              aria-label={t('Close panel')}
+            >
+              <X className='size-4' aria-hidden='true' />
+            </Button>
+          </div>
         </header>
       )}
       {props.busy && !props.hideBusyStatus && (

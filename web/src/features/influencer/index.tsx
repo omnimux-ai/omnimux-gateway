@@ -1005,7 +1005,7 @@ export function InfluencerWorkbench() {
             : undefined,
           references: styling.referencesList,
           selection: styling.state.selection,
-          framing: styling.state.framing,
+          view_mode: styling.state.viewMode,
           aspect_ratio: styling.state.aspectRatio,
           user_prompt: styling.state.promptOpen
             ? styling.state.userPrompt.trim() || undefined
@@ -1134,7 +1134,7 @@ export function InfluencerWorkbench() {
             subjectPins: stylingMeta.subject_pins,
             references: stylingMeta.references,
             selection: stylingMeta.selection,
-            framing: stylingMeta.framing,
+            viewMode: stylingMeta.view_mode,
             aspectRatio: stylingMeta.aspect_ratio,
             userPrompt: stylingMeta.user_prompt,
             model: stylingMeta.model,
@@ -1589,7 +1589,7 @@ export function InfluencerWorkbench() {
       onPreviewImage={onPreviewImage}
       onToggleGroup={styling.toggleGroup}
       onPickOption={styling.pickOption}
-      onFramingChange={styling.setFraming}
+      onViewModeChange={styling.setViewMode}
       onAspectRatioChange={styling.setAspectRatio}
       onPromptOpenChange={styling.setPromptOpen}
       onUserPromptChange={styling.setUserPrompt}
@@ -1613,7 +1613,7 @@ export function InfluencerWorkbench() {
           taxonomy={stylingTaxonomy}
           references={styling.state.references}
           selection={styling.state.selection}
-          framing={styling.state.framing}
+          viewMode={styling.state.viewMode}
           aspectRatio={styling.state.aspectRatio}
           disabled={submissionBusy || stylingUploader.uploading}
           onReset={styling.resetParams}
@@ -1656,6 +1656,13 @@ export function InfluencerWorkbench() {
     />
   )
 
+  let upscaleCtaLabel = 'Start upscale'
+  if (upscale.optionsPending) {
+    upscaleCtaLabel = 'Loading upscale options'
+  } else if (upscale.optionsError || upscale.serviceUnavailable) {
+    upscaleCtaLabel = 'Temporarily unavailable'
+  }
+
   const upscaleFooter = (
     <GenerateBar
       quote={null}
@@ -1668,7 +1675,7 @@ export function InfluencerWorkbench() {
       }
       submitting={upscaleSubmit.submitting}
       isGuest={isGuest}
-      ctaLabel='Start upscale'
+      ctaLabel={upscaleCtaLabel}
       ctaTitle={isGuest ? undefined : upscale.disabledReason}
       onGenerate={() => {
         requireLogin('generate', currentDraft(), () => {

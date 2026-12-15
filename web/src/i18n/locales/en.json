@@ -9839,7 +9839,7 @@
     "Enhance style": "Enhance style",
     "HD upscale": "HD upscale",
     "Image upscale": "Image upscale",
-    "Detail restore": "Detail restore",
+    "Detail enhance": "Detail enhance",
     "2x sharpen": "2x sharpen",
     "Generative HD": "Generative HD",
     "Standard HD": "Standard HD",
@@ -9948,6 +9948,13 @@
     "Connected MCP clients": "Connected MCP clients",
     "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.": "External AI tools authorized via OAuth 2.1. Review granted permissions, adjust credit caps, or revoke access immediately.",
     "Revoke client access": "Revoke client access",
-    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Revoke {{client}}? Its refresh and access tokens will stop working immediately."
+    "Revoke {{client}}? Its refresh and access tokens will stop working immediately.": "Revoke {{client}}? Its refresh and access tokens will stop working immediately.",
+    "Single": "Single",
+    "Dual sheet": "Dual sheet",
+    "3-view": "3-view",
+    "4-expressions": "4-expressions",
+    "8-view": "8-view",
+    "This view mode uses {{ratio}}": "This view mode uses {{ratio}}",
+    "Failed to load upscale options": "Failed to load upscale options"
   }
 }
