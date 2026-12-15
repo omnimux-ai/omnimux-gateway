@@ -89,6 +89,32 @@ function renderWithQuery(ui: React.ReactNode) {
 }
 
 describe('ReferenceTemplateBrowser', () => {
+  it('defers images without thumbnails until an explicit preview', async () => {
+    const item = { ...MOCK_CATALOG.items[0], thumb_url: '' }
+    getMock.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: {
+          success: true,
+          data: url.endsWith('/pose-stand-front')
+            ? { version: MOCK_CATALOG.version, item }
+            : { ...MOCK_CATALOG, items: [item] },
+        },
+      })
+    )
+    const user = userEvent.setup()
+    renderWithQuery(<ReferenceTemplateBrowser slot='pose' onSelect={vi.fn()} />)
+    const preview = await screen.findByRole('button', {
+      name: 'Preview Front standing',
+    })
+    expect(
+      screen.queryByRole('img', { name: 'Front standing' })
+    ).not.toBeInTheDocument()
+    await user.click(preview)
+    expect(
+      await screen.findByRole('img', { name: 'Front standing' })
+    ).toHaveAttribute('src', item.variants[0].url)
+  })
+
   it('switches pose variants between mannequin and depth map and forwards selected variant', async () => {
     getMock.mockResolvedValue({
       data: { success: true, data: MOCK_CATALOG },

@@ -417,6 +417,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
               selectedSet.has(activeVariant.url) ||
               item.variants.some((v) => selectedSet.has(v.url))
             const showCardVariants = cardVariants.length > 1
+            const cardImage = perItemVariant[item.id]
+              ? activeVariant.url
+              : item.thumb_url
             const aspectClass = ASPECT_CLASSES[item.aspect] ?? 'aspect-[3/4]'
 
             return (
@@ -432,7 +435,11 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                 <div className='relative w-full overflow-hidden'>
                   <button
                     type='button'
-                    onClick={() =>
+                    onClick={() => {
+                      if (!cardImage) {
+                        openLightbox(item, activeVariant)
+                        return
+                      }
                       props.onSelect({
                         id: item.id,
                         slot: props.slot,
@@ -441,9 +448,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         url: activeVariant.url,
                         title,
                       })
-                    }
+                    }}
                     className='w-full cursor-pointer text-left focus-visible:outline-none'
-                    aria-label={title}
+                    aria-label={cardImage ? title : `${t('Preview')} ${title}`}
                     aria-pressed={isSelected}
                   >
                     <div
@@ -452,28 +459,33 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         aspectClass
                       )}
                     >
-                      <img
-                        src={
-                          perItemVariant[item.id]
-                            ? activeVariant.url
-                            : item.thumb_url || activeVariant.url
-                        }
-                        alt={title}
-                        loading='lazy'
-                        className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
-                      />
+                      {cardImage ? (
+                        <img
+                          src={cardImage}
+                          alt={title}
+                          loading='lazy'
+                          className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
+                        />
+                      ) : (
+                        <span className='text-foreground flex h-full items-center justify-center gap-1 text-xs'>
+                          <Maximize2 className='size-3' aria-hidden='true' />
+                          {t('Preview')}
+                        </span>
+                      )}
                     </div>
                   </button>
 
-                  <button
-                    type='button'
-                    onClick={() => openLightbox(item, activeVariant)}
-                    aria-label={`${t('Preview')} ${title}`}
-                    title={t('Preview')}
-                    className='bg-background/85 text-foreground hover:bg-background absolute top-1.5 right-1.5 inline-flex size-11 items-center justify-center rounded-full p-1.5 opacity-90 backdrop-blur-xs transition-opacity md:size-auto md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
-                  >
-                    <Maximize2 className='size-3' aria-hidden='true' />
-                  </button>
+                  {cardImage ? (
+                    <button
+                      type='button'
+                      onClick={() => openLightbox(item, activeVariant)}
+                      aria-label={`${t('Preview')} ${title}`}
+                      title={t('Preview')}
+                      className='bg-background/85 text-foreground hover:bg-background absolute top-1.5 right-1.5 inline-flex size-11 items-center justify-center rounded-full p-1.5 opacity-90 backdrop-blur-xs transition-opacity md:size-auto md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
+                    >
+                      <Maximize2 className='size-3' aria-hidden='true' />
+                    </button>
+                  ) : null}
                 </div>
 
                 <div className='flex flex-col gap-1 px-2.5 py-2'>

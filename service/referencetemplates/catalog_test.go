@@ -468,6 +468,8 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	_, err = GetAsset(cli.ID, "back")
 	require.NoError(t, err)
 	first := release(a)
+	firstRow := a
+	firstRow.Variants = []VariantView{v}
 	require.NoError(t, publish(pointer{Version: first}))
 	_, err = GetWebAsset(a.ID, "back")
 	require.NoError(t, err)
@@ -503,6 +505,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	c, err := CurrentCatalog(ctx)
 	require.NoError(t, err)
 	old := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+	assert.Empty(t, c.Surface("web").Items[0].ThumbURL)
 	got, ok := c.Resolve("web", old)
 	require.True(t, ok)
 	assert.Equal(t, "coat", got.AssetID)
@@ -521,7 +524,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	// version, even if its object is temporarily unavailable.
 	require.NoError(t, testStorage.Delete(ctx, catalogPrefix+"releases/"+first+".json"))
 	require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
-	require.Equal(t, first, release(c.Items[0]))
+	require.Equal(t, first, release(firstRow))
 	c, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
 	got, ok = c.Resolve("web", old)
@@ -631,6 +634,27 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	_, found = public.Resolve("web", pin)
 	assert.True(t, found)
 	require.NoError(t, publish(pointer{Version: release(replacement), History: []string{withLook, first}}))
+
+	// The collection still uses the original name after two renames.
+	// A withdrawal via a shared file must also cover that indirect alias.
+	ResetCache()
+	writeWithdrawals([]string{})
+	renamed.ID, renamed.Aliases = "final-coat", []string{"renamed-coat"}
+	renamed.Variants = []VariantView{v}
+	collection := Collection{ID: "favorites", Title: "Favorites", Surfaces: []string{"web"}, Items: []CollectionItem{{AssetID: "old-coat"}}}
+	curated := upload("releases/$hash.json", AssetCatalog{Schema: 1, Categories: c.Categories, Items: []Asset{renamed, duplicate}, Collections: []Collection{collection}})
+	current = pointer{Version: curated, History: []string{middle, first}}
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, public.Surface("web").Collections, 1)
+	writeWithdrawals([]string{duplicate.ID}, curated, middle, first)
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, public.Surface("web").Collections)
+	_, found = public.Resolve("web", old)
+	assert.False(t, found)
 
 	// The first emergency write can precede alias expansion by the
 	// publisher. The retained sources must still hide an old canonical ID.

@@ -424,6 +424,18 @@ func (d *releaseData) retainRevision(a *Asset, retained map[assetRevision]*Asset
 	retained[key] = &row
 }
 
+func (d *releaseData) expandWithdrawals(queue []string, revoked map[string]bool) []string {
+	for i := 0; i < len(queue); i++ {
+		for _, id := range d.aliases[queue[i]] {
+			if !revoked[id] {
+				revoked[id] = true
+				queue = append(queue, id)
+			}
+		}
+	}
+	return queue
+}
+
 // project never mutates the source or any earlier view still used by readers.
 func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 	seed := d.seed
@@ -439,15 +451,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		withheld: map[string]bool{}, revoked: revoked,
 		legacy: &loadedCatalog{mode: SourceModeReplace, byID: map[string]loadedTemplate{}, byURL: map[string]templateRefKey{}, slotCounts: map[Slot]int{}},
 	}
-	queue := slices.Clone(ids)
-	for i := 0; i < len(queue); i++ {
-		for _, id := range d.aliases[queue[i]] {
-			if !revoked[id] {
-				revoked[id] = true
-				queue = append(queue, id)
-			}
-		}
-	}
+	queue := d.expandWithdrawals(slices.Clone(ids), revoked)
 	// Gather every withdrawn rendition before indexing any public row.
 	// Distinct IDs (notably voice previews) can share the very same file.
 	if len(queue) > 0 {
@@ -458,16 +462,15 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 				}
 			}
 		}
+		var shared []string
 		for i := range c.Items {
 			a := &c.Items[i]
 			if !revoked[a.ID] && c.sharesWithdrawnMedia(a) {
 				revoked[a.ID] = true
-				queue = append(queue, a.ID)
-				for _, id := range a.Aliases {
-					revoked[id] = true
-				}
+				shared = append(shared, a.ID)
 			}
 		}
+		queue = append(queue, d.expandWithdrawals(shared, revoked)...)
 		slices.Sort(queue)
 		// A new ledger source may identify a previously unknown shared
 		// rendition even if the set of revoked IDs did not change.
@@ -477,6 +480,13 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return revoked[a.ID] })
 	live := make(map[string]*Asset)
 	for i := range c.Items {
+		a := &c.Items[i]
+		// Incomplete imports may still point their thumbnail at an original.
+		// Keep preview and selection available without eager list downloads.
+		if a.MediaType == "image" && a.ThumbURL != "" && (a.ThumbURL == a.MediaURL ||
+			slices.ContainsFunc(a.Variants, func(v VariantView) bool { return v.URL == a.ThumbURL })) {
+			a.ThumbURL = ""
+		}
 		if identity := d.identities[c.Items[i].ID]; identity != "" {
 			if _, split := live[identity]; split {
 				// Rollback can undo an earlier merge. Only explicit current
