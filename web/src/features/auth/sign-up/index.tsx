@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
-import { Terminal } from 'lucide-react'
+import { ShieldCheck, Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,6 +28,7 @@ import { useEmailVerification } from '@/features/auth/hooks/use-email-verificati
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
 import {
   isCliLoginRedirect,
+  isOAuthConsentRedirect,
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { getAffiliateCode } from '@/features/auth/lib/storage'
@@ -136,6 +137,7 @@ export function SignUp() {
   }
 
   const showCliContext = isCliLoginRedirect(redirectTo)
+  const showOAuthContext = isOAuthConsentRedirect(redirectTo)
 
   return (
     <AuthLayout>
@@ -147,6 +149,15 @@ export function SignUp() {
                 <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
                   <Terminal className='size-3.5 shrink-0' aria-hidden='true' />
                   <span>{t('Sign up to continue CLI authorization')}</span>
+                </div>
+              )}
+              {showOAuthContext && (
+                <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
+                  <ShieldCheck
+                    className='size-3.5 shrink-0'
+                    aria-hidden='true'
+                  />
+                  <span>{t('Sign up to authorize client access')}</span>
                 </div>
               )}
               <h1 className='text-2xl font-semibold tracking-tight'>

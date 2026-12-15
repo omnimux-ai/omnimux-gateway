@@ -40,7 +40,9 @@ import { Route as CliLoginRouteImport } from './routes/cli/login'
 import { Route as InfluencerIndexRouteImport } from './routes/influencer/index'
 import { Route as InspirationIndexRouteImport } from './routes/inspiration/index'
 import { Route as InspirationTiktokRouteImport } from './routes/inspiration/tiktok'
+import { Route as McpIndexRouteImport } from './routes/mcp/index'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
+import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as PricingIndexRouteImport } from './routes/pricing/index'
 import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SShareIdRouteImport } from './routes/s/$shareId'
@@ -77,28 +79,33 @@ import { Route as AuthenticatedUsageLogsAuditRouteImport } from './routes/_authe
 import { Route as AuthenticatedUsersIndexRouteImport } from './routes/_authenticated/users/index'
 import { Route as AuthenticatedWalletIndexRouteImport } from './routes/_authenticated/wallet/index'
 import { Route as EsCliIndexRouteImport } from './routes/es/cli/index'
+import { Route as EsMcpIndexRouteImport } from './routes/es/mcp/index'
 import { Route as EsSkillsIndexRouteImport } from './routes/es/skills/index'
 import { Route as EsToolsTiktokPhotoDownloaderRouteImport } from './routes/es/tools/tiktok-photo-downloader'
 import { Route as EsToolsTiktokTranscriptGeneratorRouteImport } from './routes/es/tools/tiktok-transcript-generator'
 import { Route as EsToolsTiktokVideoDownloaderRouteImport } from './routes/es/tools/tiktok-video-downloader'
 import { Route as IdCliIndexRouteImport } from './routes/id/cli/index'
+import { Route as IdMcpIndexRouteImport } from './routes/id/mcp/index'
 import { Route as IdSkillsIndexRouteImport } from './routes/id/skills/index'
 import { Route as IdToolsTiktokPhotoDownloaderRouteImport } from './routes/id/tools/tiktok-photo-downloader'
 import { Route as IdToolsTiktokTranscriptGeneratorRouteImport } from './routes/id/tools/tiktok-transcript-generator'
 import { Route as IdToolsTiktokVideoDownloaderRouteImport } from './routes/id/tools/tiktok-video-downloader'
 import { Route as InspirationModelsModelSlugRouteImport } from './routes/inspiration/models/$modelSlug'
 import { Route as JaCliIndexRouteImport } from './routes/ja/cli/index'
+import { Route as JaMcpIndexRouteImport } from './routes/ja/mcp/index'
 import { Route as JaSkillsIndexRouteImport } from './routes/ja/skills/index'
 import { Route as JaToolsTiktokPhotoDownloaderRouteImport } from './routes/ja/tools/tiktok-photo-downloader'
 import { Route as JaToolsTiktokTranscriptGeneratorRouteImport } from './routes/ja/tools/tiktok-transcript-generator'
 import { Route as JaToolsTiktokVideoDownloaderRouteImport } from './routes/ja/tools/tiktok-video-downloader'
 import { Route as PricingModelIdIndexRouteImport } from './routes/pricing/$modelId/index'
 import { Route as ZhTwCliIndexRouteImport } from './routes/zh-tw/cli/index'
+import { Route as ZhTwMcpIndexRouteImport } from './routes/zh-tw/mcp/index'
 import { Route as ZhTwSkillsIndexRouteImport } from './routes/zh-tw/skills/index'
 import { Route as ZhTwToolsTiktokPhotoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-photo-downloader'
 import { Route as ZhTwToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh-tw/tools/tiktok-transcript-generator'
 import { Route as ZhTwToolsTiktokVideoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-video-downloader'
 import { Route as ZhCliIndexRouteImport } from './routes/zh/cli/index'
+import { Route as ZhMcpIndexRouteImport } from './routes/zh/mcp/index'
 import { Route as ZhSkillsIndexRouteImport } from './routes/zh/skills/index'
 import { Route as ZhToolsTiktokPhotoDownloaderRouteImport } from './routes/zh/tools/tiktok-photo-downloader'
 import { Route as ZhToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh/tools/tiktok-transcript-generator'
@@ -275,9 +282,19 @@ const InspirationTiktokRoute = InspirationTiktokRouteImport.update({
   path: '/inspiration/tiktok',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpIndexRoute = McpIndexRouteImport.update({
+  id: '/mcp/',
+  path: '/mcp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OauthProviderRoute = OauthProviderRouteImport.update({
   id: '/oauth/$provider',
   path: '/oauth/$provider',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingIndexRoute = PricingIndexRouteImport.update({
@@ -486,6 +503,11 @@ const EsCliIndexRoute = EsCliIndexRouteImport.update({
   path: '/es/cli/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EsMcpIndexRoute = EsMcpIndexRouteImport.update({
+  id: '/es/mcp/',
+  path: '/es/mcp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EsSkillsIndexRoute = EsSkillsIndexRouteImport.update({
   id: '/es/skills/',
   path: '/es/skills/',
@@ -512,6 +534,11 @@ const EsToolsTiktokVideoDownloaderRoute =
 const IdCliIndexRoute = IdCliIndexRouteImport.update({
   id: '/id/cli/',
   path: '/id/cli/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IdMcpIndexRoute = IdMcpIndexRouteImport.update({
+  id: '/id/mcp/',
+  path: '/id/mcp/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IdSkillsIndexRoute = IdSkillsIndexRouteImport.update({
@@ -548,6 +575,11 @@ const JaCliIndexRoute = JaCliIndexRouteImport.update({
   path: '/ja/cli/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JaMcpIndexRoute = JaMcpIndexRouteImport.update({
+  id: '/ja/mcp/',
+  path: '/ja/mcp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JaSkillsIndexRoute = JaSkillsIndexRouteImport.update({
   id: '/ja/skills/',
   path: '/ja/skills/',
@@ -581,6 +613,11 @@ const ZhTwCliIndexRoute = ZhTwCliIndexRouteImport.update({
   path: '/zh-tw/cli/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ZhTwMcpIndexRoute = ZhTwMcpIndexRouteImport.update({
+  id: '/zh-tw/mcp/',
+  path: '/zh-tw/mcp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ZhTwSkillsIndexRoute = ZhTwSkillsIndexRouteImport.update({
   id: '/zh-tw/skills/',
   path: '/zh-tw/skills/',
@@ -607,6 +644,11 @@ const ZhTwToolsTiktokVideoDownloaderRoute =
 const ZhCliIndexRoute = ZhCliIndexRouteImport.update({
   id: '/zh/cli/',
   path: '/zh/cli/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ZhMcpIndexRoute = ZhMcpIndexRouteImport.update({
+  id: '/zh/mcp/',
+  path: '/zh/mcp/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ZhSkillsIndexRoute = ZhSkillsIndexRouteImport.update({
@@ -755,6 +797,7 @@ export interface FileRoutesByFullPath {
   '/cli/login': typeof CliLoginRoute
   '/inspiration/tiktok': typeof InspirationTiktokRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
@@ -764,6 +807,7 @@ export interface FileRoutesByFullPath {
   '/cli/': typeof CliIndexRoute
   '/influencer/': typeof InfluencerIndexRoute
   '/inspiration/': typeof InspirationIndexRoute
+  '/mcp/': typeof McpIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
@@ -812,15 +856,20 @@ export interface FileRoutesByFullPath {
   '/users/': typeof AuthenticatedUsersIndexRoute
   '/wallet/': typeof AuthenticatedWalletIndexRoute
   '/es/cli/': typeof EsCliIndexRoute
+  '/es/mcp/': typeof EsMcpIndexRoute
   '/es/skills/': typeof EsSkillsIndexRoute
   '/id/cli/': typeof IdCliIndexRoute
+  '/id/mcp/': typeof IdMcpIndexRoute
   '/id/skills/': typeof IdSkillsIndexRoute
   '/ja/cli/': typeof JaCliIndexRoute
+  '/ja/mcp/': typeof JaMcpIndexRoute
   '/ja/skills/': typeof JaSkillsIndexRoute
   '/pricing/$modelId/': typeof PricingModelIdIndexRoute
   '/zh-tw/cli/': typeof ZhTwCliIndexRoute
+  '/zh-tw/mcp/': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills/': typeof ZhTwSkillsIndexRoute
   '/zh/cli/': typeof ZhCliIndexRoute
+  '/zh/mcp/': typeof ZhMcpIndexRoute
   '/zh/skills/': typeof ZhSkillsIndexRoute
   '/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
@@ -863,6 +912,7 @@ export interface FileRoutesByTo {
   '/cli/login': typeof CliLoginRoute
   '/inspiration/tiktok': typeof InspirationTiktokRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
@@ -872,6 +922,7 @@ export interface FileRoutesByTo {
   '/cli': typeof CliIndexRoute
   '/influencer': typeof InfluencerIndexRoute
   '/inspiration': typeof InspirationIndexRoute
+  '/mcp': typeof McpIndexRoute
   '/pricing': typeof PricingIndexRoute
   '/rankings': typeof RankingsIndexRoute
   '/setup': typeof SetupIndexRoute
@@ -920,15 +971,20 @@ export interface FileRoutesByTo {
   '/users': typeof AuthenticatedUsersIndexRoute
   '/wallet': typeof AuthenticatedWalletIndexRoute
   '/es/cli': typeof EsCliIndexRoute
+  '/es/mcp': typeof EsMcpIndexRoute
   '/es/skills': typeof EsSkillsIndexRoute
   '/id/cli': typeof IdCliIndexRoute
+  '/id/mcp': typeof IdMcpIndexRoute
   '/id/skills': typeof IdSkillsIndexRoute
   '/ja/cli': typeof JaCliIndexRoute
+  '/ja/mcp': typeof JaMcpIndexRoute
   '/ja/skills': typeof JaSkillsIndexRoute
   '/pricing/$modelId': typeof PricingModelIdIndexRoute
   '/zh-tw/cli': typeof ZhTwCliIndexRoute
+  '/zh-tw/mcp': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills': typeof ZhTwSkillsIndexRoute
   '/zh/cli': typeof ZhCliIndexRoute
+  '/zh/mcp': typeof ZhMcpIndexRoute
   '/zh/skills': typeof ZhSkillsIndexRoute
   '/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
@@ -976,6 +1032,7 @@ export interface FileRoutesById {
   '/cli/login': typeof CliLoginRoute
   '/inspiration/tiktok': typeof InspirationTiktokRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/s/$shareId': typeof SShareIdRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
@@ -985,6 +1042,7 @@ export interface FileRoutesById {
   '/cli/': typeof CliIndexRoute
   '/influencer/': typeof InfluencerIndexRoute
   '/inspiration/': typeof InspirationIndexRoute
+  '/mcp/': typeof McpIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
@@ -1033,15 +1091,20 @@ export interface FileRoutesById {
   '/_authenticated/users/': typeof AuthenticatedUsersIndexRoute
   '/_authenticated/wallet/': typeof AuthenticatedWalletIndexRoute
   '/es/cli/': typeof EsCliIndexRoute
+  '/es/mcp/': typeof EsMcpIndexRoute
   '/es/skills/': typeof EsSkillsIndexRoute
   '/id/cli/': typeof IdCliIndexRoute
+  '/id/mcp/': typeof IdMcpIndexRoute
   '/id/skills/': typeof IdSkillsIndexRoute
   '/ja/cli/': typeof JaCliIndexRoute
+  '/ja/mcp/': typeof JaMcpIndexRoute
   '/ja/skills/': typeof JaSkillsIndexRoute
   '/pricing/$modelId/': typeof PricingModelIdIndexRoute
   '/zh-tw/cli/': typeof ZhTwCliIndexRoute
+  '/zh-tw/mcp/': typeof ZhTwMcpIndexRoute
   '/zh-tw/skills/': typeof ZhTwSkillsIndexRoute
   '/zh/cli/': typeof ZhCliIndexRoute
+  '/zh/mcp/': typeof ZhMcpIndexRoute
   '/zh/skills/': typeof ZhSkillsIndexRoute
   '/_authenticated/system-settings/auth/$section': typeof AuthenticatedSystemSettingsAuthSectionRoute
   '/_authenticated/system-settings/billing/$section': typeof AuthenticatedSystemSettingsBillingSectionRoute
@@ -1088,6 +1151,7 @@ export interface FileRouteTypes {
     | '/cli/login'
     | '/inspiration/tiktok'
     | '/oauth/$provider'
+    | '/oauth/consent'
     | '/s/$shareId'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
@@ -1097,6 +1161,7 @@ export interface FileRouteTypes {
     | '/cli/'
     | '/influencer/'
     | '/inspiration/'
+    | '/mcp/'
     | '/pricing/'
     | '/rankings/'
     | '/setup/'
@@ -1145,15 +1210,20 @@ export interface FileRouteTypes {
     | '/users/'
     | '/wallet/'
     | '/es/cli/'
+    | '/es/mcp/'
     | '/es/skills/'
     | '/id/cli/'
+    | '/id/mcp/'
     | '/id/skills/'
     | '/ja/cli/'
+    | '/ja/mcp/'
     | '/ja/skills/'
     | '/pricing/$modelId/'
     | '/zh-tw/cli/'
+    | '/zh-tw/mcp/'
     | '/zh-tw/skills/'
     | '/zh/cli/'
+    | '/zh/mcp/'
     | '/zh/skills/'
     | '/system-settings/auth/$section'
     | '/system-settings/billing/$section'
@@ -1196,6 +1266,7 @@ export interface FileRouteTypes {
     | '/cli/login'
     | '/inspiration/tiktok'
     | '/oauth/$provider'
+    | '/oauth/consent'
     | '/s/$shareId'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
@@ -1205,6 +1276,7 @@ export interface FileRouteTypes {
     | '/cli'
     | '/influencer'
     | '/inspiration'
+    | '/mcp'
     | '/pricing'
     | '/rankings'
     | '/setup'
@@ -1253,15 +1325,20 @@ export interface FileRouteTypes {
     | '/users'
     | '/wallet'
     | '/es/cli'
+    | '/es/mcp'
     | '/es/skills'
     | '/id/cli'
+    | '/id/mcp'
     | '/id/skills'
     | '/ja/cli'
+    | '/ja/mcp'
     | '/ja/skills'
     | '/pricing/$modelId'
     | '/zh-tw/cli'
+    | '/zh-tw/mcp'
     | '/zh-tw/skills'
     | '/zh/cli'
+    | '/zh/mcp'
     | '/zh/skills'
     | '/system-settings/auth/$section'
     | '/system-settings/billing/$section'
@@ -1308,6 +1385,7 @@ export interface FileRouteTypes {
     | '/cli/login'
     | '/inspiration/tiktok'
     | '/oauth/$provider'
+    | '/oauth/consent'
     | '/s/$shareId'
     | '/tools/tiktok-photo-downloader'
     | '/tools/tiktok-transcript-generator'
@@ -1317,6 +1395,7 @@ export interface FileRouteTypes {
     | '/cli/'
     | '/influencer/'
     | '/inspiration/'
+    | '/mcp/'
     | '/pricing/'
     | '/rankings/'
     | '/setup/'
@@ -1365,15 +1444,20 @@ export interface FileRouteTypes {
     | '/_authenticated/users/'
     | '/_authenticated/wallet/'
     | '/es/cli/'
+    | '/es/mcp/'
     | '/es/skills/'
     | '/id/cli/'
+    | '/id/mcp/'
     | '/id/skills/'
     | '/ja/cli/'
+    | '/ja/mcp/'
     | '/ja/skills/'
     | '/pricing/$modelId/'
     | '/zh-tw/cli/'
+    | '/zh-tw/mcp/'
     | '/zh-tw/skills/'
     | '/zh/cli/'
+    | '/zh/mcp/'
     | '/zh/skills/'
     | '/_authenticated/system-settings/auth/$section'
     | '/_authenticated/system-settings/billing/$section'
@@ -1411,6 +1495,7 @@ export interface RootRouteChildren {
   CliLoginRoute: typeof CliLoginRoute
   InspirationTiktokRoute: typeof InspirationTiktokRoute
   OauthProviderRoute: typeof OauthProviderRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   SShareIdRoute: typeof SShareIdRoute
   ToolsTiktokPhotoDownloaderRoute: typeof ToolsTiktokPhotoDownloaderRoute
   ToolsTiktokTranscriptGeneratorRoute: typeof ToolsTiktokTranscriptGeneratorRoute
@@ -1420,6 +1505,7 @@ export interface RootRouteChildren {
   CliIndexRoute: typeof CliIndexRoute
   InfluencerIndexRoute: typeof InfluencerIndexRoute
   InspirationIndexRoute: typeof InspirationIndexRoute
+  McpIndexRoute: typeof McpIndexRoute
   PricingIndexRoute: typeof PricingIndexRoute
   RankingsIndexRoute: typeof RankingsIndexRoute
   SetupIndexRoute: typeof SetupIndexRoute
@@ -1441,15 +1527,20 @@ export interface RootRouteChildren {
   ZhToolsTiktokTranscriptGeneratorRoute: typeof ZhToolsTiktokTranscriptGeneratorRoute
   ZhToolsTiktokVideoDownloaderRoute: typeof ZhToolsTiktokVideoDownloaderRoute
   EsCliIndexRoute: typeof EsCliIndexRoute
+  EsMcpIndexRoute: typeof EsMcpIndexRoute
   EsSkillsIndexRoute: typeof EsSkillsIndexRoute
   IdCliIndexRoute: typeof IdCliIndexRoute
+  IdMcpIndexRoute: typeof IdMcpIndexRoute
   IdSkillsIndexRoute: typeof IdSkillsIndexRoute
   JaCliIndexRoute: typeof JaCliIndexRoute
+  JaMcpIndexRoute: typeof JaMcpIndexRoute
   JaSkillsIndexRoute: typeof JaSkillsIndexRoute
   PricingModelIdIndexRoute: typeof PricingModelIdIndexRoute
   ZhTwCliIndexRoute: typeof ZhTwCliIndexRoute
+  ZhTwMcpIndexRoute: typeof ZhTwMcpIndexRoute
   ZhTwSkillsIndexRoute: typeof ZhTwSkillsIndexRoute
   ZhCliIndexRoute: typeof ZhCliIndexRoute
+  ZhMcpIndexRoute: typeof ZhMcpIndexRoute
   ZhSkillsIndexRoute: typeof ZhSkillsIndexRoute
 }
 
@@ -1672,11 +1763,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InspirationTiktokRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp/': {
+      id: '/mcp/'
+      path: '/mcp'
+      fullPath: '/mcp/'
+      preLoaderRoute: typeof McpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/oauth/$provider': {
       id: '/oauth/$provider'
       path: '/oauth/$provider'
       fullPath: '/oauth/$provider'
       preLoaderRoute: typeof OauthProviderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing/': {
@@ -1931,6 +2036,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EsCliIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/es/mcp/': {
+      id: '/es/mcp/'
+      path: '/es/mcp'
+      fullPath: '/es/mcp/'
+      preLoaderRoute: typeof EsMcpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/es/skills/': {
       id: '/es/skills/'
       path: '/es/skills'
@@ -1964,6 +2076,13 @@ declare module '@tanstack/react-router' {
       path: '/id/cli'
       fullPath: '/id/cli/'
       preLoaderRoute: typeof IdCliIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/id/mcp/': {
+      id: '/id/mcp/'
+      path: '/id/mcp'
+      fullPath: '/id/mcp/'
+      preLoaderRoute: typeof IdMcpIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/id/skills/': {
@@ -2008,6 +2127,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JaCliIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ja/mcp/': {
+      id: '/ja/mcp/'
+      path: '/ja/mcp'
+      fullPath: '/ja/mcp/'
+      preLoaderRoute: typeof JaMcpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ja/skills/': {
       id: '/ja/skills/'
       path: '/ja/skills'
@@ -2050,6 +2176,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ZhTwCliIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/zh-tw/mcp/': {
+      id: '/zh-tw/mcp/'
+      path: '/zh-tw/mcp'
+      fullPath: '/zh-tw/mcp/'
+      preLoaderRoute: typeof ZhTwMcpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/zh-tw/skills/': {
       id: '/zh-tw/skills/'
       path: '/zh-tw/skills'
@@ -2083,6 +2216,13 @@ declare module '@tanstack/react-router' {
       path: '/zh/cli'
       fullPath: '/zh/cli/'
       preLoaderRoute: typeof ZhCliIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh/mcp/': {
+      id: '/zh/mcp/'
+      path: '/zh/mcp'
+      fullPath: '/zh/mcp/'
+      preLoaderRoute: typeof ZhMcpIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/zh/skills/': {
@@ -2415,6 +2555,7 @@ const rootRouteChildren: RootRouteChildren = {
   CliLoginRoute: CliLoginRoute,
   InspirationTiktokRoute: InspirationTiktokRoute,
   OauthProviderRoute: OauthProviderRoute,
+  OauthConsentRoute: OauthConsentRoute,
   SShareIdRoute: SShareIdRoute,
   ToolsTiktokPhotoDownloaderRoute: ToolsTiktokPhotoDownloaderRoute,
   ToolsTiktokTranscriptGeneratorRoute: ToolsTiktokTranscriptGeneratorRoute,
@@ -2424,6 +2565,7 @@ const rootRouteChildren: RootRouteChildren = {
   CliIndexRoute: CliIndexRoute,
   InfluencerIndexRoute: InfluencerIndexRoute,
   InspirationIndexRoute: InspirationIndexRoute,
+  McpIndexRoute: McpIndexRoute,
   PricingIndexRoute: PricingIndexRoute,
   RankingsIndexRoute: RankingsIndexRoute,
   SetupIndexRoute: SetupIndexRoute,
@@ -2446,15 +2588,20 @@ const rootRouteChildren: RootRouteChildren = {
   ZhToolsTiktokTranscriptGeneratorRoute: ZhToolsTiktokTranscriptGeneratorRoute,
   ZhToolsTiktokVideoDownloaderRoute: ZhToolsTiktokVideoDownloaderRoute,
   EsCliIndexRoute: EsCliIndexRoute,
+  EsMcpIndexRoute: EsMcpIndexRoute,
   EsSkillsIndexRoute: EsSkillsIndexRoute,
   IdCliIndexRoute: IdCliIndexRoute,
+  IdMcpIndexRoute: IdMcpIndexRoute,
   IdSkillsIndexRoute: IdSkillsIndexRoute,
   JaCliIndexRoute: JaCliIndexRoute,
+  JaMcpIndexRoute: JaMcpIndexRoute,
   JaSkillsIndexRoute: JaSkillsIndexRoute,
   PricingModelIdIndexRoute: PricingModelIdIndexRoute,
   ZhTwCliIndexRoute: ZhTwCliIndexRoute,
+  ZhTwMcpIndexRoute: ZhTwMcpIndexRoute,
   ZhTwSkillsIndexRoute: ZhTwSkillsIndexRoute,
   ZhCliIndexRoute: ZhCliIndexRoute,
+  ZhMcpIndexRoute: ZhMcpIndexRoute,
   ZhSkillsIndexRoute: ZhSkillsIndexRoute,
 }
 export const routeTree = rootRouteImport

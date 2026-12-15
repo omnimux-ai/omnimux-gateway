@@ -1057,3 +1057,139 @@ For commercial licensing, please contact support@quantumnous.com
     padding: 18px;
   }
 }
+
+/* MCP endpoint & toolsets interactive panel */
+.omc .agent-mcp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.omc .agent-mcp-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.omc .agent-mcp-toggle {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--hair-2);
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.omc .agent-mcp-toggle[aria-pressed='true'] {
+  border-color: var(--fg);
+  color: var(--fg);
+  font-weight: 600;
+}
+.omc .agent-mcp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.omc .agent-mcp-pill {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--hair);
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.omc .agent-mcp-pill[aria-pressed='true'] {
+  background: var(--fg);
+  color: var(--ink);
+  border-color: var(--fg);
+  font-weight: 600;
+}
+.omc .agent-mcp-snippets {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.omc .agent-mcp-snippet-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.omc .agent-mcp-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.omc .agent-mcp-sec-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.omc .agent-mcp-tools-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+.omc .agent-mcp-tools-head strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.omc .agent-mcp-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.omc .agent-mcp-tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--hair);
+  background: var(--panel-2);
+}
+.omc .agent-mcp-tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.omc .agent-mcp-tool-head code {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.omc .agent-mcp-tool-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.omc .agent-mcp-scope {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-3);
+}
+@media (max-width: 900px) {
+  .omc .agent-mcp-tools-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .omc .agent-mcp-toggle,
+  .omc .agent-mcp-pill {
+    min-height: 44px;
+  }
+}

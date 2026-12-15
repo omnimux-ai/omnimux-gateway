@@ -44,6 +44,7 @@ export const zhCN: LandingCopy = {
       photo: 'TikTok 图文下载',
       transcript: 'TikTok 字幕提取',
       agentGroup: 'Agent',
+      mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
     },

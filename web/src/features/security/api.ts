@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { getApiKeys } from '@/features/keys/api'
 import type { TwoFAStatus } from '@/features/profile/types'
 import type { PermissionResourceDef } from '@/lib/admin-permissions'
 import { api } from '@/lib/api'
@@ -76,6 +77,94 @@ export interface AccessTokenUpdate {
 export interface CreatedAccessToken {
   token: string
   item: AccessTokenItem
+}
+
+export interface OAuthGrantItem {
+  grant_id: string
+  client_id: string
+  client_name: string
+  resource: string
+  scopes: string[]
+  bound_api_token_id: number
+  bound_api_token_name?: string
+  bound_api_token_group?: string
+  max_single_quota: number
+  max_daily_quota: number
+  daily_spent_quota: number
+  daily_spent_day_utc: string
+  last_used_at?: number
+  created_at: number
+}
+
+export interface OAuthGrantList {
+  items: OAuthGrantItem[]
+  quota_per_credit: number
+}
+
+export interface OAuthGrantUpdate {
+  max_single_quota?: number
+  max_daily_quota?: number
+  bound_api_token_id?: number
+}
+
+export interface OAuthEligibleTokenOption {
+  id: number
+  name: string
+  group: string
+  remain_quota: number
+  unlimited_quota: boolean
+}
+
+export function listOAuthGrants(): Promise<OAuthGrantList> {
+  return authResult(
+    api.get('/api/user/oauth_grants', authRequestOptions),
+    'Failed to load connected clients'
+  )
+}
+
+export function updateOAuthGrant(
+  grantId: string,
+  input: OAuthGrantUpdate,
+  signal?: AbortSignal
+): Promise<OAuthGrantItem> {
+  return authResult(
+    api.patch(`/api/user/oauth_grants/${encodeURIComponent(grantId)}`, input, {
+      ...authRequestOptions,
+      signal,
+    }),
+    'Failed to update client limits'
+  )
+}
+
+export async function revokeOAuthGrant(
+  grantId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  await authResult<null>(
+    api.delete(`/api/user/oauth_grants/${encodeURIComponent(grantId)}`, {
+      ...authRequestOptions,
+      signal,
+    }),
+    'Failed to revoke client authorization'
+  )
+}
+
+export async function listEligibleOAuthApiTokens(): Promise<
+  OAuthEligibleTokenOption[]
+> {
+  const response = await getApiKeys({ p: 1, size: 100 })
+  if (!response.success || !response.data) {
+    throw new AuthOperationError(response.message || 'Failed to load API keys')
+  }
+  return response.data.items
+    .filter((item) => item.status === 1 && !(item.allow_ips ?? '').trim())
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      group: item.group ?? '',
+      remain_quota: item.remain_quota,
+      unlimited_quota: item.unlimited_quota,
+    }))
 }
 
 export function listAccessTokens(): Promise<AccessTokenList> {

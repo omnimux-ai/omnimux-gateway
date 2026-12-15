@@ -331,8 +331,89 @@ const SHELL = {
   copy: 'Copiar',
   copied: 'Copiado',
   kindAria: 'Entrada del Agent',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: 'Streamable HTTP alojado y puente stdio local',
+    lead: 'Conecta clientes sin instalación mediante OAuth 2.1 PKCE o usa @omnimux/cli por stdio local filtrando exactamente los toolsets necesarios.',
+    remoteTab: 'HTTP Remoto (OAuth 2.1)',
+    stdioTab: 'Puente Stdio Local',
+    endpointLabel: 'Endpoint MCP remoto',
+    configLabel: 'Fragmento de configuración',
+    readOnlyFilter: 'Solo herramientas de lectura',
+    allToolsets: 'Todos los toolsets (7)',
+    toolCountLabel: 'Herramientas activas: {count}',
+    readOnlyBadge: 'Solo lectura',
+    writeBadge: 'Escritura / Medido',
+    oauthHint:
+      'El acceso remoto usa OAuth 2.1 PKCE en /oauth/consent con límites por solicitud y diarios, revocable en cualquier momento desde /security.',
+    securityLinkLabel: 'Gestionar clientes conectados',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary:
+          'Consulta perfil de cuenta, saldo de créditos e historial de uso.',
+      },
+      media: {
+        label: 'media',
+        summary:
+          'Lista modelos activos, estima costes, sube archivos y consulta tareas.',
+      },
+      influencer: {
+        label: 'influencer',
+        summary:
+          'Gestiona avatares digitales, inicia creaciones y analiza clips de referencia.',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary:
+          'Busca plantillas públicas y ejemplos creativos en Inspiration.',
+      },
+      social: {
+        label: 'social',
+        summary: 'Inspecciona cuentas TikTok vinculadas y entrega borradores.',
+      },
+      research: {
+        label: 'research',
+        summary:
+          'Extrae métricas de creadores, transcripciones y MP4 reproducibles.',
+      },
+      relay: {
+        label: 'relay',
+        summary:
+          'Ejecuta llamadas de modelos a través del gateway dentro de tus límites.',
+      },
+    },
+    tools: {
+      omnimux_account_info:
+        'Obtiene identidad de cuenta, plan y saldo de créditos.',
+      omnimux_usage_logs: 'Lee registros recientes de solicitudes y gasto.',
+      omnimux_models_list:
+        'Lista los modelos de texto, imagen, audio y vídeo disponibles.',
+      omnimux_estimate_cost:
+        'Calcula el gasto estimado en créditos antes de ejecutar.',
+      omnimux_file_upload:
+        'Sube multimedia de entrada y devuelve la referencia del gateway.',
+      omnimux_task_get: 'Consulta el estado y salidas de una tarea asíncrona.',
+      omnimux_influencer_assets:
+        'Lista personajes digitales guardados y ranuras de estilo.',
+      omnimux_influencer_create:
+        'Inicia un trabajo de imagen o vídeo para AI Influencer.',
+      omnimux_influencer_analyze:
+        'Analiza la estructura y rasgos de un vídeo de referencia.',
+      omnimux_inspiration:
+        'Busca plantillas públicas y ganchos en Inspiration.',
+      omnimux_social_accounts:
+        'Lista plazas sociales conectadas y cupos activos.',
+      omnimux_social_post:
+        'Envía un borrador de vídeo o carrusel a la bandeja de entrada de TikTok.',
+      omnimux_research:
+        'Obtiene métricas multiplataforma, subtítulos y enlaces MP4.',
+      omnimux_relay_execute:
+        'Invoca modelos mediante relay sujeto al límite autorizado.',
+    },
+  },
   ctaTitle: 'Listo para conectar tu agent',
   ctaBody:
     'Consulta la guía estándar agents.md o administra tus tokens de acceso.',
@@ -341,7 +422,62 @@ const SHELL = {
   faqTitle: 'Preguntas frecuentes',
 }
 
-export const es: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: 'Conecta el endpoint o puente stdio',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: 'Usa Streamable HTTP alojado para clientes OAuth 2.1 sin instalación o omnimux mcp serve en entorno local.',
+  },
+  {
+    title: 'Aprueba alcances y topes de gasto',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: 'En el flujo OAuth 2.1 PKCE elige los permisos exactos, vincula tu API key y fija topes por petición y por día.',
+    action: { label: 'Clientes MCP conectados', href: '/security' },
+  },
+  {
+    title: 'Verifica herramientas activas',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: 'Expone 14 herramientas en 7 toolsets con filtrado dinámico mediante ?toolsets= o --read-only.',
+  },
+]
+
+export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS.es.mcp,
+    title: 'OmniMux MCP | Streamable HTTP OAuth 2.1 y Stdio Local',
+    description:
+      'Conecta Claude Code, Cursor, Codex y WorkBuddy a https://omnimux.ai/api/mcp con OAuth 2.1 PKCE o puente stdio local en 7 toolsets y 14 herramientas.',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: 'Conecta tu cliente IA directamente mediante OmniMux MCP',
+    subtitle:
+      'HTTP Streamable con límites OAuth 2.1 y puente stdio local: 14 herramientas tipadas para investigación, estudio IA, social y model relay.',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / Stdio Local',
+    flowCaps: [
+      {
+        title: 'Consentimiento OAuth 2.1 PKCE',
+        body: 'Permisos acotados, topes diarios y revocación en /security',
+      },
+      {
+        title: '7 toolsets modulares',
+        body: 'Recorta el contexto con ?toolsets= o --read-only',
+      },
+      {
+        title: 'Paridad remoto y local',
+        body: 'https://omnimux.ai/api/mcp o omnimux mcp serve local',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'Trazas MCP',
+    tryHeading: 'Llamadas tipadas bajo control de consumo',
+    tryBody:
+      'Explora flujos reales ejecutados con herramientas MCP y topes autorizados.',
+    tryCases: TRY_CASES,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS.es.cli,

@@ -23,7 +23,7 @@ For commercial licensing, please contact support@quantumnous.com
 // touching the others. This module stays plain data: no React/JSX and no '@/…'
 // alias imports, the same contract as tools/content.ts.
 
-export type AgentKind = 'cli' | 'skills'
+export type AgentKind = 'mcp' | 'cli' | 'skills'
 
 /** The six languages the desktop landing page ships. */
 export type AgentLocale = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'es' | 'id'
@@ -41,6 +41,7 @@ export interface AgentHostSpec {
   label: string
   targetFlag: string | null
   skillPath: string
+  mcpInstall: string
   cliInstall: string
   skillsInstall: string
   setupCommand: string
@@ -59,6 +60,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Claude Code',
     targetFlag: 'claude',
     skillPath: '~/.claude/skills/ (--target claude)',
+    mcpInstall:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
@@ -71,6 +74,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Codex',
     targetFlag: 'codex',
     skillPath: '~/.codex/skills/ (--target codex)',
+    mcpInstall: 'omnimux setup --host codex --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target codex',
@@ -83,6 +87,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Cursor',
     targetFlag: null,
     skillPath: '~/.cursor/skills/ (--dir ~/.cursor/skills)',
+    mcpInstall: 'omnimux setup --host cursor --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills',
@@ -95,6 +100,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'WorkBuddy',
     targetFlag: 'workbuddy',
     skillPath: '~/.workbuddy-ai/skills/ (--target workbuddy)',
+    mcpInstall: 'omnimux setup --host workbuddy --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target workbuddy',
@@ -107,6 +113,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'OpenClaw',
     targetFlag: 'auto',
     skillPath: '~/.agents/skills/ (--target auto)',
+    mcpInstall: 'omnimux setup --host openclaw --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target auto',
@@ -118,12 +125,142 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Custom --dir',
     targetFlag: null,
     skillPath: '<path> (--dir <path>)',
+    mcpInstall: 'npx -y @omnimux/cli mcp serve',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir <path>',
     setupCommand:
       'omnimux setup --print-config --host antigravity\nomnimux mcp serve',
     mcpNoteKey: 'custom',
+  },
+] as const
+
+export type AgentMcpToolsetId =
+  | 'account'
+  | 'media'
+  | 'influencer'
+  | 'inspiration'
+  | 'social'
+  | 'research'
+  | 'relay'
+
+export type AgentMcpToolName =
+  | 'omnimux_account_info'
+  | 'omnimux_usage_logs'
+  | 'omnimux_models_list'
+  | 'omnimux_estimate_cost'
+  | 'omnimux_file_upload'
+  | 'omnimux_task_get'
+  | 'omnimux_influencer_assets'
+  | 'omnimux_influencer_create'
+  | 'omnimux_influencer_analyze'
+  | 'omnimux_inspiration'
+  | 'omnimux_social_accounts'
+  | 'omnimux_social_post'
+  | 'omnimux_research'
+  | 'omnimux_relay_execute'
+
+export interface AgentMcpToolSpec {
+  name: AgentMcpToolName
+  toolset: AgentMcpToolsetId
+  scope: string
+  readOnly: boolean
+}
+
+export const AGENT_MCP_TOOLSET_IDS: readonly AgentMcpToolsetId[] = [
+  'account',
+  'media',
+  'influencer',
+  'inspiration',
+  'social',
+  'research',
+  'relay',
+] as const
+
+export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
+  {
+    name: 'omnimux_account_info',
+    toolset: 'account',
+    scope: 'profile:read, wallet:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_usage_logs',
+    toolset: 'account',
+    scope: 'usage:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_models_list',
+    toolset: 'media',
+    scope: 'research:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_estimate_cost',
+    toolset: 'media',
+    scope: 'research:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_file_upload',
+    toolset: 'media',
+    scope: 'files:write',
+    readOnly: false,
+  },
+  {
+    name: 'omnimux_task_get',
+    toolset: 'media',
+    scope: 'influencer_creation:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_influencer_assets',
+    toolset: 'influencer',
+    scope: 'influencer:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_influencer_create',
+    toolset: 'influencer',
+    scope: 'influencer_creation:write',
+    readOnly: false,
+  },
+  {
+    name: 'omnimux_influencer_analyze',
+    toolset: 'influencer',
+    scope: 'influencer_creation:write',
+    readOnly: false,
+  },
+  {
+    name: 'omnimux_inspiration',
+    toolset: 'inspiration',
+    scope: 'inspiration:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_social_accounts',
+    toolset: 'social',
+    scope: 'social:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_social_post',
+    toolset: 'social',
+    scope: 'social:write',
+    readOnly: false,
+  },
+  {
+    name: 'omnimux_research',
+    toolset: 'research',
+    scope: 'research:read',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_relay_execute',
+    toolset: 'relay',
+    scope: 'model_relay:execute',
+    readOnly: false,
   },
 ] as const
 
@@ -380,6 +517,24 @@ export interface AgentTryCase {
   trace: string
 }
 
+export interface AgentMcpSectionContent {
+  title: string
+  lead: string
+  remoteTab: string
+  stdioTab: string
+  endpointLabel: string
+  configLabel: string
+  readOnlyFilter: string
+  allToolsets: string
+  toolCountLabel: string
+  readOnlyBadge: string
+  writeBadge: string
+  oauthHint: string
+  securityLinkLabel: string
+  toolsets: Record<AgentMcpToolsetId, { label: string; summary: string }>
+  tools: Record<AgentMcpToolName, string>
+}
+
 export interface AgentPageContent {
   path: string
   /** SEO <title>. */
@@ -417,6 +572,7 @@ export interface AgentPageContent {
   mcpTitle: string
   mcpLead: string
   mcpNote: string
+  mcpSection: AgentMcpSectionContent
   catalogTitle: string
   catalogLead: string
   catalogTabs: { core: string; library: string; all: string }
@@ -444,6 +600,7 @@ export interface AgentPageContent {
   copy: string
   copied: string
   kindAria: string
+  kindMcp: string
   kindCli: string
   kindSkills: string
 }
@@ -454,12 +611,12 @@ export interface AgentPageContent {
  * `/zh` because the TikTok tool pages already publish it.
  */
 export const AGENT_PATHS: Record<AgentLocale, Record<AgentKind, string>> = {
-  en: { cli: '/cli', skills: '/skills' },
-  'zh-CN': { cli: '/zh/cli', skills: '/zh/skills' },
-  'zh-TW': { cli: '/zh-tw/cli', skills: '/zh-tw/skills' },
-  ja: { cli: '/ja/cli', skills: '/ja/skills' },
-  es: { cli: '/es/cli', skills: '/es/skills' },
-  id: { cli: '/id/cli', skills: '/id/skills' },
+  en: { mcp: '/mcp', cli: '/cli', skills: '/skills' },
+  'zh-CN': { mcp: '/zh/mcp', cli: '/zh/cli', skills: '/zh/skills' },
+  'zh-TW': { mcp: '/zh-tw/mcp', cli: '/zh-tw/cli', skills: '/zh-tw/skills' },
+  ja: { mcp: '/ja/mcp', cli: '/ja/cli', skills: '/ja/skills' },
+  es: { mcp: '/es/mcp', cli: '/es/cli', skills: '/es/skills' },
+  id: { mcp: '/id/mcp', cli: '/id/cli', skills: '/id/skills' },
 }
 
 export const AGENT_LOCALES: AgentLocale[] = [

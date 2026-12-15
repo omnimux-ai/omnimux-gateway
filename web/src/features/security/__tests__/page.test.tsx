@@ -72,6 +72,14 @@ beforeEach(() => {
     .getState()
     .auth.setUser({ ...profile, permissions: { sidebar_settings: false } })
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/user/oauth_grants') {
+      return {
+        data: {
+          success: true,
+          data: { items: [], quota_per_credit: 50_000 },
+        },
+      }
+    }
     if (url === '/api/user/access_tokens') {
       return { data: { success: true, data: { items: [], legacy: null } } }
     }

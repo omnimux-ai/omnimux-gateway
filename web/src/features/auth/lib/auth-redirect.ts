@@ -37,6 +37,11 @@ export function isCliLoginRedirect(redirect?: string): boolean {
   return redirect === '/cli/login' || redirect.startsWith('/cli/login?')
 }
 
+export function isOAuthConsentRedirect(redirect?: string): boolean {
+  if (!redirect) return false
+  return redirect === '/oauth/consent' || redirect.startsWith('/oauth/consent?')
+}
+
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
 export function getSavedLanguage(user: AuthUser): string | undefined {

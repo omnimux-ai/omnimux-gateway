@@ -90,9 +90,9 @@ omnimux setup --host workbuddy --dry-run
 For cloud IDEs and agent clients without a local Node shell, connect directly over Streamable HTTP:
 
 - **URL**: `https://omnimux.ai/api/mcp`
-- **Auth**: OAuth 2.1 with PKCE and Dynamic Client Registration (`/.well-known/oauth-protected-resource/api/mcp`)
+- **Auth**: OAuth 2.1 with PKCE and Dynamic Client Registration (`/.well-known/oauth-protected-resource/api/mcp`) -> web consent UI at `https://omnimux.ai/oauth/consent` with selectable scopes, spend caps, and key binding (manage/revoke anytime in `https://omnimux.ai/security`)
 - **Toolset slicing**: `https://omnimux.ai/api/mcp?toolsets=account,media,influencer,inspiration,social,research,relay`
-- **Reference**: `https://omnimux.ai/mcp.md` and `https://omnimux.ai/llms.txt`
+- **Reference**: `https://omnimux.ai/mcp`, `https://omnimux.ai/mcp.md`, and `https://omnimux.ai/llms.txt`
 
 ### Local Stdio MCP Server
 
@@ -152,7 +152,7 @@ omnimux pricing
 
 ## Reference links
 
-- Human guides: `https://omnimux.ai/skills` and `https://omnimux.ai/cli`
+- Human guides: `https://omnimux.ai/mcp`, `https://omnimux.ai/skills`, and `https://omnimux.ai/cli`
 - Markdown discovery: `https://omnimux.ai/llms.txt`, `https://omnimux.ai/mcp.md`, `https://omnimux.ai/cli.md`, `https://omnimux.ai/skills.md`
 - OpenAPI summary: `https://omnimux.ai/openapi.json`
 - CLI source: `https://github.com/omnimux-ai/omnimux-gateway/tree/main/cli`

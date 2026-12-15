@@ -22,9 +22,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   AGENT_LOCALES,
+  AGENT_MCP_TOOLS,
+  AGENT_MCP_TOOLSET_IDS,
   AGENT_PATHS,
   AGENT_SKILLS,
   EXAMPLE_TIKTOK_URL,
+  type AgentKind,
   type AgentLocale,
 } from '../content'
 import { AgentPage } from '../index'
@@ -51,7 +54,7 @@ vi.mock('@/hooks/use-copy-to-clipboard', () => ({
   }),
 }))
 
-function renderPage(kind: 'cli' | 'skills', locale: AgentLocale = 'zh-CN') {
+function renderPage(kind: AgentKind, locale: AgentLocale = 'zh-CN') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -215,6 +218,10 @@ describe('Agent entry pages', () => {
   it('links each Agent page to its sibling, /agents.md, and language mirror', () => {
     renderPage('cli')
     const tabs = screen.getByRole('navigation', { name: 'Agent 入口切换' })
+    expect(within(tabs).getByRole('link', { name: 'MCP' })).toHaveAttribute(
+      'href',
+      '/zh/mcp'
+    )
     expect(within(tabs).getByRole('link', { name: 'CLI' })).toHaveAttribute(
       'href',
       '/zh/cli'
@@ -226,6 +233,48 @@ describe('Agent entry pages', () => {
     expect(
       screen.getByRole('link', { name: '查看 agents.md' })
     ).toHaveAttribute('href', '/agents.md')
+  })
+
+  it('renders interactive MCP remote HTTP, local stdio, toolset slicing, and read-only filter on /mcp', () => {
+    const view = renderPage('mcp', 'en')
+    const mcpBox = view.container.querySelector('.agent-mcp-box') as HTMLElement
+    expect(mcpBox).not.toBeNull()
+
+    expect(
+      within(mcpBox).getByText('https://omnimux.ai/api/mcp')
+    ).toBeInTheDocument()
+    expect(within(mcpBox).getByText('Active tools: 14')).toBeInTheDocument()
+    expect(AGENT_MCP_TOOLSET_IDS).toHaveLength(7)
+    expect(AGENT_MCP_TOOLS).toHaveLength(14)
+
+    for (const tool of AGENT_MCP_TOOLS) {
+      expect(within(mcpBox).getByText(tool.name)).toBeInTheDocument()
+    }
+
+    // Filter by social toolset
+    fireEvent.click(within(mcpBox).getByRole('button', { name: 'social' }))
+    expect(
+      within(mcpBox).getByText('https://omnimux.ai/api/mcp?toolsets=social')
+    ).toBeInTheDocument()
+    expect(within(mcpBox).getByText('Active tools: 2')).toBeInTheDocument()
+
+    // Switch to Local Stdio Bridge and toggle Read-only filter
+    fireEvent.click(
+      within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
+    )
+    expect(
+      within(mcpBox).getByText(/"--toolsets"[\s\S]*"social"/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      within(mcpBox).getByRole('button', { name: 'Read-only tools only' })
+    )
+    expect(within(mcpBox).getByText('Active tools: 1')).toBeInTheDocument()
+    expect(
+      within(mcpBox).getByText('omnimux_social_accounts')
+    ).toBeInTheDocument()
+    expect(within(mcpBox).queryByText('omnimux_social_post')).toBeNull()
+    expect(within(mcpBox).getByText(/"--read-only"/)).toBeInTheDocument()
   })
 
   it('renders English copy and English paths for the en locale', () => {
@@ -255,7 +304,7 @@ describe('Agent entry pages across all six languages', () => {
   it.each(AGENT_LOCALES)(
     'publishes truthful copy, valid SEO head bounds, and all 20 skill summaries in %s',
     (locale) => {
-      for (const kind of ['cli', 'skills'] as const) {
+      for (const kind of ['mcp', 'cli', 'skills'] as const) {
         const page = AGENT_PAGES[locale][kind]
         expect(page.path).toBe(AGENT_PATHS[locale][kind])
         expect(page.title.length).toBeGreaterThan(0)
@@ -270,6 +319,14 @@ describe('Agent entry pages across all six languages', () => {
 
         for (const skill of AGENT_SKILLS) {
           expect(page.skillSummaries[skill.id]?.length).toBeGreaterThan(0)
+        }
+        for (const toolsetId of AGENT_MCP_TOOLSET_IDS) {
+          expect(
+            page.mcpSection.toolsets[toolsetId]?.summary.length
+          ).toBeGreaterThan(0)
+        }
+        for (const tool of AGENT_MCP_TOOLS) {
+          expect(page.mcpSection.tools[tool.name]?.length).toBeGreaterThan(0)
         }
 
         const serialized = JSON.stringify(page)
@@ -289,7 +346,11 @@ describe('Agent entry pages across all six languages', () => {
         expect(serialized).not.toMatch(
           /\bScheduled\b|定时发布|定時發布|予約投稿|programados|terjadwal|@shopwave|@dailycarry/i
         )
-        expect(page.steps[1].command).toContain('--resume <flow_id>')
+        if (kind === 'mcp') {
+          expect(page.steps[1].command).toContain('/oauth/consent')
+        } else {
+          expect(page.steps[1].command).toContain('--resume <flow_id>')
+        }
         expect(page.tryCases[1].trace).toContain(
           '--media-type video --source-task'
         )
@@ -301,13 +362,13 @@ describe('Agent entry pages across all six languages', () => {
   it('gives every language its own URL so no two pages share a canonical', () => {
     const seen = new Set<string>()
     for (const locale of AGENT_LOCALES) {
-      for (const kind of ['cli', 'skills'] as const) {
+      for (const kind of ['mcp', 'cli', 'skills'] as const) {
         const path = AGENT_PATHS[locale][kind]
         expect(seen.has(path)).toBe(false)
         seen.add(path)
       }
     }
-    expect(seen.size).toBe(AGENT_LOCALES.length * 2)
+    expect(seen.size).toBe(AGENT_LOCALES.length * 3)
   })
 
   it('keeps the primary npm install command consistent across languages', () => {

@@ -259,6 +259,7 @@ export interface LandingCopy {
       photo: string
       transcript: string
       agentGroup: string
+      mcp: string
       cli: string
       skills: string
     }

@@ -47,6 +47,7 @@ export const es: LandingCopy = {
       photo: 'Descargar fotos de TikTok',
       transcript: 'Transcripción de TikTok',
       agentGroup: 'Agente',
+      mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
     },

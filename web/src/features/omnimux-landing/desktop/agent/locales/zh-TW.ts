@@ -306,8 +306,71 @@ const SHELL = {
   copy: '複製',
   copied: '已複製',
   kindAria: 'Agent 入口切換',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: '託管 Streamable HTTP 與本機 Stdio MCP',
+    lead: '免安裝用戶端可透過 OAuth 2.1 PKCE 直連雲端端點，本機終端宿主可經由 @omnimux/cli 啟用 Stdio 橋接，並依 Toolset 精確裁剪工具集。',
+    remoteTab: '遠端 HTTP (OAuth 2.1)',
+    stdioTab: '本機 Stdio 橋接',
+    endpointLabel: 'MCP 服務端點',
+    configLabel: '用戶端設定片段',
+    readOnlyFilter: '僅顯示唯讀工具',
+    allToolsets: '全部 Toolset (7)',
+    toolCountLabel: '目前啟用工具數：{count}',
+    readOnlyBadge: '唯讀',
+    writeBadge: '寫入 / 計費',
+    oauthHint:
+      '遠端連線於 /oauth/consent 完成 OAuth 2.1 PKCE 授權，可自訂單次與每日積分上限，並於安全中心隨時撤銷。',
+    securityLinkLabel: '管理已授權 MCP 用戶端',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary: '讀取帳戶檔案、錢包積分餘額與近期用量帳單紀錄。',
+      },
+      media: {
+        label: 'media',
+        summary: '探索啟用模型目錄、預估積分消耗、上傳素材與輪詢非同步任務。',
+      },
+      influencer: {
+        label: 'influencer',
+        summary: '讀取數位人資產、發起角色或影片生成任務並解析參考影片。',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary: '檢索公開靈感庫範本與爆款創作案例。',
+      },
+      social: {
+        label: 'social',
+        summary: '讀取已連結 TikTok 席位狀態並投遞影片或圖文草稿。',
+      },
+      research: {
+        label: 'research',
+        summary: '查詢多平台創作者數據、熱門榜單、逐字稿與可播放 MP4 連結。',
+      },
+      relay: {
+        label: 'relay',
+        summary: '在授權限額與綁定 API Key 約束下轉發模型推論請求。',
+      },
+    },
+    tools: {
+      omnimux_account_info: '讀取帳戶基本資訊、方案等級與積分餘額。',
+      omnimux_usage_logs: '查詢近期請求明細與積分消耗紀錄。',
+      omnimux_models_list: '列出目前可用的文字、圖片、音訊與影片模型。',
+      omnimux_estimate_cost: '於執行生成前預估所需積分額度。',
+      omnimux_file_upload: '上傳媒體素材並取得閘道內部檔案參照。',
+      omnimux_task_get: '輪詢非同步媒體生成任務進度與產出。',
+      omnimux_influencer_assets: '讀取已儲存的數位人角色資產與槽位資訊。',
+      omnimux_influencer_create: '發起數位人圖片、換裝或口播影片生成任務。',
+      omnimux_influencer_analyze: '分析參考影片鏡頭結構與創作特徵。',
+      omnimux_inspiration: '搜尋公開靈感範本與腳本案例。',
+      omnimux_social_accounts: '查詢已授權的社群帳號席位與日限額。',
+      omnimux_social_post: '向已連結的 TikTok 席位投遞影片或圖文收件匣草稿。',
+      omnimux_research: '跨平台查詢創作者指標、字幕逐字稿與可播放 MP4 連結。',
+      omnimux_relay_execute: '於消費限額內呼叫閘道統一模型中繼。',
+    },
+  },
   ctaTitle: '準備好串接工作流了嗎',
   ctaBody: '直接檢視標準 agents.md 指南，或在控制台管理帳戶存取權杖。',
   ctaButton: '管理控制台金鑰',
@@ -315,7 +378,62 @@ const SHELL = {
   faqTitle: '常見問題',
 }
 
-export const zhTW: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: '連接雲端端點或本機橋接',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: '支援 Streamable HTTP 的用戶端可免安裝直連；本機終端可透過 @omnimux/cli 執行 omnimux mcp serve。',
+  },
+  {
+    title: '於瀏覽器確認權限與限額',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: '於 OAuth 2.1 PKCE 授權頁勾選 14 項權限範圍、綁定計費 API Key 並設定單次與每日積分上限。',
+    action: { label: '管理已授權 MCP 用戶端', href: '/security' },
+  },
+  {
+    title: '驗證工具與裁剪範圍',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: '7 組 Toolset 共暴露 14 項工具，支援以 ?toolsets= 或 --read-only 按情境收窄權限。',
+  },
+]
+
+export const zhTW: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS['zh-TW'].mcp,
+    title: 'OmniMux MCP | 雲端 Streamable HTTP 與本機 Stdio 接入',
+    description:
+      '透過 OAuth 2.1 PKCE 將 Claude Code、Cursor、Codex 與 WorkBuddy 連接至 https://omnimux.ai/api/mcp，或啟動本機 Stdio MCP，涵蓋 7 組 Toolset 與 14 項工具。',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: '透過 OmniMux MCP，讓 AI 用戶端直連全棧調研與創作工作流',
+    subtitle:
+      '支援遠端 Streamable HTTP 與 OAuth 2.1 消費限額保護，亦提供本機 Stdio 橋接；14 項強型別工具涵蓋調研、數位人、媒體、社群投遞與模型中繼。',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / 本機 Stdio',
+    flowCaps: [
+      {
+        title: 'OAuth 2.1 精細授權與限額',
+        body: '單次與日額度保護、綁定 API Key，可隨時於 /security 撤銷',
+      },
+      {
+        title: '7 組 Toolset 模組裁剪',
+        body: '透過 ?toolsets= 或 --read-only 保持上下文精簡安全',
+      },
+      {
+        title: '遠端與本機雙軌對等',
+        body: '雲端 https://omnimux.ai/api/mcp 或本機 omnimux mcp serve',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'MCP 呼叫實例',
+    tryHeading: '具備限額保護的強型別工具路徑',
+    tryBody:
+      '切換左側情境檢視研究抽片、數位人創作與 TikTok 草稿投遞等實際約束。',
+    tryCases: TRY_CASES,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS['zh-TW'].cli,

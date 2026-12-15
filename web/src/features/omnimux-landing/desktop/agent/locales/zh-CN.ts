@@ -313,8 +313,71 @@ const SHELL = {
   copy: '复制',
   copied: '已复制',
   kindAria: 'Agent 入口切换',
+  kindMcp: 'MCP',
   kindCli: 'CLI',
   kindSkills: 'Skills',
+  mcpSection: {
+    title: '托管 Streamable HTTP 与本地 Stdio MCP',
+    lead: '免安装客户端可通过 OAuth 2.1 PKCE 直连云端端点，本地终端宿主可通过 @omnimux/cli 启用 Stdio 桥接，并按 Toolset 精确裁剪工具集。',
+    remoteTab: '远程 HTTP (OAuth 2.1)',
+    stdioTab: '本地 Stdio 桥接',
+    endpointLabel: 'MCP 服务端点',
+    configLabel: '客户端配置片段',
+    readOnlyFilter: '仅看只读工具',
+    allToolsets: '全部 Toolset (7)',
+    toolCountLabel: '当前生效工具数：{count}',
+    readOnlyBadge: '只读',
+    writeBadge: '写入 / 计费',
+    oauthHint:
+      '远程接入在 /oauth/consent 完成 OAuth 2.1 PKCE 授权，可自定义单次与每日积分上限，并在安全中心随时撤销。',
+    securityLinkLabel: '管理已授权 MCP 客户端',
+    toolsets: {
+      account: {
+        label: 'account',
+        summary: '读取账户档案、钱包积分余额与近期用量账单日志。',
+      },
+      media: {
+        label: 'media',
+        summary: '检索可用模型目录、预估消耗积分、上传素材并轮询异步任务。',
+      },
+      influencer: {
+        label: 'influencer',
+        summary: '读取数字人资产、发起角色/视频生成任务并分析参考视频。',
+      },
+      inspiration: {
+        label: 'inspiration',
+        summary: '检索并浏览公共灵感广场模板与爆款创作案例。',
+      },
+      social: {
+        label: 'social',
+        summary: '读取已绑定 TikTok 席位状态并投递视频或图文草稿。',
+      },
+      research: {
+        label: 'research',
+        summary: '查询多平台创作者数据、热门榜、视频文案与可播放 MP4 链接。',
+      },
+      relay: {
+        label: 'relay',
+        summary: '在授权限额与绑定 API Key 约束下直接转发模型推理请求。',
+      },
+    },
+    tools: {
+      omnimux_account_info: '读取账户基本信息、等级配额与积分余额。',
+      omnimux_usage_logs: '查询近期请求明细与积分消耗记录。',
+      omnimux_models_list: '列出当前已启用的文本、图片、音频与视频模型。',
+      omnimux_estimate_cost: '在执行生成前预估所需积分额度。',
+      omnimux_file_upload: '上传源媒体素材并获取网关内部文件引用。',
+      omnimux_task_get: '轮询异步媒体生成任务状态与结果。',
+      omnimux_influencer_assets: '读取已保存的数字人形象资产与槽位信息。',
+      omnimux_influencer_create: '发起数字人图片、换装或口播视频创作任务。',
+      omnimux_influencer_analyze: '解析参考视频的镜头结构与创意特征。',
+      omnimux_inspiration: '搜索公开灵感模板与参考脚本案例。',
+      omnimux_social_accounts: '查询已授权的社媒账号席位与日限额。',
+      omnimux_social_post: '向已连接的 TikTok 席位投递视频或图文收件箱草稿。',
+      omnimux_research: '跨平台检索创作者数据、字幕转录与可播放 MP4 链接。',
+      omnimux_relay_execute: '在消费限额内调用网关统一 AI 模型中继。',
+    },
+  },
   ctaTitle: '准备好接管工作流了吗',
   ctaBody: '直接读取标准 agents.md 接入指南，或在控制台管理账户访问令牌。',
   ctaButton: '管理控制台密钥',
@@ -322,7 +385,62 @@ const SHELL = {
   faqTitle: '常见问题',
 }
 
-export const zhCN: Record<'cli' | 'skills', AgentPageContent> = {
+const MCP_STEPS: AgentStep[] = [
+  {
+    title: '连接云端端点或本地桥接',
+    command:
+      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+    body: '支持 Streamable HTTP 的客户端可免安装直连；也可通过 @omnimux/cli 运行 omnimux mcp serve。',
+  },
+  {
+    title: '浏览器确认权限与花费限额',
+    command: 'https://omnimux.ai/oauth/consent',
+    body: '在 OAuth 2.1 PKCE 授权页精细勾选 14 项权限范围、绑定计费 API Key 并设置单次与每日消费上限。',
+    action: { label: '已授权客户端管理', href: '/security' },
+  },
+  {
+    title: '验证工具与裁剪范围',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: '7 个 Toolset 共暴露 14 项强类型工具，可通过 ?toolsets= 或 --read-only 按场景收窄权限。',
+  },
+]
+
+export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
+  mcp: {
+    ...SHELL,
+    path: AGENT_PATHS['zh-CN'].mcp,
+    title: 'OmniMux MCP | 云端 Streamable HTTP 与本地 Stdio 接入',
+    description:
+      '通过 OAuth 2.1 PKCE 将 Claude Code、Cursor、Codex 与 WorkBuddy 直连至 https://omnimux.ai/api/mcp，或运行本地 Stdio MCP，支持 7 组 Toolset 与 14 项工具。',
+    badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
+    h1: '通过 OmniMux MCP，让 AI 客户端零配置直连创作者与创作工作流',
+    subtitle:
+      '原生 Streamable HTTP 搭配 OAuth 2.1 花费限额控制，并兼容本地 Stdio 桥接；14 项强类型工具覆盖调研、数字人、媒体、社媒投递与模型中继。',
+    steps: MCP_STEPS,
+    hubTitle: 'OmniMux MCP',
+    hubSub: 'HTTP OAuth 2.1 / 本地 Stdio',
+    flowCaps: [
+      {
+        title: 'OAuth 2.1 精细授权与限额',
+        body: '单次与日额度保护、绑定 API Key，随时在 /security 撤销',
+      },
+      {
+        title: '7 个 Toolset 按需裁剪',
+        body: '通过 ?toolsets= 或 --read-only 保持模型上下文精简安全',
+      },
+      {
+        title: '云端与本地双模一致',
+        body: '远程 https://omnimux.ai/api/mcp 与本地 omnimux mcp serve 对等',
+      },
+    ],
+    cards: CORE_CARDS,
+    tryTitle: 'MCP 调用演示',
+    tryHeading: '受限额保护的强类型工具实战路径',
+    tryBody:
+      '切换场景预览 Agent 调用底层研究、数字人创作与 TikTok 草稿投递的真实参数约束。',
+    tryCases: TRY_CASES_CLI,
+    faq: FAQ,
+  },
   cli: {
     ...SHELL,
     path: AGENT_PATHS['zh-CN'].cli,

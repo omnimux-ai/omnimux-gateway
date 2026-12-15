@@ -44,6 +44,7 @@ export const ja: LandingCopy = {
       photo: 'TikTok 画像ダウンロード',
       transcript: 'TikTok 字幕抽出',
       agentGroup: 'エージェント',
+      mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
     },

@@ -33,6 +33,7 @@ import type { LandingLang } from '../i18n/types'
 import { AgentCards, AgentKindTabs } from './components/agent-cards'
 import { AgentDiagnostics } from './components/agent-diagnostics'
 import { AgentInstall } from './components/agent-install'
+import { AgentMcpPanel } from './components/agent-mcp-panel'
 import { AgentSkillCatalog } from './components/agent-skill-catalog'
 import { AgentTry } from './components/agent-try'
 import {
@@ -50,7 +51,7 @@ export type AgentPageProps = {
 }
 
 /**
- * The CLI / Skills entry page. The URL pins the language: `/zh/…` renders
+ * The MCP / CLI / Skills entry page. The URL pins the language: `/zh/…` renders
  * zh-CN, `/ja/…` Japanese, and `/…` English, whatever the visitor stored
  * before. Switching language navigates to that language's URL.
  */
@@ -121,7 +122,11 @@ function AgentPageView(props: AgentPageProps) {
                 current={props.kind}
                 paths={AGENT_PATHS[props.locale]}
                 label={page.kindAria}
-                labels={{ cli: page.kindCli, skills: page.kindSkills }}
+                labels={{
+                  mcp: page.kindMcp,
+                  cli: page.kindCli,
+                  skills: page.kindSkills,
+                }}
               />
               <AgentInstall
                 kind={props.kind}
@@ -132,7 +137,19 @@ function AgentPageView(props: AgentPageProps) {
             </div>
           </section>
 
-          <section className='sec'>
+          {props.kind === 'mcp' && (
+            <section className='sec' id='mcp-tools'>
+              <div className='wrap'>
+                <div className='sec-head'>
+                  <h2 className='h2'>{page.mcpSection.title}</h2>
+                  <p className='lead'>{page.mcpSection.lead}</p>
+                </div>
+                <AgentMcpPanel page={page} />
+              </div>
+            </section>
+          )}
+
+          <section className={props.kind === 'mcp' ? 'sec sec-tight' : 'sec'}>
             <div className='wrap'>
               <div className='sec-head'>
                 <h2 className='h2'>{page.diagTitle}</h2>
