@@ -1733,6 +1733,8 @@ For commercial licensing, please contact support@quantumnous.com
   --hair: rgba(255, 255, 255, 0.08);
   --hair-2: rgba(255, 255, 255, 0.12);
   --shadow-md: 0 10px 24px -4px rgb(0 0 0 / 0.7);
+  --accent: rgba(255, 255, 255, 0.06);
+  --accent-foreground: #ffffff;
   min-width: max(var(--anchor-width, 160px), 160px);
   width: var(--anchor-width, auto);
   max-height: min(var(--available-height, 320px), 320px);
