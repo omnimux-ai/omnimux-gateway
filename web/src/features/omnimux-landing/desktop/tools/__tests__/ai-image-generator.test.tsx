@@ -678,4 +678,106 @@ describe('AI Image Generator & catalog filtering', () => {
     fireEvent.click(screen.getByRole('button', { name: '生成图片' }))
     expect(mockApiPost).not.toHaveBeenCalled()
   })
+
+  it('updates dynamic #img-param-* enum ToolSelect controls and sends selected values in the generation payload', async () => {
+    authState.user = { id: 7, username: 'creator' }
+    mockApiGet.mockImplementation(async (url: string) => {
+      if (url === '/api/pricing') {
+        return {
+          data: {
+            success: true,
+            data: [GPT_IMAGE_26],
+            usable_group: { default: 'Standard' },
+            group_ratio: { default: 1 },
+          },
+        }
+      }
+      if (url === '/api/task/self') {
+        return {
+          data: {
+            success: true,
+            data: {
+              items: [
+                {
+                  task_id: 'task_img_1',
+                  status: 'SUCCESS',
+                  progress: '100%',
+                  properties: { origin_model_name: 'gpt-image-2.6' },
+                },
+              ],
+            },
+          },
+        }
+      }
+      if (url === '/api/task/task_img_1/artifacts') {
+        return {
+          data: {
+            success: true,
+            data: {
+              artifacts: [
+                {
+                  key: 'image',
+                  type: 'image',
+                  content_url: 'https://cdn.example.com/generated.png',
+                },
+              ],
+            },
+          },
+        }
+      }
+      return { data: { success: true } }
+    })
+
+    mockApiPost.mockImplementation(async (url: string) => {
+      if (url === '/pg/images/generations') {
+        return { data: { task_id: 'task_img_1' } }
+      }
+      return { data: {} }
+    })
+
+    const user = userEvent.setup()
+    renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
+
+    const ratioSelect = await screen.findByLabelText('画幅比例')
+    const resolutionSelect = screen.getByLabelText('输出分辨率')
+    const formatSelect = screen.getByLabelText('输出格式')
+
+    expect(ratioSelect).toHaveAttribute('id', 'img-param-aspect_ratio')
+    expect(ratioSelect).toHaveTextContent('1:1')
+    expect(resolutionSelect).toHaveAttribute('id', 'img-param-resolution')
+    expect(resolutionSelect).toHaveTextContent('2K')
+    expect(formatSelect).toHaveAttribute('id', 'img-param-output_format')
+    expect(formatSelect).toHaveTextContent('png')
+
+    await user.click(ratioSelect)
+    await user.click(await screen.findByRole('option', { name: '自动' }))
+    expect(ratioSelect).toHaveTextContent('自动')
+
+    await user.click(ratioSelect)
+    await user.click(await screen.findByRole('option', { name: '16:9' }))
+    expect(ratioSelect).toHaveTextContent('16:9')
+
+    await user.click(resolutionSelect)
+    await user.click(await screen.findByRole('option', { name: '1K' }))
+    expect(resolutionSelect).toHaveTextContent('1K')
+
+    await user.click(formatSelect)
+    await user.click(await screen.findByRole('option', { name: 'webp' }))
+    expect(formatSelect).toHaveTextContent('webp')
+
+    fireEvent.click(screen.getByRole('button', { name: '生成图片' }))
+
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        '/pg/images/generations',
+        expect.objectContaining({
+          model: 'gpt-image-2.6',
+          aspect_ratio: '16:9',
+          resolution: '1K',
+          output_format: 'webp',
+        }),
+        expect.anything()
+      )
+    })
+  })
 })
