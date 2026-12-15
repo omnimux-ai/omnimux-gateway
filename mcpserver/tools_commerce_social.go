@@ -300,18 +300,20 @@ func handleInspiration(ctx context.Context, verified *oauth2as.VerifiedGrant, ar
 
 func handleSocialAccounts(ctx context.Context, verified *oauth2as.VerifiedGrant, args map[string]any) (map[string]any, *toolFailure) {
 	action := strings.ToLower(stringArg(args, "action"))
+	provider := stringArg(args, "provider")
+	if provider == "" {
+		provider = "tiktok_direct"
+	}
 	switch action {
 	case "list":
-		res, err := dispatchRequest(ctx, http.MethodGet, "/api/social/v1/accounts", nil, nil, injectGrantUserContext(verified, false))
+		q := url.Values{}
+		q.Set("provider", provider)
+		res, err := dispatchRequest(ctx, http.MethodGet, buildQueryPath("/api/social/v1/accounts", q), nil, nil, injectGrantUserContext(verified, false))
 		return wrapDispatchResponse(res, err)
 	case "creator_info":
 		accID := stringArg(args, "account_id")
 		if accID == "" {
 			return nil, &toolFailure{Code: "invalid_request", Status: http.StatusBadRequest, Message: "account_id is required when action=creator_info"}
-		}
-		provider := stringArg(args, "provider")
-		if provider == "" {
-			provider = "tiktok_direct"
 		}
 		q := url.Values{}
 		q.Set("provider", provider)
@@ -324,25 +326,41 @@ func handleSocialAccounts(ctx context.Context, verified *oauth2as.VerifiedGrant,
 
 func handleSocialPost(ctx context.Context, verified *oauth2as.VerifiedGrant, args map[string]any) (map[string]any, *toolFailure) {
 	action := strings.ToLower(stringArg(args, "action"))
+	provider := stringArg(args, "provider")
+	if provider == "" {
+		provider = "tiktok_direct"
+	}
 	switch action {
 	case "get":
 		postID := stringArg(args, "post_id")
 		if postID == "" {
 			return nil, &toolFailure{Code: "invalid_request", Status: http.StatusBadRequest, Message: "post_id is required when action=get"}
 		}
-		res, err := dispatchRequest(ctx, http.MethodGet, "/api/social/v1/posts/"+url.PathEscape(postID), nil, nil, injectGrantUserContext(verified, false))
+		q := url.Values{}
+		q.Set("provider", provider)
+		res, err := dispatchRequest(ctx, http.MethodGet, buildQueryPath("/api/social/v1/posts/"+url.PathEscape(postID), q), nil, nil, injectGrantUserContext(verified, false))
 		return wrapDispatchResponse(res, err)
 
 	case "presign_media":
+		contentType := stringArg(args, "content_type")
+		if contentType == "" {
+			mt := strings.ToLower(stringArg(args, "media_type"))
+			switch {
+			case strings.Contains(mt, "/"):
+				contentType = mt
+			case mt == "image":
+				contentType = "image/jpeg"
+			case mt == "video":
+				contentType = "video/mp4"
+			}
+		}
 		payload := map[string]any{
-			"provider": "tiktok_direct",
+			"provider":     provider,
+			"file_name":    stringArg(args, "file_name"),
+			"content_type": contentType,
 		}
-		if p := stringArg(args, "provider"); p != "" {
-			payload["provider"] = p
-		}
-		copyStringFields(payload, args, "file_name", "media_type")
 		if fs, ok := intArg(args, "file_size"); ok && fs > 0 {
-			payload["file_size"] = fs
+			payload["size_bytes"] = fs
 		}
 		res, err := dispatchRequest(ctx, http.MethodPost, "/api/social/v1/media/presign", payload, nil, injectGrantUserContext(verified, false))
 		return wrapDispatchResponse(res, err)

@@ -356,6 +356,9 @@ func (pages webSearchPages) serve(c *gin.Context) {
 	}
 	page, public := pages.public[urlPath]
 	status := http.StatusOK
+	if isMarkdownNegotiablePath(urlPath) {
+		c.Header("Vary", "Accept")
+	}
 	if public {
 		if isAPISubdomainHost(c.Request.Host, searchPageCanonicalHost(pages.public["/"])) {
 			middleware.SetHTMLCacheHeaders(c, false)

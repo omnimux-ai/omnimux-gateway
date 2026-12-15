@@ -415,6 +415,15 @@ func handleTaskGet(ctx context.Context, verified *oauth2as.VerifiedGrant, args m
 		return nil, &toolFailure{Code: "invalid_request", Status: http.StatusBadRequest, Message: "kind and id are required"}
 	}
 
+	var videoSlotTok *model.Token
+	if kind == "video_task" {
+		tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, verified.User.Group, "")
+		if tErr != nil {
+			return nil, tErr
+		}
+		videoSlotTok = tok
+	}
+
 	if cached, hit := getCachedTask(verified.User.Id, kind, id); hit {
 		cloned := make(map[string]any, len(cached)+1)
 		for k, v := range cached {
@@ -434,16 +443,14 @@ func handleTaskGet(ctx context.Context, verified *oauth2as.VerifiedGrant, args m
 	case "influencer_request":
 		res, err = dispatchRequest(ctx, http.MethodGet, "/api/influencer/v1/requests/"+url.PathEscape(id), nil, nil, injectGrantUserContext(verified, true))
 	case "video_task":
-		tok, tErr := validateTokenSlotBridge(verified.User.Id, verified.Grant.BoundAPITokenID, verified.User.Group, "")
-		if tErr != nil {
-			return nil, tErr
-		}
-		res, err = dispatchRequest(ctx, http.MethodGet, "/v1/video/generations/"+url.PathEscape(id), nil, nil, injectRelayTokenContext(verified, tok, ""))
+		res, err = dispatchRequest(ctx, http.MethodGet, "/v1/video/generations/"+url.PathEscape(id), nil, nil, injectRelayTokenContext(verified, videoSlotTok, ""))
 	case "social_post":
 		q := url.Values{}
-		if p := stringArg(args, "provider"); p != "" {
-			q.Set("provider", p)
+		p := stringArg(args, "provider")
+		if p == "" {
+			p = "tiktok_direct"
 		}
+		q.Set("provider", p)
 		if ref, hasRef := boolArg(args, "refresh"); hasRef {
 			if ref {
 				q.Set("refresh", "1")

@@ -114,6 +114,15 @@ func stripDiscoveryLangPrefix(urlPath string) string {
 	return urlPath
 }
 
+func isMarkdownNegotiablePath(urlPath string) bool {
+	switch stripDiscoveryLangPrefix(urlPath) {
+	case "/mcp", "/cli", "/skills":
+		return true
+	default:
+		return false
+	}
+}
+
 func tryServeAgentMarkdown(c *gin.Context, urlPath string) bool {
 	if c == nil || (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) {
 		return false

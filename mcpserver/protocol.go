@@ -80,7 +80,7 @@ func HandleHTTP(c *gin.Context) {
 	}
 
 	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
-	if contentType != "" && !strings.HasPrefix(contentType, "application/json") {
+	if !strings.HasPrefix(contentType, "application/json") {
 		writeJSON(c, http.StatusUnsupportedMediaType, map[string]any{
 			"error":             "unsupported_media_type",
 			"error_description": "Content-Type must be application/json",
@@ -232,7 +232,9 @@ func handleToolsCall(c *gin.Context, req jsonRPCRequest, verified *oauth2as.Veri
 		return
 	}
 
-	sanitized := redactValue(result)
+	skipQueryRedact := (call.Name == "omnimux_file_upload" && strings.EqualFold(stringArg(call.Arguments, "action"), "presign")) ||
+		(call.Name == "omnimux_social_post" && strings.EqualFold(stringArg(call.Arguments, "action"), "presign_media"))
+	sanitized := redactValue(result, !skipQueryRedact)
 	cleanMap, _ := sanitized.(map[string]any)
 	encoded, err := common.Marshal(sanitized)
 	if err != nil {
@@ -307,7 +309,7 @@ func writeToolFailureResult(c *gin.Context, reqID json.RawMessage, f *toolFailur
 		payload["http_status"] = f.Status
 	}
 	if len(f.Details) > 0 {
-		payload["details"] = redactValue(f.Details)
+		payload["details"] = redactValue(f.Details, true)
 	}
 	raw, err := common.Marshal(payload)
 	if err != nil {
@@ -346,7 +348,7 @@ func writeJSONRPCError(c *gin.Context, status int, id json.RawMessage, code int,
 		Error: &jsonRPCError{
 			Code:    code,
 			Message: redactSecrets(msg),
-			Data:    redactValue(data),
+			Data:    redactValue(data, true),
 		},
 	})
 }

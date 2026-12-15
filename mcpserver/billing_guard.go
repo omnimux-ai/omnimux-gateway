@@ -217,6 +217,13 @@ func validateTokenSlotBridge(userID, boundTokenID int, userGroup, modelName stri
 			}
 		}
 	}
+	if !token.UnlimitedQuota && token.RemainQuota <= 0 {
+		return nil, &toolFailure{
+			Code:    "bound_token_quota_insufficient",
+			Status:  http.StatusPaymentRequired,
+			Message: "Bound API token remaining quota is exhausted.",
+		}
+	}
 	return token, nil
 }
 
@@ -571,19 +578,27 @@ func estimateActionQuota(ctx context.Context, verified *oauth2as.VerifiedGrant, 
 					estUSD = matched.ModelPrice * groupRatio
 				}
 			case matched.ModelRatio > 0:
-				tokens := req.MaxTokens
-				if tokens <= 0 {
-					tokens = 4096
-				}
-				if tokens > 200000 {
-					tokens = 200000
-				}
+				tokens := clampEstimateTokens(req.MaxTokens)
 				// Base ModelRatio is relative to $2 / 1M tokens -> USD = ModelRatio * 2.0 * (tokens / 1_000_000) * groupRatio
 				compRatio := matched.CompletionRatio
 				if compRatio <= 0 {
 					compRatio = 1
 				}
 				estUSD = matched.ModelRatio * compRatio * 2.0 * (float64(tokens) / 1_000_000.0) * groupRatio
+			case hasGroup && gq.TokenRates != nil:
+				tokens := clampEstimateTokens(req.MaxTokens)
+				var inputRate, outputRate float64
+				if gq.TokenRates.InputUSDPer1M != nil && *gq.TokenRates.InputUSDPer1M > 0 {
+					inputRate = *gq.TokenRates.InputUSDPer1M
+				}
+				if gq.TokenRates.OutputUSDPer1M != nil && *gq.TokenRates.OutputUSDPer1M > 0 {
+					outputRate = *gq.TokenRates.OutputUSDPer1M
+				}
+				const assumedInputTokens = 1024
+				estUSD = (inputRate*float64(assumedInputTokens) + outputRate*float64(tokens)) / 1_000_000.0
+				if estUSD > 0 {
+					basis = "billing_quote_token_rates"
+				}
 			}
 		}
 	}
@@ -596,7 +611,8 @@ func estimateActionQuota(ctx context.Context, verified *oauth2as.VerifiedGrant, 
 		case "relay_image":
 			estUSD = defaultRelayImageEstimateUSD * float64(n) * groupRatio
 		case "relay_video", "influencer_video":
-			estUSD = defaultRelayVideoEstimateUSD * groupRatio
+			durUnits := max(1.0, float64(dur)/5.0)
+			estUSD = defaultRelayVideoEstimateUSD * durUnits * groupRatio
 		default:
 			estUSD = defaultInfluencerEstimateUSD * float64(n) * groupRatio
 		}
@@ -625,6 +641,16 @@ func estimateActionQuota(ctx context.Context, verified *oauth2as.VerifiedGrant, 
 		Group:          group,
 		FreeModel:      freeModel,
 	}, nil
+}
+
+func clampEstimateTokens(maxTokens int) int {
+	if maxTokens <= 0 {
+		return 4096
+	}
+	if maxTokens > 200000 {
+		return 200000
+	}
+	return maxTokens
 }
 
 func estimateResearchCost(ctx context.Context, req costEstimateRequest, group string) (*costEstimateResult, *toolFailure) {

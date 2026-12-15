@@ -47,6 +47,16 @@ func getInternalDispatchEngine() *gin.Engine {
 				setup(c)
 			}
 			c.Next()
+			if capPtr, ok := c.Request.Context().Value(dispatchCaptureKey{}).(*settlementCapture); ok && capPtr != nil {
+				if rawInfo, exists := common.GetContextKey(c, constant.ContextKeySyncSettledInfo); exists {
+					if settled, ok := rawInfo.(*model.SyncRelaySettlement); ok && settled != nil {
+						capPtr.Settlement = settled
+						capPtr.HasSettled = true
+					}
+				} else if common.GetContextKeyBool(c, constant.ContextKeyCaptureSyncSettlement) {
+					capPtr.SettledQuota = common.GetContextKeyInt(c, constant.ContextKeySyncSettledQuota)
+				}
+			}
 		})
 
 		// Internal account, usage, pricing views
@@ -139,10 +149,21 @@ func getInternalDispatchEngine() *gin.Engine {
 	return internalEngine
 }
 
+type dispatchCaptureKey struct{}
+
+type settlementCapture struct {
+	HasSettled   bool
+	SettledQuota int
+	Settlement   *model.SyncRelaySettlement
+}
+
 type dispatchResult struct {
-	Status int
-	Body   []byte
-	JSON   map[string]any
+	Status       int
+	Body         []byte
+	JSON         map[string]any
+	HasSettled   bool
+	SettledQuota int
+	Settlement   *model.SyncRelaySettlement
 }
 
 func injectGrantUserContext(verified *oauth2as.VerifiedGrant, influencerCreation bool) dispatchSetupFunc {
@@ -191,6 +212,7 @@ func injectRelayTokenContext(verified *oauth2as.VerifiedGrant, token *model.Toke
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyUsingGroup, userGroup)
+		common.SetContextKey(c, constant.ContextKeyCaptureSyncSettlement, true)
 		_ = middleware.SetupContextForToken(c, token)
 	}
 }
@@ -206,7 +228,9 @@ func dispatchRequest(ctx context.Context, method, pathWithQuery string, bodyObj 
 	} else {
 		bodyReader = bytes.NewReader(nil)
 	}
+	capture := &settlementCapture{}
 	reqCtx := context.WithValue(ctx, dispatchCtxKey{}, setup)
+	reqCtx = context.WithValue(reqCtx, dispatchCaptureKey{}, capture)
 	req, err := http.NewRequestWithContext(reqCtx, method, pathWithQuery, bodyReader)
 	if err != nil {
 		return nil, err
@@ -222,8 +246,11 @@ func dispatchRequest(ctx context.Context, method, pathWithQuery string, bodyObj 
 
 	rawBody := rec.Body.Bytes()
 	res := &dispatchResult{
-		Status: rec.Code,
-		Body:   rawBody,
+		Status:       rec.Code,
+		Body:         rawBody,
+		HasSettled:   capture.HasSettled,
+		SettledQuota: capture.SettledQuota,
+		Settlement:   capture.Settlement,
 	}
 	if len(rawBody) > 0 {
 		var parsed map[string]any
@@ -407,34 +434,40 @@ var (
 	secretSKPattern     = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}\b`)
 	secretOMXPattern    = regexp.MustCompile(`\bomx_[A-Za-z0-9_.-]{8,}\b`)
 	secretBearerPattern = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}`)
-	secretQueryPattern  = regexp.MustCompile(`([?&](?:token|key|secret|signature|access_token|api_key)=)[^&\s"'<>]+`)
+	secretQueryPattern  = regexp.MustCompile(`(?i)([?&](?:token|key|secret|signature|x-amz-signature|x-amz-security-token|access_token|api_key)=)[^&\s"'<>]+`)
 )
 
-func redactSecrets(raw string) string {
+func redactString(raw string, scrubQuery bool) string {
 	if raw == "" {
 		return raw
 	}
 	s := secretSKPattern.ReplaceAllString(raw, "sk-***")
 	s = secretOMXPattern.ReplaceAllString(s, "omx_***")
 	s = secretBearerPattern.ReplaceAllString(s, "Bearer ***")
-	s = secretQueryPattern.ReplaceAllString(s, "${1}***")
+	if scrubQuery {
+		s = secretQueryPattern.ReplaceAllString(s, "${1}***")
+	}
 	return s
 }
 
-func redactValue(v any) any {
+func redactSecrets(raw string) string {
+	return redactString(raw, true)
+}
+
+func redactValue(v any, scrubQuery bool) any {
 	switch val := v.(type) {
 	case string:
-		return redactSecrets(val)
+		return redactString(val, scrubQuery)
 	case []string:
 		out := make([]string, len(val))
 		for i, elem := range val {
-			out[i] = redactSecrets(elem)
+			out[i] = redactString(elem, scrubQuery)
 		}
 		return out
 	case []map[string]any:
 		out := make([]map[string]any, len(val))
 		for i, elem := range val {
-			if cleaned, ok := redactValue(elem).(map[string]any); ok {
+			if cleaned, ok := redactValue(elem, scrubQuery).(map[string]any); ok {
 				out[i] = cleaned
 			}
 		}
@@ -442,13 +475,13 @@ func redactValue(v any) any {
 	case []any:
 		out := make([]any, len(val))
 		for i, elem := range val {
-			out[i] = redactValue(elem)
+			out[i] = redactValue(elem, scrubQuery)
 		}
 		return out
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, elem := range val {
-			out[k] = redactValue(elem)
+			out[k] = redactValue(elem, scrubQuery)
 		}
 		return out
 	default:

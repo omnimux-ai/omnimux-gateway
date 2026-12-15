@@ -473,10 +473,103 @@ func TestMCPModelsUsageFilesAssetsRateLimitAndRedaction(t *testing.T) {
 	assert.True(t, isErr)
 	assert.Equal(t, "rate_limited", rateMap["code"])
 
+	// Reset per-grant rate limit window before running remaining contract checks.
+	mcpserver.ResetGuardsForTest()
+
 	// Heavy concurrency bulkhead via internal helper boundary verified via Touch count check
 	grantLoaded, gErr := model.GetOmnimuxOAuthGrantByID(grantID)
 	require.NoError(t, gErr)
 	assert.NotNil(t, grantLoaded.LastUsedAt)
+
+	// 6. Missing Content-Type header rejected with 415
+	rawInit, err := common.Marshal(map[string]any{"jsonrpc": "2.0", "id": 500, "method": "ping"})
+	require.NoError(t, err)
+	reqNoCT := httptest.NewRequest(http.MethodPost, "/api/mcp", bytes.NewReader(rawInit))
+	reqNoCT.Host = "omnimux.example.com"
+	reqNoCT.Header.Set("Authorization", "Bearer "+tok)
+	recNoCT := httptest.NewRecorder()
+	env.engine.ServeHTTP(recNoCT, reqNoCT)
+	assert.Equal(t, http.StatusUnsupportedMediaType, recNoCT.Code)
+
+	// 7. JSON-RPC notification vs explicit "id": null handling
+	reqNullID := httptest.NewRequest(http.MethodPost, "/api/mcp", bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":null,"method":"ping"}`)))
+	reqNullID.Host = "omnimux.example.com"
+	reqNullID.Header.Set("Content-Type", "application/json")
+	reqNullID.Header.Set("Authorization", "Bearer "+tok)
+	recNullID := httptest.NewRecorder()
+	env.engine.ServeHTTP(recNullID, reqNullID)
+	assert.Equal(t, http.StatusOK, recNullID.Code)
+
+	// 8. Social contract checks: omnimux_social_accounts(list), omnimux_social_post(presign_media, get),
+	// and omnimux_task_get(social_post) default provider="tiktok_direct" & pass content_type (never invalid-provider / content_type is required)
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"omnimux_social_accounts", map[string]any{"action": "list"}},
+		{"omnimux_social_post", map[string]any{"action": "presign_media", "file_name": "clip.mp4", "media_type": "video", "file_size": 1024}},
+		{"omnimux_social_post", map[string]any{"action": "get", "post_id": "999999"}},
+		{"omnimux_task_get", map[string]any{"kind": "social_post", "id": "999999"}},
+	} {
+		recSoc := env.callMCP(t, tok, "", map[string]any{
+			"jsonrpc": "2.0",
+			"id":      510,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": call.name, "arguments": call.args},
+		})
+		socMap, _ := decodeToolResult(t, recSoc)
+		msg, _ := socMap["message"].(string)
+		assert.NotContains(t, msg, "invalid-provider", call.name)
+		assert.NotContains(t, msg, "provider must be", call.name)
+		assert.NotContains(t, msg, "content_type is required", call.name)
+	}
+
+	// 9. Missing handler-level required fields fail clearly when draft_id is absent
+	for _, tc := range []struct {
+		name     string
+		args     map[string]any
+		wantCode string
+	}{
+		{"omnimux_influencer_create", map[string]any{}, "invalid_kind"},
+		{"omnimux_research", map[string]any{}, "invalid_action"},
+		{"omnimux_relay_execute", map[string]any{}, "invalid_request"},
+	} {
+		recMissing := env.callMCP(t, tok, "", map[string]any{
+			"jsonrpc": "2.0",
+			"id":      515,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": tc.name, "arguments": tc.args},
+		})
+		missMap, isErr := decodeToolResult(t, recMissing)
+		assert.True(t, isErr, tc.name)
+		assert.Equal(t, tc.wantCode, missMap["code"], tc.name)
+	}
+
+	// 10. Duration-scaled video fallback scales proportionally with duration_sec
+	recDurShort := env.callMCP(t, tok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      520,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "omnimux_estimate_cost",
+			"arguments": map[string]any{"action": "relay_video", "model": "unpriced-vid", "duration_sec": 5},
+		},
+	})
+	durShort, durErr1 := decodeToolResult(t, recDurShort)
+	require.False(t, durErr1)
+
+	recDurLong := env.callMCP(t, tok, "", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      521,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "omnimux_estimate_cost",
+			"arguments": map[string]any{"action": "relay_video", "model": "unpriced-vid", "duration_sec": 20},
+		},
+	})
+	durLong, durErr2 := decodeToolResult(t, recDurLong)
+	require.False(t, durErr2)
+	assert.Greater(t, durLong["estimated_raw_quota"], durShort["estimated_raw_quota"])
 }
 
 func TestMCPScopeEnforcementAndFailClosedGuards(t *testing.T) {
@@ -717,8 +810,28 @@ func TestMCPEstimateToken402DraftResumeAndSpendCap(t *testing.T) {
 	assert.True(t, isErr)
 	assert.Equal(t, "invalid_estimate_token", replayErr["code"])
 
-	// Top up balance and resume draft_id cleanly -> draft consumes once (then invalid if replayed)
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", env.user.Id).Update("quota", 50_000_000).Error)
+	// Also test schema flexibility: draft-resumable tools must not enforce top-level required
+	// fields that would block client-side validation of {"draft_id": "..."} resume calls.
+	recList := env.callMCP(t, tok, "", map[string]any{"jsonrpc": "2.0", "id": 249, "method": "tools/list"})
+	require.Equal(t, http.StatusOK, recList.Code)
+	var listCheck struct {
+		Result struct {
+			Tools []struct {
+				Name        string         `json:"name"`
+				InputSchema map[string]any `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, common.Unmarshal(recList.Body.Bytes(), &listCheck))
+	for _, tl := range listCheck.Result.Tools {
+		switch tl.Name {
+		case "omnimux_influencer_create", "omnimux_research", "omnimux_relay_execute":
+			_, hasReq := tl.InputSchema["required"]
+			assert.False(t, hasReq, "%s must not block {draft_id} resume with top-level required", tl.Name)
+		}
+	}
+
 	rec = env.callMCP(t, tok, "", map[string]any{
 		"jsonrpc": "2.0",
 		"id":      25,

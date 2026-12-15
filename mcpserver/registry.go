@@ -206,7 +206,7 @@ func allRegisteredTools() []registeredTool {
 			Heavy:      true,
 			Definition: ToolDefinition{
 				Name:        "omnimux_influencer_create",
-				Description: "Create an AI Influencer character, turnaround multiview, styled image, motion/recreate video, or upscale task with spend cap protection and 402 draft resume.",
+				Description: "Create an AI Influencer character, turnaround multiview, styled image, motion/recreate video, or upscale task with spend cap protection and 402 draft resume. Parameter kind is required on new calls; omit only when resuming via draft_id.",
 				InputSchema: flatSchema(map[string]any{
 					"kind":              propEnum("Creation task type.", "character", "multiview", "styling", "video", "upscale"),
 					"request_id":        prop("string", "Idempotency key (8-128 ASCII chars) for safe retries."),
@@ -235,7 +235,7 @@ func allRegisteredTools() []registeredTool {
 					"enhance_style":     prop("string", "Video upscale enhancement style."),
 					"estimate_token":    prop("string", "Optional single-use estimate_token from omnimux_estimate_cost."),
 					"draft_id":          prop("string", "Optional draft_id returned from an earlier 402 insufficient_balance failure."),
-				}, "kind"),
+				}),
 				Annotations: ToolAnnotations{Title: "Create Influencer Asset", DestructiveHint: true, IdempotentHint: true},
 			},
 			ResolveScopes: func(map[string]any) []string { return []string{"influencer_creation:write"} },
@@ -358,6 +358,7 @@ func allRegisteredTools() []registeredTool {
 					"title":           prop("string", "Optional post title."),
 					"description":     prop("string", "Optional extended description."),
 					"media_url":       prop("string", "Uploaded media URL for action=create."),
+					"content_type":    prop("string", "MIME content type such as video/mp4 or image/jpeg (required for action=presign_media)."),
 					"media_type":      prop("string", "Media MIME or kind for presign_media / create (video or image)."),
 					"file_name":       prop("string", "Filename for action=presign_media."),
 					"file_size":       prop("integer", "Byte size for action=presign_media."),
@@ -381,7 +382,7 @@ func allRegisteredTools() []registeredTool {
 			Heavy:      true,
 			Definition: ToolDefinition{
 				Name:        "omnimux_research",
-				Description: "Run multi-platform social video research (transcript, keyword search, creator channel, top comments, video metadata) with dry_run cost preview and Spend Cap enforcement.",
+				Description: "Run multi-platform social video research (transcript, keyword search, creator channel, top comments, video metadata) with dry_run cost preview and Spend Cap enforcement. Parameter action is required on new calls; omit only when resuming via draft_id.",
 				InputSchema: flatSchema(map[string]any{
 					"action":           propEnum("Research operation.", "transcript", "search", "channel", "comments", "video"),
 					"url":              prop("string", "Target post or video URL (required for transcript, comments, video)."),
@@ -401,7 +402,7 @@ func allRegisteredTools() []registeredTool {
 					"dry_run":          prop("boolean", "When true, returns cost & route preview without external requests or charge."),
 					"estimate_token":   prop("string", "Optional single-use estimate_token from omnimux_estimate_cost."),
 					"draft_id":         prop("string", "Optional draft_id returned after an insufficient_balance error."),
-				}, "action"),
+				}),
 				Annotations: ToolAnnotations{Title: "Social Research", OpenWorldHint: true},
 			},
 			ResolveScopes: func(map[string]any) []string { return []string{"research:read"} },
@@ -413,7 +414,7 @@ func allRegisteredTools() []registeredTool {
 			Heavy:      true,
 			Definition: ToolDefinition{
 				Name:        "omnimux_relay_execute",
-				Description: "Execute a model relay call (chat, responses, image, or video) through the grant's bound API token slot (AllowIps must be empty), with Spend Cap and 402 draft resume.",
+				Description: "Execute a model relay call (chat, responses, image, or video) through the grant's bound API token slot (AllowIps must be empty), with Spend Cap and 402 draft resume. Parameters mode and model are required on new calls; omit only when resuming via draft_id.",
 				InputSchema: flatSchema(map[string]any{
 					"mode":           propEnum("Relay execution mode.", "chat", "responses", "image", "video"),
 					"model":          prop("string", "Target model ID from omnimux_models_list."),
@@ -430,7 +431,7 @@ func allRegisteredTools() []registeredTool {
 					"image_url":      prop("string", "Optional reference image URL for image-to-video or image edit."),
 					"estimate_token": prop("string", "Optional single-use estimate_token from omnimux_estimate_cost."),
 					"draft_id":       prop("string", "Optional draft_id returned after a 402 insufficient_balance failure."),
-				}, "mode", "model"),
+				}),
 				Annotations: ToolAnnotations{Title: "Execute AI Model Relay", DestructiveHint: true, OpenWorldHint: true},
 			},
 			ResolveScopes: func(map[string]any) []string { return []string{"model_relay:execute"} },

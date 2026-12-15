@@ -69,7 +69,25 @@ func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), tc.sub, tc.path)
 	}
 
-	// 3. Normal browser Accept headers MUST still receive HTML
+	// 3. Production webAppRoutes{available: true} with web/dist/app-routes.json active
+	// must still negotiate Accept: text/markdown on /mcp and /zh/mcp without returning 404.
+	appRoutes, err := buildWebAppRoutes([]byte(appRouteTestManifest))
+	require.NoError(t, err)
+	require.True(t, appRoutes.available)
+	prodEngine := gin.New()
+	prodEngine.NoRoute(appRoutes.serve(pages))
+	for _, path := range []string{"/mcp", "/zh/mcp", "/", "/cli"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = "omnimux.ai"
+		req.Header.Set("Accept", "text/markdown, text/html;q=0.5")
+		rec := httptest.NewRecorder()
+		prodEngine.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusOK, rec.Code, "prod Accept markdown "+path)
+		assert.Equal(t, "text/markdown; charset=utf-8", rec.Header().Get("Content-Type"), path)
+		assert.Contains(t, rec.Header().Get("Vary"), "Accept", path)
+	}
+
+	// 4. Normal browser Accept headers MUST still receive HTML with Vary: Accept on negotiable paths
 	for _, accept := range []string{
 		"",
 		"*/*",
@@ -82,9 +100,10 @@ func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
 			req.Header.Set("Accept", accept)
 		}
 		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, req)
+		prodEngine.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code, accept)
 		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"), accept)
+		assert.Contains(t, rec.Header().Get("Vary"), "Accept", accept)
 		assert.Contains(t, rec.Body.String(), "<!doctype html>", accept)
 	}
 }

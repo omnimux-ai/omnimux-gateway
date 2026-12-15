@@ -165,6 +165,9 @@ func webDynamicPageExists(canonical string) bool {
 
 func (routes webAppRoutes) serve(pages webSearchPages) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if tryServeAgentMarkdown(c, c.Request.URL.Path) {
+			return
+		}
 		// A runtime artifact error retains the old noindex SPA fallback. The web
 		// build independently fails if the generator never produces this manifest.
 		if !routes.available || (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) {

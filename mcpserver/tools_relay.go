@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth2as"
+	"github.com/QuantumNous/new-api/service"
 )
 
 func handleRelayExecute(ctx context.Context, verified *oauth2as.VerifiedGrant, args map[string]any) (map[string]any, *toolFailure) {
@@ -205,13 +206,26 @@ func handleRelayExecute(ctx context.Context, verified *oauth2as.VerifiedGrant, a
 		return wrapDispatchResponse(res, err)
 	}
 
-	actualQuota := est.EstimatedQuota
+	if res.HasSettled && res.Settlement != nil {
+		if res.Settlement.BillingSource == service.BillingSourceSubscription {
+			// Subscription settlement leaves user.Quota unchanged; retain at least
+			// the estimated Spend Cap reservation so subscriptions cannot bypass MaxDailyQuota.
+			resv.reconcileActual(max(est.EstimatedQuota, int64(res.Settlement.Quota)))
+			return wrapDispatchResponse(res, nil)
+		}
+		resv.reconcileActual(int64(res.Settlement.Quota))
+		return wrapDispatchResponse(res, nil)
+	}
+
+	// For async submissions (or paths without captured sync settlement), retain the
+	// estimated Spend Cap reservation if user.Quota delta is 0 rather than refunding to 0.
 	if userAfter, errAfter := model.GetUserById(verified.User.Id, false); errAfter == nil && userAfter != nil {
 		delta := quotaBefore - int64(userAfter.Quota)
-		if delta >= 0 {
-			actualQuota = delta
+		if delta > 0 {
+			resv.reconcileActual(delta)
+			return wrapDispatchResponse(res, nil)
 		}
 	}
-	resv.reconcileActual(actualQuota)
+	resv.released = true
 	return wrapDispatchResponse(res, nil)
 }
