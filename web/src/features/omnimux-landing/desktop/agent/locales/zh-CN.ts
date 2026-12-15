@@ -256,19 +256,24 @@ const SHELL = {
   hostAria: '选择目标 Agent 宿主',
   hostCustomLabel: '自定义目录',
   hostPathLabel: '当前宿主技能目录与目标参数',
-  hostMcpLabel: '本地 MCP 与 Setup 状态',
+  hostMcpLabel: '适用宿主与接入方式',
   hostMcpNotes: {
-    claude: '支持 omnimux setup --host claude 及本地 Stdio MCP',
-    codex: '支持 omnimux setup --host codex 及本地 Stdio MCP',
-    cursor: '自动合并写入 Cursor mcp.json，跳过现有同名字段',
-    workbuddy: '支持 --target workbuddy 技能同步与 WORKBUDDY mcp.json',
-    openclaw: '支持 --target auto 自动探测多个常见宿主目录',
-    custom: '通过 --dir <path> 同步至任意项目或自定义宿主目录',
+    claude:
+      '默认用原生 HTTP OAuth 2.1 直连云端 14 工具；也支持本地 Stdio 18 工具',
+    codex:
+      '默认用原生 codex mcp add 直连云端 14 工具；也支持本地 Stdio 18 工具',
+    cursor:
+      '支持 mcp.json 配置远程 Streamable HTTP，或用 setup 安全合并本地桥接',
+    workbuddy:
+      '推荐用 omnimux setup --host workbuddy 接入本地 18 工具（低于 80 工具上限）与 Skills',
+    openclaw: '推荐用 @omnimux/cli 搭配 --target auto 同步 Skills 并脚本化调用',
+    custom:
+      '任意终端或项目可通过 https://omnimux.ai/api/mcp 或 omnimux mcp serve 接入',
   },
-  agentPromptTitle: '方式一：直接让 Agent 读取 agents.md 完成配置',
+  agentPromptTitle: '让 Agent 读取 agents.md 自动选择接入方式',
   agentPromptTag: 'GET /agents.md',
   agentPromptTemplate:
-    '请阅读 https://omnimux.ai/agents.md ，通过 npm 安装 @omnimux/cli，为 {host} 同步 Core Skills（{targetArg}），并运行 omnimux doctor 确认环境就绪。',
+    '请阅读 https://omnimux.ai/agents.md ，按当前宿主 {host} 选择推荐接入方式（原生客户端优先远程 Streamable HTTP，本地/桌面端用 @omnimux/cli Stdio 18 工具，终端用 CLI + Skills {targetArg}）完成配置并自检。',
   binaryNote:
     '说明：单独二进制脚本 install.sh 仅包含 CLI 可执行文件，不包含 skill/ 资源目录。',
   tokenNote:
@@ -386,6 +391,86 @@ const SHELL = {
       omnimux_research: '跨平台检索创作者数据、字幕转录与可播放 MP4 链接。',
       omnimux_relay_execute: '在消费限额内调用网关统一 AI 模型中继。',
     },
+    stdioAllToolsets: '默认精简 (18)',
+    stdioSurfaceFullToggle: '包含扩展命令 (--surface full)',
+    stdioFullSurfaceNote:
+      '默认仅暴露 18 项高内聚业务工具，避免触发部分客户端（如 WorkBuddy 80 工具）上限；开启 --surface full 或 --toolsets hosted 时再按需追加。',
+    stdioToolsets: {
+      account: {
+        label: '账户与模型',
+        summary: '查看余额、用量日志与可用模型列表（只读）。',
+      },
+      media: {
+        label: '素材与任务',
+        summary: '上传本地文件、查询异步任务并读取网页。',
+      },
+      assets: {
+        label: '资产库',
+        summary: '独立检索、浏览并解析创作者与素材库条目（只读）。',
+      },
+      influencer: {
+        label: 'AI 数字人',
+        summary: '读取数字人资产，发起创作或分析任务。',
+      },
+      inspiration: {
+        label: '灵感案例',
+        summary: '浏览行业灵感案例，或发布公开分享页。',
+      },
+      social: {
+        label: 'TikTok 投递',
+        summary: '查询绑定席位并向 TikTok 收件箱上传草稿。',
+      },
+      research: {
+        label: '多平台调研',
+        summary: '读取 7 平台创作者指标、逐字稿与 8 平台可播放 MP4 直链。',
+      },
+      relay: {
+        label: '模型中继',
+        summary: '按当前 OAuth 授权或 PAT 配额执行网关模型推理。',
+      },
+      hosted: {
+        label: '扩展云端组 (可选)',
+        summary: '需显式附加 --toolsets hosted 开启更多托管只读/写入操作。',
+      },
+    },
+    stdioTools: {
+      omnimux_account_info: '获取当前登录身份、等级与剩余点数（只读）。',
+      omnimux_usage_logs: '查询近期消费流水与请求消耗（只读）。',
+      omnimux_models_list: '列出所有已启用文本、图片、音视频模型（只读）。',
+      omnimux_file_upload: '上传本地媒体素材并获取网关文件引用。',
+      omnimux_task_get: '轮询异步图片、数字人或超分任务状态（只读）。',
+      omnimux_web_read: '抓取网页正文与结构化摘要用于上下文分析（只读）。',
+      omnimux_assets_catalog: '列出可用资产目录分类与数量概览（只读）。',
+      omnimux_assets_list: '按条件筛选本地或云端可复用资产（只读）。',
+      omnimux_assets_resolve: '解析指定资产 ID 的详情与可用文件引用（只读）。',
+      omnimux_influencer_assets: '查看已创建的 AI 数字人形象资产（只读）。',
+      omnimux_influencer_create: '提交 AI 数字人形象、换装与口播创作任务。',
+      omnimux_influencer_analyze: '解析参考爆款视频的节奏、镜头与结构。',
+      omnimux_inspiration_browse: '浏览官方与社区沉淀的创作灵感库（只读）。',
+      omnimux_inspiration_publish:
+        '将作品成果发布为可分享的 Inspiration 链接。',
+      omnimux_social_accounts: '检查已绑定的 TikTok 席位与余量（只读）。',
+      omnimux_social_post: '向 TikTok 官方收件箱投递视频或图文草稿。',
+      omnimux_research: '抽取跨平台创作者主页数据、字幕与播放地址（只读）。',
+      omnimux_relay_execute: '按网关统一接口与限额调用上游大模型。',
+      omnimux_hosted_read: '可选扩展组：调用额外的托管只读检索能力（只读）。',
+      omnimux_hosted_write: '可选扩展组：调用额外的托管写入与提交能力。',
+    },
+  },
+  trackBridge: {
+    label: '三轨分工入口',
+    links: [
+      {
+        kind: 'cli' as const,
+        title: '命令行与环境变量 (CLI)',
+        summary: '用 @omnimux/cli 跑批处理、omnimux doctor 自检与 CI 脚本。',
+      },
+      {
+        kind: 'skills' as const,
+        title: 'Agent 技能包 (20 Skills)',
+        summary: '用 Core 9 + Library 11 按需同步工作流指令与本地记忆。',
+      },
+    ],
   },
   ctaTitle: '准备好接管工作流了吗',
   ctaBody: '直接读取标准 agents.md 接入指南，或在控制台管理账户访问令牌。',
@@ -408,9 +493,8 @@ const MCP_STEPS: AgentStep[] = [
     action: { label: '已授权客户端管理', href: '/security' },
   },
   {
-    title: '验证工具与裁剪范围',
-    command:
-      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    title: '验证工具与作用域',
+    command: 'claude mcp get omnimux\nomnimux mcp tools --surface curated',
     body: '远程 HTTP 在 7 组 ?toolsets= 下提供 14 项强类型工具；本地 Stdio 默认暴露 18 项高内聚领域工具与 omnimux://skills/*（支持 --toolsets、--read-only 与 --surface full）。',
   },
 ]
@@ -418,6 +502,8 @@ const MCP_STEPS: AgentStep[] = [
 export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   mcp: {
     ...SHELL,
+    agentPromptTemplate:
+      '请阅读 https://omnimux.ai/agents.md ，将当前 {host} 接入 OmniMux MCP（支持 HTTP OAuth 2.1 时直连 https://omnimux.ai/api/mcp，否则用 @omnimux/cli 配置本地 Stdio 18 工具）并验证工具列表可用。',
     path: AGENT_PATHS['zh-CN'].mcp,
     title: 'OmniMux MCP | 云端 Streamable HTTP 与本地 Stdio 接入',
     description:
@@ -455,11 +541,27 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   cli: {
     ...SHELL,
+    trackBridge: {
+      label: '三轨分工入口',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'MCP 直连协议 (14 / 18 工具)',
+          summary:
+            '让 Claude Code、Codex、WorkBuddy 免脚本直调云端或本地工具。',
+        },
+        {
+          kind: 'skills' as const,
+          title: 'Agent 技能包 (20 Skills)',
+          summary: '同步 9 Core + 11 Library 工作流规范到宿主目录。',
+        },
+      ],
+    },
     path: AGENT_PATHS['zh-CN'].cli,
     title: 'OmniMux CLI | Agent 调研、创作与 TikTok 投递',
     description:
       '安装 @omnimux/cli，通过多宿主 Skills、omnimux doctor 与本地 Stdio MCP 在 Agent 中调用 8 平台视频抽取、数字人超分与 TikTok 直连草稿。',
-    badge: 'Agent-First CLI v0.8 / agents.md',
+    badge: 'Agent-First CLI v0.9 / agents.md',
     h1: '一个终端入口，把全栈调研与创作能力接入你的 Agent',
     subtitle:
       '支持 Claude Code、Codex、Cursor 与 WorkBuddy；自带分流设备登录、omnimux doctor 自检与 20 项分层官方 Skills。',
@@ -490,6 +592,23 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   skills: {
     ...SHELL,
+    trackBridge: {
+      label: '三轨分工入口',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'MCP 直连协议 (14 / 18 工具)',
+          summary:
+            '用云端 Streamable HTTP OAuth 2.1 或本地 Stdio 18 工具执行调用。',
+        },
+        {
+          kind: 'cli' as const,
+          title: '命令行与环境变量 (CLI)',
+          summary:
+            '安装 @omnimux/cli，运行 omnimux doctor 诊断环境与流水线脚本。',
+        },
+      ],
+    },
     path: AGENT_PATHS['zh-CN'].skills,
     title: 'OmniMux Skills | 多宿主 Core 与扩展技能包',
     description:

@@ -251,19 +251,25 @@ const SHELL = {
   hostAria: '対象 Agent ホストを選択',
   hostCustomLabel: 'カスタム --dir',
   hostPathLabel: '導入先スキルディレクトリとフラグ',
-  hostMcpLabel: 'ローカル MCP / Setup 対応',
+  hostMcpLabel: '対応ホストと接続方式',
   hostMcpNotes: {
-    claude: 'omnimux setup --host claude とローカル Stdio MCP に対応',
-    codex: 'omnimux setup --host codex とローカル Stdio MCP に対応',
-    cursor: '既存の mcp.json を壊さず安全に設定をマージ',
-    workbuddy: '--target workbuddy 同期と WORKBUDDY mcp.json に対応',
-    openclaw: '--target auto による複数ホスト自動検出に対応',
-    custom: '--dir <path> で任意のディレクトリへ直接同期',
+    claude:
+      '既定はネイティブ HTTP OAuth 2.1（14 ツール）、ローカル Stdio 18 ツールにも対応',
+    codex:
+      '既定はネイティブ codex mcp add（14 ツール）、ローカル Stdio 18 ツールにも対応',
+    cursor:
+      'mcp.json にリモート Streamable HTTP を設定、または setup で安全に統合可能',
+    workbuddy:
+      'omnimux setup --host workbuddy でローカル 18 ツール（80 上限未満）と Skills を同期',
+    openclaw:
+      '@omnimux/cli と --target auto で Skills 同期やスクリプト連携に最適',
+    custom:
+      '任意の環境から https://omnimux.ai/api/mcp または omnimux mcp serve で接続可能',
   },
-  agentPromptTitle: '方法 1：Agent に agents.md を読ませて自動構成する',
+  agentPromptTitle: 'Agent に agents.md を読ませて接続方式を自動選択する',
   agentPromptTag: 'GET /agents.md',
   agentPromptTemplate:
-    'https://omnimux.ai/agents.md を読み、npm で @omnimux/cli をインストールし、{host} 向けに Core Skills ({targetArg}) を同期して omnimux doctor で確認してください。',
+    'https://omnimux.ai/agents.md を読み、{host} に最適な方式（ネイティブクライアントはリモート HTTP OAuth 2.1、デスクトップは @omnimux/cli ローカル Stdio 18 ツール、ターミナルは CLI + Skills {targetArg}）で構成し検証してください。',
   binaryNote:
     '注記：install.sh の単体バイナリには skill/ が含まれません。Skills を入れる場合は npm を使用してください。',
   tokenNote:
@@ -393,6 +399,107 @@ const SHELL = {
       omnimux_relay_execute:
         '利用上限の範囲内でゲートウェイ経由のモデル推論を実行します。',
     },
+    stdioAllToolsets: '標準 18 ツール (Curated)',
+    stdioSurfaceFullToggle: '拡張サーフェスを含める (--surface full)',
+    stdioFullSurfaceNote:
+      '既定では 18 個の高凝集ドメインツールのみを公開し、WorkBuddy などの 80 ツール上限を回避します。必要時のみ --surface full または --toolsets hosted を指定してください。',
+    stdioToolsets: {
+      account: {
+        label: 'アカウント・モデル',
+        summary: '残高、利用ログ、利用可能モデル一覧を参照（読み取り専用）。',
+      },
+      media: {
+        label: 'メディア・タスク',
+        summary: 'ファイルアップロード、非同期ジョブ確認、Web 読込を実行。',
+      },
+      assets: {
+        label: 'アセットライブラリ',
+        summary:
+          'クリエイター向け登録アセットを検索・一覧・解決（読み取り専用）。',
+      },
+      influencer: {
+        label: 'AI インフルエンサー',
+        summary: '保存済みキャラクター参照と生成・動画解析を実行。',
+      },
+      inspiration: {
+        label: 'インスピレーション',
+        summary: '公開テンプレートの閲覧や共有リンクの公開を実行。',
+      },
+      social: {
+        label: 'TikTok 投稿',
+        summary: 'tiktok_direct 席枠の確認と受信トレイへの下書き送信を実行。',
+      },
+      research: {
+        label: 'クリエイター調査',
+        summary: '7 媒体の指標分析、字幕取得、8 媒体の MP4 抽出を実行。',
+      },
+      relay: {
+        label: 'モデルリレー',
+        summary: 'トークン利用上限内でゲートウェイ経由の推論を実行。',
+      },
+      hosted: {
+        label: '拡張ホスト機能 (任意)',
+        summary:
+          '追加のホスト読み書き機能を使う場合 --toolsets hosted を明示指定。',
+      },
+    },
+    stdioTools: {
+      omnimux_account_info:
+        'ログイン情報、プラン、残クレジットを取得（読み取り専用）。',
+      omnimux_usage_logs:
+        '直近のリクエスト履歴とクレジット消費を取得（読み取り専用）。',
+      omnimux_models_list:
+        '有効なテキスト・画像・音声・動画モデルを一覧（読み取り専用）。',
+      omnimux_file_upload:
+        'ローカル素材をアップロードしてゲートウェイ参照を取得。',
+      omnimux_task_get:
+        '非同期の生成・超解像ジョブの状態と結果を取得（読み取り専用）。',
+      omnimux_web_read:
+        'Web ページ本文と構造化テキストを抽出（読み取り専用）。',
+      omnimux_assets_catalog:
+        '登録済みアセットカタログの分類と件数を取得（読み取り専用）。',
+      omnimux_assets_list:
+        '条件に一致する再利用可能なアセット一覧を取得（読み取り専用）。',
+      omnimux_assets_resolve:
+        'アセット ID の詳細と利用可能な参照 URL を解決（読み取り専用）。',
+      omnimux_influencer_assets:
+        '保存済み AI インフルエンサー資産を参照（読み取り専用）。',
+      omnimux_influencer_create:
+        'デジタル人物の画像・着せ替え・口パク動画を生成。',
+      omnimux_influencer_analyze: '参考動画のフック・構成・撮影要素を解析。',
+      omnimux_inspiration_browse:
+        '公開インスピレーションライブラリを閲覧（読み取り専用）。',
+      omnimux_inspiration_publish:
+        '制作結果を共有可能な Inspiration ページへ公開。',
+      omnimux_social_accounts:
+        '連携済み TikTok 投稿席枠とクォータを参照（読み取り専用）。',
+      omnimux_social_post:
+        '連携済み TikTok 受信トレイへ動画またはカルーセルを送信。',
+      omnimux_research:
+        '複数媒体の指標、文字起こし、再生可能な MP4 を抽出（読み取り専用）。',
+      omnimux_relay_execute:
+        '利用上限内で統合ゲートウェイ経由のモデル推論を実行。',
+      omnimux_hosted_read:
+        '任意拡張：追加のホスト読み取り専用操作を実行（読み取り専用）。',
+      omnimux_hosted_write: '任意拡張：追加のホスト書き込み・送信操作を実行。',
+    },
+  },
+  trackBridge: {
+    label: '3 つの連携トラック',
+    links: [
+      {
+        kind: 'cli' as const,
+        title: 'CLI と環境診断 (@omnimux/cli)',
+        summary:
+          'シェル実行、omnimux doctor 診断、バッチ処理向けの端末トラック。',
+      },
+      {
+        kind: 'skills' as const,
+        title: 'Agent Skills (Core 9 + Library 11)',
+        summary:
+          '主要ワークフロー手順書をローカル Agent の skill ディレクトリへ同期。',
+      },
+    ],
   },
   ctaTitle: 'Agent 連携を始める',
   ctaBody:
@@ -417,8 +524,7 @@ const MCP_STEPS: AgentStep[] = [
   },
   {
     title: '動作ツールと絞り込みを検証',
-    command:
-      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+    command: 'claude mcp get omnimux\nomnimux mcp tools --surface curated',
     body: 'リモート HTTP は 7 ?toolsets= に分かれた 14 ツールを提供し、ローカル Stdio は標準 18 個のドメインツールと omnimux://skills/* を提供します（--toolsets、--read-only、--surface full 対応）。',
   },
 ]
@@ -426,6 +532,8 @@ const MCP_STEPS: AgentStep[] = [
 export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   mcp: {
     ...SHELL,
+    agentPromptTemplate:
+      'https://omnimux.ai/agents.md を読み、{host} を OmniMux MCP に接続してください（HTTP OAuth 2.1 対応時は https://omnimux.ai/api/mcp、非対応時は @omnimux/cli ローカル Stdio 18 ツールを利用し疎通確認）。',
     path: AGENT_PATHS.ja.mcp,
     title: 'OmniMux MCP | HTTP OAuth 2.1 と Stdio',
     description:
@@ -463,11 +571,27 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   cli: {
     ...SHELL,
+    trackBridge: {
+      label: '3 つの連携トラック',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'MCP プロトコル (14 / 18 ツール)',
+          summary:
+            'Claude Code、Codex、WorkBuddy を HTTP OAuth 2.1 またはローカル Stdio で直結。',
+        },
+        {
+          kind: 'skills' as const,
+          title: 'Agent Skills (20 パック)',
+          summary: '9 Core + 11 Library の手順書をホスト環境へ同期。',
+        },
+      ],
+    },
     path: AGENT_PATHS.ja.cli,
     title: 'OmniMux CLI | Agent 調査、動画と TikTok',
     description:
       '@omnimux/cli で 8 媒体 MP4 抽出、AI インフルエンサー造形や超解像、tiktok_direct 下書き、doctor 診断、ローカル Stdio MCP を実行。',
-    badge: 'Agent-First CLI v0.8 / agents.md',
+    badge: 'Agent-First CLI v0.9 / agents.md',
     h1: '調査、デジタル人物、TikTok 連携を 1 つの CLI から',
     subtitle:
       'Claude Code、Codex、Cursor、WorkBuddy 向けにデバイスコード認証、omnimux doctor、20 件の公式 Skills を備えています。',
@@ -495,6 +619,22 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
   },
   skills: {
     ...SHELL,
+    trackBridge: {
+      label: '3 つの連携トラック',
+      links: [
+        {
+          kind: 'mcp' as const,
+          title: 'MCP プロトコル (14 / 18 ツール)',
+          summary:
+            'クラウド Streamable HTTP OAuth 2.1 またはローカル 18 ツール Stdio で接続。',
+        },
+        {
+          kind: 'cli' as const,
+          title: 'CLI と環境診断 (@omnimux/cli)',
+          summary: 'スクリプト実行、デバイス認証、omnimux doctor 点検を実行。',
+        },
+      ],
+    },
     path: AGENT_PATHS.ja.skills,
     title: 'OmniMux Skills | 9 Core + 11 Library',
     description:

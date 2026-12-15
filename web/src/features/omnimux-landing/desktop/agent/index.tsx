@@ -150,95 +150,128 @@ function AgentPageView(props: AgentPageProps) {
             </section>
           )}
 
-          <section className={props.kind === 'mcp' ? 'sec sec-tight' : 'sec'}>
-            <div className='wrap'>
-              <div className='sec-head'>
-                <h2 className='h2'>{page.diagTitle}</h2>
-                <p className='lead'>{page.diagLead}</p>
-              </div>
-              <AgentDiagnostics page={page} hostId={hostId} />
-            </div>
-          </section>
-
           <section className='sec sec-tight'>
             <div className='wrap'>
-              <div className='sec-head'>
-                <h2 className='h2'>{page.catalogTitle}</h2>
-                <p className='lead'>{page.catalogLead}</p>
-              </div>
-              <AgentSkillCatalog page={page} hostId={hostId} />
-            </div>
-          </section>
-
-          <section className='sec sec-tight'>
-            <div className='wrap'>
-              <div className='sec-head'>
-                <h2 className='h2'>{page.compatTitle}</h2>
-                <p className='lead'>{page.compatLead}</p>
-              </div>
-              <div className='agent-flow'>
-                <div className='agent-flow-col'>
-                  {AGENT_FLOW_HOSTS.map((host) => (
-                    <div className='agent-chip' key={host.id}>
-                      <i aria-hidden='true'>
-                        <AgentBrandIcon brand={host.id} size={18} />
-                      </i>
-                      <span>{host.label}</span>
-                    </div>
+              <div className='agent-track-bridge'>
+                <span className='agent-track-bridge-label'>
+                  {page.trackBridge.label}
+                </span>
+                <div className='agent-track-bridge-links'>
+                  {page.trackBridge.links.map((item) => (
+                    <Link
+                      key={item.kind}
+                      className='agent-track-link'
+                      to={AGENT_PATHS[props.locale][item.kind]}
+                    >
+                      <span className='agent-track-link-copy'>
+                        <b>{item.title}</b>
+                        <span>{item.summary}</span>
+                      </span>
+                      <Icon name='right' />
+                    </Link>
                   ))}
                 </div>
-                <div className='agent-hub'>
-                  <span className='agent-hub-logo'>
-                    <img src='/logo.svg' alt='' />
-                  </span>
-                  <b>{page.hubTitle}</b>
-                  <small>{page.hubSub}</small>
-                </div>
-                <div className='agent-flow-col end'>
-                  {page.flowCaps.map((cap) => {
-                    let offset = 0
-                    const bodyNodes = cap.body
-                      .split(/(--[a-z0-9-]+)/gi)
-                      .map((part) => {
-                        const tokenKey = `${cap.title}-${offset}-${part}`
-                        offset += part.length
-                        return part.startsWith('--') ? (
-                          <code className='agent-flag' key={tokenKey}>
-                            {part}
-                          </code>
-                        ) : (
-                          part
-                        )
-                      })
-                    return (
-                      <div className='agent-cap' key={cap.title}>
-                        <Icon name='spark' />
-                        <span>
-                          <b>{cap.title}</b>
-                          <span>{bodyNodes}</span>
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-              <div className='agent-flow-labels'>
-                <span>{page.flowLabels.agents}</span>
-                <span>{page.flowLabels.hub}</span>
-                <span>{page.flowLabels.caps}</span>
               </div>
             </div>
           </section>
 
-          <section className='sec sec-tight'>
-            <div className='wrap'>
-              <div className='sec-head'>
-                <h2 className='h2'>{page.coreTitle}</h2>
-                <p className='lead'>{page.coreLead}</p>
+          {props.kind === 'cli' && (
+            <section className='sec sec-tight'>
+              <div className='wrap'>
+                <div className='sec-head'>
+                  <h2 className='h2'>{page.diagTitle}</h2>
+                  <p className='lead'>{page.diagLead}</p>
+                </div>
+                <AgentDiagnostics page={page} hostId={hostId} />
               </div>
-              <AgentCards cards={page.cards} />
-            </div>
-          </section>
+            </section>
+          )}
+
+          {props.kind === 'skills' && (
+            <section className='sec sec-tight'>
+              <div className='wrap'>
+                <div className='sec-head'>
+                  <h2 className='h2'>{page.catalogTitle}</h2>
+                  <p className='lead'>{page.catalogLead}</p>
+                </div>
+                <AgentSkillCatalog page={page} hostId={hostId} />
+              </div>
+            </section>
+          )}
+
+          {props.kind !== 'cli' && (
+            <section className='sec sec-tight'>
+              <div className='wrap'>
+                <div className='sec-head'>
+                  <h2 className='h2'>{page.compatTitle}</h2>
+                  <p className='lead'>{page.compatLead}</p>
+                </div>
+                <div className='agent-flow'>
+                  <div className='agent-flow-col'>
+                    {AGENT_FLOW_HOSTS.map((host) => (
+                      <div className='agent-chip' key={host.id}>
+                        <i aria-hidden='true'>
+                          <AgentBrandIcon brand={host.id} size={18} />
+                        </i>
+                        <span>{host.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className='agent-hub'>
+                    <span className='agent-hub-logo'>
+                      <img src='/logo.svg' alt='' />
+                    </span>
+                    <b>{page.hubTitle}</b>
+                    <small>{page.hubSub}</small>
+                  </div>
+                  <div className='agent-flow-col end'>
+                    {page.flowCaps.map((cap) => {
+                      let offset = 0
+                      const bodyNodes = cap.body
+                        .split(/(--[a-z0-9-]+)/gi)
+                        .map((part) => {
+                          const tokenKey = `${cap.title}-${offset}-${part}`
+                          offset += part.length
+                          return part.startsWith('--') ? (
+                            <code className='agent-flag' key={tokenKey}>
+                              {part}
+                            </code>
+                          ) : (
+                            part
+                          )
+                        })
+                      return (
+                        <div className='agent-cap' key={cap.title}>
+                          <Icon name='spark' />
+                          <span>
+                            <b>{cap.title}</b>
+                            <span>{bodyNodes}</span>
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className='agent-flow-labels'>
+                  <span>{page.flowLabels.agents}</span>
+                  <span>{page.flowLabels.hub}</span>
+                  <span>{page.flowLabels.caps}</span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {props.kind !== 'mcp' && (
+            <section className='sec sec-tight'>
+              <div className='wrap'>
+                <div className='sec-head'>
+                  <h2 className='h2'>{page.coreTitle}</h2>
+                  <p className='lead'>{page.coreLead}</p>
+                </div>
+                <AgentCards cards={page.cards} />
+              </div>
+            </section>
+          )}
 
           <section className='sec sec-tight'>
             <div className='wrap'>

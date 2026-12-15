@@ -584,7 +584,7 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .mini-vids {display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
 .omc .mini-vids span {aspect-ratio:9/12;border-radius:8px;overflow:hidden;position:relative}
 .omc .mini-vids img {width:100%;height:100%;object-fit:cover;opacity:.85}
-.omc .term {font-family:var(--mono);font-size:12.5px;line-height:2;color:var(--fg-2)}
+.omc .term {font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--fg-2);overflow-wrap:anywhere}
 .omc .term b {color:var(--fg-3);font-weight:400}
 .omc .term .okl {color:var(--ok)}
 .omc .ext {position:relative;border-radius:12px;overflow:hidden;aspect-ratio:16/10}

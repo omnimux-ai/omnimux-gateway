@@ -62,9 +62,9 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: 'claude',
     skillPath: '~/.claude/skills/ (--target claude)',
     mcpInstall:
-      'claude mcp add --transport http omnimux https://omnimux.ai/api/mcp',
+      'claude mcp add --transport http --scope user omnimux https://omnimux.ai/api/mcp',
     mcpVerifyCommand:
-      'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
+      'claude mcp get omnimux\n# In Claude Code: run /mcp -> select omnimux -> Authenticate',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
@@ -77,9 +77,9 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Codex',
     targetFlag: 'codex',
     skillPath: '~/.codex/skills/ (--target codex)',
-    mcpInstall: 'npx -y @omnimux/cli setup --host codex --transport http --yes',
-    mcpVerifyCommand:
-      'omnimux setup --host codex --transport http --dry-run\nomnimux setup check',
+    mcpInstall:
+      'codex mcp add omnimux --url https://omnimux.ai/api/mcp\ncodex mcp login omnimux',
+    mcpVerifyCommand: 'codex mcp list',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target codex',
@@ -93,9 +93,9 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: null,
     skillPath: '~/.cursor/skills/ (--dir ~/.cursor/skills)',
     mcpInstall:
-      'npx -y @omnimux/cli setup --host cursor --transport http --yes',
+      '{\n  "mcpServers": {\n    "omnimux": { "url": "https://omnimux.ai/api/mcp" }\n  }\n}',
     mcpVerifyCommand:
-      'omnimux setup --host cursor --transport http --dry-run\nomnimux setup check',
+      '# Save in ~/.cursor/mcp.json (or .cursor/mcp.json), then sign in via OAuth',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills',
@@ -109,9 +109,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: 'workbuddy',
     skillPath: '~/.workbuddy-ai/skills/ (--target workbuddy)',
     mcpInstall:
-      'npx -y @omnimux/cli setup --host workbuddy --transport http --yes',
-    mcpVerifyCommand:
-      'omnimux setup --host workbuddy --transport http --dry-run\nomnimux setup check',
+      'npm install -g @omnimux/cli && omnimux setup --host workbuddy --dry-run\nomnimux setup --host workbuddy --yes',
+    mcpVerifyCommand: 'omnimux setup check\nomnimux mcp tools',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target workbuddy',
@@ -125,9 +124,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     targetFlag: 'auto',
     skillPath: '~/.agents/skills/ (--target auto)',
     mcpInstall:
-      'npx -y @omnimux/cli setup --print-config --host generic --transport http',
-    mcpVerifyCommand:
-      'omnimux setup --print-config --host generic --transport http\nomnimux setup check',
+      'npm install -g @omnimux/cli && omnimux skill install --user --target auto\nomnimux login --no-wait --no-open',
+    mcpVerifyCommand: 'omnimux doctor\nomnimux whoami',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target auto',
@@ -276,6 +274,101 @@ export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
     toolset: 'relay',
     scope: 'model_relay:execute',
     readOnly: false,
+  },
+] as const
+
+export type AgentStdioToolsetId = AgentMcpToolsetId | 'assets' | 'hosted'
+
+export const AGENT_STDIO_TOOLSET_IDS: readonly AgentStdioToolsetId[] = [
+  'account',
+  'media',
+  'assets',
+  'influencer',
+  'inspiration',
+  'social',
+  'research',
+  'relay',
+  'hosted',
+] as const
+
+export type AgentStdioToolName =
+  | 'omnimux_account_info'
+  | 'omnimux_usage_logs'
+  | 'omnimux_models_list'
+  | 'omnimux_file_upload'
+  | 'omnimux_task_get'
+  | 'omnimux_web_read'
+  | 'omnimux_assets_catalog'
+  | 'omnimux_assets_list'
+  | 'omnimux_assets_resolve'
+  | 'omnimux_influencer_assets'
+  | 'omnimux_influencer_create'
+  | 'omnimux_influencer_analyze'
+  | 'omnimux_inspiration_browse'
+  | 'omnimux_inspiration_publish'
+  | 'omnimux_social_accounts'
+  | 'omnimux_social_post'
+  | 'omnimux_research'
+  | 'omnimux_relay_execute'
+  | 'omnimux_hosted_read'
+  | 'omnimux_hosted_write'
+
+export interface AgentStdioToolSpec {
+  name: AgentStdioToolName
+  toolset: AgentStdioToolsetId
+  readOnly: boolean
+  destructive?: boolean
+  optIn?: boolean
+}
+
+export const AGENT_STDIO_TOOLS: readonly AgentStdioToolSpec[] = [
+  { name: 'omnimux_account_info', toolset: 'account', readOnly: true },
+  { name: 'omnimux_usage_logs', toolset: 'account', readOnly: true },
+  { name: 'omnimux_models_list', toolset: 'media', readOnly: true },
+  { name: 'omnimux_file_upload', toolset: 'media', readOnly: false },
+  { name: 'omnimux_task_get', toolset: 'media', readOnly: true },
+  { name: 'omnimux_web_read', toolset: 'media', readOnly: true },
+  { name: 'omnimux_assets_catalog', toolset: 'assets', readOnly: true },
+  { name: 'omnimux_assets_list', toolset: 'assets', readOnly: true },
+  { name: 'omnimux_assets_resolve', toolset: 'assets', readOnly: true },
+  { name: 'omnimux_influencer_assets', toolset: 'influencer', readOnly: true },
+  {
+    name: 'omnimux_influencer_create',
+    toolset: 'influencer',
+    readOnly: false,
+    destructive: true,
+  },
+  {
+    name: 'omnimux_influencer_analyze',
+    toolset: 'influencer',
+    readOnly: false,
+  },
+  {
+    name: 'omnimux_inspiration_browse',
+    toolset: 'inspiration',
+    readOnly: true,
+  },
+  {
+    name: 'omnimux_inspiration_publish',
+    toolset: 'inspiration',
+    readOnly: false,
+  },
+  { name: 'omnimux_social_accounts', toolset: 'social', readOnly: true },
+  { name: 'omnimux_social_post', toolset: 'social', readOnly: false },
+  { name: 'omnimux_research', toolset: 'research', readOnly: true },
+  { name: 'omnimux_relay_execute', toolset: 'relay', readOnly: false },
+  {
+    name: 'omnimux_hosted_read',
+    toolset: 'hosted',
+    readOnly: true,
+    optIn: true,
+  },
+  {
+    name: 'omnimux_hosted_write',
+    toolset: 'hosted',
+    readOnly: false,
+    destructive: true,
+    optIn: true,
   },
 ] as const
 
@@ -537,6 +630,17 @@ export interface AgentTryCase {
   trace: string
 }
 
+export interface AgentTrackBridgeItem {
+  kind: AgentKind
+  title: string
+  summary: string
+}
+
+export interface AgentTrackBridge {
+  label: string
+  links: readonly AgentTrackBridgeItem[]
+}
+
 export interface AgentMcpSectionContent {
   title: string
   lead: string
@@ -547,6 +651,9 @@ export interface AgentMcpSectionContent {
   stdioInspectLabel: string
   readOnlyFilter: string
   allToolsets: string
+  stdioAllToolsets: string
+  stdioSurfaceFullToggle: string
+  stdioFullSurfaceNote: string
   toolCountLabel: string
   readOnlyBadge: string
   writeBadge: string
@@ -559,6 +666,8 @@ export interface AgentMcpSectionContent {
   keysLinkLabel: string
   toolsets: Record<AgentMcpToolsetId, { label: string; summary: string }>
   tools: Record<AgentMcpToolName, string>
+  stdioToolsets: Record<AgentStdioToolsetId, { label: string; summary: string }>
+  stdioTools: Record<AgentStdioToolName, string>
 }
 
 export interface AgentPageContent {
@@ -629,6 +738,7 @@ export interface AgentPageContent {
   kindMcp: string
   kindCli: string
   kindSkills: string
+  trackBridge: AgentTrackBridge
 }
 
 /**

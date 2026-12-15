@@ -577,9 +577,9 @@ export const es: LandingCopy = {
       cta: 'Descargar Desktop',
     },
     cli: {
-      title: 'Codex, Claude Code y otros agents',
-      desc: 'Instala OmniMux CLI y llama a las herramientas de vídeo, imagen y análisis desde los agents que ya usas.',
-      cta: 'Instalar la CLI',
+      title: 'MCP, CLI y Agent Skills',
+      desc: 'Conecta Claude Code, Codex y agents locales por HTTP remoto OAuth 2.1 (14 herramientas), puente stdio de @omnimux/cli (18) o 20 Skills planas.',
+      cta: 'Configurar Agent',
     },
     ext: {
       title: 'Extensión de navegador',

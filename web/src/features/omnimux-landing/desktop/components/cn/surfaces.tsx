@@ -16,9 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
+
 import type { DownloadCtaIntent } from '@/lib/download-cta'
 
-import { useCopy } from '../../i18n/context'
+import { AGENT_PATHS } from '../../agent/content'
+import { useLanding } from '../../i18n/context'
 import { AgentBrandIcon } from './agent-brand-icon'
 import { ASSETS } from './data'
 import { useDownload } from './download-context'
@@ -38,7 +41,7 @@ const EXTENSION_DOWNLOAD_INTENT: DownloadCtaIntent = {
 
 export function CnSurfaces() {
   const { open, downloadDirect, release } = useDownload()
-  const fullCopy = useCopy()
+  const { copy: fullCopy, lang } = useLanding()
   const copy = fullCopy.surfaces
   const downloadUnavailable = release.status === 'unavailable'
   const downloadTitle = downloadUnavailable
@@ -135,12 +138,12 @@ export function CnSurfaces() {
                 <Icon name='term' />
               </span>
               <span>
-                <AgentBrandIcon brand='codex' size={16} />
-                Codex
-              </span>
-              <span>
                 <AgentBrandIcon brand='claude' size={16} />
                 Claude Code
+              </span>
+              <span>
+                <AgentBrandIcon brand='codex' size={16} />
+                Codex
               </span>
             </div>
             <h3>{copy.cli.title}</h3>
@@ -148,20 +151,21 @@ export function CnSurfaces() {
             <div className='sc-mock'>
               <div className='term'>
                 <div>
-                  <b>$</b> npm install -g @omnimux/cli
+                  <b>$</b> claude mcp add --transport http omnimux
+                  https://omnimux.ai/api/mcp
                 </div>
                 <div>
-                  <b>$</b> omnimux skill install --user
+                  <b>$</b> npx @omnimux/cli setup --host workbuddy
                 </div>
                 <div className='okl'>
-                  ✓ Skills installed to ~/.agents/skills
+                  ✓ MCP (14/18 tools), CLI &amp; 20 Skills ready
                 </div>
               </div>
             </div>
-            <a className='sc-cta' href='https://docs.omnimux.ai'>
+            <Link className='sc-cta' to={AGENT_PATHS[lang].mcp}>
               {copy.cli.cta}
               <Icon name='right' />
-            </a>
+            </Link>
           </article>
 
           <article className='sc' id='ext'>

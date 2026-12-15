@@ -530,9 +530,9 @@ export const zhCN: LandingCopy = {
       cta: '下载桌面端',
     },
     cli: {
-      title: 'Codex、Claude Code 等 Agent',
-      desc: '安装 OmniMux CLI，在常用的 Agent 中调用视频、图片和分析工具。',
-      cta: '安装 CLI',
+      title: 'MCP、CLI 与 Agent Skills',
+      desc: '支持免安装远程 HTTP OAuth 2.1（14 工具）、@omnimux/cli 本地 Stdio（18 工具）与 20 项扁平 Skills，统一接入 Claude Code、Codex 与桌面 Agent。',
+      cta: '查看 Agent 接入',
     },
     ext: {
       title: '浏览器扩展',
