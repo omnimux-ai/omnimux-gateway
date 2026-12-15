@@ -69,7 +69,7 @@ For commercial licensing, please contact support@quantumnous.com
   margin-top: 32px;
 }
 .omc .agent-kind a {
-  height: 30px;
+  min-height: 38px;
   padding: 0 14px;
   border-radius: 999px;
   font-size: 14px;
@@ -110,7 +110,7 @@ For commercial licensing, please contact support@quantumnous.com
   max-width: 100%;
 }
 .omc .agent-tabs button {
-  height: 30px;
+  min-height: 36px;
   padding: 0 13px;
   border-radius: 999px;
   font-size: 14px;
@@ -130,23 +130,85 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--ink);
   font-weight: 600;
 }
-.omc .agent-tabs .dot {
-  width: 13px;
-  height: 13px;
-  border-radius: 8px;
-  background: currentColor;
-  opacity: 0.7;
-  flex: none;
+
+/* host metadata bar + agents.md prompt banner */
+.omc .agent-host-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hair);
 }
-.omc .agent-tabs button[aria-selected='true'] .dot {
-  opacity: 0.85;
+.omc .agent-meta-label {
+  display: block;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.omc .agent-meta-value {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.omc .agent-prompt-banner {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--panel-2);
+}
+.omc .agent-prompt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.omc .agent-prompt-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .agent-prompt-head span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ok);
+}
+.omc .agent-code-multi {
+  align-items: flex-start;
+}
+.omc .agent-code-multi pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.omc .agent-step-note {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--fg-3);
 }
 
 .omc .agent-steps {
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 190px minmax(0, 1fr);
   gap: 24px;
   margin-top: 20px;
+}
+.omc .agent-stepbody {
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  padding: 16px 18px;
 }
 .omc .agent-rail {
   position: relative;
@@ -201,12 +263,6 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--ink);
   border-color: var(--fg);
 }
-.omc .agent-stepbody {
-  border-radius: 16px;
-  background: var(--panel-2);
-  border: 1px solid var(--hair);
-  padding: 16px 18px;
-}
 .omc .agent-stepbody .agent-step-title {
   font-size: 12px;
   line-height: inherit;
@@ -251,8 +307,8 @@ For commercial licensing, please contact support@quantumnous.com
   display: none;
 }
 .omc .agent-copy {
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 8px;
   display: grid;
@@ -274,10 +330,11 @@ For commercial licensing, please contact support@quantumnous.com
 /* compatibility flow: agents -> hub -> capabilities */
 .omc .agent-flow {
   display: grid;
-  grid-template-columns: 1fr 210px 1fr;
+  grid-template-columns: minmax(0, 1fr) 210px minmax(0, 1fr);
   align-items: center;
 }
 .omc .agent-flow-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -384,10 +441,11 @@ For commercial licensing, please contact support@quantumnous.com
 /* capability cards */
 .omc .agent-caps {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
 }
 .omc .agent-card {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   border-radius: 20px;
@@ -410,6 +468,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 /* card mocks */
 .omc .agent-mock {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -420,10 +479,12 @@ For commercial licensing, please contact support@quantumnous.com
   padding: 12px 14px;
 }
 .omc .agent-mrow {
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   font-size: 12px;
   color: var(--fg-2);
 }
@@ -534,7 +595,7 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
   gap: 4px;
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--hair-2);
@@ -575,9 +636,12 @@ For commercial licensing, please contact support@quantumnous.com
 /* try-it: prompts + chat mock */
 .omc .agent-try {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 32px;
   align-items: start;
+}
+.omc .agent-try > div {
+  min-width: 0;
 }
 .omc .agent-try .agent-try-title {
   font-family: var(--display);
@@ -607,6 +671,7 @@ For commercial licensing, please contact support@quantumnous.com
   margin-top: 0;
 }
 .omc .agent-chat {
+  min-width: 0;
   border-radius: 20px;
   background: var(--panel);
   border: 1px solid var(--hair-2);
@@ -713,6 +778,201 @@ For commercial licensing, please contact support@quantumnous.com
   font-size: 14px;
   color: var(--fg-2);
 }
+.omc .agent-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.omc .agent-btn-secondary {
+  border: 1px solid var(--hair-2);
+  background: var(--panel-2);
+  color: var(--fg);
+}
+.omc .agent-btn-secondary:hover {
+  border-color: var(--hair-3);
+  background: var(--panel-3);
+}
+
+/* diagnostics & MCP grid */
+.omc .agent-diag-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 16px;
+}
+.omc .agent-panel-box {
+  min-width: 0;
+  background: var(--panel);
+  border-radius: 16px;
+  padding: 20px;
+}
+.omc .agent-panel-box h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .agent-panel-lead {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.omc .agent-panel-note {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.omc .agent-diag-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.omc .agent-diag-table th,
+.omc .agent-diag-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--hair);
+  text-align: left;
+  vertical-align: top;
+}
+.omc .agent-diag-table th {
+  font-size: 12px;
+  color: var(--fg-3);
+  font-weight: 600;
+}
+.omc .agent-stat {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.omc .agent-stat.ok {
+  color: var(--ok);
+}
+.omc .agent-stat.warn {
+  color: var(--busy);
+}
+
+/* skill catalog browser */
+.omc .agent-catalog-bar {
+  margin-bottom: 16px;
+}
+.omc .agent-catalog-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: 16px;
+  align-items: start;
+}
+.omc .agent-skill-grid {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.omc .agent-skill-btn {
+  min-height: 76px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--hair);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.omc .agent-skill-btn:hover {
+  border-color: var(--hair-3);
+}
+.omc .agent-skill-btn[aria-pressed='true'] {
+  border-color: var(--violet-hi);
+  background: rgba(91, 66, 221, 0.16);
+}
+.omc .agent-skill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.omc .agent-skill-id {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .agent-tier-tag {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.omc .agent-tier-tag.core {
+  color: var(--ok);
+}
+.omc .agent-skill-sum {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.omc .agent-skill-detail {
+  min-width: 0;
+  background: var(--panel);
+  border-radius: 16px;
+  padding: 20px;
+  position: sticky;
+  top: 20px;
+}
+.omc .agent-skill-detail h3 {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.omc .agent-detail-block {
+  margin-top: 14px;
+}
+.omc .agent-detail-block strong {
+  display: block;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+/* interactive try selector */
+.omc .agent-try-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+.omc .agent-try-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--hair);
+  text-align: left;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.omc .agent-try-btn[aria-selected='true'] {
+  border-color: var(--violet-hi);
+  background: rgba(91, 66, 221, 0.16);
+  color: var(--fg);
+  font-weight: 600;
+}
+.omc .agent-trace {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 900px) {
   .omc .agent-steps {
@@ -743,13 +1003,57 @@ For commercial licensing, please contact support@quantumnous.com
     grid-template-columns: 1fr;
     gap: 8px;
   }
-  .omc .agent-caps {
-    grid-template-columns: 1fr;
-  }
+  .omc .agent-caps,
+  .omc .agent-diag-grid,
+  .omc .agent-catalog-layout,
   .omc .agent-try {
     grid-template-columns: 1fr;
   }
+  .omc .agent-skill-detail {
+    position: static;
+  }
   .omc .agent-cta {
     padding: 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  .omc .agent-tabs {
+    width: 100%;
+    border-radius: 16px;
+  }
+  .omc .agent-tabs button,
+  .omc .agent-copy,
+  .omc .agent-stepbody .btn {
+    min-height: 44px;
+  }
+  .omc .agent-copy {
+    min-width: 44px;
+  }
+  .omc .agent-skill-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .omc .agent-kind a {
+    min-height: 44px;
+  }
+  .omc .agent-diag-table thead {
+    display: none;
+  }
+  .omc .agent-diag-table,
+  .omc .agent-diag-table tbody,
+  .omc .agent-diag-table tr,
+  .omc .agent-diag-table td {
+    display: block;
+    width: 100%;
+  }
+  .omc .agent-diag-table tr {
+    padding: 10px 0;
+  }
+  .omc .agent-diag-table td {
+    padding: 2px 0;
+    border-bottom: 0;
+  }
+  .omc .agent-card {
+    padding: 18px;
   }
 }

@@ -21,177 +21,300 @@ For commercial licensing, please contact support@quantumnous.com
 
 import {
   AGENT_PATHS,
+  EXAMPLE_TIKTOK_URL,
   type AgentCard,
+  type AgentDoctorCheckRow,
   type AgentPageContent,
+  type AgentSkillId,
   type AgentStep,
+  type AgentTryCase,
 } from '../content'
 
-const AGENTS_STEPS: AgentStep[] = [
+const CLI_STEPS: AgentStep[] = [
   {
     title: 'CLI をインストール',
-    command: 'curl -fsSL https://omnimux.ai/install.sh | bash',
-    body: 'omnimux help で確認できます。CLI は既定で omnimux.ai に接続します。',
+    command: 'npm install -g @omnimux/cli',
+    body: 'Skills 一式を含めるため npm での導入を推奨します。CLI 単体のみ必要な場合は curl -fsSL https://omnimux.ai/install.sh | bash も利用できます。',
   },
   {
-    title: 'API キーを取得',
-    body: 'コンソールの API Keys ページでキーを作成し、一度だけコピーしてください。',
-    action: { label: 'API キーを作成', href: '/keys' },
+    title: 'デバイスコードでログイン',
+    command:
+      'omnimux login --no-wait\n# ブラウザ承認後に実行:\nomnimux login --resume <flow_id>',
+    body: '認可完了後にアカウント PAT (pat_...) が保存されます。コンソールのキー管理画面も利用できます。',
+    action: { label: 'コンソールキー管理', href: '/keys' },
   },
   {
-    title: 'API キーを設定',
-    command: 'export OMNIMUX_ACCESS_TOKEN="sk-xxx"',
-    body: 'この行を ~/.zshrc か ~/.bashrc に追加し、シェルを再読み込みしてから Agent を再起動します。',
+    title: 'doctor 診断と MCP 設定',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: '導入経路、PAT 形式、Skill リンクとゲートウェイ疎通を確認し、必要に応じローカル Stdio MCP を設定します。',
   },
 ]
 
 const SKILL_STEP: AgentStep = {
-  title: 'Skills をインストール',
-  command: 'omnimux skill install --user',
-  body: '先に CLI を入れてください。skills は ~/.agents/skills に入り、Agent の再起動後に使えます。',
+  title: 'Core Skills を導入',
+  command:
+    'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
+  body: '既定で主要 9 件の Core スキルを選択先ホストへ導入します。全 20 件導入時は --profile all を指定してください。',
 }
 
 const CORE_CARDS: AgentCard[] = [
   {
-    title: 'TikTok 動画を分析',
-    body: '任意の TikTok の台本、カット割り、Hook の構成と転換ロジックを分解します。',
+    title: '8 媒体リサーチと MP4 抽出',
+    body: '7 プラットフォームの指標取得と 8 プラットフォームからの再生可能 MP4 抽出に対応します。',
     mock: {
       type: 'checklist',
       rows: [
-        { label: 'Hook formula', value: 'Problem → Solution' },
-        { label: 'Structure', value: 'Hook → Value → CTA' },
-        { label: 'Timestamps', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Script template', value: 'Ready', accent: true },
+        { label: '指標取得', value: 'yt tt rd x xhs dy ig' },
+        { label: '動画抽出', value: '8 媒体 MP4 抽出' },
+        { label: 'タイムライン', value: '0:02 / 0:11 / 0:24' },
+        { label: '出力形式', value: 'H.264 Ready', accent: true },
       ],
     },
   },
   {
     title: 'ショート動画を生成',
-    body: '台本やクリエイティブブリーフから、TikTok らしいショート動画を作ります。',
+    body: '台本や絵コンテから仕様チェック済みの商品紹介ショート動画を生成します。',
     mock: {
       type: 'prompt',
-      text: 'Generate a 30s TikTok selling video about beauty device…',
+      text: 'Generate a 30s TikTok product video from storyboard…',
       icon: 'video',
     },
   },
   {
     title: 'AI 画像を生成',
-    body: 'マーケティング、SNS、クリエイティブ制作向けの高品質な画像を生成します。',
+    body: 'EC メイン画像やSNSバナーを 8 文字以上の冪等 request-id 付きで生成します。',
     mock: {
       type: 'prompt',
-      text: 'A product photo of skincare serum, studio light, clean white background…',
+      text: 'Studio skincare serum product shot, clean light…',
       icon: 'img',
     },
   },
   {
-    title: 'デジタルアバターを使う',
-    body: '写真から一貫性のあるデジタル人物を作り、トーク動画に使えます。',
+    title: 'AI インフルエンサー',
+    body: 'キャラクター設計、衣装 styling、口パク動画生成と video inspect を実行します。',
     mock: { type: 'voice' },
   },
   {
-    title: '動画を強化',
-    body: '字幕とウォーターマークを消し、画質を高めてそのまま公開できる状態にします。',
-    mock: { type: 'chips', chips: ['字幕を消す', '透かしを消す', '高画質化'] },
+    title: '高画質化と動画検査',
+    body: '既存動画の画質検査と HD 超解像アップスケールで公開品質に整えます。',
+    mock: { type: 'chips', chips: ['video inspect', 'styling', 'HD 超解像'] },
   },
   {
-    title: 'TikTok へ公開',
-    body: 'Open API と CLI を通じて、TikTok Shop と通常の動画・画像投稿を Agent から公開します。',
+    title: 'TikTok 直連と Inspiration',
+    body: '公式 tiktok_direct の席枠確認と受信トレイ下書き送信、Inspiration 検索や共有に対応。',
     mock: {
       type: 'publish',
       rows: [
         {
-          title: 'Restock drop — glow serum',
-          meta: '@shopwave · Today, 6:30 PM',
-          status: 'Published',
+          title: 'tiktok_direct 席枠確認',
+          meta: '@studio_showcase / seats_vacant: 1',
+          status: 'Ready',
         },
         {
-          title: 'Everyday tote bag reveal',
-          meta: '@dailycarry · Tomorrow, 9:00 AM',
-          status: 'Scheduled',
-          tone: 'busy',
+          title: 'Inspiration 共有リンク',
+          meta: 'omnimux.ai/s/insp_demo01',
+          status: 'Published',
         },
       ],
-      chips: [
-        'TikTok Shop コンテンツ',
-        '通常の動画と画像',
-        'Web・Open API・CLI',
-      ],
+      chips: ['tiktok_direct 下書き', '席枠照会', 'Inspiration 検索'],
     },
   },
 ]
 
 const SKILL_EXTRA_CARDS: AgentCard[] = [
   {
-    title: 'AI 動画分析',
-    body: '参考動画の導入、セリフ、カット割りを分解し、TikTok の商品広告を中心に分析して、対話で方向性を調整します。',
-    mock: { type: 'chips', chips: ['導入の構成', 'セリフ分解', 'カット再現'] },
-  },
-  {
-    title: 'TikTok カルーセル生成',
-    body: '商品画像からカバー、ページごとのコピー、カルーセル一式を生成し、各ページの訴求点と構成を調整します。',
+    title: '参考動画の再現フロー',
+    body: '参考動画の Hook とテンポを解析し、自社商品に合わせた再現動画を構成します。',
     mock: {
       type: 'chips',
-      chips: ['カバー', 'ページコピー', 'カルーセル一式'],
+      chips: ['recreate analyze', '構成分解', 'Dry-run 確認'],
     },
+  },
+  {
+    title: 'TikTok カルーセル制作',
+    body: '商品写真からカバーと各スライド文案を設計し、tiktok_direct 下書きへ送ります。',
+    mock: { type: 'chips', chips: ['カバー', 'スライド文案', '写真下書き'] },
+  },
+]
+
+const DOCTOR_CHECKS: AgentDoctorCheckRow[] = [
+  {
+    id: 'cli',
+    status: 'pass',
+    detail: 'npm グローバル／ソース／バイナリ経路と Node 環境を確認',
+  },
+  {
+    id: 'auth',
+    status: 'pass',
+    detail: 'PAT 形式を検証し、誤入力された sk- キーを検知',
+  },
+  {
+    id: 'skills',
+    status: 'warn',
+    detail: '複数ホストのズレやリンク切れ dangling_link を検知',
+  },
+  {
+    id: 'gateway',
+    status: 'pass',
+    detail: '/api/status と /api/user/self を疎通確認（--offline 対応）',
+  },
+]
+
+const SKILL_SUMMARIES: Record<AgentSkillId, string> = {
+  omnimux: '統合ルーター、認証、トークン、doctor、setup、Stdio MCP',
+  'omnimux-research': '7 媒体クリエイター指標照会と 8 媒体再生可能 MP4 抽出',
+  'omnimux-influencer':
+    'キャラクター設計、styling、動画、HD 超解像、video inspect',
+  'omnimux-social':
+    '公式 tiktok_direct 席枠、受信トレイ下書きと Inspiration 共有',
+  'recreate-viral-video': 'ヒット動画の構成解析と商品向け動画の再生成',
+  'video-analysis': '文字起こし、コメント分析、冒頭 3 秒 Hook の抽出',
+  'video-creation': '動画モデル検索、生成ジョブ送信、非同期ポーリング',
+  'image-creation': '画像モデル検索と商品ビジュアルやポスター生成',
+  'slideshow-creation': 'TikTok カルーセル構成と写真下書き投稿',
+  'video-script-creation': '訴求軸の明確なショート動画ナレーション台本作成',
+  'video-prompt-generation': 'モデル仕様に沿った動画生成プロンプト整形',
+  'ugc-commerce-video-skill': 'デジタル人物を使った統一感ある UGC レビュー制作',
+  'video-storyboard': '複数カットの構図とシーン切り替え設計',
+  'video-storyboard-planning': '商業ショート動画のカット割りと進行表設計',
+  'social-card': '視認性を重視した SNS 向け図解カードの生成',
+  'image-recreation': '商品参照画像をアップロードしてスタジオ構図を再現',
+  'product-image-set': '単一商品の複数シーン撮影セットを一括設計',
+  'multi-angle-product-image': '統一ライティングでの多角度ディテール画像生成',
+  'a-plus-content': '越境 EC 商品詳細ページ向け A+ モジュール企画',
+  infographic: '比較表と特徴訴求の高解像度インフォグラフィック作成',
+}
+
+const TRY_CASES: AgentTryCase[] = [
+  {
+    label: '8 媒体 MP4 抽出と Hook 分解',
+    prompt: `omnimux research で Hook 文字起こしと再生可能 MP4 を保存：${EXAMPLE_TIKTOK_URL}`,
+    trace: `$ omnimux research transcript "${EXAMPLE_TIKTOK_URL}"\n$ omnimux research video \\\n  "${EXAMPLE_TIKTOK_URL}" --output ./ref.mp4\n-> Hook: 課題提示型 (00:00 - 00:03)\n-> Video: 保存完了 ./ref.mp4 (H.264 MP4)`,
+  },
+  {
+    label: '衣装変更、動画検査と HD 超解像',
+    prompt: '手元動画の解像度を確認し、衣装 styling 確認後に HD 超解像を実行',
+    trace:
+      '$ omnimux influencer video inspect --video ./clip.mp4 --mode motion\n$ omnimux influencer styling create --subject ./portrait.png --template costume=costume-smart-trench:default --dry-run\n$ omnimux influencer upscale create --media-type video --source-task tsk_102 --request-id upscale-001 --yes\n-> request-id=upscale-001 (8 文字以上チェック通過)',
+  },
+  {
+    label: 'TikTok 直連の席枠照会と下書き送信',
+    prompt: '契約席枠の空きを確認し、final.mp4 を公式下書きへ送信',
+    trace:
+      '$ omnimux social seats\n-> seats_purchased: 2, seats_occupied: 1, seats_vacant: 1\n$ omnimux social post --provider tiktok_direct --accounts 12 --file ./final.mp4 --is-aigc=true --idempotency-key tt-draft-001\n-> TikTok 公式クリエイター受信トレイへ送信完了',
+  },
+  {
+    label: 'Inspiration 検索と共有リンク作成',
+    prompt: '公開中の人気動画テンプレートを検索し、成果物を共有 URL 化',
+    trace:
+      '$ omnimux inspiration public --type video --sort hot --page-size 5\n$ omnimux inspiration publish --category product-ads --title "Studio bottle" --prompt ./prompt.txt --media ./final.mp4 --expire 3days\n-> share_url: https://omnimux.ai/s/insp_demo01',
   },
 ]
 
 const FAQ: { q: string; a: string }[] = [
   {
-    q: 'AI Agent で TikTok 動画を分析するには？',
-    a: 'OmniMux CLI と skills を入れて、Agent に TikTok のリンクを貼り「この動画を分析して」と伝えます。Agent が動画分析 skill を呼び、Hook の公式、台本の構成、再利用できるテンプレートを返します。',
+    q: 'Skills を使う場合に npm インストールが推奨される理由は？',
+    a: 'npm install -g @omnimux/cli には 20 件のフラットな skill/ ディレクトリ一式が同梱されます。install.sh の単体バイナリには skill/ が含まれません。',
   },
   {
-    q: 'TikTok の Hook とは？なぜ重要ですか？',
-    a: 'Hook は冒頭 1〜3 秒で視聴者の離脱を決める部分です。OmniMux は反響のあった動画の導入パターン、テンポ、引き金を特定します。',
+    q: 'OMNIMUX_ACCESS_TOKEN と sk- API キーの違いは？',
+    a: 'OMNIMUX_ACCESS_TOKEN にはアカウント用 PAT (pat_...) を設定します（omnimux login --no-wait で取得可）。モデル呼び出し用 sk- キーは omnimux tokens がメモリ上で解決します。',
   },
   {
-    q: 'OmniMux とは？',
-    a: 'OmniMux は TikTok 越境セラー向けの AI キャラクター生成と参考動画再現のプラットフォームで、Web コンソール、Open API、CLI と skills から利用できます。',
+    q: '初期導入で何件の Skills が入りますか？',
+    a: 'omnimux skill install --user --target <host> はコンテキスト節約のため既定で 9 件の Core のみ導入します。全 20 件は --profile all、個別追加は --only <id> を使います。',
   },
   {
-    q: 'Skills とは？',
-    a: 'Skills は Agent が読み込める機能パックです。omnimux skill install --user を実行すると ~/.agents/skills に入り、コードを書かずに背後のツールと API を呼べます。',
+    q: 'https://omnimux.ai/agents.md とは何ですか？',
+    a: 'AI Agent 向けの自動セットアップ仕様書です。URL を Claude Code や Codex に渡すだけで CLI 導入、Skill 同期、doctor 検査まで案内できます。',
+  },
+  {
+    q: 'リモートホスト型 HTTP MCP はありますか？',
+    a: 'ゼロ依存のローカル Stdio MCP（omnimux mcp serve）と omnimux setup による設定統合を提供しており、リモート HTTP MCP は公開していません。',
   },
   {
     q: '追加料金はかかりますか？',
-    a: 'CLI と skills 自体に追加料金はなく、消費はサイトと同じ残高から引かれます。Codex や Claude Code など各 Agent の料金は提供元が定めます。',
+    a: 'サブスクリプション契約は不要で、CLI や Skills 自体の追加料金はありません。体験パックは有料で、利用時はサイトと同じ残高から都度消費されます。',
   },
   {
-    q: '分析にはどのくらいかかりますか？',
-    a: '通常 30 秒から 1 分ほどで、文字起こし、映像の理解、構造化された出力まで含みます。',
+    q: 'どのプラットフォームと投稿フローに対応していますか？',
+    a: '7 媒体の指標照会と 8 媒体からの再生可能 MP4 抽出、video inspect と HD 超解像による高画質化、公式 tiktok_direct の席枠照会および受信トレイ下書き送信に対応しています。',
   },
   {
-    q: 'CLI から TikTok 動画を公開できますか？',
-    a: 'はい、omnimux social 系のコマンドで公開できます。先にアカウントを接続し、そのアカウントの provider を指定してください。',
-  },
-  {
-    q: 'インストールしても動かない場合は？',
-    a: 'Agent を再起動し、omnimux skill status で skills の場所を、omnimux balance でキーの有効性を確認してください。',
+    q: '導入後に動かない場合の切り分け方法は？',
+    a: 'omnimux doctor で導入経路、トークン形式、リンク切れ、API 疎通を一括点検し、Skill の再同期は omnimux skill update --user を実行してください。',
   },
 ]
 
 const SHELL = {
   stepLabel: 'セットアップ',
-  compatTitle: '主要な Agent すべてに対応',
+  hostAria: '対象 Agent ホストを選択',
+  hostCustomLabel: 'カスタム --dir',
+  hostPathLabel: '導入先スキルディレクトリとフラグ',
+  hostMcpLabel: 'ローカル MCP / Setup 対応',
+  hostMcpNotes: {
+    claude: 'omnimux setup --host claude とローカル Stdio MCP に対応',
+    codex: 'omnimux setup --host codex とローカル Stdio MCP に対応',
+    cursor: '既存の mcp.json を壊さず安全に設定をマージ',
+    workbuddy: '--target workbuddy 同期と WORKBUDDY mcp.json に対応',
+    openclaw: '--target auto による複数ホスト自動検出に対応',
+    custom: '--dir <path> で任意のディレクトリへ直接同期',
+  },
+  agentPromptTitle: '方法 1：Agent に agents.md を読ませて自動構成する',
+  agentPromptTag: 'GET /agents.md',
+  agentPromptTemplate:
+    'https://omnimux.ai/agents.md を読み、npm で @omnimux/cli をインストールし、{host} 向けに Core Skills ({targetArg}) を同期して omnimux doctor で確認してください。',
+  binaryNote:
+    '注記：install.sh の単体バイナリには skill/ が含まれません。Skills を入れる場合は npm を使用してください。',
+  tokenNote:
+    '注意：モデル用 sk- キーを OMNIMUX_ACCESS_TOKEN に入れないでください。omnimux login で PAT を設定し doctor で検証できます。',
+  compatTitle: '主要ローカル Agent に幅広く対応',
   compatLead:
-    'Codex、Claude Code、Hermes、OpenClaw など、ほとんどの Agent で使えます。',
+    'Claude Code、Codex、Cursor、WorkBuddy、OpenClaw 向けの統一ディレクトリ同期とローカル Stdio MCP。',
   flowLabels: {
     agents: 'ローカルの AI Agent',
-    hub: 'OmniMux CLI',
-    caps: 'OmniMux の機能',
+    hub: 'OmniMux CLI / Skills',
+    caps: '稼働中の実ゲートウェイ機能',
   },
-  coreTitle: '主要な機能',
+  diagTitle: '環境診断とローカル Stdio MCP',
+  diagLead:
+    'omnimux doctor で認証とリンク切れを点検し、必要に応じて omnimux setup または mcp serve で接続します。',
+  doctorTitle: 'omnimux doctor 点検項目',
+  doctorCols: { check: '項目', status: '結果', detail: '検証内容' },
+  doctorChecks: DOCTOR_CHECKS,
+  mcpTitle: 'ローカル Stdio MCP 設定',
+  mcpLead: '選択中ホスト向けのドライラン確認や設定コマンド：',
+  mcpNote:
+    'omnimux mcp tools --read-only は機密管理系や再帰コマンドを除外し、業務ツールと omnimux://skills/* を安全に公開します。',
+  catalogTitle: '20 件の階層化スキル一覧（Core 9 / Library 11）',
+  catalogLead:
+    '標準では高頻度の Core 9 件のみを導入しコンテキスト肥大を防止します。残りは --only や --profile all で追加可能です。',
+  catalogTabs: {
+    core: 'Core 既定導入 (9)',
+    library: 'Library 拡張 (11)',
+    all: 'すべて表示 (20)',
+  },
+  catalogTierChips: { core: 'Core', library: 'Library' },
+  catalogDetailLabels: {
+    install: '選択ホスト用インストールコマンド',
+    cli: '対応 CLI コマンド',
+    tierCore: 'CORE 既定対象',
+    tierLibrary: 'LIBRARY 個別追加',
+  },
+  skillSummaries: SKILL_SUMMARIES,
+  coreTitle: '提供中の実機能一覧',
   coreLead:
-    'TikTok 分析、公開、AI 動画、画像生成、デジタルアバターまで、OmniMux の中核機能をまとめています。',
+    '稼働中 API と CLI コントラクトに裏付けられた 8 媒体動画抽出、AI インフルエンサー、超解像、TikTok 直連を掲載しています。',
   copy: 'コピー',
-  copied: 'コピーしました',
+  copied: 'コピー済み',
   kindAria: 'Agent の入口',
   kindCli: 'CLI',
   kindSkills: 'Skills',
-  ctaTitle: '1 つのキーで、すべての機能を',
+  ctaTitle: 'Agent 連携を始める',
   ctaBody:
-    'キーを作成して Agent に設定すれば、次の TikTok の当たり作を AI が分解します。',
-  ctaButton: 'API キーを作成',
+    'agents.md ガイドを読み込むか、コンソールでアカウントトークンを管理してください。',
+  ctaButton: 'コンソールキー管理',
+  agentsGuideLabel: 'agents.md を開く',
   faqTitle: 'よくある質問',
 }
 
@@ -199,108 +322,68 @@ export const ja: Record<'cli' | 'skills', AgentPageContent> = {
   cli: {
     ...SHELL,
     path: AGENT_PATHS.ja.cli,
-    title: 'OmniMux CLI | Agent から TikTok 分析、生成、公開',
+    title: 'OmniMux CLI | Agent 調査、動画と TikTok',
     description:
-      'OmniMux CLI をインストールすると、Codex、Claude Code、OpenClaw などの Agent から TikTok 分析、AI 動画・画像生成、公開を呼び出せます。',
-    badge: 'AI Agent CLI for TikTok',
-    h1: '1 行のコマンドで、どの AI でも OmniMux の機能を',
+      '@omnimux/cli で 8 媒体 MP4 抽出、AI インフルエンサー造形や超解像、tiktok_direct 下書き、doctor 診断、ローカル Stdio MCP を実行。',
+    badge: 'Agent-First CLI v0.7 / agents.md',
+    h1: '調査、デジタル人物、TikTok 連携を 1 つの CLI から',
     subtitle:
-      'TikTok 動画を分析し、画像と動画を生成し、そのまま TikTok へ公開します。',
-    steps: AGENTS_STEPS,
+      'Claude Code、Codex、Cursor、WorkBuddy 向けにデバイスコード認証、omnimux doctor、20 件の公式 Skills を備えています。',
+    steps: CLI_STEPS,
     hubTitle: 'omnimux',
-    hubSub: 'インストール 1 回 · キー 1 つ',
+    hubSub: 'npm 導入 / doctor 診断',
     flowCaps: [
       {
-        title: '当たり作を見つける',
-        body: '任意の TikTok の Hook、構成、台本を分解',
+        title: 'リサーチと MP4 抽出',
+        body: '7 媒体の指標分析と 8 媒体 MP4 取得',
       },
+      { title: 'インフルエンサー造形', body: 'styling、動画検査、HD 超解像' },
       {
-        title: 'コンテンツを作る',
-        body: 'AI 動画、画像、デジタルアバター、動画強化',
+        title: '直連下書きと共有',
+        body: 'tiktok_direct 席枠と Inspiration 公開',
       },
-      { title: '公開して運用する', body: 'TikTok Shop と通常動画を予約投稿' },
     ],
     cards: CORE_CARDS,
-    tryTitle: '試してみる',
-    tryHeading: 'プロンプトから映像素材まで 1 行で',
+    tryTitle: 'コマンド実例',
+    tryHeading: '実ルートに直結した検証済みコマンド',
     tryBody:
-      'アイデアを Agent に送るだけ。OmniMux を呼び出し、動画とカット画像をまとめて返します。',
-    tryPrompts: [
-      {
-        label: '構成を分析',
-        text: 'この TikTok の構成を分析して：https://www.tiktok.com/@user/video/xxxx',
-      },
-      {
-        label: 'カット画像を生成',
-        text: '美容デバイスの TikTok 販売動画の絵コンテを 30 秒で、強い Hook の入りで作って',
-      },
-      {
-        label: '動画を生成',
-        text: 'いいね、この絵コンテから動画を生成して',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'この TikTok の構成を分析して：https://www.tiktok.com/@user/video/xxxx',
-      done: [
-        { label: 'Hook', value: '課題 → 解決' },
-        { label: '構成', value: 'Hook → 価値 → CTA' },
-        { label: 'タイムライン', value: '0:02 · 0:11 · 0:24' },
-        { label: 'テンプレート', value: '再利用可' },
-      ],
-      follow:
-        '美容デバイスの TikTok 販売動画の絵コンテを 30 秒で、強い Hook の入りで作って',
-    },
+      'シナリオを切り替えて、8 文字以上 --request-id ルールに沿った CLI 呼び出しを確認できます。',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
   skills: {
     ...SHELL,
     path: AGENT_PATHS.ja.skills,
-    title: 'OmniMux Skills | AI Agent で TikTok 分析と動画生成',
+    title: 'OmniMux Skills | 9 Core + 11 Library',
     description:
-      'Codex、OpenClaw、Claude Code などに OmniMux Skills を入れて、TikTok の当たり作分析とショート動画生成を自動化します。',
-    badge: 'AI Agent Skills for TikTok',
-    h1: 'どの AI にも OmniMux Skills を',
+      'npm install -g @omnimux/cli で 9 Core + 11 Library のフラットな Agent Skills を Claude Code や Codex に同期します。',
+    badge: '20 Flat Skills / Multi-Host Sync',
+    h1: 'フラット構成の公式 Skills をローカル Agent へ同期',
     subtitle:
-      'Codex、OpenClaw、Claude Code などに OmniMux Skills を入れ、TikTok の当たり作を分析してショート動画を生成します。',
-    steps: [SKILL_STEP, AGENTS_STEPS[1], AGENTS_STEPS[2]],
+      '既定 9 件の Core スキルでプロンプト肥大を抑え、omnimux doctor のリンク切れ検出とローカル Stdio MCP を標準装備。',
+    steps: [SKILL_STEP, CLI_STEPS[1], CLI_STEPS[2]],
     hubTitle: 'OmniMux Skills',
-    hubSub: 'インストール 1 回 · キー 1 つ',
+    hubSub: '9 Core / 11 Library',
     flowCaps: [
       {
-        title: '当たり作を見つける',
-        body: '任意の TikTok の Hook、構成、台本を分解',
+        title: 'ホスト別ディレクトリ同期',
+        body: '--target claude/codex/workbuddy と --dir 対応',
       },
       {
-        title: '当たり作を再現',
-        body: '競合や参考動画をテンプレートに、自分の商品向けに作り直す',
+        title: 'Core 9 + Library 11',
+        body: '用途に応じて --only で単体追加可能',
       },
       {
-        title: 'コンテンツを作る',
-        body: 'AI 動画、画像、デジタルアバター、動画強化',
+        title: 'agents.md 自動導入',
+        body: '仕様 URL を渡すだけで Agent が構築を完結',
       },
     ],
     cards: [...CORE_CARDS, ...SKILL_EXTRA_CARDS],
-    tryTitle: '試してみる',
-    tryHeading: 'リンク 1 本で、まるごと分解',
+    tryTitle: 'スキル活用例',
+    tryHeading: 'リンクや要件を渡せば適切な Skill を自動選択',
     tryBody:
-      '下のプロンプトを Agent に送ると、文字起こし、映像の読み取り、台本と Hook の分析まで返します。',
-    tryPrompts: [
-      {
-        label: 'この動画を分析',
-        text: 'この動画を分析して：https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      },
-      {
-        label: '構成を再現',
-        text: 'この構成で、私の美容液の 30 秒台本を書いて',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'この動画を分析して：https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      done: [],
-      follow: 'この構成で、私の美容液の 30 秒台本を書いて',
-    },
+      '書き込み系アクションは --dry-run による事前検証に対応しています。',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
 }
