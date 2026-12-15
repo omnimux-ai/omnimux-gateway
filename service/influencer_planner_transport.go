@@ -48,22 +48,58 @@ func validateInfluencerPlannerGroup(raw string) (string, error) {
 	return group, nil
 }
 
+var influencerPlannerGroupEnvKeys = []string{
+	influencerPlannerGroupEnv,
+	influencerMotionPlannerGroupEnv,
+	influencerRecreatePlannerGroupEnv,
+	influencerObjectSwapPlannerGroupEnv,
+	tiktokToolAIGroupEnv,
+}
+
+func validateInfluencerPlannerGroupEnv(envKey string) (string, bool, error) {
+	raw := os.Getenv(envKey)
+	if strings.Contains(raw, ",") {
+		return "", true, fmt.Errorf("planner group env %s must specify a single group without commas", envKey)
+	}
+	group := strings.TrimSpace(raw)
+	if group == "" {
+		return "", false, nil
+	}
+	if strings.EqualFold(group, "auto") {
+		return "", true, fmt.Errorf("planner group env %s must not be auto", envKey)
+	}
+	return group, true, nil
+}
+
 func resolveInfluencerPlannerGroup(defaultGroup string, envKeys ...string) (string, error) {
 	for _, envKey := range envKeys {
-		raw := os.Getenv(envKey)
-		if strings.Contains(raw, ",") {
-			return "", fmt.Errorf("planner group env %s must specify a single group without commas", envKey)
+		group, set, err := validateInfluencerPlannerGroupEnv(envKey)
+		if err != nil {
+			return "", err
 		}
-		group := strings.TrimSpace(raw)
-		if group == "" {
-			continue
+		if set {
+			return group, nil
 		}
-		if strings.EqualFold(group, "auto") {
-			return "", fmt.Errorf("planner group env %s must not be auto", envKey)
-		}
-		return group, nil
 	}
 	return validateInfluencerPlannerGroup(defaultGroup)
+}
+
+// LogInvalidInfluencerPlannerGroupEnvs inspects all internal planner group env
+// vars at startup and logs explicit errors for legacy comma-separated or "auto"
+// values without halting unrelated gateway relay traffic.
+func LogInvalidInfluencerPlannerGroupEnvs() []error {
+	var errs []error
+	for _, envKey := range influencerPlannerGroupEnvKeys {
+		if _, _, err := validateInfluencerPlannerGroupEnv(envKey); err != nil {
+			errs = append(errs, err)
+			common.SysError(common.LogText(
+				"invalid internal planner group configuration: %v; set a single low-cost group name or unset to use default %q",
+				err,
+				InfluencerPlannerDefaultGroup,
+			))
+		}
+	}
+	return errs
 }
 
 func influencerPlannerProtocolForModel(modelName string) influencerPlannerProtocol {

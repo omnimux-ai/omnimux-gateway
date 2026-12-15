@@ -507,9 +507,23 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		t.Setenv(influencerObjectSwapPlannerGroupEnv, "swap-primary, default")
 		t.Setenv(influencerPlannerGroupEnv, "swap-shared")
 
-		var selectorCalls int
-		previous := influencerMotionSelectChannel
-		t.Cleanup(func() { influencerMotionSelectChannel = previous })
+		var fetchCalls, frameCalls, selectorCalls int
+		prevFetch := influencerMotionFetchMedia
+		prevFrames := influencerObjectSwapFrameExtractor
+		prevSelect := influencerMotionSelectChannel
+		t.Cleanup(func() {
+			influencerMotionFetchMedia = prevFetch
+			influencerObjectSwapFrameExtractor = prevFrames
+			influencerMotionSelectChannel = prevSelect
+		})
+		influencerMotionFetchMedia = func(context.Context, string, int64) ([]byte, error) {
+			fetchCalls++
+			return nil, nil
+		}
+		influencerObjectSwapFrameExtractor = func(context.Context, []byte, int) ([][]byte, []float64, error) {
+			frameCalls++
+			return nil, nil, nil
+		}
 		influencerMotionSelectChannel = func(string, string, int, []appdto.ChannelFilter) (*model.Channel, error) {
 			selectorCalls++
 			return nil, nil
@@ -522,6 +536,8 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		require.Error(t, err)
 		assert.Empty(t, plan.Prompt)
 		assert.Equal(t, "not_sent", plan.Trace.Outcome)
+		assert.Zero(t, fetchCalls)
+		assert.Zero(t, frameCalls)
 		assert.Zero(t, selectorCalls)
 	})
 

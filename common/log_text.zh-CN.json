@@ -641,6 +641,7 @@
   "invalid channel http transport setting clamped: %s=%q": "渠道的 HTTP 连接设置超出范围，已调整为允许的值: %s=%q",
   "invalid image cache token breakdown; using aggregate cache billing": "图片缓存 token 的分项数据无效，按缓存 token 总量计费",
   "invalid image stream response": "图片流式响应无效",
+  "invalid internal planner group configuration: %v; set a single low-cost group name or unset to use default %q": "内部规划器分组配置无效: %v；请配置单个低成本分组名，或清空该环境变量以使用默认分组 %q",
   "invalid request policy: %s": "请求策略无效: %s",
   "invalid response or response body": "上游响应为空或没有响应体",
   "invalid task artifact store configuration: %s; using upstream mode": "任务制品存储配置无效: %s，改用 upstream 模式",

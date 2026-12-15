@@ -907,3 +907,45 @@ func TestInfluencerRecreatePlanFailureMapsDeadline(t *testing.T) {
 	assert.ErrorIs(t, influencerRecreatePlanFailure(context.Background(), context.DeadlineExceeded), ErrInfluencerRecreateTimeout)
 	assert.NotErrorIs(t, influencerRecreatePlanFailure(context.Background(), assert.AnError), ErrInfluencerRecreateTimeout)
 }
+
+func TestPlanInfluencerRecreatePromptRejectsInvalidGroupBeforeMediaFetch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		sharedEnv string
+		modeEnv   string
+	}{
+		{name: "shared comma list", sharedEnv: "g1,g2"},
+		{name: "mode comma list", sharedEnv: "shared-low", modeEnv: "recreate-a, recreate-b"},
+		{name: "mode auto", sharedEnv: "shared-low", modeEnv: "auto"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(influencerPlannerGroupEnv, tc.sharedEnv)
+			t.Setenv(influencerRecreatePlannerGroupEnv, tc.modeEnv)
+
+			prevFetch := influencerMotionFetchMedia
+			prevChat := InfluencerRecreateChat
+			t.Cleanup(func() {
+				influencerMotionFetchMedia = prevFetch
+				InfluencerRecreateChat = prevChat
+			})
+			var fetchCalls, chatCalls int
+			influencerMotionFetchMedia = func(context.Context, string, int64) ([]byte, error) {
+				fetchCalls++
+				return nil, nil
+			}
+			InfluencerRecreateChat = func(context.Context, string, []map[string]any, int, func(string) error, *influencerRecreatePlanSession) (string, error) {
+				chatCalls++
+				return "", nil
+			}
+
+			_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+				VideoURL:  "https://files.example.test/ref.mp4",
+				ImageURLs: []string{"https://files.example.test/hero.png"},
+			})
+			require.Error(t, err)
+			assert.Equal(t, "视频分析服务暂未配置可用线路，请稍后重试", err.Error())
+			assert.Zero(t, fetchCalls)
+			assert.Zero(t, chatCalls)
+		})
+	}
+}

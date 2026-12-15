@@ -364,7 +364,7 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 	t.Run("mode env overrides shared planner env", func(t *testing.T) {
 		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
 		t.Setenv(influencerMotionPlannerGroupEnv, "motion-g1")
-		group, err := influencerMotionPlannerGroup()
+		group, err := ResolveInfluencerMotionPlannerGroup()
 		require.NoError(t, err)
 		assert.Equal(t, "motion-g1", group)
 	})
@@ -372,7 +372,7 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 	t.Run("falls back to shared planner env when mode env is unset", func(t *testing.T) {
 		t.Setenv(influencerPlannerGroupEnv, "shared-g1")
 		t.Setenv(influencerMotionPlannerGroupEnv, "")
-		group, err := influencerMotionPlannerGroup()
+		group, err := ResolveInfluencerMotionPlannerGroup()
 		require.NoError(t, err)
 		assert.Equal(t, "shared-g1", group)
 	})
@@ -456,6 +456,41 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 			_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 			require.Error(t, err, bad)
 			assert.Zero(t, selectorCalls)
+		}
+	})
+
+	t.Run("entry planners fail closed before media fetch on invalid group env", func(t *testing.T) {
+		for _, bad := range []string{"group-a,group-b", "auto"} {
+			t.Setenv(influencerMotionPlannerGroupEnv, "")
+			t.Setenv(influencerPlannerGroupEnv, bad)
+
+			prevFetch := influencerMotionFetchMedia
+			prevChat := InfluencerMotionChat
+			t.Cleanup(func() {
+				influencerMotionFetchMedia = prevFetch
+				InfluencerMotionChat = prevChat
+			})
+			var fetchCalls, chatCalls int
+			influencerMotionFetchMedia = func(context.Context, string, int64) ([]byte, error) {
+				fetchCalls++
+				return nil, nil
+			}
+			InfluencerMotionChat = func(context.Context, string, []map[string]any, func(string) error, *influencerMotionPlanSession) (string, error) {
+				chatCalls++
+				return "", nil
+			}
+
+			in := InfluencerMotionPlanInput{
+				VideoURL:    "https://files.example/v.mp4",
+				DurationSec: 5,
+				ImageURLs:   []string{"https://files.example/char.png"},
+			}
+			_, depthErr := PlanInfluencerMotionDepthPrompt(context.Background(), in)
+			require.Error(t, depthErr, bad)
+			_, legacyErr := PlanInfluencerMotionPrompt(context.Background(), in)
+			require.Error(t, legacyErr, bad)
+			assert.Zero(t, fetchCalls)
+			assert.Zero(t, chatCalls)
 		}
 	})
 }

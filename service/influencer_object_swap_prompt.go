@@ -98,10 +98,7 @@ var InfluencerObjectSwapChat = influencerObjectSwapChatViaChannel
 // PlanInfluencerObjectSwapPrompt sends the actual video and every image in one
 // request. Any failure leaves Prompt empty; callers must not submit a fallback.
 func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectSwapPlanInput) (InfluencerObjectSwapPlan, error) {
-	defaultGroup := ""
-	if group, err := influencerObjectSwapPlannerGroup(); err == nil {
-		defaultGroup = group
-	}
+	defaultGroup, groupErr := influencerObjectSwapPlannerGroup()
 	plan := InfluencerObjectSwapPlan{Trace: InfluencerObjectSwapPlanTrace{
 		Model: InfluencerObjectSwapPlannerModel, Group: defaultGroup, Outcome: "not_sent",
 	}}
@@ -112,6 +109,10 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 		if !strings.HasPrefix(address, "https://") {
 			return plan, errors.New("object swap reference address is not allowed")
 		}
+	}
+	if groupErr != nil {
+		common.SysError(common.LogText("influencer object swap planner invalid group config: %v", groupErr))
+		return plan, groupErr
 	}
 	ctx, cancel := context.WithTimeout(parent, influencerMotionPlanTimeout)
 	defer cancel()
