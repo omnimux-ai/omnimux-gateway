@@ -318,7 +318,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: '托管 Streamable HTTP 与本地 Stdio MCP',
-    lead: '免安装客户端可通过 OAuth 2.1 PKCE 直连云端端点（7 组 Toolset / 14 项 OAuth 工具），本地终端亦可通过 @omnimux/cli 桥接 CLI 叶子工具与技能资源。',
+    lead: '免安装客户端可通过 OAuth 2.1 PKCE 直连云端端点（7 组 Toolset / 14 项 OAuth 工具），本地终端亦可通过 @omnimux/cli 桥接 18 项高内聚领域工具与技能资源。',
     remoteTab: '远程 HTTP (OAuth 2.1)',
     stdioTab: '本地 Stdio 桥接',
     endpointLabel: 'MCP 服务端点',
@@ -411,7 +411,7 @@ const MCP_STEPS: AgentStep[] = [
     title: '验证工具与裁剪范围',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: '远程 HTTP 在 7 组 ?toolsets= 下提供 14 项强类型工具；本地 Stdio 提供 CLI 叶子工具与 omnimux://skills/*，可传 --read-only 过滤写入。',
+    body: '远程 HTTP 在 7 组 ?toolsets= 下提供 14 项强类型工具；本地 Stdio 默认暴露 18 项高内聚领域工具与 omnimux://skills/*（支持 --toolsets、--read-only 与 --surface full）。',
   },
 ]
 
@@ -425,7 +425,7 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: '通过 OmniMux MCP，让 AI 客户端零配置直连创作者与创作工作流',
     subtitle:
-      '原生 Streamable HTTP 提供 OAuth 2.1 限额控制与 14 项工具，同时保留本地 @omnimux/cli Stdio 桥接用于调用 CLI 叶子工具与技能资源。',
+      '原生 Streamable HTTP 提供 OAuth 2.1 限额控制与 14 项工具，同时保留本地 @omnimux/cli Stdio 桥接，默认提供 18 项高内聚领域工具与技能资源。',
     compatLead:
       '支持 Claude Code、Codex、Cursor、WorkBuddy 与 OpenClaw 通过远程 HTTP OAuth 2.1 或本地 Stdio MCP 接入。',
     steps: MCP_STEPS,
@@ -438,11 +438,11 @@ export const zhCN: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: '按需裁剪工具范围',
-        body: '远程 HTTP 用 ?toolsets= 拆分，本地 Stdio 用 --read-only 限制写入',
+        body: '远程 HTTP 用 ?toolsets= 拆分，本地 Stdio 用 --toolsets、--read-only 或 --surface 过滤',
       },
       {
         title: '云端与本地双轨互补',
-        body: '远程 /api/mcp 提供 14 项 OAuth 工具，本地 mcp serve 暴露 CLI 工具与技能',
+        body: '远程 /api/mcp 提供 14 项 OAuth 工具，本地 mcp serve 默认暴露 18 项领域工具与技能',
       },
     ],
     cards: CORE_CARDS,

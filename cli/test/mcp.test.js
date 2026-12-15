@@ -189,7 +189,7 @@ test("mcp-tools resolves curated multiplexed actions, parameter aliases, and val
   assert.ok(usageLogs);
   assert.deepEqual(
     resolveMcpCall(usageLogs, { action: "runs_list", task_action: "video", page: 2 }),
-    { argv: ["runs", "list", "--action", "video", "--page=2"], leafName: "runs.list" }
+    { argv: ["runs", "list", "--action=video", "--page=2"], leafName: "runs.list" }
   );
 
   const taskGet = findMcpTool("omnimux_task_get");
@@ -206,7 +206,7 @@ test("mcp-tools resolves curated multiplexed actions, parameter aliases, and val
       file: ["a.mp4"],
       is_aigc: false,
     }),
-    ["social", "post", "--provider", "tiktok_direct", "--accounts", "12", "--file", "a.mp4", "--is-aigc=false"]
+    ["social", "post", "--provider=tiktok_direct", "--accounts=12", "--file=a.mp4", "--is-aigc=false"]
   );
   assert.deepEqual(
     buildArgvFromMcpCall(socialPost, {
@@ -214,13 +214,17 @@ test("mcp-tools resolves curated multiplexed actions, parameter aliases, and val
       upload_file: "./clip.mp4",
       content_type: "video/mp4",
     }),
-    ["social", "media", "upload", "./clip.mp4", "--content-type", "video/mp4"]
+    ["social", "media", "upload", "./clip.mp4", "--content-type=video/mp4"]
   );
 
   const infCreate = findMcpTool("omnimux_influencer_create");
   assert.deepEqual(
     buildArgvFromMcpCall(infCreate, { action: "character_create", brief: "blue coat", confirm_yes: true }),
-    ["influencer", "character", "create", "--brief", "blue coat", "--yes"]
+    ["influencer", "character", "create", "--brief=blue coat", "--yes"]
+  );
+  assert.throws(
+    () => buildArgvFromMcpCall(infCreate, { action: "character_multiview", parent_task_id: "--yes" }),
+    /cannot start with "-"/
   );
 
   assert.throws(() => buildArgvFromMcpCall(usageLogs, { page: 1 }), /missing required parameter: action/);
@@ -265,7 +269,7 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
   assert.ok(tokCreate);
   assert.deepEqual(
     buildArgvFromMcpCall(tokCreate, { name: "demo", group: "vip", quota: 5, dry_run: true }),
-    ["tokens", "create", "demo", "--group", "vip", "--quota=5", "--dry-run"]
+    ["tokens", "create", "demo", "--group=vip", "--quota=5", "--dry-run"]
   );
 
   const socialPost = findMcpTool("omnimux_social_post", { surface: "full" });
@@ -281,17 +285,12 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
     [
       "social",
       "post",
-      "--provider",
-      "tiktok_direct",
-      "--accounts",
-      "12",
-      "--file",
-      "a.mp4",
-      "--file",
-      "b.mp4",
+      "--provider=tiktok_direct",
+      "--accounts=12",
+      "--file=a.mp4",
+      "--file=b.mp4",
       "--is-aigc=false",
-      "--tiktok-options",
-      '{"privacy_level":"SELF_ONLY"}',
+      '--tiktok-options={"privacy_level":"SELF_ONLY"}',
     ]
   );
 
@@ -299,7 +298,7 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
   assert.ok(charCreate);
   assert.deepEqual(
     buildArgvFromMcpCall(charCreate, { brief: "blue coat", confirm_yes: true }),
-    ["influencer", "character", "create", "--brief", "blue coat", "--yes"]
+    ["influencer", "character", "create", "--brief=blue coat", "--yes"]
   );
 
   assert.throws(
@@ -313,7 +312,7 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
   assert.ok(filesUpload.inputSchema.properties.upload_path);
   assert.deepEqual(
     buildArgvFromMcpCall(filesUpload, { path: "./a.png", upload_path: "videos", dry_run: true }),
-    ["files", "upload", "./a.png", "--path", "videos", "--dry-run"]
+    ["files", "upload", "./a.png", "--path=videos", "--dry-run"]
   );
 
   const readTool = findMcpTool("omnimux_read", { surface: "full" });
@@ -619,5 +618,48 @@ test("mcp request handler handles invalid JSON-RPC and unknown methods cleanly",
     });
     assert.equal(res.result.isError, true);
     assert.equal(res.result.structuredContent.error.subtype, "invalid_argument");
+  }
+});
+
+test("mcp tools/call blocks '--yes' and '--dry-run' flag injection on high-risk actions", async () => {
+  const requests = [];
+  const mockServer = http.createServer((req, res) => {
+    requests.push({ method: req.method, url: req.url });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ success: true, data: { order_id: 999 } }));
+  });
+  await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-mcp-inject-"));
+  const handler = createMcpRequestHandler({
+    toolsets: "hosted",
+    baseUrl: `http://127.0.0.1:${mockServer.address().port}`,
+    env: {
+      ...process.env,
+      OMNIMUX_CONFIG_DIR: configDir,
+      OMNIMUX_AUTO_UPDATE: "0",
+      OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+      OMNIMUX_ACCESS_TOKEN: "test-pat-token",
+      OMNIMUX_USER_ID: "42",
+    },
+  });
+
+  try {
+    for (const injected of ["--yes", "--dry-run", "--base-url"]) {
+      const res = await handler({
+        jsonrpc: "2.0",
+        id: injected,
+        method: "tools/call",
+        params: {
+          name: "omnimux_hosted_write",
+          arguments: { action: "buy", idempotency_key: injected },
+        },
+      });
+      assert.equal(res.result.isError, true, `expected confirmation_required for ${injected}`);
+      assert.equal(res.result.structuredContent.error.subtype, "confirmation_required");
+    }
+    assert.equal(requests.length, 0);
+  } finally {
+    await new Promise((resolve) => mockServer.close(resolve));
+    fs.rmSync(configDir, { recursive: true, force: true });
   }
 });

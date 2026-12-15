@@ -311,7 +311,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: '託管 Streamable HTTP 與本機 Stdio MCP',
-    lead: '免安裝用戶端可透過 OAuth 2.1 PKCE 直連雲端端點（7 組 Toolset / 14 項 OAuth 工具），本機終端亦可經 @omnimux/cli 橋接 CLI 葉子工具與技能資源。',
+    lead: '免安裝用戶端可透過 OAuth 2.1 PKCE 直連雲端端點（7 組 Toolset / 14 項 OAuth 工具），本機終端亦可經 @omnimux/cli 橋接 18 項高內聚領域工具與技能資源。',
     remoteTab: '遠端 HTTP (OAuth 2.1)',
     stdioTab: '本機 Stdio 橋接',
     endpointLabel: 'MCP 服務端點',
@@ -404,7 +404,7 @@ const MCP_STEPS: AgentStep[] = [
     title: '驗證工具與裁剪範圍',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: '遠端 HTTP 於 7 組 ?toolsets= 下提供 14 項工具；本機 Stdio 提供 CLI 葉子工具與 omnimux://skills/*，可用 --read-only 過濾寫入操作。',
+    body: '遠端 HTTP 於 7 組 ?toolsets= 下提供 14 項工具；本機 Stdio 預設提供 18 項高內聚領域工具與 omnimux://skills/*（支援 --toolsets、--read-only 與 --surface full）。',
   },
 ]
 
@@ -418,7 +418,7 @@ export const zhTW: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: '透過 OmniMux MCP，讓 AI 用戶端直連全棧調研與創作工作流',
     subtitle:
-      '支援遠端 Streamable HTTP 與 OAuth 2.1 消費限額保護（14 項強型別工具），亦提供本機 @omnimux/cli Stdio 橋接調用 CLI 葉子工具與技能資源。',
+      '支援遠端 Streamable HTTP 與 OAuth 2.1 消費限額保護（14 項強型別工具），亦提供本機 @omnimux/cli Stdio 橋接，預設曝露 18 項高內聚領域工具與技能資源。',
     compatLead:
       '支援 Claude Code、Codex、Cursor、WorkBuddy 與 OpenClaw 透過遠端 HTTP OAuth 2.1 或本機 Stdio MCP 接入。',
     steps: MCP_STEPS,
@@ -431,11 +431,11 @@ export const zhTW: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: '依模式精準篩選範圍',
-        body: '遠端 HTTP 透過 ?toolsets= 分組，本機 Stdio 透過 --read-only 過濾寫入',
+        body: '遠端 HTTP 透過 ?toolsets= 分組，本機 Stdio 透過 --toolsets、--read-only 與 --surface 篩選',
       },
       {
         title: '遠端與本機雙軌互補',
-        body: '遠端 /api/mcp 提供 14 項 OAuth 工具，本機 mcp serve 暴露 CLI 工具與技能',
+        body: '遠端 /api/mcp 提供 14 項 OAuth 工具，本機 mcp serve 預設曝露 18 項領域工具與技能',
       },
     ],
     cards: CORE_CARDS,

@@ -313,7 +313,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'ホスト型 Streamable HTTP とローカル Stdio MCP',
-    lead: 'インストール不要のクライアントは OAuth 2.1 PKCE でクラウドの 14 ツールへ直結し、ローカル環境は @omnimux/cli で CLI ツール群とスキル資源に接続します。',
+    lead: 'インストール不要のクライアントは OAuth 2.1 PKCE でクラウドの 14 ツールへ直結し、ローカル環境は @omnimux/cli で標準 18 個のドメインツールとスキル資源に接続します。',
     remoteTab: 'リモート HTTP (OAuth 2.1)',
     stdioTab: 'ローカル Stdio ブリッジ',
     endpointLabel: 'MCP サーバーエンドポイント',
@@ -419,7 +419,7 @@ const MCP_STEPS: AgentStep[] = [
     title: '動作ツールと絞り込みを検証',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: 'リモート HTTP は 7 ?toolsets= に分かれた 14 ツールを提供し、ローカル Stdio は CLI ツール群と omnimux://skills/* を提供します（--read-only 対応）。',
+    body: 'リモート HTTP は 7 ?toolsets= に分かれた 14 ツールを提供し、ローカル Stdio は標準 18 個のドメインツールと omnimux://skills/* を提供します（--toolsets、--read-only、--surface full 対応）。',
   },
 ]
 
@@ -433,7 +433,7 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'OmniMux MCP で AI クライアントをリサーチと制作ワークフローへ直結',
     subtitle:
-      'OAuth 2.1 上限付き Streamable HTTP（7 Toolset / 14 ツール）と、CLI ツール群やスキル資源を扱うローカル @omnimux/cli Stdio の両方式に対応します。',
+      'OAuth 2.1 上限付き Streamable HTTP（7 Toolset / 14 ツール）と、標準 18 個のドメインツールやスキル資源を扱うローカル @omnimux/cli Stdio の両方式に対応します。',
     compatLead:
       'Claude Code、Codex、Cursor、WorkBuddy、OpenClaw でリモート HTTP OAuth 2.1 とローカル Stdio MCP の両方に対応します。',
     steps: MCP_STEPS,
@@ -446,11 +446,11 @@ export const ja: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: '方式別の柔軟な絞り込み',
-        body: 'リモート HTTP は ?toolsets=、ローカル Stdio は --read-only で制限',
+        body: 'リモート HTTP は ?toolsets=、ローカル Stdio は --toolsets / --read-only / --surface で調整',
       },
       {
         title: 'クラウド HTTP とローカル Stdio',
-        body: '/api/mcp の 14 OAuth ツールと omnimux mcp serve の CLI ツールを使い分け',
+        body: '/api/mcp の 14 OAuth ツールと omnimux mcp serve の 18 ドメインツールを使い分け',
       },
     ],
     cards: CORE_CARDS,

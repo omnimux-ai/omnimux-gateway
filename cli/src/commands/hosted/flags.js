@@ -1,74 +1,101 @@
 const { UsageError } = require("../../lib/output");
 
+function takeFlagValue(args, idx, flagName) {
+  if (idx + 1 >= args.length || String(args[idx + 1]).startsWith("--")) {
+    throw new UsageError(`missing value for ${flagName}`);
+  }
+  return args[idx + 1];
+}
+
+function sliceFlagValue(arg) {
+  return arg.slice(arg.indexOf("=") + 1);
+}
+
 function parseHostedFlags(args) {
   const flags = { files: [], channelIds: [] };
   const positional = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--channel") {
-      flags.channel = args[++i];
+      flags.channel = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--channel=")) {
-      flags.channel = a.slice("--channel=".length);
+      flags.channel = sliceFlagValue(a);
     } else if (a === "--channels") {
-      flags.channels = args[++i];
+      flags.channels = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--channels=")) {
-      flags.channels = a.slice("--channels=".length);
+      flags.channels = sliceFlagValue(a);
     } else if (a === "--sku") {
-      flags.sku = args[++i];
+      flags.sku = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--sku=")) {
-      flags.sku = a.slice("--sku=".length);
+      flags.sku = sliceFlagValue(a);
     } else if (a === "--quantity" || a === "-n") {
-      flags.quantity = args[++i];
+      flags.quantity = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--quantity=")) {
-      flags.quantity = a.slice("--quantity=".length);
+      flags.quantity = sliceFlagValue(a);
     } else if (a === "--status") {
-      flags.status = args[++i];
+      flags.status = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--status=")) {
-      flags.status = a.slice("--status=".length);
+      flags.status = sliceFlagValue(a);
     } else if (a === "--nickname" || a === "--nick-name") {
-      flags.nickname = args[++i];
+      flags.nickname = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--nickname=") || a.startsWith("--nick-name=")) {
-      flags.nickname = a.split("=")[1];
+      flags.nickname = sliceFlagValue(a);
     } else if (a === "--avatar" || a === "--avatar-url") {
-      flags.avatar = args[++i];
+      flags.avatar = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--avatar=") || a.startsWith("--avatar-url=")) {
-      flags.avatar = a.split("=")[1];
+      flags.avatar = sliceFlagValue(a);
     } else if (a === "--bio") {
-      flags.bio = args[++i];
+      flags.bio = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--bio=")) {
-      flags.bio = a.slice("--bio=".length);
+      flags.bio = sliceFlagValue(a);
     } else if (a === "--site") {
-      flags.site = args[++i];
+      flags.site = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--site=")) {
-      flags.site = a.slice("--site=".length);
+      flags.site = sliceFlagValue(a);
     } else if (a === "--keywords") {
-      flags.keywords = args[++i];
+      flags.keywords = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--keywords=")) {
-      flags.keywords = a.slice("--keywords=".length);
+      flags.keywords = sliceFlagValue(a);
     } else if (a === "--media" || a === "--media-url") {
-      flags.media = args[++i];
+      flags.media = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--media=") || a.startsWith("--media-url=")) {
-      flags.media = a.split("=")[1];
+      flags.media = sliceFlagValue(a);
     } else if (a === "--file") {
-      flags.files.push(args[++i]);
+      flags.files.push(takeFlagValue(args, i, a));
+      i++;
     } else if (a.startsWith("--file=")) {
-      flags.files.push(a.slice("--file=".length));
+      flags.files.push(sliceFlagValue(a));
     } else if (a === "--caption" || a === "--text") {
-      flags.caption = args[++i];
+      flags.caption = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--caption=") || a.startsWith("--text=")) {
-      flags.caption = a.split("=")[1];
+      flags.caption = sliceFlagValue(a);
     } else if (a === "--scheduled-for" || a === "--schedule") {
-      flags.scheduledFor = args[++i];
+      flags.scheduledFor = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--scheduled-for=") || a.startsWith("--schedule=")) {
-      flags.scheduledFor = a.split("=")[1];
+      flags.scheduledFor = sliceFlagValue(a);
     } else if (a === "--idempotency-key") {
-      flags.idempotencyKey = args[++i];
+      flags.idempotencyKey = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--idempotency-key=")) {
-      flags.idempotencyKey = a.slice("--idempotency-key=".length);
+      flags.idempotencyKey = sliceFlagValue(a);
     } else if (a === "--content-type") {
-      flags.contentType = args[++i];
+      flags.contentType = takeFlagValue(args, i, a);
+      i++;
     } else if (a.startsWith("--content-type=")) {
-      flags.contentType = a.slice("--content-type=".length);
+      flags.contentType = sliceFlagValue(a);
     } else if (a === "--confirm") {
       flags.confirm = true;
     } else if (a.startsWith("--")) {

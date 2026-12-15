@@ -89,3 +89,29 @@ test("parseScheduledAt handles unix timestamp and ISO strings", () => {
   assert.equal(parseScheduledAt("2026-09-01T00:00:00Z"), epoch);
   assert.throws(() => parseScheduledAt("not-a-date"), /invalid scheduled-for time/);
 });
+
+test("parseHostedFlags preserves '=' inside values and rejects flag-like missing values", () => {
+  const { UsageError } = require("../src/lib/output");
+  const { flags } = parseHostedFlags([
+    "post",
+    "--nickname=Brand=One",
+    "--avatar=https://cdn.com/a.png?x=1&y=2",
+    "--media=https://cdn.com/v.mp4?sig=a=b&x=1",
+    "--caption=a=b=c",
+    "--schedule=2026-09-01T00:00:00Z",
+  ]);
+  assert.equal(flags.nickname, "Brand=One");
+  assert.equal(flags.avatar, "https://cdn.com/a.png?x=1&y=2");
+  assert.equal(flags.media, "https://cdn.com/v.mp4?sig=a=b&x=1");
+  assert.equal(flags.caption, "a=b=c");
+  assert.equal(flags.scheduledFor, "2026-09-01T00:00:00Z");
+
+  assert.throws(
+    () => parseHostedFlags(["buy", "--idempotency-key", "--yes"]),
+    (err) => err instanceof UsageError && /missing value for --idempotency-key/.test(err.message)
+  );
+  assert.throws(
+    () => parseHostedFlags(["buy", "--idempotency-key"]),
+    (err) => err instanceof UsageError && /missing value for --idempotency-key/.test(err.message)
+  );
+});

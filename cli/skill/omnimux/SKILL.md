@@ -88,7 +88,7 @@ For public scenes, outfits, poses and other references, check `omnimux schema as
 | Command | Usage | Summary |
 | --- | --- | --- |
 | `doctor` | `omnimux doctor [--offline]` | Environment, auth, skill-sync, and gateway health check |
-| `setup` | `omnimux setup check \| --host <name> [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, Antigravity, or generic MCP host |
+| `setup` | `omnimux setup check \| --host <name> [--transport stdio\|http] [--surface curated\|full] [--toolsets <csv>] [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, Antigravity, or generic MCP host |
 | `mcp` | `omnimux mcp serve\|tools [--surface curated\|full] [--toolsets <csv>] [--read-only]` | Expose 18 curated domain tools by default (or full CLI leaves via `--surface full`) & `omnimux://skills/*` resources over stdio MCP |
 | `login` | `omnimux login [--no-wait \| --resume <id> \| status --verify]` | Device-code browser login |
 | `config` | `omnimux config [status\|get\|set\|unset] ...` | `base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update` |

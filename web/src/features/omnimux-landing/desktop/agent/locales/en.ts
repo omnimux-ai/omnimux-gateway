@@ -325,7 +325,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'Hosted Streamable HTTP & local stdio MCP',
-    lead: 'Connect zero-install clients over OAuth 2.1 PKCE (14 curated tools in 7 toolsets), or run @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
+    lead: 'Connect zero-install clients over OAuth 2.1 PKCE (14 curated tools in 7 toolsets), or run @omnimux/cli local stdio for 18 curated domain tools and skill resources.',
     remoteTab: 'Remote HTTP (OAuth 2.1)',
     stdioTab: 'Local Stdio Bridge',
     endpointLabel: 'MCP server endpoint',
@@ -435,7 +435,7 @@ const MCP_STEPS: AgentStep[] = [
     title: 'Verify active tools',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: 'Remote HTTP serves 14 typed tools across 7 ?toolsets= groups; local stdio exposes CLI-leaf omnimux_* tools and omnimux://skills/* (use --read-only to filter writes).',
+    body: 'Remote HTTP serves 14 typed tools across 7 ?toolsets= groups; local stdio defaults to 18 curated domain tools plus omnimux://skills/* (--toolsets, --read-only, or --surface full).',
   },
 ]
 
@@ -449,7 +449,7 @@ export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'Connect your AI client directly over OmniMux MCP',
     subtitle:
-      'Streamable HTTP with OAuth 2.1 spend caps (14 curated tools in 7 toolsets), paired with @omnimux/cli local stdio for CLI-leaf tools and skill resources.',
+      'Streamable HTTP with OAuth 2.1 spend caps (14 curated tools in 7 toolsets), paired with @omnimux/cli local stdio for 18 curated domain tools and skill resources.',
     compatLead:
       'Supports Claude Code, Codex, Cursor, WorkBuddy, and OpenClaw over Remote HTTP OAuth 2.1 or local stdio MCP.',
     steps: MCP_STEPS,
@@ -462,11 +462,11 @@ export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: 'Scoped HTTP & stdio filters',
-        body: 'Filter Remote HTTP via ?toolsets= or local stdio via --read-only',
+        body: 'Filter Remote HTTP via ?toolsets= or local stdio via --toolsets, --read-only, and --surface',
       },
       {
         title: 'Cloud HTTP & local stdio',
-        body: '14 OAuth tools at /api/mcp, or CLI tools & skills via mcp serve',
+        body: '14 OAuth tools at /api/mcp, or 18 curated tools and skills via mcp serve',
       },
     ],
     cards: CORE_CARDS,

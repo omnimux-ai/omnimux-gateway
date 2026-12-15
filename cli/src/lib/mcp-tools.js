@@ -415,9 +415,7 @@ function normalizeStdioToolsets(raw) {
 function leafToolset(leafName) {
   const name = String(leafName || "");
   if (name === "whoami" || name === "balance" || name === "groups" || name === "login.status") return "account";
-  if (name === "wallet.info" || name === "wallet.history" || name === "wallet.subscriptions" || name === "wallet.plans" || name === "wallet.redeem" || name === "wallet.topup") {
-    return name === "wallet.history" ? "account" : "account";
-  }
+  if (name.startsWith("wallet.")) return "account";
   if (name === "runs.list" || name === "runs.usage") return "account";
   if (name === "runs.get" || name === "runs.artifacts") return "media";
   if (name === "models" || name === "voices" || name === "pricing" || name === "discover" || name === "inspect" || name === "read" || name.startsWith("files.")) return "media";
@@ -428,7 +426,7 @@ function leafToolset(leafName) {
   if (name.startsWith("social.")) return "social";
   if (name.startsWith("research.")) return "research";
   if (name.startsWith("hosted.")) return "hosted";
-  if (name.startsWith("tokens.")) return "tokens";
+  if (name === "tokens" || name.startsWith("tokens.")) return "account";
   return "other";
 }
 
@@ -830,6 +828,12 @@ function buildLeafArgv(compiled, rawParams = {}) {
         param: binding.propName,
       });
     }
+    if (text.startsWith("-")) {
+      throw new UsageError(`parameter "${binding.propName}" cannot start with "-"`, {
+        subtype: "invalid_argument",
+        param: binding.propName,
+      });
+    }
     argv.push(text);
   }
 
@@ -843,7 +847,7 @@ function buildLeafArgv(compiled, rawParams = {}) {
     if (rawType.endsWith("[]")) {
       const items = Array.isArray(val) ? val : [val];
       for (const item of items) {
-        argv.push(`--${token}`, serializeScalar(item, binding.propName));
+        argv.push(`--${token}=${serializeScalar(item, binding.propName)}`);
       }
       continue;
     }
@@ -865,7 +869,7 @@ function buildLeafArgv(compiled, rawParams = {}) {
 
     if (rawType === "json" || rawType === "object") {
       const text = typeof val === "string" ? val : JSON.stringify(val);
-      argv.push(`--${token}`, text);
+      argv.push(`--${token}=${text}`);
       continue;
     }
 
@@ -887,7 +891,7 @@ function buildLeafArgv(compiled, rawParams = {}) {
     }
 
     const str = serializeScalar(val, binding.propName);
-    argv.push(`--${token}`, str);
+    argv.push(`--${token}=${str}`);
   }
 
   if (rawParams.dry_run !== undefined) {
