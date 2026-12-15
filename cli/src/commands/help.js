@@ -33,7 +33,7 @@ Commands:
   update [--check] [--force]        Self-update CLI (npm or binary); syncs registered skills
   upgrade                           Alias for update
   skill status|list                 Flat skill catalog + user/project/host installs + drift
-  skill read <id>                   Read package SKILL.md (npm/source; not embedded in binary)
+  skill read <id>                   Read package SKILL.md (core skill embedded; full library in npm/source)
   skill install --user|--project|--dir <path> [--target=agents|claude|codex|workbuddy|auto|all] [--profile=core|all] [--mode=link|copy] [--only=id,...]
                                     Install package skills as flat sibling dirs (default: core profile)
   skill update [--user|--project|--dir <path>]
@@ -80,8 +80,9 @@ Commands:
                                     Fetch creator recent works, engagement medians & duration split
   research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
   research video <url>              Extract playable/downloadable MP4 across wechat_channels, tiktok, douyin, xiaohongshu, kuaishou, instagram, x, or bilibili
-  mcp serve|tools [--read-only]     Run stdio MCP server exposing CLI tools and Skill resources
-  setup [check|--host <name>]       Inspect host integrations and generate/install MCP config
+  mcp serve|tools|remote [--read-only]
+                                    Run stdio MCP server or inspect remote /api/mcp OAuth endpoint
+  setup [check|--host <name>]       Inspect hosts and generate stdio/http MCP + Skill config
   schema [leaf]                     Machine-readable command catalog
   help                              This help
 

@@ -130,3 +130,4 @@ services/inspiration/bin/
 .scratch/
 __pycache__/
 *.pyc
+cli/dist/

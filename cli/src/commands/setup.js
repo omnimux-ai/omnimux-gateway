@@ -6,6 +6,7 @@ const { UsageError } = require("../lib/errors");
 const skillLib = require("../lib/skill");
 const {
   SUPPORTED_HOSTS,
+  SUPPORTED_TRANSPORTS,
   planHostSetup,
   applyHostSetup,
   runSetupCheck,
@@ -31,6 +32,8 @@ function parseSetupArgs(args, globalFlags = {}) {
     sub,
     host: undefined,
     scope: globalFlags.project ? "project" : "user",
+    transport: globalFlags.transport !== undefined ? String(globalFlags.transport) : "stdio",
+    toolsets: globalFlags.toolsets !== undefined ? globalFlags.toolsets : undefined,
     readOnly: Boolean(globalFlags.readOnly),
     printConfig: Boolean(globalFlags.printConfig),
     dryRun: Boolean(globalFlags.dryRun),
@@ -72,6 +75,16 @@ function parseSetupArgs(args, globalFlags = {}) {
       i++;
     } else if (a.startsWith("--config-file=")) {
       out.configFile = a.slice("--config-file=".length);
+    } else if (a === "--transport") {
+      out.transport = takeValue(args, i, a);
+      i++;
+    } else if (a.startsWith("--transport=")) {
+      out.transport = a.slice("--transport=".length);
+    } else if (a === "--toolsets") {
+      out.toolsets = takeValue(args, i, a);
+      i++;
+    } else if (a.startsWith("--toolsets=")) {
+      out.toolsets = a.slice("--toolsets=".length);
     } else if (a.startsWith("-")) {
       throw new UsageError(`unknown setup flag: ${a}`, { param: a });
     } else {
@@ -90,8 +103,9 @@ async function run(ctx) {
   if (parsed.sub === "help") {
     ctx.out.ok({
       usage:
-        "omnimux setup check | omnimux setup --host <claude|codex|cursor|workbuddy|antigravity|generic> [--scope user|project] [--read-only] [--print-config|--dry-run|--yes]",
+        "omnimux setup check | omnimux setup --host <claude|codex|cursor|workbuddy|antigravity|generic> [--scope user|project] [--transport stdio|http] [--toolsets <csv>] [--read-only] [--print-config|--dry-run|--yes]",
       hosts: SUPPORTED_HOSTS,
+      transports: SUPPORTED_TRANSPORTS,
     });
     return;
   }
@@ -129,18 +143,25 @@ async function run(ctx) {
     const plan = planHostSetup({
       host,
       scope: parsed.scope,
+      transport: parsed.transport,
+      toolsets: parsed.toolsets,
       readOnly: parsed.readOnly,
       baseUrl: parsed.baseUrl,
       configFile: parsed.configFile,
       cwd,
     });
+    const skillInstallAvailable = Boolean(rootInfo.skillRoot || rootInfo.embedded);
     ctx.out.ok({
       dry_run: parsed.dryRun,
       print_config: parsed.printConfig,
       ...plan,
       skills_plan: wantSkills
-        ? rootInfo.skillRoot
-          ? { action: "install", scope: plan.scope }
+        ? skillInstallAvailable
+          ? {
+              action: "install",
+              scope: plan.scope,
+              source: rootInfo.source,
+            }
           : { action: "skip", reason: "standalone_binary_no_bundled_skills" }
         : { action: "skip", reason: "disabled" },
     });
@@ -150,6 +171,8 @@ async function run(ctx) {
   const applied = applyHostSetup({
     host,
     scope: parsed.scope,
+    transport: parsed.transport,
+    toolsets: parsed.toolsets,
     readOnly: parsed.readOnly,
     baseUrl: parsed.baseUrl,
     configFile: parsed.configFile,
@@ -158,7 +181,7 @@ async function run(ctx) {
 
   let skillsResult = { skipped: true, reason: "disabled" };
   if (wantSkills) {
-    if (!rootInfo.skillRoot) {
+    if (!rootInfo.skillRoot && !rootInfo.embedded) {
       skillsResult = { skipped: true, reason: "standalone_binary_no_bundled_skills" };
     } else {
       skillsResult = skillLib.installSkill({

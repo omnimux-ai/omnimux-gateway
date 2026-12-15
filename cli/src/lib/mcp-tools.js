@@ -27,6 +27,7 @@ const MCP_EXCLUDED_LEAVES = new Set([
   "skill.uninstall",
   "mcp.serve",
   "mcp.tools",
+  "mcp.remote",
   "setup",
   "setup.check",
   "inspiration",
