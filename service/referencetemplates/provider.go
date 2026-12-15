@@ -144,6 +144,24 @@ func QueryCatalog(q QueryFilter) (*CatalogView, error) {
 	}, nil
 }
 
+// GetTemplate returns a cloned TemplateView for id, or errTemplateNotFound if missing.
+func GetTemplate(id string) (*TemplateView, error) {
+	cleanID := strings.TrimSpace(id)
+	if !safeTokenPattern.MatchString(cleanID) {
+		return nil, errTemplateNotFound
+	}
+	cat, err := loadActiveCatalog()
+	if err != nil {
+		return nil, err
+	}
+	entry, ok := cat.byID[cleanID]
+	if !ok {
+		return nil, errTemplateNotFound
+	}
+	cloned := cloneTemplateView(entry.view)
+	return &cloned, nil
+}
+
 // LookupVariant returns the validated metadata for one template variant without reading file bytes.
 func LookupVariant(id, variant string) (*VariantView, bool) {
 	cat, err := loadActiveCatalog()

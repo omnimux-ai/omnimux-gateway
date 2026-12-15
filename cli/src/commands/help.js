@@ -42,9 +42,16 @@ Commands:
                                     Social Ops (official TikTok direct via OmniMux)
   hosted status|skus|channels|channel|brand|post|batch|tasks|task|cancel|upload|buy|addon|renew|order
                                     Hosted distribution channels (GeeLark cloud accounts)
+  influencer taxonomy               Public character & styling attribute taxonomies (no token needed)
+  influencer presets list|get       Public character presets (published + built-in, no token needed)
+  influencer explore list|get       Public motion presets & community trends (no token needed)
+  influencer templates list|get     Public reference templates across 8 styling slots (no token needed)
+  influencer styles list|get        Public styling looks & motion visual styles (no token needed)
   influencer options                Character choices, video specifications and availability
   influencer character create|list|get|multiview
                                     Create/reuse characters; optional multiview generation
+  influencer styling create         Style portraits with templates, options, and prompts
+  influencer upscale create         Upscale images or videos from URLs, files, or tasks
   influencer video create           Recreate a reference video using your character/images
   influencer recreate analyze|get|wait
                                     Analyze reference video into a compiled recreate prompt

@@ -7,14 +7,24 @@ const http = require("node:http");
 const { spawn } = require("node:child_process");
 
 const BIN = path.join(__dirname, "..", "src", "bin.js");
+const PUBLIC_LEAVES = new Set([
+  "influencer.taxonomy", "influencer.presets.list", "influencer.presets.get",
+  "influencer.explore.list", "influencer.explore.get", "influencer.templates.list",
+  "influencer.templates.get", "influencer.styles.list", "influencer.styles.get",
+]);
 const LEAVES = [
+  ...PUBLIC_LEAVES,
   "influencer.options", "influencer.character.create", "influencer.character.list",
-  "influencer.character.get", "influencer.character.multiview", "influencer.video.create",
+  "influencer.character.get", "influencer.character.multiview", "influencer.styling.create",
+  "influencer.upscale.create", "influencer.video.create",
   "influencer.recreate.analyze", "influencer.recreate.get", "influencer.recreate.wait",
   "influencer.task.list", "influencer.task.get", "influencer.task.wait",
   "influencer.task.download", "influencer.request.get",
 ];
-const WRITES = new Set(["influencer.character.create", "influencer.character.multiview", "influencer.video.create"]);
+const WRITES = new Set([
+  "influencer.character.create", "influencer.character.multiview",
+  "influencer.styling.create", "influencer.upscale.create", "influencer.video.create",
+]);
 const SOFT_WRITES = new Set(["influencer.recreate.analyze"]);
 const signalTest = process.platform === "win32" ? test.skip : test;
 
@@ -105,7 +115,7 @@ test("influencer process: schema/help advertise every leaf and preserve risk met
   assert.deepEqual(catalog.filter((entry) => LEAVES.includes(entry.name)).map((entry) => entry.name).sort(), [...LEAVES].sort());
   for (const name of LEAVES) {
     const leaf = catalog.find((entry) => entry.name === name);
-    assert.equal(leaf.auth, "full", name);
+    assert.equal(leaf.auth, PUBLIC_LEAVES.has(name) ? "base" : "full", name);
     const expectedRisk = WRITES.has(name) ? "high-risk-write" : SOFT_WRITES.has(name) ? "write" : "read";
     assert.equal(leaf.risk, expectedRisk, name);
     assert.equal(leaf.dry_run, WRITES.has(name) || SOFT_WRITES.has(name), name);
@@ -119,7 +129,7 @@ test("influencer process: schema/help advertise every leaf and preserve risk met
 
 test("influencer process: every paid creation requires confirmation before auth/network", async (t) => {
   const fx = await fixture(t, (_req, res) => json(res, 500, { code: "unexpected_network" }));
-  for (const args of [["character", "create"], ["character", "multiview", "parent-1"], ["video", "create"]]) {
+  for (const args of [["character", "create"], ["character", "multiview", "parent-1"], ["styling", "create"], ["upscale", "create"], ["video", "create"]]) {
     const result = await fx.run(["influencer", ...args], { OMNIMUX_ACCESS_TOKEN: "", OMNIMUX_USER_ID: "" });
     assert.equal(result.code, 10, result.stderr);
     const output = envelopes(result);
@@ -143,6 +153,8 @@ test("influencer process: dry-run is offline, never reads secrets or creates a r
   for (const args of [
     ["character", "create", "--brief", "local preview", "--reference-image", image],
     ["character", "multiview", "parent-1"],
+    ["styling", "create", "--subject", image, "--template", "costume=costume-smart-trench:default"],
+    ["upscale", "create", "--media-type", "image", "--image", image],
     ["video", "create", "--image", image, "--video", video],
   ]) {
     const result = await fx.run(["influencer", ...args, "--dry-run"], {
@@ -936,4 +948,348 @@ test("influencer process: video create --mode recreate validates duration/prompt
 
   const receipts = walk(fx.config).filter((f) => f.endsWith(".json"));
   assert.ok(receipts.length >= 2);
+});
+
+test("influencer process: public catalog commands work without credentials and resolve URLs", async (t) => {
+  const fx = await fixture(t, (_req, res, call) => {
+    assert.equal(call.headers.authorization, undefined, "public catalog must not send authorization");
+    assert.equal(call.headers["new-api-user"], undefined, "public catalog must not send New-Api-User");
+    if (call.url === "/api/influencer/taxonomy") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        success: true,
+        etag: "tax-etag-1",
+        styling_etag: "style-tax-etag-1",
+        data: {
+          version: 1,
+          tier_group: { options: [{ id: "normal", label_en: "Average", visibleIn: ["normal"], imageUrl: "/influencer-character-types/normal.webp" }] },
+          category_priority: ["gender", "freak_head"],
+          categories: [
+            { id: "gender", label_en: "Gender", kind: "text", max: 1, options: [{ id: "female", label_en: "Female", visibleIn: ["normal", "freak"], imageUrl: "" }] },
+            { id: "freak_head", label_en: "Head", kind: "media", max: 1, options: [{ id: "head_long", label_en: "Long", visibleIn: ["freak"], imageUrl: "/influencer/options/h.webp" }] },
+          ],
+        },
+        styling: {
+          version: 1,
+          aspect_ratios: ["3:4"],
+          framings: [{ id: "half_body", label_en: "Half body", fragment: "half" }],
+          category_priority: ["hair", "makeup"],
+          categories: [
+            { id: "hair", label_en: "Hair", max: 1, options: [{ id: "low_bun", label_en: "Low bun", imageUrl: "" }] },
+            { id: "makeup", label_en: "Makeup", max: 1, options: [{ id: "soft_glam", label_en: "Soft glam", imageUrl: "" }] },
+          ],
+        },
+      }));
+    } else if (call.url.startsWith("/api/influencer/presets?")) {
+      json(res, 200, {
+        items: [
+          {
+            id: "pub-1", name: "Adrian", tier: "normal", selection: { gender: ["male"] }, brief: "hero suit",
+            published: true, source: "published",
+            preview: { path: "/api/influencer/presets/1/asset/preview", width: 720, height: 1280 },
+            sheet: { path: "/api/influencer/presets/1/asset/sheet", width: 1280, height: 720 },
+          },
+          {
+            id: "popino-jean-phil", name: "Jean Phil", tier: "normal", selection: { gender: ["male"] }, brief: "tweed suit",
+            published: false, source: "builtin",
+            preview: { path: "/influencer-presets/a.webp", width: 720, height: 1280 },
+            sheet: { path: "/influencer-presets/a.webp", width: 720, height: 1280 },
+          },
+        ],
+      });
+    } else if (call.url.startsWith("/api/influencer/explore?surface=")) {
+      const surface = new URL(call.url, fx.baseUrl).searchParams.get("surface");
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        success: true,
+        etag: `"explore-${surface}"`,
+        data: {
+          version: 1,
+          surface,
+          hero: ["exp-1"],
+          presets: [
+            { id: "exp-1", title: "Countryside Duo", mode: "replace", videoUrl: "https://files.omnimux.ai/influencer/motion/a.mp4", thumbPath: "/influencer-motion/a.webp", durationSec: 14, category: "outdoor", tags: ["duo"] },
+          ],
+          community: [
+            { id: "tpl_jazz_01", title: "Jazz Dance", mode: "motion", videoUrl: "/api/influencer/explore/media/app/0123456789abcdef.mp4", thumbPath: "/api/influencer/explore/media/app/fedcba9876543210.png", durationSec: 8, category: "jazz", tags: ["dance"] },
+          ],
+        },
+      }));
+    } else if (call.url.startsWith("/api/reference-templates?")) {
+      json(res, 200, {
+        total: 1, page: 1, page_size: 10,
+        items: [{
+          id: "costume-smart-trench", slot: "costume", title: "Sand trench coat", default_variant: "default",
+          thumb_url: "/api/reference-templates/costume-smart-trench/asset/default",
+          variants: [{ key: "default", url: "/api/reference-templates/costume-smart-trench/asset/default", width: 512, height: 682, format: "webp" }],
+        }],
+      });
+    } else if (call.url === "/api/reference-templates/costume-smart-trench") {
+      json(res, 200, {
+        id: "costume-smart-trench", slot: "costume", title: "Sand trench coat", default_variant: "default",
+        thumb_url: "/api/reference-templates/costume-smart-trench/asset/default",
+        variants: [{ key: "default", url: "/api/reference-templates/costume-smart-trench/asset/default", width: 512, height: 682, format: "webp" }],
+      });
+    } else if (call.url === "/api/reference-templates/missing-tpl") {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ success: false, message: "reference template not found" }));
+    } else if (call.url.startsWith("/api/influencer/styles?")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        success: true,
+        etag: '"styles-1"',
+        data: {
+          version: 1,
+          styling_presets: [{
+            id: "styling-urban-minimal", title: "Minimalist commute", cover_url: "/images/influencer/styling/preset-urban-minimal.webp",
+            framing: "half_body", aspect_ratio: "3:4",
+            references: { costume: { slot: "costume", template_id: "costume-smart-trench", variant: "default", url: "/api/reference-templates/costume-smart-trench/asset/default" } },
+            selection: { makeup: ["fresh_daily"] },
+          }],
+          motion_styles: [{
+            id: "motion-cel-animation", name: "Hand-Painted Cel Animation", summary: "Clean outlines", mode: "motion",
+            prompt: "cel shading prompt", preview_image_url: "/influencer-styles/a.webp", preview_video_url: "/influencer-styles/a.mp4?v=identity-20261016",
+            use_prompt_only: true,
+          }],
+        },
+      }));
+    } else json(res, 500, { code: "unexpected_network", url: call.url });
+  });
+
+  const noCreds = { OMNIMUX_ACCESS_TOKEN: "", OMNIMUX_USER_ID: "" };
+
+  const taxChar = await fx.run(["influencer", "taxonomy", "--kind", "character", "--tier", "normal"], noCreds);
+  assert.equal(taxChar.code, 0, taxChar.stderr);
+  const taxCharData = envelopes(taxChar).data;
+  assert.equal(taxCharData.character.categories.length, 1);
+  assert.equal(taxCharData.character.categories[0].id, "gender");
+  assert.equal(taxCharData.character.tier_group.options[0].image_url, `${fx.baseUrl}/influencer-character-types/normal.webp`);
+  assert.equal(taxCharData.styling, undefined);
+
+  const taxStyle = await fx.run(["influencer", "taxonomy", "--kind", "styling", "--category", "hair"], noCreds);
+  assert.equal(taxStyle.code, 0, taxStyle.stderr);
+  assert.deepEqual(envelopes(taxStyle).data.styling.categories.map((c) => c.id), ["hair"]);
+
+  const presets = await fx.run(["influencer", "presets", "list", "--source", "all", "--tier", "normal", "--query", "Jean", "--limit", "1"], noCreds);
+  assert.equal(presets.code, 0, presets.stderr);
+  const presetsData = envelopes(presets).data;
+  assert.equal(presetsData.total, 1);
+  assert.equal(presetsData.items[0].id, "popino-jean-phil");
+  assert.equal(presetsData.items[0].preview.url, `${fx.baseUrl}/influencer-presets/a.webp`);
+
+  const presetMissing = await fx.run(["influencer", "presets", "get", "missing-preset"], noCreds);
+  assert.equal(presetMissing.code, 1);
+  assert.equal(envelopes(presetMissing).error.subtype, "not_found");
+
+  const exploreHero = await fx.run(["influencer", "explore", "list", "--surface", "web", "--shelf", "hero"], noCreds);
+  assert.equal(exploreHero.code, 0, exploreHero.stderr);
+  assert.equal(envelopes(exploreHero).data.items[0].id, "exp-1");
+  assert.equal(envelopes(exploreHero).data.items[0].thumb_url, `${fx.baseUrl}/influencer-motion/a.webp`);
+  assert.equal(envelopes(exploreHero).data.items[0].usable_as_video_input, true);
+
+  const exploreApp = await fx.run(["influencer", "explore", "get", "tpl_jazz_01", "--surface", "app"], noCreds);
+  assert.equal(exploreApp.code, 0, exploreApp.stderr);
+  assert.equal(envelopes(exploreApp).data.video_url, `${fx.baseUrl}/api/influencer/explore/media/app/0123456789abcdef.mp4`);
+
+  const templates = await fx.run(["influencer", "templates", "list", "--slot", "costume", "--facet", "gender=female", "--page-size", "10"], noCreds);
+  assert.equal(templates.code, 0, templates.stderr);
+  assert.equal(envelopes(templates).data.items[0].template_ref, "/api/reference-templates/costume-smart-trench/asset/default");
+  assert.equal(envelopes(templates).data.items[0].variants[0].resolved_url, `${fx.baseUrl}/api/reference-templates/costume-smart-trench/asset/default`);
+  const tplCall = fx.calls.find((c) => c.url.startsWith("/api/reference-templates?"));
+  const tplQuery = new URL(tplCall.url, fx.baseUrl).searchParams;
+  assert.equal(tplQuery.get("slot"), "costume");
+  assert.equal(tplQuery.get("facet.gender"), "female");
+  assert.equal(tplQuery.get("page_size"), "10");
+
+  const tplById = await fx.run(["influencer", "templates", "get", "costume-smart-trench"], noCreds);
+  assert.equal(tplById.code, 0, tplById.stderr);
+  assert.equal(envelopes(tplById).data.id, "costume-smart-trench");
+
+  const tplMissing = await fx.run(["influencer", "templates", "get", "missing-tpl"], noCreds);
+  assert.equal(tplMissing.code, 1);
+  assert.equal(envelopes(tplMissing).error.subtype, "not_found");
+
+  const styles = await fx.run(["influencer", "styles", "list", "--kind", "all", "--query", "Cel"], noCreds);
+  assert.equal(styles.code, 0, styles.stderr);
+  assert.equal(envelopes(styles).data.motion_styles[0].use_prompt_only, true);
+  assert.equal(envelopes(styles).data.motion_styles[0].preview_video_url, `${fx.baseUrl}/influencer-styles/a.mp4?v=identity-20261016`);
+
+  const styleById = await fx.run(["influencer", "styles", "get", "styling-urban-minimal"], noCreds);
+  assert.equal(styleById.code, 0, styleById.stderr);
+  assert.equal(envelopes(styleById).data.kind, "styling");
+  assert.equal(envelopes(styleById).data.cover_url, `${fx.baseUrl}/images/influencer/styling/preset-urban-minimal.webp`);
+});
+
+test("influencer process: styling create uploads local assets, preserves template refs, and rejects template subjects", async (t) => {
+  let stylingBody;
+  const fx = await fixture(t, (_req, res, call, state) => {
+    if (call.url === "/api/v1/files/upload/stream") {
+      const n = state.calls.filter((c) => c.url === call.url).length;
+      json(res, 200, { file_id: `file_${n}`, file_url: `https://files.example.test/styling-${n}.png` });
+    } else if (call.url === "/api/influencer/v1/styling" && call.method === "POST") {
+      stylingBody = call.body;
+      json(res, 200, task({ request_id: call.body.request_id, kind: "styling" }));
+    } else if (call.url.startsWith("/api/influencer/v1/requests/")) {
+      json(res, 404, { code: "creation_request_not_found" });
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+
+  const subject = path.join(fx.root, "subject.png");
+  const scene = path.join(fx.root, "scene.png");
+  fs.writeFileSync(subject, "subject-bytes");
+  fs.writeFileSync(scene, "scene-bytes");
+
+  const badSubject = await fx.run(["influencer", "styling", "create", "--subject", "/api/reference-templates/costume-smart-trench/asset/default", "--prompt", "hi", "--yes"]);
+  assert.equal(badSubject.code, 3);
+  assert.equal(fx.calls.length, 0);
+
+  const ok = await fx.run([
+    "influencer", "styling", "create",
+    "--subject", subject,
+    "--template", "costume=costume-smart-trench:default",
+    "--ref", `scene=${scene}`,
+    "--framing", "full_body",
+    "--aspect-ratio", "3:4",
+    "--model", "gpt-image-2.6",
+    "--model-version", "sunburst",
+    "--resolution", "2K",
+    "--selection", '{"makeup":["soft_glam"]}',
+    "--prompt", "editorial courtyard look",
+    "--request-id", "styling-create-001",
+    "--yes",
+  ]);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal(envelopes(ok).meta.command, "influencer.styling.create");
+  assert.equal(fx.calls.filter((c) => c.url === "/api/v1/files/upload/stream").length, 2, "template URL must not be uploaded");
+  assert.deepEqual(stylingBody, {
+    request_id: "styling-create-001",
+    subject_images: ["https://files.example.test/styling-1.png"],
+    references: [
+      { slot: "scene", url: "https://files.example.test/styling-2.png" },
+      { slot: "costume", url: "/api/reference-templates/costume-smart-trench/asset/default", template_id: "costume-smart-trench", variant: "default" },
+    ],
+    framing: "full_body",
+    aspect_ratio: "3:4",
+    model: "gpt-image-2.6",
+    model_version: "sunburst",
+    resolution: "2K",
+    selection: { makeup: ["soft_glam"] },
+    prompt: "editorial courtyard look",
+  });
+});
+
+test("influencer process: upscale create validates image/video constraints and submits to /upscales", async (t) => {
+  const submitted = [];
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/v1/files/upload/stream") {
+      const n = fx.calls.filter((c) => c.url === call.url).length;
+      json(res, 200, { file_id: `up_${n}`, file_url: `https://files.example.test/upscale-${n}.dat` });
+    } else if (call.url === "/api/influencer/v1/upscales" && call.method === "POST") {
+      submitted.push(call.body);
+      json(res, 200, task({ request_id: call.body.request_id, kind: `${call.body.media_type}_upscale` }));
+    } else if (call.url.startsWith("/api/influencer/v1/requests/")) {
+      json(res, 404, { code: "creation_request_not_found" });
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+
+  const img = path.join(fx.root, "in.png");
+  const vid = path.join(fx.root, "in.mp4");
+  fs.writeFileSync(img, "img-bytes");
+  fs.writeFileSync(vid, "vid-bytes");
+
+  for (const badArgs of [
+    ["upscale", "create", "--media-type", "image", "--model", "volc-image-upscale", "--image", img, "--resolution", "4K", "--yes"],
+    ["upscale", "create", "--media-type", "video", "--model", "volc-video-upscale-gen", "--video", vid, "--resolution-limit", "1080", "--yes"],
+    ["upscale", "create", "--media-type", "video", "--model", "volc-video-upscale-gen", "--video", vid, "--scene", "ugc", "--yes"],
+    ["upscale", "create", "--media-type", "image", "--image", img, "--video", vid, "--yes"],
+  ]) {
+    const bad = await fx.run(["influencer", ...badArgs]);
+    assert.equal(bad.code, 3, `expected usage error for ${badArgs.join(" ")}; stderr=${bad.stderr}`);
+  }
+  assert.equal(fx.calls.length, 0);
+
+  const imgRes = await fx.run([
+    "influencer", "upscale", "create",
+    "--media-type", "image", "--source-task", "char-task-1",
+    "--resolution", "4K", "--output-format", "png",
+    "--request-id", "upscale-img-001", "--yes",
+  ]);
+  assert.equal(imgRes.code, 0, imgRes.stderr);
+  assert.deepEqual(submitted[0], {
+    request_id: "upscale-img-001",
+    media_type: "image",
+    model: "nano-banana-3",
+    source_task_id: "char-task-1",
+    resolution: "4K",
+    output_format: "png",
+  });
+
+  const vidRes = await fx.run([
+    "influencer", "upscale", "create",
+    "--media-type", "video", "--model", "volc-video-upscale-standard",
+    "--video", vid, "--scene", "ugc", "--enhance-style", "hd", "--fps", "60", "--bitrate", "4000",
+    "--request-id", "upscale-vid-001", "--yes",
+  ]);
+  assert.equal(vidRes.code, 0, vidRes.stderr);
+  assert.deepEqual(submitted[1], {
+    request_id: "upscale-vid-001",
+    media_type: "video",
+    model: "volc-video-upscale-standard",
+    video_url: "https://files.example.test/upscale-1.dat",
+    scene: "ugc",
+    enhance_style: "hd",
+    fps: 60,
+    bitrate: 4000,
+  });
+});
+
+test("influencer process: character design flow uploads slotted refs and task list supports new kinds", async (t) => {
+  let charBody;
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/v1/files/upload/stream") {
+      json(res, 200, { file_id: "ref_1", file_url: "https://files.example.test/front-ref.png" });
+    } else if (call.url === "/api/influencer/v1/characters" && call.method === "POST") {
+      charBody = call.body;
+      json(res, 200, task({ request_id: call.body.request_id }));
+    } else if (call.url.startsWith("/api/influencer/v1/tasks?")) {
+      json(res, 200, { items: [], total: 0, page: 1, page_size: 20 });
+    } else if (call.url.startsWith("/api/influencer/v1/requests/")) {
+      json(res, 404, { code: "creation_request_not_found" });
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+
+  const front = path.join(fx.root, "front.png");
+  fs.writeFileSync(front, "front-bytes");
+
+  const charRes = await fx.run([
+    "influencer", "character", "create",
+    "--model", "gpt-image-2.6", "--model-version", "sunburst",
+    "--view-mode", "portrait", "--aspect-ratio", "3:4", "--framing", "half_body",
+    "--resolution", "2K", "--ref", `front=${front}`, "--identity-lock",
+    "--prompt", "editorial portrait", "--request-id", "char-design-001", "--yes",
+  ]);
+  assert.equal(charRes.code, 0, charRes.stderr);
+  assert.deepEqual(charBody, {
+    request_id: "char-design-001",
+    model: "gpt-image-2.6",
+    model_version: "sunburst",
+    view_mode: "portrait",
+    aspect_ratio: "3:4",
+    framing: "half_body",
+    resolution: "2K",
+    reference_images: [{ url: "https://files.example.test/front-ref.png", slot: "front" }],
+    identity_lock: true,
+    prompt: "editorial portrait",
+  });
+
+  // Video create still rejects --model / --scene / --group offline.
+  const badVideo = await fx.run(["influencer", "video", "create", "--model", "x", "--image", front, "--video", "https://files.example.test/v.mp4", "--yes"]);
+  assert.equal(badVideo.code, 3);
+
+  for (const kind of ["styling", "image_upscale", "video_upscale"]) {
+    const listRes = await fx.run(["influencer", "task", "list", "--kind", kind]);
+    assert.equal(listRes.code, 0, listRes.stderr);
+    const call = fx.calls.filter((c) => c.url.startsWith("/api/influencer/v1/tasks?")).at(-1);
+    assert.equal(new URL(call.url, fx.baseUrl).searchParams.get("kind"), kind);
+  }
 });

@@ -50,22 +50,92 @@ var influencerPresetAssetExtensions = map[string]string{
 }
 
 // ListInfluencerPresets handles GET /api/influencer/presets.
-// Every signed-in user sees the published characters; only the projection is
-// exposed, so storage keys and uploader ids stay server-side.
+// Every visitor can read the library; published rows store assets server-side
+// without exposing storage keys or uploader ids, and source=builtin|all includes
+// the embedded curated presets.
 func ListInfluencerPresets(c *gin.Context) {
-	presets, err := model.ListInfluencerPresets()
-	if err != nil {
-		influencerError(c, http.StatusInternalServerError, "internal_error", "failed to read the inspiration library")
+	source := strings.ToLower(strings.TrimSpace(c.Query("source")))
+	if source == "" {
+		source = "published"
+	}
+	if source != "published" && source != "builtin" && source != "all" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "source must be published, builtin, or all")
 		return
 	}
-	items := make([]gin.H, 0, len(presets))
-	for i := range presets {
-		items = append(items, influencerPresetProjection(&presets[i]))
-		if !influencerPresetThumbnailReady(&presets[i]) && presets[i].ThumbnailAttempts < 3 {
-			enqueueInfluencerPresetThumbnail(presets[i].Id)
+	tier := strings.TrimSpace(c.Query("tier"))
+	if tier != "" && !influencer.ValidTier(tier) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported character tier")
+		return
+	}
+
+	items := make([]gin.H, 0)
+	if source == "published" || source == "all" {
+		presets, err := model.ListInfluencerPresets()
+		if err != nil {
+			influencerError(c, http.StatusInternalServerError, "internal_error", "failed to read the inspiration library")
+			return
+		}
+		for i := range presets {
+			if !influencerPresetThumbnailReady(&presets[i]) && presets[i].ThumbnailAttempts < 3 {
+				enqueueInfluencerPresetThumbnail(presets[i].Id)
+			}
+			if tier != "" && presets[i].Tier != tier {
+				continue
+			}
+			items = append(items, influencerPresetProjection(&presets[i]))
+		}
+	}
+	if source == "builtin" || source == "all" {
+		for _, preset := range influencer.BuiltinPresets() {
+			if tier != "" && preset.Tier != tier {
+				continue
+			}
+			items = append(items, gin.H{
+				"id":        preset.ID,
+				"name":      preset.Name,
+				"tier":      preset.Tier,
+				"selection": preset.Selection,
+				"brief":     preset.Brief,
+				"seed":      preset.Seed,
+				"preview":   preset.Preview,
+				"sheet":     preset.Sheet,
+				"published": false,
+				"source":    "builtin",
+			})
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": items}})
+}
+
+// GetInfluencerStyles handles GET /api/influencer/styles.
+// It serves the embedded image-styling looks and motion visual styles with ETag caching.
+func GetInfluencerStyles(c *gin.Context) {
+	kind := strings.ToLower(strings.TrimSpace(c.Query("kind")))
+	if kind == "" {
+		kind = "all"
+	}
+	if kind != "all" && kind != "styling" && kind != "motion" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "kind must be all, styling, or motion")
+		return
+	}
+
+	etag := fmt.Sprintf("\"%s\"", influencerPresetDigest([]byte(kind+"|"+influencer.StylingPresetsETag()+"|"+influencer.MotionVisualStylesETag())))
+	c.Header("ETag", etag)
+	c.Header("Cache-Control", "public, max-age=300")
+	c.Header("Vary", "Accept-Encoding")
+	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+
+	data := gin.H{"version": 1}
+	if kind == "all" || kind == "styling" {
+		data["styling_presets"] = influencer.StylingPresets()
+	}
+	if kind == "all" || kind == "motion" {
+		data["motion_styles"] = influencer.MotionVisualStyles()
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": data, "etag": etag})
 }
 
 // PublishInfluencerPreset handles POST /api/influencer/presets.
@@ -360,6 +430,7 @@ func influencerPresetProjection(preset *model.InfluencerPreset) gin.H {
 		},
 		"created_at": preset.CreatedAt,
 		"published":  true,
+		"source":     "published",
 	}
 	if influencerPresetThumbnailReady(preset) {
 		projection["thumbnail"] = gin.H{"path": influencerPresetAssetPath(preset.Id, "thumbnail") + "?v=" + influencerPresetDigest([]byte(preset.ThumbnailKey)), "width": preset.ThumbnailWidth, "height": preset.ThumbnailHeight}
