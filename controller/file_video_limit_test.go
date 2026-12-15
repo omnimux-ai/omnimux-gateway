@@ -262,3 +262,136 @@ func TestFileConfirmLargeClassicMOVWithTrailingMovieIndex(t *testing.T) {
 		})
 	}
 }
+
+func makeTSFixture(stride, offset, packets int) []byte {
+	buf := make([]byte, stride*packets)
+	for i := range packets {
+		buf[i*stride+offset] = 0x47
+	}
+	return buf
+}
+
+func makeWMVFixture(withVideo bool) []byte {
+	asfHeaderGUID := []byte{0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c}
+	asfVideoGUID := []byte{0xc0, 0xef, 0x19, 0xbc, 0x4d, 0x5b, 0xcf, 0x11, 0xa8, 0xfd, 0x00, 0x80, 0x5f, 0x5c, 0x44, 0x2b}
+	header := make([]byte, 30)
+	copy(header[:16], asfHeaderGUID)
+	binary.LittleEndian.PutUint64(header[16:24], 256)
+	if withVideo {
+		header = append(header, asfVideoGUID...)
+	}
+	return header
+}
+
+func TestFileUploadAllUpscaleVideoContainers(t *testing.T) {
+	validM4V := append([]byte("\x00\x00\x00\x18ftypM4V \x00\x00\x00\x00M4V mp42"), uploadVideoMovieIndex("vide")...)
+	validMKV := append([]byte{0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88}, []byte("matroska")...)
+	validAVI := append([]byte("RIFF\x00\x00\x00\x00AVI LIST"), []byte("\x00\x00\x00\x20hdrlavihLISTvids")...)
+	validFLV := []byte{'F', 'L', 'V', 1, 0x05, 0, 0, 0, 9, 0, 0, 0, 0}
+
+	t.Run("presign and confirm matrix across all non-mp4-mov upscale containers", func(t *testing.T) {
+		for _, sample := range []struct {
+			name, filename, mimeType string
+			prefix                   []byte
+			getErr                   error
+			wantStatus               int
+		}{
+			{"valid M4V", "clip.m4v", "video/x-m4v", validM4V, nil, http.StatusOK},
+			{"valid MKV", "clip.mkv", "video/x-matroska", validMKV, nil, http.StatusOK},
+			{"valid AVI", "clip.avi", "video/x-msvideo", validAVI, nil, http.StatusOK},
+			{"valid TS 188", "clip.ts", "video/mp2t", makeTSFixture(188, 0, 5), nil, http.StatusOK},
+			{"valid M2TS 192", "clip.ts", "video/mp2t", makeTSFixture(192, 4, 5), nil, http.StatusOK},
+			{"valid FLV", "clip.flv", "video/x-flv", validFLV, nil, http.StatusOK},
+			{"valid WMV", "clip.wmv", "video/x-ms-wmv", makeWMVFixture(true), nil, http.StatusOK},
+			{"disguised MKV text", "fake.mkv", "video/x-matroska", []byte("plain text not mkv"), nil, http.StatusConflict},
+			{"webm docType rejected as MKV", "webm.mkv", "video/x-matroska", append([]byte{0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88}, []byte("webm")...), nil, http.StatusConflict},
+			{"AVI without vids", "audio.avi", "video/x-msvideo", []byte("RIFF\x00\x00\x00\x00AVI LISThdrlauds"), nil, http.StatusConflict},
+			{"audio-only FLV", "audio.flv", "video/x-flv", []byte{'F', 'L', 'V', 1, 0x04, 0, 0, 0, 9, 0, 0, 0, 0}, nil, http.StatusConflict},
+			{"WMV without video GUID", "audio.wmv", "video/x-ms-wmv", makeWMVFixture(false), nil, http.StatusConflict},
+			{"TS lacking sync bytes", "bad.ts", "video/mp2t", []byte("not-a-transport-stream"), nil, http.StatusConflict},
+			{"transient read error preserves pending", "retry.mkv", "video/x-matroska", nil, errors.New("temporary read err"), http.StatusServiceUnavailable},
+		} {
+			t.Run(sample.name, func(t *testing.T) {
+				router := setupFileTestEnv(t)
+				driver := &largeVideoUploadDriver{
+					presignTestDriver: newPresignTestDriver(t, "https://cdn.example"),
+					prefix:            sample.prefix,
+					size:              testVideoUploadMaxBytes,
+					contentType:       sample.mimeType,
+					getErr:            sample.getErr,
+				}
+				storage.SetGlobalDriver(driver)
+				ticket := requestTicket(t, router, map[string]any{
+					"file_name": sample.filename,
+					"mime_type": sample.mimeType,
+					"file_size": testVideoUploadMaxBytes,
+				}).Data
+
+				response := postJSON(t, router, "/api/v1/files/upload/confirm", map[string]any{"file_id": ticket.FileID})
+				require.Equal(t, sample.wantStatus, response.Code, response.Body.String())
+				record, err := model.GetFileByFileId(ticket.FileID)
+				require.NoError(t, err)
+				if sample.wantStatus == http.StatusOK {
+					assert.Equal(t, model.FileStatusActive, record.Status)
+					assert.LessOrEqual(t, driver.readBytes, 64*1024)
+					assert.True(t, driver.readerClosed)
+				} else if sample.wantStatus == http.StatusConflict {
+					assert.Equal(t, model.FileStatusUploadRejected, record.Status)
+					assert.Equal(t, 1, driver.deletes)
+				} else {
+					assert.Equal(t, model.FileStatusUploadPending, record.Status)
+					assert.Zero(t, driver.deletes)
+				}
+			})
+		}
+	})
+
+	t.Run("presign rejects >200MiB non-mp4 container and stream accepts valid >100MiB MKV", func(t *testing.T) {
+		router := setupFileTestEnv(t)
+		driver := &largeVideoUploadDriver{presignTestDriver: newPresignTestDriver(t, "https://cdn.example")}
+		storage.SetGlobalDriver(driver)
+
+		oversize := postJSON(t, router, "/api/v1/files/upload/presign", map[string]any{
+			"file_name": "too-big.mkv",
+			"mime_type": "video/x-matroska",
+			"file_size": testVideoUploadMaxBytes + 1,
+		})
+		assert.Equal(t, http.StatusRequestEntityTooLarge, oversize.Code)
+
+		for _, sample := range []struct {
+			name, filename, mimeType string
+			prefix                   []byte
+			wantStatus               int
+		}{
+			{"stream valid MKV", "clip.mkv", "video/x-matroska", validMKV, http.StatusOK},
+			{"stream disguised MKV", "fake.mkv", "video/x-matroska", []byte("not mkv"), http.StatusRequestEntityTooLarge},
+		} {
+			t.Run(sample.name, func(t *testing.T) {
+				driver.uploadedSize = 0
+				var framing bytes.Buffer
+				writer := multipart.NewWriter(&framing)
+				_, err := writer.CreatePart(textproto.MIMEHeader{
+					"Content-Disposition": {`form-data; name="file"; filename="` + sample.filename + `"`},
+					"Content-Type":        {sample.mimeType},
+				})
+				require.NoError(t, err)
+				prefix := append([]byte(nil), framing.Bytes()...)
+				require.NoError(t, writer.Close())
+				suffix := framing.Bytes()[len(prefix):]
+				size := int64(MaxUploadBytes + 1)
+				body := io.MultiReader(bytes.NewReader(prefix), videoUploadBody(sample.prefix, size), bytes.NewReader(suffix))
+				request := httptest.NewRequest(http.MethodPost, "/api/v1/files/upload/stream", body)
+				request.ContentLength = size + int64(len(prefix)+len(suffix))
+				request.Header.Set("Content-Type", writer.FormDataContentType())
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				require.Equal(t, sample.wantStatus, response.Code, response.Body.String())
+				if sample.wantStatus == http.StatusOK {
+					assert.Equal(t, int(size), driver.uploadedSize)
+				} else {
+					assert.Zero(t, driver.uploadedSize)
+				}
+			})
+		}
+	})
+}

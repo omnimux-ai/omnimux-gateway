@@ -2119,6 +2119,7 @@ export function InfluencerWorkbench() {
                 motion.closeVideoPicker()
                 motion.closeCharacterPicker()
                 setStylingPickerTarget(null)
+                upscale.closePickers()
               }
               setMobileCreating(item.id === 'create')
               if (item.id === 'explore' || item.id === 'history') {

@@ -43,8 +43,8 @@ import { useCharacterUploads } from './use-character-uploads'
 import { useUploadLibrary } from './use-upload-library'
 
 const TEN_MIB = 10 * 1024 * 1024
-const VOLC_VIDEO_MAX_BYTES = 1024 * 1024 * 1024
-const VOLC_VIDEO_MAX_SECONDS = 300
+const VOLC_VIDEO_MAX_BYTES = 200 * 1024 * 1024
+const VOLC_VIDEO_MAX_SECONDS = 600
 const VIDEO_CONTAINERS = ['mp4', 'mov', 'mkv', 'avi', 'ts', 'flv', 'wmv', 'm4v']
 
 export const DEFAULT_UPSCALE_OPTIONS: UpscaleOptionsPayload = {
@@ -71,10 +71,10 @@ export const DEFAULT_UPSCALE_OPTIONS: UpscaleOptionsPayload = {
           available: true,
           max_images: 1,
           scale_factor: 2,
-          min_width: 64,
-          max_width: 2048,
-          min_height: 64,
-          max_height: 2048,
+          min_width: 50,
+          max_width: 2128,
+          min_height: 50,
+          max_height: 4064,
           max_bytes: 5 * 1024 * 1024,
           formats: ['jpeg', 'png', 'bmp'],
         },
@@ -379,33 +379,85 @@ export function useUpscale({
 
   const imageModels = options.upscale.image.models
   const videoModels = options.upscale.video.models
+  const imageModelIdRef = useRef(imageModelId)
+  imageModelIdRef.current = imageModelId
+  const videoModelIdRef = useRef(videoModelId)
+  videoModelIdRef.current = videoModelId
+
+  const syncVideoModelFields = useCallback(
+    (target: UpscaleVideoModelOption | undefined) => {
+      if (!target) return
+      if (!target.supports_resolution_limit) {
+        setResolutionLimitState('')
+      }
+      if (!target.scenes?.length) {
+        setScene('')
+      }
+      if (!target.enhance_styles?.length) {
+        setEnhanceStyle('')
+      }
+      setVideoResolutionState((prev) => {
+        if (!prev) {
+          return target.supports_resolution_limit
+            ? ''
+            : (target.default_resolution ?? target.resolutions[0] ?? '720p')
+        }
+        return target.resolutions.includes(prev)
+          ? prev
+          : (target.default_resolution ?? target.resolutions[0] ?? '720p')
+      })
+    },
+    []
+  )
 
   useEffect(() => {
     if (isGuest || !optionsQuery.data) return
     const syncKey = `${authUserId ?? 'anon'}:${optionsQuery.dataUpdatedAt}`
     if (syncedDefaultsRef.current === syncKey) return
     syncedDefaultsRef.current = syncKey
-    const imgDefault = firstAvailableModelId(
-      optionsQuery.data.upscale.image.models,
-      optionsQuery.data.upscale.image.default_model
+    const freshImageModels = optionsQuery.data.upscale.image.models
+    const currentImage = freshImageModels.find(
+      (item) => item.id === imageModelIdRef.current
     )
-    const vidDefault = firstAvailableModelId(
-      optionsQuery.data.upscale.video.models,
-      optionsQuery.data.upscale.video.default_model
+    const nextImageId = currentImage?.available
+      ? imageModelIdRef.current
+      : firstAvailableModelId(
+          freshImageModels,
+          optionsQuery.data.upscale.image.default_model
+        )
+    if (nextImageId !== imageModelIdRef.current) {
+      setImageModelIdState(nextImageId)
+      const targetImage = freshImageModels.find(
+        (item) => item.id === nextImageId
+      )
+      if (targetImage && targetImage.max_images <= 1) {
+        setImageItems((prev) => (prev.length > 1 ? prev.slice(0, 1) : prev))
+      }
+    }
+
+    const freshVideoModels = optionsQuery.data.upscale.video.models
+    const currentVideo = freshVideoModels.find(
+      (item) => item.id === videoModelIdRef.current
     )
-    setImageModelIdState((prev) => {
-      const current = optionsQuery.data?.upscale.image.models.find(
-        (item) => item.id === prev
+    const nextVideoId = currentVideo?.available
+      ? videoModelIdRef.current
+      : firstAvailableModelId(
+          freshVideoModels,
+          optionsQuery.data.upscale.video.default_model
+        )
+    if (nextVideoId !== videoModelIdRef.current) {
+      setVideoModelIdState(nextVideoId)
+      syncVideoModelFields(
+        freshVideoModels.find((item) => item.id === nextVideoId)
       )
-      return current?.available ? prev : imgDefault
-    })
-    setVideoModelIdState((prev) => {
-      const current = optionsQuery.data?.upscale.video.models.find(
-        (item) => item.id === prev
-      )
-      return current?.available ? prev : vidDefault
-    })
-  }, [authUserId, isGuest, optionsQuery.data, optionsQuery.dataUpdatedAt])
+    }
+  }, [
+    authUserId,
+    isGuest,
+    optionsQuery.data,
+    optionsQuery.dataUpdatedAt,
+    syncVideoModelFields,
+  ])
 
   const activeImageModel = useMemo<UpscaleImageModelOption>(
     () =>
@@ -471,29 +523,9 @@ export function useUpscale({
   const setVideoModelId = useCallback(
     (nextId: string) => {
       setVideoModelIdState(nextId)
-      const target = videoModels.find((item) => item.id === nextId)
-      if (!target) return
-      if (!target.supports_resolution_limit) {
-        setResolutionLimitState('')
-      }
-      if (!target.scenes?.length) {
-        setScene('')
-      }
-      if (!target.enhance_styles?.length) {
-        setEnhanceStyle('')
-      }
-      setVideoResolutionState((prev) => {
-        if (!prev) {
-          return target.supports_resolution_limit
-            ? ''
-            : (target.default_resolution ?? target.resolutions[0] ?? '720p')
-        }
-        return target.resolutions.includes(prev)
-          ? prev
-          : (target.default_resolution ?? target.resolutions[0] ?? '720p')
-      })
+      syncVideoModelFields(videoModels.find((item) => item.id === nextId))
     },
-    [videoModels]
+    [syncVideoModelFields, videoModels]
   )
 
   const setVideoResolution = useCallback((next: string) => {

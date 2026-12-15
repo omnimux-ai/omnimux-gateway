@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -52,7 +58,13 @@ const { get, post, authState, toastError, toastSuccess } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }))
 
-vi.mock('@/lib/api', () => ({ api: { get, post } }))
+vi.mock('@/lib/api', () => ({
+  api: { get, post },
+  getSelf: vi.fn().mockResolvedValue({
+    success: true,
+    data: { id: 1, username: 'tester', role: 1, quota: 1000 },
+  }),
+}))
 vi.mock('@tanstack/react-router', () => ({
   useSearch: () => ({}),
   useNavigate: () => vi.fn(),
@@ -236,11 +248,15 @@ function setupApiMock() {
 }
 
 function renderWorkbench() {
-  return render(
-    <QueryClientProvider client={createAppQueryClient()}>
-      <InfluencerWorkbench />
-    </QueryClientProvider>
-  )
+  const client = createAppQueryClient()
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    ),
+  }
 }
 
 describe('InfluencerWorkbench HD upscale tab', () => {
@@ -517,6 +533,211 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     expect(screen.getByRole('radio', { name: 'Short series' })).toHaveAttribute(
       'aria-checked',
       'true'
+    )
+  })
+
+  it('enforces updated upscale fallback bounds, validates video containers, and uploads >100 MiB MKV via fallback MIME', async () => {
+    const volcImg = DEFAULT_UPSCALE_OPTIONS.upscale.image.models.find(
+      (item) => item.id === 'volc-image-upscale'
+    )
+    expect(volcImg).toMatchObject({
+      min_width: 50,
+      max_width: 2128,
+      min_height: 50,
+      max_height: 4064,
+    })
+    expect(DEFAULT_UPSCALE_OPTIONS.upscale.video.max_input_bytes).toBe(
+      200 * 1024 * 1024
+    )
+    expect(DEFAULT_UPSCALE_OPTIONS.upscale.video.max_input_seconds).toBe(600)
+
+    const user = userEvent.setup()
+    post.mockImplementation((url: string) => {
+      if (url === '/api/v1/files/upload/presign') {
+        return Promise.reject({ response: { status: 501 } })
+      }
+      if (url === '/api/v1/files/upload/stream') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            data: { file_url: 'https://cdn.example.com/uploaded-150m.mkv' },
+          },
+        })
+      }
+      return Promise.resolve({ data: { task_id: 'upscale-mkv-1' } })
+    })
+
+    renderWorkbench()
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+    await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
+
+    const fileInput = screen
+      .getByRole('button', { name: 'Add source video' })
+      .closest('.inf-slot')
+      ?.querySelector('input[type="file"]') as HTMLInputElement
+    expect(fileInput).toBeTruthy()
+
+    // Unsupported container (.webm) is rejected client-side.
+    const badContainer = new File(['bad'], 'clip.webm', { type: 'video/webm' })
+    fireEvent.change(fileInput, { target: { files: [badContainer] } })
+    expect(toastError).toHaveBeenCalledWith('Unsupported video container')
+
+    // Over 200 MiB file is rejected client-side.
+    const oversize = new File(['big'], 'too-big.mkv', { type: '' })
+    Object.defineProperty(oversize, 'size', { value: 201 * 1024 * 1024 })
+    fireEvent.change(fileInput, { target: { files: [oversize] } })
+    expect(toastError).toHaveBeenCalledWith('Video exceeds the 200 MB limit')
+
+    // 150 MiB MKV with empty file.type normalizes to video/x-matroska on presign and falls back cleanly.
+    const validMkv = new File(['mkv'], 'clip.mkv', { type: '' })
+    Object.defineProperty(validMkv, 'size', { value: 150 * 1024 * 1024 })
+    fireEvent.change(fileInput, { target: { files: [validMkv] } })
+
+    await waitFor(() =>
+      expect(
+        post.mock.calls.some(([url]) => url === '/api/v1/files/upload/stream')
+      ).toBe(true)
+    )
+    const presignCall = post.mock.calls.find(
+      ([url]) => url === '/api/v1/files/upload/presign'
+    )
+    expect(presignCall?.[1]).toMatchObject({
+      file_name: 'clip.mkv',
+      mime_type: 'video/x-matroska',
+      file_size: 150 * 1024 * 1024,
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Start upscale' }))
+    await waitFor(() =>
+      expect(
+        post.mock.calls.some(([url]) => url === '/pg/influencer/upscale')
+      ).toBe(true)
+    )
+    expect(
+      post.mock.calls.find(([url]) => url === '/pg/influencer/upscale')?.[1]
+    ).toMatchObject({
+      media_type: 'video',
+      model: 'volc-video-upscale-gen',
+      video_url: 'https://cdn.example.com/uploaded-150m.mkv',
+    })
+  })
+
+  it('reconciles stale video fields on background options refetch, handles 403 quota paywall, and deletes failed upscale history', async () => {
+    const failedUpscaleTask: TaskRecord = {
+      id: 105,
+      task_id: 'upscale-failed-quota',
+      action: 'influencer_upscale',
+      status: 'FAILURE',
+      fail_reason: 'Insufficient user quota',
+      submit_time: 1_776_000_050,
+      properties: {
+        input: JSON.stringify({
+          media_type: 'image',
+          model: 'nano-banana-3',
+          image_url: 'https://cdn.example.com/character-1.png',
+          resolution: '2K',
+          output_format: 'png',
+        }),
+      },
+    }
+    upscaleHistory = [failedUpscaleTask]
+    rememberUpload(1, {
+      kind: 'video',
+      url: 'https://cdn.example.com/uploaded-clip.mp4',
+      fileName: 'clip.mp4',
+      uploadedAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    })
+
+    const user = userEvent.setup()
+    const { client } = renderWorkbench()
+
+    // Check failed upscale card renders quota action and can be previewed + deleted.
+    await user.click(await screen.findByRole('radio', { name: 'History' }))
+    expect(
+      await screen.findByText('Insufficient user quota')
+    ).toBeInTheDocument()
+    const topUpBtn = screen.getByRole('button', { name: 'Top up' })
+    const failedCard = topUpBtn.closest('.inf-card') as HTMLElement
+    await user.click(
+      within(failedCard).getByRole('button', { name: 'Preview' })
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Preview' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    const confirmDialog = await screen.findByRole('alertdialog', {
+      name: 'Delete',
+    })
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: 'Delete' })
+    )
+    expect(toastSuccess).toHaveBeenCalledWith('Removed from gallery')
+
+    // Select Standard HD with standard-only options, then swap availability on refetch -> clears stale fields.
+    await user.click(screen.getByRole('radio', { name: 'HD upscale' }))
+    await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
+    await user.click(screen.getByRole('radio', { name: /Standard HD/ }))
+    await user.click(screen.getByRole('button', { name: 'Advanced settings' }))
+    await user.type(screen.getByLabelText('Short-edge limit'), '900')
+    await user.click(screen.getByRole('radio', { name: 'Short series' }))
+    await user.click(screen.getByRole('radio', { name: 'Natural' }))
+
+    upscaleOptions = {
+      ...structuredClone(DEFAULT_UPSCALE_OPTIONS),
+      upscale: {
+        ...structuredClone(DEFAULT_UPSCALE_OPTIONS.upscale),
+        video: {
+          ...structuredClone(DEFAULT_UPSCALE_OPTIONS.upscale.video),
+          models: DEFAULT_UPSCALE_OPTIONS.upscale.video.models.map((item) =>
+            item.id === 'volc-video-upscale-standard'
+              ? { ...item, available: false }
+              : item
+          ),
+        },
+      },
+    }
+    await client.invalidateQueries({
+      queryKey: ['influencer', 'upscale-options'],
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: /Generative HD/ })
+      ).toHaveAttribute('aria-checked', 'true')
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Add source video' }))
+    const picker = await screen.findByRole('complementary', {
+      name: 'Select reference videos',
+    })
+    await user.click(within(picker).getByRole('button', { name: 'clip.mp4' }))
+
+    // Simulate 403 insufficient_user_quota -> opens paywall without toast error, and verify clean payload.
+    post.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {
+          error: {
+            code: 'insufficient_user_quota',
+            message: 'Insufficient user quota',
+          },
+        },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: 'Start upscale' }))
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'Top up to continue this generation',
+      })
+    ).toBeInTheDocument()
+    expect(toastError).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledWith(
+      '/pg/influencer/upscale',
+      {
+        media_type: 'video',
+        model: 'volc-video-upscale-gen',
+        video_url: 'https://cdn.example.com/uploaded-clip.mp4',
+        resolution: '720p',
+      },
+      expect.anything()
     )
   })
 })

@@ -38,20 +38,48 @@ const (
 	influencerReferenceUploadPath    = "influencer-reference/browser-upload"
 )
 
-// fork: reference videos use the provider's 200MiB budget without increasing
+// fork: reference/upscale videos use the 200MiB budget without increasing
 // the ordinary-file or Base64 limit. Declarations only set a reading budget;
-// ordinary uploads above the limit must also identify an MP4/MOV container.
+// ordinary uploads above the limit must also identify a valid video container.
 // The workbench browser-check purpose is handled separately without media reads.
-func fileUploadSizeLimit(mimeType string, filenames ...string) int64 {
+func uploadVideoContainerKind(mimeType string, filenames ...string) string {
 	mimeType = strings.ToLower(strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0]))
-	if mimeType == "video/mp4" || mimeType == "video/quicktime" || mimeType == "video/x-quicktime" {
-		return service.InfluencerVideoMaxBytes
+	switch mimeType {
+	case "video/mp4", "video/quicktime", "video/x-quicktime", "video/x-m4v":
+		return "bmff"
+	case "video/x-matroska", "video/matroska":
+		return "mkv"
+	case "video/x-msvideo", "video/avi", "video/msvideo":
+		return "avi"
+	case "video/mp2t":
+		return "ts"
+	case "video/x-flv":
+		return "flv"
+	case "video/x-ms-wmv", "video/x-ms-asf":
+		return "wmv"
 	}
 	for _, name := range filenames {
-		ext := strings.ToLower(filepath.Ext(name))
-		if ext == ".mp4" || ext == ".mov" {
-			return service.InfluencerVideoMaxBytes
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".mp4", ".mov", ".m4v":
+			return "bmff"
+		case ".mkv":
+			return "mkv"
+		case ".avi":
+			return "avi"
+		case ".ts":
+			return "ts"
+		case ".flv":
+			return "flv"
+		case ".wmv":
+			return "wmv"
 		}
+	}
+	return ""
+}
+
+func fileUploadSizeLimit(mimeType string, filenames ...string) int64 {
+	if uploadVideoContainerKind(mimeType, filenames...) != "" {
+		return service.InfluencerVideoMaxBytes
 	}
 	return MaxUploadBytes
 }
@@ -121,7 +149,7 @@ func inspectUploadVideoBoxes(reader io.Reader, size int64, path string, remainin
 					continue // minor_version is not a compatible brand.
 				}
 				switch string(prefix[offset : offset+4]) {
-				case "qt  ", "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8", "iso9", "mp41", "mp42", "avc1", "hvc1", "hev1":
+				case "qt  ", "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8", "iso9", "mp41", "mp42", "avc1", "hvc1", "hev1", "M4V ", "M4VH", "M4VP", "m4v ":
 					knownBrand = true
 				}
 			}
@@ -163,10 +191,75 @@ func inspectUploadVideoBoxes(reader io.Reader, size int64, path string, remainin
 	return evidence, nil
 }
 
-func inspectUploadVideoContainer(reader io.Reader, size int64) (bool, error) {
-	remainingBoxes := 4096
-	evidence, err := inspectUploadVideoBoxes(reader, size, "", &remainingBoxes)
-	return err == nil && evidence.movieHeader && evidence.videoHandler, err
+func validateNonBMFFVideoHeader(container string, buf []byte, totalSize int64) bool {
+	switch container {
+	case "mkv":
+		return len(buf) >= 4 &&
+			bytes.HasPrefix(buf, []byte{0x1a, 0x45, 0xdf, 0xa3}) &&
+			bytes.Contains(buf[:min(len(buf), 4096)], []byte("matroska"))
+	case "avi":
+		return len(buf) >= 12 &&
+			string(buf[0:4]) == "RIFF" &&
+			string(buf[8:12]) == "AVI " &&
+			bytes.Contains(buf, []byte("hdrl")) &&
+			bytes.Contains(buf, []byte("vids"))
+	case "flv":
+		return len(buf) >= 13 &&
+			string(buf[0:3]) == "FLV" &&
+			buf[3] == 1 &&
+			(buf[4]&0x01) != 0 &&
+			binary.BigEndian.Uint32(buf[5:9]) >= 9 &&
+			binary.BigEndian.Uint32(buf[9:13]) == 0
+	case "wmv":
+		asfHeaderGUID := []byte{0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c}
+		asfVideoGUID := []byte{0xc0, 0xef, 0x19, 0xbc, 0x4d, 0x5b, 0xcf, 0x11, 0xa8, 0xfd, 0x00, 0x80, 0x5f, 0x5c, 0x44, 0x2b}
+		if len(buf) < 30 || !bytes.HasPrefix(buf, asfHeaderGUID) {
+			return false
+		}
+		objSize := binary.LittleEndian.Uint64(buf[16:24])
+		return objSize >= 30 && objSize <= uint64(totalSize) && bytes.Contains(buf, asfVideoGUID)
+	case "ts":
+		for _, layout := range [][2]int{{188, 0}, {192, 4}} {
+			stride, offset := layout[0], layout[1]
+			if len(buf) < stride*5 {
+				continue
+			}
+			matched := true
+			for i := range 5 {
+				if buf[i*stride+offset] != 0x47 {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func inspectUploadVideoContainer(reader io.Reader, size int64, container string) (bool, error) {
+	if container == "bmff" {
+		remainingBoxes := 4096
+		evidence, err := inspectUploadVideoBoxes(reader, size, "", &remainingBoxes)
+		return err == nil && evidence.movieHeader && evidence.videoHandler, err
+	}
+	if container == "" {
+		return false, nil
+	}
+	limit := min(size, int64(64*1024))
+	if limit <= 0 {
+		return false, nil
+	}
+	buf := make([]byte, limit)
+	n, err := io.ReadFull(reader, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, err
+	}
+	return validateNonBMFFVideoHeader(container, buf[:n], size), nil
 }
 
 func validFileUploadSize(data []byte, mimeType string, filenames ...string) bool {
@@ -176,7 +269,7 @@ func validFileUploadSize(data []byte, mimeType string, filenames ...string) bool
 	if len(data) <= MaxUploadBytes {
 		return true
 	}
-	isVideo, err := inspectUploadVideoContainer(bytes.NewReader(data), int64(len(data)))
+	isVideo, err := inspectUploadVideoContainer(bytes.NewReader(data), int64(len(data)), uploadVideoContainerKind(mimeType, filenames...))
 	return err == nil && isVideo
 }
 
@@ -411,6 +504,18 @@ func determineExtension(filename string, mimeType string) string {
 		return "mp4"
 	case "video/quicktime", "video/x-quicktime":
 		return "mov"
+	case "video/x-m4v":
+		return "m4v"
+	case "video/x-matroska", "video/matroska":
+		return "mkv"
+	case "video/x-msvideo", "video/avi", "video/msvideo":
+		return "avi"
+	case "video/mp2t":
+		return "ts"
+	case "video/x-flv":
+		return "flv"
+	case "video/x-ms-wmv", "video/x-ms-asf":
+		return "wmv"
 	case "audio/mpeg", "audio/mp3":
 		return "mp3"
 	case "audio/wav":
@@ -441,7 +546,7 @@ func checkQuota(userId int) error {
 // influencer-reference purpose; every other caller passes nil.
 func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType string, rawOriginalName string, rawFileName string, rawUploadPath string, browserVideo bool, videoMetadata *service.InfluencerVideoMetadata) (*dto.FileInfoData, error) {
 	if browserVideo && (len(rawData) == 0 || len(rawData) > service.InfluencerVideoMaxBytes) || !browserVideo && !validFileUploadSize(rawData, mimeType, rawOriginalName, rawFileName) {
-		return nil, fmt.Errorf("文件大小超过上限（MP4/MOV 视频最大 200MiB，其他文件最大 100MiB）")
+		return nil, fmt.Errorf("文件大小超过上限（支持的视频最大 200MiB，其他文件最大 100MiB）")
 	}
 
 	if err := checkQuota(userId); err != nil {
@@ -865,7 +970,7 @@ func FileUploadURL(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
 			"code":    http.StatusBadRequest,
-			"msg":     "文件大小超过上限（MP4/MOV 视频最大 200MiB，其他文件最大 100MiB）",
+			"msg":     "文件大小超过上限（支持的视频最大 200MiB，其他文件最大 100MiB）",
 		})
 		return
 	}
@@ -1279,14 +1384,14 @@ func FileConfirmUpload(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": http.StatusServiceUnavailable, "msg": "存储暂时不可用，请重试确认上传"})
 			return
 		}
-		isVideo, inspectErr := inspectUploadVideoContainer(reader, size)
+		isVideo, inspectErr := inspectUploadVideoContainer(reader, size, uploadVideoContainerKind(record.MimeType, record.FileName))
 		_ = reader.Close()
 		if inspectErr != nil && !errors.Is(inspectErr, io.EOF) && !errors.Is(inspectErr, io.ErrUnexpectedEOF) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": http.StatusServiceUnavailable, "msg": "存储暂时不可用，请重试确认上传"})
 			return
 		}
 		if actualSize != size || inspectErr != nil || !isVideo {
-			rejectUpload("超过 100MiB 的文件必须是有效的 MP4/MOV 视频，请重新上传")
+			rejectUpload("超过 100MiB 的文件必须是有效的视频文件，请重新上传")
 			return
 		}
 	}

@@ -583,6 +583,22 @@ export async function uploadReferenceAsset(
 ): Promise<UploadedReference> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const extensionMimeMap: Record<string, string> = {
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    ts: 'video/mp2t',
+    flv: 'video/x-flv',
+    wmv: 'video/x-ms-wmv',
+    m4v: 'video/x-m4v',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+  }
+  const fallbackMime = extensionMimeMap[extension] ?? ''
   let videoMime = { mp4: 'video/mp4', mov: 'video/quicktime' }[
     extension as 'mp4' | 'mov'
   ]
@@ -592,6 +608,14 @@ export async function uploadReferenceAsset(
         ? 'video/quicktime'
         : 'video/mp4'
   }
+  // OSes can map .ts to text/vnd.trolltech.linguist; prefer the known video/* MIME over a non-video file.type.
+  const resolvedMimeType =
+    videoMime ||
+    (fallbackMime.startsWith('video/') && !file.type.startsWith('video/')
+      ? fallbackMime
+      : file.type) ||
+    fallbackMime ||
+    'application/octet-stream'
   let ticket: UploadTicket | undefined
   let response: { data: unknown } | undefined
   try {
@@ -599,27 +623,7 @@ export async function uploadReferenceAsset(
       '/api/v1/files/upload/presign',
       {
         file_name: file.name,
-        mime_type:
-          videoMime ||
-          file.type ||
-          (
-            {
-              mp4: 'video/mp4',
-              mov: 'video/quicktime',
-              mkv: 'video/x-matroska',
-              avi: 'video/x-msvideo',
-              ts: 'video/mp2t',
-              flv: 'video/x-flv',
-              wmv: 'video/x-ms-wmv',
-              m4v: 'video/x-m4v',
-              png: 'image/png',
-              jpg: 'image/jpeg',
-              jpeg: 'image/jpeg',
-              webp: 'image/webp',
-              bmp: 'image/bmp',
-            } as Record<string, string>
-          )[file.name.split('.').pop()?.toLowerCase() ?? ''] ||
-          'application/octet-stream',
+        mime_type: resolvedMimeType,
         file_size: file.size,
         ...(options
           ? { purpose: options.purpose, video_metadata: options.videoMetadata }
