@@ -3,7 +3,7 @@ const crypto = require("crypto");
 const { ApiError, asCliError } = require("./errors");
 const { uploadGatewayFile } = require("./upload");
 const journal = require("./influencer-receipts");
-const { API_ROOT, LIMITS, createInput, analyzeInput, materials, isRemote, validateLocalFile, canonical } = require("./influencer-input");
+const { API_ROOT, LIMITS, createInput, analyzeInput, inspectVideoInput, materials, isRemote, validateLocalFile, canonical } = require("./influencer-input");
 function unwrap(response) {
   if (!response || response.success !== true || response.data === undefined) throw new ApiError("creation service returned an invalid response", { subtype: "invalid_response" });
   return response.data;
@@ -128,6 +128,17 @@ async function analyzeRecreate(ctx, flags) {
   if (!result || typeof result.task_id !== "string" || !result.task_id) throw new ApiError("recreation analysis response omitted task_id", { subtype: "invalid_response" });
   return result;
 }
+async function inspectVideo(ctx, flags) {
+  const payload = inspectVideoInput(flags);
+  if (payload.video_url && !isRemote(payload.video_url)) {
+    payload.video_url = await uploadRef(ctx.auth, {
+      kind: "video",
+      value: payload.video_url,
+      maxBytes: payload.mode === "recreate" ? LIMITS.recreate_video : LIMITS.video,
+    });
+  }
+  return request(ctx, "POST", "/videos/inspect", payload);
+}
 async function pollUntil(taskId, seconds, recoveryArgs, fetchStep, evaluateStep) {
   const deadline = Date.now() + seconds * 1000;
   const controller = new AbortController();
@@ -197,4 +208,4 @@ async function waitRecreate(ctx, taskId, seconds = 600) {
   );
 }
 
-module.exports = { request, create, analyzeRecreate, restore, wait, waitRecreate, unwrap };
+module.exports = { request, create, analyzeRecreate, inspectVideo, restore, wait, waitRecreate, unwrap };

@@ -2646,3 +2646,186 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, recBadVer.Code)
 	})
 }
+
+func TestInfluencerCLIVideoInspect(t *testing.T) {
+	oldCache, oldRedis, oldMemory := common.RDB, common.RedisEnabled, common.MemoryCacheEnabled
+	common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = nil, false, false
+	t.Cleanup(func() {
+		common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = oldCache, oldRedis, oldMemory
+	})
+	engine, token := setupInfluencerCLIAPI(t)
+	system_setting.ServerAddress = "https://1.1.1.1"
+	prevInspector := influencerVideoReferenceInspector
+	t.Cleanup(func() { influencerVideoReferenceInspector = prevInspector })
+
+	driver := storage.GetStorageDriver()
+	ownedKey := "videos/41/clip.mp4"
+	ownedURL, err := driver.Upload(context.Background(), ownedKey, []byte("mp4-bytes"), "video/mp4")
+	require.NoError(t, err)
+	require.NoError(t, model.CreateFile(&model.File{
+		FileId:     "file_owned_clip_41",
+		UserId:     41,
+		FileName:   "clip.mp4",
+		StorageKey: ownedKey,
+		UploadPath: "videos/41",
+		FileUrl:    ownedURL,
+		MimeType:   "video/mp4",
+		FileSize:   9,
+		ExpiresAt:  time.Now().Add(time.Hour),
+		Status:     model.FileStatusActive,
+	}))
+
+	foreignKey := "videos/99/other.mp4"
+	foreignURL, err := driver.Upload(context.Background(), foreignKey, []byte("mp4-other"), "video/mp4")
+	require.NoError(t, err)
+	require.NoError(t, model.CreateFile(&model.File{
+		FileId:     "file_foreign_clip_99",
+		UserId:     99,
+		FileName:   "other.mp4",
+		StorageKey: foreignKey,
+		UploadPath: "videos/99",
+		FileUrl:    foreignURL,
+		MimeType:   "video/mp4",
+		FileSize:   9,
+		ExpiresAt:  time.Now().Add(time.Hour),
+		Status:     model.FileStatusActive,
+	}))
+
+	ownedVideoTask := &model.Task{
+		TaskID:    "cli-owned-video-task",
+		UserId:    41,
+		Action:    ActionInfluencerMotion,
+		Status:    model.TaskStatusSuccess,
+		CreatedAt: time.Now().Unix(),
+	}
+	ownedVideoTask.PrivateData.ResultURL = "https://cdn.example.test/owned-result.mp4"
+	require.NoError(t, model.DB.Create(ownedVideoTask).Error)
+
+	ownedCharTask := &model.Task{
+		TaskID:    "cli-owned-char-task",
+		UserId:    41,
+		Action:    ActionInfluencerSheet,
+		Status:    model.TaskStatusSuccess,
+		CreatedAt: time.Now().Unix(),
+	}
+	ownedCharTask.PrivateData.ResultURL = "https://cdn.example.test/owned-char.png"
+	require.NoError(t, model.DB.Create(ownedCharTask).Error)
+
+	foreignVideoTask := &model.Task{
+		TaskID:    "cli-foreign-video-task",
+		UserId:    99,
+		Action:    ActionInfluencerMotion,
+		Status:    model.TaskStatusSuccess,
+		CreatedAt: time.Now().Unix(),
+	}
+	foreignVideoTask.PrivateData.ResultURL = "https://cdn.example.test/foreign-result.mp4"
+	require.NoError(t, model.DB.Create(foreignVideoTask).Error)
+
+	var seenSources []string
+	var seenModes []string
+	influencerVideoReferenceInspector = func(_ context.Context, source, mode string) (service.InfluencerVideoMetadata, error) {
+		seenSources = append(seenSources, source)
+		seenModes = append(seenModes, mode)
+		return service.InfluencerVideoMetadata{
+			Duration:      12,
+			VideoDuration: 12,
+			Width:         1080,
+			Height:        1920,
+			FrameRate:     30,
+			VideoCodec:    "h264",
+			AudioCodec:    "aac",
+			Container:     "mp4",
+			SizeBytes:     9,
+		}, nil
+	}
+
+	t.Run("owned uploaded video_url succeeds with default motion mode", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": ownedURL,
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		data := resp["data"].(map[string]any)
+		assert.Equal(t, float64(12), data["duration"])
+		assert.Equal(t, float64(1080), data["width"])
+		assert.Equal(t, float64(1920), data["height"])
+		assert.Equal(t, float64(30), data["frame_rate"])
+		assert.Equal(t, "h264", data["video_codec"])
+		assert.Equal(t, "aac", data["audio_codec"])
+		assert.Equal(t, ownedURL, seenSources[len(seenSources)-1])
+		assert.Equal(t, "motion", seenModes[len(seenModes)-1])
+	})
+
+	t.Run("owned completed video_task_id succeeds with recreate mode", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"mode":          "recreate",
+			"video_task_id": ownedVideoTask.TaskID,
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		data := resp["data"].(map[string]any)
+		assert.Equal(t, float64(12), data["duration"])
+		assert.Equal(t, "recreate", seenModes[len(seenModes)-1])
+	})
+
+	t.Run("rejects invalid payloads, wrong source kind, foreign assets, and insufficient scope", func(t *testing.T) {
+		recBoth, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url":     ownedURL,
+			"video_task_id": ownedVideoTask.TaskID,
+		})
+		assert.Equal(t, http.StatusBadRequest, recBoth.Code)
+
+		recNeither, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"mode": "motion",
+		})
+		assert.Equal(t, http.StatusBadRequest, recNeither.Code)
+
+		recBadField, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": ownedURL,
+			"extra":     true,
+		})
+		assert.Equal(t, http.StatusBadRequest, recBadField.Code)
+
+		recBadMode, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"mode":      "unknown",
+			"video_url": ownedURL,
+		})
+		assert.Equal(t, http.StatusBadRequest, recBadMode.Code)
+
+		recPrivateIP, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": "https://127.0.0.1/clip.mp4",
+		})
+		assert.Equal(t, http.StatusBadRequest, recPrivateIP.Code)
+
+		recWrongKind, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_task_id": ownedCharTask.TaskID,
+		})
+		assert.Equal(t, http.StatusBadRequest, recWrongKind.Code)
+
+		recForeignTask, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_task_id": foreignVideoTask.TaskID,
+		})
+		assert.Equal(t, http.StatusNotFound, recForeignTask.Code)
+
+		recForeignURL, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": foreignURL,
+		})
+		assert.Equal(t, http.StatusForbidden, recForeignURL.Code)
+
+		// Token without influencer_creation:read is rejected via RequireInfluencerCreation.
+		rule, okRule := middleware.AccessTokenRouteRule("POST /api/influencer/v1/videos/inspect")
+		require.True(t, okRule)
+		assert.Equal(t, "scope", rule.Kind())
+		assert.Equal(t, "influencer_creation:read", rule.Scope())
+
+		restrictedEngine := gin.New()
+		restrictedGroup := restrictedEngine.Group("/api/influencer/v1", func(c *gin.Context) {
+			c.Set("id", token.UserId)
+			c.Set("use_access_token", true)
+			c.Set("access_token_scopes", []string{"profile:read"})
+		})
+		RegisterInfluencerCLIRoutes(restrictedGroup)
+		recForbidden, _ := influencerCLIAPIRequest(t, restrictedEngine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": ownedURL,
+		})
+		assert.Equal(t, http.StatusForbidden, recForbidden.Code)
+	})
+}

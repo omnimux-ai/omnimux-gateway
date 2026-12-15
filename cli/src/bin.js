@@ -46,6 +46,10 @@ function parseArgs(argv) {
     dryRun: false,
     yes: false,
     verify: false,
+    printConfig: false,
+    readOnly: false,
+    withSkills: false,
+    noSkills: false,
   };
   const args = [];
   let i = 0;
@@ -80,6 +84,16 @@ function parseArgs(argv) {
       flags.yes = true;
     } else if (arg === "--verify") {
       flags.verify = true;
+    } else if (arg === "--print-config") {
+      flags.printConfig = true;
+    } else if (arg === "--read-only") {
+      flags.readOnly = true;
+    } else if (arg === "--with-skills") {
+      flags.withSkills = true;
+      flags.noSkills = false;
+    } else if (arg === "--no-skills") {
+      flags.noSkills = true;
+      flags.withSkills = false;
     } else if (arg === "--user") {
       flags.user = true;
     } else if (arg === "--project") {
@@ -201,6 +215,8 @@ const COMMANDS = {
   influencer: { run: require("./commands/influencer").run, auth: "full" },
   inspiration: { run: require("./commands/inspiration").run, auth: "full" },
   research: { run: require("./commands/research").run, auth: "full" },
+  mcp: { run: require("./commands/mcp").run, auth: "none" },
+  setup: { run: require("./commands/setup").run, auth: "none" },
   schema: { run: require("./commands/schema").run, auth: "none" },
   help: { run: require("./commands/help").run, auth: "none" },
 };
@@ -279,6 +295,24 @@ function resolveCommandMetaName(commandName, args) {
       return `hosted.${sub}`;
     }
   }
+  if (commandName === "social" && args[0]) {
+    if (args[0] === "media" && args[1] === "upload") return "social.media.upload";
+    if (["status", "seats", "accounts", "creator-info", "post-status", "connect", "disconnect", "post"].includes(args[0])) {
+      return `social.${args[0]}`;
+    }
+  }
+  if (commandName === "inspiration" && args[0]) {
+    if (["status", "categories", "public", "get", "list", "item", "tags", "publish", "share"].includes(args[0])) {
+      return `inspiration.${args[0]}`;
+    }
+  }
+  if (commandName === "mcp" && args[0]) {
+    if (["serve", "tools"].includes(args[0])) return `mcp.${args[0]}`;
+  }
+  if (commandName === "setup") {
+    if (args[0] === "check" || args[0] === "status") return "setup.check";
+    return "setup";
+  }
   return commandName;
 }
 
@@ -324,9 +358,11 @@ async function main() {
     authLevel = "none";
   }
 
-  // Background self-update is a side effect — never under --dry-run.
+  const isMcpServe = commandName === "mcp" && cmdArgs[0] === "serve";
+
+  // Background self-update is a side effect — never under --dry-run or mcp serve.
   let autoUpdateResult = null;
-  if (!flags.dryRun) {
+  if (!flags.dryRun && !isMcpServe) {
     autoUpdateResult = await maybeAutoUpdate({
       currentVersion: PKG.version,
       flags,
@@ -338,11 +374,13 @@ async function main() {
   }
 
   // Agent recovery notices on success envelopes (suppressible via env).
-  const notices = composeNotices({
-    cliVersion: PKG.version,
-    autoUpdateResult,
-    cwd: process.cwd(),
-  });
+  const notices = isMcpServe
+    ? undefined
+    : composeNotices({
+        cliVersion: PKG.version,
+        autoUpdateResult,
+        cwd: process.cwd(),
+      });
   setActiveMeta({
     command: metaCommand,
     cli_version: PKG.version,

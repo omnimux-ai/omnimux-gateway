@@ -93,6 +93,9 @@ This skill follows these security guidelines to protect API keys:
 | `tokens copy` | Copy real key to clipboard (never shown) | `docs/actions-token.md` |
 | `tokens apply` | Apply token key to a config file securely | `docs/actions-config.md` |
 | `tokens exec` | Execute a command with the token key securely substituted | `docs/actions-exec.md` |
+| `inspiration` | Public & cloud inspiration search, public feed, share/publish | `omnimux schema` |
+| `mcp serve/tools` | Stdio MCP server exposing CLI tools & `omnimux://skills/*` | `omnimux mcp tools` |
+| `setup` | Inspect host integrations and generate/install MCP config | `omnimux setup check` |
 | `scan-config` | Inspect config structure with best-effort secret redaction | `docs/actions-config.md` |
 | `config` | View/set base_url, user_id, access token | `docs/setup.md` |
 | `update` / `upgrade` | Self-update CLI; migrate legacy geminix base_url; sync registered skills | `docs/setup.md` |
@@ -128,6 +131,9 @@ This skill follows these security guidelines to protect API keys:
 | `runs` | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, artifacts, and usage logs |
 | `whoami` | `omnimux whoami` | Signed-in account profile, groups, and quota summary |
 | `wallet` | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Top-up methods, subscriptions, vouchers, checkout URL |
+| `inspiration` | `omnimux inspiration public\|categories\|list\|item\|publish\|share` | Inspiration catalog browse, query, and share links |
+| `mcp` | `omnimux mcp serve\|tools [--read-only]` | Expose CLI tools & Skill resources over stdio MCP |
+| `setup` | `omnimux setup check \| --host <name> [--print-config\|--dry-run\|--yes]` | Configure Claude, Codex, Cursor, WorkBuddy, or generic MCP host |
 
 ## Discovery and generic invocation
 

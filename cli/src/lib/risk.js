@@ -31,8 +31,10 @@ function enforceRiskGate(leafName, flags = {}, rawArgv = []) {
 
   // update --check is read-only version report; not a high-risk install.
   const updateCheckOnly = leaf.name === "update" && Boolean(flags.check);
+  // setup --print-config only emits configuration snippets with zero file writes.
+  const setupPrintOnly = leaf.name === "setup" && Boolean(flags.printConfig);
 
-  if (leaf.risk === "high-risk-write" && !yes && !dryRun && !updateCheckOnly) {
+  if (leaf.risk === "high-risk-write" && !yes && !dryRun && !updateCheckOnly && !setupPrintOnly) {
     const recoveryArgs = buildYesRecoveryArgs(rawArgv);
     throw new ConfirmationRequiredError(
       `${leaf.name} requires confirmation`,

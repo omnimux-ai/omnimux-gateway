@@ -681,6 +681,25 @@ function analyzeInput(flags) {
   return input;
 }
 
+function inspectVideoInput(flags) {
+  onlyFlags(flags, ["mode", "video_url", "video_task_id"]);
+  const mode = flags.mode === undefined ? "motion" : String(flags.mode).trim();
+  if (!["motion", "replace", "recreate"].includes(mode)) {
+    throw invalid("mode must be motion, replace, or recreate", "--mode");
+  }
+  if (Boolean(flags.video_url) === Boolean(flags.video_task_id)) {
+    throw invalid("provide exactly one of --video or --video-task");
+  }
+  if (flags.video_task_id !== undefined) {
+    return { mode, video_task_id: requireId(flags.video_task_id, "video_task_id") };
+  }
+  const value = material(flags.video_url, "video");
+  if (!isRemote(value)) {
+    validateLocalFile(value, "video", mode === "recreate" ? LIMITS.recreate_video : LIMITS.video);
+  }
+  return { mode, video_url: value };
+}
+
 function positiveInt(value, field, fallback, max) {
   if (value === undefined) return fallback;
   const n = typeof value === "number" ? value : (typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN);
@@ -696,6 +715,6 @@ function canonical(value) {
 
 module.exports = {
   API_ROOT, LIMITS, parseFlags, onlyFlags, requireId, requestId,
-  createInput, analyzeInput, materials, isRemote, isTemplateRef,
+  createInput, analyzeInput, inspectVideoInput, materials, isRemote, isTemplateRef,
   validateLocalFile, positiveInt, canonical, invalid,
 };

@@ -38,8 +38,10 @@ Commands:
                                     Install each package skill as .agents/skills/<id> (default link)
   skill update [--user|--project]   Re-sync / migrate legacy whole-tree installs to flat layout
   skill uninstall --user|--project  Remove skill installs for a scope
-  social status|accounts|connect|disconnect|creator-info|media|post|post-status
+  social status|seats|accounts|connect|disconnect|creator-info|media|post|post-status
                                     Social Ops (official TikTok direct via OmniMux)
+  inspiration status|categories|public|get|list|item|tags|publish|share
+                                    Browse public/cloud inspiration catalog & publish share links
   hosted status|skus|channels|channel|brand|post|batch|tasks|task|cancel|upload|buy|addon|renew|order
                                     Hosted distribution channels (GeeLark cloud accounts)
   influencer taxonomy               Public character & styling attribute taxonomies (no token needed)
@@ -53,6 +55,7 @@ Commands:
   influencer styling create         Style portraits with templates, options, and prompts
   influencer upscale create         Upscale images or videos from URLs, files, or tasks
   influencer video create           Recreate a reference video using your character/images
+  influencer video inspect          Inspect owned or public reference video metadata without billing
   influencer recreate analyze|get|wait
                                     Analyze reference video into a compiled recreate prompt
   influencer task list|get|wait|download
@@ -74,6 +77,8 @@ Commands:
                                     Fetch creator recent works, engagement medians & duration split
   research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
   research video <url>              Extract playable/downloadable MP4 across wechat_channels, tiktok, douyin, xiaohongshu, kuaishou, instagram, x, or bilibili
+  mcp serve|tools [--read-only]     Run stdio MCP server exposing CLI tools and Skill resources
+  setup [check|--host <name>]       Inspect host integrations and generate/install MCP config
   schema [leaf]                     Machine-readable command catalog
   help                              This help
 
@@ -86,6 +91,8 @@ Global flags:
   --verify           login status: verify token against API
   --dry-run          Preview side effects when supported (fail-closed otherwise)
   --yes              Confirm high-risk writes
+  --read-only        Expose only read-only tools/configs (mcp serve / mcp tools / setup)
+  --print-config     Print host MCP config snippet without writing files (setup)
   --check            Report only for update (no install)
   --force            Reinstall latest even if already up to date (update)
   --user / --project Skill install scope

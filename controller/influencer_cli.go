@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -47,6 +48,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.POST("/characters/:task_id/multiview", write, PostInfluencerCLIMultiView)
 	group.POST("/styling", write, PostInfluencerCLIStyling)
 	group.POST("/videos", write, PostInfluencerCLIVideo)
+	group.POST("/videos/inspect", read, middleware.UploadRateLimit(), middleware.UserCriticalRateLimit("influencer_motion_inspect"), PostInfluencerCLIVideoInspect)
 	group.POST("/upscales", write, PostInfluencerCLIUpscale)
 	// fork: viral recreation analysis — same planner as the workbench surface.
 	group.POST("/recreations/analyze", write, PostInfluencerRecreateAnalyze)
@@ -596,4 +598,67 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		"upscale": upscaleOptions,
 		"media":   gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
 	}})
+}
+
+// PostInfluencerCLIVideoInspect checks an owner-controlled or public catalog
+// reference video via PAT auth without creating a task or charging quota.
+func PostInfluencerCLIVideoInspect(c *gin.Context) {
+	userID := c.GetInt("id")
+	if userID <= 0 {
+		influencerError(c, http.StatusUnauthorized, "unauthorized", "unauthorized")
+		return
+	}
+	var req struct {
+		Mode        string `json:"mode"`
+		VideoURL    string `json:"video_url"`
+		VideoTaskID string `json:"video_task_id"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	if !decodeInfluencerCLIRequest(c, &req, "mode", "video_url", "video_task_id") {
+		return
+	}
+	req.Mode = strings.TrimSpace(req.Mode)
+	if req.Mode == "" {
+		req.Mode = "motion"
+	}
+	req.VideoURL = strings.TrimSpace(req.VideoURL)
+	req.VideoTaskID = strings.TrimSpace(req.VideoTaskID)
+	if _, err := service.GetInfluencerVideoInputRules(req.Mode); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if (req.VideoURL == "") == (req.VideoTaskID == "") {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "provide exactly one of video_url or video_task_id")
+		return
+	}
+	videoURL := req.VideoURL
+	if req.VideoTaskID != "" {
+		video, ok := ownedInfluencerCLITask(c, req.VideoTaskID)
+		if !ok {
+			return
+		}
+		if video.Action != ActionInfluencerMotion {
+			influencerError(c, http.StatusBadRequest, "invalid_source_video", "video_task_id must reference a completed influencer video")
+			return
+		}
+		var available bool
+		videoURL, available = influencerCLIArtifactURL(c, video, "video")
+		if !available {
+			return
+		}
+	}
+	if !isInfluencerMediaURL(videoURL) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "reference video URL is invalid")
+		return
+	}
+	inspectionURL, ok := resolveInfluencerVideoReferenceSource(c, videoURL, userID)
+	if !ok {
+		return
+	}
+	metadata, err := influencerVideoReferenceInspector(c.Request.Context(), inspectionURL, req.Mode)
+	if err != nil {
+		influencerError(c, service.InfluencerVideoInspectionStatus(err), "reference_video_invalid", err.Error())
+		return
+	}
+	common.ApiSuccess(c, metadata)
 }

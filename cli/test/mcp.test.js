@@ -1,0 +1,303 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const http = require("node:http");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const {
+  MCP_EXCLUDED_LEAVES,
+  leafNameToMcpToolName,
+  listMcpTools,
+  findMcpTool,
+  buildArgvFromMcpCall,
+} = require("../src/lib/mcp-tools");
+const { createMcpRequestHandler } = require("../src/lib/mcp-server");
+
+const BIN = path.join(__dirname, "..", "src", "bin.js");
+const RUNTIME = process.execPath;
+
+function spawnMcpClient(extraArgs = [], envOverrides = {}) {
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-mcp-test-"));
+  const child = spawn(RUNTIME, [BIN, "--no-auto-update", "mcp", "serve", ...extraArgs], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      OMNIMUX_CONFIG_DIR: configDir,
+      OMNIMUX_AUTO_UPDATE: "0",
+      OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+      OMNIMUX_ACCESS_TOKEN: "",
+      OMNIMUX_USER_ID: "",
+      ...envOverrides,
+    },
+  });
+
+  let stdoutBuf = "";
+  let stderrBuf = "";
+  const pending = new Map();
+
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderrBuf += chunk;
+  });
+  child.stdout.on("data", (chunk) => {
+    stdoutBuf += chunk;
+    for (;;) {
+      const nl = stdoutBuf.indexOf("\n");
+      if (nl < 0) break;
+      const line = stdoutBuf.slice(0, nl).trim();
+      stdoutBuf = stdoutBuf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      if (msg.id !== undefined && pending.has(msg.id)) {
+        const resolve = pending.get(msg.id);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    }
+  });
+
+  let nextId = 1;
+  function request(method, params = {}) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`MCP request timed out for ${method}; stderr=${stderrBuf}`));
+      }, 15000);
+      pending.set(id, (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      });
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  }
+
+  function notify(method, params = {}) {
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+  }
+
+  async function close() {
+    child.stdin.end();
+    await new Promise((resolve) => {
+      child.once("exit", resolve);
+      setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {}
+        resolve();
+      }, 2000);
+    });
+    fs.rmSync(configDir, { recursive: true, force: true });
+  }
+
+  return {
+    request,
+    notify,
+    close,
+    getStderr: () => stderrBuf,
+  };
+}
+
+test("mcp-tools excludes secret/admin-adjacent/recursive leaves and validates tool names", () => {
+  const allTools = listMcpTools();
+  assert.ok(allTools.length >= 60);
+  const names = new Set();
+  for (const t of allTools) {
+    assert.match(t.name, /^[a-zA-Z0-9_-]{1,64}$/);
+    assert.ok(!names.has(t.name), `duplicate tool name ${t.name}`);
+    names.add(t.name);
+    assert.equal(t.inputSchema.additionalProperties, false);
+  }
+  for (const excluded of MCP_EXCLUDED_LEAVES) {
+    assert.ok(!names.has(leafNameToMcpToolName(excluded)), `excluded leaf ${excluded} must not be exposed`);
+  }
+  assert.ok(names.has("omnimux_voices"));
+  assert.ok(names.has("omnimux_inspiration_public"));
+  assert.ok(names.has("omnimux_influencer_video_inspect"));
+  assert.ok(names.has("omnimux_social_seats"));
+  assert.ok(names.has("omnimux_whoami"));
+  assert.ok(names.has("omnimux_login_status"));
+
+  const readOnlyTools = listMcpTools({ readOnly: true });
+  assert.ok(readOnlyTools.length > 0 && readOnlyTools.length < allTools.length);
+  for (const t of readOnlyTools) {
+    assert.equal(t.annotations.readOnlyHint, true);
+    assert.equal(t.annotations.destructiveHint, false);
+  }
+});
+
+test("mcp-tools serializes positional args, repeatable flags, tri-state booleans, dry_run, and confirm_yes", () => {
+  const tokCreate = findMcpTool("omnimux_tokens_create");
+  assert.ok(tokCreate);
+  assert.deepEqual(
+    buildArgvFromMcpCall(tokCreate, { name: "demo", group: "vip", quota: 5, dry_run: true }),
+    ["tokens", "create", "demo", "--group", "vip", "--quota=5", "--dry-run"]
+  );
+
+  const socialPost = findMcpTool("omnimux_social_post");
+  assert.ok(socialPost);
+  assert.deepEqual(
+    buildArgvFromMcpCall(socialPost, {
+      provider: "tiktok_direct",
+      accounts: "12",
+      file: ["a.mp4", "b.mp4"],
+      is_aigc: false,
+      tiktok_options: { privacy_level: "SELF_ONLY" },
+    }),
+    [
+      "social",
+      "post",
+      "--provider",
+      "tiktok_direct",
+      "--accounts",
+      "12",
+      "--file",
+      "a.mp4",
+      "--file",
+      "b.mp4",
+      "--is-aigc=false",
+      "--tiktok-options",
+      '{"privacy_level":"SELF_ONLY"}',
+    ]
+  );
+
+  const charCreate = findMcpTool("omnimux_influencer_character_create");
+  assert.ok(charCreate);
+  assert.deepEqual(
+    buildArgvFromMcpCall(charCreate, { brief: "blue coat", confirm_yes: true }),
+    ["influencer", "character", "create", "--brief", "blue coat", "--yes"]
+  );
+
+  assert.throws(
+    () => buildArgvFromMcpCall(charCreate, { unknown_param: 1 }),
+    /unknown tool parameter/
+  );
+});
+
+test("mcp serve stdio E2E handles initialize, tools/list, resources/read, tools/call, risk gate, redaction, and concurrency", async () => {
+  const fakeLeak = ["sk", "secret1234567890abcdef1234"].join("-");
+  const mockServer = http.createServer((req, res) => {
+    if (req.url && req.url.startsWith("/api/influencer/taxonomy")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            etag: "mock-etag",
+            character: {
+              tier_group: { options: [{ id: "normal", label_en: "Average" }] },
+              categories: [],
+            },
+            leaked_note: "ignore " + fakeLeak,
+          },
+        })
+      );
+      return;
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ success: false, message: "not found" }));
+  });
+
+  await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+  const { port } = mockServer.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const client = spawnMcpClient(["--base-url", baseUrl]);
+
+  try {
+    const init = await client.request("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "test-host", version: "1.0.0" },
+    });
+    assert.equal(init.result.protocolVersion, "2025-03-26");
+    assert.equal(init.result.serverInfo.name, "omnimux");
+    client.notify("notifications/initialized");
+
+    const ping = await client.request("ping");
+    assert.deepEqual(ping.result, {});
+
+    const listed = await client.request("tools/list");
+    assert.ok(Array.isArray(listed.result.tools));
+    assert.ok(listed.result.tools.some((tool) => tool.name === "omnimux_voices"));
+    assert.ok(!listed.result.tools.some((tool) => tool.name === "omnimux_tokens_exec"));
+
+    const resList = await client.request("resources/list");
+    assert.ok(Array.isArray(resList.result.resources));
+    assert.ok(resList.result.resources.some((r) => r.uri === "omnimux://skills/omnimux"));
+
+    const skillRead = await client.request("resources/read", { uri: "omnimux://skills/omnimux" });
+    assert.equal(skillRead.result.contents[0].mimeType, "text/markdown");
+    assert.match(skillRead.result.contents[0].text, /SKILL: omnimux/);
+
+    const missingRes = await client.request("resources/read", { uri: "omnimux://skills/does-not-exist" });
+    assert.equal(missingRes.error.code, -32002);
+
+    // Concurrent calls must both succeed cleanly without stdout frame corruption.
+    const [voicesRes, taxRes] = await Promise.all([
+      client.request("tools/call", {
+        name: "omnimux_voices",
+        arguments: { query: "Vivi", limit: 2 },
+      }),
+      client.request("tools/call", {
+        name: "omnimux_influencer_taxonomy",
+        arguments: { kind: "character" },
+      }),
+    ]);
+
+    assert.equal(voicesRes.result.isError, false, JSON.stringify(voicesRes));
+    assert.equal(voicesRes.result.structuredContent.ok, true);
+    assert.ok(Array.isArray(voicesRes.result.structuredContent.data.items));
+    assert.ok(voicesRes.result.structuredContent.data.items.length >= 1);
+
+    assert.equal(taxRes.result.isError, false, JSON.stringify(taxRes));
+    assert.equal(taxRes.result.structuredContent.ok, true);
+    assert.ok(!JSON.stringify(taxRes).includes(fakeLeak.slice(0, 16)), "secret must be redacted");
+
+    // High-risk confirmation gate preserved across MCP.
+    const unconfirmed = await client.request("tools/call", {
+      name: "omnimux_influencer_character_create",
+      arguments: { brief: "blue coat" },
+    });
+    assert.equal(unconfirmed.result.isError, true);
+    assert.equal(unconfirmed.result.structuredContent.error.subtype, "confirmation_required");
+
+    // Dry-run works without credentials for offline dry-run commands.
+    const dryPreview = await client.request("tools/call", {
+      name: "omnimux_influencer_character_create",
+      arguments: { brief: "blue coat", dry_run: true },
+    });
+    assert.equal(dryPreview.result.isError, false, JSON.stringify(dryPreview));
+    assert.equal(dryPreview.result.structuredContent.data.dry_run, true);
+    assert.equal(client.getStderr(), "");
+  } finally {
+    await client.close();
+    await new Promise((resolve) => mockServer.close(resolve));
+  }
+});
+
+test("mcp serve --read-only filters out write tools and blocks direct write tools/call", async () => {
+  const client = spawnMcpClient(["--read-only"]);
+  try {
+    await client.request("initialize", { protocolVersion: "2024-11-05" });
+    const listed = await client.request("tools/list");
+    assert.ok(listed.result.tools.every((tool) => tool.annotations.readOnlyHint === true));
+    assert.ok(!listed.result.tools.some((tool) => tool.name === "omnimux_influencer_character_create"));
+
+    const blocked = await client.request("tools/call", {
+      name: "omnimux_influencer_character_create",
+      arguments: { brief: "blue coat", dry_run: true },
+    });
+    assert.equal(blocked.error.code, -32602);
+  } finally {
+    await client.close();
+  }
+});
+
+test("mcp request handler handles invalid JSON-RPC and unknown methods cleanly", async () => {
+  const handler = createMcpRequestHandler({ readOnly: false });
+  assert.equal((await handler({ jsonrpc: "2.0", id: 9, method: "nope/unknown" })).error.code, -32601);
+  assert.equal(await handler({ jsonrpc: "2.0", method: "notifications/initialized" }), null);
+});

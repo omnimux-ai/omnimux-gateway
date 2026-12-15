@@ -262,3 +262,108 @@ test("inspiration categories: fetches category dictionary", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("inspiration public browses without auth, resolves relative media URLs, and rejects bad country", async () => {
+  const http = require("node:http");
+  const { spawn } = require("node:child_process");
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const path = require("node:path");
+
+  let lastQuery = "";
+  const server = http.createServer((req, res) => {
+    if (req.url && req.url.startsWith("/api/inspiration/v1/public/inspirations")) {
+      lastQuery = req.url;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            total: 1,
+            page: 1,
+            page_size: 5,
+            items: [
+              {
+                id: 77,
+                coverUrl: "/api/inspiration/v1/public/media/cov.jpg",
+                mediaUrls: ["/api/inspiration/v1/public/media/vid.mp4"],
+              },
+            ],
+          },
+        })
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-insp-pub-"));
+  try {
+    const r = await new Promise((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [path.join(__dirname, "..", "src", "bin.js"), "--base-url", baseUrl, "--no-auto-update", "inspiration", "public", "--country", "us", "--type", "video", "--page-size=5"],
+        {
+          stdio: ["ignore", "pipe", "pipe"],
+          env: { ...process.env, OMNIMUX_CONFIG_DIR: cfgDir, OMNIMUX_AUTO_UPDATE: "0", OMNIMUX_ACCESS_TOKEN: "", OMNIMUX_USER_ID: "" },
+        }
+      );
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (c) => { stdout += c; });
+      child.stderr.on("data", (c) => { stderr += c; });
+      child.once("error", reject);
+      child.once("close", (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(lastQuery.includes("country=US"));
+    assert.ok(lastQuery.includes("type=video"));
+    assert.ok(lastQuery.includes("page_size=5"));
+    const env = JSON.parse(r.stdout);
+    assert.equal(env.data.items[0].coverUrl, `${baseUrl}/api/inspiration/v1/public/media/cov.jpg`);
+    assert.equal(env.data.items[0].mediaUrls[0], `${baseUrl}/api/inspiration/v1/public/media/vid.mp4`);
+
+    await assert.rejects(
+      run(["public", "--country", "USA"], { baseUrl: "http://127.0.0.1" }, {}),
+      /2-letter country code/
+    );
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("inspiration list, item, tags, status, and dry-run publish/share work cleanly", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), method: opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null });
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      text: async () => JSON.stringify({ success: true, data: { items: [], tags: ["ads"], enabled: true } }),
+    };
+  };
+
+  try {
+    await run(["status"], { baseUrl: "https://insp.example" }, {});
+    await run(["list", "--query=serum", "--category", "product-ads", "--tags", "beauty,ugc", "--page-size=10"], { baseUrl: "https://insp.example", accessToken: "t", userId: "1" }, {});
+    await run(["item", "99"], { baseUrl: "https://insp.example", accessToken: "t", userId: "1" }, {});
+    await run(["tags"], { baseUrl: "https://insp.example", accessToken: "t", userId: "1" }, {});
+    await run(["publish", "--category", "product-ads", "--title", "T", "--prompt", "P", "--dry-run"], { baseUrl: "https://insp.example", accessToken: "t", userId: "1" }, {});
+    await run(["share", "99", "--expire=forever", "--dry-run"], { baseUrl: "https://insp.example", accessToken: "t", userId: "1" }, {});
+
+    assert.equal(calls.length, 4);
+    assert.ok(calls[0].url.endsWith("/api/inspiration/v1/status"));
+    assert.equal(calls[1].method, "POST");
+    assert.ok(calls[1].url.endsWith("/api/inspiration/v1/query"));
+    assert.deepEqual(calls[1].body, { q: "serum", category: "product-ads", tags: ["beauty", "ugc"], page_size: 10 });
+    assert.ok(calls[2].url.endsWith("/api/inspiration/v1/inspirations/99"));
+    assert.ok(calls[3].url.endsWith("/api/inspiration/v1/tags"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
