@@ -16,184 +16,315 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-// fork: teks Bahasa Indonesia untuk halaman masuk Agent. Istilah mengikuti
-// landing yang sudah ada (video, gambar, unduh).
+// fork: teks Bahasa Indonesia untuk halaman masuk Agent, selaras dengan cli/README.md.
 
 import {
   AGENT_PATHS,
+  EXAMPLE_TIKTOK_URL,
   type AgentCard,
+  type AgentDoctorCheckRow,
   type AgentPageContent,
+  type AgentSkillId,
   type AgentStep,
+  type AgentTryCase,
 } from '../content'
 
-const AGENTS_STEPS: AgentStep[] = [
+const CLI_STEPS: AgentStep[] = [
   {
     title: 'Pasang CLI',
-    command: 'curl -fsSL https://omnimux.ai/install.sh | bash',
-    body: 'Cek dengan omnimux help. CLI terhubung ke omnimux.ai secara default.',
+    command: 'npm install -g @omnimux/cli',
+    body: 'Disarankan lewat npm agar 20 skills ikut terpasang. Biner mandiri install.sh tidak menyertakan folder skill/.',
   },
   {
-    title: 'Dapatkan API key',
-    body: 'Buka konsol, masuk ke API Keys, lalu buat key. Salin sekali saja.',
-    action: { label: 'Buat API key', href: '/keys' },
+    title: 'Masuk dengan split-flow auth',
+    command:
+      'omnimux login --no-wait\n# Setelah setujui di browser:\nomnimux login --resume <flow_id>',
+    body: 'Login perangkat menyimpan PAT akun (pat_...). Token juga dapat dikelola melalui halaman kunci konsol.',
+    action: { label: 'Kelola kunci konsol', href: '/keys' },
   },
   {
-    title: 'Atur key',
-    command: 'export OMNIMUX_ACCESS_TOKEN="sk-xxx"',
-    body: 'Tambahkan baris ini ke ~/.zshrc atau ~/.bashrc, muat ulang shell, lalu mulai ulang agent kamu.',
+    title: 'Cek doctor dan MCP lokal',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: 'Periksa jalur instalasi, format PAT, symlink skill, koneksi gateway, serta pratinjau config MCP.',
   },
 ]
 
 const SKILL_STEP: AgentStep = {
-  title: 'Pasang skills',
-  command: 'omnimux skill install --user',
-  body: 'Pasang CLI dulu. Skills masuk ke ~/.agents/skills; mulai ulang agent untuk memakainya.',
+  title: 'Pasang Core skills',
+  command:
+    'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
+  body: 'Memasang 9 Core skills ke direktori host pilihan secara default. Tambahkan --profile all untuk ke-20 skills.',
 }
 
 const CORE_CARDS: AgentCard[] = [
   {
-    title: 'Analisis video TikTok',
-    body: 'Bedah naskah, shot, struktur hook, dan logika konversi video TikTok mana pun.',
+    title: 'Riset & ekstrak MP4 8 platform',
+    body: 'Ambil metrik kreator di 7 platform dan ekstrak MP4 yang dapat diputar dari 8 platform.',
     mock: {
       type: 'checklist',
       rows: [
-        { label: 'Hook formula', value: 'Problem → Solution' },
-        { label: 'Structure', value: 'Hook → Value → CTA' },
-        { label: 'Timestamps', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Script template', value: 'Ready', accent: true },
+        { label: 'Platform metrik', value: 'yt tt rd x xhs dy ig' },
+        { label: 'Ekstraksi MP4', value: '8 platform MP4 siap putar' },
+        { label: 'Linimasa', value: '0:02 / 0:11 / 0:24' },
+        { label: 'Verifikasi', value: 'H.264 Ready', accent: true },
       ],
     },
   },
   {
     title: 'Buat video pendek',
-    body: 'Ubah naskah atau brief kreatif menjadi video pendek bergaya TikTok.',
+    body: 'Ubah naskah atau storyboard menjadi video produk singkat sesuai batas spesifikasi model.',
     mock: {
       type: 'prompt',
-      text: 'Generate a 30s TikTok selling video about beauty device…',
+      text: 'Generate a 30s TikTok product video from storyboard…',
       icon: 'video',
     },
   },
   {
     title: 'Buat gambar AI',
-    body: 'Buat gambar berkualitas untuk pemasaran, media sosial, atau proyek kreatif.',
+    body: 'Hasilkan visual e-commerce dan poster produk dengan --request-id idempoten minimal 8 karakter.',
     mock: {
       type: 'prompt',
-      text: 'A product photo of skincare serum, studio light, clean white background…',
+      text: 'Studio skincare serum product shot, clean light…',
       icon: 'img',
     },
   },
   {
-    title: 'Pakai avatar digital',
-    body: 'Ubah foto menjadi sosok yang konsisten untuk video bicara di depan kamera.',
+    title: 'AI Influencer Studio',
+    body: 'Desain karakter, styling busana, video bicara, serta pemeriksaan video inspect.',
     mock: { type: 'voice' },
   },
   {
-    title: 'Tingkatkan video',
-    body: 'Hapus subtitle dan watermark, lalu naikkan kualitas materi jadi HD siap tayang.',
-    mock: {
-      type: 'chips',
-      chips: ['Hapus subtitle', 'Hapus watermark', 'Naikkan resolusi'],
-    },
+    title: 'Upscale HD & inspeksi klip',
+    body: 'Periksa kejernihan video sumber lalu jalankan upscale HD agar siap tayang.',
+    mock: { type: 'chips', chips: ['video inspect', 'styling', 'Upscale HD'] },
   },
   {
-    title: 'Publikasikan ke TikTok',
-    body: 'Publikasikan konten TikTok Shop serta video atau foto biasa dari agent lewat Open API dan CLI.',
+    title: 'TikTok Direct & Inspiration',
+    body: 'Cek kuota kursi tiktok_direct, kirim draf ke kotak masuk kreator, dan terbitkan tautan Inspiration.',
     mock: {
       type: 'publish',
       rows: [
         {
-          title: 'Restock drop — glow serum',
-          meta: '@shopwave · Today, 6:30 PM',
-          status: 'Published',
+          title: 'Cek kursi tiktok_direct',
+          meta: '@studio_showcase / seats_vacant: 1',
+          status: 'Ready',
         },
         {
-          title: 'Everyday tote bag reveal',
-          meta: '@dailycarry · Tomorrow, 9:00 AM',
-          status: 'Scheduled',
-          tone: 'busy',
+          title: 'Tautan Inspiration',
+          meta: 'omnimux.ai/s/insp_demo01',
+          status: 'Published',
         },
       ],
-      chips: ['Konten TikTok Shop', 'Video dan foto', 'Web, Open API, dan CLI'],
+      chips: ['Draf tiktok_direct', 'Kuota kursi', 'Katalog Inspiration'],
     },
   },
 ]
 
 const SKILL_EXTRA_CARDS: AgentCard[] = [
   {
-    title: 'Analisis video AI',
-    body: 'Bedah pembuka, dialog, dan shot video referensi, dengan fokus pada iklan produk TikTok, lalu atur arah lewat percakapan.',
+    title: 'Rekreasi video referensi',
+    body: 'Bedah hook dan ritme video viral, lalu buat ulang sesuai produk Anda.',
     mock: {
       type: 'chips',
-      chips: ['Struktur pembuka', 'Bedah dialog', 'Rekonstruksi shot'],
+      chips: ['recreate analyze', 'Bedah hook', 'Pratinjau dry-run'],
     },
   },
   {
     title: 'Pembuat carousel TikTok',
-    body: 'Ubah foto produk menjadi cover, teks per halaman, dan satu set carousel, dengan penyesuaian daya tarik dan urutan cerita tiap halaman.',
-    mock: {
-      type: 'chips',
-      chips: ['Cover', 'Teks per halaman', 'Carousel lengkap'],
-    },
+    body: 'Susun sampul, poin per slide, dan draf foto untuk tiktok_direct.',
+    mock: { type: 'chips', chips: ['Sampul', 'Teks per slide', 'Draf foto'] },
+  },
+]
+
+const DOCTOR_CHECKS: AgentDoctorCheckRow[] = [
+  {
+    id: 'cli',
+    status: 'pass',
+    detail:
+      'Mendeteksi jalur npm global, source, atau binary serta runtime Node',
+  },
+  {
+    id: 'auth',
+    status: 'pass',
+    detail: 'Memeriksa format PAT akun dan mencegah salah isi kunci sk-',
+  },
+  {
+    id: 'skills',
+    status: 'warn',
+    detail: 'Mendeteksi selisih host dan symlink putus dangling_link',
+  },
+  {
+    id: 'gateway',
+    status: 'pass',
+    detail: 'Menguji /api/status dan /api/user/self (mendukung --offline)',
+  },
+]
+
+const SKILL_SUMMARIES: Record<AgentSkillId, string> = {
+  omnimux: 'Router inti, split-flow auth, token, doctor, setup, dan stdio MCP',
+  'omnimux-research':
+    'Metrik 7 platform & ekstraksi MP4 siap putar dari 8 platform',
+  'omnimux-influencer':
+    'Desain avatar, styling, video, upscale HD, dan video inspect',
+  'omnimux-social':
+    'Kuota kursi tiktok_direct, draf kotak masuk, dan berbagi Inspiration',
+  'recreate-viral-video':
+    'Analisis klip viral dan rekreasi terstruktur untuk produk Anda',
+  'video-analysis': 'Transkrip, komentar audiens, dan struktur hook pembuka',
+  'video-creation': 'Cari model video, kirim tugas, dan pantau status asinkron',
+  'image-creation': 'Cari model gambar dan buat visual pemasaran produk',
+  'slideshow-creation':
+    'Rancang carousel foto TikTok dan draf kotak masuk kreator',
+  'video-script-creation':
+    'Susun naskah video pendek berkonversi tinggi dan variasi hook',
+  'video-prompt-generation':
+    'Format prompt video sesuai kontrak spesifikasi model aktif',
+  'ugc-commerce-video-skill':
+    'Produksi video ulasan UGC konsisten bersama persona digital',
+  'video-storyboard': 'Rancang komposisi multi-shot dan transisi adegan video',
+  'video-storyboard-planning':
+    'Susun daftar pengambilan gambar dan alur video komersial',
+  'social-card': 'Buat kartu informasi sosial media yang rapi dan mudah dibaca',
+  'image-recreation': 'Unggah foto produk referensi dan rekreasi adegan studio',
+  'product-image-set':
+    'Rencanakan rangkaian foto produk untuk berbagai skenario',
+  'multi-angle-product-image':
+    'Render detail produk multi-sudut dengan pencahayaan seragam',
+  'a-plus-content':
+    'Rancang struktur visual A+ untuk halaman detail e-commerce',
+  infographic: 'Buat infografik perbandingan spesifikasi resolusi tinggi',
+}
+
+const TRY_CASES: AgentTryCase[] = [
+  {
+    label: 'Ekstrak MP4 8 platform & bedah hook',
+    prompt: `Ambil transkrip hook dan simpan MP4 siap putar: ${EXAMPLE_TIKTOK_URL}`,
+    trace: `$ omnimux research transcript "${EXAMPLE_TIKTOK_URL}"\n$ omnimux research video \\\n  "${EXAMPLE_TIKTOK_URL}" --output ./ref.mp4\n-> Hook: Kontras masalah (00:00 - 00:03)\n-> Video: Tersimpan ./ref.mp4 (MP4 H.264)`,
+  },
+  {
+    label: 'Styling, video inspect & upscale HD',
+    prompt:
+      'Periksa kejernihan klip, pratinjau styling, lalu jalankan upscale HD',
+    trace:
+      '$ omnimux influencer video inspect --video ./clip.mp4 --mode motion\n$ omnimux influencer styling create --subject ./portrait.png --template costume=costume-smart-trench:default --dry-run\n$ omnimux influencer upscale create --media-type video --source-task tsk_102 --request-id upscale-001 --yes\n-> request-id=upscale-001 (kunci idempoten >=8 karakter diterima)',
+  },
+  {
+    label: 'Kuota tiktok_direct & draf kotak masuk',
+    prompt: 'Cek kuota kursi aktif dan kirim final.mp4 sebagai draf TikTok',
+    trace:
+      '$ omnimux social seats\n-> seats_purchased: 2, seats_occupied: 1, seats_vacant: 1\n$ omnimux social post --provider tiktok_direct --accounts 12 --file ./final.mp4 --is-aigc=true --idempotency-key tt-draft-001\n-> Terkirim ke kotak masuk draf resmi TikTok',
+  },
+  {
+    label: 'Cari katalog Inspiration & bagikan',
+    prompt: 'Telusuri templat publik terpopuler dan terbitkan tautan berbagi',
+    trace:
+      '$ omnimux inspiration public --type video --sort hot --page-size 5\n$ omnimux inspiration publish --category product-ads --title "Studio bottle" --prompt ./prompt.txt --media ./final.mp4 --expire 3days\n-> share_url: https://omnimux.ai/s/insp_demo01',
   },
 ]
 
 const FAQ: { q: string; a: string }[] = [
   {
-    q: 'Bagaimana cara menganalisis video TikTok dengan agent AI?',
-    a: 'Pasang CLI dan skills-nya, tempel tautan TikTok, lalu bilang “analisis video ini”. Agent memanggil skill analisis video dan mengembalikan rumus hook, struktur naskah, dan template yang bisa dipakai ulang.',
+    q: 'Mengapa npm lebih disarankan daripada install.sh saat memakai Skills?',
+    a: 'npm install -g @omnimux/cli sudah membundel 20 skills datar (9 Core + 11 Library). Biner tunggal dari install.sh tidak menyertakan folder skill/.',
   },
   {
-    q: 'Apa itu hook TikTok dan kenapa penting?',
-    a: 'Hook menentukan apakah penonton bertahan di satu sampai tiga detik pertama. OmniMux menunjukkan pola pembuka, tempo, dan pemicu dari video yang berhasil.',
+    q: 'Apa beda OMNIMUX_ACCESS_TOKEN dengan API key sk-?',
+    a: 'OMNIMUX_ACCESS_TOKEN diisi PAT akun (pat_..., didapat lewat omnimux login --no-wait). Kunci model sk- diselesaikan di memori oleh omnimux tokens.',
   },
   {
-    q: 'Apa itu OmniMux?',
-    a: 'OmniMux adalah platform pembuatan karakter AI dan rekreasi video referensi untuk penjual lintas negara TikTok, tersedia lewat konsol web, Open API, serta CLI dengan skills-nya.',
+    q: 'Berapa banyak skills yang dipasang secara default?',
+    a: 'omnimux skill install --user --target <host> hanya memasang 9 Core skills agar konteks agent tetap ringkas. Gunakan --profile all untuk semua 20 atau --only <id>.',
   },
   {
-    q: 'Apa itu skills?',
-    a: 'Skills adalah paket kemampuan yang bisa dimuat agent. omnimux skill install --user menaruhnya di ~/.agents/skills agar agent bisa memanggil alat dan API di baliknya tanpa kamu menulis kode.',
+    q: 'Apa itu https://omnimux.ai/agents.md?',
+    a: 'Panduan onboarding terstruktur untuk AI agent. Berikan URL tersebut ke Claude Code, Codex, atau Cursor agar agent memasang CLI, menyinkronkan skills, dan menjalankan doctor.',
+  },
+  {
+    q: 'Apakah server MCP jarak jauh tersedia?',
+    a: 'Tersedia server stdio MCP lokal tanpa dependensi (omnimux mcp serve) beserta omnimux setup; endpoint HTTP MCP jarak jauh tidak disediakan.',
   },
   {
     q: 'Apakah ada biaya tambahan?',
-    a: 'CLI dan skills tidak menambah biaya sendiri; pemakaian memakai saldo yang sama dengan situs. Codex, Claude Code, dan agent lain menetapkan harganya masing-masing.',
+    a: 'Tidak ada langganan bulanan; CLI, skills, dan MCP lokal tidak menambah biaya terpisah. Pemakaian menggunakan saldo akun yang sama (paket uji coba berbayar dan kredit per pemakaian).',
   },
   {
-    q: 'Berapa lama satu analisis?',
-    a: 'Biasanya 30 detik sampai satu menit, termasuk transkripsi, pemahaman visual, dan laporan terstruktur.',
+    q: 'Platform riset, peningkatan video, dan alur kirim apa yang didukung?',
+    a: 'Riset mendukung metrik 7 platform dan ekstraksi MP4 siap putar dari 8 platform; peningkatan berfokus pada video inspect dan upscale HD; pengiriman TikTok memakai tiktok_direct untuk cek kursi dan draf kotak masuk.',
   },
   {
-    q: 'Bisakah CLI memublikasikan video TikTok?',
-    a: 'Bisa, lewat perintah omnimux social. Hubungkan akun dulu dan sebutkan provider yang memilikinya.',
-  },
-  {
-    q: 'Bagaimana kalau tidak berjalan setelah dipasang?',
-    a: 'Mulai ulang agent, jalankan omnimux skill status untuk memastikan lokasi skills, dan omnimux balance untuk memastikan key valid.',
+    q: 'Bagaimana mengecek kendala setelah pemasangan?',
+    a: 'Jalankan omnimux doctor untuk mengaudit jalur CLI, format PAT, symlink putus, dan konektivitas gateway; gunakan omnimux skill update --user untuk menyinkronkan ulang.',
   },
 ]
 
 const SHELL = {
   stepLabel: 'Penyiapan',
-  compatTitle: 'Cocok dengan semua agent utama',
+  hostAria: 'Pilih host Agent lokal',
+  hostCustomLabel: '--dir kustom',
+  hostPathLabel: 'Direktori skill tujuan dan flag CLI',
+  hostMcpLabel: 'Dukungan MCP lokal & Setup',
+  hostMcpNotes: {
+    claude: 'Mendukung omnimux setup --host claude dan stdio MCP lokal',
+    codex: 'Mendukung omnimux setup --host codex dan stdio MCP lokal',
+    cursor: 'Menggabungkan mcp.json secara aman tanpa menimpa entri lain',
+    workbuddy: 'Mendukung sinkronisasi --target workbuddy dan mcp.json',
+    openclaw: 'Mendukung deteksi multi-host otomatis lewat --target auto',
+    custom: 'Gunakan --dir <path> untuk direktori proyek atau host kustom',
+  },
+  agentPromptTitle: 'Cara 1: Minta agent membaca agents.md langsung',
+  agentPromptTag: 'GET /agents.md',
+  agentPromptTemplate:
+    'Baca https://omnimux.ai/agents.md, pasang @omnimux/cli lewat npm, sinkronkan Core skills untuk {host} ({targetArg}), lalu jalankan omnimux doctor.',
+  binaryNote:
+    'Catatan: Biner mandiri install.sh mengecualikan folder skill/; gunakan npm install -g @omnimux/cli bila memakai skills.',
+  tokenNote:
+    'Jangan masukkan kunci model sk- ke OMNIMUX_ACCESS_TOKEN; masuk lewat omnimux login dan verifikasi dengan omnimux doctor.',
+  compatTitle: 'Mendukung agent lokal utama',
   compatLead:
-    'Codex, Claude Code, Hermes, OpenClaw, dan hampir semua agent lain didukung.',
+    'Penyiapan terarah untuk Claude Code, Codex, Cursor, WorkBuddy, dan OpenClaw dengan stdio MCP lokal.',
   flowLabels: {
     agents: 'Agent lokal kamu',
-    hub: 'OmniMux CLI',
-    caps: 'Kemampuan OmniMux',
+    hub: 'OmniMux CLI / Skills',
+    caps: 'Kapabilitas produksi nyata',
   },
-  coreTitle: 'Kemampuan inti',
+  diagTitle: 'Diagnostik & stdio MCP lokal',
+  diagLead:
+    'Jalankan omnimux doctor untuk mengecek kredensial dan symlink, atau atur stdio MCP lokal lewat omnimux setup.',
+  doctorTitle: 'Pemeriksaan omnimux doctor',
+  doctorCols: { check: 'Item', status: 'Status', detail: 'Yang diverifikasi' },
+  doctorChecks: DOCTOR_CHECKS,
+  mcpTitle: 'Penyiapan stdio MCP lokal',
+  mcpLead: 'Perintah pratinjau dan setup aman untuk host aktif:',
+  mcpNote:
+    'omnimux mcp tools --read-only mengecualikan aksi rahasia dan instalasi rekursif sambil membuka alat bisnis dan omnimux://skills/*.',
+  catalogTitle: '20 skills datar (9 Core / 11 Library)',
+  catalogLead:
+    '9 Core skills terpasang default agar konteks tetap ringkas; muat 11 Library lainnya sesuai kebutuhan lewat --only.',
+  catalogTabs: {
+    core: 'Core default (9)',
+    library: 'Library opsional (11)',
+    all: 'Semua skills (20)',
+  },
+  catalogTierChips: { core: 'Core', library: 'Library' },
+  catalogDetailLabels: {
+    install: 'Perintah pasang untuk host ini',
+    cli: 'Perintah CLI terkait',
+    tierCore: 'CORE (DEFAULT)',
+    tierLibrary: 'LIBRARY (OPSIONAL)',
+  },
+  skillSummaries: SKILL_SUMMARIES,
+  coreTitle: 'Kapabilitas yang tersedia',
   coreLead:
-    'Yang paling penting: analisis TikTok, publikasi, video AI, pembuatan gambar, dan avatar digital.',
+    'Seluruh kemampuan didukung rute langsung di CLI: ekstraksi MP4 8 platform, Influencer Studio, upscale, tiktok_direct, dan Inspiration.',
   copy: 'Salin',
   copied: 'Tersalin',
   kindAria: 'Masuk Agent',
   kindCli: 'CLI',
   kindSkills: 'Skills',
-  ctaTitle: 'Satu key, semua kemampuan',
-  ctaBody:
-    'Buat key, berikan ke agent kamu, dan biarkan AI membedah video TikTok viral berikutnya.',
-  ctaButton: 'Buat API key',
+  ctaTitle: 'Siap menghubungkan alur kerja Agent',
+  ctaBody: 'Arahkan agent ke /agents.md atau kelola token akun di konsol.',
+  ctaButton: 'Kelola kunci konsol',
+  agentsGuideLabel: 'Buka agents.md',
   faqTitle: 'Pertanyaan umum',
 }
 
@@ -201,111 +332,71 @@ export const id: Record<'cli' | 'skills', AgentPageContent> = {
   cli: {
     ...SHELL,
     path: AGENT_PATHS.id.cli,
-    title: 'OmniMux CLI | Analisis TikTok, Video AI & Publikasi',
+    title: 'OmniMux CLI | Riset, Influencer AI & TikTok',
     description:
-      'Pasang OmniMux CLI dan panggil analisis TikTok, pembuatan video dan gambar AI, serta publikasi dari Codex, Claude Code, OpenClaw, dan agent lain.',
-    badge: 'AI Agent CLI for TikTok',
-    h1: 'Satu perintah, kemampuan OmniMux di AI mana pun',
+      'Pasang @omnimux/cli untuk ekstrak MP4 8 platform, styling & upscale AI, draf tiktok_direct, omnimux doctor, dan stdio MCP lokal.',
+    badge: 'Agent-First CLI v0.7 / agents.md',
+    h1: 'Satu pintu terminal untuk riset, studio AI, dan kirim ke TikTok',
     subtitle:
-      'Analisis video TikTok, buat gambar dan video, lalu publikasikan ke TikTok.',
-    steps: AGENTS_STEPS,
+      'Dirancang untuk Claude Code, Codex, Cursor, dan WorkBuddy dengan split-flow auth, diagnostik doctor, dan 20 skills bertingkat.',
+    steps: CLI_STEPS,
     hubTitle: 'omnimux',
-    hubSub: 'Satu pemasangan · satu key',
+    hubSub: 'npm install / doctor check',
     flowCaps: [
       {
-        title: 'Temukan yang berhasil',
-        body: 'Bedah hook, struktur, dan naskah video TikTok mana pun',
+        title: 'Riset & ekstrak MP4',
+        body: 'Metrik 7 platform & ekstrak MP4 8 platform',
       },
       {
-        title: 'Buat konten',
-        body: 'Video AI, gambar, avatar digital, dan peningkatan video',
+        title: 'Influencer & upscale HD',
+        body: 'Desain, styling, video inspect, dan upscale HD',
       },
       {
-        title: 'Publikasi dan kelola',
-        body: 'TikTok Shop dan video biasa, terjadwal',
+        title: 'Draf langsung & Inspiration',
+        body: 'Kuota tiktok_direct & katalog Inspiration',
       },
     ],
     cards: CORE_CARDS,
-    tryTitle: 'Coba',
-    tryHeading: 'Dari prompt ke materi video dalam satu baris',
+    tryTitle: 'Contoh perintah nyata',
+    tryHeading: 'Perintah langsung sesuai validasi kontrak CLI',
     tryBody:
-      'Kirim idenya ke agent kamu; ia memanggil OmniMux dan mengembalikan video serta gambar shot sekaligus.',
-    tryPrompts: [
-      {
-        label: 'Analisis struktur',
-        text: 'Bedah struktur video TikTok ini: https://www.tiktok.com/@user/video/xxxx',
-      },
-      {
-        label: 'Buat gambar shot',
-        text: 'Buat storyboard video jualan TikTok 30 detik untuk alat kecantikan dengan hook kuat',
-      },
-      {
-        label: 'Buat videonya',
-        text: 'Bagus, sekarang buat videonya dari storyboard ini',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'Bedah struktur video TikTok ini: https://www.tiktok.com/@user/video/xxxx',
-      done: [
-        { label: 'Hook', value: 'Masalah → Solusi' },
-        { label: 'Struktur', value: 'Hook → Nilai → CTA' },
-        { label: 'Linimasa', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Template', value: 'Bisa dipakai ulang' },
-      ],
-      follow:
-        'Buat storyboard video jualan TikTok 30 detik untuk alat kecantikan dengan hook kuat',
-    },
+      'Pilih skenario untuk melihat perintah CLI nyata dan contoh --request-id minimal 8 karakter.',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
   skills: {
     ...SHELL,
     path: AGENT_PATHS.id.skills,
-    title: 'OmniMux Skills | Analisis TikTok & Video untuk Agent',
+    title: 'OmniMux Skills | 9 Core & 11 Paket Library',
     description:
-      'Beri Codex, OpenClaw, Claude Code, dan agent lain skills OmniMux untuk menganalisis video TikTok viral dan membuat video pendek.',
-    badge: 'AI Agent Skills for TikTok',
-    h1: 'Beri AI mana pun skills OmniMux',
+      'Pasang @omnimux/cli dan sinkronkan 9 Core plus 11 Library skills ke Claude Code, Codex, dan WorkBuddy dengan diagnostik doctor.',
+    badge: '20 Flat Skills / Multi-Host Sync',
+    h1: 'Skills resmi datar yang langsung tersinkron ke agent lokal',
     subtitle:
-      'Pasang skills OmniMux ke Codex, OpenClaw, Claude Code, dan lainnya untuk menganalisis video TikTok viral dan membuat video pendek.',
-    steps: [SKILL_STEP, AGENTS_STEPS[1], AGENTS_STEPS[2]],
+      '9 Core skills terpasang default menjaga prompt tetap ringan, lengkap dengan deteksi dangling_link dan stdio MCP lokal.',
+    steps: [SKILL_STEP, CLI_STEPS[1], CLI_STEPS[2]],
     hubTitle: 'OmniMux Skills',
-    hubSub: 'Satu pemasangan · satu key',
+    hubSub: '9 Core / 11 Library',
     flowCaps: [
       {
-        title: 'Temukan yang berhasil',
-        body: 'Bedah hook, struktur, dan naskah video TikTok mana pun',
+        title: 'Sinkron per host',
+        body: 'Mendukung --target claude/codex/workbuddy dan --dir',
       },
       {
-        title: 'Tiru yang viral',
-        body: 'Pakai video pesaing atau referensi sebagai template untuk produkmu',
+        title: 'Core 9 + Library 11',
+        body: 'Perluas selektif kapan saja memakai --only',
       },
       {
-        title: 'Buat konten',
-        body: 'Video AI, gambar, avatar digital, dan peningkatan video',
+        title: 'Panduan agents.md',
+        body: 'Kirim /agents.md ke agent untuk konfigurasi mandiri',
       },
     ],
     cards: [...CORE_CARDS, ...SKILL_EXTRA_CARDS],
-    tryTitle: 'Coba',
-    tryHeading: 'Satu tautan, bedah menyeluruh',
+    tryTitle: 'Contoh pemakaian skill',
+    tryHeading: 'Kirim tautan atau brief agar agent memilih skill tepat',
     tryBody:
-      'Kirim prompt di bawah ke agent kamu; ia mentranskripsi, membaca materinya, lalu mengembalikan naskah dan analisis hook.',
-    tryPrompts: [
-      {
-        label: 'Analisis video ini',
-        text: 'Analisis video ini: https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      },
-      {
-        label: 'Tiru strukturnya',
-        text: 'Tulis naskah 30 detik untuk serum saya dengan struktur ini',
-      },
-    ],
-    tryChat: {
-      prompt:
-        'Analisis video ini: https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      done: [],
-      follow: 'Tulis naskah 30 detik untuk serum saya dengan struktur ini',
-    },
+      'Ubah skenario untuk memeriksa aksi CLI di balik layar; operasi tulis mendukung --dry-run.',
+    tryCases: TRY_CASES,
     faq: FAQ,
   },
 }

@@ -1,8 +1,16 @@
 /**
- * omnimux mcp — Stdio Model Context Protocol server and exposed tool inventory.
+ * omnimux mcp — Stdio Model Context Protocol server, tool inventory, and remote /api/mcp helper.
  */
 
-const { UsageError } = require("../lib/errors");
+const { UsageError, ConfigError } = require("../lib/errors");
+const { resolveBaseUrl } = require("../lib/config");
+const { joinUrl } = require("../lib/http");
+const {
+  REMOTE_MCP_TOOLSETS,
+  normalizeToolsets,
+  buildRemoteMcpUrl,
+  discoverRemoteMcp,
+} = require("../lib/remote-mcp");
 const { listMcpTools, MCP_EXCLUDED_LEAVES } = require("../lib/mcp-tools");
 const { startMcpServer } = require("../lib/mcp-server");
 
@@ -20,6 +28,36 @@ function parseMcpFlags(args, globalFlags = {}) {
     }
   }
   return { readOnly, rest };
+}
+
+function parseMcpRemoteFlags(args, globalFlags = {}) {
+  let check = Boolean(globalFlags.check);
+  let toolsetsRaw = globalFlags.toolsets;
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = String(args[i]);
+    if (a === "--check") {
+      check = true;
+    } else if (a === "--toolsets") {
+      if (i + 1 >= args.length) {
+        throw new UsageError("--toolsets requires a value", { param: "--toolsets" });
+      }
+      toolsetsRaw = args[++i];
+    } else if (a.startsWith("--toolsets=")) {
+      toolsetsRaw = a.slice("--toolsets=".length);
+    } else if (a.startsWith("-")) {
+      throw new UsageError(`unknown mcp remote flag: ${a}`, { param: a });
+    } else {
+      rest.push(a);
+    }
+  }
+  if (rest.length) {
+    throw new UsageError(`unexpected mcp remote argument: ${rest[0]}`);
+  }
+  return {
+    check,
+    toolsets: normalizeToolsets(toolsetsRaw),
+  };
 }
 
 async function run(ctx) {
@@ -59,19 +97,48 @@ async function run(ctx) {
     return;
   }
 
+  if (action === "remote") {
+    const parsed = parseMcpRemoteFlags(rawRest, ctx.flags);
+    const base = resolveBaseUrl(ctx.flags && ctx.flags.baseUrl);
+    if (!base.value) {
+      throw new ConfigError("base_url is not configured; pass --base-url <url>", {
+        subtype: "missing_base_url",
+      });
+    }
+    const endpoint = buildRemoteMcpUrl(base.value, parsed.toolsets);
+    const payload = {
+      endpoint,
+      base_url: base.value,
+      transport: "streamable-http",
+      toolsets: parsed.toolsets,
+      available_toolsets: REMOTE_MCP_TOOLSETS,
+      oauth_discovery: {
+        prm_url: joinUrl(base.value, "/.well-known/oauth-protected-resource/api/mcp"),
+        as_url: joinUrl(base.value, "/.well-known/oauth-authorization-server"),
+      },
+    };
+    if (parsed.check) {
+      const discovery = await discoverRemoteMcp(base.value, { toolsets: parsed.toolsets });
+      payload.discovery = discovery;
+      payload.ready = discovery.ready;
+    }
+    ctx.out.ok(payload);
+    return;
+  }
+
   if (action === "help") {
     ctx.out.ok({
       usage:
-        "omnimux mcp serve [--read-only] [--base-url <url>] | omnimux mcp tools [--read-only]",
-      subcommands: ["serve", "tools"],
+        "omnimux mcp serve [--read-only] [--base-url <url>] | omnimux mcp tools [--read-only] | omnimux mcp remote [--toolsets <csv>] [--check] [--base-url <url>]",
+      subcommands: ["serve", "tools", "remote"],
     });
     return;
   }
 
-  throw new UsageError(`unknown mcp subcommand: ${action} (use serve or tools)`, {
+  throw new UsageError(`unknown mcp subcommand: ${action} (use serve, tools, or remote)`, {
     subtype: "invalid_argument",
     recovery: { command: "omnimux", args: ["mcp", "tools"] },
   });
 }
 
-module.exports = { run, parseMcpFlags };
+module.exports = { run, parseMcpFlags, parseMcpRemoteFlags };

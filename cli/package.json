@@ -20,7 +20,9 @@
   },
   "scripts": {
     "test": "bun test",
-    "build:binaries": "bash scripts/build-binaries.sh"
+    "build:binaries": "bash scripts/build-binaries.sh",
+    "build:plugins": "node scripts/build-plugins.mjs",
+    "build:embedded-skills": "node scripts/build-embedded-skills.mjs"
   },
   "files": [
     "src",

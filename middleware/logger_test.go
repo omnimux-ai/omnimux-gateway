@@ -326,6 +326,16 @@ func TestRedactAccessLogPathEdgeCases(t *testing.T) {
 			in:   "/api/social/v1/posts/42?provider=tiktok_direct&refresh=1&page=1&page_size=20",
 			want: "/api/social/v1/posts/42?provider=tiktok_direct&refresh=1&page=1&page_size=20",
 		},
+		{
+			name: "oauth2 authorize query stripped",
+			in:   "/api/oauth2/authorize?response_type=code&client_id=omc_123&code_challenge=abc&state=xyz",
+			want: "/api/oauth2/authorize",
+		},
+		{
+			name: "oauth2 consent flow segment redacted",
+			in:   "/api/oauth2/consent/secret-flow-token-123",
+			want: "/api/oauth2/consent/[REDACTED]",
+		},
 	}
 
 	for _, tc := range cases {

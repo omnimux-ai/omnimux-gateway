@@ -21,6 +21,7 @@ const ROOT = process.cwd()
 /** Where a customer reads text: shipped docs, public pages, published contracts. */
 const SCANNED_ROOTS = [
   'cli/skill',
+  'cli/plugin',
   'web/src/features/pricing',
   'web/src/features/omnimux-landing',
   'docs/openapi',

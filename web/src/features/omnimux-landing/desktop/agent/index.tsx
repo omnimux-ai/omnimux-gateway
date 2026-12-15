@@ -22,7 +22,6 @@ import { useCallback, useEffect, useState } from 'react'
 import '../assets/cn/fonts/smiley/result.css'
 import '../desktop-cn.css'
 import './agent.css'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { syncChatwootLocale } from '@/lib/chatwoot'
 
 import { DownloadProvider } from '../components/cn/download'
@@ -32,9 +31,14 @@ import { CnNav } from '../components/cn/nav'
 import { LandingLangProvider, landingLangOption, useLanding } from '../i18n'
 import type { LandingLang } from '../i18n/types'
 import { AgentCards, AgentKindTabs } from './components/agent-cards'
+import { AgentDiagnostics } from './components/agent-diagnostics'
+import { AgentInstall } from './components/agent-install'
+import { AgentSkillCatalog } from './components/agent-skill-catalog'
+import { AgentTry } from './components/agent-try'
 import {
   AGENT_NAMES,
   AGENT_PATHS,
+  type AgentHostId,
   type AgentKind,
   type AgentLocale,
 } from './content'
@@ -72,7 +76,7 @@ export function AgentPage(props: AgentPageProps) {
       onLangChange={onLangChange}
       langHref={langHref}
     >
-      <AgentPageView {...props} />
+      <AgentPageView kind={props.kind} locale={props.locale} />
     </LandingLangProvider>
   )
 }
@@ -80,6 +84,7 @@ export function AgentPage(props: AgentPageProps) {
 function AgentPageView(props: AgentPageProps) {
   const { lang, copy } = useLanding()
   const page = AGENT_PAGES[props.locale][props.kind]
+  const [hostId, setHostId] = useState<AgentHostId>('claude')
 
   // app-main.tsx (applyPageMetadata) owns <title> and head tags for all 12
   // Agent URLs; managing document.title here would overwrite outbound routes.
@@ -118,11 +123,36 @@ function AgentPageView(props: AgentPageProps) {
                 label={page.kindAria}
                 labels={{ cli: page.kindCli, skills: page.kindSkills }}
               />
-              <AgentInstall page={page} />
+              <AgentInstall
+                kind={props.kind}
+                page={page}
+                hostId={hostId}
+                onHostChange={setHostId}
+              />
             </div>
           </section>
 
           <section className='sec'>
+            <div className='wrap'>
+              <div className='sec-head'>
+                <h2 className='h2'>{page.diagTitle}</h2>
+                <p className='lead'>{page.diagLead}</p>
+              </div>
+              <AgentDiagnostics page={page} hostId={hostId} />
+            </div>
+          </section>
+
+          <section className='sec sec-tight'>
+            <div className='wrap'>
+              <div className='sec-head'>
+                <h2 className='h2'>{page.catalogTitle}</h2>
+                <p className='lead'>{page.catalogLead}</p>
+              </div>
+              <AgentSkillCatalog page={page} hostId={hostId} />
+            </div>
+          </section>
+
+          <section className='sec sec-tight'>
             <div className='wrap'>
               <div className='sec-head'>
                 <h2 className='h2'>{page.compatTitle}</h2>
@@ -211,151 +241,21 @@ function AgentPageView(props: AgentPageProps) {
                   <h3>{page.ctaTitle}</h3>
                   <p>{page.ctaBody}</p>
                 </div>
-                <Link className='btn btn-primary' to='/keys'>
-                  {page.ctaButton}
-                  <Icon name='right' />
-                </Link>
+                <div className='agent-cta-actions'>
+                  <a className='btn agent-btn-secondary' href='/agents.md'>
+                    {page.agentsGuideLabel}
+                  </a>
+                  <Link className='btn btn-primary' to='/keys'>
+                    {page.ctaButton}
+                    <Icon name='right' />
+                  </Link>
+                </div>
               </div>
             </div>
           </section>
         </main>
         <CnFooter anchorBase='/' />
       </DownloadProvider>
-    </div>
-  )
-}
-
-/** Agent picker + step rail + the selected step's command. */
-function AgentInstall(props: { page: (typeof AGENT_PAGES)['en']['cli'] }) {
-  const page = props.page
-  const [agent, setAgent] = useState<(typeof AGENT_NAMES)[number]>(
-    AGENT_NAMES[0]
-  )
-  const [step, setStep] = useState(0)
-  const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
-  const current = page.steps[step]
-
-  return (
-    <div className='agent-install'>
-      <div className='agent-tabs' role='tablist' aria-label={page.kindAria}>
-        {AGENT_NAMES.map((name) => (
-          <button
-            key={name}
-            type='button'
-            role='tab'
-            aria-selected={name === agent}
-            onClick={() => setAgent(name)}
-          >
-            <span className='dot' aria-hidden='true' />
-            {name}
-          </button>
-        ))}
-      </div>
-      <div className='agent-steps'>
-        <div className='agent-rail' role='tablist' aria-label={page.stepLabel}>
-          {page.steps.map((item, index) => (
-            <button
-              key={item.title}
-              type='button'
-              role='tab'
-              aria-current={index === step ? 'step' : undefined}
-              aria-selected={index === step}
-              onClick={() => setStep(index)}
-            >
-              <i aria-hidden='true'>{index + 1}</i>
-              {item.title}
-            </button>
-          ))}
-        </div>
-        <div className='agent-stepbody'>
-          <h2 className='agent-step-title'>
-            {page.stepLabel} · {current.title}
-          </h2>
-          {current.command && (
-            <div className='agent-code'>
-              <code>{current.command}</code>
-              <button
-                className='agent-copy'
-                type='button'
-                aria-label={
-                  copiedText === current.command ? page.copied : page.copy
-                }
-                onClick={() => void copyToClipboard(current.command ?? '')}
-              >
-                <Icon
-                  name={copiedText === current.command ? 'check' : 'copy'}
-                />
-              </button>
-            </div>
-          )}
-          {current.action && (
-            <Link className='btn btn-sm btn-primary' to={current.action.href}>
-              {current.action.label}
-            </Link>
-          )}
-          <p>{current.body}</p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Prompt list beside a static chat transcript. */
-function AgentTry(props: { page: (typeof AGENT_PAGES)['en']['cli'] }) {
-  const page = props.page
-  const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
-  const chat = page.tryChat
-
-  return (
-    <div className='agent-try'>
-      <div>
-        <h3 className='agent-try-title'>{page.tryHeading}</h3>
-        <p>{page.tryBody}</p>
-        {page.tryPrompts.map((prompt) => (
-          <div className='agent-tryrow' key={prompt.label}>
-            <b>{prompt.label}</b>
-            <div className='agent-code'>
-              <code>{prompt.text}</code>
-              <button
-                className='agent-copy'
-                type='button'
-                aria-label={
-                  copiedText === prompt.text ? page.copied : page.copy
-                }
-                onClick={() => void copyToClipboard(prompt.text)}
-              >
-                <Icon name={copiedText === prompt.text ? 'check' : 'copy'} />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className='agent-chat'>
-        <div className='agent-chat-bar' aria-hidden='true'>
-          <i />
-          <i />
-          <i />
-        </div>
-        <div className='agent-chat-body'>
-          <div className='agent-msg user'>{chat.prompt}</div>
-          {chat.done.length > 0 ? (
-            <div className='agent-msg bot'>
-              {chat.done.map((row) => (
-                <div className='agent-kv' key={row.label}>
-                  <i>{row.label}</i>
-                  <b>{row.value}</b>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <div className='agent-thinking'>
-            <span className='ok' aria-hidden='true'>
-              ✓
-            </span>
-            {chat.follow}
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

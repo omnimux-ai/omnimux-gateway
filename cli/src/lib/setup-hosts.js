@@ -17,8 +17,10 @@ const { ConfigError, UsageError } = require("./errors");
 const { resolveBaseUrl, resolveUserId } = require("./config");
 const { resolveAccessToken } = require("./secrets");
 const skillLib = require("./skill");
+const { normalizeToolsets, buildRemoteMcpUrl } = require("./remote-mcp");
 
 const SUPPORTED_HOSTS = ["claude", "codex", "cursor", "workbuddy", "antigravity", "generic"];
+const SUPPORTED_TRANSPORTS = ["stdio", "http"];
 const SECRET_LEAK_PATTERNS = [
   /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{4,}/,
   /\bOMNIMUX_ACCESS_TOKEN\b/,
@@ -91,6 +93,18 @@ function buildMcpServerEntry(options = {}) {
   };
 }
 
+function buildRemoteMcpEntry(options = {}) {
+  const host = String(options.host || "").trim().toLowerCase();
+  const url = buildRemoteMcpUrl(options.baseUrl, options.toolsets);
+  if (host === "cursor") {
+    return { url };
+  }
+  return {
+    type: "http",
+    url,
+  };
+}
+
 function formatTomlString(value) {
   return JSON.stringify(String(value));
 }
@@ -100,6 +114,14 @@ function buildCodexTomlSnippet(serverName, entry) {
     `[mcp_servers.${serverName}]`,
     `command = ${formatTomlString(entry.command)}`,
     `args = [${entry.args.map(formatTomlString).join(", ")}]`,
+  ];
+  return lines.join("\n") + "\n";
+}
+
+function buildCodexHttpTomlSnippet(serverName, url) {
+  const lines = [
+    `[mcp_servers.${serverName}]`,
+    `url = ${formatTomlString(url)}`,
   ];
   return lines.join("\n") + "\n";
 }
@@ -230,11 +252,45 @@ function planHostSetup(options = {}) {
   if (scope !== "user" && scope !== "project") {
     throw new UsageError("--scope must be user or project", { param: "--scope" });
   }
+  const transport =
+    options.transport === undefined || options.transport === null
+      ? "stdio"
+      : String(options.transport).trim().toLowerCase();
+  if (!SUPPORTED_TRANSPORTS.includes(transport)) {
+    throw new UsageError(
+      `unsupported transport "${options.transport || ""}"; expected one of: ${SUPPORTED_TRANSPORTS.join(", ")}`,
+      { param: "--transport" }
+    );
+  }
+  const toolsets = normalizeToolsets(options.toolsets);
+  if (transport === "stdio" && toolsets.length > 0) {
+    throw new UsageError("--toolsets requires --transport http", { param: "--toolsets" });
+  }
+  if (transport === "http" && options.readOnly) {
+    throw new UsageError(
+      "--read-only is not supported with --transport http (remote /api/mcp enforces OAuth scopes server-side)",
+      { param: "--read-only" }
+    );
+  }
+
   const cwd = options.cwd || process.cwd();
-  const entry = buildMcpServerEntry({
-    readOnly: Boolean(options.readOnly),
-    baseUrl: options.baseUrl ? String(options.baseUrl) : "",
-  });
+  let remoteUrl = null;
+  let entry;
+  if (transport === "http") {
+    const resolvedBase = resolveBaseUrl(options.baseUrl);
+    if (!resolvedBase.value) {
+      throw new ConfigError("base_url is required for --transport http; pass --base-url <url>", {
+        subtype: "missing_base_url",
+      });
+    }
+    remoteUrl = buildRemoteMcpUrl(resolvedBase.value, toolsets);
+    entry = buildRemoteMcpEntry({ baseUrl: resolvedBase.value, toolsets, host });
+  } else {
+    entry = buildMcpServerEntry({
+      readOnly: Boolean(options.readOnly),
+      baseUrl: options.baseUrl ? String(options.baseUrl) : "",
+    });
+  }
   const targets = hostConfigTargets({ scope, cwd, configFile: options.configFile });
   const jsonSnippet = { mcpServers: { omnimux: entry } };
   assertNoSecretsInText(JSON.stringify(jsonSnippet));
@@ -247,7 +303,10 @@ function planHostSetup(options = {}) {
   let mcpScope;
 
   if (host === "claude") {
-    const cliArgs = ["mcp", "add-json", "-s", scope, "omnimux", JSON.stringify(entry)];
+    const cliArgs =
+      transport === "http"
+        ? ["mcp", "add", "--transport", "http", "-s", scope, "omnimux", remoteUrl]
+        : ["mcp", "add-json", "-s", scope, "omnimux", JSON.stringify(entry)];
     if (targets.claude.explicitFile) {
       action = "write_json";
       targetPath = targets.claude.explicitFile;
@@ -265,8 +324,14 @@ function planHostSetup(options = {}) {
       note = "claude CLI not found on PATH; run the manual command or pass --scope project / --config-file";
     }
   } else if (host === "codex") {
-    const cliArgs = ["mcp", "add", "omnimux", "--", entry.command, ...entry.args];
-    tomlSnippet = buildCodexTomlSnippet("omnimux", entry);
+    const cliArgs =
+      transport === "http"
+        ? ["mcp", "add", "omnimux", "--url", remoteUrl]
+        : ["mcp", "add", "omnimux", "--", entry.command, ...entry.args];
+    tomlSnippet =
+      transport === "http"
+        ? buildCodexHttpTomlSnippet("omnimux", remoteUrl)
+        : buildCodexTomlSnippet("omnimux", entry);
     if (targets.codex.explicitFile) {
       action = "write_json";
       targetPath = targets.codex.explicitFile;
@@ -319,6 +384,8 @@ function planHostSetup(options = {}) {
   return {
     host,
     scope,
+    transport,
+    ...(transport === "http" && toolsets.length > 0 ? { toolsets } : {}),
     ...(mcpScope ? { mcp_scope: mcpScope } : {}),
     read_only: Boolean(options.readOnly),
     action,
@@ -418,7 +485,9 @@ function runSetupCheck(options = {}) {
       user_id_source: userIdRes.source,
     },
     skills: {
-      package_available: Boolean(pkgSkillRoot.skillRoot && skillCatalog.length > 0),
+      package_available: Boolean(
+        (pkgSkillRoot.skillRoot || pkgSkillRoot.source === "embedded") && skillCatalog.length > 0
+      ),
       package_skill_count: skillCatalog.length,
       package_source: pkgSkillRoot.source || null,
       user_installed: agentSkills.filter((a) => a && a.scope === "user").length,
@@ -455,11 +524,14 @@ function runSetupCheck(options = {}) {
 
 module.exports = {
   SUPPORTED_HOSTS,
+  SUPPORTED_TRANSPORTS,
   resolveExecutableOnPath,
   detectInstallChannel,
   resolveCliInvocation,
   buildMcpServerEntry,
+  buildRemoteMcpEntry,
   buildCodexTomlSnippet,
+  buildCodexHttpTomlSnippet,
   mergeMcpJsonFile,
   planHostSetup,
   applyHostSetup,

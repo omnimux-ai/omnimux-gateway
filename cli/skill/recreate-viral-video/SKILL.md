@@ -94,4 +94,4 @@ metadata:
 
 ## OmniMux runtime binding
 
-Also read [`OMNIMUX.md`](OMNIMUX.md) for model discovery and `omnimux tokens exec` against OpenAI-compatible image/video APIs. Methodology and evidence rules in this file remain authoritative.
+Also read the companion runtime adapter (`OMNIMUX.md` for CLI or `OMNIMUX-MCP.md` for Remote MCP) for model discovery and image/video generation execution. Methodology and evidence rules in this file remain authoritative.

@@ -24,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/oauth"
+	"github.com/QuantumNous/new-api/oauth2as"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
@@ -338,6 +339,11 @@ func InitResources() error {
 			common.FatalLog(common.LogText("failed to initialize password encryption: %s", err.Error()))
 			return err
 		}
+	}
+	// fork: omnimux-oauth-as — converge cluster-shared Ed25519 JWKS keypair
+	if err = oauth2as.EnsureSigningKey(); err != nil {
+		common.FatalLog(common.LogText("failed to initialize oauth2as signing key: %s", err.Error()))
+		return err
 	}
 
 	model.CheckSetup()

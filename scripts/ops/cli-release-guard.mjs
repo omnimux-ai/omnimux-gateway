@@ -30,7 +30,7 @@ const CLI_VERSION_RE =
 const CHANGELOG_HEADING_RE =
   /^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)\]?(?=$|\s|[-–—(])/
 
-const USER_FACING_PREFIXES = ['cli/src/', 'cli/skill/', 'cli/scripts/', 'cli/docs/']
+const USER_FACING_PREFIXES = ['cli/src/', 'cli/skill/', 'cli/plugin/', 'cli/scripts/', 'cli/docs/']
 const USER_FACING_FILES = new Set(['cli/package.json'])
 
 /**

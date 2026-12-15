@@ -326,6 +326,9 @@ func (pages webSearchPages) serveSharePage(c *gin.Context, index string) {
 
 func (pages webSearchPages) serve(c *gin.Context) {
 	urlPath := c.Request.URL.Path
+	if tryServeAgentMarkdown(c, urlPath) {
+		return
+	}
 	if strings.HasPrefix(urlPath, "/s/") {
 		pages.serveSharePage(c, urlPath)
 		return
@@ -368,6 +371,9 @@ func (pages webSearchPages) serve(c *gin.Context) {
 		}
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
+	}
+	if isMarkdownNegotiablePath(urlPath) {
+		c.Header("Vary", "Accept-Encoding, Accept")
 	}
 	c.Data(status, "text/html; charset=utf-8", page)
 }

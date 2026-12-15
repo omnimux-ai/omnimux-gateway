@@ -20,6 +20,7 @@ const { resolveAccessToken, accessTokenMeta } = require("../lib/secrets");
 const { detectInstallChannel } = require("../lib/update");
 const { skillStatus } = require("../lib/skill");
 const { fetchJson, joinUrl, apiRequest } = require("../lib/http");
+const { discoverRemoteMcp } = require("../lib/remote-mcp");
 const { UsageError } = require("../lib/errors");
 const { sanitize } = require("../lib/mask");
 
@@ -65,7 +66,7 @@ async function run(ctx) {
     "cli",
     channelInfo.channel === "unknown" ? "warn" : "pass",
     channelInfo.channel === "binary"
-      ? "Standalone binary detected; Agent skill packs require npm install or OMNIMUX_SKILL_SOURCE"
+      ? "Standalone binary detected; embedded core omnimux skill is available (full library requires npm install -g @omnimux/cli or OMNIMUX_SKILL_SOURCE)"
       : `CLI ${PKG.version} running via ${runtime} (${channelInfo.channel})`,
     cliInfo
   );
@@ -146,7 +147,9 @@ async function run(ctx) {
   }
 
   const st = skillStatus({ cwd: process.cwd() });
-  const skillRootAvailable = Boolean(st.package_skill && st.package_skill.skillRoot);
+  const skillRootAvailable = Boolean(
+    st.package_skill && (st.package_skill.skillRoot || st.package_skill.source === "embedded")
+  );
   const installedCount = Array.isArray(st.agent_skills)
     ? st.agent_skills.filter((s) => s.inspect && s.inspect.exists).length
     : 0;
@@ -238,6 +241,39 @@ async function run(ctx) {
         "pass",
         "Gateway /api/status reachable (account auth skipped: credentials missing or sk- token)",
         gatewayInfo
+      );
+    }
+  }
+
+  if (opts.offline || !base.value) {
+    addCheck(
+      checks,
+      "remote_mcp",
+      "skipped",
+      opts.offline ? "Skipped remote MCP discovery (--offline)" : "Skipped remote MCP discovery: missing base_url",
+      {
+        checked: false,
+        endpoint: base.value ? joinUrl(base.value, "/api/mcp") : null,
+      }
+    );
+  } else {
+    const remoteInfo = await discoverRemoteMcp(base.value, { timeoutMs: 5000 });
+    remoteInfo.checked = true;
+    if (remoteInfo.ready) {
+      addCheck(
+        checks,
+        "remote_mcp",
+        "pass",
+        "Remote /api/mcp OAuth 2.1 PRM and authorization server metadata ready (PKCE S256)",
+        remoteInfo
+      );
+    } else {
+      addCheck(
+        checks,
+        "remote_mcp",
+        "warn",
+        "Remote /api/mcp OAuth discovery unavailable or incomplete; local stdio MCP fallback remains available",
+        remoteInfo
       );
     }
   }

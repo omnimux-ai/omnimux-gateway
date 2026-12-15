@@ -74,7 +74,7 @@ For public scenes, outfits, poses and other references, check `omnimux schema as
 | Domain / Action | Purpose | Details |
 | --- | --- | --- |
 | `doctor` | Check CLI channel, config, auth, skill sync, gateway health | `docs/setup.md` |
-| `login` / `logout` / `config` / `update` / `skill` | Auth, non-secret config, self-update, multi-host skill sync | `docs/setup.md` |
+| `login` / `logout` / `config` / `update` / `skill` / `mcp` / `setup` | Auth, non-secret config, self-update, multi-host skill sync, stdio MCP server & host setup | `docs/setup.md` |
 | `discover` / `inspect` / `read` / `run` / `files` / `runs` | Search models + health, inspect contracts, extract URLs, invoke `/v1/*` & `/suno/*`, upload media, track tasks | `docs/actions-run.md` |
 | `voices` / `models` / `pricing` / `groups` / `balance` / `whoami` / `wallet` | Search 68 TTS 3.0 voices, inspect models/pricing/balance/profile/orders/topup | `docs/actions-query.md`, `docs/actions-run.md` |
 | `tokens` (`create`, `switch-group`, `copy`, `apply`, `exec`, `scan-config`) | Manage tokens and inject/execute `sk-` keys safely | `docs/actions-token.md`, `docs/actions-config.md`, `docs/actions-exec.md` |

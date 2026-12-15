@@ -251,6 +251,33 @@ func AccessTokenScopeGranted(scopes []string, scope string) bool {
 	return scope != "" && slices.Contains(scopes, scope)
 }
 
+// OmnimuxOAuthAllowedScopes returns the explicit personal-scope allowlist that
+// OAuth 2.1 MCP grants may authorize. It excludes high-privilege account,
+// key-reveal, wallet-write, hosted-channel, and all admin/system scopes.
+func OmnimuxOAuthAllowedScopes() []string {
+	return []string{
+		"files:read",
+		"files:write",
+		"influencer:read",
+		"influencer_creation:read",
+		"influencer_creation:write",
+		"inspiration:read",
+		"inspiration:write",
+		"model_relay:execute",
+		"profile:read",
+		"research:read",
+		"social:read",
+		"social:write",
+		"usage:read",
+		"wallet:read",
+	}
+}
+
+// IsOmnimuxOAuthScopeAllowed reports whether scope belongs to the OAuth 2.1 MCP allowlist.
+func IsOmnimuxOAuthScopeAllowed(scope string) bool {
+	return slices.Contains(OmnimuxOAuthAllowedScopes(), scope)
+}
+
 // accessTokenVerificationScopes maps every verification scope to the token
 // scope a PAT needs to obtain its proof. An empty value means PATs can never
 // obtain it; scopes missing from this table are denied too.

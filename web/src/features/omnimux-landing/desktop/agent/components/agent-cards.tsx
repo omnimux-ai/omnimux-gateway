@@ -90,7 +90,6 @@ export function AgentCardMock(props: { mock: AgentMock }) {
             <span
               className={row.tone === 'busy' ? 'agent-pill busy' : 'agent-pill'}
             >
-              <i />
               {row.status}
             </span>
           </div>

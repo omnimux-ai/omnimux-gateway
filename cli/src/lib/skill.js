@@ -127,8 +127,21 @@ function resolveHomeDir() {
   return os.homedir();
 }
 
+function loadEmbeddedCoreSkills() {
+  try {
+    const mod = require("../data/embedded-core-skills");
+    if (mod && mod.files && mod.files["SKILL.md"] && mod.skill) {
+      return mod;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
- * Package skill root: directory containing manifest.json and skill subdirs.
+ * Package skill root: directory containing manifest.json and skill subdirs,
+ * falling back to the embedded core runtime bundle (`omnimux`) in standalone binaries.
  * @param {{ argv?: string[] }} [proc]
  */
 function resolvePackageSkillRoot(proc = process) {
@@ -145,33 +158,49 @@ function resolvePackageSkillRoot(proc = process) {
     };
   }
 
-  const fromModule = path.resolve(__dirname, "..", "..", "skill");
-  if (isSkillRoot(fromModule)) {
-    return {
-      skillRoot: fromModule,
-      packageRoot: path.resolve(__dirname, "..", ".."),
-      source: "package",
-    };
-  }
-
   const argv = Array.isArray(proc.argv) ? proc.argv : [];
-  const argv1 = argv[1] ? realpathOrSelf(String(argv[1])) : "";
-  const argv1Norm = argv1.replace(/\\/g, "/");
-  const m = argv1Norm.match(/^(.*\/(?:node_modules\/)?@omnimux\/cli)(?:\/|$)/);
-  if (m) {
-    const packageRoot = m[1];
-    const skillRoot = path.join(packageRoot, "skill");
-    if (isSkillRoot(skillRoot)) {
-      return { skillRoot, packageRoot, source: "argv" };
+  const rawArgv1 = argv[1] ? String(argv[1]) : "";
+  const isCompiledBinary =
+    rawArgv1.startsWith("/$bunfs/") || rawArgv1.toLowerCase().startsWith("b:/~bun/");
+
+  if (process.env.OMNIMUX_FORCE_EMBEDDED_SKILLS !== "1" && !isCompiledBinary) {
+    const fromModule = path.resolve(__dirname, "..", "..", "skill");
+    if (isSkillRoot(fromModule)) {
+      return {
+        skillRoot: fromModule,
+        packageRoot: path.resolve(__dirname, "..", ".."),
+        source: "package",
+      };
+    }
+
+    const argv1 = argv[1] ? realpathOrSelf(String(argv[1])) : "";
+    const argv1Norm = argv1.replace(/\\/g, "/");
+    const m = argv1Norm.match(/^(.*\/(?:node_modules\/)?@omnimux\/cli)(?:\/|$)/);
+    if (m) {
+      const packageRoot = m[1];
+      const skillRoot = path.join(packageRoot, "skill");
+      if (isSkillRoot(skillRoot)) {
+        return { skillRoot, packageRoot, source: "argv" };
+      }
+    }
+
+    if (argv1Norm.endsWith("/src/bin.js") || argv1Norm.endsWith("/cli/src/bin.js")) {
+      const packageRoot = path.resolve(path.dirname(argv1), "..");
+      const skillRoot = path.join(packageRoot, "skill");
+      if (isSkillRoot(skillRoot)) {
+        return { skillRoot, packageRoot, source: "argv" };
+      }
     }
   }
 
-  if (argv1Norm.endsWith("/src/bin.js") || argv1Norm.endsWith("/cli/src/bin.js")) {
-    const packageRoot = path.resolve(path.dirname(argv1), "..");
-    const skillRoot = path.join(packageRoot, "skill");
-    if (isSkillRoot(skillRoot)) {
-      return { skillRoot, packageRoot, source: "argv" };
-    }
+  const embedded = loadEmbeddedCoreSkills();
+  if (embedded) {
+    return {
+      skillRoot: null,
+      packageRoot: null,
+      source: "embedded",
+      embedded,
+    };
   }
 
   return {
@@ -179,7 +208,7 @@ function resolvePackageSkillRoot(proc = process) {
     packageRoot: null,
     source: "missing",
     error:
-      "skill tree not found next to this CLI install (use npm install -g @omnimux/cli; binary builds do not embed skill/)",
+      "skill tree not found next to this CLI install (use npm install -g @omnimux/cli; binary builds do not embed full skill library)",
   };
 }
 
@@ -457,6 +486,72 @@ function copyDirSync(src, dest) {
 }
 
 /**
+ * Install embedded core runtime skill (`omnimux`) into targetPath in copy mode.
+ */
+function installEmbeddedCoreSkill(options, embedded) {
+  const scope = options.scope;
+  const skillId = embedded.skill.id;
+  const targetPath = path.resolve(
+    options.targetPath || defaultTargetPath(scope, skillId, options.cwd || process.cwd())
+  );
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  removePathSync(targetPath);
+  fs.mkdirSync(targetPath, { recursive: true });
+
+  for (const [relPath, content] of Object.entries(embedded.files || {})) {
+    const dest = path.resolve(targetPath, relPath);
+    if (!isStrictChildPath(targetPath, dest)) {
+      throw new Error(`invalid embedded relative path: ${relPath}`);
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content, "utf8");
+  }
+
+  const cliVersion = options.cliVersion || PKG.version;
+  const updatedAt = new Date().toISOString();
+  const sourceRef = `embedded://skill/${skillId}`;
+  fs.writeFileSync(
+    path.join(targetPath, META_FILENAME),
+    JSON.stringify(
+      {
+        skill_id: skillId,
+        cli_version: cliVersion,
+        mode: "copy",
+        scope,
+        source_skill_dir: sourceRef,
+        updated_at: updatedAt,
+      },
+      null,
+      2
+    ) + "\n",
+    { mode: 0o644 }
+  );
+
+  return {
+    success: true,
+    skill_id: skillId,
+    scope,
+    mode: "copy",
+    path: targetPath,
+    source_skill_dir: sourceRef,
+    cli_version: cliVersion,
+    inspect: inspectTarget(targetPath),
+    _registry: {
+      scope,
+      target: options.target || undefined,
+      target_root: options.targetRoot ? path.resolve(options.targetRoot) : path.dirname(targetPath),
+      profile: options.profile || undefined,
+      skill_id: skillId,
+      path: targetPath,
+      mode: "copy",
+      project_root: scope === "project" ? path.resolve(options.cwd || process.cwd()) : undefined,
+      cli_version: cliVersion,
+      updated_at: updatedAt,
+    },
+  };
+}
+
+/**
  * Install one skill id into the Agent discovery surface.
  */
 function installOneSkill(options) {
@@ -603,7 +698,7 @@ function installSkill(options) {
   }
 
   const rootInfo = resolvePackageSkillRoot(options.proc || process);
-  if (!rootInfo.skillRoot) {
+  if (!rootInfo.skillRoot && !rootInfo.embedded) {
     return {
       success: false,
       code: "skill_tree_missing",
@@ -629,7 +724,7 @@ function installSkill(options) {
         ? [{ target: "project", root: managedSkillsRoot("project", cwd) }]
         : resolveUserTargetRoots(targetName);
 
-  const catalog = listPackageSkills(rootInfo.skillRoot);
+  const catalog = rootInfo.skillRoot ? listPackageSkills(rootInfo.skillRoot) : [rootInfo.embedded.skill];
   const catalogIds = new Set(catalog.map((s) => s.id));
   let selected;
   if (options.skillIds && options.skillIds.length) {
@@ -673,19 +768,32 @@ function installSkill(options) {
 
     for (const s of selected) {
       const targetPath = targetPathInRoot(dest.root, s.id);
-      const one = installOneSkill({
-        scope,
-        target: dest.target,
-        targetRoot: dest.root,
-        targetPath,
-        profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? undefined : profile),
-        skillId: s.id,
-        skillPathRel: s.path,
-        skillRoot: rootInfo.skillRoot,
-        mode,
-        cwd,
-        cliVersion: options.cliVersion || PKG.version,
-      });
+      const one = rootInfo.skillRoot
+        ? installOneSkill({
+            scope,
+            target: dest.target,
+            targetRoot: dest.root,
+            targetPath,
+            profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? undefined : profile),
+            skillId: s.id,
+            skillPathRel: s.path,
+            skillRoot: rootInfo.skillRoot,
+            mode,
+            cwd,
+            cliVersion: options.cliVersion || PKG.version,
+          })
+        : installEmbeddedCoreSkill(
+            {
+              scope,
+              target: dest.target,
+              targetRoot: dest.root,
+              targetPath,
+              profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? undefined : profile),
+              cwd,
+              cliVersion: options.cliVersion || PKG.version,
+            },
+            rootInfo.embedded
+          );
       installed.push(one);
     }
   }
@@ -720,9 +828,14 @@ function installSkill(options) {
     target: scope === "user" ? targetName : scope === "project" ? "project" : "dir",
     profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? "custom" : profile),
     target_roots: targetRoots.map((r) => r.root),
-    mode: mode === "auto" ? "link" : mode,
+    mode: !rootInfo.skillRoot && rootInfo.embedded ? "copy" : mode === "auto" ? "link" : mode,
     legacy_bundle_migrated: legacyMigrated,
-    source_skill_root: rootInfo.skillRoot,
+    source_skill_root: rootInfo.skillRoot || "embedded://skill",
+    ...(rootInfo.source === "embedded"
+      ? {
+          note: "Installed embedded core runtime skill (omnimux). For the full 20-skill library, install via `npm install -g @omnimux/cli` or set OMNIMUX_SKILL_SOURCE.",
+        }
+      : {}),
     cli_version: options.cliVersion || PKG.version,
     installed: installed.map((r) => {
       const { _registry, ...rest } = r;
@@ -734,7 +847,7 @@ function installSkill(options) {
 
 function syncAllSkills(options = {}) {
   const rootInfo = resolvePackageSkillRoot(options.proc || process);
-  if (!rootInfo.skillRoot) {
+  if (!rootInfo.skillRoot && !rootInfo.embedded) {
     return {
       success: false,
       code: "skill_tree_missing",
@@ -783,7 +896,7 @@ function syncAllSkills(options = {}) {
     : options.scopes && options.scopes.length
       ? options.scopes
       : ["user", "project", "custom"];
-  const catalog = listPackageSkills(rootInfo.skillRoot);
+  const catalog = rootInfo.skillRoot ? listPackageSkills(rootInfo.skillRoot) : [rootInfo.embedded.skill];
   const catalogIds = new Set(catalog.map((s) => s.id));
   if (options.skillIds) {
     const unknown = options.skillIds.map(String).filter((id) => !catalogIds.has(id));
@@ -928,7 +1041,11 @@ function syncAllSkills(options = {}) {
 function skillStatus(options = {}) {
   const rootInfo = resolvePackageSkillRoot(options.proc || process);
   const cwd = options.cwd || process.cwd();
-  const catalog = rootInfo.skillRoot ? listPackageSkills(rootInfo.skillRoot) : [];
+  const catalog = rootInfo.skillRoot
+    ? listPackageSkills(rootInfo.skillRoot)
+    : rootInfo.embedded
+      ? [rootInfo.embedded.skill]
+      : [];
   const registry = loadSkillTargets();
 
   const rootsToScan = [
@@ -1029,7 +1146,12 @@ function skillStatus(options = {}) {
     success: true,
     cli_version: PKG.version,
     registry_schema: registry.schema,
-    package_skill: rootInfo,
+    package_skill: {
+      skillRoot: rootInfo.skillRoot,
+      packageRoot: rootInfo.packageRoot,
+      source: rootInfo.source,
+      ...(rootInfo.error ? { error: rootInfo.error } : {}),
+    },
     catalog: catalog.map((s) => ({ id: s.id, role: s.role, tier: s.tier, requires: s.requires })),
     agent_skills: agentSkills,
     drifts,
@@ -1059,14 +1181,32 @@ function readSkill(skillId, options = {}) {
     return { success: false, error: "skill id is required", code: "missing_id" };
   }
   const rootInfo = resolvePackageSkillRoot(options.proc || process);
-  if (!rootInfo.skillRoot) {
+  if (!rootInfo.skillRoot && !rootInfo.embedded) {
     return {
       success: false,
       error:
         rootInfo.error ||
-        "skill tree not found next to this CLI install (binary builds do not embed skill/)",
+        "skill tree not found next to this CLI install (binary builds embed core omnimux only unless npm install -g @omnimux/cli is used)",
       code: "skill_tree_missing",
       package_skill: rootInfo,
+    };
+  }
+  if (!rootInfo.skillRoot && rootInfo.embedded) {
+    if (id !== rootInfo.embedded.skill.id) {
+      return {
+        success: false,
+        error: `skill "${id}" is not embedded in standalone binary builds; install via npm install -g @omnimux/cli or set OMNIMUX_SKILL_SOURCE`,
+        code: "unknown_skill",
+        available: [rootInfo.embedded.skill.id],
+      };
+    }
+    return {
+      success: true,
+      skill_id: id,
+      path: `embedded://skill/${rootInfo.embedded.skill.path}/SKILL.md`,
+      content: rootInfo.embedded.files["SKILL.md"],
+      cli_version: PKG.version,
+      package_skill_source: rootInfo.source,
     };
   }
   const catalog = listPackageSkills(rootInfo.skillRoot);

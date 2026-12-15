@@ -16,173 +16,309 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-// fork: 简体中文 Agent 入口页文案。命令均取自 cli/README.md。
+// fork: 简体中文 Agent 入口页文案，均对齐 cli/README.md 与已上线能力。
 
 import {
   AGENT_PATHS,
+  EXAMPLE_TIKTOK_URL,
   type AgentCard,
+  type AgentDoctorCheckRow,
   type AgentPageContent,
+  type AgentSkillId,
   type AgentStep,
+  type AgentTryCase,
 } from '../content'
 
-const AGENTS_STEPS: AgentStep[] = [
+const CLI_STEPS: AgentStep[] = [
   {
     title: '安装 CLI',
-    command: 'curl -fsSL https://omnimux.ai/install.sh | bash',
-    body: '装好后执行 omnimux help 验证；CLI 默认连 omnimux.ai。',
+    command: 'npm install -g @omnimux/cli',
+    body: '推荐用 npm 安装（内置全套 Skills）；纯命令行不装 Skills 时也可用 curl -fsSL https://omnimux.ai/install.sh | bash。',
   },
   {
-    title: '获取 API Key',
-    body: '登录控制台，前往 API Keys 页面，点击「生成 API Key」并复制保存。',
-    action: { label: '生成 API Key', href: '/keys' },
+    title: '分流登录授权',
+    command:
+      'omnimux login --no-wait\n# 浏览器授权后执行：\nomnimux login --resume <flow_id>',
+    body: '完成设备码授权后会写入账户 PAT 令牌；也可前往控制台生成或管理令牌。',
+    action: { label: '管理控制台密钥', href: '/keys' },
   },
   {
-    title: '配置 API Key',
-    command: 'export OMNIMUX_ACCESS_TOKEN="sk-xxx"',
-    body: '把上面这行加入你的 shell 配置文件（~/.zshrc 或 ~/.bashrc），重新加载 shell，然后重启你的 Agent。',
+    title: '环境体检与可选 MCP',
+    command: 'omnimux doctor\nomnimux setup --host claude --dry-run',
+    body: '校验安装渠道、凭证格式、Skill 同步与网关连通性，按需启用本地 Stdio MCP。',
   },
 ]
 
 const SKILL_STEP: AgentStep = {
-  title: '安装 Skills',
-  command: 'omnimux skill install --user',
-  body: '先装 CLI，再执行这一行；skills 会装进 ~/.agents/skills，Agent 重启后即可调用。',
+  title: '安装 Core Skills',
+  command:
+    'npm install -g @omnimux/cli && omnimux skill install --user --target claude',
+  body: '默认安装 9 项 Core 技能到宿主目录；需要完整 20 项技能可追加 --profile all。',
 }
 
 const CORE_CARDS: AgentCard[] = [
   {
-    title: '分析 TikTok 视频',
-    body: '拆解任意 TikTok 的脚本、分镜、Hook 结构和转化逻辑。',
+    title: '8 平台调研与视频抽取',
+    body: '检索 7 平台创作者与 Hook 数据，并抽取 8 平台可播放 MP4 视频文件。',
     mock: {
       type: 'checklist',
       rows: [
-        { label: 'Hook formula', value: 'Problem → Solution' },
-        { label: 'Structure', value: 'Hook → Value → CTA' },
-        { label: 'Timestamps', value: '0:02 · 0:11 · 0:24' },
-        { label: 'Script template', value: 'Ready', accent: true },
+        { label: '支持检索平台', value: 'yt tt rd x xhs dy ig' },
+        { label: '视频抽取', value: '8 平台可播放 MP4' },
+        { label: 'Hook 时间轴', value: '0:02 / 0:11 / 0:24' },
+        { label: '输出校验', value: 'H.264 Ready', accent: true },
       ],
     },
   },
   {
     title: '生成短视频',
-    body: '给定脚本或创意简报，自动生成一条 TikTok 风格的短视频。',
+    body: '依据脚本或参考分镜，统一调用网关模型生成适配规格的短视频。',
     mock: {
       type: 'prompt',
-      text: 'Generate a 30s TikTok selling video about beauty device…',
+      text: 'Generate a 30s TikTok product video from storyboard…',
       icon: 'video',
     },
   },
   {
     title: '生成 AI 图片',
-    body: '为营销、社交媒体或创意项目生成高质量图片。',
+    body: '批量生成电商主图、信息图与社媒创意物料，支持至少 8 位防重请求标识。',
     mock: {
       type: 'prompt',
-      text: 'A product photo of skincare serum, studio light, clean white background…',
+      text: 'Studio skincare serum product shot, clean light…',
       icon: 'img',
     },
   },
   {
-    title: '使用虚拟形象',
-    body: '用照片生成数字形象，用于保持身份一致性的口播视频。',
+    title: 'AI 数字人工作室',
+    body: '完成角色设计、换装造型 styling、口播视频生成与 video inspect 检测。',
     mock: { type: 'voice' },
   },
   {
-    title: '视频增强',
-    body: '一键去字幕、去水印、画质超分，把粗糙素材修复成可直接发布的高清视频。',
-    mock: { type: 'chips', chips: ['去字幕', '去水印', '超分辨率'] },
+    title: '视频画质超分',
+    body: '对既有素材执行清晰度检查与高清超分辨率放大，输出可发布画面。',
+    mock: { type: 'chips', chips: ['video inspect', 'styling', '高清超分'] },
   },
   {
-    title: '发布 TikTok 视频',
-    body: '通过 OmniMux Open API 与 CLI，在 AI Agent 中自动化发布 TikTok Shop 和普通视频或图文。',
+    title: 'TikTok 直连投递与灵感库',
+    body: '通过官方 tiktok_direct 检查绑定席位、投递收件箱草稿，并检索灵感库。',
     mock: {
       type: 'publish',
       rows: [
         {
-          title: 'Restock drop — glow serum',
-          meta: '@shopwave · Today, 6:30 PM',
-          status: 'Published',
+          title: 'tiktok_direct 席位预检',
+          meta: '@studio_showcase / seats_vacant: 1',
+          status: 'Ready',
         },
         {
-          title: 'Everyday tote bag reveal',
-          meta: '@dailycarry · Tomorrow, 9:00 AM',
-          status: 'Scheduled',
-          tone: 'busy',
+          title: 'Inspiration 分享发布',
+          meta: 'omnimux.ai/s/insp_demo01',
+          status: 'Published',
         },
       ],
-      chips: ['TikTok Shop 内容', '普通视频与图文', 'Web、Open API 与 CLI'],
+      chips: ['tiktok_direct 草稿', '席位查询', 'Inspiration 库'],
     },
   },
 ]
 
 const SKILL_EXTRA_CARDS: AgentCard[] = [
   {
-    title: 'AI 视频分析',
-    body: '拆解参考视频的开场、台词与分镜，重点分析 TikTok 商品广告，再通过对话调整你的创作方向。',
-    mock: { type: 'chips', chips: ['开场结构', '台词拆解', '分镜还原'] },
+    title: '参考视频复刻工作流',
+    body: '先分析爆款参考片的 Hook 与分镜节奏，再结合商品图生成复刻视频。',
+    mock: {
+      type: 'chips',
+      chips: ['recreate analyze', '结构拆解', '参数预览'],
+    },
   },
   {
     title: 'TikTok 带货图文生成器',
-    body: '从商品图生成封面、逐页文案与整套轮播图片，用 Skill 调整每一页的卖点和叙事顺序。',
-    mock: { type: 'chips', chips: ['封面', '逐页文案', '整套轮播'] },
+    body: '规划图文轮播封面、分页卖点与图片资源，配合 tiktok_direct 上传草稿。',
+    mock: { type: 'chips', chips: ['封面', '分页文案', '图文草稿'] },
   },
+]
+
+const DOCTOR_CHECKS: AgentDoctorCheckRow[] = [
+  {
+    id: 'cli',
+    status: 'pass',
+    detail: '检测 npm 全局、源码或二进制渠道及 Node 运行时',
+  },
+  {
+    id: 'auth',
+    status: 'pass',
+    detail: '校验账户 PAT 格式，拦截误填的 sk- 模型密钥',
+  },
+  {
+    id: 'skills',
+    status: 'warn',
+    detail: '扫描多宿主目录漂移与悬空软链 dangling_link',
+  },
+  {
+    id: 'gateway',
+    status: 'pass',
+    detail: '探测 /api/status 与 /api/user/self（支持 --offline）',
+  },
+]
+
+const SKILL_SUMMARIES: Record<AgentSkillId, string> = {
+  omnimux: '总控路由与账号认证中心（login / tokens / doctor / setup / mcp）',
+  'omnimux-research': '7 平台创作者数据检索与 8 平台可播放 MP4 视频抽取',
+  'omnimux-influencer': '数字人建角、styling 换装、video inspect 与高清超分',
+  'omnimux-social':
+    '官方 tiktok_direct 席位、收件箱草稿与 Inspiration 灵感发布',
+  'recreate-viral-video': '拆解爆款参考视频分镜并生成商品复刻成片',
+  'video-analysis': '提取字幕转录、评论痛点与开头 3 秒 Hook 结构',
+  'video-creation': '检索可用视频模型并提交生成任务与异步轮询',
+  'image-creation': '检索生图模型并生成主图、海报与卖点素材',
+  'slideshow-creation': '制作 TikTok 图文轮播封面、文案与图文草稿',
+  'video-script-creation': '编写高转化短视频口播脚本文案与多版本开头',
+  'video-prompt-generation': '对照模型能力契约编写标准化视频生成提示词',
+  'ugc-commerce-video-skill': '结合数字人角色制作统一风格的 UGC 测评短片',
+  'video-storyboard': '拆解多镜头画面构成与分镜切换脚本',
+  'video-storyboard-planning': '规划多镜头商业短片节奏与镜头清单',
+  'social-card': '设计高可读性的社媒图文知识卡片内容',
+  'image-recreation': '上传本地商品参考图并进行静物场景复刻',
+  'product-image-set': '规划并生成单品多场景电商套图',
+  'multi-angle-product-image': '生成统一光影下的多机位商品细节展示图',
+  'a-plus-content': '规划跨境商品详情页 A+ 结构与视觉配图',
+  infographic: '制作清晰对比参数的产品信息图',
+}
+
+const TRY_CASES_CLI: AgentTryCase[] = [
+  {
+    label: '8 平台视频与 Hook 拆解',
+    prompt: `用 omnimux research 提取 Hook 并保存可播放 MP4：${EXAMPLE_TIKTOK_URL}`,
+    trace: `$ omnimux research transcript "${EXAMPLE_TIKTOK_URL}"\n$ omnimux research video \\\n  "${EXAMPLE_TIKTOK_URL}" --output ./ref.mp4\n-> Hook: 痛点对比 (00:00 - 00:03)\n-> Video: 已保存 ./ref.mp4 (H.264 可播放 MP4)`,
+  },
+  {
+    label: '数字人造型与高清超分',
+    prompt: '先体检参考片段清晰度，再提交人物换装造型与超分任务',
+    trace:
+      '$ omnimux influencer video inspect --video ./clip.mp4 --mode motion\n$ omnimux influencer styling create --subject ./portrait.png --template costume=costume-smart-trench:default --dry-run\n$ omnimux influencer upscale create --media-type video --source-task tsk_102 --request-id upscale-001 --yes\n-> request-id=upscale-001 (通过 >=8 字符防重校验)',
+  },
+  {
+    label: 'TikTok 直连席位与草稿投递',
+    prompt: '查询可用绑定席位，并将最终视频投递到官方收件箱草稿',
+    trace:
+      '$ omnimux social seats\n-> seats_purchased: 2, seats_occupied: 1, seats_vacant: 1\n$ omnimux social post --provider tiktok_direct --accounts 12 --file ./final.mp4 --is-aigc=true --idempotency-key tt-draft-001\n-> 已投递至 TikTok 官方创作者收件箱草稿',
+  },
+  {
+    label: 'Inspiration 公共灵感检索与分享',
+    prompt: '检索近期热门灵感模板，并把本次成片生成分享链接',
+    trace:
+      '$ omnimux inspiration public --type video --sort hot --page-size 5\n$ omnimux inspiration publish --category product-ads --title "Studio bottle" --prompt ./prompt.txt --media ./final.mp4 --expire 3days\n-> share_url: https://omnimux.ai/s/insp_demo01',
+  },
+]
+
+const TRY_CASES_SKILLS: AgentTryCase[] = [
+  TRY_CASES_CLI[0],
+  TRY_CASES_CLI[1],
+  TRY_CASES_CLI[2],
+  TRY_CASES_CLI[3],
 ]
 
 const FAQ: { q: string; a: string }[] = [
   {
-    q: '如何用 AI Agent 分析 TikTok 视频？',
-    a: '装好 OmniMux CLI 与 skills 后，在 Agent 里粘贴 TikTok 链接说「分析这个视频」。Agent 会调用视频分析 skill 输出 Hook 公式、脚本结构与可复用模板。',
+    q: '为什么安装 Skills 推荐使用 npm 安装 @omnimux/cli？',
+    a: '通过 npm install -g @omnimux/cli 会完整附带 20 项扁平化 Skill 目录（Core 9 项 + Library 11 项）；单文件二进制安装脚本 install.sh 不包含本地 skill/ 目录。',
   },
   {
-    q: '什么是 TikTok Hook？为什么重要？',
-    a: 'TikTok Hook 是视频开头 1–3 秒决定观众留存的内容。OmniMux 的 Hook 分析会指出爆款视频的开场模式、节奏与触发点。',
+    q: 'OMNIMUX_ACCESS_TOKEN 与模型 API Key（sk-）有什么区别？',
+    a: 'OMNIMUX_ACCESS_TOKEN 应填写账户个人访问令牌 pat_...（推荐由 omnimux login --no-wait 自动获取）；调用具体模型时的 sk-... 密钥由 omnimux tokens 在内存中按需解析。',
   },
   {
-    q: 'OmniMux 是什么？',
-    a: 'OmniMux 是面向 TikTok 跨境卖家的 AI 角色生成与参考视频复刻平台，同时提供 Web、Open API 与 CLI/Skills 三种入口。',
+    q: '默认会向 Agent 安装多少个 Skills？如何按需扩展？',
+    a: '执行 omnimux skill install --user --target <host> 默认仅安装 9 项 Core 核心技能以节省上下文；如需全部 20 项可传 --profile all 或用 --only <id> 单项安装。',
   },
   {
-    q: '什么是 Skills？',
-    a: 'Skills 是 Agent 的能力插件。执行 omnimux skill install --user 后，skills 会装进 ~/.agents/skills，Agent 即可直接调用背后的工具与 API，不需要写代码。',
+    q: '什么是 https://omnimux.ai/agents.md？',
+    a: 'agents.md 是为 AI Agent 准备的标准接入说明，直接把该链接发给 Claude Code、Codex 或 Cursor，Agent 即可按步骤完成 CLI、Skill 同步与 doctor 自检。',
   },
   {
-    q: '需要付费吗？',
-    a: 'CLI 与 Skills 本身不额外收费，消耗与网站额度一致。Codex、Claude Code 等 Agent 各自定价由提供方决定。',
+    q: '支持远程云端 MCP 吗？',
+    a: '目前提供零依赖的本地 Stdio MCP（omnimux mcp serve）及 omnimux setup 一键合并配置，不支持未认证或云端托管 HTTP MCP 端点。',
   },
   {
-    q: '分析一个 TikTok 视频需要多久？',
-    a: '通常在 30 秒到 1 分钟内完成，包括字幕转录、画面理解和结构化分析。',
+    q: '需要额外付费吗？',
+    a: '没有订阅费用，CLI、Skills 与本地 MCP 本身不额外加价，用量与网站账户余额一致（体验包需付费，按实际调用消耗积分）。',
   },
   {
-    q: 'OmniMux CLI 可以发布 TikTok 视频吗？',
-    a: '可以。通过 omnimux social 系列命令发布，需先连接对应账号并提供 provider。',
+    q: '目前支持哪些平台调研、视频增强与发布流程？',
+    a: '支持 7 平台创作者与 Hook 指标检索及 8 平台可播放 MP4 抽取；视频增强聚焦高清超分辨率与 clarity 检测；TikTok 发布走官方 tiktok_direct 席位检查与收件箱草稿投递。',
   },
   {
-    q: '安装后不生效怎么办？',
-    a: '先重启 Agent，再执行 omnimux skill status 确认安装位置；用 omnimux balance 验证 Key 是否有效。',
+    q: '安装或同步异常如何排查？',
+    a: '运行 omnimux doctor 检查安装路径、令牌格式、悬空软链与网关接口；发现 Skill 目录漂移可执行 omnimux skill update --user 修复。',
   },
 ]
 
 const SHELL = {
-  stepLabel: '安装步骤',
-  compatTitle: '兼容所有主流 Agent',
+  stepLabel: '配置步骤',
+  hostAria: '选择目标 Agent 宿主',
+  hostCustomLabel: '自定义目录',
+  hostPathLabel: '当前宿主技能目录与目标参数',
+  hostMcpLabel: '本地 MCP 与 Setup 状态',
+  hostMcpNotes: {
+    claude: '支持 omnimux setup --host claude 及本地 Stdio MCP',
+    codex: '支持 omnimux setup --host codex 及本地 Stdio MCP',
+    cursor: '自动合并写入 Cursor mcp.json，跳过现有同名字段',
+    workbuddy: '支持 --target workbuddy 技能同步与 WORKBUDDY mcp.json',
+    openclaw: '支持 --target auto 自动探测多个常见宿主目录',
+    custom: '通过 --dir <path> 同步至任意项目或自定义宿主目录',
+  },
+  agentPromptTitle: '方式一：直接让 Agent 读取 agents.md 完成配置',
+  agentPromptTag: 'GET /agents.md',
+  agentPromptTemplate:
+    '请阅读 https://omnimux.ai/agents.md ，通过 npm 安装 @omnimux/cli，为 {host} 同步 Core Skills（{targetArg}），并运行 omnimux doctor 确认环境就绪。',
+  binaryNote:
+    '说明：单独二进制脚本 install.sh 仅包含 CLI 可执行文件，不包含 skill/ 资源目录。',
+  tokenNote:
+    '注意：请勿将 sk- 模型密钥填入 OMNIMUX_ACCESS_TOKEN；账户令牌通过 omnimux login 签发并由 doctor 自动校验。',
+  compatTitle: '兼容所有主流本地 Agent',
   compatLead:
-    '支持 Codex、Claude Code、Hermes、OpenClaw 等几乎所有主流 Agent。',
+    '支持 Claude Code、Codex、Cursor、WorkBuddy 与 OpenClaw，统一走扁平技能目录与本地 Stdio MCP。',
   flowLabels: {
     agents: '你的本地 AI Agent',
-    hub: 'OmniMux CLI',
-    caps: '拥有 OmniMux 的能力',
+    hub: 'OmniMux CLI / Skills',
+    caps: '真实网关与工具能力',
   },
-  coreTitle: '核心能力',
+  diagTitle: '环境体检与本地 Stdio MCP',
+  diagLead:
+    '先用 omnimux doctor 核对凭证与软链状态，再按需用 omnimux setup 或 mcp serve 接入本地工具。',
+  doctorTitle: 'omnimux doctor 检查项目',
+  doctorCols: { check: '检查项', status: '状态', detail: '核查内容' },
+  doctorChecks: DOCTOR_CHECKS,
+  mcpTitle: '本地 Stdio MCP 配置',
+  mcpLead: '按当前所选宿主生成可预览的 MCP 接入或只读检查命令：',
+  mcpNote:
+    'omnimux mcp tools --read-only 会自动排除高危密钥操作与安装命令，仅暴露可执行业务工具与只读资源。',
+  catalogTitle: '20 项扁平技能目录（Core 9 / Library 11）',
+  catalogLead:
+    '默认仅安装 9 项高频 Core 技能保持上下文精简，其余 11 项垂类创作技能可通过 --only 按需加载。',
+  catalogTabs: {
+    core: 'Core 默认包含 (9)',
+    library: 'Library 按需扩展 (11)',
+    all: '全部技能 (20)',
+  },
+  catalogTierChips: { core: '核心', library: '扩展' },
+  catalogDetailLabels: {
+    install: '当前宿主安装命令',
+    cli: '对应 CLI 命令',
+    tierCore: 'CORE 默认包含',
+    tierLibrary: 'LIBRARY 按需扩展',
+  },
+  skillSummaries: SKILL_SUMMARIES,
+  coreTitle: '核心能力边界',
   coreLead:
-    '包含 OmniMux 最核心的能力：TikTok 爆款分析、视频发布、AI 视频生成、图片创作与虚拟形象制作。',
+    '仅列出当前线上稳定可用且在 CLI 中具备真实契约的调研、创作、超分与社媒投递能力。',
   copy: '复制',
   copied: '已复制',
-  kindAria: 'Agent 入口',
+  kindAria: 'Agent 入口切换',
   kindCli: 'CLI',
   kindSkills: 'Skills',
-  ctaTitle: '一个 Key，解锁全部能力',
-  ctaBody: '生成 Key 配置到你的 Agent，下一个 TikTok 爆款让 AI 帮你拆。',
-  ctaButton: '生成 API Key',
+  ctaTitle: '准备好接管工作流了吗',
+  ctaBody: '直接读取标准 agents.md 接入指南，或在控制台管理账户访问令牌。',
+  ctaButton: '管理控制台密钥',
+  agentsGuideLabel: '查看 agents.md',
   faqTitle: '常见问题',
 }
 
@@ -190,88 +326,71 @@ export const zhCN: Record<'cli' | 'skills', AgentPageContent> = {
   cli: {
     ...SHELL,
     path: AGENT_PATHS['zh-CN'].cli,
-    title: 'OmniMux CLI | AI Agent 分析、生成与发布 TikTok',
+    title: 'OmniMux CLI | Agent 调研、创作与 TikTok 投递',
     description:
-      '安装 OmniMux CLI，即可在 Codex、Claude Code、OpenClaw 等 Agent 中调用 TikTok 分析、AI 视频与图片生成，以及发布能力。',
-    badge: 'AI Agent CLI for TikTok',
-    h1: '一行指令，在任意 AI 使用 OmniMux 能力',
-    subtitle: '分析 TikTok 视频，生成图片与视频，直接发布到 TikTok。',
-    steps: AGENTS_STEPS,
+      '安装 @omnimux/cli，通过多宿主 Skills、omnimux doctor 与本地 Stdio MCP 在 Agent 中调用 8 平台视频抽取、数字人超分与 TikTok 直连草稿。',
+    badge: 'Agent-First CLI v0.7 / agents.md',
+    h1: '一个终端入口，把全栈调研与创作能力接入你的 Agent',
+    subtitle:
+      '支持 Claude Code、Codex、Cursor 与 WorkBuddy；自带分流设备登录、omnimux doctor 自检与 20 项分层官方 Skills。',
+    steps: CLI_STEPS,
     hubTitle: 'omnimux',
-    hubSub: '一行安装 · 一个 Key',
+    hubSub: 'npm 安装 / doctor 体检',
     flowCaps: [
-      { title: '看爆款 · 找灵感', body: '拆解任意 TikTok 的 Hook、结构与脚本' },
-      { title: '做内容', body: 'AI 短视频、图片、数字人与视频增强' },
-      { title: '发布 · 运营', body: 'TikTok Shop 与普通视频，定时发布' },
+      {
+        title: '看爆款与抽视频',
+        body: '7 平台创作者数据与 8 平台可播放 MP4 抽取',
+      },
+      {
+        title: '数字人与超分创作',
+        body: '角色换装 styling、视频检查与高清超分',
+      },
+      {
+        title: '直连投递与灵感库',
+        body: 'tiktok_direct 席位草稿与 Inspiration 分享',
+      },
     ],
     cards: CORE_CARDS,
-    tryTitle: '试试看',
-    tryHeading: '从提示词到视频素材，一行搞定',
+    tryTitle: '命令实战演示',
+    tryHeading: '每条指令都对应可运行的真实路由',
     tryBody:
-      '把想法发给你的 AI Agent，它自动调用 OmniMux 完成生成——视频、分镜图，一气呵成。',
-    tryPrompts: [
-      {
-        label: '分析视频结构',
-        text: '帮我分析这条 TikTok 视频的结构：https://www.tiktok.com/@user/video/xxxx',
-      },
-      {
-        label: '生成分镜图',
-        text: '帮我生成一条美容仪 TikTok 带货视频的分镜，30 秒，强 hook 开场',
-      },
-      { label: '生成视频', text: '好，基于这套分镜生成视频' },
-    ],
-    tryChat: {
-      prompt:
-        '帮我分析这条 TikTok 视频的结构：https://www.tiktok.com/@user/video/xxxx',
-      done: [
-        { label: 'Hook', value: '问题 → 解决方案' },
-        { label: '结构', value: 'Hook → 价值 → CTA' },
-        { label: '时间轴', value: '0:02 · 0:11 · 0:24' },
-        { label: '脚本模板', value: '可直接复用' },
-      ],
-      follow: '帮我生成一条美容仪 TikTok 带货视频的分镜，30 秒，强 hook 开场',
-    },
+      '切换左侧场景，查看在 Agent 终端中实际执行的 CLI 命令与防重参数规范（--request-id 至少 8 位字符）。',
+    tryCases: TRY_CASES_CLI,
     faq: FAQ,
   },
   skills: {
     ...SHELL,
     path: AGENT_PATHS['zh-CN'].skills,
-    title: 'OmniMux Skills | AI Agent TikTok 爆款分析与短视频',
+    title: 'OmniMux Skills | 多宿主 Core 与扩展技能包',
     description:
-      '给 Codex、OpenClaw、Claude Code 等装上 OmniMux Skills，自动分析 TikTok 爆款、生成短视频。',
-    badge: 'AI Agent Skills for TikTok',
-    h1: '给任意 AI 装上 OmniMux Skills',
+      '通过 npm install -g @omnimux/cli 同步 9 项 Core 与 11 项 Library 技能包到 Claude Code、Codex 与 WorkBuddy，内置 doctor 诊断。',
+    badge: '20 Flat Skills / Multi-Host Sync',
+    h1: '一套扁平官方 Skills，直接装进你的本地 Agent',
     subtitle:
-      '给 Codex、OpenClaw、Claude Code 等装上 OmniMux Skills，自动分析 TikTok 爆款、生成短视频。',
-    steps: [SKILL_STEP, AGENTS_STEPS[1], AGENTS_STEPS[2]],
+      '默认按宿主安装 9 项 Core 技能避免上下文臃肿，并随附 omnimux doctor 悬空软链检测与本地 Stdio MCP 支持。',
+    steps: [SKILL_STEP, CLI_STEPS[1], CLI_STEPS[2]],
     hubTitle: 'OmniMux Skills',
-    hubSub: '一次安装 · 一个 Key',
+    hubSub: '9 Core 默认 / 11 扩展',
     flowCaps: [
-      { title: '看爆款 · 找灵感', body: '拆解任意 TikTok 的 Hook、结构与脚本' },
-      { title: '仿制爆款', body: '以竞品或参考视频为模板，为你的产品重写一版' },
-      { title: '做内容', body: 'AI 短视频、图片、数字人与视频增强' },
+      {
+        title: '按宿主精准安装',
+        body: '支持 --target claude/codex/workbuddy 与 --dir',
+      },
+      {
+        title: 'Core 9 + 扩展 11',
+        body: '覆盖调研、数字人、复刻与图文，支持 --only 按需装',
+      },
+      {
+        title: 'agents.md 一键引导',
+        body: '把标准指南发给 Agent 即可自动配置并自检',
+      },
     ],
     cards: [...CORE_CARDS, ...SKILL_EXTRA_CARDS],
-    tryTitle: '试试看',
-    tryHeading: '一条链接，拆解 TikTok 爆款',
+    tryTitle: '技能调用演示',
+    tryHeading: '贴上链接或需求，Agent 自动命中对应 Skill',
     tryBody:
-      '复制下面的指令发送给你的 AI Agent，系统自动完成转录 → 画面理解 → 输出脚本与 Hook 分析。',
-    tryPrompts: [
-      {
-        label: '分析这个视频',
-        text: '分析这个视频：https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      },
-      {
-        label: '复刻同款结构',
-        text: '按这个结构，给我的精华液写一版 30 秒脚本',
-      },
-    ],
-    tryChat: {
-      prompt:
-        '分析这个视频：https://www.tiktok.com/@fediukstore/video/7611537882628607263',
-      done: [],
-      follow: '按这个结构，给我的精华液写一版 30 秒脚本',
-    },
+      '切换场景预览 Agent 实际调用的 CLI 动作；所有写操作默认支持 --dry-run 预览确认。',
+    tryCases: TRY_CASES_SKILLS,
     faq: FAQ,
   },
 }

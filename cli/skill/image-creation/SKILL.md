@@ -44,7 +44,7 @@ This skill is a public business-methodology skill, not a code-execution skill.
 | Mode | Use When | Deliverable | Generate? |
 | --- | --- | --- | --- |
 | `prompt-only` | 用户要提示词、视觉 brief、风格方向、参数建议 | 英文 prompt、中文解释、aspectRatio、文字/参考图约束 | No |
-| `generate-artifact` | 用户明确要生成、出图、先做一版、生成多版 | 可见生成调用（如 `omnimux tokens exec` + `POST /v1/images/generations`）的结果与生成说明 | Yes |
+| `generate-artifact` | 用户明确要生成、出图、先做一版、生成多版 | 可见图片生成调用（见同目录执行适配文档，如 `OMNIMUX.md` 或 `OMNIMUX-MCP.md`）的结果与生成说明 | Yes |
 | `reference-guided` | 用户提供参考图、灵感模板、商品图、风格参考 | 保留事实的参考图创作方案；需要出图时传 `referenceImageUrls` | Maybe |
 | `poster/social-visual` | 用户要封面、海报、社交视觉、产品图、活动视觉 | 视觉结构、文案层级、构图、prompt 或生成结果 | Maybe |
 | `variant/revision` | 用户要改一版、换风格、扩展多个方向 | 变化点、保持项、改版 prompt 或新生成结果 | Maybe |

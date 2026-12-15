@@ -18,7 +18,7 @@ const { sanitizeDeep } = require("./output");
 const { CONTRACT_VERSION, asCliError, toWireError } = require("./errors");
 const skillLib = require("./skill");
 
-const SUPPORTED_PROTOCOLS = ["2025-03-26", "2024-11-05"];
+const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_TIMEOUT_MS = 120 * 1000;
 const WAIT_TIMEOUT_MS = 900 * 1000;
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
@@ -124,10 +124,14 @@ function invokeCliChild(argv, options = {}) {
 
 function listSkillResources() {
   const rootInfo = skillLib.resolvePackageSkillRoot();
-  if (!rootInfo || !rootInfo.skillRoot) {
+  if (!rootInfo) {
     return [];
   }
-  const skills = skillLib.listPackageSkills(rootInfo.skillRoot);
+  const skills = rootInfo.skillRoot
+    ? skillLib.listPackageSkills(rootInfo.skillRoot)
+    : rootInfo.embedded && rootInfo.embedded.skill
+      ? [rootInfo.embedded.skill]
+      : [];
   return skills.map((s) => ({
     uri: `omnimux://skills/${s.id}`,
     name: s.id,

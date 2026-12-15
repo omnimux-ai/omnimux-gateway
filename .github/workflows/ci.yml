@@ -71,6 +71,14 @@ jobs:
       - name: Test CLI release guard
         run: node --test scripts/ops/cli-release-guard.test.mjs
 
+      - name: Verify embedded skills and portable plugin package
+        run: |
+          set -euo pipefail
+          node cli/scripts/build-embedded-skills.mjs --check
+          PLUGIN_OUT="$RUNNER_TEMP/omnimux-plugins"
+          node cli/scripts/build-plugins.mjs --out-dir "$PLUGIN_OUT"
+          (cd "$PLUGIN_OUT" && sha256sum -c PLUGIN-SHA256SUMS)
+
       - name: Pack and smoke-install npm tarball
         run: |
           set -euo pipefail
