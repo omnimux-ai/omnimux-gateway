@@ -24,7 +24,7 @@ import {
   requireServerSuccess,
 } from '@/lib/server-error-message'
 
-import { SUNBURST_MODEL } from './lib/catalog'
+import { PRIMARY_IMAGE_MODEL, SUNBURST_MODEL } from './lib/catalog'
 import { motionAspectRatio } from './lib/motion'
 import { isTerminalStatus } from './lib/task-status'
 import type {
@@ -136,6 +136,7 @@ export async function submitSheet(body: SheetSubmitBody): Promise<string> {
     headers['X-Omnimux-Group'] = body.group
   }
   const sunburst = body.model === SUNBURST_MODEL
+  const primary = body.model === PRIMARY_IMAGE_MODEL
   const imageUrl = body.image_url?.trim() || undefined
   const payload: SheetSubmitBody = {
     ...body,
@@ -150,9 +151,12 @@ export async function submitSheet(body: SheetSubmitBody): Promise<string> {
     payload.image_mode = imageUrl ? 'reference' : 'text'
     delete payload.seed
   } else {
-    // The audited economy route rejects workbench-only fields; text vs
-    // reference is derived from `image_url` by the gateway.
+    // Reviewed 2.6 and audited economy routes reject workbench-only fields;
+    // text vs reference is derived from `image_url` by the gateway.
     delete payload.image_mode
+    if (primary) {
+      delete payload.seed
+    }
   }
   const res = await api.post(SHEET_PATH, payload, {
     headers,

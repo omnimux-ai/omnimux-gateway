@@ -93,7 +93,27 @@ func PrepareInfluencerSheet(c *gin.Context) {
 		}
 		return
 	}
-	if (modelName != "gpt-image-2.5" || group != influencerReferenceGroup) && (modelName != influencerImageModel || group != influencerImageGroup) {
+	if modelName == influencerPrimaryImageModel {
+		trimmedURL := strings.TrimSpace(req.ImageURL)
+		if !prepareInfluencerSheetRouting(c, modelName, group, true) {
+			c.Abort()
+			return
+		}
+		if _, err := service.ResolveInfluencerImageSourceExpiry(c.Request.Context(), c.GetInt("id"), trimmedURL); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+			c.Abort()
+			return
+		}
+		if err := service.ValidateInfluencerReference(c.Request.Context(), trimmedURL, influencerReferenceHTTPClient); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+			c.Abort()
+			return
+		}
+		c.Set("influencer_reference_preflight", "")
+		c.Set(ctxInfluencerReferenceValidated, trimmedURL)
+		return
+	}
+	if modelName != influencerPrimaryImageModel && (modelName != "gpt-image-2.5" || group != influencerReferenceGroup) && (modelName != influencerImageModel || group != influencerImageGroup) {
 		influencerError(c, http.StatusBadRequest, "reference_group_unsupported", "reference image requires the reviewed economy image route")
 		c.Abort()
 		return
@@ -146,7 +166,7 @@ func PrepareInfluencerMultiView(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	if (modelName != "gpt-image-2.5" || group != influencerReferenceGroup) && (modelName != influencerImageModel || group != influencerImageGroup) {
+	if modelName != influencerPrimaryImageModel && (modelName != "gpt-image-2.5" || group != influencerReferenceGroup) && (modelName != influencerImageModel || group != influencerImageGroup) {
 		influencerError(c, http.StatusBadRequest, "reference_group_unsupported", "reference image requires the reviewed economy image route")
 		c.Abort()
 		return

@@ -140,4 +140,45 @@ describe('character sheet submission', () => {
     })
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty('seed')
   })
+
+  it('submits gpt-image-2.6 on the 16:9 canvas without workbench-only fields or seed', async () => {
+    const body = {
+      model: 'gpt-image-2.6',
+      group: 'default',
+      tier: 'total',
+      selection: { gender: ['female'] },
+      brief: 'ignored',
+      seed: 42,
+      image_mode: 'reference' as const,
+      image_url: '  https://example.com/reference.png  ',
+      edit_instruction: 'Change shirt',
+      mask_url: 'https://example.com/mask.png',
+      size: '9:16',
+    }
+
+    await expect(submitSheet(body)).resolves.toBe('sheet-1')
+
+    expect(post).toHaveBeenCalledWith(
+      '/pg/influencer/sheet',
+      {
+        model: 'gpt-image-2.6',
+        group: 'default',
+        tier: 'total',
+        selection: { gender: ['female'] },
+        brief: '',
+        image_url: 'https://example.com/reference.png',
+        size: '16:9',
+      },
+      {
+        headers: { 'X-Omnimux-Group': 'default' },
+        skipErrorHandler: true,
+      }
+    )
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('image_mode')
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('seed')
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('mask_url')
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('edit_instruction')
+    expect(body.seed).toBe(42)
+    expect(body.size).toBe('9:16')
+  })
 })

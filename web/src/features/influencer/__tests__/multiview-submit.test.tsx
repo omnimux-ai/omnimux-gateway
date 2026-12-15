@@ -979,4 +979,127 @@ describe('multi-view submit from the preview dialog', () => {
     ).toBeVisible()
     expect(post).not.toHaveBeenCalled()
   })
+
+  it('submits multi-view via gpt-image-2.6 when legacy 2.5 routes are delisted', async () => {
+    pricing = {
+      data: {
+        success: true,
+        data: [
+          {
+            model_name: 'gpt-image-2.6',
+            billing_mode: 'tiered_expr',
+            billing_expr:
+              '(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.04)) * u("image_count")',
+            billing_usage_schema: {
+              image_count: { type: 'number', unit: 'count' },
+              version: { enum: ['flare', 'sunburst'] },
+              resolution: { enum: ['1K', '2K', '4K'] },
+            },
+            enable_groups: ['default'],
+            supported_endpoint_types: ['image-generation'],
+            vendor_id: 1,
+          },
+        ] as unknown as typeof PRICING.data.data,
+        vendors: [{ id: 1, name: 'OpenAI' }],
+        group_ratio: { default: 1 } as unknown as typeof PRICING.data.group_ratio,
+      },
+    }
+    groups = {
+      data: {
+        success: true,
+        data: { default: { ratio: 1 } },
+      },
+    }
+    renderWorkbench()
+    const button = await openPreview()
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post).toHaveBeenCalledWith(
+      '/pg/influencer/multiview',
+      {
+        model: 'gpt-image-2.6',
+        group: 'default',
+        parent_task_id: PARENT.task_id,
+        image_url: PARENT_IMAGE,
+        size: '16:9',
+      },
+      {
+        headers: { 'X-Omnimux-Group': 'default' },
+        skipErrorHandler: true,
+      }
+    )
+  })
+
+  it('recovers a quota-failed gpt-image-2.6 multi-view task after payment', async () => {
+    pricing = {
+      data: {
+        success: true,
+        data: [
+          {
+            model_name: 'gpt-image-2.6',
+            billing_mode: 'tiered_expr',
+            billing_expr:
+              '(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.04)) * u("image_count")',
+            billing_usage_schema: {
+              image_count: { type: 'number', unit: 'count' },
+              version: { enum: ['flare', 'sunburst'] },
+              resolution: { enum: ['1K', '2K', '4K'] },
+            },
+            enable_groups: ['default'],
+            supported_endpoint_types: ['image-generation'],
+            vendor_id: 1,
+          },
+        ] as unknown as typeof PRICING.data.data,
+        vendors: [{ id: 1, name: 'OpenAI' }],
+        group_ratio: { default: 1 } as unknown as typeof PRICING.data.group_ratio,
+      },
+    }
+    groups = {
+      data: {
+        success: true,
+        data: { default: { ratio: 1 } },
+      },
+    }
+    historyChild = {
+      ...QUOTA_FAILURE,
+      group: 'default',
+      properties: {
+        origin_model_name: 'gpt-image-2.6',
+        input: QUOTA_FAILURE.properties?.input,
+      },
+    }
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const user = userEvent.setup()
+    renderWorkbench()
+    await user.click(await screen.findByRole('radio', { name: 'History' }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Multi-view generation failed',
+      })
+    )
+    await user.click(await screen.findByRole('button', { name: 'Top up' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Top up to continue this generation',
+    })
+    const receipt = await confirmTopUp(user, dialog)
+    await user.click(
+      within(receipt).getByRole('button', { name: 'Continue generating' })
+    )
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post).toHaveBeenCalledWith(
+      '/pg/influencer/multiview',
+      {
+        model: 'gpt-image-2.6',
+        group: 'default',
+        parent_task_id: PARENT.task_id,
+        image_url: PARENT_IMAGE,
+        size: '16:9',
+      },
+      {
+        headers: { 'X-Omnimux-Group': 'default' },
+        skipErrorHandler: true,
+      }
+    )
+  })
 })

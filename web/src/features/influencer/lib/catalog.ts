@@ -17,12 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { splitBillingExprAndRequestRules } from '@/features/pricing/lib/billing-expr'
 import { compileBillingExpression } from '@/features/pricing/lib/billing-expression/parser'
 import { evaluateBillingExpression } from '@/features/pricing/lib/billing-expression/runtime'
+import { TOKEN_VARIABLES } from '@/features/pricing/lib/billing-expression/types'
 import { quoteFixedImageExpression } from '@/features/pricing/lib/credits'
+import { validateTaskExpression } from '@/features/pricing/lib/plugin-pricing'
+import {
+  evaluateTaskVisualConfig,
+  tryParseTaskVisualConfig,
+} from '@/features/pricing/lib/task-expr'
+import type { BillingUsageSchema } from '@/features/pricing/types'
 
 import type { PricingRow, PricingResponse } from '../types'
 
+export const PRIMARY_IMAGE_MODEL = 'gpt-image-2.6'
 export const SUNBURST_MODEL = 'gpt-image-2.5-sunburst'
 export const IMAGE_QUOTE_GROUP = 'gpt-image-2.5-sunburst-image'
 /**
@@ -35,13 +44,18 @@ export const ECONOMY_QUOTE_GROUP = 'gpt-image-2.5-economy'
 
 const IMAGE_ENDPOINT = 'image-generation'
 const IMAGE_TAG = 'Image Generation'
+const PRIMARY_IMAGE_USAGE_FACTS: Readonly<Record<string, string | number>> = {
+  image_count: 1,
+  version: 'flare',
+  resolution: '1K',
+}
 
 export interface ImageRoute {
   model: string
   group: string
 }
 
-/** Preferred order: verified high-quality route first, audited economy after. */
+/** Legacy fallback order when gpt-image-2.6 is unavailable. */
 const IMAGE_ROUTES: readonly ImageRoute[] = [
   { model: SUNBURST_MODEL, group: IMAGE_QUOTE_GROUP },
   { model: ECONOMY_MODEL, group: ECONOMY_QUOTE_GROUP },
@@ -73,6 +87,80 @@ export function vendorName(
   return v?.name ?? `Vendor ${vendorId}`
 }
 
+function evaluateFixedImageUnitUsd(expr: string): number | null {
+  const compiled = compileBillingExpression(expr)
+  if (
+    compiled.status !== 'ready' ||
+    [...compiled.variables].some((name) => name !== 'image_count') ||
+    [...compiled.functions].some((name) => name !== 'tier' && name !== 'fixed')
+  ) {
+    return null
+  }
+  const evaluated = evaluateBillingExpression(compiled, { imageCount: 1 })
+  if (evaluated.status !== 'success' || evaluated.billingUnit !== 'request') {
+    return null
+  }
+  return evaluated.cost / 1_000_000
+}
+
+function evaluatePrimaryImageUnitUsd(row: PricingRow): number | null {
+  const rawExpr = row.billing_expr?.trim()
+  if (!rawExpr) return null
+  const { billingExpr, requestRuleExpr } =
+    splitBillingExprAndRequestRules(rawExpr)
+  if (!billingExpr.trim() || requestRuleExpr.trim() !== '') return null
+
+  const usageSchema: BillingUsageSchema | undefined = row.billing_usage_schema
+  const facts: Record<string, string | number> = {
+    ...PRIMARY_IMAGE_USAGE_FACTS,
+  }
+  if (usageSchema) {
+    for (const [field, def] of Object.entries(usageSchema)) {
+      if (!Object.hasOwn(facts, field) && def.enum?.length) {
+        facts[field] = def.enum[0]
+      }
+    }
+  }
+
+  if (usageSchema && Object.keys(usageSchema).length > 0) {
+    const config = tryParseTaskVisualConfig(billingExpr, usageSchema)
+    if (config) {
+      const res = evaluateTaskVisualConfig(config, facts, usageSchema)
+      return res && Number.isFinite(res.total) && res.total >= 0
+        ? res.total
+        : null
+    }
+    const validation = validateTaskExpression(billingExpr, usageSchema)
+    if (validation.status === 'valid') {
+      const res = evaluateBillingExpression(billingExpr, { usage: facts })
+      if (res.status !== 'success') return null
+      const cost =
+        res.billingUnit === 'request' ? res.cost / 1_000_000 : res.cost
+      return Number.isFinite(cost) && cost >= 0 ? cost : null
+    }
+    if (
+      validation.status === 'invalid' &&
+      validation.issue.kind === 'fixed_unsupported'
+    ) {
+      return evaluateFixedImageUnitUsd(billingExpr)
+    }
+    return null
+  }
+
+  const compiled = compileBillingExpression(billingExpr)
+  if (compiled.status !== 'ready') return null
+  if (compiled.functions.has('u')) {
+    if (TOKEN_VARIABLES.some((v) => compiled.variables.has(v))) {
+      return null
+    }
+    const res = evaluateBillingExpression(compiled, { usage: facts })
+    if (res.status !== 'success') return null
+    const cost = res.billingUnit === 'request' ? res.cost / 1_000_000 : res.cost
+    return Number.isFinite(cost) && cost >= 0 ? cost : null
+  }
+  return evaluateFixedImageUnitUsd(billingExpr)
+}
+
 /** Estimate one image from the active catalog price; unknown expressions stay blank. */
 export function quoteCredits(
   row: PricingRow | undefined,
@@ -84,24 +172,15 @@ export function quoteCredits(
   if (ratio == null || !Number.isFinite(ratio) || ratio < 0) return null
   let unitPrice = row.model_price
   if (row.billing_mode === 'tiered_expr') {
-    if (row.model_name === 'gpt-image-2.5-sunburst') {
+    if (row.model_name === SUNBURST_MODEL) {
       return quoteFixedImageExpression(row.billing_expr ?? '', ratio)
     }
-    const compiled = compileBillingExpression(row.billing_expr ?? '')
-    if (
-      compiled.status !== 'ready' ||
-      [...compiled.variables].some((name) => name !== 'image_count') ||
-      [...compiled.functions].some(
-        (name) => name !== 'tier' && name !== 'fixed'
-      )
-    ) {
-      return null
-    }
-    const evaluated = evaluateBillingExpression(compiled, { imageCount: 1 })
-    if (evaluated.status !== 'success' || evaluated.billingUnit !== 'request') {
-      return null
-    }
-    unitPrice = evaluated.cost / 1_000_000
+    const evaluated =
+      row.model_name === PRIMARY_IMAGE_MODEL
+        ? evaluatePrimaryImageUnitUsd(row)
+        : evaluateFixedImageUnitUsd(row.billing_expr ?? '')
+    if (evaluated == null) return null
+    unitPrice = evaluated
   }
   if (unitPrice == null || !Number.isFinite(unitPrice) || unitPrice < 0) {
     return null
@@ -111,30 +190,74 @@ export function quoteCredits(
   return { usd, credits: usd * 10 }
 }
 
+function primaryImageCandidateGroups(
+  row: PricingRow | undefined,
+  userGroups: Record<string, { ratio: number; desc?: string }> | undefined
+): string[] {
+  if (!row || row.model_name !== PRIMARY_IMAGE_MODEL || !userGroups) {
+    return []
+  }
+  const seen = new Set<string>()
+  const candidates: string[] = []
+  for (const g of row.enable_groups ?? []) {
+    if (!g || g === 'auto' || seen.has(g) || !userGroups[g]) continue
+    seen.add(g)
+    candidates.push(g)
+  }
+  const defaultIndex = candidates.indexOf('default')
+  if (defaultIndex > 0) {
+    candidates.splice(defaultIndex, 1)
+    candidates.unshift('default')
+  }
+  return candidates
+}
+
 /** Existing image price anchor; the gateway owns compatible supplier selection. */
 export function pickImageQuoteGroup(
   row: PricingRow | undefined,
   userGroups: Record<string, { ratio: number; desc?: string }> | undefined,
-  group: string = IMAGE_QUOTE_GROUP
+  group?: string
 ): string | null {
+  if (row?.model_name === PRIMARY_IMAGE_MODEL) {
+    if (group !== undefined) {
+      if (
+        !group ||
+        group === 'auto' ||
+        !row.enable_groups?.includes(group) ||
+        !userGroups?.[group]
+      ) {
+        return null
+      }
+      return group
+    }
+    return primaryImageCandidateGroups(row, userGroups)[0] ?? null
+  }
+  const targetGroup = group ?? IMAGE_QUOTE_GROUP
   const expectedModel =
-    group === IMAGE_QUOTE_GROUP ? SUNBURST_MODEL : ECONOMY_MODEL
+    targetGroup === IMAGE_QUOTE_GROUP ? SUNBURST_MODEL : ECONOMY_MODEL
   if (row?.model_name !== expectedModel) return null
-  if (!row.enable_groups?.includes(group) || !userGroups?.[group]) return null
-  return group
+  if (!row.enable_groups?.includes(targetGroup) || !userGroups?.[targetGroup]) {
+    return null
+  }
+  return targetGroup
 }
 
 /**
  * The gateway is the source of truth for which image route this account can
- * actually buy. Prefer the verified Sunburst route and fall back to the audited
- * economy route when the gateway does not advertise a usable Sunburst group
- * (route staged off, unavailable supplier, or a broken quote).
+ * actually buy. Prefer the live gpt-image-2.6 route, then fall back to the
+ * legacy Sunburst and economy routes when 2.6 is unavailable.
  */
 export function resolveImageRoute(
   models: PricingRow[],
   userGroups: Record<string, { ratio: number; desc?: string }> | undefined,
   groupRatio: Record<string, number> | undefined
 ): ImageRoute | null {
+  const primaryRow = models.find((m) => m.model_name === PRIMARY_IMAGE_MODEL)
+  for (const group of primaryImageCandidateGroups(primaryRow, userGroups)) {
+    if (quoteCredits(primaryRow, group, groupRatio)) {
+      return { model: PRIMARY_IMAGE_MODEL, group }
+    }
+  }
   for (const route of IMAGE_ROUTES) {
     const row = models.find((m) => m.model_name === route.model)
     const group = pickImageQuoteGroup(row, userGroups, route.group)
@@ -161,6 +284,7 @@ export function quoteHistoricalImageRoute(
     return null
   }
   if (
+    route.model !== PRIMARY_IMAGE_MODEL &&
     (reference || route.model === SUNBURST_MODEL) &&
     !IMAGE_ROUTES.some(
       ({ model, group }) => model === route.model && group === route.group

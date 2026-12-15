@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
@@ -322,4 +323,330 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, exists)
 	assert.Equal(t, legacyMeta, legacy.Properties.Input, "new submissions must not rewrite historical sheet dimensions")
+}
+
+func TestPostInfluencerSheetAndMultiViewWithGPTImage26(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldMainDBType, oldLogDBType := common.MainDatabaseType(), common.LogDatabaseType()
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	oldMaster := common.IsMasterNode
+	common.IsMasterNode = false
+	t.Setenv("LOG_SQL_DSN", "")
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(
+		&model.User{},
+		&model.Channel{},
+		&model.Ability{},
+		&model.Task{},
+		&model.File{},
+		&model.SystemTask{},
+		&model.SystemTaskLock{},
+		&model.SubscriptionPlan{},
+		&model.UserSubscription{},
+		&model.SubscriptionPreConsumeRecord{},
+	))
+
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousReferenceClient := influencerReferenceHTTPClient
+	fetch := system_setting.GetFetchSetting()
+	previousFetch := *fetch
+	previousRedis, previousMemory, previousBatch, previousConsume := common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled
+	previousRetry := common.RetryTimes
+	previousGroupRatios := ratio_setting.GroupRatio2JSONString()
+	previousGroupSpecialRatios := ratio_setting.GroupGroupRatio2JSONString()
+	previousAutoGroups := setting.AutoGroups2JsonString()
+	previousUsableGroups := setting.UserUsableGroups2JSONString()
+	previousFreePreConsume := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
+	previousAddress, previousPublic, previousSecret := system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret
+	previousStorage := storage.GetStorageDriver()
+
+	t.Cleanup(func() {
+		common.SetDatabaseTypes(oldMainDBType, oldLogDBType)
+		common.IsMasterNode = oldMaster
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		influencerReferenceHTTPClient = previousReferenceClient
+		*fetch = previousFetch
+		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = previousRedis, previousMemory, previousBatch, previousConsume
+		common.RetryTimes = previousRetry
+		operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = previousFreePreConsume
+		system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret = previousAddress, previousPublic, previousSecret
+		storage.SetGlobalDriver(previousStorage)
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatios))
+		require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(previousGroupSpecialRatios))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(previousAutoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsableGroups))
+		require.NoError(t, sqlDB.Close())
+	})
+
+	fetch.EnableSSRFProtection = false
+	service.InitHttpClient()
+	model.DB, model.LOG_DB = db, db
+	common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = false, false, false, false
+	common.RetryTimes = 0
+	operation_setting.GetQuotaSetting().EnableFreeModelPreConsume = false
+	require.NoError(t, model.InitLogDB())
+	require.NoError(t, i18n.Init())
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{}`))
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+	withTieredBillingConfig(t, map[string]string{"gpt-image-2.6": "tiered_expr"}, map[string]string{
+		"gpt-image-2.6": `(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.011)) * u("image_count")`,
+	})
+	system_setting.ServerAddress, system_setting.TaskPublicAddress, common.CryptoSecret = "https://gateway.example", "", "local-gpt26-capability-secret"
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))
+
+	const userID = 108
+	const group = "default"
+	const reference = "https://8.8.8.8/character-26.png"
+	var pngData bytes.Buffer
+	require.NoError(t, png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+
+	user := model.User{Status: common.UserStatusEnabled, Id: userID, Username: "sheet-26-test", Group: group, Quota: 1_000_000}
+	require.NoError(t, db.Create(&user).Error)
+
+	type capturedRequest struct {
+		path string
+		body map[string]any
+		err  error
+	}
+	requests := make(chan capturedRequest, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		decodeErr := common.DecodeJson(r.Body, &body)
+		requests <- capturedRequest{path: r.URL.Path, body: body, err: decodeErr}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"upstream-gpt26-task","status":"queued"}`)
+	}))
+	t.Cleanup(upstream.Close)
+
+	channel := model.Channel{
+		Type:    constant.ChannelTypeOpenAI,
+		Name:    "local-gpt26-provider",
+		Key:     "local-test-placeholder",
+		BaseURL: &upstream.URL,
+		Status:  common.ChannelStatusEnabled,
+		Models:  "gpt-image-2.6",
+		Group:   group,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: group, Model: "gpt-image-2.6", ChannelId: channel.Id, Enabled: true}).Error)
+
+	engine := gin.New()
+	auth := func(c *gin.Context) {
+		c.Set("id", userID)
+		c.Set("group", group)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, group)
+		user.ToBaseUser().WriteContext(c)
+		c.Next()
+	}
+	engine.POST("/pg/influencer/sheet", auth, PrepareInfluencerSheet, middleware.Distribute(), PostInfluencerSheet)
+	engine.POST("/pg/influencer/multiview", auth, PrepareInfluencerMultiView, middleware.Distribute(), PostInfluencerMultiView)
+
+	artifactEngine := gin.New()
+	artifactEngine.GET("/v1/tasks/:key/artifacts/:artifact_key/content", middleware.TokenOrTaskArtifactAccessAuth("key", "artifact_key"), TaskArtifactContent)
+	localArtifactClient := influencerReferenceLocalHTTPClient(t, artifactEngine)
+	influencerReferenceHTTPClient = &http.Client{Transport: referenceControllerFetchFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == reference {
+			return influencerImageTransport{data: pngData.Bytes()}.RoundTrip(req)
+		}
+		return localArtifactClient.Transport.RoundTrip(req)
+	})}
+
+	// 1. Text-only character sheet
+	{
+		payload, err := common.Marshal(map[string]any{
+			"model":     "gpt-image-2.6",
+			"group":     group,
+			"tier":      "normal",
+			"selection": map[string]any{"gender": []string{"female"}},
+			"brief":     "",
+			"size":      "16:9",
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/pg/influencer/sheet", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Omnimux-Group", group)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		dispatched := dispatchGenerationQueueTest(t, userID, rec.Body.Bytes())
+		t.Cleanup(func() { require.NoError(t, db.Model(dispatched).Update("status", model.TaskStatusSuccess).Error) })
+		require.Len(t, requests, 1)
+		captured := <-requests
+		require.NoError(t, captured.err)
+		assert.Equal(t, "/v1/images/generations", captured.path)
+		assert.Equal(t, "gpt-image-2.6", captured.body["model"])
+		assert.Equal(t, "flare", captured.body["version"])
+		assert.Equal(t, "1k", captured.body["resolution"])
+		assert.Equal(t, "16:9", captured.body["size"])
+		assert.Equal(t, float64(1), captured.body["n"])
+		assert.NotContains(t, captured.body, "image_urls")
+		assert.NotContains(t, captured.body, "image")
+		assert.Equal(t, "gpt-image-2.6", dispatched.Properties.OriginModelName)
+	}
+
+	// 2. Style-reference character sheet + private reference rejection
+	var referenceParentTaskID string
+	{
+		invalidPayload, err := common.Marshal(map[string]any{
+			"model":     "gpt-image-2.6",
+			"group":     group,
+			"tier":      "normal",
+			"selection": map[string]any{},
+			"brief":     "",
+			"image_url": "https://127.0.0.1/private.png",
+		})
+		require.NoError(t, err)
+		invalidReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/sheet", bytes.NewReader(invalidPayload))
+		invalidReq.Header.Set("Content-Type", "application/json")
+		invalidReq.Header.Set("X-Omnimux-Group", group)
+		invalidRec := httptest.NewRecorder()
+		engine.ServeHTTP(invalidRec, invalidReq)
+		require.Equal(t, http.StatusBadRequest, invalidRec.Code, invalidRec.Body.String())
+		require.Empty(t, requests)
+
+		payload, err := common.Marshal(map[string]any{
+			"model":     "gpt-image-2.6",
+			"group":     group,
+			"tier":      "normal",
+			"selection": map[string]any{},
+			"brief":     "",
+			"image_url": reference,
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/pg/influencer/sheet", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Omnimux-Group", group)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		dispatched := dispatchGenerationQueueTest(t, userID, rec.Body.Bytes())
+		referenceParentTaskID = dispatched.TaskID
+		t.Cleanup(func() { require.NoError(t, db.Model(dispatched).Update("status", model.TaskStatusSuccess).Error) })
+		require.Len(t, requests, 1)
+		captured := <-requests
+		require.NoError(t, captured.err)
+		assert.Equal(t, "/v1/images/generations", captured.path)
+		assert.Equal(t, "gpt-image-2.6", captured.body["model"])
+		assert.Equal(t, "flare", captured.body["version"])
+		assert.Equal(t, "1k", captured.body["resolution"])
+		assert.Equal(t, "16:9", captured.body["size"])
+		assert.Equal(t, float64(1), captured.body["n"])
+		assert.Equal(t, []any{reference}, captured.body["image_urls"])
+	}
+
+	// 3. Multi-view derived from both normal and reference-only parent tasks
+	normalParent := &model.Task{
+		TaskID:      model.GenerateTaskID(),
+		UserId:      userID,
+		Group:       group,
+		Action:      ActionInfluencerSheet,
+		Status:      model.TaskStatusSuccess,
+		Properties:  model.Properties{Input: `{"tier":"normal","selection":{"gender":["female"]},"brief":"","size":"16:9"}`, OriginModelName: "gpt-image-2.6"},
+		PrivateData: model.TaskPrivateData{ResultURL: "https://8.8.8.8/parent-normal.png"},
+	}
+	require.NoError(t, db.Create(normalParent).Error)
+	_, err = service.PersistTaskArtifact(context.Background(), normalParent, "image", "image/png", pngData.Bytes())
+	require.NoError(t, err)
+
+	refOnlyParent, exists, err := model.GetByTaskId(userID, referenceParentTaskID)
+	require.NoError(t, err)
+	require.True(t, exists)
+	refOnlyParent.Status = model.TaskStatusSuccess
+	refOnlyParent.PrivateData.ResultURL = "https://8.8.8.8/parent-refonly.png"
+	require.NoError(t, refOnlyParent.Update())
+	_, err = service.PersistTaskArtifact(context.Background(), refOnlyParent, "image", "image/png", pngData.Bytes())
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		parent *model.Task
+	}{
+		{name: "normal parent", parent: normalParent},
+		{name: "reference-only parent", parent: refOnlyParent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parentImage, err := service.BuildTaskArtifactContentURL(tc.parent.TaskID, "image")
+			require.NoError(t, err)
+
+			forgedPayload, err := common.Marshal(map[string]any{
+				"model":          "gpt-image-2.6",
+				"group":          group,
+				"parent_task_id": tc.parent.TaskID,
+				"image_url":      strings.Split(parentImage, "?")[0],
+			})
+			require.NoError(t, err)
+			forgedReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/multiview", bytes.NewReader(forgedPayload))
+			forgedReq.Header.Set("Content-Type", "application/json")
+			forgedReq.Header.Set("X-Omnimux-Group", group)
+			forgedRec := httptest.NewRecorder()
+			engine.ServeHTTP(forgedRec, forgedReq)
+			require.Equal(t, http.StatusBadRequest, forgedRec.Code, forgedRec.Body.String())
+			require.Empty(t, requests)
+
+			childPayload, err := common.Marshal(map[string]any{
+				"model":          "gpt-image-2.6",
+				"group":          group,
+				"parent_task_id": tc.parent.TaskID,
+				"image_url":      parentImage,
+			})
+			require.NoError(t, err)
+			childReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/multiview", bytes.NewReader(childPayload))
+			childReq.Header.Set("Content-Type", "application/json")
+			childReq.Header.Set("X-Omnimux-Group", group)
+			childRec := httptest.NewRecorder()
+			engine.ServeHTTP(childRec, childReq)
+			require.Equal(t, http.StatusOK, childRec.Code, childRec.Body.String())
+
+			childDispatched := dispatchGenerationQueueTest(t, userID, childRec.Body.Bytes())
+			t.Cleanup(func() { require.NoError(t, db.Model(childDispatched).Update("status", model.TaskStatusSuccess).Error) })
+			require.Len(t, requests, 1)
+			captured := <-requests
+			require.NoError(t, captured.err)
+			assert.Equal(t, "/v1/images/generations", captured.path)
+			assert.Equal(t, "gpt-image-2.6", captured.body["model"])
+			assert.Equal(t, "flare", captured.body["version"])
+			assert.Equal(t, "1k", captured.body["resolution"])
+			assert.Equal(t, "16:9", captured.body["size"])
+			assert.Equal(t, float64(1), captured.body["n"])
+			assert.Equal(t, []any{parentImage}, captured.body["image_urls"])
+
+			var childMeta map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(childDispatched.Properties.Input, &childMeta))
+			assert.Equal(t, influencerTaskKindMultiView, childMeta["kind"])
+			assert.Equal(t, tc.parent.TaskID, childMeta["parent_task_id"])
+		})
+	}
+
+	// 4. Insufficient quota fails closed without creating a task row
+	var beforeTasks int64
+	require.NoError(t, db.Model(&model.Task{}).Where("user_id = ?", userID).Count(&beforeTasks).Error)
+	require.NoError(t, db.Model(&user).UpdateColumn("quota", 100).Error)
+	user.Quota = 100
+	lowBalancePayload, err := common.Marshal(map[string]any{
+		"model":     "gpt-image-2.6",
+		"group":     group,
+		"tier":      "normal",
+		"selection": map[string]any{"gender": []string{"female"}},
+		"brief":     "",
+	})
+	require.NoError(t, err)
+	lowBalanceReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/sheet", bytes.NewReader(lowBalancePayload))
+	lowBalanceReq.Header.Set("Content-Type", "application/json")
+	lowBalanceReq.Header.Set("X-Omnimux-Group", group)
+	lowBalanceRec := httptest.NewRecorder()
+	engine.ServeHTTP(lowBalanceRec, lowBalanceReq)
+	require.Equal(t, http.StatusForbidden, lowBalanceRec.Code, lowBalanceRec.Body.String())
+	assert.Contains(t, lowBalanceRec.Body.String(), "insufficient_user_quota")
+	var afterTasks int64
+	require.NoError(t, db.Model(&model.Task{}).Where("user_id = ?", userID).Count(&afterTasks).Error)
+	assert.Equal(t, beforeTasks, afterTasks)
 }
