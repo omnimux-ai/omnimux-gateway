@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -288,11 +289,16 @@ func publishedIdentities(aliases map[string][]string) map[string]string {
 func catalogMediaPrefixes() map[string]bool {
 	// Public references share the default host with private uploads. Keep
 	// the same namespace boundaries when validating and when unavailable.
-	base := activeCDNBase()
+	baseURL, _ := url.Parse(activeCDNBase())
+	base := mediaLocator(*baseURL)
 	origins := map[string]bool{base + "/reference-templates": true, base + "/asset-catalog": true}
 	for s := range strings.SplitSeq(os.Getenv("ASSET_CATALOG_MEDIA_ORIGINS"), ",") {
-		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" && !strings.EqualFold(s, base) {
-			origins[s] = true
+		u, err := url.Parse(strings.TrimRight(strings.TrimSpace(s), "/"))
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			continue
+		}
+		if prefix := mediaLocator(*u); prefix != base {
+			origins[prefix] = true
 		}
 	}
 	return origins
@@ -475,12 +481,22 @@ func (c *AssetCatalog) withhold(a Asset) bool {
 	if !c.revoked[a.ID] {
 		return false
 	}
-	for _, v := range a.Variants {
-		c.withheld[v.URL] = true
-	}
-	for _, raw := range []string{a.MediaURL, a.CoverURL, a.ThumbURL} {
+	deny := func(raw string) {
 		if raw != "" {
-			c.withheld[raw] = true
+			if u, err := url.Parse(raw); err == nil {
+				c.withheld[mediaLocator(*u)] = true
+			}
+		}
+	}
+	for _, v := range a.Variants {
+		deny(v.URL)
+	}
+	deny(a.MediaURL)
+	deny(a.CoverURL)
+	deny(a.ThumbURL)
+	for _, key := range []string{"source_media_url", "source_cover_url"} {
+		if raw, ok := a.Meta[key].(string); ok {
+			deny(raw)
 		}
 	}
 	return true

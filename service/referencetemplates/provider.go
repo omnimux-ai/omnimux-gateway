@@ -83,6 +83,7 @@ type loadedCatalog struct {
 	ordered    []TemplateView
 	byID       map[string]loadedTemplate
 	byURL      map[string]templateRefKey
+	permalinks map[templateRefKey]variantRecord
 	cacheKey   string
 	seedOnce   sync.Once
 	seed       *AssetCatalog
@@ -219,14 +220,17 @@ func getAsset(id, variant string, web bool) (*AssetContent, error) {
 		return nil, err
 	}
 	cleanID := strings.TrimSpace(id)
-	entry, ok := cat.byID[cleanID]
-	if !ok {
-		return nil, errTemplateNotFound
-	}
-	targetVariant := resolveTargetVariant(entry, variant)
-	rec, ok := entry.variants[targetVariant]
-	if !ok || web && (entry.hideFromWeb || rec.hideFromWeb) {
-		return nil, errTemplateNotFound
+	rec, pinned := cat.permalinks[templateRefKey{id: cleanID, variant: strings.TrimSpace(variant)}]
+	if !pinned {
+		entry, ok := cat.byID[cleanID]
+		if !ok {
+			return nil, errTemplateNotFound
+		}
+		targetVariant := resolveTargetVariant(entry, variant)
+		rec, ok = entry.variants[targetVariant]
+		if !ok || web && (entry.hideFromWeb || rec.hideFromWeb) {
+			return nil, errTemplateNotFound
+		}
 	}
 	if rec.cdnURL != "" {
 		return &AssetContent{

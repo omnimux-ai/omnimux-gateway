@@ -10,13 +10,26 @@ import (
 	"strings"
 )
 
+// Use the same identity for validation, withdrawal and cold-start checks.
+// Normalize only the origin and untrusted URL suffixes, preserving path case.
+func mediaLocator(u url.URL) string {
+	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
+	u.Host = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(u.Host), ":443"), ".")
+	u.RawPath = ""
+	if u.Path != "" {
+		u.Path = path.Clean(u.Path)
+	}
+	return u.String()
+}
+
 func allowedLocation(raw string, origins map[string]bool) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(u.Path, "\\\x00") || path.Clean(u.Path) != u.Path || u.Path == "/" {
 		return false
 	}
+	locator := mediaLocator(*u)
 	for origin := range origins {
-		if strings.HasPrefix(raw, origin+"/") {
+		if strings.HasPrefix(locator, origin+"/") {
 			return true
 		}
 	}
@@ -193,6 +206,19 @@ func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool, i
 	if !ValidSlot(a.Slot) || !slices.Contains(a.Usages, string(a.Slot)) {
 		return nil
 	}
+	// Only previously published embedded paths retain their exact bytes.
+	// A later move to an App-only CDN must not break an App's old pin or
+	// expose the new rendition through the legacy Web metadata endpoint.
+	if !current {
+		for _, v := range a.Variants {
+			if strings.HasPrefix(v.URL, "/") {
+				if c.legacy.permalinks == nil {
+					c.legacy.permalinks = make(map[templateRefKey]variantRecord)
+				}
+				c.legacy.permalinks[templateRefKey{id: a.ID, variant: v.Key}] = seed.byID[a.ID].variants[v.Key]
+			}
+		}
+	}
 	if now := c.current[a.ID]; now != nil && (!slices.Contains(now.Usages, string(a.Slot)) || !now.Visible("web") && !now.Visible("cli")) {
 		return nil
 	}
@@ -251,9 +277,7 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 	if parseErr != nil {
 		return errTemplateNotFound
 	}
-	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
-	u.Host = strings.ToLower(u.Host)
-	u.RawPath = ""
+	locator := mediaLocator(*u)
 	c := activeDirectory.snapshot.Load()
 	id, _, template := ParseTemplateReferenceURL(path.Clean(u.Path))
 	if c == nil {
@@ -261,7 +285,7 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 		// ordinary file paths independent when the catalog cannot cold-start.
 		managed := template || strings.HasPrefix(u.Path, "/reference-templates/") || strings.HasPrefix(u.Path, "/asset-catalog/")
 		for prefix := range catalogMediaPrefixes() {
-			if strings.HasPrefix(u.String(), prefix+"/") {
+			if strings.HasPrefix(locator, prefix+"/") {
 				managed = true
 				break
 			}
@@ -278,7 +302,7 @@ func CheckAssetURL(ctx context.Context, raw string) error {
 	if template && c.revoked[id] {
 		return errTemplateNotFound
 	}
-	if c.withheld[raw] || c.withheld[u.String()] {
+	if c.withheld[locator] {
 		return errTemplateNotFound
 	}
 	return nil
