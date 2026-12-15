@@ -78,6 +78,26 @@ async function renderFooter() {
   return view
 }
 
+async function renderSurfaces() {
+  const root = createRootRoute()
+  const index = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => (
+      <LandingLangProvider lang='zh-CN'>
+        <CnSurfaces />
+      </LandingLangProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([index]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const view = render(<RouterProvider router={router} />)
+  await screen.findByText(zhCN.surfaces.cli.title)
+  return view
+}
+
 describe('desktop CN landing', () => {
   it('renders every FAQ entry', () => {
     const { container } = renderWithLanding(<CnFaq />)
@@ -343,15 +363,19 @@ describe('desktop CN tools wall and payg pricing', () => {
     }
   })
 
-  it('renders brand marks for Codex and Claude Code in the CLI surface card', () => {
-    const { container } = renderWithLanding(<CnSurfaces />)
-    const cliCardIcons = container.querySelectorAll(
-      '.surf article:nth-of-type(2) .sc-icons > span'
-    )
+  it('renders brand marks and internal /mcp convergence CTA in the Agent surface card', async () => {
+    const { container } = await renderSurfaces()
+    const agentCard = container.querySelector(
+      '.surf article:nth-of-type(2)'
+    ) as HTMLElement
+    const cliCardIcons = agentCard.querySelectorAll('.sc-icons > span')
     expect(cliCardIcons).toHaveLength(3)
     for (const badge of cliCardIcons) {
       expect(badge.querySelector('svg')).not.toBeNull()
     }
+    expect(within(agentCard).getByText(zhCN.surfaces.cli.title)).toBeTruthy()
+    const ctaLink = agentCard.querySelector('a.sc-cta')
+    expect(ctaLink).toHaveAttribute('href', '/zh/mcp')
   })
 
   it('renders all TOPUP_LADDER tiers and updates summary when selecting $3,000', async () => {

@@ -566,9 +566,9 @@ export const id: LandingCopy = {
       cta: 'Unduh Desktop',
     },
     cli: {
-      title: 'Codex, Claude Code & agent lain',
-      desc: 'Instal OmniMux CLI lalu panggil alat video, gambar, dan analisis dari agent yang sudah kamu pakai.',
-      cta: 'Instal CLI',
+      title: 'MCP, CLI & Agent Skills',
+      desc: 'Hubungkan Claude Code, Codex, dan agent desktop lewat HTTP OAuth 2.1 (14 alat), stdio lokal @omnimux/cli (18 alat), atau 20 Skills datar.',
+      cta: 'Lihat panduan Agent',
     },
     ext: {
       title: 'Ekstensi browser',

@@ -27,8 +27,12 @@ func TestAgentDiscoveryEndpointsAndContentNegotiation(t *testing.T) {
 	}{
 		{"/llms.txt", "text/plain; charset=utf-8", "/api/mcp"},
 		{"/mcp.md", "text/markdown; charset=utf-8", "omnimux_estimate_cost"},
+		{"/mcp.md", "text/markdown; charset=utf-8", "18 curated tools"},
+		{"/mcp.md", "text/markdown; charset=utf-8", "replaces default groups"},
 		{"/cli.md", "text/markdown; charset=utf-8", "@omnimux/cli"},
+		{"/cli.md", "text/markdown; charset=utf-8", "18 curated tools"},
 		{"/skills.md", "text/markdown; charset=utf-8", "omnimux skill install"},
+		{"/skills.md", "text/markdown; charset=utf-8", "omnimux://skills/*"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		req.Host = "omnimux.ai"
