@@ -124,12 +124,19 @@ func (a Asset) valid(seed *loadedCatalog, origins map[string]bool) bool {
 		return false
 	}
 	creative := false
+	legacySlot := false
 	for _, usage := range a.Usages {
-		if ValidSlot(Slot(usage)) || usage == "hair" {
+		if ValidSlot(Slot(usage)) {
+			legacySlot = true
+			creative = true
+		} else if usage == "hair" {
 			creative = true
 		} else if !slices.Contains([]string{"preview", "save", "share", "download", "browse"}, usage) {
 			return false
 		}
+	}
+	if legacySlot && (a.Visible("web") || a.Visible("cli")) && (!ValidSlot(a.Slot) || !slices.Contains(a.Usages, string(a.Slot))) {
+		return false
 	}
 	if creative && (a.MediaType != "image" || a.Safety != "sfw" || len(a.Variants) == 0) {
 		return false
@@ -175,7 +182,7 @@ func (a Asset) valid(seed *loadedCatalog, origins map[string]bool) bool {
 
 // Only approved creative references enter the legacy template trust index.
 // A listing, poster, ordinary video or voice preview is never enough.
-func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool) error {
+func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool, identities map[string]string) error {
 	if !a.Visible("web") && !a.Visible("cli") {
 		return nil
 	}
@@ -200,12 +207,12 @@ func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool) e
 			rec = variantRecord{view: v, cdnURL: v.URL, etag: fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(v.URL)))}
 			ref := templateRefKey{id: a.ID, variant: v.Key}
 			if old, found := cat.byURL[v.URL]; found && old != ref {
-				if !current && c.current[a.ID] != nil && c.current[a.ID].ID == old.id && v.Key == old.variant {
-					continue
+				if current || v.Key != old.variant || identities[a.ID] == "" || identities[a.ID] != identities[old.id] {
+					return errInvalidRelease
 				}
-				return errInvalidRelease
+			} else {
+				cat.byURL[v.URL] = ref
 			}
-			cat.byURL[v.URL] = ref
 		}
 		// Historical embedded permalinks and queued sentinels must keep reading
 		// their original bytes even after a newer revision moved to a CDN.

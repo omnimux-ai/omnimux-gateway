@@ -69,10 +69,14 @@ func CurrentCatalog(ctx context.Context) (*AssetCatalog, error) {
 	if snap := activeDirectory.snapshot.Load(); snap != nil {
 		return snap, nil
 	}
-	if err := activeDirectory.refresh(ctx); err != nil {
-		return nil, err
+	err := activeDirectory.refresh(ctx)
+	if snap := activeDirectory.snapshot.Load(); snap != nil {
+		return snap, nil
 	}
-	return activeDirectory.snapshot.Load(), nil
+	if err == nil {
+		err = errInvalidRelease
+	}
+	return nil, err
 }
 
 func WatchCatalog(ctx context.Context) {
@@ -131,7 +135,7 @@ func (d *directory) refresh(ctx context.Context) error {
 		Sources []string `json:"sources"`
 	}
 	if common.Unmarshal(ledger, &policy) != nil || policy.Schema != 1 || policy.Revoked == nil ||
-		len(policy.Sources) > 257 || (len(policy.Revoked) == 0) != (len(policy.Sources) == 0) {
+		(len(policy.Revoked) == 0) != (len(policy.Sources) == 0) {
 		return errInvalidRelease
 	}
 	// A pointer restored independently of the ledger may omit the only
@@ -160,17 +164,29 @@ func (d *directory) refresh(ctx context.Context) error {
 			return errInvalidRelease
 		}
 	}
-	if len(policy.Revoked) > len(d.withdrawals) && d.source != nil {
-		// Reproject the last good release without storage I/O, even when
-		// the new pointer is missing or its referenced snapshot is corrupt.
+	changed := len(policy.Revoked) > len(d.withdrawals) || len(policy.Sources) > len(d.sources)
+	d.withdrawals = policy.Revoked
+	d.sources = policy.Sources
+	if d.source != nil && (changed || d.snapshot.Load() == nil) {
+		// A replica can skip the release linking an old ID to the one just
+		// withdrawn. Resolve the ledger against the last good listing before
+		// even attempting the active pointer. Unknown aliases fail closed.
+		for _, version := range policy.Sources {
+			if d.source.known[version] {
+				continue
+			}
+			d.snapshot.Store(nil)
+			if err := d.source.includeWithdrawalSource(ctx, store, version); err != nil {
+				return err
+			}
+		}
 		restricted, err := d.source.project(policy.Revoked)
 		if err != nil {
+			d.snapshot.Store(nil)
 			return err
 		}
 		d.snapshot.Store(restricted)
 	}
-	d.withdrawals = policy.Revoked
-	d.sources = policy.Sources
 	raw, err := readObject(ctx, store, "active.json", 1<<20)
 	if err != nil {
 		return err
@@ -180,7 +196,7 @@ func (d *directory) refresh(ctx context.Context) error {
 		return nil
 	}
 	var p pointer
-	if common.Unmarshal(raw, &p) != nil || !digestPattern.MatchString(p.Version) || len(p.History) > 256 {
+	if common.Unmarshal(raw, &p) != nil || !digestPattern.MatchString(p.Version) {
 		return errInvalidRelease
 	}
 	for _, id := range p.Revoked {
@@ -207,11 +223,66 @@ func (d *directory) refresh(ctx context.Context) error {
 }
 
 type releaseData struct {
+	known      map[string]bool
 	listing    AssetCatalog
 	seed       *loadedCatalog
 	historical []*Asset
 	denyOnly   []*Asset
 	aliases    map[string][]string
+	identities map[string]string
+}
+
+func readRelease(ctx context.Context, store storage.StorageDriver, version string) (*AssetCatalog, error) {
+	body, err := readObject(ctx, store, "releases/"+version+".json", 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	var snap AssetCatalog
+	if fmt.Sprintf("%x", sha256.Sum256(body)) != version || common.Unmarshal(body, &snap) != nil || snap.Schema != 1 || snap.Items == nil {
+		return nil, errInvalidRelease
+	}
+	return &snap, nil
+}
+
+// The directory lock protects this unpublished source metadata. Existing
+// readers use immutable projections. Never index staged rows for discovery.
+func (d *releaseData) includeWithdrawalSource(ctx context.Context, store storage.StorageDriver, version string) error {
+	snap, err := readRelease(ctx, store, version)
+	if err != nil {
+		return err
+	}
+	for i := range snap.Items {
+		a := &snap.Items[i]
+		for _, alias := range a.Aliases {
+			d.aliases[alias] = append(d.aliases[alias], a.ID)
+			d.aliases[a.ID] = append(d.aliases[a.ID], alias)
+		}
+		d.denyOnly = append(d.denyOnly, a)
+	}
+	d.known[version] = true
+	return nil
+}
+
+// Historical aliases connect the same image across renames in either
+// direction. Only actually published releases can establish these links.
+func publishedIdentities(aliases map[string][]string) map[string]string {
+	group := make(map[string]string, len(aliases))
+	for id := range aliases {
+		if group[id] != "" {
+			continue
+		}
+		group[id] = id
+		queue := []string{id}
+		for i := 0; i < len(queue); i++ {
+			for _, next := range aliases[queue[i]] {
+				if group[next] == "" {
+					group[next] = id
+					queue = append(queue, next)
+				}
+			}
+		}
+	}
+	return group
 }
 
 func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, sources []string, seed *loadedCatalog) (*releaseData, error) {
@@ -221,35 +292,23 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 			origins[s] = true
 		}
 	}
-	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed}
+	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed, known: make(map[string]bool)}
 	c := &data.listing
-	seen := map[string]bool{}
 	var historical []*Asset
 	retained := make(map[assetRevision]*Asset)
 	aliases := make(map[string][]string)
 	// Active first, then newest historical references. Retain only distinct
 	// revisions; old listings and collection membership are never returned.
-	versions := append([]string{p.Version}, p.History...)
-	for _, version := range sources {
-		if !slices.Contains(versions, version) {
-			versions = append(versions, version)
-		}
-	}
-	if len(versions) > 257 {
-		return nil, errInvalidRelease
-	}
-	for n, version := range versions {
-		if !digestPattern.MatchString(version) || seen[version] {
+	// Both inputs are already bounded to 1 MiB. Deduplicate the overlap
+	// without a fixed release-count cutoff or quadratic history scans.
+	for n, version := range append([]string{p.Version}, p.History...) {
+		if !digestPattern.MatchString(version) || data.known[version] {
 			return nil, errInvalidRelease
 		}
-		seen[version] = true
-		body, err := readObject(ctx, store, "releases/"+version+".json", 64<<20)
+		data.known[version] = true
+		snap, err := readRelease(ctx, store, version)
 		if err != nil {
 			return nil, err
-		}
-		var snap AssetCatalog
-		if fmt.Sprintf("%x", sha256.Sum256(body)) != version || common.Unmarshal(body, &snap) != nil || snap.Schema != 1 || snap.Items == nil {
-			return nil, errInvalidRelease
 		}
 		if n == 0 {
 			c.Categories = snap.Categories
@@ -299,19 +358,21 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 				// Copy retained rows so a single historic reference doesn't
 				// keep the entire decoded snapshot's backing array alive.
 				copyOfAsset := *a
-				if n > len(p.History) {
-					// A candidate may have been staged but lost the active
-					// pointer CAS. The ledger cannot authorize its publication.
-					data.denyOnly = append(data.denyOnly, &copyOfAsset)
-				} else {
-					historical = append(historical, &copyOfAsset)
-				}
+				historical = append(historical, &copyOfAsset)
 				retained[key] = &copyOfAsset
 			}
 		}
 	}
 	data.historical = historical
 	data.aliases = aliases
+	data.identities = publishedIdentities(aliases)
+	for _, version := range sources {
+		if !data.known[version] {
+			if err := data.includeWithdrawalSource(ctx, store, version); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return data, nil
 }
 
@@ -348,7 +409,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		if err := c.index(&c.Items[i], true); err != nil {
 			return nil, err
 		}
-		if err := c.addTemplate(c.Items[i], seed, true); err != nil {
+		if err := c.addTemplate(c.Items[i], seed, true, d.identities); err != nil {
 			return nil, err
 		}
 	}
@@ -359,7 +420,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		if err := c.index(a, false); err != nil {
 			return nil, err
 		}
-		if err := c.addTemplate(*a, seed, false); err != nil {
+		if err := c.addTemplate(*a, seed, false, d.identities); err != nil {
 			return nil, err
 		}
 	}

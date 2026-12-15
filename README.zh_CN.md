@@ -199,7 +199,7 @@ cd .. && make model-contract-check
 
 通过 `GET /api/assets/v1/catalog`、`items`、`items/:id` 和 `collections` 查看目录、检索、详情和精选。桌面端可用 `snapshot?surface=desktop` 缓存完整的可见目录。翻页带上首屏的 `version`，收到 HTTP 409 后从第一页重新查询。保存素材的 `asset_id`、`revision`、`variant` 和用途 `usage`，使用前调用 `POST /api/assets/v1/resolve`。公开目录的 `surface` 只控制展示范围，不授予私有数据访问权限。
 
-默认使用原有参考模板包。启用托管模式时，先将 `asset-catalog/v1/releases/<sha256>.json` 写入已配置的对象存储，首次发布须另建独立撤销清单 `asset-catalog/v1/revocations.json`，初值为 `{"schema":1,"revoked":[],"sources":[]}`，再原子更新 `asset-catalog/v1/active.json`。指针包含当前哈希 `version`、从新到旧的历史哈希 `history` 和累计撤销的 ID 列表 `revoked`。设置 `ASSET_CATALOG_ENABLED=true`，其他可信 HTTPS 媒体来源通过 `ASSET_CATALOG_MEDIA_ORIGINS` 以逗号分隔。首次加载需要有效快照，之后每分钟检查一次，更新失败继续使用上一个有效版本。历史引用依赖保留的快照和不可变媒体。撤销时，先在独立清单中写入 ID，并将当前与历史快照哈希写入非空数组 `sources`，再更新指针。后续发布继续追加哈希。即使旧指针缺失部分历史，仍能据此拒绝旧别名和媒体地址。仅存在于撤销清单中的快照不会开放访问。回滚须保留独立清单与全部撤销记录，已撤销的 CDN 文件须单独停止分发。原有 `/api/reference-templates` 继续返回兼容的 Web 模板。
+默认使用原有参考模板包。启用托管模式时，先将 `asset-catalog/v1/releases/<sha256>.json` 写入已配置的对象存储，首次发布须另建独立撤销清单 `asset-catalog/v1/revocations.json`，初值为 `{"schema":1,"revoked":[],"sources":[]}`，再原子更新 `asset-catalog/v1/active.json`。指针包含当前哈希 `version`、从新到旧的历史哈希 `history` 和累计撤销的 ID 列表 `revoked`。设置 `ASSET_CATALOG_ENABLED=true`，其他可信 HTTPS 媒体来源通过 `ASSET_CATALOG_MEDIA_ORIGINS` 以逗号分隔。首次加载需要有效快照，之后每分钟检查一次，普通更新失败继续使用上一个有效版本。新增撤销记录的关联快照无法核验时，暂停托管目录读取，直至能够核验撤销范围。指针和撤销清单各限 1 MiB，快照单份限 64 MiB。冷启动测试应计入历史快照的加载成本。历史引用依赖保留的快照和不可变媒体。撤销时，先在独立清单中写入 ID，并将当前与历史快照哈希写入非空数组 `sources`，再更新指针。后续发布继续追加哈希。即使旧指针缺失部分历史，仍能据此拒绝旧别名和媒体地址。仅存在于撤销清单中的快照不会开放访问。回滚须保留独立清单与全部撤销记录，已撤销的 CDN 文件须单独停止分发。原有 `/api/reference-templates` 继续返回兼容的 Web 模板。
 
 <a id="仓库结构"></a>
 

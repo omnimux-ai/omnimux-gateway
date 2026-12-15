@@ -403,6 +403,9 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	cli := a
 	cli.Surfaces = []string{"cli"}
 	require.NoError(t, publish(pointer{Version: release(cli)}))
+	missingSlot := cli
+	missingSlot.Slot = ""
+	require.Error(t, publish(pointer{Version: release(missingSlot)}))
 	_, err := GetTemplate(cli.ID)
 	require.Error(t, err)
 	_, err = GetWebAsset(cli.ID, "back")
@@ -413,6 +416,22 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	require.NoError(t, publish(pointer{Version: first}))
 	_, err = GetWebAsset(a.ID, "back")
 	require.NoError(t, err)
+	// The same rendition can survive a chain of approved merges. Rolling
+	// back to an earlier canonical ID must not invalidate the URL index.
+	renamed := a
+	renamed.ID, renamed.Aliases = "renamed-coat", []string{"coat"}
+	middle := release(renamed)
+	renamed.ID, renamed.Aliases = "final-coat", []string{"renamed-coat"}
+	last := release(renamed)
+	require.NoError(t, publish(pointer{Version: last, History: []string{middle, first}}))
+	require.NoError(t, publish(pointer{Version: first, History: []string{last, middle}}))
+	owner, _, trusted := IsTrustedTemplateAssetURL(v.URL)
+	require.True(t, trusted)
+	assert.Equal(t, a.ID, owner)
+	renamed.Aliases = nil
+	unrelated := release(renamed)
+	assert.Error(t, publish(pointer{Version: first, History: []string{unrelated}}))
+	require.NoError(t, publish(pointer{Version: first}))
 	c, err := CurrentCatalog(ctx)
 	require.NoError(t, err)
 	old := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
@@ -506,7 +525,19 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	staged.Variants = []VariantView{{Key: "back", URL: "https://media.example/draft.webp", Width: 200, Height: 300}}
 	merged := release(a, staged)
 	ResetCache()
+	writeWithdrawals([]string{})
+	require.NoError(t, publish(pointer{Version: first}))
 	writeWithdrawals([]string{"merged-coat"}, merged, second, first)
+	// The replica never saw the merged release, and the live pointer is
+	// currently broken. Rebuild the old listing using the independent ledger.
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64)}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	_, ok = hidden.Resolve("web", old)
+	assert.False(t, ok)
+	ResetCache()
 	require.NoError(t, publish(pointer{Version: first}))
 	hidden, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
@@ -526,6 +557,23 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	hidden, err = CurrentCatalog(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, hidden.Items)
+
+	// A withdrawal at the previous 257-release threshold must not prevent
+	// the next ordinary release from advancing the active pointer.
+	ResetCache()
+	history := make([]string, 257)
+	for i := range history {
+		a.Title = fmt.Sprintf("Release %d", i)
+		history[i] = release(a)
+	}
+	writeWithdrawals([]string{"merged-coat"}, history...)
+	require.NoError(t, publish(pointer{Version: history[0], History: history[1:]}))
+	writeWithdrawals([]string{"merged-coat"}, append(history, first)...)
+	require.NoError(t, publish(pointer{Version: first, History: history}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, v.URL))
 }
 
 func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
