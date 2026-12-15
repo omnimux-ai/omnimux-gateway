@@ -660,5 +660,11 @@ func PostInfluencerCLIVideoInspect(c *gin.Context) {
 		influencerError(c, service.InfluencerVideoInspectionStatus(err), "reference_video_invalid", err.Error())
 		return
 	}
+	// CLI motion enforces a 4-second minimum on the source clip; mirror it here so
+	// inspect does not pass a 2-3.99s clip that POST /videos would reject.
+	if req.Mode != influencerMotionModeRecreate && (metadata.Duration < influencerMotionCLIMinInput || (metadata.VideoDuration != 0 && metadata.VideoDuration < influencerMotionCLIMinInput)) {
+		influencerError(c, http.StatusBadRequest, "reference_video_invalid", "reference video must be between 4 and 30 seconds, including its actual visual duration")
+		return
+	}
 	common.ApiSuccess(c, metadata)
 }

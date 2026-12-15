@@ -86,3 +86,43 @@ test("recreation analysis errors preserve retryable flags and Retry-After", () =
   assert.equal(limited.retryAfterSec, 1800);
   assert.equal(limited.exitCode, 1);
 });
+
+test("video inspect reference_video_* codes preserve backend subtypes and retryability", () => {
+  const bad = classifyHttpFailure(400, {
+    code: "reference_video_invalid",
+    message: "clip too short",
+  });
+  assert.equal(bad.type, "api");
+  assert.equal(bad.subtype, "reference_video_invalid");
+  assert.equal(bad.retryable, false);
+  assert.equal(bad.exitCode, 1);
+
+  for (const status of [408, 503]) {
+    const transient = classifyHttpFailure(status, {
+      code: "reference_video_invalid",
+      message: "inspection busy or timed out",
+    });
+    assert.equal(transient.type, "api");
+    assert.equal(transient.subtype, "reference_video_invalid");
+    assert.equal(transient.retryable, true);
+    assert.equal(transient.exitCode, 1);
+  }
+
+  const forbidden = classifyHttpFailure(403, {
+    code: "reference_video_forbidden",
+    message: "asset owned by another account",
+  });
+  assert.equal(forbidden.type, "api");
+  assert.equal(forbidden.subtype, "reference_video_forbidden");
+  assert.equal(forbidden.retryable, false);
+  assert.equal(forbidden.exitCode, 1);
+
+  const unavailable = classifyHttpFailure(503, {
+    code: "reference_video_unavailable",
+    message: "reference store unavailable",
+  });
+  assert.equal(unavailable.type, "api");
+  assert.equal(unavailable.subtype, "reference_video_unavailable");
+  assert.equal(unavailable.retryable, true);
+  assert.equal(unavailable.exitCode, 1);
+});

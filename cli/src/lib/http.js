@@ -121,13 +121,17 @@ function classifyHttpFailure(status, json, requestId, retryAfterSec) {
     "creation_route_unavailable", "generation_route_unavailable", "invalid_reference_image", "invalid_parent_character", "creation_material_unavailable",
     "artifact_projection_unavailable", "invalid_source_character", "invalid_source_video", "generation_queue_unavailable",
     "task_read_unavailable", "media_inspection_unavailable", "invalid_reference_video", "invalid_video_metadata", "recreation_analysis_unavailable",
+    "reference_video_invalid", "reference_video_forbidden", "reference_video_unavailable",
   ]);
   const identity = {
     operationId: json && typeof json.operation_id === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(json.operation_id) ? json.operation_id : undefined,
     taskId: json && typeof json.task_id === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(json.task_id) ? json.task_id : undefined,
   };
   if (creationCodes.has(creationCode)) {
-    return new ApiError(message, { subtype: creationCode, status, requestId, ...identity, retryable: ["generation_queue_unavailable", "task_read_unavailable", "artifact_projection_unavailable", "recreation_analysis_unavailable"].includes(creationCode) });
+    const retryable =
+      ["generation_queue_unavailable", "task_read_unavailable", "artifact_projection_unavailable", "recreation_analysis_unavailable", "reference_video_unavailable"].includes(creationCode) ||
+      (creationCode === "reference_video_invalid" && (status === 408 || status >= 500));
+    return new ApiError(message, { subtype: creationCode, status, requestId, ...identity, retryable });
   }
   if (status === 429) {
     return new ApiError(message || "rate limited", {
