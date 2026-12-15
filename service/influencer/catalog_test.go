@@ -16,13 +16,11 @@ import (
 func TestEmbeddedCatalogsIntegrityAndTaxonomyCompatibility(t *testing.T) {
 	assert.Len(t, BuiltinPresetsETag(), 16)
 	assert.Len(t, BuiltinWebExploreETag(), 16)
-	assert.Len(t, StylingPresetsETag(), 16)
 	assert.Len(t, MotionVisualStylesETag(), 16)
 
 	for _, raw := range [][]byte{
 		builtinPresetsBytes,
 		builtinWebExploreBytes,
-		stylingPresetsBytes,
 		motionVisualStylesBytes,
 	} {
 		lower := strings.ToLower(string(raw))
@@ -71,15 +69,6 @@ func TestEmbeddedCatalogsIntegrityAndTaxonomyCompatibility(t *testing.T) {
 	for _, heroID := range explore.Hero {
 		_, ok := presetByID[heroID]
 		assert.True(t, ok, "hero id %s missing from web presets", heroID)
-	}
-
-	styling := StylingPresets()
-	require.Len(t, styling, 10)
-	for _, sp := range styling {
-		assert.True(t, ValidStylingFraming(sp.Framing), "styling preset %s invalid framing %s", sp.ID, sp.Framing)
-		assert.True(t, ValidStylingAspectRatio(sp.AspectRatio), "styling preset %s invalid ratio %s", sp.ID, sp.AspectRatio)
-		_, err := ValidateStylingSelection(sp.Selection)
-		require.NoError(t, err, "styling preset %s selection invalid", sp.ID)
 	}
 
 	styles := MotionVisualStyles()
@@ -144,17 +133,7 @@ func TestEmbeddedCatalogMatchesWebSourceDriftGuard(t *testing.T) {
 		assert.Equal(t, webExplore.Community[i].Mode, backendExplore.Community[i].Mode)
 	}
 
-	// 3. Styling presets IDs parity.
-	stylingRaw, err := os.ReadFile(filepath.Join(webDir, "lib", "styling-presets.ts"))
-	require.NoError(t, err)
-	stylingMatches := regexp.MustCompile(`id:\s*'(styling-[^']+)'`).FindAllStringSubmatch(string(stylingRaw), -1)
-	backendStyling := StylingPresets()
-	require.Len(t, backendStyling, len(stylingMatches))
-	for i, match := range stylingMatches {
-		assert.Equal(t, match[1], backendStyling[i].ID)
-	}
-
-	// 4. Motion visual styles IDs parity.
+	// 3. Motion visual styles IDs parity.
 	motionStylesRaw, err := os.ReadFile(filepath.Join(webDir, "lib", "motion-visual-styles.ts"))
 	require.NoError(t, err)
 	motionMatches := regexp.MustCompile(`id:\s*'(motion-[^']+)'`).FindAllStringSubmatch(string(motionStylesRaw), -1)

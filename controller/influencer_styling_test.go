@@ -181,6 +181,134 @@ func TestInfluencerStylingReusesPinnedIdentityAfterMerge(t *testing.T) {
 	assert.Equal(t, ref.URL, media.URL)
 }
 
+func TestInfluencerStylingCatalogInputs(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://8.8.8.8/asset-catalog")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	subjectURL := createInfluencerCLIImageUpload(t, 41, "uploads/subject.png", testMinimalPNGBytes(t))
+	driver := storage.GetStorageDriver()
+	const appCoatURL = "https://8.8.8.8/asset-catalog/media/mobile-coat-back.webp"
+	const webPortraitURL = "https://8.8.8.8/asset-catalog/media/portrait-front.webp"
+	coatRef := referencetemplates.AssetRef{AssetID: "mobile-coat", Revision: "r1", Variant: "back", Usage: "costume"}
+	portraitRef := referencetemplates.AssetRef{AssetID: "web-portrait", Revision: "r1", Variant: "front", Usage: "portrait"}
+	fixture := func(pin referencetemplates.AssetRef, category, surface, rawURL string) referencetemplates.Asset {
+		return referencetemplates.Asset{
+			TemplateView: referencetemplates.TemplateView{
+				ID: pin.AssetID, Title: pin.AssetID, Slot: referencetemplates.Slot(pin.Usage), Safety: "sfw",
+				DefaultVariant: pin.Variant,
+				Variants: []referencetemplates.VariantView{
+					{Key: pin.Variant, URL: rawURL, Width: 200, Height: 300, Format: "webp"},
+				},
+			},
+			Revision: pin.Revision, Category: category, MediaType: "image", Usages: []string{pin.Usage}, Surfaces: []string{surface},
+		}
+	}
+	snapshot, err := common.Marshal(referencetemplates.AssetCatalog{
+		Schema: 1,
+		Categories: []referencetemplates.Category{
+			{ID: "costume", ZH: "服饰", EN: "Costumes"},
+			{ID: "character", ZH: "角色", EN: "Portraits"},
+		},
+		Items: []referencetemplates.Asset{
+			fixture(coatRef, "costume", "app", appCoatURL),
+			fixture(portraitRef, "character", "web", webPortraitURL),
+		},
+	})
+	require.NoError(t, err)
+	version := fmt.Sprintf("%x", sha256.Sum256(snapshot))
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/releases/"+version+".json", snapshot, "application/json")
+	require.NoError(t, err)
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/active.json", []byte(fmt.Sprintf(`{"version":%q,"history":[]}`, version)), "application/json")
+	require.NoError(t, err)
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/revocations.json", []byte(`{"schema":1,"revoked":[]}`), "application/json")
+	require.NoError(t, err)
+
+	payload := gin.H{
+		"request_id": "app-pin-1", "model": "gpt-image-2.6", "subject_images": []string{subjectURL},
+		"references": []influencerStylingRefInput{{Slot: coatRef.Usage, TemplateID: coatRef.AssetID, Revision: coatRef.Revision, Variant: coatRef.Variant}},
+	}
+	rec, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+	payload["surface"] = "desktop"
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid styling asset surface")
+	payload["surface"] = "app"
+	rec, response := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var saved model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", response["data"].(map[string]any)["task_id"]).First(&saved).Error)
+	queue := saved.PrivateData.GenerationQueue
+	require.NotNil(t, queue)
+	var body map[string]any
+	require.NoError(t, common.Unmarshal(queue.Body, &body))
+	assert.Equal(t, []any{subjectURL, appCoatURL}, body["image_urls"])
+	meta, ok := parseInfluencerTaskMeta(saved.Properties.Input)
+	require.True(t, ok)
+	require.Len(t, meta.References, 1)
+	assert.Equal(t, "app", meta.AssetSurface)
+	assert.Equal(t, coatRef.Revision, meta.References[0].Revision)
+	assert.Equal(t, coatRef.Variant, meta.References[0].Variant)
+	dispatch, _ := gin.CreateTestContext(httptest.NewRecorder())
+	dispatch.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(queue.Body))
+	require.True(t, prepareInfluencerStylingDispatch(t.Context(), dispatch, &saved, queue))
+
+	// The same published address sent as an arbitrary URL is an unowned upload.
+	payload["request_id"] = "app-url-1"
+	payload["references"] = []influencerStylingRefInput{{Slot: coatRef.Usage, URL: appCoatURL}}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+
+	payload["subject_images"] = []string{appCoatURL + "?size=200"}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", payload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "subject_images cannot use reference templates")
+
+	out, metadata, _, err := buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{"https://old.example/portrait.webp", subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&portraitRef, nil},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{webPortraitURL, subjectURL}, out["image_urls"])
+	assert.Equal(t, []string{webPortraitURL, subjectURL}, metadata["subject_images"])
+	assert.Equal(t, []*referencetemplates.AssetRef{&portraitRef, nil}, metadata["subject_pins"])
+	webTask, err := buildInfluencerGenerationTask(41, "default", "/pg/images/edits", ActionInfluencerSheet, out, metadata, "")
+	require.NoError(t, err)
+	webQueue := webTask.PrivateData.GenerationQueue
+	require.NotNil(t, webQueue)
+	webDispatch, _ := gin.CreateTestContext(httptest.NewRecorder())
+	webDispatch.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(webQueue.Body))
+	assert.True(t, prepareInfluencerStylingDispatch(t.Context(), webDispatch, webTask, webQueue))
+
+	_, _, code, err := buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{subjectURL, subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&portraitRef},
+	})
+	require.Error(t, err)
+	assert.Equal(t, "invalid_request", code)
+	_, _, code, err = buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&coatRef},
+	})
+	require.Error(t, err)
+	assert.Equal(t, "invalid_reference_image", code)
+
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/revocations.json", []byte(`{"schema":1,"revoked":["mobile-coat"]}`), "application/json")
+	require.NoError(t, err)
+	referencetemplates.ResetCache()
+	saved.Status = model.TaskStatusClaimed
+	require.NoError(t, saved.Update())
+	assert.False(t, prepareInfluencerStylingDispatch(t.Context(), dispatch, &saved, queue))
+	require.NoError(t, model.DB.Where("task_id = ?", saved.TaskID).First(&saved).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), saved.Status)
+}
+
 func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	db := setupInfluencerRoutingTest(t)
 	require.NoError(t, db.AutoMigrate(&model.File{}))

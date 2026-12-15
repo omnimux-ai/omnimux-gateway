@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 
 	"github.com/gin-gonic/gin"
 )
@@ -302,29 +303,31 @@ type influencerStylingMetaRef struct {
 // influencerTaskMeta is the structured payload the workbench persists in a
 // task's properties.input.
 type influencerTaskMeta struct {
-	Kind            string                        `json:"kind"`
-	Tier            string                        `json:"tier"`
-	Selection       influencer.Selection          `json:"selection"`
-	Brief           string                        `json:"brief"`
-	Seed            int64                         `json:"seed"`
-	Size            string                        `json:"size"`
-	ImageURL        string                        `json:"image_url"`
-	ImageMode       string                        `json:"image_mode,omitempty"`
-	MaskURL         string                        `json:"mask_url,omitempty"`
-	EditInstruction string                        `json:"edit_instruction,omitempty"`
-	Parent          string                        `json:"parent_task_id"`
-	SubjectImages   []string                      `json:"subject_images,omitempty"`
-	References      []influencerStylingMetaRef    `json:"references,omitempty"`
-	Framing         string                        `json:"framing,omitempty"`
-	AspectRatio     string                        `json:"aspect_ratio,omitempty"`
-	UserPrompt      string                        `json:"user_prompt,omitempty"`
-	Model           string                        `json:"model,omitempty"`
-	ModelVersion    string                        `json:"model_version,omitempty"`
-	PresetID        string                        `json:"preset_id,omitempty"`
-	ViewMode        string                        `json:"view_mode,omitempty"`
-	Resolution      string                        `json:"resolution,omitempty"`
-	IdentityLock    *bool                         `json:"identity_lock,omitempty"`
-	ReferenceImages []influencerCLIReferenceImage `json:"reference_images,omitempty"`
+	Kind            string                         `json:"kind"`
+	Tier            string                         `json:"tier"`
+	Selection       influencer.Selection           `json:"selection"`
+	Brief           string                         `json:"brief"`
+	Seed            int64                          `json:"seed"`
+	Size            string                         `json:"size"`
+	ImageURL        string                         `json:"image_url"`
+	ImageMode       string                         `json:"image_mode,omitempty"`
+	MaskURL         string                         `json:"mask_url,omitempty"`
+	EditInstruction string                         `json:"edit_instruction,omitempty"`
+	Parent          string                         `json:"parent_task_id"`
+	SubjectImages   []string                       `json:"subject_images,omitempty"`
+	SubjectPins     []*referencetemplates.AssetRef `json:"subject_pins,omitempty"`
+	AssetSurface    string                         `json:"asset_surface,omitempty"`
+	References      []influencerStylingMetaRef     `json:"references,omitempty"`
+	Framing         string                         `json:"framing,omitempty"`
+	AspectRatio     string                         `json:"aspect_ratio,omitempty"`
+	UserPrompt      string                         `json:"user_prompt,omitempty"`
+	Model           string                         `json:"model,omitempty"`
+	ModelVersion    string                         `json:"model_version,omitempty"`
+	PresetID        string                         `json:"preset_id,omitempty"`
+	ViewMode        string                         `json:"view_mode,omitempty"`
+	Resolution      string                         `json:"resolution,omitempty"`
+	IdentityLock    *bool                          `json:"identity_lock,omitempty"`
+	ReferenceImages []influencerCLIReferenceImage  `json:"reference_images,omitempty"`
 }
 
 // parseInfluencerTaskMeta reads a persisted payload. It only reports whether the

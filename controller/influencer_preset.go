@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -108,7 +109,7 @@ func ListInfluencerPresets(c *gin.Context) {
 }
 
 // GetInfluencerStyles handles GET /api/influencer/styles.
-// It serves the embedded image-styling looks and motion visual styles with ETag caching.
+// Keep the previous response shape for clients using the styling lookbook.
 func GetInfluencerStyles(c *gin.Context) {
 	kind := strings.ToLower(strings.TrimSpace(c.Query("kind")))
 	if kind == "" {
@@ -119,9 +120,20 @@ func GetInfluencerStyles(c *gin.Context) {
 		return
 	}
 
-	etag := fmt.Sprintf("\"%s\"", influencerPresetDigest([]byte(kind+"|"+influencer.StylingPresetsETag()+"|"+influencer.MotionVisualStylesETag())))
+	var catalog *referencetemplates.AssetCatalog
+	var version string
+	if kind != "motion" {
+		var err error
+		catalog, err = referencetemplates.CurrentCatalog(c.Request.Context())
+		if err != nil {
+			assetFailure(c, http.StatusServiceUnavailable, "asset catalog is unavailable")
+			return
+		}
+		version = catalog.Version
+	}
+	etag := fmt.Sprintf("\"%s\"", influencerPresetDigest([]byte(kind+"|"+version+"|"+influencer.MotionVisualStylesETag())))
 	c.Header("ETag", etag)
-	c.Header("Cache-Control", "public, max-age=300")
+	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
 	c.Header("Vary", "Accept-Encoding")
 	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)
@@ -129,8 +141,28 @@ func GetInfluencerStyles(c *gin.Context) {
 	}
 
 	data := gin.H{"version": 1}
-	if kind == "all" || kind == "styling" {
-		data["styling_presets"] = influencer.StylingPresets()
+	if catalog != nil {
+		looks := catalog.Surface("web").Presets
+		presets := make([]influencer.StylingPreset, 0, len(looks))
+		for _, look := range looks {
+			refs := make(map[string]influencer.StylingPresetReference, len(look.References))
+			for _, pin := range look.References {
+				item, ok := catalog.Resolve("web", pin)
+				if !ok {
+					assetFailure(c, http.StatusServiceUnavailable, "styling reference is unavailable")
+					return
+				}
+				refs[pin.Usage] = influencer.StylingPresetReference{
+					Slot: pin.Usage, TemplateID: item.AssetID, Revision: item.Revision,
+					Variant: item.Variant, URL: item.URL, Title: item.Title,
+				}
+			}
+			presets = append(presets, influencer.StylingPreset{
+				ID: look.ID, Title: look.Title, CoverURL: look.CoverURL, Framing: look.Framing,
+				AspectRatio: look.AspectRatio, Selection: look.Selection, References: refs,
+			})
+		}
+		data["styling_presets"] = presets
 	}
 	if kind == "all" || kind == "motion" {
 		data["motion_styles"] = influencer.MotionVisualStyles()

@@ -356,6 +356,20 @@ func TestAssetSeedCDNChangeRefreshesCacheWithoutBreakingPins(t *testing.T) {
 	t.Cleanup(ResetCache)
 	initial, err := CurrentCatalog(t.Context())
 	require.NoError(t, err)
+	require.Len(t, initial.Surface("web").Presets, 10)
+	assert.Empty(t, initial.Surface("app").Presets)
+	for _, forbidden := range []string{"higgsfield", "deliverables/", "referencevideourl", "jobsettype"} {
+		assert.NotContains(t, strings.ToLower(string(embeddedStylingPresets)), forbidden)
+	}
+	for _, look := range initial.Surface("web").Presets {
+		item, found := initial.Find(look.References[0].AssetID)
+		require.True(t, found)
+		if strings.HasPrefix(look.CoverURL, "/images/influencer/styling/") {
+			assert.FileExists(t, filepath.Join("../../web/public", look.CoverURL))
+		} else {
+			assert.Equal(t, item.ThumbURL, look.CoverURL)
+		}
+	}
 	item, found := initial.Find("shisei-pose-p001")
 	require.True(t, found)
 	t.Setenv(envReferenceTemplatesCDNBase, "https://media.example")
@@ -365,6 +379,10 @@ func TestAssetSeedCDNChangeRefreshesCacheWithoutBreakingPins(t *testing.T) {
 	pinned, ok := changed.Resolve("web", AssetRef{AssetID: item.ID, Revision: item.Revision, Usage: "pose", Variant: "clay_front"})
 	require.True(t, ok)
 	assert.True(t, strings.HasPrefix(pinned.URL, "https://media.example/"))
+	t.Setenv(envReferenceTemplatesDisableShisei, "true")
+	local, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, local.Surface("web").Presets, 4)
 }
 
 func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testing.T) {
@@ -474,6 +492,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	got, ok := c.Resolve("web", old)
 	require.True(t, ok)
 	assert.Equal(t, "coat", got.AssetID)
+	assert.Equal(t, "old-coat", got.RequestedAssetID)
 	assert.Equal(t, v.URL, got.URL)
 	_, ok = c.Resolve("app", old)
 	assert.False(t, ok)

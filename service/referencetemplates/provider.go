@@ -44,6 +44,9 @@ const (
 //go:embed data/catalog.json data/shisei_manifest.json data/assets/*/*.webp
 var embeddedPackFS embed.FS
 
+//go:embed data/styling-presets.json
+var embeddedStylingPresets []byte
+
 var (
 	safeTokenPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
@@ -436,6 +439,7 @@ func buildCatalogSnapshot(dir string, mode SourceMode, disableShisei bool, cdnBa
 			}
 		}
 	}
+	_, _ = hasher.Write(embeddedStylingPresets)
 	etag := fmt.Sprintf("%x", hasher.Sum(nil))[:16]
 	return &loadedCatalog{
 		mode:       mode,

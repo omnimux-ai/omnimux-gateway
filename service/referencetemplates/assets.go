@@ -60,6 +60,16 @@ type Preset struct {
 	References  []AssetRef           `json:"references"`
 }
 
+// Only bundled recipes supply their own artwork. A newly published recipe
+// always derives its cover from the approved thumbnail of a pinned asset.
+var seedLooks = func() []PresetView {
+	var looks []PresetView
+	if err := common.Unmarshal(embeddedStylingPresets, &looks); err != nil {
+		panic(fmt.Sprintf("invalid embedded styling presets: %v", err))
+	}
+	return looks
+}()
+
 func (c *AssetCatalog) validPreset(p Preset) bool {
 	if !safeTokenPattern.MatchString(p.ID) || strings.TrimSpace(p.Title) == "" || len(p.Surfaces) == 0 || len(p.References) == 0 || !influencer.ValidStylingFraming(p.Framing) || !influencer.ValidStylingAspectRatio(p.AspectRatio) {
 		return false
@@ -90,28 +100,30 @@ type AssetRef struct {
 }
 
 type ResolvedAsset struct {
-	AssetID  string `json:"asset_id"`
-	Revision string `json:"revision"`
-	Variant  string `json:"variant"`
-	URL      string `json:"url"`
-	Title    string `json:"title"`
+	RequestedAssetID string `json:"requested_asset_id,omitempty"`
+	AssetID          string `json:"asset_id"`
+	Revision         string `json:"revision"`
+	Variant          string `json:"variant"`
+	URL              string `json:"url"`
+	Title            string `json:"title"`
 }
 
 // AssetCatalog is immutable after publication. Only current listings are
 // discoverable. The other indexes support pinned selections and legacy URLs.
 type AssetCatalog struct {
-	Schema      int          `json:"schema"`
-	Version     string       `json:"-"`
-	Items       []Asset      `json:"items"`
-	Categories  []Category   `json:"categories"`
-	Collections []Collection `json:"collections"`
-	Presets     []Preset     `json:"presets,omitempty"`
-	views       map[string]*SurfaceIndex
-	current     map[string]*Asset
-	revisions   map[assetRevision]*Asset
-	withheld    map[string]bool
-	revoked     map[string]bool
-	legacy      *loadedCatalog
+	Schema        int          `json:"schema"`
+	Version       string       `json:"-"`
+	Items         []Asset      `json:"items"`
+	Categories    []Category   `json:"categories"`
+	Collections   []Collection `json:"collections"`
+	Presets       []Preset     `json:"presets,omitempty"`
+	views         map[string]*SurfaceIndex
+	current       map[string]*Asset
+	revisions     map[assetRevision]*Asset
+	creativeMedia map[string]struct{}
+	withheld      map[string]bool
+	revoked       map[string]bool
+	legacy        *loadedCatalog
 }
 
 type assetRevision struct {
@@ -177,7 +189,11 @@ func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, boo
 	if title == "" {
 		title = a.TitleKey
 	}
-	return ResolvedAsset{AssetID: a.ID, Revision: a.Revision, Variant: v.Key, URL: raw, Title: title}, true
+	resolved := ResolvedAsset{AssetID: a.ID, Revision: a.Revision, Variant: v.Key, URL: raw, Title: title}
+	if ref.AssetID != a.ID {
+		resolved.RequestedAssetID = ref.AssetID
+	}
+	return resolved, true
 }
 
 func (c *AssetCatalog) index(a *Asset, current bool) error {
@@ -197,6 +213,7 @@ func (c *AssetCatalog) index(a *Asset, current bool) error {
 			c.current[id] = a
 		}
 	}
+	c.indexCreativeMedia(a)
 	return nil
 }
 
@@ -239,6 +256,14 @@ func seedCatalog(pack *loadedCatalog) *AssetCatalog {
 		a.MediaURL = v0.URL
 		c.Items = append(c.Items, a)
 		_ = c.index(&c.Items[len(c.Items)-1], true)
+	}
+	// An external pack can replace or disable built-in examples. Never
+	// substitute a different rendition in a recipe or merge seed recipes
+	// into a published release.
+	for _, look := range seedLooks {
+		if c.validPreset(look.Preset) {
+			c.Presets = append(c.Presets, look.Preset)
+		}
 	}
 	c.buildViews()
 	return c

@@ -45,14 +45,15 @@ type influencerStylingRefInput struct {
 }
 
 type influencerStylingRequest struct {
-	Model         string                      `json:"model"`
-	Group         string                      `json:"group"`
-	SubjectImages []string                    `json:"subject_images"`
-	References    []influencerStylingRefInput `json:"references,omitempty"`
-	Selection     influencer.Selection        `json:"selection,omitempty"`
-	Framing       string                      `json:"framing,omitempty"`
-	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
-	UserPrompt    string                      `json:"user_prompt,omitempty"`
+	Model         string                         `json:"model"`
+	Group         string                         `json:"group"`
+	SubjectImages []string                       `json:"subject_images"`
+	SubjectPins   []*referencetemplates.AssetRef `json:"subject_pins,omitempty"`
+	References    []influencerStylingRefInput    `json:"references,omitempty"`
+	Selection     influencer.Selection           `json:"selection,omitempty"`
+	Framing       string                         `json:"framing,omitempty"`
+	AspectRatio   string                         `json:"aspect_ratio,omitempty"`
+	UserPrompt    string                         `json:"user_prompt,omitempty"`
 }
 
 func validStylingModel(modelName string) bool {
@@ -177,8 +178,33 @@ type influencerStylingBuildOptions struct {
 	Resolution               string
 	ModelVersion             string
 	PresetID                 string
+	CatalogSurface           string
 	RejectTemplateSubjects   bool
 	RequireSubstantiveChange bool
+}
+
+// Resolve pinned inputs against the approved release before treating their media
+// as catalog-owned. Private uploads and arbitrary client URLs use the normal checks.
+func resolveStylingCatalogPin(ctx context.Context, surface string, pin referencetemplates.AssetRef) (referencetemplates.ResolvedAsset, string, error) {
+	directory, err := referencetemplates.CurrentCatalog(ctx)
+	if err != nil {
+		return referencetemplates.ResolvedAsset{}, "", err
+	}
+	resolved, ok := directory.Resolve(surface, pin)
+	if !ok {
+		return referencetemplates.ResolvedAsset{}, "", fmt.Errorf("asset revision unavailable for %s", pin.Usage)
+	}
+	if err := referencetemplates.CheckAssetURL(ctx, resolved.URL); err != nil {
+		return referencetemplates.ResolvedAsset{}, "", err
+	}
+	return resolved, stylingCatalogQueueURL(resolved.URL), nil
+}
+
+func stylingCatalogQueueURL(raw string) string {
+	if id, variant, embedded := referencetemplates.ParseTemplateReferenceURL(raw); embedded {
+		return referencetemplates.TemplateSentinelURL(id, variant)
+	}
+	return raw
 }
 
 func stylingHasSubstantiveChange(selection influencer.Selection, refCount int, userPrompt string) bool {
@@ -202,6 +228,9 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelName, group string, req influencerStylingRequest, opts influencerStylingBuildOptions) (map[string]any, map[string]any, string, error) {
 	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
 		return nil, nil, "invalid_request", fmt.Errorf("subject_images requires 1 to 3 reference images")
+	}
+	if len(req.SubjectPins) != 0 && (opts.RejectTemplateSubjects || len(req.SubjectPins) != len(req.SubjectImages)) {
+		return nil, nil, "invalid_request", fmt.Errorf("subject_pins must match subject_images")
 	}
 	if len(req.References) > len(stylingAllowedRefSlots) {
 		return nil, nil, "invalid_request", fmt.Errorf("too many styling reference images")
@@ -236,15 +265,35 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 
 	upstreamURLs := make([]string, 0, len(req.SubjectImages)+len(req.References))
 	metaSubjects := make([]string, 0, len(req.SubjectImages))
-	for _, raw := range req.SubjectImages {
-		if opts.RejectTemplateSubjects {
-			trimmedRaw := strings.TrimSpace(raw)
-			if _, _, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmedRaw); isTpl {
-				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_images cannot use reference templates")
+	var subjectPins []*referencetemplates.AssetRef
+	if len(req.SubjectPins) > 0 {
+		subjectPins = make([]*referencetemplates.AssetRef, len(req.SubjectPins))
+	}
+	surface := opts.CatalogSurface
+	if surface == "" {
+		surface = "web"
+	}
+	hasCatalogPins := false
+	for i, raw := range req.SubjectImages {
+		if len(subjectPins) > 0 && req.SubjectPins[i] != nil {
+			pin := req.SubjectPins[i]
+			if surface != "web" || pin.Usage != string(referencetemplates.SlotPortrait) {
+				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_pins requires portrait references")
 			}
-			if _, _, isCDN := referencetemplates.IsTrustedTemplateAssetURL(trimmedRaw); isCDN {
-				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_images cannot use reference templates")
+			resolved, upstreamURL, err := resolveStylingCatalogPin(ctx, surface, *pin)
+			if err != nil {
+				return nil, nil, "invalid_reference_image", err
 			}
+			subjectPins[i] = &referencetemplates.AssetRef{
+				AssetID: resolved.AssetID, Revision: resolved.Revision, Variant: resolved.Variant, Usage: pin.Usage,
+			}
+			upstreamURLs = append(upstreamURLs, upstreamURL)
+			metaSubjects = append(metaSubjects, resolved.URL)
+			hasCatalogPins = true
+			continue
+		}
+		if opts.RejectTemplateSubjects && referencetemplates.IsCatalogTemplateAssetURL(ctx, raw) {
+			return nil, nil, "invalid_reference_image", fmt.Errorf("subject_images cannot use reference templates")
 		}
 		upstreamURL, metaURL, _, _, err := normalizeStylingImageURL(ctx, userID, raw)
 		if err != nil {
@@ -269,33 +318,31 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 
 		// Preserve the chosen variant across a publication between selection
 		// and submission. Legacy callers still submit URL-only references.
+		var upstreamURL, metaURL, tplID, tplVariant string
 		if ref.Revision != "" {
-			directory, loadErr := referencetemplates.CurrentCatalog(ctx)
-			if loadErr != nil {
-				return nil, nil, "invalid_reference_image", loadErr
+			resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, surface, referencetemplates.AssetRef{
+				AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot,
+			})
+			if err != nil {
+				return nil, nil, "invalid_reference_image", err
 			}
-			surface := "web"
-			if opts.RejectTemplateSubjects {
-				surface = "cli"
-			}
-			resolved, ok := directory.Resolve(surface, referencetemplates.AssetRef{AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot})
-			if !ok || (ref.URL != "" && ref.URL != resolved.URL) {
+			if ref.URL != "" && ref.URL != resolved.URL {
 				return nil, nil, "invalid_reference_image", fmt.Errorf("asset revision unavailable for %s", slot)
 			}
-			ref.URL = resolved.URL
-			ref.TemplateID, ref.Variant = resolved.AssetID, resolved.Variant
-		}
-		upstreamURL, metaURL, tplID, tplVariant, err := normalizeStylingImageURL(ctx, userID, ref.URL)
-		if err != nil {
-			return nil, nil, "invalid_reference_image", err
-		}
-		// A historical revision may share its URL with a renamed current
-		// template. The resolved pin owns its identity, not the URL index.
-		if tplID == "" || ref.Revision != "" {
-			tplID = strings.TrimSpace(ref.TemplateID)
-		}
-		if tplVariant == "" || ref.Revision != "" {
-			tplVariant = strings.TrimSpace(ref.Variant)
+			upstreamURL, metaURL, tplID, tplVariant = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant
+			hasCatalogPins = true
+		} else {
+			var err error
+			upstreamURL, metaURL, tplID, tplVariant, err = normalizeStylingImageURL(ctx, userID, ref.URL)
+			if err != nil {
+				return nil, nil, "invalid_reference_image", err
+			}
+			if tplID == "" {
+				tplID = strings.TrimSpace(ref.TemplateID)
+			}
+			if tplVariant == "" {
+				tplVariant = strings.TrimSpace(ref.Variant)
+			}
 		}
 		title := strings.TrimSpace(ref.Title)
 
@@ -384,6 +431,12 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	if opts.PresetID != "" {
 		meta["preset_id"] = opts.PresetID
 	}
+	if len(subjectPins) > 0 {
+		meta["subject_pins"] = subjectPins
+	}
+	if hasCatalogPins {
+		meta["asset_surface"] = surface
+	}
 	return out, meta, "", nil
 }
 
@@ -403,6 +456,33 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 		return false
 	}
 
+	type queuedPin struct {
+		ref referencetemplates.AssetRef
+		url string
+	}
+	pins := map[int]queuedPin{}
+	if meta.AssetSurface != "" {
+		for i, pin := range meta.SubjectPins {
+			if i >= len(meta.SubjectImages) || (pin != nil && (meta.AssetSurface != "web" || pin.Usage != string(referencetemplates.SlotPortrait))) {
+				failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+				return false
+			}
+			if pin != nil {
+				pins[i] = queuedPin{ref: *pin, url: meta.SubjectImages[i]}
+			}
+		}
+		for i, ref := range meta.References {
+			if ref.Revision != "" {
+				pins[len(meta.SubjectImages)+i] = queuedPin{
+					ref: referencetemplates.AssetRef{
+						AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: ref.Slot,
+					},
+					url: ref.URL,
+				}
+			}
+		}
+	}
+
 	expandList := func(field string) (bool, error) {
 		rawList, exists := out[field]
 		if !exists {
@@ -411,6 +491,9 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 		items, ok := rawList.([]any)
 		if !ok {
 			return false, fmt.Errorf("%s must be a JSON array", field)
+		}
+		if len(pins) > 0 && len(items) != len(meta.SubjectImages)+len(meta.References) {
+			return false, fmt.Errorf("queued asset pins do not match images")
 		}
 		expanded := make([]string, len(items))
 		changed := false
@@ -422,6 +505,21 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 			}
 			if err := referencetemplates.CheckAssetURL(ctx, trimmed); err != nil {
 				return false, err
+			}
+			if pin, ok := pins[i]; ok {
+				if trimmed != stylingCatalogQueueURL(pin.url) {
+					return false, fmt.Errorf("queued asset URL does not match pin")
+				}
+				resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin.ref)
+				if err != nil {
+					return false, err
+				}
+				changed = changed || trimmed != pinnedURL
+				trimmed = pinnedURL
+				if resolved.URL == pinnedURL {
+					expanded[i] = trimmed
+					continue
+				}
 			}
 			if id, variant, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
 				resolved, err := referencetemplates.ResolveUpstreamImage(id, variant)

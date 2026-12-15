@@ -12,11 +12,16 @@ type SurfaceIndex struct {
 	Slots       []SlotSpec   `json:"slots"`
 	SlotCounts  map[Slot]int `json:"slot_counts"`
 	Collections []Collection `json:"collections"`
-	Presets     []Preset     `json:"presets"`
+	Presets     []PresetView `json:"presets"`
 	Usages      []string     `json:"usages"`
 	MediaTypes  []string     `json:"media_types"`
 	Items       []*Asset     `json:"-"`
 	groups      map[string][]*Asset
+}
+
+type PresetView struct {
+	Preset
+	CoverURL string `json:"cover_url,omitempty"`
 }
 
 type AssetFilter struct {
@@ -44,7 +49,7 @@ func (c *AssetCatalog) buildViews() {
 	c.views = make(map[string]*SurfaceIndex)
 	for _, surface := range []string{"web", "app", "desktop", "cli"} {
 		idx := &SurfaceIndex{
-			Version: c.Version, Categories: []Category{}, Collections: []Collection{}, Presets: []Preset{},
+			Version: c.Version, Categories: []Category{}, Collections: []Collection{}, Presets: []PresetView{},
 			Usages: []string{}, MediaTypes: []string{}, Items: []*Asset{},
 			SlotCounts: map[Slot]int{}, groups: map[string][]*Asset{},
 		}
@@ -96,7 +101,16 @@ func (c *AssetCatalog) buildViews() {
 		}
 		for _, preset := range c.Presets {
 			if slices.Contains(preset.Surfaces, surface) {
-				idx.Presets = append(idx.Presets, preset)
+				ref := preset.References[0]
+				asset := c.revisions[assetRevision{ref.AssetID, ref.Revision}]
+				cover := asset.ThumbURL
+				for _, look := range seedLooks {
+					if look.ID == preset.ID && look.CoverURL != "" && slices.Equal(look.References, preset.References) {
+						cover = look.CoverURL
+						break
+					}
+				}
+				idx.Presets = append(idx.Presets, PresetView{Preset: preset, CoverURL: cover})
 			}
 		}
 		c.views[surface] = idx

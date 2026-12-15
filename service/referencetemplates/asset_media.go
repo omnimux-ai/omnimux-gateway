@@ -264,6 +264,46 @@ func (c *AssetCatalog) addTemplate(a Asset, seed *loadedCatalog, current bool, i
 	return nil
 }
 
+func (c *AssetCatalog) indexCreativeMedia(a *Asset) {
+	if !slices.ContainsFunc(a.Usages, func(usage string) bool {
+		return ValidSlot(Slot(usage)) || usage == "hair"
+	}) {
+		return
+	}
+	if c.creativeMedia == nil {
+		c.creativeMedia = make(map[string]struct{})
+	}
+	add := func(raw string) {
+		if u, err := url.Parse(raw); err == nil && u.Scheme == "https" && u.Host != "" {
+			c.creativeMedia[mediaLocator(*u)] = struct{}{}
+		}
+	}
+	for _, v := range a.Variants {
+		add(v.URL)
+	}
+	for _, raw := range []string{a.ThumbURL, a.CoverURL, a.MediaURL} {
+		add(raw)
+	}
+}
+
+// IsCatalogTemplateAssetURL recognizes public template media across surfaces for
+// input restrictions. Callers must still resolve a pin to grant catalog trust.
+func IsCatalogTemplateAssetURL(ctx context.Context, raw string) bool {
+	if _, _, ok := ParseTemplateReferenceURL(raw); ok {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	c, err := CurrentCatalog(ctx)
+	if err != nil {
+		return false
+	}
+	_, ok := c.creativeMedia[mediaLocator(*u)]
+	return ok
+}
+
 // CheckAssetURL prevents withdrawn public references from falling through to
 // normal user-upload handling. Managed catalogs without a valid initial release
 // cannot vouch for any template reference.
