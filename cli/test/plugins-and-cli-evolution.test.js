@@ -681,10 +681,45 @@ test("setup --transport http, --toolsets validation, mcp remote --check, and doc
       }
     }
 
+    // Stdio --toolsets & --surface options
+    const stdioSlice = runCli(sb, [
+      "setup",
+      "--host",
+      "workbuddy",
+      "--toolsets",
+      "research,assets",
+      "--surface",
+      "curated",
+      "--dry-run",
+    ]);
+    assert.equal(stdioSlice.status, 0, stdioSlice.stderr);
+    const stdioSliceJson = JSON.parse(stdioSlice.stdout);
+    assert.equal(stdioSliceJson.data.surface, "curated");
+    assert.deepEqual(stdioSliceJson.data.toolsets, ["research", "assets"]);
+    assert.ok(stdioSliceJson.data.mcp_server.args.includes("--toolsets"));
+    assert.ok(stdioSliceJson.data.mcp_server.args.includes("research,assets"));
+    assert.equal(stdioSliceJson.data.mcp_server.args.includes("--surface"), false);
+
+    const stdioFull = runCli(sb, [
+      "setup",
+      "--host",
+      "workbuddy",
+      "--surface",
+      "full",
+      "--dry-run",
+    ]);
+    assert.equal(stdioFull.status, 0, stdioFull.stderr);
+    const stdioFullJson = JSON.parse(stdioFull.stdout);
+    assert.equal(stdioFullJson.data.surface, "full");
+    assert.ok(stdioFullJson.data.mcp_server.args.includes("--surface"));
+    assert.ok(stdioFullJson.data.mcp_server.args.includes("full"));
+
     // Invalid flag combinations -> exit 3 usage error
     for (const badArgs of [
       ["setup", "--host", "claude", "--transport", "http", "--read-only", "--base-url", "https://gw.example.com", "--dry-run"],
-      ["setup", "--host", "claude", "--transport", "stdio", "--toolsets", "account", "--dry-run"],
+      ["setup", "--host", "claude", "--transport", "http", "--surface", "full", "--base-url", "https://gw.example.com", "--dry-run"],
+      ["setup", "--host", "claude", "--transport", "stdio", "--surface", "bogus", "--dry-run"],
+      ["setup", "--host", "claude", "--transport", "stdio", "--toolsets", "bogus", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "websocket", "--dry-run"],
       ["setup", "--host", "claude", "--transport=", "--dry-run"],
       ["setup", "--host", "claude", "--transport", "http", "--toolsets", "bogus", "--base-url", "https://gw.example.com", "--dry-run"],

@@ -7,10 +7,13 @@ const os = require("node:os");
 const path = require("node:path");
 
 const {
+  DEFAULT_STDIO_MCP_TOOLSETS,
+  STDIO_MCP_TOOLSETS,
   MCP_EXCLUDED_LEAVES,
   leafNameToMcpToolName,
   listMcpTools,
   findMcpTool,
+  resolveMcpCall,
   buildArgvFromMcpCall,
 } = require("../src/lib/mcp-tools");
 const { createMcpRequestHandler } = require("../src/lib/mcp-server");
@@ -101,8 +104,139 @@ function spawnMcpClient(extraArgs = [], envOverrides = {}) {
   };
 }
 
-test("mcp-tools excludes secret/admin-adjacent/recursive leaves and validates tool names", () => {
-  const allTools = listMcpTools();
+test("mcp-tools defaults to 18 curated domain tools (<=20 cap) with flat schemas, <=40 char names, and standalone assets", () => {
+  assert.deepEqual(DEFAULT_STDIO_MCP_TOOLSETS, [
+    "account",
+    "media",
+    "assets",
+    "influencer",
+    "inspiration",
+    "social",
+    "research",
+    "relay",
+  ]);
+  assert.ok(STDIO_MCP_TOOLSETS.includes("hosted"));
+
+  const curated = listMcpTools();
+  assert.equal(curated.length, 18);
+  assert.ok(curated.length <= 20, "curated default must stay well below 40/80 host limits");
+
+  const names = new Set();
+  for (const t of curated) {
+    assert.ok(t.name.length <= 40, `tool name "${t.name}" exceeds 40 chars`);
+    assert.ok(!names.has(t.name), `duplicate tool name ${t.name}`);
+    names.add(t.name);
+    assert.equal(t.inputSchema.type, "object");
+    assert.equal(t.inputSchema.additionalProperties, false);
+    const schemaJson = JSON.stringify(t.inputSchema);
+    assert.ok(!/"\$(ref)"|"oneOf"|"anyOf"|"allOf"/.test(schemaJson), `nested schema forbidden in ${t.name}`);
+  }
+
+  for (const requiredName of [
+    "omnimux_account_info",
+    "omnimux_usage_logs",
+    "omnimux_models_list",
+    "omnimux_file_upload",
+    "omnimux_task_get",
+    "omnimux_web_read",
+    "omnimux_assets_catalog",
+    "omnimux_assets_list",
+    "omnimux_assets_resolve",
+    "omnimux_influencer_assets",
+    "omnimux_influencer_create",
+    "omnimux_influencer_analyze",
+    "omnimux_inspiration_browse",
+    "omnimux_inspiration_publish",
+    "omnimux_social_accounts",
+    "omnimux_social_post",
+    "omnimux_research",
+    "omnimux_relay_execute",
+  ]) {
+    assert.ok(names.has(requiredName), `missing default curated tool: ${requiredName}`);
+  }
+  assert.ok(!names.has("omnimux_hosted_read"));
+  assert.ok(!names.has("omnimux_hosted_write"));
+
+  const readOnlyCurated = listMcpTools({ readOnly: true });
+  assert.equal(readOnlyCurated.length, 12);
+  for (const t of readOnlyCurated) {
+    assert.equal(t.annotations.readOnlyHint, true);
+    assert.equal(t.annotations.destructiveHint, false);
+  }
+
+  const researchAssets = listMcpTools({ toolsets: "research,assets" });
+  assert.deepEqual(
+    researchAssets.map((t) => t.name),
+    ["omnimux_assets_catalog", "omnimux_assets_list", "omnimux_assets_resolve", "omnimux_research"]
+  );
+
+  const hostedSlice = listMcpTools({ toolsets: "hosted" });
+  assert.deepEqual(
+    hostedSlice.map((t) => t.name),
+    ["omnimux_hosted_read", "omnimux_hosted_write"]
+  );
+  assert.deepEqual(
+    listMcpTools({ toolsets: "hosted", readOnly: true }).map((t) => t.name),
+    ["omnimux_hosted_read"]
+  );
+
+  assert.throws(() => listMcpTools({ surface: "invalid" }), /unknown MCP surface/);
+  assert.throws(() => listMcpTools({ toolsets: "nonexistent" }), /unknown stdio MCP toolset/);
+});
+
+test("mcp-tools resolves curated multiplexed actions, parameter aliases, and validation errors", () => {
+  const usageLogs = findMcpTool("omnimux_usage_logs");
+  assert.ok(usageLogs);
+  assert.deepEqual(
+    resolveMcpCall(usageLogs, { action: "runs_list", task_action: "video", page: 2 }),
+    { argv: ["runs", "list", "--action=video", "--page=2"], leafName: "runs.list" }
+  );
+
+  const taskGet = findMcpTool("omnimux_task_get");
+  assert.deepEqual(
+    resolveMcpCall(taskGet, { action: "influencer_task_wait", task_id: "tsk_99", timeout: 120 }),
+    { argv: ["influencer", "task", "wait", "tsk_99", "--timeout=120"], leafName: "influencer.task.wait" }
+  );
+
+  const socialPost = findMcpTool("omnimux_social_post");
+  assert.deepEqual(
+    buildArgvFromMcpCall(socialPost, {
+      provider: "tiktok_direct",
+      accounts: "12",
+      file: ["a.mp4"],
+      is_aigc: false,
+    }),
+    ["social", "post", "--provider=tiktok_direct", "--accounts=12", "--file=a.mp4", "--is-aigc=false"]
+  );
+  assert.deepEqual(
+    buildArgvFromMcpCall(socialPost, {
+      action: "media_upload",
+      upload_file: "./clip.mp4",
+      content_type: "video/mp4",
+    }),
+    ["social", "media", "upload", "./clip.mp4", "--content-type=video/mp4"]
+  );
+
+  const infCreate = findMcpTool("omnimux_influencer_create");
+  assert.deepEqual(
+    buildArgvFromMcpCall(infCreate, { action: "character_create", brief: "blue coat", confirm_yes: true }),
+    ["influencer", "character", "create", "--brief=blue coat", "--yes"]
+  );
+  assert.throws(
+    () => buildArgvFromMcpCall(infCreate, { action: "character_multiview", parent_task_id: "--yes" }),
+    /cannot start with "-"/
+  );
+
+  assert.throws(() => buildArgvFromMcpCall(usageLogs, { page: 1 }), /missing required parameter: action/);
+  assert.throws(() => buildArgvFromMcpCall(usageLogs, { action: "bogus" }), /unknown action "bogus"/);
+  assert.throws(
+    () => buildArgvFromMcpCall(usageLogs, { action: "wallet_history", model: "gpt-4o" }),
+    /not supported for action "wallet_history"/
+  );
+});
+
+test("mcp-tools full surface excludes secret/admin-adjacent/recursive leaves and validates tool names", () => {
+  const allTools = listMcpTools({ surface: "full" });
   assert.ok(allTools.length >= 60);
   const names = new Set();
   for (const t of allTools) {
@@ -122,7 +256,7 @@ test("mcp-tools excludes secret/admin-adjacent/recursive leaves and validates to
   assert.ok(names.has("omnimux_login_status"));
   assert.ok(!names.has("omnimux_scan_config"));
 
-  const readOnlyTools = listMcpTools({ readOnly: true });
+  const readOnlyTools = listMcpTools({ surface: "full", readOnly: true });
   assert.ok(readOnlyTools.length > 0 && readOnlyTools.length < allTools.length);
   for (const t of readOnlyTools) {
     assert.equal(t.annotations.readOnlyHint, true);
@@ -130,15 +264,15 @@ test("mcp-tools excludes secret/admin-adjacent/recursive leaves and validates to
   }
 });
 
-test("mcp-tools serializes positional args, repeatable flags, tri-state booleans, dry_run, and confirm_yes", () => {
-  const tokCreate = findMcpTool("omnimux_tokens_create");
+test("mcp-tools serializes positional args, repeatable flags, tri-state booleans, dry_run, and confirm_yes on full surface", () => {
+  const tokCreate = findMcpTool("omnimux_tokens_create", { surface: "full" });
   assert.ok(tokCreate);
   assert.deepEqual(
     buildArgvFromMcpCall(tokCreate, { name: "demo", group: "vip", quota: 5, dry_run: true }),
-    ["tokens", "create", "demo", "--group", "vip", "--quota=5", "--dry-run"]
+    ["tokens", "create", "demo", "--group=vip", "--quota=5", "--dry-run"]
   );
 
-  const socialPost = findMcpTool("omnimux_social_post");
+  const socialPost = findMcpTool("omnimux_social_post", { surface: "full" });
   assert.ok(socialPost);
   assert.deepEqual(
     buildArgvFromMcpCall(socialPost, {
@@ -151,25 +285,20 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
     [
       "social",
       "post",
-      "--provider",
-      "tiktok_direct",
-      "--accounts",
-      "12",
-      "--file",
-      "a.mp4",
-      "--file",
-      "b.mp4",
+      "--provider=tiktok_direct",
+      "--accounts=12",
+      "--file=a.mp4",
+      "--file=b.mp4",
       "--is-aigc=false",
-      "--tiktok-options",
-      '{"privacy_level":"SELF_ONLY"}',
+      '--tiktok-options={"privacy_level":"SELF_ONLY"}',
     ]
   );
 
-  const charCreate = findMcpTool("omnimux_influencer_character_create");
+  const charCreate = findMcpTool("omnimux_influencer_character_create", { surface: "full" });
   assert.ok(charCreate);
   assert.deepEqual(
     buildArgvFromMcpCall(charCreate, { brief: "blue coat", confirm_yes: true }),
-    ["influencer", "character", "create", "--brief", "blue coat", "--yes"]
+    ["influencer", "character", "create", "--brief=blue coat", "--yes"]
   );
 
   assert.throws(
@@ -177,16 +306,16 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
     /unknown tool parameter/
   );
 
-  const filesUpload = findMcpTool("omnimux_files_upload");
+  const filesUpload = findMcpTool("omnimux_files_upload", { surface: "full" });
   assert.ok(filesUpload);
   assert.ok(filesUpload.inputSchema.properties.path);
   assert.ok(filesUpload.inputSchema.properties.upload_path);
   assert.deepEqual(
     buildArgvFromMcpCall(filesUpload, { path: "./a.png", upload_path: "videos", dry_run: true }),
-    ["files", "upload", "./a.png", "--path", "videos", "--dry-run"]
+    ["files", "upload", "./a.png", "--path=videos", "--dry-run"]
   );
 
-  const readTool = findMcpTool("omnimux_read");
+  const readTool = findMcpTool("omnimux_read", { surface: "full" });
   assert.ok(readTool);
   assert.deepEqual(
     buildArgvFromMcpCall(readTool, { url: "https://example.com", dry_run: true }),
@@ -194,7 +323,7 @@ test("mcp-tools serializes positional args, repeatable flags, tri-state booleans
   );
 });
 
-test("mcp serve stdio E2E handles initialize, tools/list, resources/read, tools/call, risk gate, redaction, and concurrency", async () => {
+test("mcp serve default curated stdio E2E exposes 18 tools and handles concurrent calls, gating, redaction, and read-only", async () => {
   const fakeLeak = ["sk", "secret1234567890abcdef1234"].join("-");
   const mockServer = http.createServer((req, res) => {
     if (req.url && req.url.startsWith("/api/influencer/taxonomy")) {
@@ -222,6 +351,87 @@ test("mcp serve stdio E2E handles initialize, tools/list, resources/read, tools/
   const { port } = mockServer.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   const client = spawnMcpClient(["--base-url", baseUrl]);
+
+  try {
+    const init = await client.request("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "test-host", version: "1.0.0" },
+    });
+    assert.equal(init.result.protocolVersion, "2025-03-26");
+    assert.equal(init.result.serverInfo.name, "omnimux");
+    client.notify("notifications/initialized");
+
+    const listed = await client.request("tools/list");
+    assert.equal(listed.result.tools.length, 18);
+    assert.ok(listed.result.tools.some((t) => t.name === "omnimux_assets_catalog"));
+    assert.ok(listed.result.tools.some((t) => t.name === "omnimux_assets_list"));
+    assert.ok(listed.result.tools.some((t) => t.name === "omnimux_assets_resolve"));
+    assert.ok(!listed.result.tools.some((t) => t.name === "omnimux_tokens_exec"));
+
+    const [voicesRes, taxRes] = await Promise.all([
+      client.request("tools/call", {
+        name: "omnimux_models_list",
+        arguments: { action: "voices", query: "Vivi", limit: 2 },
+      }),
+      client.request("tools/call", {
+        name: "omnimux_influencer_assets",
+        arguments: { action: "taxonomy", kind: "character" },
+      }),
+    ]);
+    assert.equal(voicesRes.result.isError, false, JSON.stringify(voicesRes));
+    assert.ok(voicesRes.result.structuredContent.data.items.length >= 1);
+    assert.equal(taxRes.result.isError, false, JSON.stringify(taxRes));
+    assert.ok(!JSON.stringify(taxRes).includes(fakeLeak.slice(0, 16)), "secret must be redacted");
+
+    const unconfirmed = await client.request("tools/call", {
+      name: "omnimux_influencer_create",
+      arguments: { action: "character_create", brief: "blue coat" },
+    });
+    assert.equal(unconfirmed.result.isError, true);
+    assert.equal(unconfirmed.result.structuredContent.error.subtype, "confirmation_required");
+
+    const dryPreview = await client.request("tools/call", {
+      name: "omnimux_influencer_create",
+      arguments: { action: "character_create", brief: "blue coat", dry_run: true },
+    });
+    assert.equal(dryPreview.result.isError, false, JSON.stringify(dryPreview));
+    assert.equal(dryPreview.result.structuredContent.data.dry_run, true);
+    assert.equal(client.getStderr(), "");
+  } finally {
+    await client.close();
+    await new Promise((resolve) => mockServer.close(resolve));
+  }
+});
+
+test("mcp serve full surface stdio E2E handles initialize, tools/list, resources/read, tools/call, risk gate, redaction, and concurrency", async () => {
+  const fakeLeak = ["sk", "secret1234567890abcdef1234"].join("-");
+  const mockServer = http.createServer((req, res) => {
+    if (req.url && req.url.startsWith("/api/influencer/taxonomy")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            etag: "mock-etag",
+            character: {
+              tier_group: { options: [{ id: "normal", label_en: "Average" }] },
+              categories: [],
+            },
+            leaked_note: "ignore " + fakeLeak,
+          },
+        })
+      );
+      return;
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ success: false, message: "not found" }));
+  });
+
+  await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+  const { port } = mockServer.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const client = spawnMcpClient(["--surface", "full", "--base-url", baseUrl]);
 
   try {
     const init = await client.request("initialize", {
@@ -300,12 +510,13 @@ test("mcp serve --read-only filters out write tools and blocks direct write tool
   try {
     await client.request("initialize", { protocolVersion: "2024-11-05" });
     const listed = await client.request("tools/list");
+    assert.equal(listed.result.tools.length, 12);
     assert.ok(listed.result.tools.every((tool) => tool.annotations.readOnlyHint === true));
-    assert.ok(!listed.result.tools.some((tool) => tool.name === "omnimux_influencer_character_create"));
+    assert.ok(!listed.result.tools.some((tool) => tool.name === "omnimux_influencer_create"));
 
     const blocked = await client.request("tools/call", {
-      name: "omnimux_influencer_character_create",
-      arguments: { brief: "blue coat", dry_run: true },
+      name: "omnimux_influencer_create",
+      arguments: { action: "character_create", brief: "blue coat", dry_run: true },
     });
     assert.equal(blocked.error.code, -32602);
   } finally {
@@ -403,9 +614,52 @@ test("mcp request handler handles invalid JSON-RPC and unknown methods cleanly",
       jsonrpc: "2.0",
       id: 10,
       method: "tools/call",
-      params: { name: "omnimux_voices", arguments: badArgs },
+      params: { name: "omnimux_models_list", arguments: badArgs },
     });
     assert.equal(res.result.isError, true);
     assert.equal(res.result.structuredContent.error.subtype, "invalid_argument");
+  }
+});
+
+test("mcp tools/call blocks '--yes' and '--dry-run' flag injection on high-risk actions", async () => {
+  const requests = [];
+  const mockServer = http.createServer((req, res) => {
+    requests.push({ method: req.method, url: req.url });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ success: true, data: { order_id: 999 } }));
+  });
+  await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-mcp-inject-"));
+  const handler = createMcpRequestHandler({
+    toolsets: "hosted",
+    baseUrl: `http://127.0.0.1:${mockServer.address().port}`,
+    env: {
+      ...process.env,
+      OMNIMUX_CONFIG_DIR: configDir,
+      OMNIMUX_AUTO_UPDATE: "0",
+      OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+      OMNIMUX_ACCESS_TOKEN: "test-pat-token",
+      OMNIMUX_USER_ID: "42",
+    },
+  });
+
+  try {
+    for (const injected of ["--yes", "--dry-run", "--base-url"]) {
+      const res = await handler({
+        jsonrpc: "2.0",
+        id: injected,
+        method: "tools/call",
+        params: {
+          name: "omnimux_hosted_write",
+          arguments: { action: "buy", idempotency_key: injected },
+        },
+      });
+      assert.equal(res.result.isError, true, `expected confirmation_required for ${injected}`);
+      assert.equal(res.result.structuredContent.error.subtype, "confirmation_required");
+    }
+    assert.equal(requests.length, 0);
+  } finally {
+    await new Promise((resolve) => mockServer.close(resolve));
+    fs.rmSync(configDir, { recursive: true, force: true });
   }
 });

@@ -338,14 +338,17 @@ describe('Agent entry pages', () => {
     fireEvent.click(
       within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
     )
-    expect(within(mcpBox).getByText(/"mcp"[\s\S]*"serve"/)).toBeInTheDocument()
+    const stdioSnippetPre = within(mcpBox)
+      .getByText(/"mcp"[\s\S]*"serve"/)
+      .closest('pre') as HTMLElement
+    expect(stdioSnippetPre).not.toBeNull()
+    expect(stdioSnippetPre.textContent).not.toContain('--toolsets')
     expect(within(mcpBox).getByText(/"--read-only"/)).toBeInTheDocument()
-    expect(within(mcpBox).queryByText(/--toolsets/)).toBeNull()
     expect(within(mcpBox).queryByText(/Active tools:/)).toBeNull()
     expect(within(mcpBox).queryByText('omnimux_social_accounts')).toBeNull()
     expect(within(mcpBox).queryByRole('button', { name: 'social' })).toBeNull()
     expect(
-      within(mcpBox).getByText(/CLI-leaf omnimux_\* tools/i)
+      within(mcpBox).getByText(/18 curated domain tools/i)
     ).toBeInTheDocument()
     expect(
       within(mcpBox).getByText('omnimux mcp tools --read-only')

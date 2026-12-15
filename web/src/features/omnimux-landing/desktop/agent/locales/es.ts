@@ -336,7 +336,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'Streamable HTTP alojado y puente stdio local',
-    lead: 'Conecta clientes sin instalación mediante OAuth 2.1 PKCE (14 herramientas en 7 toolsets), o usa @omnimux/cli por stdio local para exponer herramientas CLI y skills.',
+    lead: 'Conecta clientes sin instalación mediante OAuth 2.1 PKCE (14 herramientas en 7 toolsets), o usa @omnimux/cli por stdio local para exponer 18 herramientas curadas de dominio y skills.',
     remoteTab: 'HTTP Remoto (OAuth 2.1)',
     stdioTab: 'Puente Stdio Local',
     endpointLabel: 'Endpoint MCP remoto',
@@ -349,7 +349,7 @@ const SHELL = {
     writeBadge: 'Escritura / Medido',
     anyGrantScope: 'Cualquier sesión OAuth autenticada',
     stdioToolsetNote:
-      'Stdio local (omnimux mcp serve) expone herramientas hoja CLI omnimux_* y recursos omnimux://skills/*, no las 14 herramientas OAuth remotas. ?toolsets= aplica solo a HTTP remoto; en stdio usa --read-only.',
+      'Stdio local (omnimux mcp serve) expone por defecto 18 herramientas de dominio curadas (manteniendo omnimux_assets_catalog/list/resolve) y recursos omnimux://skills/*, con --toolsets y --read-only (o --surface full para todas las hojas CLI); en HTTP remoto usa ?toolsets= para sus 14 herramientas OAuth.',
     remoteReadOnlyNote:
       'En HTTP remoto el acceso de solo lectura se define mediante los permisos seleccionados en /oauth/consent.',
     oauthHint:
@@ -448,7 +448,7 @@ const MCP_STEPS: AgentStep[] = [
     title: 'Verifica herramientas activas',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: 'HTTP remoto sirve 14 herramientas en 7 grupos (?toolsets=); stdio local expone herramientas CLI omnimux_* y omnimux://skills/* con filtro --read-only.',
+    body: 'HTTP remoto sirve 14 herramientas en 7 grupos (?toolsets=); stdio local expone por defecto 18 herramientas de dominio curadas y omnimux://skills/* (--toolsets, --read-only o --surface full).',
   },
 ]
 
@@ -462,7 +462,7 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'Conecta tu cliente IA directamente mediante OmniMux MCP',
     subtitle:
-      'HTTP Streamable con límites OAuth 2.1 (14 herramientas en 7 toolsets), junto a @omnimux/cli por stdio local para herramientas CLI y recursos de skills.',
+      'HTTP Streamable con límites OAuth 2.1 (14 herramientas en 7 toolsets), junto a @omnimux/cli por stdio local con 18 herramientas curadas de dominio y recursos de skills.',
     compatLead:
       'Compatible con Claude Code, Codex, Cursor, WorkBuddy y OpenClaw vía HTTP remoto OAuth 2.1 o puente stdio local.',
     steps: MCP_STEPS,
@@ -475,11 +475,11 @@ export const es: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: 'Filtros por transporte',
-        body: 'Recorta HTTP remoto con ?toolsets= y stdio local con --read-only',
+        body: 'Recorta HTTP remoto con ?toolsets= y stdio local con --toolsets, --read-only o --surface',
       },
       {
         title: 'HTTP remoto y puente stdio',
-        body: '14 herramientas OAuth en /api/mcp o herramientas CLI vía mcp serve',
+        body: '14 herramientas OAuth en /api/mcp o 18 herramientas curadas vía mcp serve',
       },
     ],
     cards: CORE_CARDS,

@@ -806,14 +806,20 @@ const LEAVES = [
   },
   {
     name: "mcp.serve",
-    description: "Start a stdio JSON-RPC 2.0 MCP server exposing safe CLI tools and bundled skills",
+    description: "Start a stdio JSON-RPC 2.0 MCP server exposing 18 curated domain tools by default (or 97 full leaves with --surface full) and bundled skills",
     auth: "none",
     risk: "read",
     dryRun: false,
     flags: [
+      { name: "surface", type: "string", description: "Tool surface: curated (default, 18 tools) or full (all CLI leaves)" },
+      { name: "toolsets", type: "string", description: "Comma-separated stdio toolsets (default 8 + optional hosted)" },
       { name: "read-only", type: "boolean", description: "Expose read-only tools only" },
     ],
-    examples: ["omnimux mcp serve", "omnimux mcp serve --read-only"],
+    examples: [
+      "omnimux mcp serve",
+      "omnimux mcp serve --toolsets research,assets,influencer --read-only",
+      "omnimux mcp serve --surface full",
+    ],
   },
   {
     name: "mcp.tools",
@@ -822,9 +828,11 @@ const LEAVES = [
     risk: "read",
     dryRun: false,
     flags: [
+      { name: "surface", type: "string", description: "Tool surface: curated (default, 18 tools) or full (all CLI leaves)" },
+      { name: "toolsets", type: "string", description: "Comma-separated stdio toolsets to preview" },
       { name: "read-only", type: "boolean", description: "Preview read-only tool subset" },
     ],
-    examples: ["omnimux mcp tools --pretty"],
+    examples: ["omnimux mcp tools --pretty", "omnimux mcp tools --surface full --pretty"],
   },
   {
     name: "mcp.remote",
@@ -851,7 +859,8 @@ const LEAVES = [
       { name: "host", type: "string", required: true, description: "Host name: claude, codex, cursor, workbuddy, antigravity, or generic" },
       { name: "scope", type: "string", description: "Configuration scope: user (default) or project" },
       { name: "transport", type: "string", description: "MCP transport: stdio (default) or http (/api/mcp with OAuth 2.1)" },
-      { name: "toolsets", type: "string", description: "Comma-separated toolsets for --transport http" },
+      { name: "surface", type: "string", description: "Stdio tool surface: curated (default, 18 tools) or full (all CLI leaves)" },
+      { name: "toolsets", type: "string", description: "Comma-separated toolsets for --transport http or --transport stdio" },
       { name: "read-only", type: "boolean", description: "Register stdio MCP server in --read-only mode" },
       { name: "print-config", type: "boolean", description: "Print host config snippet without modifying files" },
       { name: "with-skills", type: "boolean", description: "Force skill installation/sync where supported" },
@@ -860,6 +869,7 @@ const LEAVES = [
     ],
     examples: [
       "omnimux setup --host=cursor --dry-run",
+      "omnimux setup --host=workbuddy --toolsets=research,assets,influencer --dry-run",
       "omnimux setup --host=claude --print-config",
       "omnimux setup --host=claude --transport=http --toolsets=account,media --print-config",
       "omnimux setup --host=cursor --scope=project --yes",

@@ -324,7 +324,7 @@ const SHELL = {
   kindSkills: 'Skills',
   mcpSection: {
     title: 'Streamable HTTP Terkelola & Bridge Stdio Lokal',
-    lead: 'Hubungkan klien tanpa instalasi lewat OAuth 2.1 PKCE (14 alat dalam 7 toolset), atau jalankan bridge stdio @omnimux/cli untuk alat CLI lokal serta resource skill.',
+    lead: 'Hubungkan klien tanpa instalasi lewat OAuth 2.1 PKCE (14 alat dalam 7 toolset), atau jalankan bridge stdio @omnimux/cli untuk 18 alat domain terkurasi serta resource skill.',
     remoteTab: 'HTTP Jarak Jauh (OAuth 2.1)',
     stdioTab: 'Bridge Stdio Lokal',
     endpointLabel: 'Endpoint server MCP',
@@ -337,7 +337,7 @@ const SHELL = {
     writeBadge: 'Tulis / Berbayar',
     anyGrantScope: 'Setiap grant OAuth terautentikasi',
     stdioToolsetNote:
-      'Stdio lokal (omnimux mcp serve) mengekspos alat CLI omnimux_* dan resource omnimux://skills/*, bukan 14 alat OAuth HTTP jarak jauh. Filter ?toolsets= hanya untuk HTTP jarak jauh; gunakan --read-only di stdio.',
+      'Stdio lokal (omnimux mcp serve) default ke 18 alat domain terkurasi (tetap menyertakan omnimux_assets_catalog/list/resolve) serta resource omnimux://skills/*, mendukung --toolsets dan --read-only (atau --surface full untuk semua leaf CLI); untuk HTTP jarak jauh pakai ?toolsets=.',
     remoteReadOnlyNote:
       'Pada HTTP jarak jauh, izin baca-saja dikontrol lewat cakupan OAuth yang disetujui di /oauth/consent.',
     oauthHint:
@@ -436,7 +436,7 @@ const MCP_STEPS: AgentStep[] = [
     title: 'Verifikasi alat aktif',
     command:
       'omnimux setup --host claude --transport http --dry-run\nomnimux setup check',
-    body: 'HTTP jarak jauh menyediakan 14 alat di 7 ?toolsets=; stdio lokal mengekspos alat CLI omnimux_* dan omnimux://skills/* dengan filter --read-only.',
+    body: 'HTTP jarak jauh menyediakan 14 alat di 7 ?toolsets=; stdio lokal default menyediakan 18 alat domain terkurasi dan omnimux://skills/* (--toolsets, --read-only, atau --surface full).',
   },
 ]
 
@@ -450,7 +450,7 @@ export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
     badge: 'MCP Streamable HTTP / OAuth 2.1 PKCE',
     h1: 'Hubungkan klien AI Anda langsung melalui OmniMux MCP',
     subtitle:
-      'Streamable HTTP dengan batas kredit OAuth 2.1 (14 alat di 7 toolset), dilengkapi bridge stdio @omnimux/cli untuk alat CLI lokal dan resource skill.',
+      'Streamable HTTP dengan batas kredit OAuth 2.1 (14 alat di 7 toolset), dilengkapi bridge stdio @omnimux/cli untuk 18 alat domain terkurasi dan resource skill.',
     compatLead:
       'Mendukung Claude Code, Codex, Cursor, WorkBuddy, dan OpenClaw melalui HTTP jarak jauh OAuth 2.1 atau bridge stdio lokal.',
     steps: MCP_STEPS,
@@ -463,11 +463,11 @@ export const id: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       },
       {
         title: 'Filter sesuai mode',
-        body: 'Saring HTTP jarak jauh via ?toolsets= dan stdio via --read-only',
+        body: 'Saring HTTP jarak jauh via ?toolsets= dan stdio via --toolsets, --read-only, atau --surface',
       },
       {
         title: 'HTTP cloud & stdio lokal',
-        body: '14 alat OAuth di /api/mcp atau alat CLI & skills via mcp serve',
+        body: '14 alat OAuth di /api/mcp atau 18 alat terkurasi & skills via mcp serve',
       },
     ],
     cards: CORE_CARDS,

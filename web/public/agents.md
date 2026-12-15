@@ -99,11 +99,11 @@ For cloud IDEs and agent clients without a local Node shell, connect directly ov
 For hosts supporting local stdio MCP alongside `@omnimux/cli`:
 
 ```sh
-omnimux mcp tools [--read-only]
-omnimux mcp serve [--read-only]
+omnimux mcp tools [--surface curated|full] [--toolsets <csv>] [--read-only]
+omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only]
 ```
 
-`mcp serve` speaks stdio JSON-RPC 2.0, exposes read/execution tools (excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
+`mcp serve` speaks stdio JSON-RPC 2.0, exposes **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve`; `12` with `--read-only`, or opt into `--toolsets hosted` / `--surface full` for all CLI leaves while still excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
 
 ## Find public reference assets
 

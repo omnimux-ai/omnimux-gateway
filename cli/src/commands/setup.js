@@ -33,6 +33,7 @@ function parseSetupArgs(args, globalFlags = {}) {
     host: undefined,
     scope: globalFlags.project ? "project" : "user",
     transport: globalFlags.transport !== undefined ? String(globalFlags.transport) : "stdio",
+    surface: globalFlags.surface !== undefined ? globalFlags.surface : undefined,
     toolsets: globalFlags.toolsets !== undefined ? globalFlags.toolsets : undefined,
     readOnly: Boolean(globalFlags.readOnly),
     printConfig: Boolean(globalFlags.printConfig),
@@ -80,6 +81,11 @@ function parseSetupArgs(args, globalFlags = {}) {
       i++;
     } else if (a.startsWith("--transport=")) {
       out.transport = a.slice("--transport=".length);
+    } else if (a === "--surface") {
+      out.surface = takeValue(args, i, a);
+      i++;
+    } else if (a.startsWith("--surface=")) {
+      out.surface = a.slice("--surface=".length);
     } else if (a === "--toolsets") {
       out.toolsets = takeValue(args, i, a);
       i++;
@@ -103,7 +109,7 @@ async function run(ctx) {
   if (parsed.sub === "help") {
     ctx.out.ok({
       usage:
-        "omnimux setup check | omnimux setup --host <claude|codex|cursor|workbuddy|antigravity|generic> [--scope user|project] [--transport stdio|http] [--toolsets <csv>] [--read-only] [--print-config|--dry-run|--yes]",
+        "omnimux setup check | omnimux setup --host <claude|codex|cursor|workbuddy|antigravity|generic> [--scope user|project] [--transport stdio|http] [--surface curated|full] [--toolsets <csv>] [--read-only] [--print-config|--dry-run|--yes]",
       hosts: SUPPORTED_HOSTS,
       transports: SUPPORTED_TRANSPORTS,
     });
@@ -144,6 +150,7 @@ async function run(ctx) {
       host,
       scope: parsed.scope,
       transport: parsed.transport,
+      surface: parsed.surface,
       toolsets: parsed.toolsets,
       readOnly: parsed.readOnly,
       baseUrl: parsed.baseUrl,
@@ -172,6 +179,7 @@ async function run(ctx) {
     host,
     scope: parsed.scope,
     transport: parsed.transport,
+    surface: parsed.surface,
     toolsets: parsed.toolsets,
     readOnly: parsed.readOnly,
     baseUrl: parsed.baseUrl,

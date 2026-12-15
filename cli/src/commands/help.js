@@ -82,9 +82,10 @@ Commands:
                                     Fetch creator recent works, engagement medians & duration split
   research comments <url>           Fetch top liked comments for TikTok / YouTube / Reddit URLs
   research video <url>              Extract playable/downloadable MP4 across wechat_channels, tiktok, douyin, xiaohongshu, kuaishou, instagram, x, or bilibili
-  mcp serve|tools|remote [--read-only]
-                                    Run stdio MCP server or inspect remote /api/mcp OAuth endpoint
-  setup [check|--host <name>]       Inspect hosts and generate stdio/http MCP + Skill config
+  mcp serve|tools|remote [--surface curated|full] [--toolsets <csv>] [--read-only]
+                                    Run stdio MCP server (18 curated tools default) or inspect /api/mcp
+  setup [check|--host <name>] [--transport stdio|http] [--surface curated|full] [--toolsets <csv>]
+                                    Inspect hosts and generate stdio/http MCP + Skill config
   schema [leaf]                     Machine-readable command catalog
   help                              This help
 
@@ -98,6 +99,8 @@ Global flags:
   --dry-run          Preview side effects when supported (fail-closed otherwise)
   --yes              Confirm high-risk writes
   --read-only        Expose only read-only tools/configs (mcp serve / mcp tools / setup)
+  --surface <mode>   MCP stdio tool surface: curated (default, 18 tools) | full
+  --toolsets <csv>   Filter MCP tools by comma-separated toolsets (mcp / setup)
   --print-config     Print host MCP config snippet without writing files (setup)
   --check            Report only for update (no install)
   --force            Reinstall latest even if already up to date (update)
