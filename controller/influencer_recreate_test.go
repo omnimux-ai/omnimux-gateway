@@ -2,7 +2,9 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +16,11 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/relay/channel/task/apimart"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
@@ -498,6 +502,81 @@ func TestRecreateAnalysisWorkerRecordsFailure(t *testing.T) {
 	require.Equal(t, 200, recorder.Code)
 	assert.Contains(t, recorder.Body.String(), `"status":"failed"`)
 	assert.Contains(t, recorder.Body.String(), "超时")
+}
+
+func TestRecreateAnalysisRejectsWithdrawnPublicImage(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://cdn.example.com")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	driver := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(driver)
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	task, user := setupRecreateAnalysisDB(t)
+	var input influencerRecreateAnalysisSnapshot
+	require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &input))
+	require.Len(t, input.ImageURLs, 2)
+	const withdrawnID = "recreate-test-costume"
+	withdrawnURL := input.ImageURLs[1]
+	release := referencetemplates.AssetCatalog{
+		Schema:     1,
+		Categories: []referencetemplates.Category{{ID: "costume", ZH: "服饰", EN: "Costume"}},
+		Items: []referencetemplates.Asset{{
+			TemplateView: referencetemplates.TemplateView{
+				ID: withdrawnID, Slot: referencetemplates.SlotCostume, Title: "Test costume", Safety: "sfw", DefaultVariant: "front",
+				Variants: []referencetemplates.VariantView{{Key: "front", URL: withdrawnURL, Width: 100, Height: 100, Format: "jpg"}},
+			},
+			Revision: "r1", Category: "costume", MediaType: "image", Usages: []string{"costume"}, Surfaces: []string{"web"},
+		}},
+	}
+	body, err := common.Marshal(release)
+	require.NoError(t, err)
+	version := fmt.Sprintf("%x", sha256.Sum256(body))
+	_, err = driver.Upload(t.Context(), "asset-catalog/v1/releases/"+version+".json", body, "application/json")
+	require.NoError(t, err)
+	uploadJSON := func(name string, value any) {
+		t.Helper()
+		body, err := common.Marshal(value)
+		require.NoError(t, err)
+		_, err = driver.Upload(t.Context(), "asset-catalog/v1/"+name, body, "application/json")
+		require.NoError(t, err)
+	}
+	uploadJSON("active.json", map[string]any{"version": version})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	_, err = referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, referencetemplates.CheckAssetURL(t.Context(), withdrawnURL))
+
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{withdrawnID}, "sources": []string{version}})
+	referencetemplates.ResetCache()
+	_, err = referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, referencetemplates.CheckAssetURL(t.Context(), input.ImageURLs[0]))
+	require.Error(t, referencetemplates.CheckAssetURL(t.Context(), withdrawnURL))
+
+	original := influencerRecreatePlanner
+	t.Cleanup(func() { influencerRecreatePlanner = original })
+	influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+		t.Error("withdrawn image reached the planner")
+		return service.InfluencerRecreatePlan{}, errors.New("unexpected planner call")
+	}
+	request := validRecreateAnalyzeBody()
+	request["image_urls"] = input.ImageURLs
+	c, recorder := recreateAnalyzeContext(t, request)
+	c.Set("id", user.Id)
+	c.Request.Host = "cdn.example.com"
+	PostInfluencerRecreateAnalyze(c)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "invalid_reference_image")
+
+	runInfluencerRecreateAnalysis(t.Context(), task)
+	reloaded, exists, err := model.GetByTaskId(user.Id, task.TaskID)
+	require.NoError(t, err)
+	require.True(t, exists)
+	assert.EqualValues(t, model.TaskStatusFailure, reloaded.Status)
+	assert.Equal(t, "参考图不可用", reloaded.FailReason)
 }
 
 // A poll by another account does not reveal the job.

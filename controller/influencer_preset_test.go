@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -597,6 +599,11 @@ func TestInfluencerPresetsSourceAndTierFiltering(t *testing.T) {
 }
 
 func TestInfluencerStylesAndReferenceTemplateByID(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_DISABLE_SHISEI", "")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.GET("/api/influencer/styles", GetInfluencerStyles)
@@ -612,15 +619,37 @@ func TestInfluencerStylesAndReferenceTemplateByID(t *testing.T) {
 		Success bool   `json:"success"`
 		ETag    string `json:"etag"`
 		Data    struct {
-			Version        int               `json:"version"`
-			StylingPresets []json.RawMessage `json:"styling_presets"`
-			MotionStyles   []json.RawMessage `json:"motion_styles"`
+			Version        int                        `json:"version"`
+			StylingPresets []influencer.StylingPreset `json:"styling_presets"`
+			MotionStyles   []json.RawMessage          `json:"motion_styles"`
 		} `json:"data"`
 	}
-	require.NoError(t, json.Unmarshal(recAll.Body.Bytes(), &allResp))
+	require.NoError(t, common.Unmarshal(recAll.Body.Bytes(), &allResp))
 	assert.True(t, allResp.Success)
 	assert.Equal(t, etag, allResp.ETag)
-	assert.Len(t, allResp.Data.StylingPresets, 10)
+	require.Len(t, allResp.Data.StylingPresets, 10)
+	catalog, err := referencetemplates.CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	require.Len(t, catalog.Surface("web").Presets, len(allResp.Data.StylingPresets))
+	for index, sp := range allResp.Data.StylingPresets {
+		look := catalog.Surface("web").Presets[index]
+		assert.Equal(t, look.ID, sp.ID)
+		assert.Equal(t, look.CoverURL, sp.CoverURL)
+		assert.True(t, influencer.ValidStylingFraming(sp.Framing))
+		assert.True(t, influencer.ValidStylingAspectRatio(sp.AspectRatio))
+		_, err := influencer.ValidateStylingSelection(sp.Selection)
+		require.NoError(t, err)
+		require.Len(t, sp.References, len(look.References))
+		for _, pin := range look.References {
+			item, ok := catalog.Resolve("web", pin)
+			require.True(t, ok)
+			ref := sp.References[pin.Usage]
+			assert.Equal(t, item.AssetID, ref.TemplateID)
+			assert.Equal(t, item.Revision, ref.Revision)
+			assert.Equal(t, item.Variant, ref.Variant)
+			assert.Equal(t, item.URL, ref.URL)
+		}
+	}
 	assert.Len(t, allResp.Data.MotionStyles, 20)
 
 	// Conditional ETag check (strong & weak).
@@ -654,9 +683,6 @@ func TestInfluencerStylesAndReferenceTemplateByID(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, badKind.Code)
 
 	// Single reference template lookup.
-	referencetemplates.ResetCache()
-	t.Cleanup(referencetemplates.ResetCache)
-
 	tplRec := httptest.NewRecorder()
 	engine.ServeHTTP(tplRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/pose-stand-front", nil))
 	require.Equal(t, http.StatusOK, tplRec.Code, tplRec.Body.String())

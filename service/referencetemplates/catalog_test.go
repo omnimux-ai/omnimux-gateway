@@ -2,12 +2,19 @@ package referencetemplates
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/storage"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -297,6 +304,7 @@ func TestParseAndResolveTemplateReferenceURL(t *testing.T) {
 	assert.Equal(t, "back", variant2)
 
 	_, _, externalOK := ParseTemplateReferenceURL("https://evil.example/api/reference-templates/pose-stand-front/asset")
+	assert.True(t, IsCatalogTemplateAssetURL(t.Context(), "https://gateway.example/api/reference-templates/pose-stand-front/asset/depth?size=1"))
 	assert.False(t, externalOK)
 
 	t.Setenv(envReferenceTemplatesDir, "")
@@ -338,4 +346,599 @@ func TestGetTemplateByIDAndDefensiveCopy(t *testing.T) {
 	assert.Error(t, err)
 	_, err = GetTemplate("../invalid")
 	assert.Error(t, err)
+}
+
+func TestAssetSeedCDNChangeRefreshesCacheWithoutBreakingPins(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "")
+	t.Setenv(envReferenceTemplatesDir, "")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
+	t.Setenv(envReferenceTemplatesCDNBase, "")
+	ResetCache()
+	t.Cleanup(ResetCache)
+	initial, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	require.Len(t, initial.Surface("web").Presets, 10)
+	assert.Empty(t, initial.Surface("app").Presets)
+	for _, forbidden := range []string{"higgsfield", "deliverables/", "referencevideourl", "jobsettype"} {
+		assert.NotContains(t, strings.ToLower(string(embeddedStylingPresets)), forbidden)
+	}
+	for _, look := range initial.Surface("web").Presets {
+		item, found := initial.Find(look.References[0].AssetID)
+		require.True(t, found)
+		if strings.HasPrefix(look.CoverURL, "/images/influencer/styling/") {
+			assert.FileExists(t, filepath.Join("../../web/public", look.CoverURL))
+		} else {
+			assert.Equal(t, item.ThumbURL, look.CoverURL)
+		}
+	}
+	item, found := initial.Find("shisei-pose-p001")
+	require.True(t, found)
+	legacy, err := GetTemplate(item.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, legacy.ThumbURL)
+	for _, row := range initial.Surface("web").Items {
+		if row.ThumbURL == "" {
+			continue
+		}
+		require.NotEqual(t, row.MediaURL, row.ThumbURL, "seed list must not preload %s", row.ID)
+		for _, variant := range row.Variants {
+			require.NotEqual(t, variant.URL, row.ThumbURL, "seed list must not preload %s/%s", row.ID, variant.Key)
+		}
+	}
+	t.Setenv(envReferenceTemplatesCDNBase, "https://media.example")
+	changed, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	assert.NotEqual(t, initial.Version, changed.Version)
+	pinned, ok := changed.Resolve("web", AssetRef{AssetID: item.ID, Revision: item.Revision, Usage: "pose", Variant: "clay_front"})
+	require.True(t, ok)
+	assert.True(t, strings.HasPrefix(pinned.URL, "https://media.example/"))
+	t.Setenv(envReferenceTemplatesDisableShisei, "true")
+	local, err := CurrentCatalog(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, local.Surface("web").Presets, 4)
+}
+
+func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testing.T) {
+	ctx := t.Context()
+	testStorage := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(testStorage)
+	t.Cleanup(storage.ResetGlobalDriver)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("REFERENCE_TEMPLATES_DIR", "")
+	t.Setenv("REFERENCE_TEMPLATES_CDN_BASE", "")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	ResetCache()
+	t.Cleanup(ResetCache)
+
+	upload := func(path string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = testStorage.Upload(ctx, catalogPrefix+strings.ReplaceAll(path, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+	writeWithdrawals := func(ids []string, sources ...string) {
+		upload("revocations.json", map[string]any{"schema": 1, "revoked": ids, "sources": sources})
+	}
+	writeWithdrawals([]string{})
+	publish := func(p pointer) error {
+		upload("active.json", p)
+		return activeDirectory.refresh(ctx)
+	}
+	v := VariantView{Key: "back", URL: "https://media.example/1.webp", Format: "webp", Width: 200, Height: 300}
+	a := Asset{TemplateView: TemplateView{ID: "coat", Slot: SlotCostume, Title: "New coat", Safety: "sfw", DefaultVariant: "back", ThumbURL: v.URL, Variants: []VariantView{v}}, Aliases: []string{"old-coat"}, Revision: "r1", Category: "costume", MediaType: "image", Usages: []string{"costume", "preview"}, Surfaces: []string{"web", "desktop"}}
+	release := func(items ...Asset) string {
+		return upload("releases/$hash.json", AssetCatalog{Schema: 1, Items: items, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}}})
+	}
+	t.Run("language scope applies to discovery and historical pins", func(t *testing.T) {
+		coat := a
+		coat.Surfaces = []string{"web", "app"}
+		coat.Market = MarketCN
+		legacy := coat
+		legacy.ID, legacy.Aliases, legacy.Market = "legacy", nil, ""
+		legacy.Variants = []VariantView{{Key: "back", URL: "https://media.example/other.webp", Format: "webp", Width: 200, Height: 300}}
+		ref := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+		recipe := seedLooks[0].Preset
+		recipe.Surfaces = coat.Surfaces
+		recipe.References = []AssetRef{{AssetID: legacy.ID, Revision: "r1", Usage: "costume", Variant: "back"}}
+		first := upload("releases/$hash.json", AssetCatalog{
+			Schema: 1, Items: []Asset{legacy, coat}, Categories: []Category{{ID: "costume", ZH: "服饰", EN: "Costumes"}},
+			Collections: []Collection{{ID: "picks", Title: "Collection", Surfaces: coat.Surfaces,
+				Items: []CollectionItem{{AssetID: legacy.ID}, {AssetID: "old-coat"}}}},
+			Presets: []Preset{recipe},
+		})
+		require.NoError(t, publish(pointer{Version: first}))
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		app := c.Surface("app")
+		assert.Equal(t, []string{MarketCN}, app.Markets)
+		require.Len(t, app.Items, 1)
+		assert.Equal(t, coat.ID, app.Items[0].ID)
+		require.Len(t, app.Collections, 1)
+		assert.Equal(t, []CollectionItem{{AssetID: "old-coat"}}, app.Collections[0].Items)
+		assert.Equal(t, 1, app.Search(AssetFilter{Collection: "picks"}).Total)
+		assert.Empty(t, app.Presets)
+		web := c.Surface("web")
+		assert.Len(t, web.Presets, 1)
+		assert.Equal(t, 2, web.Search(AssetFilter{Collection: "picks"}).Total)
+		assert.Equal(t, 1, web.Search(AssetFilter{Market: MarketNonCN}).Total)
+		resolved, ok := c.Resolve("app", ref)
+		require.True(t, ok)
+		assert.Equal(t, MarketCN, resolved.Market)
+		assert.Equal(t, ref.Usage, resolved.Usage)
+		_, ok = c.Resolve("app", recipe.References[0])
+		assert.False(t, ok)
+
+		// Ordinary removal keeps a CN pin. A change of market must survive
+		// the same removal even when the published name or revision changed.
+		removed := release(legacy)
+		require.NoError(t, publish(pointer{Version: removed, History: []string{first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.True(t, ok)
+		coat.Market = MarketNonCN
+		require.NoError(t, publish(pointer{Version: release(coat), History: []string{first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.False(t, ok)
+		coat.ID, coat.Aliases, coat.Revision = "renamed", []string{"coat"}, "r2"
+		changed := release(coat)
+		require.NoError(t, publish(pointer{Version: changed, History: []string{first}}))
+		require.NoError(t, publish(pointer{Version: removed, History: []string{changed, first}}))
+		c, err = CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok = c.Resolve("app", ref)
+		assert.False(t, ok)
+		_, ok = c.Resolve("web", ref)
+		assert.True(t, ok)
+		// Rolling back a single rename still has a unique current target.
+		coat.Market = MarketCN
+		renamed := release(coat)
+		require.NoError(t, publish(pointer{Version: first, History: []string{renamed}}))
+		for _, cold := range []bool{false, true} {
+			if cold {
+				ResetCache()
+			}
+			c, err = CurrentCatalog(ctx)
+			require.NoError(t, err)
+			resolved, ok = c.Resolve("app", AssetRef{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"})
+			require.True(t, ok)
+			assert.Equal(t, coat.Revision, resolved.Revision)
+			_, ok = c.FindVisible(coat.ID, "app")
+			assert.True(t, ok)
+		}
+		// A rollback can select a restricted predecessor after two renames.
+		newest := coat
+		newest.ID, newest.Aliases, newest.Revision = "latest", []string{coat.ID}, "r3"
+		prior := a
+		prior.Market, prior.Surfaces = MarketNonCN, coat.Surfaces
+		restricted := release(prior)
+		newestVersion := release(newest)
+		ref = AssetRef{AssetID: newest.ID, Revision: newest.Revision, Usage: "costume", Variant: "back"}
+		for _, target := range []pointer{
+			{Version: restricted, History: []string{newestVersion, renamed}},
+			{Version: removed, History: []string{restricted, newestVersion, renamed}},
+		} {
+			require.NoError(t, publish(target))
+			c, err = CurrentCatalog(ctx)
+			require.NoError(t, err)
+			_, ok = c.Resolve("app", ref)
+			assert.False(t, ok)
+		}
+		coat.Market = "unknown"
+		assert.Error(t, publish(pointer{Version: release(coat)}))
+	})
+
+	t.Run("split assets retain separate mobile grants after delisting", func(t *testing.T) {
+		row := func(id, rev, market string) Asset {
+			coat := a
+			coat.ID, coat.Aliases, coat.Revision = id, nil, rev
+			coat.Market, coat.Surfaces = market, []string{"web", "app"}
+			coat.Variants = []VariantView{{Key: "back", URL: "https://media.example/" + id + ".webp", Format: "webp", Width: 200, Height: 300}}
+			return coat
+		}
+		firstCN, secondCN := row("first-cn", "first-r1", MarketCN), row("second-cn", "second-r1", MarketCN)
+		firstCN.Usages = []string{"costume"}
+		first := release(firstCN, secondCN)
+		for _, merged := range []Asset{
+			row("merged", "merge-r1", MarketCN), row(secondCN.ID, "merge-r1", MarketCN),
+		} {
+			merged.Aliases = []string{firstCN.ID}
+			if merged.ID != secondCN.ID {
+				merged.Aliases = append(merged.Aliases, secondCN.ID)
+			}
+			merge := release(merged)
+			require.NoError(t, publish(pointer{Version: merge, History: []string{first}}))
+
+			old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
+			previewOnly := row(secondCN.ID, "second-r2", MarketCN)
+			previewOnly.Usages = []string{"preview"}
+			both := row(secondCN.ID, "second-r2", MarketCN)
+			both.Usages = []string{"costume"}
+			for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly, both} {
+				allowCostume := restricted.Market == MarketCN && restricted.Usages[0] == "costume"
+				split := release(firstCN, restricted)
+				require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+				c, err := CurrentCatalog(ctx)
+				require.NoError(t, err)
+				_, ok := c.Resolve("app", old)
+				require.Equal(t, allowCostume, ok)
+
+				for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+					require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+					require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
+					for _, cold := range []bool{false, true} {
+						if cold {
+							ResetCache()
+						}
+						c, err = CurrentCatalog(ctx)
+						require.NoError(t, err)
+						_, ok = c.Resolve("web", old)
+						assert.True(t, ok)
+						_, ok = c.Resolve("app", old)
+						assert.Equal(t, allowCostume, ok)
+						preview := old
+						preview.Usage = "preview"
+						_, ok = c.Resolve("app", preview)
+						assert.Equal(t, restricted.Usages[0] == "preview", ok)
+						_, ok = c.FindVisible(secondCN.ID, "app")
+						assert.False(t, ok)
+						_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
+						assert.True(t, ok)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("rollback applies predecessor grant after alias is omitted", func(t *testing.T) {
+		coat := a
+		coat.ID, coat.Aliases, coat.Market = "initial-coat", nil, MarketNonCN
+		coat.Surfaces = []string{"web", "app"}
+		first := release(coat)
+		require.NoError(t, publish(pointer{Version: first}))
+
+		coat.ID, coat.Aliases, coat.Revision, coat.Market = "renamed-coat", []string{"initial-coat"}, "r2", MarketCN
+		second := release(coat)
+		require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
+		coat.Aliases, coat.Revision = nil, "r3"
+		third := release(coat)
+		require.NoError(t, publish(pointer{Version: third, History: []string{second, first}}))
+		ref := AssetRef{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"}
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok := c.Resolve("app", ref)
+		require.True(t, ok)
+
+		require.NoError(t, publish(pointer{Version: first, History: []string{third, second}}))
+		for _, cold := range []bool{false, true} {
+			if cold {
+				ResetCache()
+			}
+			c, err := CurrentCatalog(ctx)
+			require.NoError(t, err)
+			_, ok := c.Resolve("web", ref)
+			require.True(t, ok)
+			_, ok = c.Resolve("app", ref)
+			assert.False(t, ok)
+		}
+	})
+	cli := a
+	cli.Surfaces = []string{"cli"}
+	require.NoError(t, publish(pointer{Version: release(cli)}))
+	missingSlot := cli
+	missingSlot.Slot = ""
+	require.Error(t, publish(pointer{Version: release(missingSlot)}))
+	privatePath := cli
+	privatePath.ThumbURL = activeCDNBase() + "/uploads/own.webp"
+	require.Error(t, publish(pointer{Version: release(privatePath)}))
+	embedded := cli
+	embedded.ID = "costume-new-chinese"
+	embedded.Variants = []VariantView{{Key: "back", URL: TemplateAssetPath(embedded.ID, "back"), Width: 200, Height: 300}}
+	require.Error(t, publish(pointer{Version: release(embedded)}))
+	embedded.Surfaces = []string{"web", "app"}
+	embedded.Market = MarketCN
+	require.NoError(t, publish(pointer{Version: release(embedded)}))
+	_, err := GetWebAsset(embedded.ID, "back")
+	require.NoError(t, err)
+	appOnly := embedded
+	appOnly.Surfaces = []string{"app"}
+	appOnly.Revision = "new-app"
+	appOnly.Variants = []VariantView{v}
+	embeddedRelease := release(embedded)
+	moved := release(appOnly)
+	require.NoError(t, publish(pointer{Version: moved, History: []string{embeddedRelease}}))
+	movedCatalog, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	pastRef := AssetRef{AssetID: embedded.ID, Revision: embedded.Revision, Variant: "back", Usage: "costume"}
+	pastMedia, found := movedCatalog.Resolve("app", pastRef)
+	require.True(t, found)
+	assert.Equal(t, embedded.Variants[0].URL, pastMedia.URL)
+	bytes, err := GetWebAsset(embedded.ID, "back")
+	require.NoError(t, err)
+	assert.NotEmpty(t, bytes.Bytes)
+	_, err = GetTemplate(embedded.ID)
+	require.Error(t, err)
+	writeWithdrawals([]string{embedded.ID}, moved, embeddedRelease)
+	require.NoError(t, publish(pointer{Version: moved, History: []string{embeddedRelease}}))
+	_, err = GetWebAsset(embedded.ID, "back")
+	require.Error(t, err)
+	ResetCache()
+	writeWithdrawals([]string{})
+	require.NoError(t, publish(pointer{Version: release(cli)}))
+	_, err = GetTemplate(cli.ID)
+	require.Error(t, err)
+	_, err = GetWebAsset(cli.ID, "back")
+	require.Error(t, err)
+	_, err = GetAsset(cli.ID, "back")
+	require.NoError(t, err)
+	first := release(a)
+	firstRow := a
+	firstRow.Variants = []VariantView{v}
+	require.NoError(t, publish(pointer{Version: first}))
+	_, err = GetWebAsset(a.ID, "back")
+	require.NoError(t, err)
+	// The same rendition can survive a chain of approved merges. Rolling
+	// back to an earlier canonical ID must not invalidate the URL index.
+	renamed := a
+	renamed.ID, renamed.Aliases = "renamed-coat", []string{"coat"}
+	middle := release(renamed)
+	renamed.ID, renamed.Aliases = "final-coat", []string{"renamed-coat"}
+	last := release(renamed)
+	require.NoError(t, publish(pointer{Version: last, History: []string{middle, first}}))
+	restricted := renamed
+	restricted.Surfaces = []string{"desktop"}
+	restricted.Revision = "restricted"
+	require.NoError(t, publish(pointer{Version: release(restricted), History: []string{middle, first}}))
+	pinned := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+	limited, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	_, webAllowed := limited.Resolve("web", pinned)
+	assert.False(t, webAllowed)
+	_, desktopAllowed := limited.Resolve("desktop", pinned)
+	assert.True(t, desktopAllowed)
+	_, _, webTrusted := IsTrustedTemplateAssetURL(v.URL)
+	assert.False(t, webTrusted)
+	require.NoError(t, publish(pointer{Version: first, History: []string{last, middle}}))
+	owner, _, trusted := IsTrustedTemplateAssetURL(v.URL)
+	require.True(t, trusted)
+	assert.Equal(t, a.ID, owner)
+	renamed.Aliases = nil
+	unrelated := release(renamed)
+	assert.Error(t, publish(pointer{Version: first, History: []string{unrelated}}))
+	require.NoError(t, publish(pointer{Version: first}))
+	c, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	old := AssetRef{AssetID: "old-coat", Revision: "r1", Usage: "costume", Variant: "back"}
+	assert.Empty(t, c.Surface("web").Items[0].ThumbURL)
+	got, ok := c.Resolve("web", old)
+	require.True(t, ok)
+	assert.Equal(t, "coat", got.AssetID)
+	assert.Equal(t, "old-coat", got.RequestedAssetID)
+	assert.Equal(t, v.URL, got.URL)
+	_, ok = c.Resolve("app", old)
+	assert.False(t, ok)
+	bad := old
+	bad.Usage = "save"
+	_, ok = c.Resolve("desktop", bad)
+	assert.False(t, ok)
+	a.Revision = "r2"
+	a.Variants[0].URL = "https://media.example/2.webp"
+	second := release(a)
+	// A warm append can rely on the already verified, immutable first
+	// version, even if its object is temporarily unavailable.
+	require.NoError(t, testStorage.Delete(ctx, catalogPrefix+"releases/"+first+".json"))
+	require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
+	require.Equal(t, first, release(firstRow))
+	c, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	got, ok = c.Resolve("web", old)
+	require.True(t, ok)
+	assert.Equal(t, v.URL, got.URL)
+	assert.NoError(t, CheckAssetURL(ctx, v.URL))
+	_, _, ok = IsTrustedTemplateAssetURL(v.URL)
+	assert.True(t, ok)
+	view, err := QueryCatalog(QueryFilter{Slot: SlotCostume})
+	require.NoError(t, err)
+	require.Len(t, view.Items, 1)
+	assert.Equal(t, a.Variants[0].URL, view.Items[0].Variants[0].URL)
+	// Failure to read or validate a replacement must leave one consistent
+	// version in the old API and the new one.
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64)}))
+	a.Variants[0].URL = "https://unapproved.example/x.webp"
+	assert.Error(t, publish(pointer{Version: release(a)}))
+	still, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, second, still.Version)
+
+	require.NoError(t, publish(pointer{Version: first, History: []string{second}}))
+	rolled, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	pin := old
+	pin.Revision = "r2"
+	restored, ok := rolled.Resolve("web", pin)
+	require.True(t, ok)
+	assert.Equal(t, "https://media.example/2.webp", restored.URL)
+	unlisted := release([]Asset{}...)
+	require.NoError(t, publish(pointer{Version: unlisted, History: []string{second, first}}))
+	archived, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, archived.Items)
+	_, ok = archived.Resolve("web", pin)
+	assert.True(t, ok)
+	writeWithdrawals([]string{"coat"}, second, first)
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64), Revoked: []string{"coat"}}))
+	archived, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	_, ok = archived.Resolve("web", pin)
+	assert.False(t, ok)
+	require.NoError(t, publish(pointer{Version: first, History: []string{second}, Revoked: []string{"coat"}}))
+	hidden, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, first, hidden.Version)
+	assert.Empty(t, hidden.Items)
+	_, ok = hidden.Resolve("web", pin)
+	assert.False(t, ok)
+	_, err = GetAsset("old-coat", "back")
+	assert.Error(t, err)
+	assert.Error(t, CheckAssetURL(ctx, v.URL))
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	assert.Error(t, CheckAssetURL(ctx, restored.URL+"?cache=0"))
+	assert.Error(t, CheckAssetURL(ctx, "https://MEDIA.example:443/2.webp?cache=1"))
+	assert.Error(t, CheckAssetURL(ctx, "https://gateway.example"+TemplateAssetPath("old-coat", "back")))
+	assert.Error(t, CheckAssetURL(ctx, TemplateSentinelURL("coat", "back")))
+	assert.NoError(t, CheckAssetURL(ctx, "https://gateway.example/uploads/own.png"))
+	// A cold replica must deny even if the release pointer predates the
+	// takedown and no longer contains the duplicated withdrawal list.
+	ResetCache()
+	require.NoError(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	_, err = GetAsset("coat", "back")
+	assert.Error(t, err)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL+"?cache=0"))
+	// A different public ID may use exactly the same file for preview.
+	// The revoked record is present only in the independent ledger.
+	duplicate := cli
+	duplicate.ID, duplicate.Aliases = "duplicate", nil
+	duplicate.Usages, duplicate.Surfaces = []string{"preview"}, []string{"desktop"}
+	duplicate.MediaURL = v.URL
+	duplicate.Variants = []VariantView{v}
+	shared := release(duplicate)
+	require.NoError(t, publish(pointer{Version: shared}))
+	sharedCatalog, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, sharedCatalog.Items)
+	_, found = sharedCatalog.Find(duplicate.ID)
+	assert.False(t, found)
+	_, found = sharedCatalog.Resolve("desktop", AssetRef{AssetID: duplicate.ID, Revision: duplicate.Revision, Usage: "preview"})
+	assert.False(t, found)
+
+	// A look may pin an older revision of an otherwise available item.
+	// Withdrawing a shared file must retire just that look and old pin.
+	ResetCache()
+	writeWithdrawals([]string{})
+	replacement := c.Items[0]
+	require.Equal(t, "r2", replacement.Revision)
+	replacement.ThumbURL = replacement.Variants[0].URL
+	look := Preset{ID: "daily", Title: "Daily", Surfaces: []string{"web"}, Framing: "half_body", AspectRatio: "3:4", References: []AssetRef{old}}
+	withLook := upload("releases/$hash.json", AssetCatalog{Schema: 1, Categories: c.Categories, Items: []Asset{replacement, duplicate}, Presets: []Preset{look}})
+	current := pointer{Version: withLook, History: []string{first}}
+	require.NoError(t, publish(current))
+	public, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, public.Presets, 1)
+	writeWithdrawals([]string{duplicate.ID}, withLook, first)
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, public.Presets)
+	_, found = public.Resolve("web", old)
+	assert.False(t, found)
+	_, found = public.Resolve("web", pin)
+	assert.True(t, found)
+	require.NoError(t, publish(pointer{Version: release(replacement), History: []string{withLook, first}}))
+
+	// The collection still uses the original name after two renames.
+	// A withdrawal via a shared file must also cover that indirect alias.
+	ResetCache()
+	writeWithdrawals([]string{})
+	renamed.ID, renamed.Aliases = "final-coat", []string{"renamed-coat"}
+	renamed.Variants = []VariantView{v}
+	collection := Collection{ID: "favorites", Title: "Favorites", Surfaces: []string{"web"}, Items: []CollectionItem{{AssetID: "old-coat"}}}
+	curated := upload("releases/$hash.json", AssetCatalog{Schema: 1, Categories: c.Categories, Items: []Asset{renamed, duplicate}, Collections: []Collection{collection}})
+	current = pointer{Version: curated, History: []string{middle, first}}
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, public.Surface("web").Collections, 1)
+	writeWithdrawals([]string{duplicate.ID}, curated, middle, first)
+	require.NoError(t, publish(current))
+	public, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, public.Surface("web").Collections)
+	_, found = public.Resolve("web", old)
+	assert.False(t, found)
+
+	// The first emergency write can precede alias expansion by the
+	// publisher. The retained sources must still hide an old canonical ID.
+	a.ID, a.Aliases = "merged-coat", []string{"coat"}
+	a.Variants[0].URL = "https://media.example/merged.webp"
+	staged := a
+	staged.ID, staged.Aliases = "draft", nil
+	staged.Variants = []VariantView{{Key: "back", URL: "https://media.example/draft.webp", Width: 200, Height: 300}}
+	merged := release(a, staged)
+	ResetCache()
+	writeWithdrawals([]string{})
+	require.NoError(t, publish(pointer{Version: first}))
+	writeWithdrawals([]string{"merged-coat"}, merged, second, first)
+	// The replica never saw the merged release, and the live pointer is
+	// currently broken. Rebuild the old listing using the independent ledger.
+	assert.Error(t, publish(pointer{Version: strings.Repeat("0", 64)}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	_, ok = hidden.Resolve("web", old)
+	assert.False(t, ok)
+	ResetCache()
+	require.NoError(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, restored.URL))
+	assert.Error(t, CheckAssetURL(ctx, a.Variants[0].URL))
+	_, ok = hidden.Resolve("web", AssetRef{AssetID: "draft", Revision: staged.Revision, Usage: "costume", Variant: "back"})
+	assert.False(t, ok)
+	_, err = GetTemplate("draft")
+	assert.Error(t, err)
+	_, ok = hidden.Resolve("web", old)
+	assert.False(t, ok)
+	writeWithdrawals([]string{"merged-coat"}, first)
+	assert.Error(t, publish(pointer{Version: first}))
+	writeWithdrawals([]string{})
+	assert.Error(t, publish(pointer{Version: first}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+
+	// A withdrawal at the previous 257-release threshold must not prevent
+	// the next ordinary release from advancing the active pointer.
+	ResetCache()
+	history := make([]string, 257)
+	for i := range history {
+		a.Title = fmt.Sprintf("Release %d", i)
+		history[i] = release(a)
+	}
+	writeWithdrawals([]string{"merged-coat"}, history...)
+	require.NoError(t, publish(pointer{Version: history[0], History: history[1:]}))
+	writeWithdrawals([]string{"merged-coat"}, append(history, first)...)
+	require.NoError(t, publish(pointer{Version: first, History: history}))
+	hidden, err = CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, hidden.Items)
+	assert.Error(t, CheckAssetURL(ctx, v.URL))
+}
+
+func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://Media.Example")
+	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))
+	t.Cleanup(storage.ResetGlobalDriver)
+	ResetCache()
+	t.Cleanup(ResetCache)
+	require.NoError(t, CheckAssetURL(t.Context(), activeCDNBase()+"/uploads/mine.webp"))
+	require.NoError(t, CheckAssetURL(t.Context(), "https://user.example/photo.jpg"))
+	require.Error(t, CheckAssetURL(t.Context(), "https://media.example:443/2.webp"))
+	require.Error(t, CheckAssetURL(t.Context(), "https://Media.Example/2.webp"))
+	require.Error(t, CheckAssetURL(t.Context(), activeCDNBase()+"/reference-templates/old.webp"))
+	require.Error(t, CheckAssetURL(t.Context(), activeCDNBase()+"/asset-catalog/v1/image.webp"))
+	_, err := CurrentCatalog(context.Background())
+	require.Error(t, err)
+	_, err = QueryCatalog(QueryFilter{})
+	require.Error(t, err)
 }

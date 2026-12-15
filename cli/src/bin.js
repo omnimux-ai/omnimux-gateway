@@ -209,6 +209,7 @@ const COMMANDS = {
   wallet: { run: require("./commands/wallet").run, auth: "full" },
   models: { run: require("./commands/models").run, auth: "full" },
   pricing: { run: require("./commands/pricing").run, auth: "base" },
+  assets: { run: require("./commands/assets").run, auth: "base" },
   groups: { run: require("./commands/groups").run, auth: "full" },
   balance: { run: require("./commands/balance").run, auth: "full" },
   tokens: { run: require("./commands/tokens").run, auth: "full" },
@@ -251,6 +252,10 @@ function buildAuth(flags, level) {
  * Resolve leaf name for meta.command (best-effort).
  */
 function resolveCommandMetaName(commandName, args) {
+  if (commandName === "assets") {
+    const action = require("./commands/assets").ACTIONS.includes(args[0]) ? args[0] : "catalog";
+    return `assets.${action}`;
+  }
   if (commandName === "influencer") {
     if (args[0] === "options" || args[0] === "taxonomy") return `influencer.${args[0]}`;
     return [commandName, args[0], args[1]].filter(Boolean).join(".");

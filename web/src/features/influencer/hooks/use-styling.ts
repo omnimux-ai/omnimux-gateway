@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import type { ReferenceTemplatePin } from '@/features/reference-templates'
+
 import {
   MAX_STYLING_SUBJECTS,
   STYLING_REF_SLOTS,
@@ -41,6 +43,7 @@ import type {
 
 export interface StylingSubjectItem {
   url: string
+  pin?: ReferenceTemplatePin
   title?: string
   source?: 'upload' | 'history' | 'template'
 }
@@ -204,46 +207,43 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     })
   }, [])
 
-  const pickOption = useCallback(
-    (catId: string, optionId: string, max = 1) => {
-      setState((prev) => {
-        const current = prev.selection[catId] ?? []
-        const exists = current.includes(optionId)
-        let nextList: string[]
-        if (exists) {
-          nextList = current.filter((id) => id !== optionId)
-        } else if (max <= 1) {
-          nextList = [optionId]
-        } else {
-          nextList =
-            current.length >= max
-              ? [...current.slice(1), optionId]
-              : [...current, optionId]
-        }
-        const nextSelection = { ...prev.selection }
-        const nextLocks = { ...prev.locks }
-        if (nextList.length === 0) {
-          delete nextSelection[catId]
-          delete nextLocks[catId]
-          return { ...prev, selection: nextSelection, locks: nextLocks }
-        }
-        nextSelection[catId] = nextList
-        nextLocks[catId] = nextList
-        if (isStylingRefSlot(catId) && prev.references[catId]) {
-          const nextRefs = { ...prev.references }
-          delete nextRefs[catId]
-          return {
-            ...prev,
-            references: nextRefs,
-            selection: nextSelection,
-            locks: nextLocks,
-          }
-        }
+  const pickOption = useCallback((catId: string, optionId: string, max = 1) => {
+    setState((prev) => {
+      const current = prev.selection[catId] ?? []
+      const exists = current.includes(optionId)
+      let nextList: string[]
+      if (exists) {
+        nextList = current.filter((id) => id !== optionId)
+      } else if (max <= 1) {
+        nextList = [optionId]
+      } else {
+        nextList =
+          current.length >= max
+            ? [...current.slice(1), optionId]
+            : [...current, optionId]
+      }
+      const nextSelection = { ...prev.selection }
+      const nextLocks = { ...prev.locks }
+      if (nextList.length === 0) {
+        delete nextSelection[catId]
+        delete nextLocks[catId]
         return { ...prev, selection: nextSelection, locks: nextLocks }
-      })
-    },
-    []
-  )
+      }
+      nextSelection[catId] = nextList
+      nextLocks[catId] = nextList
+      if (isStylingRefSlot(catId) && prev.references[catId]) {
+        const nextRefs = { ...prev.references }
+        delete nextRefs[catId]
+        return {
+          ...prev,
+          references: nextRefs,
+          selection: nextSelection,
+          locks: nextLocks,
+        }
+      }
+      return { ...prev, selection: nextSelection, locks: nextLocks }
+    })
+  }, [])
 
   const setFraming = useCallback((framing: StylingFramingId) => {
     setState((prev) => ({ ...prev, framing }))
@@ -349,6 +349,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
   const recreateFromMeta = useCallback(
     (input: {
       subjectImages?: string[]
+      subjectPins?: (ReferenceTemplatePin | null)[]
       references?: StylingReferenceMeta[]
       selection?: Selection
       framing?: StylingFramingId
@@ -363,7 +364,11 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
           subjectImages: (input.subjectImages ?? [])
             .filter(Boolean)
             .slice(0, MAX_STYLING_SUBJECTS)
-            .map((url) => ({ url, source: 'history' })),
+            .map((url, index) => ({
+              url,
+              source: 'history',
+              pin: input.subjectPins?.[index] ?? undefined,
+            })),
           references: nextRefs,
           pinnedReferences: { ...nextRefs },
           selection: input.selection

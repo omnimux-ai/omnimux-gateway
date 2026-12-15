@@ -20,6 +20,7 @@ import (
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 
 	"github.com/gin-gonic/gin"
 )
@@ -242,7 +243,7 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 		return nil, nil, nil, false
 	}
 	for _, u := range subjectURLs {
-		if !isInfluencerMediaURL(u) {
+		if !isInfluencerMediaURL(u) || referencetemplates.CheckAssetURL(c.Request.Context(), u) != nil {
 			influencerAbort(c, "subject images must be public https addresses")
 			return nil, nil, nil, false
 		}

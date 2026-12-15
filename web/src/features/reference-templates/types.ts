@@ -43,7 +43,12 @@ export interface ReferenceTemplateVariant {
 
 export interface ReferenceTemplateItem {
   id: string
-  slot: ReferenceTemplateSlot
+  revision: string
+  slot: ReferenceTemplateSlot | ''
+  category: string
+  sub_category?: string
+  media_type: 'image' | 'video' | 'audio' | 'other'
+  usages: string[]
   title_key?: string
   title?: string
   title_zh?: string
@@ -58,17 +63,56 @@ export interface ReferenceTemplateItem {
   variants: ReferenceTemplateVariant[]
 }
 
+export interface ReferenceTemplateCategory {
+  id: string
+  zh: string
+  en: string
+  sub_categories?: ReferenceTemplateCategory[]
+}
+
+export interface ReferenceTemplatePin {
+  asset_id: string
+  revision: string
+  variant?: string
+  usage: ReferenceTemplateSlot
+}
+
+export interface ResolvedReferenceTemplate {
+  asset_id: string
+  requested_asset_id?: string
+  revision: string
+  variant: string
+  url: string
+  title: string
+}
+
+export interface ReferenceTemplatePreset {
+  id: string
+  title: string
+  cover_url?: string
+  framing: string
+  aspect_ratio: string
+  selection: Record<string, string[]>
+  references: ReferenceTemplatePin[]
+}
+
 export interface ReferenceTemplateCatalog {
+  version: string
+  categories: ReferenceTemplateCategory[]
+  slots: ReferenceTemplateSlotSpec[]
+  slot_counts: Partial<Record<ReferenceTemplateSlot, number>>
+  presets: ReferenceTemplatePreset[]
+}
+
+export interface ReferenceTemplatePage {
+  version: string
   slots: ReferenceTemplateSlotSpec[]
   items: ReferenceTemplateItem[]
   total: number
-  page?: number
-  page_size?: number
-  has_more?: boolean
-  slot_counts?: Partial<Record<ReferenceTemplateSlot, number>>
-  modalities?: ReferenceTemplateFacetOption[]
-  etag: string
-  source_mode: 'embedded' | 'merge' | 'replace'
+  page: number
+  page_size: number
+  has_more: boolean
+  modalities: ReferenceTemplateFacetOption[]
 }
 
 export interface ReferenceTemplateQuery {
@@ -77,6 +121,9 @@ export interface ReferenceTemplateQuery {
   variant?: string
   modality?: string
   facets?: Record<string, string>
+  category?: string
+  subcategory?: string
+  version?: string
   page?: number
   page_size?: number
 }
@@ -84,6 +131,7 @@ export interface ReferenceTemplateQuery {
 export interface ReferenceTemplateSelection {
   id: string
   slot: ReferenceTemplateSlot
+  revision: string
   variant: string
   url: string
   title: string

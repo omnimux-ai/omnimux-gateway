@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 
 	"github.com/gin-gonic/gin"
@@ -59,10 +60,8 @@ type influencerRecreateAnalyzeRequest struct {
 	Resolution string   `json:"resolution"`
 }
 
-// PostInfluencerRecreateAnalyze decomposes the reference clip and returns the
-// compiled prompt together with the structured breakdown. It is synchronous on
-// purpose for the first version: the workbench shows a bounded progress state and
-// the planner is the same internal, unbilled call the motion planner already uses.
+// PostInfluencerRecreateAnalyze validates the inputs and queues decomposition.
+// The workbench polls for the compiled prompt and structured breakdown.
 func PostInfluencerRecreateAnalyze(c *gin.Context) {
 	// The token-scoped route is a creation write; it follows the same switch as
 	// every other command-line creation. The session route has no such switch.
@@ -129,6 +128,13 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 	if userID <= 0 {
 		influencerError(c, http.StatusUnauthorized, "unauthorized", "未授权访问")
 		return
+	}
+	// fork: a request cannot enqueue a withdrawn public reference image.
+	for _, image := range images {
+		if err := referencetemplates.CheckAssetURL(c.Request.Context(), image); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "参考图不可用")
+			return
+		}
 	}
 	referenceURL, allowed := resolveInfluencerVideoReferenceSource(c, video, userID)
 	if !allowed {
@@ -251,6 +257,13 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 	if err := common.UnmarshalJsonStr(string(current.PrivateData.GenerationQueue.Body), &snapshot); err != nil {
 		_ = model.RejectGenerationDispatch(ctx, task, "拆解任务参数不可读取")
 		return
+	}
+	// A public reference may have been withdrawn since the task was accepted.
+	for _, image := range snapshot.ImageURLs {
+		if err := referencetemplates.CheckAssetURL(ctx, image); err != nil {
+			_ = model.RejectGenerationDispatch(ctx, task, "参考图不可用")
+			return
+		}
 	}
 	plan, err := influencerRecreatePlanner(ctx, service.InfluencerRecreatePlanInput{
 		VideoURL:   snapshot.VideoURL,

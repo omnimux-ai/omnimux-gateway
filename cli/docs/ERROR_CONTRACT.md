@@ -111,6 +111,8 @@ Suppress: `OMNIMUX_NO_UPDATE_NOTIFIER=1`, `OMNIMUX_NO_SKILLS_NOTIFIER=1`.
 | `internal` | Report bug; do not blind-retry |
 | `confirmation` | Verify existing explicit approval covers this action/risk; ask only if missing, then re-run with `--yes` |
 
+`api/catalog_version_changed` means the public asset catalog changed during pagination. Discard the accumulated pages and run the first-page search provided by `recovery`.
+
 ## Login split-flow (Agent)
 
 1. `omnimux login --no-wait` → `data.verification_url`, `data.user_code`, `data.flow_id` (never `device_code`)

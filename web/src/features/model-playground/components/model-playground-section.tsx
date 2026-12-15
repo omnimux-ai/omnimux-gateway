@@ -30,6 +30,8 @@ import { priceLadder } from '@/features/pricing/lib/model-page-pricing'
 import type { PricingModel } from '@/features/pricing/types'
 import {
   ReferenceTemplatePickerDialog,
+  resolveReferenceTemplateMedia,
+  type ReferenceTemplatePin,
   type ReferenceTemplateSelection,
   type ReferenceTemplateSlot,
 } from '@/features/reference-templates'
@@ -166,11 +168,20 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
   const [orderedReferenceDraft, setOrderedReferenceDraft] = useState<string[]>(
     []
   )
-  const [templateTargetKey, setTemplateTargetKey] = useState<string | null>(null)
-  const selectionScopeRef = useRef({ modelId, operation })
+  const [templateTargetKey, setTemplateTargetKey] = useState<string | null>(
+    null
+  )
+  const selectionScopeRef = useRef<{
+    modelId: string
+    operation: typeof operation
+    params: PlaygroundParams
+  } | null>(null)
   useEffect(() => {
-    selectionScopeRef.current = { modelId, operation }
-  }, [modelId, operation])
+    selectionScopeRef.current = { modelId, operation, params }
+    return () => {
+      selectionScopeRef.current = null
+    }
+  }, [modelId, operation, params])
 
   // The mode list belongs to the model, so a model change can invalidate the
   // chosen mode. Fall back to the new model's first mode and rebuild the form.
@@ -216,6 +227,9 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
   const [previewView, setPreviewView] = useState<'preview' | 'json'>('preview')
   const [uploading, setUploading] = useState(false)
   const uploadInFlight = useRef(false)
+  const templateMediaByUrl = useRef(
+    new Map<string, { pin: ReferenceTemplatePin; sourceUrl: string }>()
+  )
   const [selectedTask, setSelectedTask] = useState<GenerationTask | null>(null)
   // The last selection the slot refused, so the reason survives the render that
   // follows a rejected pick.
@@ -494,60 +508,82 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     ]
   )
 
+  const templateImageInput = useCallback(
+    async (sourceUrl: string, id: string) => {
+      if (!sourceUrl.startsWith('/')) return sourceUrl
+      if (!props.authenticated) {
+        return new URL(sourceUrl, window.location.origin).toString()
+      }
+      const response = await fetch(sourceUrl)
+      if (!response.ok) throw new Error(t('Upload failed'))
+      const blob = await response.blob()
+      const mime = blob.type || 'image/webp'
+      const extByMime: Record<string, string> = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+      }
+      const file = new File([blob], `${id}.${extByMime[mime] ?? 'webp'}`, {
+        type: mime,
+      })
+      const uploaded = await transport.uploadReference(file)
+      return uploaded.url
+    },
+    [props.authenticated, t, transport]
+  )
+
   const onMediaTemplateSelect = useCallback(
     async (key: string, selection: ReferenceTemplateSelection) => {
+      if (uploadInFlight.current) return
       const scope = { modelId, operation }
       const control = schema.controls.find((item) => item.key === key)
       const maxCount = control?.maxCount
-      const replaceFirst =
-        operation === 'first_frame' && orderedImageReferences
-      let resolvedUrl = selection.url
-      if (resolvedUrl.startsWith('/')) {
-        if (props.authenticated) {
-          if (uploadInFlight.current) return
-          uploadInFlight.current = true
-          setUploading(true)
-          try {
-            const response = await fetch(resolvedUrl)
-            if (!response.ok) {
-              throw new Error(t('Upload failed'))
-            }
-            const blob = await response.blob()
-            const mime = blob.type || 'image/webp'
-            const extByMime: Record<string, string> = {
-              'image/png': 'png',
-              'image/jpeg': 'jpg',
-            }
-            const ext = extByMime[mime] ?? 'webp'
-            const file = new File([blob], `${selection.id}.${ext}`, {
-              type: mime,
-            })
-            const uploaded = await transport.uploadReference(file)
-            resolvedUrl = uploaded.url
-          } catch (error) {
-            if (
-              selectionScopeRef.current.modelId === scope.modelId &&
-              selectionScopeRef.current.operation === scope.operation
-            ) {
-              toast.error(getServerErrorMessage(error, t('Upload failed')))
-            }
-            return
-          } finally {
-            uploadInFlight.current = false
-            setUploading(false)
-          }
-        } else if (typeof window !== 'undefined') {
-          resolvedUrl = new URL(resolvedUrl, window.location.origin).toString()
+      const replaceFirst = operation === 'first_frame' && orderedImageReferences
+      const pin = {
+        asset_id: selection.id,
+        revision: selection.revision,
+        variant: selection.variant,
+        usage: selection.slot,
+      }
+      let sourceUrl: string
+      let resolvedUrl: string
+      uploadInFlight.current = true
+      setUploading(true)
+      try {
+        const [asset] = await resolveReferenceTemplateMedia([pin])
+        if (
+          selectionScopeRef.current?.modelId !== scope.modelId ||
+          selectionScopeRef.current.operation !== scope.operation
+        ) {
+          return
         }
+        sourceUrl = asset.url
+        resolvedUrl = await templateImageInput(sourceUrl, selection.id)
+      } catch (error) {
+        if (
+          selectionScopeRef.current?.modelId === scope.modelId &&
+          selectionScopeRef.current.operation === scope.operation
+        ) {
+          toast.error(
+            getServerErrorMessage(
+              error,
+              t('Failed to load reference templates')
+            )
+          )
+        }
+        return
+      } finally {
+        uploadInFlight.current = false
+        setUploading(false)
       }
 
       if (
-        selectionScopeRef.current.modelId !== scope.modelId ||
+        selectionScopeRef.current?.modelId !== scope.modelId ||
         selectionScopeRef.current.operation !== scope.operation
       ) {
         return
       }
 
+      templateMediaByUrl.current.set(resolvedUrl, { pin, sourceUrl })
       setSelectionIssue(null)
       setParams((previous) => {
         const urls = mediaUrls(previous[key])
@@ -563,10 +599,9 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
       modelId,
       operation,
       orderedImageReferences,
-      props.authenticated,
       schema.controls,
       t,
-      transport,
+      templateImageInput,
     ]
   )
 
@@ -575,6 +610,7 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     setSelectionIssue(null)
     setOrderedReferenceDraft([])
     setTemplateTargetKey(null)
+    templateMediaByUrl.current.clear()
     setParams(defaultParams(schema))
     setSelectedTask(null)
     generation.reset()
@@ -607,31 +643,99 @@ export function ModelPlaygroundSection(props: ModelPlaygroundSectionProps) {
     })
   }, [operation])
 
-  const buildBody = useCallback(() => {
-    const body = toSubmitBody(modelId, operation, schema, params)
-    // A resolved tier group travels as `X-Omnimux-Group`, so the body never
-    // carries a second group that could disagree with the resolution.
-    if (
-      !tierGroup &&
-      props.selectedGroup &&
-      props.selectedGroup !== 'default'
-    ) {
-      body.group = props.selectedGroup
-    }
-    return body
-  }, [modelId, operation, params, props.selectedGroup, schema, tierGroup])
+  const buildBody = useCallback(
+    (inputs = params) => {
+      const body = toSubmitBody(modelId, operation, schema, inputs)
+      // A resolved tier group travels as `X-Omnimux-Group`, so the body never
+      // carries a second group that could disagree with the resolution.
+      if (
+        !tierGroup &&
+        props.selectedGroup &&
+        props.selectedGroup !== 'default'
+      ) {
+        body.group = props.selectedGroup
+      }
+      return body
+    },
+    [modelId, operation, params, props.selectedGroup, schema, tierGroup]
+  )
 
-  const submit = useCallback(() => {
+  const submit = useCallback(async () => {
+    if (uploadInFlight.current || generation.submitting) return
     if (!props.authenticated) {
       props.onRequestSignIn?.()
       return
     }
+    let inputs = params
+    const controls = schema.controls.filter(
+      (control) => control.kind === 'media'
+    )
+    const urls = [
+      ...new Set(controls.flatMap((control) => mediaUrls(params[control.key]))),
+    ]
+    const templates = urls.flatMap((url) => {
+      const reference = templateMediaByUrl.current.get(url)
+      return reference ? [{ url, ...reference }] : []
+    })
+    if (templates.length > 0) {
+      uploadInFlight.current = true
+      setUploading(true)
+      try {
+        const resolved = await resolveReferenceTemplateMedia(
+          templates.map((entry) => entry.pin)
+        )
+        const mediaUrlsByInput = new Map<string, string>()
+        for (const [index, asset] of resolved.entries()) {
+          const entry = templates[index]
+          if (entry.sourceUrl !== asset.url) {
+            mediaUrlsByInput.set(
+              entry.url,
+              await templateImageInput(asset.url, entry.pin.asset_id)
+            )
+          }
+        }
+        if (mediaUrlsByInput.size > 0) {
+          inputs = { ...params }
+          for (const control of controls) {
+            inputs[control.key] = mediaUrls(params[control.key]).map(
+              (url) => mediaUrlsByInput.get(url) ?? url
+            )
+          }
+        }
+      } catch (error) {
+        toast.error(
+          getServerErrorMessage(error, t('Failed to load reference templates'))
+        )
+        return
+      } finally {
+        uploadInFlight.current = false
+        setUploading(false)
+      }
+      if (
+        selectionScopeRef.current?.modelId !== modelId ||
+        selectionScopeRef.current.operation !== operation ||
+        selectionScopeRef.current.params !== params
+      ) {
+        return
+      }
+    }
     setSelectedTask(null)
-    const body = buildBody()
+    const body = buildBody(inputs)
     const targetModel =
       typeof body.model === 'string' && body.model ? body.model : modelId
     void generation.submit(targetModel, body, schema.modality, tierGroup)
-  }, [buildBody, generation, modelId, props, schema.modality, tierGroup])
+  }, [
+    buildBody,
+    generation,
+    modelId,
+    operation,
+    params,
+    props,
+    schema,
+    t,
+    templateImageInput,
+    tierGroup,
+  ])
 
   const onSelectHistoryTask = useCallback((task: GenerationTask) => {
     setSelectedTask(task)

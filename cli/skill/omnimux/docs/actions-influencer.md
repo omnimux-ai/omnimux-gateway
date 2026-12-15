@@ -2,6 +2,23 @@
 
 这些命令连接同一账号下的网页角色与作品，不要求选择模型或供应商。能发现命令不代表当前服务已开放生成；先读取可用选项。
 
+## 公共素材与变体
+
+先用 `omnimux schema assets.list` 确认 CLI 支持，再用 `omnimux assets catalog` 确认目标服务返回目录版本和筛选项。仅搜索或预览时到此类只读命令为止。
+
+```bash
+omnimux assets list --usage costume --media-type image --facet.gender=female
+omnimux assets list --usage costume --media-type image --facet.gender=female --page 2 --catalog-version "$VERSION"
+omnimux assets get "$ASSET_ID" --catalog-version "$VERSION"
+omnimux assets resolve "$ASSET_ID" --revision "$REVISION" --variant "$VARIANT" --usage costume
+```
+
+`VERSION` 来自第一页的 `data.version`。
+
+按语言分组查询时，先从目录 `markets` 核对支持范围，再用 `--market cn` 或 `--market non-cn`。MCP 列表传同名参数 `market`。遇到 `api/catalog_version_changed` 时丢弃旧页，按 `recovery` 从第一页重新查询。MCP 的 `omnimux_assets_list` 接收 `catalog_version` 和对象形式的 `facets`，例如 `{"gender":"female"}`。
+
+`ASSET_ID` 和 `REVISION` 取自选中条目的 `id` 和 `revision`，`VARIANT` 取用户所选视图的 `key`。按 `asset_id`、`revision`、`variant`、`usage` 保存引用。使用前按用途解析，相对媒体路径以当前 Gateway 为基准。若已撤销或用途不符，请重新选择。旧版模板查询仍可用于兼容工作流。
+
 ## 公开目录查询（免登录）
 
 无需配置访问令牌即可直接读取 `/influencer` 工作台全部公开目录数据：

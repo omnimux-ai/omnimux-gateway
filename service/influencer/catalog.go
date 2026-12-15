@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -16,8 +15,6 @@ var (
 	builtinPresetsBytes []byte
 	//go:embed data/motion_explore_web.json
 	builtinWebExploreBytes []byte
-	//go:embed data/styling_presets.json
-	stylingPresetsBytes []byte
 	//go:embed data/motion_visual_styles.json
 	motionVisualStylesBytes []byte
 )
@@ -86,6 +83,7 @@ type BuiltinExploreCatalog struct {
 
 // StylingPresetReference describes a single preconfigured slot reference in a styling look.
 type StylingPresetReference struct {
+	Revision   string `json:"revision,omitempty"`
 	Slot       string `json:"slot"`
 	TemplateID string `json:"template_id,omitempty"`
 	Variant    string `json:"variant,omitempty"`
@@ -103,12 +101,6 @@ type StylingPreset struct {
 	References  map[string]StylingPresetReference `json:"references"`
 	Selection   Selection                         `json:"selection"`
 	UserPrompt  string                            `json:"user_prompt,omitempty"`
-}
-
-// StylingPresetsData holds the build-embedded styling look presets.
-type StylingPresetsData struct {
-	Version int             `json:"version"`
-	Items   []StylingPreset `json:"items"`
 }
 
 // MotionVisualStyle defines a reusable visual treatment prompt and display previews.
@@ -134,8 +126,6 @@ var (
 	builtinPresetsETag     string
 	builtinWebExploreData  BuiltinExploreCatalog
 	builtinWebExploreETag  string
-	stylingPresetsData     StylingPresetsData
-	stylingPresetsETag     string
 	motionVisualStylesData MotionVisualStylesData
 	motionVisualStylesETag string
 )
@@ -180,25 +170,6 @@ func init() {
 		}
 	}
 	builtinWebExploreETag = shortSHA256Hex(builtinWebExploreBytes)
-
-	if err := common.Unmarshal(stylingPresetsBytes, &stylingPresetsData); err != nil {
-		panic(fmt.Sprintf("influencer styling presets embedded data is invalid: %v", err))
-	}
-	if len(stylingPresetsData.Items) == 0 {
-		panic("influencer styling presets embedded data must not be empty")
-	}
-	seenStyling := make(map[string]struct{}, len(stylingPresetsData.Items))
-	for i := range stylingPresetsData.Items {
-		id := strings.TrimSpace(stylingPresetsData.Items[i].ID)
-		if id == "" {
-			panic(fmt.Sprintf("influencer styling preset[%d] has empty id", i))
-		}
-		if _, dup := seenStyling[id]; dup {
-			panic(fmt.Sprintf("influencer styling preset id %q is duplicated", id))
-		}
-		seenStyling[id] = struct{}{}
-	}
-	stylingPresetsETag = shortSHA256Hex(stylingPresetsBytes)
 
 	if err := common.Unmarshal(motionVisualStylesBytes, &motionVisualStylesData); err != nil {
 		panic(fmt.Sprintf("influencer motion visual styles embedded data is invalid: %v", err))
@@ -282,25 +253,6 @@ func BuiltinWebExplore() BuiltinExploreCatalog {
 // BuiltinWebExploreETag returns the short content hash for the default web explore catalog.
 func BuiltinWebExploreETag() string {
 	return builtinWebExploreETag
-}
-
-// StylingPresets returns a deep copy of the embedded styling look presets.
-func StylingPresets() []StylingPreset {
-	out := make([]StylingPreset, len(stylingPresetsData.Items))
-	for i := range stylingPresetsData.Items {
-		out[i] = stylingPresetsData.Items[i]
-		out[i].References = maps.Clone(stylingPresetsData.Items[i].References)
-		if out[i].References == nil {
-			out[i].References = map[string]StylingPresetReference{}
-		}
-		out[i].Selection = cloneSelection(stylingPresetsData.Items[i].Selection)
-	}
-	return out
-}
-
-// StylingPresetsETag returns the short content hash for styling look presets.
-func StylingPresetsETag() string {
-	return stylingPresetsETag
 }
 
 // MotionVisualStyles returns a copy of the embedded motion visual styles.

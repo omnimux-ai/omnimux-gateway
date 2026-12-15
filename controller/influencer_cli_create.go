@@ -978,6 +978,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 
 type influencerCLIStylingRequest struct {
 	RequestID     string                      `json:"request_id"`
+	Surface       string                      `json:"surface,omitempty"`
 	Model         string                      `json:"model,omitempty"`
 	ModelVersion  string                      `json:"model_version,omitempty"`
 	Resolution    string                      `json:"resolution,omitempty"`
@@ -1111,6 +1112,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		c,
 		&req,
 		"request_id",
+		"surface",
 		"model",
 		"model_version",
 		"resolution",
@@ -1126,6 +1128,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	}
 
 	req.RequestID = strings.TrimSpace(req.RequestID)
+	req.Surface = strings.TrimSpace(req.Surface)
 	req.Model = strings.TrimSpace(req.Model)
 	req.ModelVersion = strings.TrimSpace(req.ModelVersion)
 	req.Resolution = strings.TrimSpace(req.Resolution)
@@ -1133,6 +1136,16 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.PresetID = strings.TrimSpace(req.PresetID)
 	req.Prompt = strings.TrimSpace(req.Prompt)
+
+	catalogSurface := "cli"
+	switch req.Surface {
+	case "", "cli":
+	case "app":
+		catalogSurface = req.Surface
+	default:
+		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid styling asset surface")
+		return
+	}
 
 	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "subject_images requires 1 to 3 reference images")
@@ -1144,11 +1157,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "image URL is required")
 			return
 		}
-		if _, _, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
-			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "subject_images cannot use reference templates")
-			return
-		}
-		if _, _, isCDN := referencetemplates.IsTrustedTemplateAssetURL(trimmed); isCDN {
+		if referencetemplates.IsCatalogTemplateAssetURL(c.Request.Context(), trimmed) {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "subject_images cannot use reference templates")
 			return
 		}
@@ -1176,7 +1185,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			return
 		}
 		seenSlots[slot] = struct{}{}
-		if req.References[i].URL == "" {
+		if req.References[i].URL == "" && (req.References[i].TemplateID == "" || req.References[i].Revision == "") {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "reference url is required")
 			return
 		}
@@ -1279,6 +1288,9 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"preset_id":      req.PresetID,
 		"prompt":         req.Prompt,
 	}
+	if catalogSurface == "app" {
+		stylingIntent["surface"] = catalogSurface
+	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, stylingIntent)
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
 		return
@@ -1343,6 +1355,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			Resolution:               resolvedResolution,
 			ModelVersion:             resolvedVersion,
 			PresetID:                 req.PresetID,
+			CatalogSurface:           catalogSurface,
 			RejectTemplateSubjects:   true,
 			RequireSubstantiveChange: true,
 		},

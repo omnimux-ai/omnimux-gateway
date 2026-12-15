@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/dialog'
 import { cn } from '@/lib/utils'
 
-import { useReferenceTemplateCounts } from '../hooks/use-reference-templates'
-import type { ReferenceTemplateSelection, ReferenceTemplateSlot } from '../types'
+import { useReferenceTemplateCatalog } from '../hooks/use-reference-templates'
+import type {
+  ReferenceTemplateSelection,
+  ReferenceTemplateSlot,
+} from '../types'
 import { ReferenceTemplateBrowser } from './reference-template-browser'
 
 interface ReferenceTemplatePickerDialogProps {
@@ -46,7 +49,9 @@ export function ReferenceTemplatePickerDialog(
   props: ReferenceTemplatePickerDialogProps
 ) {
   const { t } = useTranslation()
-  const [activeSlot, setActiveSlot] = useState<ReferenceTemplateSlot>(props.slot)
+  const [activeSlot, setActiveSlot] = useState<ReferenceTemplateSlot>(
+    props.slot
+  )
   const [prevOpen, setPrevOpen] = useState(props.open)
   const [prevSlot, setPrevSlot] = useState(props.slot)
 
@@ -62,9 +67,7 @@ export function ReferenceTemplatePickerDialog(
   const slotList = props.slots ?? []
   const effectiveSlot =
     multiSlot && slotList.includes(activeSlot) ? activeSlot : props.slot
-  const { data: slotCounts } = useReferenceTemplateCounts(
-    props.open && multiSlot
-  )
+  const { data: catalog } = useReferenceTemplateCatalog(props.open && multiSlot)
 
   let dialogTitle = t(SLOT_DIALOG_TITLES[effectiveSlot])
   if (props.title) {
@@ -78,7 +81,7 @@ export function ReferenceTemplatePickerDialog(
       open={props.open}
       onOpenChange={props.onOpenChange}
       title={dialogTitle}
-      contentClassName='sm:max-w-4xl'
+      contentClassName='sm:max-w-4xl [&>[data-slot=dialog-close]]:size-11'
     >
       <div className='flex flex-col gap-3'>
         {multiSlot ? (
@@ -89,7 +92,7 @@ export function ReferenceTemplatePickerDialog(
           >
             {slotList.map((slot) => {
               const active = effectiveSlot === slot
-              const count = slotCounts?.[slot]
+              const count = catalog?.slot_counts[slot]
               return (
                 <button
                   key={slot}
@@ -98,15 +101,15 @@ export function ReferenceTemplatePickerDialog(
                   aria-checked={active}
                   onClick={() => setActiveSlot(slot)}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                    'inline-flex min-h-11 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors md:min-h-6',
                     active
-                      ? 'border-primary bg-primary/15 text-primary'
+                      ? 'border-primary bg-primary/15 text-foreground'
                       : 'border-border/70 text-muted-foreground hover:text-foreground'
                   )}
                 >
                   <span>{t(SLOT_TAB_LABELS[slot])}</span>
                   {typeof count === 'number' && count > 0 ? (
-                    <span className='opacity-65 tabular-nums'>{count}</span>
+                    <span className='tabular-nums'>{count}</span>
                   ) : null}
                 </button>
               )

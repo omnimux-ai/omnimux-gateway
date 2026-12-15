@@ -33,6 +33,7 @@ import (
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	_ "github.com/QuantumNous/new-api/setting/performance_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -218,6 +219,11 @@ func main() {
 	if err != nil {
 		common.SysError(common.LogText("start pyroscope error : %v", err))
 	}
+
+	// fork: refresh public media metadata without restarting the gateway.
+	catalogCtx, stopCatalog := context.WithCancel(context.Background())
+	defer stopCatalog()
+	go referencetemplates.WatchCatalog(catalogCtx)
 
 	// Initialize HTTP server
 	server := gin.New()
