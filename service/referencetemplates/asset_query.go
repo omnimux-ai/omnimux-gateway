@@ -100,7 +100,8 @@ func (c *AssetCatalog) buildViews() {
 			}
 			// Older releases may include unclassified items in shared collections.
 			group.Items = slices.DeleteFunc(slices.Clone(group.Items), func(ref CollectionItem) bool {
-				return !c.current[ref.AssetID].Visible(surface)
+				_, visible := c.FindVisible(ref.AssetID, surface)
+				return !visible
 			})
 			if len(group.Items) == 0 {
 				continue

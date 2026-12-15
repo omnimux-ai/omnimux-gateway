@@ -85,8 +85,8 @@ func GetAssetItem(c *gin.Context) {
 	if view == nil {
 		return
 	}
-	item, found := catalog.Find(c.Param("id"))
-	if !found || !item.Visible(surface) {
+	item, found := catalog.FindVisible(c.Param("id"), surface)
+	if !found {
 		assetFailure(c, http.StatusNotFound, "asset not found")
 		return
 	}

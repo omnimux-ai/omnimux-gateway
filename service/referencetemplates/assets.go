@@ -161,6 +161,14 @@ func (c *AssetCatalog) Find(id string) (Asset, bool) {
 	return *a, true
 }
 
+func (c *AssetCatalog) FindVisible(id, surface string) (Asset, bool) {
+	a := c.current[id]
+	if a == nil || !a.Visible(surface) || surface == "app" && c.lastListed[id] != a {
+		return Asset{}, false
+	}
+	return *a, true
+}
+
 func (a Asset) grants(surface, usage string) bool {
 	return slices.Contains(a.Surfaces, surface) && slices.Contains(a.Usages, usage)
 }
@@ -184,8 +192,11 @@ func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, boo
 	}
 	// A previous revision must not restore a use removed by a later release.
 	now := c.current[a.ID]
-	if now == nil && surface == "app" {
+	if surface == "app" {
 		now = c.lastListed[a.ID]
+		if now == nil || c.lastListed[ref.AssetID] != now {
+			return ResolvedAsset{}, false
+		}
 	}
 	if now != nil && (!now.Visible(surface) || !slices.Contains(now.Usages, ref.Usage)) {
 		return ResolvedAsset{}, false

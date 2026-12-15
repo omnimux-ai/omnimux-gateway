@@ -500,6 +500,28 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			return nil, err
 		}
 	}
+	// Follow only explicit mobile renames, newest release first. A former
+	// merge does not let one sibling confer its grant on a delisted sibling.
+	// Stale names from an undone merge have no unambiguous mobile target.
+	c.lastListed = maps.Clone(c.current)
+	for _, a := range d.historical {
+		latest, known := c.lastListed[a.ID]
+		if !known {
+			latest = a
+			for _, alias := range a.Aliases {
+				if _, claimed := c.lastListed[alias]; claimed {
+					latest = nil
+					break
+				}
+			}
+			c.lastListed[a.ID] = latest
+		}
+		for _, alias := range a.Aliases {
+			if _, claimed := c.lastListed[alias]; !claimed {
+				c.lastListed[alias] = latest
+			}
+		}
+	}
 	// Apply current permissions to all prior names, including A → B → C
 	// where C lists B as an alias but no longer mentions A.
 	for id, identity := range d.identities {
@@ -507,23 +529,8 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			c.current[id] = now
 		}
 	}
-	// A normal delisting preserves pinned mobile references. Keep the
-	// newest published grant per identity so a prior market change still
-	// applies, even after a rename followed by removal from the listing.
-	c.lastListed = make(map[string]*Asset)
-	latest := make(map[string]*Asset)
 	withdrawnRevisions := make(map[assetRevision]bool)
 	for _, a := range d.historical {
-		if c.current[a.ID] == nil {
-			identity := d.identities[a.ID]
-			if identity == "" {
-				identity = a.ID
-			}
-			if latest[identity] == nil {
-				latest[identity] = a
-			}
-			c.lastListed[a.ID] = latest[identity]
-		}
 		if revoked[a.ID] || c.sharesWithdrawnMedia(a) {
 			for _, id := range append([]string{a.ID}, a.Aliases...) {
 				withdrawnRevisions[assetRevision{id, a.Revision}] = true

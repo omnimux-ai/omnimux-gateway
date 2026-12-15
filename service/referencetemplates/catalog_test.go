@@ -497,6 +497,50 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		coat.Market = "unknown"
 		assert.Error(t, publish(pointer{Version: release(coat)}))
 	})
+
+	t.Run("split assets retain separate mobile grants after delisting", func(t *testing.T) {
+		row := func(id, rev, market string) Asset {
+			coat := a
+			coat.ID, coat.Aliases, coat.Revision = id, nil, rev
+			coat.Market, coat.Surfaces = market, []string{"web", "app"}
+			coat.Variants = []VariantView{{Key: "back", URL: "https://media.example/" + id + ".webp", Format: "webp", Width: 200, Height: 300}}
+			return coat
+		}
+		firstCN, secondCN := row("first-cn", "first-r1", MarketCN), row("second-cn", "second-r1", MarketCN)
+		first := release(firstCN, secondCN)
+		merged := row("merged", "merge-r1", MarketCN)
+		merged.Aliases = []string{firstCN.ID, secondCN.ID}
+		merge := release(merged)
+		require.NoError(t, publish(pointer{Version: merge, History: []string{first}}))
+
+		old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
+		split := release(firstCN, row(secondCN.ID, "second-r2", MarketNonCN))
+		require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok := c.Resolve("app", old)
+		require.False(t, ok)
+
+		for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+			require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+			require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
+			for _, cold := range []bool{false, true} {
+				if cold {
+					ResetCache()
+				}
+				c, err = CurrentCatalog(ctx)
+				require.NoError(t, err)
+				_, ok = c.Resolve("web", old)
+				assert.True(t, ok)
+				_, ok = c.Resolve("app", old)
+				assert.False(t, ok)
+				_, ok = c.FindVisible(secondCN.ID, "app")
+				assert.False(t, ok)
+				_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
+				assert.True(t, ok)
+			}
+		}
+	})
 	cli := a
 	cli.Surfaces = []string{"cli"}
 	require.NoError(t, publish(pointer{Version: release(cli)}))
