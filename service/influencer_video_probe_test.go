@@ -40,6 +40,20 @@ func TestProbeInfluencerVideoReadsCompleteMedia(t *testing.T) {
 			assert.NoError(t, ValidateInfluencerVideoMetadata(metadata))
 		})
 	}
+	t.Run("b-frame h264 with aac audio", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "bframe-reference.mp4")
+		command := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=720x1280:r=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "5", "-c:v", "libx264", "-bf", "2", "-threads", "1", "-c:a", "aac", file)
+		result, err := command.CombinedOutput()
+		require.NoError(t, err, string(result))
+		metadata, err := ProbeInfluencerVideoFile(context.Background(), file)
+		require.NoError(t, err)
+		assert.Equal(t, 720, metadata.Width)
+		assert.Equal(t, 1280, metadata.Height)
+		assert.Equal(t, "h264", metadata.VideoCodec)
+		assert.Equal(t, "aac", metadata.AudioCodec)
+		assert.InDelta(t, 5.0, metadata.Duration, 0.1)
+		assert.NoError(t, ValidateInfluencerVideoMetadata(metadata))
+	})
 }
 
 func TestInfluencerVideoActualTimelineRejectsShortClipWithFalseHeader(t *testing.T) {
@@ -122,8 +136,10 @@ func TestProbeInfluencerVideoWarningClassification(t *testing.T) {
 		allowed       bool
 	}{
 		{"ordinary AAC edit preroll", "[mov @ 123] st: 1 edit list: 1 Missing key frame while searching for timestamp: 0\n[mov @ 123] st: 1 edit list 1 Cannot find an index entry before timestamp: 0", true},
+		{"video track B-frame edit list warning", "[mov,mp4,m4a,3gp,3g2,mj2 @ 123] st: 0 edit list: 1 Missing key frame while searching for timestamp: 0", true},
+		{"benign muxer warning", "[mov,mp4,m4a,3gp,3g2,mj2 @ 123] Auto-inserting h264_mp4toannexb bitstream filter", true},
 		{"external reference", "[mov @ 123] Skipped opening external track: stream 1", false},
-		{"unknown warning", "[mov @ 123] unknown damaged timeline", false},
+		{"protocol whitelist violation", "[mov @ 123] Protocol 'http' not on whitelist 'cache,pipe'!", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
