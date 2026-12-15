@@ -444,7 +444,7 @@ func (d *releaseData) expandWithdrawals(queue []string, revoked map[string]bool)
 // mobileGrants retains the last explicit grant for each name on delisting.
 // A simple rename, including a rollback, may have a single newer target.
 // After a split only names explicitly assigned in that release are safe.
-func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]*Asset {
+func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]mobileGrant {
 	byName := maps.Clone(c.current)
 	newest := make(map[string]*Asset)
 	split := make(map[string]bool)
@@ -470,20 +470,19 @@ func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]*Asset {
 			}
 		}
 	}
-	for id, identity := range d.identities {
-		explicit, target := byName[id], newest[identity]
-		if target == nil || explicit == nil {
+	grants := make(map[string]mobileGrant, len(byName))
+	for id, explicit := range byName {
+		identity := d.identities[id]
+		target := newest[identity]
+		if split[identity] && explicit.publishedIn != target.publishedIn {
 			continue
 		}
-		if split[identity] {
-			if explicit.publishedIn != target.publishedIn {
-				delete(byName, id)
-			}
-		} else if explicit.Visible("app") {
-			byName[id] = target
+		if target == nil || split[identity] {
+			target = explicit
 		}
+		grants[id] = mobileGrant{explicit: explicit, target: target}
 	}
-	return byName
+	return grants
 }
 
 // project never mutates the source or any earlier view still used by readers.
@@ -546,7 +545,7 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 			return nil, err
 		}
 	}
-	c.lastListed = d.mobileGrants(c)
+	c.mobile = d.mobileGrants(c)
 	// Apply current permissions to all prior names, including A → B → C
 	// where C lists B as an alias but no longer mentions A.
 	for id, identity := range d.identities {

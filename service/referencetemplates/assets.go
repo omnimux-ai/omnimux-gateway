@@ -138,12 +138,22 @@ type AssetCatalog struct {
 	Presets       []Preset     `json:"presets,omitempty"`
 	views         map[string]*SurfaceIndex
 	current       map[string]*Asset
-	lastListed    map[string]*Asset
+	mobile        map[string]mobileGrant
 	revisions     map[assetRevision]*Asset
 	creativeMedia map[string]struct{}
 	withheld      map[string]bool
 	revoked       map[string]bool
 	legacy        *loadedCatalog
+}
+
+// An alias must satisfy the grant for that name as well as the target's
+// current grant. In particular a preview cannot become a creative input.
+type mobileGrant struct {
+	explicit, target *Asset
+}
+
+func (g mobileGrant) allows(usage string) bool {
+	return g.explicit != nil && g.explicit.Visible("app") && slices.Contains(g.explicit.Usages, usage)
 }
 
 type assetRevision struct {
@@ -164,8 +174,16 @@ func (c *AssetCatalog) Find(id string) (Asset, bool) {
 
 func (c *AssetCatalog) FindVisible(id, surface string) (Asset, bool) {
 	a := c.current[id]
-	if a == nil || !a.Visible(surface) || surface == "app" && c.lastListed[id] != a {
+	if a == nil || !a.Visible(surface) {
 		return Asset{}, false
+	}
+	if surface == "app" {
+		grant := c.mobile[id]
+		if grant.target != a || !grant.explicit.Visible(surface) || slices.ContainsFunc(a.Usages, func(usage string) bool {
+			return !slices.Contains(grant.explicit.Usages, usage)
+		}) {
+			return Asset{}, false
+		}
 	}
 	return *a, true
 }
@@ -194,10 +212,12 @@ func (c *AssetCatalog) Resolve(surface string, ref AssetRef) (ResolvedAsset, boo
 	// A previous revision must not restore a use removed by a later release.
 	now := c.current[a.ID]
 	if surface == "app" {
-		now = c.lastListed[a.ID]
-		if now == nil || c.lastListed[ref.AssetID] != now {
+		origin, requested := c.mobile[a.ID], c.mobile[ref.AssetID]
+		if origin.target == nil || requested.target != origin.target ||
+			!origin.allows(ref.Usage) || !requested.allows(ref.Usage) {
 			return ResolvedAsset{}, false
 		}
+		now = origin.target
 	}
 	if now != nil && (!now.Visible(surface) || !slices.Contains(now.Usages, ref.Usage)) {
 		return ResolvedAsset{}, false

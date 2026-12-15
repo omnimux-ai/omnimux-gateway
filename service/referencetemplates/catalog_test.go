@@ -548,30 +548,38 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		require.NoError(t, publish(pointer{Version: merge, History: []string{first}}))
 
 		old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
-		split := release(firstCN, row(secondCN.ID, "second-r2", MarketNonCN))
-		require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
-		c, err := CurrentCatalog(ctx)
-		require.NoError(t, err)
-		_, ok := c.Resolve("app", old)
-		require.False(t, ok)
-
-		for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+		previewOnly := row(secondCN.ID, "second-r2", MarketCN)
+		previewOnly.Usages = []string{"preview"}
+		for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly} {
+			split := release(firstCN, restricted)
 			require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
-			require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
-			for _, cold := range []bool{false, true} {
-				if cold {
-					ResetCache()
+			c, err := CurrentCatalog(ctx)
+			require.NoError(t, err)
+			_, ok := c.Resolve("app", old)
+			require.False(t, ok)
+
+			for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+				require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+				require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
+				for _, cold := range []bool{false, true} {
+					if cold {
+						ResetCache()
+					}
+					c, err = CurrentCatalog(ctx)
+					require.NoError(t, err)
+					_, ok = c.Resolve("web", old)
+					assert.True(t, ok)
+					_, ok = c.Resolve("app", old)
+					assert.False(t, ok)
+					preview := old
+					preview.Usage = "preview"
+					_, ok = c.Resolve("app", preview)
+					assert.Equal(t, restricted.Market == MarketCN, ok)
+					_, ok = c.FindVisible(secondCN.ID, "app")
+					assert.False(t, ok)
+					_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
+					assert.True(t, ok)
 				}
-				c, err = CurrentCatalog(ctx)
-				require.NoError(t, err)
-				_, ok = c.Resolve("web", old)
-				assert.True(t, ok)
-				_, ok = c.Resolve("app", old)
-				assert.False(t, ok)
-				_, ok = c.FindVisible(secondCN.ID, "app")
-				assert.False(t, ok)
-				_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
-				assert.True(t, ok)
 			}
 		}
 	})
