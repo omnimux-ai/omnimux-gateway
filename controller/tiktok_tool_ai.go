@@ -50,13 +50,16 @@ var tiktokToolBreakdownStages = map[string]struct{}{
 type tiktokToolAISettings struct {
 	model     string
 	group     string
+	groupErr  error
 	userDaily int
 }
 
 func tiktokToolAIConfig() tiktokToolAISettings {
+	group, groupErr := service.ResolveTikTokToolAIGroup()
 	return tiktokToolAISettings{
 		model:     common.GetEnvOrDefaultString("TIKTOK_TOOL_AI_MODEL", service.InfluencerMotionPlannerModel),
-		group:     common.GetEnvOrDefaultString("TIKTOK_TOOL_AI_GROUP", service.InfluencerMotionPlannerGroup),
+		group:     group,
+		groupErr:  groupErr,
 		userDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_AI_USER_DAILY", 20)),
 	}
 }
@@ -349,6 +352,12 @@ func TranslateTikTokToolTranscript(c *gin.Context) {
 	userPrompt := fmt.Sprintf("Target language: %s (%s)\nSource track language: %s\nTranslate every cue text in this JSON array:\n%s",
 		prepared.languageLabel, prepared.targetLang, prepared.track.LanguageCode, encodedCues)
 
+	if prepared.settings.groupErr != nil {
+		common.SysError(common.LogText("tiktok tool translate invalid group config: %v", prepared.settings.groupErr))
+		tiktokToolFail(c, http.StatusBadGateway, "upstream_failed")
+		return
+	}
+
 	reply, err := service.TikTokToolAIChat(
 		c.Request.Context(),
 		prepared.settings.model,
@@ -485,6 +494,12 @@ func BreakdownTikTokToolTranscript(c *gin.Context) {
 		"Write summary, label, and analysis in the requested target language; keep quote in the original transcript words. Return raw JSON only with zero markdown fences."
 	userPrompt := fmt.Sprintf("Output language for summary/label/analysis: %s (%s)\nVideo duration_ms: %d\nTimed transcript cues:\n%s",
 		prepared.languageLabel, prepared.targetLang, maxDurationMs, string(cuesWithMsJSON))
+
+	if prepared.settings.groupErr != nil {
+		common.SysError(common.LogText("tiktok tool breakdown invalid group config: %v", prepared.settings.groupErr))
+		tiktokToolFail(c, http.StatusBadGateway, "upstream_failed")
+		return
+	}
 
 	reply, err := service.TikTokToolAIChat(
 		c.Request.Context(),

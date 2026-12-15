@@ -5,6 +5,14 @@ import (
 	"time"
 )
 
+const tiktokToolAIGroupEnv = "TIKTOK_TOOL_AI_GROUP"
+
+// ResolveTikTokToolAIGroup returns the single configured low-cost group for
+// TikTok transcript AI tasks, failing closed on invalid multi-group or auto values.
+func ResolveTikTokToolAIGroup() (string, error) {
+	return resolveInfluencerPlannerGroup(InfluencerMotionPlannerGroup, tiktokToolAIGroupEnv, influencerPlannerGroupEnv)
+}
+
 // TikTokToolAIChat executes an internal structured-JSON prompt on the shared
 // planner channel transport. Tests replace this variable to avoid upstream calls.
 var TikTokToolAIChat = tiktokToolAIChatViaChannel
@@ -24,6 +32,6 @@ func tiktokToolAIChatViaChannel(ctx context.Context, modelName, group, system, u
 			return check(exchange.Text)
 		}
 	}
-	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, []string{group}, system, content, exchangeCheck, newInfluencerMotionPlanSession())
+	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, group, system, content, exchangeCheck, newInfluencerMotionPlanSession())
 	return result.Text, err
 }
