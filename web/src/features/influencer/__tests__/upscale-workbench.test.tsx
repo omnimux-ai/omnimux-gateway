@@ -857,4 +857,182 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       expect.anything()
     )
   })
+
+  it('renders estimated credits on GenerateBar when billing_quote is provided and hides them when missing or video duration is unknown', async () => {
+    rememberUpload(1, {
+      kind: 'video',
+      url: 'https://cdn.example.com/clip-with-duration.mp4',
+      fileName: 'clip-with-duration.mp4',
+      metadata: {
+        durationSec: 10,
+        rawDurationSec: 10,
+        width: 1080,
+        height: 1920,
+        aspectRatio: '9:16',
+      },
+      uploadedAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    })
+
+    const user = userEvent.setup()
+    upscaleOptions = {
+      ...structuredClone(DEFAULT_UPSCALE_OPTIONS),
+      upscale: {
+        image: {
+          ...DEFAULT_UPSCALE_OPTIONS.upscale.image,
+          models: DEFAULT_UPSCALE_OPTIONS.upscale.image.models.map((item) =>
+            item.id === 'volc-image-upscale'
+              ? {
+                  ...item,
+                  billing_quote: {
+                    kind: 'linear',
+                    unit: 'image',
+                    quantity_field: 'image_count',
+                    base_usd: 0.0008823529411764706,
+                    groups: {
+                      default: {
+                        ratio: 1,
+                        unit_usd: 0.0008823529411764706,
+                      },
+                    },
+                  },
+                }
+              : item
+          ),
+        },
+        video: {
+          ...DEFAULT_UPSCALE_OPTIONS.upscale.video,
+          models: DEFAULT_UPSCALE_OPTIONS.upscale.video.models.map((item) =>
+            item.id === 'volc-video-upscale-gen'
+              ? {
+                  ...item,
+                  billing_quote: {
+                    kind: 'tiered',
+                    unit: 'second',
+                    quantity_field: 'seconds',
+                    dimensions: ['fps_tier', 'resolution'],
+                    groups: {
+                      default: {
+                        ratio: 1,
+                        tiers: [
+                          {
+                            tier: '720p_30',
+                            when: { resolution: '720p', fps_tier: 'lte30' },
+                            unit_usd: 0.006127,
+                          },
+                          {
+                            tier: '1080p_30',
+                            when: { resolution: '1080p', fps_tier: 'lte30' },
+                            unit_usd: 0.012255,
+                          },
+                        ],
+                      },
+                    },
+                  },
+                }
+              : item
+          ),
+        },
+      },
+    }
+
+    const firstRender = renderWorkbench()
+
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+    const startBtn = screen.getByRole('button', { name: 'Start upscale' })
+    // Default model nano-banana-3 has no billing_quote -> omits credits.
+    expect(within(startBtn).queryByText(/✦/)).not.toBeInTheDocument()
+
+    // Switch to 2x sharpen (volc-image-upscale) -> shows ✦ 0.0088.
+    await user.click(screen.getByRole('radio', { name: '2x sharpen' }))
+    expect(await screen.findByText('✦ 0.0088')).toBeInTheDocument()
+
+    // Switch to Video upscale without video duration -> omits credits cleanly.
+    await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
+    expect(within(screen.getByRole('button', { name: 'Start upscale' })).queryByText(/✦/)).not.toBeInTheDocument()
+
+    // Pick uploaded 10s clip -> renders 720p 10s quote (0.006127 * 10 * 10 = 0.6127).
+    await user.click(screen.getByRole('button', { name: 'Add source video' }))
+    const picker = await screen.findByRole('complementary', {
+      name: 'Select reference videos',
+    })
+    await user.click(
+      within(picker).getByRole('button', { name: 'clip-with-duration.mp4' })
+    )
+    expect(await screen.findByText('✦ 0.6127')).toBeInTheDocument()
+
+    // Switch resolution to 1080P -> updates quote (0.012255 * 10 * 10 = 1.2255 -> 1.23).
+    await user.click(screen.getByRole('radio', { name: '1080P' }))
+    expect(await screen.findByText('✦ 1.23')).toBeInTheDocument()
+
+    // Submitting passes quoted credits (1.23) into submitGeneration / insufficient-quota paywall.
+    post.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {
+          error: {
+            code: 'insufficient_user_quota',
+            message: 'Insufficient user quota',
+          },
+        },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /Start upscale/ }))
+    const paywall = await screen.findByRole('dialog', {
+      name: 'Top up to continue this generation',
+    })
+    expect(within(paywall).getByText('1.23')).toBeInTheDocument()
+    await user.click(
+      within(paywall).getByRole('button', { name: 'Back to editor' })
+    )
+
+    // Video upload lacking durationSec hides quote even when billing_quote is configured.
+    rememberUpload(1, {
+      kind: 'video',
+      url: 'https://cdn.example.com/clip-no-duration.mp4',
+      fileName: 'clip-no-duration.mp4',
+      uploadedAt: Date.now(),
+      expiresAt: Date.now() + 86_400_000,
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'Replace Add source video' })
+    )
+    const picker2 = await screen.findByRole('complementary', {
+      name: 'Select reference videos',
+    })
+    await user.click(
+      within(picker2).getByRole('button', { name: 'clip-no-duration.mp4' })
+    )
+    expect(
+      within(screen.getByRole('button', { name: 'Start upscale' })).queryByText(
+        /✦/
+      )
+    ).not.toBeInTheDocument()
+
+    // Unavailable state hides quote even when billing_quote is attached.
+    firstRender.unmount()
+    upscaleOptions = {
+      ...upscaleOptions,
+      availability: { image_upscale: true, video_upscale: false },
+    }
+    const unavailableRender = renderWorkbench()
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+    await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
+    expect(
+      within(
+        screen.getByRole('button', { name: 'Temporarily unavailable' })
+      ).queryByText(/✦/)
+    ).not.toBeInTheDocument()
+    unavailableRender.unmount()
+
+    // Guest state hides quote even when billing_quote is attached.
+    authState.auth.user = null
+    authState.auth.accessToken = null
+    renderWorkbench()
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+    await user.click(screen.getByRole('radio', { name: '2x sharpen' }))
+    expect(
+      within(screen.getByRole('button', { name: 'Log in' })).queryByText(/✦/)
+    ).not.toBeInTheDocument()
+  })
 })

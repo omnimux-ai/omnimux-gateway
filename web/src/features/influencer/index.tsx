@@ -160,6 +160,10 @@ import {
   type RemovedPick,
 } from './lib/taxonomy'
 import { INFLUENCER_ANALYTICS_EVENTS, trackInfluencerEvent } from './lib/track'
+import {
+  quoteImageUpscaleCredits,
+  quoteVideoUpscaleCredits,
+} from './lib/upscale-quote'
 import { quoteVideoCredits } from './lib/video-quote'
 import { readWorkbenchMode, writeWorkbenchMode } from './lib/workbench-mode'
 import type {
@@ -581,6 +585,56 @@ export function InfluencerWorkbench() {
   // from the reference clip is also the recreation's pre-submit amount.
   const videoQuote = motionQuote
 
+  const upscaleQuote = useMemo(() => {
+    if (
+      isGuest ||
+      upscale.optionsPending ||
+      upscale.optionsError ||
+      upscale.serviceUnavailable
+    ) {
+      return null
+    }
+    if (upscale.mediaType === 'image') {
+      return quoteImageUpscaleCredits(upscale.activeImageModel, {
+        resolution: upscale.imageResolution,
+        imageCount: upscale.imageSourceTask
+          ? 1
+          : Math.max(1, upscale.imageItems.length),
+      })
+    }
+    const videoSource = upscale.videoSource
+    const durationSec =
+      videoSource?.kind === 'upload' ? videoSource.durationSec : undefined
+    const sourceShortEdge =
+      videoSource?.kind === 'upload' &&
+      videoSource.width &&
+      videoSource.height
+        ? Math.min(videoSource.width, videoSource.height)
+        : undefined
+    return quoteVideoUpscaleCredits(upscale.activeVideoModel, {
+      resolution: upscale.videoResolution,
+      resolutionLimit: upscale.resolutionLimit,
+      fps: upscale.fps,
+      durationSec,
+      sourceShortEdge,
+    })
+  }, [
+    isGuest,
+    upscale.optionsPending,
+    upscale.optionsError,
+    upscale.serviceUnavailable,
+    upscale.mediaType,
+    upscale.activeImageModel,
+    upscale.imageResolution,
+    upscale.imageSourceTask,
+    upscale.imageItems.length,
+    upscale.activeVideoModel,
+    upscale.videoResolution,
+    upscale.resolutionLimit,
+    upscale.fps,
+    upscale.videoSource,
+  ])
+
   const { submit: submitMotionTask } = motionSubmit
   const onGenerationAccepted = useCallback((origin: PaywallOrigin) => {
     if (origin !== 'multiview') {
@@ -802,8 +856,17 @@ export function InfluencerWorkbench() {
       toast.error(validation.message)
       return
     }
-    await submitGeneration({ origin: 'upscale', body: validation.body }, null)
-  }, [generationBusy, isSubmitInFlight, submitGeneration, upscale])
+    await submitGeneration(
+      { origin: 'upscale', body: validation.body },
+      upscaleQuote?.credits ?? null
+    )
+  }, [
+    generationBusy,
+    isSubmitInFlight,
+    submitGeneration,
+    upscale,
+    upscaleQuote?.credits,
+  ])
 
   /** 被硬冲突修正掉的选项必须说出来，否则用户只会看到自己没点过的一项消失。 */
   const notifyRemovedPicks = useCallback(
@@ -1665,7 +1728,7 @@ export function InfluencerWorkbench() {
 
   const upscaleFooter = (
     <GenerateBar
-      quote={null}
+      quote={upscaleQuote}
       canGenerate={
         (isGuest || upscale.canSubmit) &&
         !upscale.imageUploading &&

@@ -199,6 +199,8 @@ export type UpscaleVideoSource =
       url: string
       fileName: string
       durationSec?: number
+      width?: number
+      height?: number
     }
   | {
       kind: 'history'
@@ -246,19 +248,25 @@ export function videoUpscaleAccept(containers: readonly string[]): string {
     .join(',')
 }
 
-function readBrowserVideoDuration(file: File): Promise<number | null> {
+interface BrowserUpscaleVideoMeta {
+  durationSec: number | null
+  width?: number
+  height?: number
+}
+
+function readBrowserVideoMetadata(file: File): Promise<BrowserUpscaleVideoMeta> {
   if (
     typeof document === 'undefined' ||
     typeof URL === 'undefined' ||
     typeof URL.createObjectURL !== 'function'
   ) {
-    return Promise.resolve(null)
+    return Promise.resolve({ durationSec: null })
   }
   return new Promise((resolve) => {
     const video = document.createElement('video')
     const url = URL.createObjectURL(file)
     let settled = false
-    const finish = (value: number | null) => {
+    const finish = (value: BrowserUpscaleVideoMeta) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -266,7 +274,7 @@ function readBrowserVideoDuration(file: File): Promise<number | null> {
       URL.revokeObjectURL(url)
       resolve(value)
     }
-    const timer = setTimeout(() => finish(null), 2500)
+    const timer = setTimeout(() => finish({ durationSec: null }), 2500)
     video.preload = 'metadata'
     video.addEventListener(
       'loadedmetadata',
@@ -275,11 +283,21 @@ function readBrowserVideoDuration(file: File): Promise<number | null> {
           Number.isFinite(video.duration) && video.duration > 0
             ? video.duration
             : null
-        finish(duration)
+        const width =
+          Number.isFinite(video.videoWidth) && video.videoWidth > 0
+            ? video.videoWidth
+            : undefined
+        const height =
+          Number.isFinite(video.videoHeight) && video.videoHeight > 0
+            ? video.videoHeight
+            : undefined
+        finish({ durationSec: duration, width, height })
       },
       { once: true }
     )
-    video.addEventListener('error', () => finish(null), { once: true })
+    video.addEventListener('error', () => finish({ durationSec: null }), {
+      once: true,
+    })
     video.src = url
   })
 }
@@ -684,7 +702,8 @@ export function useUpscale({
         toast.error(t('Unsupported video container'))
         return
       }
-      const durationSec = await readBrowserVideoDuration(file)
+      const videoMeta = await readBrowserVideoMetadata(file)
+      const durationSec = videoMeta.durationSec
       if (
         durationSec !== null &&
         options.upscale.video.max_input_seconds > 0 &&
@@ -722,6 +741,8 @@ export function useUpscale({
           fileName: file.name,
           durationSec:
             durationSec !== null ? Math.round(durationSec) : undefined,
+          width: videoMeta.width,
+          height: videoMeta.height,
         })
         setVideoPickerOpen(false)
       } catch (error) {
@@ -744,13 +765,15 @@ export function useUpscale({
     (source: {
       url: string
       fileName: string
-      metadata?: { durationSec?: number }
+      metadata?: { durationSec?: number; width?: number; height?: number }
     }) => {
       setVideoSource({
         kind: 'upload',
         url: source.url,
         fileName: source.fileName,
         durationSec: source.metadata?.durationSec,
+        width: source.metadata?.width,
+        height: source.metadata?.height,
       })
       setVideoPickerOpen(false)
     },
