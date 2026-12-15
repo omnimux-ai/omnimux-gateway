@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
 
+import type { ReferenceTemplatePin } from '@/features/reference-templates'
 import { api, type ApiRequestConfig } from '@/lib/api'
 import {
   createServerError,
@@ -792,6 +793,7 @@ export interface StylingSubmitBody {
   model: string
   group: string
   subject_images: string[]
+  subject_pins?: (ReferenceTemplatePin | null)[]
   references?: StylingReferenceMeta[]
   selection?: Selection
   framing: StylingFramingId
@@ -804,7 +806,14 @@ export async function submitStyling(body: StylingSubmitBody): Promise<string> {
   if (body.group) {
     headers['X-Omnimux-Group'] = body.group
   }
-  const res = await api.post(STYLING_PATH, body, {
+  // The editor retains preview URLs. Only the gateway should choose the
+  // current delivery URL for a pinned revision, including on a saved retry.
+  const references = body.references?.map((ref) => {
+    if (!ref.template_id || !ref.revision) return ref
+    const { slot, template_id, revision, variant, title } = ref
+    return { slot, template_id, revision, variant, title }
+  })
+  const res = await api.post(STYLING_PATH, { ...body, references }, {
     headers,
     skipErrorHandler: true,
   } as Record<string, unknown>)

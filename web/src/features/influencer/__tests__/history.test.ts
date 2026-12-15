@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   getTaskTimestamp,
+  parseStylingMeta,
   parseTaskMeta,
   sortTasksByTime,
   taskImageUrl,
@@ -32,6 +33,34 @@ function rec(over: Partial<TaskRecord> = {}): TaskRecord {
 }
 
 describe('parseTaskMeta', () => {
+  it('preserves mixed subject positions and pinned variants during a styling retry', () => {
+    const portrait = {
+      asset_id: 'portrait-short-natural',
+      revision: 'r1',
+      usage: 'portrait',
+      variant: 'default',
+    }
+    const coat = {
+      slot: 'costume',
+      template_id: 'coat',
+      revision: 'r2',
+      variant: 'back',
+      url: '/old/coat-back',
+    }
+    const input = {
+      kind: 'styling',
+      subject_images: ['/personal', '/old/portrait'],
+      subject_pins: [null, portrait],
+      references: [coat],
+    }
+    const task = rec({ properties: { input: JSON.stringify(input) } })
+    expect(parseStylingMeta(task)).toMatchObject(input)
+    const invalid = { ...input, subject_pins: [portrait] }
+    expect(
+      parseStylingMeta(rec({ properties: { input: JSON.stringify(invalid) } }))
+    ).toBeNull()
+  })
+
   it('parses _influencer meta from properties.input JSON', () => {
     const meta = {
       _influencer: true,

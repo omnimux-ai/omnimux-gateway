@@ -1,78 +1,96 @@
 import {
-  keepPreviousData,
+  skipToken,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo } from 'react'
 
-import { fetchReferenceTemplates } from '../api'
+import { getServerErrorStatus } from '@/lib/server-error-message'
+
+import {
+  fetchReferenceTemplateCatalog,
+  fetchReferenceTemplateItem,
+  fetchReferenceTemplates,
+} from '../api'
 import type { ReferenceTemplateQuery } from '../types'
 
-export function referenceTemplatesQueryKey(query: ReferenceTemplateQuery) {
-  return [
-    'reference-templates',
-    query.slot ?? '',
-    query.q ?? '',
-    query.variant ?? '',
-    query.modality ?? '',
-    query.facets ?? {},
-    query.page ?? 0,
-    query.page_size ?? 0,
-  ] as const
-}
+const CATALOG_KEY = ['public-reference-catalog', 'web'] as const
+const CATALOG_REFRESH_MS = 60_000
+const CATALOG_META = { errorToast: false, fullPageError: false } as const
 
-export function useReferenceTemplates(
-  query: ReferenceTemplateQuery,
-  options?: { enabled?: boolean }
-) {
+export function useReferenceTemplateCatalog(enabled = true) {
   return useQuery({
-    queryKey: referenceTemplatesQueryKey(query),
-    queryFn: ({ signal }) => fetchReferenceTemplates(query, signal),
-    enabled: options?.enabled ?? true,
-    staleTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
+    queryKey: CATALOG_KEY,
+    queryFn: ({ signal }) => fetchReferenceTemplateCatalog(signal),
+    enabled,
+    staleTime: CATALOG_REFRESH_MS,
+    refetchInterval: CATALOG_REFRESH_MS,
+    meta: CATALOG_META,
   })
 }
 
+export function useReferenceTemplateItem(
+  id: string | undefined,
+  version: string | undefined
+) {
+  return useQuery({
+    queryKey: ['public-reference-item', 'web', id, version],
+    queryFn:
+      id && version
+        ? ({ signal }) => fetchReferenceTemplateItem(id, version, signal)
+        : skipToken,
+    staleTime: CATALOG_REFRESH_MS,
+    retry: false,
+    meta: CATALOG_META,
+  })
+}
+
+interface PageCursor {
+  page: number
+  version?: string
+}
+
 export function useInfiniteReferenceTemplates(
-  query: Omit<ReferenceTemplateQuery, 'page'>,
+  query: Omit<ReferenceTemplateQuery, 'page' | 'version' | 'page_size'>,
   options?: { enabled?: boolean; pageSize?: number }
 ) {
+  const client = useQueryClient()
   const pageSize = options?.pageSize ?? 24
-  return useInfiniteQuery({
-    queryKey: [
-      'reference-templates-infinite',
-      query.slot ?? '',
-      query.q ?? '',
-      query.variant ?? '',
-      query.modality ?? '',
-      query.facets ?? {},
-      pageSize,
-    ] as const,
-    initialPageParam: 1,
+  const key = useMemo(
+    () => ['public-reference-pages', 'web', query, pageSize] as const,
+    [query, pageSize]
+  )
+  const result = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: { page: 1 } as PageCursor,
     queryFn: ({ pageParam, signal }) =>
       fetchReferenceTemplates(
         {
           ...query,
-          page: pageParam,
+          ...pageParam,
           page_size: pageSize,
         },
         signal
       ),
     getNextPageParam: (lastPage) =>
-      lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined,
+      lastPage.has_more
+        ? { page: lastPage.page + 1, version: lastPage.version }
+        : undefined,
     enabled: options?.enabled ?? true,
-    staleTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
+    staleTime: CATALOG_REFRESH_MS,
+    refetchInterval: CATALOG_REFRESH_MS,
+    retry: false,
+    meta: CATALOG_META,
   })
-}
 
-export function useReferenceTemplateCounts(enabled = true) {
-  return useQuery({
-    queryKey: ['reference-templates-counts'] as const,
-    queryFn: ({ signal }) =>
-      fetchReferenceTemplates({ page: 1, page_size: 1 }, signal),
-    select: (data) => data.slot_counts ?? {},
-    enabled,
-    staleTime: 10 * 60_000,
-  })
+  const reload = useCallback(() => {
+    void client.invalidateQueries({ queryKey: CATALOG_KEY, exact: true })
+    return client.resetQueries({ queryKey: key, exact: true })
+  }, [client, key])
+  useEffect(() => {
+    if (getServerErrorStatus(result.error) === 409) void reload()
+  }, [result.error, reload])
+
+  return { ...result, reload }
 }

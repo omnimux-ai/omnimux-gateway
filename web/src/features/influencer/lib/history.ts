@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { z } from 'zod'
+
 import { fetchTaskRecord } from '../api'
 import type {
   InfluencerTaskKind,
@@ -134,6 +136,17 @@ export function parseTaskMeta(record: TaskRecord): InfluencerTaskMeta | null {
   }
 }
 
+const subjectPinsSchema = z.array(
+  z
+    .object({
+      asset_id: z.string().min(1),
+      revision: z.string().min(1),
+      variant: z.string().optional(),
+      usage: z.literal('portrait'),
+    })
+    .nullable()
+)
+
 /** Extracts styling metadata from properties.input when the record is an image styling job. */
 export function parseStylingMeta(
   record: TaskRecord
@@ -146,6 +159,15 @@ export function parseStylingMeta(
         (item): item is string => typeof item === 'string' && item.length > 0
       )
     : []
+  const pins = subjectPinsSchema.safeParse(parsed.subject_pins)
+  if (
+    parsed.subject_pins != null &&
+    (!pins.success ||
+      pins.data.length !== subjects.length ||
+      !Array.isArray(parsed.subject_images) ||
+      subjects.length !== parsed.subject_images.length)
+  )
+    return null
   const refs = Array.isArray(parsed.references)
     ? parsed.references.filter(
         (item): item is StylingReferenceMeta =>
@@ -164,6 +186,7 @@ export function parseStylingMeta(
     selection: selection.success ? selection.data : {},
     model: typeof parsed.model === 'string' ? parsed.model : undefined,
     subject_images: subjects,
+    subject_pins: pins.data,
     references: refs,
     framing:
       typeof parsed.framing === 'string'

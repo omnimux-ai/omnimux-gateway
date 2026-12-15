@@ -7,10 +7,16 @@ import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-import { useInfiniteReferenceTemplates } from '../hooks/use-reference-templates'
+import {
+  useInfiniteReferenceTemplates,
+  useReferenceTemplateCatalog,
+  useReferenceTemplateItem,
+} from '../hooks/use-reference-templates'
 import type {
+  ReferenceTemplateFacetGroup,
   ReferenceTemplateFacetOption,
   ReferenceTemplateItem,
   ReferenceTemplateSelection,
@@ -142,8 +148,11 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   const [perItemVariant, setPerItemVariant] = useState<Record<string, string>>(
     {}
   )
-  const [previewItem, setPreviewItem] =
-    useState<ReferenceTemplateItem | null>(null)
+  const [subcategory, setSubcategory] = useState('')
+  const [previewSelection, setPreviewSelection] = useState<{
+    item: ReferenceTemplateItem
+    version: string
+  } | null>(null)
   const [previewVariantKey, setPreviewVariantKey] = useState<string>('')
   const loadMoreRef = useRef<HTMLDivElement>(null)
 
@@ -151,9 +160,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     setSearchText('')
     setDebouncedQuery('')
     setFacets({})
+    setSubcategory('')
     setPerItemVariant({})
     setServerModality('')
-    setPreviewItem(null)
+    setPreviewSelection(null)
     setLocalVariant(
       props.defaultVariant ?? (props.slot === 'pose' ? 'mannequin' : '')
     )
@@ -169,22 +179,47 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     return () => window.clearTimeout(timer)
   }, [searchText])
 
+  const { data: catalog } = useReferenceTemplateCatalog(props.slot === 'scene')
+  const query = useMemo(
+    () => ({
+      slot: props.slot,
+      q: debouncedQuery,
+      modality: serverModality,
+      facets,
+      category: subcategory ? 'scene' : undefined,
+      subcategory,
+    }),
+    [props.slot, debouncedQuery, serverModality, facets, subcategory]
+  )
   const {
     data,
     isLoading,
     isError,
     refetch,
     hasNextPage,
+    isFetchNextPageError,
     isFetchingNextPage,
     fetchNextPage,
-  } = useInfiniteReferenceTemplates({
-    slot: props.slot,
-    q: debouncedQuery,
-    modality: serverModality,
-    facets,
-  })
+    reload,
+  } = useInfiniteReferenceTemplates(query)
 
   const firstPage = data?.pages[0]
+  const detail = useReferenceTemplateItem(
+    previewSelection?.item.id,
+    previewSelection?.version
+  )
+  const previewIsOutdated = Boolean(
+    firstPage &&
+    previewSelection &&
+    firstPage.version !== previewSelection.version
+  )
+  const previewItem = previewIsOutdated ? undefined : detail.data
+  useEffect(() => {
+    const staleVersion = getServerErrorStatus(detail.error) === 409
+    if (!staleVersion && !previewIsOutdated) return
+    setPreviewSelection(null)
+    if (staleVersion) void reload()
+  }, [detail.error, previewIsOutdated, reload])
 
   const items = useMemo(() => {
     const list: ReferenceTemplateItem[] = []
@@ -200,9 +235,35 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   }, [data?.pages])
 
   const slotSpec = useMemo(
-    () => firstPage?.slots.find((entry) => entry.id === props.slot),
+    () => firstPage?.slots?.find((entry) => entry.id === props.slot),
     [firstPage?.slots, props.slot]
   )
+  const taxonomySubcategories = useMemo(() => {
+    if (props.slot !== 'scene' || catalog?.version !== firstPage?.version) {
+      return []
+    }
+    return (
+      catalog?.categories.find((entry) => entry.id === 'scene')
+        ?.sub_categories ?? []
+    )
+  }, [props.slot, catalog, firstPage?.version])
+  const filterGroups = useMemo<ReferenceTemplateFacetGroup[]>(() => {
+    const groups = slotSpec?.facets ?? []
+    if (taxonomySubcategories.length < 2) return groups
+    return [
+      ...groups.filter((group) => group.key !== 'category'),
+      {
+        key: 'category',
+        label_key: 'Category',
+        options: taxonomySubcategories.map((category) => ({
+          id: category.id,
+          label: lang.toLowerCase().startsWith('zh')
+            ? category.zh
+            : category.en,
+        })),
+      },
+    ]
+  }, [lang, slotSpec, taxonomySubcategories])
 
   const serverModalities = useMemo(
     () => (props.slot === 'pose' ? (firstPage?.modalities ?? []) : []),
@@ -243,6 +304,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   const totalCount = firstPage?.total ?? items.length
   const hasFilters =
     searchText.trim().length > 0 ||
+    Boolean(subcategory) ||
     Object.values(facets).some((value) => Boolean(value && value !== 'all'))
 
   const activePoseMode =
@@ -252,7 +314,14 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
 
   useEffect(() => {
     const sentinel = loadMoreRef.current
-    if (!sentinel || !hasNextPage || isFetchingNextPage) return
+    if (
+      !sentinel ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      isFetchNextPageError
+    ) {
+      return
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -263,12 +332,13 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
 
   const handleReset = () => {
     setSearchText('')
     setDebouncedQuery('')
     setFacets({})
+    setSubcategory('')
     setServerModality('')
   }
 
@@ -276,7 +346,8 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     item: ReferenceTemplateItem,
     currentVariant: ReferenceTemplateVariant
   ) => {
-    setPreviewItem(item)
+    if (!firstPage) return
+    setPreviewSelection({ item, version: firstPage.version })
     setPreviewVariantKey(currentVariant.key)
   }
 
@@ -299,7 +370,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
         ))}
       </div>
     )
-  } else if (isError) {
+  } else if (isError && items.length === 0) {
     bodyContent = (
       <EmptyState
         className='min-h-[180px]'
@@ -364,7 +435,8 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                     onClick={() =>
                       props.onSelect({
                         id: item.id,
-                        slot: item.slot,
+                        slot: props.slot,
+                        revision: item.revision,
                         variant: activeVariant.key,
                         url: activeVariant.url,
                         title,
@@ -381,23 +453,17 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                       )}
                     >
                       <img
-                        src={activeVariant.url}
+                        src={
+                          perItemVariant[item.id]
+                            ? activeVariant.url
+                            : item.thumb_url || activeVariant.url
+                        }
                         alt={title}
                         loading='lazy'
                         className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
                       />
                     </div>
                   </button>
-
-                  {props.slot === 'pose' && item.variants.length > 1 ? (
-                    <span className='bg-background/85 text-foreground pointer-events-none absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium backdrop-blur-xs'>
-                      {t(
-                        MODALITY_LABELS[activeVariant.modality ?? ''] ??
-                          activeVariant.label_key ??
-                          activeVariant.key
-                      )}
-                    </span>
-                  ) : null}
 
                   <button
                     type='button'
@@ -471,7 +537,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                   aria-hidden='true'
                 />
               ) : null}
-              {t('Load more')}
+              {isFetchNextPageError ? t('Retry') : t('Load more')}
             </Button>
           ) : null}
         </div>
@@ -483,7 +549,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     ? (previewItem.variants.find((v) => v.key === previewVariantKey) ??
       previewItem.variants[0])
     : null
-  const lightboxTitle = previewItem ? resolveItemTitle(previewItem, t, lang) : ''
+  const lightboxTitle = previewSelection
+    ? resolveItemTitle(previewSelection.item, t, lang)
+    : ''
   const lightboxModalities = useMemo(() => {
     if (!previewItem) return []
     const out: string[] = []
@@ -492,6 +560,34 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     }
     return out
   }, [previewItem])
+
+  let previewFooter: React.ReactNode = null
+  if (previewItem && activeLightboxVariant) {
+    previewFooter = (
+      <Button
+        type='button'
+        onClick={() => {
+          props.onSelect({
+            id: previewItem.id,
+            slot: props.slot,
+            revision: previewItem.revision,
+            variant: activeLightboxVariant.key,
+            url: activeLightboxVariant.url,
+            title: lightboxTitle,
+          })
+          setPreviewSelection(null)
+        }}
+      >
+        {t('Use template')}
+      </Button>
+    )
+  } else if (detail.isError) {
+    previewFooter = (
+      <Button type='button' onClick={() => void detail.refetch()}>
+        {t('Retry')}
+      </Button>
+    )
+  }
 
   let modalityToggle: React.ReactNode = null
   if (serverModalities.length > 1) {
@@ -502,8 +598,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
         className='bg-muted inline-flex items-center rounded-full p-0.5'
       >
         {serverModalities.map((mod) => {
-          const active =
-            (serverModality || serverModalities[0].id) === mod.id
+          const active = (serverModality || serverModalities[0].id) === mod.id
           return (
             <button
               key={mod.id}
@@ -585,10 +680,21 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
         {modalityToggle}
       </div>
 
-      {slotSpec?.facets && slotSpec.facets.length > 0 ? (
+      {filterGroups.length > 0 ? (
         <div className='flex flex-col gap-1.5'>
-          {slotSpec.facets.map((group) => {
-            const activeValue = facets[group.key] ?? ''
+          {filterGroups.map((group) => {
+            const isSubcategory =
+              group.key === 'category' && taxonomySubcategories.length >= 2
+            const activeValue = isSubcategory
+              ? subcategory
+              : (facets[group.key] ?? '')
+            const selectFilter = (value: string) => {
+              if (isSubcategory) {
+                setSubcategory(value)
+              } else {
+                setFacets((current) => ({ ...current, [group.key]: value }))
+              }
+            }
             return (
               <div
                 key={group.key}
@@ -601,13 +707,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                 <button
                   type='button'
                   aria-pressed={!activeValue}
-                  onClick={() =>
-                    setFacets((prev) => {
-                      const next = { ...prev }
-                      delete next[group.key]
-                      return next
-                    })
-                  }
+                  onClick={() => selectFilter('')}
                   className={cn(
                     'shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
                     !activeValue
@@ -625,12 +725,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                       key={opt.id}
                       type='button'
                       aria-pressed={selected}
-                      onClick={() =>
-                        setFacets((prev) => ({
-                          ...prev,
-                          [group.key]: selected ? '' : opt.id,
-                        }))
-                      }
+                      onClick={() => selectFilter(selected ? '' : opt.id)}
                       className={cn(
                         'shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
                         selected
@@ -651,31 +746,13 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
       {bodyContent}
 
       <Dialog
-        open={Boolean(previewItem && activeLightboxVariant)}
+        open={Boolean(previewSelection)}
         onOpenChange={(open) => {
-          if (!open) setPreviewItem(null)
+          if (!open) setPreviewSelection(null)
         }}
         title={lightboxTitle}
         contentClassName='sm:max-w-2xl'
-        footer={
-          previewItem && activeLightboxVariant ? (
-            <Button
-              type='button'
-              onClick={() => {
-                props.onSelect({
-                  id: previewItem.id,
-                  slot: previewItem.slot,
-                  variant: activeLightboxVariant.key,
-                  url: activeLightboxVariant.url,
-                  title: lightboxTitle,
-                })
-                setPreviewItem(null)
-              }}
-            >
-              {t('Use template')}
-            </Button>
-          ) : null
-        }
+        footer={previewFooter}
       >
         {previewItem && activeLightboxVariant ? (
           <div className='flex flex-col gap-3'>
@@ -749,7 +826,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
               </div>
             ) : null}
           </div>
-        ) : null}
+        ) : (
+          !detail.isError && <Skeleton className='aspect-[4/3] w-full' />
+        )}
       </Dialog>
     </div>
   )

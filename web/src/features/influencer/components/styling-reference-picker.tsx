@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   ReferenceTemplateBrowser,
+  type ReferenceTemplatePin,
   type ReferenceTemplateSelection,
   type ReferenceTemplateSlot,
 } from '@/features/reference-templates'
@@ -79,7 +80,8 @@ interface Props {
   onSelectSubject: (
     url: string,
     title?: string,
-    source?: 'upload' | 'history' | 'template'
+    source?: 'upload' | 'history' | 'template',
+    pin?: ReferenceTemplatePin
   ) => void
   onRemoveSubject?: (url: string) => void
   onPreviewImage?: (url: string) => void
@@ -87,10 +89,7 @@ interface Props {
     slot: StylingRefSlot,
     selection: ReferenceTemplateSelection
   ) => void
-  onSelectSlotUpload: (
-    slot: StylingRefSlot,
-    ref: StylingReferenceMeta
-  ) => void
+  onSelectSlotUpload: (slot: StylingRefSlot, ref: StylingReferenceMeta) => void
 }
 
 export function StylingReferencePicker(props: Props) {
@@ -107,8 +106,8 @@ export function StylingReferencePicker(props: Props) {
     setSourceTab(props.target.kind === 'slot' ? 'templates' : 'assets')
   }, [props.target])
 
-  const imageHistory = referenceImageTasks(props.historyItems).filter((record) =>
-    Boolean(taskAbsoluteImageUrl(record))
+  const imageHistory = referenceImageTasks(props.historyItems).filter(
+    (record) => Boolean(taskAbsoluteImageUrl(record))
   )
 
   const uploadThumbnails = useUploadThumbnails(
@@ -143,7 +142,8 @@ export function StylingReferencePicker(props: Props) {
   const selectSubject = (
     url: string,
     label?: string,
-    source: 'upload' | 'history' | 'template' = 'upload'
+    source: 'upload' | 'history' | 'template' = 'upload',
+    pin?: ReferenceTemplatePin
   ) => {
     if (props.selectedUrls.includes(url)) {
       props.onRemoveSubject?.(url)
@@ -151,7 +151,11 @@ export function StylingReferencePicker(props: Props) {
     }
     if (props.selectedUrls.length >= MAX_STYLING_SUBJECTS) return
     const nextCount = props.selectedUrls.length + 1
-    props.onSelectSubject(url, label, source)
+    if (pin) {
+      props.onSelectSubject(url, label, source, pin)
+    } else {
+      props.onSelectSubject(url, label, source)
+    }
     if (nextCount >= MAX_STYLING_SUBJECTS) {
       props.onClose()
     }
@@ -241,7 +245,12 @@ export function StylingReferencePicker(props: Props) {
           onSelect={(selection) => {
             if (!props.target) return
             if (props.target.kind === 'subject') {
-              selectSubject(selection.url, selection.title, 'template')
+              selectSubject(selection.url, selection.title, 'template', {
+                asset_id: selection.id,
+                revision: selection.revision,
+                variant: selection.variant,
+                usage: 'portrait',
+              })
               return
             }
             props.onSelectSlotTemplate(props.target.slot, selection)

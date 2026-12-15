@@ -17,42 +17,43 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { useMutation } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state'
+import type { ReferenceTemplatePreset } from '@/features/reference-templates'
 
+import { resolveStylingPreset } from '../lib/styling-presets'
 import type { StylingPreset } from '../types'
 import { FadeInImage } from './fade-in-image'
 
 interface Props {
-  presets: readonly StylingPreset[]
+  presets: readonly ReferenceTemplatePreset[]
   onApply: (preset: StylingPreset) => void
 }
 
 export function ExploreStylingGrid(props: Props) {
   const { t } = useTranslation()
+  const apply = useMutation({ mutationFn: resolveStylingPreset, retry: false })
 
   if (!props.presets.length) {
-    return (
-      <EmptyState
-        icon={Sparkles}
-        title={t('No styling looks yet')}
-      />
-    )
+    return <EmptyState icon={Sparkles} title={t('No styling looks yet')} />
   }
 
   return (
     <div className='columns-2 gap-4 py-4 sm:columns-3 xl:columns-4'>
       {props.presets.map((preset) => {
-        const title = t(preset.titleKey)
+        const title = t(preset.title)
         return (
           <article
             key={preset.id}
             className='group/preset relative isolate mb-4 break-inside-avoid overflow-hidden rounded-[var(--radius-card)] bg-[var(--inf-surface-2)] ring-1 ring-[var(--inf-line)] ring-inset'
           >
             <FadeInImage
-              src={preset.coverUrl}
+              src={preset.cover_url}
+              loading='lazy'
               alt={title}
               width={480}
               height={640}
@@ -65,7 +66,18 @@ export function ExploreStylingGrid(props: Props) {
               </span>
               <button
                 type='button'
-                onClick={() => props.onApply(preset)}
+                disabled={apply.isPending}
+                onClick={() =>
+                  apply.mutate(preset, {
+                    onSuccess: props.onApply,
+                    onError: () =>
+                      toast.error(
+                        t(
+                          'Preset settings are being updated. Please try again later.'
+                        )
+                      ),
+                  })
+                }
                 className='inf-abtn inline-flex shrink-0 items-center gap-1.5'
               >
                 <Sparkles className='h-3.5 w-3.5' aria-hidden='true' />

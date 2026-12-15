@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
+import { useReferenceTemplateCatalog } from '@/features/reference-templates'
 import { setPublicAnalyticsIds } from '@/lib/analytics-public-ids'
 import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
@@ -147,7 +148,6 @@ import { rollableCount } from './lib/randomize'
 import { referenceVideoCandidate } from './lib/reference-candidates'
 import { readSource, writeSource } from './lib/source'
 import { MAX_STYLING_SUBJECTS, resolveStylingRoute } from './lib/styling'
-import { STYLING_PRESETS } from './lib/styling-presets'
 import {
   buildMotionSubmitPayload,
   parseStoredMotionPayload,
@@ -494,9 +494,12 @@ export function InfluencerWorkbench() {
     )
   }, [explorePresets])
 
+  const looks = useReferenceTemplateCatalog(exploreTab === 'styling')
   const isExploreLoading =
-    (taxonomyQ.isPending && !taxonomy) ||
-    (presetsQ.isPending && !presetsQ.data && !presetsQ.isError)
+    exploreTab === 'styling'
+      ? looks.isPending
+      : (taxonomyQ.isPending && !taxonomy) ||
+        (presetsQ.isPending && !presetsQ.data && !presetsQ.isError)
 
   const models = useMemo(() => imageModels(pricingQ.data), [pricingQ.data])
   // The gateway is the source of truth: prefer the verified Sunburst route and
@@ -997,6 +1000,9 @@ export function InfluencerWorkbench() {
           model: stylingRoute.model,
           group: stylingRoute.group,
           subject_images: styling.state.subjectImages.map((item) => item.url),
+          subject_pins: styling.state.subjectImages.some((item) => item.pin)
+            ? styling.state.subjectImages.map((item) => item.pin ?? null)
+            : undefined,
           references: styling.referencesList,
           selection: styling.state.selection,
           framing: styling.state.framing,
@@ -1031,10 +1037,21 @@ export function InfluencerWorkbench() {
         onApply={onApplyPreset}
       />
     )
+  } else if (exploreTab === 'styling' && looks.isError) {
+    exploreContent = (
+      <EmptyState
+        title={t('Failed to load reference templates')}
+        action={
+          <Button variant='outline' onClick={() => void looks.refetch()}>
+            {t('Retry')}
+          </Button>
+        }
+      />
+    )
   } else if (exploreTab === 'styling') {
     exploreContent = (
       <ExploreStylingGrid
-        presets={STYLING_PRESETS}
+        presets={looks.data?.presets ?? []}
         onApply={onApplyStylingPreset}
       />
     )
@@ -1114,6 +1131,7 @@ export function InfluencerWorkbench() {
           }
           styling.recreateFromMeta({
             subjectImages: stylingMeta.subject_images,
+            subjectPins: stylingMeta.subject_pins,
             references: stylingMeta.references,
             selection: stylingMeta.selection,
             framing: stylingMeta.framing,
@@ -1867,8 +1885,8 @@ export function InfluencerWorkbench() {
             }}
             onRetryUpload={(id) => void stylingUploader.retry(id)}
             onDismissUpload={stylingUploader.dismiss}
-            onSelectSubject={(url, title, source = 'upload') =>
-              styling.addSubjectImages([{ url, title, source }])
+            onSelectSubject={(url, title, source = 'upload', pin) =>
+              styling.addSubjectImages([{ url, title, source, pin }])
             }
             onRemoveSubject={styling.removeSubjectImage}
             onPreviewImage={onPreviewImage}
@@ -1876,6 +1894,7 @@ export function InfluencerWorkbench() {
               styling.setReference(slot, {
                 slot,
                 template_id: selection.id,
+                revision: selection.revision,
                 variant: selection.variant,
                 url: selection.url,
                 title: selection.title,

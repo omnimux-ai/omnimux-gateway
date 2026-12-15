@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/dialog'
 import { cn } from '@/lib/utils'
 
-import { useReferenceTemplateCounts } from '../hooks/use-reference-templates'
-import type { ReferenceTemplateSelection, ReferenceTemplateSlot } from '../types'
+import { useReferenceTemplateCatalog } from '../hooks/use-reference-templates'
+import type {
+  ReferenceTemplateSelection,
+  ReferenceTemplateSlot,
+} from '../types'
 import { ReferenceTemplateBrowser } from './reference-template-browser'
 
 interface ReferenceTemplatePickerDialogProps {
@@ -46,7 +49,9 @@ export function ReferenceTemplatePickerDialog(
   props: ReferenceTemplatePickerDialogProps
 ) {
   const { t } = useTranslation()
-  const [activeSlot, setActiveSlot] = useState<ReferenceTemplateSlot>(props.slot)
+  const [activeSlot, setActiveSlot] = useState<ReferenceTemplateSlot>(
+    props.slot
+  )
   const [prevOpen, setPrevOpen] = useState(props.open)
   const [prevSlot, setPrevSlot] = useState(props.slot)
 
@@ -62,9 +67,7 @@ export function ReferenceTemplatePickerDialog(
   const slotList = props.slots ?? []
   const effectiveSlot =
     multiSlot && slotList.includes(activeSlot) ? activeSlot : props.slot
-  const { data: slotCounts } = useReferenceTemplateCounts(
-    props.open && multiSlot
-  )
+  const { data: catalog } = useReferenceTemplateCatalog(props.open && multiSlot)
 
   let dialogTitle = t(SLOT_DIALOG_TITLES[effectiveSlot])
   if (props.title) {
@@ -89,7 +92,7 @@ export function ReferenceTemplatePickerDialog(
           >
             {slotList.map((slot) => {
               const active = effectiveSlot === slot
-              const count = slotCounts?.[slot]
+              const count = catalog?.slot_counts[slot]
               return (
                 <button
                   key={slot}
@@ -106,7 +109,7 @@ export function ReferenceTemplatePickerDialog(
                 >
                   <span>{t(SLOT_TAB_LABELS[slot])}</span>
                   {typeof count === 'number' && count > 0 ? (
-                    <span className='opacity-65 tabular-nums'>{count}</span>
+                    <span className='tabular-nums opacity-65'>{count}</span>
                   ) : null}
                 </button>
               )
