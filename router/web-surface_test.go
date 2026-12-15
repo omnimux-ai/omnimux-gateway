@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
@@ -84,6 +85,7 @@ func TestInstallScriptsRedirectToGatewayRawWhenEmbeddedMissing(t *testing.T) {
 	cases := map[string]string{
 		"/install.sh":  "https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.sh",
 		"/install.ps1": "https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/install.ps1",
+		"/agents.md":   "https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/agents.md",
 	}
 	for path, want := range cases {
 		t.Run(path, func(t *testing.T) {
@@ -92,6 +94,41 @@ func TestInstallScriptsRedirectToGatewayRawWhenEmbeddedMissing(t *testing.T) {
 			assert.Equal(t, want, response.Header().Get("Location"))
 		})
 	}
+	headResp := performHostRequest(outer, http.MethodHead, "/agents.md", "omnimux.ai")
+	require.Equal(t, http.StatusFound, headResp.Code)
+	assert.Equal(t, cases["/agents.md"], headResp.Header().Get("Location"))
+}
+
+func TestAgentsGuideEmbeddedOKAndHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	embedded := fstest.MapFS{
+		"web/dist/agents.md": &fstest.MapFile{
+			Data: []byte("# OmniMux Agent Onboarding\n"),
+		},
+	}
+	outer := gin.New()
+	handler := serveEmbeddedAssetOrRaw(
+		embedded.ReadFile,
+		"web/dist/agents.md",
+		"https://raw.githubusercontent.com/omnimux-ai/omnimux-gateway/main/web/public/agents.md",
+		"text/markdown; charset=utf-8",
+	)
+	outer.GET("/agents.md", handler)
+	outer.HEAD("/agents.md", handler)
+
+	getResp := performHostRequest(outer, http.MethodGet, "/agents.md", "omnimux.ai")
+	require.Equal(t, http.StatusOK, getResp.Code)
+	assert.Equal(t, "text/markdown; charset=utf-8", getResp.Header().Get("Content-Type"))
+	assert.Equal(t, "no-cache", getResp.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", getResp.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "# OmniMux Agent Onboarding\n", getResp.Body.String())
+
+	headResp := performHostRequest(outer, http.MethodHead, "/agents.md", "omnimux.ai")
+	require.Equal(t, http.StatusOK, headResp.Code)
+	assert.Equal(t, "text/markdown; charset=utf-8", headResp.Header().Get("Content-Type"))
+	assert.Equal(t, "no-cache", headResp.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", headResp.Header().Get("X-Content-Type-Options"))
+	assert.Empty(t, headResp.Body.String())
 }
 
 func TestWebSearchPagesAPISubdomainIsNoindex(t *testing.T) {

@@ -6,28 +6,41 @@
       "id": "omnimux",
       "path": "omnimux",
       "role": "shared",
+      "tier": "core",
       "required": true
+    },
+    {
+      "id": "omnimux-research",
+      "path": "omnimux-research",
+      "role": "business",
+      "tier": "core",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "omnimux-influencer",
+      "path": "omnimux-influencer",
+      "role": "business",
+      "tier": "core",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "omnimux-social",
+      "path": "omnimux-social",
+      "role": "business",
+      "tier": "core",
+      "requires": [
+        "omnimux"
+      ]
     },
     {
       "id": "recreate-viral-video",
       "path": "recreate-viral-video",
       "role": "business",
-      "requires": [
-        "omnimux"
-      ]
-    },
-    {
-      "id": "slideshow-creation",
-      "path": "slideshow-creation",
-      "role": "business",
-      "requires": [
-        "omnimux"
-      ]
-    },
-    {
-      "id": "video-script-creation",
-      "path": "video-script-creation",
-      "role": "business",
+      "tier": "core",
       "requires": [
         "omnimux"
       ]
@@ -36,6 +49,7 @@
       "id": "video-analysis",
       "path": "video-analysis",
       "role": "business",
+      "tier": "core",
       "requires": [
         "omnimux"
       ]
@@ -44,14 +58,7 @@
       "id": "video-creation",
       "path": "video-creation",
       "role": "business",
-      "requires": [
-        "omnimux"
-      ]
-    },
-    {
-      "id": "video-prompt-generation",
-      "path": "video-prompt-generation",
-      "role": "business",
+      "tier": "core",
       "requires": [
         "omnimux"
       ]
@@ -60,6 +67,34 @@
       "id": "image-creation",
       "path": "image-creation",
       "role": "business",
+      "tier": "core",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "slideshow-creation",
+      "path": "slideshow-creation",
+      "role": "business",
+      "tier": "core",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "video-script-creation",
+      "path": "video-script-creation",
+      "role": "business",
+      "tier": "library",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "video-prompt-generation",
+      "path": "video-prompt-generation",
+      "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -68,6 +103,7 @@
       "id": "ugc-commerce-video-skill",
       "path": "ugc-commerce-video-skill",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -76,6 +112,7 @@
       "id": "video-storyboard",
       "path": "video-storyboard",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -84,6 +121,7 @@
       "id": "video-storyboard-planning",
       "path": "video-storyboard-planning",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -92,6 +130,7 @@
       "id": "social-card",
       "path": "social-card",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -100,6 +139,7 @@
       "id": "image-recreation",
       "path": "image-recreation",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -108,6 +148,7 @@
       "id": "product-image-set",
       "path": "product-image-set",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -116,6 +157,7 @@
       "id": "multi-angle-product-image",
       "path": "multi-angle-product-image",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -124,6 +166,7 @@
       "id": "a-plus-content",
       "path": "a-plus-content",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]
@@ -132,6 +175,7 @@
       "id": "infographic",
       "path": "infographic",
       "role": "business",
+      "tier": "library",
       "requires": [
         "omnimux"
       ]

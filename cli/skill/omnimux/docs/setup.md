@@ -1,128 +1,133 @@
-# Setup: installing and configuring the `omnimux` CLI
+# Setup: installing, configuring, and diagnosing the `omnimux` CLI
 
-All user-level actions in this skill run through the `omnimux` CLI. It is pure JavaScript with zero runtime dependencies; it runs on Node >= 18 or Bun.
+All user-level actions in OmniMux skills run through the `omnimux` CLI. It is pure CommonJS JavaScript with zero runtime dependencies (Node >= 18 or Bun).
 
 ## Install
 
+### Recommended for AI Agents & Skills (`npm` / `pnpm` / `bun`)
+
+The npm package ships both the `omnimux` command and the full `skill/` pack tree (`omnimux skill install` requires `npm` or a source checkout):
+
 ```bash
-# One-liner (macOS / Linux) — binary from public GitHub Releases
+npm install -g @omnimux/cli   # or: pnpm add -g @omnimux/cli  /  bun add -g @omnimux/cli
+omnimux skill install --user --target auto
+omnimux login
+omnimux doctor
+```
+
+### Standalone Binary (CLI only — no bundled `skill/` tree)
+
+If you only need the `omnimux` command without skills:
+
+```bash
+# macOS / Linux
 curl -fsSL https://omnimux.ai/install.sh | bash
 
 # Windows PowerShell
 # powershell -c "irm https://omnimux.ai/install.ps1 | iex"
-
-# npm (Node >= 18 or Bun)
-npm install -g @omnimux/cli   # or: pnpm add -g @omnimux/cli  /  bun add -g @omnimux/cli
-omnimux login
 ```
 
-Binary assets: https://github.com/omnimux-ai/omnimux-gateway/releases (tags `cli-v*`)  
-Source of truth remains the `cli/` directory in `omnimux-ai/omnimux-gateway`.
+Binary assets: `https://github.com/omnimux-ai/omnimux-gateway/releases` (tags `cli-v*`).
+If you already installed the standalone binary and later want skills, either install via `npm install -g @omnimux/cli` (making sure npm's global bin precedes `/usr/local/bin` or `~/.local/bin` on `PATH`) or point `OMNIMUX_SKILL_SOURCE=/path/to/omnimux-gateway/cli/skill` from a source checkout.
 
 Verify:
 
 ```bash
-omnimux help
 omnimux --version
+omnimux doctor --offline
 ```
 
-## Configuration
+## Multi-host Skill Installation
 
-### Recommended: browser login
+Each skill is installed as a flat sibling directory (`<root>/<skillId>/SKILL.md`) so Agents discover skills directly by `name` and `description`:
 
 ```bash
-omnimux login                 # opens /cli/login, stores PAT + user_id
-omnimux login --no-open       # print URL only (headless / remote)
-omnimux logout                # clear stored credentials
+omnimux skill install --user                      # ~/.agents/skills/<id> (Core 9 skills)
+omnimux skill install --user --target claude      # ~/.claude/skills/<id>
+omnimux skill install --user --target codex       # ~/.codex/skills/<id>
+omnimux skill install --user --target auto        # ~/.agents/skills + detected ~/.claude, ~/.codex, ~/.workbuddy-ai
+omnimux skill install --user --target all         # ~/.agents/skills + ~/.claude/skills + ~/.codex/skills + ~/.workbuddy-ai/skills
+omnimux skill install --dir /path/to/skills       # explicit custom directory
+omnimux skill install --project                   # <repo>/.agents/skills/<id>
+omnimux skill install --user --profile all        # install all 20 skills (Core + Library)
+omnimux skill install --user --only a-plus-content,infographic
+omnimux skill status
+omnimux skill update
 ```
 
-Successful `login` **replaces** the account's system access token (same as regenerating it in the web console).
+Default mode is `link` (symlinks track CLI upgrades). Use `--mode=copy` when a host cannot follow symlinks, then run `omnimux skill update` after CLI upgrades. Restart your AI agent after installing or updating skills.
 
-### Manual / CI
+## Authentication & Configuration
 
-Resolution priority is always **flag > environment variable > config file**.
+### Recommended: browser device-code login
+
+```bash
+omnimux login                 # interactive browser login (stores PAT + user_id in 0600 secrets.json)
+omnimux login --no-open       # print URL only (headless / SSH)
+omnimux login --no-wait       # Agent turn 1: returns flow_id + verification_url without blocking
+omnimux login --resume <id>   # Agent turn 2: complete authorization after user confirms
+omnimux login status --verify # verify stored credentials against /api/user/self
+omnimux logout                # clear stored access token and user_id
+```
+
+Successful `login` replaces the account's system access token.
+
+### Manual / CI overrides
+
+Resolution priority: **flag > environment variable > config file > built-in default (`https://omnimux.ai`)**.
 
 | Setting | Flag | Env var | Config command |
-|---------|------|---------|----------------|
+| --- | --- | --- | --- |
 | Instance URL | `--base-url <url>` | `OMNIMUX_BASE_URL` | `omnimux config set base_url <url>` |
 | User ID | — | `OMNIMUX_USER_ID` | `omnimux config set user_id <id>` |
-| Access token | — | `OMNIMUX_ACCESS_TOKEN` | `omnimux config set access_token <token>` |
+| Account PAT | — | `OMNIMUX_ACCESS_TOKEN` | `omnimux config set access_token <pat>` |
+| Default `/v1/*` Token ID | `--token-id <id>` | `OMNIMUX_DEFAULT_TOKEN_ID` | `omnimux config set default_token_id <id>` |
+| Auto-update | `--no-auto-update` | `OMNIMUX_AUTO_UPDATE` | `omnimux config set auto_update true\|false` |
 
-- The CLI connects to the official instance **`https://omnimux.ai`** by default — `base_url` is not required. Configure it only to target a different (e.g. self-hosted) instance; the resolution priority above always wins over the built-in default.
-- The **access token is a secret**: stored in `~/.config/omnimux/secrets.json` (mode `0600`) on every platform. It is **never** written to `config.json` and never printed.
-- Non-secret settings live in `~/.config/omnimux/config.json`.
+Important distinctions:
+- **`OMNIMUX_ACCESS_TOKEN` is your account PAT (not an `sk-` API relay key)**, and requires `OMNIMUX_USER_ID` (`New-Api-User` header) for account endpoints. Do **not** put an `sk-` key into `OMNIMUX_ACCESS_TOKEN`.
+- **`default_token_id`** is a non-secret numeric token ID from `omnimux tokens`. Setting it lets `omnimux run` and `omnimux read` fetch the corresponding `sk-` key strictly in memory without ever writing secrets to config or shell profiles.
+- Stored credentials live in `~/.config/omnimux/secrets.json` (mode `0600`) on every platform; non-secret settings live in `~/.config/omnimux/config.json`.
 
-Credentials are sent as `Authorization: Bearer <token>` + `New-Api-User: <id>` headers by the CLI — you never construct these headers yourself.
+## Diagnostics (`omnimux doctor`)
 
-## Checking state
-
-```bash
-omnimux config            # secret-safe status: what is set, from where, token length only
-```
+Run `omnimux doctor` (or `omnimux doctor --offline`) at any time to check:
+- CLI version, runtime (Node/Bun), and install channel (`npm` / `binary` / `source`)
+- Config status (`base_url`, `user_id`, `default_token_id`, `auto_update`)
+- Auth metadata and accidental `sk-` misuse detection (without ever printing secrets)
+- Skill source availability, installed target counts, and drift
+- Gateway `/api/status` reachability and `/api/user/self` credential verification
 
 ## Updating the CLI
 
 ```bash
-omnimux update --check    # current vs latest (no install); migrates legacy geminix.cc base_url if set
-omnimux update            # install latest via the detected channel (npm global or release binary)
+omnimux update --check    # check latest version without installing
+omnimux update            # update via npm or release binary; syncs registered skills
 omnimux upgrade           # alias for update
-omnimux update --force    # reinstall latest even when versions already match
+omnimux update --force    # reinstall even when versions match
 ```
 
-### Auto-update (default on)
-
-Background self-update runs on normal commands (throttled to at most once per 24h). It never writes to stdout.
-
-```bash
-omnimux config get auto_update          # default true
-omnimux config set auto_update false    # disable permanently
-omnimux config set auto_update true     # re-enable
-export OMNIMUX_AUTO_UPDATE=0             # disable via env
-omnimux --no-auto-update pricing        # disable for one invocation
-```
-
-Priority for `auto_update`: `--no-auto-update` > `OMNIMUX_AUTO_UPDATE` > `config.json` > default `true`.
-
-- **npm install**: runs `npm install -g @omnimux/cli@<latest>` (falls back to `bun add -g` if npm is missing).
-- **binary install** (`install.sh` / GitHub Release): resolves the newest `cli-v*` release on `omnimux-ai/omnimux-gateway`, downloads the matching asset, and replaces the current binary (SHA256 verified when `SHA256SUMS` is present).
-- **source checkout**: does not self-update; JSON response includes manual install hints.
-- Side effect: if `~/.config/omnimux/config.json` has `base_url` on a legacy `geminix.cc` host, it is rewritten to the built-in official default (`https://omnimux.ai`). Env `OMNIMUX_BASE_URL` is never rewritten.
-
-If a command fails with `base_url is not configured` (exit code 2), fix configuration first — do not retry API calls and do not hunt for credentials in files or the environment.
+Auto-update is enabled by default (throttled to at most once per 24h; never prints to stdout; skipped on `--dry-run` or `source` checkouts). Legacy `geminix.cc` hosts in `config.json` are automatically migrated to `https://omnimux.ai`.
 
 ## Output conventions
 
-- **stdout is JSON by default** (compact, agent-readable). `--pretty` gives indented human-readable JSON.
-- **stderr** carries the structured error envelope; exit codes: `0` success, `1` API, `2` configuration/auth, `3` usage, `4` network, `5` internal, `10` confirmation. Branch on stable fields, never message text.
-- `sk-` keys never appear on stdout/stderr. Token list/show responses mask `key` fields; the real key only ever flows through `tokens copy` / `tokens apply` / `tokens exec`.
+- **stdout**: JSON envelope `{ "ok": true, "data": ..., "meta": { "command", "cli_version", "contract_version" } }`. Pass `--pretty` for human inspection.
+- **stderr**: JSON error envelope `{ "ok": false, "error": { "type", "subtype", "message", "hint?", "recovery?", "retryable" }, "meta": ... }`.
+- Exit codes: `0` ok, `1` api, `2` config/auth, `3` usage, `4` network, `5` internal, `10` confirmation.
+- `sk-` keys never touch stdout, stderr, logs, or saved output files.
 
-## Endpoint reference (user-level only)
+## User-level endpoint reference
 
-| Endpoint | Used by |
-|----------|---------|
-| `GET /api/user/models` | `omnimux models` |
-| `GET /api/pricing` | `omnimux pricing` (public) |
-| `GET /api/user/self/groups` | `omnimux groups` |
-| `GET /api/user/self` | `omnimux balance` |
-| `GET /api/token/?p=0&page_size=20` | `omnimux tokens` |
-| `POST /api/token/` | `omnimux tokens create` |
-| `GET /api/token/<id>` + `PUT /api/token/` | `omnimux tokens switch-group` |
-| `POST /api/token/<id>/key` | `tokens copy` / `apply` / `exec` (key fetched in memory, never printed) |
-| `POST /api/user/device/code` | `omnimux login` (issue device/user code) |
-| `POST /api/user/device/token` | `omnimux login` (poll for PAT) |
-
-## AI editor skill install (user vs project)
-
-Each package skill is installed as a **sibling** directory under `.agents/skills/<skillId>/` (Agent-discoverable). No nested packs.
-
-```bash
-omnimux skill install --user          # ~/.agents/skills/omnimux, recreate-viral-video, …
-omnimux skill install --project       # <repo>/.agents/skills/<id>
-omnimux skill status
-omnimux skill update --project        # re-sync; migrates 0.2.6 whole-tree link installs
-```
-
-Prefer **user-level link** for daily work. Use **project-level** when the repo should list skills for that project only.
+| Surface | Endpoints used | Commands |
+| --- | --- | --- |
+| Account & Auth | `POST /api/user/device/code`, `POST /api/user/device/token`, `GET /api/user/self`, `GET /api/user/self/groups`, `GET /api/user/models`, `GET /api/pricing`, `GET /api/status` | `login`, `whoami`, `balance`, `groups`, `models`, `pricing`, `doctor` |
+| Discovery & Relay | `GET /api/perf-metrics/summary`, `GET /api/model_contract/:model`, `POST /v1/reader`, `POST /v1/*`, `POST /suno/*`, `GET /v1/tasks/:id(/artifacts)` | `discover`, `inspect`, `read`, `run`, `runs` |
+| Files & Logs | `GET /api/v1/files/quota`, `POST /api/v1/files/upload/stream`, `POST /api/v1/files/upload/url`, `GET /api/task/self`, `GET /api/log/self(/stat)` | `files`, `runs` |
+| Tokens | `GET /api/token/`, `POST /api/token/`, `GET /api/token/:id`, `PUT /api/token/`, `POST /api/token/:id/key` | `tokens` |
+| Wallet | `GET /api/user/topup/info`, `GET /api/user/topup/self`, `POST /api/user/topup`, `POST /api/user/stripe/pay`, `GET /api/subscription/self`, `GET /api/subscription/plans` | `wallet` |
+| Research | `POST /api/research/v1/transcript\|search\|channel\|comments\|video`, `GET /api/research/v1/media` | `research` |
+| Influencer Studio | `GET /api/influencer/taxonomy\|presets\|explore\|styles`, `GET /api/reference-templates`, `/api/influencer/v1/*` | `influencer` |
+| Social & Inspiration | `/api/social/v1/*`, `/api/inspiration/v1/*` | `social`, `inspiration` |
 
 ## MCP Server and Host Setup
 
@@ -136,4 +141,4 @@ omnimux setup --host claude|codex|cursor|workbuddy|antigravity|generic [--print-
 - `mcp serve` runs a zero-dependency stdio JSON-RPC 2.0 server exposing safe CLI tools (plus `omnimux://skills/<id>` resources) while isolating execution per child process and keeping confirmation (`confirm_yes` / `--yes`) and secret redaction enforced.
 - `setup` never writes credentials to host files; `antigravity` emits a snippet unless `--config-file <path>` is passed explicitly.
 
-The CLI contains no admin endpoints — that boundary is enforced by a source-scanning test (`test/no-admin.test.js`). If you need instance administration, switch to the `newapi` skill.
+This CLI contains zero admin endpoints (`test/no-admin.test.js`). For instance administration, switch to the `newapi` skill.

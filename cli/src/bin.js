@@ -50,6 +50,7 @@ function parseArgs(argv) {
     readOnly: false,
     withSkills: false,
     noSkills: false,
+    offline: false,
   };
   const args = [];
   let i = 0;
@@ -99,8 +100,14 @@ function parseArgs(argv) {
     } else if (arg === "--project") {
       flags.project = true;
     } else if (arg === "--mode") {
-      flags.mode = argv[++i];
+      flags.modeProvided = true;
+      if (i + 1 < argv.length && !String(argv[i + 1]).startsWith("-")) {
+        flags.mode = argv[++i];
+      } else {
+        flags.mode = "";
+      }
     } else if (arg.startsWith("--mode=")) {
+      flags.modeProvided = true;
       flags.mode = arg.slice("--mode=".length);
     } else if (arg === "--resume") {
       flags.resume = argv[++i];
@@ -168,6 +175,8 @@ function parseArgs(argv) {
       flags.withGeneratedAlt = true;
     } else if (arg === "--no-cache") {
       flags.noCache = true;
+    } else if (arg === "--offline") {
+      flags.offline = true;
     } else if (arg === "--identity-lock" || arg === "--no-identity-lock" || arg === "--overwrite") {
       args.push(arg);
     } else if (arg.startsWith("--")) {
@@ -191,6 +200,7 @@ function parseArgs(argv) {
 const COMMANDS = {
   discover: { run: require("./commands/discover").run, auth: "base" },
   inspect: { run: require("./commands/inspect").run, auth: "base" },
+  doctor: { run: require("./commands/doctor").run, auth: "none" },
   read: { run: require("./commands/read").run, auth: "full" },
   run: { run: require("./commands/run").run, auth: "full" },
   files: { run: require("./commands/files").run, auth: "full" },
@@ -252,7 +262,31 @@ function resolveCommandMetaName(commandName, args) {
       return `tokens.${sub}`;
     }
   }
-  if (commandName === "skill" && args[0] === "read") return "skill.read";
+  if (commandName === "skill") {
+    const sub = String(args[0] || "status").toLowerCase();
+    if (sub === "read") return "skill.read";
+    if (sub === "install") return "skill.install";
+    if (sub === "update" || sub === "sync") return "skill.update";
+    if (sub === "uninstall" || sub === "remove") return "skill.uninstall";
+    if (sub === "status" || sub === "list") return "skill.status";
+    return "skill";
+  }
+  if (commandName === "inspiration") {
+    const sub = String(args[0] || "").toLowerCase();
+    if (!sub || sub === "help") return "inspiration";
+    if (["status", "categories", "public", "get", "list", "item", "tags", "publish", "share"].includes(sub)) {
+      return `inspiration.${sub}`;
+    }
+  }
+  if (commandName === "social" && args[0]) {
+    const sub = String(args[0]).toLowerCase();
+    if (sub === "media" && String(args[1] || "").toLowerCase() === "upload") {
+      return "social.media.upload";
+    }
+    if (["status", "seats", "accounts", "connect", "disconnect", "creator-info", "post", "post-status"].includes(sub)) {
+      return `social.${sub}`;
+    }
+  }
   if (commandName === "research" && args[0]) {
     const sub = args[0];
     if (["transcript", "search", "channel", "comments", "video"].includes(sub)) {
@@ -293,17 +327,6 @@ function resolveCommandMetaName(commandName, args) {
       ].includes(sub)
     ) {
       return `hosted.${sub}`;
-    }
-  }
-  if (commandName === "social" && args[0]) {
-    if (args[0] === "media" && args[1] === "upload") return "social.media.upload";
-    if (["status", "seats", "accounts", "creator-info", "post-status", "connect", "disconnect", "post"].includes(args[0])) {
-      return `social.${args[0]}`;
-    }
-  }
-  if (commandName === "inspiration" && args[0]) {
-    if (["status", "categories", "public", "get", "list", "item", "tags", "publish", "share"].includes(args[0])) {
-      return `inspiration.${args[0]}`;
     }
   }
   if (commandName === "mcp" && args[0]) {
@@ -351,6 +374,9 @@ async function main() {
   // Resolve auth requirement per leaf when available; fall back to command default.
   let authLevel = (risk.leaf && risk.leaf.auth) || command.auth;
   if (commandName === "login" && cmdArgs[0] === "status") {
+    authLevel = "none";
+  }
+  if (commandName === "inspiration" && (!cmdArgs[0] || String(cmdArgs[0]).toLowerCase() === "help")) {
     authLevel = "none";
   }
   // Dry-run previews that need no API: skip credential requirements.

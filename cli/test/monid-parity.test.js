@@ -15,6 +15,26 @@ const BIN = path.join(__dirname, "..", "src", "bin.js");
 const RUNTIME = process.execPath;
 
 const NEW_LEAVES = [
+  "doctor",
+  "skill",
+  "skill.status",
+  "skill.install",
+  "skill.update",
+  "skill.uninstall",
+  "skill.read",
+  "social.status",
+  "social.accounts",
+  "social.connect",
+  "social.disconnect",
+  "social.creator-info",
+  "social.media.upload",
+  "social.post",
+  "social.post-status",
+  "inspiration",
+  "inspiration.categories",
+  "inspiration.get",
+  "inspiration.publish",
+  "inspiration.share",
   "discover",
   "inspect",
   "read",
@@ -130,7 +150,7 @@ function runCli(args, env = {}, timeoutMs = 15000, configDirOverride = null) {
   });
 }
 
-test("omnimux schema registers all new leaves and Instagram research support", async () => {
+test("omnimux schema registers all new leaves and Instagram research support", { timeout: 20000 }, async () => {
   const full = await runCli(["schema"]);
   assert.equal(full.status, 0, full.stderr);
   const fullEnv = JSON.parse(full.stdout);
@@ -149,6 +169,14 @@ test("omnimux schema registers all new leaves and Instagram research support", a
   const channelSchema = JSON.parse((await runCli(["schema", "research.channel"])).stdout);
   const channelPlat = channelSchema.data.command.flags.find((f) => f.name === "platform");
   assert.ok(channelPlat.description.includes("ig"));
+
+  const skillReadSchema = JSON.parse((await runCli(["schema", "skill.read"])).stdout);
+  assert.equal(skillReadSchema.data.command.args[0].name, "skill_id");
+  const skillUpSchema = JSON.parse((await runCli(["schema", "skill.update"])).stdout);
+  assert.ok(skillUpSchema.data.command.flags.some((f) => f.name === "mode"));
+  assert.ok(skillUpSchema.data.command.flags.some((f) => f.name === "only"));
+  const socialPostSchema = JSON.parse((await runCli(["schema", "social.post"])).stdout);
+  assert.ok(socialPostSchema.data.command.flags.some((f) => f.name === "content-type"));
 });
 
 test("discover merges models + health + CLI leaves and hides outage unless -u is passed", async () => {
@@ -315,7 +343,7 @@ test("read validates --dry-run offline and calls /v1/reader without leaking sk- 
   }
 });
 
-test("run supports offline data-family shaping, --wait task polling, binary audio -o, and redaction", async () => {
+test("run supports offline data-family shaping, --wait task polling, binary audio -o, and redaction", { timeout: 20000 }, async () => {
   const tmpMp3 = path.join(os.tmpdir(), `omnimux-run-${Date.now()}.mp3`);
   const fakeKey = makeFakeSkKey("run776655443322");
   let pollCount = 0;
@@ -410,7 +438,7 @@ test("run supports offline data-family shaping, --wait task polling, binary audi
   }
 });
 
-test("files, runs, whoami, wallet, config default_token_id, and research ig end-to-end", async () => {
+test("files, runs, whoami, wallet, config default_token_id, and research ig end-to-end", { timeout: 20000 }, async () => {
   const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnimux-cfg-default-tok-"));
   const sampleFile = path.join(os.tmpdir(), `omnimux-up-${Date.now()}.txt`);
   fs.writeFileSync(sampleFile, "hello omnimux", "utf8");
@@ -528,7 +556,7 @@ test("files, runs, whoami, wallet, config default_token_id, and research ig end-
   }
 });
 
-test("regressions: wallet openUrl & paymentError, relay JSON credential redaction, run video/sora routes, token id > 0, runs --wait positional", async () => {
+test("regressions: wallet openUrl & paymentError, relay JSON credential redaction, run video/sora routes, token id > 0, runs --wait positional", { timeout: 20000 }, async () => {
   const { resolveContractEndpoint, inferEndpointOffline } = require("../src/commands/run");
   assert.equal(inferEndpointOffline("wan-3.0"), "/v1/video/generations");
   assert.equal(inferEndpointOffline("seedance-2-5"), "/v1/video/generations");
@@ -634,6 +662,136 @@ test("regressions: wallet openUrl & paymentError, relay JSON credential redactio
     assert.ok(redErrEnv.error.hint.includes("wallet:write"));
   } finally {
     fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    await gw.close();
+  }
+});
+
+test("doctor diagnoses offline, gateway auth, and accidental sk- key without leaking secrets", async () => {
+  const fakeSk = makeFakeSkKey("doctor99887766");
+  const off = await runCli(["doctor", "--offline"], {
+    OMNIMUX_ACCESS_TOKEN: "",
+    OMNIMUX_USER_ID: "",
+  });
+  assert.equal(off.status, 0, off.stderr);
+  const offEnv = JSON.parse(off.stdout);
+  assert.equal(offEnv.ok, true);
+  assert.equal(offEnv.meta.command, "doctor");
+  assert.equal(offEnv.data.offline, true);
+  assert.equal(offEnv.data.checks.find((c) => c.id === "gateway").status, "skipped");
+
+  let selfFail = false;
+  const gw = await startMockGateway((req, res) => {
+    if (req.url === "/api/status") {
+      jsonReply(res, 200, { success: true, data: { system_name: "OmniMux" } });
+      return;
+    }
+    if (req.url === "/api/user/self") {
+      if (selfFail) {
+        jsonReply(res, 401, { success: false, message: "invalid access token" });
+        return;
+      }
+      jsonReply(res, 200, { success: true, data: { id: 42, username: "demo", group: "default" } });
+      return;
+    }
+    jsonReply(res, 404, { success: false });
+  });
+
+  try {
+    const liveOk = await runCli(["doctor", "--base-url", gw.baseUrl]);
+    assert.equal(liveOk.status, 0, liveOk.stderr);
+    const liveEnv = JSON.parse(liveOk.stdout);
+    assert.equal(liveEnv.data.healthy, true);
+    const gwCheck = liveEnv.data.checks.find((c) => c.id === "gateway");
+    assert.equal(gwCheck.status, "pass");
+    assert.equal(gwCheck.details.auth_verified, true);
+    assert.equal(gwCheck.details.username, "demo");
+
+    selfFail = true;
+    const authFail = await runCli(["doctor", "--base-url", gw.baseUrl]);
+    assert.equal(authFail.status, 0, authFail.stderr);
+    const failEnv = JSON.parse(authFail.stdout);
+    assert.equal(failEnv.data.healthy, false);
+    const failGwCheck = failEnv.data.checks.find((c) => c.id === "gateway");
+    assert.equal(failGwCheck.status, "fail");
+    assert.equal(failGwCheck.details.auth_verified, false);
+    selfFail = false;
+
+    const badSk = await runCli(["doctor", "--base-url", gw.baseUrl], {
+      OMNIMUX_ACCESS_TOKEN: fakeSk,
+    });
+    assert.equal(badSk.status, 0, badSk.stderr);
+    assert.equal(badSk.stdout.includes(fakeSk), false, "doctor must never leak sk- token");
+    assert.equal(badSk.stderr.includes(fakeSk), false);
+    const skEnv = JSON.parse(badSk.stdout);
+    assert.equal(skEnv.data.healthy, false);
+    const authCheck = skEnv.data.checks.find((c) => c.id === "auth");
+    assert.equal(authCheck.status, "warn");
+    assert.equal(authCheck.details.looks_like_sk_key, true);
+  } finally {
+    await gw.close();
+  }
+});
+
+test("CLI bin forwards inspiration --category/--model/--group and allows unauthenticated help", async () => {
+  const unauthHelp = await runCli(["inspiration", "help"], {
+    OMNIMUX_ACCESS_TOKEN: "",
+    OMNIMUX_USER_ID: "",
+  });
+  assert.equal(unauthHelp.status, 0, unauthHelp.stderr);
+  const helpEnv = JSON.parse(unauthHelp.stdout);
+  assert.equal(helpEnv.ok, true);
+  assert.equal(helpEnv.meta.command, "inspiration");
+  assert.ok(helpEnv.data.usage.includes("omnimux inspiration"));
+
+  const unauthBare = await runCli(["inspiration"], {
+    OMNIMUX_ACCESS_TOKEN: "",
+    OMNIMUX_USER_ID: "",
+  });
+  assert.equal(unauthBare.status, 0, unauthBare.stderr);
+
+  const gw = await startMockGateway((req, res) => {
+    if (req.url.startsWith("/api/inspiration/v1/categories")) {
+      jsonReply(res, 200, { success: true, data: { items: [{ key: "product-ads", name: "产品广告" }] } });
+      return;
+    }
+    if (req.url === "/api/inspiration/v1/share") {
+      jsonReply(res, 200, {
+        success: true,
+        data: { share_id: "insp_bin_1", share_url: "https://omnimux.ai/s/insp_bin_1" },
+      });
+      return;
+    }
+    jsonReply(res, 404, { success: false, url: req.url });
+  });
+
+  try {
+    const cat = await runCli(["inspiration", "categories", "--group=ecommerce", "--base-url", gw.baseUrl]);
+    assert.equal(cat.status, 0, cat.stderr);
+    const catReq = gw.requests.find((r) => r.url.startsWith("/api/inspiration/v1/categories"));
+    assert.equal(catReq.url, "/api/inspiration/v1/categories?group=ecommerce");
+
+    const pub = await runCli([
+      "inspiration",
+      "publish",
+      "--category",
+      "product-ads",
+      "-m",
+      "wan-3.0",
+      "--title",
+      "Serum clip",
+      "--prompt",
+      "clean studio product shot",
+      "--media",
+      "https://example.com/clip.mp4",
+      "--base-url",
+      gw.baseUrl,
+    ]);
+    assert.equal(pub.status, 0, pub.stderr);
+    const pubReq = gw.requests.find((r) => r.url === "/api/inspiration/v1/share");
+    assert.ok(pubReq, "expected /api/inspiration/v1/publish POST");
+    assert.equal(pubReq.body.category, "product-ads");
+    assert.equal(pubReq.body.model, "wan-3.0");
+  } finally {
     await gw.close();
   }
 });

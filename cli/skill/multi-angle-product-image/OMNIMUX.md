@@ -4,35 +4,32 @@ Methodology stays in `SKILL.md` and support files. This file is host runtime onl
 
 ## Shared
 
-Read sibling skill **`omnimux`** first (CLI, secrets, `tokens exec`). Never paste `sk-` into chat.
+Read sibling skill **`omnimux`** first (`omnimux skill read omnimux`). Never paste `sk-` keys into chat.
 
-## CLI
+## CLI discovery
 
 ```bash
-omnimux models
-omnimux pricing
-omnimux balance
-omnimux tokens
+omnimux doctor
+omnimux discover --family=image --pretty
+omnimux inspect <image-model-id> --pretty
 ```
 
 ## Capability map
 
 | Goal | Surface |
 | --- | --- |
-| Planning / prompts / diagnosis | This skill |
-| Account / models / keys | `omnimux` |
-| Image generation | `POST {base}/v1/images/generations` via `omnimux tokens exec` |
+| Multi-angle consistency plan / prompts / diagnosis | This skill (`SKILL.md`) |
+| Upload product reference shots | `omnimux files upload ./sku-front.png --path=photos` |
+| Image generation | `omnimux run <image-model-id> -i '{"prompt":"<prompt>","n":1}' --dry-run` |
+| Resolution upscale (2K / 4K / 8K) | `omnimux influencer upscale create --media-type image --image ./shot.png --resolution 4K` |
 
 ## Optional generation
 
-Only after explicit user intent. Confirm paid runs. Use a model from `omnimux models`.
+Only after explicit user intent. Confirm paid runs after `--dry-run`:
 
 ```bash
-omnimux tokens exec TOKEN_ID --timeout=300 -- curl -sS \
-  -X POST "https://api.example.com/v1/images/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<image-model-id>","prompt":"<prompt>","n":1}'
+omnimux run <image-model-id> -i '{"prompt":"<prompt>","n":1}' --dry-run
+omnimux run <image-model-id> -i '{"prompt":"<prompt>","n":1}' -o ./angle.json
 ```
 
 ## Hard rules

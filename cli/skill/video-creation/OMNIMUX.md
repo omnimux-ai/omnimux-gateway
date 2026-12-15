@@ -4,51 +4,50 @@ Methodology stays in `SKILL.md` and support files. This file is host runtime onl
 
 ## Shared
 
-Read sibling skill **`omnimux`** first (CLI, secrets, `tokens exec`). Never paste `sk-` into chat.
+Read sibling skill **`omnimux`** first (`omnimux skill read omnimux`) for auth, `doctor`, `discover`/`inspect`/`run`, `voices`, and `influencer` (`docs/actions-influencer.md`). Never paste `sk-` keys into chat.
 
-## CLI
+## CLI prerequisites
 
 ```bash
-omnimux models
-omnimux pricing
-omnimux balance
-omnimux tokens
+omnimux doctor
+omnimux discover --family=video --pretty
+omnimux voices --scene=电商带货 --limit=10 --pretty
+omnimux influencer options
 ```
 
 ## Capability map
 
 | Goal | Surface |
 | --- | --- |
-| Scripts / analysis / storyboard / prompt packs | This skill |
-| Account / models / keys | `omnimux` |
-| Video generation | `POST {base}/v1/video/generations` then poll `GET .../video/generations/{task_id}` via `tokens exec` |
-| Image stills (optional) | `POST {base}/v1/images/generations` via `tokens exec` |
+| Scripts / talking-head planning / shot structure | This skill (`SKILL.md`) |
+| Character sheet, 8-slot styling, motion/replace/recreate video, video upscale | `omnimux influencer ...` |
+| Voiceover timbre lookup & TTS generation | `omnimux voices` + `omnimux run <tts-model> --prompt "<script>" -o ./vo.mp3` |
+| Generic `/v1/*` video & image generation | `omnimux discover` -> `omnimux inspect <model>` -> `omnimux run <model> -w 600` |
 
 ## Optional generation
 
-Only after explicit user intent. Confirm paid / long-running runs. Pick model from `omnimux models`.
+Only after explicit user intent. Confirm paid / long-running runs before removing `--dry-run`.
 
-```bash
-omnimux tokens exec TOKEN_ID --timeout=600 -- curl -sS \
-  -X POST "https://api.example.com/v1/video/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<video-model-id>","prompt":"<prompt>"}'
-```
-
-`task_id` alone is partial — poll until artifact URL or clear blocker.
+- **Path A: AI Influencer Studio (character / reference video / upscale)**
+  Use `omnimux influencer character create` (`gpt-image-2.6`), `omnimux influencer video create --mode motion|replace|recreate` (`seedance-2-5`, `480p`/`720p`/`1080p`), and `omnimux influencer upscale create` (`volc-video-upscale-*`). Always preview with `--dry-run`, get user confirmation before `--yes`, keep `--request-id` stable, and download with `influencer task download <task_id> --output ./out.mp4`.
+- **Path B: Generic `/v1/*` model invocation**
+  ```bash
+  omnimux inspect <video-model-id> --pretty
+  omnimux run <video-model-id> --prompt "<prompt>" --dry-run
+  omnimux run <video-model-id> --prompt "<prompt>" -w 600 -o ./result.json
+  ```
 
 ## Long-running task UX
 
 Talking-head / multi-take UGC often runs for minutes. Keep the user informed; do not go silent.
 
-1. **Plan first** (after explicit generate intent): takes count, identity reuse vs new face, captions on/off, rough wall-time if known, model choice.
-2. **Confirm** paid or long-running runs before `tokens exec`.
-3. **Submit** → report `task_id` as **in progress**, never as finished video.
-4. **Poll** `GET {base}/v1/video/generations/{task_id}`; narrate status changes in plain language (queued / running / succeeded / failed).
-5. **Success evidence**: artifact URL fields such as `videoUrls` / `videoUrl` / equivalent — not `task_id` alone.
+1. **Plan first** (after explicit generate intent): takes count, character reuse vs new face, captions on/off, rough duration, model choice.
+2. **Confirm** paid or long-running runs after `--dry-run` and before `--yes` / live `omnimux run`.
+3. **Submit** -> report `task_id` and `request_id` as **in progress**, never as finished video.
+4. **Wait / Poll** via `omnimux influencer task wait <task_id>` or `omnimux runs get <task_id> --wait 300`; narrate status changes plainly.
+5. **Success evidence**: downloaded local file path or verified `runs artifacts` / `videoUrl` — never `task_id` alone.
 6. **Multi-take**: report each take, then summarize the set.
-7. **Failure**: surface provider/API error text; map to user actions (quota/balance, invalid input, policy). Do not invent foreign host error codes.
+7. **Failure / Unknown**: preserve `request_id` (`influencer request get <id>`) or check `runs get <task_id>`; never switch IDs to re-charge blindly.
 
 ## Hard rules
 

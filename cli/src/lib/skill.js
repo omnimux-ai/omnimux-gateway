@@ -16,17 +16,69 @@ const META_FILENAME = ".omnimux-skill-meta.json";
 const SHARED_SKILL_ID = "omnimux";
 const REGISTRY_SCHEMA = 2;
 const SKILL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const VALID_PROFILES = new Set(["core", "all"]);
+const VALID_TARGETS = new Set(["agents", "claude", "codex", "workbuddy", "auto", "all"]);
 const PKG = require("../../package.json");
 
 function isValidSkillId(skillId) {
   return typeof skillId === "string" && SKILL_ID_RE.test(skillId) && skillId !== "." && skillId !== "..";
 }
 
-function managedSkillsRoot(scope, cwd = process.cwd()) {
-  if (scope === "user") {
-    return path.resolve(resolveHomeDir(), ".agents", "skills");
+function managedSkillsRoot(scope, cwd = process.cwd(), target = "agents") {
+  if (scope === "project") {
+    return path.resolve(cwd, ".agents", "skills");
   }
-  return path.resolve(cwd, ".agents", "skills");
+  const home = resolveHomeDir();
+  switch (target) {
+    case "claude":
+      return path.resolve(home, ".claude", "skills");
+    case "codex":
+      return path.resolve(home, ".codex", "skills");
+    case "workbuddy":
+      return path.resolve(home, ".workbuddy-ai", "skills");
+    case "agents":
+    default:
+      return path.resolve(home, ".agents", "skills");
+  }
+}
+
+function resolveUserTargetRoots(target = "agents") {
+  const home = resolveHomeDir();
+  if (target === "all") {
+    return [
+      { target: "agents", root: path.resolve(home, ".agents", "skills") },
+      { target: "claude", root: path.resolve(home, ".claude", "skills") },
+      { target: "codex", root: path.resolve(home, ".codex", "skills") },
+      { target: "workbuddy", root: path.resolve(home, ".workbuddy-ai", "skills") },
+    ];
+  }
+  if (target === "auto") {
+    const roots = [{ target: "agents", root: path.resolve(home, ".agents", "skills") }];
+    if (exists(path.join(home, ".claude"))) {
+      roots.push({ target: "claude", root: path.resolve(home, ".claude", "skills") });
+    }
+    if (exists(path.join(home, ".codex"))) {
+      roots.push({ target: "codex", root: path.resolve(home, ".codex", "skills") });
+    }
+    if (exists(path.join(home, ".workbuddy-ai"))) {
+      roots.push({ target: "workbuddy", root: path.resolve(home, ".workbuddy-ai", "skills") });
+    }
+    return roots;
+  }
+  return [{ target: target || "agents", root: managedSkillsRoot("user", process.cwd(), target || "agents") }];
+}
+
+function targetPathInRoot(rootDir, skillId) {
+  const id = skillId || SHARED_SKILL_ID;
+  if (!isValidSkillId(id)) {
+    throw new Error(`invalid skill id: ${id}`);
+  }
+  const root = path.resolve(rootDir);
+  const candidate = path.resolve(root, id);
+  if (!isStrictChildPath(root, candidate)) {
+    throw new Error(`invalid skill path for id: ${id}`);
+  }
+  return candidate;
 }
 
 function isStrictChildPath(rootDir, targetPath) {
@@ -39,6 +91,15 @@ function isStrictChildPath(rootDir, targetPath) {
 function exists(p) {
   try {
     fs.accessSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pathPresent(p) {
+  try {
+    fs.lstatSync(p);
     return true;
   } catch {
     return false;
@@ -149,7 +210,7 @@ function isSkillRoot(dir) {
 
 /**
  * @param {string} skillRoot
- * @returns {Array<{ id: string, path: string, role: string, required?: boolean, requires?: string[] }>}
+ * @returns {Array<{ id: string, path: string, role: string, tier: "core"|"library", required?: boolean, requires?: string[] }>}
  */
 function listPackageSkills(skillRoot) {
   const manifestPath = path.join(skillRoot, "manifest.json");
@@ -163,6 +224,7 @@ function listPackageSkills(skillRoot) {
             id: String(s.id).trim(),
             path: String(s.path).trim(),
             role: s.role === "shared" ? "shared" : "business",
+            tier: s.tier === "library" ? "library" : "core",
             required: !!s.required,
             requires: Array.isArray(s.requires) ? s.requires.map(String) : [],
           }));
@@ -186,6 +248,7 @@ function listPackageSkills(skillRoot) {
       id: name,
       path: name,
       role: name === SHARED_SKILL_ID ? "shared" : "business",
+      tier: "core",
       required: name === SHARED_SKILL_ID,
       requires: name === SHARED_SKILL_ID ? [] : [SHARED_SKILL_ID],
     });
@@ -233,6 +296,9 @@ function saveSkillTargets(data) {
     schema: REGISTRY_SCHEMA,
     targets: (data.targets || []).map((t) => ({
       scope: String(t.scope || "user"),
+      target: t.target ? String(t.target) : undefined,
+      target_root: t.target_root ? String(t.target_root) : undefined,
+      profile: t.profile ? String(t.profile) : undefined,
       skill_id: String(t.skill_id || SHARED_SKILL_ID),
       path: String(t.path),
       mode: t.mode === "link" ? "link" : "copy",
@@ -306,41 +372,46 @@ function readTargetMeta(targetPath) {
 
 function inspectTarget(targetPath) {
   const p = path.resolve(targetPath);
-  if (!exists(p)) {
+  let st;
+  try {
+    st = fs.lstatSync(p);
+  } catch {
     return { path: p, exists: false, kind: "missing", meta: null, link_target: null };
   }
   let kind = "dir";
   let linkTarget = null;
-  try {
-    const st = fs.lstatSync(p);
-    if (st.isSymbolicLink()) {
-      kind = "link";
-      try {
-        linkTarget = fs.readlinkSync(p);
-      } catch {
-        linkTarget = null;
-      }
-    } else if (!st.isDirectory()) {
-      kind = "other";
+  let dangling = false;
+  if (st.isSymbolicLink()) {
+    kind = "link";
+    try {
+      linkTarget = fs.readlinkSync(p);
+    } catch {
+      linkTarget = null;
     }
-  } catch {
-    return { path: p, exists: false, kind: "missing", meta: null, link_target: null };
+    dangling = !exists(p);
+  } else if (!st.isDirectory()) {
+    kind = "other";
   }
   return {
     path: p,
     exists: true,
     kind,
-    has_skill_md: exists(path.join(p, "SKILL.md")),
-    legacy_bundle: isLegacyBundleInstall(p),
-    meta: readTargetMeta(p),
+    dangling,
+    has_skill_md: !dangling && exists(path.join(p, "SKILL.md")),
+    legacy_bundle: !dangling && isLegacyBundleInstall(p),
+    meta: dangling ? null : readTargetMeta(p),
     link_target: linkTarget,
-    resolved: kind === "link" ? realpathOrSelf(p) : p,
+    resolved: kind === "link" ? (dangling ? null : realpathOrSelf(p)) : p,
   };
 }
 
 function removePathSync(targetPath) {
-  if (!exists(targetPath)) return;
-  const st = fs.lstatSync(targetPath);
+  let st;
+  try {
+    st = fs.lstatSync(targetPath);
+  } catch {
+    return;
+  }
   if (st.isSymbolicLink() || st.isFile()) {
     fs.unlinkSync(targetPath);
     return;
@@ -349,14 +420,17 @@ function removePathSync(targetPath) {
 }
 
 function copyDirSync(src, dest) {
-  if (!exists(dest)) {
+  let st = null;
+  try {
+    st = fs.lstatSync(dest);
+  } catch {
+    st = null;
+  }
+  if (!st) {
     fs.mkdirSync(dest, { recursive: true });
-  } else {
-    const st = fs.lstatSync(dest);
-    if (!st.isDirectory() || st.isSymbolicLink()) {
-      removePathSync(dest);
-      fs.mkdirSync(dest, { recursive: true });
-    }
+  } else if (!st.isDirectory() || st.isSymbolicLink()) {
+    removePathSync(dest);
+    fs.mkdirSync(dest, { recursive: true });
   }
   for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
     const from = path.join(src, ent.name);
@@ -458,6 +532,9 @@ function installOneSkill(options) {
     inspect: inspectTarget(targetPath),
     _registry: {
       scope,
+      target: options.target || undefined,
+      target_root: options.targetRoot ? path.resolve(options.targetRoot) : path.dirname(targetPath),
+      profile: options.profile || undefined,
       skill_id: skillId,
       path: targetPath,
       mode: usedMode,
@@ -469,9 +546,12 @@ function installOneSkill(options) {
 }
 
 /**
- * Install all (or selected) package skills for a scope — flat Agent surface.
+ * Install package skills into one or more Agent discovery directories.
  * @param {{
- *   scope: "user"|"project",
+ *   scope?: "user"|"project"|"custom",
+ *   dir?: string,
+ *   target?: "agents"|"claude"|"codex"|"workbuddy"|"auto"|"all",
+ *   profile?: "core"|"all",
  *   mode?: "link"|"copy"|"auto",
  *   cwd?: string,
  *   skillIds?: string[],
@@ -480,69 +560,152 @@ function installOneSkill(options) {
  * }} options
  */
 function installSkill(options) {
-  const scope = options.scope;
-  if (scope !== "user" && scope !== "project") {
-    return { success: false, error: "scope must be user or project" };
+  const customDir = options.dir ? path.resolve(String(options.dir)) : "";
+  const hasExplicitScope = Boolean(options.scope && options.scope !== "custom");
+  if (customDir && (hasExplicitScope || options.target)) {
+    return {
+      success: false,
+      code: "usage",
+      error: "cannot combine --dir with --user, --project, or --target",
+    };
+  }
+  if (options.scope === "project" && options.target) {
+    return {
+      success: false,
+      code: "usage",
+      error: "cannot combine --project with --target",
+    };
+  }
+  if (options.skillIds !== undefined && (!Array.isArray(options.skillIds) || options.skillIds.length === 0)) {
+    return {
+      success: false,
+      code: "usage",
+      error: "--only requires at least one skill id",
+    };
+  }
+  const scope = customDir ? "custom" : options.scope;
+  if (!["user", "project", "custom"].includes(scope)) {
+    return { success: false, code: "usage", error: "scope must be user, project, or custom (--dir)" };
+  }
+
+  const profile = options.profile ? String(options.profile).toLowerCase() : "core";
+  if (!VALID_PROFILES.has(profile)) {
+    return { success: false, code: "usage", error: `invalid --profile: ${profile} (expected core or all)` };
+  }
+
+  const targetName = options.target ? String(options.target).toLowerCase() : "agents";
+  if (scope === "user" && !VALID_TARGETS.has(targetName)) {
+    return {
+      success: false,
+      code: "usage",
+      error: `invalid --target: ${targetName} (expected agents, claude, codex, workbuddy, auto, or all)`,
+    };
   }
 
   const rootInfo = resolvePackageSkillRoot(options.proc || process);
   if (!rootInfo.skillRoot) {
-    return { success: false, error: rootInfo.error || "skill source missing", source: rootInfo };
+    return {
+      success: false,
+      code: "skill_tree_missing",
+      error: rootInfo.error || "skill source missing",
+      source: rootInfo,
+    };
   }
 
-  // Drop legacy whole-tree install at skills/omnimux if present
-  const legacyPath = defaultTargetPath(scope, SHARED_SKILL_ID, options.cwd || process.cwd());
-  let legacyMigrated = false;
-  if (isLegacyBundleInstall(legacyPath)) {
-    removePathSync(legacyPath);
-    legacyMigrated = true;
+  const modeRaw = options.mode === undefined ? "auto" : String(options.mode).trim().toLowerCase();
+  if (!["auto", "link", "copy"].includes(modeRaw)) {
+    return {
+      success: false,
+      code: "usage",
+      error: `invalid --mode: ${options.mode} (expected link or copy)`,
+    };
   }
+
+  const cwd = options.cwd || process.cwd();
+  const targetRoots =
+    scope === "custom"
+      ? [{ target: "dir", root: customDir }]
+      : scope === "project"
+        ? [{ target: "project", root: managedSkillsRoot("project", cwd) }]
+        : resolveUserTargetRoots(targetName);
 
   const catalog = listPackageSkills(rootInfo.skillRoot);
-  let selected = catalog;
+  const catalogIds = new Set(catalog.map((s) => s.id));
+  let selected;
   if (options.skillIds && options.skillIds.length) {
-    const want = new Set(options.skillIds.map(String));
+    const requested = options.skillIds.map(String);
+    const unknown = requested.filter((id) => !catalogIds.has(id));
+    if (unknown.length > 0) {
+      return {
+        success: false,
+        code: "usage",
+        error: `unknown skill id(s) in --only: ${unknown.join(", ")}; available: ${catalog.map((s) => s.id).join(", ")}`,
+      };
+    }
+    const want = new Set(requested);
     selected = catalog.filter((s) => want.has(s.id));
     if (selected.length === 0) {
       return {
         success: false,
+        code: "usage",
         error: `no matching skills for --only; available: ${catalog.map((s) => s.id).join(", ")}`,
       };
     }
+  } else if (profile === "all") {
+    selected = catalog;
+  } else {
+    selected = catalog.filter((s) => s.tier === "core");
+    if (selected.length === 0) selected = catalog;
   }
 
-  const mode = options.mode === "copy" || options.mode === "link" ? options.mode : "auto";
+  const mode = modeRaw === "copy" || modeRaw === "link" ? modeRaw : "auto";
   const installed = [];
-  for (const s of selected) {
-    const one = installOneSkill({
-      scope,
-      skillId: s.id,
-      skillPathRel: s.path,
-      skillRoot: rootInfo.skillRoot,
-      mode,
-      cwd: options.cwd || process.cwd(),
-      cliVersion: options.cliVersion || PKG.version,
-    });
-    installed.push(one);
+  let legacyMigrated = false;
+  const legacyPathsReplaced = new Set();
+
+  for (const dest of targetRoots) {
+    const legacyPath = targetPathInRoot(dest.root, SHARED_SKILL_ID);
+    if (isLegacyBundleInstall(legacyPath)) {
+      removePathSync(legacyPath);
+      legacyMigrated = true;
+      legacyPathsReplaced.add(legacyPath);
+    }
+
+    for (const s of selected) {
+      const targetPath = targetPathInRoot(dest.root, s.id);
+      const one = installOneSkill({
+        scope,
+        target: dest.target,
+        targetRoot: dest.root,
+        targetPath,
+        profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? undefined : profile),
+        skillId: s.id,
+        skillPathRel: s.path,
+        skillRoot: rootInfo.skillRoot,
+        mode,
+        cwd,
+        cliVersion: options.cliVersion || PKG.version,
+      });
+      installed.push(one);
+    }
   }
 
   const failed = installed.filter((r) => !r.success);
+  const installedPaths = new Set(installed.filter((r) => r.success && r.path).map((r) => path.resolve(r.path)));
+  const explicitProfileSwitch = !options.skillIds && !options.preserveProfile;
+  const targetRootSet = new Set(targetRoots.map((r) => path.resolve(r.root)));
   const registry = loadSkillTargets();
   const keepOthers = registry.targets.filter((t) => {
-    if (String(t.scope) !== scope) return true;
-    if (scope === "project") {
-      const pr = path.resolve(options.cwd || process.cwd());
-      if (t.project_root && path.resolve(String(t.project_root)) !== pr) return true;
-      // same project: drop ids we reinstalled or legacy omnimux without skill_id
-      const id = t.skill_id ? String(t.skill_id) : SHARED_SKILL_ID;
-      if (selected.some((s) => s.id === id)) return false;
-      if (!t.skill_id && String(t.path) === legacyPath) return false;
-      return true;
+    const rowPath = path.resolve(String(t.path));
+    if (installedPaths.has(rowPath) || legacyPathsReplaced.has(rowPath)) return false;
+    if (scope === "user" && String(t.scope) === "user" && !t.skill_id) return false;
+    if (explicitProfileSwitch && profile === "core" && String(t.scope) === scope && t.profile === "all") {
+      const tRoot = path.resolve(String(t.target_root || path.dirname(String(t.path))));
+      if (targetRootSet.has(tRoot)) {
+        if (isStrictChildPath(tRoot, rowPath)) removePathSync(rowPath);
+        return false;
+      }
     }
-    // user scope: drop reinstalled ids
-    const id = t.skill_id ? String(t.skill_id) : SHARED_SKILL_ID;
-    if (selected.some((s) => s.id === id)) return false;
-    if (!t.skill_id) return false; // drop schema1 user rows
     return true;
   });
   for (const r of installed) {
@@ -554,6 +717,9 @@ function installSkill(options) {
     success: failed.length === 0,
     action: legacyMigrated ? "migrated_and_installed" : "installed",
     scope,
+    target: scope === "user" ? targetName : scope === "project" ? "project" : "dir",
+    profile: options.preserveProfile || (options.skillIds && options.skillIds.length ? "custom" : profile),
+    target_roots: targetRoots.map((r) => r.root),
     mode: mode === "auto" ? "link" : mode,
     legacy_bundle_migrated: legacyMigrated,
     source_skill_root: rootInfo.skillRoot,
@@ -571,72 +737,186 @@ function syncAllSkills(options = {}) {
   if (!rootInfo.skillRoot) {
     return {
       success: false,
+      code: "skill_tree_missing",
       error: rootInfo.error || "skill source missing",
       source: rootInfo,
       results: [],
     };
   }
 
-  const cwd = options.cwd || process.cwd();
-  const scopes = options.scopes && options.scopes.length ? options.scopes : ["user", "project"];
-  const results = [];
-
-  for (const scope of scopes) {
-    if (scope !== "user" && scope !== "project") continue;
-    // Prefer reinstall-all from package catalog for that scope when any install exists or includeDiscovered
-    const legacy = defaultTargetPath(scope, SHARED_SKILL_ID, cwd);
-    const hasAny =
-      isLegacyBundleInstall(legacy) ||
-      listPackageSkills(rootInfo.skillRoot).some((s) =>
-        exists(defaultTargetPath(scope, s.id, cwd))
-      ) ||
-      loadSkillTargets().targets.some((t) => String(t.scope) === scope);
-
-    if (!hasAny && options.includeDiscovered === false) continue;
-    if (!hasAny && options.includeDiscovered !== false) {
-      // only install if user already has agents skills dir partial? skip empty scopes
-      continue;
-    }
-
-    // If scope has registry entries or discovered dirs, reinstall full catalog for that scope
-    const modeHint = loadSkillTargets().targets.find(
-      (t) => String(t.scope) === scope && t.mode === "copy"
-    )
-      ? "copy"
-      : "link";
-
-    const r = installSkill({
-      scope,
-      mode: modeHint,
-      cwd: scope === "project" ? cwd : cwd,
-      cliVersion: options.cliVersion || PKG.version,
-      proc: options.proc,
-      skillIds: options.skillIds,
-    });
-    results.push(r);
+  if (options.target && !VALID_TARGETS.has(String(options.target).toLowerCase())) {
+    return {
+      success: false,
+      code: "usage",
+      error: `invalid --target: ${options.target}`,
+      results: [],
+    };
+  }
+  if (options.mode !== undefined && !["auto", "link", "copy"].includes(String(options.mode).trim().toLowerCase())) {
+    return {
+      success: false,
+      code: "usage",
+      error: `invalid --mode: ${options.mode} (expected link or copy)`,
+      results: [],
+    };
+  }
+  if (options.skillIds !== undefined && (!Array.isArray(options.skillIds) || options.skillIds.length === 0)) {
+    return {
+      success: false,
+      code: "usage",
+      error: "--only requires at least one skill id",
+      results: [],
+    };
   }
 
-  // If nothing was registered but includeDiscovered and legacy/project path exists
-  if (results.length === 0 && options.includeDiscovered !== false) {
-    for (const scope of scopes) {
-      const p = defaultTargetPath(scope, SHARED_SKILL_ID, cwd);
-      if (exists(p) || isLegacyBundleInstall(p)) {
-        results.push(
-          installSkill({
-            scope,
-            mode: "auto",
-            cwd,
-            cliVersion: options.cliVersion || PKG.version,
-            proc: options.proc,
-          })
-        );
+  const cwd = options.cwd || process.cwd();
+  const filterDir = options.dir ? path.resolve(String(options.dir)) : "";
+  const filterTarget = options.target ? String(options.target).toLowerCase() : "";
+  const filterRoots = filterDir
+    ? new Set([filterDir])
+    : filterTarget
+      ? new Set(resolveUserTargetRoots(filterTarget).map((r) => path.resolve(r.root)))
+      : null;
+
+  const scopes = filterDir
+    ? ["custom"]
+    : options.scopes && options.scopes.length
+      ? options.scopes
+      : ["user", "project", "custom"];
+  const catalog = listPackageSkills(rootInfo.skillRoot);
+  const catalogIds = new Set(catalog.map((s) => s.id));
+  if (options.skillIds) {
+    const unknown = options.skillIds.map(String).filter((id) => !catalogIds.has(id));
+    if (unknown.length > 0) {
+      return {
+        success: false,
+        code: "usage",
+        error: `unknown skill id(s) in --only: ${unknown.join(", ")}; available: ${catalog.map((s) => s.id).join(", ")}`,
+        results: [],
+      };
+    }
+  }
+  const coreIds = catalog.filter((s) => s.tier === "core").map((s) => s.id);
+  const registry = loadSkillTargets();
+  const results = [];
+  const handledRoots = new Set();
+
+  // 1. Sync registered target roots (preserving custom --dir, --target claude/codex/workbuddy, and --profile or --only subset).
+  const rootGroups = new Map();
+  for (const t of registry.targets) {
+    const scope = String(t.scope || "user");
+    if (!scopes.includes(scope)) continue;
+    if (scope === "project" && t.project_root && path.resolve(String(t.project_root)) !== path.resolve(cwd)) {
+      continue;
+    }
+    const rootDir = path.resolve(String(t.target_root || path.dirname(String(t.path))));
+    if (filterRoots && !filterRoots.has(rootDir)) continue;
+    const key = `${scope}:${rootDir}`;
+    if (!rootGroups.has(key)) {
+      rootGroups.set(key, {
+        scope,
+        rootDir,
+        target: t.target || (scope === "user" ? "agents" : scope),
+        mode: t.mode === "copy" ? "copy" : "link",
+        profile: t.profile === "all" ? "all" : t.profile === "core" ? "core" : null,
+        installedIds: new Set(),
+      });
+    } else {
+      const g = rootGroups.get(key);
+      if (t.mode === "copy") g.mode = "copy";
+      if (t.profile === "all") g.profile = "all";
+      else if (t.profile === "core" && g.profile !== "all") g.profile = "core";
+    }
+    if (t.skill_id && catalogIds.has(String(t.skill_id))) {
+      rootGroups.get(key).installedIds.add(String(t.skill_id));
+    }
+  }
+
+  for (const group of rootGroups.values()) {
+    handledRoots.add(group.rootDir);
+    const useStandardUserRoot =
+      group.scope === "user" &&
+      VALID_TARGETS.has(group.target) &&
+      group.rootDir === managedSkillsRoot("user", cwd, group.target);
+    const installOpts = {
+      scope: group.scope === "project" ? "project" : useStandardUserRoot ? "user" : "custom",
+      dir: group.scope === "project" || useStandardUserRoot ? undefined : group.rootDir,
+      target: useStandardUserRoot ? group.target : undefined,
+      mode: options.mode === "copy" || options.mode === "link" ? options.mode : group.mode,
+      cwd,
+      cliVersion: options.cliVersion || PKG.version,
+      proc: options.proc,
+    };
+    if (options.skillIds) {
+      installOpts.skillIds = options.skillIds;
+    } else if (options.profile) {
+      installOpts.profile = options.profile;
+    } else if (group.profile === "all") {
+      installOpts.profile = "all";
+    } else if (group.profile === "core") {
+      installOpts.skillIds = [...new Set([...coreIds, ...group.installedIds])];
+      installOpts.preserveProfile = "core";
+    } else if (group.installedIds.size > 0) {
+      installOpts.skillIds = [...group.installedIds];
+    } else {
+      installOpts.profile = "core";
+    }
+    results.push(installSkill(installOpts));
+  }
+
+  // 2. Discover unregistered installations in standard user/project directories or explicit --dir.
+  const discoveredChecks = [];
+  if (filterDir) {
+    discoveredChecks.push({ scope: "custom", target: "dir", root: filterDir });
+  } else {
+    if (scopes.includes("user")) {
+      for (const entry of resolveUserTargetRoots("all")) {
+        discoveredChecks.push({ scope: "user", target: entry.target, root: entry.root });
       }
     }
+    if (scopes.includes("project")) {
+      discoveredChecks.push({ scope: "project", target: "project", root: managedSkillsRoot("project", cwd) });
+    }
+  }
+
+  for (const item of discoveredChecks) {
+    const rootDir = path.resolve(item.root);
+    if (handledRoots.has(rootDir)) continue;
+    if (filterRoots && !filterRoots.has(rootDir)) continue;
+    const legacy = targetPathInRoot(rootDir, SHARED_SKILL_ID);
+    const hasLegacy = isLegacyBundleInstall(legacy);
+    const existingIds = catalog.filter((s) => pathPresent(targetPathInRoot(rootDir, s.id))).map((s) => s.id);
+    if (!hasLegacy && existingIds.length === 0) continue;
+
+    handledRoots.add(rootDir);
+    const installOpts = {
+      scope: item.scope,
+      dir: item.scope === "custom" ? rootDir : undefined,
+      target: item.scope === "user" ? item.target : undefined,
+      mode: options.mode === "copy" || options.mode === "link" ? options.mode : "auto",
+      cwd,
+      cliVersion: options.cliVersion || PKG.version,
+      proc: options.proc,
+    };
+    if (options.skillIds) {
+      installOpts.skillIds = options.skillIds;
+    } else if (options.profile) {
+      installOpts.profile = options.profile;
+    } else if (existingIds.length === catalog.length) {
+      installOpts.profile = "all";
+    } else if (hasLegacy || coreIds.some((id) => existingIds.includes(id))) {
+      installOpts.skillIds = [...new Set([...coreIds, ...existingIds])];
+      installOpts.preserveProfile = "core";
+    } else {
+      installOpts.skillIds = existingIds;
+    }
+    results.push(installSkill(installOpts));
   }
 
   const failed = results.filter((r) => !r.success);
   return {
     success: failed.length === 0,
+    code: failed.length ? failed[0].code : undefined,
     action: "synced",
     source_skill_root: rootInfo.skillRoot,
     cli_version: options.cliVersion || PKG.version,
@@ -651,15 +931,27 @@ function skillStatus(options = {}) {
   const catalog = rootInfo.skillRoot ? listPackageSkills(rootInfo.skillRoot) : [];
   const registry = loadSkillTargets();
 
+  const rootsToScan = [
+    { scope: "user", target: "agents", root: managedSkillsRoot("user", cwd, "agents") },
+    { scope: "user", target: "claude", root: managedSkillsRoot("user", cwd, "claude") },
+    { scope: "user", target: "codex", root: managedSkillsRoot("user", cwd, "codex") },
+    { scope: "user", target: "workbuddy", root: managedSkillsRoot("user", cwd, "workbuddy") },
+    { scope: "project", target: "project", root: managedSkillsRoot("project", cwd) },
+  ];
+
   const agentSkills = [];
-  for (const scope of ["user", "project"]) {
+  const seenPaths = new Set();
+
+  for (const loc of rootsToScan) {
     for (const s of catalog.length ? catalog : [{ id: SHARED_SKILL_ID }]) {
-      const p = defaultTargetPath(scope, s.id, cwd);
+      const p = targetPathInRoot(loc.root, s.id);
       const insp = inspectTarget(p);
       if (insp.exists || insp.legacy_bundle) {
+        seenPaths.add(path.resolve(p));
         agentSkills.push({
           skill_id: s.id,
-          scope,
+          scope: loc.scope,
+          target: loc.target,
           path: p,
           inspect: insp,
         });
@@ -667,13 +959,15 @@ function skillStatus(options = {}) {
     }
   }
 
-  // Also surface registry rows whose path differs
+  // Also surface registry rows whose path differs (e.g., --dir custom installs)
   for (const t of registry.targets) {
-    const p = String(t.path);
-    if (agentSkills.some((a) => a.path === p)) continue;
+    const p = path.resolve(String(t.path));
+    if (seenPaths.has(p)) continue;
+    seenPaths.add(p);
     agentSkills.push({
       skill_id: t.skill_id || "(unknown)",
       scope: t.scope,
+      target: t.target || undefined,
       path: p,
       inspect: inspectTarget(p),
       from_registry: true,
@@ -689,14 +983,23 @@ function skillStatus(options = {}) {
         path: a.path,
         skill_id: a.skill_id,
         reason: "legacy_bundle_install",
-        hint: "run: omnimux skill install --" + a.scope,
+        hint: "run: omnimux skill install --" + (a.scope === "custom" ? "dir " + path.dirname(a.path) : a.scope),
+      });
+      continue;
+    }
+    if (insp.dangling) {
+      drifts.push({
+        path: a.path,
+        skill_id: a.skill_id,
+        reason: "dangling_link",
+        link_target: insp.link_target,
+        hint: "run: omnimux skill update",
       });
       continue;
     }
     if (insp.kind === "link" && rootInfo.skillRoot) {
       const expected = path.join(rootInfo.skillRoot, String(a.skill_id));
       if (insp.resolved && realpathOrSelf(insp.resolved) !== realpathOrSelf(expected)) {
-        // skill_id may not match catalog if old bundle
         const ok = catalog.some(
           (s) => realpathOrSelf(path.join(rootInfo.skillRoot, s.path)) === realpathOrSelf(insp.resolved)
         );
@@ -727,7 +1030,7 @@ function skillStatus(options = {}) {
     cli_version: PKG.version,
     registry_schema: registry.schema,
     package_skill: rootInfo,
-    catalog: catalog.map((s) => ({ id: s.id, role: s.role, requires: s.requires })),
+    catalog: catalog.map((s) => ({ id: s.id, role: s.role, tier: s.tier, requires: s.requires })),
     agent_skills: agentSkills,
     drifts,
     recommendation:
@@ -736,16 +1039,11 @@ function skillStatus(options = {}) {
         : drifts.length
           ? "Run: omnimux skill update"
           : agentSkills.length === 0
-            ? "Run: omnimux skill install --user   (or --project)"
+            ? "Run: omnimux skill install --user   (or --project / --dir <path>)"
             : undefined,
   };
 }
 
-/**
- * Uninstall all skills for a scope (or one skill_id).
- * @param {"user"|"project"} scope
- * @param {{ cwd?: string, skillId?: string }} [options]
- */
 /**
  * Read a package skill's SKILL.md (version-locked to this CLI install).
  * Binary-only installs without an adjacent skill/ tree fail with a typed error
@@ -811,60 +1109,165 @@ function readSkill(skillId, options = {}) {
   };
 }
 
+/**
+ * Uninstall all skills for a scope (or selected skill_ids).
+ * @param {"user"|"project"|"custom"} scope
+ * @param {{ cwd?: string, dir?: string, target?: string, skillId?: string, skillIds?: string[], proc?: NodeJS.Process }} [options]
+ */
 function uninstallSkill(scope, options = {}) {
   const cwd = options.cwd || process.cwd();
-  if (options.skillId && !isValidSkillId(String(options.skillId))) {
+  const customDir = options.dir ? path.resolve(String(options.dir)) : "";
+  const hasExplicitScope = Boolean(scope && scope !== "custom");
+  if (customDir && (hasExplicitScope || options.target)) {
     return {
       success: false,
+      code: "usage",
       action: "uninstalled",
-      scope,
-      error: `invalid skill id: ${options.skillId}`,
+      scope: "custom",
+      error: "cannot combine --dir with --user, --project, or --target",
       removed: [],
     };
   }
-  const skillsRoot = managedSkillsRoot(scope, cwd);
-  const rootInfo = resolvePackageSkillRoot();
+  if (scope === "project" && options.target) {
+    return {
+      success: false,
+      code: "usage",
+      action: "uninstalled",
+      scope: "project",
+      error: "cannot combine --project with --target",
+      removed: [],
+    };
+  }
+  const effectiveScope = customDir ? "custom" : scope;
+  let requestedIds = null;
+  if (options.skillIds !== undefined) {
+    if (!Array.isArray(options.skillIds) || options.skillIds.length === 0) {
+      return {
+        success: false,
+        code: "usage",
+        action: "uninstalled",
+        scope: effectiveScope,
+        error: "--only requires at least one skill id",
+        removed: [],
+      };
+    }
+    requestedIds = options.skillIds.map(String);
+  } else if (options.skillId !== undefined) {
+    const single = String(options.skillId).trim();
+    if (!single) {
+      return {
+        success: false,
+        code: "usage",
+        action: "uninstalled",
+        scope: effectiveScope,
+        error: "--only requires at least one skill id",
+        removed: [],
+      };
+    }
+    requestedIds = [single];
+  }
+  if (requestedIds) {
+    for (const id of requestedIds) {
+      if (!isValidSkillId(id)) {
+        return {
+          success: false,
+          code: "usage",
+          action: "uninstalled",
+          scope: effectiveScope,
+          error: `invalid skill id: ${id}`,
+          removed: [],
+        };
+      }
+    }
+  }
+
+  const rootInfo = resolvePackageSkillRoot(options.proc || process);
   const catalog = rootInfo.skillRoot ? listPackageSkills(rootInfo.skillRoot) : [];
-  const ids = options.skillId
-    ? [String(options.skillId)]
-    : catalog.length
-      ? catalog.map((s) => s.id)
-      : [SHARED_SKILL_ID];
+
+  const targetName = options.target ? String(options.target).toLowerCase() : "";
+  let roots;
+  if (effectiveScope === "custom") {
+    roots = [customDir];
+  } else if (effectiveScope === "project") {
+    roots = [managedSkillsRoot("project", cwd)];
+  } else if (targetName) {
+    if (!VALID_TARGETS.has(targetName)) {
+      return {
+        success: false,
+        code: "usage",
+        action: "uninstalled",
+        scope: effectiveScope,
+        error: `invalid --target: ${targetName}`,
+        removed: [],
+      };
+    }
+    roots = resolveUserTargetRoots(targetName).map((r) => r.root);
+  } else {
+    const regUserRoots = loadSkillTargets()
+      .targets.filter((t) => String(t.scope) === "user")
+      .map((t) => path.resolve(String(t.target_root || path.dirname(String(t.path)))));
+    roots = [...new Set([managedSkillsRoot("user", cwd, "agents"), ...regUserRoots])];
+  }
+
+  const rootSet = new Set(roots.map((r) => path.resolve(r)));
+  let ids;
+  if (requestedIds) {
+    ids = requestedIds;
+  } else if (catalog.length) {
+    ids = catalog.map((s) => s.id);
+  } else {
+    const trackedIds = loadSkillTargets()
+      .targets.filter((t) => {
+        const tRoot = path.resolve(String(t.target_root || path.dirname(String(t.path))));
+        return String(t.scope) === effectiveScope && rootSet.has(tRoot) && t.skill_id;
+      })
+      .map((t) => String(t.skill_id));
+    ids = [...new Set([SHARED_SKILL_ID, ...trackedIds])];
+  }
 
   const removed = [];
-  for (const id of ids) {
-    if (!isValidSkillId(id)) continue;
-    const p = defaultTargetPath(scope, id, cwd);
-    if (!isStrictChildPath(skillsRoot, p)) continue;
-    if (exists(p) || isLegacyBundleInstall(p)) {
-      removePathSync(p);
-      removed.push(p);
+  for (const skillsRoot of roots) {
+    for (const id of ids) {
+      if (!isValidSkillId(id)) continue;
+      const p = targetPathInRoot(skillsRoot, id);
+      if (!isStrictChildPath(skillsRoot, p)) continue;
+      if (pathPresent(p) || isLegacyBundleInstall(p)) {
+        removePathSync(p);
+        removed.push(p);
+      }
     }
-  }
-  // Only remove the shared/legacy bundle when uninstalling the full scope or that skill.
-  if (!options.skillId || options.skillId === SHARED_SKILL_ID) {
-    const legacy = defaultTargetPath(scope, SHARED_SKILL_ID, cwd);
-    if (isStrictChildPath(skillsRoot, legacy) && exists(legacy)) {
-      removePathSync(legacy);
-      if (!removed.includes(legacy)) removed.push(legacy);
+    if (!requestedIds || requestedIds.includes(SHARED_SKILL_ID)) {
+      const legacy = targetPathInRoot(skillsRoot, SHARED_SKILL_ID);
+      if (isStrictChildPath(skillsRoot, legacy) && pathPresent(legacy)) {
+        removePathSync(legacy);
+        if (!removed.includes(legacy)) removed.push(legacy);
+      }
     }
   }
 
+  const removedSet = new Set(removed.map((p) => path.resolve(p)));
+  const requestedSet = requestedIds ? new Set(requestedIds) : null;
   const registry = loadSkillTargets();
   registry.targets = registry.targets.filter((t) => {
-    if (String(t.scope) !== scope) return true;
-    if (options.skillId) return String(t.skill_id) !== options.skillId;
-    if (scope === "project" && t.project_root) {
+    const tPath = path.resolve(String(t.path));
+    if (removedSet.has(tPath)) return false;
+    const tRoot = path.resolve(String(t.target_root || path.dirname(String(t.path))));
+    if (String(t.scope) !== effectiveScope) return true;
+    if (requestedSet) {
+      return !(rootSet.has(tRoot) && requestedSet.has(String(t.skill_id)));
+    }
+    if (effectiveScope === "project" && t.project_root) {
       return path.resolve(String(t.project_root)) !== path.resolve(cwd);
     }
-    return false;
+    if (rootSet.has(tRoot)) return false;
+    return true;
   });
   saveSkillTargets(registry);
 
   return {
     success: true,
     action: "uninstalled",
-    scope,
+    scope: effectiveScope,
     removed,
   };
 }
@@ -880,6 +1283,9 @@ module.exports = {
   listPackageSkills,
   loadSkillTargets,
   saveSkillTargets,
+  managedSkillsRoot,
+  resolveUserTargetRoots,
+  targetPathInRoot,
   defaultTargetPath,
   isLegacyBundleInstall,
   inspectTarget,
