@@ -21,9 +21,11 @@ import type { SVGProps } from 'react'
 import { cn } from '@/lib/utils'
 
 export function IconTelegram({ className, ...props }: SVGProps<SVGSVGElement>) {
+  const isDecorative =
+    props['aria-hidden'] === true || props['aria-hidden'] === 'true'
   return (
     <svg
-      role='img'
+      role={isDecorative ? undefined : 'img'}
       viewBox='0 0 24 24'
       xmlns='http://www.w3.org/2000/svg'
       width='24'
@@ -36,7 +38,7 @@ export function IconTelegram({ className, ...props }: SVGProps<SVGSVGElement>) {
       strokeLinejoin='round'
       {...props}
     >
-      <title>Telegram</title>
+      {isDecorative ? null : <title>Telegram</title>}
       <path strokeWidth='0' d='M0 0h24v24H0z' fill='none' />
       <path d='M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4' />
     </svg>

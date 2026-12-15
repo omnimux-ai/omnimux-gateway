@@ -108,6 +108,7 @@ export function getChannelTypeIcon(type: number): string {
     51: 'Jimeng', // Jimeng
     52: 'Vidu', // Vidu
     36: 'Suno', // SunoAPI
+    66: 'ElevenLabs', // ElevenLabs
     55: 'OpenAI', // Sora
     54: 'Doubao', // Doubao
     56: 'Replicate', // Replicate

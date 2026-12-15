@@ -38,6 +38,7 @@ export { IconZoom } from './icon-zoom'
 export {
   IconBilibili,
   IconDouyin,
+  IconFacebookSocial,
   IconInstagram,
   IconKuaishou,
   IconReddit,

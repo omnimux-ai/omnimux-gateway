@@ -72,7 +72,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   1: {
     id: 1,
     name: CHANNEL_TYPES[1],
-    icon: 'openai',
+    icon: 'OpenAI',
     requiresOrganization: true,
     hints: {
       key: 'Format: sk-...',
@@ -86,7 +86,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   3: {
     id: 3,
     name: CHANNEL_TYPES[3],
-    icon: 'azure',
+    icon: 'Azure',
     requiresRegion: true,
     hints: {
       baseUrl: 'Azure OpenAI Endpoint',
@@ -97,7 +97,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   14: {
     id: 14,
     name: CHANNEL_TYPES[14],
-    icon: 'anthropic',
+    icon: 'Claude',
     hints: {
       key: 'Format: sk-ant-...',
       models: 'claude-3-opus,claude-3-sonnet,claude-3-haiku',
@@ -106,7 +106,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   24: {
     id: 24,
     name: CHANNEL_TYPES[24],
-    icon: 'google',
+    icon: 'Gemini',
     hints: {
       key: 'Google API Key',
       models: 'gemini-pro,gemini-pro-vision',
@@ -115,7 +115,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   41: {
     id: 41,
     name: CHANNEL_TYPES[41],
-    icon: 'google',
+    icon: 'Gemini',
     requiresRegion: true,
     hints: {
       key: 'Service account JSON or API key',
@@ -126,7 +126,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   43: {
     id: 43,
     name: CHANNEL_TYPES[43],
-    icon: 'deepseek',
+    icon: 'DeepSeek',
     hints: {
       key: 'DeepSeek API Key',
       models: 'deepseek-chat,deepseek-coder',
@@ -135,7 +135,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   20: {
     id: 20,
     name: CHANNEL_TYPES[20],
-    icon: 'openrouter',
+    icon: 'OpenRouter',
     hints: {
       key: 'OpenRouter API Key',
       models: 'Use model IDs from OpenRouter',
@@ -144,7 +144,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   56: {
     id: 56,
     name: CHANNEL_TYPES[56],
-    icon: 'replicate',
+    icon: 'Replicate',
     hints: {
       key: 'Replicate API Token',
       models: 'Replicate model IDs',
@@ -153,7 +153,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   58: {
     id: 58,
     name: CHANNEL_TYPES[58],
-    icon: 'newapi',
+    icon: 'NewAPI',
     hints: {
       baseUrl: 'Fallback base URL',
       key: 'Used by route auth templates',
@@ -204,7 +204,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   66: {
     id: 66,
     name: CHANNEL_TYPES[66],
-    icon: 'elevenlabs',
+    icon: 'ElevenLabs',
     hints: {
       baseUrl: 'https://api.elevenlabs.io',
       key: 'ElevenLabs API Key (xi-api-key)',
@@ -222,7 +222,7 @@ export function getChannelTypeConfig(type: number): ChannelTypeConfig {
     CHANNEL_TYPE_CONFIGS[type] || {
       id: type,
       name: CHANNEL_TYPES[type as keyof typeof CHANNEL_TYPES] || 'Unknown',
-      icon: 'openai',
+      icon: 'OpenAI',
     }
   )
 }

@@ -326,11 +326,8 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .sched li img {width:26px;height:26px;border-radius:7px;object-fit:cover}
 .omc .sched li time {margin-left:auto;color:var(--fg-2);font-variant-numeric:tabular-nums}
 .omc .sched .btn {width:100%;height:34px;margin-top:8px;font-size:13.5px}
-.omc .plat {display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--fg-2)}
-.omc .plat::before {content:"";width:7px;height:7px;border-radius:50%;background:var(--pc,#fff)}
-.omc .p-tiktok {--pc:#25F4EE}
-.omc .p-instagram {--pc:#E1306C}
-.omc .p-youtube {--pc:#FF0033}
+.omc .plat {display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-2)}
+.omc .plat svg {flex:none}
 .omc .replay {margin-left:8px;flex:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--hair-2);background:rgba(20,20,22,.85);font-size:12.5px;color:var(--fg-2)}
 .omc .replay:hover {color:var(--fg)}
 .omc .replay .ico {width:14px;height:14px}
@@ -560,8 +557,8 @@ For commercial licensing, please contact support@quantumnous.com
 .omc /* surfaces */
 .surf {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .omc .sc {display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--hair);border-radius:22px;padding:22px}
-.omc .sc-icons {display:flex;gap:8px;margin-bottom:18px}
-.omc .sc-icons span {height:38px;min-width:38px;padding:0 10px;border-radius:11px;border:1px solid var(--hair-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;color:var(--fg-2);background:var(--panel-2)}
+.omc .sc-icons {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.omc .sc-icons > span {height:38px;min-width:38px;padding:0 12px;border-radius:8px;border:1px solid var(--hair-2);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--fg-2);background:var(--panel-2);white-space:nowrap}
 .omc .sc-icons img {width:24px;height:24px;border-radius:7px}
 .omc .sc h3 {font-size:18px}
 .omc .sc>p {color:var(--fg-2);font-size:14px;margin-top:6px}
@@ -595,7 +592,9 @@ For commercial licensing, please contact support@quantumnous.com
 /* tools */
 .omc .tool-topo {display:flex;flex-direction:column;align-items:center;margin-bottom:28px}
 .omc .tool-sources {width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-.omc .tool-src {display:flex;align-items:center;justify-content:center;height:42px;padding:0 12px;border-radius:12px;background:var(--panel);border:1px solid var(--hair);font-size:13.5px;font-weight:500;color:var(--fg-2);white-space:nowrap}
+.omc .tool-src {display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;height:42px;padding:0 12px;border-radius:8px;background:var(--panel);border:1px solid var(--hair);font-size:14px;font-weight:500;color:var(--fg-2);white-space:nowrap}
+.omc .tool-src img {width:16px;height:16px;flex:none}
+.omc .tool-src span {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .omc .tool-svg {width:100%;height:56px;overflow:visible}
 .omc .tool-svg-mobile {display:none}
 .omc .tool-beam-base {fill:none;stroke:rgba(255,255,255,.14);stroke-width:1.5}
@@ -634,14 +633,17 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .chiprow span {display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--hair-2);background:var(--panel);font-size:13.5px;color:var(--fg-2);white-space:nowrap}
 .omc .chiprow .ico {width:14px;height:14px;color:var(--fg-3)}
 @keyframes marq{to{transform:translateX(-50%)}}
+@media (max-width:1100px) {
+.omc .tool-sources {display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.omc .tool-src {flex:0 1 auto}
+.omc .tool-svg-desktop {display:none}
+.omc .tool-svg-mobile {display:block;height:40px}
+}
 @media (max-width:1060px) {
 .omc .tool-wall {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:700px) {
-.omc .tool-sources {display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.omc .tool-src {flex:0 1 auto;height:36px;padding:0 12px;font-size:12.5px}
-.omc .tool-svg-desktop {display:none}
-.omc .tool-svg-mobile {display:block;height:40px}
+.omc .tool-src {height:36px;padding:0 12px;font-size:12px}
 .omc .tool-wall {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .omc .tool-tile {gap:8px;min-height:66px;padding:10px}
 .omc .tool-tile-ico {width:30px;height:30px;border-radius:8px}
@@ -710,7 +712,7 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .payg-sum-val-ok {color:var(--ok)}
 .omc .payg-actions {display:flex;flex-wrap:wrap;gap:10px}
 .omc .platforms {display:flex;justify-content:center;flex-wrap:wrap;gap:clamp(24px,5vw,64px);margin-top:52px;padding-top:38px;border-top:1px solid var(--hair)}
-.omc .platforms span {font-family:var(--display);font-size:clamp(22px,2.4vw,30px);color:rgba(255,255,255,.4);letter-spacing:.02em}
+.omc .platforms > span {display:inline-flex;align-items:center;gap:8px;font-family:var(--display);font-size:clamp(22px,2.4vw,30px);color:rgba(255,255,255,.4);letter-spacing:.02em}
 .omc .badges {display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:34px}
 .omc .badges span {display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--hair-2);font-size:13px;color:var(--fg-2)}
 .omc .badges .ico {width:15px;height:15px;color:var(--fg-2)}
