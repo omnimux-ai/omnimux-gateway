@@ -154,6 +154,8 @@ function parseArgs(argv) {
       flags.withGeneratedAlt = true;
     } else if (arg === "--no-cache") {
       flags.noCache = true;
+    } else if (arg === "--identity-lock" || arg === "--no-identity-lock" || arg === "--overwrite") {
+      args.push(arg);
     } else if (arg.startsWith("--")) {
       // Pass through unknown flags for subcommands (e.g. social connect --platform tiktok).
       args.push(arg);
@@ -224,7 +226,7 @@ function buildAuth(flags, level) {
  */
 function resolveCommandMetaName(commandName, args) {
   if (commandName === "influencer") {
-    if (args[0] === "options") return "influencer.options";
+    if (args[0] === "options" || args[0] === "taxonomy") return `influencer.${args[0]}`;
     return [commandName, args[0], args[1]].filter(Boolean).join(".");
   }
   if (commandName === "login" && args[0] === "status") return "login.status";
@@ -312,8 +314,8 @@ async function main() {
   // Risk gate before auto-update / secrets / network (fail closed).
   const risk = enforceRiskGate(metaCommand, flags, process.argv.slice(2));
 
-  // login status does not need base auth level "base" device flow — override
-  let authLevel = command.auth;
+  // Resolve auth requirement per leaf when available; fall back to command default.
+  let authLevel = (risk.leaf && risk.leaf.auth) || command.auth;
   if (commandName === "login" && cmdArgs[0] === "status") {
     authLevel = "none";
   }

@@ -95,7 +95,7 @@ function lock(file) {
   }
 }
 async function fingerprint(ref) {
-  validateLocalFile(ref.value, ref.kind);
+  validateLocalFile(ref.value, ref.kind, ref.maxBytes, ref.validMimes);
   const hash = crypto.createHash("sha256");
   try { for await (const part of fs.createReadStream(ref.value)) hash.update(part); }
   catch { throw storageError(); }

@@ -68,10 +68,16 @@ function guessContentType(filename) {
   if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
   if (name.endsWith(".gif")) return "image/gif";
   if (name.endsWith(".webp")) return "image/webp";
+  if (name.endsWith(".bmp")) return "image/bmp";
   if (name.endsWith(".mp4")) return "video/mp4";
   if (name.endsWith(".mov")) return "video/quicktime";
   if (name.endsWith(".webm")) return "video/webm";
   if (name.endsWith(".m4v")) return "video/x-m4v";
+  if (name.endsWith(".mkv")) return "video/x-matroska";
+  if (name.endsWith(".avi")) return "video/x-msvideo";
+  if (name.endsWith(".ts")) return "video/mp2t";
+  if (name.endsWith(".flv")) return "video/x-flv";
+  if (name.endsWith(".wmv")) return "video/x-ms-wmv";
   if (name.endsWith(".mp3")) return "audio/mpeg";
   if (name.endsWith(".m4a")) return "audio/mp4";
   if (name.endsWith(".aac")) return "audio/aac";

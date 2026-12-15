@@ -89,6 +89,38 @@ func GetReferenceTemplates(c *gin.Context) {
 	})
 }
 
+// GetReferenceTemplateByID serves metadata for a single reference template by ID.
+func GetReferenceTemplateByID(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	view, err := referencetemplates.GetTemplate(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"message": "reference template not found",
+		})
+		return
+	}
+	encoded, err := common.Marshal(view)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "failed to encode reference template",
+		})
+		return
+	}
+	etag := fmt.Sprintf(`"%s"`, influencerPresetDigest(encoded))
+	c.Header("ETag", etag)
+	c.Header("Cache-Control", "public, max-age=300")
+	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    view,
+	})
+}
+
 func parsePositiveIntQuery(raw string) int {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

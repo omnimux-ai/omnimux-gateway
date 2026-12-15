@@ -450,3 +450,39 @@ func TestInfluencerExploreAssetUploadPresignAndRangeServing(t *testing.T) {
 	require.Error(t, refErr)
 	assert.False(t, allowedOnErr)
 }
+
+func TestInfluencerExploreWebBuiltinFallbackAndR2Override(t *testing.T) {
+	setupInfluencerExploreTest(t, false)
+	engine := influencerExploreTestEngine()
+
+	// When R2/storage has no web manifest, GET /api/influencer/explore?surface=web falls back to embedded web catalog.
+	fallbackRec := httptest.NewRecorder()
+	engine.ServeHTTP(fallbackRec, httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=web", nil))
+	require.Equal(t, http.StatusOK, fallbackRec.Code, fallbackRec.Body.String())
+	var fallbackResp struct {
+		Success bool                      `json:"success"`
+		Data    InfluencerExploreSnapshot `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(fallbackRec.Body.Bytes(), &fallbackResp))
+	assert.True(t, fallbackResp.Success)
+	assert.Equal(t, "web", fallbackResp.Data.Surface)
+	assert.Len(t, fallbackResp.Data.Hero, 5)
+	assert.Len(t, fallbackResp.Data.Presets, 35)
+	assert.Len(t, fallbackResp.Data.Community, 24)
+
+	// Publishing an empty web manifest overrides the built-in fallback (no silent fallback to embedded).
+	emptyPut := influencerExploreJSONRequest(t, engine, http.MethodPut, "/api/influencer/admin/explore/web", `{"version":1,"hero":[],"presets":[],"community":[]}`)
+	require.Equal(t, http.StatusOK, emptyPut.Code, emptyPut.Body.String())
+
+	overriddenRec := httptest.NewRecorder()
+	engine.ServeHTTP(overriddenRec, httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=web", nil))
+	require.Equal(t, http.StatusOK, overriddenRec.Code)
+	var overriddenResp struct {
+		Success bool                      `json:"success"`
+		Data    InfluencerExploreSnapshot `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(overriddenRec.Body.Bytes(), &overriddenResp))
+	assert.Empty(t, overriddenResp.Data.Hero)
+	assert.Empty(t, overriddenResp.Data.Presets)
+	assert.Empty(t, overriddenResp.Data.Community)
+}

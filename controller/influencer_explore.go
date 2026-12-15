@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/gin-gonic/gin"
 )
 
@@ -191,7 +192,11 @@ func loadInfluencerExploreSnapshot(ctx context.Context, driver storage.StorageDr
 	}
 
 	if missing {
-		snapshot = emptyInfluencerExploreSnapshot(surface)
+		if surface == influencerExploreSurfaceWeb {
+			snapshot = builtinWebExploreSnapshot()
+		} else {
+			snapshot = emptyInfluencerExploreSnapshot(surface)
+		}
 	}
 	canonical, err := common.Marshal(snapshot)
 	if err != nil {
@@ -224,6 +229,53 @@ func normalizeInfluencerExploreSnapshot(snapshot *InfluencerExploreSnapshot, sur
 	if snapshot.Community == nil {
 		snapshot.Community = []InfluencerExploreItem{}
 	}
+}
+
+func builtinWebExploreSnapshot() InfluencerExploreSnapshot {
+	src := influencer.BuiltinWebExplore()
+	convert := func(items []influencer.BuiltinExploreItem) []InfluencerExploreItem {
+		out := make([]InfluencerExploreItem, len(items))
+		for i, item := range items {
+			var meta *service.InfluencerVideoMetadata
+			if item.VideoMetadata != nil {
+				m := service.InfluencerVideoMetadata{
+					Duration:      item.VideoMetadata.Duration,
+					VideoDuration: item.VideoMetadata.VideoDuration,
+					Width:         item.VideoMetadata.Width,
+					Height:        item.VideoMetadata.Height,
+					FrameRate:     item.VideoMetadata.FrameRate,
+					VideoCodec:    item.VideoMetadata.VideoCodec,
+					AudioCodec:    item.VideoMetadata.AudioCodec,
+					Container:     item.VideoMetadata.Container,
+					SizeBytes:     item.VideoMetadata.SizeBytes,
+				}
+				meta = &m
+			}
+			out[i] = InfluencerExploreItem{
+				ID:            item.ID,
+				Title:         item.Title,
+				Description:   item.Description,
+				Prompt:        item.Prompt,
+				Mode:          item.Mode,
+				VideoURL:      item.VideoURL,
+				ThumbPath:     item.ThumbPath,
+				DurationSec:   item.DurationSec,
+				Category:      item.Category,
+				Tags:          item.Tags,
+				VideoMetadata: meta,
+			}
+		}
+		return out
+	}
+	snapshot := InfluencerExploreSnapshot{
+		Version:   src.Version,
+		Surface:   influencerExploreSurfaceWeb,
+		Hero:      src.Hero,
+		Presets:   convert(src.Presets),
+		Community: convert(src.Community),
+	}
+	normalizeInfluencerExploreSnapshot(&snapshot, influencerExploreSurfaceWeb)
+	return snapshot
 }
 
 // GetInfluencerExplore handles GET /api/influencer/explore?surface=web|app.

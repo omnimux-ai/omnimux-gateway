@@ -18,6 +18,7 @@ import (
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -516,4 +517,170 @@ func TestInfluencerPresetRoutesAcceptThePublicIdentifier(t *testing.T) {
 	invalid := httptest.NewRecorder()
 	engine.ServeHTTP(invalid, httptest.NewRequest(http.MethodDelete, "/api/influencer/presets/pub-", nil))
 	assert.Equal(t, http.StatusBadRequest, invalid.Code)
+}
+
+func TestInfluencerPresetsSourceAndTierFiltering(t *testing.T) {
+	setupInfluencerPresetTest(t)
+	influencerPresetTestTask(t, "task_sheet", influencerPresetTestUser)
+	engine := influencerPresetTestEngine(influencerPresetTestUser)
+
+	published := influencerPresetTestPublish(t, engine, map[string]string{
+		"task_id": "task_sheet", "name": "Published Hero",
+	}, map[string][]byte{
+		"preview": influencerPresetTestPNG(t, 4, 4),
+	})
+	require.Equal(t, http.StatusOK, published.Code, published.Body.String())
+
+	type listEnvelope struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Items []struct {
+				ID        string `json:"id"`
+				Tier      string `json:"tier"`
+				Published bool   `json:"published"`
+				Source    string `json:"source"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+
+	// Default omits built-in presets for backward compatibility.
+	defRec := httptest.NewRecorder()
+	engine.ServeHTTP(defRec, httptest.NewRequest(http.MethodGet, "/api/influencer/presets", nil))
+	require.Equal(t, http.StatusOK, defRec.Code)
+	var defResp listEnvelope
+	require.NoError(t, json.Unmarshal(defRec.Body.Bytes(), &defResp))
+	require.Len(t, defResp.Data.Items, 1)
+	assert.Equal(t, "pub-1", defResp.Data.Items[0].ID)
+	assert.Equal(t, "published", defResp.Data.Items[0].Source)
+	assert.True(t, defResp.Data.Items[0].Published)
+
+	// Built-in only returns all 40 embedded presets.
+	builtinRec := httptest.NewRecorder()
+	engine.ServeHTTP(builtinRec, httptest.NewRequest(http.MethodGet, "/api/influencer/presets?source=builtin", nil))
+	require.Equal(t, http.StatusOK, builtinRec.Code)
+	var builtinResp listEnvelope
+	require.NoError(t, json.Unmarshal(builtinRec.Body.Bytes(), &builtinResp))
+	require.Len(t, builtinResp.Data.Items, 40)
+	assert.Equal(t, "builtin", builtinResp.Data.Items[0].Source)
+	assert.False(t, builtinResp.Data.Items[0].Published)
+
+	// source=all returns published rows first followed by built-in rows.
+	allRec := httptest.NewRecorder()
+	engine.ServeHTTP(allRec, httptest.NewRequest(http.MethodGet, "/api/influencer/presets?source=all", nil))
+	require.Equal(t, http.StatusOK, allRec.Code)
+	var allResp listEnvelope
+	require.NoError(t, json.Unmarshal(allRec.Body.Bytes(), &allResp))
+	require.Len(t, allResp.Data.Items, 41)
+	assert.Equal(t, "pub-1", allResp.Data.Items[0].ID)
+	assert.Equal(t, "builtin", allResp.Data.Items[1].Source)
+
+	// tier filtering applies to both published and built-in items.
+	tierRec := httptest.NewRecorder()
+	engine.ServeHTTP(tierRec, httptest.NewRequest(http.MethodGet, "/api/influencer/presets?source=all&tier=freak", nil))
+	require.Equal(t, http.StatusOK, tierRec.Code)
+	var tierResp listEnvelope
+	require.NoError(t, json.Unmarshal(tierRec.Body.Bytes(), &tierResp))
+	require.NotEmpty(t, tierResp.Data.Items)
+	assert.Equal(t, "pub-1", tierResp.Data.Items[0].ID)
+	for _, item := range tierResp.Data.Items {
+		assert.Equal(t, "freak", item.Tier)
+	}
+
+	// Invalid source or tier returns 400.
+	badSource := httptest.NewRecorder()
+	engine.ServeHTTP(badSource, httptest.NewRequest(http.MethodGet, "/api/influencer/presets?source=unknown", nil))
+	assert.Equal(t, http.StatusBadRequest, badSource.Code)
+
+	badTier := httptest.NewRecorder()
+	engine.ServeHTTP(badTier, httptest.NewRequest(http.MethodGet, "/api/influencer/presets?tier=invalid", nil))
+	assert.Equal(t, http.StatusBadRequest, badTier.Code)
+}
+
+func TestInfluencerStylesAndReferenceTemplateByID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/api/influencer/styles", GetInfluencerStyles)
+	engine.GET("/api/reference-templates/:id", GetReferenceTemplateByID)
+
+	// Default kind=all returns both styling_presets (10) and motion_styles (20).
+	recAll := httptest.NewRecorder()
+	engine.ServeHTTP(recAll, httptest.NewRequest(http.MethodGet, "/api/influencer/styles", nil))
+	require.Equal(t, http.StatusOK, recAll.Code)
+	etag := recAll.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	var allResp struct {
+		Success bool   `json:"success"`
+		ETag    string `json:"etag"`
+		Data    struct {
+			Version        int               `json:"version"`
+			StylingPresets []json.RawMessage `json:"styling_presets"`
+			MotionStyles   []json.RawMessage `json:"motion_styles"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recAll.Body.Bytes(), &allResp))
+	assert.True(t, allResp.Success)
+	assert.Equal(t, etag, allResp.ETag)
+	assert.Len(t, allResp.Data.StylingPresets, 10)
+	assert.Len(t, allResp.Data.MotionStyles, 20)
+
+	// Conditional ETag check (strong & weak).
+	req304 := httptest.NewRequest(http.MethodGet, "/api/influencer/styles", nil)
+	req304.Header.Set("If-None-Match", "W/"+etag)
+	rec304 := httptest.NewRecorder()
+	engine.ServeHTTP(rec304, req304)
+	assert.Equal(t, http.StatusNotModified, rec304.Code)
+
+	// Filtered kind=styling and kind=motion.
+	recStyling := httptest.NewRecorder()
+	engine.ServeHTTP(recStyling, httptest.NewRequest(http.MethodGet, "/api/influencer/styles?kind=styling", nil))
+	require.Equal(t, http.StatusOK, recStyling.Code)
+	var stylingOnly map[string]any
+	require.NoError(t, json.Unmarshal(recStyling.Body.Bytes(), &stylingOnly))
+	dataStyling := stylingOnly["data"].(map[string]any)
+	assert.Contains(t, dataStyling, "styling_presets")
+	assert.NotContains(t, dataStyling, "motion_styles")
+
+	recMotion := httptest.NewRecorder()
+	engine.ServeHTTP(recMotion, httptest.NewRequest(http.MethodGet, "/api/influencer/styles?kind=motion", nil))
+	require.Equal(t, http.StatusOK, recMotion.Code)
+	var motionOnly map[string]any
+	require.NoError(t, json.Unmarshal(recMotion.Body.Bytes(), &motionOnly))
+	dataMotion := motionOnly["data"].(map[string]any)
+	assert.Contains(t, dataMotion, "motion_styles")
+	assert.NotContains(t, dataMotion, "styling_presets")
+
+	badKind := httptest.NewRecorder()
+	engine.ServeHTTP(badKind, httptest.NewRequest(http.MethodGet, "/api/influencer/styles?kind=other", nil))
+	assert.Equal(t, http.StatusBadRequest, badKind.Code)
+
+	// Single reference template lookup.
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	tplRec := httptest.NewRecorder()
+	engine.ServeHTTP(tplRec, httptest.NewRequest(http.MethodGet, "/api/reference-templates/pose-stand-front", nil))
+	require.Equal(t, http.StatusOK, tplRec.Code, tplRec.Body.String())
+	tplETag := tplRec.Header().Get("ETag")
+	require.NotEmpty(t, tplETag)
+	var tplResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			ID   string `json:"id"`
+			Slot string `json:"slot"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(tplRec.Body.Bytes(), &tplResp))
+	assert.True(t, tplResp.Success)
+	assert.Equal(t, "pose-stand-front", tplResp.Data.ID)
+	assert.Equal(t, "pose", tplResp.Data.Slot)
+
+	tplReq304 := httptest.NewRequest(http.MethodGet, "/api/reference-templates/pose-stand-front", nil)
+	tplReq304.Header.Set("If-None-Match", tplETag)
+	tplRec304 := httptest.NewRecorder()
+	engine.ServeHTTP(tplRec304, tplReq304)
+	assert.Equal(t, http.StatusNotModified, tplRec304.Code)
+
+	missingTpl := httptest.NewRecorder()
+	engine.ServeHTTP(missingTpl, httptest.NewRequest(http.MethodGet, "/api/reference-templates/does-not-exist", nil))
+	assert.Equal(t, http.StatusNotFound, missingTpl.Code)
 }

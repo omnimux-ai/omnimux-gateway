@@ -51,7 +51,9 @@ func SetApiRouter(router *gin.Engine) {
 		// list is public window content, only promote/delete stay privileged.
 		apiRouter.GET("/influencer/presets", middleware.GlobalWebRateLimit(nil), controller.ListInfluencerPresets)
 		apiRouter.GET("/influencer/presets/:id/asset/:role", middleware.GlobalWebRateLimit(nil), controller.InfluencerPresetAsset)
+		apiRouter.GET("/influencer/styles", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerStyles)
 		apiRouter.GET("/reference-templates", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplates)
+		apiRouter.GET("/reference-templates/:id", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateByID)
 		apiRouter.GET("/reference-templates/:id/asset", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
 		apiRouter.HEAD("/reference-templates/:id/asset", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
 		apiRouter.GET("/reference-templates/:id/asset/:variant", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)

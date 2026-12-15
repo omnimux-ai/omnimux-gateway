@@ -2,26 +2,59 @@
 
 这些命令连接同一账号下的网页角色与作品，不要求选择模型或供应商。能发现命令不代表当前服务已开放生成；先读取可用选项。
 
+## 公开目录查询（免登录）
+
+无需配置访问令牌即可直接读取 `/influencer` 工作台全部公开目录数据：
+
+```bash
+omnimux influencer taxonomy --kind all --tier normal
+omnimux influencer presets list --source all --tier normal
+omnimux influencer presets get popino-jean-phil
+omnimux influencer explore list --surface web --shelf presets --limit 10
+omnimux influencer explore get <explore_id> --surface web
+omnimux influencer templates list --slot costume --facet gender=female --page-size 12
+omnimux influencer templates get costume-smart-trench
+omnimux influencer styles list --kind all
+omnimux influencer styles get motion-cel-animation
+```
+
+- `explore list` 返回的 `video_url` 可直接作为 `video create --video <url>` 的参考视频输入。
+- `templates list|get` 返回的 `template_ref`（`/api/reference-templates/<id>/asset/<variant>`）可直接用于 `styling create --ref`，或直接使用 `--template <slot>=<id>[:<variant>]`；模板不可作为 `styling create --subject`。
+- `styles list --kind motion` 返回的 `preview_video_url` 仅供预览展示，不可作参考视频输入（`use_prompt_only: true`），只取其中的 `prompt` 传入 `video create --prompt`。
+
 ## 发现与授权
 
 - `omnimux influencer options`：读取人物三档、拟人猫狗、外观选项、当前规格和创建开关。
 - `omnimux schema influencer.video.create`：读取一个动作的参数和风险。
 - 沿用一次账号登录。旧凭据需重新登录并明确授权创作读取、生成以及消耗账号积分或订阅额度。
-- 三项创建动作会消耗额度，只有已有明确用户授权覆盖相应创作时才使用 `--yes`。实际支付、充值或购买仍由人完成。
+- 创建动作（`character.create`、`character.multiview`、`styling.create`、`upscale.create`、`video.create`）会消耗额度，只有已有明确用户授权覆盖相应创作时才使用 `--yes`。实际支付、充值或购买仍由人完成。
 
 ## 创建角色
 
 ```bash
 omnimux influencer character create --type normal --brief '穿蓝色外套的成年人物' --request-id character-001 --dry-run
 omnimux influencer character create --type normal --brief '穿蓝色外套的成年人物' --request-id character-001 --yes
+omnimux influencer character create --model gpt-image-2.6 --view-mode portrait --aspect-ratio 3:4 --framing half_body --ref front=face.png --identity-lock --request-id char-design-001 --yes
 omnimux influencer character list --page 1 --page-size 20
 omnimux influencer character get <task_id>
 omnimux influencer character multiview <task_id> --request-id multiview-001 --yes
 ```
 
-`--type`：`normal`（默认）、`freak`、`total`、`cats`、`dogs`。`--selection` 是分类到选项编号数组的对象，例如 `'{"gender":["female"]}'`；实际选项从 `options` 读取。可选 `--reference-image` 接受本地图片或 HTTPS 地址，本地图片上限 5 MiB。
+`--type`：`normal`（默认）、`freak`、`total`、`cats`、`dogs`。`--selection` 是分类到选项编号数组的对象，例如 `'{"gender":["female"]}'`；实际选项从 `options` 或 `taxonomy` 读取。可选 `--reference-image` 接受本地图片或 HTTPS 地址，本地图片上限 5 MiB；设计流模式支持 `--model`、`--model-version`、`--view-mode`、`--aspect-ratio`、`--framing`、`--resolution`、最多 4 个 `--ref [slot=]<file-or-https>`（槽位 `front|half|full|side_full`）以及 `--identity-lock` / `--no-identity-lock`。
 
 角色引用就是成功原始主图的 `task_id`。列表只列可复用的成功主图，失败与排队任务从任务历史查看。多角度图保留来源关系，不能继续作为多角度生成的父作品。
+
+## 换装造型（Styling）与超分（Upscale）
+
+```bash
+omnimux influencer styling create --subject portrait.png --template costume=costume-smart-trench:default --framing half_body --aspect-ratio 3:4 --request-id style-001 --dry-run
+omnimux influencer styling create --subject portrait.png --template costume=costume-smart-trench:default --request-id style-001 --yes
+omnimux influencer upscale create --media-type image --source-task <task_id> --resolution 4K --request-id upscale-001 --yes
+omnimux influencer upscale create --media-type video --video clip.mp4 --model volc-video-upscale-standard --scene ugc --enhance-style hd --request-id upscale-002 --yes
+```
+
+- `styling create` 需 1–3 张 `--subject` 主体照（禁止使用模板），搭配 `--template <slot>=<id>[:<variant>]`、`--ref <slot>=<file-or-url>`（槽位 `costume|pose|scene|style|accessory|furniture|animal`）、`--selection` 或 `--prompt`（≤2000 字符）。
+- `upscale create` 支持图片（`nano-banana-3`、`volc-image-upscale`）与视频（`volc-video-upscale-gen|standard|fast`），通过 `--source-task`、`--image` 或 `--video` 指定输入。
 
 ## 创建视频
 

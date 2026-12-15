@@ -38,13 +38,14 @@ async function uploadRef(auth, ref, expectedSha256) {
 }
 function applyRefUrl(target, ref, url) {
   if (ref.index === undefined) target[ref.field] = url;
+  else if (ref.prop) target[ref.field][ref.index][ref.prop] = url;
   else target[ref.field][ref.index] = url;
 }
 async function create(ctx, kind, flags, parentId) {
   const body = createInput(kind, flags);
   const refs = materials(kind, body);
   if (ctx.dryRun) {
-    for (const ref of refs) if (!isRemote(ref.value)) validateLocalFile(ref.value, ref.kind);
+    for (const ref of refs) if (!isRemote(ref.value)) validateLocalFile(ref.value, ref.kind, ref.maxBytes, ref.validMimes);
     return { dry_run: true, kind, ...(parentId ? { parent_task_id: parentId } : {}), input: body, local_validation: "passed", server_validation: "pending", media_inspection: "pending", submitted: false };
   }
   const id = body.request_id || crypto.randomUUID();
@@ -85,7 +86,15 @@ async function create(ctx, kind, flags, parentId) {
     }
     // Mark before fetch: a killed process must query the request receipt first.
     receipt.attempted = true; receipt.stage = "submitting"; record.save();
-    const suffix = kind === "character" ? "/characters" : kind === "video" ? "/videos" : `/characters/${encodeURIComponent(parentId)}/multiview`;
+    const suffix = kind === "character"
+      ? "/characters"
+      : kind === "video"
+        ? "/videos"
+        : kind === "styling"
+          ? "/styling"
+          : kind === "upscale"
+            ? "/upscales"
+            : `/characters/${encodeURIComponent(parentId)}/multiview`;
     let result;
     try { result = await request(ctx, "POST", suffix, receipt.body); }
     catch (err) {

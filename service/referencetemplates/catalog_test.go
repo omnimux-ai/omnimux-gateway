@@ -313,3 +313,29 @@ func TestParseAndResolveTemplateReferenceURL(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://files.omnimux.ai/reference-templates/shisei/v1/clay/w900/std_P001_front.webp", cdnURL)
 }
+
+func TestGetTemplateByIDAndDefensiveCopy(t *testing.T) {
+	t.Setenv(envReferenceTemplatesDir, "")
+	t.Setenv(envReferenceTemplatesMode, "")
+	t.Setenv(envReferenceTemplatesDisableShisei, "")
+	ResetCache()
+	t.Cleanup(ResetCache)
+
+	tpl, err := GetTemplate("pose-stand-front")
+	require.NoError(t, err)
+	assert.Equal(t, "pose-stand-front", tpl.ID)
+	assert.Equal(t, SlotPose, tpl.Slot)
+	assert.NotEmpty(t, tpl.Variants)
+
+	tpl.Facets["mutated"] = "x"
+	tpl.Variants[0].Key = "mutated"
+	tplAgain, err := GetTemplate("pose-stand-front")
+	require.NoError(t, err)
+	assert.NotContains(t, tplAgain.Facets, "mutated")
+	assert.NotEqual(t, "mutated", tplAgain.Variants[0].Key)
+
+	_, err = GetTemplate("missing-template-id")
+	assert.Error(t, err)
+	_, err = GetTemplate("../invalid")
+	assert.Error(t, err)
+}
