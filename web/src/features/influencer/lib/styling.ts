@@ -235,16 +235,10 @@ export function defaultStylingSelection(
   taxonomy?: StylingTaxonomy
 ): Selection {
   const next: Selection = {}
-  const categories = taxonomy?.categories ?? []
-  for (const cat of categories) {
+  for (const cat of taxonomy?.categories ?? []) {
     if (cat.default_option) {
       next[cat.id] = [cat.default_option]
     }
-  }
-  if (!categories.length) {
-    next.body_type = ['keep_original']
-    next.makeup = ['keep_original']
-    next.hair = ['keep_original']
   }
   return next
 }

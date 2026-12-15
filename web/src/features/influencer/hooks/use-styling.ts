@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   MAX_STYLING_SUBJECTS,
+  STYLING_REF_SLOTS,
   defaultStylingOpenGroups,
   defaultStylingSelection,
   referencesRecordToList,
@@ -45,7 +46,10 @@ export interface StylingSubjectItem {
 
 export interface StylingState {
   subjectImages: StylingSubjectItem[]
+  /** Active visual references included in generation submission and prompt priority. */
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
+  /** Template or custom cards pinned in the trailing category slot (may be dimmed when overridden by a built-in card). */
+  pinnedReferences: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   selection: Selection
   locks: LookLocks
   openGroups: string[]
@@ -56,10 +60,28 @@ export interface StylingState {
   preferredModel: string
 }
 
+function isStylingRefSlot(catId: string): catId is StylingRefSlot {
+  return (STYLING_REF_SLOTS as readonly string[]).includes(catId)
+}
+
+function sanitizeStylingSelection(
+  sel: Selection,
+  refs?: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
+): Selection {
+  const clean: Selection = {}
+  for (const [catId, list] of Object.entries(sel)) {
+    if (isStylingRefSlot(catId) && refs?.[catId]) continue
+    const filtered = list.filter((id) => id !== 'keep_original')
+    if (filtered.length > 0) clean[catId] = filtered
+  }
+  return clean
+}
+
 function initialStylingState(taxonomy?: StylingTaxonomy): StylingState {
   return {
     subjectImages: [],
     references: {},
+    pinnedReferences: {},
     selection: defaultStylingSelection(taxonomy),
     locks: {},
     openGroups: defaultStylingOpenGroups(taxonomy),
@@ -99,27 +121,65 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     })
   }, [])
 
-  const removeSubjectImage = useCallback((url: string) => {
+  const clearSubjectImages = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      subjectImages: prev.subjectImages.filter((item) => item.url !== url),
+      subjectImages: [],
     }))
   }, [])
 
   const setReference = useCallback(
     (slot: StylingRefSlot, ref: StylingReferenceMeta | null) => {
       setState((prev) => {
-        const next = { ...prev.references }
+        const nextRefs = { ...prev.references }
+        const nextPinned = { ...prev.pinnedReferences }
         if (!ref) {
-          delete next[slot]
-        } else {
-          next[slot] = ref
+          delete nextRefs[slot]
+          delete nextPinned[slot]
+          return {
+            ...prev,
+            references: nextRefs,
+            pinnedReferences: nextPinned,
+          }
         }
-        return { ...prev, references: next }
+        nextRefs[slot] = ref
+        nextPinned[slot] = ref
+        const nextSelection = { ...prev.selection }
+        const nextLocks = { ...prev.locks }
+        delete nextSelection[slot]
+        delete nextLocks[slot]
+        const nextOpenGroups = prev.openGroups.includes(slot)
+          ? prev.openGroups
+          : [...prev.openGroups, slot]
+        return {
+          ...prev,
+          references: nextRefs,
+          pinnedReferences: nextPinned,
+          selection: nextSelection,
+          locks: nextLocks,
+          openGroups: nextOpenGroups,
+        }
       })
     },
     []
   )
+
+  const activatePinnedReference = useCallback((slot: StylingRefSlot) => {
+    setState((prev) => {
+      const pinned = prev.pinnedReferences[slot]
+      if (!pinned) return prev
+      const nextSelection = { ...prev.selection }
+      const nextLocks = { ...prev.locks }
+      delete nextSelection[slot]
+      delete nextLocks[slot]
+      return {
+        ...prev,
+        references: { ...prev.references, [slot]: pinned },
+        selection: nextSelection,
+        locks: nextLocks,
+      }
+    })
+  }, [])
 
   const toggleGroup = useCallback((catId: string) => {
     setState((prev) => {
@@ -154,9 +214,19 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
         if (nextList.length === 0) {
           delete nextSelection[catId]
           delete nextLocks[catId]
-        } else {
-          nextSelection[catId] = nextList
-          nextLocks[catId] = nextList
+          return { ...prev, selection: nextSelection, locks: nextLocks }
+        }
+        nextSelection[catId] = nextList
+        nextLocks[catId] = nextList
+        if (isStylingRefSlot(catId) && prev.references[catId]) {
+          const nextRefs = { ...prev.references }
+          delete nextRefs[catId]
+          return {
+            ...prev,
+            references: nextRefs,
+            selection: nextSelection,
+            locks: nextLocks,
+          }
         }
         return { ...prev, selection: nextSelection, locks: nextLocks }
       })
@@ -186,10 +256,12 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
 
   const rollableCount = useMemo(() => {
     if (!taxonomy) return 0
-    return taxonomy.categories.filter(
-      (cat) => cat.options.length > 0 && !state.locks[cat.id]?.length
-    ).length
-  }, [taxonomy, state.locks])
+    return taxonomy.categories.filter((cat) => {
+      if (!cat.options.length) return false
+      if (cat.template_slot && state.references[cat.template_slot]) return false
+      return !state.locks[cat.id]?.length
+    }).length
+  }, [taxonomy, state.locks, state.references])
 
   const randomize = useCallback(() => {
     if (!taxonomy) return
@@ -197,14 +269,13 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
       const next: Selection = {}
       for (const cat of taxonomy.categories) {
         if (!cat.options.length) continue
+        if (cat.template_slot && prev.references[cat.template_slot]) continue
         const pinned = prev.locks[cat.id]
         if (pinned?.length) {
           next[cat.id] = [...pinned]
           continue
         }
-        const expressive = cat.options.filter((o) => o.id !== 'keep_original')
-        const pool = expressive.length > 0 ? expressive : cat.options
-        const pick = pool[Math.floor(Math.random() * pool.length)]
+        const pick = cat.options[Math.floor(Math.random() * cat.options.length)]
         if (pick) {
           next[cat.id] = [pick.id]
         }
@@ -220,6 +291,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     setState((prev) => ({
       ...prev,
       references: {},
+      pinnedReferences: {},
       selection: defaultStylingSelection(taxonomy),
       locks: {},
       openGroups: defaultStylingOpenGroups(taxonomy),
@@ -241,19 +313,23 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
    */
   const applyPreset = useCallback(
     (preset: StylingPreset) => {
-      setState((prev) => ({
-        ...prev,
-        references: { ...preset.references },
-        selection: {
-          ...defaultStylingSelection(taxonomy),
-          ...preset.selection,
-        },
-        locks: {},
-        framing: preset.framing,
-        aspectRatio: preset.aspectRatio,
-        userPrompt: preset.userPrompt ?? '',
-        promptOpen: Boolean(preset.userPrompt?.trim()),
-      }))
+      setState((prev) => {
+        const nextRefs = { ...preset.references }
+        return {
+          ...prev,
+          references: nextRefs,
+          pinnedReferences: { ...nextRefs },
+          selection: {
+            ...defaultStylingSelection(taxonomy),
+            ...sanitizeStylingSelection(preset.selection, nextRefs),
+          },
+          locks: {},
+          framing: preset.framing,
+          aspectRatio: preset.aspectRatio,
+          userPrompt: preset.userPrompt ?? '',
+          promptOpen: Boolean(preset.userPrompt?.trim()),
+        }
+      })
     },
     [taxonomy]
   )
@@ -268,23 +344,27 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
       userPrompt?: string
       model?: string
     }) => {
-      setState((prev) => ({
-        ...prev,
-        subjectImages: (input.subjectImages ?? [])
-          .filter(Boolean)
-          .slice(0, MAX_STYLING_SUBJECTS)
-          .map((url) => ({ url, source: 'history' })),
-        references: stylingReferencesFromArray(input.references),
-        selection: input.selection
-          ? { ...input.selection }
-          : defaultStylingSelection(taxonomy),
-        locks: {},
-        framing: input.framing ?? 'half_body',
-        aspectRatio: input.aspectRatio ?? '3:4',
-        userPrompt: input.userPrompt ?? '',
-        promptOpen: Boolean(input.userPrompt?.trim()),
-        preferredModel: input.model ?? prev.preferredModel,
-      }))
+      setState((prev) => {
+        const nextRefs = stylingReferencesFromArray(input.references)
+        return {
+          ...prev,
+          subjectImages: (input.subjectImages ?? [])
+            .filter(Boolean)
+            .slice(0, MAX_STYLING_SUBJECTS)
+            .map((url) => ({ url, source: 'history' })),
+          references: nextRefs,
+          pinnedReferences: { ...nextRefs },
+          selection: input.selection
+            ? sanitizeStylingSelection(input.selection, nextRefs)
+            : defaultStylingSelection(taxonomy),
+          locks: {},
+          framing: input.framing ?? 'half_body',
+          aspectRatio: input.aspectRatio ?? '3:4',
+          userPrompt: input.userPrompt ?? '',
+          promptOpen: Boolean(input.userPrompt?.trim()),
+          preferredModel: input.model ?? prev.preferredModel,
+        }
+      })
     },
     [taxonomy]
   )
@@ -297,6 +377,7 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
         ...prev,
         subjectImages: [{ url: clean, source: 'history' }],
         references: {},
+        pinnedReferences: {},
         selection: defaultStylingSelection(taxonomy),
         locks: {},
         openGroups: defaultStylingOpenGroups(taxonomy),
@@ -314,8 +395,9 @@ export function useStyling(taxonomy?: StylingTaxonomy) {
     locks: state.locks,
     rollableCount,
     addSubjectImages,
-    removeSubjectImage,
+    clearSubjectImages,
     setReference,
+    activatePinnedReference,
     toggleGroup,
     pickOption,
     setFraming,

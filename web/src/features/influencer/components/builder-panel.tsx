@@ -32,14 +32,14 @@ import { OptionCard } from './option-card'
 interface AccHeadProps {
   icon: IconSpec | null
   name: string
-  count: number
+  count?: number
   badge?: ReactNode
   action?: ReactNode
   open: boolean
   onToggle: () => void
 }
 
-/** Shared accordion header: icon, category name, option count, chevron (plus optional sibling action). */
+/** Shared accordion header: icon, category name, optional count, chevron (plus optional sibling action). */
 export function AccHead(props: AccHeadProps) {
   const trigger = (
     <Button
@@ -58,7 +58,9 @@ export function AccHead(props: AccHeadProps) {
       </span>
       <span className='inf-acc-name'>{props.name}</span>
       {props.badge}
-      <span className='inf-acc-count'>{props.count}</span>
+      {typeof props.count === 'number' ? (
+        <span className='inf-acc-count'>{props.count}</span>
+      ) : null}
       <ChevronDown
         className='inf-acc-chev h-4 w-4'
         aria-hidden='true'

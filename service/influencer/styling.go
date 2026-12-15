@@ -149,7 +149,9 @@ func ValidateStylingSelection(sel Selection) (Selection, error) {
 		kept := make([]string, 0, len(picks))
 		for _, rawID := range picks {
 			id := strings.TrimSpace(rawID)
-			if id == "" {
+			// Backward compatibility: older clients or recreated history entries may send keep_original,
+			// which now has the same semantic as leaving the category unselected.
+			if id == "" || id == "keep_original" {
 				continue
 			}
 			if StylingOptionByID(catID, id) == nil {
@@ -256,7 +258,9 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		}
 	}
 
-	b.WriteString("\n\nSTYLING PARAMETERS:")
+	var paramsBuilder strings.Builder
+	hasAnimal := false
+	hasFurniture := false
 	for _, catID := range stylingTaxonomy.CategoryPriority {
 		cat := StylingCategoryByID(catID)
 		if cat == nil {
@@ -269,11 +273,16 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		_, hasVisualRef := refBySlot[catID]
 		if len(picks) == 0 {
 			if hasVisualRef {
-				b.WriteString("\n- ")
-				b.WriteString(cat.LabelEN)
-				b.WriteString(": follow the provided ")
-				b.WriteString(catID)
-				b.WriteString(" reference image accurately.")
+				if catID == "animal" {
+					hasAnimal = true
+				} else if catID == "furniture" {
+					hasFurniture = true
+				}
+				paramsBuilder.WriteString("\n- ")
+				paramsBuilder.WriteString(cat.LabelEN)
+				paramsBuilder.WriteString(": follow the provided ")
+				paramsBuilder.WriteString(catID)
+				paramsBuilder.WriteString(" reference image accurately.")
 			}
 			continue
 		}
@@ -286,19 +295,28 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		if len(fragments) == 0 {
 			continue
 		}
-		b.WriteString("\n- ")
-		b.WriteString(cat.LabelEN)
-		b.WriteString(": ")
-		if hasVisualRef {
-			b.WriteString("visual ")
-			b.WriteString(catID)
-			b.WriteString(" reference image takes priority; harmonize subtly with ")
-			b.WriteString(strings.Join(fragments, ", "))
-			b.WriteString(".")
-		} else {
-			b.WriteString(strings.Join(fragments, ", "))
-			b.WriteString(".")
+		if catID == "animal" {
+			hasAnimal = true
+		} else if catID == "furniture" {
+			hasFurniture = true
 		}
+		paramsBuilder.WriteString("\n- ")
+		paramsBuilder.WriteString(cat.LabelEN)
+		paramsBuilder.WriteString(": ")
+		if hasVisualRef {
+			paramsBuilder.WriteString("visual ")
+			paramsBuilder.WriteString(catID)
+			paramsBuilder.WriteString(" reference image takes priority; harmonize subtly with ")
+			paramsBuilder.WriteString(strings.Join(fragments, ", "))
+			paramsBuilder.WriteString(".")
+		} else {
+			paramsBuilder.WriteString(strings.Join(fragments, ", "))
+			paramsBuilder.WriteString(".")
+		}
+	}
+	if paramsBuilder.Len() > 0 {
+		b.WriteString("\n\nSTYLING PARAMETERS:")
+		b.WriteString(paramsBuilder.String())
 	}
 
 	b.WriteString("\n\nCOMPOSITION: ")
@@ -308,9 +326,13 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		b.WriteString(ratio)
 		b.WriteString(" aspect ratio")
 	}
-	_, hasAnimalRef := refBySlot["animal"]
-	_, hasFurnitureRef := refBySlot["furniture"]
-	if hasAnimalRef || hasFurnitureRef {
+	if _, ok := refBySlot["animal"]; ok {
+		hasAnimal = true
+	}
+	if _, ok := refBySlot["furniture"]; ok {
+		hasFurniture = true
+	}
+	if hasAnimal || hasFurniture {
 		b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
 	} else {
 		b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
