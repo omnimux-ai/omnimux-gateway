@@ -420,7 +420,7 @@ const SHELL = {
     stdioAllToolsets: 'Default terkurasi (18)',
     stdioSurfaceFullToggle: 'Sertakan perintah tambahan (--surface full)',
     stdioFullSurfaceNote:
-      'Default hanya menampilkan 18 alat domain terkurasi agar klien seperti WorkBuddy tetap aman di bawah batas 80 alat. Aktifkan --surface full atau --toolsets hosted hanya bila perlu.',
+      'Default hanya menampilkan 18 alat domain terkurasi agar klien seperti WorkBuddy tetap aman di bawah batas 80 alat. Aktifkan --surface full untuk seluruh CLI atau saring dengan --toolsets (gabungkan hosted dengan daftar default bila perlu).',
     stdioToolsets: {
       account: {
         label: 'Akun & Model',
@@ -464,7 +464,7 @@ const SHELL = {
       hosted: {
         label: 'Hosted Tambahan (opsional)',
         summary:
-          'Tambahkan --toolsets hosted secara eksplisit untuk akses baca/tulis ekstra.',
+          'Menggunakan --toolsets hosted hanya menampilkan 2 alat opsional ini; gabungkan dengan koma atau pakai --surface full untuk tetap menyertakan default.',
       },
     },
     stdioTools: {

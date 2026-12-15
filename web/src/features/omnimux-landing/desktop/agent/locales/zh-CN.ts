@@ -394,7 +394,7 @@ const SHELL = {
     stdioAllToolsets: '默认精简 (18)',
     stdioSurfaceFullToggle: '包含扩展命令 (--surface full)',
     stdioFullSurfaceNote:
-      '默认仅暴露 18 项高内聚业务工具，避免触发部分客户端（如 WorkBuddy 80 工具）上限；开启 --surface full 或 --toolsets hosted 时再按需追加。',
+      '默认仅暴露 18 项高内聚业务工具，避免触发部分客户端（如 WorkBuddy 80 工具）上限；需全量命令可开启 --surface full，或用 --toolsets 按需单选或组合（如将 hosted 拼入默认列表）。',
     stdioToolsets: {
       account: {
         label: '账户与模型',
@@ -430,7 +430,8 @@ const SHELL = {
       },
       hosted: {
         label: '扩展云端组 (可选)',
-        summary: '需显式附加 --toolsets hosted 开启更多托管只读/写入操作。',
+        summary:
+          '传入 --toolsets hosted 时仅暴露这 2 项扩展工具；若需与默认工具共用，请逗号拼接各组或使用 --surface full。',
       },
     },
     stdioTools: {

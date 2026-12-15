@@ -556,7 +556,7 @@ export const ja: LandingCopy = {
     },
     cli: {
       title: 'MCP・CLI・Agent Skills',
-      desc: '登録不要の OAuth 2.1 HTTP MCP（14 ツール）、@omnimux/cli ローカル Stdio（18 ツール）、20 件の Agent Skills で Claude Code や Codex と連携できます。',
+      desc: 'インストール不要の OAuth 2.1 HTTP MCP（14 ツール）、@omnimux/cli ローカル Stdio（18 ツール）、20 件の Agent Skills で Claude Code や Codex と連携できます。',
       cta: 'Agent 連携を見る',
     },
     ext: {

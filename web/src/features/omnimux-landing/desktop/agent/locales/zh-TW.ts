@@ -387,7 +387,7 @@ const SHELL = {
     stdioAllToolsets: '預設精簡 (18)',
     stdioSurfaceFullToggle: '包含擴充指令 (--surface full)',
     stdioFullSurfaceNote:
-      '預設僅曝露 18 項高內聚業務工具，避免觸及部分用戶端（如 WorkBuddy 80 工具）上限；開啟 --surface full 或 --toolsets hosted 時再按需追加。',
+      '預設僅曝露 18 項高內聚業務工具，避免觸及部分用戶端（如 WorkBuddy 80 工具）上限；需全量指令可開啟 --surface full，或透過 --toolsets 單選與組合（如將 hosted 併入預設清單）。',
     stdioToolsets: {
       account: {
         label: '帳戶與模型',
@@ -423,7 +423,8 @@ const SHELL = {
       },
       hosted: {
         label: '擴充雲端組 (可選)',
-        summary: '需明確附加 --toolsets hosted 開啟更多託管唯讀與寫入操作。',
+        summary:
+          '傳入 --toolsets hosted 時僅曝露這 2 項擴充工具；若需與預設工具共用，請以逗號拼接各組或使用 --surface full。',
       },
     },
     stdioTools: {

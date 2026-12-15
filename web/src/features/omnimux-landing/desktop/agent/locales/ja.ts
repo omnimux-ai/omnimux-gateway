@@ -402,7 +402,7 @@ const SHELL = {
     stdioAllToolsets: '標準 18 ツール (Curated)',
     stdioSurfaceFullToggle: '拡張サーフェスを含める (--surface full)',
     stdioFullSurfaceNote:
-      '既定では 18 個の高凝集ドメインツールのみを公開し、WorkBuddy などの 80 ツール上限を回避します。必要時のみ --surface full または --toolsets hosted を指定してください。',
+      '既定では 18 個の高凝集ドメインツールのみを公開し、WorkBuddy などの 80 ツール上限を回避します。全コマンドが必要な場合のみ --surface full を有効化するか、--toolsets で任意グループ（デフォルト群+hosted など）を指定してください。',
     stdioToolsets: {
       account: {
         label: 'アカウント・モデル',
@@ -440,7 +440,7 @@ const SHELL = {
       hosted: {
         label: '拡張ホスト機能 (任意)',
         summary:
-          '追加のホスト読み書き機能を使う場合 --toolsets hosted を明示指定。',
+          '--toolsets hosted 単独指定時はこの 2 ツールのみを公開します。既定群と併用する場合はカンマ区切りまたは --surface full を指定します。',
       },
     },
     stdioTools: {

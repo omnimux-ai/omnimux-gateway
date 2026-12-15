@@ -419,7 +419,7 @@ const SHELL = {
     stdioAllToolsets: 'Curated default (18)',
     stdioSurfaceFullToggle: 'Include extended surface (--surface full)',
     stdioFullSurfaceNote:
-      'Exposes 18 focused domain tools by default so clients like WorkBuddy stay well below the 80-tool cap. Enable --surface full or --toolsets hosted when you explicitly need extra utilities.',
+      'Exposes 18 focused domain tools by default so clients like WorkBuddy stay well below the 80-tool cap. Enable --surface full for all CLI leaves, or filter with --toolsets (e.g. include hosted alongside defaults).',
     stdioToolsets: {
       account: {
         label: 'Account & Models',
@@ -460,7 +460,7 @@ const SHELL = {
       hosted: {
         label: 'Extended Hosted (opt-in)',
         summary:
-          'Explicitly add --toolsets hosted for extra hosted read/write calls.',
+          'Filter to only these 2 opt-in hosted read/write tools via --toolsets hosted, or append ,hosted to defaults.',
       },
     },
     stdioTools: {

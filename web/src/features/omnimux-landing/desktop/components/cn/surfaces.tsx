@@ -155,7 +155,7 @@ export function CnSurfaces() {
                   https://omnimux.ai/api/mcp
                 </div>
                 <div>
-                  <b>$</b> npx @omnimux/cli setup --host workbuddy
+                  <b>$</b> npx @omnimux/cli setup --host workbuddy --yes
                 </div>
                 <div className='okl'>
                   ✓ MCP (14/18 tools), CLI &amp; 20 Skills ready

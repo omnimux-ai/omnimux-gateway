@@ -211,7 +211,7 @@ func renderMCPMarkdown(siteURL string) string {
 For hosts needing local disk uploads, 8-platform MP4 downloads, or bundled skills over stdio:
 
 - Command: npx -y @omnimux/cli mcp serve (18 curated tools across 8 default toolsets: account, media, assets, influencer, inspiration, social, research, relay; preserving standalone omnimux_assets_catalog, omnimux_assets_list, omnimux_assets_resolve)
-- Flags: --read-only (12 tools), --toolsets hosted (adds 2 hosted tools), or --surface full (97 CLI leaves); also exposes omnimux://skills/* Markdown resources
+- Flags: --read-only (12 tools), --toolsets <csv> (replaces default groups, e.g. --toolsets hosted for the 2 opt-in hosted tools or comma-joined with defaults), or --surface full (97 CLI leaves); also exposes omnimux://skills/* Markdown resources
 
 ## Safety & Billing Guardrails
 

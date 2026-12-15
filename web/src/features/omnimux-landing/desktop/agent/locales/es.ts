@@ -431,7 +431,7 @@ const SHELL = {
     stdioAllToolsets: 'Curado por defecto (18)',
     stdioSurfaceFullToggle: 'Incluir superficie extendida (--surface full)',
     stdioFullSurfaceNote:
-      'Expone 18 herramientas curadas de dominio por defecto para mantenerse por debajo del límite de 80 en WorkBuddy. Añade --surface full o --toolsets hosted solo si necesitas utilidades extra.',
+      'Expone 18 herramientas curadas de dominio por defecto para mantenerse por debajo del límite de 80 en WorkBuddy. Activa --surface full para toda la CLI o filtra con --toolsets (incluyendo hosted junto a los grupos por defecto).',
     stdioToolsets: {
       account: {
         label: 'Cuenta y modelos',
@@ -475,7 +475,7 @@ const SHELL = {
       hosted: {
         label: 'Hosted extendido (opcional)',
         summary:
-          'Añade --toolsets hosted explícitamente para operaciones alojadas extra.',
+          'Al usar --toolsets hosted se muestran solo estas 2 herramientas opcionales; únelas con comas o usa --surface full para conservar las predeterminadas.',
       },
     },
     stdioTools: {

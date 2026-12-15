@@ -11,7 +11,7 @@ OmniMux ("Your Content Commerce Team") is an AI content-commerce system built on
 | Track | Endpoint / Binary | Tools & Skills | Best fit |
 | --- | --- | --- | --- |
 | **Remote Hosted MCP** (default zero-install) | `https://omnimux.ai/api/mcp` (Streamable HTTP + OAuth 2.1 PKCE + DCR) | 14 typed tools across 7 `?toolsets=` groups, OAuth consent spend caps | **Claude Code**, **Codex**, **Cursor**, cloud IDEs, chat clients |
-| **Local Stdio MCP** (`@omnimux/cli` `omnimux mcp serve`) | Local Node >= 18 stdio JSON-RPC 2.0 | 18 curated domain tools across 8 default toolsets (preserving standalone `omnimux_assets_catalog`, `omnimux_assets_list`, `omnimux_assets_resolve`; `12` with `--read-only`, opt-in `--toolsets hosted`, or `--surface full` for 97 leaves) + `omnimux://skills/*` resources | **WorkBuddy**, **Antigravity**, local file uploads, 8-platform MP4 downloads, bundled MCP skills |
+| **Local Stdio MCP** (`@omnimux/cli` `omnimux mcp serve`) | Local Node >= 18 stdio JSON-RPC 2.0 | 18 curated domain tools across 8 default toolsets (preserving standalone `omnimux_assets_catalog`, `omnimux_assets_list`, `omnimux_assets_resolve`; `12` with `--read-only`, `--toolsets <csv>` allowlist such as `hosted` or comma-joined `...,hosted`, or `--surface full` for 97 leaves) + `omnimux://skills/*` resources | **WorkBuddy**, **Antigravity**, local file uploads, 8-platform MP4 downloads, bundled MCP skills |
 | **CLI & Local Skills** (`@omnimux/cli`) | `omnimux` CLI (npm or standalone binary) | Direct shell commands (`discover/inspect/run`, `research video`, `tokens exec`, `doctor`) + 20 flat skills (`9 Core` + `11 Library`) | **OpenClaw**, **Hermes**, terminal automation, CI & scheduled jobs |
 
 1. **Check existing setup first**: Reuse an existing authenticated Remote MCP connection if read checks succeed (`omnimux_account_info` / `omnimux_models_list`). For local CLI hosts, run `omnimux doctor` (or `omnimux doctor --offline`).
@@ -157,7 +157,7 @@ omnimux mcp tools [--surface curated|full] [--toolsets <csv>] [--read-only]
 omnimux mcp serve [--surface curated|full] [--toolsets <csv>] [--read-only]
 ```
 
-`mcp serve` speaks stdio JSON-RPC 2.0, exposes **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve`; `12` with `--read-only`, or opt into `--toolsets hosted` / `--surface full` for all CLI leaves while still excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
+`mcp serve` speaks stdio JSON-RPC 2.0, exposes **18 curated domain tools by default** (including standalone `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve`; `12` with `--read-only`, `--toolsets <csv>` allowlist selecting specific groups such as `hosted` or comma-joining `account,...,hosted`, or `--surface full` for 97 CLI leaves while still excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
 
 ## Find public reference assets
 
