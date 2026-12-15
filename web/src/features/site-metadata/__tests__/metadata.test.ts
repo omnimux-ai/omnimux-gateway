@@ -136,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(61)
+    expect(urls).toHaveLength(67)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(61)
+    ]).toHaveLength(67)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -148,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(61)
+    expect(urlBlocks).toHaveLength(67)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(48)
+    expect(multiLocaleBlocks).toHaveLength(54)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -376,6 +376,12 @@ describe('public page metadata', () => {
       '/ja/tools/synthetic-performer-tagger',
       '/es/tools/synthetic-performer-tagger',
       '/id/tools/synthetic-performer-tagger',
+      '/tools/ai-image-generator',
+      '/zh/tools/ai-image-generator',
+      '/zh-tw/tools/ai-image-generator',
+      '/ja/tools/ai-image-generator',
+      '/es/tools/ai-image-generator',
+      '/id/tools/ai-image-generator',
       '/mcp',
       '/zh/mcp',
       '/zh-tw/mcp',
@@ -412,7 +418,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(58)
+    expect(titles.size).toBe(64)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'

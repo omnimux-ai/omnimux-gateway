@@ -20,17 +20,13 @@ For commercial licensing, please contact support@quantumnous.com
 // Kept free of React/JSX or '@/...' aliases so rsbuild.config.ts and
 // site-metadata consume exact localized text without cycles.
 
-import {
-  STANDALONE_TOOL_PATHS,
-  TOOLS_HUB_PATHS,
-  type StandaloneToolKind,
-} from './catalog-paths'
+import { STANDALONE_TOOL_PATHS, TOOLS_HUB_PATHS } from './catalog-paths'
 import { TOOL_PATHS, type ToolLocale, type ToolPageContent } from './paths'
 
-export type HubCategory = 'all' | 'creative' | 'video'
+export type HubCategory = 'all' | 'creative' | 'image' | 'video'
 
 export interface HubToolCardCopy {
-  id: 'video' | 'photo' | 'transcript' | 'complianceTagger'
+  id: 'video' | 'photo' | 'transcript' | 'complianceTagger' | 'aiImageGenerator'
   category: Exclude<HubCategory, 'all'>
   title: string
   description: string
@@ -81,6 +77,45 @@ export interface ComplianceTaggerPageContent extends ToolPageContent {
   localNotice: string
 }
 
+export interface ImageGeneratorPreset {
+  id: string
+  label: string
+  prompt: string
+}
+
+export interface ImageGeneratorPageContent extends ToolPageContent {
+  modelLabel: string
+  modelHint: string
+  catalogLoading: string
+  catalogError: string
+  retryCatalog: string
+  noModels: string
+  presetsLabel: string
+  presets: ImageGeneratorPreset[]
+  promptLabel: string
+  promptPlaceholder: string
+  promptEmptyError: string
+  referenceTitle: string
+  referencePick: string
+  referenceLimit: string
+  referenceSizeLimit: string
+  textOnlyNotice: string
+  submitLabel: string
+  signInToGenerate: string
+  submittingLabel: string
+  statusQueued: string
+  statusRunning: string
+  statusSucceeded: string
+  statusFailed: string
+  previewBeforeLabel: string
+  previewAfterLabel: string
+  previewSliderAria: string
+  resultTitle: string
+  resultEmpty: string
+  downloadResult: string
+  tagResultCta: string
+}
+
 export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
   en: {
     path: TOOLS_HUB_PATHS.en,
@@ -95,10 +130,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: 'No matching tools found.',
     categories: [
       { key: 'all', label: 'All' },
+      { key: 'image', label: 'Image Creation' },
       { key: 'creative', label: 'Compliance & Creative' },
       { key: 'video', label: 'Media Parsing' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'AI Image Generator',
+        description:
+          'Generate and edit commercial visuals using live gateway image models with automatic contract limits.',
+        href: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -158,10 +204,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: '未找到匹配工具。',
     categories: [
       { key: 'all', label: '全部' },
+      { key: 'image', label: '图片创作' },
       { key: 'creative', label: '创意合规' },
       { key: 'video', label: '视频解析' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'AI 图片生成',
+        description:
+          '接入网关现网活跃图像模型，自动匹配参考图数量、分辨率与画幅上限。',
+        href: STANDALONE_TOOL_PATHS['zh-CN'].aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-CN'].aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -217,10 +274,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: '找不到符合條件的工具。',
     categories: [
       { key: 'all', label: '全部' },
+      { key: 'image', label: '圖片創作' },
       { key: 'creative', label: '創意合規' },
       { key: 'video', label: '影片解析' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'AI 圖片生成',
+        description:
+          '串接閘道現網圖像模型，依模型契約自動套用參考圖數量、解析度與比例限制。',
+        href: STANDALONE_TOOL_PATHS['zh-TW'].aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-TW'].aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -276,10 +344,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: '該当するツールはありません。',
     categories: [
       { key: 'all', label: 'すべて' },
+      { key: 'image', label: '画像生成' },
       { key: 'creative', label: 'クリエイティブ・規約' },
       { key: 'video', label: 'メディア解析' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'AI 画像生成',
+        description:
+          '稼働中の画像モデルを切り替えながら、参照画像枚数や比率を契約仕様に合わせて生成します。',
+        href: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -337,10 +416,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: 'No se encontraron herramientas.',
     categories: [
       { key: 'all', label: 'Todas' },
+      { key: 'image', label: 'Creación de imagen' },
       { key: 'creative', label: 'Cumplimiento y diseño' },
       { key: 'video', label: 'Análisis multimedia' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'Generador de Imágenes IA',
+        description:
+          'Genera o edita imágenes comerciales ajustando referencias y formatos según el contrato de cada modelo.',
+        href: STANDALONE_TOOL_PATHS.es.aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS.es.aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -398,10 +488,21 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
     emptyLabel: 'Tidak ada alat yang cocok.',
     categories: [
       { key: 'all', label: 'Semua' },
+      { key: 'image', label: 'Kreasi Gambar' },
       { key: 'creative', label: 'Kepatuhan & Kreatif' },
       { key: 'video', label: 'Analisis Media' },
     ],
     tools: [
+      {
+        id: 'aiImageGenerator',
+        category: 'image',
+        title: 'Generator Gambar AI',
+        description:
+          'Buat dan edit visual produk dengan model aktif gateway serta batas referensi sesuai kontrak model.',
+        href: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
+        routeLabel: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
+        icon: 'img',
+      },
       {
         id: 'video',
         category: 'video',
@@ -450,7 +551,7 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
 
 export const COMPLIANCE_TAGGER_PAGES: Record<
   ToolLocale,
-  Record<StandaloneToolKind, ComplianceTaggerPageContent>
+  { complianceTagger: ComplianceTaggerPageContent }
 > = {
   en: {
     complianceTagger: {
@@ -863,5 +964,586 @@ export const COMPLIANCE_TAGGER_PAGES: Record<
         { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
       ],
     },
+  },
+}
+
+export const IMAGE_GENERATOR_PAGES: Record<
+  ToolLocale,
+  ImageGeneratorPageContent
+> = {
+  en: {
+    path: STANDALONE_TOOL_PATHS.en.aiImageGenerator,
+    title: 'AI Image Generator | OmniMux',
+    description:
+      'Generate and edit visuals with live gateway image models, automatic contract reference limits, and before-after studio preview.',
+    h1: 'AI Image Generator',
+    subtitle:
+      'Switch across live gateway image models with automatic reference limits, aspect ratios, and output formats.',
+    modelLabel: 'Generation model',
+    modelHint: 'Only live gateway image models are listed.',
+    catalogLoading: 'Loading live image models...',
+    catalogError: 'Could not load active image models from the gateway.',
+    retryCatalog: 'Retry',
+    noModels: 'No active image models are available right now.',
+    presetsLabel: 'Prompt presets',
+    presets: [
+      {
+        id: 'product',
+        label: 'Product hero',
+        prompt:
+          'Frosted amber glass serum dropper bottle on dark slate stone, crisp rim lighting, soft overhead diffuser, clean commercial skincare composition.',
+      },
+      {
+        id: 'portrait',
+        label: 'Studio portrait',
+        prompt:
+          'Editorial studio portrait in minimalist neutral trench coat, directional key light, natural skin texture, shallow depth of field.',
+      },
+      {
+        id: 'edit',
+        label: 'Detail retouch',
+        prompt:
+          'Preserve subject shape and label typography accurately while replacing background with brushed matte studio surface and soft contact shadow.',
+      },
+    ],
+    promptLabel: 'Prompt',
+    promptPlaceholder:
+      'Describe subject, lighting, framing, and surface details',
+    promptEmptyError: 'Please enter a prompt before generating.',
+    referenceTitle: 'Reference images',
+    referencePick: 'Add reference images',
+    referenceLimit: 'Accepted count: up to {max} images',
+    referenceSizeLimit: 'Max {size} MB per file',
+    textOnlyNotice:
+      'This model runs text-to-image only; reference image upload is disabled for this route.',
+    submitLabel: 'Generate image',
+    signInToGenerate: 'Sign in to generate',
+    submittingLabel: 'Generating...',
+    statusQueued: 'Task queued on gateway...',
+    statusRunning: 'Generating image...',
+    statusSucceeded: 'Generation complete',
+    statusFailed: 'Generation failed',
+    previewBeforeLabel: 'Input sketch / reference',
+    previewAfterLabel: 'Rendered studio preview',
+    previewSliderAria: 'Compare before and after image studio preview',
+    resultTitle: 'Preview & output',
+    resultEmpty:
+      'Adjust model parameters and click Generate image to run on the live gateway.',
+    downloadResult: 'Download image',
+    tagResultCta: 'Add Amazon AI Compliance Tag',
+    stepsTitle: 'Three steps to generate',
+    steps: [
+      {
+        title: 'Pick a live image model',
+        body: 'Controls automatically adapt ratios, resolution tiers, output formats, and reference upload caps to each model contract.',
+      },
+      {
+        title: 'Write prompt and add optional references',
+        body: 'Use text prompts alone or upload product/portrait reference photos when supported by the selected model.',
+      },
+      {
+        title: 'Review and export',
+        body: 'Download generated images or open the Amazon AI compliance tagger to embed disclosure metadata.',
+      },
+    ],
+    faqTitle: 'Frequently asked questions',
+    faq: [
+      {
+        q: 'Which image models and endpoints are used?',
+        a: 'This page reads live image models from the gateway pricing catalog and submits directly to the standard image generation and edit endpoints.',
+      },
+      {
+        q: 'Why does the reference upload area change per model?',
+        a: 'Text-only models omit image inputs, while edit-capable models enforce exact max reference counts and per-file size ceilings declared by each contract.',
+      },
+      {
+        q: 'Can I configure parameters before signing in?',
+        a: 'Yes. Selecting Sign in to generate saves your chosen model, prompt, and parameters in session storage and returns you right back to this page.',
+      },
+    ],
+    related: [
+      { label: 'All tools', href: TOOLS_HUB_PATHS.en },
+      {
+        label: 'Amazon AI Compliance Tagger',
+        href: STANDALONE_TOOL_PATHS.en.complianceTagger,
+      },
+      { label: 'Model Pricing', href: '/pricing' },
+      { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+    ],
+  },
+  'zh-CN': {
+    path: STANDALONE_TOOL_PATHS['zh-CN'].aiImageGenerator,
+    title: 'AI 图片生成器 | OmniMux',
+    description:
+      '接入 OmniMux 现网活跃图像生成模型，自动匹配参考图上限、画幅比例与格式，支持匿名预填与登录后生成对比。',
+    h1: 'AI 图片生成',
+    subtitle:
+      '直接对接网关现网活跃图像渠道，按所选模型实时约束参考图数量、分辨率与输出格式。',
+    modelLabel: '生成模型',
+    modelHint: '仅展示当前网关活跃图像模型。',
+    catalogLoading: '正在加载现网图像模型...',
+    catalogError: '无法读取网关活跃图像模型列表。',
+    retryCatalog: '重试加载',
+    noModels: '当前暂无可用的图像生成模型。',
+    presetsLabel: '场景模板',
+    presets: [
+      {
+        id: 'product',
+        label: '商品主图',
+        prompt:
+          '磨砂琥珀色精华滴管瓶置于深灰石材桌面，柔和侧逆光勾勒瓶身边缘，干净商业护肤棚拍构图。',
+      },
+      {
+        id: 'portrait',
+        label: '人像棚拍',
+        prompt:
+          '极简棚拍质感肖像，中性色调风衣，柔和主光与边缘轮廓光，自然皮肤纹理，浅景深构图。',
+      },
+      {
+        id: 'edit',
+        label: '细节修图',
+        prompt:
+          '严格保留主体外形与瓶身文字标签，替换为哑光灰摄影台面背景并补充自然底部接触阴影。',
+      },
+    ],
+    promptLabel: '画面描述提示词',
+    promptPlaceholder: '描述主体外观、布光方式、景别构图与材质细节',
+    promptEmptyError: '请先输入画面描述提示词。',
+    referenceTitle: '参考图',
+    referencePick: '添加参考图',
+    referenceLimit: '最多支持 {max} 张参考图',
+    referenceSizeLimit: '单张不超过 {size} MB',
+    textOnlyNotice: '当前所选模型仅支持纯文生图，不接收参考图输入。',
+    submitLabel: '生成图片',
+    signInToGenerate: '登录后生成',
+    submittingLabel: '正在生成...',
+    statusQueued: '任务已提交排队...',
+    statusRunning: '正在生成图片...',
+    statusSucceeded: '生成完成',
+    statusFailed: '生成失败',
+    previewBeforeLabel: '输入参考草图',
+    previewAfterLabel: '棚拍生成对比预览',
+    previewSliderAria: '拖动对比生成前后效果',
+    resultTitle: '效果预览与输出',
+    resultEmpty: '配置提示词与模型参数后点击生成图片，直接调用现网接口执行。',
+    downloadResult: '下载图片',
+    tagResultCta: '去写入 Amazon 合规标记',
+    stepsTitle: '三步完成出图',
+    steps: [
+      {
+        title: '选择现网图像模型',
+        body: '切换模型后，界面自动按模型契约同步参考图数量上限、支持比例与分辨率档位。',
+      },
+      {
+        title: '填写提示词或上传参考图',
+        body: '可纯文本描述生图，也可为支持参考编辑的模型上传商品图或人物参考图。',
+      },
+      {
+        title: '保存结果并继续合规处理',
+        body: '生成完成后可直接下载原图，或跳转到人像合规标记工具写入披露元数据。',
+      },
+    ],
+    faqTitle: '常见问题',
+    faq: [
+      {
+        q: '页面直接调用哪些现有接口？',
+        a: '从现有定价目录拉取活跃图像模型，纯文生图提交至图像生成接口，携带参考图时上传文件并提交至图像编辑接口，无需新增后端接口。',
+      },
+      {
+        q: '为什么切换不同模型时参数与参考图选项会变化？',
+        a: '页面完全依据网关发布的模型契约动态展示选项：纯文生图模型自动隐藏参考图槽位，单一固定参数也不展示冗余下拉。',
+      },
+      {
+        q: '未登录时填写的内容会丢失吗？',
+        a: '不会。点击登录后生成会将当前模型、提示词和参数暂存于会话存储，登录返回本页时自动恢复。',
+      },
+    ],
+    related: [
+      { label: '全部工具', href: TOOLS_HUB_PATHS['zh-CN'] },
+      {
+        label: 'Amazon AI 人像合规标记',
+        href: STANDALONE_TOOL_PATHS['zh-CN'].complianceTagger,
+      },
+      { label: '模型定价', href: '/pricing' },
+      { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
+    ],
+  },
+  'zh-TW': {
+    path: STANDALONE_TOOL_PATHS['zh-TW'].aiImageGenerator,
+    title: 'AI 圖片生成器 | OmniMux',
+    description:
+      '串接 OmniMux 現網圖像生成模型，依模型契約自動控制參考圖數量、比例與解析度，支援登入後直接出圖。',
+    h1: 'AI 圖片生成',
+    subtitle:
+      '直接使用閘道現網活躍圖像模型，依模型契約即時同步參考圖上限、比例與輸出格式。',
+    modelLabel: '生成模型',
+    modelHint: '僅顯示目前閘道可用的圖像模型。',
+    catalogLoading: '正在載入現網圖像模型...',
+    catalogError: '無法載入現網圖像模型清單。',
+    retryCatalog: '重新載入',
+    noModels: '目前沒有可用的圖像生成模型。',
+    presetsLabel: '場景範本',
+    presets: [
+      {
+        id: 'product',
+        label: '商品主圖',
+        prompt:
+          '霧面琥珀色精華液滴管瓶置於深灰石材桌面，柔和側逆光勾勒瓶身輪廓，乾淨商業護膚棚拍構圖。',
+      },
+      {
+        id: 'portrait',
+        label: '人像棚拍',
+        prompt:
+          '極簡棚拍質感肖像，中性色調風衣，柔和主光搭配輪廓光，自然膚質與淺景深構圖。',
+      },
+      {
+        id: 'edit',
+        label: '細節修圖',
+        prompt:
+          '嚴格保留主體外觀與標籤文字，將背景替換為霧面灰攝影檯面並補上自然接觸陰影。',
+      },
+    ],
+    promptLabel: '畫面描述提示詞',
+    promptPlaceholder: '描述主體外觀、光影與材質構圖細節',
+    promptEmptyError: '請先輸入畫面描述提示詞。',
+    referenceTitle: '參考圖片',
+    referencePick: '加入參考圖片',
+    referenceLimit: '最多支援 {max} 張參考圖',
+    referenceSizeLimit: '單張上限 {size} MB',
+    textOnlyNotice: '此模型僅支援純文生圖，不接收參考圖片上傳。',
+    submitLabel: '生成圖片',
+    signInToGenerate: '登入後生成',
+    submittingLabel: '正在生成...',
+    statusQueued: '任務排隊中...',
+    statusRunning: '正在生成圖片...',
+    statusSucceeded: '生成完成',
+    statusFailed: '生成失敗',
+    previewBeforeLabel: '輸入參考草圖',
+    previewAfterLabel: '棚拍生成預覽',
+    previewSliderAria: '拖曳比較生成前後效果',
+    resultTitle: '預覽與輸出結果',
+    resultEmpty: '設定提示詞與模型參數後點擊生成圖片，直接透過現網閘道執行。',
+    downloadResult: '下載圖片',
+    tagResultCta: '前往寫入 Amazon 合規標記',
+    stepsTitle: '三步驟完成出圖',
+    steps: [
+      {
+        title: '選擇活躍圖像模型',
+        body: '切換模型後自動依契約設定參考圖數量上限、支援比例與解析度。',
+      },
+      {
+        title: '撰寫提示詞或加入參考圖',
+        body: '支援純文字描述，亦可為支援參考編輯的模型上傳商品與人物圖片。',
+      },
+      {
+        title: '下載並銜接合規標記',
+        body: '可將生成成品直接下載，或接續寫入 Amazon 合規中繼資料。',
+      },
+    ],
+    faqTitle: '常見問題',
+    faq: [
+      {
+        q: '未登入前先填好的參數會保留嗎？',
+        a: '會的。點擊登入後生成會暫存模型、提示詞與參數，登入返回頁面後自動還原。',
+      },
+      {
+        q: '參考圖片上限如何決定？',
+        a: '依據目前選擇的現網模型契約自動調整，純文生圖模型會隱藏上傳區域。',
+      },
+    ],
+    related: [
+      { label: '全部工具', href: TOOLS_HUB_PATHS['zh-TW'] },
+      {
+        label: 'Amazon AI 人像合規標記',
+        href: STANDALONE_TOOL_PATHS['zh-TW'].complianceTagger,
+      },
+      { label: '模型定價', href: '/pricing' },
+      { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
+    ],
+  },
+  ja: {
+    path: STANDALONE_TOOL_PATHS.ja.aiImageGenerator,
+    title: 'AI 画像生成ツール | OmniMux',
+    description:
+      '稼働中の画像生成モデルを切り替え、参照画像枚数と比率を契約仕様に合わせて安全に設定できるブラウザ生成ページです。',
+    h1: 'AI 画像生成',
+    subtitle:
+      'ゲートウェイで稼働中の画像モデルを利用し、契約仕様に合わせて参照枚数や比率を自動設定します。',
+    modelLabel: '生成モデル',
+    modelHint: '現在利用可能な画像モデルのみ表示します。',
+    catalogLoading: '利用可能な画像モデルを読み込み中...',
+    catalogError: '画像モデル一覧を取得できませんでした。',
+    retryCatalog: '再試行',
+    noModels: '利用可能な画像モデルがありません。',
+    presetsLabel: 'プロンプト例',
+    presets: [
+      {
+        id: 'product',
+        label: '商品カット',
+        prompt:
+          'ダークスレート石材の上に置かれたアンバーガラス製美容液ボトル、柔らかなトップディフューザー光、清潔感のあるスキンケアスタジオ撮影。',
+      },
+      {
+        id: 'portrait',
+        label: 'スタジオ人物',
+        prompt:
+          'ミニマルなニュートラルカラーのトレンチコートを着たスタジオポートレート、指向性キーライト、自然な肌の質感、浅い被写界深度。',
+      },
+      {
+        id: 'edit',
+        label: '質感リタッチ',
+        prompt:
+          '被写体の形状とラベル文字を正確に維持したまま、背景をマットグレーのスタジオ撮影台に置き換え自然な接地影を追加。',
+      },
+    ],
+    promptLabel: 'プロンプト',
+    promptPlaceholder: '被写体、照明、構図や質感の詳細を入力してください',
+    promptEmptyError: '生成前にプロンプトを入力してください。',
+    referenceTitle: '参照画像',
+    referencePick: '参照画像を選択',
+    referenceLimit: '最大 {max} 枚まで対応',
+    referenceSizeLimit: '1ファイル上限 {size} MB',
+    textOnlyNotice:
+      'このモデルはテキスト生成専用のため、参照画像は使用しません。',
+    submitLabel: '画像を生成',
+    signInToGenerate: 'ログインして生成',
+    submittingLabel: '生成中...',
+    statusQueued: 'タスクをキューに登録しました...',
+    statusRunning: '画像を生成しています...',
+    statusSucceeded: '生成が完了しました',
+    statusFailed: '生成に失敗しました',
+    previewBeforeLabel: '入力スケッチ・参照',
+    previewAfterLabel: '生成スタジオプレビュー',
+    previewSliderAria: '生成前後のプレビューを比較',
+    resultTitle: 'プレビューと出力結果',
+    resultEmpty: 'モデルとプロンプトを設定して画像生成を実行してください。',
+    downloadResult: '画像をダウンロード',
+    tagResultCta: 'Amazon AI 開示タグを付与',
+    stepsTitle: '画像生成の3ステップ',
+    steps: [
+      {
+        title: '稼働中の画像モデルを選択',
+        body: 'モデルの契約仕様に合わせてアスペクト比や解像度、参照枚数の上限が切り替わります。',
+      },
+      {
+        title: 'プロンプトと任意の参照画像を設定',
+        body: 'テキストのみでの生成に加え、対応モデルでは商品や人物の参照画像を添付できます。',
+      },
+      {
+        title: '結果を確認してダウンロード',
+        body: '生成した画像を保存したり、Amazon AI 人物開示タグツールへそのまま進めます。',
+      },
+    ],
+    faqTitle: 'よくある質問',
+    faq: [
+      {
+        q: '未ログイン状態で入力したプロンプトは保存されますか？',
+        a: 'はい。ログインして生成を押すとモデルと入力内容を一時保存し、ログイン後に自動復元します。',
+      },
+      {
+        q: 'モデルごとに表示される項目が異なるのはなぜですか？',
+        a: '各モデルが公開する契約仕様に基づき、対応している比率・解像度・参照枚数のみを表示しているためです。',
+      },
+    ],
+    related: [
+      { label: 'すべてのツール', href: TOOLS_HUB_PATHS.ja },
+      {
+        label: 'Amazon AI 人物開示タグ',
+        href: STANDALONE_TOOL_PATHS.ja.complianceTagger,
+      },
+      { label: '料金', href: '/pricing' },
+      { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
+    ],
+  },
+  es: {
+    path: STANDALONE_TOOL_PATHS.es.aiImageGenerator,
+    title: 'Generador de Imágenes IA | OmniMux',
+    description:
+      'Crea y edita imágenes comerciales con modelos activos en OmniMux y límites automáticos de referencias y formato.',
+    h1: 'Generador de Imágenes IA',
+    subtitle:
+      'Accede a los modelos de imagen activos del gateway con límites automáticos de referencias, proporciones y formato.',
+    modelLabel: 'Modelo de generación',
+    modelHint: 'Solo se muestran modelos de imagen activos en el gateway.',
+    catalogLoading: 'Cargando modelos activos...',
+    catalogError: 'No se pudo cargar el catálogo de modelos de imagen.',
+    retryCatalog: 'Reintentar',
+    noModels: 'No hay modelos de imagen activos disponibles en este momento.',
+    presetsLabel: 'Plantillas de prompt',
+    presets: [
+      {
+        id: 'product',
+        label: 'Foto de producto',
+        prompt:
+          'Frasco cuentagotas ámbar esmerilado sobre piedra oscura mate, iluminación lateral suave, composición comercial de cuidado de la piel.',
+      },
+      {
+        id: 'portrait',
+        label: 'Retrato editorial',
+        prompt:
+          'Retrato de estudio con gabardina neutra minimalista, luz principal direccional, textura natural de piel y fondo suave.',
+      },
+      {
+        id: 'edit',
+        label: 'Retoque de fondo',
+        prompt:
+          'Conserva la forma del producto y el texto de la etiqueta mientras reemplazas el fondo por una superficie gris mate de estudio con sombra natural.',
+      },
+    ],
+    promptLabel: 'Prompt de imagen',
+    promptPlaceholder: 'Describe el sujeto, iluminación, encuadre y materiales',
+    promptEmptyError: 'Escribe un prompt antes de generar.',
+    referenceTitle: 'Imágenes de referencia',
+    referencePick: 'Añadir referencias',
+    referenceLimit: 'Hasta {max} imágenes permitidas',
+    referenceSizeLimit: 'Máximo {size} MB por archivo',
+    textOnlyNotice:
+      'Este modelo solo admite texto a imagen y no acepta imágenes de referencia.',
+    submitLabel: 'Generar imagen',
+    signInToGenerate: 'Inicia sesión para generar',
+    submittingLabel: 'Generando...',
+    statusQueued: 'Tarea en cola en el gateway...',
+    statusRunning: 'Generando imagen...',
+    statusSucceeded: 'Generación completada',
+    statusFailed: 'Error en la generación',
+    previewBeforeLabel: 'Boceto o referencia',
+    previewAfterLabel: 'Vista de estudio renderizada',
+    previewSliderAria: 'Comparar vista previa antes y después',
+    resultTitle: 'Vista previa y salida',
+    resultEmpty:
+      'Configura los parámetros del modelo y pulsa Generar imagen para ejecutar en vivo.',
+    downloadResult: 'Descargar imagen',
+    tagResultCta: 'Etiquetar cumplimiento Amazon AI',
+    stepsTitle: 'Tres pasos para generar',
+    steps: [
+      {
+        title: 'Elige un modelo activo',
+        body: 'Las proporciones, resoluciones y límites de referencia se ajustan automáticamente al contrato del modelo.',
+      },
+      {
+        title: 'Redacta el prompt y añade referencias',
+        body: 'Genera desde texto o sube imágenes de referencia si el modelo elegido admite edición.',
+      },
+      {
+        title: 'Descarga y continúa el flujo',
+        body: 'Guarda la imagen generada o aplica metadatos locales de cumplimiento Amazon AI.',
+      },
+    ],
+    faqTitle: 'Preguntas frecuentes',
+    faq: [
+      {
+        q: '¿Se conservan los parámetros al iniciar sesión?',
+        a: 'Sí. El modelo, prompt y opciones seleccionados se guardan temporalmente en el navegador y se restauran al volver.',
+      },
+      {
+        q: '¿Por qué cambian los controles según el modelo?',
+        a: 'Cada modelo declara sus proporciones, formatos y cupo de referencias en el catálogo del gateway.',
+      },
+    ],
+    related: [
+      { label: 'Todas las herramientas', href: TOOLS_HUB_PATHS.es },
+      {
+        label: 'Etiquetador IA Amazon',
+        href: STANDALONE_TOOL_PATHS.es.complianceTagger,
+      },
+      { label: 'Precios', href: '/pricing' },
+      { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+    ],
+  },
+  id: {
+    path: STANDALONE_TOOL_PATHS.id.aiImageGenerator,
+    title: 'Generator Gambar AI | OmniMux',
+    description:
+      'Buat dan edit gambar produk dengan model aktif OmniMux serta batas referensi, rasio, dan resolusi sesuai kontrak model.',
+    h1: 'Generator Gambar AI',
+    subtitle:
+      'Gunakan model gambar aktif di gateway dengan penyesuaian otomatis jumlah referensi, rasio aspek, dan format output.',
+    modelLabel: 'Model generasi',
+    modelHint: 'Hanya menampilkan model gambar yang aktif di gateway.',
+    catalogLoading: 'Memuat daftar model gambar...',
+    catalogError: 'Gagal memuat model gambar aktif dari gateway.',
+    retryCatalog: 'Coba lagi',
+    noModels: 'Belum ada model gambar aktif yang tersedia saat ini.',
+    presetsLabel: 'Contoh prompt',
+    presets: [
+      {
+        id: 'product',
+        label: 'Foto produk',
+        prompt:
+          'Botol serum kaca amber buram di atas batu gelap, pencahayaan tepi lembut, komposisi fotografi produk skincare studio.',
+      },
+      {
+        id: 'portrait',
+        label: 'Potret studio',
+        prompt:
+          'Potret studio editorial mengenakan mantel netral minimalis, cahaya utama terarah, tekstur kulit alami, depth of field dangkal.',
+      },
+      {
+        id: 'edit',
+        label: 'Perbaikan latar',
+        prompt:
+          'Pertahankan bentuk produk dan teks label secara akurat sembari mengganti latar menjadi permukaan studio abu matte dengan bayangan natural.',
+      },
+    ],
+    promptLabel: 'Prompt deskripsi',
+    promptPlaceholder:
+      'Jelaskan objek, pencahayaan, sudut kamera, dan detail tekstur',
+    promptEmptyError: 'Masukkan prompt terlebih dahulu sebelum membuat gambar.',
+    referenceTitle: 'Gambar referensi',
+    referencePick: 'Pilih gambar referensi',
+    referenceLimit: 'Maksimal {max} gambar referensi',
+    referenceSizeLimit: 'Maksimal {size} MB per file',
+    textOnlyNotice:
+      'Model ini hanya mendukung teks ke gambar tanpa slot referensi.',
+    submitLabel: 'Buat gambar',
+    signInToGenerate: 'Masuk untuk membuat',
+    submittingLabel: 'Sedang memproses...',
+    statusQueued: 'Tugas masuk antrean gateway...',
+    statusRunning: 'Sedang membuat gambar...',
+    statusSucceeded: 'Pembuatan gambar selesai',
+    statusFailed: 'Pembuatan gambar gagal',
+    previewBeforeLabel: 'Sketsa atau referensi awal',
+    previewAfterLabel: 'Pratinjau hasil studio',
+    previewSliderAria: 'Bandingkan pratinjau sebelum dan sesudah',
+    resultTitle: 'Pratinjau & hasil',
+    resultEmpty:
+      'Atur parameter model lalu tekan Buat gambar untuk memproses melalui gateway.',
+    downloadResult: 'Unduh gambar',
+    tagResultCta: 'Tambah Tag Kepatuhan AI Amazon',
+    stepsTitle: 'Tiga langkah pembuatan gambar',
+    steps: [
+      {
+        title: 'Pilih model gambar aktif',
+        body: 'Rasio, resolusi, format file, serta batas unggah referensi menyesuaikan kontrak model secara otomatis.',
+      },
+      {
+        title: 'Tulis prompt dan tambah referensi opsional',
+        body: 'Gunakan deskripsi teks saja atau unggah gambar referensi pada model yang mendukung penyuntingan.',
+      },
+      {
+        title: 'Unduh atau beri tag kepatuhan',
+        body: 'Simpan hasil gambar atau lanjutkan ke penanda kepatuhan AI Amazon di browser.',
+      },
+    ],
+    faqTitle: 'Pertanyaan umum',
+    faq: [
+      {
+        q: 'Apakah isian saya tersimpan saat diminta masuk akun?',
+        a: 'Ya. Pilihan model, prompt, dan parameter disimpan sementara di browser dan dipulihkan otomatis setelah masuk.',
+      },
+      {
+        q: 'Mengapa opsi unggah referensi berbeda tiap model?',
+        a: 'Setiap model mengikuti batas masukan yang dinyatakan dalam kontrak gateway.',
+      },
+    ],
+    related: [
+      { label: 'Semua alat', href: TOOLS_HUB_PATHS.id },
+      {
+        label: 'Penanda Kepatuhan AI Amazon',
+        href: STANDALONE_TOOL_PATHS.id.complianceTagger,
+      },
+      { label: 'Harga model', href: '/pricing' },
+      { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+    ],
   },
 }

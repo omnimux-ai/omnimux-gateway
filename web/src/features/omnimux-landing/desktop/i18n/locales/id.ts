@@ -46,6 +46,7 @@ export const id: LandingCopy = {
       video: 'Unduh video TikTok',
       photo: 'Unduh foto TikTok',
       transcript: 'Transkrip TikTok',
+      aiImageGenerator: 'Generator gambar AI',
       complianceTagger: 'Penanda AI Amazon',
       allTools: 'Semua alat',
       agentGroup: 'Agen',

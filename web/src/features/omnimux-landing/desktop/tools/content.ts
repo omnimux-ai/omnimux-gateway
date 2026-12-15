@@ -36,10 +36,13 @@ export {
 } from './catalog-paths'
 export {
   COMPLIANCE_TAGGER_PAGES,
+  IMAGE_GENERATOR_PAGES,
   TOOLS_HUB_PAGES,
   type ComplianceTaggerPageContent,
   type HubCategory,
   type HubToolCardCopy,
+  type ImageGeneratorPageContent,
+  type ImageGeneratorPreset,
   type ToolsHubPageCopy,
 } from './catalog-content'
 export { TOOL_PAGES } from './locales'

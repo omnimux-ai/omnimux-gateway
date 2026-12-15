@@ -81,6 +81,9 @@ describe('landing nav tools menu', () => {
     )
     // The compliance tagger, tools hub, and Agent entry pages hang off the same menu.
     expect(
+      within(menu).getByRole('link', { name: 'AI 图片生成' })
+    ).toHaveAttribute('href', '/zh/tools/ai-image-generator')
+    expect(
       within(menu).getByRole('link', { name: 'Amazon AI 合规标记' })
     ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
     expect(
@@ -120,6 +123,7 @@ describe('landing nav tools menu', () => {
       expect(hrefs).toContain(TOOL_PATHS[lang].video)
       expect(hrefs).toContain(TOOL_PATHS[lang].photo)
       expect(hrefs).toContain(TOOL_PATHS[lang].transcript)
+      expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].aiImageGenerator)
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].complianceTagger)
       expect(hrefs).toContain(TOOLS_HUB_PATHS[lang])
       view.unmount()

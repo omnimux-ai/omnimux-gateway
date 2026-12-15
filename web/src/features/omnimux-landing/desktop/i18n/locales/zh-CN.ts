@@ -43,6 +43,7 @@ export const zhCN: LandingCopy = {
       video: 'TikTok 视频下载',
       photo: 'TikTok 图文下载',
       transcript: 'TikTok 字幕提取',
+      aiImageGenerator: 'AI 图片生成',
       complianceTagger: 'Amazon AI 合规标记',
       allTools: '全部工具',
       agentGroup: 'Agent',

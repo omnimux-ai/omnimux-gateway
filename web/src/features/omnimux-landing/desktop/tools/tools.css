@@ -1640,3 +1640,259 @@ For commercial licensing, please contact support@quantumnous.com
     min-height: 44px;
   }
 }
+
+/* fork: AI image generator & before-after comparison slider */
+.omc .tool-gen-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.omc .tool-gen-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.omc .tool-gen-retry {
+  margin-top: 12px;
+}
+.omc .tool-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.omc .tool-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.omc .tool-field-hint {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+.omc .tool-select,
+.omc .tool-textarea {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--hair-2);
+  background: var(--ink);
+  color: var(--fg);
+  font-size: 16px;
+}
+.omc .tool-select {
+  min-height: 44px;
+  padding: 0 12px;
+}
+.omc .tool-textarea {
+  padding: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.omc .tool-gen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.omc .tool-ref-slot {
+  background: var(--panel-3);
+  border: 1px dashed var(--hair-2);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.omc .tool-ref-slot.active {
+  border-color: var(--violet-hi);
+  background: var(--wash);
+}
+.omc .tool-ref-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.omc .tool-ref-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.omc .tool-ref-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.omc .tool-ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.omc .tool-ref-item {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--hair-2);
+}
+.omc .tool-ref-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.omc .tool-ref-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--fg);
+  border: 1px solid var(--hair-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.omc .tool-note-box {
+  background: var(--panel-3);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.omc .tool-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hair);
+  background: var(--ink);
+  font-size: 14px;
+  color: var(--fg);
+}
+.omc .tool-error-banner {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--panel-3);
+  border: 1px solid var(--hair-3);
+  color: var(--busy);
+  font-size: 14px;
+}
+.omc .tool-status-text {
+  font-size: 13px;
+  color: var(--ok);
+}
+.omc .tool-compare-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.omc .tool-compare-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.omc .tool-compare-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--hair-2);
+  background: var(--ink);
+  user-select: none;
+}
+.omc .tool-compare-layer {
+  position: absolute;
+  inset: 0;
+}
+.omc .tool-compare-layer img,
+.omc .tool-compare-layer svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.omc .tool-compare-after {
+  clip-path: inset(0 0 0 var(--split, 50%));
+}
+.omc .tool-compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--split, 50%);
+  width: 2px;
+  background: var(--fg);
+  transform: translateX(-1px);
+  pointer-events: none;
+}
+.omc .tool-compare-knob {
+  position: absolute;
+  top: 50%;
+  left: var(--split, 50%);
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.omc .tool-compare-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.omc .tool-compare-stage:has(.tool-compare-range:focus-visible) {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.omc .tool-result-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.omc .tool-result-card {
+  background: var(--ink);
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.omc .tool-result-card img {
+  width: 100%;
+  border-radius: 8px;
+  display: block;
+}
+.omc .tool-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .omc .tool-gen-grid {
+    grid-template-columns: 1fr;
+  }
+}
