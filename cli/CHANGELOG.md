@@ -1,5 +1,16 @@
 # Changelog — `@omnimux/cli`
 
+## 0.9.1
+
+### Changed
+
+- Default local Stdio MCP (`omnimux mcp serve` and `omnimux mcp tools`) now converges from 97 CLI leaf tools to 18 curated domain tools across 8 default toolsets (`account`, `media`, `assets`, `influencer`, `inspiration`, `social`, `research`, `relay`; 12 read-only tools under `--read-only`), while preserving `omnimux_assets_catalog`, `omnimux_assets_list`, and `omnimux_assets_resolve` as standalone tools.
+- Added `--surface curated|full` (restoring all 97 CLI leaves when requested) and Stdio `--toolsets <csv>` (including opt-in `hosted` 2 tools) across `omnimux mcp` and `omnimux setup`, and refreshed `omnimux help`, `cli/README.md`, and `omnimux` skill documentation.
+
+### Security
+
+- Hardened MCP CLI argv serialization (`buildLeafArgv` now emits `--<flag>=<value>` for all value-bearing flags and rejects `"-"`-prefixed positional values) and `omnimux hosted` flag parsing (`takeFlagValue` missing-value guards and full `=` value preservation) to prevent flag injection (`--yes`, `--dry-run`, `--base-url`) from bypassing risk gates.
+
 ## 0.9.0
 
 ### Added
