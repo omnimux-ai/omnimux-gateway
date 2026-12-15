@@ -12,9 +12,9 @@
   "basis": "line_restricted",
   "execution": {
     "status": "stub",
-    "reason": "Catalogued for backend and plugin readiness; live Volcengine AI MediaKit verification and Playground UI integration are pending."
+    "reason": "Catalogued for backend, plugin, and UI readiness; live Volcengine AI MediaKit upstream verification is pending."
   },
-  "checked_at": "2026-12-14",
+  "checked_at": "2026-12-15",
   "input_modalities": [
     "video"
   ],
@@ -141,7 +141,7 @@
     }
   },
   "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。极速版输出分辨率上限保守限制在 4k / resolution_limit<=2160，不支持 scene、enhance_style 与 tool_version 参数。",
-  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video-fast 异步执行极速版视频增强。当前为后端与插件就绪目录条目，尚待实测账号联调与 Playground 前端联调。",
+  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video-fast 异步执行极速版视频增强。当前已完成后端插件、Playground 与工作台前端接入，尚待使用真实 Volcengine AI MediaKit 凭据完成上游端到端实测后转 live。",
   "sources": [
     {
       "claim": "Volcengine AI MediaKit 极速版对应 enhance-video-fast 接口，支持 240p-4k、fps 15-120 与 bitrate 10-150000",
