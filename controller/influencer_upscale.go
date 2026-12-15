@@ -77,14 +77,24 @@ type influencerCLIUpscaleRequest struct {
 }
 
 func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, videoAvailable bool, payload gin.H) {
-	_, nb3Avail := resolveInfluencerCLIImageModelGroup(c, nanoBanana3ModelName)
-	_, volcImgAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcImageUpscale)
-	_, genAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleGen)
-	_, stdAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleStandard)
-	_, fastAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleFast)
+	nb3Group, nb3Avail := resolveInfluencerCLIImageModelGroup(c, nanoBanana3ModelName)
+	volcImgGroup, volcImgAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcImageUpscale)
+	genGroup, genAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleGen)
+	stdGroup, stdAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleStandard)
+	fastGroup, fastAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleFast)
 
 	imageAvailable = nb3Avail || volcImgAvail
 	videoAvailable = genAvail || stdAvail || fastAvail
+
+	_, _, groupRatios := pricingGroupView(c)
+	withQuote := func(modelName, resolvedGroup string, avail bool, entry gin.H) gin.H {
+		if avail {
+			if quote := model.ResolveModelBillingQuoteForGroup(modelName, resolvedGroup, groupRatios); quote != nil {
+				entry["billing_quote"] = quote
+			}
+		}
+		return entry
+	}
 
 	videoContainers := []string{"mp4", "mov", "mkv", "avi", "ts", "flv", "wmv", "m4v"}
 	videoAllResolutions := []string{"240p", "360p", "480p", "540p", "720p", "1080p", "2k", "4k"}
@@ -94,15 +104,15 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 		"image": gin.H{
 			"default_model": nanoBanana3ModelName,
 			"models": []gin.H{
-				{
+				withQuote(nanoBanana3ModelName, nb3Group, nb3Avail, gin.H{
 					"id":                 nanoBanana3ModelName,
 					"available":          nb3Avail,
 					"max_images":         nanoBanana3MaxImages,
 					"resolutions":        []string{"2K", "4K", "8K"},
 					"default_resolution": "2K",
 					"output_formats":     []string{"png", "jpg", "jpeg"},
-				},
-				{
+				}),
+				withQuote(service.ModelVolcImageUpscale, volcImgGroup, volcImgAvail, gin.H{
 					"id":           service.ModelVolcImageUpscale,
 					"available":    volcImgAvail,
 					"max_images":   1,
@@ -113,7 +123,7 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 					"max_height":   service.VolcMaxHeight,
 					"max_bytes":    service.VolcMaxImageSize,
 					"formats":      []string{"jpeg", "png", "bmp"},
-				},
+				}),
 			},
 		},
 		"video": gin.H{
@@ -122,7 +132,7 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 			"max_input_seconds": service.VideoUpscaleMaxInputSeconds,
 			"containers":        videoContainers,
 			"models": []gin.H{
-				{
+				withQuote(service.ModelVolcVideoUpscaleGen, genGroup, genAvail, gin.H{
 					"id":                        service.ModelVolcVideoUpscaleGen,
 					"available":                 genAvail,
 					"resolutions":               []string{"720p", "1080p", "2k", "4k"},
@@ -138,8 +148,8 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 					"max_short_edge":            1080,
 					"min_long_edge":             360,
 					"max_long_edge":             1920,
-				},
-				{
+				}),
+				withQuote(service.ModelVolcVideoUpscaleStandard, stdGroup, stdAvail, gin.H{
 					"id":                        service.ModelVolcVideoUpscaleStandard,
 					"available":                 stdAvail,
 					"resolutions":               videoAllResolutions,
@@ -158,8 +168,8 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 					"max_short_edge":            1440,
 					"min_long_edge":             360,
 					"max_long_edge":             2560,
-				},
-				{
+				}),
+				withQuote(service.ModelVolcVideoUpscaleFast, fastGroup, fastAvail, gin.H{
 					"id":                        service.ModelVolcVideoUpscaleFast,
 					"available":                 fastAvail,
 					"resolutions":               videoAllResolutions,
@@ -176,7 +186,7 @@ func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, vi
 					"max_short_edge":            1440,
 					"min_long_edge":             360,
 					"max_long_edge":             2560,
-				},
+				}),
 			},
 		},
 	}

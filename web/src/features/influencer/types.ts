@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { BillingUsageSchema } from '@/features/pricing/types'
+import type { BillingQuote, BillingUsageSchema } from '@/features/pricing/types'
 import type { ReferenceTemplatePin } from '@/features/reference-templates'
 
 import type { BrowserVideoMetadata } from './lib/browser-video-metadata'
@@ -491,6 +491,7 @@ export interface UpscaleImageModelOption {
   max_height?: number
   max_bytes?: number
   formats?: string[]
+  billing_quote?: BillingQuote
 }
 
 export interface UpscaleVideoModelOption {
@@ -513,6 +514,7 @@ export interface UpscaleVideoModelOption {
   max_short_edge: number
   min_long_edge: number
   max_long_edge: number
+  billing_quote?: BillingQuote
 }
 
 export interface UpscaleOptionsPayload {

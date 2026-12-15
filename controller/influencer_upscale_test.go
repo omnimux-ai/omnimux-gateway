@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/relay"
 	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
@@ -965,4 +966,201 @@ func TestInfluencerWebUpscaleSessionRoutes(t *testing.T) {
 		"image_url":  imgURL,
 	})
 	assert.Equal(t, http.StatusServiceUnavailable, cliRec.Code)
+}
+
+func TestInfluencerUpscaleOptionsBillingQuote(t *testing.T) {
+	cliEngine, user, _, _ := setupInfluencerUpscaleEnv(t, 100000)
+	require.NoError(t, model.DB.AutoMigrate(&model.Model{}, &model.Vendor{}))
+
+	prevGroupSpecial := ratio_setting.GroupGroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(prevGroupSpecial))
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","upscale-group":"Upscale"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1,"upscale-group":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"vip":{"upscale-group":0.5}}`))
+	require.NoError(t, model.DB.Model(user).Update("group", "vip").Error)
+	user.Group = "vip"
+
+	// Register real volc-mediakit plugin metadata for tiered task usage schema.
+	pluginSrc, err := os.ReadFile(filepath.Join("..", "plugins", "tasks", "volc-mediakit", "plugin.js"))
+	require.NoError(t, err)
+	_, err = jsplugin.DefaultRegistry.Register(string(pluginSrc), jsplugin.Options{Key: "volc-mediakit"})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister("volc-mediakit") })
+
+	// Bind channels & abilities for all 5 upscale models; keep nano-banana-3 enabled without billing expr,
+	// and disable volc-video-upscale-fast to assert unavailable models omit billing_quote.
+	chOpenAI := model.Channel{Id: 21, Name: "nb3-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: "nano-banana-3", Group: "upscale-group", Key: "k"}
+	chJimeng := model.Channel{Id: 22, Name: "jimeng-ch", Type: constant.ChannelTypeJimeng, Status: common.ChannelStatusEnabled, Models: "volc-image-upscale", Group: "upscale-group", Key: "ak|sk"}
+	chMediaKit := model.Channel{Id: 23, Name: "mk-ch", Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Models: "volc-video-upscale-gen,volc-video-upscale-standard,volc-video-upscale-fast", Group: "upscale-group", Key: "mk-key"}
+	chMediaKit.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+	require.NoError(t, model.DB.Create(&chOpenAI).Error)
+	require.NoError(t, model.DB.Create(&chJimeng).Error)
+	require.NoError(t, model.DB.Create(&chMediaKit).Error)
+	for _, b := range []model.Ability{
+		{Group: "upscale-group", Model: "nano-banana-3", ChannelId: chOpenAI.Id, Enabled: true},
+		{Group: "upscale-group", Model: "volc-image-upscale", ChannelId: chJimeng.Id, Enabled: true},
+		{Group: "upscale-group", Model: "volc-video-upscale-gen", ChannelId: chMediaKit.Id, Enabled: true},
+		{Group: "upscale-group", Model: "volc-video-upscale-standard", ChannelId: chMediaKit.Id, Enabled: true},
+		{Group: "upscale-group", Model: "volc-video-upscale-fast", ChannelId: chMediaKit.Id, Enabled: false},
+	} {
+		require.NoError(t, model.DB.Create(&b).Error)
+	}
+
+	// Hide models from public /api/pricing catalog via status = 0 (non-deleted).
+	for _, hiddenName := range []string{service.ModelVolcImageUpscale, service.ModelVolcVideoUpscaleGen} {
+		m := model.Model{ModelName: hiddenName, Status: 0}
+		require.NoError(t, model.DB.Create(&m).Error)
+		require.NoError(t, model.DB.Model(&m).Update("status", 0).Error)
+	}
+
+	const genVideoExpr = `u("resolution") == "720p" && u("fps_tier") == "lte30" ? tier("720p_30", u("seconds") * 0.006127) : u("resolution") == "720p" && u("fps_tier") == "30_60" ? tier("720p_60", u("seconds") * 0.012255) : u("resolution") == "720p" && u("fps_tier") == "60_120" ? tier("720p_120", u("seconds") * 0.024510) : u("resolution") == "1080p" && u("fps_tier") == "lte30" ? tier("1080p_30", u("seconds") * 0.012255) : u("resolution") == "1080p" && u("fps_tier") == "30_60" ? tier("1080p_60", u("seconds") * 0.024510) : u("resolution") == "1080p" && u("fps_tier") == "60_120" ? tier("1080p_120", u("seconds") * 0.049020) : u("resolution") == "2k" && u("fps_tier") == "lte30" ? tier("2k_30", u("seconds") * 0.024510) : u("resolution") == "2k" && u("fps_tier") == "30_60" ? tier("2k_60", u("seconds") * 0.049020) : u("resolution") == "2k" && u("fps_tier") == "60_120" ? tier("2k_120", u("seconds") * 0.098039) : u("resolution") == "4k" && u("fps_tier") == "lte30" ? tier("4k_30", u("seconds") * 0.049020) : u("resolution") == "4k" && u("fps_tier") == "30_60" ? tier("4k_60", u("seconds") * 0.098039) : tier("4k_120", u("seconds") * 0.196078)`
+	modeBytes, err := common.Marshal(map[string]string{
+		service.ModelVolcImageUpscale:         billing_setting.BillingModeTieredExpr,
+		service.ModelVolcVideoUpscaleGen:      billing_setting.BillingModeTieredExpr,
+		service.ModelVolcVideoUpscaleStandard: billing_setting.BillingModeTieredExpr,
+		service.ModelVolcVideoUpscaleFast:     billing_setting.BillingModeTieredExpr,
+	})
+	require.NoError(t, err)
+	exprBytes, err := common.Marshal(map[string]string{
+		service.ModelVolcImageUpscale:         fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8),
+		service.ModelVolcVideoUpscaleGen:      genVideoExpr,
+		service.ModelVolcVideoUpscaleStandard: genVideoExpr,
+		service.ModelVolcVideoUpscaleFast:     genVideoExpr,
+	})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": string(modeBytes),
+		"billing_setting.billing_expr": string(exprBytes),
+	}))
+
+	// Verify hidden models stay absent from public /api/pricing catalog.
+	model.InvalidatePricingCache()
+	for _, row := range model.GetCatalogPricing() {
+		assert.NotEqual(t, service.ModelVolcImageUpscale, row.ModelName)
+		assert.NotEqual(t, service.ModelVolcVideoUpscaleGen, row.ModelName)
+	}
+
+	sessionEngine := gin.New()
+	pgGroup := sessionEngine.Group("/pg", func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		user.ToBaseUser().WriteContext(c)
+	})
+	pgGroup.GET("/influencer/upscale/options", GetInfluencerUpscaleOptions)
+
+	findModel := func(t *testing.T, items []any, id string) map[string]any {
+		t.Helper()
+		for _, raw := range items {
+			m := raw.(map[string]any)
+			if m["id"] == id {
+				return m
+			}
+		}
+		t.Fatalf("model %s not found in options", id)
+		return nil
+	}
+
+	assertOptionsPayload := func(t *testing.T, data map[string]any) {
+		t.Helper()
+		upscaleOpts := data["upscale"].(map[string]any)
+		imgModels := upscaleOpts["image"].(map[string]any)["models"].([]any)
+		vidModels := upscaleOpts["video"].(map[string]any)["models"].([]any)
+
+		nb3 := findModel(t, imgModels, nanoBanana3ModelName)
+		assert.Equal(t, true, nb3["available"])
+		_, nb3HasQuote := nb3["billing_quote"]
+		assert.False(t, nb3HasQuote, "unpriced model must omit billing_quote")
+
+		volcImg := findModel(t, imgModels, service.ModelVolcImageUpscale)
+		assert.Equal(t, true, volcImg["available"])
+		imgQuote := volcImg["billing_quote"].(map[string]any)
+		assert.Equal(t, model.BillingQuoteKindLinear, imgQuote["kind"])
+		assert.Equal(t, "image", imgQuote["unit"])
+		assert.Equal(t, "image_count", imgQuote["quantity_field"])
+		assert.InDelta(t, 0.006/6.8, imgQuote["base_usd"].(float64), 1e-12)
+		imgGroupQuote := imgQuote["groups"].(map[string]any)["upscale-group"].(map[string]any)
+		assert.InDelta(t, 0.5, imgGroupQuote["ratio"].(float64), 1e-9)
+		assert.InDelta(t, 0.5*(0.006/6.8), imgGroupQuote["unit_usd"].(float64), 1e-12)
+
+		gen := findModel(t, vidModels, service.ModelVolcVideoUpscaleGen)
+		assert.Equal(t, true, gen["available"])
+		genQuote := gen["billing_quote"].(map[string]any)
+		assert.Equal(t, model.BillingQuoteKindTiered, genQuote["kind"])
+		assert.Equal(t, "second", genQuote["unit"])
+		assert.Equal(t, "seconds", genQuote["quantity_field"])
+		assert.ElementsMatch(t, []string{"fps_tier", "resolution"}, genQuote["dimensions"].([]any))
+		genTiers := genQuote["tiers"].([]any)
+		assert.Len(t, genTiers, 12)
+		genGroupQuote := genQuote["groups"].(map[string]any)["upscale-group"].(map[string]any)
+		assert.InDelta(t, 0.5, genGroupQuote["ratio"].(float64), 1e-9)
+		genGroupTiers := genGroupQuote["tiers"].([]any)
+		assert.Len(t, genGroupTiers, 12)
+
+		fast := findModel(t, vidModels, service.ModelVolcVideoUpscaleFast)
+		assert.Equal(t, false, fast["available"])
+		_, fastHasQuote := fast["billing_quote"]
+		assert.False(t, fastHasQuote, "unavailable model must omit billing_quote")
+	}
+
+	t.Run("CLI options endpoint", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, cliEngine, http.MethodGet, "/options", nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assertOptionsPayload(t, resp["data"].(map[string]any))
+	})
+
+	t.Run("PG session options endpoint", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/pg/influencer/upscale/options", nil)
+		rec := httptest.NewRecorder()
+		sessionEngine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp map[string]any
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		assertOptionsPayload(t, resp["data"].(map[string]any))
+	})
+
+	t.Run("nano-banana-3 scopes route dimension to channel model mapping", func(t *testing.T) {
+		require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", chOpenAI.Id).
+			Update("model_mapping", `{"nano-banana-3":"nano-banana-3-ext"}`).Error)
+		const nb3Expr = `u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)`
+		extModes, err := common.Marshal(map[string]string{
+			nanoBanana3ModelName:             billing_setting.BillingModeTieredExpr,
+			service.ModelVolcImageUpscale:    billing_setting.BillingModeTieredExpr,
+			service.ModelVolcVideoUpscaleGen: billing_setting.BillingModeTieredExpr,
+		})
+		require.NoError(t, err)
+		extExprs, err := common.Marshal(map[string]string{
+			nanoBanana3ModelName:             nb3Expr,
+			service.ModelVolcImageUpscale:    fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8),
+			service.ModelVolcVideoUpscaleGen: genVideoExpr,
+		})
+		require.NoError(t, err)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode": string(extModes),
+			"billing_setting.billing_expr": string(extExprs),
+		}))
+		model.InvalidatePricingCache()
+
+		rec, resp := influencerCLIAPIRequest(t, cliEngine, http.MethodGet, "/options", nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		upscaleOpts := resp["data"].(map[string]any)["upscale"].(map[string]any)
+		imgModels := upscaleOpts["image"].(map[string]any)["models"].([]any)
+		nb3 := findModel(t, imgModels, nanoBanana3ModelName)
+		nb3Quote := nb3["billing_quote"].(map[string]any)
+		assert.Equal(t, model.BillingQuoteKindTiered, nb3Quote["kind"])
+		groupTiers := nb3Quote["groups"].(map[string]any)["upscale-group"].(map[string]any)["tiers"].([]any)
+		require.Len(t, groupTiers, 4)
+		for _, rawTier := range groupTiers {
+			tierObj := rawTier.(map[string]any)
+			tierName := tierObj["tier"].(string)
+			assert.True(t, strings.HasPrefix(tierName, "ext_"), "expected ext route tier only, got %s", tierName)
+			assert.Equal(t, "ext", tierObj["when"].(map[string]any)["route"])
+			if tierName == "ext_2k" {
+				assert.InDelta(t, 0.5*0.019, tierObj["unit_usd"].(float64), 1e-12)
+			}
+		}
+	})
 }

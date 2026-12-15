@@ -765,88 +765,8 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 			pricing.CreatedTime = meta.CreatedTime
 			pricing.UpdatedTime = meta.UpdatedTime
 		}
-		billingMode := billing_setting.GetBillingMode(model)
-		if billingMode == billing_setting.BillingModeTieredExpr {
-			if expr, ok := billing_setting.GetBillingExpr(model); ok && strings.TrimSpace(expr) != "" {
-				pricing.BillingMode = billingMode
-				pricing.BillingExpr = expr
-			}
-			// fork: OmniMux — expose the native image service expression as a read-only
-			// legacy-field projection. A broken service expression has no public quote.
-			if model == "gpt-image-2.5-sunburst" && !projectSunburstImagePrice(&pricing) {
-				continue
-			}
-		} else if !requireComplete {
-			if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved && target.Declared != "" {
-				if tailMode := billing_setting.GetBillingMode(target.Declared); tailMode == billing_setting.BillingModeTieredExpr {
-					if expr, ok := billing_setting.GetBillingExpr(target.Declared); ok && strings.TrimSpace(expr) != "" {
-						pricing.BillingMode = tailMode
-						pricing.BillingExpr = expr
-					}
-				}
-			}
-		}
-		if requireComplete {
-			// Alias and plugin price metadata only enrich the public response.
-			// Resolving aliases can rebuild a cache via repairing channel getters.
-			rows = append(rows, pricing)
+		if !populatePricingBillingMetadata(&pricing, model, pluginGeneration, !requireComplete) {
 			continue
-		}
-		usageModel := model
-		plugin, ok := pluginGeneration.GetByModel(model)
-		if !ok {
-			if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved {
-				plugin, ok = pluginGeneration.Get(target.PluginKey)
-				usageModel = target.Declared
-			}
-		}
-		if ok && plugin != nil {
-			usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
-			pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(usageSchema)
-			pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)
-		} else if usageSchema, usageExamples, found := billing_setting.LookupNativeTaskUsage(model); found {
-			pricing.BillingUsageSchema = usageSchema
-			pricing.BillingUsageExamples = usageExamples
-		}
-		providers := pluginGeneration.PluginsByModel(model)
-		hasProviderOverride := false
-		for _, provider := range providers {
-			if _, configured := billing_setting.GetPluginBillingExpr(provider.Meta.Key, model); configured {
-				hasProviderOverride = true
-				break
-			}
-		}
-		if hasProviderOverride || (len(providers) >= 2 && pricing.BillingMode == billing_setting.BillingModeTieredExpr) {
-			for _, provider := range providers {
-				schema, examples := provider.Meta.UsageForModel(model)
-				if schema == nil {
-					schema = map[string]jsplugin.UsageFieldSchema{}
-				}
-				expression, hasExpression := billing_setting.ResolveTaskBillingExpr(provider.Meta.Key, model, "")
-				mode := billing_setting.BillingModeRatio
-				if hasExpression || billing_setting.GetBillingMode(model) == billing_setting.BillingModeTieredExpr {
-					mode = billing_setting.BillingModeTieredExpr
-				}
-				if mode == billing_setting.BillingModeTieredExpr && !billing_setting.TaskExprCompatible(expression, schema) {
-					expression = ""
-				}
-				pricing.BillingPluginVariants = append(pricing.BillingPluginVariants, PricingPluginVariant{
-					PluginKey: provider.Meta.Key, PluginName: provider.Meta.Name, Icon: provider.Meta.Icon,
-					BillingExpr: expression, BillingMode: mode,
-					BillingUsageSchema: jsplugin.CloneUsageSchema(schema), BillingUsageExamples: jsplugin.CloneUsageExamples(examples),
-				})
-			}
-		}
-		if pricing.BillingExpr == "" && len(pricing.BillingPluginVariants) == 1 {
-			sole := pricing.BillingPluginVariants[0]
-			if sole.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(sole.BillingExpr) != "" {
-				pricing.BillingMode = sole.BillingMode
-				pricing.BillingExpr = sole.BillingExpr
-				if len(pricing.BillingUsageSchema) == 0 && len(sole.BillingUsageSchema) > 0 {
-					pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(sole.BillingUsageSchema)
-					pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(sole.BillingUsageExamples)
-				}
-			}
 		}
 		rows = append(rows, pricing)
 	}
@@ -874,6 +794,99 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 		rows: rows, vendors: vendorList, endpointTypes: endpointTypes,
 		endpointMap: endpointMap, generation: pluginGeneration,
 	}, nil
+}
+
+func populatePricingBillingMetadata(pricing *Pricing, model string, pluginGeneration *jsplugin.RoutingGeneration, includePlugins bool) bool {
+	billingMode := billing_setting.GetBillingMode(model)
+	if billingMode == billing_setting.BillingModeTieredExpr {
+		if expr, ok := billing_setting.GetBillingExpr(model); ok && strings.TrimSpace(expr) != "" {
+			pricing.BillingMode = billingMode
+			pricing.BillingExpr = expr
+		}
+		// fork: OmniMux — expose the native image service expression as a read-only
+		// legacy-field projection. A broken service expression has no public quote.
+		if model == "gpt-image-2.5-sunburst" && !projectSunburstImagePrice(pricing) {
+			return false
+		}
+	} else if includePlugins && pluginGeneration != nil {
+		if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved && target.Declared != "" {
+			if tailMode := billing_setting.GetBillingMode(target.Declared); tailMode == billing_setting.BillingModeTieredExpr {
+				if expr, ok := billing_setting.GetBillingExpr(target.Declared); ok && strings.TrimSpace(expr) != "" {
+					pricing.BillingMode = tailMode
+					pricing.BillingExpr = expr
+				}
+			}
+		}
+	}
+	if !includePlugins {
+		return true
+	}
+
+	var plugin *jsplugin.LoadedPlugin
+	var pluginFound bool
+	usageModel := model
+	if pluginGeneration != nil {
+		plugin, pluginFound = pluginGeneration.GetByModel(model)
+		if !pluginFound {
+			if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved {
+				plugin, pluginFound = pluginGeneration.Get(target.PluginKey)
+				usageModel = target.Declared
+			}
+		}
+	}
+	if pluginFound && plugin != nil {
+		usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
+		pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(usageSchema)
+		pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)
+	} else if usageSchema, usageExamples, found := billing_setting.LookupNativeTaskUsage(model); found {
+		pricing.BillingUsageSchema = usageSchema
+		pricing.BillingUsageExamples = usageExamples
+	}
+
+	if pluginGeneration == nil {
+		return true
+	}
+	providers := pluginGeneration.PluginsByModel(model)
+	hasProviderOverride := false
+	for _, provider := range providers {
+		if _, configured := billing_setting.GetPluginBillingExpr(provider.Meta.Key, model); configured {
+			hasProviderOverride = true
+			break
+		}
+	}
+	if hasProviderOverride || (len(providers) >= 2 && pricing.BillingMode == billing_setting.BillingModeTieredExpr) {
+		for _, provider := range providers {
+			schema, examples := provider.Meta.UsageForModel(model)
+			if schema == nil {
+				schema = map[string]jsplugin.UsageFieldSchema{}
+			}
+			expression, hasExpression := billing_setting.ResolveTaskBillingExpr(provider.Meta.Key, model, "")
+			mode := billing_setting.BillingModeRatio
+			if hasExpression || billing_setting.GetBillingMode(model) == billing_setting.BillingModeTieredExpr {
+				mode = billing_setting.BillingModeTieredExpr
+			}
+			if mode == billing_setting.BillingModeTieredExpr && !billing_setting.TaskExprCompatible(expression, schema) {
+				expression = ""
+			}
+			pricing.BillingPluginVariants = append(pricing.BillingPluginVariants, PricingPluginVariant{
+				PluginKey: provider.Meta.Key, PluginName: provider.Meta.Name, Icon: provider.Meta.Icon,
+				BillingExpr: expression, BillingMode: mode,
+				BillingUsageSchema: jsplugin.CloneUsageSchema(schema), BillingUsageExamples: jsplugin.CloneUsageExamples(examples),
+			})
+		}
+	}
+	if pricing.BillingExpr == "" && len(pricing.BillingPluginVariants) == 1 {
+		sole := pricing.BillingPluginVariants[0]
+		if sole.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(sole.BillingExpr) != "" {
+			pricing.BillingMode = sole.BillingMode
+			pricing.BillingExpr = sole.BillingExpr
+			if len(pricing.BillingUsageSchema) == 0 && len(sole.BillingUsageSchema) > 0 {
+				pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(sole.BillingUsageSchema)
+				pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(sole.BillingUsageExamples)
+			}
+		}
+	}
+	return true
 }
 
 func updatePricing() {

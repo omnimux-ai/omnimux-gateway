@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/shopspring/decimal"
 )
@@ -175,6 +176,55 @@ func (p Pricing) BillingQuoteForGroups(groupRatios map[string]float64) *BillingQ
 	default:
 		return dynamicBillingQuote(visible)
 	}
+}
+
+// ResolveModelBillingQuoteForGroup computes a read-only structured quote for
+// a single (modelName, group) pair directly from billing settings and task
+// plugin metadata, allowing workbench endpoints to quote models hidden from the
+// public pricing catalog. Returns nil when unpriced, unauthorized, or dynamic.
+func ResolveModelBillingQuoteForGroup(modelName, group string, groupRatios map[string]float64) *BillingQuote {
+	if modelName == "" || group == "" {
+		return nil
+	}
+	ratio, ok := groupRatios[group]
+	if !ok || !quoteFiniteNonNeg(ratio) {
+		return nil
+	}
+	pricing := Pricing{
+		ModelName:   modelName,
+		EnableGroup: []string{group},
+	}
+	if !populatePricingBillingMetadata(&pricing, modelName, jsplugin.DefaultRegistry.Generation(), true) {
+		return nil
+	}
+	if billing_setting.HasGroupRouteDimension(modelName) && DB != nil {
+		for _, row := range GetPricing() {
+			if row.ModelName == modelName && len(row.groupBillingDimensions[group]) > 0 {
+				pricing.groupBillingDimensions = row.groupBillingDimensions
+				break
+			}
+		}
+		if len(pricing.groupBillingDimensions[group]) == 0 {
+			if abilities, err := getAllEnableAbilityWithChannels(DB); err == nil {
+				var matched []AbilityWithChannel
+				for _, a := range abilities {
+					if a.Model == modelName && a.Group == group {
+						matched = append(matched, a)
+					}
+				}
+				if len(matched) > 0 {
+					if dims, err := loadPricingGroupDimensions(DB, matched, common.MemoryCacheEnabled); err == nil {
+						pricing.groupBillingDimensions = dims[modelName]
+					}
+				}
+			}
+		}
+	}
+	quote := pricing.BillingQuoteForGroups(map[string]float64{group: ratio})
+	if quote == nil || quote.Kind == BillingQuoteKindDynamic {
+		return nil
+	}
+	return quote
 }
 
 func visibleQuoteGroups(enableGroups []string, groupRatios map[string]float64) map[string]float64 {
