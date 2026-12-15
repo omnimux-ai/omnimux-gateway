@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ComponentType } from 'react'
 import {
   SiBilibili,
+  SiFacebook,
   SiInstagram,
   SiKuaishou,
   SiReddit,
@@ -34,25 +35,33 @@ type BrandIconProps = {
   size?: number
   className?: string
   title?: string
+  decorative?: boolean
 }
 
 type SocialBrandIconComponent = ComponentType<{
   size?: number | string
   className?: string
   title?: string
+  'aria-label'?: string
+  'aria-hidden'?: boolean | 'true' | 'false'
 }>
 
 function renderSocialBrandIcon(
   Icon: SocialBrandIconComponent,
   defaultTitle: string,
-  { size = 20, className, title }: BrandIconProps
+  props: BrandIconProps
 ) {
+  const size = props.size ?? 20
+  if (props.decorative) {
+    return <Icon size={size} className={props.className} aria-hidden='true' />
+  }
+  const label = props.title || defaultTitle
   return (
     <Icon
       size={size}
-      className={className}
-      title={title || defaultTitle}
-      aria-label={title || defaultTitle}
+      className={props.className}
+      title={label}
+      aria-label={label}
     />
   )
 }
@@ -67,6 +76,9 @@ export function IconDouyin(props: BrandIconProps) {
 }
 export function IconInstagram(props: BrandIconProps) {
   return renderSocialBrandIcon(SiInstagram, 'Instagram', props)
+}
+export function IconFacebookSocial(props: BrandIconProps) {
+  return renderSocialBrandIcon(SiFacebook, 'Facebook', props)
 }
 export function IconYouTube(props: BrandIconProps) {
   return renderSocialBrandIcon(SiYoutube, 'YouTube', props)

@@ -112,6 +112,21 @@ describe('Agent entry pages', () => {
         '~/.workbuddy-ai/skills/ (--target workbuddy)'
       )
     ).toBeInTheDocument()
+
+    // Every host tab renders an inline SVG icon (no placeholder dot) and the
+    // compatibility chips render brand SVGs rather than single-letter initials.
+    const tabs = within(hostTabs).getAllByRole('tab')
+    expect(tabs).toHaveLength(6)
+    for (const tab of tabs) {
+      expect(tab.querySelector('svg')).not.toBeNull()
+    }
+    const chips = view.container.querySelectorAll('.agent-flow .agent-chip')
+    expect(chips).toHaveLength(5)
+    for (const chip of chips) {
+      const slot = chip.querySelector('i')
+      expect(slot?.querySelector('svg')).not.toBeNull()
+      expect(slot?.textContent?.trim() ?? '').not.toMatch(/^[A-Z]$/)
+    }
   })
 
   it('swaps install step to split-flow login and doctor/setup with accessible ARIA states', () => {

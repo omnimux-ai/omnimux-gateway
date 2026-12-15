@@ -41,6 +41,7 @@ import { CnFaq } from '../cn/faq'
 import { CnFooter } from '../cn/footer'
 import { CnHero } from '../cn/hero'
 import { CnProof } from '../cn/proof'
+import { CnSurfaces } from '../cn/surfaces'
 import { CnTools } from '../cn/tools'
 
 beforeEach(() => {
@@ -94,6 +95,11 @@ describe('desktop CN landing', () => {
     }
     for (const platform of zhCN.proof.platforms) {
       expect(screen.getByText(platform)).toBeTruthy()
+    }
+    const platformBadges = container.querySelectorAll('.platforms > span')
+    expect(platformBadges).toHaveLength(zhCN.proof.platforms.length)
+    for (const badge of platformBadges) {
+      expect(badge.querySelector('svg')).not.toBeNull()
     }
     expect(container.textContent).not.toMatch(/50万\+|1000万\+|官方认证/)
   })
@@ -328,6 +334,24 @@ describe('desktop CN tools wall and payg pricing', () => {
     await user.click(screen.getByRole('button', { name: /17 内置技能/ }))
     const detail = container.querySelector('.tool-detail')
     expect(detail?.textContent).toContain('17 内置技能')
+
+    const sources = container.querySelectorAll('.tool-sources .tool-src')
+    expect(sources).toHaveLength(5)
+    expect(sources[0]?.querySelector('img[src="/logo.svg"]')).not.toBeNull()
+    for (const source of [...sources].slice(1)) {
+      expect(source.querySelector('svg')).not.toBeNull()
+    }
+  })
+
+  it('renders brand marks for Codex and Claude Code in the CLI surface card', () => {
+    const { container } = renderWithLanding(<CnSurfaces />)
+    const cliCardIcons = container.querySelectorAll(
+      '.surf article:nth-of-type(2) .sc-icons > span'
+    )
+    expect(cliCardIcons).toHaveLength(3)
+    for (const badge of cliCardIcons) {
+      expect(badge.querySelector('svg')).not.toBeNull()
+    }
   })
 
   it('renders all TOPUP_LADDER tiers and updates summary when selecting $3,000', async () => {

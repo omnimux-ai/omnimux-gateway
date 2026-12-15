@@ -130,6 +130,13 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--ink);
   font-weight: 600;
 }
+.omc .agent-tabs button svg {
+  flex: none;
+}
+.omc .agent-tabs button .ico {
+  width: 15px;
+  height: 15px;
+}
 
 /* host metadata bar + agents.md prompt banner */
 .omc .agent-host-meta {

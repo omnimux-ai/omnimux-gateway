@@ -37,6 +37,7 @@ import {
 import {
   IconBilibili,
   IconDouyin,
+  IconFacebookSocial,
   IconInstagram,
   IconKuaishou,
   IconReddit,
@@ -52,6 +53,7 @@ import { IconGxgenAI } from '@/assets/custom/icon-gxgenai'
 import { IconSandAI } from '@/assets/custom/icon-sand-ai'
 import { IconSub2api } from '@/assets/custom/icon-sub2api'
 import { IconWan } from '@/assets/custom/icon-wan'
+import { IconWorkBuddy } from '@/assets/custom/icon-workbuddy'
 
 const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   SGLang: (props) => (
@@ -76,6 +78,7 @@ const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   TikTok: IconTikTok,
   Douyin: IconDouyin,
   Instagram: IconInstagram,
+  Facebook: IconFacebookSocial,
   YouTube: IconYouTube,
   X: IconX,
   Twitter: IconX,
@@ -85,6 +88,8 @@ const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   Weibo: IconWeibo,
   Threads: IconThreads,
   Reddit: IconReddit,
+  // AI agent hosts without a bundled @lobehub/icons entry
+  WorkBuddy: IconWorkBuddy,
 }
 
 const CUSTOM_ICON_ALIASES: Record<string, ComponentType<{ size?: number }>> = {
@@ -92,9 +97,13 @@ const CUSTOM_ICON_ALIASES: Record<string, ComponentType<{ size?: number }>> = {
   'sand-ai': IconSandAI,
   sandai: IconSandAI,
   sand: IconSandAI,
+  workbuddy: IconWorkBuddy,
 }
 
 const ICON_METADATA = new Map(toc.map((icon) => [icon.id, icon]))
+const ICON_METADATA_LOWER = new Map(
+  toc.map((icon) => [icon.id.toLowerCase(), icon])
+)
 const ICON_VARIANTS = {
   Avatar: 'hasAvatar',
   Brand: 'hasBrand',
@@ -185,8 +194,10 @@ export function getLobeIcon(
     CUSTOM_ICON_ALIASES[baseKey.toLowerCase()]
   if (CustomIcon) return <CustomIcon size={size} />
 
-  const metadata = ICON_METADATA.get(baseKey)
+  const metadata =
+    ICON_METADATA.get(baseKey) ?? ICON_METADATA_LOWER.get(baseKey.toLowerCase())
   if (!metadata) return fallback
+  const canonicalKey = metadata.id
 
   const variantKey = segments[1] as keyof typeof ICON_VARIANTS
   const variantFlag = ICON_VARIANTS[variantKey]
@@ -194,14 +205,14 @@ export function getLobeIcon(
     variantFlag && metadata.param[variantFlag] ? variantKey : 'Mono'
   // These published variants are not represented by the package's toc flags.
   if (
-    (baseKey === 'Gemma' && segments[1] === 'Simple') ||
-    (baseKey === 'LobeHub' && segments[1] === 'Morden')
+    (canonicalKey === 'Gemma' && segments[1] === 'Simple') ||
+    (canonicalKey === 'LobeHub' && segments[1] === 'Morden')
   ) {
     variant = segments[1]
   }
   const propStartIndex =
     segments.length > 1 && /^[A-Z]/.test(segments[1]) ? 2 : 1
-  const cacheKey = `${baseKey}.${variant}`
+  const cacheKey = `${canonicalKey}.${variant}`
   let IconComponent = LAZY_ICONS.get(cacheKey)
   if (!IconComponent) {
     // Load the selected SVG variant, avoiding the brand index's Avatar/UI dependencies.
@@ -209,11 +220,11 @@ export function getLobeIcon(
     IconComponent = lazy(() =>
       import(
         /* webpackInclude: /[\\/]components[\\/](Mono|Avatar|Brand|BrandColor|Color|Combine|Text|TextCn|TextColor|Simple|Morden)\.js$/ */
-        `@lobehub/icons/es/${baseKey}/components/${variant}.js`
+        `@lobehub/icons/es/${canonicalKey}/components/${variant}.js`
       ).catch(() => ({
         default: (props: Record<string, unknown>) =>
           renderLobeIconFallback(
-            baseKey,
+            canonicalKey,
             typeof props.size === 'number' || typeof props.size === 'string'
               ? props.size
               : 20
@@ -249,7 +260,7 @@ export function getLobeIcon(
   return (
     <Suspense
       fallback={renderLobeIconFallback(
-        baseKey,
+        canonicalKey,
         typeof props.size === 'number' || typeof props.size === 'string'
           ? props.size
           : size

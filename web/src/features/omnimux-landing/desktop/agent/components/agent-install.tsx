@@ -21,6 +21,7 @@ import { useState } from 'react'
 
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 
+import { AgentBrandIcon } from '../../components/cn/agent-brand-icon'
 import { Icon } from '../../components/cn/icons'
 import {
   AGENT_HOSTS,
@@ -71,6 +72,11 @@ export function AgentInstall(props: {
               aria-selected={item.id === props.hostId}
               onClick={() => props.onHostChange(item.id)}
             >
+              {item.id === 'custom' ? (
+                <Icon name='term' />
+              ) : (
+                <AgentBrandIcon brand={item.id} size={16} />
+              )}
               {label}
             </button>
           )

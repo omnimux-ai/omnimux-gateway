@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { DownloadCtaIntent } from '@/lib/download-cta'
 
 import { useCopy } from '../../i18n/context'
+import { AgentBrandIcon } from './agent-brand-icon'
 import { ASSETS } from './data'
 import { useDownload } from './download-context'
 import { Icon } from './icons'
@@ -133,8 +134,14 @@ export function CnSurfaces() {
               <span>
                 <Icon name='term' />
               </span>
-              <span>Codex</span>
-              <span>Claude Code</span>
+              <span>
+                <AgentBrandIcon brand='codex' size={16} />
+                Codex
+              </span>
+              <span>
+                <AgentBrandIcon brand='claude' size={16} />
+                Claude Code
+              </span>
             </div>
             <h3>{copy.cli.title}</h3>
             <p>{copy.cli.desc}</p>

@@ -127,13 +127,18 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
   },
 ] as const
 
+export type AgentBrandHostId = Exclude<AgentHostId, 'custom'>
+
 /** Compatible hosts rendered in the flow overview. */
-export const AGENT_NAMES = [
-  'Claude Code',
-  'Codex',
-  'Cursor',
-  'WorkBuddy',
-  'OpenClaw',
+export const AGENT_FLOW_HOSTS: readonly {
+  id: AgentBrandHostId
+  label: string
+}[] = [
+  { id: 'claude', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'workbuddy', label: 'WorkBuddy' },
+  { id: 'openclaw', label: 'OpenClaw' },
 ] as const
 
 export type AgentSkillTier = 'core' | 'library'

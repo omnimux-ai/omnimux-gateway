@@ -23,6 +23,8 @@ import { runInNewContext } from 'node:vm'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { DEFAULT_PRICING_DATA } from '@/features/pricing/lib/default-pricing-data'
+
 import { getLobeIcon, getLobeIconNames } from '../lobe-icon'
 
 vi.mock('@lobehub/icons/es/Mistral/components/Color.js', () => {
@@ -160,5 +162,45 @@ describe('Lobe icons', () => {
     expect(svg).toHaveAttribute('height', String(size))
     expect(svg).toHaveAttribute('fill', 'currentColor')
     expect(svg?.querySelector('path')).not.toBeNull()
+  })
+
+  it.each([
+    ['WorkBuddy', 20],
+    ['workbuddy', 16],
+  ])('renders the WorkBuddy brand mark for %s at %ipx', (key, size) => {
+    const { container } = render(getLobeIcon(key, size))
+    const svg = container.querySelector('svg')
+    expect(svg).not.toBeNull()
+    expect(svg).toHaveAttribute('viewBox', '0 0 40 40')
+    expect(svg).toHaveAttribute('width', String(size))
+    expect(svg).toHaveAttribute('height', String(size))
+    expect(getLobeIconNames()).toContain('WorkBuddy')
+    expect(getLobeIconNames()).not.toContain('workbuddy')
+  })
+
+  it('resolves lowercase Lobe icon names case-insensitively instead of rendering fallback initials', async () => {
+    render(getLobeIcon('openai.role="img".aria-label="Lowercase OpenAI"', 20))
+    expect(
+      await screen.findByRole('img', { name: 'Lowercase OpenAI' })
+    ).toHaveAttribute('width', '20')
+  })
+
+  it('keeps every DEFAULT_PRICING_DATA vendor icon registered in the icon catalog', () => {
+    const registered = new Set(getLobeIconNames())
+    for (const vendor of DEFAULT_PRICING_DATA.vendors) {
+      expect(vendor.icon).toBeTruthy()
+      expect(registered.has(vendor.icon ?? '')).toBe(true)
+    }
+    const vendorById = new Map(
+      DEFAULT_PRICING_DATA.vendors.map((v) => [v.id, v.name])
+    )
+    const runway = DEFAULT_PRICING_DATA.data.find(
+      (m) => m.model_name === 'runway-gen3-alpha'
+    )
+    const luma = DEFAULT_PRICING_DATA.data.find(
+      (m) => m.model_name === 'luma-dream-machine'
+    )
+    expect(vendorById.get(runway?.vendor_id ?? -1)).toBe('Runway')
+    expect(vendorById.get(luma?.vendor_id ?? -1)).toBe('Luma')
   })
 })

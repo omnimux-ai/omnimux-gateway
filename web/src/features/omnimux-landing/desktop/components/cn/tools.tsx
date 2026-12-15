@@ -22,6 +22,7 @@ import type { DownloadCtaIntent } from '@/lib/download-cta'
 
 import { useCopy } from '../../i18n/context'
 import type { ToolWallCategory } from '../../i18n/types'
+import { AgentBrandIcon, type AgentBrandKey } from './agent-brand-icon'
 import { useDownload } from './download-context'
 import { Icon } from './icons'
 import { ModelBrandIcon } from './model-brand-icon'
@@ -32,6 +33,14 @@ const CATEGORY_ORDER: readonly ToolWallCategory[] = [
   'assets',
   'create',
   'studio',
+]
+
+const SOURCE_BRANDS: readonly ('omnimux' | AgentBrandKey)[] = [
+  'omnimux',
+  'claude',
+  'codex',
+  'cursor',
+  'openclaw',
 ]
 
 const TOOLS_DETAIL_DOWNLOAD_INTENT: DownloadCtaIntent = {
@@ -66,11 +75,21 @@ export function CnTools() {
 
         <div className='tool-topo' aria-label={copy.topologyAria}>
           <div className='tool-sources'>
-            {copy.sources.map((label) => (
-              <div key={label} className='tool-src'>
-                {label}
-              </div>
-            ))}
+            {copy.sources.map((label, index) => {
+              const sourceBrand = SOURCE_BRANDS[index]
+              let sourceIcon = null
+              if (sourceBrand === 'omnimux') {
+                sourceIcon = <img src='/logo.svg' alt='' width={16} height={16} />
+              } else if (sourceBrand) {
+                sourceIcon = <AgentBrandIcon brand={sourceBrand} size={16} />
+              }
+              return (
+                <div key={label} className='tool-src'>
+                  {sourceIcon}
+                  <span>{label}</span>
+                </div>
+              )
+            })}
           </div>
 
           <svg

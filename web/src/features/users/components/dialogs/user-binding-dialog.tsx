@@ -20,8 +20,6 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Mail,
   Globe,
-  MessageCircle,
-  Send,
   Link2,
   Unlink,
   Loader2,
@@ -32,7 +30,13 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { IconGithub, IconDiscord } from '@/assets/brand-icons'
+import {
+  IconDiscord,
+  IconGithub,
+  IconLinuxDo,
+  IconTelegram,
+  IconWeChat,
+} from '@/assets/brand-icons'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog } from '@/components/dialog'
 import { StatusBadge } from '@/components/status-badge'
@@ -124,7 +128,7 @@ const BUILTIN_BINDINGS: ReadonlyArray<{
     key: 'wechat',
     field: 'wechat_id',
     label: 'WeChat',
-    icon: <MessageCircle className='h-4 w-4' />,
+    icon: <IconWeChat className='h-4 w-4' />,
     statusKey: 'wechat_login',
   },
   {
@@ -138,14 +142,14 @@ const BUILTIN_BINDINGS: ReadonlyArray<{
     key: 'telegram',
     field: 'telegram_id',
     label: 'Telegram',
-    icon: <Send className='h-4 w-4' />,
+    icon: <IconTelegram className='h-4 w-4' aria-hidden='true' />,
     statusKey: 'telegram_oauth',
   },
   {
     key: 'linuxdo',
     field: 'linux_do_id',
     label: 'LinuxDO',
-    icon: <Globe className='h-4 w-4' />,
+    icon: <IconLinuxDo className='h-4 w-4' />,
     statusKey: 'linuxdo_oauth',
   },
 ]

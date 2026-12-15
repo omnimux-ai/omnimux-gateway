@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
+import { AgentBrandIcon, type AgentBrandKey } from '../cn/agent-brand-icon'
 import { ModelBrandIcon } from '../cn/model-brand-icon'
 
 describe('ModelBrandIcon', () => {
@@ -40,5 +41,37 @@ describe('ModelBrandIcon', () => {
   it('renders nothing for an icon outside the landing whitelist', () => {
     const { container } = render(<ModelBrandIcon icon='Mistral' />)
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe('AgentBrandIcon', () => {
+  it.each([
+    ['claude', 16],
+    ['codex', 16],
+    ['cursor', 18],
+    ['workbuddy', 18],
+    ['openclaw', 16],
+  ] as const)(
+    'renders a decorative vector mark for %s at %ipx',
+    (brand: AgentBrandKey, size: number) => {
+      const { container } = render(<AgentBrandIcon brand={brand} size={size} />)
+      const svg = container.querySelector('svg')
+      expect(svg).not.toBeNull()
+      expect(svg).toHaveAttribute('width', String(size))
+      expect(svg).toHaveAttribute('height', String(size))
+      expect(svg).toHaveAttribute('aria-hidden', 'true')
+    }
+  )
+
+  it('scopes internal SVG defs IDs uniquely across multiple WorkBuddy icons', () => {
+    const { container } = render(
+      <>
+        <AgentBrandIcon brand='workbuddy' size={16} />
+        <AgentBrandIcon brand='workbuddy' size={18} />
+      </>
+    )
+    const ids = [...container.querySelectorAll('[id]')].map((el) => el.id)
+    expect(ids.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })
