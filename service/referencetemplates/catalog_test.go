@@ -541,6 +541,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 			return coat
 		}
 		firstCN, secondCN := row("first-cn", "first-r1", MarketCN), row("second-cn", "second-r1", MarketCN)
+		firstCN.Usages = []string{"costume"}
 		first := release(firstCN, secondCN)
 		merged := row("merged", "merge-r1", MarketCN)
 		merged.Aliases = []string{firstCN.ID, secondCN.ID}
@@ -550,13 +551,16 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
 		previewOnly := row(secondCN.ID, "second-r2", MarketCN)
 		previewOnly.Usages = []string{"preview"}
-		for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly} {
+		both := row(secondCN.ID, "second-r2", MarketCN)
+		both.Usages = []string{"costume"}
+		for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly, both} {
+			allowCostume := restricted.Market == MarketCN && restricted.Usages[0] == "costume"
 			split := release(firstCN, restricted)
 			require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
 			c, err := CurrentCatalog(ctx)
 			require.NoError(t, err)
 			_, ok := c.Resolve("app", old)
-			require.False(t, ok)
+			require.Equal(t, allowCostume, ok)
 
 			for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
 				require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
@@ -570,11 +574,11 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 					_, ok = c.Resolve("web", old)
 					assert.True(t, ok)
 					_, ok = c.Resolve("app", old)
-					assert.False(t, ok)
+					assert.Equal(t, allowCostume, ok)
 					preview := old
 					preview.Usage = "preview"
 					_, ok = c.Resolve("app", preview)
-					assert.Equal(t, restricted.Market == MarketCN, ok)
+					assert.Equal(t, restricted.Usages[0] == "preview", ok)
 					_, ok = c.FindVisible(secondCN.ID, "app")
 					assert.False(t, ok)
 					_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})

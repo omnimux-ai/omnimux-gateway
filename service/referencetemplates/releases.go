@@ -441,46 +441,62 @@ func (d *releaseData) expandWithdrawals(queue []string, revoked map[string]bool)
 	return queue
 }
 
-// mobileGrants retains the last explicit grant for each name on delisting.
-// A simple rename, including a rollback, may have a single newer target.
-// After a split only names explicitly assigned in that release are safe.
+// mobileGrants follows explicit names, not the undirected revocation group.
+// Siblings of an undone merge must not lend one another their permissions.
 func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]mobileGrant {
+	order := make(map[string]int, len(d.versions))
+	for n, version := range d.versions {
+		order[version] = n
+	}
+	// Bind each name once, newest first. An older canonical ID may already
+	// have a newer name, in which case its unclaimed aliases follow it.
 	byName := maps.Clone(c.current)
-	newest := make(map[string]*Asset)
-	split := make(map[string]bool)
-	// Current rows precede history, which is already newest first. Ledger-only
-	// rows can revoke permission but can never establish it.
-	for a := range d.mediaRows {
-		if a.publishedIn == "" {
-			continue
-		}
-		if _, known := byName[a.ID]; !known {
+	for _, a := range d.historical {
+		if byName[a.ID] == nil {
 			byName[a.ID] = a
 		}
 		for _, alias := range a.Aliases {
-			if _, known := byName[alias]; !known {
+			if byName[alias] == nil {
 				byName[alias] = byName[a.ID]
 			}
 		}
-		if identity := d.identities[a.ID]; identity != "" {
-			if first := newest[identity]; first == nil {
-				newest[identity] = byName[a.ID]
-			} else if first.publishedIn == a.publishedIn {
-				split[identity] = true
+	}
+	// A rollback can put the predecessor of a rename back on sale. Only
+	// reverse a rename toward a newer explicit grant. Never join two owners
+	// when an older merged record mentions both of their names.
+	rollback := make(map[*Asset]*Asset)
+	seen := make(map[string]bool)
+	for _, a := range d.historical {
+		owner := byName[a.ID]
+		if seen[a.ID] || owner.ID == a.ID && owner != a {
+			continue
+		}
+		seen[a.ID] = true
+		for _, alias := range a.Aliases {
+			predecessor := byName[alias]
+			if order[predecessor.publishedIn] >= order[owner.publishedIn] {
+				continue
+			}
+			if prev, found := rollback[owner]; found && prev != predecessor {
+				rollback[owner] = nil
+			} else {
+				rollback[owner] = predecessor
 			}
 		}
 	}
 	grants := make(map[string]mobileGrant, len(byName))
 	for id, explicit := range byName {
-		identity := d.identities[id]
-		target := newest[identity]
-		if split[identity] && explicit.publishedIn != target.publishedIn {
-			continue
+		target := explicit
+		for target != nil {
+			next, changed := rollback[target]
+			if !changed {
+				break
+			}
+			target = next
 		}
-		if target == nil || split[identity] {
-			target = explicit
+		if target != nil {
+			grants[id] = mobileGrant{explicit: explicit, target: target}
 		}
-		grants[id] = mobileGrant{explicit: explicit, target: target}
 	}
 	return grants
 }
