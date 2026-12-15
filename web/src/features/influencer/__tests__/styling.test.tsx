@@ -427,10 +427,36 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(
       await screen.findByText('Select reference images')
     ).toBeInTheDocument()
-    expect(screen.getByText('Character reference 0/3')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Character reference 0\/3/)
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Shot framing')).not.toBeInTheDocument()
+    expect(screen.getByText('View mode')).toBeInTheDocument()
     expect(screen.queryByText('Reference slots')).not.toBeInTheDocument()
     expect(screen.queryByText('Keep original')).not.toBeInTheDocument()
     expect(screen.queryByText('Ref first')).not.toBeInTheDocument()
+
+    // View mode switching locks compatible aspect ratios and restores single ratio
+    await user.click(screen.getByRole('button', { name: '9:16' }))
+    await user.click(screen.getByRole('button', { name: '3-view' }))
+    expect(screen.getByRole('button', { name: '16:9' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '3:4' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '4-expressions' }))
+    expect(screen.getByRole('button', { name: '1:1' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '16:9' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Single' }))
+    expect(screen.getByRole('button', { name: '9:16' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '9:16' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(screen.getByRole('button', { name: '3:4' }))
 
     // Select portrait sample from Reference templates tab via reused MediaSlot
     await user.click(
@@ -442,7 +468,9 @@ describe('Influencer Image Styling sub-mode', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Short crop portrait' })
     )
-    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Character reference 1\/3/)
+    ).not.toBeInTheDocument()
 
     // Outfit truncates 9 options to 8 built-in cards + 9th More templates card
     await user.click(screen.getByRole('button', { name: 'Outfit' }))
@@ -521,7 +549,12 @@ describe('Influencer Image Styling sub-mode', () => {
         expect.any(Object)
       )
     )
-    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Replace Character reference' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Character reference 1/3')
+    ).not.toBeInTheDocument()
 
     // Submit styling generation
     const generateBtn = screen.getByRole('button', { name: /Generate/i })
@@ -554,17 +587,17 @@ describe('Influencer Image Styling sub-mode', () => {
               title: 'Front standing',
             },
           ],
-          framing: 'half_body',
+          view_mode: 'portrait',
           aspect_ratio: '3:4',
         }),
         expect.any(Object)
       )
     })
 
-    // Switching back to Character builder leaves BuilderPanel + AccHead counts + Optional label intact
+    // Switching back to Character builder leaves BuilderPanel + AccHead counts intact without Optional corner badge
     await user.click(screen.getByRole('radio', { name: 'Character builder' }))
     expect(screen.getByText('Character type')).toBeInTheDocument()
-    expect(screen.getByText('Optional')).toBeInTheDocument()
+    expect(screen.queryByText('Optional')).not.toBeInTheDocument()
   })
 
   it('shows Restyle and hides multi-view for styling history tasks in preview dialog', async () => {
@@ -722,7 +755,12 @@ describe('Influencer Image Styling sub-mode', () => {
     })
     expect(historyButtons).toHaveLength(1)
     await user.click(historyButtons[0])
-    expect(screen.getByText('Character reference 1/3')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Replace Character reference' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Character reference 1/3')
+    ).not.toBeInTheDocument()
 
     const generateBtn = screen.getByRole('button', { name: /Generate/i })
     await waitFor(() => expect(generateBtn).toBeEnabled())
@@ -1164,7 +1202,7 @@ describe('Influencer Image Styling sub-mode', () => {
       <StylingSettingsSummary
         references={{}}
         selection={{}}
-        framing='half_body'
+        viewMode='portrait'
         aspectRatio='3:4'
         onReset={vi.fn()}
       />
@@ -1173,7 +1211,7 @@ describe('Influencer Image Styling sub-mode', () => {
     const preview = container.querySelector(
       '.inf-settings-preview'
     ) as HTMLParagraphElement
-    expect(preview.textContent).toBe('3:4 / Half body')
+    expect(preview.textContent).toBe('3:4 / Single')
     expect(preview.textContent).not.toContain('Character reference')
     expect(
       screen.queryByRole('button', { name: 'Show more' })
@@ -1199,7 +1237,7 @@ describe('Influencer Image Styling sub-mode', () => {
           },
         }}
         selection={{}}
-        framing='half_body'
+        viewMode='portrait'
         aspectRatio='3:4'
         onReset={vi.fn()}
       />
@@ -1210,5 +1248,178 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(
       screen.getByRole('button', { name: 'Show less' })
     ).toBeInTheDocument()
+  })
+
+  it('expands header search on templates tab, handles / shortcut, two-stage Escape, clear focus, and smart blur', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    getMock.mockImplementation((url: string) => {
+      if (
+        url.startsWith('/api/assets/v1/items') ||
+        url.startsWith('/api/reference-templates')
+      ) {
+        return Promise.resolve(TEMPLATES_RESPONSE)
+      }
+      return Promise.resolve({ data: { success: true, data: {} } })
+    })
+
+    const onClose = vi.fn()
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <div className='influencer-page'>
+          <StylingReferencePicker
+            target={{ kind: 'slot', slot: 'pose' }}
+            selectedUrls={[]}
+            uploadedCharacters={[]}
+            pendingUploads={[]}
+            historyItems={[]}
+            onClose={onClose}
+            onUploadFiles={vi.fn()}
+            onSelectSubject={vi.fn()}
+            onSelectSlotTemplate={vi.fn()}
+            onSelectSlotUpload={vi.fn()}
+          />
+        </div>
+      </QueryClientProvider>
+    )
+
+    const searchWrap = container.querySelector('.inf-header-search')
+    expect(searchWrap).toBeInstanceOf(HTMLElement)
+    const searchPill = container.querySelector('.inf-header-search-pill')
+    expect(searchPill).toBeInstanceOf(HTMLElement)
+    const triggerBtn = screen.getByRole('button', { name: 'Search templates' })
+    const closeBtn = screen.getByRole('button', { name: 'Close panel' })
+
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+    expect(searchWrap).toHaveAttribute('data-hidden', 'false')
+    expect(searchPill).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search templates' })
+    ).not.toBeInTheDocument()
+
+    await user.click(triggerBtn)
+    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
+    const searchInput = screen.getByRole('searchbox', {
+      name: 'Search templates',
+    })
+    // Duplicate inline browser search input should not appear inside body.
+    expect(
+      screen.getAllByRole('searchbox', { name: 'Search templates' })
+    ).toHaveLength(1)
+    expect(triggerBtn).toHaveAttribute('aria-hidden', 'true')
+    await waitFor(() => expect(searchInput).toHaveFocus())
+    expect(
+      screen.queryByRole('button', { name: 'Clear search' })
+    ).not.toBeInTheDocument()
+
+    await user.type(searchInput, 'dance')
+    expect(searchWrap).toHaveAttribute('data-has-query', 'true')
+
+    const pickerBody = container.querySelector('.inf-character-picker-body')
+    expect(pickerBody).toBeTruthy()
+
+    // Outside pointerdown and focus blur with non-empty query keep header search open.
+    if (pickerBody) fireEvent.pointerDown(pickerBody)
+    fireEvent.blur(searchInput, { relatedTarget: closeBtn })
+    expect(searchWrap).toHaveAttribute('data-open', 'true')
+
+    // Pressing Escape on the Clear button clears query, returns focus to input, and does not close picker.
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' })
+    clearBtn.focus()
+    expect(clearBtn).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(searchInput).toHaveValue('')
+    expect(searchInput).toHaveFocus()
+    expect(searchWrap).toHaveAttribute('data-open', 'true')
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Clear button click resets non-empty query while keeping input open & focused.
+    await user.type(searchInput, 'pose')
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(searchInput).toHaveValue('')
+    expect(searchWrap).toHaveAttribute('data-open', 'true')
+    expect(searchInput).toHaveFocus()
+
+    // Second Escape on empty input collapses & refocuses trigger.
+    await user.keyboard('{Escape}')
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+    expect(searchPill).toHaveAttribute('aria-hidden', 'true')
+    expect(triggerBtn).toHaveFocus()
+
+    // '/' shortcut opens search from outside inputs; moving focus out while empty collapses it.
+    triggerBtn.blur()
+    await user.keyboard('/')
+    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
+    await waitFor(() => expect(searchInput).toHaveFocus())
+    fireEvent.blur(searchInput, { relatedTarget: closeBtn })
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+
+    // Empty outside pointerdown collapses search too.
+    await user.click(triggerBtn)
+    await waitFor(() => expect(searchWrap).toHaveAttribute('data-open', 'true'))
+    if (pickerBody) fireEvent.pointerDown(pickerBody)
+    expect(searchWrap).toHaveAttribute('data-open', 'false')
+
+    // Switching to My assets hides the search control from UI and a11y tree.
+    await user.click(screen.getByRole('radio', { name: 'My assets' }))
+    expect(searchWrap).toHaveAttribute('data-hidden', 'true')
+    expect(searchWrap).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      screen.queryByRole('button', { name: 'Search templates' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('marks header tabs inert and aria-hidden when search obscures compact headers', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    const origMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 1099px)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    })
+    try {
+      const { container } = render(
+        <QueryClientProvider client={client}>
+          <div className='influencer-page'>
+            <StylingReferencePicker
+              target={{ kind: 'slot', slot: 'pose' }}
+              selectedUrls={[]}
+              uploadedCharacters={[]}
+              pendingUploads={[]}
+              historyItems={[]}
+              onClose={vi.fn()}
+              onUploadFiles={vi.fn()}
+              onSelectSubject={vi.fn()}
+              onSelectSlotTemplate={vi.fn()}
+              onSelectSlotUpload={vi.fn()}
+            />
+          </div>
+        </QueryClientProvider>
+      )
+
+      const header = container.querySelector('.inf-character-picker-header')
+      const headWrap = container.querySelector('.inf-picker-head-wrap')
+      expect(header).toHaveAttribute('data-search-obscures-header', 'false')
+      expect(headWrap).not.toHaveAttribute('aria-hidden')
+
+      await user.click(screen.getByRole('button', { name: 'Search templates' }))
+      expect(header).toHaveAttribute('data-search-obscures-header', 'true')
+      expect(headWrap).toHaveAttribute('aria-hidden', 'true')
+      expect(headWrap).toHaveAttribute('inert')
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: origMatchMedia,
+      })
+    }
   })
 })

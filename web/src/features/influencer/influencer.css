@@ -2282,22 +2282,6 @@ For commercial licensing, please contact support@quantumnous.com
   line-height: 1.4;
   color: var(--inf-txt-2);
 }
-.influencer-page .inf-reference-optional {
-  position: absolute;
-  top: 4px;
-  right: 8px;
-  z-index: 2;
-  pointer-events: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--inf-txt-3);
-}
-.influencer-page .inf-reference-slot.filled .inf-reference-optional {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--inf-surface) 84%, transparent);
-  backdrop-filter: blur(4px);
-}
 .influencer-page .inf-reference-remove {
   position: absolute;
   bottom: 4px;
@@ -2474,14 +2458,30 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--inf-txt-2);
   font-size: 11px;
   font-weight: 500;
-  transition: all 0.15s ease;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
-.influencer-page .inf-styling-chip:hover:not(:disabled) {
+.influencer-page .inf-styling-chip:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+.influencer-page
+  .inf-styling-chip:not(.inf-styling-chip-active):hover:not(:disabled) {
   color: var(--inf-txt);
   border-color: var(--inf-line-2);
 }
-.influencer-page .inf-styling-chip-active {
+.influencer-page .inf-styling-chip.inf-styling-chip-active {
   background: var(--inf-txt);
   color: var(--inf-surface);
   border-color: var(--inf-txt);
+}
+.influencer-page
+  .inf-styling-chip.inf-styling-chip-active:hover:not(:disabled) {
+  background: var(--inf-ink-hover);
+  border-color: var(--inf-ink-hover);
+  color: var(--inf-surface);
 }

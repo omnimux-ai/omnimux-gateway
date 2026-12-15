@@ -636,4 +636,46 @@ describe('ReferenceTemplateBrowser', () => {
       expect(screen.queryByText(countText)).not.toBeInTheDocument()
     }
   })
+
+  it('supports external controlled searchQuery with hideSearchInput and onSearchReset', async () => {
+    const user = userEvent.setup()
+    getMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          ...MOCK_CATALOG,
+          items: [],
+          total: 0,
+        },
+      },
+    })
+    const onSearchReset = vi.fn()
+
+    renderWithQuery(
+      <ReferenceTemplateBrowser
+        slot='pose'
+        searchQuery='acrobatic'
+        hideSearchInput
+        onSearchReset={onSearchReset}
+        onSelect={vi.fn()}
+      />
+    )
+
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search templates' })
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(getMock).toHaveBeenCalledWith(
+        '/api/assets/v1/items',
+        expect.objectContaining({
+          params: expect.objectContaining({ q: 'acrobatic' }),
+        })
+      )
+    )
+    const clearBtn = await screen.findByRole('button', {
+      name: 'Reset',
+    })
+    await user.click(clearBtn)
+    expect(onSearchReset).toHaveBeenCalledTimes(1)
+  })
 })

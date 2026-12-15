@@ -30,18 +30,18 @@ import type { StylingState } from '../hooks/use-styling'
 import { categoryIconSpec } from '../lib/category-icon-keys'
 import {
   MAX_STYLING_PROMPT_LENGTH,
-  MAX_STYLING_SUBJECTS,
+  resolveStylingViewMode,
+  resolveStylingViewModes,
   STYLING_ASPECT_RATIOS,
-  STYLING_FRAMINGS,
   visibleStylingOptions,
 } from '../lib/styling'
 import type {
   LookLocks,
   StylingAspectRatio,
-  StylingFramingId,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
+  StylingViewModeId,
 } from '../types'
 import { AccHead } from './builder-panel'
 import { MediaSlot } from './media-slot'
@@ -64,7 +64,7 @@ interface Props {
   onPreviewImage?: (url: string, label?: string) => void
   onToggleGroup: (catId: string) => void
   onPickOption: (catId: string, optId: string, max: number) => void
-  onFramingChange: (framing: StylingFramingId) => void
+  onViewModeChange: (viewMode: StylingViewModeId) => void
   onAspectRatioChange: (ratio: StylingAspectRatio) => void
   onPromptOpenChange: (open: boolean) => void
   onUserPromptChange: (value: string) => void
@@ -112,12 +112,11 @@ export function StylingPanel(props: Props) {
     ? props.taxonomy.aspect_ratios
     : STYLING_ASPECT_RATIOS
 
-  const framings = props.taxonomy?.framings?.length
-    ? props.taxonomy.framings.map((item) => ({
-        id: item.id,
-        labelKey: item.label_en,
-      }))
-    : STYLING_FRAMINGS
+  const viewModes = resolveStylingViewModes(props.taxonomy)
+  const activeViewMode = resolveStylingViewMode(
+    props.state.viewMode,
+    props.taxonomy
+  )
 
   const orderedCategories = [...(props.taxonomy?.categories ?? [])].sort(
     (a, b) => {
@@ -141,7 +140,6 @@ export function StylingPanel(props: Props) {
         kind='image'
         variant='reference'
         label={t('Character reference')}
-        cornerLabel={`${t('Character reference')} ${props.state.subjectImages.length}/${MAX_STYLING_SUBJECTS}`}
         hint=''
         accept='image/jpeg,image/png,image/webp'
         previewUrls={props.state.subjectImages.map((item) => item.url)}
@@ -176,7 +174,9 @@ export function StylingPanel(props: Props) {
         const cardKind = cat.kind ?? 'media'
         const visibleOptions = visibleStylingOptions(cat)
         const badgeKeys = pinnedRef ? variantBadgeKeys(pinnedRef) : []
-        const pinnedLabel = pinnedRef?.title ? t(pinnedRef.title) : t('Selected')
+        const pinnedLabel = pinnedRef?.title
+          ? t(pinnedRef.title)
+          : t('Selected')
 
         let trailingTile: ReactNode = null
         if (slot && pinnedRef) {
@@ -289,11 +289,20 @@ export function StylingPanel(props: Props) {
             <div className='grid grid-cols-4 gap-1.5'>
               {aspectRatios.map((ratio) => {
                 const active = props.state.aspectRatio === ratio
+                const allowed =
+                  activeViewMode.allowedAspectRatios.includes(ratio)
                 return (
                   <button
                     key={ratio}
                     type='button'
-                    disabled={props.disabled}
+                    disabled={props.disabled || !allowed}
+                    title={
+                      !allowed
+                        ? t('This view mode uses {{ratio}}', {
+                            ratio: activeViewMode.defaultAspectRatio,
+                          })
+                        : undefined
+                    }
                     aria-pressed={active}
                     onClick={() => props.onAspectRatioChange(ratio)}
                     className={cn(
@@ -310,20 +319,21 @@ export function StylingPanel(props: Props) {
 
           <div className='flex flex-col gap-1.5'>
             <span className='text-muted-foreground text-[11px] font-medium'>
-              {t('Shot framing')}
+              {t('View mode')}
             </span>
-            <div className='grid grid-cols-3 gap-1.5'>
-              {framings.map((item) => {
-                const active = props.state.framing === item.id
+            <div className='grid grid-cols-6 gap-1.5'>
+              {viewModes.map((item, idx) => {
+                const active = props.state.viewMode === item.id
                 return (
                   <button
                     key={item.id}
                     type='button'
                     disabled={props.disabled}
                     aria-pressed={active}
-                    onClick={() => props.onFramingChange(item.id)}
+                    onClick={() => props.onViewModeChange(item.id)}
                     className={cn(
                       'inf-styling-chip justify-center',
+                      idx < 3 ? 'col-span-2' : 'col-span-3',
                       active && 'inf-styling-chip-active'
                     )}
                   >

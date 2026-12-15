@@ -247,8 +247,8 @@ function setupApiMock() {
   )
 }
 
-function renderWorkbench() {
-  const client = createAppQueryClient()
+function renderWorkbench(onInternalServerError?: () => void) {
+  const client = createAppQueryClient(onInternalServerError)
   return {
     client,
     ...render(
@@ -281,7 +281,10 @@ describe('InfluencerWorkbench HD upscale tab', () => {
 
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
 
-    // nano-banana-3 exposes Resolution (2K/4K/8K) and Format (PNG/JPEG).
+    // nano-banana-3 (Detail enhance) exposes Resolution (2K/4K/8K) and Format (PNG/JPEG).
+    expect(
+      screen.getByRole('radio', { name: 'Detail enhance' })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('radiogroup', { name: 'Resolution' })
     ).toBeInTheDocument()
@@ -289,7 +292,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       screen.getByRole('radiogroup', { name: 'Format' })
     ).toBeInTheDocument()
 
-    // Select 2 history images while Detail restore (nano-banana-3, max 14) is active.
+    // Select 2 history images while Detail enhance (nano-banana-3, max 14) is active.
     await user.click(screen.getByRole('button', { name: 'Add source image' }))
     const picker = await screen.findByRole('complementary', {
       name: 'Select reference images',
@@ -305,8 +308,10 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     )
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(2)
 
-    // Switch to volc-image-upscale (2x sharpen): trims to 1 image, hides Resolution/Format, shows Output scale 2x.
-    await user.click(screen.getByRole('radio', { name: /2x sharpen/ }))
+    // Switch to volc-image-upscale (2x sharpen): omits duplicate 2x badge on mode row, trims to 1 image, hides Resolution/Format, shows Output scale 2x.
+    const sharpenRadio = screen.getByRole('radio', { name: '2x sharpen' })
+    expect(sharpenRadio).toHaveTextContent(/^2x sharpen$/)
+    await user.click(sharpenRadio)
     expect(
       screen.queryByRole('radiogroup', { name: 'Resolution' })
     ).not.toBeInTheDocument()
@@ -439,12 +444,16 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
     await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('radio', { name: /Generative HD/ })
-      ).toBeDisabled()
-    )
-    const startBtn = screen.getByRole('button', { name: 'Start upscale' })
+    const generativeRadio = screen.getByRole('radio', { name: /Generative HD/ })
+    await waitFor(() => expect(generativeRadio).toBeDisabled())
+    expect(generativeRadio).toHaveAttribute('aria-checked', 'false')
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Resolution' })
+    ).not.toBeInTheDocument()
+
+    const startBtn = screen.getByRole('button', {
+      name: 'Temporarily unavailable',
+    })
     expect(startBtn).toBeDisabled()
     expect(startBtn).toHaveAttribute(
       'title',
@@ -465,6 +474,114 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       await screen.findByRole('dialog', { name: 'Log in to generate' })
     ).toBeInTheDocument()
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('shows loading skeleton while options are pending and supports retry after error', async () => {
+    const user = userEvent.setup()
+    let resolvePending!: (value: unknown) => void
+    let failCount = 0
+
+    get.mockImplementation((url: string) => {
+      if (url === '/pg/influencer/upscale/options') {
+        if (failCount === 0) {
+          return new Promise((resolve) => {
+            resolvePending = resolve
+          })
+        }
+        return Promise.resolve({
+          data: { success: true, data: upscaleOptions },
+        })
+      }
+      if (url.includes('/taxonomy')) return Promise.resolve(BASE_TAXONOMY)
+      if (url.includes('/pricing')) {
+        return Promise.resolve({
+          data: { success: true, data: [], vendors: [], group_ratio: {} },
+        })
+      }
+      if (url.includes('/groups')) {
+        return Promise.resolve({ data: { success: true, data: {} } })
+      }
+      if (url.includes('/presets')) {
+        return Promise.resolve({ data: { success: true, data: [] } })
+      }
+      if (url.includes('/task/self')) {
+        return Promise.resolve({
+          data: { success: true, data: { items: [], total: 0 } },
+        })
+      }
+      return Promise.resolve({ data: { success: true, data: {} } })
+    })
+
+    const { unmount } = renderWorkbench()
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+
+    // While pending: skeleton placeholder shown, zero "Currently unavailable" flash.
+    expect(screen.getByLabelText('Loading upscale options')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Loading upscale options' })
+    ).toBeDisabled()
+    expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument()
+
+    resolvePending({ data: { success: true, data: upscaleOptions } })
+    expect(
+      await screen.findByRole('radio', { name: 'Detail enhance' })
+    ).toBeEnabled()
+    unmount()
+
+    // Error state (including HTTP 500) keeps /influencer mounted instead of redirecting to /500, shows Retry, and recovers on click.
+    failCount = 1
+    let shouldFail = true
+    const onInternalServerError = vi.fn()
+    get.mockImplementation((url: string) => {
+      if (url === '/pg/influencer/upscale/options') {
+        if (shouldFail) {
+          return Promise.reject({
+            isAxiosError: true,
+            response: { status: 500, data: { message: 'internal error' } },
+          })
+        }
+        return Promise.resolve({
+          data: { success: true, data: upscaleOptions },
+        })
+      }
+      if (url.includes('/taxonomy')) return Promise.resolve(BASE_TAXONOMY)
+      if (url.includes('/pricing')) {
+        return Promise.resolve({
+          data: { success: true, data: [], vendors: [], group_ratio: {} },
+        })
+      }
+      if (url.includes('/groups')) {
+        return Promise.resolve({ data: { success: true, data: {} } })
+      }
+      if (url.includes('/presets')) {
+        return Promise.resolve({ data: { success: true, data: [] } })
+      }
+      if (url.includes('/task/self')) {
+        return Promise.resolve({
+          data: { success: true, data: { items: [], total: 0 } },
+        })
+      }
+      return Promise.resolve({ data: { success: true, data: {} } })
+    })
+
+    renderWorkbench(onInternalServerError)
+    await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
+
+    const retryBtn = await screen.findByRole(
+      'button',
+      { name: 'Retry' },
+      { timeout: 4000 }
+    )
+    expect(onInternalServerError).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('Failed to load upscale options')
+    ).toBeInTheDocument()
+
+    shouldFail = false
+    await user.click(retryBtn)
+    expect(
+      await screen.findByRole('radio', { name: 'Detail enhance' })
+    ).toBeEnabled()
   })
 
   it('renders upscale history items, supports preview handoff via HD upscale, and restores parameters on Regenerate', async () => {

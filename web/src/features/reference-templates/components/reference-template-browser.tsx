@@ -28,6 +28,9 @@ interface ReferenceTemplateBrowserProps {
   slot: ReferenceTemplateSlot
   selectedUrl?: string
   selectedUrls?: string[]
+  searchQuery?: string
+  hideSearchInput?: boolean
+  onSearchReset?: () => void
   onSelect: (selection: ReferenceTemplateSelection) => void
   defaultVariant?: string
   compact?: boolean
@@ -169,15 +172,18 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     )
   }, [props.slot, props.defaultVariant])
 
+  const effectiveSearch =
+    props.searchQuery !== undefined ? props.searchQuery : searchText
+
   useEffect(() => {
-    const clean = searchText.trim()
+    const clean = effectiveSearch.trim()
     if (!clean) {
       setDebouncedQuery('')
       return
     }
     const timer = window.setTimeout(() => setDebouncedQuery(clean), 200)
     return () => window.clearTimeout(timer)
-  }, [searchText])
+  }, [effectiveSearch])
 
   const { data: catalog } = useReferenceTemplateCatalog(props.slot === 'scene')
   const query = useMemo(
@@ -303,7 +309,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
 
   const totalCount = firstPage?.total ?? items.length
   const hasFilters =
-    searchText.trim().length > 0 ||
+    effectiveSearch.trim().length > 0 ||
     Boolean(subcategory) ||
     Object.values(facets).some((value) => Boolean(value && value !== 'all'))
 
@@ -340,6 +346,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     setFacets({})
     setSubcategory('')
     setServerModality('')
+    props.onSearchReset?.()
   }
 
   const openLightbox = (
@@ -673,24 +680,28 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
 
   return (
     <div className={cn('flex flex-col gap-3', props.className)}>
-      <div className='flex flex-wrap items-center gap-2'>
-        <div className='relative min-w-[180px] flex-1'>
-          <Search
-            aria-hidden='true'
-            className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2'
-          />
-          <Input
-            type='search'
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder={t('Search templates')}
-            aria-label={t('Search templates')}
-            className='h-11 pl-8 text-sm md:h-8 md:text-xs'
-          />
-        </div>
+      {!props.hideSearchInput || modalityToggle ? (
+        <div className='flex flex-wrap items-center gap-2'>
+          {!props.hideSearchInput ? (
+            <div className='relative min-w-[180px] flex-1'>
+              <Search
+                aria-hidden='true'
+                className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2'
+              />
+              <Input
+                type='search'
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder={t('Search templates')}
+                aria-label={t('Search templates')}
+                className='h-11 pl-8 text-sm md:h-8 md:text-xs'
+              />
+            </div>
+          ) : null}
 
-        {modalityToggle}
-      </div>
+          {modalityToggle}
+        </div>
+      ) : null}
 
       {filterGroups.length > 0 ? (
         <div className='flex flex-col gap-1.5'>

@@ -9839,7 +9839,7 @@
     "Enhance style": "Phong cách nâng cấp",
     "HD upscale": "Nâng cấp HD",
     "Image upscale": "Nâng cấp ảnh",
-    "Detail restore": "Khôi phục chi tiết",
+    "Detail enhance": "Tăng cường chi tiết",
     "2x sharpen": "Làm nét 2x",
     "Generative HD": "HD tạo sinh",
     "Standard HD": "HD tiêu chuẩn",
@@ -9953,6 +9953,13 @@
     "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups phải là một mảng JSON gồm các tên nhóm duy nhất không rỗng và không chứa auto",
     "Channel group cannot contain reserved group {{group}}": "Nhóm kênh không được chứa nhóm dành riêng {{group}}",
     "Group {{group}} is unavailable or unauthorized": "Nhóm {{group}} không khả dụng hoặc không có quyền truy cập",
-    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups phải là một đối tượng JSON chứa các tên nhóm hợp lệ không rỗng"
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups phải là một đối tượng JSON chứa các tên nhóm hợp lệ không rỗng",
+    "Single": "Ảnh đơn",
+    "Dual sheet": "2 góc nhìn",
+    "3-view": "3 góc nhìn",
+    "4-expressions": "4 biểu cảm",
+    "8-view": "8 góc nhìn",
+    "This view mode uses {{ratio}}": "Chế độ này dùng tỷ lệ {{ratio}}",
+    "Failed to load upscale options": "Không thể tải tùy chọn nâng cấp"
   }
 }

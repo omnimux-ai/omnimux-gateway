@@ -27,21 +27,25 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 
-import { STYLING_FRAMINGS, STYLING_REF_LABELS, STYLING_REF_SLOTS } from '../lib/styling'
+import {
+  resolveStylingViewMode,
+  STYLING_REF_LABELS,
+  STYLING_REF_SLOTS,
+} from '../lib/styling'
 import type {
   Selection,
   StylingAspectRatio,
-  StylingFramingId,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
+  StylingViewModeId,
 } from '../types'
 
 interface Props {
   taxonomy?: StylingTaxonomy
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   selection: Selection
-  framing: StylingFramingId
+  viewMode: StylingViewModeId
   aspectRatio: StylingAspectRatio
   disabled?: boolean
   onReset: () => void
@@ -53,11 +57,12 @@ export function StylingSettingsSummary(props: Props) {
   const [overflows, setOverflows] = useState(false)
   const previewRef = useRef<HTMLParagraphElement>(null)
 
-  const framingLabel =
-    STYLING_FRAMINGS.find((item) => item.id === props.framing)?.labelKey ??
-    props.framing
+  const viewModeLabel = resolveStylingViewMode(
+    props.viewMode,
+    props.taxonomy
+  ).labelKey
 
-  const tokens: string[] = [props.aspectRatio, t(framingLabel)]
+  const tokens: string[] = [props.aspectRatio, t(viewModeLabel)]
   for (const slot of STYLING_REF_SLOTS) {
     const ref = props.references[slot]
     if (!ref) continue

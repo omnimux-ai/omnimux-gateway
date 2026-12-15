@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -51,6 +52,7 @@ type influencerStylingRequest struct {
 	SubjectPins   []*referencetemplates.AssetRef `json:"subject_pins,omitempty"`
 	References    []influencerStylingRefInput    `json:"references,omitempty"`
 	Selection     influencer.Selection           `json:"selection,omitempty"`
+	ViewMode      string                         `json:"view_mode,omitempty"`
 	Framing       string                         `json:"framing,omitempty"`
 	AspectRatio   string                         `json:"aspect_ratio,omitempty"`
 	UserPrompt    string                         `json:"user_prompt,omitempty"`
@@ -207,8 +209,11 @@ func stylingCatalogQueueURL(raw string) string {
 	return raw
 }
 
-func stylingHasSubstantiveChange(selection influencer.Selection, refCount int, userPrompt string) bool {
+func stylingHasSubstantiveChange(selection influencer.Selection, refCount int, userPrompt, viewMode string) bool {
 	if refCount > 0 || strings.TrimSpace(userPrompt) != "" {
+		return true
+	}
+	if mode := strings.TrimSpace(viewMode); mode != "" && mode != influencer.IdentityViewModePortrait {
 		return true
 	}
 	for _, picks := range selection {
@@ -243,24 +248,34 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	if verr != nil {
 		return nil, nil, "invalid_selection", verr
 	}
-	if opts.RequireSubstantiveChange && !stylingHasSubstantiveChange(selection, len(req.References), req.UserPrompt) {
+	viewMode := strings.TrimSpace(req.ViewMode)
+	if viewMode == "" {
+		viewMode = influencer.IdentityViewModePortrait
+	}
+	if !influencer.ValidStylingViewMode(viewMode) {
+		return nil, nil, "invalid_request", fmt.Errorf("unsupported view_mode %q", viewMode)
+	}
+	if opts.RequireSubstantiveChange && !stylingHasSubstantiveChange(selection, len(req.References), req.UserPrompt, viewMode) {
 		return nil, nil, "invalid_request", fmt.Errorf("provide a prompt, attach a reference image, or change at least one styling option")
 	}
 
 	framing := strings.TrimSpace(req.Framing)
-	if framing == "" {
-		framing = "half_body"
-	}
-	if !influencer.ValidStylingFraming(framing) {
+	if framing != "" && !influencer.ValidStylingFraming(framing) {
 		return nil, nil, "invalid_request", fmt.Errorf("unsupported framing %q", framing)
+	}
+	if viewMode != influencer.IdentityViewModePortrait {
+		framing = ""
 	}
 
 	aspectRatio := strings.TrimSpace(req.AspectRatio)
 	if aspectRatio == "" {
-		aspectRatio = "3:4"
+		aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
 	}
 	if !influencer.ValidStylingAspectRatio(aspectRatio) {
 		return nil, nil, "invalid_request", fmt.Errorf("unsupported aspect_ratio %q", aspectRatio)
+	}
+	if allowed := influencer.StylingViewModeAllowedRatios(viewMode); len(allowed) > 0 && !slices.Contains(allowed, aspectRatio) {
+		return nil, nil, "invalid_request", fmt.Errorf("aspect_ratio %q is not supported for view_mode %q", aspectRatio, viewMode)
 	}
 
 	upstreamURLs := make([]string, 0, len(req.SubjectImages)+len(req.References))
@@ -371,6 +386,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		SubjectCount: len(metaSubjects),
 		References:   promptRefs,
 		Selection:    selection,
+		ViewMode:     viewMode,
 		Framing:      framing,
 		AspectRatio:  aspectRatio,
 		UserPrompt:   userPrompt,
@@ -420,10 +436,13 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		"selection":      selection,
 		"subject_images": metaSubjects,
 		"references":     metaRefs,
-		"framing":        framing,
+		"view_mode":      viewMode,
 		"aspect_ratio":   aspectRatio,
 		"user_prompt":    userPrompt,
 		"size":           aspectRatio,
+	}
+	if framing != "" {
+		meta["framing"] = framing
 	}
 	if opts.Resolution != "" {
 		meta["resolution"] = strings.ToUpper(opts.Resolution)

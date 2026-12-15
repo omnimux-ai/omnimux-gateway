@@ -167,6 +167,7 @@ export interface InfluencerTaskMeta {
   subject_images?: string[]
   subject_pins?: (ReferenceTemplatePin | null)[]
   references?: StylingReferenceMeta[]
+  view_mode?: StylingViewModeId
   framing?: StylingFramingId
   aspect_ratio?: StylingAspectRatio
   user_prompt?: string
@@ -194,6 +195,13 @@ export type StylingRefSlot =
 export type StylingAspectRatio = '3:4' | '9:16' | '1:1' | '16:9'
 
 export type StylingFramingId = 'closeup' | 'half_body' | 'full_body'
+
+export type StylingViewModeId =
+  | 'portrait'
+  | 'dual_sheet'
+  | 'turnaround_3'
+  | 'expression_4'
+  | 'multiview_8'
 
 export interface StylingReferenceMeta {
   slot: StylingRefSlot
@@ -228,9 +236,17 @@ export interface StylingFramingOption {
   label_en: string
 }
 
+export interface StylingViewModeOption {
+  id: StylingViewModeId
+  label_en: string
+  allowed_aspect_ratios: StylingAspectRatio[]
+  default_aspect_ratio: StylingAspectRatio
+}
+
 export interface StylingTaxonomy {
   version: number
   aspect_ratios: StylingAspectRatio[]
+  view_modes?: StylingViewModeOption[]
   framings: StylingFramingOption[]
   category_priority: string[]
   categories: StylingCategoryItem[]

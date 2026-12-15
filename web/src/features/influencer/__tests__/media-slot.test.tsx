@@ -257,17 +257,17 @@ describe('MediaSlot tool handoff state', () => {
   })
 })
 
-describe('MediaSlot reference multi-preview & cornerLabel', () => {
-  it('renders custom cornerLabel and multi-image thumbnails while staying interactive', async () => {
+describe('MediaSlot reference multi-preview without corner badges', () => {
+  it('renders multi-image thumbnails without corner badge while staying interactive', async () => {
     const onPickFiles = vi.fn()
     const { container } = renderSlot({
       variant: 'reference',
       label: 'Character reference',
-      cornerLabel: 'Character reference 2/3',
       previewUrls: ['/one.png', '/two.png'],
       onPickFiles,
     })
-    expect(screen.getByText('Character reference 2/3')).toBeInTheDocument()
+    expect(container.querySelector('.inf-reference-optional')).toBeNull()
+    expect(screen.queryByText('Optional')).not.toBeInTheDocument()
     const imgs = container.querySelectorAll('.inf-reference-thumb-multi')
     expect(imgs).toHaveLength(2)
 

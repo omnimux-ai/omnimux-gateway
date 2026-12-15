@@ -9839,7 +9839,7 @@
     "Enhance style": "Стиль улучшения",
     "HD upscale": "HD-улучшение",
     "Image upscale": "Улучшение фото",
-    "Detail restore": "Детальное восстановление",
+    "Detail enhance": "Усиление деталей",
     "2x sharpen": "Резкость 2x",
     "Generative HD": "Генеративное HD",
     "Standard HD": "Стандартное HD",
@@ -9953,6 +9953,13 @@
     "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups должен быть массивом JSON из уникальных непустых имен групп, исключая auto",
     "Channel group cannot contain reserved group {{group}}": "Группа канала не может содержать зарезервированную группу {{group}}",
     "Group {{group}} is unavailable or unauthorized": "Группа {{group}} недоступна или нет прав доступа",
-    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups должен быть объектом JSON с допустимыми непустыми именами групп"
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups должен быть объектом JSON с допустимыми непустыми именами групп",
+    "Single": "Один кадр",
+    "Dual sheet": "2 ракурса",
+    "3-view": "3 ракурса",
+    "4-expressions": "4 эмоции",
+    "8-view": "8 ракурсов",
+    "This view mode uses {{ratio}}": "Для этого режима используется соотношение {{ratio}}",
+    "Failed to load upscale options": "Не удалось загрузить параметры улучшения"
   }
 }

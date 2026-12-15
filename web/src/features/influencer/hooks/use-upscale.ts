@@ -331,6 +331,8 @@ export function useUpscale({
     queryFn: fetchUpscaleOptions,
     enabled: enabled && !isGuest,
     staleTime: 60_000,
+    retry: 1,
+    meta: { errorToast: false, fullPageError: false },
   })
 
   const options = useMemo<UpscaleOptionsPayload>(() => {
@@ -341,6 +343,11 @@ export function useUpscale({
 
   const optionsPending =
     !isGuest && optionsQuery.isPending && !optionsQuery.data
+  const optionsRetrying = !isGuest && optionsQuery.isFetching && !optionsPending
+  const optionsError = !isGuest && optionsQuery.isError && !optionsQuery.data
+  const retryOptions = useCallback(() => {
+    void optionsQuery.refetch()
+  }, [optionsQuery])
 
   const [mediaType, setMediaTypeState] = useState<UpscaleMediaType>('image')
   const [imageModelId, setImageModelIdState] = useState<string>(
@@ -920,6 +927,7 @@ export function useUpscale({
   const disabledReason = useMemo<string | undefined>(() => {
     if (isGuest) return undefined
     if (optionsPending) return t('Loading upscale options')
+    if (optionsError) return t('Failed to load upscale options')
     if (mediaType === 'image') {
       if (!options.availability.image_upscale || !activeImageModel.available) {
         return t('Image upscale is temporarily unavailable')
@@ -952,10 +960,19 @@ export function useUpscale({
     mediaType,
     options.availability.image_upscale,
     options.availability.video_upscale,
+    optionsError,
     optionsPending,
     t,
     videoUploading,
   ])
+
+  const serviceUnavailable =
+    !isGuest &&
+    !optionsPending &&
+    !optionsError &&
+    (mediaType === 'image'
+      ? !options.availability.image_upscale || !activeImageModel.available
+      : !options.availability.video_upscale || !activeVideoModel.available)
 
   const buildSubmitBody = useCallback((): UpscaleSubmitValidation => {
     if (mediaType === 'image') {
@@ -1119,6 +1136,10 @@ export function useUpscale({
   return {
     options,
     optionsPending,
+    optionsRetrying,
+    optionsError,
+    retryOptions,
+    serviceUnavailable,
     mediaType,
     setMediaType,
     imageModels,

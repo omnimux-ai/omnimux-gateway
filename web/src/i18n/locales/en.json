@@ -9839,7 +9839,7 @@
     "Enhance style": "Enhance style",
     "HD upscale": "HD upscale",
     "Image upscale": "Image upscale",
-    "Detail restore": "Detail restore",
+    "Detail enhance": "Detail enhance",
     "2x sharpen": "2x sharpen",
     "Generative HD": "Generative HD",
     "Standard HD": "Standard HD",
@@ -9953,6 +9953,13 @@
     "AutoGroups must be a JSON array of non-empty unique group names excluding auto": "AutoGroups must be a JSON array of non-empty unique group names excluding auto",
     "Channel group cannot contain reserved group {{group}}": "Channel group cannot contain reserved group {{group}}",
     "Group {{group}} is unavailable or unauthorized": "Group {{group}} is unavailable or unauthorized",
-    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups must be a JSON object with valid non-empty group names"
+    "UserUsableGroups must be a JSON object with valid non-empty group names": "UserUsableGroups must be a JSON object with valid non-empty group names",
+    "Single": "Single",
+    "Dual sheet": "Dual sheet",
+    "3-view": "3-view",
+    "4-expressions": "4-expressions",
+    "8-view": "8-view",
+    "This view mode uses {{ratio}}": "This view mode uses {{ratio}}",
+    "Failed to load upscale options": "Failed to load upscale options"
   }
 }
