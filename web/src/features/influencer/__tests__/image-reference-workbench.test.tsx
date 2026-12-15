@@ -1533,3 +1533,115 @@ describe('real creation page style reference', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('gpt-image-2.6 workbench flow', () => {
+  function mockPrimaryCatalogOnly() {
+    const get = vi.spyOn(api, 'get')
+    const fallback = get.getMockImplementation()
+    if (!fallback) throw new Error('missing network fixture')
+    get.mockImplementation(async (...args) => {
+      if (String(args[0]).includes('pricing')) {
+        return {
+          data: {
+            success: true,
+            data: [
+              {
+                model_name: 'gpt-image-2.6',
+                billing_mode: 'tiered_expr',
+                billing_expr:
+                  '(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.04)) * u("image_count")',
+                billing_usage_schema: {
+                  image_count: { type: 'number', unit: 'count' },
+                  version: { enum: ['flare', 'sunburst'] },
+                  resolution: { enum: ['1K', '2K', '4K'] },
+                },
+                supported_endpoint_types: ['image-generation'],
+                enable_groups: ['default'],
+                vendor_id: 1,
+              },
+            ],
+            group_ratio: { default: 1 },
+          },
+        }
+      }
+      if (String(args[0]).includes('/groups')) {
+        return {
+          data: {
+            success: true,
+            data: { default: { ratio: 1 } },
+          },
+        }
+      }
+      return fallback(...args)
+    })
+  }
+
+  it('quotes and submits text-only character design via gpt-image-2.6 when 2.5 models are delisted', async () => {
+    mockPrimaryCatalogOnly()
+    const network = post().mockResolvedValue({ data: { task_id: 'sheet-26' } })
+    mount()
+    const generate = await screen.findByRole('button', { name: /^Generate/ })
+    await waitFor(() => expect(generate).toHaveTextContent('✦ 0.4'))
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    await waitFor(() => expect(network).toHaveBeenCalledTimes(1))
+    expect(network.mock.calls[0]).toMatchObject([
+      '/pg/influencer/sheet',
+      {
+        model: 'gpt-image-2.6',
+        group: 'default',
+        size: '16:9',
+        tier: 'total',
+      },
+      { headers: { 'X-Omnimux-Group': 'default' } },
+    ])
+    const payload = network.mock.calls[0]?.[1] as Record<string, unknown>
+    expect(payload).not.toHaveProperty('image_mode')
+    expect(payload).not.toHaveProperty('seed')
+  })
+
+  it('submits style-reference character design via gpt-image-2.6 when 2.5 models are delisted', async () => {
+    mockPrimaryCatalogOnly()
+    const network = post().mockImplementation(async (url) => {
+      if (url === '/api/v1/files/upload/presign') throw unsupportedPresign
+      if (url === '/api/v1/files/upload/stream') {
+        return {
+          data: {
+            success: true,
+            data: { file_url: 'https://files.example/owned-source.png' },
+          },
+        }
+      }
+      return { data: { task_id: 'ref-26' } }
+    })
+    const { container } = mount()
+    await screen.findByRole('button', { name: 'Style reference' })
+    fireEvent.change(input(container), { target: { files: [image] } })
+    await screen.findByRole('button', { name: 'Replace Style reference' })
+    const generate = await screen.findByRole('button', { name: /^Generate/ })
+    await waitFor(() => expect(generate).toHaveTextContent('✦ 0.4'))
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    await waitFor(() =>
+      expect(
+        network.mock.calls.filter(([url]) => url === '/pg/influencer/sheet')
+      ).toHaveLength(1)
+    )
+    const call = network.mock.calls.find(
+      ([url]) => url === '/pg/influencer/sheet'
+    )
+    expect(call).toMatchObject([
+      '/pg/influencer/sheet',
+      {
+        model: 'gpt-image-2.6',
+        group: 'default',
+        size: '16:9',
+        image_url: 'https://files.example/owned-source.png',
+      },
+      { headers: { 'X-Omnimux-Group': 'default' } },
+    ])
+    const payload = call?.[1] as Record<string, unknown>
+    expect(payload).not.toHaveProperty('image_mode')
+    expect(payload).not.toHaveProperty('seed')
+  })
+})

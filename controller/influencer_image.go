@@ -28,11 +28,13 @@ func attachInfluencerImageInputs(c *gin.Context, task *model.Task) {
 }
 
 const (
-	influencerImageModel     = "gpt-image-2.5-sunburst"
-	influencerImageGroup     = "gpt-image-2.5-sunburst-image"
-	influencerImagePixels    = "1024x576"
-	ctxInfluencerImageMode   = "influencer_image_mode"
-	ctxInfluencerImageInputs = "influencer_image_inputs"
+	influencerPrimaryImageModel     = "gpt-image-2.6"
+	influencerImageModel            = "gpt-image-2.5-sunburst"
+	influencerImageGroup            = "gpt-image-2.5-sunburst-image"
+	influencerImagePixels           = "1024x576"
+	ctxInfluencerImageMode          = "influencer_image_mode"
+	ctxInfluencerImageInputs        = "influencer_image_inputs"
+	ctxInfluencerReferenceValidated = "influencer_reference_validated"
 )
 
 // fork: one canonical image contract is shared by all product entry points.

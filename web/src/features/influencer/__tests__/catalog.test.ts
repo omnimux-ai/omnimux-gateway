@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   pickImageQuoteGroup,
   quoteCredits,
+  quoteHistoricalImageRoute,
   resolveImageRoute,
 } from '../lib/catalog'
 import type { PricingRow } from '../types'
@@ -225,6 +226,218 @@ describe('image route resolution', () => {
         economyRow,
         { 'gpt-image-2.5-sunburst-image': { ratio: 1 } },
         'gpt-image-2.5-economy'
+      )
+    ).toBeNull()
+  })
+})
+
+describe('gpt-image-2.6 quote, route resolution, and history', () => {
+  const schema = {
+    image_count: { type: 'number' as const, unit: 'count' as const },
+    version: { enum: ['flare', 'sunburst'] },
+    resolution: { enum: ['1K', '2K', '4K'] },
+  }
+  const primaryExpr =
+    '(u("version") == "sunburst" ? (u("resolution") == "4K" ? 0.05 : 0.015) : (u("resolution") == "4K" ? 0.04 : 0.011)) * u("image_count")'
+
+  const primaryRow: PricingRow = {
+    model_name: 'gpt-image-2.6',
+    vendor_id: 1,
+    quota_type: 1,
+    billing_mode: 'tiered_expr',
+    billing_expr: primaryExpr,
+    billing_usage_schema: schema,
+    enable_groups: ['vip', 'default'],
+    supported_endpoint_types: ['image-generation'],
+  }
+
+  const legacySunburstRow: PricingRow = {
+    model_name: 'gpt-image-2.5-sunburst',
+    vendor_id: 1,
+    quota_type: 1,
+    billing_mode: 'tiered_expr',
+    billing_expr: 'tier("image", fixed(0.014706)) * image_count',
+    enable_groups: ['gpt-image-2.5-sunburst-image'],
+  }
+
+  const legacyEconomyRow: PricingRow = {
+    model_name: 'gpt-image-2.5',
+    vendor_id: 1,
+    quota_type: 1,
+    billing_mode: 'tiered_expr',
+    billing_expr: 'tier("image", fixed(0.013072)) * image_count',
+    enable_groups: ['gpt-image-2.5-economy'],
+  }
+
+  it('quotes gpt-image-2.6 tiered_expr with and without billing_usage_schema', () => {
+    const withSchema = quoteCredits(primaryRow, 'default', { default: 0.5 })
+    expect(withSchema?.usd).toBeCloseTo(0.0055, 6)
+    expect(withSchema?.credits).toBeCloseTo(0.055, 6)
+
+    const withoutSchema = quoteCredits(
+      { ...primaryRow, billing_usage_schema: undefined },
+      'default',
+      { default: 1 }
+    )
+    expect(withoutSchema?.usd).toBeCloseTo(0.011, 6)
+    expect(withoutSchema?.credits).toBeCloseTo(0.11, 6)
+
+    const tierFunc = quoteCredits(
+      {
+        ...primaryRow,
+        billing_usage_schema: undefined,
+        billing_expr:
+          'tier("flare", u("resolution") == "2K" ? 0.08 : 0.04) * u("image_count")',
+      },
+      'default',
+      { default: 1 }
+    )
+    expect(tierFunc?.usd).toBeCloseTo(0.04, 6)
+    expect(tierFunc?.credits).toBeCloseTo(0.4, 6)
+  })
+
+  it('preserves explicit zero free quotes and flat model_price for gpt-image-2.6', () => {
+    const free = quoteCredits(
+      {
+        ...primaryRow,
+        billing_expr:
+          '(u("version") == "sunburst" ? 0.05 : 0) * u("image_count")',
+      },
+      'default',
+      { default: 1 }
+    )
+    expect(free).toEqual({ usd: 0, credits: 0 })
+
+    const flat = quoteCredits(
+      {
+        ...primaryRow,
+        billing_mode: 'ratio',
+        billing_expr: undefined,
+        model_price: 0.04,
+      },
+      'default',
+      { default: 1 }
+    )
+    expect(flat?.usd).toBeCloseTo(0.04, 6)
+    expect(flat?.credits).toBeCloseTo(0.4, 6)
+  })
+
+  it.each([
+    '',
+    'tier("image", ???)',
+    'tier("tokens", p * 2)',
+    'u("image_count") * 0.04 * (param("quality") == "high" ? 2 : 1)',
+    'u("unknown") * u("image_count")',
+  ])(
+    'fails closed on unsupported gpt-image-2.6 billing expression: %s',
+    (billing_expr) => {
+      expect(
+        quoteCredits({ ...primaryRow, billing_expr }, 'default', {
+          default: 1,
+        })
+      ).toBeNull()
+    }
+  )
+
+  it('prefers gpt-image-2.6 over legacy 2.5 routes and prefers default then usable non-auto groups', () => {
+    expect(
+      resolveImageRoute(
+        [legacyEconomyRow, legacySunburstRow, primaryRow],
+        {
+          vip: { ratio: 0.5 },
+          default: { ratio: 1 },
+          'gpt-image-2.5-sunburst-image': { ratio: 1 },
+          'gpt-image-2.5-economy': { ratio: 1 },
+        },
+        {
+          vip: 0.5,
+          default: 1,
+          'gpt-image-2.5-sunburst-image': 1,
+          'gpt-image-2.5-economy': 1,
+        }
+      )
+    ).toEqual({ model: 'gpt-image-2.6', group: 'default' })
+
+    expect(
+      resolveImageRoute(
+        [primaryRow],
+        { auto: { ratio: 1 }, vip: { ratio: 0.5 } },
+        { vip: 0.5 }
+      )
+    ).toEqual({ model: 'gpt-image-2.6', group: 'vip' })
+
+    expect(
+      resolveImageRoute(
+        [{ ...primaryRow, enable_groups: ['auto', 'missing_ratio', 'vip'] }],
+        { auto: { ratio: 1 }, missing_ratio: { ratio: 1 }, vip: { ratio: 0.5 } },
+        { auto: 1, vip: 0.5 }
+      )
+    ).toEqual({ model: 'gpt-image-2.6', group: 'vip' })
+  })
+
+  it('rejects auto and unauthorized groups in pickImageQuoteGroup for gpt-image-2.6', () => {
+    expect(pickImageQuoteGroup(primaryRow, { vip: { ratio: 1 }, default: { ratio: 1 } })).toBe('default')
+    expect(pickImageQuoteGroup(primaryRow, { vip: { ratio: 1 } }, 'vip')).toBe('vip')
+    expect(pickImageQuoteGroup(primaryRow, { auto: { ratio: 1 } }, 'auto')).toBeNull()
+    expect(pickImageQuoteGroup(primaryRow, { other: { ratio: 1 } }, 'vip')).toBeNull()
+    expect(pickImageQuoteGroup(primaryRow, { vip: { ratio: 1 } }, 'other')).toBeNull()
+  })
+
+  it('falls back to legacy 2.5 routes only when gpt-image-2.6 is unavailable', () => {
+    expect(
+      resolveImageRoute(
+        [{ ...primaryRow, billing_expr: '' }, legacySunburstRow],
+        {
+          default: { ratio: 1 },
+          'gpt-image-2.5-sunburst-image': { ratio: 1 },
+        },
+        { default: 1, 'gpt-image-2.5-sunburst-image': 1 }
+      )
+    ).toEqual({
+      model: 'gpt-image-2.5-sunburst',
+      group: 'gpt-image-2.5-sunburst-image',
+    })
+  })
+
+  it('quotes historical gpt-image-2.6 text, reference, and multiview routes while rejecting auto/unauthorized groups', () => {
+    const pricing = {
+      success: true,
+      data: [primaryRow],
+      vendors: [{ id: 1, name: 'OpenAI' }],
+      group_ratio: { default: 1, vip: 0.5, auto: 1 },
+    }
+    const groups = { default: { ratio: 1 }, vip: { ratio: 0.5 }, auto: { ratio: 1 } }
+
+    expect(
+      quoteHistoricalImageRoute(
+        { model: 'gpt-image-2.6', group: 'default' },
+        pricing,
+        groups,
+        false
+      )?.credits
+    ).toBeCloseTo(0.11, 6)
+    expect(
+      quoteHistoricalImageRoute(
+        { model: 'gpt-image-2.6', group: 'vip' },
+        pricing,
+        groups,
+        true
+      )?.credits
+    ).toBeCloseTo(0.055, 6)
+    expect(
+      quoteHistoricalImageRoute(
+        { model: 'gpt-image-2.6', group: 'auto' },
+        pricing,
+        groups,
+        true
+      )
+    ).toBeNull()
+    expect(
+      quoteHistoricalImageRoute(
+        { model: 'gpt-image-2.6', group: 'unlisted' },
+        pricing,
+        { unlisted: { ratio: 1 } },
+        true
       )
     ).toBeNull()
   })

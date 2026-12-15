@@ -109,7 +109,8 @@ func PostInfluencerSheet(c *gin.Context) {
 	}
 	modelName, suffixGroup := influencerModelGroup(req.Model)
 	req.Model = modelName
-	if _, ok := influencerSheetGroup(c, req.Group, suffixGroup); !ok {
+	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	if !ok {
 		return
 	}
 	out, meta, code, err := buildInfluencerSheet(req)
@@ -121,7 +122,25 @@ func PostInfluencerSheet(c *gin.Context) {
 		return
 	}
 	hasImage := strings.TrimSpace(req.ImageURL) != ""
-	if hasImage {
+	if req.Model == influencerPrimaryImageModel {
+		if hasImage {
+			trimmedURL := strings.TrimSpace(req.ImageURL)
+			if c.GetString(ctxInfluencerReferenceValidated) != trimmedURL {
+				if _, err := service.ResolveInfluencerImageSourceExpiry(c.Request.Context(), c.GetInt("id"), trimmedURL); err != nil {
+					influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+					return
+				}
+				if err := service.ValidateInfluencerReference(c.Request.Context(), trimmedURL, influencerReferenceHTTPClient); err != nil {
+					influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+					return
+				}
+			}
+		}
+		c.Set("influencer_reference_preflight", "")
+		if !prepareInfluencerSheetRouting(c, req.Model, group, hasImage) {
+			return
+		}
+	} else if hasImage {
 		if req.Model != influencerImageModel && c.GetString("influencer_reference_preflight") != strings.TrimSpace(req.ImageURL) {
 			PrepareInfluencerSheet(c)
 			if c.IsAborted() {
@@ -173,20 +192,15 @@ func buildInfluencerSheet(req influencerSheetRequest) (map[string]any, map[strin
 	// Rebuild the wire body for the shared task chain. The path is rewritten
 	// to the canonical image endpoints so platform adaptors pick generations
 	// vs edits (reference image) exactly like the regular playground submit.
+	modelName := strings.TrimSpace(req.Model)
 	out := map[string]any{
-		"model":  strings.TrimSpace(req.Model),
+		"model":  modelName,
 		"prompt": prompt,
 	}
 	// fork: new character sheets use the fixed landscape dual-view layout.
 	// Accept legacy Size values without letting them override this composition.
 	size := "16:9"
 	out["size"] = size
-	if hasImage {
-		out["image"] = strings.TrimSpace(req.ImageURL)
-	}
-	if req.Seed > 0 {
-		out["metadata"] = map[string]any{"seed": req.Seed}
-	}
 
 	// snapshot of what to persist on the task record
 	meta := map[string]any{
@@ -195,11 +209,25 @@ func buildInfluencerSheet(req influencerSheetRequest) (map[string]any, map[strin
 		"brief":     req.Brief,
 		"size":      size,
 	}
-	if req.Seed > 0 {
-		meta["seed"] = req.Seed
-	}
-	if hasImage {
-		meta["image_url"] = strings.TrimSpace(req.ImageURL)
+	if modelName == influencerPrimaryImageModel {
+		out["n"] = 1
+		out["resolution"] = "1k"
+		out["version"] = "flare"
+		if hasImage {
+			trimmedURL := strings.TrimSpace(req.ImageURL)
+			out["image_urls"] = []string{trimmedURL}
+			meta["image_url"] = trimmedURL
+		}
+	} else {
+		if hasImage {
+			trimmedURL := strings.TrimSpace(req.ImageURL)
+			out["image"] = trimmedURL
+			meta["image_url"] = trimmedURL
+		}
+		if req.Seed > 0 {
+			out["metadata"] = map[string]any{"seed": req.Seed}
+			meta["seed"] = req.Seed
+		}
 	}
 
 	return out, meta, "", nil
@@ -351,6 +379,7 @@ func PostInfluencerMultiView(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "model is required")
 		return
 	}
+	modelName, suffixGroup := influencerModelGroup(modelName)
 	parentTaskID := strings.TrimSpace(req.ParentTaskID)
 	if parentTaskID == "" {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "parent_task_id is required")
@@ -415,13 +444,32 @@ func PostInfluencerMultiView(c *gin.Context) {
 	prepared, _ := c.Get(ctxInfluencerRouting)
 	routing, _ := prepared.(*model.GenerationRoutingPolicy)
 	autoReference := routing != nil && routing.Mode == model.GenerationRoutingAuto
-	if onlyImageParent || autoReference {
+	if modelName == influencerPrimaryImageModel {
+		group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+		if !ok {
+			return
+		}
+		if usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup); usingGroup != "" && group != usingGroup {
+			influencerError(c, http.StatusBadRequest, "group_conflict", "requested and distributed groups must agree")
+			return
+		}
 		if !influencerParentImageArtifact(&parent, imageURL) {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "image_url must be a valid image artifact of the parent task")
 			return
 		}
-		var suffixGroup string
-		modelName, suffixGroup = influencerModelGroup(modelName)
+		if err := service.ValidateInfluencerReference(c.Request.Context(), imageURL, influencerReferenceHTTPClient); err != nil {
+			influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+			return
+		}
+		c.Set("influencer_reference_preflight", "")
+		if !prepareInfluencerSheetRouting(c, modelName, group, true) {
+			return
+		}
+	} else if onlyImageParent || autoReference {
+		if !influencerParentImageArtifact(&parent, imageURL) {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "image_url must be a valid image artifact of the parent task")
+			return
+		}
 		group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
 		if !ok {
 			return
@@ -467,6 +515,10 @@ func PostInfluencerMultiView(c *gin.Context) {
 	if size == "" {
 		size = influencerMultiViewSize
 	}
+	if modelName == influencerPrimaryImageModel && size != influencerMultiViewSize {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "size must be 16:9")
+		return
+	}
 	wireSize := size
 	if autoReference {
 		if size != influencerMultiViewSize {
@@ -482,13 +534,18 @@ func PostInfluencerMultiView(c *gin.Context) {
 		"image":  imageURL,
 		"size":   wireSize,
 	}
-	if modelName == influencerImageModel {
+	if modelName == influencerPrimaryImageModel {
+		out["size"] = influencerMultiViewSize
+		out["resolution"] = "1k"
+		out["version"] = "flare"
+		out["n"] = 1
+	} else if modelName == influencerImageModel {
 		out["image_mode"], out["size"], out["quality"], out["n"], out["output_format"], out["response_format"] = "reference", influencerImagePixels, "high", 1, "png", "url"
 		if inputs, ok := c.Get(ctxInfluencerImageInputs); ok {
 			applyInfluencerImageInputs(c, out, inputs.(*model.GenerationImageInputs))
 		}
 	}
-	if group := strings.TrimSpace(req.Group); group != "" && !onlyImageParent && !autoReference {
+	if group := strings.TrimSpace(req.Group); group != "" && !onlyImageParent && !autoReference && modelName != influencerPrimaryImageModel {
 		out["group"] = group
 	}
 
