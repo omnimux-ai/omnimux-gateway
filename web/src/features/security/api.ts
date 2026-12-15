@@ -156,8 +156,14 @@ export async function listEligibleOAuthApiTokens(): Promise<
   if (!response.success || !response.data) {
     throw new AuthOperationError(response.message || 'Failed to load API keys')
   }
+  const nowSec = Math.floor(Date.now() / 1000)
   return response.data.items
-    .filter((item) => item.status === 1 && !(item.allow_ips ?? '').trim())
+    .filter(
+      (item) =>
+        item.status === 1 &&
+        (item.expired_time === -1 || item.expired_time > nowSec) &&
+        !(item.allow_ips ?? '').trim()
+    )
     .map((item) => ({
       id: item.id,
       name: item.name,

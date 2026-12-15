@@ -74,7 +74,7 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Codex',
     targetFlag: 'codex',
     skillPath: '~/.codex/skills/ (--target codex)',
-    mcpInstall: 'omnimux setup --host codex --yes',
+    mcpInstall: 'npx -y @omnimux/cli setup --host codex --transport http --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target codex',
@@ -87,7 +87,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'Cursor',
     targetFlag: null,
     skillPath: '~/.cursor/skills/ (--dir ~/.cursor/skills)',
-    mcpInstall: 'omnimux setup --host cursor --yes',
+    mcpInstall:
+      'npx -y @omnimux/cli setup --host cursor --transport http --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --dir ~/.cursor/skills',
@@ -100,7 +101,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'WorkBuddy',
     targetFlag: 'workbuddy',
     skillPath: '~/.workbuddy-ai/skills/ (--target workbuddy)',
-    mcpInstall: 'omnimux setup --host workbuddy --yes',
+    mcpInstall:
+      'npx -y @omnimux/cli setup --host workbuddy --transport http --yes',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target workbuddy',
@@ -113,7 +115,8 @@ export const AGENT_HOSTS: readonly AgentHostSpec[] = [
     label: 'OpenClaw',
     targetFlag: 'auto',
     skillPath: '~/.agents/skills/ (--target auto)',
-    mcpInstall: 'omnimux setup --host openclaw --yes',
+    mcpInstall:
+      'npx -y @omnimux/cli setup --print-config --host generic --transport http',
     cliInstall: 'npm install -g @omnimux/cli',
     skillsInstall:
       'npm install -g @omnimux/cli && omnimux skill install --user --target auto',
@@ -181,7 +184,7 @@ export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
   {
     name: 'omnimux_account_info',
     toolset: 'account',
-    scope: 'profile:read, wallet:read',
+    scope: 'profile:read | wallet:read',
     readOnly: true,
   },
   {
@@ -193,31 +196,31 @@ export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
   {
     name: 'omnimux_models_list',
     toolset: 'media',
-    scope: 'research:read',
+    scope: '',
     readOnly: true,
   },
   {
     name: 'omnimux_estimate_cost',
     toolset: 'media',
-    scope: 'research:read',
+    scope: '',
     readOnly: true,
   },
   {
     name: 'omnimux_file_upload',
     toolset: 'media',
-    scope: 'files:write',
+    scope: 'files:read | files:write',
     readOnly: false,
   },
   {
     name: 'omnimux_task_get',
     toolset: 'media',
-    scope: 'influencer_creation:read',
+    scope: 'influencer_creation:read | model_relay:execute | social:read',
     readOnly: true,
   },
   {
     name: 'omnimux_influencer_assets',
     toolset: 'influencer',
-    scope: 'influencer:read',
+    scope: 'influencer:read | influencer_creation:read',
     readOnly: true,
   },
   {
@@ -229,14 +232,14 @@ export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
   {
     name: 'omnimux_influencer_analyze',
     toolset: 'influencer',
-    scope: 'influencer_creation:write',
+    scope: 'influencer_creation:read | influencer_creation:write',
     readOnly: false,
   },
   {
     name: 'omnimux_inspiration',
     toolset: 'inspiration',
-    scope: 'inspiration:read',
-    readOnly: true,
+    scope: 'inspiration:read | inspiration:write',
+    readOnly: false,
   },
   {
     name: 'omnimux_social_accounts',
@@ -247,14 +250,14 @@ export const AGENT_MCP_TOOLS: readonly AgentMcpToolSpec[] = [
   {
     name: 'omnimux_social_post',
     toolset: 'social',
-    scope: 'social:write',
+    scope: 'social:read | social:write',
     readOnly: false,
   },
   {
     name: 'omnimux_research',
     toolset: 'research',
     scope: 'research:read',
-    readOnly: true,
+    readOnly: false,
   },
   {
     name: 'omnimux_relay_execute',
@@ -529,6 +532,9 @@ export interface AgentMcpSectionContent {
   toolCountLabel: string
   readOnlyBadge: string
   writeBadge: string
+  anyGrantScope: string
+  stdioToolsetNote: string
+  remoteReadOnlyNote: string
   oauthHint: string
   securityLinkLabel: string
   toolsets: Record<AgentMcpToolsetId, { label: string; summary: string }>

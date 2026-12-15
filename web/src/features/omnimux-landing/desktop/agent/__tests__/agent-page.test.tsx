@@ -251,21 +251,21 @@ describe('Agent entry pages', () => {
       expect(within(mcpBox).getByText(tool.name)).toBeInTheDocument()
     }
 
-    // Filter by social toolset
+    // Filter by social toolset in remote HTTP mode
     fireEvent.click(within(mcpBox).getByRole('button', { name: 'social' }))
     expect(
       within(mcpBox).getByText('https://omnimux.ai/api/mcp?toolsets=social')
     ).toBeInTheDocument()
     expect(within(mcpBox).getByText('Active tools: 2')).toBeInTheDocument()
 
-    // Switch to Local Stdio Bridge and toggle Read-only filter
+    // Switch to Local Stdio Bridge (omits unsupported --toolsets, keeps valid omnimux mcp serve)
     fireEvent.click(
       within(mcpBox).getByRole('tab', { name: 'Local Stdio Bridge' })
     )
-    expect(
-      within(mcpBox).getByText(/"--toolsets"[\s\S]*"social"/)
-    ).toBeInTheDocument()
+    expect(within(mcpBox).getByText(/"mcp"[\s\S]*"serve"/)).toBeInTheDocument()
+    expect(within(mcpBox).queryByText(/--toolsets/)).toBeNull()
 
+    // Toggle Read-only tools filter
     fireEvent.click(
       within(mcpBox).getByRole('button', { name: 'Read-only tools only' })
     )
@@ -348,6 +348,11 @@ describe('Agent entry pages across all six languages', () => {
         )
         if (kind === 'mcp') {
           expect(page.steps[1].command).toContain('/oauth/consent')
+          expect(
+            page.faq.some((item) =>
+              item.a.includes('https://omnimux.ai/api/mcp')
+            )
+          ).toBe(true)
         } else {
           expect(page.steps[1].command).toContain('--resume <flow_id>')
         }

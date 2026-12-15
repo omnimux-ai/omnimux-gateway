@@ -77,9 +77,6 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
     }
 
     const args = ['-y', '@omnimux/cli', 'mcp', 'serve']
-    if (selectedToolset !== 'all') {
-      args.push('--toolsets', selectedToolset)
-    }
     if (readOnlyOnly) {
       args.push('--read-only')
     }
@@ -95,7 +92,7 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
       null,
       2
     )
-  }, [mode, remoteEndpoint, selectedToolset, readOnlyOnly])
+  }, [mode, remoteEndpoint, readOnlyOnly])
 
   return (
     <div className='agent-panel-box agent-mcp-box'>
@@ -190,6 +187,12 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
               <Icon name={copiedText === configSnippet ? 'check' : 'copy'} />
             </button>
           </div>
+          {mode === 'stdio' && selectedToolset !== 'all' && (
+            <p className='agent-panel-note'>{section.stdioToolsetNote}</p>
+          )}
+          {mode === 'remote' && readOnlyOnly && (
+            <p className='agent-panel-note'>{section.remoteReadOnlyNote}</p>
+          )}
         </div>
       </div>
 
@@ -224,7 +227,9 @@ export function AgentMcpPanel(props: { page: AgentPageContent }) {
               </span>
             </div>
             <p>{section.tools[tool.name]}</p>
-            <span className='agent-mcp-scope'>{tool.scope}</span>
+            <span className='agent-mcp-scope'>
+              {tool.scope || section.anyGrantScope}
+            </span>
           </article>
         ))}
       </div>

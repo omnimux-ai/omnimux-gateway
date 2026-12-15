@@ -159,8 +159,12 @@ export function AgentInstall(props: {
             </Link>
           )}
           <p>{currentStep.body}</p>
-          {step === 0 && <p className='agent-step-note'>{page.binaryNote}</p>}
-          {step === 1 && <p className='agent-step-note'>{page.tokenNote}</p>}
+          {step === 0 && props.kind !== 'mcp' && (
+            <p className='agent-step-note'>{page.binaryNote}</p>
+          )}
+          {step === 1 && props.kind !== 'mcp' && (
+            <p className='agent-step-note'>{page.tokenNote}</p>
+          )}
         </div>
       </div>
     </div>

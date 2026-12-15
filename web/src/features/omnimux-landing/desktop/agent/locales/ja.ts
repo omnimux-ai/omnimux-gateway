@@ -230,7 +230,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'リモートホスト型 HTTP MCP はありますか？',
-    a: 'ゼロ依存のローカル Stdio MCP（omnimux mcp serve）と omnimux setup による設定統合を提供しており、リモート HTTP MCP は公開していません。',
+    a: '両対応です。OAuth 2.1 PKCE と ?toolsets= 分割・利用上限付きの https://omnimux.ai/api/mcp に直接接続でき、ローカル環境向けには omnimux mcp serve も利用できます。',
   },
   {
     q: '追加料金はかかりますか？',
@@ -323,6 +323,11 @@ const SHELL = {
     toolCountLabel: '有効ツール数: {count}',
     readOnlyBadge: '読み取り専用',
     writeBadge: '書き込み / 従量課金',
+    anyGrantScope: '任意の認証済み OAuth トークン',
+    stdioToolsetNote:
+      'ローカル Stdio は全 14 ツールを提供します。Toolset 単位の分割はリモート HTTP（?toolsets=）、ローカルでの制限は --read-only を使用してください。',
+    remoteReadOnlyNote:
+      'リモート HTTP では /oauth/consent で選択する OAuth スコープによって読み取り専用制御を行います。',
     oauthHint:
       'リモート接続は /oauth/consent で OAuth 2.1 PKCE 認可を行い、1回上限と日次上限を設定し、セキュリティ画面から即時失効できます。',
     securityLinkLabel: '連携済みクライアントを管理',

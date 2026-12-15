@@ -235,7 +235,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: '支持远程云端 MCP 吗？',
-    a: '目前提供零依赖的本地 Stdio MCP（omnimux mcp serve）及 omnimux setup 一键合并配置，不支持未认证或云端托管 HTTP MCP 端点。',
+    a: '同时支持远程托管 HTTP 与本地桥接：免安装客户端可通过 OAuth 2.1 PKCE 直连 https://omnimux.ai/api/mcp（支持 ?toolsets= 裁剪与消费限额），本地终端也可运行 omnimux mcp serve。',
   },
   {
     q: '需要额外付费吗？',
@@ -328,6 +328,11 @@ const SHELL = {
     toolCountLabel: '当前生效工具数：{count}',
     readOnlyBadge: '只读',
     writeBadge: '写入 / 计费',
+    anyGrantScope: '任意已授权 OAuth 令牌',
+    stdioToolsetNote:
+      '本地 Stdio 默认暴露全部 14 项工具；按 Toolset 裁剪请切换远程 HTTP（?toolsets=），本地仅支持传入 --read-only 过滤写操作。',
+    remoteReadOnlyNote:
+      '远程 HTTP 通过 /oauth/consent 勾选的只读 Scope 控制写入权限；预览列表已按当前条件过滤。',
     oauthHint:
       '远程接入在 /oauth/consent 完成 OAuth 2.1 PKCE 授权，可自定义单次与每日积分上限，并在安全中心随时撤销。',
     securityLinkLabel: '管理已授权 MCP 客户端',

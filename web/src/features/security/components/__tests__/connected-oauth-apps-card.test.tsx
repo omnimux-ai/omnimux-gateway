@@ -136,8 +136,24 @@ it('validates spend caps, updates limits via PATCH, and filters eligible API key
                 model_limits: '',
                 allow_ips: '1.2.3.4',
               },
+              {
+                id: 13,
+                name: 'Expired Eligible Key',
+                key: '',
+                status: 1,
+                remain_quota: 500_000,
+                used_quota: 0,
+                unlimited_quota: false,
+                expired_time: 1000,
+                created_time: 1,
+                accessed_time: 1,
+                group: 'default',
+                model_limits_enabled: false,
+                model_limits: '',
+                allow_ips: '',
+              },
             ],
-            total: 2,
+            total: 3,
             page: 1,
             page_size: 100,
           },
@@ -176,6 +192,21 @@ it('validates spend caps, updates limits via PATCH, and filters eligible API key
     'Single-request limit (credits)'
   )
   expect(singleInput).toHaveValue(100)
+
+  // Verify expired and IP-restricted API tokens are excluded from the dropdown.
+  const combobox = screen.getByRole('combobox', { name: 'Billing API key' })
+  await waitFor(() => expect(combobox).toBeEnabled())
+  await userEvent.click(combobox)
+  expect(
+    await screen.findByRole('option', {
+      name: 'WorkBuddy Token (default, 20 credits)',
+    })
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: /IP Restricted Key/ })).toBeNull()
+  expect(
+    screen.queryByRole('option', { name: /Expired Eligible Key/ })
+  ).toBeNull()
+  await userEvent.keyboard('{Escape}')
 
   // Invalid single > daily
   await userEvent.clear(singleInput)

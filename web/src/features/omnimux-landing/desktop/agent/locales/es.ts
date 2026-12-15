@@ -253,7 +253,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: '¿Existe un servidor MCP remoto en la nube?',
-    a: 'Ofrecemos un servidor MCP stdio local sin dependencias (omnimux mcp serve) junto con omnimux setup; no exponemos un servidor MCP HTTP remoto.',
+    a: 'Sí, ambos modos conviven: conecta clientes OAuth 2.1 PKCE a https://omnimux.ai/api/mcp con ?toolsets= y topes de gasto, o usa omnimux mcp serve en local por stdio.',
   },
   {
     q: '¿Tiene algún coste adicional?',
@@ -346,6 +346,11 @@ const SHELL = {
     toolCountLabel: 'Herramientas activas: {count}',
     readOnlyBadge: 'Solo lectura',
     writeBadge: 'Escritura / Medido',
+    anyGrantScope: 'Cualquier sesión OAuth autenticada',
+    stdioToolsetNote:
+      'El puente stdio local expone las 14 herramientas; usa ?toolsets= en HTTP remoto para filtrar toolsets o --read-only en stdio.',
+    remoteReadOnlyNote:
+      'En HTTP remoto el acceso de solo lectura se define mediante los permisos seleccionados en /oauth/consent.',
     oauthHint:
       'El acceso remoto usa OAuth 2.1 PKCE en /oauth/consent con límites por solicitud y diarios, revocable en cualquier momento desde /security.',
     securityLinkLabel: 'Gestionar clientes conectados',

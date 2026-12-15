@@ -242,7 +242,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Is hosted remote MCP supported?',
-    a: 'OmniMux provides a zero-dependency local stdio MCP server (omnimux mcp serve) plus omnimux setup config merging. Remote hosted HTTP MCP is not exposed.',
+    a: 'Both are live: connect zero-install OAuth 2.1 PKCE clients to https://omnimux.ai/api/mcp with ?toolsets= slicing and spend caps, or run local stdio via omnimux mcp serve.',
   },
   {
     q: 'Does it cost extra?',
@@ -335,6 +335,11 @@ const SHELL = {
     toolCountLabel: 'Active tools: {count}',
     readOnlyBadge: 'Read-only',
     writeBadge: 'Write / Metered',
+    anyGrantScope: 'Any authenticated OAuth grant',
+    stdioToolsetNote:
+      'Local stdio serves all 14 tools; use ?toolsets= with Remote HTTP to slice toolsets, or --read-only for stdio read-only tools.',
+    remoteReadOnlyNote:
+      'Remote HTTP enforces read-only permissions through the OAuth scopes selected on /oauth/consent.',
     oauthHint:
       'Remote connections authenticate through OAuth 2.1 PKCE at /oauth/consent with configurable single-request and daily credit limits.',
     securityLinkLabel: 'Manage connected clients',

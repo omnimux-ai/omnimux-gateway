@@ -241,7 +241,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Apakah server MCP jarak jauh tersedia?',
-    a: 'Tersedia server stdio MCP lokal tanpa dependensi (omnimux mcp serve) beserta omnimux setup; endpoint HTTP MCP jarak jauh tidak disediakan.',
+    a: 'Tersedia keduanya: hubungkan klien OAuth 2.1 PKCE ke https://omnimux.ai/api/mcp dengan filter ?toolsets= serta batas kredit, atau jalankan omnimux mcp serve secara lokal.',
   },
   {
     q: 'Apakah ada biaya tambahan?',
@@ -334,6 +334,11 @@ const SHELL = {
     toolCountLabel: 'Alat aktif: {count}',
     readOnlyBadge: 'Baca-saja',
     writeBadge: 'Tulis / Berbayar',
+    anyGrantScope: 'Setiap grant OAuth terautentikasi',
+    stdioToolsetNote:
+      'Stdio lokal menyajikan seluruh 14 alat; gunakan ?toolsets= pada HTTP jarak jauh untuk memilih toolset, atau --read-only pada stdio.',
+    remoteReadOnlyNote:
+      'Pada HTTP jarak jauh, izin baca-saja dikontrol lewat cakupan OAuth yang disetujui di /oauth/consent.',
     oauthHint:
       'Koneksi jarak jauh diautentikasi lewat OAuth 2.1 PKCE di /oauth/consent dengan batas kredit per permintaan & harian yang dapat dicabut kapan saja di /security.',
     securityLinkLabel: 'Kelola klien terhubung',

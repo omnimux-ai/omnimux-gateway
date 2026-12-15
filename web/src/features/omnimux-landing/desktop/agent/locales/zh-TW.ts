@@ -228,7 +228,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: '是否支援遠端託管 MCP？',
-    a: '目前提供零依賴的本機 Stdio MCP（omnimux mcp serve）與 omnimux setup 設定合併工具，不提供遠端託管 HTTP MCP 端點。',
+    a: '同時支援遠端託管 HTTP 與本機橋接：免安裝用戶端可透過 OAuth 2.1 PKCE 直連 https://omnimux.ai/api/mcp（支援 ?toolsets= 裁剪與限額），本機終端亦可執行 omnimux mcp serve。',
   },
   {
     q: '需要額外收費嗎？',
@@ -321,6 +321,11 @@ const SHELL = {
     toolCountLabel: '目前啟用工具數：{count}',
     readOnlyBadge: '唯讀',
     writeBadge: '寫入 / 計費',
+    anyGrantScope: '任何已授權 OAuth 權杖',
+    stdioToolsetNote:
+      '本機 Stdio 預設載入全部 14 項工具；依 Toolset 裁剪請使用遠端 HTTP（?toolsets=），本機僅支援 --read-only 篩選唯讀工具。',
+    remoteReadOnlyNote:
+      '遠端 HTTP 透過 /oauth/consent 勾選的唯讀 Scope 控制寫入權限；下方清單僅預覽唯讀工具。',
     oauthHint:
       '遠端連線於 /oauth/consent 完成 OAuth 2.1 PKCE 授權，可自訂單次與每日積分上限，並於安全中心隨時撤銷。',
     securityLinkLabel: '管理已授權 MCP 用戶端',
