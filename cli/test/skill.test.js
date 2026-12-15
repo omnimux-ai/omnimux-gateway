@@ -162,3 +162,310 @@ test("openUrl rejects non-http protocols, control chars, and shell injection pay
     assert.equal(openUrl(bad).ok, false, `openUrl must reject ${JSON.stringify(bad)}`);
   }
 });
+
+function writeTieredTree(root) {
+  fs.mkdirSync(path.join(root, "omnimux"), { recursive: true });
+  fs.mkdirSync(path.join(root, "omnimux-research"), { recursive: true });
+  fs.mkdirSync(path.join(root, "a-plus-content"), { recursive: true });
+  fs.mkdirSync(path.join(root, "infographic"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "manifest.json"),
+    JSON.stringify({
+      version: 1,
+      skills: [
+        { id: "omnimux", path: "omnimux", role: "shared", tier: "core", required: true },
+        { id: "omnimux-research", path: "omnimux-research", role: "business", tier: "core", requires: ["omnimux"] },
+        { id: "a-plus-content", path: "a-plus-content", role: "business", tier: "library", requires: ["omnimux"] },
+        { id: "infographic", path: "infographic", role: "business", tier: "library", requires: ["omnimux"] },
+      ],
+    })
+  );
+  fs.writeFileSync(path.join(root, "omnimux", "SKILL.md"), "---\nname: omnimux\n---\n# hub\n");
+  fs.writeFileSync(path.join(root, "omnimux-research", "SKILL.md"), "---\nname: omnimux-research\n---\n# research\n");
+  fs.writeFileSync(path.join(root, "a-plus-content", "SKILL.md"), "---\nname: a-plus-content\n---\n# aplus\n");
+  fs.writeFileSync(path.join(root, "infographic", "SKILL.md"), "---\nname: infographic\n---\n# infographic\n");
+}
+
+test("install respects --profile core vs all vs --only", () => {
+  const tieredSrc = path.join(dir, "tiered-skill");
+  writeTieredTree(tieredSrc);
+  process.env.OMNIMUX_SKILL_SOURCE = tieredSrc;
+
+  const coreRes = skill.installSkill({ scope: "user", mode: "link" });
+  assert.equal(coreRes.success, true);
+  assert.equal(coreRes.profile, "core");
+  assert.deepEqual(
+    coreRes.installed.map((x) => x.skill_id),
+    ["omnimux", "omnimux-research"]
+  );
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "a-plus-content")), false);
+
+  const allRes = skill.installSkill({ scope: "user", profile: "all", mode: "link" });
+  assert.equal(allRes.success, true);
+  assert.equal(allRes.profile, "all");
+  assert.equal(allRes.installed.length, 4);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "a-plus-content")), true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "infographic")), true);
+
+  skill.uninstallSkill("user");
+  const onlyLib = skill.installSkill({ scope: "user", skillIds: ["a-plus-content"], mode: "copy" });
+  assert.equal(onlyLib.success, true);
+  assert.deepEqual(
+    onlyLib.installed.map((x) => x.skill_id),
+    ["a-plus-content"]
+  );
+  // Syncing a root with one --only library skill must not escalate to all library skills
+  const syncedSubset = skill.syncAllSkills({ scopes: ["user"], includeDiscovered: false });
+  assert.equal(syncedSubset.success, true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "infographic")), false);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "omnimux")), false);
+
+  // Core + extra --only library skill preserves both without pulling unrelated library skills
+  skill.installSkill({ scope: "user", profile: "core", mode: "copy" });
+  skill.installSkill({ scope: "user", skillIds: ["a-plus-content"], mode: "copy" });
+  const syncedCorePlus = skill.syncAllSkills({ scopes: ["user"], includeDiscovered: false });
+  assert.equal(syncedCorePlus.success, true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "omnimux")), true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "omnimux-research")), true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "a-plus-content")), true);
+  assert.equal(fs.existsSync(skill.defaultTargetPath("user", "infographic")), false);
+});
+
+test("install supports --target claude/codex/auto/all and custom --dir with sync and status", () => {
+  const tieredSrc = path.join(dir, "host-skill");
+  writeTieredTree(tieredSrc);
+  process.env.OMNIMUX_SKILL_SOURCE = tieredSrc;
+
+  // Create .claude and .codex markers so --target auto detects them
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+
+  const autoRes = skill.installSkill({ scope: "user", target: "auto", mode: "link" });
+  assert.equal(autoRes.success, true);
+  assert.equal(fs.existsSync(path.join(home, ".agents", "skills", "omnimux", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "omnimux", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".codex", "skills", "omnimux", "SKILL.md")), true);
+
+  const allTargetsRes = skill.installSkill({ scope: "user", target: "all", mode: "link" });
+  assert.equal(allTargetsRes.success, true);
+  assert.equal(fs.existsSync(path.join(home, ".workbuddy-ai", "skills", "omnimux", "SKILL.md")), true);
+
+  const customDir = path.join(dir, "custom-host", "skills");
+  const customRes = skill.installSkill({ dir: customDir, profile: "all", mode: "copy", cliVersion: "0.0.1" });
+  assert.equal(customRes.success, true);
+  assert.equal(customRes.scope, "custom");
+  assert.equal(fs.existsSync(path.join(customDir, "a-plus-content", "SKILL.md")), true);
+
+  const st = skill.skillStatus();
+  assert.equal(st.success, true);
+  assert.ok(st.agent_skills.some((a) => a.target === "claude" && a.skill_id === "omnimux"));
+  assert.ok(st.agent_skills.some((a) => a.scope === "custom" && a.skill_id === "a-plus-content"));
+  assert.ok(st.drifts.some((d) => d.reason === "copy_version_behind" && d.path.startsWith(customDir)));
+
+  const synced = skill.syncAllSkills({ includeDiscovered: true });
+  assert.equal(synced.success, true);
+  const customMeta = JSON.parse(fs.readFileSync(path.join(customDir, "a-plus-content", skill.META_FILENAME), "utf8"));
+  assert.equal(customMeta.cli_version, require("../package.json").version);
+
+  const unCustom = skill.uninstallSkill("custom", { dir: customDir });
+  assert.equal(unCustom.success, true);
+  assert.equal(fs.existsSync(path.join(customDir, "omnimux")), false);
+});
+
+test("CLI skill command supports --dir and validates --profile/--target", () => {
+  const { spawnSync } = require("node:child_process");
+  const BIN = path.join(__dirname, "..", "src", "bin.js");
+  const customDir = path.join(dir, "spawn-custom-skills");
+  const env = {
+    ...process.env,
+    OMNIMUX_CONFIG_DIR: process.env.OMNIMUX_CONFIG_DIR,
+    OMNIMUX_SKILL_SOURCE: process.env.OMNIMUX_SKILL_SOURCE,
+    OMNIMUX_HOME: home,
+    HOME: home,
+    OMNIMUX_AUTO_UPDATE: "0",
+    OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+    OMNIMUX_NO_SKILLS_NOTIFIER: "1",
+  };
+  const okRes = spawnSync(process.execPath, [BIN, "skill", "install", "--dir", customDir], {
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(okRes.status, 0, okRes.stderr);
+  const okEnv = JSON.parse(okRes.stdout);
+  assert.equal(okEnv.meta.command, "skill.install");
+  assert.equal(okEnv.data.scope, "custom");
+  assert.equal(fs.existsSync(path.join(customDir, "omnimux", "SKILL.md")), true);
+
+  const badProf = spawnSync(process.execPath, [BIN, "skill", "install", "--user", "--profile", "bogus"], {
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(badProf.status, 3);
+  assert.equal(JSON.parse(badProf.stderr).error.type, "usage");
+
+  const badTarget = spawnSync(process.execPath, [BIN, "skill", "install", "--user", "--target", "bogus"], {
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(badTarget.status, 3);
+  assert.equal(JSON.parse(badTarget.stderr).error.type, "usage");
+});
+
+test("CLI skill update syncs user hosts and uninstall handles multi-ID --only and invalid flag combinations", () => {
+  const { spawnSync } = require("node:child_process");
+  const BIN = path.join(__dirname, "..", "src", "bin.js");
+  const tieredSrc = path.join(dir, "cli-tiered-skill");
+  writeTieredTree(tieredSrc);
+  const customDir = path.join(dir, "cli-custom-conflict");
+  const env = {
+    ...process.env,
+    OMNIMUX_CONFIG_DIR: process.env.OMNIMUX_CONFIG_DIR,
+    OMNIMUX_SKILL_SOURCE: tieredSrc,
+    OMNIMUX_HOME: home,
+    HOME: home,
+    OMNIMUX_AUTO_UPDATE: "0",
+    OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+    OMNIMUX_NO_SKILLS_NOTIFIER: "1",
+  };
+  const run = (args) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env });
+
+  assert.equal(run(["skill", "install", "--user", "--target", "claude", "--profile", "all", "--mode", "copy"]).status, 0);
+  assert.equal(run(["skill", "install", "--user", "--target", "workbuddy", "--mode", "copy"]).status, 0);
+
+  const up = run(["skill", "update", "--user"]);
+  assert.equal(up.status, 0, up.stderr);
+  const upEnv = JSON.parse(up.stdout);
+  assert.equal(upEnv.data.results.length, 2);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "a-plus-content", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "infographic", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".workbuddy-ai", "skills", "omnimux", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".workbuddy-ai", "skills", "a-plus-content", "SKILL.md")), false);
+
+  // Conflicting scope flags fail closed with exit 3
+  assert.equal(run(["skill", "install", "--user", "--project"]).status, 3);
+  assert.equal(run(["skill", "install", "--dir", customDir, "--user"]).status, 3);
+  assert.equal(run(["skill", "install", "--project", "--target", "claude"]).status, 3);
+
+  // Empty --only fails closed with exit 3 without deleting installed skills
+  assert.equal(run(["skill", "uninstall", "--user", "--only="]).status, 3);
+  assert.equal(run(["skill", "uninstall", "--user", "--only", ""]).status, 3);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "omnimux", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".workbuddy-ai", "skills", "omnimux", "SKILL.md")), true);
+
+  // Multi-ID uninstall removes only the requested IDs in target host
+  const multiUn = run(["skill", "uninstall", "--user", "--target", "claude", "--only", "omnimux-research,a-plus-content"]);
+  assert.equal(multiUn.status, 0, multiUn.stderr);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "omnimux-research")), false);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "a-plus-content")), false);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "omnimux", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".claude", "skills", "infographic", "SKILL.md")), true);
+  assert.equal(fs.existsSync(path.join(home, ".workbuddy-ai", "skills", "omnimux-research", "SKILL.md")), true);
+
+  // Unknown or partial-unknown --only exits 3 (usage), never exit 1 (api/upstream)
+  const unkOnly = run(["skill", "install", "--user", "--only", "does-not-exist"]);
+  assert.equal(unkOnly.status, 3, unkOnly.stderr);
+  assert.equal(JSON.parse(unkOnly.stderr).error.type, "usage");
+
+  const partialUnk = run(["skill", "install", "--user", "--only", "omnimux,typo"]);
+  assert.equal(partialUnk.status, 3, partialUnk.stderr);
+  assert.equal(JSON.parse(partialUnk.stderr).error.type, "usage");
+
+  const upUnk = run(["skill", "update", "--user", "--only", "does-not-exist"]);
+  assert.equal(upUnk.status, 3, upUnk.stderr);
+  assert.equal(JSON.parse(upUnk.stderr).error.type, "usage");
+
+  // Invalid or trailing --mode exits 3 (usage)
+  for (const modeArgs of [
+    ["skill", "install", "--user", "--mode", "bogus"],
+    ["skill", "install", "--user", "--mode="],
+    ["skill", "install", "--user", "--mode"],
+    ["skill", "update", "--user", "--mode", "bogus"],
+  ]) {
+    const mr = run(modeArgs);
+    assert.equal(mr.status, 3, `${modeArgs.join(" ")}: ${mr.stderr}`);
+    assert.equal(JSON.parse(mr.stderr).error.type, "usage");
+  }
+
+  // Missing skill/ tree fails with config/not_configured (exit 2)
+  const missingSrcRes = spawnSync(process.execPath, [BIN, "skill", "install", "--user"], {
+    encoding: "utf8",
+    env: { ...env, OMNIMUX_SKILL_SOURCE: path.join(dir, "missing-skill-src") },
+  });
+  assert.equal(missingSrcRes.status, 2, missingSrcRes.stderr);
+  const missErr = JSON.parse(missingSrcRes.stderr).error;
+  assert.equal(missErr.type, "config");
+  assert.equal(missErr.subtype, "not_configured");
+});
+
+test("dangling symlinks are reported in status/doctor and repaired/unlinked cleanly, and --profile all -> core downgrade stays core", () => {
+  const { spawnSync } = require("node:child_process");
+  const BIN = path.join(__dirname, "..", "src", "bin.js");
+  const tieredSrc = path.join(dir, "dangling-tiered");
+  writeTieredTree(tieredSrc);
+  const env = {
+    ...process.env,
+    OMNIMUX_CONFIG_DIR: process.env.OMNIMUX_CONFIG_DIR,
+    OMNIMUX_SKILL_SOURCE: tieredSrc,
+    OMNIMUX_HOME: home,
+    HOME: home,
+    OMNIMUX_AUTO_UPDATE: "0",
+    OMNIMUX_NO_UPDATE_NOTIFIER: "1",
+    OMNIMUX_NO_SKILLS_NOTIFIER: "1",
+  };
+  const run = (args) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env });
+
+  // Create a broken symlink in ~/.claude/skills/omnimux
+  const claudeRoot = path.join(home, ".claude", "skills");
+  fs.mkdirSync(claudeRoot, { recursive: true });
+  const brokenLink = path.join(claudeRoot, "omnimux");
+  fs.symlinkSync(path.join(dir, "deleted-target", "omnimux"), brokenLink, "dir");
+  assert.ok(fs.lstatSync(brokenLink).isSymbolicLink());
+
+  // status & doctor --offline surface dangling_link drift
+  const st = skill.skillStatus();
+  assert.ok(st.agent_skills.some((a) => a.path === path.resolve(brokenLink) && a.inspect.dangling === true));
+  assert.ok(st.drifts.some((d) => d.reason === "dangling_link" && d.path === path.resolve(brokenLink)));
+
+  const doc = run(["doctor", "--offline"]);
+  assert.equal(doc.status, 0, doc.stderr);
+  const docSkills = JSON.parse(doc.stdout).data.checks.find((c) => c.id === "skills");
+  assert.equal(docSkills.status, "warn");
+  assert.ok(docSkills.details.drift_count >= 1);
+
+  // copy install over a broken symlink repairs it instead of crashing ENOENT
+  const repairCopy = run(["skill", "install", "--user", "--target", "claude", "--mode", "copy"]);
+  assert.equal(repairCopy.status, 0, repairCopy.stderr);
+  assert.equal(fs.existsSync(path.join(brokenLink, "SKILL.md")), true);
+
+  // uninstall cleans broken symlinks from disk
+  fs.rmSync(brokenLink, { recursive: true, force: true });
+  fs.symlinkSync(path.join(dir, "deleted-target", "omnimux"), brokenLink, "dir");
+  const unDangling = run(["skill", "uninstall", "--user", "--target", "claude"]);
+  assert.equal(unDangling.status, 0, unDangling.stderr);
+  assert.throws(() => fs.lstatSync(brokenLink));
+
+  // Empty --profile= rejects with exit 3 (usage) instead of defaulting to core
+  const emptyProf = run(["skill", "install", "--user", "--profile="]);
+  assert.equal(emptyProf.status, 3, emptyProf.stderr);
+  assert.equal(JSON.parse(emptyProf.stderr).error.type, "usage");
+
+  // Downgrading --profile all --mode copy -> --profile core --mode copy removes stale library dirs & prevents re-escalation
+  assert.equal(run(["skill", "install", "--user", "--target", "codex", "--profile", "all", "--mode", "copy"]).status, 0);
+  const codexAplus = path.join(home, ".codex", "skills", "a-plus-content");
+  assert.equal(fs.existsSync(codexAplus), true);
+  const downgrade = run(["skill", "install", "--user", "--target", "codex", "--profile", "core", "--mode", "copy"]);
+  assert.equal(downgrade.status, 0, downgrade.stderr);
+  assert.equal(fs.existsSync(codexAplus), false);
+  const stAfterDown = skill.skillStatus();
+  assert.equal(stAfterDown.drifts.length, 0);
+  const afterDownUpdate = run(["skill", "update", "--user"]);
+  assert.equal(afterDownUpdate.status, 0, afterDownUpdate.stderr);
+  const codexSync = JSON.parse(afterDownUpdate.stdout).data.results.find((r) =>
+    r.target_roots.some((p) => p.includes(".codex"))
+  );
+  assert.ok(codexSync);
+  assert.deepEqual(
+    codexSync.installed.map((x) => x.skill_id),
+    ["omnimux", "omnimux-research"]
+  );
+});

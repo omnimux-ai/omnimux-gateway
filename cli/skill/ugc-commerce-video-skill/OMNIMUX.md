@@ -4,41 +4,38 @@ Methodology stays in `SKILL.md` and support files. This file is host runtime onl
 
 ## Shared
 
-Read sibling skill **`omnimux`** first (CLI, secrets, `tokens exec`). Never paste `sk-` into chat.
+Read sibling skill **`omnimux`** first (`omnimux skill read omnimux`). Pair with **`omnimux-research`** for competitor hooks/comments and **`omnimux-influencer`** for AI character/styling/recreate execution. Never paste `sk-` into chat.
 
-## CLI
+## CLI discovery & inputs
 
 ```bash
-omnimux models
-omnimux pricing
-omnimux balance
-omnimux tokens
+omnimux doctor
+omnimux research transcript "<url>" --head-sec=15 --pretty
+omnimux research comments "<url>" --top=6 --pretty
+omnimux read "<product_url>" --format=markdown
+omnimux voices --scene=电商带货 --limit=10 --pretty
+omnimux influencer options
 ```
 
 ## Capability map
 
 | Goal | Surface |
 | --- | --- |
-| Scripts / analysis / storyboard / prompt packs | This skill |
-| Account / models / keys | `omnimux` |
-| Video generation | `POST {base}/v1/video/generations` then poll `GET .../video/generations/{task_id}` via `tokens exec` |
-| Image stills (optional) | `POST {base}/v1/images/generations` via `tokens exec` |
+| UGC conversion scripts, hooks, shot briefs | This skill (`SKILL.md`) |
+| Product page & competitor comment/hook mining | `omnimux read` / `omnimux research` |
+| AI character, 8-slot product styling, video recreate (`seedance-2-5`), upscale | `omnimux influencer` (`character`, `styling`, `recreate`, `video`, `upscale`) |
+| Generic `/v1/*` video / image / TTS generation | `omnimux discover` -> `omnimux inspect` -> `omnimux run <model> --dry-run` |
 
 ## Optional generation
 
-Only after explicit user intent. Confirm paid / long-running runs. Pick model from `omnimux models`.
+Only after explicit user intent. Confirm paid / long-running runs before `--yes` or live `omnimux run`:
 
 ```bash
-omnimux tokens exec TOKEN_ID --timeout=600 -- curl -sS \
-  -X POST "https://api.example.com/v1/video/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<video-model-id>","prompt":"<prompt>"}'
+omnimux run <video-model-id> --prompt "<prompt>" --dry-run
+omnimux run <video-model-id> --prompt "<prompt>" -w 600 -o ./result.json
 ```
 
-`task_id` alone is partial — poll until artifact URL or clear blocker.
-
-Talking-head / UGC generation is usually long-running: follow **Long-running task UX** in sibling skill `video-creation` → `OMNIMUX.md` (plan → confirm paid run → poll → artifact evidence).
+`task_id` alone is partial — wait via `omnimux runs get <task_id> --wait 300` or `omnimux influencer task wait <task_id>`. Follow **Long-running task UX** in `video-creation/OMNIMUX.md`.
 
 ## Hard rules
 

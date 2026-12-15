@@ -4,44 +4,42 @@ Methodology stays in `SKILL.md` and support files. This file is host runtime onl
 
 ## Shared
 
-Read sibling skill **`omnimux`** first (CLI, secrets, `tokens exec`). Never paste `sk-` into chat.
+Read sibling skill **`omnimux`** first (`omnimux skill read omnimux`). Never paste `sk-` into chat.
 
-## CLI
+## CLI discovery & research helpers
 
 ```bash
-omnimux models
-omnimux pricing
-omnimux balance
-omnimux tokens
+omnimux doctor
+omnimux research transcript "<url>" --head-sec=15 --pretty
+omnimux read "<product_url>" --format=markdown
+omnimux voices --scene=电商带货 --limit=10 --pretty
+omnimux discover --family=video --pretty
 ```
 
 ## Capability map
 
 | Goal | Surface |
 | --- | --- |
-| Scripts / analysis / storyboard / prompt packs | This skill |
-| Account / models / keys | `omnimux` |
-| Video generation | `POST {base}/v1/video/generations` then poll `GET .../video/generations/{task_id}` via `tokens exec` |
-| Image stills (optional) | `POST {base}/v1/images/generations` via `tokens exec` |
+| Hooks / VO scripts / structural adaptation (text-first) | This skill (`SKILL.md`) |
+| Reference hook transcripts & webpage product extraction | `omnimux research transcript` / `omnimux read` |
+| TTS voice selection & audio generation | `omnimux voices` + `omnimux run <tts-model> --prompt "<line>" -o ./vo.mp3` |
+| Optional video / image generation | `omnimux influencer` or `omnimux discover` -> `omnimux inspect` -> `omnimux run` |
 
 ## Optional generation
 
-Only after explicit user intent. Confirm paid / long-running runs. Pick model from `omnimux models`.
+Only after explicit user intent. Confirm paid / long-running runs after `--dry-run`:
 
 ```bash
-omnimux tokens exec TOKEN_ID --timeout=600 -- curl -sS \
-  -X POST "https://api.example.com/v1/video/generations" \
-  -H "Authorization: Bearer __OMNIMUX_TOKEN_TOKEN_ID__" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"<video-model-id>","prompt":"<prompt>"}'
+omnimux inspect <video-model-id> --pretty
+omnimux run <video-model-id> --prompt "<prompt>" --dry-run
+omnimux run <video-model-id> --prompt "<prompt>" -w 600 -o ./result.json
 ```
 
-`task_id` alone is partial — poll until artifact URL or clear blocker.
-
-Talking-head / UGC generation is usually long-running: follow **Long-running task UX** in sibling skill `video-creation` → `OMNIMUX.md` (plan → confirm paid run → poll → artifact evidence).
+`task_id` alone is partial — poll via `omnimux runs get <task_id> --wait 300` and inspect `omnimux runs artifacts <task_id>`.
+Talking-head / UGC generation follows **Long-running task UX** in sibling `video-creation/OMNIMUX.md`.
 
 ## Hard rules
 
 - No admin endpoints.
 - Do not invent OmniMux/editor workflow tool names.
-- Analysis/script/storyboard modes must not force generation.
+- Script modes must not force video or audio generation.

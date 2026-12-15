@@ -6,7 +6,7 @@ OmniMux ("Your Content Commerce Team") is an AI content-commerce system for refe
 
 Query models, pricing, groups, and balance, and manage your own API tokens — with an **Agent RPC** JSON envelope (`contract_version: 1` since **0.3.0**) and a hard guarantee that `sk-` keys never touch stdout/stderr.
 
-Breaking wire notes: [CHANGELOG.md](./CHANGELOG.md) · [docs/ERROR_CONTRACT.md](./docs/ERROR_CONTRACT.md).
+Breaking wire notes: [CHANGELOG.md](./CHANGELOG.md), [docs/ERROR_CONTRACT.md](./docs/ERROR_CONTRACT.md).
 
 > **Package name:** published as `@omnimux/cli` on npm.  
 > **Binary releases:** https://github.com/omnimux-ai/omnimux-gateway/releases (tags `cli-v*`)  
@@ -34,13 +34,13 @@ Version pin:
 curl -fsSL https://omnimux.ai/install.sh | bash -s -- --version 0.7.0
 ```
 
-### npm / pnpm / bun (Node >= 18 or Bun)
+### npm / pnpm / bun (Node >= 18 or Bun — recommended for AI Agents & Skills)
 
 ```bash
 npm install -g @omnimux/cli    # or: pnpm add -g @omnimux/cli  /  bun add -g @omnimux/cli
-omnimux skill install --user   # optional Agent skills -> ~/.agents/skills/<id>
-omnimux login                  # browser device-code sign-in
-omnimux help
+omnimux skill install --user --target auto   # installs Core skills (9) to ~/.agents + detected hosts
+omnimux login                                # browser device-code sign-in
+omnimux doctor                               # verify CLI, auth, skills, and gateway health
 ```
 
 ### Hackable (inspect published package source)
@@ -124,25 +124,29 @@ For `social post`, TikTok compliance and photo-draft options can be passed via f
 | `omnimux tokens copy <id>` | Copy the real key straight to the clipboard |
 | `omnimux tokens apply <id> <file>` | Replace `__OMNIMUX_TOKEN_<id>__` in a file with the real key, atomically |
 | `omnimux tokens exec <id> [--timeout=sec] -- <cmd...>` | Run a command with `__OMNIMUX_TOKEN_<id>__` substituted per `argv` element in-memory (no shell joining); child stdout/stderr sanitized. Child timeout: 300s default, override with `--timeout=<sec>` |
-| `omnimux login [--no-open]` | Browser device-code login; stores system access token |
+| `omnimux login [--no-open \| --no-wait \| --resume <id>]` | Browser device-code login (interactive or Agent split-flow); stores account PAT |
 | `omnimux logout` | Clear stored access token and user_id |
+| `omnimux doctor [--offline]` | Check CLI install channel, config, auth status, skill sync, and gateway connectivity |
 | `omnimux scan-config <file>` | Show a config file with secrets redacted (best-effort) |
-| `omnimux config [get\|set\|unset]` | View/set `base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update` |
+| `omnimux config [status\|get\|set\|unset]` | View/set `base_url`, `user_id`, `access_token`, `default_token_id`, `auto_update` |
 | `omnimux discover [-q <kw>]` | Search built-in CLI commands and live gateway models with measured health and pricing (`-u` shows outage models) |
 | `omnimux inspect <model>` | Inspect model capability contract, pricing, and measured health |
 | `omnimux read <url>` | Convert any public webpage URL into Markdown or JSON via `/v1/reader` (`--dry-run`, `-o`) |
 | `omnimux run <model> ...` | Invoke any `/v1/*` or `/suno/*` model endpoint with in-memory `sk-` key resolution and optional `--wait` / `-o` |
 | `omnimux files quota\|upload\|upload-url` | Inspect file quota or upload local files / remote URLs to gateway file storage |
 | `omnimux runs list\|get\|artifacts\|usage` | Track async tasks, download task artifacts, and summarize personal usage logs |
+| `omnimux voices [--query=q] [--scene=s]` | Search 68 Doubao TTS 3.0 voices (no auth needed) |
 | `omnimux whoami` | Display signed-in user profile, groups, USD quota, and `default_token_id` |
 | `omnimux wallet info\|history\|subscriptions\|plans\|redeem\|topup` | Inspect payment methods, order history, plans/subscriptions, redeem vouchers, or create hosted browser checkout links |
 | `omnimux research transcript\|search\|channel\|comments\|video` | Extract TikTok/YouTube hooks, query normalized creator metrics across `yt`, `tt`, `rd`, `x`, `xhs`, `dy`, `ig`, and extract MP4 videos across WeChat Channels, TikTok, Douyin, Xiaohongshu, Kuaishou, Instagram, X, and Bilibili |
-| `omnimux social status\|seats\|accounts\|post\|...` | Social Ops (official TikTok direct): capability status, seat quota, media upload, drafts/posts |
-| `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Public & cloud inspiration catalog discovery and share-link publishing |
-| `omnimux mcp serve\|tools [--read-only]` | Zero-dependency Stdio MCP server exposing CLI tools and Skill resources |
+| `omnimux social status\|seats\|accounts\|connect\|disconnect\|creator-info\|media\|post\|post-status` | Official TikTok direct (`--provider tiktok_direct`) seat quota, account connection, creator-info check, and video / photo-carousel inbox drafts |
+| `omnimux inspiration status\|categories\|public\|get\|list\|item\|tags\|publish\|share` | Public & cloud inspiration catalog discovery, category filtering, and share-link publishing |
+| `omnimux mcp serve\|tools [--read-only]` | Zero-dependency Stdio MCP server exposing CLI tools and `omnimux://skills/*` resources |
 | `omnimux setup [check\|--host <name>]` | Inspect host integrations and install/preview MCP & skill configs |
+| `omnimux skill status\|list\|read\|install\|update\|uninstall` | Manage flat Agent skills (`--user`, `--project`, `--dir`, `--target`, `--profile core\|all`) |
 | `omnimux update [--check] [--force]` | Self-update (npm global or release binary). Also migrates legacy `geminix.cc` `base_url` → official default |
 | `omnimux upgrade` | Alias for `update` |
+| `omnimux schema [leaf]` | Machine-readable command catalog (`contract_version: 1`) |
 | `omnimux help` | Usage overview |
 
 Global flags: `--base-url <url>`, `--pretty`, `--version`, `--check` / `--force` (for `update`), `--no-auto-update`.
@@ -186,24 +190,31 @@ On normal command runs, the CLI checks and runs self-update before executing the
 
 ## AI editor skill
 
-Package ships a **flat** skill tree under `skill/` (one directory per Agent skill). The tree ships in the npm package and source checkout; the standalone installer binary does not embed it. Install:
+Package ships a **flat** skill tree under `skill/` (20 skills total: 9 **Core** + 11 **Library**). The tree ships in the npm package and source checkout; the standalone installer binary does not embed it. Install:
 
 ```bash
-omnimux skill install --user       # ~/.agents/skills/omnimux + recreate-viral-video + …
-omnimux skill install --project    # <repo>/.agents/skills/<id>
+omnimux skill install --user                        # ~/.agents/skills/<id> (Core 9 skills)
+omnimux skill install --user --target auto          # ~/.agents/skills + detected ~/.claude, ~/.codex, ~/.workbuddy-ai
+omnimux skill install --user --target claude        # ~/.claude/skills/<id>
+omnimux skill install --dir /custom/skills          # explicit custom skills directory
+omnimux skill install --user --profile all          # install all 20 skills (Core + Library)
+omnimux skill install --project                     # <repo>/.agents/skills/<id>
 omnimux skill status
-omnimux skill update --project     # also migrates legacy whole-tree installs from 0.2.6
+omnimux skill update                                # sync all registered scopes/directories
 ```
 
 | Mode | Behavior |
 | --- | --- |
-| **link** (default) | Each `.agents/skills/<id>` → package `skill/<id>` |
+| **link** (default) | Each `<root>/<id>` → package `skill/<id>` |
 | **copy** | Snapshot + `.omnimux-skill-meta.json`; run `skill update` after CLI upgrades |
 
-| skill id | Role |
-| --- | --- |
-| `omnimux` | Shared: CLI, auth, tokens, secrets |
-| `recreate-viral-video` | Business: viral/reference video safe adaptation |
+| Profile | Role | Skill IDs |
+| --- | --- | --- |
+| `core` (default) | Shared CLI hub | `omnimux` |
+| `core` (default) | CLI domain workflows | `omnimux-research`, `omnimux-influencer`, `omnimux-social` |
+| `core` (default) | Flagship creative methodology | `recreate-viral-video`, `video-analysis`, `video-creation`, `image-creation`, `slideshow-creation` |
+| `library` (`--profile all` or `--only`) | Specialized video & storyboard library | `video-script-creation`, `video-prompt-generation`, `ugc-commerce-video-skill`, `video-storyboard`, `video-storyboard-planning` |
+| `library` (`--profile all` or `--only`) | Specialized e-commerce image & visual library | `image-recreation`, `social-card`, `product-image-set`, `multi-angle-product-image`, `a-plus-content`, `infographic` |
 
 There is **no** nested `packs/` layer — Agents discover skills as siblings.
 

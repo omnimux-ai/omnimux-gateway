@@ -345,6 +345,13 @@ test("mcp discovers public asset facets and resolves the selected revision witho
     const { result: { tools } } = await client.request("tools/list");
     const list = tools.find((tool) => tool.name === "omnimux_assets_list");
     const resolve = tools.find((tool) => tool.name === "omnimux_assets_resolve");
+    const guidance = await client.request("resources/read", { uri: "omnimux://skills/omnimux-influencer" });
+    const instructions = guidance.result.contents[0].text;
+    assert.ok(instructions.includes(list.name));
+    assert.ok(instructions.includes(resolve.name));
+    for (const field of ["asset_id", "revision", "variant", "usage"]) {
+      assert.ok(instructions.includes(field), field);
+    }
     assert.equal(list.inputSchema.properties.facets?.type, "object");
     assert.equal(Object.hasOwn(list.inputSchema.properties, "facet.<key>"), false);
     assert.equal(resolve.annotations.readOnlyHint, true);
