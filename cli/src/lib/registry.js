@@ -759,15 +759,32 @@ const LEAVES = [
     examples: ["omnimux mcp tools --pretty"],
   },
   {
+    name: "mcp.remote",
+    description: "Inspect Remote Streamable HTTP MCP (/api/mcp) endpoint URL, toolset slicing, and OAuth 2.1 discovery",
+    auth: "none",
+    risk: "read",
+    dryRun: false,
+    flags: [
+      { name: "toolsets", type: "string", description: "Comma-separated toolsets: account,media,influencer,inspiration,social,research,relay" },
+      { name: "check", type: "boolean", description: "Probe RFC 9728 PRM and RFC 8414 OAuth discovery metadata" },
+    ],
+    examples: [
+      "omnimux mcp remote --toolsets account,media",
+      "omnimux mcp remote --check",
+    ],
+  },
+  {
     name: "setup",
-    description: "Configure MCP server registration and agent skills for Claude, Codex, Cursor, WorkBuddy, or generic MCP hosts",
+    description: "Configure MCP server registration (stdio or remote http) and agent skills for Claude, Codex, Cursor, WorkBuddy, or generic MCP hosts",
     auth: "none",
     risk: "high-risk-write",
     dryRun: true,
     flags: [
       { name: "host", type: "string", required: true, description: "Host name: claude, codex, cursor, workbuddy, antigravity, or generic" },
       { name: "scope", type: "string", description: "Configuration scope: user (default) or project" },
-      { name: "read-only", type: "boolean", description: "Register MCP server in --read-only mode" },
+      { name: "transport", type: "string", description: "MCP transport: stdio (default) or http (/api/mcp with OAuth 2.1)" },
+      { name: "toolsets", type: "string", description: "Comma-separated toolsets for --transport http" },
+      { name: "read-only", type: "boolean", description: "Register stdio MCP server in --read-only mode" },
       { name: "print-config", type: "boolean", description: "Print host config snippet without modifying files" },
       { name: "with-skills", type: "boolean", description: "Force skill installation/sync where supported" },
       { name: "no-skills", type: "boolean", description: "Skip skill installation/sync" },
@@ -776,6 +793,7 @@ const LEAVES = [
     examples: [
       "omnimux setup --host=cursor --dry-run",
       "omnimux setup --host=claude --print-config",
+      "omnimux setup --host=claude --transport=http --toolsets=account,media --print-config",
       "omnimux setup --host=cursor --scope=project --yes",
     ],
   },

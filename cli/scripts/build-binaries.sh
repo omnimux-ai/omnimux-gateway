@@ -19,6 +19,11 @@ if ! command -v bun >/dev/null 2>&1; then
 fi
 
 VERSION="$(node -p "require('./package.json').version" 2>/dev/null || bun -e "console.log(require('./package.json').version)")"
+if command -v node >/dev/null 2>&1; then
+  node scripts/build-embedded-skills.mjs --check
+else
+  bun scripts/build-embedded-skills.mjs --check
+fi
 OUT_DIR="dist"
 mkdir -p "$OUT_DIR"
 

@@ -330,7 +330,7 @@ function resolveCommandMetaName(commandName, args) {
     }
   }
   if (commandName === "mcp" && args[0]) {
-    if (["serve", "tools"].includes(args[0])) return `mcp.${args[0]}`;
+    if (["serve", "tools", "remote"].includes(args[0])) return `mcp.${args[0]}`;
   }
   if (commandName === "setup") {
     if (args[0] === "check" || args[0] === "status") return "setup.check";
