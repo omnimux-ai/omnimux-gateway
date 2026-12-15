@@ -85,16 +85,25 @@ omnimux skill install --user --target workbuddy   # or --dir <host-skills-direct
 omnimux setup --host workbuddy --dry-run
 ```
 
+### Remote Hosted MCP Server (Streamable HTTP + OAuth 2.1)
+
+For cloud IDEs and agent clients without a local Node shell, connect directly over Streamable HTTP:
+
+- **URL**: `https://omnimux.ai/api/mcp`
+- **Auth**: OAuth 2.1 with PKCE and Dynamic Client Registration (`/.well-known/oauth-protected-resource/api/mcp`)
+- **Toolset slicing**: `https://omnimux.ai/api/mcp?toolsets=account,media,influencer,inspiration,social,research,relay`
+- **Reference**: `https://omnimux.ai/mcp.md` and `https://omnimux.ai/llms.txt`
+
 ### Local Stdio MCP Server
 
-For hosts supporting local stdio MCP instead of shell execution:
+For hosts supporting local stdio MCP alongside `@omnimux/cli`:
 
 ```sh
 omnimux mcp tools [--read-only]
 omnimux mcp serve [--read-only]
 ```
 
-`mcp serve` speaks stdio JSON-RPC 2.0, exposes read/execution tools (excluding secret-exposing token copy/apply/exec and interactive mutators), serves packaged `omnimux://skills/<id>` Markdown resources, and preserves `--yes` / `--dry-run` safety gates. No hosted remote Streamable HTTP MCP server is published yet; hosts without a local shell or stdio MCP runtime cannot invoke `omnimux` directly.
+`mcp serve` speaks stdio JSON-RPC 2.0, exposes read/execution tools (excluding secret-exposing token copy/apply/exec and interactive mutators), and serves packaged `omnimux://skills/<id>` Markdown resources while preserving `--yes` / `--dry-run` safety gates.
 
 ## Sign in (Agent split-flow)
 
@@ -144,6 +153,6 @@ omnimux pricing
 ## Reference links
 
 - Human guides: `https://omnimux.ai/skills` and `https://omnimux.ai/cli`
-- Machine summary: `https://omnimux.ai/llms.txt`
+- Markdown discovery: `https://omnimux.ai/llms.txt`, `https://omnimux.ai/mcp.md`, `https://omnimux.ai/cli.md`, `https://omnimux.ai/skills.md`
 - OpenAPI summary: `https://omnimux.ai/openapi.json`
 - CLI source: `https://github.com/omnimux-ai/omnimux-gateway/tree/main/cli`

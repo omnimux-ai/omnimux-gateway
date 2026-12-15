@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/mcpserver"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/oauth2as"
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,21 @@ func oauthPublicCORS() gin.HandlerFunc {
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		c.Header("Access-Control-Max-Age", "86400")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
+
+func mcpPublicCORS() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Access-Control-Allow-Origin", "*")
+		c.Header("Access-Control-Allow-Methods", "POST, OPTIONS")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID")
+		c.Header("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id, MCP-Protocol-Version")
 		c.Header("Access-Control-Max-Age", "86400")
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
@@ -70,4 +86,15 @@ func SetMcpRouter(router *gin.Engine) {
 		grants.PATCH("/:grant_id", middleware.SessionCookieOriginGuard(), middleware.UserCriticalRateLimit("oauth-grants"), oauth2as.HandleUpdateUserGrant)
 		grants.DELETE("/:grant_id", middleware.SessionCookieOriginGuard(), middleware.UserCriticalRateLimit("oauth-grants"), oauth2as.HandleRevokeUserGrant)
 	}
+
+	// Stateless Streamable HTTP MCP resource server (/api/mcp)
+	mcpGroup := router.Group("/api/mcp", middleware.RouteTag("api"), middleware.BodyStorageCleanup(), middleware.GlobalAPIRateLimit(), mcpPublicCORS())
+	{
+		mcpGroup.POST("", mcpserver.HandleHTTP)
+		mcpGroup.OPTIONS("", oauthPreflightOK)
+		mcpGroup.GET("", mcpserver.HandleHTTP)
+		mcpGroup.DELETE("", mcpserver.HandleHTTP)
+	}
+
+	SetAgentDiscoveryRouter(router)
 }

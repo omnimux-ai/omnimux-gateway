@@ -326,6 +326,9 @@ func (pages webSearchPages) serveSharePage(c *gin.Context, index string) {
 
 func (pages webSearchPages) serve(c *gin.Context) {
 	urlPath := c.Request.URL.Path
+	if tryServeAgentMarkdown(c, urlPath) {
+		return
+	}
 	if strings.HasPrefix(urlPath, "/s/") {
 		pages.serveSharePage(c, urlPath)
 		return
