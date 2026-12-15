@@ -138,11 +138,20 @@ func normalizeClickHouseDSN(dsn string) string {
 }
 
 func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error) {
-	dsn := os.Getenv(envName)
+	return openDatabaseDSN(os.Getenv(envName), envName, isLog)
+}
+
+// OpenDatabaseDSN opens a GORM database connection using the repository's
+// production dialector wrappers and migration configuration.
+func OpenDatabaseDSN(dsn string, isLog bool) (*gorm.DB, common.DatabaseType, error) {
+	return openDatabaseDSN(dsn, "DSN", isLog)
+}
+
+func openDatabaseDSN(dsn, sourceName string, isLog bool) (*gorm.DB, common.DatabaseType, error) {
 	if dsn != "" {
 		if isClickHouseDSN(dsn) {
 			if !isLog {
-				return nil, "", fmt.Errorf("%s does not support ClickHouse; use SQLite, MySQL, or PostgreSQL for the primary database and LOG_SQL_DSN for ClickHouse logs", envName)
+				return nil, "", fmt.Errorf("%s does not support ClickHouse; use SQLite, MySQL, or PostgreSQL for the primary database and LOG_SQL_DSN for ClickHouse logs", sourceName)
 			}
 			common.SysLog(common.LogText("using ClickHouse as log database"))
 			db, err := gorm.Open(clickhouse.Open(normalizeClickHouseDSN(dsn)), newGormConfig(false))

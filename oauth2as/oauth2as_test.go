@@ -23,8 +23,6 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
@@ -672,12 +670,14 @@ func TestOmnimuxOAuthThreeDatabaseCompatibility(t *testing.T) {
 	prevMain := common.MainDatabaseType()
 	prevCrypto := common.CryptoSecret
 	prevSess := common.SessionSecret
+	prevSQLitePath := common.SQLitePath
 	t.Cleanup(func() {
 		resetJWKSCacheForTest()
 		model.DB = prevDB
 		common.SetDatabaseTypes(prevMain, common.LogDatabaseType())
 		common.CryptoSecret = prevCrypto
 		common.SessionSecret = prevSess
+		common.SQLitePath = prevSQLitePath
 	})
 
 	common.CryptoSecret = "three-db-compat-crypto-secret-1234567890"
@@ -696,38 +696,44 @@ func TestOmnimuxOAuthThreeDatabaseCompatibility(t *testing.T) {
 	for _, d := range dialects {
 		t.Run(d.name, func(t *testing.T) {
 			var db *gorm.DB
+			var openedType common.DatabaseType
 			var err error
 			var verSQL string
 			switch d.dbType {
 			case common.DatabaseTypeSQLite:
-				db, err = gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "compat.db")), &gorm.Config{})
+				common.SQLitePath = filepath.Join(t.TempDir(), "compat.db")
+				db, openedType, err = model.OpenDatabaseDSN("local", false)
 				verSQL = "SELECT sqlite_version()"
 			case common.DatabaseTypeMySQL:
 				dsn := strings.TrimSpace(os.Getenv(d.envVar))
 				if dsn == "" {
 					t.Skip("TEST_MYSQL_DSN is not configured")
 				}
-				if !strings.Contains(dsn, "parseTime") {
+				appendMySQLParam := func(raw, key, val string) string {
+					if strings.Contains(raw, key+"=") {
+						return raw
+					}
 					sep := "?"
-					if strings.Contains(dsn, "?") {
+					if strings.Contains(raw, "?") {
 						sep = "&"
 					}
-					dsn += sep + "parseTime=true"
+					return raw + sep + key + "=" + val
 				}
-				db, err = gorm.Open(mysql.Open(dsn), &gorm.Config{})
+				dsn = appendMySQLParam(dsn, "charset", "utf8mb4")
+				dsn = appendMySQLParam(dsn, "parseTime", "true")
+				dsn = appendMySQLParam(dsn, "loc", "UTC")
+				db, openedType, err = model.OpenDatabaseDSN(dsn, false)
 				verSQL = "SELECT VERSION()"
 			case common.DatabaseTypePostgreSQL:
 				dsn := strings.TrimSpace(os.Getenv(d.envVar))
 				if dsn == "" {
 					t.Skip("TEST_POSTGRES_DSN is not configured")
 				}
-				db, err = gorm.Open(postgres.New(postgres.Config{
-					DSN:                  dsn,
-					PreferSimpleProtocol: true,
-				}), &gorm.Config{})
+				db, openedType, err = model.OpenDatabaseDSN(dsn, false)
 				verSQL = "SELECT version()"
 			}
 			require.NoError(t, err)
+			require.Equal(t, d.dbType, openedType)
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = sqlDB.Close() })
@@ -739,21 +745,74 @@ func TestOmnimuxOAuthThreeDatabaseCompatibility(t *testing.T) {
 			require.NoError(t, db.Raw(verSQL).Scan(&dbVersion).Error)
 			t.Logf("%s version: %s", d.name, dbVersion)
 
-			models := []any{
+			preModels := []any{
+				&model.User{},
+				&model.Token{},
+				&model.AuthFlow{},
+			}
+			oauthModels := []any{
 				&model.OmnimuxOAuthSigningKey{},
 				&model.OmnimuxOAuthClient{},
 				&model.OmnimuxOAuthGrant{},
 				&model.OmnimuxOAuthRefreshToken{},
 			}
+			allModels := append(append([]any{}, oauthModels...), preModels...)
 			if d.dbType != common.DatabaseTypeSQLite {
-				_ = db.Migrator().DropTable(models...)
-				t.Cleanup(func() { _ = db.Migrator().DropTable(models...) })
+				_ = db.Migrator().DropTable(allModels...)
+				t.Cleanup(func() { _ = db.Migrator().DropTable(allModels...) })
 			}
 
-			require.NoError(t, db.AutoMigrate(models...))
+			// Upgrade-path check: create representative pre-PR-2 tables and seed rows first.
+			require.NoError(t, db.AutoMigrate(preModels...))
+			seedNow := time.Now().UTC()
+			preUser := &model.User{
+				Username:    "pre_" + d.name,
+				Password:    "hashed-pw-upgrade-check",
+				DisplayName: "Upgrade User",
+				Role:        common.RoleCommonUser,
+				Status:      common.UserStatusEnabled,
+				Group:       "default",
+				AuthVersion: 3,
+				AffCode:     "AFF3DB" + d.name,
+			}
+			require.NoError(t, db.Create(preUser).Error)
+			preEmptyIP := ""
+			preToken := &model.Token{
+				UserId:      preUser.Id,
+				Key:         "tok_3db_" + d.name,
+				Name:        "Upgrade Token",
+				Group:       "default",
+				Status:      common.TokenStatusEnabled,
+				ExpiredTime: -1,
+				AllowIps:    &preEmptyIP,
+				CreatedTime: seedNow.Unix(),
+			}
+			require.NoError(t, db.Create(preToken).Error)
+			preFlow := &model.AuthFlow{
+				TokenHash: hashTokenSHA256("flow_3db_" + d.name),
+				Purpose:   model.AuthFlowPurposeOAuthRequest,
+				Intent:    model.AuthFlowIntentPending,
+				UserId:    preUser.Id,
+				Payload:   "{}",
+				ExpiresAt: seedNow.Add(10 * time.Minute),
+			}
+			require.NoError(t, db.Create(preFlow).Error)
+
+			require.NoError(t, db.AutoMigrate(oauthModels...))
 			recorder := &ddlRecorder{}
-			require.NoError(t, db.Session(&gorm.Session{Logger: recorder}).AutoMigrate(models...))
+			require.NoError(t, db.Session(&gorm.Session{Logger: recorder}).AutoMigrate(oauthModels...))
 			assert.Empty(t, recorder.mutations, "second AutoMigrate on %s must emit zero DDL statements", d.name)
+
+			var gotUser model.User
+			require.NoError(t, db.First(&gotUser, preUser.Id).Error)
+			assert.Equal(t, preUser.Username, gotUser.Username)
+			assert.Equal(t, int64(3), gotUser.AuthVersion)
+			var gotToken model.Token
+			require.NoError(t, db.First(&gotToken, preToken.Id).Error)
+			assert.Equal(t, preToken.Key, gotToken.Key)
+			var gotFlow model.AuthFlow
+			require.NoError(t, db.First(&gotFlow, preFlow.Id).Error)
+			assert.Equal(t, preFlow.TokenHash, gotFlow.TokenHash)
 
 			model.DB = db
 			common.SetDatabaseTypes(d.dbType, common.DatabaseTypeSQLite)
@@ -837,6 +896,38 @@ func TestOmnimuxOAuthThreeDatabaseCompatibility(t *testing.T) {
 			require.NoError(t, err)
 			_, err = model.GetOmnimuxOAuthClientByID(orphan.ClientID)
 			require.ErrorIs(t, err, model.ErrOAuthClientNotFound)
+
+			// Uniqueness constraints must reject duplicate ClientID, GrantID, and TokenHash.
+			dupClient := &model.OmnimuxOAuthClient{
+				ClientID:                client.ClientID,
+				ClientName:              "Dup Client",
+				RedirectURIs:            `["http://127.0.0.1:9999/cb"]`,
+				GrantTypes:              `["authorization_code"]`,
+				TokenEndpointAuthMethod: "none",
+				CreatedAt:               now,
+			}
+			require.Error(t, db.Create(dupClient).Error)
+
+			dupGrant := &model.OmnimuxOAuthGrant{
+				GrantID:          "omg_3db_" + d.name,
+				UserId:           101,
+				ClientID:         client.ClientID,
+				UserAuthVersion:  1,
+				Resource:         "https://omnimux.example.com/api/mcp",
+				Scopes:           `["profile:read"]`,
+				DailySpentDayUTC: now.Format("2006-01-02"),
+				CreatedAt:        now,
+			}
+			require.Error(t, db.Create(dupGrant).Error)
+
+			dupRefresh := &model.OmnimuxOAuthRefreshToken{
+				TokenHash: hashTokenSHA256("rt_1_" + d.name),
+				GrantID:   "omg_3db_" + d.name,
+				FamilyID:  "fam_dup_" + d.name,
+				ExpiresAt: now.Add(time.Hour),
+				CreatedAt: now,
+			}
+			require.Error(t, db.Create(dupRefresh).Error)
 		})
 	}
 }
