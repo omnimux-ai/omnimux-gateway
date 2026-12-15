@@ -434,6 +434,11 @@ For commercial licensing, please contact support@quantumnous.com
   line-height: 1.5;
   color: var(--fg-3);
 }
+.omc .agent-flag {
+  display: inline;
+  font-family: inherit;
+  white-space: nowrap;
+}
 .omc .agent-flow-labels {
   display: grid;
   grid-template-columns: 1fr 210px 1fr;

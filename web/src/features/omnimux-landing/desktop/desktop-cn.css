@@ -165,9 +165,18 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .sheet a:hover {background:rgba(255,255,255,.05);color:var(--fg)}
 }
 @media (max-width:560px) {
-.omc .brand {margin-right:auto}
+.omc .nav-in {width:min(1180px,100% - 16px);padding:0 6px 0 10px;gap:4px}
+.omc .brand {gap:8px;margin-right:auto;min-width:0}
+.omc .brand img {width:24px;height:24px}
+.omc .brand b {font-size:16px}
 .omc .brand small {display:none}
-.omc .nav-in {padding:0 6px 0 12px}
+.omc .nav-end {gap:4px;min-width:0;flex-shrink:1}
+.omc .nav-end .cn-lang-trigger {min-width:30px;padding:0 7px}
+.omc .nav-end .btn-sm {height:32px;padding:0 10px;gap:4px;font-size:12px}
+.omc .nav-end .btn-sm .ico {width:14px;height:14px}
+.omc .cn-avatar {width:32px;height:32px}
+.omc .cn-avatar [data-slot='avatar'] {width:28px;height:28px}
+.omc .menu-btn {width:36px;height:36px;flex:none}
 }
 .omc /* hero */
 .hero {position:relative;padding-top:clamp(132px,16vw,176px);text-align:center;isolation:isolate}
