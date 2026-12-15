@@ -57,6 +57,8 @@ import {
   resolveImageModelGroup,
   resolveImageToolSchema,
   saveToolDraft,
+  validateImageReferenceCount,
+  type ReferenceCountIssue,
 } from './lib/image-tool-models'
 import { TOOL_LOCALES, type ToolLocale } from './paths'
 
@@ -157,6 +159,46 @@ const PARAM_KEY_LABELS: Record<string, Record<ToolLocale, string>> = {
     es: 'Fondo',
     id: 'Latar belakang',
   },
+  size: {
+    en: 'Size',
+    'zh-CN': '输出尺寸',
+    'zh-TW': '輸出尺寸',
+    ja: 'サイズ',
+    es: 'Tamaño',
+    id: 'Ukuran',
+  },
+  version: {
+    en: 'Model version',
+    'zh-CN': '版本',
+    'zh-TW': '版本',
+    ja: 'バージョン',
+    es: 'Versión',
+    id: 'Versi',
+  },
+  complexity: {
+    en: 'Detail level',
+    'zh-CN': '细节复杂度',
+    'zh-TW': '細節複雜度',
+    ja: 'ディテール',
+    es: 'Complejidad',
+    id: 'Detail',
+  },
+  thinking_level: {
+    en: 'Reasoning depth',
+    'zh-CN': '思考深度',
+    'zh-TW': '思考深度',
+    ja: '推論深度',
+    es: 'Profundidad',
+    id: 'Kedalaman',
+  },
+  media_resolution: {
+    en: 'Reference resolution',
+    'zh-CN': '参考图解析度',
+    'zh-TW': '參考圖解析度',
+    ja: '参照解像度',
+    es: 'Resolución de referencia',
+    id: 'Resolusi referensi',
+  },
 }
 
 const OPTION_LABELS: Record<string, Record<ToolLocale, string>> = {
@@ -196,6 +238,44 @@ function optionText(
   locale: ToolLocale
 ): string {
   return OPTION_LABELS[value]?.[locale] ?? labelKey ?? value
+}
+
+function refCountIssueText(
+  issue: ReferenceCountIssue,
+  locale: ToolLocale
+): string {
+  if (issue.code === 'too_many') {
+    const map: Record<ToolLocale, string> = {
+      en: `Please keep ${issue.max} or fewer reference images.`,
+      'zh-CN': `参考图最多不能超过 ${issue.max} 张。`,
+      'zh-TW': `參考圖最多不可超過 ${issue.max} 張。`,
+      ja: `参照画像は最大 ${issue.max} 枚までです。`,
+      es: `Mantén como máximo ${issue.max} imágenes de referencia.`,
+      id: `Maksimal ${issue.max} gambar referensi.`,
+    }
+    return map[locale]
+  }
+  const map: Record<ToolLocale, string> = {
+    en: `This model requires at least ${issue.min} reference image(s).`,
+    'zh-CN': `当前模型至少需要上传 ${issue.min} 张参考图。`,
+    'zh-TW': `此模型至少需要上傳 ${issue.min} 張參考圖。`,
+    ja: `このモデルには最低 ${issue.min} 枚の参照画像が必要です。`,
+    es: `Este modelo requiere al menos ${issue.min} imagen(es) de referencia.`,
+    id: `Model ini memerlukan minimal ${issue.min} gambar referensi.`,
+  }
+  return map[locale]
+}
+
+function removeRefAriaLabel(fileName: string, locale: ToolLocale): string {
+  const map: Record<ToolLocale, string> = {
+    en: `Remove ${fileName}`,
+    'zh-CN': `移除 ${fileName}`,
+    'zh-TW': `移除 ${fileName}`,
+    ja: `${fileName} を削除`,
+    es: `Quitar ${fileName}`,
+    id: `Hapus ${fileName}`,
+  }
+  return map[locale]
 }
 
 function mediaIssueText(
@@ -388,10 +468,12 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
     }
   }, [])
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (isCancelled?: () => boolean) => {
     setCatalogStatus('loading')
     try {
       const catalog = await fetchLiveImageModels()
+      if (isCancelled?.()) return
+
       const filtered = filterImageGeneratorModels(catalog.models)
       setModels(filtered)
       setUsableGroup(catalog.usableGroup)
@@ -406,10 +488,10 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
         const resolved = resolveImageToolSchema(initialModel, false)
         const baseDefaults = defaultParams(resolved.schema)
         if (matchedDraftModel && draft) {
+          clearToolDraft(DRAFT_STORAGE_KEY)
           setSelectedModelId(draft.modelId)
           setPrompt(draft.prompt)
           setParams({ ...baseDefaults, ...draft.params })
-          clearToolDraft(DRAFT_STORAGE_KEY)
         } else {
           setSelectedModelId(initialModel.model_name)
           setParams(baseDefaults)
@@ -417,12 +499,16 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
       }
       setCatalogStatus('ready')
     } catch {
-      setCatalogStatus('error')
+      if (!isCancelled?.()) setCatalogStatus('error')
     }
   }, [])
 
   useEffect(() => {
-    void loadCatalog()
+    let cancelled = false
+    void loadCatalog(() => cancelled)
+    return () => {
+      cancelled = true
+    }
   }, [loadCatalog])
 
   const selectedModel = useMemo(
@@ -522,6 +608,16 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
         setFormError(page.promptEmptyError)
         return
       }
+      if (authenticated || refFiles.length > 0) {
+        const refIssue = validateImageReferenceCount(
+          selectedModel,
+          refFiles.length
+        )
+        if (refIssue) {
+          setFormError(refCountIssueText(refIssue, props.locale))
+          return
+        }
+      }
       setFormError('')
 
       if (!authenticated) {
@@ -587,6 +683,7 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
       page.statusFailed,
       params,
       prompt,
+      props.locale,
       refFiles,
       resolvedSchema,
       selectedModel,
@@ -837,7 +934,10 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                                   />
                                   <button
                                     type='button'
-                                    aria-label={`Remove ${item.file.name}`}
+                                    aria-label={removeRefAriaLabel(
+                                      item.file.name,
+                                      props.locale
+                                    )}
                                     className='tool-ref-remove'
                                     onClick={() => removeRefFile(item.id)}
                                   >
@@ -927,6 +1027,40 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                                     }
                                   />
                                 </label>
+                              )
+                            }
+                            if (control.kind === 'slider') {
+                              const numVal = Number(
+                                rawValue ?? control.defaultValue ?? 0
+                              )
+                              return (
+                                <div className='tool-field' key={control.key}>
+                                  <label
+                                    className='tool-field-label'
+                                    htmlFor={id}
+                                  >
+                                    <span>
+                                      {controlLabel(control, props.locale)}
+                                    </span>
+                                    <span className='tool-field-hint'>
+                                      {numVal}
+                                    </span>
+                                  </label>
+                                  <input
+                                    id={id}
+                                    type='range'
+                                    min={control.min ?? 1}
+                                    max={control.max ?? 4}
+                                    step={control.step ?? 1}
+                                    value={numVal}
+                                    onChange={(event) =>
+                                      updateParam(
+                                        control.key,
+                                        Number(event.target.value)
+                                      )
+                                    }
+                                  />
+                                </div>
                               )
                             }
                             return null

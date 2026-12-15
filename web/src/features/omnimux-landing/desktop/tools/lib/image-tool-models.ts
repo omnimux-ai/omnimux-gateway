@@ -21,7 +21,6 @@ import { operationsFor } from '@/features/model-playground/lib/operation-matrix'
 import {
   buildOperationSchema,
   buildParamSchema,
-  resolveModality,
 } from '@/features/model-playground/lib/param-schema'
 import { toSubmitBody } from '@/features/model-playground/lib/submit-body'
 import type {
@@ -114,6 +113,37 @@ function isUpscaleOnlyImageModel(model: PricingModel): boolean {
   return false
 }
 
+function hasExplicitImageCapability(model: PricingModel): boolean {
+  if (
+    model.contract?.execution_status === 'unavailable' ||
+    model.contract?.execution_status === 'stub'
+  ) {
+    return false
+  }
+  if (model.contract?.family && model.contract.family !== 'image') {
+    return false
+  }
+
+  const allOps = contractOperations(model.contract)
+  if (allOps.length > 0) {
+    const execImageOps = allOps.filter(
+      (op) => op.executable && op.output.type === 'image'
+    )
+    if (execImageOps.length === 0) return false
+    return !execImageOps.every((op) => op.id === 'image_upscale')
+  }
+
+  if (model.output_modalities?.includes('video')) return false
+  if (model.contract?.family === 'image') return true
+  if (model.output_modalities?.includes('image')) return true
+
+  const tags = (model.tags ?? '')
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean)
+  return tags.includes('image generation')
+}
+
 function comparePreferredModels(a: PricingModel, b: PricingModel): number {
   const indexA = PREFERRED_IMAGE_MODEL_ORDER.indexOf(
     a.model_name as (typeof PREFERRED_IMAGE_MODEL_ORDER)[number]
@@ -127,16 +157,65 @@ function comparePreferredModels(a: PricingModel, b: PricingModel): number {
   return a.model_name.localeCompare(b.model_name)
 }
 
-/** Keeps live image generation/editing models and removes upscale-only routes. */
+/** Keeps live image generation/editing models and removes non-image, unavailable, or upscale-only routes. */
 export function filterImageGeneratorModels(
   models: PricingModel[]
 ): PricingModel[] {
   return models
-    .filter((model) => {
-      if (resolveModality(model) !== 'image') return false
-      return !isUpscaleOnlyImageModel(model)
-    })
+    .filter(
+      (model) =>
+        hasExplicitImageCapability(model) && !isUpscaleOnlyImageModel(model)
+    )
     .sort(comparePreferredModels)
+}
+
+export type ReferenceCountIssue =
+  | { code: 'required'; min: number }
+  | { code: 'too_few'; min: number }
+  | { code: 'too_many'; max: number }
+
+/** Validates client-side reference image requirements against the active operation contract. */
+export function validateImageReferenceCount(
+  model: PricingModel,
+  refCount: number
+): ReferenceCountIssue | null {
+  const execOps = contractOperations(model.contract).filter(
+    (op) => op.executable && op.output.type === 'image'
+  )
+  if (execOps.length > 0) {
+    const hasText = execOps.some((op) => op.id === 'text_to_image')
+    const editOp = execOps.find((op) => op.id === 'image_to_image')
+    let checkedOp: ContractOperation | null = null
+    if (!hasText && editOp) {
+      checkedOp = editOp
+    } else if (refCount > 0 && editOp) {
+      checkedOp = editOp
+    } else if (!hasText) {
+      checkedOp = execOps[0]
+    }
+    if (!checkedOp) return null
+
+    const imageInput = checkedOp.inputs.find((input) => input.type === 'image')
+    if (!imageInput) return null
+    const min = imageInput.min ?? (imageInput.required ? 1 : 0)
+    if (refCount === 0 && min > 0) {
+      return { code: 'required', min }
+    }
+    if (refCount < min) {
+      return { code: 'too_few', min }
+    }
+    if (imageInput.max !== undefined && refCount > imageInput.max) {
+      return { code: 'too_many', max: imageInput.max }
+    }
+    return null
+  }
+
+  const schema = buildParamSchema(model)
+  const media = schema.controls.find((control) => control.kind === 'media')
+  if (media?.maxCount !== undefined && refCount > media.maxCount) {
+    return { code: 'too_many', max: media.maxCount }
+  }
+  return null
 }
 
 /** Keeps image models whose reference slot supports at least two images (portrait + garment). */

@@ -25,6 +25,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PricingModel } from '@/features/pricing/types'
@@ -255,6 +256,95 @@ const SEEDANCE_VIDEO = makeModel({
   },
 })
 
+const CLAUDE_LLM = makeModel({
+  id: 301,
+  model_name: 'claude-sonnet',
+  contract: {
+    model_id: 'claude-sonnet',
+    family: 'llm',
+    operations: [
+      {
+        id: 'chat',
+        executable: true,
+        inputs: [{ slot: 'prompt', type: 'text', required: true }],
+        parameters: [],
+        output: { type: 'text' },
+      },
+    ],
+  },
+})
+
+const GPT5_CONTRACTLESS = makeModel({
+  id: 302,
+  model_name: 'gpt-5.2',
+  output_modalities: ['text'],
+})
+
+const SEED_TTS_AUDIO = makeModel({
+  id: 303,
+  model_name: 'seed-tts-3.0',
+  contract: { model_id: 'seed-tts-3.0', family: 'audio' },
+})
+
+const TIKTOK_DATA = makeModel({
+  id: 304,
+  model_name: 'tiktok-user',
+  contract: { model_id: 'tiktok-user', family: 'data' },
+})
+
+const UNAVAILABLE_IMAGE = makeModel({
+  id: 305,
+  model_name: 'gpt-image-2.5',
+  contract: {
+    model_id: 'gpt-image-2.5',
+    family: 'image',
+    execution_status: 'unavailable',
+    operations: [
+      {
+        id: 'text_to_image',
+        executable: false,
+        inputs: [],
+        parameters: [],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
+const SEEDREAM_5_0_PRO = makeModel({
+  id: 105,
+  model_name: 'seedream-5-0-pro',
+  contract: {
+    model_id: 'seedream-5-0-pro',
+    family: 'image',
+    operations: [
+      {
+        id: 'text_to_image',
+        executable: true,
+        inputs: [{ slot: 'prompt', type: 'text', required: true }],
+        parameters: [],
+        output: { type: 'image' },
+      },
+      {
+        id: 'image_to_image',
+        executable: true,
+        inputs: [
+          { slot: 'prompt', type: 'text', required: true },
+          {
+            slot: 'reference_image',
+            type: 'image',
+            required: true,
+            min: 2,
+            max: 10,
+          },
+        ],
+        parameters: [],
+        output: { type: 'image' },
+      },
+    ],
+  },
+})
+
 function renderWithQuery(node: React.ReactNode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -281,13 +371,19 @@ describe('AI Image Generator & catalog filtering', () => {
     vi.unstubAllGlobals()
   })
 
-  it('filters live image generation models and excludes upscale/1-ref models for try-on', () => {
+  it('filters live image generation models and excludes llm/audio/data/unavailable/upscale/1-ref models', () => {
     const allModels = [
       VOLC_UPSCALE,
       SEEDANCE_VIDEO,
+      CLAUDE_LLM,
+      GPT5_CONTRACTLESS,
+      SEED_TTS_AUDIO,
+      TIKTOK_DATA,
+      UNAVAILABLE_IMAGE,
       SEEDREAM_TEXT_ONLY,
       SUNBURST_SINGLE_REF,
       GPT_IMAGE_26,
+      SEEDREAM_5_0_PRO,
     ]
     const imageModels = filterImageGeneratorModels(allModels).map(
       (m) => m.model_name
@@ -296,10 +392,11 @@ describe('AI Image Generator & catalog filtering', () => {
       'gpt-image-2.6',
       'seedream-5-5',
       'gpt-image-2.5-sunburst',
+      'seedream-5-0-pro',
     ])
 
     const tryOnModels = filterTryOnModels(allModels).map((m) => m.model_name)
-    expect(tryOnModels).toEqual(['gpt-image-2.6'])
+    expect(tryOnModels).toEqual(['gpt-image-2.6', 'seedream-5-0-pro'])
   })
 
   it('submits text-only generation and multi-ref edit through existing /pg/images/* endpoints', async () => {
@@ -422,7 +519,32 @@ describe('AI Image Generator & catalog filtering', () => {
     ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
   })
 
-  it('saves form draft and redirects to /sign-in when unauthenticated, then restores on reload', async () => {
+  it('blocks image_to_image submission before upload when reference count is below contract min', async () => {
+    authState.user = { id: 7, username: 'creator' }
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [SEEDREAM_5_0_PRO],
+        usable_group: { default: 'Standard' },
+        group_ratio: { default: 1 },
+      },
+    })
+
+    renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
+    const fileInput = await screen.findByLabelText('添加参考图')
+    const oneFile = new File([new Uint8Array([1, 2, 3])], 'one.png', {
+      type: 'image/png',
+    })
+    fireEvent.change(fileInput, { target: { files: [oneFile] } })
+    fireEvent.click(screen.getByRole('button', { name: '生成图片' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '当前模型至少需要上传 2 张参考图'
+    )
+    expect(mockApiPost).not.toHaveBeenCalled()
+  })
+
+  it('saves form draft and preserves it under React StrictMode reload after /sign-in redirect', async () => {
     mockApiGet.mockResolvedValue({
       data: {
         success: true,
@@ -432,7 +554,11 @@ describe('AI Image Generator & catalog filtering', () => {
       },
     })
 
-    const first = renderWithQuery(<ImageGeneratorPage locale='en' />)
+    const first = renderWithQuery(
+      <StrictMode>
+        <ImageGeneratorPage locale='en' />
+      </StrictMode>
+    )
     const modelSelect = (await screen.findByLabelText(
       /Generation model/
     )) as HTMLSelectElement
@@ -449,7 +575,11 @@ describe('AI Image Generator & catalog filtering', () => {
     })
     first.unmount()
 
-    renderWithQuery(<ImageGeneratorPage locale='en' />)
+    renderWithQuery(
+      <StrictMode>
+        <ImageGeneratorPage locale='en' />
+      </StrictMode>
+    )
     const restoredModel = (await screen.findByLabelText(
       /Generation model/
     )) as HTMLSelectElement

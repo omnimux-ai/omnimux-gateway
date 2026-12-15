@@ -1863,6 +1863,10 @@ For commercial licensing, please contact support@quantumnous.com
   opacity: 0;
   cursor: ew-resize;
 }
+.omc .tool-compare-stage:has(.tool-compare-range:focus-visible) {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
 .omc .tool-result-grid {
   display: grid;
   grid-template-columns: 1fr;
