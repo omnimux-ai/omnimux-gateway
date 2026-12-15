@@ -2649,9 +2649,12 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 
 func TestInfluencerCLIVideoInspect(t *testing.T) {
 	oldCache, oldRedis, oldMemory := common.RDB, common.RedisEnabled, common.MemoryCacheEnabled
+	oldUploadNum, oldCriticalNum := common.UploadRateLimitNum, common.CriticalRateLimitNum
 	common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = nil, false, false
+	common.UploadRateLimitNum, common.CriticalRateLimitNum = 100, 100
 	t.Cleanup(func() {
 		common.RDB, common.RedisEnabled, common.MemoryCacheEnabled = oldCache, oldRedis, oldMemory
+		common.UploadRateLimitNum, common.CriticalRateLimitNum = oldUploadNum, oldCriticalNum
 	})
 	engine, token := setupInfluencerCLIAPI(t)
 	system_setting.ServerAddress = "https://1.1.1.1"
@@ -2764,6 +2767,48 @@ func TestInfluencerCLIVideoInspect(t *testing.T) {
 		data := resp["data"].(map[string]any)
 		assert.Equal(t, float64(12), data["duration"])
 		assert.Equal(t, "recreate", seenModes[len(seenModes)-1])
+	})
+
+	t.Run("enforces 4-second CLI minimum on motion inspect while keeping exact 4s valid", func(t *testing.T) {
+		savedInspector := influencerVideoReferenceInspector
+		defer func() { influencerVideoReferenceInspector = savedInspector }()
+
+		influencerVideoReferenceInspector = func(_ context.Context, _ string, _ string) (service.InfluencerVideoMetadata, error) {
+			return service.InfluencerVideoMetadata{
+				Duration: 3.5, VideoDuration: 3.5, Width: 1080, Height: 1920,
+				FrameRate: 30, VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 9,
+			}, nil
+		}
+		recShort, respShort := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"mode":      "motion",
+			"video_url": ownedURL,
+		})
+		require.Equal(t, http.StatusBadRequest, recShort.Code, recShort.Body.String())
+		assert.Equal(t, "reference_video_invalid", respShort["code"])
+
+		influencerVideoReferenceInspector = func(_ context.Context, _ string, _ string) (service.InfluencerVideoMetadata, error) {
+			return service.InfluencerVideoMetadata{
+				Duration: 6, VideoDuration: 3.5, Width: 1080, Height: 1920,
+				FrameRate: 30, VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 9,
+			}, nil
+		}
+		recShortVisual, respShortVisual := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"video_url": ownedURL,
+		})
+		require.Equal(t, http.StatusBadRequest, recShortVisual.Code, recShortVisual.Body.String())
+		assert.Equal(t, "reference_video_invalid", respShortVisual["code"])
+
+		influencerVideoReferenceInspector = func(_ context.Context, _ string, _ string) (service.InfluencerVideoMetadata, error) {
+			return service.InfluencerVideoMetadata{
+				Duration: 4, VideoDuration: 4, Width: 1080, Height: 1920,
+				FrameRate: 30, VideoCodec: "h264", AudioCodec: "aac", Container: "mp4", SizeBytes: 9,
+			}, nil
+		}
+		recExact, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos/inspect", gin.H{
+			"mode":      "motion",
+			"video_url": ownedURL,
+		})
+		require.Equal(t, http.StatusOK, recExact.Code, recExact.Body.String())
 	})
 
 	t.Run("rejects invalid payloads, wrong source kind, foreign assets, and insufficient scope", func(t *testing.T) {
