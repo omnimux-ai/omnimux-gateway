@@ -229,7 +229,16 @@ func (d *directory) refresh(ctx context.Context) error {
 	return nil
 }
 
+// A name can move to another asset, disappear, or become independent after
+// a merge. Record consecutive ownership once even if media revisions repeat.
+// Publication numbers start at 1 (oldest), so appending keeps prior numbers.
+type namePeriod struct {
+	owner          string
+	newest, oldest int
+}
+
 type releaseData struct {
+	names      map[string][]namePeriod
 	versions   []string
 	origins    map[string]bool
 	known      map[string]bool
@@ -317,6 +326,7 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 	data := &releaseData{listing: AssetCatalog{Schema: 1, Version: p.Version}, seed: seed, known: make(map[string]bool)}
 	data.versions = append([]string{p.Version}, p.History...)
 	data.origins = origins
+	data.names = make(map[string][]namePeriod)
 	// Only reuse the exact validated history of an append-only publication.
 	// A rollback or reordered history must establish its own precedence.
 	reuse := previous != nil && previous.seed == seed && maps.Equal(previous.origins, origins)
@@ -378,6 +388,14 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 					return nil, errInvalidRelease
 				}
 				ids[id] = true
+				number := len(data.versions) - n
+				periods := data.names[id]
+				last := len(periods) - 1
+				if last >= 0 && periods[last].owner == a.ID && periods[last].oldest == number+1 {
+					periods[last].oldest = number
+				} else {
+					data.names[id] = append(periods, namePeriod{a.ID, number, number})
+				}
 			}
 			key := assetRevision{a.ID, a.Revision}
 			if n == 0 {
@@ -389,6 +407,18 @@ func loadRelease(ctx context.Context, store storage.StorageDriver, p pointer, so
 		}
 	}
 	if reuse {
+		for id, prior := range previous.names {
+			current := data.names[id]
+			if len(current) == 0 {
+				data.names[id] = prior
+				continue
+			}
+			if current[0].owner == prior[0].owner && current[0].oldest == prior[0].newest+1 {
+				current[0].oldest = prior[0].oldest
+				prior = prior[1:]
+			}
+			data.names[id] = append(current, prior...)
+		}
 		for i := range previous.listing.Items {
 			data.retainRevision(&previous.listing.Items[i], retained)
 		}
@@ -441,12 +471,33 @@ func (d *releaseData) expandWithdrawals(queue []string, revoked map[string]bool)
 	return queue
 }
 
+// A later release listing the two names separately ends a rename, even
+// when one of those assets was subsequently delisted without any edits.
+func (d *releaseData) splitSince(left, right string, since int) bool {
+	a, b := d.names[left], d.names[right]
+	for len(a) > 0 && len(b) > 0 {
+		newest := min(a[0].newest, b[0].newest)
+		if newest <= since {
+			return false
+		}
+		if newest >= max(a[0].oldest, b[0].oldest) && a[0].owner != b[0].owner {
+			return true
+		}
+		if a[0].oldest >= b[0].oldest {
+			a = a[1:]
+		} else {
+			b = b[1:]
+		}
+	}
+	return false
+}
+
 // mobileGrants follows explicit names, not the undirected revocation group.
 // Siblings of an undone merge must not lend one another their permissions.
 func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]mobileGrant {
 	order := make(map[string]int, len(d.versions))
 	for n, version := range d.versions {
-		order[version] = n
+		order[version] = len(d.versions) - n
 	}
 	// Bind each name once, newest first. An older canonical ID may already
 	// have a newer name, in which case its unclaimed aliases follow it.
@@ -465,16 +516,11 @@ func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]mobileGrant {
 	// reverse a rename toward a newer explicit grant. Never join two owners
 	// when an older merged record mentions both of their names.
 	rollback := make(map[*Asset]*Asset)
-	seen := make(map[string]bool)
 	for _, a := range d.historical {
 		owner := byName[a.ID]
-		if seen[a.ID] || owner.ID == a.ID && owner != a {
-			continue
-		}
-		seen[a.ID] = true
 		for _, alias := range a.Aliases {
 			predecessor := byName[alias]
-			if order[predecessor.publishedIn] >= order[owner.publishedIn] {
+			if order[predecessor.publishedIn] <= order[owner.publishedIn] || d.splitSince(a.ID, alias, order[a.publishedIn]) {
 				continue
 			}
 			if prev, found := rollback[owner]; found && prev != predecessor {

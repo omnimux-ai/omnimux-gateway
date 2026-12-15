@@ -543,48 +543,87 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		firstCN, secondCN := row("first-cn", "first-r1", MarketCN), row("second-cn", "second-r1", MarketCN)
 		firstCN.Usages = []string{"costume"}
 		first := release(firstCN, secondCN)
-		merged := row("merged", "merge-r1", MarketCN)
-		merged.Aliases = []string{firstCN.ID, secondCN.ID}
-		merge := release(merged)
-		require.NoError(t, publish(pointer{Version: merge, History: []string{first}}))
+		for _, merged := range []Asset{
+			row("merged", "merge-r1", MarketCN), row(secondCN.ID, "merge-r1", MarketCN),
+		} {
+			merged.Aliases = []string{firstCN.ID}
+			if merged.ID != secondCN.ID {
+				merged.Aliases = append(merged.Aliases, secondCN.ID)
+			}
+			merge := release(merged)
+			require.NoError(t, publish(pointer{Version: merge, History: []string{first}}))
 
-		old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
-		previewOnly := row(secondCN.ID, "second-r2", MarketCN)
-		previewOnly.Usages = []string{"preview"}
-		both := row(secondCN.ID, "second-r2", MarketCN)
-		both.Usages = []string{"costume"}
-		for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly, both} {
-			allowCostume := restricted.Market == MarketCN && restricted.Usages[0] == "costume"
-			split := release(firstCN, restricted)
-			require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
-			c, err := CurrentCatalog(ctx)
-			require.NoError(t, err)
-			_, ok := c.Resolve("app", old)
-			require.Equal(t, allowCostume, ok)
-
-			for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+			old := AssetRef{AssetID: secondCN.ID, Revision: secondCN.Revision, Usage: "costume", Variant: "back"}
+			previewOnly := row(secondCN.ID, "second-r2", MarketCN)
+			previewOnly.Usages = []string{"preview"}
+			both := row(secondCN.ID, "second-r2", MarketCN)
+			both.Usages = []string{"costume"}
+			for _, restricted := range []Asset{row(secondCN.ID, "second-r2", MarketNonCN), previewOnly, both} {
+				allowCostume := restricted.Market == MarketCN && restricted.Usages[0] == "costume"
+				split := release(firstCN, restricted)
 				require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
-				require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
-				for _, cold := range []bool{false, true} {
-					if cold {
-						ResetCache()
+				c, err := CurrentCatalog(ctx)
+				require.NoError(t, err)
+				_, ok := c.Resolve("app", old)
+				require.Equal(t, allowCostume, ok)
+
+				for _, delist := range []string{release(row("unrelated", "unrelated-r1", MarketCN)), release(firstCN)} {
+					require.NoError(t, publish(pointer{Version: split, History: []string{merge, first}}))
+					require.NoError(t, publish(pointer{Version: delist, History: []string{split, merge, first}}))
+					for _, cold := range []bool{false, true} {
+						if cold {
+							ResetCache()
+						}
+						c, err = CurrentCatalog(ctx)
+						require.NoError(t, err)
+						_, ok = c.Resolve("web", old)
+						assert.True(t, ok)
+						_, ok = c.Resolve("app", old)
+						assert.Equal(t, allowCostume, ok)
+						preview := old
+						preview.Usage = "preview"
+						_, ok = c.Resolve("app", preview)
+						assert.Equal(t, restricted.Usages[0] == "preview", ok)
+						_, ok = c.FindVisible(secondCN.ID, "app")
+						assert.False(t, ok)
+						_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
+						assert.True(t, ok)
 					}
-					c, err = CurrentCatalog(ctx)
-					require.NoError(t, err)
-					_, ok = c.Resolve("web", old)
-					assert.True(t, ok)
-					_, ok = c.Resolve("app", old)
-					assert.Equal(t, allowCostume, ok)
-					preview := old
-					preview.Usage = "preview"
-					_, ok = c.Resolve("app", preview)
-					assert.Equal(t, restricted.Usages[0] == "preview", ok)
-					_, ok = c.FindVisible(secondCN.ID, "app")
-					assert.False(t, ok)
-					_, ok = c.Resolve("app", AssetRef{AssetID: firstCN.ID, Revision: firstCN.Revision, Usage: "costume", Variant: "back"})
-					assert.True(t, ok)
 				}
 			}
+		}
+	})
+
+	t.Run("rollback applies predecessor grant after alias is omitted", func(t *testing.T) {
+		coat := a
+		coat.ID, coat.Aliases, coat.Market = "initial-coat", nil, MarketNonCN
+		coat.Surfaces = []string{"web", "app"}
+		first := release(coat)
+		require.NoError(t, publish(pointer{Version: first}))
+
+		coat.ID, coat.Aliases, coat.Revision, coat.Market = "renamed-coat", []string{"initial-coat"}, "r2", MarketCN
+		second := release(coat)
+		require.NoError(t, publish(pointer{Version: second, History: []string{first}}))
+		coat.Aliases, coat.Revision = nil, "r3"
+		third := release(coat)
+		require.NoError(t, publish(pointer{Version: third, History: []string{second, first}}))
+		ref := AssetRef{AssetID: coat.ID, Revision: coat.Revision, Usage: "costume", Variant: "back"}
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		_, ok := c.Resolve("app", ref)
+		require.True(t, ok)
+
+		require.NoError(t, publish(pointer{Version: first, History: []string{third, second}}))
+		for _, cold := range []bool{false, true} {
+			if cold {
+				ResetCache()
+			}
+			c, err := CurrentCatalog(ctx)
+			require.NoError(t, err)
+			_, ok := c.Resolve("web", ref)
+			require.True(t, ok)
+			_, ok = c.Resolve("app", ref)
+			assert.False(t, ok)
 		}
 	})
 	cli := a
