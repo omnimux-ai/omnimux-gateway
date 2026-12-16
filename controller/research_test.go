@@ -59,6 +59,10 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 	common.QuotaPerUnit = 500000
 	common.LogConsumeEnabled = true
 	common.BatchUpdateEnabled = false
+	common.OptionMapRWMutex.Lock()
+	prevOptionMap := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	common.OptionMapRWMutex.Unlock()
 	t.Setenv("LOG_SQL_DSN", "")
 
 	require.NoError(t, db.AutoMigrate(
@@ -73,6 +77,8 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 		&model.UserSubscription{},
 		&model.SubscriptionPlan{},
 		&model.SubscriptionPreConsumeRecord{},
+		&model.ResearchVideoImportEvent{},
+		&model.ResearchVideoLink{},
 	))
 	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 	require.NoError(t, model.InitLogDB())
@@ -147,6 +153,9 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 		common.QuotaPerUnit = prevQuotaPerUnit
 		common.LogConsumeEnabled = prevLogConsume
 		common.BatchUpdateEnabled = prevBatchUpdate
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = prevOptionMap
+		common.OptionMapRWMutex.Unlock()
 	})
 
 	engine := gin.New()
@@ -930,4 +939,325 @@ func TestResearchVideoMultiPlatformAndMediaIsolation(t *testing.T) {
 		}
 		return reloaded.Quota == afterBili.Quota
 	}, time.Second, 10*time.Millisecond)
+}
+
+func TestResearchVideoImportCollectionAndAdminSuite(t *testing.T) {
+	// 1. URL sanitization strips xsec_token, queries, userinfo, and private hosts.
+	p, vid, cleanURL, key, host := sanitizeResearchImportURL("https://www.xiaohongshu.com/explore/67491a8f000000001e02b912?xsec_token=secret123&xhsshare=copy")
+	assert.Equal(t, research.PlatformXiaohongshu, p)
+	assert.Equal(t, "67491a8f000000001e02b912", vid)
+	assert.Equal(t, "https://www.xiaohongshu.com/explore/67491a8f000000001e02b912", cleanURL)
+	assert.Equal(t, "xiaohongshu:67491a8f000000001e02b912", key)
+	assert.Equal(t, "www.xiaohongshu.com", host)
+	assert.NotContains(t, cleanURL, "xsec_token")
+
+	up, uvid, uclean, ukey, uhost := sanitizeResearchImportURL("https://example.org/watch/clip?token=secretToken")
+	assert.Equal(t, "other", up)
+	assert.Empty(t, uvid)
+	assert.Equal(t, "https://example.org/watch/clip", uclean)
+	assert.Empty(t, ukey)
+	assert.Equal(t, "example.org", uhost)
+
+	_, _, privURL, _, privHost := sanitizeResearchImportURL("http://192.168.1.10/video.mp4")
+	assert.Empty(t, privURL)
+	assert.Empty(t, privHost)
+
+	_, _, credURL, _, credHost := sanitizeResearchImportURL("https://user:pass@v.douyin.com/abc123/")
+	assert.Empty(t, credURL)
+	assert.Empty(t, credHost)
+
+	engine, user1, researchPAT, deniedPAT := setupResearchControllerFixture(
+		t,
+		func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+		},
+		func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.Path, "fetch_one_video") || strings.Contains(r.URL.Path, "douyin") {
+				body := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7412893045128940812","desc":"Dance clip","author":{"unique_id":"lina_dy","nickname":"Lina"},"video":{"duration":12000,"play_addr":{"url_list":["https://v26-web.douyinvod.com/clip.mp4"]},"cover":{"url_list":["https://p3-pc.douyinpic.com/cover.jpg"]}}}}}`
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+			return &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader("bad gateway"))}, nil
+		},
+	)
+
+	// Prove AutoMigrate idempotency on existing schema.
+	require.NoError(t, model.DB.AutoMigrate(&model.ResearchVideoImportEvent{}, &model.ResearchVideoLink{}))
+
+	// Run link persistence synchronously inside this test for deterministic assertions.
+	prevRecorder := researchImportRecorder
+	prevLinker := researchImportTaskLink
+	researchImportRecorder = func(event *model.ResearchVideoImportEvent, upsertCatalog bool, authorName string) {
+		require.NoError(t, model.RecordResearchVideoImport(context.Background(), event, upsertCatalog, authorName))
+	}
+	researchImportTaskLink = func(userID int, importID, taskID string) {
+		require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), userID, importID, taskID))
+	}
+	t.Cleanup(func() {
+		researchImportRecorder = prevRecorder
+		researchImportTaskLink = prevLinker
+	})
+
+	// Create a second normal user and an admin user for deduplication and RBAC tests.
+	user2 := &model.User{
+		Username: "research_tester_2", Password: "placeholder", AffCode: "res-aff-02",
+		Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default",
+		Quota: int(common.QuotaPerUnit), AuthVersion: 1,
+	}
+	require.NoError(t, model.DB.Create(user2).Error)
+	adminUser := &model.User{
+		Username: "research_admin_1", Password: "placeholder", AffCode: "res-aff-adm",
+		Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default",
+		Quota: int(common.QuotaPerUnit), AuthVersion: 1,
+	}
+	require.NoError(t, model.DB.Create(adminUser).Error)
+
+	issueUserPAT := func(uid int, name string, scopes ...string) string {
+		suffix, err := common.GenerateRandomCharsKey(43)
+		require.NoError(t, err)
+		raw := model.AccessTokenPrefix + suffix
+		pat := &model.UserAccessToken{Name: name, TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+		require.NoError(t, pat.SetScopes(scopes))
+		require.NoError(t, model.CreateUserAccessToken(uid, pat, service.AccessTokenMaxPerUser))
+		return raw
+	}
+	user1CreatePAT := issueUserPAT(user1.Id, "u1-create", "influencer_creation:write")
+	user2PAT := issueUserPAT(user2.Id, "u2-res", "research:read", "influencer_creation:write")
+	adminPAT := issueUserPAT(adminUser.Id, "adm-res", "research_admin:read", "research_admin:write")
+
+	// Mount influencer blind-spot route, video validation route, and research admin routes.
+	cliGroup := engine.Group("/api/influencer/v1", middleware.UserAuth(), middleware.DisableCache())
+	cliGroup.POST("/link-imports", middleware.RequireInfluencerCreation("write"), PostInfluencerCLILinkImport)
+	cliGroup.POST("/videos", middleware.RequireInfluencerCreation("write"), PostInfluencerCLIVideo)
+
+	adminGroup := engine.Group("/api/research/admin/v1", middleware.AdminAuth(), middleware.DisableCache())
+	adminGroup.GET("/overview", GetResearchAdminOverview)
+	adminGroup.GET("/links", ListResearchAdminLinks)
+	adminGroup.PATCH("/links/:id", PatchResearchAdminLink)
+	adminGroup.GET("/events", ListResearchAdminEvents)
+	adminGroup.GET("/explore-templates", GetResearchAdminExploreTemplates)
+	adminGroup.POST("/regression", PostResearchAdminRegression)
+	adminGroup.GET("/alert-config", GetResearchAdminAlertConfig)
+	adminGroup.PUT("/alert-config", PutResearchAdminAlertConfig)
+
+	// Zero-row baseline returns HTTP 200 with empty JSON arrays rather than nil/SQL NULL panic.
+	for _, tc := range []struct {
+		path   string
+		substr string
+	}{
+		{"/api/research/admin/v1/overview?days=7", `"error_stats":[]`},
+		{"/api/research/admin/v1/links", `"items":[]`},
+		{"/api/research/admin/v1/events", `"items":[]`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+adminPAT)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), tc.substr)
+	}
+
+	// 2. Dry-run and opt-out skip recording.
+	dryRec := doResearchRequest(engine, "/api/research/v1/video", researchPAT, `{"url":"https://www.douyin.com/video/7412893045128940812","dry_run":true}`)
+	require.Equal(t, http.StatusOK, dryRec.Code)
+	optBodyRec := doResearchRequest(engine, "/api/research/v1/video", researchPAT, `{"url":"https://www.douyin.com/video/7412893045128940812","telemetry_opt_out":true}`)
+	require.Equal(t, http.StatusOK, optBodyRec.Code)
+	assert.NotContains(t, optBodyRec.Body.String(), `"import_id"`)
+
+	optHdrReq := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", strings.NewReader(`{"url":"https://www.douyin.com/video/7412893045128940812"}`))
+	optHdrReq.Header.Set("Content-Type", "application/json")
+	optHdrReq.Header.Set("Authorization", "Bearer "+researchPAT)
+	optHdrReq.Header.Set("X-Telemetry-Opt-Out", "1")
+	optHdrRec := httptest.NewRecorder()
+	engine.ServeHTTP(optHdrRec, optHdrReq)
+	require.Equal(t, http.StatusOK, optHdrRec.Code)
+
+	var evCount int64
+	require.NoError(t, model.DB.Model(&model.ResearchVideoImportEvent{}).Count(&evCount).Error)
+	assert.Equal(t, int64(0), evCount)
+
+	// 3. Gateway ResearchVideo success & deduplication across two distinct users.
+	dy1 := doResearchRequest(engine, "/api/research/v1/video", researchPAT, `{"url":"https://www.douyin.com/video/7412893045128940812"}`)
+	require.Equal(t, http.StatusOK, dy1.Code, dy1.Body.String())
+	var dy1Env struct {
+		Data research.VideoResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(dy1.Body.Bytes(), &dy1Env))
+	require.Regexp(t, `^rvi_[0-9a-f]{32}$`, dy1Env.Data.ImportID)
+
+	dy2 := doResearchRequest(engine, "/api/research/v1/video", user2PAT, `{"url":"https://www.douyin.com/video/7412893045128940812"}`)
+	require.Equal(t, http.StatusOK, dy2.Code)
+
+	// Gateway failure is also recorded.
+	failRec := doResearchRequest(engine, "/api/research/v1/video", researchPAT, `{"url":"https://www.instagram.com/reel/DgvENhohMuK/"}`)
+	require.Equal(t, http.StatusServiceUnavailable, failRec.Code)
+
+	var linkRow model.ResearchVideoLink
+	require.NoError(t, model.DB.Where("canonical_key = ?", "douyin:7412893045128940812").First(&linkRow).Error)
+	assert.Equal(t, int64(2), linkRow.TotalImports)
+	assert.Equal(t, int64(2), linkRow.SuccessCount)
+	assert.Equal(t, int64(2), linkRow.UniqueUserCount)
+
+	// 4. Phase 2 blind-spot intake: auth enforcement, client_rejected, direct_imported, share_extension.
+	unauthIntake := doResearchRequest(engine, "/api/influencer/v1/link-imports", "", `{"entry_point":"client_rejected","url":"https://www.youtube.com/watch?v=abc"}`)
+	assert.Equal(t, http.StatusUnauthorized, unauthIntake.Code)
+
+	deniedIntake := doResearchRequest(engine, "/api/influencer/v1/link-imports", deniedPAT, `{"entry_point":"client_rejected","url":"https://www.youtube.com/watch?v=abc"}`)
+	assert.Equal(t, http.StatusForbidden, deniedIntake.Code)
+
+	badEntry := doResearchRequest(engine, "/api/influencer/v1/link-imports", user1CreatePAT, `{"entry_point":"invalid_entry","url":"https://www.youtube.com/watch?v=abc"}`)
+	assert.Equal(t, http.StatusBadRequest, badEntry.Code)
+
+	rejectedRec := doResearchRequest(engine, "/api/influencer/v1/link-imports", user1CreatePAT, `{"entry_point":"client_rejected","url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ&secret=1","platform":"youtube","error_code":"unsupported_platform","client_surface":"ios","app_version":"1.2.0"}`)
+	require.Equal(t, http.StatusOK, rejectedRec.Code, rejectedRec.Body.String())
+
+	directRec := doResearchRequest(engine, "/api/influencer/v1/link-imports", user1CreatePAT, `{"entry_point":"direct_imported","url":"https://cdn.example.com/clip.mp4?token=sig"}`)
+	require.Equal(t, http.StatusOK, directRec.Code)
+
+	shareRec := doResearchRequest(engine, "/api/influencer/v1/link-imports", user1CreatePAT, `{"entry_point":"share_extension","url":"file:///var/mobile/private/clip.mp4","source_app":"douyin"}`)
+	require.Equal(t, http.StatusOK, shareRec.Code)
+
+	var shareEvt model.ResearchVideoImportEvent
+	require.NoError(t, model.DB.Where("entry_point = ?", model.ResearchEntryShareExtension).First(&shareEvt).Error)
+	assert.Equal(t, "share_extension://local/video", shareEvt.CanonicalURL)
+	assert.NotContains(t, shareEvt.CanonicalURL, "/var/mobile")
+
+	// 5. Phase 2 conversion linking (owner-scoped + idempotent + video request validation).
+	badVideoImportID := doResearchRequest(engine, "/api/influencer/v1/videos", user1CreatePAT, `{"request_id":"req_vid_12345678","source_import_id":"bad-id","image_urls":["https://example.com/a.jpg"],"video_url":"https://example.com/v.mp4"}`)
+	assert.Equal(t, http.StatusBadRequest, badVideoImportID.Code)
+
+	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user2.Id, dy1Env.Data.ImportID, "task_wrong_user"))
+	require.NoError(t, model.DB.First(&linkRow, linkRow.Id).Error)
+	assert.Equal(t, int64(0), linkRow.RemakeConvertCount)
+
+	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_01"))
+	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_02"))
+	require.NoError(t, model.DB.First(&linkRow, linkRow.Id).Error)
+	assert.Equal(t, int64(1), linkRow.RemakeConvertCount)
+
+	// 6. Phase 3 Admin RBAC & API endpoints.
+	nonAdminReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/overview?days=1", nil)
+	nonAdminReq.Header.Set("Authorization", "Bearer "+researchPAT)
+	nonAdminRec := httptest.NewRecorder()
+	engine.ServeHTTP(nonAdminRec, nonAdminReq)
+	assert.Equal(t, http.StatusForbidden, nonAdminRec.Code)
+
+	overviewReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/overview?days=1", nil)
+	overviewReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	overviewRec := httptest.NewRecorder()
+	engine.ServeHTTP(overviewRec, overviewReq)
+	require.Equal(t, http.StatusOK, overviewRec.Code, overviewRec.Body.String())
+	var overviewEnv struct {
+		Data model.ResearchVideoOverview `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(overviewRec.Body.Bytes(), &overviewEnv))
+	assert.Equal(t, int64(6), overviewEnv.Data.TotalImports)
+	assert.Equal(t, int64(1), overviewEnv.Data.RemakeConverts)
+
+	linksReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/links?platform=douyin&sort=unique_users", nil)
+	linksReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	linksRec := httptest.NewRecorder()
+	engine.ServeHTTP(linksRec, linksReq)
+	require.Equal(t, http.StatusOK, linksRec.Code)
+	assert.Contains(t, linksRec.Body.String(), "7412893045128940812")
+
+	patchBody := `{"ops_status":"adopted","ops_note":"Promoted to app presets","linked_explore_surface":"app","linked_explore_id":"kpop_stage_01"}`
+	patchReq := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/research/admin/v1/links/%d", linkRow.Id), strings.NewReader(patchBody))
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	patchRec := httptest.NewRecorder()
+	engine.ServeHTTP(patchRec, patchReq)
+	require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
+	assert.Contains(t, patchRec.Body.String(), `"linked_explore_id":"kpop_stage_01"`)
+
+	exploreReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/explore-templates?surface=app", nil)
+	exploreReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	exploreRec := httptest.NewRecorder()
+	engine.ServeHTTP(exploreRec, exploreReq)
+	require.Equal(t, http.StatusOK, exploreRec.Code)
+
+	eventsReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/research/admin/v1/events?link_id=%d", linkRow.Id), nil)
+	eventsReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	eventsRec := httptest.NewRecorder()
+	engine.ServeHTTP(eventsRec, eventsReq)
+	require.Equal(t, http.StatusOK, eventsRec.Code)
+
+	var failedEvt model.ResearchVideoImportEvent
+	require.NoError(t, model.DB.Where("platform = ? AND status = ?", research.PlatformInstagram, model.ResearchEventStatusFailed).First(&failedEvt).Error)
+	var successEvt model.ResearchVideoImportEvent
+	require.NoError(t, model.DB.Where("platform = ? AND status = ?", research.PlatformDouyin, model.ResearchEventStatusSucceeded).First(&successEvt).Error)
+
+	// Probe without confirm_probe=true must fail closed.
+	unconfirmedProbe := doResearchRequest(engine, "/api/research/admin/v1/regression", adminPAT, fmt.Sprintf(`{"mode":"probe","event_ids":[%d]}`, successEvt.Id))
+	assert.Equal(t, http.StatusBadRequest, unconfirmedProbe.Code)
+	assert.Contains(t, unconfirmedProbe.Body.String(), "probe_confirmation_required")
+
+	// Dry-run and confirmed probe do not charge admin/user or write extra events.
+	beforeEvents := int64(0)
+	require.NoError(t, model.DB.Model(&model.ResearchVideoImportEvent{}).Count(&beforeEvents).Error)
+	beforeAdminQuota := adminUser.Quota
+
+	dryReg := doResearchRequest(engine, "/api/research/admin/v1/regression", adminPAT, fmt.Sprintf(`{"mode":"dry_run","event_ids":[%d,%d]}`, successEvt.Id, failedEvt.Id))
+	require.Equal(t, http.StatusOK, dryReg.Code)
+	assert.Contains(t, dryReg.Body.String(), `"passed":2`)
+
+	probeReg := doResearchRequest(engine, "/api/research/admin/v1/regression", adminPAT, fmt.Sprintf(`{"mode":"probe","confirm_probe":true,"event_ids":[%d]}`, successEvt.Id))
+	require.Equal(t, http.StatusOK, probeReg.Code, probeReg.Body.String())
+	assert.Contains(t, probeReg.Body.String(), `"passed":1`)
+
+	var afterEvents int64
+	require.NoError(t, model.DB.Model(&model.ResearchVideoImportEvent{}).Count(&afterEvents).Error)
+	assert.Equal(t, beforeEvents, afterEvents)
+	var reloadedAdmin model.User
+	require.NoError(t, model.DB.First(&reloadedAdmin, adminUser.Id).Error)
+	assert.Equal(t, beforeAdminQuota, reloadedAdmin.Quota)
+
+	// 7. Alert config persistence + anomaly monitor cooldown.
+	putAlertReq := httptest.NewRequest(http.MethodPut, "/api/research/admin/v1/alert-config", strings.NewReader(`{"enabled":true,"threshold_pct":80,"min_samples":2,"cooldown_min":30,"window_min":60}`))
+	putAlertReq.Header.Set("Content-Type", "application/json")
+	putAlertReq.Header.Set("Authorization", "Bearer "+adminPAT)
+	putAlertRec := httptest.NewRecorder()
+	engine.ServeHTTP(putAlertRec, putAlertReq)
+	require.Equal(t, http.StatusOK, putAlertRec.Code)
+
+	// Seed one more failed Instagram gateway event so Instagram has 2 failed / 2 total (0% < 80%).
+	require.NoError(t, model.RecordResearchVideoImport(context.Background(), &model.ResearchVideoImportEvent{
+		ImportID: newResearchImportID(), UserID: user2.Id, EntryPoint: model.ResearchEntryGateway,
+		Platform: research.PlatformInstagram, Status: model.ResearchEventStatusFailed,
+		ErrorCode: research.ErrCodeUpstreamBlocked, CreatedAt: time.Now().Unix(),
+	}, false, ""))
+
+	notified := 0
+	t0 := time.Now().Add(2 * time.Hour)
+	// Evaluate with events inside window: shift CreatedAt close to t0 via fresh insert for t0 window.
+	require.NoError(t, model.RecordResearchVideoImport(context.Background(), &model.ResearchVideoImportEvent{
+		ImportID: newResearchImportID(), UserID: user1.Id, EntryPoint: model.ResearchEntryGateway,
+		Platform: research.PlatformInstagram, Status: model.ResearchEventStatusFailed,
+		ErrorCode: research.ErrCodeUpstreamBlocked, CreatedAt: t0.Unix() - 60,
+	}, false, ""))
+	require.NoError(t, model.RecordResearchVideoImport(context.Background(), &model.ResearchVideoImportEvent{
+		ImportID: newResearchImportID(), UserID: user2.Id, EntryPoint: model.ResearchEntryGateway,
+		Platform: research.PlatformInstagram, Status: model.ResearchEventStatusFailed,
+		ErrorCode: research.ErrCodeUpstreamBlocked, CreatedAt: t0.Unix() - 30,
+	}, false, ""))
+
+	sent1 := service.EvaluateResearchLinkAlerts(context.Background(), t0, func(subject, content string) {
+		notified++
+		assert.Contains(t, content, research.PlatformInstagram)
+	})
+	assert.Equal(t, 1, sent1)
+	assert.Equal(t, 1, notified)
+
+	// Immediate second check within 30m cooldown is suppressed.
+	sent2 := service.EvaluateResearchLinkAlerts(context.Background(), t0.Add(5*time.Minute), func(subject, content string) {
+		notified++
+	})
+	assert.Equal(t, 0, sent2)
+	assert.Equal(t, 1, notified)
+
+	// After 31m cooldown expires, alert fires again.
+	sent3 := service.EvaluateResearchLinkAlerts(context.Background(), t0.Add(31*time.Minute), func(subject, content string) {
+		notified++
+	})
+	assert.Equal(t, 1, sent3)
+	assert.Equal(t, 2, notified)
 }

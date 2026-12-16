@@ -111,6 +111,10 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenView("View the hosted account pool, all orders, tasks, and SKUs."),
 		accessTokenEdit("Manage hosted tasks, SKUs, account allocation and credentials, and sync the pool."),
 	}},
+	{Resource: "research_admin", LabelKey: "Imported links management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
+		accessTokenView("View imported research video link summaries, events, and alert configuration."),
+		accessTokenEdit("Triage imported video links, run batch regressions, and update alert rules."),
+	}},
 	{Resource: "user", LabelKey: "Users", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View users, their sign-in bindings, and permission settings."),
 		accessTokenEdit("Create, edit, disable, and delete users, and reset their security settings."),

@@ -25,6 +25,7 @@ import {
   FlaskConical,
   Key,
   LayoutDashboard,
+  Link2,
   ListTodo,
   MessageSquare,
   PlugZap,
@@ -163,6 +164,12 @@ export function useSidebarData(): SidebarData {
             url: '/hosted-admin/pool',
             activeUrls: ['/hosted-admin'],
             icon: Send,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
+            title: t('Imported Links'),
+            url: '/research-links',
+            icon: Link2,
             requiredRole: ROLE.ADMIN,
           },
           {

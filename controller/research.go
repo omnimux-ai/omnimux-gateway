@@ -105,16 +105,24 @@ func ResearchVideo(c *gin.Context) {
 	if !decodeResearchJSON(c, &req) {
 		return
 	}
+	start := time.Now()
 	userID := c.GetInt("id")
 	svc := researchServiceFactory()
 	charge := makeResearchChargeCallback(c, userID)
 	resolved, preview, rErr := svc.Video(c.Request.Context(), req, charge)
+	optedOut := req.TelemetryOptOut || isTelemetryOptOutHeader(c.GetHeader("X-Telemetry-Opt-Out"))
 	if rErr != nil || preview != nil {
+		if rErr != nil && !req.DryRun && !optedOut {
+			recordResearchVideoGatewayFailure(c, userID, req, rErr, time.Since(start))
+		}
 		writeResearchOutcome(c, nil, preview, rErr)
 		return
 	}
 	now := time.Now()
 	resp := signResearchVideoResponse(now, userID, resolved)
+	if !req.DryRun && !optedOut {
+		resp.ImportID = recordResearchVideoGatewaySuccess(c, userID, req, resolved, time.Since(start))
+	}
 	writeResearchOutcome(c, resp, nil, nil)
 }
 

@@ -228,6 +228,7 @@ func main() {
 	catalogCtx, stopCatalog := context.WithCancel(context.Background())
 	defer stopCatalog()
 	go referencetemplates.WatchCatalog(catalogCtx)
+	go service.StartResearchLinkAlertMonitor(catalogCtx)
 
 	// Initialize HTTP server
 	server := gin.New()

@@ -424,9 +424,10 @@ func NormalizeChannelPlatform(raw string) (string, bool) {
 
 // VideoRequest defines parameters for extracting a supported platform video by URL.
 type VideoRequest struct {
-	URL     string `json:"url"`
-	Quality string `json:"quality"`
-	DryRun  bool   `json:"dry_run"`
+	URL             string `json:"url"`
+	Quality         string `json:"quality"`
+	DryRun          bool   `json:"dry_run"`
+	TelemetryOptOut bool   `json:"telemetry_opt_out,omitempty"`
 }
 
 // NormalizeAndValidate trims and checks VideoRequest fields.
@@ -499,6 +500,7 @@ type VideoResponse struct {
 	Variants        []VideoVariant `json:"variants"`
 	Warnings        []string       `json:"warnings"`
 	CostUSD         float64        `json:"cost_usd"`
+	ImportID        string         `json:"import_id,omitempty"`
 }
 
 // ResolvedVideoVariant keeps upstream media URL details internal until signed by the HTTP layer.
