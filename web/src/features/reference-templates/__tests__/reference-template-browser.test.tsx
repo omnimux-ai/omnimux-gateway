@@ -342,7 +342,11 @@ describe('ReferenceTemplateBrowser', () => {
         },
       })
     renderWithQuery(
-      <ReferenceTemplateBrowser slot='pose' onSelect={onSelect} />
+      <ReferenceTemplateBrowser
+        slot='pose'
+        shuffleSeed='session-1'
+        onSelect={onSelect}
+      />
     )
     await screen.findByRole('button', { name: 'Front standing' })
     await user.click(screen.getByRole('button', { name: 'Load more' }))
@@ -352,16 +356,24 @@ describe('ReferenceTemplateBrowser', () => {
       2,
       '/api/assets/v1/items',
       expect.objectContaining({
-        params: expect.objectContaining({ page: '2', version: 'catalog-1' }),
+        params: expect.objectContaining({
+          page: '2',
+          version: 'catalog-1',
+          shuffle_seed: 'session-1',
+        }),
       })
     )
     expect(getMock).toHaveBeenNthCalledWith(
       3,
       '/api/assets/v1/items',
       expect.objectContaining({
-        params: expect.not.objectContaining({ version: expect.anything() }),
+        params: expect.objectContaining({
+          page: '1',
+          shuffle_seed: 'session-1',
+        }),
       })
     )
+    expect(getMock.mock.calls[2][1].params).not.toHaveProperty('version')
     await user.click(newCard)
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ revision: 'pose-r2' })
@@ -515,17 +527,30 @@ describe('ReferenceTemplateBrowser', () => {
       }
     )
 
-    renderWithQuery(
-      <ReferenceTemplatePickerDialog
-        open
-        slot='pose'
-        slots={['pose', 'furniture', 'animal']}
-        onOpenChange={onOpenChange}
-        onSelect={onSelect}
-      />
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const renderPicker = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <ReferenceTemplatePickerDialog
+          open={open}
+          slot='pose'
+          slots={['pose', 'furniture', 'animal']}
+          onOpenChange={onOpenChange}
+          onSelect={onSelect}
+        />
+      </QueryClientProvider>
     )
+    const { rerender } = render(renderPicker(true))
 
-    expect(await screen.findByText('Reference templates')).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Front standing' })
+    const poseRequests = () =>
+      getMock.mock.calls.filter(
+        ([url, config]) =>
+          url === '/api/assets/v1/items' && config.params.usage === 'pose'
+      )
+    const firstSeed = poseRequests()[0][1].params.shuffle_seed
+    expect(firstSeed).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
     const furnitureTab = await screen.findByRole('radio', { name: /Furniture/ })
     expect(furnitureTab).toHaveTextContent('41')
     await user.click(furnitureTab)
@@ -533,6 +558,15 @@ describe('ReferenceTemplateBrowser', () => {
     const chairCard = await screen.findByRole('button', {
       name: 'Ming Horseshoe Armchair (Huanghuali)',
     })
+    expect(getMock).toHaveBeenCalledWith(
+      '/api/assets/v1/items',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          usage: 'furniture',
+          shuffle_seed: firstSeed,
+        }),
+      })
+    )
     await user.click(chairCard)
 
     expect(onSelect).toHaveBeenCalledWith({
@@ -544,6 +578,14 @@ describe('ReferenceTemplateBrowser', () => {
       title: 'Ming Horseshoe Armchair (Huanghuali)',
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)
+
+    rerender(renderPicker(false))
+    rerender(renderPicker(true))
+    await screen.findByRole('button', { name: 'Front standing' })
+    expect(poseRequests()).toHaveLength(2)
+    const reopenedSeed = poseRequests()[1][1].params.shuffle_seed
+    expect(reopenedSeed).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(reopenedSeed).not.toBe(firstSeed)
   })
 
   it('renders Subject facet row above Category and omits counts on facet pills', async () => {
@@ -655,6 +697,7 @@ describe('ReferenceTemplateBrowser', () => {
       <ReferenceTemplateBrowser
         slot='pose'
         searchQuery='acrobatic'
+        shuffleSeed='session-1'
         hideSearchInput
         onSearchReset={onSearchReset}
         onSelect={vi.fn()}
@@ -672,6 +715,11 @@ describe('ReferenceTemplateBrowser', () => {
         })
       )
     )
+    const searchRequest = getMock.mock.calls.find(
+      ([url, config]) =>
+        url === '/api/assets/v1/items' && config.params.q === 'acrobatic'
+    )
+    expect(searchRequest?.[1].params).not.toHaveProperty('shuffle_seed')
     const clearBtn = await screen.findByRole('button', {
       name: 'Reset',
     })

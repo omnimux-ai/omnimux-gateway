@@ -118,6 +118,7 @@ export interface ReferenceTemplatePage {
 export interface ReferenceTemplateQuery {
   slot?: ReferenceTemplateSlot
   q?: string
+  shuffleSeed?: string
   variant?: string
   modality?: string
   facets?: Record<string, string>

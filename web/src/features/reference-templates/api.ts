@@ -71,6 +71,8 @@ export async function fetchReferenceTemplates(
   if (query.subcategory) params.subcategory = query.subcategory
   if (query.q?.trim()) {
     params.q = query.q.trim()
+  } else if (query.shuffleSeed) {
+    params.shuffle_seed = query.shuffleSeed
   }
   if (query.variant?.trim()) {
     params.variant = query.variant.trim()

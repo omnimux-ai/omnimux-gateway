@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   ReferenceTemplateBrowser,
+  useReferenceTemplateShuffleSeed,
   type ReferenceTemplatePin,
   type ReferenceTemplateSelection,
   type ReferenceTemplateSlot,
@@ -183,6 +184,7 @@ export function StylingReferencePicker(props: Props) {
   )
 
   const open = props.target !== null
+  const shuffleSeed = useReferenceTemplateShuffleSeed(open)
 
   useEffect(() => {
     if (!open || sourceTab !== 'templates') return
@@ -446,6 +448,7 @@ export function StylingReferencePicker(props: Props) {
       {sourceTab === 'templates' ? (
         <ReferenceTemplateBrowser
           slot={templateSlot}
+          shuffleSeed={shuffleSeed}
           selectedUrls={props.selectedUrls}
           searchQuery={searchText}
           hideSearchInput

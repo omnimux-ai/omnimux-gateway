@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { getServerErrorStatus } from '@/lib/server-error-message'
 
@@ -18,6 +18,21 @@ import type { ReferenceTemplateQuery } from '../types'
 const CATALOG_KEY = ['public-reference-catalog', 'web'] as const
 const CATALOG_REFRESH_MS = 60_000
 const CATALOG_META = { errorToast: false, fullPageError: false } as const
+
+export function useReferenceTemplateShuffleSeed(open: boolean) {
+  const [browse, setBrowse] = useState<{ open: boolean; seed?: string }>({
+    open: false,
+  })
+  if (open !== browse.open) {
+    setBrowse({
+      open,
+      seed: open
+        ? crypto.getRandomValues(new Uint32Array(4)).join('-')
+        : browse.seed,
+    })
+  }
+  return browse.seed
+}
 
 export function useReferenceTemplateCatalog(enabled = true) {
   return useQuery({

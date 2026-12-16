@@ -4,7 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/dialog'
 import { cn } from '@/lib/utils'
 
-import { useReferenceTemplateCatalog } from '../hooks/use-reference-templates'
+import {
+  useReferenceTemplateCatalog,
+  useReferenceTemplateShuffleSeed,
+} from '../hooks/use-reference-templates'
 import type {
   ReferenceTemplateSelection,
   ReferenceTemplateSlot,
@@ -49,6 +52,7 @@ export function ReferenceTemplatePickerDialog(
   props: ReferenceTemplatePickerDialogProps
 ) {
   const { t } = useTranslation()
+  const shuffleSeed = useReferenceTemplateShuffleSeed(props.open)
   const [activeSlot, setActiveSlot] = useState<ReferenceTemplateSlot>(
     props.slot
   )
@@ -119,6 +123,7 @@ export function ReferenceTemplatePickerDialog(
 
         <ReferenceTemplateBrowser
           slot={effectiveSlot}
+          shuffleSeed={shuffleSeed}
           selectedUrl={props.selectedUrl}
           selectedUrls={props.selectedUrls}
           defaultVariant={props.defaultVariant}
