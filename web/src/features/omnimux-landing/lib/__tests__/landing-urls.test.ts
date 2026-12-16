@@ -27,7 +27,7 @@ import {
   DOCS_URL,
   docsQuickstartUrl,
   X_URL,
-} from '../landing-urls'
+} from '../landing-urls.ts'
 
 describe('landing hero and navigation urls', () => {
   test('points at the OmniMux CLI repository', () => {
