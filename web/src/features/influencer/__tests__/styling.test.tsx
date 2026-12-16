@@ -1250,6 +1250,52 @@ describe('Influencer Image Styling sub-mode', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the template browse order through source switches and refreshes it after reopening', async () => {
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+    const renderPicker = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <div className='influencer-page'>
+          <StylingReferencePicker
+            target={open ? { kind: 'slot', slot: 'pose' } : null}
+            selectedUrls={[]}
+            uploadedCharacters={[]}
+            pendingUploads={[]}
+            historyItems={[]}
+            onClose={vi.fn()}
+            onUploadFiles={vi.fn()}
+            onSelectSubject={vi.fn()}
+            onSelectSlotTemplate={vi.fn()}
+            onSelectSlotUpload={vi.fn()}
+          />
+        </div>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderPicker(true))
+    const browseRequests = () =>
+      getMock.mock.calls.filter(
+        ([url, config]) =>
+          url === '/api/assets/v1/items' && config.params.usage === 'pose'
+      )
+    await screen.findByRole('button', { name: 'Front standing' })
+    const initialSeed = browseRequests()[0][1].params.shuffle_seed
+    expect(initialSeed).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+
+    await user.click(screen.getByRole('radio', { name: 'My assets' }))
+    expect(screen.queryByRole('button', { name: 'Front standing' })).toBeNull()
+    await user.click(screen.getByRole('radio', { name: 'Reference templates' }))
+    expect(screen.getByRole('button', { name: 'Front standing' })).toBeVisible()
+    expect(browseRequests()).toHaveLength(1)
+
+    rerender(renderPicker(false))
+    rerender(renderPicker(true))
+    await screen.findByRole('button', { name: 'Front standing' })
+    expect(browseRequests()).toHaveLength(2)
+    const reopenedSeed = browseRequests()[1][1].params.shuffle_seed
+    expect(reopenedSeed).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(reopenedSeed).not.toBe(initialSeed)
+  })
+
   it('expands header search on templates tab, handles / shortcut, two-stage Escape, clear focus, and smart blur', async () => {
     const user = userEvent.setup()
     const client = createAppQueryClient()

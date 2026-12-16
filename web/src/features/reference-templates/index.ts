@@ -7,6 +7,7 @@ export { ReferenceTemplatePickerDialog } from './components/reference-template-p
 export {
   useInfiniteReferenceTemplates,
   useReferenceTemplateCatalog,
+  useReferenceTemplateShuffleSeed,
 } from './hooks/use-reference-templates'
 export type {
   ReferenceTemplateCatalog,

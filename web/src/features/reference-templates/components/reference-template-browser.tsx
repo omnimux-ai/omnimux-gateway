@@ -29,6 +29,7 @@ interface ReferenceTemplateBrowserProps {
   selectedUrl?: string
   selectedUrls?: string[]
   searchQuery?: string
+  shuffleSeed?: string
   hideSearchInput?: boolean
   onSearchReset?: () => void
   onSelect: (selection: ReferenceTemplateSelection) => void
@@ -190,12 +191,20 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     () => ({
       slot: props.slot,
       q: debouncedQuery,
+      shuffleSeed: debouncedQuery ? undefined : props.shuffleSeed,
       modality: serverModality,
       facets,
       category: subcategory ? 'scene' : undefined,
       subcategory,
     }),
-    [props.slot, debouncedQuery, serverModality, facets, subcategory]
+    [
+      props.slot,
+      debouncedQuery,
+      props.shuffleSeed,
+      serverModality,
+      facets,
+      subcategory,
+    ]
   )
   const {
     data,
