@@ -378,6 +378,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
 
     // Filling Target bitrate marks the Advanced settings trigger with an active indicator dot and uses InputGroup unit addons.
     const initialFpsInput = screen.getByLabelText('FPS')
+    expect(initialFpsInput).toHaveAccessibleDescription('fps')
     const initialFpsGroup = initialFpsInput.closest<HTMLElement>(
       '[data-slot="input-group"]'
     )
@@ -386,6 +387,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
       expect(within(initialFpsGroup).getByText('fps')).toBeInTheDocument()
     }
     const bitrateInput = screen.getByLabelText('Target bitrate')
+    expect(bitrateInput).toHaveAccessibleDescription('kbps')
     const bitrateGroup = bitrateInput.closest<HTMLElement>(
       '[data-slot="input-group"]'
     )
@@ -411,6 +413,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
 
     const limitInput = screen.getByLabelText('Short-edge limit')
     expect(limitInput).toHaveAttribute('placeholder', '128-2160')
+    expect(limitInput).toHaveAccessibleDescription('px')
     const limitGroup = limitInput.closest<HTMLElement>(
       '[data-slot="input-group"]'
     )

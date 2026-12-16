@@ -147,6 +147,7 @@ interface UpscaleNumberRowProps {
 }
 
 function UpscaleNumberRow(props: UpscaleNumberRowProps) {
+  const unitId = `${props.id}-unit`
   return (
     <div className='inf-upscale-kv-row'>
       <Label htmlFor={props.id} className='inf-upscale-field-label'>
@@ -162,12 +163,13 @@ function UpscaleNumberRow(props: UpscaleNumberRowProps) {
           placeholder={props.placeholder}
           value={props.value}
           disabled={props.busy}
+          aria-describedby={unitId}
           onChange={(event) => props.onChange(event.target.value)}
           className='inf-upscale-input-control'
         />
         <InputGroupAddon
+          id={unitId}
           align='inline-end'
-          aria-hidden='true'
           className='inf-upscale-input-unit'
         >
           {props.unit}
@@ -351,7 +353,7 @@ export function UpscalePanel(props: Props) {
                   ) : null}
                   <ChevronDown
                     className={cn(
-                      'size-3.5 transition-transform duration-150',
+                      'size-3.5 transition-transform duration-150 motion-reduce:transition-none',
                       advancedOpen && 'rotate-180'
                     )}
                     aria-hidden='true'

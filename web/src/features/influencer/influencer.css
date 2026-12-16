@@ -2067,18 +2067,6 @@ For commercial licensing, please contact support@quantumnous.com
     width: 44px;
     height: 44px;
   }
-  .influencer-page .inf-upscale-chip,
-  .influencer-page .inf-upscale-adv-trigger,
-  .influencer-page .inf-upscale-input-group {
-    min-height: 44px;
-  }
-  .influencer-page .inf-upscale-input-group {
-    height: auto;
-  }
-  .influencer-page .inf-upscale-input-control,
-  .influencer-page .inf-upscale-input-unit {
-    font-size: 16px;
-  }
 }
 
 /* 视频卡片的时长角标与标题条（渐变底板保证可读性） */
@@ -2644,6 +2632,9 @@ For commercial licensing, please contact support@quantumnous.com
   gap: var(--space-3, 12px);
   min-width: 0;
 }
+.influencer-page .inf-upscale-kv-row > .inf-upscale-field-label {
+  min-width: 0;
+}
 .influencer-page .inf-upscale-input-group {
   width: 152px;
   flex: none;
@@ -2676,6 +2667,22 @@ For commercial licensing, please contact support@quantumnous.com
   font-size: 13px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+  .influencer-page .inf-upscale-chip,
+  .influencer-page .inf-upscale-adv-trigger,
+  .influencer-page .inf-upscale-input-group,
+  .influencer-page .inf-upscale-input-control {
+    min-height: 44px;
+  }
+  .influencer-page .inf-upscale-input-group {
+    height: auto;
+    width: min(176px, 54%);
+  }
+  .influencer-page .inf-upscale-input-control,
+  .influencer-page .inf-upscale-input-unit {
+    font-size: 16px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .influencer-page .inf-upscale-chip,
