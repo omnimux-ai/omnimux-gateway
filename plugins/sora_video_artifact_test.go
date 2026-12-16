@@ -33,6 +33,8 @@ func TestSoraVideoContentPreservesAuthenticatedFallback(t *testing.T) {
 		{"official without delivery", map[string]any{"object": "video"}, nil},
 		{"metadata is user input", map[string]any{"metadata": map[string]any{"url": "https://user.example/not-a-video"}}, nil},
 		{"gateway requires its token", map[string]any{"url": "https://gateway.example/v1/videos/upstream/content"}, map[string]any{"kind": "new_api"}},
+		{"same-origin content delivery requires token", map[string]any{"video_url": "https://provider.example/v1/videos/upstream-task/content"}, map[string]any{"kind": "vendor"}},
+		{"same-origin content with query requires token", map[string]any{"url": "https://provider.example/v1/videos/upstream-task/content?download=1"}, map[string]any{"kind": "vendor"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value, err := plugin.Engine.Call(t.Context(), "buildContentRequest", map[string]any{"baseUrl": "https://provider.example", "apiKey": "provider-key", "upstreamTaskId": "upstream-task", "artifactKey": "video", "data": tc.data, "upstream": tc.upstream, "clientRequest": map[string]any{"method": "HEAD"}})
@@ -71,9 +73,12 @@ func TestSoraGatewayImageKeepsImageArtifact(t *testing.T) {
 }
 
 func TestSoraCompletedVideoUsesPersistedDeliveryURL(t *testing.T) {
-	for _, field := range []string{"url", "video_url", "result_url", "data", "outer", "cover"} {
+	for _, field := range []string{"url", "video_url", "result_url", "data", "outer", "cover", "lookalike"} {
 		t.Run(field, func(t *testing.T) {
 			delivery := "https://cdn.example/video.mp4?signature=delivery"
+			if field == "lookalike" {
+				delivery = "https://provider.example.evil/v1/videos/upstream-task/content"
+			}
 			data := map[string]any{"id": "upstream-task", "object": "video", "status": "completed"}
 			if field == "cover" {
 				data["video_url"] = delivery
@@ -82,6 +87,8 @@ func TestSoraCompletedVideoUsesPersistedDeliveryURL(t *testing.T) {
 				data = map[string]any{"data": map[string]any{"object": "video", "status": "completed", "url": delivery}}
 			} else if field == "outer" {
 				data = map[string]any{"data": map[string]any{"object": "video", "status": "completed"}, "url": delivery}
+			} else if field == "lookalike" {
+				data["video_url"] = delivery
 			} else {
 				data[field] = delivery
 			}
