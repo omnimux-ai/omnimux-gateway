@@ -14,8 +14,16 @@ import {
   PRODUCT_DESCRIPTION,
   SEARCH_PRICING,
 } from './content'
+import {
+  resolveSearchPage,
+  type SearchPageFragments,
+  type SearchPageManifest,
+} from './runtime'
 import { serializeStructuredData } from './structured-data.mjs'
 import { toolSearchPages } from './tool-pages'
+
+export type { SearchPageFragments, SearchPageManifest }
+export { resolveSearchPage }
 
 export interface SiteBrand {
   brandName: string
@@ -23,20 +31,6 @@ export interface SiteBrand {
   brandDescription: string
   siteUrl: string
   ogImageUrl: string
-}
-
-export interface SearchPageFragments {
-  head: string
-  summary: string
-  /** Alternate locale URLs for sitemap generation; omitted from browser JSON. */
-  alternates?: { hreflang: string; path: string }[]
-  /** Server-only complete documents; never serialize these into application JS. */
-  documentHtml?: string
-}
-
-export interface SearchPageManifest {
-  pages: Record<string, SearchPageFragments>
-  private: SearchPageFragments
 }
 
 export interface SearchPage {
@@ -380,17 +374,4 @@ export function renderSearchSitemap(
       return `  <url><loc>${escapeHtml(`${siteUrl}${path}`)}</loc><lastmod>${escapeHtml(lastmod)}</lastmod></url>`
     })
     .join('\n')}\n</urlset>\n`
-}
-
-export function resolveSearchPage(
-  manifest: SearchPageManifest,
-  pathname: string
-): SearchPageFragments {
-  const path = pathname.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/'
-  // Inspiration share links reuse the gallery metadata; the server renders a
-  // share-specific head on the initial load.
-  if (path.startsWith('/s/')) {
-    return manifest.pages['/inspiration'] ?? manifest.private
-  }
-  return manifest.pages[path] ?? manifest.private
 }

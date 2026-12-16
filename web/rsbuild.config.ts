@@ -285,7 +285,9 @@ export default defineConfig(({ envMode }) => {
         'vendor-ui-primitives': {
           test: /node_modules[\\/](@base-ui|@radix-ui)[\\/]/,
           name: 'vendor-ui-primitives',
-          chunks: (chunk) => !String(chunk.name ?? '').startsWith('landing'),
+          chunks: (chunk) =>
+            chunk.canBeInitial() &&
+            !String(chunk.name ?? '').startsWith('landing'),
           priority: 0,
           enforce: true,
         },
@@ -313,7 +315,9 @@ export default defineConfig(({ envMode }) => {
         'vendor-tanstack': {
           test: /node_modules[\\/]@tanstack[\\/]/,
           name: 'vendor-tanstack',
-          chunks: (chunk) => !String(chunk.name ?? '').startsWith('landing'),
+          chunks: (chunk) =>
+            chunk.canBeInitial() &&
+            !String(chunk.name ?? '').startsWith('landing'),
           priority: 0,
           enforce: true,
         },

@@ -22,7 +22,7 @@ import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 
 import { applyPageMetadata } from '@/features/site-metadata/dom'
-import type { SearchPageManifest } from '@/features/site-metadata/metadata'
+import type { SearchPageManifest } from '@/features/site-metadata/runtime'
 import { installBuildMetadata } from '@/lib/build-metadata'
 import { syncChatwootRoute } from '@/lib/chatwoot'
 import { applyFaviconToDom } from '@/lib/dom-utils'
@@ -79,10 +79,30 @@ export function mountApp() {
   ;(window as EntryWindow).__omnimuxUnmountLanding?.()
   rootElement.innerHTML = ''
 
-  // Keep page-specific search metadata through status refreshes and SPA navigation.
-  const searchPages: SearchPageManifest = import.meta.env.OMNIMUX_SEARCH_PAGES
-  const syncPageMetadata = () =>
-    applyPageMetadata(searchPages, window.location.pathname)
+  // Keep page-specific search metadata through status refreshes and SPA navigation
+  // without embedding the full manifest directly in the app entry bundle.
+  let searchPagesPromise: Promise<SearchPageManifest> | undefined
+  const loadSearchPages = () => {
+    searchPagesPromise ??= import('@/features/site-metadata/browser-manifest')
+      .then((module) => module.browserSearchPages)
+      .catch((error: unknown) => {
+        searchPagesPromise = undefined
+        throw error
+      })
+    return searchPagesPromise
+  }
+  const syncPageMetadata = () => {
+    const pathname = window.location.pathname
+    void loadSearchPages()
+      .then((pages) => {
+        if (window.location.pathname === pathname) {
+          applyPageMetadata(pages, pathname)
+        }
+      })
+      .catch(() => {
+        // Static server-rendered metadata remains usable if the chunk fails.
+      })
+  }
   const syncChatwootState = () => {
     const state = router.state
     const isNotFoundOrError = state.matches.some(
