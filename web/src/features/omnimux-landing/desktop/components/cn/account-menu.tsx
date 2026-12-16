@@ -38,7 +38,7 @@ import { useCopy } from '../../i18n/context'
 
 /**
  * 桌面端落地页的账户菜单。结构与 ProfileDropdown 保持一致（用户头、
- * 控制台/资料/安全/钱包/系统设置、退出登录），视觉使用落地页自己的深色
+ * 工作台/资料/安全/钱包/系统设置、退出登录），视觉使用落地页自己的深色
  * 样式，因此弹层通过 Portal 固定挂到 .omc 根内，沿用其作用域变量。
  */
 export function CnAccountMenu(props: { onSignOut: () => void }) {

@@ -45,6 +45,7 @@ export const zhCN: LandingCopy = {
       transcript: 'TikTok 字幕提取',
       aiImageGenerator: 'AI 图片生成',
       virtualTryOn: 'AI 虚拟试穿',
+      aiInfluencer: 'AI 网红',
       complianceTagger: 'Amazon AI 合规标记',
       allTools: '全部工具',
       agentGroup: 'Agent',
@@ -60,7 +61,7 @@ export const zhCN: LandingCopy = {
     },
     account: {
       aria: '账户菜单',
-      dashboard: '控制台',
+      dashboard: '工作台',
       profile: '个人资料',
       security: '安全与访问',
       wallet: '钱包',

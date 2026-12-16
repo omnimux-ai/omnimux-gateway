@@ -45,6 +45,7 @@ export const ja: LandingCopy = {
       transcript: 'TikTok 字幕抽出',
       aiImageGenerator: 'AI 画像生成',
       virtualTryOn: 'AI バーチャル試着',
+      aiInfluencer: 'AI インフルエンサー',
       complianceTagger: 'Amazon AI 開示タグ',
       allTools: 'すべてのツール',
       agentGroup: 'エージェント',
@@ -60,7 +61,7 @@ export const ja: LandingCopy = {
     },
     account: {
       aria: 'アカウントメニュー',
-      dashboard: 'コンソール',
+      dashboard: 'ワークスペース',
       profile: 'プロフィール',
       security: 'セキュリティとアクセス',
       wallet: 'ウォレット',

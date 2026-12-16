@@ -48,6 +48,7 @@ export const id: LandingCopy = {
       transcript: 'Transkrip TikTok',
       aiImageGenerator: 'Generator gambar AI',
       virtualTryOn: 'Coba pakaian AI',
+      aiInfluencer: 'Influencer AI',
       complianceTagger: 'Penanda AI Amazon',
       allTools: 'Semua alat',
       agentGroup: 'Agen',
@@ -63,7 +64,7 @@ export const id: LandingCopy = {
     },
     account: {
       aria: 'Menu akun',
-      dashboard: 'Konsol',
+      dashboard: 'Workspace',
       profile: 'Profil',
       security: 'Keamanan & akses',
       wallet: 'Dompet',

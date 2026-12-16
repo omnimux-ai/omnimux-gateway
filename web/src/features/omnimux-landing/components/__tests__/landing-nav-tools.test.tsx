@@ -86,9 +86,27 @@ describe('landing nav tools menu', () => {
     expect(
       within(menu).getByRole('link', { name: 'AI 虚拟试穿' })
     ).toHaveAttribute('href', '/zh/tools/virtual-try-on')
+    expect(within(menu).getByRole('link', { name: 'AI 网红' })).toHaveAttribute(
+      'href',
+      '/influencer'
+    )
     expect(
       within(menu).getByRole('link', { name: 'Amazon AI 合规标记' })
     ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
+    const creativeHrefs = within(menu)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+    expect(creativeHrefs.indexOf('/zh/tools/virtual-try-on')).toBeLessThan(
+      creativeHrefs.indexOf('/influencer')
+    )
+    expect(creativeHrefs.indexOf('/influencer')).toBeLessThan(
+      creativeHrefs.indexOf('/zh/tools/synthetic-performer-tagger')
+    )
+    const sheet = document.querySelector('#cn-sheet')
+    expect(sheet).toBeTruthy()
+    expect(
+      within(sheet as HTMLElement).getByRole('link', { name: 'AI 网红' })
+    ).toHaveAttribute('href', '/influencer')
     expect(
       within(menu).getByRole('link', { name: '全部工具' })
     ).toHaveAttribute('href', '/zh/tools')
@@ -128,6 +146,12 @@ describe('landing nav tools menu', () => {
       expect(hrefs).toContain(TOOL_PATHS[lang].transcript)
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].aiImageGenerator)
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].virtualTryOn)
+      expect(hrefs).toContain('/influencer')
+      expect(
+        within(menu).getByRole('link', {
+          name: LANDING_COPIES[lang].nav.toolsMenu.aiInfluencer,
+        })
+      ).toHaveAttribute('href', '/influencer')
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].complianceTagger)
       expect(hrefs).toContain(TOOLS_HUB_PATHS[lang])
       view.unmount()

@@ -131,6 +131,11 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           icon: 'shirt' as IconName,
         },
         {
+          href: '/influencer',
+          label: toolsMenu.aiInfluencer,
+          icon: 'user' as IconName,
+        },
+        {
           href: STANDALONE_TOOL_PATHS[toolLocale].complianceTagger,
           label: toolsMenu.complianceTagger,
           icon: 'shield' as IconName,

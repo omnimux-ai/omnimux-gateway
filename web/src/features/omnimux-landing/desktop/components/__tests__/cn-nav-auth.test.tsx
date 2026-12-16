@@ -114,13 +114,21 @@ describe('desktop CN nav auth state', () => {
     expect(await screen.findByText('李掌柜')).toBeTruthy()
     const menu = document.querySelector('.cn-usermenu')
     expect(menu).toBeTruthy()
-    const { getByText } = within(menu as HTMLElement)
-    expect(getByText('控制台')).toBeTruthy()
+    const { getByText, queryByText } = within(menu as HTMLElement)
+    expect(getByText('工作台')).toBeTruthy()
+    expect(queryByText('控制台')).toBeNull()
     expect(getByText('个人资料')).toBeTruthy()
     expect(getByText('退出登录')).toBeTruthy()
     expect(getByText('用户')).toBeTruthy()
     expect(getByText('default')).toBeTruthy()
     expect(menu?.textContent).not.toContain('·')
+
+    const sheet = document.querySelector('#cn-sheet') as HTMLElement
+    expect(sheet).toBeTruthy()
+    expect(
+      within(sheet).getByRole('link', { name: '工作台' }).getAttribute('href')
+    ).toBe('/influencer')
+    expect(within(sheet).queryByRole('link', { name: '控制台' })).toBeNull()
   })
 
   it('shows localized super-admin role and group without middle dot', async () => {
