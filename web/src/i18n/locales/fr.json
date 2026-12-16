@@ -9961,6 +9961,8 @@
     "4-expressions": "4 expressions",
     "8-view": "8 vues",
     "This view mode uses {{ratio}}": "Ce mode utilise le format {{ratio}}",
-    "Failed to load upscale options": "Échec du chargement des options d’amélioration"
+    "Failed to load upscale options": "Échec du chargement des options d’amélioration",
+    "Closing this page...": "Fermeture de cette page...",
+    "Could not close automatically. Close this page and return to your terminal.": "Fermeture automatique impossible. Fermez cette page et retournez dans votre terminal."
   }
 }

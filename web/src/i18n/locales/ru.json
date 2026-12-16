@@ -9961,6 +9961,8 @@
     "4-expressions": "4 эмоции",
     "8-view": "8 ракурсов",
     "This view mode uses {{ratio}}": "Для этого режима используется соотношение {{ratio}}",
-    "Failed to load upscale options": "Не удалось загрузить параметры улучшения"
+    "Failed to load upscale options": "Не удалось загрузить параметры улучшения",
+    "Closing this page...": "Закрытие этой страницы...",
+    "Could not close automatically. Close this page and return to your terminal.": "Не удалось закрыть страницу автоматически. Закройте её вручную и вернитесь в терминал."
   }
 }

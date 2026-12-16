@@ -25,7 +25,14 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { Toaster, toast } from 'sonner'
@@ -110,8 +117,13 @@ function renderAuthorization(initialEntry = '/cli/login?user_code=ABCD-EFGH') {
     path: '/sign-up',
     component: () => <p>Sign-up destination</p>,
   })
+  const dashboard = createRoute({
+    getParentRoute: () => root,
+    path: '/dashboard',
+    component: () => <p>Dashboard destination</p>,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([cli, signIn, signUp]),
+    routeTree: root.addChildren([cli, signIn, signUp, dashboard]),
     history: createMemoryHistory({
       initialEntries: [initialEntry],
     }),
@@ -151,10 +163,40 @@ function holdVerification() {
   return { promise, resolve }
 }
 
+const originalClosedDescriptor = Object.getOwnPropertyDescriptor(
+  window,
+  'closed'
+)
+
+function setWindowClosed(closed: boolean) {
+  Object.defineProperty(window, 'closed', {
+    configurable: true,
+    get: () => closed,
+  })
+}
+
+async function approveUpToVerifySubmit() {
+  const user = userEvent.setup()
+  const view = renderAuthorization()
+  await openVerification(user)
+  await user.type(
+    await screen.findByLabelText('Password', { selector: 'input' }),
+    'local-password'
+  )
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(screen.getByText('CLI authorized')).toBeVisible()
+  return view
+}
+
 beforeEach(() => {
   useAuthStore.getState().auth.setBundle(structuredClone(bundle))
   useSystemConfigStore.getState().setLoading(false)
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(window, 'close').mockImplementation(() => {})
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url !== '/api/verify/methods') throw new Error(`Unexpected GET ${url}`)
     return {
@@ -182,6 +224,12 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
+  if (originalClosedDescriptor) {
+    Object.defineProperty(window, 'closed', originalClosedDescriptor)
+  } else {
+    Reflect.deleteProperty(window, 'closed')
+  }
   await i18next.changeLanguage('en')
   cleanup()
   useAuthStore.getState().auth.reset()
@@ -370,6 +418,7 @@ it('signed-out authorization keeps the device code in the sign-in redirect', asy
   expect(router.state.location.search).toEqual({
     redirect: '/cli/login?user_code=ABCD-EFGH',
   })
+  expect(router.history.length).toBe(1)
   expect(api.post).not.toHaveBeenCalled()
 })
 
@@ -383,6 +432,7 @@ it('signed-out authorization offers sign-up keeping the device code redirect', a
   expect(router.state.location.search).toEqual({
     redirect: '/cli/login?user_code=ABCD-EFGH',
   })
+  expect(router.history.length).toBe(1)
   expect(api.post).not.toHaveBeenCalled()
 })
 
@@ -517,3 +567,101 @@ it.each(['grant', 'approval'] as const)(
     }
   }
 )
+
+it('auto-closes 800ms after approval without toast or dashboard CTA when the browser closes the window', async () => {
+  const successToast = vi.spyOn(toast, 'success')
+  setWindowClosed(false)
+  vi.mocked(window.close).mockImplementation(() => {
+    setWindowClosed(true)
+  })
+
+  await approveUpToVerifySubmit()
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+  expect(screen.queryByText('Go to dashboard')).not.toBeInTheDocument()
+  expect(successToast).not.toHaveBeenCalled()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(798)
+  })
+  expect(window.close).not.toHaveBeenCalled()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2)
+  })
+  expect(window.close).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+  expect(screen.queryByText('Go to dashboard')).not.toBeInTheDocument()
+})
+
+it('falls back to manual close instructions and secondary dashboard link when window.close is blocked', async () => {
+  setWindowClosed(false)
+
+  await approveUpToVerifySubmit()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800)
+  })
+  expect(window.close).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(299)
+  })
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(
+    screen.getByText(
+      'Could not close automatically. Close this page and return to your terminal.'
+    )
+  ).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Go to dashboard' })
+  ).toHaveAttribute('href', '/dashboard')
+})
+
+it('immediately falls back to manual instructions if window.close throws', async () => {
+  vi.mocked(window.close).mockImplementation(() => {
+    throw new Error('blocked')
+  })
+
+  await approveUpToVerifySubmit()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800)
+  })
+  expect(
+    screen.getByText(
+      'Could not close automatically. Close this page and return to your terminal.'
+    )
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Go to dashboard' })).toBeVisible()
+})
+
+it('cancels the pending auto-close timer if unmounted before 800ms', async () => {
+  const view = await approveUpToVerifySubmit()
+  view.unmount()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1200)
+  })
+  expect(window.close).not.toHaveBeenCalled()
+})
+
+it('does not attempt to close the window after denying authorization', async () => {
+  renderAuthorization()
+  await userEvent.click(await screen.findByRole('button', { name: 'Deny' }))
+  expect(
+    await screen.findByText('No credentials were issued to the CLI.')
+  ).toBeVisible()
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1200)
+  })
+  expect(window.close).not.toHaveBeenCalled()
+})

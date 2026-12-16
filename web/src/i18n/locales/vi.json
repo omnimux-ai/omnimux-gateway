@@ -9961,6 +9961,8 @@
     "4-expressions": "4 biểu cảm",
     "8-view": "8 góc nhìn",
     "This view mode uses {{ratio}}": "Chế độ này dùng tỷ lệ {{ratio}}",
-    "Failed to load upscale options": "Không thể tải tùy chọn nâng cấp"
+    "Failed to load upscale options": "Không thể tải tùy chọn nâng cấp",
+    "Closing this page...": "Đang đóng trang này...",
+    "Could not close automatically. Close this page and return to your terminal.": "Không thể tự động đóng trang. Hãy đóng trang này và quay lại terminal."
   }
 }

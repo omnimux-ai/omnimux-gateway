@@ -9961,6 +9961,8 @@
     "4-expressions": "表情四宫格",
     "8-view": "八视图",
     "This view mode uses {{ratio}}": "该视图模式固定使用 {{ratio}} 画幅",
-    "Failed to load upscale options": "超清配置加载失败，请重试"
+    "Failed to load upscale options": "超清配置加载失败，请重试",
+    "Closing this page...": "正在关闭此页...",
+    "Could not close automatically. Close this page and return to your terminal.": "未能自动关闭，请手动关闭此页返回终端。"
   }
 }
