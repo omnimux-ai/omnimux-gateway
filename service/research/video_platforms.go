@@ -266,7 +266,7 @@ func collectAwemeVideoVariants(detail gjson.Result, platform string, preferNonWa
 			w := parseOptionalPositiveInt(br.Get("play_addr.width"), br.Get("width"), video.Get("width"))
 			h := parseOptionalPositiveInt(br.Get("play_addr.height"), br.Get("height"), video.Get("height"))
 			gear := strings.TrimSpace(br.Get("gear_name").String())
-			codec := detectAwemeVariantCodec(br)
+			codec := detectAwemeCodec(br, "h264")
 			fallbackSpec := resolutionSpecOrFallback(w, h, "stream_"+strconv.Itoa(i+1))
 			ranked = append(ranked, rankedVideoVariant{
 				variant: ResolvedVideoVariant{
@@ -300,14 +300,8 @@ func collectAwemeVideoVariants(detail gjson.Result, platform string, preferNonWa
 				return strings.TrimSpace(item.String()) == playURL
 			}) {
 				defaultCodec = "h264"
-			} else if c := detectCodecFromURLKey(firstNonEmpty(video.Get("play_addr.url_key").String(), video.Get("playAddr.url_key").String())); c != "" {
-				defaultCodec = c
-			} else if v := video.Get("is_bytevc1").Int(); v == 2 {
-				defaultCodec = "bytevc2"
-			} else if v > 2 {
-				defaultCodec = "bytevc" + strconv.FormatInt(v, 10)
-			} else if v == 1 || video.Get("is_h265").Int() > 0 {
-				defaultCodec = "h265"
+			} else {
+				defaultCodec = detectAwemeCodec(video, "")
 			}
 			variants = append(variants, ResolvedVideoVariant{
 				Spec:          "default",
@@ -1481,40 +1475,41 @@ func detectCodecFromURLKey(raw string) string {
 	return ""
 }
 
-func detectAwemeVariantCodec(br gjson.Result) string {
+func detectAwemeCodec(node gjson.Result, fallback string) string {
 	for _, key := range []string{
-		br.Get("play_addr.url_key").String(),
-		br.Get("PlayAddr.UrlKey").String(),
-		br.Get("url_key").String(),
+		node.Get("play_addr.url_key").String(),
+		node.Get("PlayAddr.UrlKey").String(),
+		node.Get("playAddr.url_key").String(),
+		node.Get("url_key").String(),
 	} {
 		if c := detectCodecFromURLKey(key); c != "" {
 			return c
 		}
 	}
 
-	if br.Get("is_bytevc2").Int() > 0 || br.Get("bytevc2").Int() > 0 {
+	if node.Get("is_bytevc2").Int() > 0 || node.Get("bytevc2").Int() > 0 {
 		return "bytevc2"
 	}
-	if br.Get("is_av1").Int() > 0 {
+	if node.Get("is_av1").Int() > 0 {
 		return "av1"
 	}
-	if v := br.Get("is_bytevc1").Int(); v == 2 {
+	if v := node.Get("is_bytevc1").Int(); v == 2 {
 		return "bytevc2"
 	} else if v > 2 {
 		return "bytevc" + strconv.FormatInt(v, 10)
 	} else if v == 1 {
 		return "h265"
 	}
-	if br.Get("is_h265").Int() > 0 {
+	if node.Get("is_h265").Int() > 0 {
 		return "h265"
 	}
 
 	candidates := []gjson.Result{
-		br.Get("codec_type"),
-		br.Get("codec"),
-		br.Get("video_codec"),
+		node.Get("codec_type"),
+		node.Get("codec"),
+		node.Get("video_codec"),
 	}
-	if ve := br.Get("video_extra"); ve.Exists() && ve.Type != gjson.Null {
+	if ve := node.Get("video_extra"); ve.Exists() && ve.Type != gjson.Null {
 		if ve.Type == gjson.String {
 			rawExtra := strings.TrimSpace(ve.String())
 			if strings.HasPrefix(rawExtra, "{") {
@@ -1541,11 +1536,13 @@ func detectAwemeVariantCodec(br gjson.Result) string {
 		case "2":
 			return "bytevc2"
 		default:
-			return normalizeCodecLabel(val)
+			if norm := normalizeCodecLabel(val); norm != "" {
+				return norm
+			}
 		}
 	}
 
-	lowerGear := strings.ToLower(strings.TrimSpace(br.Get("gear_name").String()))
+	lowerGear := strings.ToLower(strings.TrimSpace(node.Get("gear_name").String()))
 	switch {
 	case strings.Contains(lowerGear, "bytevc2"), strings.Contains(lowerGear, "bvc2"):
 		return "bytevc2"
@@ -1563,7 +1560,7 @@ func detectAwemeVariantCodec(br gjson.Result) string {
 		return "h264"
 	}
 
-	return "h264"
+	return fallback
 }
 
 func normalizeCodecLabel(raw string) string {
@@ -1573,6 +1570,8 @@ func normalizeCodecLabel(raw string) string {
 	}
 	lower := strings.ToLower(trimmed)
 	switch {
+	case lower == "unknown", lower == "und", lower == "n/a":
+		return ""
 	case strings.Contains(lower, "bytevc2"), strings.Contains(lower, "bvc2"):
 		return "bytevc2"
 	case strings.Contains(lower, "266"), strings.Contains(lower, "vvc"):
