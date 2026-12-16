@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1804,14 +1805,9 @@ func TestResearchVideoCodecDetectionAndPreference(t *testing.T) {
 				assert.Equal(t, tc.wantCodec, res.Selected.Codec)
 				assert.Equal(t, tc.wantURL, res.Selected.UpstreamURL)
 				if tc.wantDemotedCodec != tc.wantCodec {
-					var found bool
-					for _, v := range res.Variants {
-						if v.Codec == tc.wantDemotedCodec {
-							found = true
-							break
-						}
-					}
-					assert.True(t, found, "expected demoted codec %q in variants", tc.wantDemotedCodec)
+					assert.True(t, slices.ContainsFunc(res.Variants, func(v ResolvedVideoVariant) bool {
+						return v.Codec == tc.wantDemotedCodec
+					}), "expected demoted codec %q in variants", tc.wantDemotedCodec)
 				}
 			})
 		}
@@ -1862,5 +1858,89 @@ func TestResearchVideoCodecDetectionAndPreference(t *testing.T) {
 		assert.Equal(t, "xWR111", resWX.SelectedQuality)
 		assert.Equal(t, "h264", resWX.Selected.Codec)
 		assert.Equal(t, "vvc", resWX.Variants[1].Codec)
+	})
+
+	t.Run("sentinel codec labels remain compatible and top-level default detects incompatible flags", func(t *testing.T) {
+		for _, tc := range []struct {
+			raw        string
+			wantNorm   string
+			wantCompat bool
+		}{
+			{"unknown", "", true},
+			{"UNKNOWN", "", true},
+			{"und", "", true},
+			{"N/A", "", true},
+			{"none", "none", false},
+		} {
+			got := normalizeCodecLabel(tc.raw)
+			assert.Equal(t, tc.wantNorm, got, tc.raw)
+			assert.Equal(t, tc.wantCompat, isCompatibleVideoCodec(got), tc.raw)
+		}
+
+		// Douyin video_extra sentinel "unknown" falls through to fallback instead of emitting "unknown".
+		dySentinel := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830140","video":{"duration":10000,"width":1080,"height":1920,"bit_rate":[` +
+			`{"gear_name":"normal_1080","bit_rate":1800000,"video_extra":"{\"codec_type\":\"unknown\"}","play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_unknown.mp4"]}},` +
+			`{"gear_name":"normal_720_0","bit_rate":1200000,"play_addr":{"width":720,"height":1280,"url_list":["https://v26-web.douyinvod.com/720_h264.mp4"]}}` +
+			`]}}}}`
+		svcDY := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", dySentinel), nil
+		})
+		resDY, _, dyErr := svcDY.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7716485026397830140"}, nil)
+		require.Nil(t, dyErr)
+		assert.Equal(t, "normal_1080", resDY.SelectedQuality)
+		assert.Equal(t, "h264", resDY.Selected.Codec)
+
+		// Kuaishou "unknown" and WeChat "und" stay compatible rather than demoted below lower-res variants.
+		ksSentinel := `{"code":200,"data":{"photo":{"photoId":"3xhpk3xcf6e4iae","manifest":{"adaptationSet":[{"representation":[{"qualityLabel":"1080p_unk","width":1080,"height":1920,"avgBitrate":2200,"videoCodec":"unknown","url":"https://txmov2.a.kwimgs.com/1080_unk.mp4"},{"qualityLabel":"720p","width":720,"height":1280,"avgBitrate":1400,"videoCodec":"AVC","url":"https://txmov2.a.kwimgs.com/720_avc.mp4"}]}]}}}}`
+		svcKS := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", ksSentinel), nil
+		})
+		resKS, _, ksErr := svcKS.Video(context.Background(), VideoRequest{URL: "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iae"}, nil)
+		require.Nil(t, ksErr)
+		assert.Equal(t, "1080p_unk", resKS.SelectedQuality)
+		assert.Equal(t, "", resKS.Selected.Codec)
+
+		wxSentinel := `{"code":200,"data":{"id":"15071958256936099200","objectDesc":{"mediaType":4,"media":[{"url":"https://wxapp.tc.qq.com/251/20304/stodownload?encfilekey=a","urlToken":"&token=b","spec":[{"fileFormat":"xWT1080","width":1080,"height":1920,"codingFormat":"und","videoBitrate":1800,"levelOrder":50},{"fileFormat":"xWR111","width":720,"height":1280,"codingFormat":"h264","videoBitrate":1609,"levelOrder":100}]}]}}}`
+		svcWX := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", wxSentinel), nil
+		})
+		resWX, _, wxErr := svcWX.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, nil)
+		require.Nil(t, wxErr)
+		assert.Equal(t, "xWT1080", resWX.SelectedQuality)
+		assert.Equal(t, "", resWX.Selected.Codec)
+
+		// Top-level play_addr (no bit_rate[], no url_key) inspects is_bytevc2 / is_av1 / video_extra.
+		for _, tc := range []struct {
+			name      string
+			videoJSON string
+			wantCodec string
+		}{
+			{
+				name:      "top-level is_bytevc2",
+				videoJSON: `"duration":10000,"width":1080,"height":1920,"is_bytevc2":1,"play_addr":{"url_list":["https://v26-web.douyinvod.com/def_bvc2.mp4"]}`,
+				wantCodec: "bytevc2",
+			},
+			{
+				name:      "top-level is_av1",
+				videoJSON: `"duration":10000,"width":1080,"height":1920,"is_av1":1,"play_addr":{"url_list":["https://v26-web.douyinvod.com/def_av1.mp4"]}`,
+				wantCodec: "av1",
+			},
+			{
+				name:      "top-level video_extra av1",
+				videoJSON: `"duration":10000,"width":1080,"height":1920,"video_extra":"{\"codec_type\":\"av1\"}","play_addr":{"url_list":["https://v26-web.douyinvod.com/def_extra_av1.mp4"]}`,
+				wantCodec: "av1",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				payload := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830141","video":{` + tc.videoJSON + `}}}}`
+				svcTop := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+					return httpTextResponse(http.StatusOK, "application/json", payload), nil
+				})
+				resTop, _, topErr := svcTop.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7716485026397830141"}, nil)
+				require.Nil(t, topErr)
+				assert.Equal(t, "default", resTop.SelectedQuality)
+				assert.Equal(t, tc.wantCodec, resTop.Selected.Codec)
+			})
+		}
 	})
 }
