@@ -26,6 +26,8 @@ func TestWebUmamiInjectionPreservesSingleScriptAndAttribution(t *testing.T) {
 			body = injectWebUmami(body, "website-id", "", "")
 			html := string(body)
 			assert.Equal(t, 1, strings.Count(html, `src="https://analytics.umami.is/script.js"`))
+			assert.Contains(t, html, `<script async src="https://analytics.umami.is/script.js"`)
+			assert.NotContains(t, html, `<script defer src="`)
 			assert.Equal(t, 1, strings.Count(html, `data-website-id="website-id"`))
 			assert.Equal(t, 1, strings.Count(html, `data-before-send="__omnimuxUmamiBeforeSend"`))
 			assert.Equal(t, 1, strings.Count(html, "window.__omnimuxUmamiBeforeSend"))
