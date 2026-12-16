@@ -1,6 +1,8 @@
 package referencetemplates
 
 import (
+	"crypto/sha256"
+	"math/rand/v2"
 	"slices"
 	"strings"
 )
@@ -28,6 +30,7 @@ type PresetView struct {
 type AssetFilter struct {
 	QueryFilter
 	Category, Subcategory, Usage, MediaType, Collection, Market string
+	ShuffleSeed                                                 string
 }
 
 type AssetPage struct {
@@ -140,14 +143,22 @@ func (idx *SurfaceIndex) Search(q AssetFilter) AssetPage {
 	}
 	out.PageSize = min(60, out.PageSize)
 	rows := idx.Items
+	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	if q.Collection != "" {
 		rows = idx.groups[q.Collection]
+	} else if q.ShuffleSeed != "" && needle == "" {
+		// fork: permute a private copy before filtering and paging. A browse
+		// session keeps the same relative order across facets and page sizes.
+		seed := sha256.Sum256([]byte(idx.Version + "\x00" + q.ShuffleSeed))
+		rows = slices.Clone(rows)
+		rand.New(rand.NewChaCha8(seed)).Shuffle(len(rows), func(i, j int) {
+			rows[i], rows[j] = rows[j], rows[i]
+		})
 	}
 	start := len(rows)
 	if out.Page-1 <= len(rows)/out.PageSize {
 		start = (out.Page - 1) * out.PageSize
 	}
-	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	var matching []TemplateView
 	for _, a := range rows {
 		if q.Market != "" && q.Market != a.Market || q.Category != "" && q.Category != a.Category || q.MediaType != "" && q.MediaType != a.MediaType ||

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -95,12 +96,22 @@ func GetAssetItem(c *gin.Context) {
 	}
 }
 
+var assetShuffleSeed = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
 func GetAssetItems(c *gin.Context) {
 	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, sizeErr := strconv.Atoi(c.DefaultQuery("page_size", "24"))
 	if err != nil || sizeErr != nil || page < 1 || pageSize < 1 || pageSize > 60 {
 		assetFailure(c, http.StatusBadRequest, "invalid asset pagination")
 		return
+	}
+	var seed string
+	if seeds, present := c.GetQueryArray("shuffle_seed"); present {
+		if len(seeds) != 1 || !assetShuffleSeed.MatchString(seeds[0]) {
+			assetFailure(c, http.StatusBadRequest, "invalid asset shuffle seed")
+			return
+		}
+		seed = seeds[0]
 	}
 	_, view := readAssetDirectory(c, c.DefaultQuery("surface", "web"))
 	if view == nil || assetNotModified(c, view.Version) {
@@ -118,6 +129,7 @@ func GetAssetItems(c *gin.Context) {
 		},
 		Category: c.Query("category"), Subcategory: c.Query("subcategory"), Usage: c.Query("usage"),
 		MediaType: c.Query("media_type"), Market: c.Query("market"), Collection: c.Query("collection"),
+		ShuffleSeed: seed,
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": view.Search(filter)})
 }

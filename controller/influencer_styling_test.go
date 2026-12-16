@@ -708,6 +708,48 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	assert.Equal(t, 200, request("/items?surface=web&usage=costume&media_type=image&facet.gender=female&page=2&version="+page.Data.Version, etag, "").Code)
 	assert.Equal(t, 409, request("/items?version=stale", etag, "").Code)
 	assert.Equal(t, 400, request("/items?page_size=61", "", "").Code)
+	t.Run("shuffle only changes browse order across the entire result", func(t *testing.T) {
+		const target = "/items?surface=web&usage=costume&media_type=image&facet.gender=female"
+		for _, value := range []string{"", "a&shuffle_seed=b", "%20", "a%2Fb", strings.Repeat("s", 65)} {
+			assert.Equal(t, 400, request(target+"&shuffle_seed="+value, "*", "").Code, value)
+		}
+		const seed = "&shuffle_seed=Open_1-a"
+		first := request(target+seed, etag, "")
+		require.Equal(t, 200, first.Code)
+		firstTag := first.Header().Get("ETag")
+		require.NotEmpty(t, firstTag)
+		assert.Equal(t, 304, request(target+seed, firstTag, "").Code)
+		assert.Equal(t, 409, request(target+seed+"&version=old", firstTag, "").Code)
+
+		ids := func(query string, size int) []string {
+			t.Helper()
+			var result []string
+			for p := 1; p <= (page.Data.Total+size-1)/size; p++ {
+				url := fmt.Sprintf("%s%s&page=%d&page_size=%d&version=%s", target, query, p, size, page.Data.Version)
+				rec := request(url, firstTag, "")
+				require.Equal(t, 200, rec.Code)
+				var response struct {
+					Data referencetemplates.AssetPage `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &response))
+				require.Equal(t, page.Data.Total, response.Data.Total)
+				for _, item := range response.Data.Items {
+					result = append(result, item.ID)
+				}
+				require.Equal(t, len(result) < page.Data.Total, response.Data.HasMore)
+			}
+			require.Len(t, result, page.Data.Total)
+			return result
+		}
+		original := ids("", 60)
+		shuffled := ids(seed, 24)
+		assert.ElementsMatch(t, original, shuffled)
+		assert.NotElementsMatch(t, original[:24], shuffled[:24])
+		assert.NotEqual(t, shuffled, ids("&shuffle_seed=Open_2", 60))
+		assert.Equal(t, shuffled, ids(seed, 60))
+		assert.Equal(t, original, ids(seed+"&q=female", 60))
+		assert.Equal(t, original, ids("", 60))
+	})
 	assert.Equal(t, 400, request("/catalog?surface=unknown", "", "").Code)
 	assert.Equal(t, 200, request("/catalog?surface=web", "", "").Code)
 	assert.Equal(t, 400, request("/snapshot?surface=app", "", "").Code)

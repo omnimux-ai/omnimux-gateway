@@ -462,6 +462,7 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 		web := c.Surface("web")
 		assert.Len(t, web.Presets, 1)
 		assert.Equal(t, 2, web.Search(AssetFilter{Collection: "picks"}).Total)
+		assert.Equal(t, web.Items, web.Search(AssetFilter{Collection: "picks", ShuffleSeed: "visit"}).Items)
 		assert.Equal(t, 1, web.Search(AssetFilter{Market: MarketNonCN}).Total)
 		resolved, ok := c.Resolve("app", ref)
 		require.True(t, ok)
