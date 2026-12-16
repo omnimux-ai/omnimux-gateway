@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import { useReferenceTemplateCatalog } from '@/features/reference-templates'
 import { setPublicAnalyticsIds } from '@/lib/analytics-public-ids'
+import { getDesktopEmbedBridge } from '@/lib/desktop-embed'
 import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -177,6 +178,23 @@ import type {
   WorkbenchMode,
 } from './types'
 
+function resolveAbsoluteHttpMediaUrl(rawUrl: string | null): string | null {
+  if (!rawUrl) return null
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://omnimux.ai'
+    const resolved = new URL(rawUrl, base)
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+      return null
+    }
+    return resolved.href
+  } catch {
+    return null
+  }
+}
+
 export function InfluencerWorkbench() {
   const { t } = useTranslation()
   const search = useSearch({ strict: false }) as { recreate?: string }
@@ -253,6 +271,79 @@ export function InfluencerWorkbench() {
   })
   // 历史记录聚合显示：图片与视频任务不分页签，统一按时间排序混排。
   const historyQ = useInfluencerHistory(!isGuest)
+  const desktopBridge = getDesktopEmbedBridge()
+
+  useEffect(() => {
+    if (!desktopBridge) return
+    return desktopBridge.onTaskEvent((event) => {
+      if (event.type === 'task-created' || event.type === 'task-updated') {
+        void queryClient.invalidateQueries({
+          queryKey: ['influencer', 'history', 'pages'],
+        })
+      }
+    })
+  }, [desktopBridge, queryClient])
+
+  const onSaveToDesktopAssets = useCallback(
+    async (task: TaskRecord) => {
+      const bridge = getDesktopEmbedBridge()
+      if (!bridge) return
+      const kind = taskKind(task)
+      if (kind !== 'sheet' && kind !== 'multiview' && kind !== 'styling') {
+        return
+      }
+      const imageUrl = resolveAbsoluteHttpMediaUrl(taskImageUrl(task))
+      if (!imageUrl) {
+        toast.error(t('The character image is no longer available.'))
+        return
+      }
+      try {
+        const res = await bridge.saveToDesktopAssets({
+          taskId: taskKey(task),
+          kind,
+          imageUrl,
+        })
+        if (res?.ok) {
+          toast.success(t('Saved to desktop asset library'))
+        } else {
+          toast.error(res?.error || t('Request failed'))
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t('Request failed'))
+      }
+    },
+    [t]
+  )
+
+  const onSendToChat = useCallback(
+    async (task: TaskRecord) => {
+      const bridge = getDesktopEmbedBridge()
+      if (!bridge) return
+      const video = isVideoTask(task)
+      const mediaUrl = resolveAbsoluteHttpMediaUrl(
+        video ? taskVideoUrl(task) : taskImageUrl(task)
+      )
+      if (!mediaUrl) {
+        toast.error(t('Media is no longer available'))
+        return
+      }
+      try {
+        const res = await bridge.sendToChat({
+          kind: video ? 'video' : 'image',
+          url: mediaUrl,
+          taskId: taskKey(task),
+        })
+        if (res?.ok) {
+          toast.success(t('Added to chat'))
+        } else {
+          toast.error(res?.error || t('Request failed'))
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t('Request failed'))
+      }
+    },
+    [t]
+  )
   // Keep all observed children for the submission guard, including off-page parents.
   const storedBoards = useMemo(() => {
     const byParent = new Map<string, TaskRecord[]>()
@@ -606,9 +697,7 @@ export function InfluencerWorkbench() {
     const durationSec =
       videoSource?.kind === 'upload' ? videoSource.durationSec : undefined
     const sourceShortEdge =
-      videoSource?.kind === 'upload' &&
-      videoSource.width &&
-      videoSource.height
+      videoSource?.kind === 'upload' && videoSource.width && videoSource.height
         ? Math.min(videoSource.width, videoSource.height)
         : undefined
     return quoteVideoUpscaleCredits(upscale.activeVideoModel, {
@@ -2298,6 +2387,18 @@ export function InfluencerWorkbench() {
               isSuccessStatus(viewTask)
                 ? setPublishTask
                 : undefined,
+            onSaveToDesktopAssets:
+              desktopBridge &&
+              ['sheet', 'multiview', 'styling'].includes(taskKind(viewTask))
+                ? (task) => {
+                    void onSaveToDesktopAssets(task)
+                  }
+                : undefined,
+            onSendToChat: desktopBridge
+              ? (task) => {
+                  void onSendToChat(task)
+                }
+              : undefined,
           })}
           referenceActions={{
             onUseImage: (url, fileName) => {

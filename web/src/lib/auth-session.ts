@@ -21,6 +21,7 @@ import axios from 'axios'
 import { t } from 'i18next'
 
 import { publishAuthSessionEvent } from '@/lib/auth-session-sync'
+import { getDesktopEmbedBridge } from '@/lib/desktop-embed'
 import { hasSessionHint } from '@/lib/session-hint'
 import {
   useAuthStore,
@@ -371,21 +372,91 @@ function currentValidAuthBundle(): AuthBundle | null {
  * cold cache even when no session hint is present, so a usable Refresh Cookie
  * is always honoured.
  */
+export async function tryDesktopEmbedSsoExchange(): Promise<RefreshOutcome | null> {
+  const bridge = getDesktopEmbedBridge()
+  if (!bridge) return null
+  if (bridge.getExpectedUserId() === null) {
+    clearAuthentication(false)
+    return null
+  }
+  let ticket: string | null = null
+  try {
+    ticket = await bridge.requestSsoTicket()
+  } catch {
+    return null
+  }
+  if (!ticket || !ticket.trim()) return null
+  try {
+    const response = await authClient.post(
+      '/api/user/auth/desktop-embed/exchange',
+      {
+        ticket,
+      }
+    )
+    const responseData = isRecord(response.data) ? response.data : undefined
+    const bundle = isAuthBundle(responseData?.data) ? responseData.data : null
+    if (responseData?.success === true && bundle) {
+      const expectedUserId = bridge.getExpectedUserId()
+      if (expectedUserId === null || bundle.user.id !== expectedUserId) {
+        clearAuthentication(false)
+        return null
+      }
+      applyAuthBundle(bundle, false)
+      return { kind: 'authenticated', bundle }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export async function resolveAuthentication(): Promise<RefreshOutcome> {
+  const bridge = getDesktopEmbedBridge()
+  const expectedUserId = bridge ? bridge.getExpectedUserId() : null
+  if (bridge && expectedUserId === null) {
+    clearAuthentication(false)
+    useAuthStore.getState().auth.setBootstrapState('complete')
+    return { kind: 'anonymous' }
+  }
+
   const bundle = currentValidAuthBundle()
   if (bundle) {
-    useAuthStore.getState().auth.setBootstrapState('complete')
-    return { kind: 'authenticated', bundle }
+    if (!bridge || bundle.user.id === expectedUserId) {
+      useAuthStore.getState().auth.setBootstrapState('complete')
+      return { kind: 'authenticated', bundle }
+    }
+    clearAuthentication(false)
   }
 
   const auth = useAuthStore.getState().auth
   const hasStaleSession = Boolean(auth.user && auth.session)
-  if (auth.bootstrapState === 'complete' && !hasStaleSession) {
+  if (!bridge && auth.bootstrapState === 'complete' && !hasStaleSession) {
     return { kind: 'anonymous' }
   }
 
   auth.setBootstrapState('checking')
-  return refreshAuthentication()
+  const refreshOutcome = await refreshAuthentication()
+  if (!bridge) {
+    return refreshOutcome
+  }
+  if (
+    refreshOutcome.kind === 'authenticated' &&
+    refreshOutcome.bundle.user.id === expectedUserId
+  ) {
+    return refreshOutcome
+  }
+  if (refreshOutcome.kind === 'authenticated') {
+    clearAuthentication(false)
+  }
+  const ssoOutcome = await tryDesktopEmbedSsoExchange()
+  if (ssoOutcome) {
+    return ssoOutcome
+  }
+  if (refreshOutcome.kind === 'authenticated') {
+    return { kind: 'anonymous' }
+  }
+  useAuthStore.getState().auth.setBootstrapState('complete')
+  return refreshOutcome
 }
 
 /**

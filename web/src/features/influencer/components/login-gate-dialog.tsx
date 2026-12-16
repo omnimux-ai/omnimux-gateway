@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { getDesktopEmbedBridge } from '@/lib/desktop-embed'
 
 import { trackInfluencerEvent, INFLUENCER_ANALYTICS_EVENTS } from '../lib/track'
 
@@ -54,6 +55,13 @@ export function LoginGateDialog(props: Props) {
       action: to === '/sign-in' ? 'sign_in' : 'sign_up',
     })
     props.onOpenChange(false)
+    const bridge = getDesktopEmbedBridge()
+    if (bridge) {
+      bridge.openExternal(
+        `${window.location.origin}${to}?redirect=${encodeURIComponent('/influencer')}`
+      )
+      return
+    }
     void navigate({ to, search: { redirect: '/influencer' } })
   }
 

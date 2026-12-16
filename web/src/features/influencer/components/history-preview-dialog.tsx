@@ -18,7 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Download,
+  FolderPlus,
   Images,
+  MessageSquarePlus,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -80,6 +82,8 @@ export interface TaskPreviewActions {
   turnToMotionDisabledReason?: string
   onUpscale?: (task: TaskRecord) => void
   upscaleDisabledReason?: string
+  onSaveToDesktopAssets?: (task: TaskRecord) => void
+  onSendToChat?: (task: TaskRecord) => void
 }
 
 /** Existing form-filling actions for an upload or an untraceable reference. */
@@ -482,6 +486,53 @@ function taskView(input: {
               {t('Publish')}
             </Button>
           ) : null}
+          {(() => {
+            const kind = taskKind(task)
+            const canSaveDesktopAssets = Boolean(
+              !video &&
+                url &&
+                isSuccessStatus(task) &&
+                (kind === 'sheet' ||
+                  kind === 'multiview' ||
+                  kind === 'styling') &&
+                actions.onSaveToDesktopAssets
+            )
+            const canSendToChat = Boolean(
+              url && isSuccessStatus(task) && actions.onSendToChat
+            )
+            return (
+              <>
+                {canSaveDesktopAssets ? (
+                  <Button
+                    variant='ghost'
+                    className={cn(
+                      SECONDARY_CLASS,
+                      !canSendToChat && 'col-span-2'
+                    )}
+                    disabled={input.mediaUnavailable}
+                    onClick={() => actions.onSaveToDesktopAssets?.(task)}
+                  >
+                    <FolderPlus aria-hidden='true' />
+                    {t('Save to Desktop Assets')}
+                  </Button>
+                ) : null}
+                {canSendToChat ? (
+                  <Button
+                    variant='ghost'
+                    className={cn(
+                      SECONDARY_CLASS,
+                      !canSaveDesktopAssets && 'col-span-2'
+                    )}
+                    disabled={input.mediaUnavailable}
+                    onClick={() => actions.onSendToChat?.(task)}
+                  >
+                    <MessageSquarePlus aria-hidden='true' />
+                    {t('Add to Chat')}
+                  </Button>
+                ) : null}
+              </>
+            )
+          })()}
         </ActionGrid>
       </div>
     )

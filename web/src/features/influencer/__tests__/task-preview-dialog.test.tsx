@@ -234,4 +234,39 @@ describe('history detail preview', () => {
     setup(task, { onPublish: vi.fn() })
     expect(screen.getByRole('button', { name: 'Publish' })).toBeInTheDocument()
   })
+  it('hides Save to Desktop Assets for image_upscale while keeping it for sheet and keeping Add to Chat for both', () => {
+    const onSaveToDesktopAssets = vi.fn()
+    const onSendToChat = vi.fn()
+    const sheetRes = setup(task, { onSaveToDesktopAssets, onSendToChat })
+    expect(
+      screen.getByRole('button', { name: 'Save to Desktop Assets' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Add to Chat' })
+    ).toBeInTheDocument()
+    sheetRes.unmount()
+
+    const upscaleTask: TaskRecord = {
+      id: 2,
+      task_id: 'upscale-1',
+      action: 'influencer_upscale',
+      status: 'SUCCESS',
+      artifacts: [{ key: 'image', content_url: '/upscaled.png' }],
+      properties: {
+        input: JSON.stringify({
+          media_type: 'image',
+          image_urls: ['https://cdn.example/source.png'],
+          model: 'upscale-x2',
+          target_size: '2K',
+        }),
+      },
+    }
+    setup(upscaleTask, { onSaveToDesktopAssets, onSendToChat })
+    expect(
+      screen.queryByRole('button', { name: 'Save to Desktop Assets' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Add to Chat' })
+    ).toBeInTheDocument()
+  })
 })

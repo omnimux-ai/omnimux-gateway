@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
     "For content that sells,": "売上につながるコンテンツへ、",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "この表示モードは {{ratio}} 比率を使用します",
     "Failed to load upscale options": "高画質化設定の読み込みに失敗しました",
     "Closing this page...": "このページを閉じています...",
-    "Could not close automatically. Close this page and return to your terminal.": "自動で閉じられませんでした。このページを閉じてターミナルに戻ってください。"
+    "Could not close automatically. Close this page and return to your terminal.": "自動で閉じられませんでした。このページを閉じてターミナルに戻ってください。",
+    "Save to Desktop Assets": "デスクトップアセットに保存",
+    "Add to Chat": "チャットに追加",
+    "Saved to desktop asset library": "デスクトップのアセットライブラリに保存しました",
+    "Media is no longer available": "メディアは利用できなくなりました",
+    "Added to chat": "チャットに追加しました",
+    "This action requires signing in via a browser": "この操作にはブラウザーでのサインインが必要です"
   }
 }

@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For content that sells,": "为带货内容，",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "该视图模式固定使用 {{ratio}} 画幅",
     "Failed to load upscale options": "超清配置加载失败，请重试",
     "Closing this page...": "正在关闭此页...",
-    "Could not close automatically. Close this page and return to your terminal.": "未能自动关闭，请手动关闭此页返回终端。"
+    "Could not close automatically. Close this page and return to your terminal.": "未能自动关闭，请手动关闭此页返回终端。",
+    "Save to Desktop Assets": "存入桌面资产库",
+    "Add to Chat": "引用到对话",
+    "Saved to desktop asset library": "已存入桌面资产库",
+    "Media is no longer available": "媒体已失效或不可用",
+    "Added to chat": "已引用到当前对话",
+    "This action requires signing in via a browser": "此操作需要在浏览器中登录后进行"
   }
 }

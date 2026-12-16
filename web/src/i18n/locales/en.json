@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
     "For content that sells,": "For content that sells,",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "This view mode uses {{ratio}}",
     "Failed to load upscale options": "Failed to load upscale options",
     "Closing this page...": "Closing this page...",
-    "Could not close automatically. Close this page and return to your terminal.": "Could not close automatically. Close this page and return to your terminal."
+    "Could not close automatically. Close this page and return to your terminal.": "Could not close automatically. Close this page and return to your terminal.",
+    "Save to Desktop Assets": "Save to Desktop Assets",
+    "Add to Chat": "Add to Chat",
+    "Saved to desktop asset library": "Saved to desktop asset library",
+    "Media is no longer available": "Media is no longer available",
+    "Added to chat": "Added to chat",
+    "This action requires signing in via a browser": "This action requires signing in via a browser"
   }
 }

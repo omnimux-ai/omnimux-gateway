@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For content that sells,": "Cho nội dung bán hàng,",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "Chế độ này dùng tỷ lệ {{ratio}}",
     "Failed to load upscale options": "Không thể tải tùy chọn nâng cấp",
     "Closing this page...": "Đang đóng trang này...",
-    "Could not close automatically. Close this page and return to your terminal.": "Không thể tự động đóng trang. Hãy đóng trang này và quay lại terminal."
+    "Could not close automatically. Close this page and return to your terminal.": "Không thể tự động đóng trang. Hãy đóng trang này và quay lại terminal.",
+    "Save to Desktop Assets": "Lưu vào tài nguyên máy tính",
+    "Add to Chat": "Thêm vào trò chuyện",
+    "Saved to desktop asset library": "Đã lưu vào thư viện tài nguyên máy tính",
+    "Media is no longer available": "Phương tiện không còn khả dụng",
+    "Added to chat": "Đã thêm vào cuộc trò chuyện",
+    "This action requires signing in via a browser": "Thao tác này yêu cầu đăng nhập qua trình duyệt"
   }
 }
