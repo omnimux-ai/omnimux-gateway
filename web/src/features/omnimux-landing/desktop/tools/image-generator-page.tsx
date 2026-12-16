@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useGeneration } from '@/features/model-playground/hooks/use-generation'
 import {
@@ -39,6 +39,8 @@ import { useAuthStore } from '@/stores/auth-store'
 import '../assets/cn/fonts/smiley/result.css'
 import '../desktop-cn.css'
 import './tools.css'
+import aiImageAfterImg from '../assets/tools/ai-image-after.webp'
+import aiImageBeforeImg from '../assets/tools/ai-image-before.webp'
 import { DownloadProvider } from '../components/cn/download'
 import { CnFooter } from '../components/cn/footer'
 import { Icon, IconSprite } from '../components/cn/icons'
@@ -316,76 +318,6 @@ function mediaIssueText(
     id: `Format file tidak didukung (${issue.mimeType || 'tidak dikenal'}).`,
   }
   return map[locale]
-}
-
-function StudioProductArtwork(props: { variant: 'sketch' | 'rendered' }) {
-  const glowId = useId()
-  if (props.variant === 'sketch') {
-    return (
-      <svg viewBox='0 0 600 450' width='100%' height='100%'>
-        <rect width='600' height='450' fill='var(--panel-2)' />
-        <rect
-          x='235'
-          y='135'
-          width='130'
-          height='190'
-          rx='18'
-          fill='none'
-          stroke='var(--hair-3)'
-          strokeWidth='2.5'
-        />
-        <rect
-          x='275'
-          y='96'
-          width='50'
-          height='39'
-          rx='6'
-          fill='none'
-          stroke='var(--hair-3)'
-          strokeWidth='2.5'
-        />
-        <line
-          x1='170'
-          y1='325'
-          x2='430'
-          y2='325'
-          stroke='var(--hair-2)'
-          strokeWidth='2'
-        />
-      </svg>
-    )
-  }
-
-  return (
-    <svg viewBox='0 0 600 450' width='100%' height='100%'>
-      <defs>
-        <radialGradient id={glowId} cx='50%' cy='38%' r='52%'>
-          <stop offset='0%' stopColor='var(--violet)' stopOpacity='0.36' />
-          <stop offset='100%' stopColor='var(--ink)' stopOpacity='0' />
-        </radialGradient>
-      </defs>
-      <rect width='600' height='450' fill='var(--ink)' />
-      <rect width='600' height='450' fill={`url(#${glowId})`} />
-      <ellipse cx='300' cy='340' rx='138' ry='22' fill='var(--panel-2)' />
-      <rect x='235' y='135' width='130' height='190' rx='18' fill='var(--fg)' />
-      <rect
-        x='275'
-        y='96'
-        width='50'
-        height='39'
-        rx='6'
-        fill='var(--panel-3)'
-      />
-      <rect
-        x='255'
-        y='195'
-        width='90'
-        height='72'
-        rx='8'
-        fill='var(--panel-2)'
-      />
-    </svg>
-  )
 }
 
 export interface ImageGeneratorPageProps {
@@ -1154,8 +1086,8 @@ function ImageGeneratorView(props: ImageGeneratorPageProps) {
                         beforeLabel={page.previewBeforeLabel}
                         afterLabel={page.previewAfterLabel}
                         sliderAriaLabel={page.previewSliderAria}
-                        beforeNode={<StudioProductArtwork variant='sketch' />}
-                        afterNode={<StudioProductArtwork variant='rendered' />}
+                        beforeSrc={aiImageBeforeImg}
+                        afterSrc={aiImageAfterImg}
                       />
                       <p className='tagger-local-note'>{page.resultEmpty}</p>
                     </>

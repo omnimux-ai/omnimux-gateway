@@ -1685,7 +1685,9 @@ For commercial licensing, please contact support@quantumnous.com
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
 }
 .omc .tool-select-trigger:hover {
   border-color: var(--hair-3);
@@ -1924,6 +1926,8 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--ok);
 }
 .omc .tool-compare-wrap {
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 10px 24px -4px rgb(0 0 0 / 0.7);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1955,6 +1959,7 @@ For commercial licensing, please contact support@quantumnous.com
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 20%;
   display: block;
 }
 .omc .tool-compare-after {
@@ -1967,6 +1972,8 @@ For commercial licensing, please contact support@quantumnous.com
   left: var(--split, 50%);
   width: 2px;
   background: var(--fg);
+  outline: 1px solid rgb(0 0 0 / 0.22);
+  box-shadow: var(--shadow-sm);
   transform: translateX(-1px);
   pointer-events: none;
 }
@@ -1980,6 +1987,8 @@ For commercial licensing, please contact support@quantumnous.com
   border-radius: 999px;
   background: var(--fg);
   color: var(--ink);
+  border: 1px solid rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;
   justify-content: center;

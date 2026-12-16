@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useGeneration } from '@/features/model-playground/hooks/use-generation'
 import {
@@ -39,6 +39,8 @@ import { useAuthStore } from '@/stores/auth-store'
 import '../assets/cn/fonts/smiley/result.css'
 import '../desktop-cn.css'
 import './tools.css'
+import tryOnAfterImg from '../assets/tools/tryon-after.webp'
+import tryOnBeforeImg from '../assets/tools/tryon-before.webp'
 import { DownloadProvider } from '../components/cn/download'
 import { CnFooter } from '../components/cn/footer'
 import { Icon, IconSprite } from '../components/cn/icons'
@@ -137,45 +139,6 @@ function mediaIssueText(
     id: `Format gambar tidak didukung (${mimeType || 'tidak dikenal'}).`,
   }
   return map[locale]
-}
-
-function StudioTryOnArtwork(props: { variant: 'before' | 'after' }) {
-  const glowId = useId()
-  if (props.variant === 'before') {
-    return (
-      <svg viewBox='0 0 450 600' width='100%' height='100%'>
-        <rect width='450' height='600' fill='var(--panel-2)' />
-        <circle cx='225' cy='150' r='44' fill='var(--hair-3)' />
-        <path
-          d='M140 218 L182 204 L268 204 L310 218 L296 292 L268 288 L268 430 L182 430 L182 288 L154 292 Z'
-          fill='var(--fg-2)'
-        />
-        <rect x='186' y='430' width='34' height='110' fill='var(--panel-3)' />
-        <rect x='230' y='430' width='34' height='110' fill='var(--panel-3)' />
-      </svg>
-    )
-  }
-
-  return (
-    <svg viewBox='0 0 450 600' width='100%' height='100%'>
-      <defs>
-        <radialGradient id={glowId} cx='50%' cy='38%' r='54%'>
-          <stop offset='0%' stopColor='var(--violet)' stopOpacity='0.34' />
-          <stop offset='100%' stopColor='var(--ink)' stopOpacity='0' />
-        </radialGradient>
-      </defs>
-      <rect width='450' height='600' fill='var(--ink)' />
-      <rect width='450' height='600' fill={`url(#${glowId})`} />
-      <circle cx='225' cy='150' r='44' fill='var(--hair-3)' />
-      <path
-        d='M134 218 L184 200 L225 266 L266 200 L316 218 L300 304 L272 300 L272 438 L178 438 L178 300 L150 304 Z'
-        fill='var(--violet)'
-      />
-      <path d='M190 206 L225 270 L260 206 L225 328 Z' fill='var(--fg)' />
-      <rect x='186' y='438' width='34' height='102' fill='var(--panel-3)' />
-      <rect x='230' y='438' width='34' height='102' fill='var(--panel-3)' />
-    </svg>
-  )
 }
 
 export interface VirtualTryOnPageProps {
@@ -887,13 +850,8 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         afterLabel={page.previewAfterLabel}
                         sliderAriaLabel={page.previewSliderAria}
                         aspectRatio={compareAspectRatio}
-                        beforeSrc={modelSlot?.previewUrl}
+                        beforeSrc={modelSlot?.previewUrl ?? tryOnBeforeImg}
                         afterSrc={succeededResultUrl}
-                        beforeNode={
-                          modelSlot ? undefined : (
-                            <StudioTryOnArtwork variant='before' />
-                          )
-                        }
                       />
                       <div className='tool-result-actions'>
                         <a
@@ -924,8 +882,8 @@ function VirtualTryOnView(props: VirtualTryOnPageProps) {
                         afterLabel={page.previewAfterLabel}
                         sliderAriaLabel={page.previewSliderAria}
                         aspectRatio={compareAspectRatio}
-                        beforeNode={<StudioTryOnArtwork variant='before' />}
-                        afterNode={<StudioTryOnArtwork variant='after' />}
+                        beforeSrc={tryOnBeforeImg}
+                        afterSrc={tryOnAfterImg}
                       />
                       <p className='tagger-local-note'>{page.resultEmpty}</p>
                     </>

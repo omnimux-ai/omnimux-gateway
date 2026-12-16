@@ -397,7 +397,7 @@ describe('AI Virtual Try-On page', () => {
     })
 
     const user = userEvent.setup()
-    renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
+    const { container } = renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
 
     const modelSelect = await screen.findByLabelText(/推理模型/)
     await user.click(modelSelect)
@@ -466,6 +466,21 @@ describe('AI Virtual Try-On page', () => {
     expect(
       screen.getByRole('link', { name: '去写入 Amazon 合规标记' })
     ).toHaveAttribute('href', '/zh/tools/synthetic-performer-tagger')
+
+    // Clearing the model slot after generation falls back to the built-in real model photo.
+    fireEvent.click(screen.getAllByRole('button', { name: '移除' })[0])
+    const fallbackBefore = screen.getByAltText(
+      '原始模特造型'
+    ) as HTMLImageElement
+    expect(fallbackBefore.getAttribute('src')).toBeTruthy()
+    expect(fallbackBefore.getAttribute('src')).not.toBe('blob:model-photo')
+    expect(screen.getByAltText('试穿换装效果')).toHaveAttribute(
+      'src',
+      'https://cdn.example.com/tryon-result.png'
+    )
+    expect(container.querySelectorAll('.tool-compare-layer svg')).toHaveLength(
+      0
+    )
   })
 
   it('preserves mode, model, ratio, and styling note in StrictMode across /sign-in redirect', async () => {
@@ -764,5 +779,42 @@ describe('AI Virtual Try-On page', () => {
     fireEvent.click(retryButton)
     const modelSelect = await screen.findByLabelText(/Try-on model/)
     expect(modelSelect).toHaveTextContent('gpt-image-2.6')
+  })
+
+  it('renders paired real compare preview images and updates split on slider change', async () => {
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [GPT_IMAGE_26],
+        usable_group: {},
+        group_ratio: {},
+      },
+    })
+
+    const { container } = renderWithQuery(<VirtualTryOnPage locale='zh-CN' />)
+
+    await screen.findByLabelText(/推理模型/)
+    const compareImgs = container.querySelectorAll<HTMLImageElement>(
+      '.tool-compare-layer img'
+    )
+    expect(compareImgs).toHaveLength(2)
+    expect(container.querySelectorAll('.tool-compare-layer svg')).toHaveLength(
+      0
+    )
+
+    const [beforeImg, afterImg] = [...compareImgs]
+    expect(beforeImg.getAttribute('alt')).toBe('原始模特造型')
+    expect(afterImg.getAttribute('alt')).toBe('试穿换装效果')
+    expect(beforeImg.getAttribute('src')).toBeTruthy()
+    expect(afterImg.getAttribute('src')).toBeTruthy()
+    expect(beforeImg.draggable).toBe(false)
+    expect(afterImg.draggable).toBe(false)
+
+    const slider = screen.getByRole('slider', { name: '拖动对比试穿前后效果' })
+    const stage = container.querySelector('.tool-compare-stage') as HTMLElement
+    expect(stage.style.getPropertyValue('--split')).toBe('52%')
+
+    fireEvent.change(slider, { target: { value: '28' } })
+    expect(stage.style.getPropertyValue('--split')).toBe('28%')
   })
 })

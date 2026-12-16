@@ -780,4 +780,43 @@ describe('AI Image Generator & catalog filtering', () => {
       )
     })
   })
+
+  it('renders paired real compare preview images and updates split on slider change', async () => {
+    mockApiGet.mockResolvedValue({
+      data: {
+        success: true,
+        data: [GPT_IMAGE_26],
+        usable_group: {},
+        group_ratio: {},
+      },
+    })
+
+    const { container } = renderWithQuery(<ImageGeneratorPage locale='zh-CN' />)
+
+    const slider = await screen.findByRole('slider', {
+      name: '拖动对比生成前后效果',
+    })
+    await screen.findByLabelText(/生成模型/)
+    const compareImgs = container.querySelectorAll<HTMLImageElement>(
+      '.tool-compare-layer img'
+    )
+    expect(compareImgs).toHaveLength(2)
+    expect(container.querySelectorAll('.tool-compare-layer svg')).toHaveLength(
+      0
+    )
+
+    const [beforeImg, afterImg] = [...compareImgs]
+    expect(beforeImg.getAttribute('alt')).toBe('原始参考图')
+    expect(afterImg.getAttribute('alt')).toBe('棚拍生成效果')
+    expect(beforeImg.getAttribute('src')).toBeTruthy()
+    expect(afterImg.getAttribute('src')).toBeTruthy()
+    expect(beforeImg.draggable).toBe(false)
+    expect(afterImg.draggable).toBe(false)
+
+    const stage = container.querySelector('.tool-compare-stage') as HTMLElement
+    expect(stage.style.getPropertyValue('--split')).toBe('52%')
+
+    fireEvent.change(slider, { target: { value: '75' } })
+    expect(stage.style.getPropertyValue('--split')).toBe('75%')
+  })
 })
