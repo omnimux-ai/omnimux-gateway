@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
@@ -38,6 +40,7 @@ const (
 	taskArtifactPreheatListLimit = 6
 	taskArtifactPreheatTimeout   = 3 * time.Minute
 	taskVideoDerivedTimeout      = 30 * time.Second
+	motionPreSuccessMuxTimeout   = 90 * time.Second
 
 	// Poster probes answer the list request: they run concurrently and give up
 	// together, so a slow object store cannot stretch the response.
@@ -114,6 +117,95 @@ func preheatTaskArtifacts(tasks []*model.Task) {
 			return
 		}
 	}
+}
+
+// FinalizeCompletedTaskArtifactBeforeSuccess runs synchronously right before a
+// depth-motion task transitions to SUCCESS so the reference video's audio track
+// is muxed into the stored artifact before any client receives a completed video.
+func FinalizeCompletedTaskArtifactBeforeSuccess(ctx context.Context, task *model.Task) error {
+	if task == nil ||
+		task.Action != ActionInfluencerMotion ||
+		task.PrivateData.MotionPreparation == nil ||
+		task.PrivateData.MotionPreparation.Path != model.GenerationMotionPathDepth {
+		return nil
+	}
+	if service.IsTaskArtifactStored(task, taskVideoArtifactKey) {
+		return nil
+	}
+	muxCtx, cancel := context.WithTimeout(ctx, motionPreSuccessMuxTimeout)
+	defer cancel()
+
+	descriptor, err := taskVideoContentDescriptor(muxCtx, task)
+	if err != nil {
+		return err
+	}
+	buffered, err := fetchTaskMediaForPersistContext(muxCtx, nil, task, descriptor, maxTaskVideoPersistBytes, nil)
+	if err != nil {
+		return err
+	}
+	if len(buffered.data) == 0 {
+		return errors.New("upstream returned an empty video")
+	}
+
+	var inputMeta struct {
+		PreparedVideoURL string `json:"prepared_video_url"`
+		VideoURL         string `json:"video_url"`
+	}
+	if strings.TrimSpace(task.Properties.Input) != "" {
+		_ = common.Unmarshal([]byte(task.Properties.Input), &inputMeta)
+	}
+	refURL := strings.TrimSpace(inputMeta.PreparedVideoURL)
+	if refURL == "" {
+		refURL = strings.TrimSpace(inputMeta.VideoURL)
+	}
+
+	finalBytes := buffered.data
+	finalMime := buffered.mimeType
+	muxStatus := service.MotionAudioMuxStatusDegradedSilent
+
+	var lastMuxErr error
+	for range 2 {
+		if muxCtx.Err() != nil {
+			lastMuxErr = muxCtx.Err()
+			break
+		}
+		if refURL == "" {
+			lastMuxErr = errors.New("missing prepared reference video URL")
+			break
+		}
+		refBytes, refErr := service.ReadFrozenInfluencerReferenceVideo(muxCtx, task.UserId, refURL)
+		if refErr != nil {
+			lastMuxErr = refErr
+			continue
+		}
+		muxedBytes, status, muxErr := service.InfluencerMotionAudioMuxer(muxCtx, buffered.data, refBytes)
+		if muxErr != nil {
+			lastMuxErr = muxErr
+			continue
+		}
+		finalBytes = muxedBytes
+		if status != service.MotionAudioMuxStatusSkippedNoAudio {
+			finalMime = "video/mp4"
+		}
+		muxStatus = status
+		lastMuxErr = nil
+		break
+	}
+	if lastMuxErr != nil {
+		logger.LogWarn(muxCtx, common.LogText("task %s motion audio mux failed (%v); persisting silent upstream video (%s)", task.TaskID, lastMuxErr, muxStatus))
+	}
+	task.PrivateData.MotionAudioMuxStatus = muxStatus
+
+	if _, err := service.PersistTaskArtifact(muxCtx, task, taskVideoArtifactKey, finalMime, finalBytes); err != nil {
+		return err
+	}
+	if int64(len(finalBytes)) <= maxTaskVideoDerivedBytes {
+		persistTaskOutputVideoMetadata(muxCtx, task, finalBytes)
+		if err := service.PersistVideoArtifactPoster(muxCtx, task, finalBytes); err != nil {
+			logger.LogWarn(muxCtx, common.LogText("task %s poster persist failed during pre-success finalize: %v", task.TaskID, err))
+		}
+	}
+	return nil
 }
 
 // ScheduleCompletedTaskArtifactPersist queues one newly succeeded task so its

@@ -62,8 +62,8 @@ func InfluencerMotionDepthEnabled() bool {
 }
 
 // ConvertInfluencerMotionDepthVideo calls the configured depth-video sidecar to render
-// a grayscale depth video for videoURL, uploads it under the internal temporary storage quota, and
-// returns its public HTTPS URL together with a discard cleanup function.
+// a silent grayscale depth video for videoURL, uploads it under the internal temporary
+// storage quota, and returns its public HTTPS URL together with a discard cleanup function.
 func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL string) (string, func(), error) {
 	if userID <= 0 {
 		return "", nil, errors.New("未授权访问")
@@ -89,7 +89,7 @@ func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL
 		"bg_crush":       55,
 		"gamma":          0.85,
 		"invert":         false,
-		"preserve_audio": true,
+		"preserve_audio": false,
 	})
 	if err != nil {
 		return "", nil, err

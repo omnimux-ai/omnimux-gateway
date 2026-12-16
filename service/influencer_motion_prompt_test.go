@@ -180,7 +180,7 @@ func TestPlanInfluencerMotionPromptRefusesNonHTTPSBeforeModelCall(t *testing.T) 
 	assert.Error(t, err)
 }
 
-const plannedDepthPrompt = "【素材分工】\n参考@图片1、@图片2与@视频1。\n【主体与服饰】\n主体参考@图片1，禁止分屏拼图第0帧起直接单画幅出镜。\n【场景与光线】\n场景锁定@图片2。\n【首帧与动作时间轴】\n开场与全片动作起止时机、手势卡点节拍与取景距离变化完全同步@视频1。\n【画质、声音与锁定项】\n保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音。"
+const plannedDepthPrompt = "【素材分工】\n参考@图片1、@图片2与@视频1。\n【主体与服饰】\n主体参考@图片1，禁止分屏拼图第0帧起直接单画幅出镜。\n【场景与光线】\n场景锁定@图片2。\n【首帧与动作时间轴】\n开场与全片动作起止时机、手势卡点节拍与取景距离变化完全同步@视频1。\n【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
 
 func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
 	cases := []struct {
@@ -212,9 +212,10 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈"} {
 		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
 	}
-	assert.Contains(t, influencerMotionDepthJointSystem, "保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音")
+	const expectedDepthAudioRule = "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+	assert.Contains(t, influencerMotionDepthJointSystem, expectedDepthAudioRule)
 	for _, word := range influencerMotionEditWords {
-		assert.NotContains(t, "保留@视频1原音及其与画面的准确同步，不新增、不重写任何声音", word)
+		assert.NotContains(t, expectedDepthAudioRule, word)
 	}
 }
 
@@ -330,6 +331,7 @@ func TestConvertInfluencerMotionDepthVideo(t *testing.T) {
 	assert.Equal(t, "https://files.example/depth-out.mp4", outURL)
 	assert.Equal(t, "Bearer depth-secret-token", seenAuth)
 	assert.Equal(t, "https://files.example/in.mp4", seenBody["video_url"])
+	assert.Equal(t, false, seenBody["preserve_audio"])
 	assert.Equal(t, validMP4, storedBytes)
 	cleanup()
 	assert.True(t, discarded)

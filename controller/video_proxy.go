@@ -110,6 +110,19 @@ func VideoProxy(c *gin.Context) {
 			return
 		}
 	}
+	if strings.HasPrefix(c.Request.URL.Path, "/v1/videos/") {
+		if !task.ResultRetrievable() {
+			videoProxyError(c, http.StatusGone, "artifact_gone", "Artifact content is no longer available")
+			return
+		}
+		store := service.GetTaskArtifactStore()
+		if ref, err := store.Resolve(task, taskVideoArtifactKey); err == nil && ref != nil {
+			if err := store.Serve(c, task, ref); err != nil && !c.Writer.Written() {
+				videoProxyError(c, http.StatusGone, "artifact_gone", "Artifact storage is unavailable")
+			}
+			return
+		}
+	}
 
 	var descriptor *relaychannel.TaskContentRequest
 	if taskHasPluginExecution(task) {

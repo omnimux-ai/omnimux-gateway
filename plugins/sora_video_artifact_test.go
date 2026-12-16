@@ -262,3 +262,86 @@ func TestMuseVideoSubmitSnapshotsOnlyImageBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestSoraSeedanceGenerateAudioForwardingAndHappyWanStrip(t *testing.T) {
+	plugin := loadSoraPlugin(t)
+
+	t.Run("seedance fixed-res preserves boolean generate_audio=false", func(t *testing.T) {
+		decodedRaw, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"protocol":      "openai_video",
+			"model":         "seedance-2-5",
+			"upstreamModel": "seedance-multimodal-openai-decoder",
+			"body": map[string]any{
+				"kind": "json",
+				"value": map[string]any{
+					"model":          "seedance-2-5",
+					"prompt":         "Silent motion test prompt",
+					"seconds":        15,
+					"resolution":     "720p",
+					"aspect_ratio":   "9:16",
+					"images":         []string{"https://files.example/sub.jpg"},
+					"video_urls":     []string{"https://files.example/depth.mp4"},
+					"generate_audio": false,
+				},
+			},
+		})
+		require.NoError(t, err)
+		decoded := decodedRaw.(map[string]any)
+		reqBody := decoded["requestBody"].(map[string]any)
+		assert.Equal(t, false, reqBody["generate_audio"])
+
+		builtRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"baseUrl":       "https://provider.example",
+			"apiKey":        "provider-key",
+			"model":         "seedance-2-5",
+			"upstreamModel": "sd-2.5-720p-pro-cx",
+			"action":        "video_multi_ref",
+			"requestBody":   reqBody,
+		})
+		require.NoError(t, err)
+		built := builtRaw.(map[string]any)
+		upstreamBody := built["body"].(map[string]any)
+		assert.Equal(t, false, upstreamBody["generate_audio"])
+		assert.Equal(t, "720p", upstreamBody["resolution"])
+	})
+
+	t.Run("seedance rejects non-boolean generate_audio", func(t *testing.T) {
+		_, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"protocol":      "openai_video",
+			"model":         "seedance-2-5",
+			"upstreamModel": "seedance-multimodal-openai-decoder",
+			"body": map[string]any{
+				"kind": "json",
+				"value": map[string]any{
+					"model":          "seedance-2-5",
+					"prompt":         "Bad flag",
+					"seconds":        10,
+					"resolution":     "720p",
+					"generate_audio": "false",
+				},
+			},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "generate_audio must be a boolean")
+	})
+
+	t.Run("happywan still deletes generate_audio", func(t *testing.T) {
+		builtRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"baseUrl":       "https://provider.example",
+			"apiKey":        "provider-key",
+			"model":         "happywan-2-2",
+			"upstreamModel": "happywan-720-nv",
+			"action":        "text_to_video",
+			"requestBody": map[string]any{
+				"prompt":         "Test prompt",
+				"seconds":        5,
+				"resolution":     "720p",
+				"generate_audio": false,
+			},
+		})
+		require.NoError(t, err)
+		built := builtRaw.(map[string]any)
+		upstreamBody := built["body"].(map[string]any)
+		assert.NotContains(t, upstreamBody, "generate_audio")
+	})
+}

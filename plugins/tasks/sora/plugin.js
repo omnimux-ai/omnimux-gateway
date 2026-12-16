@@ -1250,6 +1250,12 @@ function decodeSeedanceMultimodalVideo(ctx) {
   if (refImages.length) requestBody.images = refImages;
   if (refVideos.length) requestBody.video_urls = refVideos;
   if (refAudios.length) requestBody.audio_urls = refAudios;
+  if (request.generate_audio !== undefined && request.generate_audio !== null) {
+    if (typeof request.generate_audio !== "boolean") {
+      throw new Error("generate_audio must be a boolean");
+    }
+    requestBody.generate_audio = request.generate_audio;
+  }
   return { kind: "submit", model: ctx.model, action: operation, requestBody };
 }
 

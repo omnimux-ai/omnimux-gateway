@@ -185,6 +185,7 @@ func main() {
 		}
 		return a
 	}
+	service.BeforeTaskSuccessFunc = controller.FinalizeCompletedTaskArtifactBeforeSuccess
 	service.OnTaskCompletedFunc = controller.ScheduleCompletedTaskArtifactPersist
 
 	// Register the periodic channel test, upstream model update, and async task
