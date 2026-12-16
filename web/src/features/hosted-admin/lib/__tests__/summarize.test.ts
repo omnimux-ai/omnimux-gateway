@@ -24,7 +24,7 @@ import {
   HOSTED_POOL_FIXTURE,
   HOSTED_SKU_FIXTURE,
   HOSTED_TASK_FIXTURE,
-} from '../../fixtures'
+} from '../../fixtures.ts'
 import {
   assertNoPublicCredentials,
   assignCountdown,
@@ -35,7 +35,7 @@ import {
   skuStockTotal,
   toggleAllocatable,
   undeliveredSeats,
-} from '../summarize'
+} from '../summarize.ts'
 
 describe('hosted admin fixture summaries', () => {
   test('counts allocatable available phones and ignores reserved monthly seats', () => {
@@ -85,15 +85,12 @@ describe('hosted admin fixture summaries', () => {
 
   test('toggles allocatable on the matching fixture row only', () => {
     const next = toggleAllocatable(HOSTED_POOL_FIXTURE, 10)
+    assert.equal(next.find((row) => row.id === 10)?.allocatable, true)
+    assert.equal(next.find((row) => row.id === 21)?.allocatable, true)
     assert.equal(
-      next.find((row) => row.id === 10)?.allocatable,
-      true
+      HOSTED_POOL_FIXTURE.find((row) => row.id === 10)?.allocatable,
+      false
     )
-    assert.equal(
-      next.find((row) => row.id === 21)?.allocatable,
-      true
-    )
-    assert.equal(HOSTED_POOL_FIXTURE.find((row) => row.id === 10)?.allocatable, false)
   })
 
   test('counts only undelivered orders as open', () => {
