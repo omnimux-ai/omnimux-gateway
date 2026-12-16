@@ -18,7 +18,7 @@ Read sibling skill **`omnimux`** (`omnimux skill read omnimux`) for auth, `docto
      omnimux run <image-model-id> -i '{"prompt":"<prompt>","n":1}' --dry-run
      omnimux run <image-model-id> -i '{"prompt":"<prompt>","n":1}' -o ./image.json
      ```
-   - Subject-preserving studio styling (8 slots incl. costume/pose/scene/style/accessory/furniture/animal) or 4K upscale:
+   - Subject-preserving studio styling (8 reference slots incl. costume/pose/scene/style/accessory/furniture/animal/hair) or 4K upscale:
      ```bash
      omnimux influencer styling create --subject ./subject.png --template scene=<template_id>:default --request-id style-001 --yes
      omnimux influencer upscale create --media-type image --image ./draft.png --resolution 4K --request-id upscale-001 --yes

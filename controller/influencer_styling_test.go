@@ -564,6 +564,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
 				{Slot: "furniture", URL: cdnFurnitureURL},
 				{Slot: "animal", URL: cdnAnimalURL},
+				{Slot: "hair", URL: cdnAnimalURL},
 				{Slot: "portrait", URL: "/api/reference-templates/portrait-short-natural/asset/default"},
 			},
 		}, "gpt-image-2.6"},
@@ -576,7 +577,10 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, _, reqErr := buildInfluencerStyling(context.Background(), 7, tc.mod, "default", tc.req)
-			assert.Error(t, reqErr)
+			require.Error(t, reqErr)
+			if tc.name == "too many references" {
+				assert.Contains(t, reqErr.Error(), "too many styling reference images")
+			}
 		})
 	}
 
