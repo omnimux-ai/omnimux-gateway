@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { defineConfig } from 'vitest/config'
 
-import baseConfig from '../../../../../../vitest.config'
+import baseConfig from '../../../../../../vitest.config.ts'
 
 // The base config excludes omnimux-landing tests; the tool page suite runs here.
 export default defineConfig({
