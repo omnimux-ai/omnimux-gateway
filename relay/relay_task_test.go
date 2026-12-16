@@ -968,3 +968,10 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 		assert.True(t, taskErr.NoTaskCreated)
 	})
 }
+
+func TestExtractUpstreamTaskErrorCode(t *testing.T) {
+	assert.Equal(t, "video_reference_disabled", extractUpstreamTaskErrorCode([]byte(`{"code":"video_reference_disabled","error":"plain message"}`)))
+	assert.Equal(t, "video_reference_disabled", extractUpstreamTaskErrorCode([]byte(`{"code":400,"error":{"code":"video_reference_disabled","message":"video ref disabled"}}`)))
+	assert.Equal(t, "", extractUpstreamTaskErrorCode([]byte(`{"code":400,"error":"plain text"}`)))
+	assert.Equal(t, "", extractUpstreamTaskErrorCode([]byte(`not json`)))
+}

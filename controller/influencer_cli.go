@@ -574,7 +574,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptions(c)
 	video := map[string]any{}
 	for resolution, group := range influencerMotionGroups {
-		video[resolution] = gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": influencerCLIRouteAvailable(c, influencerMotionModel, group)}
+		video[resolution] = gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": influencerCLIVideoRouteAvailable(c, influencerMotionModel, group, resolution, true)}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
 		"version": 1, "taxonomy": influencer.Taxonomy(), "taxonomy_etag": influencer.ETag(),

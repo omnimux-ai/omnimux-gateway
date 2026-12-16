@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
@@ -265,12 +266,50 @@ type influencerCLIVideoRequest struct {
 // Product routes use enabled catalog bindings and the account's usable groups;
 // no request-provided model, group or routing header participates in selection.
 func influencerCLIRouteAvailable(c *gin.Context, modelName, group string) bool {
-	if model.DB == nil || !service.IsUserSelectableGroup(c.GetString("group"), group) {
+	return len(influencerCLIEnabledRouteChannelIDs(c, modelName, group)) > 0
+}
+
+func influencerCLIVideoRouteAvailable(c *gin.Context, modelName, group, resolution string, requireReferenceVideo bool) bool {
+	channelIDs := influencerCLIEnabledRouteChannelIDs(c, modelName, group)
+	if len(channelIDs) == 0 {
 		return false
+	}
+	rules := modelcontracts.ActiveVideoCapabilities()
+	if rules == nil || !rules.Managed(modelName) {
+		return true
+	}
+	slots := map[string]int{"prompt": 1, "reference_images": 1}
+	if requireReferenceVideo {
+		slots["reference_videos"] = 1
+	}
+	probeReq := modelcontracts.VideoRequest{
+		Operation: "video_multi_ref",
+		Slots:     slots,
+		Parameters: map[string]any{
+			"resolution":   resolution,
+			"duration":     influencerMotionMinSeconds,
+			"aspect_ratio": influencerMotionAspectRatio,
+		},
+	}
+	for _, channelID := range channelIDs {
+		if rules.Accepts(modelName, channelID, probeReq) {
+			return true
+		}
+	}
+	return false
+}
+
+func influencerCLIEnabledRouteChannelIDs(c *gin.Context, modelName, group string) []int {
+	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	if userGroup == "" {
+		userGroup = c.GetString("group")
+	}
+	if model.DB == nil || !service.IsUserSelectableGroup(userGroup, group) {
+		return nil
 	}
 	var bindings []model.Ability
 	if err := model.DB.WithContext(c.Request.Context()).Where(&model.Ability{Model: modelName, Group: group, Enabled: true}).Find(&bindings).Error; err != nil || len(bindings) == 0 {
-		return false
+		return nil
 	}
 	ids := make([]int, 0, len(bindings))
 	for _, binding := range bindings {
@@ -278,16 +317,16 @@ func influencerCLIRouteAvailable(c *gin.Context, modelName, group string) bool {
 	}
 	var channels []model.Channel
 	if err := model.DB.WithContext(c.Request.Context()).Select("id", "status").Where("id IN ?", ids).Find(&channels).Error; err != nil {
-		return false
+		return nil
 	}
-	active := false
+	enabledIDs := make([]int, 0, len(channels))
 	for _, channel := range channels {
 		if channel.Status != common.ChannelStatusEnabled {
 			continue
 		}
-		active = true
+		enabledIDs = append(enabledIDs, channel.Id)
 	}
-	return active
+	return enabledIDs
 }
 
 // Capability reads use the same native preparation as submission, isolated from
@@ -900,6 +939,11 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
 		return
 	}
+	// Validate mode and resolution before checking capability availability so bad inputs still return 400.
+	if req.Mode != "motion" && req.Mode != "replace" && req.Mode != influencerMotionModeRecreate {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "mode must be motion, replace or recreate")
+		return
+	}
 	// fork: viral recreation sends no reference clip to the video model, so the
 	// clip is optional here; motion and replace still require exactly one source.
 	if req.Mode != influencerMotionModeRecreate {
@@ -918,7 +962,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	// All three modes share one generation line and its resolution tier group.
 	routeModel, routeGroup := influencerMotionModel, group
-	if !influencerCLIRouteAvailable(c, routeModel, routeGroup) {
+	if !influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, req.Resolution, req.Mode != influencerMotionModeRecreate) {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video route is currently unavailable")
 		return
 	}

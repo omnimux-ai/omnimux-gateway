@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/analytics"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/pkg/storage"
@@ -2873,4 +2874,140 @@ func TestInfluencerCLIVideoInspect(t *testing.T) {
 		})
 		assert.Equal(t, http.StatusForbidden, recForbidden.Code)
 	})
+}
+
+func TestInfluencerCLIOptionsAndVideoRespectVideoCapabilities(t *testing.T) {
+	oldRedis, oldMemory := common.RedisEnabled, common.MemoryCacheEnabled
+	common.RedisEnabled, common.MemoryCacheEnabled = false, false
+	t.Cleanup(func() {
+		common.RedisEnabled, common.MemoryCacheEnabled = oldRedis, oldMemory
+	})
+
+	engine, _ := setupInfluencerCLIAPI(t)
+	oldLogDB, oldMaster := model.LOG_DB, common.IsMasterNode
+	t.Setenv("LOG_SQL_DSN", "")
+	common.IsMasterNode = false
+	initErr := model.InitLogDB()
+	common.IsMasterNode = oldMaster
+	t.Cleanup(func() { model.LOG_DB = oldLogDB })
+	require.NoError(t, initErr)
+	require.NoError(t, i18n.Init())
+
+	// Setup binds channel 1 to 480p, 720p, and 1080p Seedance groups.
+	// Load capability rules where 720p accepts reference_videos while 1080p rejects them.
+	rulesDoc := fmt.Sprintf(`{
+		"models": {
+			"seedance-2-5": [
+				{
+					"channel_id": 1,
+					"channel_type": %d,
+					"profile": "seedance_openai_video",
+					"upstream_model": "sd2.5-ca720p",
+					"base_url": "https://upstream.example",
+					"evidence": "fixture",
+					"operations": [
+						{
+							"id": "video_multi_ref",
+							"inputs": [
+								{"slot": "prompt"},
+								{"slot": "reference_images", "required": false, "min": 0, "max": 30},
+								{"slot": "reference_videos", "max": 10},
+								{"slot": "reference_audios", "max": 10}
+							],
+							"parameters": [
+								{"name": "duration", "type": "integer", "minimum": 4, "maximum": 30},
+								{"name": "resolution", "type": "enum", "enum": ["720p"], "fixed": "720p"},
+								{"name": "aspect_ratio", "type": "enum", "enum": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]}
+							]
+						}
+					]
+				},
+				{
+					"channel_id": 2,
+					"channel_type": %d,
+					"profile": "seedance_openai_video",
+					"upstream_model": "sd-2.5-1080p-plus",
+					"base_url": "https://upstream.example",
+					"evidence": "fixture",
+					"operations": [
+						{
+							"id": "video_multi_ref",
+							"inputs": [
+								{"slot": "prompt"},
+								{"slot": "reference_images", "required": true, "max": 30},
+								{"slot": "reference_audios", "max": 10}
+							],
+							"parameters": [
+								{"name": "duration", "type": "integer", "minimum": 5, "maximum": 30},
+								{"name": "resolution", "type": "enum", "enum": ["1080p"], "fixed": "1080p"},
+								{"name": "aspect_ratio", "type": "enum", "enum": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]}
+							]
+						}
+					]
+				}
+			]
+		}
+	}`, constant.ChannelTypeOpenAI, constant.ChannelTypeOpenAI)
+
+	ch2 := model.Channel{Id: 2, Name: "test-1080p", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: influencerMotionModel, Group: influencerMotionGroups["1080p"], BaseURL: common.GetPointer("https://upstream.example")}
+	require.NoError(t, model.DB.Create(&ch2).Error)
+	require.NoError(t, model.DB.Where(&model.Ability{Group: influencerMotionGroups["1080p"], Model: influencerMotionModel}).Delete(&model.Ability{}).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: influencerMotionGroups["1080p"], Model: influencerMotionModel, ChannelId: ch2.Id, Enabled: true}).Error)
+
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	oldCaps := modelcontracts.SetVideoCapabilities(rules)
+	t.Cleanup(func() { modelcontracts.SetVideoCapabilities(oldCaps) })
+
+	recOpt, respOpt := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+	require.Equal(t, http.StatusOK, recOpt.Code, recOpt.Body.String())
+	optData := respOpt["data"].(map[string]any)
+	assert.Equal(t, "720p", optData["defaults"].(map[string]any)["resolution"])
+	resMap := optData["video"].(map[string]any)["resolutions"].(map[string]any)
+	assert.Equal(t, true, resMap["720p"].(map[string]any)["available"])
+	assert.Equal(t, false, resMap["480p"].(map[string]any)["available"])
+	assert.Equal(t, false, resMap["1080p"].(map[string]any)["available"])
+
+	prevInspector := service.InfluencerVideoInspector
+	defer func() { service.InfluencerVideoInspector = prevInspector }()
+	var inspected atomic.Int32
+	service.InfluencerVideoInspector = func(context.Context, string, int, func(string) bool) (service.PreparedInfluencerVideo, error) {
+		inspected.Add(1)
+		return service.PreparedInfluencerVideo{Metadata: service.InfluencerVideoMetadata{Duration: 5, Width: 1024, Height: 576, FrameRate: 30, VideoCodec: "h264", Container: "mp4"}, URL: motionTestFrozenVideo}, nil
+	}
+
+	// motion at 1080p requires reference_videos and must be rejected with 503 before inspection or task creation.
+	rec1080, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "cap-reject-1080p-motion",
+		"mode":       "motion",
+		"resolution": "1080p",
+		"image_urls": []string{motionTestImage},
+		"video_url":  motionTestVideo,
+	})
+	assert.Equal(t, http.StatusServiceUnavailable, rec1080.Code, rec1080.Body.String())
+	assert.Zero(t, inspected.Load())
+	var taskCount int64
+	require.NoError(t, model.DB.Model(&model.Task{}).Count(&taskCount).Error)
+	assert.Zero(t, taskCount)
+
+	// Invalid mode must still fail with 400 before capability checks even when 1080p lacks reference_videos.
+	recBadMode, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "cap-bad-mode-1080p",
+		"mode":       "edit",
+		"resolution": "1080p",
+		"image_urls": []string{motionTestImage},
+		"video_url":  motionTestVideo,
+	})
+	assert.Equal(t, http.StatusBadRequest, recBadMode.Code, recBadMode.Body.String())
+
+	// recreate sends only reference_images without video_url, so 1080p stays usable.
+	recRecreate, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id":   "cap-allow-1080p-recreate",
+		"mode":         "recreate",
+		"resolution":   "1080p",
+		"duration_sec": 6,
+		"image_urls":   []string{motionTestImage},
+		"prompt":       validRecreatePrompt(),
+	})
+	assert.Equal(t, http.StatusOK, recRecreate.Code, recRecreate.Body.String())
 }

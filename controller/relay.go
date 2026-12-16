@@ -969,7 +969,7 @@ func executeTaskSubmissionWith(
 			if willRetry {
 				service.ExcludeAttemptedChannel(c, channel.Id)
 			}
-		} else if strictRawImage && willRetry {
+		} else if willRetry && (strictRawImage || taskErr.NoTaskCreated) {
 			service.ExcludeAttemptedChannel(c, channel.Id)
 		}
 		diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, willRetry)
@@ -1421,6 +1421,8 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	case service.GetChannelConstraints(c).SuppressesRetry():
 		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
 	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
+		return retry
+	case taskErr.Code == "video_reference_disabled" && taskErr.NoTaskCreated:
 		return retry
 	case taskErr.StatusCode/100 == 5:
 		// 超时不重试

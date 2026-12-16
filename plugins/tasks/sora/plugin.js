@@ -26,6 +26,7 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "bt-2.5-720p": "720p",
   "sd-2.5-480p-pro": "480p",
   "sd-2.5-720p-pro": "720p",
+  "sd-2.5-720p-pro-cx": "720p",
   "sd-2.5-480p-plus": "480p",
   "sd-2.5-720p-plus": "720p",
   "sd-2.5-1080p-plus": "1080p",

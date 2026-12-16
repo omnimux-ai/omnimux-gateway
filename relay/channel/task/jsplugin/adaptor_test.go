@@ -1640,6 +1640,48 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		}
 	})
 
+	t.Run("sd-2.5-720p-pro-cx fixed-resolution route maps video_multi_ref and rejects mismatched resolution", func(t *testing.T) {
+		payload := `{
+			"model":"seedance-2-5",
+			"group":"seedance-2-5-720p-plus",
+			"operation":"video_multi_ref",
+			"omni_reference_task_type":"reference",
+			"prompt":"smooth motion",
+			"seconds":"10",
+			"resolution":"720p",
+			"aspect_ratio":"9:16",
+			"images":["https://cdn.example/a.png"],
+			"video_urls":["https://cdn.example/b.mp4"]
+		}`
+		adaptor, c, info := newSeedance25Context("sd-2.5-720p-pro-cx", payload)
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": float64(10)}, facts)
+
+		reader, err := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &sent))
+		assert.Equal(t, "sd-2.5-720p-pro-cx", sent["model"])
+		assert.Equal(t, float64(10), sent["seconds"])
+		assert.Equal(t, "720p", sent["resolution"])
+		assert.Equal(t, "9:16", sent["aspect_ratio"])
+		assert.Equal(t, []any{"https://cdn.example/a.png"}, sent["images"])
+		assert.Equal(t, []any{"https://cdn.example/b.mp4"}, sent["video_urls"])
+		for _, stripped := range []string{"operation", "omni_reference_task_type", "group"} {
+			assert.NotContains(t, sent, stripped)
+		}
+
+		badAdaptor, badCtx, badInfo := newSeedance25Context("sd-2.5-720p-pro-cx", `{"model":"seedance-2-5","operation":"video_multi_ref","prompt":"smooth motion","seconds":"10","resolution":"1080p","aspect_ratio":"9:16","images":["https://cdn.example/a.png"],"video_urls":["https://cdn.example/b.mp4"]}`)
+		badErr := badAdaptor.ValidateRequestAndSetAction(badCtx, badInfo)
+		require.NotNil(t, badErr)
+		assert.Equal(t, http.StatusBadRequest, badErr.StatusCode)
+	})
+
 	t.Run("extractUsageOnComplete ignores wall-clock payload.duration across known SKUs, unlisted runtime SKUs, and echoed model", func(t *testing.T) {
 		for _, tc := range []struct {
 			name      string
@@ -1661,6 +1703,13 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 				upstream:  "sd-2.5-1080p-plus",
 				payload:   `{"id":"t2","status":"completed","model":"sd-2.5-1080p-plus","duration":240,"video_url":"https://cdn.example/v.mp4"}`,
 				wantFacts: nil,
+			},
+			{
+				name:      "sd-2.5-720p-pro-cx reads seconds and ignores wall-clock duration",
+				origin:    "seedance-2-5",
+				upstream:  "sd-2.5-720p-pro-cx",
+				payload:   `{"id":"t2b","status":"completed","model":"sd-2.5-720p-pro-cx","duration":524,"seconds":"10","video_url":"https://cdn.example/v.mp4"}`,
+				wantFacts: map[string]any{"seconds": float64(10)},
 			},
 			{
 				name:      "unlisted runtime SKU uses origin model guard and reads seconds",

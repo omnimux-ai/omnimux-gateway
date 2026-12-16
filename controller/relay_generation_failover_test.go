@@ -707,3 +707,123 @@ func TestNativeGenerationAcceptedOrMissingReceiptAndDisconnectNeverUseBackup(t *
 		})
 	}
 }
+
+func TestNativeGenerationFailoverVideoReferenceDisabledSameGroupAndAllRejected(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	t.Run("same-group failover succeeds when primary returns HTTP 400 video_reference_disabled", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"video_reference_disabled","message":"video reference disabled","data":null}`)
+		}))
+		defer primary.Close()
+		var backup *httptest.Server
+		backup = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"backup-ok","url":%q}`, backup.URL+"/done.mp4")
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+		assert.Equal(t, f.backup.Id, outcome.Task.ChannelId)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), outcome.Task.Status)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+	})
+
+	t.Run("fast fails and releases full quota when every candidate returns video_reference_disabled", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"video_reference_disabled","message":"video reference disabled","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":"video_reference_disabled","message":"video reference disabled"}}`)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = 2
+		require.NoError(t, f.db.Save(f.task).Error)
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "video_reference_disabled", taskErr.Code)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		assert.Zero(t, stored.Quota)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("non-queued same-priority failover excludes rejecting channel and single-channel fails fast", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":400,"error":{"code":"video_reference_disabled","message":"video reference disabled"}}`)
+		}))
+		defer primary.Close()
+		var backup *httptest.Server
+		backup = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"direct-ok","url":%q}`, backup.URL+"/done.mp4")
+		}))
+		defer backup.Close()
+
+		setupDirect := func(fx *nativeFailoverFixture) {
+			delete(fx.c.Keys, "generation_queue_reserved_task")
+			require.NoError(t, fx.db.AutoMigrate(&model.Token{}))
+			tok := model.Token{UserId: fx.user.Id, Key: "direct-failover-tok", Status: common.TokenStatusEnabled, UnlimitedQuota: true, RemainQuota: 100000}
+			require.NoError(t, fx.db.Create(&tok).Error)
+			fx.info.TokenId = tok.Id
+			fx.c.Set("token_id", tok.Id)
+			fx.c.Set("token_unlimited_quota", true)
+			common.SetContextKey(fx.c, constant.ContextKeyTokenUnlimited, true)
+		}
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		setupDirect(f)
+		// Force equal priority so retry must rely on ExcludeAttemptedChannel rather than lower priority.
+		require.NoError(t, f.db.Model(&model.Ability{}).Where("channel_id = ?", f.backup.Id).Update("priority", int64(20)).Error)
+		require.NoError(t, f.db.Model(&model.Channel{}).Where("id = ?", f.backup.Id).Update("priority", int64(20)).Error)
+
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+
+		// Single-channel rejection must fail fast on attempt 2 channel selection without re-hitting primary.
+		primaryCalls.Store(0)
+		f2 := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		setupDirect(f2)
+		require.NoError(t, f2.db.Where("channel_id = ?", f2.backup.Id).Delete(&model.Ability{}).Error)
+		_, singleErr := executeTaskSubmissionWith(f2.c, f2.info, relay.RelayTaskSubmit)
+		require.NotNil(t, singleErr)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+	})
+}

@@ -606,6 +606,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				}
 			}
 		}
+		if resp.StatusCode == http.StatusBadRequest && extractUpstreamTaskErrorCode(responseBody) == "video_reference_disabled" {
+			failure := service.TaskErrorWrapper(errors.New(errMsg), "video_reference_disabled", resp.StatusCode)
+			failure.NoTaskCreated = true
+			return nil, failure
+		}
 		return nil, service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
 	}
 
@@ -965,4 +970,24 @@ func taskStage(task *model.Task) string {
 	default:
 		return ""
 	}
+}
+
+// extractUpstreamTaskErrorCode inspects deterministic JSON rejections for a top-level
+// or nested error.code marker without failing on free-text error bodies or numeric outer codes.
+func extractUpstreamTaskErrorCode(body []byte) string {
+	var parsed map[string]any
+	if err := common.Unmarshal(body, &parsed); err != nil || parsed == nil {
+		return ""
+	}
+	if code, ok := parsed["code"].(string); ok {
+		if trimmed := strings.TrimSpace(code); trimmed != "" {
+			return trimmed
+		}
+	}
+	if nested, ok := parsed["error"].(map[string]any); ok {
+		if code, ok := nested["code"].(string); ok {
+			return strings.TrimSpace(code)
+		}
+	}
+	return ""
 }
