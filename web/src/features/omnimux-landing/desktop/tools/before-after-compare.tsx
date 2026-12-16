@@ -53,6 +53,8 @@ export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
             <img
               src={props.beforeSrc}
               alt={props.beforeAlt ?? props.beforeLabel}
+              draggable={false}
+              decoding='async'
             />
           ) : (
             props.beforeNode
@@ -63,6 +65,8 @@ export function BeforeAfterCompare(props: BeforeAfterCompareProps) {
             <img
               src={props.afterSrc}
               alt={props.afterAlt ?? props.afterLabel}
+              draggable={false}
+              decoding='async'
             />
           ) : (
             props.afterNode
