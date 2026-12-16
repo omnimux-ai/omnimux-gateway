@@ -85,12 +85,13 @@ async function renderNav() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
   await screen.findByRole('button', { name: downloadLabel })
+  return view
 }
 
 afterEach(() => {
@@ -187,6 +188,22 @@ describe('desktop CN nav auth state', () => {
     await userEvent.keyboard('{Escape}')
     expect(sheet?.classList.contains('open')).toBe(false)
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it('restores prior non-empty body.style.overflow when unmounted with mobile sheet open', async () => {
+    document.body.style.overflow = 'scroll'
+    useAuthStore.getState().auth.setBundle(makeBundle())
+    const { unmount } = await renderNav()
+
+    expect(document.body.style.overflow).toBe('scroll')
+    await userEvent.click(screen.getByRole('button', { name: menuOpenLabel }))
+
+    const sheet = document.querySelector('#cn-sheet')
+    expect(sheet?.classList.contains('open')).toBe(true)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    unmount()
+    expect(document.body.style.overflow).toBe('scroll')
   })
 
   it('closes the mobile sheet and unlocks body scroll when switching to desktop breakpoint', async () => {
