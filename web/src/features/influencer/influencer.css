@@ -2485,3 +2485,209 @@ For commercial licensing, please contact support@quantumnous.com
   border-color: var(--inf-ink-hover);
   color: var(--inf-surface);
 }
+
+/* HD upscale consolidated settings card and monochrome capsule controls */
+.influencer-page .inf-upscale-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  padding: var(--space-1, 4px);
+}
+.influencer-page .inf-upscale-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+.influencer-page .inf-upscale-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--inf-txt-2);
+}
+.influencer-page .inf-upscale-chip-grid {
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+.influencer-page .inf-upscale-chip-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+.influencer-page .inf-upscale-chip {
+  min-height: 36px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2, 8px);
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--inf-line);
+  background: var(--inf-surface);
+  color: var(--inf-txt-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+.influencer-page .inf-upscale-chip-flow > .inf-upscale-chip {
+  width: auto;
+  flex: 1 0 auto;
+}
+.influencer-page .inf-upscale-chip-flow-2 > .inf-upscale-chip {
+  min-width: 104px;
+}
+.influencer-page .inf-upscale-chip-flow-3 > .inf-upscale-chip {
+  min-width: 76px;
+}
+.influencer-page .inf-upscale-chip-flow-4 > .inf-upscale-chip {
+  min-width: 52px;
+}
+.influencer-page
+  .inf-upscale-chip:not(.inf-upscale-chip-active):hover:not(:disabled) {
+  color: var(--inf-txt);
+  border-color: var(--inf-line-2);
+}
+.influencer-page .inf-upscale-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.influencer-page .inf-upscale-chip:focus-visible {
+  outline: 2px solid var(--inf-brand-light);
+  outline-offset: 1px;
+}
+.influencer-page .inf-upscale-chip.inf-upscale-chip-active {
+  background: var(--inf-txt);
+  color: var(--inf-surface);
+  border-color: var(--inf-txt);
+  font-weight: 600;
+}
+.influencer-page
+  .inf-upscale-chip.inf-upscale-chip-active:hover:not(:disabled) {
+  background: var(--inf-ink-hover);
+  border-color: var(--inf-ink-hover);
+  color: var(--inf-surface);
+}
+.influencer-page .inf-upscale-chip:disabled {
+  opacity: 0.52;
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--inf-line-2);
+  color: var(--inf-txt-2);
+  cursor: not-allowed;
+}
+.influencer-page .inf-upscale-adv {
+  border-top: 1px solid var(--inf-line);
+  padding-top: var(--space-2, 8px);
+}
+.influencer-page .inf-upscale-adv-trigger {
+  min-height: 36px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip, 8px);
+  background: transparent;
+  color: var(--inf-txt-2);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.influencer-page .inf-upscale-adv-trigger:hover {
+  color: var(--inf-txt);
+}
+.influencer-page .inf-upscale-adv-trigger:focus-visible {
+  outline: 2px solid var(--inf-brand-light);
+  outline-offset: 2px;
+}
+.influencer-page .inf-upscale-adv-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+.influencer-page .inf-upscale-adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  padding-top: var(--space-2, 8px);
+}
+.influencer-page .inf-upscale-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+.influencer-page .inf-upscale-kv-row > .inf-upscale-field-label {
+  min-width: 0;
+}
+.influencer-page .inf-upscale-input-group {
+  width: 152px;
+  flex: none;
+  height: 36px;
+  border-radius: var(--radius-chip, 8px);
+  border-color: var(--inf-line);
+  background: var(--inf-surface);
+}
+.influencer-page .inf-upscale-input-group:focus-within {
+  border-color: var(--inf-brand-light);
+  box-shadow: 0 0 0 2px var(--inf-brand-glow);
+}
+.influencer-page .inf-upscale-input-control {
+  height: 100%;
+  padding: 0 var(--space-1, 4px) 0 var(--space-3, 12px);
+  color: var(--inf-txt);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.influencer-page .inf-upscale-input-control::-webkit-inner-spin-button,
+.influencer-page .inf-upscale-input-control::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.influencer-page .inf-upscale-input-unit {
+  padding: 0 var(--space-3, 12px) 0 var(--space-1, 4px);
+  color: var(--inf-txt-2);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+  .influencer-page .inf-upscale-chip,
+  .influencer-page .inf-upscale-adv-trigger,
+  .influencer-page .inf-upscale-input-group,
+  .influencer-page .inf-upscale-input-control {
+    min-height: 44px;
+  }
+  .influencer-page .inf-upscale-input-group {
+    height: auto;
+    width: min(176px, 54%);
+  }
+  .influencer-page .inf-upscale-input-control,
+  .influencer-page .inf-upscale-input-unit {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .influencer-page .inf-upscale-chip,
+  .influencer-page .inf-upscale-adv-trigger,
+  .influencer-page .inf-upscale-input-group {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1927,6 +1927,7 @@ export const STATIC_I18N_KEYS = [
   'Bitrate level',
   'Target bitrate',
   'Enhance style',
+  'Quality settings',
   'Image upscale',
   'HD upscale',
   'Detail enhance',
