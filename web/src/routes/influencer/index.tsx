@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { type ReactNode, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
@@ -27,11 +28,14 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
 import { InfluencerWorkbench } from '@/features/influencer'
+import { convertDetectedLanguage } from '@/i18n/languages'
 import { resolveAuthentication } from '@/lib/auth-session'
+import { getDesktopEmbedBridge, isDesktopEmbedMode } from '@/lib/desktop-embed'
 import { useAuthStore } from '@/stores/auth-store'
 
 const searchSchema = z.object({
   recreate: z.string().optional(),
+  embed: z.string().optional(),
 })
 
 export const Route = createFileRoute('/influencer/')({
@@ -71,7 +75,43 @@ function GuestHeaderActions() {
 }
 
 function InfluencerPage() {
+  const { i18n } = useTranslation()
+  const search = Route.useSearch()
   const isGuest = useAuthStore((s) => !s.auth.user || !s.auth.accessToken)
+  const embedded = isDesktopEmbedMode(search.embed)
+
+  useEffect(() => {
+    const bridge = getDesktopEmbedBridge()
+    if (!bridge) return
+    const syncLocale = (locale: string) => {
+      const target = convertDetectedLanguage(locale)
+      if (i18n.language !== target) {
+        void i18n.changeLanguage(target)
+      }
+    }
+    syncLocale(bridge.getLocale())
+    return bridge.onLocaleChange(syncLocale)
+  }, [i18n])
+
+  let header: ReactNode = null
+  if (!embedded) {
+    /* No notification bell / profile menu without an account; the
+       sign-in pair is the conversion surface. Search/config stay
+       hidden too — they only make sense inside the signed-in shell. */
+    header = isGuest ? (
+      <AppHeader
+        showTopNav={false}
+        showSearch={false}
+        showNotifications={false}
+        showConfigDrawer={false}
+        showProfileDropdown={false}
+        rightContent={<GuestHeaderActions />}
+      />
+    ) : (
+      <AppHeader />
+    )
+  }
+
   return (
     <LayoutProvider>
       <SearchProvider>
@@ -79,21 +119,7 @@ function InfluencerPage() {
           defaultOpen={false}
           className='h-dvh w-full flex-col overflow-hidden bg-[var(--bg-app)]'
         >
-          {isGuest ? (
-            /* No notification bell / profile menu without an account; the
-               sign-in pair is the conversion surface. Search/config stay
-               hidden too — they only make sense inside the signed-in shell. */
-            <AppHeader
-              showTopNav={false}
-              showSearch={false}
-              showNotifications={false}
-              showConfigDrawer={false}
-              showProfileDropdown={false}
-              rightContent={<GuestHeaderActions />}
-            />
-          ) : (
-            <AppHeader />
-          )}
+          {header}
           <main className='min-h-0 w-full flex-1 overflow-hidden'>
             <InfluencerWorkbench />
           </main>

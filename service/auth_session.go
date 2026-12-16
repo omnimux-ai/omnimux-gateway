@@ -15,6 +15,7 @@ import (
 
 const RefreshCookieName = "new_api_refresh"
 const SecureRefreshCookieName = "__Host-new_api_refresh"
+const LoginMethodDesktopEmbed = "desktop_embed"
 
 // SessionHintCookieName is the script-readable companion to RefreshCookieName.
 // See writeSessionHintCookie for why it exists and what it is not.

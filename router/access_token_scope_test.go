@@ -64,6 +64,7 @@ var accessTokenExemptRoutes = []string{
 	// Browser session cookie endpoints.
 	"POST /api/user/auth/refresh",
 	"POST /api/user/auth/logout",
+	"POST /api/user/auth/desktop-embed/exchange",
 
 	// Payment callbacks.
 	"POST /api/stripe/webhook",
@@ -675,5 +676,90 @@ func TestSetRouterMcpCORSIsolationAndPreflight(t *testing.T) {
 		engine.ServeHTTP(rec, req)
 		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"), path)
 		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Credentials"), path)
+	}
+}
+
+func TestDesktopEmbedRouteMatrixEnforcesLeastPrivilege(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousDB := model.DB
+	previousMain := common.MainDatabaseType()
+	previousRedis, previousMemory := common.RedisEnabled, common.MemoryCacheEnabled
+	previousSecret := common.SessionSecret
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	model.DB = db
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	common.RedisEnabled, common.MemoryCacheEnabled = false, false
+	common.SessionSecret = "desktop-embed-matrix-secret"
+	t.Cleanup(func() {
+		assert.NoError(t, sqlDB.Close())
+		model.DB = previousDB
+		common.SetDatabaseTypes(previousMain, previousMain)
+		common.RedisEnabled, common.MemoryCacheEnabled = previousRedis, previousMemory
+		common.SessionSecret = previousSecret
+	})
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.UserAccessToken{}, &model.Option{}, &model.AuditLog{}, &model.Task{}))
+
+	admin := &model.User{
+		Username:    "embed_matrix_admin",
+		Password:    "unused",
+		Role:        common.RoleAdminUser,
+		Status:      common.UserStatusEnabled,
+		Group:       "default",
+		AuthVersion: 1,
+	}
+	require.NoError(t, db.Create(admin).Error)
+	bundle, err := service.CreateLoginSession(admin.Id, service.LoginMethodDesktopEmbed, "127.0.0.1", "Desktop")
+	require.NoError(t, err)
+
+	engine := newAccessTokenScopeTestEngine(t)
+
+	// Denied endpoints must be blocked at middleware level with 403 DESKTOP_EMBED_SESSION_RESTRICTED.
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/user/topup"},
+		{http.MethodPost, "/api/user/pay"},
+		{http.MethodPost, "/api/user/stripe/pay"},
+		{http.MethodPut, "/api/user/self"},
+		{http.MethodDelete, "/api/user/self"},
+		{http.MethodPost, "/api/user/access_tokens"},
+		{http.MethodGet, "/api/user/sessions"},
+		{http.MethodPost, "/api/user/passkey/register/begin"},
+		{http.MethodPost, "/api/user/auth/desktop-embed/ticket"},
+		{http.MethodPost, "/api/oauth/email/bind/start"},
+		{http.MethodGet, "/api/v1/files/quota"},
+		{http.MethodGet, "/api/user/"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+bundle.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s should return 403, body=%s", tc.method, tc.path, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "DESKTOP_EMBED_SESSION_RESTRICTED", tc.method+" "+tc.path)
+	}
+
+	// Allowlisted workbench endpoints must pass desktop_embed middleware gate.
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/user/self"},
+		{http.MethodGet, "/api/influencer/taxonomy"},
+		{http.MethodGet, "/api/task/self"},
+		{http.MethodPost, "/pg/influencer/sheet"},
+		{http.MethodPost, "/api/user/auth/refresh"},
+		{http.MethodPost, "/api/user/auth/logout"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+bundle.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assert.NotContains(t, rec.Body.String(), "DESKTOP_EMBED_SESSION_RESTRICTED", "%s %s unexpectedly blocked by embed guard (status=%d)", tc.method, tc.path, rec.Code)
 	}
 }

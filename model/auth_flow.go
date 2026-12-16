@@ -27,6 +27,7 @@ const (
 	// CLI device-code login (RFC 8628-style): device_code row + user_code row.
 	AuthFlowPurposeCliDevice     = "cli_device"
 	AuthFlowPurposeCliDeviceUser = "cli_device_user"
+	AuthFlowPurposeDesktopEmbed  = "desktop_embed"
 	AuthFlowIntentLogin          = "login"
 	AuthFlowIntentBind           = "bind"
 	AuthFlowIntentVerify         = "verify"

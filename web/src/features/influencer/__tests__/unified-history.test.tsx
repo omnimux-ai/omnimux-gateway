@@ -696,4 +696,127 @@ describe('InfluencerWorkbench unified history', () => {
     expect(downloads[0].getAttribute('href')).toContain('motion-newer')
     expect(downloads[1].getAttribute('href')).toContain('sheet-older')
   })
+
+  it('normalizes relative image URLs to absolute HTTP(S) in desktop save & chat handoff callbacks', async () => {
+    const saveSpy = vi.fn(async () => ({ ok: true }))
+    const chatSpy = vi.fn(async () => ({ ok: true }))
+    const relSheet: TaskRecord = {
+      ...SHEET,
+      task_id: 'sheet-rel',
+      artifacts: [{ key: 'image', content_url: '/sheet-rel.png' }],
+    }
+    const relUpscale: TaskRecord = {
+      id: 3,
+      task_id: 'upscale-rel',
+      action: 'influencer_upscale',
+      status: 'SUCCESS',
+      submit_time: 1500,
+      artifacts: [{ key: 'image', content_url: '/upscaled-rel.png' }],
+      properties: {
+        input: JSON.stringify({
+          media_type: 'image',
+          image_urls: ['https://cdn.example/source.png'],
+          model: 'upscale-x2',
+          target_size: '2K',
+        }),
+      },
+    }
+    get.mockImplementation(
+      (url: string, config?: { params?: Record<string, unknown> }) => {
+        const params = config?.params ?? {}
+        if (url.includes('/task/self')) {
+          if (params.action === 'influencer_sheet') {
+            return Promise.resolve({
+              data: { success: true, data: { items: [relSheet], total: 1 } },
+            })
+          }
+          if (params.action === 'influencer_upscale') {
+            return Promise.resolve({
+              data: { success: true, data: { items: [relUpscale], total: 1 } },
+            })
+          }
+          return Promise.resolve({
+            data: { success: true, data: { items: [], total: 0 } },
+          })
+        }
+        return Promise.resolve(routeByUrl(url, params))
+      }
+    )
+
+    window.omnimuxDesktopEmbed = {
+      protocolVersion: 1,
+      surface: 'influencer',
+      getExpectedUserId: () => 1,
+      getLocale: () => 'en',
+      onLocaleChange: () => () => {},
+      requestSsoTicket: async () => 'ticket-1',
+      onTaskEvent: () => () => {},
+      saveToDesktopAssets: saveSpy,
+      sendToChat: chatSpy,
+      openExternal: () => {},
+    }
+
+    try {
+      const user = userEvent.setup()
+      const view = renderWorkbench()
+      await user.click(await screen.findByRole('radio', { name: 'History' }))
+      await waitFor(() =>
+        expect(view.container.querySelectorAll('.inf-card')).toHaveLength(2)
+      )
+
+      const cards = [...view.container.querySelectorAll('.inf-card')]
+      const sheetCard = cards.find((el) =>
+        el.innerHTML.includes('/sheet-rel.png')
+      ) as HTMLElement
+      const upscaleCard = cards.find((el) =>
+        el.innerHTML.includes('/upscaled-rel.png')
+      ) as HTMLElement
+      expect(sheetCard).toBeDefined()
+      expect(upscaleCard).toBeDefined()
+
+      await user.click(sheetCard)
+      let dialog = await screen.findByRole('dialog', { name: 'Preview' })
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Save to Desktop Assets' })
+      )
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Add to Chat' })
+      )
+
+      const origin = window.location.origin
+      expect(saveSpy).toHaveBeenCalledWith({
+        taskId: 'sheet-rel',
+        kind: 'sheet',
+        imageUrl: `${origin}/sheet-rel.png`,
+      })
+      expect(chatSpy).toHaveBeenCalledWith({
+        kind: 'image',
+        url: `${origin}/sheet-rel.png`,
+        taskId: 'sheet-rel',
+      })
+
+      await user.keyboard('{Escape}')
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Preview' })
+        ).not.toBeInTheDocument()
+      )
+
+      await user.click(upscaleCard)
+      dialog = await screen.findByRole('dialog', { name: 'Preview' })
+      expect(
+        within(dialog).queryByRole('button', { name: 'Save to Desktop Assets' })
+      ).not.toBeInTheDocument()
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Add to Chat' })
+      )
+      expect(chatSpy).toHaveBeenLastCalledWith({
+        kind: 'image',
+        url: `${origin}/upscaled-rel.png`,
+        taskId: 'upscale-rel',
+      })
+    } finally {
+      delete window.omnimuxDesktopEmbed
+    }
+  })
 })

@@ -24,7 +24,9 @@ import {
   clearAuthentication,
   getFreshAuthHeaders,
   refreshAuthentication,
+  tryDesktopEmbedSsoExchange,
 } from '@/lib/auth-session'
+import { isDesktopEmbedMode } from '@/lib/desktop-embed'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   getServerErrorMessage,
@@ -107,7 +109,13 @@ api.interceptors.response.use(
     if (status === 401) {
       if (config && !config.skipAuthRefresh && !config.authRetry) {
         config.authRetry = true
-        const outcome = await refreshAuthentication()
+        let outcome = await refreshAuthentication()
+        if (outcome.kind !== 'authenticated' && isDesktopEmbedMode()) {
+          const ssoOutcome = await tryDesktopEmbedSsoExchange()
+          if (ssoOutcome?.kind === 'authenticated') {
+            outcome = ssoOutcome
+          }
+        }
         if (outcome.kind === 'authenticated') {
           const token = useAuthStore.getState().auth.accessToken
           if (token) {
@@ -127,7 +135,9 @@ api.interceptors.response.use(
               cause: error,
             })
           }
-          redirectToSignIn()
+          if (!isDesktopEmbedMode()) {
+            redirectToSignIn()
+          }
         }
       } else if (config?.authRetry) {
         clearAuthentication(false)
@@ -138,7 +148,9 @@ api.interceptors.response.use(
             cause: error,
           })
         }
-        redirectToSignIn()
+        if (!isDesktopEmbedMode()) {
+          redirectToSignIn()
+        }
       } else if (!skipErrorHandler) {
         handleServerError({
           message: t('Session expired!'),

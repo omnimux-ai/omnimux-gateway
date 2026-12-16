@@ -48,6 +48,7 @@ import {
   formatCurrencyFromUSD,
   formatLocalCurrencyAmount,
 } from '@/lib/currency'
+import { getDesktopEmbedBridge } from '@/lib/desktop-embed'
 import { sanitizeExternalHttpUrl } from '@/lib/safe-url'
 import { cn } from '@/lib/utils'
 import { useAuthStore, type AuthUser } from '@/stores/auth-store'
@@ -138,14 +139,14 @@ function PaywallDialog(props: Props) {
 
   const balanceCredits = useMemo(
     () => formatCredits(usdToCredits(rawQuotaToUsd(quota))),
-    [quota],
+    [quota]
   )
   const requiredLabel = useMemo(
     () =>
       props.requiredCredits !== null
         ? formatCredits(props.requiredCredits)
         : null,
-    [props.requiredCredits],
+    [props.requiredCredits]
   )
   const isVideo = props.origin === 'video'
 
@@ -176,7 +177,7 @@ function PaywallDialog(props: Props) {
         preset.value,
         priceRatio,
         discount,
-        usdExchangeRate,
+        usdExchangeRate
       )
       return { preset, discount, pricing }
     })
@@ -190,7 +191,7 @@ function PaywallDialog(props: Props) {
     if (rungs.length === 0 || selectedUsd !== null) return
     const needCredits = props.requiredCredits ?? 0
     const covering = rungs.find(
-      (r) => usdToCredits(r.preset.value) >= needCredits,
+      (r) => usdToCredits(r.preset.value) >= needCredits
     )
     setSelectedUsd((covering ?? rungs[0]).preset.value)
   }, [rungs, props.requiredCredits, selectedUsd])
@@ -309,7 +310,18 @@ function PaywallDialog(props: Props) {
   }, [phase, detectPayment])
 
   const selected = rungs.find((r) => r.preset.value === selectedUsd) ?? null
+  const openDesktopWallet = useCallback(() => {
+    const bridge = getDesktopEmbedBridge()
+    if (!bridge) return false
+    if (checkingBalance) return true
+    if (phase === 'choose') baselineRef.current = quotaRef.current
+    bridge.openExternal(`${window.location.origin}/wallet`)
+    setPhase('awaiting')
+    return true
+  }, [checkingBalance, phase])
+
   const startPayment = useCallback(async () => {
+    if (openDesktopWallet()) return
     if (!selected || paying || checkingBalance) return
     setPaying(true)
     setCheckoutUrl(null)
@@ -366,14 +378,15 @@ function PaywallDialog(props: Props) {
         setPaying(false)
       }
     }
-  }, [accountId, checkingBalance, selected, paying, t])
+  }, [accountId, checkingBalance, openDesktopWallet, selected, paying, t])
 
   const openWalletTopUp = useCallback(() => {
+    if (openDesktopWallet()) return
     if (checkingBalance) return
     if (phase === 'choose') baselineRef.current = quotaRef.current
     window.open('/wallet', '_blank', 'noopener')
     setPhase('awaiting')
-  }, [checkingBalance, phase])
+  }, [checkingBalance, openDesktopWallet, phase])
 
   const checkManually = useCallback(async () => {
     const paid = await detectPayment()
@@ -463,18 +476,22 @@ function Header({
   onClose: () => void
 }) {
   return (
-    <div className='flex items-center gap-3 border-b border-border px-5 py-3.5 sm:px-6'>
+    <div className='border-border flex items-center gap-3 border-b px-5 py-3.5 sm:px-6'>
       <div className='flex items-center gap-2 font-semibold tracking-tight'>
-        <span className='grid h-5 w-5 place-items-center rounded-full bg-foreground text-[10px] font-bold text-background'>
+        <span className='bg-foreground text-background grid h-5 w-5 place-items-center rounded-full text-[10px] font-bold'>
           O
         </span>
         OmniMux
       </div>
-      <span className='rounded-full border border-border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground'>
+      <span className='border-border text-muted-foreground rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] uppercase'>
         {t('Top up')}
       </span>
       <ol className='ml-auto hidden items-center gap-4 sm:flex'>
-        <Step index={1} label={t('Choose an amount')} active={phase === 'choose'} />
+        <Step
+          index={1}
+          label={t('Choose an amount')}
+          active={phase === 'choose'}
+        />
         <Step index={2} label={t('Payment')} active={phase === 'awaiting'} />
         <Step
           index={3}
@@ -485,7 +502,7 @@ function Header({
       <button
         type='button'
         onClick={onClose}
-        className='ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:ml-4'
+        className='text-muted-foreground hover:bg-muted hover:text-foreground ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors sm:ml-4'
       >
         <ArrowLeft className='h-3.5 w-3.5' />
         {t('Back to editor')}
@@ -535,7 +552,7 @@ function ChooseBody(props: PaywallBodyProps) {
       </DialogTitle>
 
       <div className='mt-4 flex flex-wrap items-center gap-2'>
-        <span className='inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs'>
+        <span className='border-border bg-card inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs'>
           {t('Balance')}
           <b className='tabular-nums'>{props.balanceCredits}</b>
         </span>
@@ -548,15 +565,15 @@ function ChooseBody(props: PaywallBodyProps) {
       </div>
 
       {props.modelName ? (
-        <p className='mt-3 text-xs text-muted-foreground'>
+        <p className='text-muted-foreground mt-3 text-xs'>
           {t('Model')}{' '}
-          <b className='font-semibold text-foreground'>{props.modelName}</b>
+          <b className='text-foreground font-semibold'>{props.modelName}</b>
           {' · '}
           {props.isVideo ? t('Video') : t('Image')}
         </p>
       ) : null}
 
-      <div className='mt-6 border-t border-border pt-5'>
+      <div className='border-border mt-6 border-t pt-5'>
         {renderPaywallBody(props, t)}
       </div>
     </div>
@@ -617,7 +634,7 @@ function FallbackBody({
   return (
     <div>
       <h3 className='text-base font-semibold'>{t('Top up in Wallet')}</h3>
-      <p className='mt-1.5 text-sm text-muted-foreground'>
+      <p className='text-muted-foreground mt-1.5 text-sm'>
         {t('Add credits in Wallet and come back to continue.')}
       </p>
       <Button
@@ -632,14 +649,14 @@ function FallbackBody({
         type='button'
         disabled={checkingBalance}
         onClick={onCheckManually}
-        className='mt-2 w-full rounded-full px-3 py-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground'
+        className='text-muted-foreground hover:text-foreground mt-2 w-full rounded-full px-3 py-2 text-xs underline underline-offset-4'
       >
         {t('I have completed the payment')}
       </button>
       <button
         type='button'
         onClick={onClose}
-        className='mt-1 w-full rounded-full px-3 py-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground'
+        className='text-muted-foreground hover:text-foreground mt-1 w-full rounded-full px-3 py-2 text-xs underline underline-offset-4'
       >
         {t('Not now, back to editor')}
       </button>
@@ -678,7 +695,7 @@ function LadderBody({
 }) {
   return (
     <div>
-      <p className='text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground'>
+      <p className='text-muted-foreground text-[11px] font-semibold tracking-[0.14em] uppercase'>
         {t('Select an amount')}
       </p>
       <div className='mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3'>
@@ -709,11 +726,11 @@ function LadderBody({
                 'relative flex min-h-[4.5rem] flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors',
                 isSelected
                   ? 'border-foreground bg-foreground/5 ring-1 ring-foreground/20'
-                  : 'border-border hover:border-foreground/40',
+                  : 'border-border hover:border-foreground/40'
               )}
             >
               {isSelected ? (
-                <span className='absolute right-2 top-2 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-background'>
+                <span className='bg-foreground text-background absolute top-2 right-2 grid h-3.5 w-3.5 place-items-center rounded-full'>
                   <Check className='h-2.5 w-2.5' />
                 </span>
               ) : null}
@@ -727,7 +744,7 @@ function LadderBody({
                   </span>
                 ) : null}
               </span>
-              <span className='mt-1.5 text-xs text-muted-foreground'>
+              <span className='text-muted-foreground mt-1.5 text-xs'>
                 {t('Get {{amount}}', {
                   amount: formatCreditAmount(preset.value),
                 })}
@@ -745,11 +762,11 @@ function LadderBody({
         })}
       </div>
 
-      <div className='mt-5 flex items-center gap-3 text-xs text-muted-foreground'>
+      <div className='text-muted-foreground mt-5 flex items-center gap-3 text-xs'>
         <CreditCard className='h-4 w-4' />
         <span>{t('Payment method')}</span>
-        <b className='font-semibold text-foreground'>Stripe</b>
-        <span className='h-px flex-1 bg-border' />
+        <b className='text-foreground font-semibold'>Stripe</b>
+        <span className='bg-border h-px flex-1' />
         <Lock className='h-3.5 w-3.5' />
         <span>{t('Secure payment')}</span>
       </div>
@@ -766,18 +783,18 @@ function LadderBody({
       </Button>
 
       {awaiting ? (
-        <div className='mt-4 flex items-start gap-3 rounded-xl border border-dashed border-border p-3.5 text-sm text-muted-foreground'>
+        <div className='border-border text-muted-foreground mt-4 flex items-start gap-3 rounded-xl border border-dashed p-3.5 text-sm'>
           <Spinner className='mt-0.5 h-4 w-4 flex-none' />
           <div>
             {t(
-              'Complete the payment in the new tab. This page continues automatically.',
+              'Complete the payment in the new tab. This page continues automatically.'
             )}
             {popupBlocked && checkoutUrl ? (
               <a
                 href={checkoutUrl}
                 target='_blank'
                 rel='noopener noreferrer'
-                className='ml-1.5 font-semibold text-foreground underline underline-offset-4'
+                className='text-foreground ml-1.5 font-semibold underline underline-offset-4'
               >
                 {t('Open payment page')}
               </a>
@@ -785,7 +802,7 @@ function LadderBody({
             <button
               type='button'
               onClick={onCheckManually}
-              className='ml-1.5 font-semibold text-foreground underline underline-offset-4'
+              className='text-foreground ml-1.5 font-semibold underline underline-offset-4'
             >
               {t('I have completed the payment')}
             </button>
@@ -795,7 +812,7 @@ function LadderBody({
         <button
           type='button'
           onClick={onClose}
-          className='mt-3 w-full rounded-full px-3 py-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground'
+          className='text-muted-foreground hover:text-foreground mt-3 w-full rounded-full px-3 py-2 text-xs underline underline-offset-4'
         >
           {t('Not now, back to editor')}
         </button>
@@ -871,7 +888,7 @@ function Step({
     <li
       className={cn(
         'flex items-center gap-1.5 text-[11px]',
-        active ? 'text-foreground' : 'text-muted-foreground',
+        active ? 'text-foreground' : 'text-muted-foreground'
       )}
     >
       <span
@@ -879,7 +896,7 @@ function Step({
           'grid h-4 w-4 place-items-center rounded-full border text-[9px] font-semibold',
           active
             ? 'border-foreground bg-foreground text-background'
-            : 'border-border',
+            : 'border-border'
         )}
       >
         {index}

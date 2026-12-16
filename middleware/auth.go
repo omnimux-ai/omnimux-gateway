@@ -27,6 +27,7 @@ const (
 	authIdentityContextKey        = "auth_identity"
 	accessTokenLookupContextKey   = "access_token_lookup"
 	accessTokenIdentityContextKey = "access_token_identity"
+	desktopEmbedSessionContextKey = "desktop_embed_session"
 	accessTokenSessionRequiredMsg = "a dashboard login session is required"
 )
 
@@ -77,6 +78,9 @@ func authHelper(c *gin.Context, minRole int) {
 		abortWithWebMessage(c, http.StatusUnauthorized, "AUTH_USER_INVALID", common.NewMessage("Unauthorized, invalid user info"))
 		return
 	}
+	if !enforceDesktopEmbedRoute(c, minRole) {
+		return
+	}
 	setDashboardAuthContext(c, user, identity, useAccessToken)
 	if lookup != nil {
 		setAccessTokenContext(c, lookup)
@@ -116,6 +120,10 @@ func TryUserAuth() func(c *gin.Context) {
 		if credentialKind == dashboardCredentialPAT {
 			lookup = requestAccessTokenLookup(c)
 			if user.Status != common.UserStatusEnabled || !enforceAccessTokenRoute(c, lookup, false) {
+				credentialKind = dashboardCredentialUnmatched
+			}
+		} else if credentialKind == dashboardCredentialInternal {
+			if user.Status != common.UserStatusEnabled || !isDesktopEmbedRouteAllowed(c, common.RoleCommonUser) {
 				credentialKind = dashboardCredentialUnmatched
 			}
 		}
@@ -212,9 +220,12 @@ func classifyDashboardCredential(c *gin.Context) (*model.UserBase, service.AuthI
 		if err != nil {
 			return nil, service.AuthIdentity{}, dashboardCredentialInternal, err
 		}
-		_, user, err := service.ValidateLoginSession(identity)
+		session, user, err := service.ValidateLoginSession(identity)
 		if err != nil {
 			return nil, service.AuthIdentity{}, dashboardCredentialInternal, err
+		}
+		if session != nil && session.LoginMethod == service.LoginMethodDesktopEmbed {
+			c.Set(desktopEmbedSessionContextKey, true)
 		}
 		return user, identity, dashboardCredentialInternal, nil
 	}
@@ -482,6 +493,9 @@ func TokenOrUserAuth() func(c *gin.Context) {
 				return
 			}
 			if kind == dashboardCredentialPAT && !enforceAccessTokenRoute(c, requestAccessTokenLookup(c), true) {
+				return
+			}
+			if kind == dashboardCredentialInternal && !enforceDesktopEmbedRoute(c, common.RoleCommonUser) {
 				return
 			}
 			setDashboardAuthContext(c, user, identity, kind == dashboardCredentialPAT)
@@ -761,4 +775,86 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 		}
 	}
 	return nil
+}
+
+// desktopEmbedAllowedRoutes restricts sessions minted via desktop_embed SSO to
+// the endpoints required by the embedded workbench surface.
+var desktopEmbedAllowedRoutes = map[string]bool{
+	"GET /api/user/self":                                   true,
+	"GET /api/user/self/groups":                            true,
+	"GET /api/user/models":                                 true,
+	"GET /api/user/topup/info":                             true,
+	"GET /api/status":                                      true,
+	"GET /api/notice":                                      true,
+	"GET /api/pricing":                                     true,
+	"GET /api/model_contract/:model":                       true,
+	"GET /api/ratio_config":                                true,
+	"GET /api/subscription/plans":                          true,
+	"GET /api/subscription/self":                           true,
+	"GET /api/task/self":                                   true,
+	"GET /api/task/:task_id/artifacts":                     true,
+	"GET /v1/videos/:task_id/content":                      true,
+	"HEAD /v1/videos/:task_id/content":                     true,
+	"GET /api/v1/files/download/:file_id":                  true,
+	"POST /api/v1/files/upload/base64":                     true,
+	"POST /api/v1/files/upload/stream":                     true,
+	"POST /api/v1/files/upload/url":                        true,
+	"POST /api/v1/files/upload/presign":                    true,
+	"POST /api/v1/files/upload/confirm":                    true,
+	"GET /api/influencer/taxonomy":                         true,
+	"GET /api/influencer/presets":                          true,
+	"GET /api/influencer/presets/:id/asset/:role":          true,
+	"GET /api/influencer/styles":                           true,
+	"GET /api/influencer/explore":                          true,
+	"GET /api/influencer/explore/media/:surface/:filename": true,
+	"GET /api/assets/v1/catalog":                           true,
+	"GET /api/assets/v1/items":                             true,
+	"GET /api/assets/v1/items/:id":                         true,
+	"GET /api/assets/v1/collections":                       true,
+	"GET /api/assets/v1/snapshot":                          true,
+	"POST /api/assets/v1/resolve":                          true,
+	"GET /api/reference-templates":                         true,
+	"GET /api/reference-templates/:id":                     true,
+	"GET /api/reference-templates/:id/asset":               true,
+	"HEAD /api/reference-templates/:id/asset":              true,
+	"GET /api/reference-templates/:id/asset/:variant":      true,
+	"HEAD /api/reference-templates/:id/asset/:variant":     true,
+	"POST /pg/influencer/sheet":                            true,
+	"POST /pg/influencer/styling":                          true,
+	"POST /pg/influencer/multiview":                        true,
+	"POST /pg/influencer/motion":                           true,
+	"GET /pg/influencer/motion/options":                    true,
+	"POST /pg/influencer/motion/inspect":                   true,
+	"POST /pg/influencer/recreate/analyze":                 true,
+	"GET /pg/influencer/recreate/:task_id":                 true,
+	"GET /pg/influencer/upscale/options":                   true,
+	"POST /pg/influencer/upscale":                          true,
+	"POST /api/user/auth/refresh":                          true,
+	"POST /api/user/auth/logout":                           true,
+}
+
+func IsDesktopEmbedSession(c *gin.Context) bool {
+	return c != nil && c.GetBool(desktopEmbedSessionContextKey)
+}
+
+func isDesktopEmbedRouteAllowed(c *gin.Context, minRole int) bool {
+	if !IsDesktopEmbedSession(c) {
+		return true
+	}
+	if minRole >= common.RoleAdminUser {
+		return false
+	}
+	fullPath := c.FullPath()
+	if fullPath == "" && c.Request != nil {
+		fullPath = c.Request.URL.Path
+	}
+	return desktopEmbedAllowedRoutes[c.Request.Method+" "+fullPath]
+}
+
+func enforceDesktopEmbedRoute(c *gin.Context, minRole int) bool {
+	if isDesktopEmbedRouteAllowed(c, minRole) {
+		return true
+	}
+	abortWithWebMessage(c, http.StatusForbidden, "DESKTOP_EMBED_SESSION_RESTRICTED", common.NewMessage("This action requires signing in via a browser"))
+	return false
 }

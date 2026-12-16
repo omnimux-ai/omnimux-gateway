@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
     "For content that sells,": "Для продающего контента",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "Для этого режима используется соотношение {{ratio}}",
     "Failed to load upscale options": "Не удалось загрузить параметры улучшения",
     "Closing this page...": "Закрытие этой страницы...",
-    "Could not close automatically. Close this page and return to your terminal.": "Не удалось закрыть страницу автоматически. Закройте её вручную и вернитесь в терминал."
+    "Could not close automatically. Close this page and return to your terminal.": "Не удалось закрыть страницу автоматически. Закройте её вручную и вернитесь в терминал.",
+    "Save to Desktop Assets": "Сохранить в ресурсы рабочего стола",
+    "Add to Chat": "Добавить в чат",
+    "Saved to desktop asset library": "Сохранено в библиотеку ресурсов рабочего стола",
+    "Media is no longer available": "Медиафайл больше недоступен",
+    "Added to chat": "Добавлено в чат",
+    "This action requires signing in via a browser": "Для этого действия требуется вход через браузер"
   }
 }

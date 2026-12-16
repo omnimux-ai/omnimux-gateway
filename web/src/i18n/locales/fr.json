@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
     "For content that sells,": "Pour des contenus qui vendent,",
@@ -9963,6 +9963,12 @@
     "This view mode uses {{ratio}}": "Ce mode utilise le format {{ratio}}",
     "Failed to load upscale options": "Échec du chargement des options d’amélioration",
     "Closing this page...": "Fermeture de cette page...",
-    "Could not close automatically. Close this page and return to your terminal.": "Fermeture automatique impossible. Fermez cette page et retournez dans votre terminal."
+    "Could not close automatically. Close this page and return to your terminal.": "Fermeture automatique impossible. Fermez cette page et retournez dans votre terminal.",
+    "Save to Desktop Assets": "Enregistrer dans les ressources du bureau",
+    "Add to Chat": "Ajouter à la discussion",
+    "Saved to desktop asset library": "Enregistré dans la bibliothèque de ressources du bureau",
+    "Media is no longer available": "Le média n’est plus disponible",
+    "Added to chat": "Ajouté à la discussion",
+    "This action requires signing in via a browser": "Cette action nécessite de vous connecter via un navigateur"
   }
 }

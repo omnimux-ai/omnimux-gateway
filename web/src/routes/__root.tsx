@@ -43,6 +43,7 @@ import {
   clearAuthentication,
 } from '@/lib/auth-session'
 import { subscribeAuthSessionEvents } from '@/lib/auth-session-sync'
+import { isDesktopEmbedMode } from '@/lib/desktop-embed'
 import {
   initChatwoot,
   syncChatwootRoute,
@@ -120,7 +121,9 @@ function RootComponent() {
 
         if (currentSID && event.sid === currentSID) {
           clearAuthenticatedClientState(queryClient, false)
-          void navigate({ to: '/sign-in', replace: true })
+          if (!isDesktopEmbedMode()) {
+            void navigate({ to: '/sign-in', replace: true })
+          }
         }
       }),
     [navigate, queryClient]
