@@ -1144,7 +1144,7 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context) (bool, gin.H) {
 		"default_view_mode":     influencer.IdentityViewModePortrait,
 		"framings":              []string{"closeup", "half_body", "full_body"},
 		"default_framing":       "half_body",
-		"reference_slots":       []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal"},
+		"reference_slots":       []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"},
 		"max_subject_images":    3,
 		"max_reference_images":  len(stylingAllowedRefSlots),
 		"max_prompt_characters": maxStylingPromptRunes,

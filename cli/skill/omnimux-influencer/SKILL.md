@@ -35,7 +35,7 @@ metadata:
 | **公开目录浏览** | `influencer taxonomy` / `presets` / `explore` / `templates` / `styles` | 免登录、免费 |
 | **读取当前开关与选项** | `omnimux influencer options` | 需登录、只读 |
 | **AI 角色主图与多视角** | `influencer character create\|list\|get\|multiview` | 消耗积分，需 `--yes` |
-| **8 槽位换装造型** | `influencer styling create`（`costume\|pose\|scene\|style\|accessory\|furniture\|animal`） | 消耗积分，需 `--yes` |
+| **8 槽位换装造型** | `influencer styling create`（`costume\|pose\|scene\|style\|accessory\|furniture\|animal\|hair`） | 消耗积分，需 `--yes` |
 | **图片 / 视频 AI 超分** | `influencer upscale create`（`nano-banana-3` 2K/4K/8K、`volc-video-upscale-*`） | 消耗积分，需 `--yes` |
 | **两步法爆款拆解复刻** | `influencer recreate analyze\|wait` -> `influencer video create --mode recreate` | 分析只写任务；出片消耗积分需 `--yes` |
 | **动作迁移 / 人物替换** | `influencer video create --mode motion\|replace` | 消耗积分，需 `--yes` |

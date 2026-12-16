@@ -2153,7 +2153,7 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.Equal(t, float64(3), styling["max_subject_images"])
 	assert.Equal(t, float64(len(stylingAllowedRefSlots)), styling["max_reference_images"])
 	assert.Equal(t, float64(maxStylingPromptRunes), styling["max_prompt_characters"])
-	assert.Equal(t, []any{"costume", "pose", "scene", "style", "accessory", "furniture", "animal"}, styling["reference_slots"])
+	assert.Equal(t, []any{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"}, styling["reference_slots"])
 
 	modelsByID := map[string]map[string]any{}
 	for _, raw := range styling["models"].([]any) {
