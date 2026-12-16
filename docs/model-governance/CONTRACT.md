@@ -524,7 +524,7 @@ profile 的历史档案可以作为 `stub` 保留，但不得继续在售。
 
 保存前读取当前文档，使用精确的 `ModelPricingGroups` 键，提交完整 `models` 和读到的 `version`。保存会校验当前目录中的模型和分组并推进版本，遇到 HTTP `409` 时重新读取后再编辑。每次 `GET /api/pricing` 在现有定价缓存之外按主键读取一个 option。共享同一主库的实例在保存后的下一次成功读取生效，无配置缓存同步等待。
 
-另可通过只读管理诊断端点 `GET /api/option/catalog_health`（需 root 权限及 `option:read` access token 作用域，响应头为 `Cache-Control: private, no-store`）一次汇总全库渠道、能力、模型元数据、选项与契约间的配置漂移，返回 `healthy`、`catalog_contract_gate`、`auto_group_coverage_gaps`、`empty_usable_groups`、`literal_auto_channels`、`disabled_model_abilities`、`uncontracted_served`、`unserved_live_contracts` 与 `pricing_group_config_issues`。
+另可通过只读管理诊断端点 `GET /api/option/catalog_health`（需 root 权限及 `option:read` access token 作用域，响应头为 `Cache-Control: private, no-store`）一次汇总全库渠道、能力、模型元数据、选项与契约间的配置漂移，返回 `healthy`、`catalog_contract_gate`、`auto_group_coverage_gaps`、`empty_usable_groups`、`literal_auto_channels`、`disabled_model_abilities`、`uncontracted_served`、`internal_unlisted_served`、`unserved_live_contracts` 与 `pricing_group_config_issues`。其中未签约但所有启用能力均仅位于非 `UserUsableGroups` 私有分组或 `tag="internal"` 启用渠道上的内部能力归入只读观测字段 `internal_unlisted_served`，不计入 `uncontracted_served` 或阻断 `healthy`。
 
 下方命令需要 `curl` 7.55 或更新版本和 Python 3。设置 `GATEWAY_URL` 和 `GATEWAY_ROOT_ACCESS_TOKEN` 环境变量后，以只读方式检查当前完整发布目录，包含普通调用者不可见的模型。检查直接从数据库读取目录及适用的渠道设置。配置或目录读取失败时返回 HTTP `503`。命令只检查一个 URL，请求未压缩的正文，并要求完整的 HTTP `200` 响应。HTTP/1.x 响应使用单一且匹配正文长度的 `Content-Length`，或使用 `chunked`。分块响应先校验原始块大小、换行和终止块，再解析正文。正文须为一个字段名无重复的有效 UTF-8 JSON 对象。存在缺项或无法检查时以非零状态退出，缺失或失配的模型写入标准错误。全部登记时应得到 `[]`。
 

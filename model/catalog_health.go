@@ -36,6 +36,7 @@ type CatalogHealthReport struct {
 	LiteralAutoChannels      []CatalogChannelGroupIssue `json:"literal_auto_channels"`
 	DisabledModelAbilities   []string                   `json:"disabled_model_abilities"`
 	UncontractedServed       []string                   `json:"uncontracted_served"`
+	InternalUnlistedServed   []string                   `json:"internal_unlisted_served"`
 	UnservedLiveContracts    []string                   `json:"unserved_live_contracts"`
 	PricingGroupConfigIssues []PricingGroupConfigIssue  `json:"pricing_group_config_issues"`
 }
@@ -53,26 +54,32 @@ func CheckCatalogHealth(ctx context.Context) (*CatalogHealthReport, error) {
 	}
 
 	var activeAbilities []Ability
-	if err := db.Model(&Ability{}).Select(commonGroupCol, "model").Where("enabled = ?", true).Find(&activeAbilities).Error; err != nil {
+	if err := db.Model(&Ability{}).Select(commonGroupCol, "model", "channel_id").Where("enabled = ?", true).Find(&activeAbilities).Error; err != nil {
 		return nil, err
 	}
 	activeAbilityGroups := make(map[string]struct{})
 	activeAbilityModels := make(map[string]struct{})
+	abilitiesByModel := make(map[string][]Ability)
 	for _, ability := range activeAbilities {
 		if g := strings.TrimSpace(ability.Group); g != "" {
 			activeAbilityGroups[g] = struct{}{}
 		}
 		if m := strings.TrimSpace(ability.Model); m != "" {
 			activeAbilityModels[m] = struct{}{}
+			abilitiesByModel[m] = append(abilitiesByModel[m], ability)
 		}
 	}
 
 	var enabledChannels []Channel
-	if err := db.Select("id", "name", commonGroupCol).Where("status = ?", common.ChannelStatusEnabled).Order("id ASC").Find(&enabledChannels).Error; err != nil {
+	if err := db.Select("id", "name", commonGroupCol, "tag").Where("status = ?", common.ChannelStatusEnabled).Order("id ASC").Find(&enabledChannels).Error; err != nil {
 		return nil, err
 	}
 	literalAutoChannels := make([]CatalogChannelGroupIssue, 0)
+	internalChannelIDs := make(map[int]struct{})
 	for _, ch := range enabledChannels {
+		if ch.Tag != nil && strings.EqualFold(strings.TrimSpace(*ch.Tag), "internal") {
+			internalChannelIDs[ch.Id] = struct{}{}
+		}
 		groups := make([]string, 0)
 		for rawGroup := range strings.SplitSeq(ch.Group, ",") {
 			if g := strings.TrimSpace(rawGroup); g != "" {
@@ -104,18 +111,40 @@ func CheckCatalogHealth(ctx context.Context) (*CatalogHealthReport, error) {
 	}
 	slices.Sort(disabledModelAbilities)
 
+	usableGroups := setting.GetUserUsableGroupsCopy()
 	contractGateActive := catalogContractGateEnabled() && modelcontracts.Count() > 0
 	uncontractedServed := make([]string, 0)
+	internalUnlistedServed := make([]string, 0)
 	if contractGateActive {
 		for _, row := range snapshot.rows {
-			if !isCatalogPublished(row) {
+			if isCatalogPublished(row) {
+				continue
+			}
+			modelAbilities := abilitiesByModel[strings.TrimSpace(row.ModelName)]
+			exempt := len(modelAbilities) > 0
+			for _, ab := range modelAbilities {
+				_, isInternalChannel := internalChannelIDs[ab.ChannelId]
+				if isInternalChannel {
+					continue
+				}
+				groupName := strings.TrimSpace(ab.Group)
+				_, inUsable := usableGroups[groupName]
+				isPublicGroup := groupName == "" || groupName == "auto" || inUsable
+				if isPublicGroup {
+					exempt = false
+					break
+				}
+			}
+			if exempt {
+				internalUnlistedServed = append(internalUnlistedServed, row.ModelName)
+			} else {
 				uncontractedServed = append(uncontractedServed, row.ModelName)
 			}
 		}
 		slices.Sort(uncontractedServed)
+		slices.Sort(internalUnlistedServed)
 	}
 
-	usableGroups := setting.GetUserUsableGroupsCopy()
 	emptyUsableGroups := make([]string, 0)
 	for groupName := range usableGroups {
 		if groupName == "" || groupName == "auto" || !ratio_setting.ContainsGroupRatio(groupName) {
@@ -230,6 +259,7 @@ func CheckCatalogHealth(ctx context.Context) (*CatalogHealthReport, error) {
 		LiteralAutoChannels:      literalAutoChannels,
 		DisabledModelAbilities:   disabledModelAbilities,
 		UncontractedServed:       uncontractedServed,
+		InternalUnlistedServed:   internalUnlistedServed,
 		UnservedLiveContracts:    unservedLiveContracts,
 		PricingGroupConfigIssues: pricingGroupIssues,
 	}, nil

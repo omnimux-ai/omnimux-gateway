@@ -111,8 +111,32 @@ func TestCatalogHealthEndpointCleanAndDriftDetection(t *testing.T) {
 	assert.Empty(t, clean.LiteralAutoChannels)
 	assert.Empty(t, clean.DisabledModelAbilities)
 	assert.Empty(t, clean.UncontractedServed)
+	assert.NotNil(t, clean.InternalUnlistedServed)
+	assert.Empty(t, clean.InternalUnlistedServed)
 	assert.Empty(t, clean.PricingGroupConfigIssues)
 	assert.Contains(t, clean.UnservedLiveContracts, "seedance-2-5")
+
+	// Add an intentionally unlisted private-group channel and an internal-tagged channel; neither triggers drift.
+	tagPrivate := "data-api"
+	tagInternal := "internal"
+	require.NoError(t, model.DB.Create([]*model.Channel{
+		{Id: 4, Name: "private-research-ch", Tag: &tagPrivate, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k4", Group: "private-research", Models: "zz-internal-research"},
+		{Id: 5, Name: "internal-sidecar-ch", Tag: &tagInternal, Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "k5", Group: "default,internal-sidecar", Models: "zz-internal-sidecar"},
+	}).Error)
+	require.NoError(t, model.DB.Create([]*model.Model{
+		{ModelName: "zz-internal-research", Status: 1},
+		{ModelName: "zz-internal-sidecar", Status: 1},
+	}).Error)
+	require.NoError(t, model.DB.Create([]*model.Ability{
+		{Group: "private-research", Model: "zz-internal-research", ChannelId: 4, Enabled: true},
+		{Group: "default", Model: "zz-internal-sidecar", ChannelId: 5, Enabled: true},
+		{Group: "internal-sidecar", Model: "zz-internal-sidecar", ChannelId: 5, Enabled: true},
+	}).Error)
+
+	cleanWithInternal := callHealth()
+	assert.True(t, cleanWithInternal.Healthy)
+	assert.Empty(t, cleanWithInternal.UncontractedServed)
+	assert.Equal(t, []string{"zz-internal-research", "zz-internal-sidecar"}, cleanWithInternal.InternalUnlistedServed)
 
 	// Inject every category of drift at once and confirm every bucket surfaces accurately.
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Auto","default":"Default","data-reader":"Data Reader","ghost-empty":"Ghost"}`))
@@ -142,6 +166,7 @@ func TestCatalogHealthEndpointCleanAndDriftDetection(t *testing.T) {
 	assert.Equal(t, []model.CatalogChannelGroupIssue{{ChannelID: 3, ChannelName: "legacy-auto-channel", Groups: []string{"default", "auto"}}}, drifted.LiteralAutoChannels)
 	assert.Equal(t, []string{"gemini-99-disabled", "whisper-1"}, drifted.DisabledModelAbilities)
 	assert.Equal(t, []string{"zz-uncontracted-served"}, drifted.UncontractedServed)
+	assert.Equal(t, []string{"zz-internal-research", "zz-internal-sidecar"}, drifted.InternalUnlistedServed)
 	assert.Empty(t, drifted.PricingGroupConfigIssues)
 }
 
