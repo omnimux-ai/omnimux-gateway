@@ -12,11 +12,11 @@ import (
 
 const (
 	// InfluencerRecreatePlannerModel and InfluencerRecreatePlannerDefaultGroup
-	// identify the internal OpenAI-compatible multimodal model and dedicated
-	// low-cost group used for viral video recreation decomposition, image
-	// reading, and prompt composition.
-	InfluencerRecreatePlannerModel        = "gpt-6.3-astra"
+	// identify the internal multimodal model and dedicated low-cost group used
+	// for viral video recreation decomposition, image reading, and prompt composition.
+	InfluencerRecreatePlannerModel        = InfluencerPlannerDefaultModel
 	InfluencerRecreatePlannerDefaultGroup = InfluencerPlannerDefaultGroup
+	influencerRecreatePlannerModelEnv     = "INFLUENCER_RECREATE_PLANNER_MODEL"
 	influencerRecreatePlannerGroupEnv     = "INFLUENCER_RECREATE_PLANNER_GROUP"
 
 	influencerRecreateAnalysisMaxTokens = 16384
@@ -71,20 +71,27 @@ func (s *influencerRecreatePlanSession) markFailed(key influencerRecreateRouteKe
 }
 
 // InfluencerRecreateChat sends one recreation planner turn via the configured
-// OpenAI-compatible multimodal group. Tests replace this hook to stay offline.
+// multimodal planner group. Tests replace this hook to stay offline.
 var InfluencerRecreateChat = influencerRecreateChatViaChannel
 
 // influencerRecreateSelectChannel picks a candidate channel for the recreate
 // planner; tests replace it to verify fail-closed routing without a database.
 var influencerRecreateSelectChannel = model.GetRandomSatisfiedChannel
 
+// ResolveInfluencerRecreatePlannerModel returns the configured model for
+// recreation planning, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerRecreatePlannerModel() string {
+	return resolveInfluencerPlannerModel(InfluencerRecreatePlannerModel, influencerRecreatePlannerModelEnv, influencerPlannerModelEnv)
+}
+
 func influencerRecreatePlannerGroup() (string, error) {
 	return resolveInfluencerPlannerGroup(InfluencerRecreatePlannerDefaultGroup, influencerRecreatePlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
-// influencerRecreateChatViaChannel routes one recreation planner turn strictly
-// to gpt-6.3-astra inside the single configured low-cost group via the shared
-// multimodal planner transport, never falling back across groups.
+// influencerRecreateChatViaChannel routes one recreation planner turn inside the
+// single configured low-cost group via the shared multimodal planner transport,
+// selecting protocol from the resolved model family and never falling back
+// across groups.
 func influencerRecreateChatViaChannel(
 	ctx context.Context,
 	system string,
@@ -104,11 +111,12 @@ func influencerRecreateChatViaChannel(
 			return check(ex.Text)
 		}
 	}
+	modelName := ResolveInfluencerRecreatePlannerModel()
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
-		Model:           InfluencerRecreatePlannerModel,
+		Model:           modelName,
 		Group:           group,
 		MaxRoutes:       influencerMotionPlannerMaxRoutes,
-		Protocol:        influencerPlannerProtocolOpenAIChat,
+		Protocol:        influencerPlannerProtocolForModel(modelName),
 		System:          system,
 		Content:         content,
 		MaxOutputTokens: maxOutputTokens,

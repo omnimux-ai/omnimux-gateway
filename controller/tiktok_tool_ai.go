@@ -57,7 +57,7 @@ type tiktokToolAISettings struct {
 func tiktokToolAIConfig() tiktokToolAISettings {
 	group, groupErr := service.ResolveTikTokToolAIGroup()
 	return tiktokToolAISettings{
-		model:     common.GetEnvOrDefaultString("TIKTOK_TOOL_AI_MODEL", service.InfluencerMotionPlannerModel),
+		model:     service.ResolveTikTokToolAIModel(),
 		group:     group,
 		groupErr:  groupErr,
 		userDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_AI_USER_DAILY", 20)),

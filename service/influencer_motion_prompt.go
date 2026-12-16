@@ -40,11 +40,12 @@ var influencerMotionDepthJointSystem string
 const (
 	// InfluencerMotionPlannerModel and InfluencerMotionPlannerGroup name the
 	// internal vision call and its dedicated low-cost group. Internal model
-	// requests route to gpt-6.3-astra strictly inside that single configured
-	// group (overridable via env), using channel priority (0 = highest) within
-	// the group without cross-group fallback.
-	InfluencerMotionPlannerModel    = "gpt-6.3-astra"
+	// requests route to the configured model (default gemini-4-hydrogen) strictly
+	// inside that single configured group (overridable via env), using channel
+	// priority (0 = highest) within the group without cross-group fallback.
+	InfluencerMotionPlannerModel    = InfluencerPlannerDefaultModel
 	InfluencerMotionPlannerGroup    = InfluencerPlannerDefaultGroup
+	influencerMotionPlannerModelEnv = "INFLUENCER_MOTION_PLANNER_MODEL"
 	influencerMotionPlannerGroupEnv = "INFLUENCER_MOTION_PLANNER_GROUP"
 
 	// An inline-video multimodal planner turn is measured in minutes, not
@@ -61,6 +62,12 @@ const (
 	influencerMotionPlannerMaxRoutes       = 4
 	influencerMotionPlannerMaxOutputTokens = 16384
 )
+
+// ResolveInfluencerMotionPlannerModel returns the configured model for internal
+// motion planning, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerMotionPlannerModel() string {
+	return resolveInfluencerPlannerModel(InfluencerMotionPlannerModel, influencerMotionPlannerModelEnv, influencerPlannerModelEnv)
+}
 
 // ResolveInfluencerMotionPlannerGroup returns the single configured low-cost
 // group for internal motion planning, failing closed on multi-group or auto values.
@@ -598,7 +605,8 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
 		return "", err
 	}
-	result, err := influencerPlannerChatViaChannel(ctx, InfluencerMotionPlannerModel, group, system, content, exchangeCheck, session)
+	modelName := ResolveInfluencerMotionPlannerModel()
+	result, err := influencerPlannerChatViaChannel(ctx, modelName, group, system, content, exchangeCheck, session)
 	return result.Text, err
 }
 

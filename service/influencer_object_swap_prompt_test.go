@@ -196,7 +196,7 @@ func stubObjectSwapLines(t *testing.T, lines []*model.Channel) *[]int {
 	attempts := make([]int, 0)
 	influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, InfluencerObjectSwapPlannerGroup, group)
-		assert.Equal(t, InfluencerObjectSwapPlannerModel, modelName)
+		assert.Equal(t, ResolveInfluencerObjectSwapPlannerModel(), modelName)
 		attempts = append(attempts, retry)
 		if retry >= len(lines) {
 			return nil, nil
@@ -235,12 +235,65 @@ func objectSwapOpenAISSE(t *testing.T, text, responseID, usageJSON string) strin
 	return out.String()
 }
 
-func TestObjectSwapPlannerUsesAstraDefaultGroup(t *testing.T) {
-	assert.Equal(t, "gpt-6.3-astra", InfluencerObjectSwapPlannerModel)
-	assert.Equal(t, "gpt-6.3-astra-planner", InfluencerObjectSwapPlannerGroup)
+func TestObjectSwapPlannerUsesGeminiHydrogenDefaultGroup(t *testing.T) {
+	assert.Equal(t, "gemini-4-hydrogen", InfluencerObjectSwapPlannerModel)
+	assert.Equal(t, "gemini-4-multimodal", InfluencerObjectSwapPlannerGroup)
+}
+
+func TestPlanInfluencerObjectSwapUsesGeminiHydrogenDefaultLine(t *testing.T) {
+	stubMotionMedia(t)
+	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
+	var path string
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.NoError(t, common.Unmarshal(raw, &body))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-Id", "header-native-id")
+		respRaw, err := common.Marshal(map[string]any{
+			"candidates": []map[string]any{{
+				"content":      map[string]any{"role": "model", "parts": []map[string]any{{"text": "```json\n" + objectSwapReady + "\n```"}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]any{"promptTokenCount": 50, "candidatesTokenCount": 20, "totalTokenCount": 70},
+		})
+		require.NoError(t, err)
+		_, _ = w.Write(respRaw)
+	}))
+	defer server.Close()
+	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, server.URL, "cheap-key")})
+
+	plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+		VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+		ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, plan.Prompt, "编辑@视频1")
+	assert.Equal(t, "gemini-4-hydrogen", plan.Trace.Model)
+	assert.Equal(t, "gemini-4-multimodal", plan.Trace.Group)
+	assert.Equal(t, "/v1beta/models/gemini-4-hydrogen:generateContent", path)
+	contents, _ := body["contents"].([]any)
+	require.Len(t, contents, 1)
+	parts, _ := contents[0].(map[string]any)["parts"].([]any)
+	var hasVideoPart, hasPNGPart bool
+	for _, p := range parts {
+		part, _ := p.(map[string]any)
+		inline, _ := part["inlineData"].(map[string]any)
+		switch inline["mimeType"] {
+		case "video/mp4":
+			hasVideoPart = true
+		case "image/png":
+			hasPNGPart = true
+		}
+	}
+	assert.True(t, hasVideoPart)
+	assert.True(t, hasPNGPart)
 }
 
 func TestPlanInfluencerObjectSwapUsesAstraOpenAILine(t *testing.T) {
+	t.Setenv(influencerObjectSwapPlannerModelEnv, "gpt-6.3-astra")
 	stubMotionMedia(t)
 	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
 	var path, authorization, accept string
@@ -269,7 +322,7 @@ func TestPlanInfluencerObjectSwapUsesAstraOpenAILine(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, plan.Prompt, "编辑@视频1")
 	assert.JSONEq(t, objectSwapReady, string(plan.Audit), "the stored audit is the stripped JSON")
-	assert.Equal(t, InfluencerObjectSwapPlannerModel, plan.Trace.Model)
+	assert.Equal(t, "gpt-6.3-astra", plan.Trace.Model)
 	assert.Equal(t, InfluencerObjectSwapPlannerGroup, plan.Trace.Group)
 	assert.Equal(t, 100, plan.Trace.ChannelID)
 	assert.Equal(t, "header-id", plan.Trace.RequestID)
@@ -315,6 +368,7 @@ func TestPlanInfluencerObjectSwapUsesAstraOpenAILine(t *testing.T) {
 }
 
 func TestInfluencerObjectSwapChatHandsOffUnusableReply(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	var hits []string
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits = append(hits, "cheapest")
@@ -342,6 +396,7 @@ func TestInfluencerObjectSwapChatHandsOffUnusableReply(t *testing.T) {
 func TestInfluencerObjectSwapChatHandsOffGatewayRejection(t *testing.T) {
 	for name, status := range map[string]int{"rate limited": http.StatusTooManyRequests, "unavailable": http.StatusServiceUnavailable} {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 			var hits []string
 			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits = append(hits, "first")
@@ -393,6 +448,7 @@ func TestInfluencerObjectSwapChatTransportErrorStops(t *testing.T) {
 
 func TestInfluencerObjectSwapChatTraceFallsBackToHeaderOrBodyID(t *testing.T) {
 	t.Run("header X-Request-Id when body id is empty", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("X-Request-Id", "header-fallback-id")
@@ -407,6 +463,7 @@ func TestInfluencerObjectSwapChatTraceFallsBackToHeaderOrBodyID(t *testing.T) {
 	})
 
 	t.Run("body id when header is absent", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			raw, err := common.Marshal(map[string]any{
@@ -429,6 +486,7 @@ func TestInfluencerObjectSwapChatTraceFallsBackToHeaderOrBodyID(t *testing.T) {
 }
 
 func TestPlanInfluencerObjectSwapRejectsProseReply(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	stubMotionMedia(t)
 	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -462,6 +520,7 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		stubObjectSwapFrames(t, [][]byte{[]byte("frame-1")}, []float64{1.0}, nil)
 		t.Setenv(influencerPlannerGroupEnv, "swap-low-only")
 		t.Setenv(influencerObjectSwapPlannerGroupEnv, "")
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -477,7 +536,7 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-			assert.Equal(t, InfluencerObjectSwapPlannerModel, modelName)
+			assert.Equal(t, ResolveInfluencerObjectSwapPlannerModel(), modelName)
 			queriedGroups = append(queriedGroups, group)
 			switch retry {
 			case 0:
