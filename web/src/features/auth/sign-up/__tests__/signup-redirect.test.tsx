@@ -373,6 +373,25 @@ describe('switching between sign-in and sign-up', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('link', { name: /^sign up$/i }))
     await expectLocation(router, '/sign-up', { redirect: '/influencer' })
+    expect(router.history.length).toBe(2)
+  })
+
+  it('uses replace history when switching between sign-in and sign-up in CLI authorization context', async () => {
+    const router = renderAuth(
+      '/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH'
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('link', { name: /^sign up$/i }))
+    await expectLocation(router, '/sign-up', {
+      redirect: '/cli/login?user_code=ABCD-EFGH',
+    })
+    expect(router.history.length).toBe(1)
+
+    await user.click(await screen.findByRole('link', { name: /^sign in$/i }))
+    await expectLocation(router, '/sign-in', {
+      redirect: '/cli/login?user_code=ABCD-EFGH',
+    })
+    expect(router.history.length).toBe(1)
   })
 
   it.each(OPEN_REDIRECTS)('drops %s when switching', async (target) => {

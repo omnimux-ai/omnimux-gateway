@@ -70,6 +70,9 @@ type DeviceActionResponse = {
   data?: { approved?: boolean; denied?: boolean; user_id?: number }
 }
 
+const CLI_AUTH_AUTO_CLOSE_DELAY_MS = 800
+const CLI_AUTH_CLOSE_FALLBACK_DELAY_MS = 300
+
 function DeviceCodeField(props: {
   userCode: string
   isEditing: boolean
@@ -150,6 +153,7 @@ export function CliLogin() {
   const [isEditingCode, setIsEditingCode] = useState(!hasCompletePrefill)
   const [scopesOpen, setScopesOpen] = useState(false)
   const [status, setStatus] = useState<'idle' | 'approved' | 'denied'>('idle')
+  const [closeState, setCloseState] = useState<'closing' | 'manual'>('closing')
   const [submitting, setSubmitting] = useState(false)
   const [grant, setGrant] = useState<DeviceGrantResponse['data'] | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
@@ -204,6 +208,36 @@ export function CliLogin() {
     return () => controller.abort()
   }, [normalizedUserCode, status, user])
 
+  useEffect(() => {
+    if (status !== 'approved') {
+      setCloseState('closing')
+      return
+    }
+    setCloseState('closing')
+    let fallbackTimer: number | undefined
+    const closeTimer = window.setTimeout(() => {
+      try {
+        window.close()
+      } catch {
+        setCloseState('manual')
+        return
+      }
+      if (window.closed) return
+      fallbackTimer = window.setTimeout(() => {
+        if (!window.closed) {
+          setCloseState('manual')
+        }
+      }, CLI_AUTH_CLOSE_FALLBACK_DELAY_MS)
+    }, CLI_AUTH_AUTO_CLOSE_DELAY_MS)
+
+    return () => {
+      window.clearTimeout(closeTimer)
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer)
+      }
+    }
+  }, [status])
+
   const trimmedCode = userCode.trim()
   const cliRedirectTarget = trimmedCode
     ? `/cli/login?user_code=${encodeURIComponent(trimmedCode)}`
@@ -213,6 +247,7 @@ export function CliLogin() {
     void navigate({
       to: '/sign-in',
       search: { redirect: cliRedirectTarget },
+      replace: true,
     })
   }
 
@@ -299,11 +334,9 @@ export function CliLogin() {
         return
       }
       setStatus(action === 'approve' ? 'approved' : 'denied')
-      toast.success(
-        action === 'approve'
-          ? t('CLI authorization approved')
-          : t('CLI authorization denied')
-      )
+      if (action === 'deny') {
+        toast.success(t('CLI authorization denied'))
+      }
     } catch {
       if (currentOperation.current !== controller) return
       toast.error(t('Invalid or expired code'))
@@ -418,16 +451,27 @@ export function CliLogin() {
         </div>
         <div className='space-y-2'>
           <h2 className='text-xl font-semibold'>{t('CLI authorized')}</h2>
-          <p className='text-muted-foreground text-sm'>
-            {t('You can close this page and return to your terminal.')}
+          <p
+            role='status'
+            aria-live='polite'
+            className='text-muted-foreground text-sm'
+          >
+            {closeState === 'closing'
+              ? t('Closing this page...')
+              : t(
+                  'Could not close automatically. Close this page and return to your terminal.'
+                )}
           </p>
         </div>
-        <Button
-          className={AUTH_PRIMARY_BUTTON_CLASS}
-          render={<Link to='/dashboard' />}
-        >
-          {t('Go to dashboard')}
-        </Button>
+        {closeState === 'manual' && (
+          <Button
+            variant='outline'
+            className={AUTH_SECONDARY_BUTTON_CLASS}
+            render={<Link to='/dashboard' />}
+          >
+            {t('Go to dashboard')}
+          </Button>
+        )}
       </div>
     )
   } else if (status === 'denied') {
@@ -498,6 +542,7 @@ export function CliLogin() {
           <Link
             to='/sign-up'
             search={{ redirect: cliRedirectTarget }}
+            replace
             className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
           >
             {t('Sign up and authorize')}

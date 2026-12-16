@@ -187,6 +187,7 @@ export function SignUp() {
               <Link
                 to='/sign-in'
                 search={{ redirect: redirectTo }}
+                replace={showCliContext}
                 className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
               >
                 {t('Sign in')}

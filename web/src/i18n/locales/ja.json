@@ -9960,6 +9960,8 @@
     "4-expressions": "表情4種",
     "8-view": "8面図",
     "This view mode uses {{ratio}}": "この表示モードは {{ratio}} 比率を使用します",
-    "Failed to load upscale options": "高画質化設定の読み込みに失敗しました"
+    "Failed to load upscale options": "高画質化設定の読み込みに失敗しました",
+    "Closing this page...": "このページを閉じています...",
+    "Could not close automatically. Close this page and return to your terminal.": "自動で閉じられませんでした。このページを閉じてターミナルに戻ってください。"
   }
 }

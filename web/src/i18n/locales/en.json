@@ -9960,6 +9960,8 @@
     "4-expressions": "4-expressions",
     "8-view": "8-view",
     "This view mode uses {{ratio}}": "This view mode uses {{ratio}}",
-    "Failed to load upscale options": "Failed to load upscale options"
+    "Failed to load upscale options": "Failed to load upscale options",
+    "Closing this page...": "Closing this page...",
+    "Could not close automatically. Close this page and return to your terminal.": "Could not close automatically. Close this page and return to your terminal."
   }
 }
