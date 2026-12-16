@@ -18,21 +18,19 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { render, screen, waitFor } from '@testing-library/react'
 import { useTranslation } from 'react-i18next'
-import { describe, expect, it } from 'vitest'
-
-import en from '../locales/en.json'
+import { describe, expect, it, vi } from 'vitest'
 
 import i18n, { ensureLocaleLoaded, i18nReady } from '../config'
+import en from '../locales/en.json'
 
 /**
- * Only the fallback language is bundled; every other interface language is
- * fetched as its own chunk. Startup waits for that chunk — the app does not
- * render until the promise settles — and a language that never arrives must
- * leave the fallback in place.
+ * All seven interface languages are split into async locale chunks. Startup
+ * waits for the active language's chunk — the app does not render until the
+ * promise settles — and a language that fails to load falls back cleanly.
  *
  * `src/test-setup.ts` re-initializes the shared i18next instance with an empty
  * English bundle, so these tests assert the chunk-loading behaviour rather than
- * the bundled English strings.
+ * relying on pre-bundled English strings.
  */
 describe('lazy interface languages', () => {
   it('settles startup so the app is never left unrendered', async () => {
@@ -79,7 +77,74 @@ describe('lazy interface languages', () => {
     i18n.addResourceBundle('en', 'translation', en.translation)
 
     await waitFor(() =>
-      expect(screen.getByTestId('probe')).toHaveTextContent('Action Confirmation')
+      expect(screen.getByTestId('probe')).toHaveTextContent(
+        'Action Confirmation'
+      )
     )
+  })
+
+  it('loads the fallback en locale chunk on demand when not yet bundled', async () => {
+    await i18nReady
+    i18n.removeResourceBundle('en', 'translation')
+    expect(i18n.hasResourceBundle('en', 'translation')).toBe(false)
+
+    try {
+      await ensureLocaleLoaded('en')
+      await i18n.changeLanguage('en')
+
+      expect(i18n.hasResourceBundle('en', 'translation')).toBe(true)
+      expect(i18n.t('Action confirmation')).toBe('Action Confirmation')
+    } finally {
+      i18n.removeResourceBundle('en', 'translation')
+      i18n.addResourceBundle('en', 'translation', {})
+    }
+  })
+
+  it('loads the fallback en chunk when a non-English locale chunk fails', async () => {
+    await i18nReady
+    const previousStoredLang = window.localStorage.getItem('i18nextLng')
+    window.localStorage.setItem('i18nextLng', 'zhCN')
+    i18n.removeResourceBundle('en', 'translation')
+    i18n.removeResourceBundle('fr', 'translation')
+    i18n.removeResourceBundle('zhCN', 'translation')
+    i18n.addResourceBundle('zhCN', 'translation', {})
+
+    vi.resetModules()
+    vi.doMock('../locales/fr.json', () => {
+      throw new Error('simulated locale chunk failure')
+    })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const {
+        ensureLocaleLoaded: loadLocaleWithFailure,
+        i18nReady: freshI18nReady,
+      } = await import('../config')
+      await freshI18nReady
+      expect(i18n.hasResourceBundle('en', 'translation')).toBe(false)
+
+      await expect(loadLocaleWithFailure('fr')).resolves.toBeUndefined()
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[i18n] failed to load the "fr" locale chunk',
+        expect.any(Error)
+      )
+      expect(i18n.hasResourceBundle('fr', 'translation')).toBe(false)
+      expect(i18n.hasResourceBundle('en', 'translation')).toBe(true)
+      await i18n.changeLanguage('en')
+      expect(i18n.t('Action confirmation')).toBe('Action Confirmation')
+    } finally {
+      errorSpy.mockRestore()
+      vi.doUnmock('../locales/fr.json')
+      vi.resetModules()
+      if (previousStoredLang === null) {
+        window.localStorage.removeItem('i18nextLng')
+      } else {
+        window.localStorage.setItem('i18nextLng', previousStoredLang)
+      }
+      i18n.removeResourceBundle('zhCN', 'translation')
+      i18n.removeResourceBundle('en', 'translation')
+      i18n.addResourceBundle('en', 'translation', {})
+    }
   })
 })

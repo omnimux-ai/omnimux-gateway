@@ -28,16 +28,13 @@ import {
   toIntlLocale,
   type InterfaceLanguageCode,
 } from './languages'
-import en from './locales/en.json'
 
 /**
- * A locale file holds several hundred kilobytes of keys and a visitor reads
- * exactly one of them, so only the fallback language ships inside the entry
- * chunk. Every other language is split into its own async chunk and fetched
- * when that language is actually in use, instead of every visitor downloading
- * all seven.
+ * Every interface locale file holds hundreds of kilobytes of keys and a visitor
+ * reads only their active language, so all seven locales are split into async
+ * chunks and fetched on demand instead of bloating the initial app entry.
  */
-const BUNDLED_LANGUAGE: InterfaceLanguageCode = 'en'
+const FALLBACK_LANGUAGE: InterfaceLanguageCode = 'en'
 
 /** One namespace of keys, i.e. the content of a locale file's `translation`. */
 type TranslationNamespace = Record<string, unknown>
@@ -50,7 +47,7 @@ const localeLoaders: Record<
   InterfaceLanguageCode,
   () => Promise<TranslationNamespace>
 > = {
-  en: () => Promise.resolve(namespaceOf(en)),
+  en: () => import('./locales/en.json').then((mod) => namespaceOf(mod.default)),
   zhCN: () =>
     import('./locales/zh.json').then((mod) => namespaceOf(mod.default)),
   fr: () => import('./locales/fr.json').then((mod) => namespaceOf(mod.default)),
@@ -110,7 +107,7 @@ function resolveInitialLanguage(): InterfaceLanguageCode {
   return (
     resolveInterfaceLanguage(stored) ??
     resolveInterfaceLanguage(browser) ??
-    BUNDLED_LANGUAGE
+    FALLBACK_LANGUAGE
   )
 }
 
@@ -123,13 +120,13 @@ function resolveInitialLanguage(): InterfaceLanguageCode {
 const INITIAL_LANGUAGE = resolveInitialLanguage()
 
 /**
- * Fetches the chunk for a non-bundled interface language and hands it to
- * i18next. The bundled fallback needs no work; anything else resolves to it
- * when the chunk cannot be loaded, so the app never renders without a language.
+ * Fetches the chunk for the requested interface language and hands it to
+ * i18next. If loading a non-English locale fails, ensures the English fallback
+ * chunk is loaded so the app still renders readable text.
  */
 export async function ensureLocaleLoaded(language?: string | null) {
   const code = resolveInterfaceLanguage(language)
-  if (!code || code === BUNDLED_LANGUAGE) return
+  if (!code) return
   if (i18n.hasResourceBundle(code, 'translation')) return
 
   try {
@@ -137,6 +134,20 @@ export async function ensureLocaleLoaded(language?: string | null) {
   } catch (error: unknown) {
     // eslint-disable-next-line no-console
     console.error(`[i18n] failed to load the "${code}" locale chunk`, error)
+    if (
+      code !== FALLBACK_LANGUAGE &&
+      !i18n.hasResourceBundle(FALLBACK_LANGUAGE, 'translation')
+    ) {
+      try {
+        i18n.addResourceBundle(
+          FALLBACK_LANGUAGE,
+          'translation',
+          await localeLoaders[FALLBACK_LANGUAGE]()
+        )
+      } catch {
+        // Fallback chunk also failed; raw key strings remain usable.
+      }
+    }
   }
 }
 
@@ -156,9 +167,9 @@ export const i18nReady = i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: { [BUNDLED_LANGUAGE]: en },
+    resources: {},
     lng: INITIAL_LANGUAGE,
-    fallbackLng: BUNDLED_LANGUAGE,
+    fallbackLng: FALLBACK_LANGUAGE,
     supportedLngs: ['en', 'zhCN', 'fr', 'ru', 'ja', 'vi', 'zhTW'],
     nonExplicitSupportedLngs: true,
     load: 'currentOnly',

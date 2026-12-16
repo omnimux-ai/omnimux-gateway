@@ -1,4 +1,4 @@
-import { resolveSearchPage, type SearchPageManifest } from './metadata'
+import { resolveSearchPage, type SearchPageManifest } from './runtime'
 
 const PAGE_METADATA_SELECTOR = [
   'title',

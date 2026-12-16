@@ -20,9 +20,14 @@ import { lazy } from 'react'
 
 import { parseCurrencyDisplayType } from '@/lib/currency'
 
-import { RatioSettingsCard } from '../models/ratio-settings-card'
 import type { BillingSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
+
+const RatioSettingsCard = lazy(() =>
+  import('../models/ratio-settings-card').then((module) => ({
+    default: module.RatioSettingsCard,
+  }))
+)
 
 const CheckinSettingsSection = lazy(() =>
   import('../general/checkin-settings-section').then((module) => ({
