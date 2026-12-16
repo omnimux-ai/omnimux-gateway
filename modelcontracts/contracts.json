@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "bdb812ec7be2c65b",
+  "version": "91f89554cdca5c00",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -17179,26 +17179,112 @@
       "model_id": "volc-video-upscale-fast",
       "display_name": "Volc Video Upscale Fast",
       "schemaVersion": "2.0",
-      "contractVersion": "e07c28ffd967e130",
-      "execution_status": "stub",
-      "execution_reason": "Catalogued for backend, plugin, and UI readiness; live Volcengine AI MediaKit upstream verification is pending.",
+      "contractVersion": "0b0b818f08ed8542",
+      "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "partial",
       "basis": "line_restricted",
       "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。极速版输出分辨率上限保守限制在 4k / resolution_limit\u003c=2160，不支持 scene、enhance_style 与 tool_version 参数。",
+      "gateway_protocol": "openai_video",
       "operation_ids": [
         "video_upscale"
       ],
       "operations": [
         {
           "id": "video_upscale",
-          "executable": false,
-          "inputs": [],
-          "parameters": [],
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "source_videos",
+              "type": "video",
+              "role": "source",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "mp4",
+                "mov",
+                "mkv",
+                "avi",
+                "ts",
+                "flv",
+                "wmv",
+                "m4v"
+              ],
+              "maxSizeMb": 200,
+              "maxDurationSec": 600
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "240p",
+                "360p",
+                "480p",
+                "540p",
+                "720p",
+                "1080p",
+                "2k",
+                "4k"
+              ],
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务保守开放至 4k（高于 4k 的档位待后续实测后再评估开放），并与 resolution_limit 互斥"
+              }
+            },
+            {
+              "name": "resolution_limit",
+              "type": "integer",
+              "minimum": 128,
+              "maximum": 2160,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "短边限制范围为 128 至 2160，与 resolution 互斥"
+              }
+            },
+            {
+              "name": "fps",
+              "type": "number",
+              "minimum": 15,
+              "maximum": 120,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "输出帧率范围为 15 至 120 fps"
+              }
+            },
+            {
+              "name": "bitrate_level",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "码率档位可选 low、medium、high"
+              }
+            },
+            {
+              "name": "bitrate",
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 150000,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "目标码率范围为 10 至 150000 kbps"
+              }
+            }
+          ],
           "output": {
-            "type": "video"
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
           }
         }
       ],
@@ -17207,15 +17293,30 @@
         "durations_seconds",
         "durations_seconds.min",
         "durations_seconds.max",
-        "aspect_ratios",
-        "operations.video_upscale.inputs",
-        "operations.video_upscale.parameters"
+        "aspect_ratios"
       ],
       "input_modalities": [
         "video"
       ],
       "max_input_bytes": 209715200,
       "max_input_seconds": 600,
+      "endpoints": [
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "resolutions": [
         "240p",
         "360p",
@@ -17262,26 +17363,98 @@
       "model_id": "volc-video-upscale-gen",
       "display_name": "Volc Video Upscale Gen",
       "schemaVersion": "2.0",
-      "contractVersion": "0ecfb7c00acd6093",
-      "execution_status": "stub",
-      "execution_reason": "Catalogued for backend, plugin, and UI readiness; live Volcengine AI MediaKit upstream verification is pending.",
+      "contractVersion": "69d2c9647036c348",
+      "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
-      "status": "partial",
-      "basis": "line_restricted",
+      "status": "documented",
       "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒；生成版仅支持 SDR 输入视频（不支持 HDR PQ/HLG/Dolby Vision），输入短边需在 360-1080 像素、长边需在 360-1920 像素内。输出分辨率支持 720p、1080p、2k、4k（不支持 resolution_limit），不透传 callback_url 或自定义媒体存储路径。",
+      "gateway_protocol": "openai_video",
       "operation_ids": [
         "video_upscale"
       ],
       "operations": [
         {
           "id": "video_upscale",
-          "executable": false,
-          "inputs": [],
-          "parameters": [],
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "source_videos",
+              "type": "video",
+              "role": "source",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "mp4",
+                "mov",
+                "mkv",
+                "avi",
+                "ts",
+                "flv",
+                "wmv",
+                "m4v"
+              ],
+              "maxSizeMb": 200,
+              "maxDurationSec": 600
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "720p",
+                "1080p",
+                "2k",
+                "4k"
+              ],
+              "default": "720p",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "生成版仅支持 720p、1080p、2k 与 4k 输出档位，默认 720p"
+              }
+            },
+            {
+              "name": "fps",
+              "type": "number",
+              "minimum": 15,
+              "maximum": 120,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "输出帧率范围为 15 至 120 fps"
+              }
+            },
+            {
+              "name": "bitrate_level",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "码率档位可选 low、medium、high"
+              }
+            },
+            {
+              "name": "bitrate",
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 150000,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "目标码率范围为 10 至 150000 kbps"
+              }
+            }
+          ],
           "output": {
-            "type": "video"
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
           }
         }
       ],
@@ -17290,15 +17463,30 @@
         "durations_seconds",
         "durations_seconds.min",
         "durations_seconds.max",
-        "aspect_ratios",
-        "operations.video_upscale.inputs",
-        "operations.video_upscale.parameters"
+        "aspect_ratios"
       ],
       "input_modalities": [
         "video"
       ],
       "max_input_bytes": 209715200,
       "max_input_seconds": 600,
+      "endpoints": [
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "resolutions": [
         "720p",
         "1080p",
@@ -17341,26 +17529,139 @@
       "model_id": "volc-video-upscale-standard",
       "display_name": "Volc Video Upscale Standard",
       "schemaVersion": "2.0",
-      "contractVersion": "6179c3296275c640",
-      "execution_status": "stub",
-      "execution_reason": "Catalogued for backend, plugin, and UI readiness; live Volcengine AI MediaKit upstream verification is pending.",
+      "contractVersion": "99e4d740762042e5",
+      "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "partial",
       "basis": "line_restricted",
       "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。当前版本固定使用 tool_version=standard，输出分辨率上限保守限制在 4k / resolution_limit\u003c=2160，暂不开放 professional 版本、6k/8k 输出及 codec/bit_depth 自定义。",
+      "gateway_protocol": "openai_video",
       "operation_ids": [
         "video_upscale"
       ],
       "operations": [
         {
           "id": "video_upscale",
-          "executable": false,
-          "inputs": [],
-          "parameters": [],
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "source_videos",
+              "type": "video",
+              "role": "source",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "mp4",
+                "mov",
+                "mkv",
+                "avi",
+                "ts",
+                "flv",
+                "wmv",
+                "m4v"
+              ],
+              "maxSizeMb": 200,
+              "maxDurationSec": 600
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "240p",
+                "360p",
+                "480p",
+                "540p",
+                "720p",
+                "1080p",
+                "2k",
+                "4k"
+              ],
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务保守开放至 4k（6k/8k 及 professional 版本需待定价与联调核验后再开放），并与 resolution_limit 互斥"
+              }
+            },
+            {
+              "name": "resolution_limit",
+              "type": "integer",
+              "minimum": 128,
+              "maximum": 2160,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "短边限制范围为 128 至 2160，与 resolution 互斥"
+              }
+            },
+            {
+              "name": "fps",
+              "type": "number",
+              "minimum": 15,
+              "maximum": 120,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "输出帧率范围为 15 至 120 fps"
+              }
+            },
+            {
+              "name": "bitrate_level",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "码率档位可选 low、medium、high"
+              }
+            },
+            {
+              "name": "bitrate",
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 150000,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "目标码率范围为 10 至 150000 kbps"
+              }
+            },
+            {
+              "name": "scene",
+              "type": "enum",
+              "enum": [
+                "common",
+                "ugc",
+                "short_series",
+                "aigc",
+                "old_film"
+              ],
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "标准版场景预设仅支持 common、ugc、short_series、aigc、old_film"
+              }
+            },
+            {
+              "name": "enhance_style",
+              "type": "enum",
+              "enum": [
+                "hd",
+                "natural"
+              ],
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "标准版增强风格仅支持 hd 与 natural"
+              }
+            }
+          ],
           "output": {
-            "type": "video"
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
           }
         }
       ],
@@ -17369,15 +17670,30 @@
         "durations_seconds",
         "durations_seconds.min",
         "durations_seconds.max",
-        "aspect_ratios",
-        "operations.video_upscale.inputs",
-        "operations.video_upscale.parameters"
+        "aspect_ratios"
       ],
       "input_modalities": [
         "video"
       ],
       "max_input_bytes": 209715200,
       "max_input_seconds": 600,
+      "endpoints": [
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
       "resolutions": [
         "240p",
         "360p",

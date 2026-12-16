@@ -98,6 +98,12 @@ const MIME_BY_FORMAT: Record<string, string> = {
   mp4: 'video/mp4',
   mov: 'video/quicktime',
   quicktime: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  ts: 'video/mp2t',
+  flv: 'video/x-flv',
+  wmv: 'video/x-ms-wmv',
+  m4v: 'video/x-m4v',
   wav: 'audio/wav',
   mp3: 'audio/mpeg',
 }

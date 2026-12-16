@@ -304,17 +304,17 @@ func TestCatalogVisibilityConvergenceAcrossEndpoints(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	setupCatalogHealthSuiteDB(t)
 	withTieredBillingConfig(t, map[string]string{
-		"gemini-3.8-flash":        "tiered_expr",
-		"jina-reader-v1":          "tiered_expr",
-		"whisper-1":               "tiered_expr",
-		"volc-video-upscale-fast": "tiered_expr",
-		"zz-uncontracted-leak":    "tiered_expr",
+		"gemini-3.8-flash":     "tiered_expr",
+		"jina-reader-v1":       "tiered_expr",
+		"whisper-1":            "tiered_expr",
+		"kling-v3":             "tiered_expr",
+		"zz-uncontracted-leak": "tiered_expr",
 	}, map[string]string{
-		"gemini-3.8-flash":        `tier("base", p * 1)`,
-		"jina-reader-v1":          `tier("base", p * 0.1)`,
-		"whisper-1":               `tier("base", p * 1)`,
-		"volc-video-upscale-fast": `tier("base", p * 1)`,
-		"zz-uncontracted-leak":    `tier("base", p * 1)`,
+		"gemini-3.8-flash":     `tier("base", p * 1)`,
+		"jina-reader-v1":       `tier("base", p * 0.1)`,
+		"whisper-1":            `tier("base", p * 1)`,
+		"kling-v3":             `tier("base", p * 1)`,
+		"zz-uncontracted-leak": `tier("base", p * 1)`,
 	})
 
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Auto","default":"Default","empty-ghost":"Empty Ghost","member-only":"Member Only"}`))
@@ -330,7 +330,7 @@ func TestCatalogVisibilityConvergenceAcrossEndpoints(t *testing.T) {
 		{Id: 602, Username: "member-user", Password: "password", Group: "member-group", Status: common.UserStatusEnabled, AffCode: "member-user"},
 	}).Error)
 	require.NoError(t, model.DB.Create([]*model.Channel{
-		{Id: 11, Name: "default-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k1", Group: "default", Models: "gemini-3.8-flash,whisper-1,volc-video-upscale-fast,zz-uncontracted-leak"},
+		{Id: 11, Name: "default-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k1", Group: "default", Models: "gemini-3.8-flash,whisper-1,kling-v3,zz-uncontracted-leak"},
 		{Id: 12, Name: "member-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k2", Group: "vip-secret", Models: "jina-reader-v1"},
 	}).Error)
 	require.NoError(t, model.DB.Create([]*model.Model{
@@ -338,7 +338,7 @@ func TestCatalogVisibilityConvergenceAcrossEndpoints(t *testing.T) {
 		{ModelName: "gemini-", NameRule: model.NameRulePrefix, Status: 1},
 		{ModelName: "jina-reader-v1", Status: 1},
 		{ModelName: "whisper-1", Status: 1},
-		{ModelName: "volc-video-upscale-fast", Status: 1},
+		{ModelName: "kling-v3", Status: 1},
 		{ModelName: "zz-uncontracted-leak", Status: 1},
 	}).Error)
 	require.NoError(t, model.DB.Model(&model.Model{}).Where("model_name IN ?", []string{"whisper-1", "gemini-"}).Update("status", 0).Error)
@@ -346,7 +346,7 @@ func TestCatalogVisibilityConvergenceAcrossEndpoints(t *testing.T) {
 		{Group: "default", Model: "gemini-3.8-flash", ChannelId: 11, Enabled: true},
 		{Group: "default", Model: "gemini-99-disabled", ChannelId: 11, Enabled: true},
 		{Group: "default", Model: "whisper-1", ChannelId: 11, Enabled: true},
-		{Group: "default", Model: "volc-video-upscale-fast", ChannelId: 11, Enabled: true},
+		{Group: "default", Model: "kling-v3", ChannelId: 11, Enabled: true},
 		{Group: "default", Model: "zz-uncontracted-leak", ChannelId: 11, Enabled: true},
 		{Group: "vip-secret", Model: "jina-reader-v1", ChannelId: 12, Enabled: true},
 	}).Error)
@@ -378,7 +378,7 @@ func TestCatalogVisibilityConvergenceAcrossEndpoints(t *testing.T) {
 		ListModels(ctx, constant.ChannelTypeOpenAI)
 		ids := decodeListModelsResponse(t, rec)
 		assert.Contains(t, ids, "gemini-3.8-flash")
-		assert.Contains(t, ids, "volc-video-upscale-fast")
+		assert.Contains(t, ids, "kling-v3")
 		assert.Contains(t, ids, "zz-uncontracted-leak")
 		assert.NotContains(t, ids, "whisper-1")
 		assert.NotContains(t, ids, "gemini-99-disabled")

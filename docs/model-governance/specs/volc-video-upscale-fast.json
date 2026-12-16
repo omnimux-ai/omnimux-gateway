@@ -8,13 +8,16 @@
   "operations": [
     "video_upscale"
   ],
+  "gateway": {
+    "profile": "volc_mediakit_video",
+    "operations": [
+      "video_upscale"
+    ],
+    "source_claim": "网关通过 volc-mediakit 任务插件的 openai_video 宿主协议（/v1/videos）承载 video_upscale 操作"
+  },
   "status": "partial",
   "basis": "line_restricted",
-  "execution": {
-    "status": "stub",
-    "reason": "Catalogued for backend, plugin, and UI readiness; live Volcengine AI MediaKit upstream verification is pending."
-  },
-  "checked_at": "2026-12-15",
+  "checked_at": "2026-12-16",
   "input_modalities": [
     "video"
   ],
@@ -141,7 +144,7 @@
     }
   },
   "service_notes": "本模型仅接收公开可读的 https:// 视频链接，单文件不超过 209715200 字节（200 MiB）且时长不超过 600 秒，输入短边需在 360-1440 像素、长边需在 360-2560 像素内。极速版输出分辨率上限保守限制在 4k / resolution_limit<=2160，不支持 scene、enhance_style 与 tool_version 参数。",
-  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video-fast 异步执行极速版视频增强。当前已完成后端插件、Playground 与工作台前端接入，尚待使用真实 Volcengine AI MediaKit 凭据完成上游端到端实测后转 live。",
+  "notes": "通过 Volcengine AI MediaKit /api/v1/tools/enhance-video-fast 异步执行极速版视频增强。已完成真实 Volcengine AI MediaKit 端到端实测与结果链路验收，对外通过 /v1/videos 与 /v1/video/generations 提供服务；受当前服务安全边界限制，暂未开放 4k 以上分辨率档位。",
   "sources": [
     {
       "claim": "Volcengine AI MediaKit 极速版对应 enhance-video-fast 接口，支持 240p-4k、fps 15-120 与 bitrate 10-150000",
@@ -172,10 +175,15 @@
       "url": "repo:service/video_upscale_probe.go",
       "quote": "VideoUpscaleMaxInputBytes int64 = 200 * 1024 * 1024\n\t// VideoUpscaleMaxInputSeconds bounds the pre-enhanced input duration.\n\tVideoUpscaleMaxInputSeconds float64 = 600",
       "retrieved_at": "2026-12-14"
+    },
+    {
+      "claim": "网关内置 volc-mediakit 插件声明 openai_video 宿主协议以提供 /v1/videos 异步创建、查询与内容获取能力",
+      "url": "repo:plugins/tasks/volc-mediakit/plugin.js",
+      "quote": "{ name: \"openai_video\", models: MODELS }",
+      "retrieved_at": "2026-12-16"
     }
   ],
   "unknowns": [
-    "尚待使用真实 Volcengine AI MediaKit API Key 进行端到端在线验收与结果链路验证",
-    "极速版更高分辨率档位与编码定制能力待实测核验后再评估开放"
+    "4k 以上分辨率档位与编码定制能力暂未在当前网关线路开放"
   ]
 }
