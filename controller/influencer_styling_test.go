@@ -193,8 +193,10 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	driver := storage.GetStorageDriver()
 	const appCoatURL = "https://8.8.8.8/asset-catalog/media/mobile-coat-back.webp"
 	const webPortraitURL = "https://8.8.8.8/asset-catalog/media/portrait-front.webp"
+	const appHairURL = "https://8.8.8.8/asset-catalog/media/hair-butterfly-front.png"
 	coatRef := referencetemplates.AssetRef{AssetID: "mobile-coat", Revision: "r1", Variant: "back", Usage: "costume"}
 	portraitRef := referencetemplates.AssetRef{AssetID: "web-portrait", Revision: "r1", Variant: "front", Usage: "portrait"}
+	hairRef := referencetemplates.AssetRef{AssetID: "hair-butterfly-layers", Revision: "r1", Variant: "front", Usage: "hair"}
 	fixture := func(pin referencetemplates.AssetRef, category, surface, rawURL string) referencetemplates.Asset {
 		return referencetemplates.Asset{
 			TemplateView: referencetemplates.TemplateView{
@@ -207,15 +209,29 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 			Revision: pin.Revision, Market: "cn", Category: category, MediaType: "image", Usages: []string{pin.Usage}, Surfaces: []string{surface},
 		}
 	}
+	hairAsset := referencetemplates.Asset{
+		TemplateView: referencetemplates.TemplateView{
+			ID: hairRef.AssetID, Title: hairRef.AssetID, Safety: "sfw",
+			DefaultVariant: hairRef.Variant,
+			Variants: []referencetemplates.VariantView{
+				{Key: hairRef.Variant, URL: appHairURL, Width: 276, Height: 368, Format: "png"},
+			},
+		},
+		Revision: hairRef.Revision, Market: "cn", Category: "character", SubCategory: "hair",
+		MediaType: "image", Usages: []string{"preview", "hair"}, Surfaces: []string{"app"},
+	}
 	snapshot, err := common.Marshal(referencetemplates.AssetCatalog{
 		Schema: 1,
 		Categories: []referencetemplates.Category{
 			{ID: "costume", ZH: "服饰", EN: "Costumes"},
-			{ID: "character", ZH: "角色", EN: "Portraits"},
+			{ID: "character", ZH: "角色", EN: "Portraits", SubCategories: []referencetemplates.Category{
+				{ID: "hair", ZH: "发型参考", EN: "Hair reference"},
+			}},
 		},
 		Items: []referencetemplates.Asset{
 			fixture(coatRef, "costume", "app", appCoatURL),
 			fixture(portraitRef, "character", "web", webPortraitURL),
+			hairAsset,
 		},
 	})
 	require.NoError(t, err)
@@ -303,6 +319,33 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Equal(t, "invalid_reference_image", code)
+
+	hairPayload := gin.H{
+		"request_id": "app-hair-pin-1", "surface": "app", "model": "gpt-image-2.6", "subject_images": []string{subjectURL},
+		"references": []influencerStylingRefInput{{Slot: "hair", TemplateID: hairRef.AssetID, Revision: hairRef.Revision, Variant: hairRef.Variant}},
+	}
+	rec, hairResp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", hairPayload)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var hairSaved model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", hairResp["data"].(map[string]any)["task_id"]).First(&hairSaved).Error)
+	require.NotNil(t, hairSaved.PrivateData.GenerationQueue)
+	var hairBody map[string]any
+	require.NoError(t, common.Unmarshal(hairSaved.PrivateData.GenerationQueue.Body, &hairBody))
+	assert.Equal(t, []any{subjectURL, appHairURL}, hairBody["image_urls"])
+	assert.Contains(t, hairBody["prompt"], "defines ONLY the target hairstyle silhouette")
+
+	hairPayload["request_id"] = "cli-hair-pin-1"
+	hairPayload["surface"] = "cli"
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", hairPayload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+
+	hairPayload["request_id"] = "app-hair-raw-1"
+	hairPayload["surface"] = "app"
+	hairPayload["references"] = []influencerStylingRefInput{{Slot: "hair", URL: appHairURL}}
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", hairPayload)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
 
 	_, err = driver.Upload(t.Context(), "asset-catalog/v1/revocations.json", []byte(`{"schema":1,"revoked":["mobile-coat"]}`), "application/json")
 	require.NoError(t, err)

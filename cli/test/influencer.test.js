@@ -1136,8 +1136,10 @@ test("influencer process: styling create uploads local assets, preserves templat
 
   const subject = path.join(fx.root, "subject.png");
   const scene = path.join(fx.root, "scene.png");
+  const hair = path.join(fx.root, "hair.png");
   fs.writeFileSync(subject, "subject-bytes");
   fs.writeFileSync(scene, "scene-bytes");
+  fs.writeFileSync(hair, "hair-bytes");
 
   const badSubject = await fx.run(["influencer", "styling", "create", "--subject", "/api/reference-templates/costume-smart-trench/asset/default", "--prompt", "hi", "--yes"]);
   assert.equal(badSubject.code, 3);
@@ -1148,6 +1150,7 @@ test("influencer process: styling create uploads local assets, preserves templat
     "--subject", subject,
     "--template", "costume=costume-smart-trench:default",
     "--ref", `scene=${scene}`,
+    "--ref", `hair=${hair}`,
     "--framing", "full_body",
     "--aspect-ratio", "3:4",
     "--model", "gpt-image-2.6",
@@ -1160,12 +1163,13 @@ test("influencer process: styling create uploads local assets, preserves templat
   ]);
   assert.equal(ok.code, 0, ok.stderr);
   assert.equal(envelopes(ok).meta.command, "influencer.styling.create");
-  assert.equal(fx.calls.filter((c) => c.url === "/api/v1/files/upload/stream").length, 2, "template URL must not be uploaded");
+  assert.equal(fx.calls.filter((c) => c.url === "/api/v1/files/upload/stream").length, 3, "template URL must not be uploaded");
   assert.deepEqual(stylingBody, {
     request_id: "styling-create-001",
     subject_images: ["https://files.example.test/styling-1.png"],
     references: [
       { slot: "scene", url: "https://files.example.test/styling-2.png" },
+      { slot: "hair", url: "https://files.example.test/styling-3.png" },
       { slot: "costume", url: "/api/reference-templates/costume-smart-trench/asset/default", template_id: "costume-smart-trench", variant: "default" },
     ],
     framing: "full_body",
@@ -1187,6 +1191,7 @@ test("influencer process: styling input submits pinned catalog references withou
   const inputFile = path.join(fx.root, "styling.json");
   const refs = [
     { slot: "costume", template_id: "costume-smart-trench", revision: "rev-1", variant: "back" },
+    { slot: "hair", template_id: "hair-butterfly-layers", revision: "rev-3", variant: "front" },
     { slot: "scene", template_id: "scene-city", revision: "rev-2" },
   ];
   const input = {

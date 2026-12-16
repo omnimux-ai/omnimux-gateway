@@ -979,7 +979,7 @@ LEAVES.push(
   { name: "influencer.styling.create", description: "Create a styled portrait from subject images, styling selections, and reference templates; consumes account credits", auth: "full", risk: "high-risk-write", dryRun: true, flags: [
     ...creationCommon,
     influencerFlag("--subject", "file-or-https[]", "Repeatable subject portrait (1-3 required, max 5 MiB locally; templates forbidden)", true),
-    influencerFlag("--ref", "string[]", "Repeatable <slot>=<file-or-url> reference (slots: costume, pose, scene, style, accessory, furniture, animal)"),
+    influencerFlag("--ref", "string[]", "Repeatable <slot>=<file-or-url> reference (slots: costume, pose, scene, style, accessory, furniture, animal, hair)"),
     influencerFlag("--template", "string[]", "Repeatable <slot>=<template_id>[:<variant>] shortcut resolving to /api/reference-templates/..."),
     influencerFlag("--selection", "json", "Styling taxonomy category-to-option-ID-array JSON object"),
     influencerFlag("--preset-id", "string", "Optional styling preset ID (max 64 chars)"),

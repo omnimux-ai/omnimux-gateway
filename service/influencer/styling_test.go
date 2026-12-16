@@ -195,4 +195,16 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "3:4",
 	})
 	assert.Contains(t, naturalPortraitPrompt, "natural balanced editorial framing")
+
+	hairRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "hair", TemplateID: "hair-butterfly-layers", Variant: "front"}},
+		Selection:    Selection{"hair_colour": {"hc_caramel"}},
+		Framing:      "half_body",
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, hairRefPrompt, "defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture")
+	assert.Contains(t, hairRefPrompt, "ignoring any faceless mannequin bust")
+	assert.Contains(t, hairRefPrompt, "Hairstyle: follow the provided hair reference image accurately.")
+	assert.Contains(t, hairRefPrompt, "caramel brown hair (override the reference hair color while keeping natural root depth)")
 }

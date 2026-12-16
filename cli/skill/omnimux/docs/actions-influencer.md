@@ -70,7 +70,7 @@ omnimux influencer upscale create --media-type image --source-task <task_id> --r
 omnimux influencer upscale create --media-type video --video clip.mp4 --model volc-video-upscale-standard --scene ugc --enhance-style hd --request-id upscale-002 --yes
 ```
 
-- `styling create` 需 1–3 张 `--subject` 主体照（禁止使用模板），搭配 `--template <slot>=<id>[:<variant>]`、`--ref <slot>=<file-or-url>`（槽位 `costume|pose|scene|style|accessory|furniture|animal`）、`--selection` 或 `--prompt`（≤2000 字符）。
+- `styling create` 需 1–3 张 `--subject` 主体照（禁止使用模板），搭配 `--template <slot>=<id>[:<variant>]`、`--ref <slot>=<file-or-url>`（槽位 `costume|pose|scene|style|accessory|furniture|animal|hair`）、`--selection` 或 `--prompt`（≤2000 字符）。
 - `upscale create` 支持图片（`nano-banana-3`、`volc-image-upscale`）与视频（`volc-video-upscale-gen|standard|fast`），通过 `--source-task`、`--image` 或 `--video` 指定输入。
 
 ## 创建视频

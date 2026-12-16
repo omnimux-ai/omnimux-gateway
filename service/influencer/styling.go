@@ -266,6 +266,8 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 		return "Reference image " + idx + " defines a featured furniture piece or studio set prop — place and integrate this exact piece naturally in the scene with realistic scale, perspective, and contact shadows relative to the styled subject." + angleHint
 	case "animal":
 		return "Reference image " + idx + " defines a companion animal or creature — include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
+	case "hair":
+		return "Reference image " + idx + " defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture — transfer this exact hairstyle cleanly onto the subject's head while completely ignoring any faceless mannequin bust, reference model face, skin tone, makeup, clothing, or plain studio background, and preserve the subject's true facial structure and hairline identity." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}
@@ -387,6 +389,11 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 			paramsBuilder.WriteString(".")
 		} else {
 			paramsBuilder.WriteString(strings.Join(fragments, ", "))
+			if catID == "hair_colour" {
+				if _, hasHairRef := refBySlot["hair"]; hasHairRef {
+					paramsBuilder.WriteString(" (override the reference hair color while keeping natural root depth)")
+				}
+			}
 			paramsBuilder.WriteString(".")
 		}
 	}

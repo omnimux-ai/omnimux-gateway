@@ -30,7 +30,7 @@ const VALID_UPSCALE_VIDEO_MIMES = [
   "video/x-m4v",
 ];
 const CHARACTER_REF_SLOTS = ["front", "half", "full", "side_full"];
-const STYLING_REF_SLOTS = ["costume", "pose", "scene", "style", "accessory", "furniture", "animal"];
+const STYLING_REF_SLOTS = ["costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"];
 const VIEW_MODE_RATIOS = {
   portrait: ["3:4", "9:16", "1:1"],
   expression_4: ["1:1"],
