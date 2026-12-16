@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -24,9 +27,9 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ROLE } from '@/lib/roles'
 import { useAuthStore, type AuthBundle } from '@/stores/auth-store'
@@ -35,6 +38,7 @@ import { LANDING_COPIES, LandingLangProvider } from '../../i18n'
 import { CnNav } from '../cn/nav'
 
 const downloadLabel = LANDING_COPIES['zh-CN'].nav.download
+const menuOpenLabel = LANDING_COPIES['zh-CN'].nav.menuOpen
 
 function makeBundle(): AuthBundle {
   return {
@@ -91,6 +95,7 @@ async function renderNav() {
 
 afterEach(() => {
   cleanup()
+  document.body.style.overflow = ''
   useAuthStore.getState().auth.reset('idle')
 })
 
@@ -166,5 +171,91 @@ describe('desktop CN nav auth state', () => {
     const avatar = screen.getByRole('button', { name: '账户菜单' })
     const order = download.compareDocumentPosition(avatar)
     expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('locks body scroll when mobile sheet opens and restores it on Escape', async () => {
+    useAuthStore.getState().auth.setBundle(makeBundle())
+    await renderNav()
+
+    const menuButton = screen.getByRole('button', { name: menuOpenLabel })
+    await userEvent.click(menuButton)
+
+    const sheet = document.querySelector('#cn-sheet')
+    expect(sheet?.classList.contains('open')).toBe(true)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await userEvent.keyboard('{Escape}')
+    expect(sheet?.classList.contains('open')).toBe(false)
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('closes the mobile sheet and unlocks body scroll when switching to desktop breakpoint', async () => {
+    let matches = true
+    const listeners = new Set<EventListener>()
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          get matches() {
+            return query === '(max-width: 1020px)' ? matches : false
+          },
+          media: query,
+          onchange: null,
+          addEventListener: (_type: string, listener: EventListener) => {
+            if (query === '(max-width: 1020px)') {
+              listeners.add(listener)
+            }
+          },
+          removeEventListener: (_type: string, listener: EventListener) => {
+            if (query === '(max-width: 1020px)') {
+              listeners.delete(listener)
+            }
+          },
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList
+    )
+
+    try {
+      useAuthStore.getState().auth.setBundle(makeBundle())
+      await renderNav()
+
+      await userEvent.click(screen.getByRole('button', { name: menuOpenLabel }))
+      const sheet = document.querySelector('#cn-sheet')
+      expect(sheet?.classList.contains('open')).toBe(true)
+      expect(document.body.style.overflow).toBe('hidden')
+
+      act(() => {
+        matches = false
+        for (const listener of listeners) {
+          listener(new Event('change'))
+        }
+      })
+
+      expect(sheet?.classList.contains('open')).toBe(false)
+      expect(document.body.style.overflow).toBe('')
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
+  })
+
+  it('clamps mobile sheet height and enables internal scrolling in desktop-cn.css', () => {
+    const css = readFileSync(
+      resolve('src/features/omnimux-landing/desktop/desktop-cn.css'),
+      'utf8'
+    )
+    const mediaStart = css.indexOf('@media (max-width:1020px)')
+    const mediaEnd = css.indexOf('@media (max-width:560px)', mediaStart)
+    const sheetBlock = css.slice(mediaStart, mediaEnd)
+    expect(mediaStart).toBeGreaterThan(-1)
+    expect(mediaEnd).toBeGreaterThan(mediaStart)
+    expect(sheetBlock).toContain(
+      'max-height:calc(100dvh - 90px - env(safe-area-inset-bottom,0px))'
+    )
+    expect(sheetBlock).toContain('overflow-y:auto')
+    expect(sheetBlock).toContain('overscroll-behavior:contain')
+    expect(sheetBlock).toContain(
+      '.omc .sheet > *,\n.omc .sheet-group > * {flex-shrink:0}'
+    )
   })
 })

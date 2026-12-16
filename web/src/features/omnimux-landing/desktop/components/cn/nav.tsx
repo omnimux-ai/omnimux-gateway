@@ -215,6 +215,18 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
     if (!sheetOpen) return
     setToolsOpen(false)
     setResourcesOpen(false)
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSheetOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [sheetOpen])
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -223,6 +235,8 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
       if (mq.matches) {
         setToolsOpen(false)
         setResourcesOpen(false)
+      } else {
+        setSheetOpen(false)
       }
     }
     syncDesktopMenus()

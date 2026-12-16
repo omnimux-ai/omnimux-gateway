@@ -159,8 +159,13 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .nav-links,
 .omc .nav-end .login {display:none}
 .omc .menu-btn {display:inline-flex}
-.omc .sheet {position:fixed;top:78px;left:12px;right:12px;z-index:59;background:rgba(20,20,22,.97);border:1px solid var(--hair-2);border-radius:20px;padding:10px;display:none;flex-direction:column}
+.omc .sheet {position:fixed;top:78px;left:12px;right:12px;max-height:calc(100vh - 90px);max-height:calc(100dvh - 90px - env(safe-area-inset-bottom,0px));z-index:59;background:rgba(20,20,22,.97);border:1px solid var(--hair-2);border-radius:20px;padding:10px 10px calc(16px + env(safe-area-inset-bottom,0px));display:none;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 .omc .sheet.open {display:flex}
+.omc .sheet > *,
+.omc .sheet-group > * {flex-shrink:0}
+.omc .sheet::-webkit-scrollbar {width:4px}
+.omc .sheet::-webkit-scrollbar-track {background:transparent}
+.omc .sheet::-webkit-scrollbar-thumb {background:rgba(255,255,255,.22);border-radius:999px;}
 .omc .sheet a {padding:12px 14px;border-radius:12px;color:var(--fg-2)}
 .omc .sheet a:hover {background:rgba(255,255,255,.05);color:var(--fg)}
 }
