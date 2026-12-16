@@ -27,11 +27,13 @@ import {
   DESKTOP_GITHUB_URL,
   DISCORD_URL,
   X_URL,
-} from '../../lib/landing-urls'
+} from '../../lib/landing-urls.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const headerFilePath = path.resolve(__dirname, '../landing-header.tsx')
+const footerFilePath = path.resolve(__dirname, '../landing-footer.tsx')
 const headerSource = readFileSync(headerFilePath, 'utf-8')
+const footerSource = readFileSync(footerFilePath, 'utf-8')
 
 describe('LandingHeader Social & GitHub Navigation Contracts', () => {
   test('constants have valid endpoints matching specifications', () => {
@@ -47,25 +49,31 @@ describe('LandingHeader Social & GitHub Navigation Contracts', () => {
     )
   })
 
-  test('desktop header keeps the social row in order and carries no language control', () => {
-    const desktopNavStart = headerSource.indexOf('hidden items-center gap-2 lg:flex')
-    assert.ok(desktopNavStart !== -1, 'desktop action container must exist')
-
-    const desktopNavSection = headerSource.slice(desktopNavStart, desktopNavStart + 2200)
-
-    const xIndex = desktopNavSection.indexOf('href={X_URL}')
-    const discordIndex = desktopNavSection.indexOf('href={DISCORD_URL}')
-    const desktopGithubIndex = desktopNavSection.indexOf('href={DESKTOP_GITHUB_URL}')
-
-    assert.ok(xIndex !== -1, 'Twitter (X) link must exist in desktop header')
-    assert.ok(discordIndex !== -1, 'Discord link must exist in desktop header')
-    assert.ok(desktopGithubIndex !== -1, 'Desktop GitHub link must exist in desktop header')
-
-    // Position verification: X < Discord < Desktop GitHub
-    assert.ok(xIndex < discordIndex, 'Discord must sit to the right of Twitter (X)')
+  test('desktop header keeps only the two anchor destinations and folds away social links', () => {
     assert.ok(
-      discordIndex < desktopGithubIndex,
-      'Desktop GitHub must sit to the right of Discord'
+      headerSource.includes("href: '#pricing'"),
+      'header navLinks must include #pricing anchor'
+    )
+    assert.ok(
+      headerSource.includes("href: '#works'"),
+      'header navLinks must include #works anchor'
+    )
+
+    const desktopNavStart = headerSource.indexOf(
+      'hidden items-center gap-2 lg:flex'
+    )
+    assert.ok(desktopNavStart !== -1, 'desktop action container must exist')
+    const mobilePanelStart = headerSource.indexOf('mobileOpen && (')
+    assert.ok(mobilePanelStart !== -1, 'Mobile menu panel must exist')
+
+    const desktopNavSection = headerSource.slice(
+      desktopNavStart,
+      mobilePanelStart
+    )
+    assert.doesNotMatch(
+      desktopNavSection,
+      /\b(?:X_URL|DISCORD_URL|DESKTOP_GITHUB_URL|CLI_GITHUB_URL)\b/,
+      'desktop header must fold away social and GitHub links'
     )
   })
 
@@ -76,7 +84,10 @@ describe('LandingHeader Social & GitHub Navigation Contracts', () => {
     )
 
     const publicHeaderSource = readFileSync(
-      path.resolve(__dirname, '../../../../components/layout/components/public-header.tsx'),
+      path.resolve(
+        __dirname,
+        '../../../../components/layout/components/public-header.tsx'
+      ),
       'utf-8'
     )
     assert.ok(
@@ -85,33 +96,67 @@ describe('LandingHeader Social & GitHub Navigation Contracts', () => {
     )
   })
 
-  test('external social links enforce security attributes and accessible labels', () => {
-    const targetBlankMatches = (headerSource.match(/target="_blank"/g) || []).length
-    const relNoopenerMatches = (headerSource.match(/rel="noopener noreferrer"/g) || []).length
+  test('header keeps accessible navigation labels and external _blank links enforce noopener noreferrer', () => {
+    assert.match(
+      headerSource,
+      /aria-label=['"]OmniMux['"]/,
+      'brand link must keep accessible OmniMux label'
+    )
+    assert.ok(
+      headerSource.includes('Toggle navigation menu'),
+      'mobile toggle button must keep accessible label'
+    )
+    assert.ok(
+      headerSource.includes('aria-expanded={mobileOpen}'),
+      'mobile toggle button must expose aria-expanded state'
+    )
 
-    assert.ok(targetBlankMatches >= 3, 'Must include target="_blank" on external social links')
-    assert.equal(targetBlankMatches, relNoopenerMatches, 'Every target="_blank" must have rel="noopener noreferrer"')
+    const headerBlankMatches = (
+      headerSource.match(/target=['"]_blank['"]/g) || []
+    ).length
+    const headerRelMatches = (
+      headerSource.match(/rel=['"]noopener noreferrer['"]/g) || []
+    ).length
+    assert.equal(
+      headerBlankMatches,
+      headerRelMatches,
+      'every target="_blank" in header must pair with rel="noopener noreferrer"'
+    )
 
-    assert.ok(headerSource.includes("aria-label={t('omnimux_landing.footer.x'"), 'X icon link must have aria-label')
-    assert.ok(headerSource.includes("aria-label={t('omnimux_landing.footer.discord'"), 'Discord icon link must have aria-label')
-    assert.ok(headerSource.includes("aria-label={t('omnimux_landing.nav.github'"), 'GitHub icon link must have aria-label')
+    const footerBlankMatches = (
+      footerSource.match(/target=['"]_blank['"]/g) || []
+    ).length
+    const footerRelMatches = (
+      footerSource.match(/rel=['"]noopener noreferrer['"]/g) || []
+    ).length
+    assert.ok(
+      footerBlankMatches >= 1,
+      'footer attribution must carry an external target="_blank" link'
+    )
+    assert.equal(
+      footerBlankMatches,
+      footerRelMatches,
+      'every target="_blank" in footer must pair with rel="noopener noreferrer"'
+    )
   })
 
-  test('mobile navigation menu provides synchronous social links', () => {
+  test('mobile navigation menu mirrors the folded header without social links', () => {
     const mobilePanelStart = headerSource.indexOf('mobileOpen && (')
     assert.ok(mobilePanelStart !== -1, 'Mobile menu panel must exist')
 
+    const mobileSection = headerSource.slice(mobilePanelStart)
     assert.ok(
-      headerSource.includes('href={X_URL}', mobilePanelStart),
-      'Mobile menu must include Twitter (X)'
+      mobileSection.includes('navLinks.map('),
+      'mobile menu must render shared navLinks anchors'
     )
     assert.ok(
-      headerSource.includes('href={DISCORD_URL}', mobilePanelStart),
-      'Mobile menu must include Discord'
+      mobileSection.includes('setMobileOpen(false)'),
+      'mobile menu links must close the panel on click'
     )
-    assert.ok(
-      headerSource.includes('href={DESKTOP_GITHUB_URL}', mobilePanelStart),
-      'Mobile menu must include Desktop GitHub'
+    assert.doesNotMatch(
+      mobileSection,
+      /\b(?:X_URL|DISCORD_URL|DESKTOP_GITHUB_URL|CLI_GITHUB_URL)\b/,
+      'mobile header must mirror folded layout without social or GitHub links'
     )
   })
 })
