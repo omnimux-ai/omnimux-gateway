@@ -60,7 +60,7 @@ func injectWebUmami(page []byte, siteID, scriptURL, domains string) []byte {
 			scriptURL = "https://analytics.umami.is/script.js"
 		}
 		var attrs strings.Builder
-		attrs.WriteString(` defer src="`)
+		attrs.WriteString(` async src="`)
 		attrs.WriteString(html.EscapeString(scriptURL))
 		attrs.WriteString(`" data-website-id="`)
 		attrs.WriteString(html.EscapeString(siteID))
