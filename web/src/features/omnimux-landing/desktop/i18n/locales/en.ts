@@ -48,6 +48,7 @@ export const en: LandingCopy = {
       transcript: 'TikTok transcript',
       aiImageGenerator: 'AI image generator',
       virtualTryOn: 'AI virtual try-on',
+      aiInfluencer: 'AI influencer',
       complianceTagger: 'Amazon AI tagger',
       allTools: 'All tools',
       agentGroup: 'Agent',
@@ -63,7 +64,7 @@ export const en: LandingCopy = {
     },
     account: {
       aria: 'Account menu',
-      dashboard: 'Console',
+      dashboard: 'Workspace',
       profile: 'Profile',
       security: 'Security & access',
       wallet: 'Wallet',

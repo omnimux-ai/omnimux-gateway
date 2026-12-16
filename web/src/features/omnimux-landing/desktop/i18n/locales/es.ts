@@ -48,6 +48,7 @@ export const es: LandingCopy = {
       transcript: 'Transcripción de TikTok',
       aiImageGenerator: 'Generador de imágenes IA',
       virtualTryOn: 'Probador virtual IA',
+      aiInfluencer: 'Influencer IA',
       complianceTagger: 'Etiquetador IA Amazon',
       allTools: 'Todas las herramientas',
       agentGroup: 'Agente',
@@ -63,7 +64,7 @@ export const es: LandingCopy = {
     },
     account: {
       aria: 'Menú de cuenta',
-      dashboard: 'Consola',
+      dashboard: 'Espacio de trabajo',
       profile: 'Perfil',
       security: 'Seguridad y acceso',
       wallet: 'Cartera',
