@@ -2684,6 +2684,16 @@ For commercial licensing, please contact support@quantumnous.com
     font-size: 16px;
   }
 }
+@media (max-width: 360px) {
+  .influencer-page .inf-upscale-kv-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2, 8px);
+  }
+  .influencer-page .inf-upscale-input-group {
+    width: 100%;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .influencer-page .inf-upscale-chip,
   .influencer-page .inf-upscale-adv-trigger,
