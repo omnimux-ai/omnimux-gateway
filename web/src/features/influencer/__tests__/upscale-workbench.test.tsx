@@ -358,11 +358,11 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
     await user.click(screen.getByRole('radio', { name: 'Video upscale' }))
 
-    // Default Generative HD hides Scene, Enhance style, Short-edge limit, and omits decorative SDR badge.
+    // Default Generative HD hides Scene, Enhance style, Short-edge limit, exposes chip title tooltips, and omits decorative SDR badge.
     expect(screen.queryByText('SDR')).not.toBeInTheDocument()
     expect(
       screen.getByRole('radio', { name: 'Generative HD' })
-    ).toBeInTheDocument()
+    ).toHaveAttribute('title', 'Generative HD')
     expect(
       screen.queryByRole('radiogroup', { name: 'Scene' })
     ).not.toBeInTheDocument()
@@ -376,8 +376,23 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     await user.click(advTrigger)
     expect(screen.queryByLabelText('Short-edge limit')).not.toBeInTheDocument()
 
-    // Filling Target bitrate marks the Advanced settings trigger with an active indicator dot.
+    // Filling Target bitrate marks the Advanced settings trigger with an active indicator dot and uses InputGroup unit addons.
+    const initialFpsInput = screen.getByLabelText('FPS')
+    const initialFpsGroup = initialFpsInput.closest<HTMLElement>(
+      '[data-slot="input-group"]'
+    )
+    expect(initialFpsGroup).not.toBeNull()
+    if (initialFpsGroup) {
+      expect(within(initialFpsGroup).getByText('fps')).toBeInTheDocument()
+    }
     const bitrateInput = screen.getByLabelText('Target bitrate')
+    const bitrateGroup = bitrateInput.closest<HTMLElement>(
+      '[data-slot="input-group"]'
+    )
+    expect(bitrateGroup).not.toBeNull()
+    if (bitrateGroup) {
+      expect(within(bitrateGroup).getByText('kbps')).toBeInTheDocument()
+    }
     await user.type(bitrateInput, '6000')
     expect(advTrigger.querySelector('.inf-acc-active-dot')).toBeInTheDocument()
     await user.clear(bitrateInput)
@@ -395,6 +410,14 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     ).toBeInTheDocument()
 
     const limitInput = screen.getByLabelText('Short-edge limit')
+    expect(limitInput).toHaveAttribute('placeholder', '128-2160')
+    const limitGroup = limitInput.closest<HTMLElement>(
+      '[data-slot="input-group"]'
+    )
+    expect(limitGroup).not.toBeNull()
+    if (limitGroup) {
+      expect(within(limitGroup).getByText('px')).toBeInTheDocument()
+    }
     await user.type(limitInput, '1080')
     expect(screen.getByRole('radio', { name: '720P' })).toHaveAttribute(
       'aria-checked',

@@ -26,7 +26,11 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -84,7 +88,7 @@ interface ChipOption {
 
 interface ChipGroupProps {
   label: string
-  columnsClass: string
+  layoutClass: string
   busy: boolean
   options: ChipOption[]
   onSelect: (value: string) => void
@@ -97,7 +101,7 @@ function ChipGroup(props: ChipGroupProps) {
       <div
         role='radiogroup'
         aria-label={props.label}
-        className={cn('grid gap-1.5', props.columnsClass)}
+        className={props.layoutClass}
       >
         {props.options.map((opt) => (
           <button
@@ -107,7 +111,7 @@ function ChipGroup(props: ChipGroupProps) {
             aria-checked={opt.selected}
             data-model={opt.dataModel}
             disabled={props.busy || opt.disabled}
-            title={opt.unavailableTitle}
+            title={opt.unavailableTitle ?? opt.label}
             aria-describedby={opt.unavailableDescId}
             onClick={() => props.onSelect(opt.value)}
             className={cn(
@@ -126,6 +130,49 @@ function ChipGroup(props: ChipGroupProps) {
           </span>
         ) : null
       )}
+    </div>
+  )
+}
+
+interface UpscaleNumberRowProps {
+  id: string
+  label: string
+  unit: string
+  min: number
+  max: number
+  placeholder: string
+  value: string
+  busy: boolean
+  onChange: (value: string) => void
+}
+
+function UpscaleNumberRow(props: UpscaleNumberRowProps) {
+  return (
+    <div className='inf-upscale-kv-row'>
+      <Label htmlFor={props.id} className='inf-upscale-field-label'>
+        {props.label}
+      </Label>
+      <InputGroup className='inf-upscale-input-group'>
+        <InputGroupInput
+          id={props.id}
+          type='number'
+          inputMode='numeric'
+          min={props.min}
+          max={props.max}
+          placeholder={props.placeholder}
+          value={props.value}
+          disabled={props.busy}
+          onChange={(event) => props.onChange(event.target.value)}
+          className='inf-upscale-input-control'
+        />
+        <InputGroupAddon
+          align='inline-end'
+          aria-hidden='true'
+          className='inf-upscale-input-unit'
+        >
+          {props.unit}
+        </InputGroupAddon>
+      </InputGroup>
     </div>
   )
 }
@@ -190,6 +237,9 @@ export function UpscalePanel(props: Props) {
     upscale.bitrate.trim()
   )
 
+  const limitMin = videoModel.resolution_limit_min ?? 128
+  const limitMax = videoModel.resolution_limit_max ?? 2160
+
   let paramFields: React.ReactNode = null
   if (activeModelAvailable && isImage) {
     paramFields = (
@@ -197,8 +247,10 @@ export function UpscalePanel(props: Props) {
         {imageModel.resolutions?.length ? (
           <ChipGroup
             label={t('Resolution')}
-            columnsClass={
-              imageModel.resolutions.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'
+            layoutClass={
+              imageModel.resolutions.length <= 2
+                ? 'inf-upscale-chip-grid grid-cols-2'
+                : 'inf-upscale-chip-grid grid-cols-3'
             }
             busy={busy}
             options={imageModel.resolutions.map((res) => ({
@@ -213,8 +265,10 @@ export function UpscalePanel(props: Props) {
         {imageFormats.length ? (
           <ChipGroup
             label={t('Format')}
-            columnsClass={
-              imageFormats.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'
+            layoutClass={
+              imageFormats.length <= 2
+                ? 'inf-upscale-chip-grid grid-cols-2'
+                : 'inf-upscale-chip-grid grid-cols-3'
             }
             busy={busy}
             options={imageFormats.map((fmt) => ({
@@ -232,7 +286,7 @@ export function UpscalePanel(props: Props) {
       <>
         <ChipGroup
           label={t('Resolution')}
-          columnsClass='grid-cols-4'
+          layoutClass='inf-upscale-chip-grid grid-cols-4'
           busy={busy}
           options={videoModel.resolutions.map((res) => ({
             value: res,
@@ -247,7 +301,7 @@ export function UpscalePanel(props: Props) {
         {videoModel.scenes?.length ? (
           <ChipGroup
             label={t('Scene')}
-            columnsClass='grid-cols-3'
+            layoutClass='inf-upscale-chip-flow inf-upscale-chip-flow-3'
             busy={busy}
             options={[
               { value: '', label: t('Auto'), selected: upscale.scene === '' },
@@ -264,7 +318,7 @@ export function UpscalePanel(props: Props) {
         {videoModel.enhance_styles?.length ? (
           <ChipGroup
             label={t('Enhance style')}
-            columnsClass='grid-cols-3'
+            layoutClass='inf-upscale-chip-flow inf-upscale-chip-flow-3'
             busy={busy}
             options={[
               {
@@ -309,7 +363,7 @@ export function UpscalePanel(props: Props) {
           <CollapsibleContent className='inf-upscale-adv-body'>
             <ChipGroup
               label={t('Bitrate preset')}
-              columnsClass='grid-cols-4'
+              layoutClass='inf-upscale-chip-flow inf-upscale-chip-flow-4'
               busy={busy}
               options={[
                 {
@@ -327,80 +381,42 @@ export function UpscalePanel(props: Props) {
             />
 
             {videoModel.supports_resolution_limit ? (
-              <div className='inf-upscale-kv-row'>
-                <Label
-                  htmlFor='upscale-resolution-limit'
-                  className='inf-upscale-field-label'
-                >
-                  {t('Short-edge limit')}
-                </Label>
-                <div className='inf-upscale-input-box'>
-                  <Input
-                    id='upscale-resolution-limit'
-                    type='number'
-                    min={videoModel.resolution_limit_min ?? 128}
-                    max={videoModel.resolution_limit_max ?? 2160}
-                    placeholder='128-2160'
-                    value={upscale.resolutionLimit}
-                    disabled={busy}
-                    onChange={(event) =>
-                      upscale.setResolutionLimit(event.target.value)
-                    }
-                    className='inf-upscale-input'
-                  />
-                  <span className='inf-upscale-input-unit' aria-hidden='true'>
-                    px
-                  </span>
-                </div>
-              </div>
+              <UpscaleNumberRow
+                id='upscale-resolution-limit'
+                label={t('Short-edge limit')}
+                unit='px'
+                min={limitMin}
+                max={limitMax}
+                placeholder={`${limitMin}-${limitMax}`}
+                value={upscale.resolutionLimit}
+                busy={busy}
+                onChange={upscale.setResolutionLimit}
+              />
             ) : null}
 
-            <div className='inf-upscale-kv-row'>
-              <Label htmlFor='upscale-fps' className='inf-upscale-field-label'>
-                {t('FPS')}
-              </Label>
-              <div className='inf-upscale-input-box'>
-                <Input
-                  id='upscale-fps'
-                  type='number'
-                  min={videoModel.fps_min}
-                  max={videoModel.fps_max}
-                  placeholder={`${videoModel.fps_min}-${videoModel.fps_max}`}
-                  value={upscale.fps}
-                  disabled={busy}
-                  onChange={(event) => upscale.setFps(event.target.value)}
-                  className='inf-upscale-input'
-                />
-                <span className='inf-upscale-input-unit' aria-hidden='true'>
-                  fps
-                </span>
-              </div>
-            </div>
+            <UpscaleNumberRow
+              id='upscale-fps'
+              label={t('FPS')}
+              unit='fps'
+              min={videoModel.fps_min}
+              max={videoModel.fps_max}
+              placeholder={`${videoModel.fps_min}-${videoModel.fps_max}`}
+              value={upscale.fps}
+              busy={busy}
+              onChange={upscale.setFps}
+            />
 
-            <div className='inf-upscale-kv-row'>
-              <Label
-                htmlFor='upscale-bitrate'
-                className='inf-upscale-field-label'
-              >
-                {t('Target bitrate')}
-              </Label>
-              <div className='inf-upscale-input-box'>
-                <Input
-                  id='upscale-bitrate'
-                  type='number'
-                  min={videoModel.bitrate_min_kbps}
-                  max={videoModel.bitrate_max_kbps}
-                  placeholder={`${videoModel.bitrate_min_kbps}-${videoModel.bitrate_max_kbps}`}
-                  value={upscale.bitrate}
-                  disabled={busy}
-                  onChange={(event) => upscale.setBitrate(event.target.value)}
-                  className='inf-upscale-input inf-upscale-input-wide-unit'
-                />
-                <span className='inf-upscale-input-unit' aria-hidden='true'>
-                  kbps
-                </span>
-              </div>
-            </div>
+            <UpscaleNumberRow
+              id='upscale-bitrate'
+              label={t('Target bitrate')}
+              unit='kbps'
+              min={videoModel.bitrate_min_kbps}
+              max={videoModel.bitrate_max_kbps}
+              placeholder={`${videoModel.bitrate_min_kbps}-${videoModel.bitrate_max_kbps}`}
+              value={upscale.bitrate}
+              busy={busy}
+              onChange={upscale.setBitrate}
+            />
           </CollapsibleContent>
         </Collapsible>
       </>
@@ -445,8 +461,10 @@ export function UpscalePanel(props: Props) {
       <div className='inf-upscale-settings'>
         <ChipGroup
           label={t('Mode')}
-          columnsClass={
-            activeModels.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'
+          layoutClass={
+            activeModels.length <= 2
+              ? 'inf-upscale-chip-flow inf-upscale-chip-flow-2'
+              : 'inf-upscale-chip-flow inf-upscale-chip-flow-3'
           }
           busy={busy}
           options={activeModels.map((model) => {
