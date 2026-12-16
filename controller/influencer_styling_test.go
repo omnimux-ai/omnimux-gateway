@@ -710,11 +710,13 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	assert.Equal(t, 400, request("/items?page_size=61", "", "").Code)
 	t.Run("shuffle only changes browse order across the entire result", func(t *testing.T) {
 		const target = "/items?surface=web&usage=costume&media_type=image&facet.gender=female"
-		for _, value := range []string{"", "a&shuffle_seed=b", "%20", "a%2Fb", strings.Repeat("s", 65)} {
+		for _, value := range []string{"", "a&shuffle_seed=b", "%20", "a%2Fb", strings.Repeat("s", 65), "%ZZ", "a;b", "a&shuffle_seed=%ZZ"} {
 			assert.Equal(t, 400, request(target+"&shuffle_seed="+value, "*", "").Code, value)
 		}
 		const seed = "&shuffle_seed=Open_1-a"
-		first := request(target+seed, etag, "")
+		// Before shuffle support, the same URI returned catalog order.
+		oldHash := sha256.Sum256([]byte("market-v1\x00" + page.Data.Version + "\x00" + target + seed))
+		first := request(target+seed, fmt.Sprintf(`W/"%x"`, oldHash[:16]), "")
 		require.Equal(t, 200, first.Code)
 		firstTag := first.Header().Get("ETag")
 		require.NotEmpty(t, firstTag)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,20 +106,31 @@ func GetAssetItems(c *gin.Context) {
 		assetFailure(c, http.StatusBadRequest, "invalid asset pagination")
 		return
 	}
-	var seed string
-	if seeds, present := c.GetQueryArray("shuffle_seed"); present {
-		if len(seeds) != 1 || !assetShuffleSeed.MatchString(seeds[0]) {
-			assetFailure(c, http.StatusBadRequest, "invalid asset shuffle seed")
-			return
-		}
-		seed = seeds[0]
+	// URL.Query silently discards malformed fields, including duplicate seeds.
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		assetFailure(c, http.StatusBadRequest, "invalid asset query")
+		return
+	}
+	seed := query.Get("shuffle_seed")
+	if query.Has("shuffle_seed") && (len(query["shuffle_seed"]) != 1 || !assetShuffleSeed.MatchString(seed)) {
+		assetFailure(c, http.StatusBadRequest, "invalid asset shuffle seed")
+		return
 	}
 	_, view := readAssetDirectory(c, c.DefaultQuery("surface", "web"))
-	if view == nil || assetNotModified(c, view.Version) {
+	if view == nil {
+		return
+	}
+	cacheVersion := view.Version
+	if seed != "" {
+		// Older gateways served catalog order even for URIs carrying a seed.
+		cacheVersion = "shuffle-v1\x00" + cacheVersion
+	}
+	if assetNotModified(c, cacheVersion) {
 		return
 	}
 	facets := map[string]string{}
-	for k, values := range c.Request.URL.Query() {
+	for k, values := range query {
 		if key, ok := strings.CutPrefix(k, "facet."); ok && key != "" && len(values) > 0 {
 			facets[key] = values[0]
 		}
