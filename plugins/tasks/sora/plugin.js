@@ -943,6 +943,17 @@ export function listArtifacts(task) {
   return [{ key: "video", type: "video" }];
 }
 
+function isSameOriginVideoContentUrl(videoUrl, baseUrl) {
+  const rawUrl = trimmed(videoUrl);
+  const rawBase = trimmed(baseUrl).replace(/\/+$/, "");
+  if (!rawUrl || !rawBase) return false;
+  const lowerUrl = rawUrl.toLowerCase();
+  const lowerBase = rawBase.toLowerCase();
+  if (!lowerUrl.startsWith(lowerBase + "/v1/videos/")) return false;
+  const pathOnly = lowerUrl.split(/[?#]/)[0];
+  return pathOnly.endsWith("/content");
+}
+
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey === "image") {
     const raw = ctx.data;
@@ -953,9 +964,12 @@ export function buildContentRequest(ctx) {
   }
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
   const videoUrl = artifactVideoUrl(unwrapDataEnvelope(ctx.data)) || artifactVideoUrl(ctx.data);
-  if (videoUrl && !(ctx.upstream && ctx.upstream.kind === "new_api")) return { url: videoUrl, method: ctx.clientRequest.method, credentialless: true };
+  if (videoUrl && !(ctx.upstream && ctx.upstream.kind === "new_api") && !isSameOriginVideoContentUrl(videoUrl, ctx.baseUrl)) {
+    return { url: videoUrl, method: ctx.clientRequest.method, credentialless: true };
+  }
+  const baseUrl = trimmed(ctx.baseUrl).replace(/\/+$/, "");
   return {
-    url: ctx.baseUrl + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",
+    url: baseUrl + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",
     method: ctx.clientRequest.method,
     headers: { Authorization: "Bearer " + ctx.apiKey },
   };

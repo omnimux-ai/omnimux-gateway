@@ -432,6 +432,47 @@ var (
 		"jpg":  "jpeg",
 		"webp": "webp",
 	}
+	gptImage26SplitPixelSizes = map[string]map[string]string{
+		"1k": {
+			"auto": "1024x1024",
+			"1:1":  "1024x1024",
+			"4:3":  "1152x896",
+			"3:4":  "896x1152",
+			"16:9": "1536x864",
+			"9:16": "864x1536",
+			"3:2":  "1536x1024",
+			"2:3":  "1024x1536",
+			"5:4":  "1280x1024",
+			"4:5":  "1024x1280",
+			"21:9": "1792x768",
+		},
+		"2k": {
+			"auto": "2048x2048",
+			"1:1":  "2048x2048",
+			"4:3":  "2048x1536",
+			"3:4":  "1536x2048",
+			"16:9": "2048x1152",
+			"9:16": "1152x2048",
+			"3:2":  "2048x1360",
+			"2:3":  "1360x2048",
+			"5:4":  "2560x2048",
+			"4:5":  "2048x2560",
+			"21:9": "2048x880",
+		},
+		"4k": {
+			"auto": "3840x3840",
+			"1:1":  "3840x3840",
+			"4:3":  "3840x2880",
+			"3:4":  "2880x3840",
+			"16:9": "3840x2160",
+			"9:16": "2160x3840",
+			"3:2":  "3840x2560",
+			"2:3":  "2560x3840",
+			"5:4":  "3840x3072",
+			"4:5":  "3072x3840",
+			"21:9": "3840x1648",
+		},
+	}
 	gptImage26ReferenceAliases = []string{
 		"image_urls", "images", "image", "image_url", "input_reference", "input_image", "input_images",
 	}
@@ -846,6 +887,31 @@ func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo,
 	return nil
 }
 
+func resolveGPTImage26VariantModel(modelName, version, resolution string) (resolved string, dedicatedLowTier bool, err error) {
+	rawTemplate := strings.TrimSpace(modelName)
+	ver := strings.ToLower(strings.TrimSpace(version))
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	if lowTmpl, hdTmpl, hasSplit := strings.Cut(rawTemplate, "|"); hasSplit {
+		lowTmpl = strings.TrimSpace(lowTmpl)
+		hdTmpl = strings.TrimSpace(hdTmpl)
+		if lowTmpl == "" || hdTmpl == "" || strings.Contains(hdTmpl, "|") {
+			return "", false, fmt.Errorf("invalid gpt-image-2.6 split upstream model template")
+		}
+		if res == "1k" {
+			dedicatedLowTier = !strings.Contains(lowTmpl, "{version}")
+			resolved = strings.ReplaceAll(lowTmpl, "{version}", ver)
+		} else {
+			resolved = strings.ReplaceAll(hdTmpl, "{version}", ver)
+		}
+	} else {
+		resolved = strings.ReplaceAll(rawTemplate, "{version}", ver)
+	}
+	if resolved == "" || strings.ContainsAny(resolved, "{}|") {
+		return "", false, fmt.Errorf("invalid resolved gpt-image-2.6 upstream model")
+	}
+	return resolved, dedicatedLowTier, nil
+}
+
 func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
 	var params gptImage26Params
 	if c != nil {
@@ -873,6 +939,37 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		if modelName == "" {
 			modelName = gptImage26ImageModelName
 		}
+	}
+	if strings.ContainsAny(modelName, "{|") {
+		resolved, dedicatedLowTier, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
+		if err != nil {
+			return nil, err
+		}
+		payload := map[string]any{
+			"model":           resolved,
+			"prompt":          params.Prompt,
+			"n":               1,
+			"response_format": "url",
+		}
+		if dedicatedLowTier {
+			payload["size"] = params.Size
+			payload["resolution"] = "1k"
+		} else {
+			res := strings.ToLower(strings.TrimSpace(params.Resolution))
+			size := strings.ToLower(strings.TrimSpace(params.Size))
+			pixelSize := gptImage26SplitPixelSizes[res][size]
+			if pixelSize == "" {
+				return nil, fmt.Errorf("gpt-image-2.6 unsupported resolution %q and size %q", params.Resolution, params.Size)
+			}
+			payload["size"] = pixelSize
+		}
+		if params.OutputFormat != "" {
+			payload["output_format"] = params.OutputFormat
+		}
+		if len(params.ImageURLs) > 0 {
+			payload["image_urls"] = params.ImageURLs
+		}
+		return common.Marshal(payload)
 	}
 	payload := map[string]any{
 		"model":      modelName,

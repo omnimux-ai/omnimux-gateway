@@ -1052,6 +1052,152 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 		assert.Equal(t, "sunburst", upstream["version"])
 		assert.Equal(t, "4k", upstream["resolution"])
 	})
+
+	t.Run("split-variant and single-variant upstream templates", func(t *testing.T) {
+		for _, tc := range []struct {
+			name           string
+			upstreamModel  string
+			path           string
+			body           string
+			wantErr        bool
+			wantModel      string
+			wantSize       string
+			wantResolution string
+			wantFormat     string
+			wantImageURLs  []any
+		}{
+			{
+				name:           "split template 1k flare 16:9 uses low-tier sku with ratio and resolution",
+				upstreamModel:  "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:           "/v1/images/generations",
+				body:           `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"1k","aspect_ratio":"16:9"}`,
+				wantModel:      "gpt-image-2.6-1k",
+				wantSize:       "16:9",
+				wantResolution: "1k",
+			},
+			{
+				name:           "split template 1k sunburst auto keeps image_urls",
+				upstreamModel:  "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:           "/v1/images/edits",
+				body:           `{"model":"gpt-image-2.6","prompt":"edit","version":"sunburst","resolution":"1K","image_urls":["https://cdn.example/ref.png"]}`,
+				wantModel:      "gpt-image-2.6-1k",
+				wantSize:       "auto",
+				wantResolution: "1k",
+				wantImageURLs:  []any{"https://cdn.example/ref.png"},
+			},
+			{
+				name:          "split template 2k flare 16:9 maps pixel size",
+				upstreamModel: "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"2k","size":"16:9"}`,
+				wantModel:     "gpt-image-2.6-flare",
+				wantSize:      "2048x1152",
+			},
+			{
+				name:          "split template 2k sunburst auto maps square pixel size",
+				upstreamModel: "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"2K"}`,
+				wantModel:     "gpt-image-2.6-sunburst",
+				wantSize:      "2048x2048",
+			},
+			{
+				name:          "split template 4k flare 1:1 maps 3840x3840",
+				upstreamModel: "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"4k","size":"1:1"}`,
+				wantModel:     "gpt-image-2.6-flare",
+				wantSize:      "3840x3840",
+			},
+			{
+				name:          "split template 4k sunburst 16:9 preserves image_urls and output_format",
+				upstreamModel: "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:          "/v1/images/edits",
+				body:          `{"model":"gpt-image-2.6","prompt":"edit","version":"sunburst","resolution":"4K","size":"16:9","output_format":"webp","image_urls":["https://cdn.example/1.png"]}`,
+				wantModel:     "gpt-image-2.6-sunburst",
+				wantSize:      "3840x2160",
+				wantFormat:    "webp",
+				wantImageURLs: []any{"https://cdn.example/1.png"},
+			},
+			{
+				name:          "single template 1k flare 1:1 maps pixel size",
+				upstreamModel: "gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"1k","size":"1:1"}`,
+				wantModel:     "gpt-image-2.6-flare",
+				wantSize:      "1024x1024",
+			},
+			{
+				name:          "single template 4k sunburst 21:9 maps pixel size",
+				upstreamModel: "gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"sunburst","resolution":"4k","size":"21:9"}`,
+				wantModel:     "gpt-image-2.6-sunburst",
+				wantSize:      "3840x1648",
+			},
+			{
+				name:          "malformed empty low tier rejected",
+				upstreamModel: "|gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat"}`,
+				wantErr:       true,
+			},
+			{
+				name:          "malformed empty high tier rejected",
+				upstreamModel: "gpt-image-2.6-1k|",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat"}`,
+				wantErr:       true,
+			},
+			{
+				name:          "malformed extra pipe rejected",
+				upstreamModel: "a|b|gpt-image-2.6-{version}",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat"}`,
+				wantErr:       true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := newJSONImageContext(t, tc.path, tc.body)
+				info := newImageRelayInfo("gpt-image-2.6", "")
+				info.UpstreamModelName = tc.upstreamModel
+
+				adaptor := &TaskAdaptor{}
+				require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+				reader, err := adaptor.BuildRequestBody(ctx, info)
+				if tc.wantErr {
+					require.Error(t, err)
+					return
+				}
+				require.NoError(t, err)
+				encoded, err := io.ReadAll(reader)
+				require.NoError(t, err)
+
+				var got map[string]any
+				require.NoError(t, common.Unmarshal(encoded, &got))
+				assert.Equal(t, tc.wantModel, got["model"])
+				assert.Equal(t, tc.wantSize, got["size"])
+				assert.Equal(t, "url", got["response_format"])
+				assert.Equal(t, float64(1), got["n"])
+				assert.NotContains(t, got, "version")
+				if tc.wantResolution != "" {
+					assert.Equal(t, tc.wantResolution, got["resolution"])
+				} else {
+					assert.NotContains(t, got, "resolution")
+				}
+				if tc.wantFormat != "" {
+					assert.Equal(t, tc.wantFormat, got["output_format"])
+				} else {
+					assert.NotContains(t, got, "output_format")
+				}
+				if tc.wantImageURLs != nil {
+					assert.Equal(t, tc.wantImageURLs, got["image_urls"])
+				} else {
+					assert.NotContains(t, got, "image_urls")
+				}
+			})
+		}
+	})
 }
 
 func TestNanoBanana3ContractAndBilling(t *testing.T) {
