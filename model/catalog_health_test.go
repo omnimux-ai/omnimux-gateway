@@ -114,20 +114,31 @@ func TestCatalogHealthAndVisibilityDatabaseMatrix(t *testing.T) {
 			require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","data-reader"]`))
 
 			tagPrimary := "matrix-primary"
+			tagPrivate := "data-api"
+			tagInternal := "internal"
 			ch1 := Channel{Name: "matrix-primary-llm", Tag: &tagPrimary, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k1", Group: "default", Models: "gemini-3.8-flash"}
 			ch2 := Channel{Name: "matrix-reader-line", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k2", Group: "data-reader", Models: "jina-reader-v1"}
-			chDisabled := Channel{Name: "matrix-dormant", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusManuallyDisabled, Key: "k3", Group: "dormant-group", Models: "gpt-5.4"}
+			chPrivate := Channel{Name: "matrix-private-research", Tag: &tagPrivate, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k3", Group: "private-research", Models: "zz-internal-research"}
+			chInternal := Channel{Name: "matrix-internal-sidecar", Tag: &tagInternal, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "k4", Group: "default,internal-sidecar", Models: "zz-internal-sidecar"}
+			chDisabled := Channel{Name: "matrix-dormant", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusManuallyDisabled, Key: "k5", Group: "dormant-group", Models: "gpt-5.4"}
 			require.NoError(t, db.Create(&ch1).Error)
 			require.NoError(t, db.Create(&ch2).Error)
+			require.NoError(t, db.Create(&chPrivate).Error)
+			require.NoError(t, db.Create(&chInternal).Error)
 			require.NoError(t, db.Create(&chDisabled).Error)
 
 			require.NoError(t, db.Create([]*Model{
 				{ModelName: "gemini-3.8-flash", Status: 1},
 				{ModelName: "jina-reader-v1", Status: 1},
+				{ModelName: "zz-internal-research", Status: 1},
+				{ModelName: "zz-internal-sidecar", Status: 1},
 			}).Error)
 			require.NoError(t, db.Create([]*Ability{
 				{Group: "default", Model: "gemini-3.8-flash", ChannelId: ch1.Id, Enabled: true},
 				{Group: "data-reader", Model: "jina-reader-v1", ChannelId: ch2.Id, Enabled: true},
+				{Group: "private-research", Model: "zz-internal-research", ChannelId: chPrivate.Id, Enabled: true},
+				{Group: "default", Model: "zz-internal-sidecar", ChannelId: chInternal.Id, Enabled: true},
+				{Group: "internal-sidecar", Model: "zz-internal-sidecar", ChannelId: chInternal.Id, Enabled: true},
 				{Group: "dormant-group", Model: "gpt-5.4", ChannelId: chDisabled.Id, Enabled: false},
 			}).Error)
 
@@ -157,6 +168,7 @@ func TestCatalogHealthAndVisibilityDatabaseMatrix(t *testing.T) {
 			assert.Empty(t, cleanReport.LiteralAutoChannels)
 			assert.Empty(t, cleanReport.DisabledModelAbilities)
 			assert.Empty(t, cleanReport.UncontractedServed)
+			assert.Equal(t, []string{"zz-internal-research", "zz-internal-sidecar"}, cleanReport.InternalUnlistedServed)
 			assert.Empty(t, cleanReport.PricingGroupConfigIssues)
 
 			// Inject drift across options, channels, abilities, exact/prefix disabled metadata, and pricing group config.
@@ -177,6 +189,7 @@ func TestCatalogHealthAndVisibilityDatabaseMatrix(t *testing.T) {
 				{Group: "auto", Model: "whisper-1", ChannelId: chAuto.Id, Enabled: true},
 				{Group: "default", Model: "gemini-99-disabled", ChannelId: ch1.Id, Enabled: true},
 				{Group: "default", Model: "zz-uncontracted-served", ChannelId: ch1.Id, Enabled: true},
+				{Group: "default", Model: "zz-internal-sidecar", ChannelId: ch1.Id, Enabled: true},
 			}).Error)
 
 			driftedMPG, err := common.Marshal(PricingGroupConfig{
@@ -202,7 +215,8 @@ func TestCatalogHealthAndVisibilityDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, []string{"ghost-empty"}, driftedReport.EmptyUsableGroups)
 			assert.Equal(t, []CatalogChannelGroupIssue{{ChannelID: chAuto.Id, ChannelName: "matrix-legacy-auto", Groups: []string{"default", "auto"}}}, driftedReport.LiteralAutoChannels)
 			assert.Equal(t, []string{"gemini-99-disabled", "whisper-1"}, driftedReport.DisabledModelAbilities)
-			assert.Equal(t, []string{"zz-uncontracted-served"}, driftedReport.UncontractedServed)
+			assert.Equal(t, []string{"zz-internal-sidecar", "zz-uncontracted-served"}, driftedReport.UncontractedServed)
+			assert.Equal(t, []string{"zz-internal-research"}, driftedReport.InternalUnlistedServed)
 			require.Len(t, driftedReport.PricingGroupConfigIssues, 1)
 			assert.Equal(t, "gemini-3.8-flash", driftedReport.PricingGroupConfigIssues[0].ModelName)
 
