@@ -52,7 +52,7 @@ func stubPlannerLines(t *testing.T, lines []*model.Channel) *[]int {
 	attempts := make([]int, 0)
 	influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, InfluencerMotionPlannerGroup, group)
-		assert.Equal(t, InfluencerMotionPlannerModel, modelName)
+		assert.Equal(t, ResolveInfluencerMotionPlannerModel(), modelName)
 		attempts = append(attempts, retry)
 		if retry >= len(lines) {
 			return nil, nil
@@ -90,9 +90,93 @@ func TestInfluencerMotionNativePartsTranslateInlineMedia(t *testing.T) {
 	}
 }
 
+func TestInfluencerMotionChatUsesGeminiHydrogenNativeDefault(t *testing.T) {
+	assert.Equal(t, "gemini-4-hydrogen", InfluencerMotionPlannerModel)
+	assert.Equal(t, "gemini-4-multimodal", InfluencerMotionPlannerGroup)
+
+	var path, authorization, apiKeyHeader string
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		authorization = r.Header.Get("Authorization")
+		apiKeyHeader = r.Header.Get("x-goog-api-key")
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.NoError(t, common.Unmarshal(raw, &body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, plannerNativeSuccess)
+	}))
+	defer server.Close()
+	stubPlannerLines(t, []*model.Channel{plannerLine(100, server.URL, "cheap-key")})
+
+	text, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "planned answer", text, "thought parts never leak into the planner result")
+	assert.Equal(t, "/v1beta/models/gemini-4-hydrogen:generateContent", path)
+	assert.Equal(t, "Bearer cheap-key", authorization)
+	assert.Equal(t, "cheap-key", apiKeyHeader)
+
+	sysInst, _ := body["systemInstruction"].(map[string]any)
+	sysParts, _ := sysInst["parts"].([]any)
+	require.Len(t, sysParts, 1)
+	assert.Equal(t, "system rules", sysParts[0].(map[string]any)["text"])
+
+	contents, _ := body["contents"].([]any)
+	require.Len(t, contents, 1)
+	parts, _ := contents[0].(map[string]any)["parts"].([]any)
+	require.Len(t, parts, 3)
+	assert.Equal(t, map[string]any{"mimeType": "video/mp4", "data": "VklERU8="}, parts[1].(map[string]any)["inlineData"])
+	assert.Equal(t, map[string]any{"mimeType": "image/png", "data": "SU1BR0U="}, parts[2].(map[string]any)["inlineData"])
+
+	t.Run("hands off 401/403 and rejects unobserved VIDEO or MAX_TOKENS on gemini_native", func(t *testing.T) {
+		var authHits []string
+		unauth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			authHits = append(authHits, "first")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"message":"forbidden"}}`)
+		}))
+		defer unauth.Close()
+		unobserved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			authHits = append(authHits, "second")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"IMAGE","tokenCount":20}]}}`)
+		}))
+		defer unobserved.Close()
+		good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			authHits = append(authHits, "third")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"grounded"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1020,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":900},{"modality":"IMAGE","tokenCount":20}]}}`)
+		}))
+		defer good.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, unauth.URL, "k1"), plannerLine(90, unobserved.URL, "k2"), plannerLine(80, good.URL, "k3")})
+
+		reply, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "grounded", reply)
+		assert.Equal(t, []string{"first", "second", "third"}, authHits)
+
+		zeroVideo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":0}]}}`)
+		}))
+		defer zeroVideo.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, zeroVideo.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
+
+		truncated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]},"finishReason":"MAX_TOKENS"}]}`)
+		}))
+		defer truncated.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, truncated.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.ErrorContains(t, err, "token limit")
+	})
+}
+
 func TestInfluencerMotionChatUsesAstraOpenAILine(t *testing.T) {
-	assert.Equal(t, "gpt-6.3-astra", InfluencerMotionPlannerModel)
-	assert.Equal(t, "gpt-6.3-astra-planner", InfluencerMotionPlannerGroup)
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 
 	var path, authorization, accept string
 	var body map[string]any
@@ -139,6 +223,7 @@ func TestInfluencerMotionChatUsesAstraOpenAILine(t *testing.T) {
 func TestInfluencerMotionChatHandsOffOnAuthRejection(t *testing.T) {
 	for name, status := range map[string]int{"unauthorized": http.StatusUnauthorized, "forbidden": http.StatusForbidden} {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 			var hits []string
 			cheap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits = append(hits, "cheapest")
@@ -166,6 +251,7 @@ func TestInfluencerMotionChatHandsOffOnAuthRejection(t *testing.T) {
 func TestInfluencerMotionChatHandsOffOnGatewayRejection(t *testing.T) {
 	for name, status := range map[string]int{"rate limited": http.StatusTooManyRequests, "bad gateway": http.StatusBadGateway, "unavailable": http.StatusServiceUnavailable} {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 			var hits []string
 			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits = append(hits, "first")
@@ -193,6 +279,7 @@ func TestInfluencerMotionChatHandsOffOnGatewayRejection(t *testing.T) {
 func TestInfluencerMotionChatStopsOnNonHandoffFailures(t *testing.T) {
 	for _, mode := range []string{"bad_request", "sse_error", "sse_eof_no_done", "sse_length"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 			var hits []string
 			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits = append(hits, "first")
@@ -231,6 +318,7 @@ func TestInfluencerMotionChatStopsOnNonHandoffFailures(t *testing.T) {
 }
 
 func TestInfluencerMotionChatSkipsLineWithoutUsableKey(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	var cheapHits int
 	cheap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cheapHits++
@@ -273,6 +361,7 @@ func TestInfluencerMotionChatStopsAtLastDistinctLine(t *testing.T) {
 }
 
 func TestInfluencerMotionChatKeepsTimeoutUnsafeToHandOff(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -297,6 +386,7 @@ func TestInfluencerMotionChatKeepsTimeoutUnsafeToHandOff(t *testing.T) {
 }
 
 func TestInfluencerMotionChatRetriesLineWhoseAnswerFailsTheCheck(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	var hits []string
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits = append(hits, "cheapest")
@@ -325,6 +415,7 @@ func TestInfluencerMotionChatRetriesLineWhoseAnswerFailsTheCheck(t *testing.T) {
 }
 
 func TestInfluencerMotionPlanSessionSkipsLineRejectedByEarlierTurn(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	badHits, goodHits := 0, 0
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		badHits++
@@ -379,6 +470,7 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 
 	t.Run("fails over across priority tiers inside single configured group and persists session skip", func(t *testing.T) {
 		t.Setenv(influencerMotionPlannerGroupEnv, "motion-low")
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 
 		var primaryHits, backupHits int
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -397,7 +489,7 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		var queried []string
 		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-			assert.Equal(t, InfluencerMotionPlannerModel, modelName)
+			assert.Equal(t, ResolveInfluencerMotionPlannerModel(), modelName)
 			queried = append(queried, group)
 			switch retry {
 			case 0:
@@ -526,6 +618,7 @@ func plannerOpenAIWithUsage(t *testing.T, text, usageJSON string) string {
 
 func TestInfluencerMotionChatVideoModalityGate(t *testing.T) {
 	t.Run("hands off when line reports promptTokensDetails without VIDEO", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		var hits []string
 		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits = append(hits, "cheapest")
@@ -565,6 +658,7 @@ func TestInfluencerMotionChatVideoModalityGate(t *testing.T) {
 	})
 
 	t.Run("fails with ErrInfluencerMotionVideoUnobserved when VIDEO tokenCount is zero", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, plannerOpenAIWithUsage(
@@ -581,6 +675,7 @@ func TestInfluencerMotionChatVideoModalityGate(t *testing.T) {
 	})
 
 	t.Run("allows reply when promptTokensDetails is absent", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, plannerOpenAISuccessSSE)
@@ -594,6 +689,7 @@ func TestInfluencerMotionChatVideoModalityGate(t *testing.T) {
 	})
 
 	t.Run("does not require VIDEO for text and image only turns", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, plannerOpenAIWithUsage(

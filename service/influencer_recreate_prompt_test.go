@@ -137,7 +137,7 @@ func stubRecreateLines(t *testing.T, expectedGroup string, lines []*model.Channe
 	attempts := make([]int, 0)
 	influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, expectedGroup, group)
-		assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
+		assert.Equal(t, ResolveInfluencerRecreatePlannerModel(), modelName)
 		mu.Lock()
 		attempts = append(attempts, retry)
 		mu.Unlock()
@@ -326,9 +326,110 @@ func TestInfluencerRecreateAnalyseVideoSendsInlineVideo(t *testing.T) {
 	assert.Contains(t, textJoined.String(), "目标时长：8 秒")
 }
 
+func TestInfluencerRecreateChatViaChannelGeminiNativeDefault(t *testing.T) {
+	assert.Equal(t, "gemini-4-hydrogen", InfluencerRecreatePlannerModel)
+	assert.Equal(t, "gemini-4-multimodal", InfluencerRecreatePlannerDefaultGroup)
+
+	var path, auth, apiKeyHeader string
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		auth = r.Header.Get("Authorization")
+		apiKeyHeader = r.Header.Get("x-goog-api-key")
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.NoError(t, common.Unmarshal(raw, &body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}]}`)
+	}))
+	defer server.Close()
+
+	line := recreateLine(100, server.URL, "secret-gemini-key")
+	mapping := `{"gemini-4-hydrogen":"gemini-4-hydrogen-mapped"}`
+	line.ModelMapping = &mapping
+	stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{line})
+
+	reply, err := influencerRecreateChatViaChannel(context.Background(), "system rules", recreateTestPromptContent(), 1234, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, `{"shots":[{"shot_id":"S01"}]}`, reply)
+	assert.Equal(t, "/v1beta/models/gemini-4-hydrogen-mapped:generateContent", path)
+	assert.Equal(t, "Bearer secret-gemini-key", auth)
+	assert.Equal(t, "secret-gemini-key", apiKeyHeader)
+	contents, _ := body["contents"].([]any)
+	require.Len(t, contents, 1)
+	parts, _ := contents[0].(map[string]any)["parts"].([]any)
+	require.Len(t, parts, 2)
+	assert.Equal(t, "video/mp4", parts[1].(map[string]any)["inlineData"].(map[string]any)["mimeType"])
+
+	t.Run("sanitizes transport and HTTP errors on gemini_native default", func(t *testing.T) {
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := closed.URL
+		closed.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, closedURL+"?token=secret", "k1")})
+
+		_, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.NotContains(t, strings.ToLower(err.Error()), "channel")
+		assert.NotContains(t, err.Error(), "127.0.0.1")
+		assert.NotContains(t, err.Error(), "http://")
+		assert.NotContains(t, err.Error(), "secret")
+
+		badServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+		}))
+		defer badServer.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, badServer.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.NotContains(t, strings.ToLower(err.Error()), "channel")
+		assert.NotContains(t, err.Error(), "400")
+	})
+
+	t.Run("hands off on 401/403 and stops without replay on MAX_TOKENS on gemini_native", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			var hits []string
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits = append(hits, "primary")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, `{"error":{"message":"denied"}}`)
+			}))
+			defer primary.Close()
+			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits = append(hits, "backup")
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}]}`)
+			}))
+			defer backup.Close()
+			stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, primary.URL, "k1"), recreateLine(90, backup.URL, "k2")})
+
+			reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+			require.NoError(t, err)
+			assert.Equal(t, `{"shots":[{"shot_id":"S01"}]}`, reply)
+			assert.Equal(t, []string{"primary", "backup"}, hits)
+		}
+
+		var backupReached bool
+		truncated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":["}]},"finishReason":"MAX_TOKENS"}]}`)
+		}))
+		defer truncated.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupReached = true
+		}))
+		defer backup.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, truncated.URL, "k1"), recreateLine(90, backup.URL, "k2")})
+
+		_, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.Error(t, err)
+		assert.False(t, backupReached)
+	})
+}
+
 func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	t.Run("SSE stream, headers, /v1 base normalization, mapping, and env group", func(t *testing.T) {
 		t.Setenv(influencerRecreatePlannerGroupEnv, "astra-recreate-group")
+		t.Setenv(influencerRecreatePlannerModelEnv, "gpt-6.3-astra")
 		var path, auth, accept, customHeader, hostHeader, passthroughHeader string
 		var body map[string]any
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +481,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	})
 
 	t.Run("non-SSE JSON fallback extracts array content blocks", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		var path string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path = r.URL.Path
@@ -396,6 +498,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	})
 
 	t.Run("hands off on 429 and unusable 200 JSON, and session skips failed tier", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		firstHits, secondHits := 0, 0
 		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			firstHits++
@@ -432,6 +535,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	t.Run("stops without handoff on 400, SSE error object, truncation, missing done, and timeout", func(t *testing.T) {
 		for _, mode := range []string{"400", "sse_error", "sse_eof_no_done", "sse_length", "sse_oversize", "timeout"} {
 			t.Run(mode, func(t *testing.T) {
+				t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 				if mode == "sse_oversize" {
 					prev := influencerRecreateMaxStreamBytes
 					influencerRecreateMaxStreamBytes = 128
@@ -483,6 +587,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	})
 
 	t.Run("hands off on Azure or empty base URL and sanitizes user-facing errors", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		azure := recreateLine(100, "https://azure.invalid", "k1")
 		azure.Type = constant.ChannelTypeAzure
 		emptyBase := recreateLine(95, "", "k2")
@@ -513,8 +618,9 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	})
 
 	t.Run("routes within single configured group and persists session skip", func(t *testing.T) {
-		assert.Equal(t, "gpt-6.3-astra-planner", InfluencerRecreatePlannerDefaultGroup)
+		assert.Equal(t, "gemini-4-multimodal", InfluencerRecreatePlannerDefaultGroup)
 		t.Setenv(influencerRecreatePlannerGroupEnv, "group-low-only")
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		group, err := influencerRecreatePlannerGroup()
 		require.NoError(t, err)
 		assert.Equal(t, "group-low-only", group)
@@ -536,7 +642,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		t.Cleanup(func() { influencerRecreateSelectChannel = previous })
 		var groupsQueried []string
 		influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-			assert.Equal(t, InfluencerRecreatePlannerModel, modelName)
+			assert.Equal(t, ResolveInfluencerRecreatePlannerModel(), modelName)
 			groupsQueried = append(groupsQueried, group)
 			switch retry {
 			case 0:
@@ -638,6 +744,7 @@ func TestInfluencerRecreateAnalysisReplyUsableRejectsNonVisualGrades(t *testing.
 }
 
 func TestPlanInfluencerRecreatePromptEndToEndAndTurn3Timeout(t *testing.T) {
+	t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 	mp4Bytes := influencerRecreateTestClip(t, 5)
 	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
 
@@ -873,6 +980,7 @@ func TestPlanInfluencerRecreatePromptParallelTurnsAndCancelPropagation(t *testin
 	})
 
 	t.Run("concurrent session failover is race-free", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusTooManyRequests)
 		}))

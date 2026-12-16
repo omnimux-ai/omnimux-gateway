@@ -5,7 +5,16 @@ import (
 	"time"
 )
 
-const tiktokToolAIGroupEnv = "TIKTOK_TOOL_AI_GROUP"
+const (
+	tiktokToolAIModelEnv = "TIKTOK_TOOL_AI_MODEL"
+	tiktokToolAIGroupEnv = "TIKTOK_TOOL_AI_GROUP"
+)
+
+// ResolveTikTokToolAIModel returns the configured model for TikTok transcript AI
+// tasks, defaulting to gemini-4-hydrogen.
+func ResolveTikTokToolAIModel() string {
+	return resolveInfluencerPlannerModel(InfluencerMotionPlannerModel, tiktokToolAIModelEnv, influencerPlannerModelEnv)
+}
 
 // ResolveTikTokToolAIGroup returns the single configured low-cost group for
 // TikTok transcript AI tasks, failing closed on invalid multi-group or auto values.

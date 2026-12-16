@@ -56,9 +56,10 @@ const (
 	InfluencerRecreateMaxSeconds = 30
 
 	influencerRecreateImageBytes = 8 * 1024 * 1024
-	// The three turns run via OpenAI SSE streaming inside the generation queue
-	// worker, measured in minutes for 15-30s native video turns. This deadline
-	// bounds one job so a stuck supplier cannot hold the account slot.
+	// The three turns run via the configured multimodal planner (default
+	// gemini_native; OpenAI SSE when configured for gpt-6.3-astra) inside the
+	// generation queue worker, measured in minutes for 15-30s video turns. This
+	// deadline bounds one job so a stuck supplier cannot hold the account slot.
 	influencerRecreatePlanTimeout = 600 * time.Second
 )
 

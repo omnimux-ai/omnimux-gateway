@@ -23,8 +23,9 @@ import (
 var influencerObjectSwapSystem string
 
 const (
-	InfluencerObjectSwapPlannerModel    = "gpt-6.3-astra"
+	InfluencerObjectSwapPlannerModel    = InfluencerPlannerDefaultModel
 	InfluencerObjectSwapPlannerGroup    = InfluencerPlannerDefaultGroup
+	influencerObjectSwapPlannerModelEnv = "INFLUENCER_OBJECT_SWAP_PLANNER_MODEL"
 	influencerObjectSwapPlannerGroupEnv = "INFLUENCER_OBJECT_SWAP_PLANNER_GROUP"
 	InfluencerObjectSwapPromptLimit     = 6000
 	// fork: the understanding line reads ordered sample frames instead of one
@@ -37,6 +38,12 @@ const (
 	InfluencerObjectSwapFrameMinCount = 4
 	InfluencerObjectSwapFrameBox      = 512
 )
+
+// ResolveInfluencerObjectSwapPlannerModel returns the configured model for
+// object-swap understanding, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerObjectSwapPlannerModel() string {
+	return resolveInfluencerPlannerModel(InfluencerObjectSwapPlannerModel, influencerObjectSwapPlannerModelEnv, influencerPlannerModelEnv)
+}
 
 func influencerObjectSwapPlannerGroup() (string, error) {
 	return resolveInfluencerPlannerGroup(InfluencerObjectSwapPlannerGroup, influencerObjectSwapPlannerGroupEnv, influencerPlannerGroupEnv)
@@ -99,8 +106,9 @@ var InfluencerObjectSwapChat = influencerObjectSwapChatViaChannel
 // request. Any failure leaves Prompt empty; callers must not submit a fallback.
 func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectSwapPlanInput) (InfluencerObjectSwapPlan, error) {
 	defaultGroup, groupErr := influencerObjectSwapPlannerGroup()
+	resolvedModel := ResolveInfluencerObjectSwapPlannerModel()
 	plan := InfluencerObjectSwapPlan{Trace: InfluencerObjectSwapPlanTrace{
-		Model: InfluencerObjectSwapPlannerModel, Group: defaultGroup, Outcome: "not_sent",
+		Model: resolvedModel, Group: defaultGroup, Outcome: "not_sent",
 	}}
 	if !strings.HasPrefix(in.VideoURL, "https://") || len(in.ImageURLs) == 0 || utf8.RuneCountInString(in.UserPrompt) > 4000 {
 		return plan, errors.New("object swap plan input is incomplete or invalid")
@@ -158,7 +166,7 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 	reply, err := InfluencerObjectSwapChat(ctx, influencerObjectSwapSystem, content)
 	plan.Trace = reply.Trace
 	if plan.Trace.Model == "" {
-		plan.Trace.Model = InfluencerObjectSwapPlannerModel
+		plan.Trace.Model = resolvedModel
 	}
 	if plan.Trace.Group == "" {
 		plan.Trace.Group = defaultGroup
@@ -434,25 +442,26 @@ func influencerObjectSwapReplyUsable(reply string) error {
 }
 
 // influencerObjectSwapChatViaChannel routes the joint understanding request
-// strictly inside the single configured low-cost group for gpt-6.3-astra via
-// the shared multimodal planner transport, never falling back across groups.
+// strictly inside the single configured low-cost group via the shared
+// multimodal planner transport, never falling back across groups.
 func influencerObjectSwapChatViaChannel(ctx context.Context, system string, content []map[string]any) (InfluencerObjectSwapChatResult, error) {
 	group, err := influencerObjectSwapPlannerGroup()
+	resolvedModel := ResolveInfluencerObjectSwapPlannerModel()
 	if err != nil {
 		common.SysError(common.LogText("influencer object swap planner invalid group config: %v", err))
 		return InfluencerObjectSwapChatResult{
 			Trace: InfluencerObjectSwapPlanTrace{
-				Model:   InfluencerObjectSwapPlannerModel,
+				Model:   resolvedModel,
 				Outcome: "not_sent",
 			},
 		}, err
 	}
-	exchange, err := influencerPlannerChatViaChannel(ctx, InfluencerObjectSwapPlannerModel, group, system, content, func(exchange influencerPlannerChatResult) error {
+	exchange, err := influencerPlannerChatViaChannel(ctx, resolvedModel, group, system, content, func(exchange influencerPlannerChatResult) error {
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil)
 	modelName := exchange.Model
 	if modelName == "" {
-		modelName = InfluencerObjectSwapPlannerModel
+		modelName = resolvedModel
 	}
 	groupName := exchange.Group
 	if groupName == "" {

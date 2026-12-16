@@ -27,12 +27,23 @@ type influencerPlannerProtocol string
 const (
 	influencerPlannerProtocolGeminiNative influencerPlannerProtocol = "gemini_native"
 	influencerPlannerProtocolOpenAIChat   influencerPlannerProtocol = "openai_chat"
-	influencerPlannerGroupEnv                                       = "INFLUENCER_PLANNER_GROUP"
-	// fork: pin internal unbilled gpt-6.3-astra planners and tools to a dedicated
-	// low-cost group so they never inherit or fall back to the general "default"
-	// group's higher-cost channels.
-	InfluencerPlannerDefaultGroup = "gpt-6.3-astra-planner"
+	influencerPlannerModelEnv     = "INFLUENCER_PLANNER_MODEL"
+	influencerPlannerGroupEnv     = "INFLUENCER_PLANNER_GROUP"
+	// fork: pin internal unbilled multimodal planners and tools to a dedicated
+	// low-cost group so they never inherit or fall back to general groups'
+	// higher-cost channels.
+	InfluencerPlannerDefaultModel = "gemini-4-hydrogen"
+	InfluencerPlannerDefaultGroup = "gemini-4-multimodal"
 )
+
+func resolveInfluencerPlannerModel(defaultModel string, envKeys ...string) string {
+	for _, envKey := range envKeys {
+		if modelName := strings.TrimSpace(os.Getenv(envKey)); modelName != "" {
+			return modelName
+		}
+	}
+	return strings.TrimSpace(defaultModel)
+}
 
 func validateInfluencerPlannerGroup(raw string) (string, error) {
 	if strings.Contains(raw, ",") {
@@ -357,6 +368,10 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		var err error
 		preparedParts, err = influencerMotionNativeParts(cfg.Content)
 		if err != nil {
+			common.SysError(common.LogText("%s failed to build native parts: %v", cfg.LogPrefix, err))
+			if cfg.UserSafeErrors {
+				return result, errors.New("视频分析请求构造失败，请重试")
+			}
 			return result, err
 		}
 	} else if len(cfg.Content) == 0 {
@@ -482,7 +497,7 @@ func influencerPlannerGeminiNativeGenerate(
 	baseURL := resolveInfluencerPlannerBaseURL(channel)
 	if baseURL == "" || (!strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://")) {
 		common.SysError(common.LogText("%s skipping invalid base url on channel %d", cfg.LogPrefix, channel.Id))
-		return result, true, errors.New("planner channel has invalid base url")
+		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", errors.New("planner channel has invalid base url"))
 	}
 
 	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
@@ -501,7 +516,7 @@ func influencerPlannerGeminiNativeGenerate(
 		},
 	})
 	if err != nil {
-		return result, false, err
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析请求构造失败，请稍后重试", err)
 	}
 
 	endpoint := baseURL + "/v1beta/models/" + upstreamModel + ":generateContent"
@@ -510,7 +525,7 @@ func influencerPlannerGeminiNativeGenerate(
 	if err != nil {
 		cause := unwrapInfluencerPlannerURLError(err)
 		common.SysError(common.LogText("%s failed to build request for channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
-		return result, true, fmt.Errorf("failed to build planner request on channel %d: %w", channel.Id, cause)
+		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", fmt.Errorf("failed to build planner request on channel %d: %w", channel.Id, cause))
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("x-goog-api-key", key)
@@ -519,7 +534,8 @@ func influencerPlannerGeminiNativeGenerate(
 
 	client, err := GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
 	if err != nil {
-		return result, false, err
+		common.SysError(common.LogText("%s proxy setup failed on channel %d: %v", cfg.LogPrefix, channel.Id, err))
+		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", err)
 	}
 	// No retry: after handing off the request, a transport error is result-unknown.
 	result.Outcome = "unknown"
@@ -527,7 +543,10 @@ func influencerPlannerGeminiNativeGenerate(
 	if err != nil {
 		cause := unwrapInfluencerPlannerURLError(err)
 		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
-		return result, false, fmt.Errorf("planner request failed on channel %d: %w", channel.Id, cause)
+		if ctx.Err() != nil {
+			return result, false, ctx.Err()
+		}
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接异常，请稍后重试", fmt.Errorf("planner request failed on channel %d: %w", channel.Id, cause))
 	}
 	defer resp.Body.Close()
 
@@ -535,17 +554,25 @@ func influencerPlannerGeminiNativeGenerate(
 	limitReader := &io.LimitedReader{R: resp.Body, N: influencerMotionMaxReplyBytes + 1}
 	raw, readErr := io.ReadAll(limitReader)
 	if readErr != nil {
-		return result, false, fmt.Errorf("planner reply is unreadable: %w", readErr)
+		common.SysError(common.LogText("%s reply read failed on channel %d: %v", cfg.LogPrefix, channel.Id, readErr))
+		if ctx.Err() != nil {
+			return result, false, ctx.Err()
+		}
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接中断，请稍后重试", fmt.Errorf("planner reply is unreadable: %w", readErr))
 	}
 	if limitReader.N <= 0 {
-		return result, false, errors.New("planner reply exceeded size limit")
+		common.SysError(common.LogText("%s native reply exceeded size limit on channel %d", cfg.LogPrefix, channel.Id))
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果过长被截断，请稍后重试", errors.New("planner reply exceeded size limit"))
 	}
 	if resp.StatusCode != http.StatusOK {
-		handOff := isArgonNativeRejection(resp.StatusCode, raw) ||
+		common.SysError(common.LogText("%s answered status %d on channel %d", cfg.LogPrefix, resp.StatusCode, channel.Id))
+		handOff := resp.StatusCode == http.StatusUnauthorized ||
+			resp.StatusCode == http.StatusForbidden ||
 			resp.StatusCode == http.StatusTooManyRequests ||
-			resp.StatusCode >= http.StatusInternalServerError
+			resp.StatusCode >= http.StatusInternalServerError ||
+			isArgonNativeRejection(resp.StatusCode, raw)
 		result.Outcome = "rejected"
-		return result, handOff, fmt.Errorf("planner answered status %d on channel %d", resp.StatusCode, channel.Id)
+		return result, handOff, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂不可用，请稍后重试", fmt.Errorf("planner answered status %d on channel %d", resp.StatusCode, channel.Id))
 	}
 
 	reply := influencerPlannerNativeReply(raw)
@@ -555,11 +582,22 @@ func influencerPlannerGeminiNativeGenerate(
 	}
 	result.Usage = reply.Usage
 	result.FinishReason = reply.FinishReason
+	if strings.EqualFold(strings.TrimSpace(reply.FinishReason), "MAX_TOKENS") {
+		common.SysError(common.LogText("%s truncated at native MAX_TOKENS on channel %d", cfg.LogPrefix, channel.Id))
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果超出长度上限，请稍后重试", errors.New("planner reply exceeded token limit"))
+	}
 	if reply.Text == "" {
-		return result, false, errors.New("planner returned no content")
+		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果不可用，请稍后重试", errors.New("planner returned no content"))
 	}
 	result.Text = reply.Text
 	return result, false, nil
+}
+
+func plannerTransportError(userSafe bool, safeMsg string, internalErr error) error {
+	if userSafe {
+		return errors.New(safeMsg)
+	}
+	return internalErr
 }
 
 func influencerPlannerOpenAIChatGenerate(

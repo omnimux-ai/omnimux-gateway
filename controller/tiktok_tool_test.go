@@ -799,12 +799,23 @@ func TestTikTokToolAITranslateAndBreakdown(t *testing.T) {
 	assert.Equal(t, int64(4), usedAfterBurst)
 
 	// Invalid multi-group or auto config fails closed before calling service.TikTokToolAIChat.
-	t.Run("config group precedence and fail-closed on multi-group or auto", func(t *testing.T) {
+	t.Run("config group and model precedence and fail-closed on multi-group or auto", func(t *testing.T) {
 		t.Setenv("TIKTOK_TOOL_AI_GROUP", "")
 		t.Setenv("INFLUENCER_PLANNER_GROUP", "")
+		t.Setenv("TIKTOK_TOOL_AI_MODEL", "")
+		t.Setenv("INFLUENCER_PLANNER_MODEL", "")
 		cfg := tiktokToolAIConfig()
 		require.NoError(t, cfg.groupErr)
-		assert.Equal(t, "gpt-6.3-astra-planner", cfg.group)
+		assert.Equal(t, "gemini-4-multimodal", cfg.group)
+		assert.Equal(t, "gemini-4-hydrogen", cfg.model)
+
+		t.Setenv("INFLUENCER_PLANNER_MODEL", "gemini-4-argon")
+		cfg = tiktokToolAIConfig()
+		assert.Equal(t, "gemini-4-argon", cfg.model)
+
+		t.Setenv("TIKTOK_TOOL_AI_MODEL", "gpt-6.3-astra")
+		cfg = tiktokToolAIConfig()
+		assert.Equal(t, "gpt-6.3-astra", cfg.model)
 
 		t.Setenv("INFLUENCER_PLANNER_GROUP", "shared-low")
 		cfg = tiktokToolAIConfig()
