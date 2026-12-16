@@ -177,6 +177,9 @@ type TaskPrivateData struct {
 	PluginState json.RawMessage `json:"plugin_state,omitempty"`
 	// PollFailures counts consecutive unrecognized or transient poll outcomes.
 	PollFailures int `json:"poll_failures,omitempty"`
+	// MotionAudioMuxStatus records how depth-motion audio post-processing resolved
+	// before the task became SUCCESS (muxed, stripped_no_ref_audio, skipped_no_audio, degraded_silent).
+	MotionAudioMuxStatus string `json:"motion_audio_mux_status,omitempty"`
 	// ImageResultUnverified retains an accepted, versioned image request for
 	// original-task reconciliation; it never authorizes a new submission.
 	ImageResultUnverified bool `json:"image_result_unverified,omitempty"`

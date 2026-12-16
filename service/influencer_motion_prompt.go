@@ -334,7 +334,7 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 			"type": "text",
 			"text": fmt.Sprintf(
 				"以下为本次深度运动交换任务的全部素材，请联合观察原始参考视频与所有参考图片。\n"+
-					"原始参考视频元数据：时长 %d 秒，下游提交给视频生成模型的 @视频1 将是此视频转换后的近白远黑灰度深度视频（保留原音）。",
+					"原始参考视频元数据：时长 %d 秒，下游提交给视频生成模型的 @视频1 将是此视频转换后的近白远黑灰度深度视频（已剥离音轨，仅提供动作与构图参考）。",
 				in.DurationSec,
 			),
 		},

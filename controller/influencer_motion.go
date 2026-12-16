@@ -679,6 +679,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					return errors.New("动作规划结果不完整，视频生成未开始")
 				}
 				setInfluencerMotionVideoURL(out, preparation.VideoURL)
+				out["generate_audio"] = false
 			}
 			out["prompt"] = preparation.Prompt
 			return nil
@@ -754,6 +755,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					return errors.New("动作规划结果未确认保存，视频生成未开始")
 				}
 				out["prompt"] = finalPrompt
+				out["generate_audio"] = false
 				setInfluencerMotionVideoURL(out, depthURL)
 				return nil
 			}

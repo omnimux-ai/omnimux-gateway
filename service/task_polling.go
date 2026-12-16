@@ -67,6 +67,10 @@ type BatchTaskResult struct {
 // 打破 service -> relay -> relay/channel -> service 的循环依赖。
 var GetTaskAdaptorFunc func(platform constant.TaskPlatform) TaskPollingAdaptor
 
+// BeforeTaskSuccessFunc 由 main 包注入，在任务成功终态 CAS 写入之前执行（例如深度动作视频回贴原音轨并持久化产物）。
+// 返回非 nil 错误时保持任务非终态并触发瞬态重试，不直接切为 SUCCESS。
+var BeforeTaskSuccessFunc func(ctx context.Context, task *model.Task) error
+
 // OnTaskCompletedFunc 由 main 包注入，在任务成功终态 CAS 赢家提交结算后异步预热持久化产物。
 var OnTaskCompletedFunc func(ctx context.Context, task *model.Task)
 
@@ -672,6 +676,18 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
+	if task.Status == model.TaskStatusSuccess && snap.Status != model.TaskStatusSuccess && BeforeTaskSuccessFunc != nil {
+		if preErr := BeforeTaskSuccessFunc(ctx, task); preErr != nil {
+			task.Status = snap.Status
+			task.Progress = snap.Progress
+			task.FinishTime = snap.FinishTime
+			task.Data = snap.Data
+			task.PrivateData.ResultURL = snap.ResultURL
+			task.PrivateData.PluginState = snap.PluginState
+			task.PrivateData.MotionAudioMuxStatus = ""
+			return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassTransient, 0, "pre-success artifact finalization failed: "+preErr.Error())
+		}
+	}
 	if isDone && snap.Status != task.Status {
 		won, err := task.UpdateWithStatus(snap.Status)
 		if err != nil {

@@ -30,5 +30,9 @@ func PersistTaskOutputVideoMetadata(ctx context.Context, task *model.Task, video
 	if err != nil {
 		return fmt.Errorf("marshal output video metadata: %w", err)
 	}
-	return model.UpdateTaskOutputVideoMetadata(task.ID, raw)
+	if err := model.UpdateTaskOutputVideoMetadata(task.ID, raw); err != nil {
+		return err
+	}
+	task.OutputVideoMetadata = raw
+	return nil
 }

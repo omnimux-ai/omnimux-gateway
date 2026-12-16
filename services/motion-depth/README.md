@@ -1,6 +1,6 @@
 # Motion Depth Sidecar (`services/motion-depth`)
 
-Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video while preserving the original AAC audio stream.
+Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video (stripping audio when `preserve_audio` is `false`).
 
 ## Deployment
 
@@ -41,7 +41,7 @@ INFLUENCER_MOTION_DEPTH_TIMEOUT=180
   "bg_crush": 55,
   "gamma": 0.85,
   "invert": false,
-  "preserve_audio": true,
+  "preserve_audio": false,
   "batch_size": 24
 }
 ```
