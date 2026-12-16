@@ -1719,3 +1719,148 @@ func TestResolveUpstreamVideoAliasesPreserveSecondaryPaths(t *testing.T) {
 		assert.Equal(t, tc.wantOverride, up.PathOverride, tc.hint)
 	}
 }
+
+func TestResearchVideoCodecDetectionAndPreference(t *testing.T) {
+	t.Run("aweme url_key flags and compatible fallback", func(t *testing.T) {
+		cases := []struct {
+			name             string
+			targetURL        string
+			payload          string
+			wantQuality      string
+			wantCodec        string
+			wantURL          string
+			wantDemotedCodec string
+		}{
+			{
+				name:      "douyin url_key bytevc2 with is_bytevc1=0 yields to 720p h264",
+				targetURL: "https://www.douyin.com/video/7716485026397830130",
+				payload: `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830130","video":{"duration":10067,"width":1080,"height":1920,"bit_rate":[` +
+					`{"gear_name":"adapt_1080_bvc2","is_bytevc1":0,"bit_rate":1800000,"play_addr":{"width":1080,"height":1920,"url_key":"v000000000av1264_bytevc2_1080p","url_list":["https://v26-web.douyinvod.com/1080_bvc2.mp4"]}},` +
+					`{"gear_name":"normal_720_0","is_bytevc1":0,"bit_rate":1200000,"play_addr":{"width":720,"height":1280,"url_key":"v00000_h264_720p","url_list":["https://v26-web.douyinvod.com/720_h264.mp4"]}}` +
+					`]}}}}`,
+				wantQuality:      "normal_720_0",
+				wantCodec:        "h264",
+				wantURL:          "https://v26-web.douyinvod.com/720_h264.mp4",
+				wantDemotedCodec: "bytevc2",
+			},
+			{
+				name:      "douyin is_bytevc1=2 demoted behind 1080p h265",
+				targetURL: "https://www.douyin.com/video/7716485026397830131",
+				payload: `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830131","video":{"duration":10000,"width":1080,"height":1920,"bit_rate":[` +
+					`{"gear_name":"adapt_1080_2","is_bytevc1":2,"bit_rate":1500000,"play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_v2.mp4"]}},` +
+					`{"gear_name":"normal_1080_1","is_bytevc1":1,"bit_rate":1900000,"play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_h265.mp4"]}}` +
+					`]}}}}`,
+				wantQuality:      "normal_1080_1",
+				wantCodec:        "h265",
+				wantURL:          "https://v26-web.douyinvod.com/1080_h265.mp4",
+				wantDemotedCodec: "bytevc2",
+			},
+			{
+				name:      "douyin video_extra av1 and bvc2 gear_name demoted behind 720p h264",
+				targetURL: "https://www.douyin.com/video/7716485026397830132",
+				payload: `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830132","video":{"duration":10000,"width":1080,"height":1920,"bit_rate":[` +
+					`{"gear_name":"adapt_1080_av1","bit_rate":1400000,"video_extra":"{\"codec_type\":\"av1\"}","play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_av1.mp4"]}},` +
+					`{"gear_name":"adapt_bvc2_1080","bit_rate":1600000,"play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_bvc2.mp4"]}},` +
+					`{"gear_name":"normal_720_0","bit_rate":1100000,"play_addr":{"width":720,"height":1280,"url_list":["https://v26-web.douyinvod.com/720_h264.mp4"]}}` +
+					`]}}}}`,
+				wantQuality:      "normal_720_0",
+				wantCodec:        "h264",
+				wantURL:          "https://v26-web.douyinvod.com/720_h264.mp4",
+				wantDemotedCodec: "av1",
+			},
+			{
+				name:      "only bytevc2 in bit_rate falls back to top-level play_addr_h264 default",
+				targetURL: "https://www.douyin.com/video/7716485026397830133",
+				payload: `{"code":200,"data":{"aweme_detail":{"aweme_id":"7716485026397830133","video":{"duration":10000,"width":720,"height":1280,` +
+					`"play_addr":{"url_list":["https://v26-web.douyinvod.com/def_bvc2.mp4"],"url_key":"v03_bytevc2_720p_900000"},` +
+					`"play_addr_h264":{"url_list":["https://aweme.snssdk.com/playwm/wm.mp4","https://v26-web.douyinvod.com/def_h264.mp4"]},` +
+					`"bit_rate":[{"gear_name":"adapt_1080_bvc2","is_bytevc1":2,"bit_rate":1500000,"play_addr":{"width":1080,"height":1920,"url_list":["https://v26-web.douyinvod.com/1080_bvc2.mp4"]}}]}}}}`,
+				wantQuality:      "default",
+				wantCodec:        "h264",
+				wantURL:          "https://v26-web.douyinvod.com/def_h264.mp4",
+				wantDemotedCodec: "bytevc2",
+			},
+			{
+				name:      "all variants bytevc2 preserves explicit codec without panic",
+				targetURL: "https://www.tiktok.com/@creator/video/7717060767236902199",
+				payload: `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717060767236902199","video":{"duration":9000,"width":1080,"height":1920,` +
+					`"bit_rate":[{"gear_name":"bytevc2_1080p","bit_rate":1600000,"play_addr":{"width":1080,"height":1920,"url_key":"v00_bytevc2_1080p","url_list":["https://v16.tiktokcdn.com/1080_bvc2.mp4"]}}]}}}}`,
+				wantQuality:      "bytevc2_1080p",
+				wantCodec:        "bytevc2",
+				wantURL:          "https://v16.tiktokcdn.com/1080_bvc2.mp4",
+				wantDemotedCodec: "bytevc2",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+					return httpTextResponse(http.StatusOK, "application/json", tc.payload), nil
+				})
+				res, _, rErr := svc.Video(context.Background(), VideoRequest{URL: tc.targetURL}, nil)
+				require.Nil(t, rErr)
+				require.NotNil(t, res)
+				assert.Equal(t, tc.wantQuality, res.SelectedQuality)
+				assert.Equal(t, tc.wantCodec, res.Selected.Codec)
+				assert.Equal(t, tc.wantURL, res.Selected.UpstreamURL)
+				if tc.wantDemotedCodec != tc.wantCodec {
+					var found bool
+					for _, v := range res.Variants {
+						if v.Codec == tc.wantDemotedCodec {
+							found = true
+							break
+						}
+					}
+					assert.True(t, found, "expected demoted codec %q in variants", tc.wantDemotedCodec)
+				}
+			})
+		}
+
+		// Explicit quality still allows choosing a demoted variant when requested directly.
+		svcExplicit := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", cases[0].payload), nil
+		})
+		resExplicit, _, eErr := svcExplicit.Video(context.Background(), VideoRequest{
+			URL:     cases[0].targetURL,
+			Quality: "adapt_1080_bvc2",
+		}, nil)
+		require.Nil(t, eErr)
+		assert.Equal(t, "adapt_1080_bvc2", resExplicit.SelectedQuality)
+		assert.Equal(t, "bytevc2", resExplicit.Selected.Codec)
+	})
+
+	t.Run("sibling platforms demote incompatible codecs and normalize labels", func(t *testing.T) {
+		// Xiaohongshu: 1080p av1 demoted behind 720p h264.
+		xhsPayload := `{"code":200,"data":{"data":{"items":[{"id":"69d8d0550000000022026c22","note_card":{"note_id":"69d8d0550000000022026c22","type":"video","video":{"media":{"stream":{"av1":[{"quality_type":"1080p","width":1080,"height":1920,"video_bitrate":2000000,"master_url":"https://sns-v11.rednotecdn.com/1080_av1.mp4"}],"h264":[{"quality_type":"HD","width":720,"height":1280,"video_bitrate":1000000,"master_url":"https://sns-v11.rednotecdn.com/720_h264.mp4"}]}}}}}]}}}`
+		svcXHS := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", xhsPayload), nil
+		})
+		resXHS, _, xhsErr := svcXHS.Video(context.Background(), VideoRequest{URL: "https://www.xiaohongshu.com/explore/69d8d0550000000022026c22"}, nil)
+		require.Nil(t, xhsErr)
+		assert.Equal(t, "HD", resXHS.SelectedQuality)
+		assert.Equal(t, "h264", resXHS.Selected.Codec)
+		assert.Equal(t, "av1", resXHS.Variants[1].Codec)
+
+		// Kuaishou: bytevc2 normalized to "bytevc2" (not h265) and ranked after 720p AVC.
+		ksPayload := `{"code":200,"data":{"photo":{"photoId":"3xhpk3xcf6e4iad","manifest":{"adaptationSet":[{"representation":[{"qualityLabel":"1080p_bvc2","width":1080,"height":1920,"avgBitrate":2200,"videoCodec":"bytevc2","url":"https://txmov2.a.kwimgs.com/1080_bvc2.mp4"},{"qualityLabel":"720p","width":720,"height":1280,"avgBitrate":1400,"videoCodec":"AVC","url":"https://txmov2.a.kwimgs.com/720_avc.mp4"}]}]}}}}`
+		svcKS := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", ksPayload), nil
+		})
+		resKS, _, ksErr := svcKS.Video(context.Background(), VideoRequest{URL: "https://www.kuaishou.com/short-video/3xhpk3xcf6e4iad"}, nil)
+		require.Nil(t, ksErr)
+		assert.Equal(t, "720p", resKS.SelectedQuality)
+		assert.Equal(t, "h264", resKS.Selected.Codec)
+		assert.Equal(t, "bytevc2", resKS.Variants[1].Codec)
+
+		// WeChat Channels: h266 codingFormat normalized to "vvc" and ranked after 720p h264.
+		wxPayload := `{"code":200,"data":{"id":"15071958256936099199","objectDesc":{"mediaType":4,"media":[{"url":"https://wxapp.tc.qq.com/251/20304/stodownload?encfilekey=a","urlToken":"&token=b","spec":[{"fileFormat":"xWT1080","width":1080,"height":1920,"codingFormat":"h266","videoBitrate":1800,"levelOrder":50},{"fileFormat":"xWR111","width":720,"height":1280,"codingFormat":"h264","videoBitrate":1609,"levelOrder":100}]}]}}}`
+		svcWX := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", wxPayload), nil
+		})
+		resWX, _, wxErr := svcWX.Video(context.Background(), VideoRequest{URL: "https://weixin.qq.com/sph/APtsHSVBEW"}, nil)
+		require.Nil(t, wxErr)
+		assert.Equal(t, "xWR111", resWX.SelectedQuality)
+		assert.Equal(t, "h264", resWX.Selected.Codec)
+		assert.Equal(t, "vvc", resWX.Variants[1].Codec)
+	})
+}

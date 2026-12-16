@@ -412,7 +412,7 @@ func buildWeChatChannelsVariants(parsedBase *url.URL, media gjson.Result) ([]Res
 					UpstreamURL:   variantURL.String(),
 					Width:         parseOptionalPositiveInt(sp.Get("width")),
 					Height:        parseOptionalPositiveInt(sp.Get("height")),
-					Codec:         strings.TrimSpace(sp.Get("codingFormat").String()),
+					Codec:         normalizeCodecLabel(sp.Get("codingFormat").String()),
 					BitrateKbps:   parseOptionalPositiveInt(sp.Get("videoBitrate"), sp.Get("bitRate")),
 					FileSizeBytes: extractWeChatSpecSizeBytes(sp.Get("bypass").String()),
 				},
@@ -440,9 +440,23 @@ func buildWeChatChannelsVariants(parsedBase *url.URL, media gjson.Result) ([]Res
 	return variants, nil
 }
 
+func isCompatibleVideoCodec(codec string) bool {
+	switch strings.ToLower(strings.TrimSpace(codec)) {
+	case "", "h264", "avc", "h265", "hevc":
+		return true
+	default:
+		return false
+	}
+}
+
 func sortRankedVideoVariants(ranked []rankedVideoVariant) {
 	sort.SliceStable(ranked, func(i, j int) bool {
 		a, b := ranked[i], ranked[j]
+		compatA := isCompatibleVideoCodec(a.variant.Codec)
+		compatB := isCompatibleVideoCodec(b.variant.Codec)
+		if compatA != compatB {
+			return compatA
+		}
 		areaA := rectArea(a.variant.Width, a.variant.Height)
 		areaB := rectArea(b.variant.Width, b.variant.Height)
 		if areaA != areaB {
@@ -541,6 +555,11 @@ func rankAndDedupeVideoVariants(ranked []rankedVideoVariant) []ResolvedVideoVari
 
 func selectVideoVariant(variants []ResolvedVideoVariant, requested string) (ResolvedVideoVariant, string, []string) {
 	if requested == "" || requested == "highest" {
+		for _, v := range variants {
+			if isCompatibleVideoCodec(v.Codec) {
+				return v, v.Spec, nil
+			}
+		}
 		return variants[0], variants[0].Spec, nil
 	}
 	if requested == "default" {
