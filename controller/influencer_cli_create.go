@@ -260,7 +260,8 @@ type influencerCLIVideoRequest struct {
 	Prompt          string   `json:"prompt,omitempty"`
 	// DurationSec is the analysis-derived output length for mode=recreate. Other
 	// modes derive their duration from the reference clip and ignore it.
-	DurationSec int `json:"duration_sec,omitempty"`
+	DurationSec    int    `json:"duration_sec,omitempty"`
+	SourceImportID string `json:"source_import_id,omitempty"`
 }
 
 // Product routes use enabled catalog bindings and the account's usable groups;
@@ -911,7 +912,7 @@ func influencerCLIArtifactURL(c *gin.Context, task *model.Task, kind string) (st
 
 func PostInfluencerCLIVideo(c *gin.Context) {
 	var req influencerCLIVideoRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
 		return
 	}
 	req.Mode, req.Resolution = strings.TrimSpace(req.Mode), strings.TrimSpace(req.Resolution)
@@ -922,6 +923,11 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		req.Resolution = influencerMotionDefaultResolution
 	}
 	req.CharacterTaskID, req.VideoTaskID, req.VideoURL, req.Prompt = strings.TrimSpace(req.CharacterTaskID), strings.TrimSpace(req.VideoTaskID), strings.TrimSpace(req.VideoURL), strings.TrimSpace(req.Prompt)
+	req.SourceImportID = strings.TrimSpace(req.SourceImportID)
+	if req.SourceImportID != "" && !isValidResearchImportID(req.SourceImportID) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid source_import_id")
+		return
+	}
 	for i := range req.ImageURLs {
 		req.ImageURLs[i] = strings.TrimSpace(req.ImageURLs[i])
 		if req.ImageURLs[i] == "" {
@@ -935,6 +941,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	intent := req
 	intent.RequestID = ""
+	intent.SourceImportID = ""
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "video", "input": intent})
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
 		return
@@ -1016,6 +1023,9 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	if req.VideoTaskID != "" {
 		meta["video_task_id"] = req.VideoTaskID
+	}
+	if req.SourceImportID != "" {
+		meta["source_import_id"] = req.SourceImportID
 	}
 	accepted = acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, routeGroup, "/pg/video/generations", ActionInfluencerMotion, out, meta)
 }

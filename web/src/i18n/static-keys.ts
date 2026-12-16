@@ -1979,4 +1979,8 @@ export const STATIC_I18N_KEYS = [
   'Create drafts and publish posts on connected social accounts',
   'Model relay',
   'Invoke AI models through the gateway using your credits',
+  // Admin access token scope for research video links management.
+  'Imported links management',
+  'View imported research video link summaries, events, and alert configuration.',
+  'Triage imported video links, run batch regressions, and update alert rules.',
 ] as const

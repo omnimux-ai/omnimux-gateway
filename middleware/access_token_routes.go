@@ -402,6 +402,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/influencer/v1/videos":                        accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/videos/inspect":                accessTokenScopeRule("influencer_creation:read"),
 	"POST /api/influencer/v1/upscales":                      accessTokenScopeRule("influencer_creation:write"),
+	"POST /api/influencer/v1/link-imports":                  accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/recreations/analyze":           accessTokenScopeRule("influencer_creation:write"),
 	"GET /api/influencer/v1/recreations/:task_id":           accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/tasks":                          accessTokenScopeRule("influencer_creation:read"),
@@ -413,6 +414,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/research/v1/channel":                         accessTokenScopeRule("research:read"),
 	"POST /api/research/v1/comments":                        accessTokenScopeRule("research:read"),
 	"POST /api/research/v1/video":                           accessTokenScopeRule("research:read"),
+	"GET /api/research/admin/v1/overview":                   accessTokenScopeRule("research_admin:read"),
+	"GET /api/research/admin/v1/links":                      accessTokenScopeRule("research_admin:read"),
+	"PATCH /api/research/admin/v1/links/:id":                accessTokenScopeRule("research_admin:write"),
+	"GET /api/research/admin/v1/events":                     accessTokenScopeRule("research_admin:read"),
+	"GET /api/research/admin/v1/explore-templates":          accessTokenScopeRule("research_admin:read"),
+	"POST /api/research/admin/v1/regression":                accessTokenScopeRule("research_admin:write"),
+	"GET /api/research/admin/v1/alert-config":               accessTokenScopeRule("research_admin:read"),
+	"PUT /api/research/admin/v1/alert-config":               accessTokenScopeRule("research_admin:write"),
 
 	// router/relay-router.go: PATs never bridge playground billing.
 	"POST /pg/chat/completions":            accessTokenSessionRule,

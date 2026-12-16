@@ -414,6 +414,9 @@ func migrateDB() error {
 		&OmnimuxOAuthClient{},
 		&OmnimuxOAuthGrant{},
 		&OmnimuxOAuthRefreshToken{},
+		// fork: research-video-links — normalized imported video links & events
+		&ResearchVideoImportEvent{},
+		&ResearchVideoLink{},
 	)
 	if err != nil {
 		return err

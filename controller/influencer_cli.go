@@ -50,6 +50,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.POST("/videos", write, PostInfluencerCLIVideo)
 	group.POST("/videos/inspect", read, middleware.UploadRateLimit(), middleware.UserCriticalRateLimit("influencer_motion_inspect"), PostInfluencerCLIVideoInspect)
 	group.POST("/upscales", write, PostInfluencerCLIUpscale)
+	group.POST("/link-imports", write, middleware.UserCriticalRateLimit("influencer_link_import"), PostInfluencerCLILinkImport)
 	// fork: viral recreation analysis — same planner as the workbench surface.
 	group.POST("/recreations/analyze", write, PostInfluencerRecreateAnalyze)
 	// The accepted job is polled by id; it performs no provider submission.
@@ -199,6 +200,9 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		if _, _, err := service.EnqueueSystemTask(model.SystemTaskTypeGenerationQueue, nil); err != nil {
 			common.SysError("generation scanner wakeup failed")
 		}
+	}
+	if sourceImportID, _ := meta["source_import_id"].(string); sourceImportID != "" {
+		researchImportTaskLink(task.UserId, sourceImportID, task.TaskID)
 	}
 	receipt := &model.InfluencerGenerationRequest{UserID: task.UserId, RequestID: requestID, TaskID: task.TaskID}
 	writeInfluencerCLITask(c, task, receipt, replay)

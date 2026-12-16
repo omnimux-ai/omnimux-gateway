@@ -90,6 +90,17 @@ func SetApiRouter(router *gin.Engine) {
 			researchRoute.POST("/comments", controller.ResearchComments)
 			researchRoute.POST("/video", controller.ResearchVideo)
 		}
+		researchAdmin := apiRouter.Group("/research/admin/v1", middleware.AdminAuth(), middleware.DisableCache())
+		{
+			researchAdmin.GET("/overview", controller.GetResearchAdminOverview)
+			researchAdmin.GET("/links", controller.ListResearchAdminLinks)
+			researchAdmin.PATCH("/links/:id", controller.PatchResearchAdminLink)
+			researchAdmin.GET("/events", controller.ListResearchAdminEvents)
+			researchAdmin.GET("/explore-templates", controller.GetResearchAdminExploreTemplates)
+			researchAdmin.POST("/regression", middleware.CriticalRateLimit(), controller.PostResearchAdminRegression)
+			researchAdmin.GET("/alert-config", controller.GetResearchAdminAlertConfig)
+			researchAdmin.PUT("/alert-config", controller.PutResearchAdminAlertConfig)
+		}
 		apiRouter.GET("/research/v1/media", middleware.DisableCache(), middleware.DownloadRateLimit(), controller.ResearchMedia)
 		apiRouter.HEAD("/research/v1/media", middleware.DisableCache(), middleware.DownloadRateLimit(), controller.ResearchMedia)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
