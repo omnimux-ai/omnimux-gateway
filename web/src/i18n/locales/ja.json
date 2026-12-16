@@ -10086,6 +10086,9 @@
     "of active users": "アクティブユーザー比",
     "{{count}} events selected": "{{count}} 件を選択中",
     "{{count}} unique users": "{{count}} 人のユニークユーザー",
-    "{{failed}} failed": "{{failed}} 件失敗"
+    "{{failed}} failed": "{{failed}} 件失敗",
+    "Imported links management": "インポートリンク管理",
+    "View imported research video link summaries, events, and alert configuration.": "インポートされた動画リンクの概要、イベント、アラート設定を参照します。",
+    "Triage imported video links, run batch regressions, and update alert rules.": "インポートリンクのトリアージ、バッチ回帰実行、アラート更新を行います。"
   }
 }

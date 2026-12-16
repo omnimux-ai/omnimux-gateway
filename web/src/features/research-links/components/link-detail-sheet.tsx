@@ -24,6 +24,7 @@ import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,7 +39,6 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
@@ -160,10 +160,7 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
     })),
   ]
 
-  if (
-    exploreId &&
-    !templateItems.some((item) => item.value === exploreId)
-  ) {
+  if (exploreId && !templateItems.some((item) => item.value === exploreId)) {
     templateItems.push({ value: exploreId, label: exploreId })
   }
 
@@ -177,11 +174,6 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
       <SheetContent className='sm:max-w-lg'>
         <SheetHeader>
           <SheetTitle>{t('Imported Link Review')}</SheetTitle>
-          <SheetDescription>
-            {t(
-              'Inspect user intake frequency, bind adopted links to Explore templates, and trace recent events.'
-            )}
-          </SheetDescription>
         </SheetHeader>
 
         {activeLink ? (
@@ -278,7 +270,10 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
                       if (next) setOpsStatus(next as ResearchOpsStatus)
                     }}
                   >
-                    <SelectTrigger id='research-link-ops-status' className='w-full'>
+                    <SelectTrigger
+                      id='research-link-ops-status'
+                      className='w-full'
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent alignItemWithTrigger={false}>
@@ -320,9 +315,22 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
               </div>
 
               <div className='space-y-1.5'>
-                <Label htmlFor='research-link-template'>
-                  {t('Linked Explore template')}
-                </Label>
+                <div className='flex items-center justify-between gap-2'>
+                  <Label htmlFor='research-link-template'>
+                    {t('Linked Explore template')}
+                  </Label>
+                  {templatesQuery.isError ? (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='h-6 px-2 text-xs'
+                      onClick={() => templatesQuery.refetch()}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  ) : null}
+                </div>
                 <Select
                   items={templateItems}
                   value={exploreId}
@@ -335,7 +343,10 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
                     {templateItems.map((item) => (
-                      <SelectItem key={item.value || '__none'} value={item.value}>
+                      <SelectItem
+                        key={item.value || '__none'}
+                        value={item.value}
+                      >
                         {item.label}
                       </SelectItem>
                     ))}
@@ -373,10 +384,12 @@ export function LinkDetailSheet(props: LinkDetailSheetProps) {
               <h3 className='text-sm font-semibold'>
                 {t('Recent Intake Events')}
               </h3>
-              {recentEventsQuery.isLoading ? (
-                <LoadingState size='sm' />
+              {recentEventsQuery.isLoading ? <LoadingState size='sm' /> : null}
+              {recentEventsQuery.isError ? (
+                <ErrorState onRetry={() => recentEventsQuery.refetch()} />
               ) : null}
               {!recentEventsQuery.isLoading &&
+              !recentEventsQuery.isError &&
               (recentEventsQuery.data?.items.length ?? 0) === 0 ? (
                 <EmptyState title={t('No intake events recorded')} />
               ) : null}

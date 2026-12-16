@@ -10086,6 +10086,9 @@
     "of active users": "佔活躍匯入使用者",
     "{{count}} events selected": "已選 {{count}} 條事件",
     "{{count}} unique users": "{{count}} 位去重使用者",
-    "{{failed}} failed": "{{failed}} 次失敗"
+    "{{failed}} failed": "{{failed}} 次失敗",
+    "Imported links management": "使用者匯入連結管理",
+    "View imported research video link summaries, events, and alert configuration.": "檢視使用者匯入影片連結彙總、事件流水與異常告警設定。",
+    "Triage imported video links, run batch regressions, and update alert rules.": "執行匯入連結選品分診、批次回歸與更新解析告警規則。"
   }
 }

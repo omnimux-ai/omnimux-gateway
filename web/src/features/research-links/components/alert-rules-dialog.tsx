@@ -16,33 +16,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { updateResearchAlertConfig } from '../api'
+import { getResearchAlertConfig, updateResearchAlertConfig } from '../api'
 import { RESEARCH_LINKS_KEYS } from '../constants'
 import type { ResearchLinkAlertConfig } from '../types'
 
 interface AlertRulesDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  initialConfig: ResearchLinkAlertConfig | undefined
 }
 
 interface AlertFormDraft {
@@ -51,14 +45,6 @@ interface AlertFormDraft {
   min_samples: string
   cooldown_min: string
   window_min: string
-}
-
-const DEFAULT_CONFIG: ResearchLinkAlertConfig = {
-  enabled: true,
-  threshold_pct: 80,
-  min_samples: 10,
-  cooldown_min: 30,
-  window_min: 30,
 }
 
 function toDraft(cfg: ResearchLinkAlertConfig): AlertFormDraft {
@@ -85,14 +71,26 @@ function clampInt(
 export function AlertRulesDialog(props: AlertRulesDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<AlertFormDraft>(
-    toDraft(props.initialConfig ?? DEFAULT_CONFIG)
-  )
+  const [draft, setDraft] = useState<AlertFormDraft | null>(null)
+  const [draftInitialized, setDraftInitialized] = useState(false)
+
+  const configQuery = useQuery({
+    queryKey: RESEARCH_LINKS_KEYS.alertConfig,
+    queryFn: getResearchAlertConfig,
+    enabled: props.open,
+  })
 
   useEffect(() => {
-    if (!props.open) return
-    setDraft(toDraft(props.initialConfig ?? DEFAULT_CONFIG))
-  }, [props.initialConfig, props.open])
+    if (!props.open) {
+      setDraftInitialized(false)
+      setDraft(null)
+      return
+    }
+    if (configQuery.data && !draftInitialized) {
+      setDraft(toDraft(configQuery.data))
+      setDraftInitialized(true)
+    }
+  }, [configQuery.data, draftInitialized, props.open])
 
   const saveMutation = useMutation({
     mutationFn: (payload: ResearchLinkAlertConfig) =>
@@ -108,42 +106,78 @@ export function AlertRulesDialog(props: AlertRulesDialogProps) {
   })
 
   function handleSave() {
+    if (!draft || !configQuery.data) return
     saveMutation.mutate({
       enabled: draft.enabled,
-      threshold_pct: clampInt(draft.threshold_pct, 80, 1, 99),
-      min_samples: clampInt(draft.min_samples, 10, 1, 1000),
-      window_min: clampInt(draft.window_min, 30, 5, 1440),
-      cooldown_min: clampInt(draft.cooldown_min, 30, 5, 1440),
+      threshold_pct: clampInt(
+        draft.threshold_pct,
+        configQuery.data.threshold_pct,
+        1,
+        99
+      ),
+      min_samples: clampInt(
+        draft.min_samples,
+        configQuery.data.min_samples,
+        1,
+        1000
+      ),
+      window_min: clampInt(
+        draft.window_min,
+        configQuery.data.window_min,
+        5,
+        1440
+      ),
+      cooldown_min: clampInt(
+        draft.cooldown_min,
+        configQuery.data.cooldown_min,
+        5,
+        1440
+      ),
     })
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className='sm:max-w-md'>
-        <DialogHeader>
-          <DialogTitle>{t('Extraction Alert Rules')}</DialogTitle>
-          <DialogDescription>
-            {t(
-              'Notify the root administrator when any supported platform drops below the extraction success threshold.'
-            )}
-          </DialogDescription>
-        </DialogHeader>
-
+    <Dialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={t('Extraction Alert Rules')}
+      contentClassName='sm:max-w-md'
+      footer={
+        <>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => props.onOpenChange(false)}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type='button'
+            disabled={!draftInitialized || !draft || saveMutation.isPending}
+            onClick={handleSave}
+          >
+            {saveMutation.isPending ? t('Saving...') : t('Save settings')}
+          </Button>
+        </>
+      }
+    >
+      {configQuery.isLoading ? <LoadingState size='sm' /> : null}
+      {configQuery.isError ? (
+        <ErrorState onRetry={() => configQuery.refetch()} />
+      ) : null}
+      {!configQuery.isLoading && !configQuery.isError && draft ? (
         <div className='space-y-4'>
           <div className='flex items-center justify-between gap-4 rounded-lg border px-3 py-2.5'>
-            <div className='space-y-0.5'>
-              <Label htmlFor='research-alert-enabled'>
-                {t('Enable periodic anomaly alerts')}
-              </Label>
-              <p className='text-muted-foreground text-xs'>
-                {t('Evaluated every 10 minutes on the master node.')}
-              </p>
-            </div>
+            <Label htmlFor='research-alert-enabled'>
+              {t('Enable periodic anomaly alerts')}
+            </Label>
             <Switch
               id='research-alert-enabled'
               checked={draft.enabled}
               onCheckedChange={(checked) =>
-                setDraft((prev) => ({ ...prev, enabled: checked }))
+                setDraft((prev) =>
+                  prev ? { ...prev, enabled: checked } : prev
+                )
               }
             />
           </div>
@@ -160,10 +194,9 @@ export function AlertRulesDialog(props: AlertRulesDialogProps) {
                 max={99}
                 value={draft.threshold_pct}
                 onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    threshold_pct: e.target.value,
-                  }))
+                  setDraft((prev) =>
+                    prev ? { ...prev, threshold_pct: e.target.value } : prev
+                  )
                 }
               />
             </div>
@@ -179,10 +212,9 @@ export function AlertRulesDialog(props: AlertRulesDialogProps) {
                 max={1000}
                 value={draft.min_samples}
                 onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    min_samples: e.target.value,
-                  }))
+                  setDraft((prev) =>
+                    prev ? { ...prev, min_samples: e.target.value } : prev
+                  )
                 }
               />
             </div>
@@ -198,10 +230,9 @@ export function AlertRulesDialog(props: AlertRulesDialogProps) {
                 max={1440}
                 value={draft.window_min}
                 onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    window_min: e.target.value,
-                  }))
+                  setDraft((prev) =>
+                    prev ? { ...prev, window_min: e.target.value } : prev
+                  )
                 }
               />
             </div>
@@ -217,33 +248,15 @@ export function AlertRulesDialog(props: AlertRulesDialogProps) {
                 max={1440}
                 value={draft.cooldown_min}
                 onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    cooldown_min: e.target.value,
-                  }))
+                  setDraft((prev) =>
+                    prev ? { ...prev, cooldown_min: e.target.value } : prev
+                  )
                 }
               />
             </div>
           </div>
         </div>
-
-        <DialogFooter>
-          <Button
-            type='button'
-            variant='outline'
-            onClick={() => props.onOpenChange(false)}
-          >
-            {t('Cancel')}
-          </Button>
-          <Button
-            type='button'
-            disabled={saveMutation.isPending}
-            onClick={handleSave}
-          >
-            {saveMutation.isPending ? t('Saving...') : t('Save settings')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+      ) : null}
     </Dialog>
   )
 }

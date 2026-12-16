@@ -282,14 +282,7 @@ func RecordResearchVideoImport(ctx context.Context, event *ResearchVideoImportEv
 			return nil
 		}
 
-		var uniqueUsers int64
-		if err := tx.Model(&ResearchVideoImportEvent{}).
-			Where("canonical_key = ? AND user_id > 0", event.CanonicalKey).
-			Distinct("user_id").
-			Count(&uniqueUsers).Error; err != nil {
-			return err
-		}
-
+		var locked ResearchVideoLink
 		initial := ResearchVideoLink{
 			CanonicalKey: event.CanonicalKey,
 			Platform:     event.Platform,
@@ -308,6 +301,17 @@ func RecordResearchVideoImport(ctx context.Context, event *ResearchVideoImportEv
 			Columns:   []clause.Column{{Name: "canonical_key"}},
 			DoNothing: true,
 		}).Create(&initial).Error; err != nil {
+			return err
+		}
+		if err := lockForUpdate(tx).Select("id").Where("canonical_key = ?", event.CanonicalKey).First(&locked).Error; err != nil {
+			return err
+		}
+
+		var uniqueUsers int64
+		if err := tx.Model(&ResearchVideoImportEvent{}).
+			Where("canonical_key = ? AND user_id > 0", event.CanonicalKey).
+			Distinct("user_id").
+			Count(&uniqueUsers).Error; err != nil {
 			return err
 		}
 
@@ -344,50 +348,74 @@ func RecordResearchVideoImport(ctx context.Context, event *ResearchVideoImportEv
 		}
 
 		return tx.Model(&ResearchVideoLink{}).
-			Where("canonical_key = ?", event.CanonicalKey).
+			Where("id = ?", locked.Id).
 			Updates(updates).Error
 	})
 }
 
 // LinkResearchVideoImportTask binds a generated video task to an owner-scoped import_id
 // and increments the catalog conversion count exactly once per import event.
-func LinkResearchVideoImportTask(ctx context.Context, userID int, importID, taskID string) error {
+// It returns (true, nil) when linked now or already linked idempotently, and
+// (false, nil) when the import event has not yet been persisted.
+func LinkResearchVideoImportTask(ctx context.Context, userID int, importID, taskID string) (bool, error) {
 	if DB == nil || userID <= 0 {
-		return nil
+		return false, nil
 	}
 	importID = truncateRunes(importID, 64)
 	taskID = truncateRunes(taskID, 128)
 	if importID == "" || taskID == "" {
-		return nil
+		return false, nil
 	}
 
-	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	linked := false
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&ResearchVideoImportEvent{}).
+				Where("import_id = ? AND user_id = ?", importID, userID).
+				UpdateColumn("linked_task_id", gorm.Expr("linked_task_id")).Error; err != nil {
+				return err
+			}
+		}
+
 		var evt ResearchVideoImportEvent
-		res := tx.Where("import_id = ? AND user_id = ?", importID, userID).Limit(1).Find(&evt)
+		res := lockForUpdate(tx).Where("import_id = ? AND user_id = ?", importID, userID).Limit(1).Find(&evt)
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
 			return nil
 		}
+		if evt.LinkedTaskID != "" {
+			linked = true
+			return nil
+		}
 
 		upd := tx.Model(&ResearchVideoImportEvent{}).
-			Where("import_id = ? AND user_id = ? AND linked_task_id = ?", importID, userID, "").
+			Where("id = ? AND linked_task_id = ?", evt.Id, "").
 			Update("linked_task_id", taskID)
 		if upd.Error != nil {
 			return upd.Error
 		}
+		linked = true
 		if upd.RowsAffected == 0 || evt.CanonicalKey == "" {
 			return nil
 		}
 
+		var locked ResearchVideoLink
+		if err := lockForUpdate(tx).Select("id").Where("canonical_key = ?", evt.CanonicalKey).First(&locked).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
 		return tx.Model(&ResearchVideoLink{}).
-			Where("canonical_key = ?", evt.CanonicalKey).
+			Where("id = ?", locked.Id).
 			Updates(map[string]any{
 				"remake_convert_count": gorm.Expr("remake_convert_count + 1"),
 				"updated_at":           time.Now().Unix(),
 			}).Error
 	})
+	return linked, err
 }
 
 func GetResearchLinkAlertConfig() (ResearchLinkAlertConfig, error) {
@@ -425,6 +453,10 @@ func SaveResearchLinkAlertConfig(cfg ResearchLinkAlertConfig) (ResearchLinkAlert
 }
 
 func QueryResearchWindowPlatformStats(ctx context.Context, sinceTs int64) ([]ResearchPlatformStat, error) {
+	return queryResearchWindowPlatformStats(ctx, sinceTs, false)
+}
+
+func queryResearchWindowPlatformStats(ctx context.Context, sinceTs int64, excludeClientErrors bool) ([]ResearchPlatformStat, error) {
 	if DB == nil {
 		return []ResearchPlatformStat{}, nil
 	}
@@ -435,12 +467,14 @@ func QueryResearchWindowPlatformStats(ctx context.Context, sinceTs int64) ([]Res
 		FailureCount int64
 	}
 	var rows []row
-	err := DB.WithContext(ctx).
+	q := DB.WithContext(ctx).
 		Model(&ResearchVideoImportEvent{}).
 		Select("platform, COUNT(*) AS total_imports, COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS success_count, COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS failure_count", ResearchEventStatusSucceeded, ResearchEventStatusFailed).
-		Where("created_at >= ? AND entry_point = ?", sinceTs, ResearchEntryGateway).
-		Group("platform").
-		Find(&rows).Error
+		Where("created_at >= ? AND entry_point = ?", sinceTs, ResearchEntryGateway)
+	if excludeClientErrors {
+		q = q.Where("status = ? OR http_status = 0 OR http_status >= ?", ResearchEventStatusSucceeded, 500)
+	}
+	err := q.Group("platform").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +519,7 @@ func EvaluateActiveResearchAlerts(ctx context.Context, cfg ResearchLinkAlertConf
 		return []ResearchLinkActiveAlert{}, nil
 	}
 	sinceTs := now.Add(-time.Duration(cfg.WindowMin) * time.Minute).Unix()
-	stats, err := QueryResearchWindowPlatformStats(ctx, sinceTs)
+	stats, err := queryResearchWindowPlatformStats(ctx, sinceTs, true)
 	if err != nil {
 		return nil, err
 	}

@@ -990,11 +990,13 @@ func TestResearchVideoImportCollectionAndAdminSuite(t *testing.T) {
 		require.NoError(t, model.RecordResearchVideoImport(context.Background(), event, upsertCatalog, authorName))
 	}
 	researchImportTaskLink = func(userID int, importID, taskID string) {
-		require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), userID, importID, taskID))
+		_, err := model.LinkResearchVideoImportTask(context.Background(), userID, importID, taskID)
+		require.NoError(t, err)
 	}
 	t.Cleanup(func() {
 		researchImportRecorder = prevRecorder
 		researchImportTaskLink = prevLinker
+		service.ResetResearchLinkAlertCooldownForTest()
 	})
 
 	// Create a second normal user and an admin user for deduplication and RBAC tests.
@@ -1125,14 +1127,27 @@ func TestResearchVideoImportCollectionAndAdminSuite(t *testing.T) {
 	badVideoImportID := doResearchRequest(engine, "/api/influencer/v1/videos", user1CreatePAT, `{"request_id":"req_vid_12345678","source_import_id":"bad-id","image_urls":["https://example.com/a.jpg"],"video_url":"https://example.com/v.mp4"}`)
 	assert.Equal(t, http.StatusBadRequest, badVideoImportID.Code)
 
-	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user2.Id, dy1Env.Data.ImportID, "task_wrong_user"))
+	linkedWrong, err := model.LinkResearchVideoImportTask(context.Background(), user2.Id, dy1Env.Data.ImportID, "task_wrong_user")
+	require.NoError(t, err)
+	assert.False(t, linkedWrong)
 	require.NoError(t, model.DB.First(&linkRow, linkRow.Id).Error)
 	assert.Equal(t, int64(0), linkRow.RemakeConvertCount)
 
-	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_01"))
-	require.NoError(t, model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_02"))
+	linkedFirst, err := model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_01")
+	require.NoError(t, err)
+	assert.True(t, linkedFirst)
+	linkedReplay, err := model.LinkResearchVideoImportTask(context.Background(), user1.Id, dy1Env.Data.ImportID, "task_real_02")
+	require.NoError(t, err)
+	assert.True(t, linkedReplay)
 	require.NoError(t, model.DB.First(&linkRow, linkRow.Id).Error)
 	assert.Equal(t, int64(1), linkRow.RemakeConvertCount)
+
+	// Reddit failure clears canonical_key so unsupported platforms do not inflate unique_links.
+	redditRec := doResearchRequest(engine, "/api/research/v1/video", researchPAT, `{"url":"https://www.reddit.com/r/golang/comments/1abc23/sample/"}`)
+	require.Equal(t, http.StatusBadRequest, redditRec.Code)
+	var redditEvt model.ResearchVideoImportEvent
+	require.NoError(t, model.DB.Where("platform = ?", "reddit").First(&redditEvt).Error)
+	assert.Empty(t, redditEvt.CanonicalKey)
 
 	// 6. Phase 3 Admin RBAC & API endpoints.
 	nonAdminReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/overview?days=1", nil)
@@ -1150,7 +1165,8 @@ func TestResearchVideoImportCollectionAndAdminSuite(t *testing.T) {
 		Data model.ResearchVideoOverview `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(overviewRec.Body.Bytes(), &overviewEnv))
-	assert.Equal(t, int64(6), overviewEnv.Data.TotalImports)
+	assert.Equal(t, int64(7), overviewEnv.Data.TotalImports)
+	assert.Equal(t, int64(2), overviewEnv.Data.UniqueLinks)
 	assert.Equal(t, int64(1), overviewEnv.Data.RemakeConverts)
 
 	linksReq := httptest.NewRequest(http.MethodGet, "/api/research/admin/v1/links?platform=douyin&sort=unique_users", nil)
@@ -1260,4 +1276,71 @@ func TestResearchVideoImportCollectionAndAdminSuite(t *testing.T) {
 	})
 	assert.Equal(t, 1, sent3)
 	assert.Equal(t, 2, notified)
+
+	// Client 4xx failures (e.g. HTTP 400 / 402) must NOT trigger parser outage alerts.
+	for i := 0; i < 4; i++ {
+		require.NoError(t, model.RecordResearchVideoImport(context.Background(), &model.ResearchVideoImportEvent{
+			ImportID: newResearchImportID(), UserID: user1.Id, EntryPoint: model.ResearchEntryGateway,
+			Platform: research.PlatformTikTok, Status: model.ResearchEventStatusFailed,
+			ErrorCode: research.ErrCodeInvalidRequest, HTTPStatus: http.StatusBadRequest,
+			CreatedAt: t0.Unix() + 2000,
+		}, false, ""))
+	}
+	clientErrAlerts, err := model.EvaluateActiveResearchAlerts(context.Background(), model.ResearchLinkAlertConfig{
+		Enabled: true, ThresholdPct: 80, MinSamples: 2, CooldownMin: 30, WindowMin: 60,
+	}, t0.Add(35*time.Minute))
+	require.NoError(t, err)
+	for _, a := range clientErrAlerts {
+		assert.NotEqual(t, research.PlatformTikTok, a.Platform)
+	}
+}
+
+func TestResearchVideoImportRealAsyncRaceAndReplay(t *testing.T) {
+	prevDB, prevLogDB := model.DB, model.LOG_DB
+	prevMain, prevLog := common.MainDatabaseType(), common.LogDatabaseType()
+	dbPath := t.TempDir() + "/async_research_test.db"
+	db, err := gorm.Open(sqlite.Open(dbPath+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(4)
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	t.Cleanup(func() {
+		_ = sqlDB.Close()
+		model.DB, model.LOG_DB = prevDB, prevLogDB
+		common.SetDatabaseTypes(prevMain, prevLog)
+	})
+	require.NoError(t, db.AutoMigrate(&model.ResearchVideoImportEvent{}, &model.ResearchVideoLink{}))
+
+	importID := newResearchImportID()
+	evt := &model.ResearchVideoImportEvent{
+		ImportID:     importID,
+		UserID:       42,
+		EntryPoint:   model.ResearchEntryGateway,
+		Platform:     research.PlatformDouyin,
+		CanonicalKey: "douyin:7412893045128940999",
+		VideoID:      "7412893045128940999",
+		CanonicalURL: "https://www.douyin.com/video/7412893045128940999",
+		Status:       model.ResearchEventStatusSucceeded,
+		HTTPStatus:   http.StatusOK,
+		CreatedAt:    time.Now().Unix(),
+	}
+
+	// Exercise REAL async dispatchers concurrently without test stubs.
+	recordResearchVideoImportAsync(evt, true, "Async Creator")
+	linkResearchVideoImportTaskAsync(42, importID, "task_async_01")
+	linkResearchVideoImportTaskAsync(42, importID, "task_async_01")
+
+	require.Eventually(t, func() bool {
+		var reloaded model.ResearchVideoImportEvent
+		if err := model.DB.Where("import_id = ?", importID).First(&reloaded).Error; err != nil {
+			return false
+		}
+		var link model.ResearchVideoLink
+		if err := model.DB.Where("canonical_key = ?", evt.CanonicalKey).First(&link).Error; err != nil {
+			return false
+		}
+		return reloaded.LinkedTaskID == "task_async_01" && link.RemakeConvertCount == 1
+	}, 5*time.Second, 20*time.Millisecond)
 }

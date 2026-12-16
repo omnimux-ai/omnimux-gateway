@@ -371,6 +371,7 @@ export function ResearchLinksPage() {
             </div>
           ) : null}
 
+          {overviewQuery.isLoading ? <LoadingState /> : null}
           {overviewQuery.isError ? (
             <ErrorState
               description={t('Failed to load imported video link metrics.')}
@@ -378,80 +379,79 @@ export function ResearchLinksPage() {
             />
           ) : null}
 
-          <div className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
-            <Card size='sm'>
-              <CardHeader>
-                <CardTitle className='text-muted-foreground text-xs font-medium'>
-                  {t('Total Imports')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className='text-2xl font-semibold tabular-nums'>
-                  {formatNumber(overview?.total_imports ?? 0, locale)}
-                </p>
-                <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
-                  {t('{{count}} unique users', {
-                    count: formatNumber(overview?.unique_users ?? 0, locale),
-                  })}
-                </p>
-              </CardContent>
-            </Card>
+          {!overviewQuery.isLoading && !overviewQuery.isError && overview ? (
+            <div className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+              <Card size='sm'>
+                <CardHeader>
+                  <CardTitle className='text-muted-foreground text-xs font-medium'>
+                    {t('Total Imports')}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className='text-2xl font-semibold tabular-nums'>
+                    {formatNumber(overview.total_imports, locale)}
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
+                    {t('{{count}} unique users', {
+                      count: formatNumber(overview.unique_users, locale),
+                    })}
+                  </p>
+                </CardContent>
+              </Card>
 
-            <Card size='sm'>
-              <CardHeader>
-                <CardTitle className='text-muted-foreground text-xs font-medium'>
-                  {t('Parse Success Rate')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p
-                  className={`text-2xl font-semibold tabular-nums ${successToneClass(overview?.success_rate ?? 0, overview?.total_imports ?? 0)}`}
-                >
-                  {formatNumber(overview?.success_rate ?? 0, locale)}%
-                </p>
-                <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
-                  {t('{{failed}} failed', {
-                    failed: formatNumber(overview?.failure_count ?? 0, locale),
-                  })}
-                </p>
-              </CardContent>
-            </Card>
+              <Card size='sm'>
+                <CardHeader>
+                  <CardTitle className='text-muted-foreground text-xs font-medium'>
+                    {t('Parse Success Rate')}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p
+                    className={`text-2xl font-semibold tabular-nums ${successToneClass(overview.success_rate, overview.total_imports)}`}
+                  >
+                    {formatNumber(overview.success_rate, locale)}%
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
+                    {t('{{failed}} failed', {
+                      failed: formatNumber(overview.failure_count, locale),
+                    })}
+                  </p>
+                </CardContent>
+              </Card>
 
-            <Card size='sm'>
-              <CardHeader>
-                <CardTitle className='text-muted-foreground text-xs font-medium'>
-                  {t('Unique Links')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className='text-2xl font-semibold tabular-nums'>
-                  {formatNumber(overview?.unique_links ?? 0, locale)}
-                </p>
-                <p className='text-muted-foreground mt-1 text-xs'>
-                  {t('Deduplicated by canonical URL')}
-                </p>
-              </CardContent>
-            </Card>
+              <Card size='sm'>
+                <CardHeader>
+                  <CardTitle className='text-muted-foreground text-xs font-medium'>
+                    {t('Unique Links')}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className='text-2xl font-semibold tabular-nums'>
+                    {formatNumber(overview.unique_links, locale)}
+                  </p>
+                </CardContent>
+              </Card>
 
-            <Card size='sm'>
-              <CardHeader>
-                <CardTitle className='text-muted-foreground text-xs font-medium'>
-                  {t('Remake Conversions')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className='text-2xl font-semibold tabular-nums'>
-                  {formatNumber(overview?.remake_converts ?? 0, locale)}
-                </p>
-                <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
-                  {formatNumber(remakeRatePct, locale)}%{' '}
-                  {t('of active users')}
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+              <Card size='sm'>
+                <CardHeader>
+                  <CardTitle className='text-muted-foreground text-xs font-medium'>
+                    {t('Remake Conversions')}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className='text-2xl font-semibold tabular-nums'>
+                    {formatNumber(overview.remake_converts, locale)}
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-xs tabular-nums'>
+                    {formatNumber(remakeRatePct, locale)}%{' '}
+                    {t('of active users')}
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          ) : null}
 
-          {overview ? (
+          {!overviewQuery.isLoading && !overviewQuery.isError && overview ? (
             <div className='grid grid-cols-1 gap-3 lg:grid-cols-3'>
               <Card size='sm' className='lg:col-span-2'>
                 <CardHeader>
@@ -1065,7 +1065,6 @@ export function ResearchLinksPage() {
       <AlertRulesDialog
         open={alertDialogOpen}
         onOpenChange={setAlertDialogOpen}
-        initialConfig={overview?.alert_config}
       />
 
       <ProbeConfirmDialog

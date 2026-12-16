@@ -10086,6 +10086,9 @@
     "of active users": "des utilisateurs actifs",
     "{{count}} events selected": "{{count}} événements sélectionnés",
     "{{count}} unique users": "{{count}} utilisateurs uniques",
-    "{{failed}} failed": "{{failed}} échecs"
+    "{{failed}} failed": "{{failed}} échecs",
+    "Imported links management": "Gestion des liens importés",
+    "View imported research video link summaries, events, and alert configuration.": "Consulter les résumés de liens vidéo importés, événements et alertes.",
+    "Triage imported video links, run batch regressions, and update alert rules.": "Trier les liens vidéo importés, lancer des régressions et régler les alertes."
   }
 }

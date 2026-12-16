@@ -19,16 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -87,78 +80,71 @@ export function RegressionResultDialog(props: RegressionResultDialogProps) {
       onOpenChange={(next) => {
         if (!next) props.onClose()
       }}
+      title={
+        result?.mode === 'probe'
+          ? t('Live Probe Results')
+          : t('Dry-Run Regression Results')
+      }
+      description={
+        result
+          ? t('Total {{total}}, Passed {{passed}}, Failed {{failed}}', {
+              total: formatNumber(result.total, locale),
+              passed: formatNumber(result.passed, locale),
+              failed: formatNumber(result.failed, locale),
+            })
+          : undefined
+      }
+      contentClassName='sm:max-w-3xl'
+      footer={
+        <Button type='button' variant='outline' onClick={props.onClose}>
+          {t('Close')}
+        </Button>
+      }
     >
-      <DialogContent className='sm:max-w-3xl'>
-        <DialogHeader>
-          <DialogTitle>
-            {result?.mode === 'probe'
-              ? t('Live Probe Results')
-              : t('Dry-Run Regression Results')}
-          </DialogTitle>
-          <DialogDescription>
-            {result
-              ? t('Total {{total}}, Passed {{passed}}, Failed {{failed}}', {
-                  total: formatNumber(result.total, locale),
-                  passed: formatNumber(result.passed, locale),
-                  failed: formatNumber(result.failed, locale),
-                })
-              : ''}
-          </DialogDescription>
-        </DialogHeader>
-
-        {result ? (
-          <div className='max-h-96 overflow-auto rounded-lg border'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Event ID')}</TableHead>
-                  <TableHead>{t('Platform')}</TableHead>
-                  <TableHead>{t('Previous error')}</TableHead>
-                  <TableHead>{t('Outcome')}</TableHead>
-                  <TableHead>{t('Latency')}</TableHead>
-                  <TableHead>{t('Message')}</TableHead>
+      {result ? (
+        <div className='max-h-96 overflow-auto rounded-lg border'>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('Event ID')}</TableHead>
+                <TableHead>{t('Platform')}</TableHead>
+                <TableHead>{t('Previous error')}</TableHead>
+                <TableHead>{t('Outcome')}</TableHead>
+                <TableHead>{t('Latency')}</TableHead>
+                <TableHead>{t('Message')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {result.items.map((item) => (
+                <TableRow key={item.event_id}>
+                  <TableCell className='font-mono text-xs tabular-nums'>
+                    #{item.event_id}
+                  </TableCell>
+                  <TableCell>
+                    {t(PLATFORM_LABEL_KEY[item.platform] ?? item.platform)}
+                  </TableCell>
+                  <TableCell className='font-mono text-xs'>
+                    {item.prev_error_code || '-'}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={item.passed ? 'default' : 'destructive'}>
+                      {item.passed
+                        ? t('Passed')
+                        : item.error_code || t('Failed')}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className='font-mono text-xs tabular-nums'>
+                    {formatNumber(item.latency_ms, locale)} ms
+                  </TableCell>
+                  <TableCell className='max-w-xs text-xs break-words'>
+                    {item.message}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {result.items.map((item) => (
-                  <TableRow key={item.event_id}>
-                    <TableCell className='font-mono text-xs tabular-nums'>
-                      #{item.event_id}
-                    </TableCell>
-                    <TableCell>
-                      {t(PLATFORM_LABEL_KEY[item.platform] ?? item.platform)}
-                    </TableCell>
-                    <TableCell className='font-mono text-xs'>
-                      {item.prev_error_code || '-'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={item.passed ? 'default' : 'destructive'}
-                      >
-                        {item.passed
-                          ? t('Passed')
-                          : item.error_code || t('Failed')}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='font-mono text-xs tabular-nums'>
-                      {formatNumber(item.latency_ms, locale)} ms
-                    </TableCell>
-                    <TableCell className='max-w-xs text-xs break-words'>
-                      {item.message}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : null}
-
-        <DialogFooter>
-          <Button type='button' variant='outline' onClick={props.onClose}>
-            {t('Close')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
     </Dialog>
   )
 }

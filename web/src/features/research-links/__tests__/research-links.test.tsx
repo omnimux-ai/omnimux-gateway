@@ -38,6 +38,14 @@ import type {
   ResearchVideoOverview,
 } from '../types'
 
+const SAMPLE_ALERT_CONFIG: ResearchLinkAlertConfig = {
+  enabled: true,
+  threshold_pct: 80,
+  min_samples: 10,
+  cooldown_min: 30,
+  window_min: 30,
+}
+
 const SAMPLE_OVERVIEW: ResearchVideoOverview = {
   total_imports: 128,
   success_count: 112,
@@ -63,13 +71,7 @@ const SAMPLE_OVERVIEW: ResearchVideoOverview = {
     },
   ],
   error_stats: [{ error_code: 'upstream_blocked', count: 14 }],
-  alert_config: {
-    enabled: true,
-    threshold_pct: 80,
-    min_samples: 10,
-    cooldown_min: 30,
-    window_min: 30,
-  },
+  alert_config: SAMPLE_ALERT_CONFIG,
   active_alerts: [
     {
       platform: 'instagram',
@@ -186,9 +188,17 @@ function renderResearchLinksPage() {
   )
 }
 
-function setupApiMock() {
+function setupApiMock(overrides?: {
+  failOverview?: boolean
+  failLinkEvents?: boolean
+  failAlertGet?: boolean
+  patchEnvelopeSuccess?: boolean
+}) {
   const getSpy = vi.spyOn(api, 'get').mockImplementation(async (url, cfg) => {
     if (url === '/api/research/admin/v1/overview') {
+      if (overrides?.failOverview) {
+        return { data: { success: false, message: 'overview error' } }
+      }
       return { data: { success: true, data: SAMPLE_OVERVIEW } }
     }
     if (url === '/api/research/admin/v1/links') {
@@ -207,6 +217,9 @@ function setupApiMock() {
     if (url === '/api/research/admin/v1/events') {
       const linkId = (cfg as { params?: { link_id?: number } } | undefined)
         ?.params?.link_id
+      if (linkId && overrides?.failLinkEvents) {
+        return { data: { success: false, message: 'events error' } }
+      }
       const filtered = linkId
         ? SAMPLE_EVENTS.filter((e) => e.canonical_key === SAMPLE_LINK.canonical_key)
         : SAMPLE_EVENTS
@@ -230,10 +243,28 @@ function setupApiMock() {
         },
       }
     }
+    if (url === '/api/research/admin/v1/alert-config') {
+      if (overrides?.failAlertGet) {
+        return { data: { success: false, message: 'alert load failed' } }
+      }
+      return {
+        data: {
+          success: true,
+          data: {
+            ...SAMPLE_ALERT_CONFIG,
+            enabled: false,
+            threshold_pct: 75,
+          },
+        },
+      }
+    }
     return { data: { success: true, data: {} } }
   })
 
   const patchSpy = vi.spyOn(api, 'patch').mockImplementation(async (_url, body) => {
+    if (overrides?.patchEnvelopeSuccess === false) {
+      return { data: { success: false, message: 'permission denied' } }
+    }
     const patch = body as Partial<ResearchVideoLink>
     return {
       data: {
@@ -371,8 +402,8 @@ it('runs dry-run immediately and requires explicit two-step confirmation for Liv
   })
 })
 
-it('updates extraction anomaly alert rules via PUT /api/research/admin/v1/alert-config', async () => {
-  const { putSpy } = setupApiMock()
+it('loads live alert config on dialog open and updates via PUT /api/research/admin/v1/alert-config', async () => {
+  const { getSpy, putSpy } = setupApiMock()
   const user = userEvent.setup()
   renderResearchLinksPage()
 
@@ -381,10 +412,12 @@ it('updates extraction anomaly alert rules via PUT /api/research/admin/v1/alert-
 
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText('Extraction Alert Rules')).toBeInTheDocument()
-
-  const thresholdInput = within(dialog).getByLabelText(
+  const thresholdInput = (await within(dialog).findByLabelText(
     'Success rate threshold (%)'
-  )
+  )) as HTMLInputElement
+  expect(thresholdInput.value).toBe('75')
+  expect(getSpy).toHaveBeenCalledWith('/api/research/admin/v1/alert-config')
+
   await user.clear(thresholdInput)
   await user.type(thresholdInput, '85')
 
@@ -393,11 +426,48 @@ it('updates extraction anomaly alert rules via PUT /api/research/admin/v1/alert-
   expect(putSpy).toHaveBeenCalledWith(
     '/api/research/admin/v1/alert-config',
     expect.objectContaining({
-      enabled: true,
+      enabled: false,
       threshold_pct: 85,
       min_samples: 10,
       cooldown_min: 30,
       window_min: 30,
     })
   )
+})
+
+it('shows ErrorState without zeroed KPIs when overview fails, disables alert Save on error, and rejects success:false PATCH', async () => {
+  const { patchSpy } = setupApiMock({
+    failOverview: true,
+    failLinkEvents: true,
+    failAlertGet: true,
+    patchEnvelopeSuccess: false,
+  })
+  const user = userEvent.setup()
+  renderResearchLinksPage()
+
+  expect(
+    await screen.findByText('Failed to load imported video link metrics.')
+  ).toBeInTheDocument()
+  expect(screen.queryByText('Total Imports')).not.toBeInTheDocument()
+
+  // Alert Rules dialog keeps Save disabled if live config fetch failed.
+  await user.click(screen.getByRole('button', { name: 'Alert Rules' }))
+  const alertDialog = await screen.findByRole('dialog')
+  await within(alertDialog).findByRole('button', { name: 'Retry' })
+  expect(
+    within(alertDialog).getByRole('button', { name: 'Save settings' })
+  ).toBeDisabled()
+  await user.click(within(alertDialog).getByRole('button', { name: 'Cancel' }))
+
+  // Detail sheet displays ErrorState for failed events query and handles success:false PATCH without closing.
+  await user.click(await screen.findByRole('button', { name: 'Review' }))
+  const sheet = await screen.findByRole('dialog')
+  expect(await within(sheet).findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  expect(
+    within(sheet).queryByText('No intake events recorded')
+  ).not.toBeInTheDocument()
+
+  await user.click(within(sheet).getByRole('button', { name: 'Save review' }))
+  await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1))
+  expect(screen.getByText('Imported Link Review')).toBeInTheDocument()
 })

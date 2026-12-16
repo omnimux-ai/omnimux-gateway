@@ -10086,6 +10086,9 @@
     "of active users": "người dùng hoạt động",
     "{{count}} events selected": "Đã chọn {{count}} sự kiện",
     "{{count}} unique users": "{{count}} người dùng duy nhất",
-    "{{failed}} failed": "{{failed}} thất bại"
+    "{{failed}} failed": "{{failed}} thất bại",
+    "Imported links management": "Quản lý liên kết đã nhập",
+    "View imported research video link summaries, events, and alert configuration.": "Xem tổng hợp liên kết video đã nhập, sự kiện và cấu hình cảnh báo.",
+    "Triage imported video links, run batch regressions, and update alert rules.": "Phân loại liên kết video đã nhập, chạy kiểm thử hàng loạt và cập nhật cảnh báo."
   }
 }

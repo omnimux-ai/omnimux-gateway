@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
   ExploreTemplateOption,
@@ -45,7 +46,7 @@ export async function getResearchOverview(
     '/api/research/admin/v1/overview',
     { params: { days } }
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function listResearchLinks(
@@ -55,7 +56,7 @@ export async function listResearchLinks(
     '/api/research/admin/v1/links',
     { params }
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function patchResearchLink(
@@ -66,7 +67,7 @@ export async function patchResearchLink(
     `/api/research/admin/v1/links/${id}`,
     payload
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function listResearchEvents(
@@ -76,7 +77,7 @@ export async function listResearchEvents(
     '/api/research/admin/v1/events',
     { params }
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function getExploreTemplates(
@@ -85,7 +86,7 @@ export async function getExploreTemplates(
   const res = await api.get<
     ApiEnvelope<{ surface: string; items: ExploreTemplateOption[] }>
   >('/api/research/admin/v1/explore-templates', { params: { surface } })
-  return res.data.data?.items ?? []
+  return requireServerSuccess(res.data).data?.items ?? []
 }
 
 export async function runResearchRegression(input: {
@@ -97,14 +98,14 @@ export async function runResearchRegression(input: {
     '/api/research/admin/v1/regression',
     input
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function getResearchAlertConfig(): Promise<ResearchLinkAlertConfig> {
   const res = await api.get<ApiEnvelope<ResearchLinkAlertConfig>>(
     '/api/research/admin/v1/alert-config'
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function updateResearchAlertConfig(
@@ -114,5 +115,5 @@ export async function updateResearchAlertConfig(
     '/api/research/admin/v1/alert-config',
     payload
   )
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }

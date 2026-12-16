@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -30,6 +31,9 @@ var (
 
 	researchImportRecorder = recordResearchVideoImportAsync
 	researchImportTaskLink = linkResearchVideoImportTaskAsync
+
+	researchImportInflightMu sync.Mutex
+	researchImportInflight   = make(map[string]chan struct{})
 )
 
 func newResearchImportID() string {
@@ -122,14 +126,55 @@ func sanitizeResearchImportURL(rawInput string) (platform, videoID, canonicalURL
 	return inferResearchHostPlatform(host), "", cleanURL, "", host
 }
 
+func registerResearchImportInflight(importID string) chan struct{} {
+	if importID == "" {
+		return nil
+	}
+	done := make(chan struct{})
+	researchImportInflightMu.Lock()
+	researchImportInflight[importID] = done
+	researchImportInflightMu.Unlock()
+	return done
+}
+
+func finishResearchImportInflight(importID string, done chan struct{}) {
+	if done == nil {
+		return
+	}
+	researchImportInflightMu.Lock()
+	if cur, ok := researchImportInflight[importID]; ok && cur == done {
+		delete(researchImportInflight, importID)
+	}
+	researchImportInflightMu.Unlock()
+	close(done)
+}
+
+func waitResearchImportInflight(ctx context.Context, importID string) {
+	if importID == "" {
+		return
+	}
+	researchImportInflightMu.Lock()
+	done := researchImportInflight[importID]
+	researchImportInflightMu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 func recordResearchVideoImportAsync(event *model.ResearchVideoImportEvent, upsertCatalog bool, authorName string) {
 	if event == nil || model.DB == nil {
 		return
 	}
 	select {
 	case researchImportSem <- struct{}{}:
+		done := registerResearchImportInflight(event.ImportID)
 		common.RelayCtxGo(context.Background(), func() {
 			defer func() {
+				finishResearchImportInflight(event.ImportID, done)
 				<-researchImportSem
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), researchImportWriteTimeout)
@@ -155,8 +200,26 @@ func linkResearchVideoImportTaskAsync(userID int, importID, taskID string) {
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), researchImportWriteTimeout)
 			defer cancel()
-			if err := model.LinkResearchVideoImportTask(ctx, userID, importID, taskID); err != nil {
-				common.SysLog(common.LogText("link research video import task failed: %s", err.Error()))
+			waitResearchImportInflight(ctx, importID)
+			backoffs := []time.Duration{0, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond}
+			for _, wait := range backoffs {
+				if wait > 0 {
+					timer := time.NewTimer(wait)
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return
+					case <-timer.C:
+					}
+				}
+				linked, err := model.LinkResearchVideoImportTask(ctx, userID, importID, taskID)
+				if err != nil {
+					common.SysLog(common.LogText("link research video import task failed: %s", err.Error()))
+					return
+				}
+				if linked {
+					return
+				}
 			}
 		})
 	default:
@@ -210,7 +273,7 @@ func recordResearchVideoGatewaySuccess(c *gin.Context, userID int, req research.
 
 func recordResearchVideoGatewayFailure(c *gin.Context, userID int, req research.VideoRequest, rErr *research.ResearchError, latency time.Duration) {
 	platform, videoID, canonicalURL, canonicalKey, rawHost := sanitizeResearchImportURL(req.URL)
-	if platform == "youtube" {
+	if !research.IsVideoPlatformSupported(platform) {
 		canonicalKey = ""
 	}
 	errCode := research.ErrCodeUpstreamUnavailable

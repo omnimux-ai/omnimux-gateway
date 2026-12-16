@@ -91,7 +91,8 @@ func EvaluateResearchLinkAlerts(ctx context.Context, now time.Time, notify func(
 	return len(triggered)
 }
 
-func resetResearchLinkAlertCooldownForTest() {
+// ResetResearchLinkAlertCooldownForTest clears in-memory alert cooldown timestamps during tests.
+func ResetResearchLinkAlertCooldownForTest() {
 	researchLinkAlertCooldown.mu.Lock()
 	researchLinkAlertCooldown.lastSent = make(map[string]time.Time)
 	researchLinkAlertCooldown.mu.Unlock()

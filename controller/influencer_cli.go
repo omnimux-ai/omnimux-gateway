@@ -196,13 +196,13 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 	if !replay {
 		service.TrackFirstVideoStart(task, "cli")
 		c.Set("influencer_image_inputs_retained", true)
-		if sourceImportID, _ := meta["source_import_id"].(string); sourceImportID != "" {
-			researchImportTaskLink(task.UserId, sourceImportID, task.TaskID)
-		}
 		// A scheduled scanner also discovers this durable row after process failure.
 		if _, _, err := service.EnqueueSystemTask(model.SystemTaskTypeGenerationQueue, nil); err != nil {
 			common.SysError("generation scanner wakeup failed")
 		}
+	}
+	if sourceImportID, _ := meta["source_import_id"].(string); sourceImportID != "" {
+		researchImportTaskLink(task.UserId, sourceImportID, task.TaskID)
 	}
 	receipt := &model.InfluencerGenerationRequest{UserID: task.UserId, RequestID: requestID, TaskID: task.TaskID}
 	writeInfluencerCLITask(c, task, receipt, replay)

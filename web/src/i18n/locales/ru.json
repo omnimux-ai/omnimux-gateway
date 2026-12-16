@@ -10086,6 +10086,9 @@
     "of active users": "от активных пользователей",
     "{{count}} events selected": "Выбрано событий: {{count}}",
     "{{count}} unique users": "Уникальных пользователей: {{count}}",
-    "{{failed}} failed": "Сбоев: {{failed}}"
+    "{{failed}} failed": "Сбоев: {{failed}}",
+    "Imported links management": "Управление импортом ссылок",
+    "View imported research video link summaries, events, and alert configuration.": "Просмотр сводки импортированных ссылок, событий и правил оповещений.",
+    "Triage imported video links, run batch regressions, and update alert rules.": "Разбор импортированных ссылок, запуск проверок и обновление правил оповещений."
   }
 }

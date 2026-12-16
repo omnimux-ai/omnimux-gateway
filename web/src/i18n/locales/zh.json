@@ -10086,6 +10086,9 @@
     "of active users": "占活跃导入用户",
     "{{count}} events selected": "已选 {{count}} 条事件",
     "{{count}} unique users": "{{count}} 位去重用户",
-    "{{failed}} failed": "{{failed}} 次失败"
+    "{{failed}} failed": "{{failed}} 次失败",
+    "Imported links management": "用户导入链接管理",
+    "View imported research video link summaries, events, and alert configuration.": "查看用户导入视频链接汇总、事件流水及异常告警配置。",
+    "Triage imported video links, run batch regressions, and update alert rules.": "开展导入链接选品分诊、执行批量回归及更新解析告警规则。"
   }
 }
