@@ -7,17 +7,72 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
+
+func selectTestPlannerChannel(lines []*model.Channel, retry int, filters []appdto.ChannelFilter) *model.Channel {
+	var excluded []int
+	for _, filter := range filters {
+		if filter.Kind == appdto.FilterExcludeChannels {
+			excluded = append(excluded, filter.ExcludeChannelIDs...)
+		}
+	}
+	candidates := make([]*model.Channel, 0, len(lines))
+	for _, line := range lines {
+		if line == nil || slices.Contains(excluded, line.Id) {
+			continue
+		}
+		candidates = append(candidates, line)
+	}
+	if retry < 0 || retry >= len(candidates) {
+		return nil
+	}
+	return candidates[retry]
+}
+
+func stubPlannerSyncHealthHooks(t *testing.T, autoDisable bool) *[]struct {
+	channelID int
+	reason    string
+} {
+	t.Helper()
+	resetInfluencerPlannerFailureStreaks()
+	prevAutoDisable := common.AutomaticDisableChannelEnabled
+	prevDisableFn := influencerPlannerDisableChannel
+	prevRunAsync := influencerPlannerRunAsync
+	common.AutomaticDisableChannelEnabled = autoDisable
+	disabled := make([]struct {
+		channelID int
+		reason    string
+	}, 0)
+	influencerPlannerRunAsync = func(fn func()) { fn() }
+	influencerPlannerDisableChannel = func(channelError types.ChannelError, reason string) {
+		disabled = append(disabled, struct {
+			channelID int
+			reason    string
+		}{channelID: channelError.ChannelId, reason: reason})
+	}
+	t.Cleanup(func() {
+		common.AutomaticDisableChannelEnabled = prevAutoDisable
+		influencerPlannerDisableChannel = prevDisableFn
+		influencerPlannerRunAsync = prevRunAsync
+		resetInfluencerPlannerFailureStreaks()
+	})
+	return &disabled
+}
 
 func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T) {
 	nativeDispatch := func(lines []*model.Channel) (influencerPlannerExchange, error) {
@@ -29,11 +84,8 @@ func TestInfluencerPlannerTransportGeminiNativeConfigAndTruncation(t *testing.T)
 			System:          "system",
 			Content:         plannerContent(),
 			MaxOutputTokens: influencerMotionPlannerMaxOutputTokens,
-			SelectChannel: func(_, _ string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
-				if retry >= len(lines) {
-					return nil, nil
-				}
-				return lines[retry], nil
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(lines, retry, filters), nil
 			},
 			LogPrefix: "influencer planner",
 		})
@@ -223,18 +275,11 @@ func TestInfluencerPlannerTransportOpenAISSETracesAndFailover(t *testing.T) {
 			System:    "sys",
 			Content:   []map[string]any{{"type": "text", "text": "hello"}},
 			Session:   session,
-			SelectChannel: func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			SelectChannel: func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 				queriedGroups = append(queriedGroups, group)
-				switch retry {
-				case 0:
-					return recreateLine(100, primary.URL, "k1"), nil
-				case 1:
-					ch := recreateLine(90, backup.URL, "k2")
-					ch.Type = constant.ChannelTypeOpenAI
-					return ch, nil
-				default:
-					return nil, nil
-				}
+				backupCh := recreateLine(90, backup.URL, "k2")
+				backupCh.Type = constant.ChannelTypeOpenAI
+				return selectTestPlannerChannel([]*model.Channel{recreateLine(100, primary.URL, "k1"), backupCh}, retry, filters), nil
 			},
 			LogPrefix:      "test sse planner",
 			UserSafeErrors: true,
@@ -270,12 +315,9 @@ func TestInfluencerPlannerTransportOpenAISSETracesAndFailover(t *testing.T) {
 			Protocol:  influencerPlannerProtocolOpenAIChat,
 			System:    "sys",
 			Content:   []map[string]any{{"type": "text", "text": "hello"}},
-			SelectChannel: func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+			SelectChannel: func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 				queriedGroups = append(queriedGroups, group)
-				if retry == 0 {
-					return recreateLine(100, primary.URL, "k1"), nil
-				}
-				return nil, nil
+				return selectTestPlannerChannel([]*model.Channel{recreateLine(100, primary.URL, "k1")}, retry, filters), nil
 			},
 			LogPrefix:      "test sse planner",
 			UserSafeErrors: true,
@@ -496,13 +538,10 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
-		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, "gemini-4-multimodal", group)
 			assert.Equal(t, "gemini-4-hydrogen", modelName)
-			if retry > 0 {
-				return nil, nil
-			}
-			return plannerLine(100, server.URL, "k1"), nil
+			return selectTestPlannerChannel([]*model.Channel{plannerLine(100, server.URL, "k1")}, retry, filters), nil
 		}
 
 		reply, err := tiktokToolAIChatViaChannel(context.Background(), ResolveTikTokToolAIModel(), InfluencerMotionPlannerGroup, "sys", "hello", nil)
@@ -561,13 +600,10 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
-		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, "astra-group", group)
 			assert.Equal(t, "gpt-6.3-astra", modelName)
-			if retry > 0 {
-				return nil, nil
-			}
-			return plannerLine(100, server.URL, "k1"), nil
+			return selectTestPlannerChannel([]*model.Channel{plannerLine(100, server.URL, "k1")}, retry, filters), nil
 		}
 
 		reply, err := tiktokToolAIChatViaChannel(context.Background(), "gpt-6.3-astra", "astra-group", "sys", "hello", nil)
@@ -650,4 +686,416 @@ func TestLogInvalidInfluencerPlannerGroupEnvs(t *testing.T) {
 		assert.Contains(t, logged, influencerPlannerGroupEnv)
 		assert.Contains(t, logged, InfluencerPlannerDefaultGroup)
 	})
+}
+
+func TestInfluencerPlannerFailoverOn402AndImmediateAutoDisable(t *testing.T) {
+	autoBanChannel := func(id int, priority int64, baseURL, key string) *model.Channel {
+		ch := plannerLine(priority, baseURL, key)
+		ch.Id = id
+		autoBan := 1
+		ch.AutoBan = &autoBan
+		return ch
+	}
+
+	for _, proto := range []influencerPlannerProtocol{
+		influencerPlannerProtocolGeminiNative,
+		influencerPlannerProtocolOpenAIChat,
+	} {
+		t.Run(string(proto), func(t *testing.T) {
+			disabled := stubPlannerSyncHealthHooks(t, true)
+			var primaryHits, backupHits int
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				primaryHits++
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusPaymentRequired)
+				_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+			}))
+			defer primary.Close()
+
+			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				backupHits++
+				if proto == influencerPlannerProtocolGeminiNative {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, plannerNativeSuccess)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, plannerOpenAISuccessSSE)
+			}))
+			defer backup.Close()
+
+			lines := []*model.Channel{
+				autoBanChannel(115, 100, primary.URL, "k1"),
+				autoBanChannel(116, 90, backup.URL, "k2"),
+			}
+			active := map[int]bool{115: true, 116: true}
+			influencerPlannerDisableChannel = func(channelError types.ChannelError, reason string) {
+				*disabled = append(*disabled, struct {
+					channelID int
+					reason    string
+				}{channelID: channelError.ChannelId, reason: reason})
+				active[channelError.ChannelId] = false
+			}
+
+			dispatchOnce := func() (influencerPlannerExchange, error) {
+				return influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+					Model:     "gemini-4-hydrogen",
+					Group:     "gemini-4-multimodal",
+					MaxRoutes: 4,
+					Protocol:  proto,
+					System:    "sys",
+					Content:   []map[string]any{{"type": "text", "text": "hello"}},
+					SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+						var eligible []*model.Channel
+						for _, line := range lines {
+							if active[line.Id] {
+								eligible = append(eligible, line)
+							}
+						}
+						return selectTestPlannerChannel(eligible, retry, filters), nil
+					},
+					LogPrefix: "test 402 failover",
+				})
+			}
+
+			ex1, err := dispatchOnce()
+			require.NoError(t, err)
+			assert.Equal(t, 116, ex1.ChannelID)
+			assert.Equal(t, "planned answer", ex1.Text)
+			require.Len(t, *disabled, 1)
+			assert.Equal(t, 115, (*disabled)[0].channelID)
+			assert.Contains(t, (*disabled)[0].reason, "status_code=402")
+
+			// Next request skips already auto-disabled channel 115 entirely.
+			ex2, err := dispatchOnce()
+			require.NoError(t, err)
+			assert.Equal(t, 116, ex2.ChannelID)
+			assert.Equal(t, 1, primaryHits)
+			assert.Equal(t, 2, backupHits)
+		})
+	}
+}
+
+func TestInfluencerPlannerFailoverAcrossSamePriorityAndPreSendDialError(t *testing.T) {
+	t.Run("fails over between channels with identical priority using FilterExcludeChannels", func(t *testing.T) {
+		var hits []int
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits = append(hits, 10)
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits = append(hits, 11)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer backup.Close()
+
+		ch1 := plannerLine(90, primary.URL, "k1")
+		ch1.Id = 10
+		ch2 := plannerLine(90, backup.URL, "k2")
+		ch2.Id = 11
+		lines := []*model.Channel{ch1, ch2}
+
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     "gemini-4-hydrogen",
+			Group:     "gemini-4-multimodal",
+			MaxRoutes: 4,
+			Protocol:  influencerPlannerProtocolGeminiNative,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			Session:   newInfluencerPlannerSession(),
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(lines, retry, filters), nil
+			},
+			LogPrefix: "same priority failover",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 11, ex.ChannelID)
+		assert.Equal(t, []int{10, 11}, hits)
+	})
+
+	t.Run("hands off pre-send dial error and preserves deadline failure semantics", func(t *testing.T) {
+		closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := closed.URL
+		closed.Close()
+
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer backup.Close()
+
+		ch1 := plannerLine(100, closedURL, "k1")
+		ch1.Id = 101
+		ch2 := plannerLine(90, backup.URL, "k2")
+		ch2.Id = 102
+		lines := []*model.Channel{ch1, ch2}
+		session := newInfluencerPlannerSession()
+
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     "gemini-4-hydrogen",
+			Group:     "gemini-4-multimodal",
+			MaxRoutes: 4,
+			Protocol:  influencerPlannerProtocolGeminiNative,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			Session:   session,
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(lines, retry, filters), nil
+			},
+			LogPrefix: "dial failover",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 102, ex.ChannelID)
+		traces := session.snapshotTraces()
+		require.Len(t, traces, 2)
+		assert.Equal(t, "not_sent", traces[0].Outcome)
+		assert.Equal(t, "received", traces[1].Outcome)
+
+		slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(150 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer slow.Close()
+		var reachedBackup bool
+		healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reachedBackup = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer healthy.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		chSlow := plannerLine(100, slow.URL, "k1")
+		chSlow.Id = 201
+		chHealthy := plannerLine(90, healthy.URL, "k2")
+		chHealthy.Id = 202
+		_, err = influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
+			Model:     "gemini-4-hydrogen",
+			Group:     "gemini-4-multimodal",
+			MaxRoutes: 4,
+			Protocol:  influencerPlannerProtocolGeminiNative,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel([]*model.Channel{chSlow, chHealthy}, retry, filters), nil
+			},
+			LogPrefix: "deadline stop",
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.False(t, reachedBackup)
+	})
+}
+
+func TestInfluencerPlannerConsecutiveFailuresAutoDisableAndAutoBanGuard(t *testing.T) {
+	t.Run("resets consecutive failure streak on success and disables on third consecutive 503", func(t *testing.T) {
+		disabled := stubPlannerSyncHealthHooks(t, true)
+		failPrimary := true
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if failPrimary {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, "upstream overloaded")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer backup.Close()
+
+		chPrimary := plannerLine(100, primary.URL, "k1")
+		chPrimary.Id = 301
+		autoBan := 1
+		chPrimary.AutoBan = &autoBan
+		chBackup := plannerLine(90, backup.URL, "k2")
+		chBackup.Id = 302
+		chBackup.AutoBan = &autoBan
+
+		runOnce := func() (influencerPlannerExchange, error) {
+			return influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+				Model:     "gemini-4-hydrogen",
+				Group:     "gemini-4-multimodal",
+				MaxRoutes: 4,
+				Protocol:  influencerPlannerProtocolGeminiNative,
+				System:    "sys",
+				Content:   []map[string]any{{"type": "text", "text": "hello"}},
+				SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+					return selectTestPlannerChannel([]*model.Channel{chPrimary, chBackup}, retry, filters), nil
+				},
+				LogPrefix: "consecutive 503",
+			})
+		}
+
+		// Two 503s followed by one success must reset the streak cleanly.
+		for range 2 {
+			ex, err := runOnce()
+			require.NoError(t, err)
+			assert.Equal(t, 302, ex.ChannelID)
+			assert.Empty(t, *disabled)
+		}
+		failPrimary = false
+		ex, err := runOnce()
+		require.NoError(t, err)
+		assert.Equal(t, 301, ex.ChannelID)
+		assert.Empty(t, *disabled)
+
+		// Three consecutive 503s after the reset trigger auto-disable.
+		failPrimary = true
+		for i := range 3 {
+			ex, err := runOnce()
+			require.NoError(t, err)
+			assert.Equal(t, 302, ex.ChannelID)
+			if i < 2 {
+				assert.Empty(t, *disabled)
+			}
+		}
+		require.Len(t, *disabled, 1)
+		assert.Equal(t, 301, (*disabled)[0].channelID)
+		assert.Contains(t, (*disabled)[0].reason, "consecutive planner failures (3)")
+	})
+
+	t.Run("respects auto_ban=false on 402", func(t *testing.T) {
+		disabled := stubPlannerSyncHealthHooks(t, true)
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, "insufficient balance")
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer backup.Close()
+
+		chPrimary := plannerLine(100, primary.URL, "k1")
+		chPrimary.Id = 401
+		autoBanOff := 0
+		chPrimary.AutoBan = &autoBanOff
+		chBackup := plannerLine(90, backup.URL, "k2")
+		chBackup.Id = 402
+
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     "gemini-4-hydrogen",
+			Group:     "gemini-4-multimodal",
+			MaxRoutes: 4,
+			Protocol:  influencerPlannerProtocolGeminiNative,
+			System:    "sys",
+			Content:   []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel([]*model.Channel{chPrimary, chBackup}, retry, filters), nil
+			},
+			LogPrefix: "autoban off",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 402, ex.ChannelID)
+		assert.Empty(t, *disabled)
+	})
+}
+
+func TestInfluencerPlannerEndToEndCacheSelectorOrderAndAutoDisable(t *testing.T) {
+	previousDB, previousType := model.DB, common.MainDatabaseType()
+	previousCache, previousRedis := common.MemoryCacheEnabled, common.RedisEnabled
+	previousAutoDisable := common.AutomaticDisableChannelEnabled
+	previousRunAsync := influencerPlannerRunAsync
+	resetInfluencerPlannerFailureStreaks()
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.SetMainDatabaseType(previousType)
+		common.MemoryCacheEnabled, common.RedisEnabled = previousCache, previousRedis
+		common.AutomaticDisableChannelEnabled = previousAutoDisable
+		influencerPlannerRunAsync = previousRunAsync
+		resetInfluencerPlannerFailureStreaks()
+		model.InitChannelCache()
+	})
+
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := database.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.User{}))
+	model.DB = database
+	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	common.MemoryCacheEnabled, common.RedisEnabled = true, false
+	common.AutomaticDisableChannelEnabled = true
+	influencerPlannerRunAsync = func(fn func()) { fn() }
+
+	var hits []string
+	lowCost402 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits = append(hits, "p100")
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = io.WriteString(w, `{"error":{"message":"Insufficient balance"}}`)
+	}))
+	defer lowCost402.Close()
+	midBackup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits = append(hits, "p90")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, plannerNativeSuccess)
+	}))
+	defer midBackup.Close()
+	highBackup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits = append(hits, "p70")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, plannerNativeSuccess)
+	}))
+	defer highBackup.Close()
+
+	insertCh := func(name string, priority int64, baseURL, key string) *model.Channel {
+		autoBan := 1
+		ch := &model.Channel{
+			Name:     name,
+			Type:     constant.ChannelTypeOpenAI,
+			Status:   common.ChannelStatusEnabled,
+			Group:    "gemini-4-multimodal",
+			Models:   "gemini-4-hydrogen",
+			Priority: &priority,
+			Key:      key,
+			BaseURL:  &baseURL,
+			AutoBan:  &autoBan,
+		}
+		require.NoError(t, ch.Insert())
+		return ch
+	}
+	ch100 := insertCh("low-cost-line", 100, lowCost402.URL, "k100")
+	ch90 := insertCh("backup-mid-line", 90, midBackup.URL, "k90")
+	_ = insertCh("backup-low-line", 70, highBackup.URL, "k70")
+	model.InitChannelCache()
+
+	call := func() (influencerPlannerExchange, error) {
+		return influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:         "gemini-4-hydrogen",
+			Group:         "gemini-4-multimodal",
+			MaxRoutes:     4,
+			Protocol:      influencerPlannerProtocolGeminiNative,
+			System:        "sys",
+			Content:       []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: model.GetRandomSatisfiedChannel,
+			LogPrefix:     "e2e failover",
+		})
+	}
+
+	// First request tries p100 (402), auto-disables it, and must fail over to p90 (not skip to p70).
+	ex1, err := call()
+	require.NoError(t, err)
+	assert.Equal(t, ch90.Id, ex1.ChannelID)
+	assert.Equal(t, []string{"p100", "p90"}, hits)
+
+	stored100, err := model.GetChannelById(ch100.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, common.ChannelStatusAutoDisabled, stored100.Status)
+	assert.Contains(t, stored100.GetOtherInfo()["status_reason"], "status_code=402")
+
+	// Second request goes straight to p90 without touching p100 again.
+	ex2, err := call()
+	require.NoError(t, err)
+	assert.Equal(t, ch90.Id, ex2.ChannelID)
+	assert.Equal(t, []string{"p100", "p90", "p90"}, hits)
 }
