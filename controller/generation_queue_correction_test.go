@@ -69,7 +69,7 @@ func generationCorrectionFixture(t *testing.T, provider http.Handler, customize 
 	// not a table prefix, and allow actual independent connections.
 	sqlDB.SetMaxOpenConns(8)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{}, &model.Log{}, &model.SystemTask{}, &model.SystemTaskLock{}, &model.UserSubscription{}, &model.SubscriptionPlan{}, &model.SubscriptionPreConsumeRecord{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{}, &model.Log{}, &model.SystemTask{}, &model.SystemTaskLock{}, &model.InfluencerVideoReference{}, &model.UserSubscription{}, &model.SubscriptionPlan{}, &model.SubscriptionPreConsumeRecord{}))
 	dialect := common.DatabaseTypeSQLite
 	oldDB, oldLog := model.DB, model.LOG_DB
 	oldMain, oldLogType := common.MainDatabaseType(), common.LogDatabaseType()

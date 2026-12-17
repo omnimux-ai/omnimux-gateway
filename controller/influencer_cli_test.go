@@ -82,7 +82,7 @@ func setupInfluencerCLIAPI(t *testing.T) (*gin.Engine, *model.UserAccessToken) {
 
 func setupInfluencerCLIAPIWithOwner(t *testing.T, user *model.User) (*gin.Engine, *model.UserAccessToken) {
 	t.Helper()
-	db, dialect := openInfluencerCLITestDatabase(t, &model.Task{}, &model.InfluencerGenerationRequest{}, &model.User{}, &model.UserAccessToken{}, &model.Ability{}, &model.Channel{}, &model.SystemTask{}, &model.SystemTaskLock{}, &model.File{})
+	db, dialect := openInfluencerCLITestDatabase(t, &model.Task{}, &model.InfluencerGenerationRequest{}, &model.InfluencerVideoReference{}, &model.User{}, &model.UserAccessToken{}, &model.Ability{}, &model.Channel{}, &model.SystemTask{}, &model.SystemTaskLock{}, &model.File{})
 	previousDB, previousMain, previousLog := model.DB, common.MainDatabaseType(), common.LogDatabaseType()
 	previousStorage := storage.GetStorageDriver()
 	previousGroups, previousRatios := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString()

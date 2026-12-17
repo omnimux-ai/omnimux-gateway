@@ -71,6 +71,7 @@ func enqueueInfluencerGeneration(c *gin.Context, path, action string, out, meta 
 	}
 	if action == ActionInfluencerMotion {
 		c.Set(ctxInfluencerMotionSubmitting, true)
+		recordInfluencerMotionVideoReferences(c.Request.Context(), task.UserId, meta)
 	}
 	service.TrackFirstVideoStart(task, "workbench")
 	c.Set("influencer_image_inputs_retained", true)

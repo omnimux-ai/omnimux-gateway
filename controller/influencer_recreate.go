@@ -272,6 +272,7 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 		}
 	}
 	plan, err := influencerRecreatePlanner(ctx, service.InfluencerRecreatePlanInput{
+		UserID:     task.UserId,
 		VideoURL:   snapshot.VideoURL,
 		Resolution: snapshot.Resolution,
 		ImageURLs:  snapshot.ImageURLs,
@@ -395,6 +396,12 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 	}
 	if referenceURL != video {
 		meta["video_reference_url"] = referenceURL
+	}
+	if exploreItem, ok, exploreErr := lookupInfluencerExploreVideoReference(c.Request.Context(), referenceURL); exploreErr == nil && ok {
+		if trustedSec := influencerExploreTrustedDurationSec(exploreItem); trustedSec > 0 {
+			meta["trusted_duration_sec"] = trustedSec
+			meta["video_duration_source"] = "explore_catalog"
+		}
 	}
 	if req.VideoMetadata != nil {
 		meta["video_metadata"] = *req.VideoMetadata

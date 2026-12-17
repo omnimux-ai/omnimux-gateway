@@ -14,7 +14,6 @@ import (
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
 var influencerVideoReferenceInspector = service.InspectInfluencerVideoReference
@@ -187,24 +186,25 @@ func influencerVideoReferenceSource(ctx context.Context, raw string, userID int)
 	if len(files) > 0 {
 		return len(files) == 1 && files[0].UserId == userID && files[0].Status == model.FileStatusActive && files[0].ExpiresAt.After(time.Now()), nil
 	}
-	var tasks []model.Task
-	matched := false
-	stop := errors.New("material found")
-	err = model.DB.WithContext(ctx).Select("id", "properties").Where("user_id = ? AND action = ?", userID, ActionInfluencerMotion).FindInBatches(&tasks, 100, func(_ *gorm.DB, _ int) error {
-		for _, task := range tasks {
-			var input struct {
-				VideoURL         string `json:"video_url"`
-				PreparedVideoURL string `json:"prepared_video_url"`
-			}
-			if common.UnmarshalJsonStr(task.Properties.Input, &input) == nil && (input.VideoURL == raw || input.PreparedVideoURL == raw) {
-				matched = true
-				return stop
+	return model.HasInfluencerVideoReference(ctx, userID, raw)
+}
+
+func recordInfluencerMotionVideoReferences(ctx context.Context, userID int, meta map[string]any) {
+	if userID <= 0 || len(meta) == 0 {
+		return
+	}
+	var urls []string
+	for _, key := range []string{"video_url", "prepared_video_url", "video_reference_url"} {
+		if raw, ok := meta[key].(string); ok {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				urls = append(urls, trimmed)
 			}
 		}
-		return nil
-	}).Error
-	if errors.Is(err, stop) {
-		err = nil
 	}
-	return matched, err
+	if len(urls) == 0 {
+		return
+	}
+	if err := model.RecordInfluencerVideoReferences(ctx, userID, urls...); err != nil {
+		common.SysError(common.LogText("record influencer video references failed for user %d: %v", userID, err))
+	}
 }

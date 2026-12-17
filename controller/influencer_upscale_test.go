@@ -45,6 +45,7 @@ func setupInfluencerUpscaleEnv(t *testing.T, ownerQuota int) (*gin.Engine, *mode
 		t,
 		&model.Task{},
 		&model.InfluencerGenerationRequest{},
+		&model.InfluencerVideoReference{},
 		&model.User{},
 		&model.UserAccessToken{},
 		&model.Ability{},
