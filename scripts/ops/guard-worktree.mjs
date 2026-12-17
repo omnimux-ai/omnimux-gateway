@@ -981,11 +981,22 @@ export function decideBashCommand({ command, cwd }) {
   return { decision: 'allow', reason: 'clean-upstream' }
 }
 
+export const WRITE_TOOL_NAMES = new Set([
+  'edit',
+  'write',
+  'edit_file',
+  'write_file',
+  'multiedit',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+])
+
 export function decideWrite({ filePath, cwd, toolName }) {
   // Normalize toolName to handle namespace e.g. "default_api:edit" -> "edit"
   const rawName = String(toolName || '').toLowerCase()
   const name = rawName.replace(/^.*:/, '')
-  if (name !== 'edit' && name !== 'write') return { decision: 'allow' }
+  if (!WRITE_TOOL_NAMES.has(name)) return { decision: 'allow' }
 
   let fullPath = toFullPath(String(filePath || '').trim(), cwd)
   if (!fullPath) return { decision: 'allow' }
@@ -1029,99 +1040,138 @@ export function decideWrite({ filePath, cwd, toolName }) {
   return { decision: 'allow', fullPath, reason: 'untracked-draft' }
 }
 
+function formatDenyReason(reason, extra = {}) {
+  if (reason === 'unpushed-commits-at-risk') {
+    return [
+      `🚫【OmniMux 仓库 Hook】拦截破坏性重置：检测到当前本地分支存在尚未推送到远端 origin/main 的提交（共 ${extra.unpushedCount || 0} 个）！`,
+      '📌 事故防范守则：执行 git reset --hard 会导致这些未同步的本地工作成果被永久抹去。',
+      '👉 正确流程：',
+      '  1. 若成果有效：切到工作分支推送远端（git push 后提 PR，合入后再运行 ./scripts/ops/worktree.sh ship <task> --pr <num>）；',
+      '  2. 若确需重置：先打备份标签（git tag backup/safety-$(date +%s)）后再安全处理。',
+    ].join('\n')
+  }
+  if (reason === 'primary-checkout-branch-pinned') {
+    return branchSwitchDenial(extra)
+  }
+  if (reason === 'forbidden-main-branch-commit') {
+    return [
+      '🚫【OmniMux 仓库 Hook】严禁在主 checkout 直接执行 git commit！',
+      '📌 核心防线原则：主 checkout 是 origin/main 的只读镜像，所有开发提交必须在独立 worktree 完成并通过 PR + Merge Queue 合入。',
+      `👉 正确流程：请先运行 ${WORKTREE_COMMAND} 创建并切入独立工作树，再提交代码。`,
+    ].join('\n')
+  }
+  if (reason === 'forbidden-main-branch-merge') {
+    return [
+      '🚫【OmniMux 仓库 Hook】严禁在主 checkout 执行非 origin/main 的 git merge！',
+      `🎯 被拦截的目标：${extra.target || '未知分支'}`,
+      '📌 核心防线原则：主 checkout 仅允许快进同步 origin/main（如 git pull --ff-only origin main），严禁本地合并特性分支。',
+      '👉 正确流程：请在工作树推送分支并开 PR，经独立评审与必需 CI 后由 pr-enqueue.mjs 入队 Merge Queue 合并。',
+    ].join('\n')
+  }
+  if (reason === 'forbidden-upstream-push') {
+    return [
+      '🚫【OmniMux 仓库 Hook】严禁向 upstream 远端推送任何分支或提交！',
+      `🎯 被拦截目标：${extra.target || 'upstream'}`,
+      '👉 正确流程：仅向 origin 推送任务工作分支并走 PR 合并。',
+    ].join('\n')
+  }
+  if (reason === 'forbidden-main-push') {
+    return [
+      '🚫【OmniMux 仓库 Hook】严禁直接推送或强推 main 分支！',
+      `🎯 被拦截目标：${extra.target || 'main'}`,
+      '👉 正确流程：推送任务分支（如 feat/*、fix/*）至 origin 并提交 PR，经 Merge Queue 自动合入 main。',
+    ].join('\n')
+  }
+  if (reason === 'git-read-error') {
+    return '🚫【OmniMux 仓库 Hook】Git 状态读取失败，无法确认目标的版本管理状态；保守拒绝写入。请检查 Git 可用性、仓库元数据与读取权限，不要绕过门禁。'
+  }
+  if (reason === 'unresolved-target') {
+    return '🚫【OmniMux 仓库 Hook】目标路径无法安全解析；保守拒绝写入。请检查路径读取权限、符号链接及父目录。'
+  }
+  if (reason === 'untracked-protected-scope') {
+    return [
+      '🚫【OmniMux 仓库 Hook】严禁在主 checkout 的 scripts/、deploy/、docs/、.agents/、.github/ 等核心目录下新建任何源码或配置文件！',
+      '📌 核心防线原则：在主 checkout 直接创建未跟踪文件会污染主干工作区，并引发构建衍生与多 Agent 冲突覆盖。',
+      `👉 正确流程：请先调用 bash 运行: ${WORKTREE_COMMAND} 创建并切入独立 Worktree 工作区！`,
+      'ℹ️  豁免范围：经 Git 元数据与注册表核实的 linked worktree、.gitignore 规则文件、临时缓存目录（tmp/、dist/、node_modules/、*.log）。',
+    ].join('\n')
+  }
+  const viaBash = Array.isArray(extra.bashWriteTargets) && extra.bashWriteTargets.length > 0
+  return [
+    viaBash
+      ? '🚫【OmniMux 仓库 Hook】这条 bash 命令会写入主 checkout 中受保护或已跟踪的文件，已被拦截（与 edit/write 同一判定）。'
+      : '🚫【OmniMux 仓库 Hook】严禁在主 checkout 直接修改任何已加入版本管理（Git Tracked）的文件！',
+    viaBash ? `📄 命中目标：${extra.bashWriteTargets.join('、')}` : null,
+    '📌 核心防线原则：AGENTS.md「主 checkout 保持干净」——版本管理的文件一旦在主目录被修改，将面临未经审核的脏提交，或在同步拉取时被覆盖/丢弃。',
+    `👉 正确流程：请先调用 bash 运行: ${WORKTREE_COMMAND} 创建并切入独立 Worktree 工作区！`,
+    'ℹ️  豁免范围：独立 Worktree 目录、gitignore 规则文件、临时缓存（node_modules、dist、tmp、*.log）与非受保护草稿文件。',
+  ].filter(Boolean).join('\n')
+}
+
 function decisionJson(hookEventName, decision, reason, extra = {}) {
   const output = {
     hookEventName,
     permissionDecision: decision,
   }
   if (decision === 'deny') {
-    if (reason === 'unpushed-commits-at-risk') {
-      output.permissionDecisionReason = [
-        `🚫【OmniMux 仓库 Hook】拦截破坏性重置：检测到当前本地分支存在尚未推送到远端 origin/main 的提交（共 ${extra.unpushedCount || 0} 个）！`,
-        '📌 事故防范守则：执行 git reset --hard 会导致这些未同步的本地工作成果被永久抹去。',
-        '👉 正确流程：',
-        '  1. 若成果有效：切到工作分支推送远端（git push 后提 PR，合入后再运行 ./scripts/ops/worktree.sh ship <task> --pr <num>）；',
-        '  2. 若确需重置：先打备份标签（git tag backup/safety-$(date +%s)）后再安全处理。',
-      ].join('\n')
-    } else if (reason === 'primary-checkout-branch-pinned') {
-      output.permissionDecisionReason = branchSwitchDenial(extra)
-    } else if (reason === 'forbidden-main-branch-commit') {
-      output.permissionDecisionReason = [
-        '🚫【OmniMux 仓库 Hook】严禁在主 checkout 直接执行 git commit！',
-        '📌 核心防线原则：主 checkout 是 origin/main 的只读镜像，所有开发提交必须在独立 worktree 完成并通过 PR + Merge Queue 合入。',
-        `👉 正确流程：请先运行 ${WORKTREE_COMMAND} 创建并切入独立工作树，再提交代码。`,
-      ].join('\n')
-    } else if (reason === 'forbidden-main-branch-merge') {
-      output.permissionDecisionReason = [
-        '🚫【OmniMux 仓库 Hook】严禁在主 checkout 执行非 origin/main 的 git merge！',
-        `🎯 被拦截的目标：${extra.target || '未知分支'}`,
-        '📌 核心防线原则：主 checkout 仅允许快进同步 origin/main（如 git pull --ff-only origin main），严禁本地合并特性分支。',
-        '👉 正确流程：请在工作树推送分支并开 PR，经独立评审与必需 CI 后由 pr-enqueue.mjs 入队 Merge Queue 合并。',
-      ].join('\n')
-    } else if (reason === 'forbidden-upstream-push') {
-      output.permissionDecisionReason = [
-        '🚫【OmniMux 仓库 Hook】严禁向 upstream 远端推送任何分支或提交！',
-        `🎯 被拦截目标：${extra.target || 'upstream'}`,
-        '👉 正确流程：仅向 origin 推送任务工作分支并走 PR 合并。',
-      ].join('\n')
-    } else if (reason === 'forbidden-main-push') {
-      output.permissionDecisionReason = [
-        '🚫【OmniMux 仓库 Hook】严禁直接推送或强推 main 分支！',
-        `🎯 被拦截目标：${extra.target || 'main'}`,
-        '👉 正确流程：推送任务分支（如 feat/*、fix/*）至 origin 并提交 PR，经 Merge Queue 自动合入 main。',
-      ].join('\n')
-    } else if (reason === 'git-read-error') {
-      output.permissionDecisionReason = '🚫【OmniMux 仓库 Hook】Git 状态读取失败，无法确认目标的版本管理状态；保守拒绝写入。请检查 Git 可用性、仓库元数据与读取权限，不要绕过门禁。'
-    } else if (reason === 'unresolved-target') {
-      output.permissionDecisionReason = '🚫【OmniMux 仓库 Hook】目标路径无法安全解析；保守拒绝写入。请检查路径读取权限、符号链接及父目录。'
-    } else if (reason === 'untracked-protected-scope') {
-      output.permissionDecisionReason = [
-        '🚫【OmniMux 仓库 Hook】严禁在主 checkout 的 scripts/、deploy/、docs/、.agents/、.github/ 等核心目录下新建任何源码或配置文件！',
-        '📌 核心防线原则：在主 checkout 直接创建未跟踪文件会污染主干工作区，并引发构建衍生与多 Agent 冲突覆盖。',
-        `👉 正确流程：请先调用 bash 运行: ${WORKTREE_COMMAND} 创建并切入独立 Worktree 工作区！`,
-        'ℹ️  豁免范围：经 Git 元数据与注册表核实的 linked worktree、.gitignore 规则文件、临时缓存目录（tmp/、dist/、node_modules/、*.log）。',
-      ].join('\n')
-    } else {
-      const viaBash = Array.isArray(extra.bashWriteTargets) && extra.bashWriteTargets.length > 0
-      output.permissionDecisionReason = [
-        viaBash
-          ? '🚫【OmniMux 仓库 Hook】这条 bash 命令会写入主 checkout 中受保护或已跟踪的文件，已被拦截（与 edit/write 同一判定）。'
-          : '🚫【OmniMux 仓库 Hook】严禁在主 checkout 直接修改任何已加入版本管理（Git Tracked）的文件！',
-        viaBash ? `📄 命中目标：${extra.bashWriteTargets.join('、')}` : null,
-        '📌 核心防线原则：AGENTS.md「主 checkout 保持干净」——版本管理的文件一旦在主目录被修改，将面临未经审核的脏提交，或在同步拉取时被覆盖/丢弃。',
-        `👉 正确流程：请先调用 bash 运行: ${WORKTREE_COMMAND} 创建并切入独立 Worktree 工作区！`,
-        'ℹ️  豁免范围：独立 Worktree 目录、gitignore 规则文件、临时缓存（node_modules、dist、tmp、*.log）与非受保护草稿文件。',
-      ].filter(Boolean).join('\n')
-    }
+    output.permissionDecisionReason = formatDenyReason(reason, extra)
   }
   return { hookSpecificOutput: output }
 }
 
-function handle(rawInput) {
+function resolvePayloadCwd(reportedCwd) {
+  if (isAbsolute(String(reportedCwd || ''))) {
+    try {
+      return canonicalTarget(String(reportedCwd))
+    } catch {
+      return scriptRepo
+    }
+  }
+  return scriptRepo
+}
+
+export function handle(rawInput) {
   const input = JSON.parse(rawInput || '{}')
+  // Anchor on the guard's own checkout whenever the reported cwd is not absolute:
+  // the target repo of a hook payload is the repository this guard lives in.
+  const cwd = resolvePayloadCwd(input.cwd)
+
+  // Antigravity hooks.json PreToolUse protocol: { toolCall: { name, args }, cwd, hookEventName }
+  if (input && typeof input.toolCall === 'object' && input.toolCall !== null) {
+    const rawName = String(input.toolCall.name || '').toLowerCase().replace(/^.*:/, '')
+    const args = input.toolCall.args || {}
+
+    let result = { decision: 'allow' }
+    if (rawName === 'run_command' || rawName === 'bash') {
+      const command = String(args.CommandLine || args.command || args.cmd || '').trim()
+      result = decideBashCommand({ command, cwd })
+    } else if (WRITE_TOOL_NAMES.has(rawName)) {
+      const filePath = String(args.Path || args.file_path || args.path || args.TargetFile || args.target_file || '').trim()
+      result = decideWrite({ filePath, cwd, toolName: rawName })
+    }
+
+    if (result.decision === 'deny') {
+      return {
+        decision: 'deny',
+        reason: formatDenyReason(result.reason, result),
+      }
+    }
+    return { decision: 'allow' }
+  }
+
+  // DSH / Claude Code PreToolUse protocol: { tool_name, tool_input, cwd, hook_event_name }
   const hookEventName = input.hook_event_name || 'PreToolUse'
   const rawTool = String(input.tool_name || '').toLowerCase()
   const toolName = rawTool.replace(/^.*:/, '')
   const toolInput = input.tool_input || {}
-  // Anchor on the guard's own checkout whenever the reported cwd is not absolute:
-  // the target repo of a hook payload is the repository this guard lives in.
-  const reportedCwd = String(input.cwd || '')
-  let cwd = scriptRepo
-  if (isAbsolute(reportedCwd)) {
-    try {
-      cwd = canonicalTarget(reportedCwd)
-    } catch {
-      cwd = scriptRepo
-    }
-  }
 
-  if (toolName === 'bash') {
-    const command = String(toolInput.command || toolInput.cmd || '').trim()
+  if (toolName === 'bash' || toolName === 'run_command') {
+    const command = String(toolInput.command || toolInput.cmd || toolInput.CommandLine || '').trim()
     const result = decideBashCommand({ command, cwd })
     return decisionJson(hookEventName, result.decision, result.reason, result)
   }
 
-  const filePath = String(toolInput.file_path || toolInput.path || '').trim()
+  const filePath = String(toolInput.file_path || toolInput.path || toolInput.Path || toolInput.TargetFile || toolInput.target_file || '').trim()
   const result = decideWrite({ filePath, cwd, toolName })
   return decisionJson(hookEventName, result.decision, result.reason, result)
 }
@@ -1137,14 +1187,16 @@ function main() {
       process.stdout.write(JSON.stringify(handle(rawInput)) + '\n')
     } catch (err) {
       process.stderr.write(`[guard-worktree error] ${err.message}\n`)
-      process.stdout.write(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'allow',
-          },
-        }) + '\n',
-      )
+      const looksLikeAgy = rawInput.includes('"toolCall"')
+      const fallback = looksLikeAgy
+        ? { decision: 'allow' }
+        : {
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: 'allow',
+            },
+          }
+      process.stdout.write(JSON.stringify(fallback) + '\n')
     }
   })
 }

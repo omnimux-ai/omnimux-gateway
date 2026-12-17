@@ -410,6 +410,32 @@ try {
     !existsSync(join(isoPrimary, '.git/index.lock'))
   if (!spyOk) failed += 1
   console.log(`${spyOk ? 'ok  ' : 'FAIL'}  read-only guard probes always pass --no-optional-locks and GIT_OPTIONAL_LOCKS=0 (${spyLines.length} calls)`)
+
+  // Antigravity toolCall protojson protocol cases
+  const runAgy = (name, args, cwd = isoPrimary) => {
+    const payload = JSON.stringify({
+      hookEventName: 'PreToolUse',
+      cwd,
+      toolCall: { name, args },
+    })
+    const res = spawnSync(process.execPath, [guard], { input: payload, encoding: 'utf8' })
+    if (res.status !== 0) throw new Error(`antigravity guard exited ${res.status}: ${res.stderr}`)
+    return JSON.parse(res.stdout)
+  }
+
+  const agyCases = [
+    ['antigravity write_file on primary tracked file is refused', () => runAgy('write_file', { Path: join(isoPrimary, 'README.md') }), 'deny'],
+    ['antigravity edit_file on primary tracked file is refused', () => runAgy('edit_file', { Path: join(isoPrimary, 'README.md') }), 'deny'],
+    ['antigravity run_command git push origin main is refused', () => runAgy('run_command', { CommandLine: 'git push origin main' }, isoWt), 'deny'],
+    ['antigravity write_file inside linked worktree is allowed', () => runAgy('write_file', { Path: join(isoWt, 'README.md') }, isoWt), 'allow'],
+  ]
+  for (const [name, fn, expected] of agyCases) {
+    total += 1
+    const res = fn()
+    const ok = res.decision === expected && !('hookSpecificOutput' in res) && (expected !== 'deny' || typeof res.reason === 'string')
+    if (!ok) failed += 1
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}: ${res.decision}`)
+  }
 } finally {
   rmSync(fallbackTmp, { recursive: true, force: true })
 }

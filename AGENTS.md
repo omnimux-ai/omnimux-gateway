@@ -4,6 +4,8 @@ DO NOT send optional commentary
 
 Read this file in full and the applicable scoped `AGENTS.md` files. On both new and resumed tasks, follow [agent decisions and handoff](.agents/rules/development-workflow.md). For product changes, confirm the requirements, then complete [research before design](#research-before-design-fork) before proposing a solution.
 
+> **Public-repo hard gate (fork):** This repository is public forever under AGPL-3.0. Production deployment, credentials, internal runbooks/reports/evidence, pricing ledgers, operator home paths, and private-repo references belong in the separate private operations repository, never here. Read [fork-hard-gates.md](.agents/rules/fork-hard-gates.md) before editing or creating files (root `AGENTS.md` may truncate past 24 KB in some hosts).
+
 ## Overview
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.

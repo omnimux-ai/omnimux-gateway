@@ -144,7 +144,7 @@ jobs:
       - name: Enforce public repository boundaries
         run: |
           node scripts/ops/check-public-boundary.mjs
-          node --test scripts/ops/check-public-boundary.test.mjs
+          node --test scripts/ops/check-public-boundary.test.mjs scripts/ops/guard-public-boundary.test.mjs
 
       - name: Check PR body public boundaries
         if: github.event_name == 'pull_request'
@@ -315,6 +315,7 @@ jobs:
             scripts/ops/required-pr-checks.test.mjs \
             scripts/ops/check-spec-hygiene.test.mjs \
             scripts/ops/check-public-boundary.test.mjs \
+            scripts/ops/guard-public-boundary.test.mjs \
             scripts/ops/check-pr-body.test.mjs \
             scripts/ops/review-packet.test.mjs \
             scripts/ops/pr-enqueue.test.mjs \

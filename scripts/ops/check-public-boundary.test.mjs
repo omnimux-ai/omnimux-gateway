@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { checkRepoPublicBoundary, inspectPublicBoundaryText } from './check-public-boundary.mjs'
+import { checkRepoPublicBoundary, inspectPublicBoundaryPath, inspectPublicBoundaryText } from './check-public-boundary.mjs'
 
 test('allows clean source and synthetic test paths', () => {
   const fakeHome = ['', 'Users', 'example', 'notes.md'].join('/')
@@ -37,6 +37,57 @@ test('staged mode scans staged index entries', () => {
     const res = checkRepoPublicBoundary({ root: dir, staged: true })
     assert.equal(res.ok, false)
     assert.ok(res.findings.some((f) => f.includes('sample.txt')))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('inspectPublicBoundaryPath blocks local control and plaintext secret filenames while allowing templates', () => {
+  const blocked = [
+    'AGENTS.local.md',
+    'sub/CLAUDE.local.md',
+    'GEMINI.md',
+    'local.agents.md',
+    '.agents/hooks.json',
+    '.agents/skills/ops-boundary/SKILL.md',
+    '.dsh/hooks.local.json',
+    '.env',
+    '.env.local',
+    'deploy/.env.production',
+    'certs/server.pem',
+    'keys/dev.key',
+    'credentials.json',
+    'service-account-prod.json',
+    'scripts/ops/.secrets.local.json',
+  ]
+  for (const file of blocked) {
+    assert.equal(inspectPublicBoundaryPath(file).length > 0, true, `expected ${file} to be blocked`)
+  }
+
+  const allowed = [
+    '.env.example',
+    'deploy/.env.example',
+    'prod.env.example',
+    'AGENTS.md',
+    'CLAUDE.md',
+    '.agents/rules/fork-hard-gates.md',
+  ]
+  for (const file of allowed) {
+    assert.deepEqual(inspectPublicBoundaryPath(file), [], `expected ${file} to be allowed`)
+  }
+})
+
+test('staged mode blocks forbidden filenames even when contents are empty', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gw-boundary-paths-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' })
+    writeFileSync(join(dir, 'AGENTS.local.md'), '')
+    writeFileSync(join(dir, '.env'), '')
+    execFileSync('git', ['add', '-f', 'AGENTS.local.md', '.env'], { cwd: dir, stdio: 'ignore' })
+    const res = checkRepoPublicBoundary({ root: dir, staged: true })
+    assert.equal(res.ok, false)
+    assert.ok(res.findings.some((f) => f.includes('AGENTS.local.md')))
+    assert.ok(res.findings.some((f) => f.includes('.env')))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
