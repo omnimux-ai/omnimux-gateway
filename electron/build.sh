@@ -17,6 +17,9 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
     echo "Building for macOS..."
     CGO_ENABLED=1 go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags="-s -w" -o omnimux
     cd electron
+    if [[ -z "${CSC_NAME:-}" && -n "${MAC_CSC_NAME:-}" ]]; then
+        export CSC_NAME="${MAC_CSC_NAME}"
+    fi
     npm install
     npm run build:mac
 elif [[ "$OSTYPE" == "linux-gnu"* ]]; then

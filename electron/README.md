@@ -65,6 +65,10 @@ npm run build:linux  # Creates .AppImage and .deb
 - Windows: `.exe` (installer) and portable exe
 - Linux: `.AppImage` and `.deb`
 
+### Code Signing (macOS)
+
+macOS signing identities are never committed to `electron/package.json`. Inject the certificate identity at build time via `CSC_NAME` (or `MAC_CSC_NAME` when running `build.sh`). For unsigned local or CI builds, set `CSC_IDENTITY_AUTO_DISCOVERY=false`.
+
 ## Configuration
 
 ### Port
