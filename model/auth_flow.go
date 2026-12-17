@@ -106,6 +106,9 @@ type AuthFlowAuthorization struct {
 	Scope       string `json:"scope"`
 	ContextHash string `json:"context_hash"`
 	Method      string `json:"method"`
+	// fork: Server-signed proof issuance time (Unix seconds) used to verify
+	// time-bounded recent-login CLI approvals at later flow redemption.
+	VerifiedAt int64 `json:"verified_at,omitempty"`
 }
 
 // ValidateAuthSessionWithTx rechecks the authoritative identity while holding the

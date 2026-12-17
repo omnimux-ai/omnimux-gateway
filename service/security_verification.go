@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -394,7 +395,57 @@ func securityVerificationPolicy(scope string, state model.UserVerificationState)
 	return options, nil
 }
 
+// fork: Fresh interactive browser logins can approve a CLI device code
+// without re-entering credentials within this window, avoiding an immediate
+// second password/MFA prompt right after /cli/login redirects to /sign-in.
+const (
+	CliDeviceRecentLoginWindow = 5 * time.Minute
+	cliDeviceRecentLoginLeeway = 5 * time.Second
+)
+
+func isInteractiveLoginMethod(loginMethod string) bool {
+	switch loginMethod {
+	case VerificationMethodPassword, VerificationMethodTwoFA, VerificationMethodPasskey, VerificationMethodOAuth, "wechat", "telegram":
+		return true
+	default:
+		return strings.HasPrefix(loginMethod, "oauth:") && len(loginMethod) > len("oauth:")
+	}
+}
+
+func canUseRecentCliDeviceSession(identity AuthIdentity, scope string, methods []VerificationMethodOption, atUnix int64) bool {
+	if scope != VerificationScopeCliDeviceApprove || atUnix <= 0 || identity.SessionID == "" {
+		return false
+	}
+	if !slices.ContainsFunc(methods, func(option VerificationMethodOption) bool { return option.Available }) {
+		return false
+	}
+	if _, isToken := model.ParseAccessTokenSessionID(identity.SessionID); isToken {
+		return false
+	}
+	session, _, err := ValidateLoginSession(identity)
+	if err != nil {
+		return false
+	}
+	if session.Version != 1 || !isInteractiveLoginMethod(session.LoginMethod) || session.CreatedAt <= 0 {
+		return false
+	}
+	age := atUnix - session.CreatedAt
+	return age >= -int64(cliDeviceRecentLoginLeeway/time.Second) && age <= int64(CliDeviceRecentLoginWindow/time.Second)
+}
+
 func GetVerificationRequirements(identity AuthIdentity, scope string) (*VerificationRequirements, error) {
+	requirements, err := getBaselineVerificationRequirements(identity, scope)
+	if err != nil {
+		return nil, err
+	}
+	if canUseRecentCliDeviceSession(identity, scope, requirements.Methods, time.Now().Unix()) {
+		requirements.Methods = []VerificationMethodOption{{Method: VerificationMethodSession, Available: true}}
+		requirements.OAuthProviders = []VerificationOAuthProvider{}
+	}
+	return requirements, nil
+}
+
+func getBaselineVerificationRequirements(identity AuthIdentity, scope string) (*VerificationRequirements, error) {
 	if scope == VerificationScopeCliDeviceApprove {
 		if _, token := model.ParseAccessTokenSessionID(identity.SessionID); token || identity.SessionID == "" {
 			return nil, ErrVerificationForbidden
@@ -521,9 +572,24 @@ func verificationOAuthProviders(user *model.User) ([]VerificationOAuthProvider, 
 }
 
 func RequireVerificationMethod(identity AuthIdentity, scope, method string) (*VerificationRequirements, error) {
-	requirements, err := GetVerificationRequirements(identity, scope)
+	return requireVerificationMethodAt(identity, scope, method, time.Now().Unix())
+}
+
+func requireVerificationMethodAt(identity AuthIdentity, scope, method string, atUnix int64) (*VerificationRequirements, error) {
+	requirements, err := getBaselineVerificationRequirements(identity, scope)
 	if err != nil {
 		return nil, err
+	}
+	if method == VerificationMethodSession {
+		if canUseRecentCliDeviceSession(identity, scope, requirements.Methods, atUnix) {
+			return &VerificationRequirements{
+				Scope:                     scope,
+				Methods:                   []VerificationMethodOption{{Method: VerificationMethodSession, Available: true}},
+				OAuthProviders:            []VerificationOAuthProvider{},
+				PasswordEncryptionEnabled: requirements.PasswordEncryptionEnabled,
+			}, nil
+		}
+		return nil, ErrProofMethod
 	}
 	for _, option := range requirements.Methods {
 		if option.Method != method {
@@ -567,7 +633,8 @@ func ConsumeOperationProof(raw string, identity AuthIdentity, operation Verifica
 	if err := ValidateStepUpIdentity(identity); err != nil {
 		return nil, err
 	}
-	if _, err := RequireVerificationMethod(identity, binding.Scope, claims.Method); err != nil {
+	verifiedAt := claims.IssuedAt.Unix()
+	if _, err := requireVerificationMethodAt(identity, binding.Scope, claims.Method, verifiedAt); err != nil {
 		return nil, err
 	}
 	flow, err := model.ConsumeAuthFlowWithAction(claims.ID, model.AuthFlowMatch{
@@ -587,7 +654,7 @@ func ConsumeOperationProof(raw string, identity AuthIdentity, operation Verifica
 	}
 	return &model.AuthFlowAuthorization{
 		AuthSessionIdentity: identity, ProofID: flow.Id, Scope: binding.Scope,
-		ContextHash: binding.ContextHash, Method: claims.Method,
+		ContextHash: binding.ContextHash, Method: claims.Method, VerifiedAt: verifiedAt,
 	}, nil
 }
 
@@ -607,7 +674,7 @@ func ValidateFlowAuthorization(identity AuthIdentity, operation VerificationOper
 	if err := ValidateStepUpIdentity(identity); err != nil {
 		return err
 	}
-	_, err = RequireVerificationMethod(identity, binding.Scope, authorization.Method)
+	_, err = requireVerificationMethodAt(identity, binding.Scope, authorization.Method, authorization.VerifiedAt)
 	return err
 }
 
@@ -658,6 +725,10 @@ func VerifySecurityInput(identity AuthIdentity, input VerificationInput) (*Secur
 		}
 		if err := VerifyTwoFactorCode(twoFA, input.Code); err != nil {
 			return nil, err
+		}
+	case VerificationMethodSession:
+		if input.Scope != VerificationScopeCliDeviceApprove {
+			return nil, ErrProofMethod
 		}
 	case VerificationMethodPasskey, VerificationMethodOAuth:
 		return nil, ErrVerificationFlowRequired

@@ -16,9 +16,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -549,6 +552,8 @@ func TestDeviceLoginRepeatableReadSnapshotControl(t *testing.T) {
 
 func TestDeviceLoginCannotUseSessionOnlyVerification(t *testing.T) {
 	_, identity := setupSecurityEnrollmentTest(t)
+	staleCreatedAt := time.Now().Unix() - int64(service.CliDeviceRecentLoginWindow/time.Second) - 10
+	require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("created_at", staleCreatedAt).Error)
 	device, code := deviceLoginTestCodes(t)
 	operation := deviceLoginTestOperation(t, code)
 	_, err := service.VerifySecurityInput(identity, service.VerificationInput{Scope: operation.Scope, Context: operation.Context, Method: service.VerificationMethodSession})
@@ -826,4 +831,352 @@ func TestDeviceLoginOldPendingGrantCannotAcquireCreationScopes(t *testing.T) {
 	stored, err := model.GetAuthFlow(device, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeCliDevice})
 	require.NoError(t, err)
 	assert.Equal(t, string(encoded), stored.Payload, "old grant is never silently rewritten with a broader scope")
+}
+
+func TestDeviceLoginRecentInteractiveSessionApproval(t *testing.T) {
+	cases := []struct {
+		name        string
+		loginMethod string
+		prepare     func(*testing.T, *model.User)
+	}{
+		{
+			name:        "password",
+			loginMethod: "password",
+		},
+		{
+			name:        "oauth",
+			loginMethod: "oauth:github",
+			prepare: func(t *testing.T, u *model.User) {
+				require.NoError(t, model.DB.Model(u).Update("password", "").Error)
+				oauth.Register("enrollment-oauth", &enrollmentOAuthProvider{externalID: "linked-user"})
+				t.Cleanup(func() { oauth.Unregister("enrollment-oauth") })
+				linkProvenGitHubBinding(t, u, "enrollment-oauth", "linked-user")
+			},
+		},
+		{
+			name:        "passkey",
+			loginMethod: "passkey",
+			prepare: func(t *testing.T, u *model.User) {
+				require.NoError(t, model.DB.Create(&model.PasskeyCredential{
+					UserID:       u.Id,
+					CredentialID: "recent-passkey-cred",
+					PublicKey:    "recent-passkey-pub",
+				}).Error)
+			},
+		},
+		{
+			name:        "2fa",
+			loginMethod: "2fa",
+			prepare: func(t *testing.T, u *model.User) {
+				require.NoError(t, model.DB.Create(&model.TwoFA{
+					UserId:    u.Id,
+					Secret:    "JBSWY3DPEHPK3PXP",
+					IsEnabled: true,
+				}).Error)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u, _ := setupSecurityEnrollmentTest(t)
+			if tc.prepare != nil {
+				tc.prepare(t, u)
+			}
+			bundle, err := service.CreateLoginSession(u.Id, tc.loginMethod, "127.0.0.1", "cli-recent-test")
+			require.NoError(t, err)
+			identity, err := service.ParseAccessToken(bundle.AccessToken)
+			require.NoError(t, err)
+
+			device, code := deviceLoginTestCodes(t)
+			operation := deviceLoginTestOperation(t, code)
+
+			methodsRec := securityEnrollmentRequest("GET", "/api/verify/methods?scope="+service.VerificationScopeCliDeviceApprove, "", "", identity, GetVerificationMethods)
+			var methodsResp struct {
+				Success bool                             `json:"success"`
+				Data    service.VerificationRequirements `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(methodsRec.Body.Bytes(), &methodsResp))
+			require.True(t, methodsResp.Success, methodsRec.Body.String())
+			assert.Equal(t, []service.VerificationMethodOption{{Method: service.VerificationMethodSession, Available: true}}, methodsResp.Data.Methods)
+			assert.Empty(t, methodsResp.Data.OAuthProviders)
+
+			verifyBody, err := common.Marshal(service.VerificationInput{
+				Method:  service.VerificationMethodSession,
+				Scope:   operation.Scope,
+				Context: operation.Context,
+			})
+			require.NoError(t, err)
+			verifyRec := securityEnrollmentRequest("POST", "/api/verify", string(verifyBody), "", identity, UniversalVerify)
+			var verifyResp struct {
+				Success bool                  `json:"success"`
+				Data    service.SecurityProof `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(verifyRec.Body.Bytes(), &verifyResp))
+			require.True(t, verifyResp.Success, verifyRec.Body.String())
+			assert.Equal(t, service.VerificationMethodSession, verifyResp.Data.Method)
+			assert.Equal(t, service.VerificationScopeCliDeviceApprove, verifyResp.Data.Scope)
+
+			var audits []model.AuditLog
+			require.NoError(t, model.LOG_DB.Where("user_id = ? AND action = ?", u.Id, "user.security_verify").Find(&audits).Error)
+			require.Len(t, audits, 1)
+			assert.Equal(t, json.RawMessage(`"`+service.VerificationMethodSession+`"`), audits[0].Other.Op.Params["method"])
+			assert.Equal(t, json.RawMessage(`"`+service.VerificationScopeCliDeviceApprove+`"`), audits[0].Other.Op.Params["scope"])
+
+			approveBody, err := common.Marshal(deviceUserCodeRequest{UserCode: code})
+			require.NoError(t, err)
+			approveRec := securityEnrollmentRequest("POST", "/device/approve", string(approveBody), verifyResp.Data.ProofToken, identity, ApproveDeviceLogin)
+			require.Contains(t, approveRec.Body.String(), `"approved":true`)
+
+			replayRec := securityEnrollmentRequest("POST", "/device/approve", string(approveBody), verifyResp.Data.ProofToken, identity, ApproveDeviceLogin)
+			assert.NotContains(t, replayRec.Body.String(), `"approved":true`)
+
+			_, otherCode := deviceLoginTestCodes(t)
+			otherApproveBody, err := common.Marshal(deviceUserCodeRequest{UserCode: otherCode})
+			require.NoError(t, err)
+			mismatchRec := securityEnrollmentRequest("POST", "/device/approve", string(otherApproveBody), verifyResp.Data.ProofToken, identity, ApproveDeviceLogin)
+			assert.Contains(t, mismatchRec.Body.String(), "SECURITY_PROOF_CONTEXT_MISMATCH")
+
+			// Model polling after the 5-minute login window has elapsed while
+			// preserving the fact that approval occurred inside the window.
+			shiftSeconds := int64(service.CliDeviceRecentLoginWindow/time.Second) + 60
+			var sessionRow model.UserSession
+			require.NoError(t, model.DB.Where("sid = ?", identity.SessionID).First(&sessionRow).Error)
+			require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("created_at", sessionRow.CreatedAt-shiftSeconds).Error)
+			flow, err := model.GetAuthFlow(device, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeCliDevice})
+			require.NoError(t, err)
+			var devicePayload deviceLoginDevicePayload
+			require.NoError(t, common.UnmarshalJsonStr(flow.Payload, &devicePayload))
+			require.NotNil(t, devicePayload.Authorization)
+			devicePayload.Authorization.VerifiedAt -= shiftSeconds
+			encodedPayload, err := common.Marshal(devicePayload)
+			require.NoError(t, err)
+			require.NoError(t, model.DB.Model(flow).Update("payload", string(encodedPayload)).Error)
+
+			postWindowReqs, err := service.GetVerificationRequirements(identity, service.VerificationScopeCliDeviceApprove)
+			require.NoError(t, err)
+			for _, opt := range postWindowReqs.Methods {
+				assert.NotEqual(t, service.VerificationMethodSession, opt.Method)
+			}
+
+			pat := redeemDeviceLoginTest(t, device)
+			assert.True(t, strings.HasPrefix(pat, model.AccessTokenPrefix))
+		})
+	}
+}
+
+func TestDeviceLoginRecentSessionBypassRejected(t *testing.T) {
+	t.Run("ineligible sessions and scopes", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			setup func(*testing.T, *model.User, service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation)
+		}{
+			{
+				name: "stale interactive session",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					stale := time.Now().Unix() - int64(service.CliDeviceRecentLoginWindow/time.Second) - 1
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("created_at", stale).Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "desktop_embed session",
+				setup: func(t *testing.T, u *model.User, _ service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					bundle, err := service.CreateLoginSession(u.Id, service.LoginMethodDesktopEmbed, "127.0.0.1", "desktop")
+					require.NoError(t, err)
+					embedIdentity, err := service.ParseAccessToken(bundle.AccessToken)
+					require.NoError(t, err)
+					_, code := deviceLoginTestCodes(t)
+					return embedIdentity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "unknown login method",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("login_method", "unknown").Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "empty login method",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("login_method", "").Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "mutated session version",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					rotated, err := service.AdvanceCurrentSessionSecurity(identity, "test_security_change")
+					require.NoError(t, err)
+					nextIdentity, err := service.ParseAccessToken(rotated.AccessToken)
+					require.NoError(t, err)
+					_, code := deviceLoginTestCodes(t)
+					return nextIdentity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "locked 2fa",
+				setup: func(t *testing.T, u *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					until := time.Now().Add(time.Hour)
+					require.NoError(t, model.DB.Create(&model.TwoFA{UserId: u.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true, LockedUntil: &until}).Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "disabled passkey",
+				setup: func(t *testing.T, u *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					require.NoError(t, model.DB.Create(&model.PasskeyCredential{UserID: u.Id, CredentialID: "disabled-pk", PublicKey: "pk"}).Error)
+					system_setting.GetPasskeySettings().Enabled = false
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "unavailable oauth baseline",
+				setup: func(t *testing.T, u *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					require.NoError(t, model.DB.Model(u).Updates(map[string]any{"password": "", "wechat_id": "wx-only"}).Error)
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("login_method", "wechat").Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "future created_at beyond leeway",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					future := time.Now().Unix() + 60
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("created_at", future).Error)
+					_, code := deviceLoginTestCodes(t)
+					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "access_token.generate scope",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					ctx, err := common.Marshal(service.AccessTokenGenerateContext{Scopes: []string{"profile:read"}, ExpiresAt: time.Now().Unix() + 3600})
+					require.NoError(t, err)
+					return identity, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenGenerate, Context: ctx}
+				},
+			},
+			{
+				name: "2fa.setup scope",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					return identity, service.VerificationOperation{Scope: service.VerificationScopeTwoFASetup}
+				},
+			},
+			{
+				name: "account.password.change scope",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					return identity, service.VerificationOperation{Scope: service.VerificationScopePasswordChange}
+				},
+			},
+			{
+				name: "account.delete scope",
+				setup: func(t *testing.T, _ *model.User, identity service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					return identity, service.VerificationOperation{Scope: service.VerificationScopeAccountDelete}
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				u, identity := setupSecurityEnrollmentTest(t)
+				targetIdentity, op := tc.setup(t, u, identity)
+
+				reqs, err := service.GetVerificationRequirements(targetIdentity, op.Scope)
+				require.NoError(t, err)
+				for _, opt := range reqs.Methods {
+					assert.NotEqual(t, service.VerificationMethodSession, opt.Method)
+				}
+
+				_, err = service.VerifySecurityInput(targetIdentity, service.VerificationInput{
+					Method:  service.VerificationMethodSession,
+					Scope:   op.Scope,
+					Context: op.Context,
+				})
+				require.ErrorIs(t, err, service.ErrProofMethod)
+			})
+		}
+	})
+
+	t.Run("mfa account cannot downgrade to password but can verify with 2fa", func(t *testing.T) {
+		u, identity := setupSecurityEnrollmentTest(t)
+		require.NoError(t, model.DB.Create(&model.TwoFA{UserId: u.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
+		_, code := deviceLoginTestCodes(t)
+		op := deviceLoginTestOperation(t, code)
+
+		_, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:   service.VerificationMethodPassword,
+			Scope:    op.Scope,
+			Context:  op.Context,
+			Password: "enrollment-password",
+		})
+		require.ErrorIs(t, err, service.ErrProofMethod)
+
+		totpCode, err := totp.GenerateCode("JBSWY3DPEHPK3PXP", time.Now())
+		require.NoError(t, err)
+		proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:  service.VerificationMethodTwoFA,
+			Scope:   op.Scope,
+			Context: op.Context,
+			Code:    totpCode,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, service.VerificationMethodTwoFA, proof.Method)
+	})
+
+	t.Run("tampered verified_at or post-approval invalidation blocks redemption", func(t *testing.T) {
+		for _, scenario := range []string{"zero verified_at", "post-window verified_at", "session revoked", "2fa locked"} {
+			t.Run(scenario, func(t *testing.T) {
+				u, identity := setupSecurityEnrollmentTest(t)
+				device, code := deviceLoginTestCodes(t)
+				op := deviceLoginTestOperation(t, code)
+
+				proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+					Method:  service.VerificationMethodSession,
+					Scope:   op.Scope,
+					Context: op.Context,
+				})
+				require.NoError(t, err)
+				approveBody, err := common.Marshal(deviceUserCodeRequest{UserCode: code})
+				require.NoError(t, err)
+				rec := securityEnrollmentRequest("POST", "/device/approve", string(approveBody), proof.ProofToken, identity, ApproveDeviceLogin)
+				require.Contains(t, rec.Body.String(), `"approved":true`)
+
+				switch scenario {
+				case "zero verified_at", "post-window verified_at":
+					flow, err := model.GetAuthFlow(device, model.AuthFlowMatch{Purpose: model.AuthFlowPurposeCliDevice})
+					require.NoError(t, err)
+					var payload deviceLoginDevicePayload
+					require.NoError(t, common.UnmarshalJsonStr(flow.Payload, &payload))
+					if scenario == "zero verified_at" {
+						payload.Authorization.VerifiedAt = 0
+					} else {
+						var session model.UserSession
+						require.NoError(t, model.DB.Where("sid = ?", identity.SessionID).First(&session).Error)
+						payload.Authorization.VerifiedAt = session.CreatedAt + int64(service.CliDeviceRecentLoginWindow/time.Second) + 10
+					}
+					encoded, err := common.Marshal(payload)
+					require.NoError(t, err)
+					require.NoError(t, model.DB.Model(flow).Update("payload", string(encoded)).Error)
+				case "session revoked":
+					_, err := model.RevokeUserSession(u.Id, identity.SessionID, "test_revoke")
+					require.NoError(t, err)
+				case "2fa locked":
+					until := time.Now().Add(time.Hour)
+					require.NoError(t, model.DB.Create(&model.TwoFA{UserId: u.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true, LockedUntil: &until}).Error)
+				}
+
+				tokenRec := deviceLoginJSON(t, http.MethodPost, "/device/token", deviceTokenRequest{DeviceCode: device}, nil)
+				assert.Contains(t, tokenRec.Body.String(), `"code":"invalid_grant"`)
+				var current model.User
+				require.NoError(t, model.DB.First(&current, u.Id).Error)
+				assert.Zero(t, current.AccessTokenGeneration)
+			})
+		}
+	})
 }
