@@ -31,6 +31,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
+  fetchInfluencerOptions,
   fetchPaymentImageCatalog,
   type MotionSubmitBody,
   type MultiViewSubmitBody,
@@ -38,6 +39,7 @@ import {
   type StylingSubmitBody,
   type UpscaleSubmitBody,
 } from '../api'
+import { PRIMARY_IMAGE_MODEL } from '../lib/catalog'
 import { submitFailureText, toastInfluencerError } from '../lib/error-copy'
 import {
   describeFailReason,
@@ -55,8 +57,14 @@ import {
   isInsufficientQuotaError,
   type PaywallOrigin,
 } from '../lib/insufficient-credits'
+import { isInfluencerPrivateGroup } from '../lib/options-quote'
 import { INFLUENCER_ANALYTICS_EVENTS, trackInfluencerEvent } from '../lib/track'
-import type { MotionAspectRatio, PricingResponse, TaskRecord } from '../types'
+import type {
+  InfluencerWebOptions,
+  MotionAspectRatio,
+  PricingResponse,
+  TaskRecord,
+} from '../types'
 
 export type PaywallRequest = PaywallTarget | HistoryPaywallRequest
 
@@ -73,6 +81,7 @@ export interface UsePaywallRecoveryOptions {
   storedBoards: ReadonlyMap<string, TaskRecord[]>
   pricing: PricingResponse | undefined
   groups: Record<string, { ratio: number }> | undefined
+  options?: InfluencerWebOptions | null
   outputCapabilities: Record<string, MotionAspectRatio[]> | undefined
   hasActiveMultiView: (parentTaskId: string) => boolean
   submitSheet: (
@@ -113,6 +122,7 @@ export function usePaywallRecovery({
   storedBoards,
   pricing,
   groups,
+  options,
   outputCapabilities,
   hasActiveMultiView,
   submitSheet,
@@ -309,7 +319,8 @@ export function usePaywallRecovery({
             historyItems,
             pricing,
             groups,
-            outputCapabilities
+            outputCapabilities,
+            options
           )
         : request
     if (target.generation?.origin !== 'multiview') return target
@@ -321,6 +332,7 @@ export function usePaywallRecovery({
     groups,
     hasActiveMultiView,
     historyItems,
+    options,
     outputCapabilities,
     paywall,
     pricing,
@@ -429,15 +441,44 @@ export function usePaywallRecovery({
       return true
     }
     try {
+      if (
+        generation.body.model === PRIMARY_IMAGE_MODEL &&
+        (!generation.body.group ||
+          isInfluencerPrivateGroup(generation.body.group))
+      ) {
+        const latestOptions = await fetchInfluencerOptions({
+          disableDuplicate: true,
+          timeout: 5_000,
+        }).catch(() => null)
+        if (
+          quoteImageGenerationRoute(generation, pricing, groups, latestOptions)
+        ) {
+          return true
+        }
+        const [latestPricing, latestGroups] = await fetchPaymentImageCatalog()
+        return Boolean(
+          quoteImageGenerationRoute(
+            generation,
+            latestPricing,
+            latestGroups,
+            latestOptions
+          )
+        )
+      }
       const [latestPricing, latestGroups] = await fetchPaymentImageCatalog()
       return Boolean(
-        quoteImageGenerationRoute(generation, latestPricing, latestGroups)
+        quoteImageGenerationRoute(
+          generation,
+          latestPricing,
+          latestGroups,
+          options
+        )
       )
     } catch {
       // Keep the successful top-up when a route cannot be confirmed.
       return false
     }
-  }, [accountId, paywall])
+  }, [accountId, groups, options, paywall, pricing])
 
   const handleSubscribed = useCallback(
     async (canResume: boolean) => {

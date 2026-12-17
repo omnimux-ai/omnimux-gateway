@@ -84,7 +84,7 @@ func PrepareInfluencerStyling(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	group, ok := resolveInfluencerWebImageGroup(c, modelName, req.Group, suffixGroup)
 	if !ok {
 		c.Abort()
 		return
@@ -125,7 +125,7 @@ func PostInfluencerStyling(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported styling generation model")
 		return
 	}
-	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	group, ok := resolveInfluencerWebImageGroup(c, modelName, req.Group, suffixGroup)
 	if !ok {
 		return
 	}
@@ -399,7 +399,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		"image_urls": upstreamURLs,
 		"n":          1,
 	}
-	if group != "" {
+	if group != "" && !service.IsInfluencerInternalGroup(group) {
 		out["group"] = group
 	}
 	switch modelName {

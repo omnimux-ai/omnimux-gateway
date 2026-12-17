@@ -237,89 +237,82 @@ func parseVariantAngleHint(variant string) string {
 	}
 }
 
-func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string {
+func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot, subjectCount int) string {
 	idx := strconv.Itoa(imgIndex)
 	vLower := strings.ToLower(strings.TrimSpace(ref.Variant))
 	angleHint := parseVariantAngleHint(vLower)
 
 	switch ref.Slot {
 	case "costume":
-		return "Reference image " + idx + " defines the target outfit and garment construction (apply tailoring, silhouette, exact neckline geometry, sleeve length, shoulder proportions, and fabric details accurately onto the dressed subject; ignore any mannequin stand or plain studio background)." + angleHint
+		return "Reference image " + idx + " defines the target outfit and garment construction; apply its tailoring, silhouette, exact neckline geometry, sleeve length, shoulder proportions, and fabric details accurately onto the dressed subject." + angleHint
 	case "pose":
 		switch {
 		case vLower == "depth" || strings.HasPrefix(vLower, "depth_"):
-			return "Reference image " + idx + " is a grayscale spatial depth map defining ONLY the exact body posture, limb angles, torso twist, and head orientation — transfer that 3D pose accurately onto the subject with full photorealistic rendering (never copy flat grey/black depth shading)." + angleHint
+			return "Reference image " + idx + " is a grayscale spatial depth map defining only the exact body posture, limb angles, torso twist, and head orientation; transfer that 3D pose accurately onto the subject with full photorealistic rendering (never copy flat grey/black depth shading)." + angleHint
 		case vLower == "line" || strings.HasPrefix(vLower, "line_"):
-			return "Reference image " + idx + " is a monochrome figure line drawing defining ONLY the body posture, hand gesture, and camera angle — transfer that pose onto the photorealistic subject (render as a real photograph, never as a sketch or black-and-white line art)." + angleHint
+			return "Reference image " + idx + " is a monochrome figure line drawing defining only the body posture, hand gesture, and camera angle; transfer that pose onto the photorealistic subject (render as a real photograph, never as a sketch or black-and-white line art)." + angleHint
 		case vLower == "photo" || strings.HasPrefix(vLower, "photo_"):
-			return "Reference image " + idx + " is a real pose reference photo defining ONLY the body posture, stance, and gaze direction — strictly keep our subject's own face, hair, and target outfit rather than copying the reference model's identity or clothes." + angleHint
+			return "Reference image " + idx + " is a real pose reference photo defining only the body posture, stance, and gaze direction; keep the subject's own face, hair, and target outfit rather than copying the reference model's face or clothes." + angleHint
 		default:
-			return "Reference image " + idx + " defines ONLY the target body posture, gesture, and camera viewing angle (3D clay mannequin pose guide — ignore the faceless grey figure surface and plain background)." + angleHint
+			return "Reference image " + idx + " defines the target body posture, gesture, and camera viewing angle (3D clay mannequin pose guide; render the subject naturally in this pose)." + angleHint
 		}
 	case "scene":
-		return "Reference image " + idx + " defines the shooting environment, spatial geometry, props, and ambient lighting — place the styled subject naturally inside this setting with realistic scale, contact shadows, and light wrap." + angleHint
+		return "Reference image " + idx + " defines the shooting environment, spatial geometry, props, and ambient lighting; place the styled subject naturally inside this setting with realistic scale, contact shadows, and light wrap." + angleHint
 	case "style":
-		return "Reference image " + idx + " defines ONLY the photographic visual aesthetic, lighting mood, color grading, contrast, and texture — apply this look while preserving the subject's true face and selected outfit." + angleHint
+		return "Reference image " + idx + " defines only the photographic visual aesthetic, lighting mood, color grading, contrast, and texture; apply this look while preserving the subject's face and selected outfit." + angleHint
 	case "accessory":
-		return "Reference image " + idx + " defines a featured accessory or prop item — integrate this exact design naturally onto the subject at realistic scale and material reflection." + angleHint
+		return "Reference image " + idx + " defines a featured accessory or prop item; integrate this exact design naturally onto the subject at realistic scale and material reflection." + angleHint
 	case "furniture":
-		return "Reference image " + idx + " defines a featured furniture piece or studio set prop — place and integrate this exact piece naturally in the scene with realistic scale, perspective, and contact shadows relative to the styled subject." + angleHint
+		return "Reference image " + idx + " defines a featured furniture piece or studio set prop; place and integrate this exact piece naturally in the scene with realistic scale, perspective, and contact shadows relative to the styled subject." + angleHint
 	case "animal":
-		return "Reference image " + idx + " defines a companion animal or creature — include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
+		return "Reference image " + idx + " defines a companion animal or creature; include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
 	case "hair":
-		return "Reference image " + idx + " defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture — transfer this exact hairstyle cleanly onto the subject's head while completely ignoring any faceless mannequin head or stand, reference model face, skin tone, makeup, clothing, or plain studio background, and preserve the subject's true facial structure and hairline identity; when the hairstyle reference has no bangs (swept back or parted cleanly away from the forehead), keep the forehead clear with that exact hairline and do not add fringe, wispy strands, or air bangs." + angleHint
+		subjectSource := "Reference image 1"
+		if subjectCount > 1 {
+			subjectSource = "the subject reference images"
+		}
+		return "Replace the subject's hairstyle with the exact hairstyle silhouette, length, layering, parting, crown volume, and wave texture from Reference image " + idx + ", keeping the subject's own face, makeup, and current outfit from " + subjectSource + ", and keeping the forehead clear without bangs if Reference image " + idx + " has no bangs." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}
 }
 
-// BuildStylingPrompt constructs the identity-locking multi-reference prompt for personal image styling.
+// BuildStylingPrompt constructs a natural-prose multi-reference prompt for personal image styling.
 func BuildStylingPrompt(in StylingPromptInput) string {
 	viewMode := strings.TrimSpace(in.ViewMode)
 	if viewMode == "" {
 		viewMode = IdentityViewModePortrait
 	}
 
+	subjRef := "Reference image 1"
+	if in.SubjectCount > 1 {
+		subjRef = "Reference images 1 to " + strconv.Itoa(in.SubjectCount) + " (multi-angle photos of the same subject)"
+	}
+
 	var b strings.Builder
 	switch viewMode {
 	case IdentityViewModeDualSheet:
-		b.WriteString("Create ONE character styling reference sheet on a 16:9 landscape canvas with two side-by-side views (left: chest-up close-up, right: front full-body standing) featuring the real person shown in ")
+		b.WriteString("Create ONE character styling reference sheet on a 16:9 landscape canvas with two side-by-side views (left: chest-up close-up, right: front full-body standing) of the subject from ")
 	case IdentityViewModeTurnaround3:
-		b.WriteString("Create ONE 3-view character turnaround reference sheet on a 16:9 landscape canvas with three equal-width vertical full-body standing columns featuring the real person shown in ")
+		b.WriteString("Create ONE 3-view character turnaround reference sheet on a 16:9 landscape canvas with three equal-width vertical full-body standing columns of the subject from ")
 	case IdentityViewModeExpression4:
-		b.WriteString("Create ONE 4-panel facial expression reference sheet on a 1:1 square canvas arranged in a clean 2x2 close-up grid featuring the real person shown in ")
+		b.WriteString("Create ONE 4-panel facial expression reference sheet on a 1:1 square canvas arranged in a clean 2x2 close-up grid of the subject from ")
 	case IdentityViewModeMultiView8:
-		b.WriteString("Create ONE 8-panel 360-degree character turnaround sheet on a wide 16:9 canvas arranged in two rows featuring the real person shown in ")
+		b.WriteString("Create ONE 8-panel 360-degree character turnaround sheet on a wide 16:9 canvas arranged in two rows of the subject from ")
 	default:
-		b.WriteString("Create one cohesive, photorealistic editorial portrait photograph styling the real person shown in ")
+		b.WriteString("Create a photorealistic editorial portrait of the subject from ")
 	}
-	if in.SubjectCount <= 1 {
-		b.WriteString("Reference image 1.")
-	} else {
-		b.WriteString("Reference images 1 to ")
-		b.WriteString(strconv.Itoa(in.SubjectCount))
-		b.WriteString(" (multi-angle photos of the same single individual).")
-	}
-	b.WriteString("\nSUBJECT IDENTITY LOCK: Preserve the exact person from ")
-	if in.SubjectCount <= 1 {
-		b.WriteString("Reference image 1")
-	} else {
-		b.WriteString("Reference images 1 to ")
-		b.WriteString(strconv.Itoa(in.SubjectCount))
-	}
-	b.WriteString(": maintain authentic facial structure, eyes, nose, mouth, skin tone, hairline character, age, and recognizable likeness without drifting into a different person or generic beauty-filter face.")
+	b.WriteString(subjRef)
+	b.WriteString(", preserving the subject's exact facial features, eyes, nose, lips, skin tone, and natural skin texture without over-smoothing.")
 
 	refBySlot := make(map[string]StylingReferenceSlot, len(in.References))
-	if len(in.References) > 0 {
-		b.WriteString("\n\nREFERENCE IMAGE ROLES:")
-		for i, ref := range in.References {
-			refBySlot[ref.Slot] = ref
-			b.WriteString("\n- ")
-			b.WriteString(stylingReferenceInstruction(in.SubjectCount+i+1, ref))
-		}
+	for i, ref := range in.References {
+		refBySlot[ref.Slot] = ref
+		b.WriteByte(' ')
+		b.WriteString(stylingReferenceInstruction(in.SubjectCount+i+1, ref, in.SubjectCount))
 	}
 
-	var paramsBuilder strings.Builder
+	var paramClauses []string
 	hasAnimal := false
 	hasFurniture := false
 	for _, catID := range stylingTaxonomy.CategoryPriority {
@@ -344,11 +337,7 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 				} else if catID == "furniture" {
 					hasFurniture = true
 				}
-				paramsBuilder.WriteString("\n- ")
-				paramsBuilder.WriteString(cat.LabelEN)
-				paramsBuilder.WriteString(": follow the provided ")
-				paramsBuilder.WriteString(catID)
-				paramsBuilder.WriteString(" reference image accurately.")
+				paramClauses = append(paramClauses, cat.LabelEN+": follow the provided "+catID+" reference image accurately.")
 			}
 			continue
 		}
@@ -365,11 +354,7 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 				} else if catID == "furniture" {
 					hasFurniture = true
 				}
-				paramsBuilder.WriteString("\n- ")
-				paramsBuilder.WriteString(cat.LabelEN)
-				paramsBuilder.WriteString(": follow the provided ")
-				paramsBuilder.WriteString(catID)
-				paramsBuilder.WriteString(" reference image accurately.")
+				paramClauses = append(paramClauses, cat.LabelEN+": follow the provided "+catID+" reference image accurately.")
 			}
 			continue
 		}
@@ -378,31 +363,23 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		} else if catID == "furniture" {
 			hasFurniture = true
 		}
-		paramsBuilder.WriteString("\n- ")
-		paramsBuilder.WriteString(cat.LabelEN)
-		paramsBuilder.WriteString(": ")
 		if hasVisualRef {
-			paramsBuilder.WriteString("visual ")
-			paramsBuilder.WriteString(catID)
-			paramsBuilder.WriteString(" reference image takes priority; harmonize subtly with ")
-			paramsBuilder.WriteString(strings.Join(fragments, ", "))
-			paramsBuilder.WriteString(".")
+			paramClauses = append(paramClauses, cat.LabelEN+": visual "+catID+" reference image takes priority; harmonize subtly with "+strings.Join(fragments, ", ")+".")
 		} else {
-			paramsBuilder.WriteString(strings.Join(fragments, ", "))
+			clause := cat.LabelEN + ": " + strings.Join(fragments, ", ")
 			if catID == "hair_colour" {
 				if _, hasHairRef := refBySlot["hair"]; hasHairRef {
-					paramsBuilder.WriteString(" (override the reference hair color while keeping natural root depth)")
+					clause += " (override the reference hair color while keeping natural root depth)"
 				}
 			}
-			paramsBuilder.WriteString(".")
+			paramClauses = append(paramClauses, clause+".")
 		}
 	}
-	if paramsBuilder.Len() > 0 {
-		b.WriteString("\n\nSTYLING PARAMETERS:")
-		b.WriteString(paramsBuilder.String())
+	if len(paramClauses) > 0 {
+		b.WriteString(" Styling details: ")
+		b.WriteString(strings.Join(paramClauses, " "))
 	}
 
-	b.WriteString("\n\nCOMPOSITION: ")
 	if _, ok := refBySlot["animal"]; ok {
 		hasAnimal = true
 	}
@@ -411,50 +388,35 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 	}
 	switch viewMode {
 	case IdentityViewModeDualSheet:
-		b.WriteString("Two side-by-side views on a clean seamless studio backdrop (#FFFFFF) separated by a thin clean white gap at 16:9 aspect ratio:\n")
-		b.WriteString("LEFT HALF: large front-facing chest-up portrait highlighting facial identity, makeup, neckline, and upper accessories.\n")
-		b.WriteString("RIGHT HALF: front-facing full-body standing view centered cleanly showing complete silhouette, outfit, stance, and footwear within 90-94% panel height.\n")
-		b.WriteString("LAYOUT PRIORITY: these fixed 16:9 two-view panels take strict precedence over conflicting framing notes; keep identical face, hair, makeup, outfit, and references across both panels with zero text, labels, borders, or extra views.")
+		b.WriteString(" Two side-by-side views on a clean seamless studio backdrop (#FFFFFF) separated by a thin clean white gap at 16:9 aspect ratio: LEFT HALF: large front-facing chest-up portrait highlighting facial identity, makeup, neckline, and upper accessories. RIGHT HALF: front-facing full-body standing view centered cleanly showing complete silhouette, outfit, stance, and footwear within 90-94% panel height. Keep identical face, hair, makeup, outfit, and references across both panels with no text, labels, borders, or extra views.")
 	case IdentityViewModeTurnaround3:
-		b.WriteString("Three equal standing full-body columns aligned at identical head and shoe-sole baselines on a clean seamless light studio backdrop (#FFFFFF) at 16:9 aspect ratio:\n")
-		b.WriteString("1. Left: front-facing full-body standing view.\n")
-		b.WriteString("2. Center: 90-degree side profile full-body standing view.\n")
-		b.WriteString("3. Right: full-body back view showing rear hairstyle and garment tailoring.\n")
-		b.WriteString("LAYOUT PRIORITY: these fixed 3-column turnaround panels take strict precedence over conflicting single-frame hints; keep identical person, outfit, hair, makeup, and references across all three views with zero text, labels, or watermarks.")
+		b.WriteString(" Three equal standing full-body columns aligned at identical head and shoe-sole baselines on a clean seamless light studio backdrop (#FFFFFF) at 16:9 aspect ratio: 1. Left: front-facing full-body standing view. 2. Center: 90-degree side profile full-body standing view. 3. Right: full-body back view showing rear hairstyle and garment tailoring. Keep identical subject, outfit, hair, makeup, and references across all three views with no text, labels, or watermarks.")
 	case IdentityViewModeExpression4:
-		b.WriteString("Four chest-up close-up portraits arranged in a clean 2x2 grid separated by thin white dividing lines on a neutral seamless studio backdrop at 1:1 aspect ratio:\n")
-		b.WriteString("1. Top-left: warm natural smile facing straight into the camera.\n")
-		b.WriteString("2. Top-right: poised, confident gaze directly at the lens.\n")
-		b.WriteString("3. Bottom-left: playful subtle wink with charming expression.\n")
-		b.WriteString("4. Bottom-right: subtle three-quarter turn glancing calmly toward the camera.\n")
-		b.WriteString("LAYOUT PRIORITY: this fixed 1:1 2x2 close-up grid takes strict precedence over conflicting scene or full-body hints; preserve identical person, makeup, hairstyle, and styling across every panel with zero text or labels.")
+		b.WriteString(" Four chest-up close-up portraits arranged in a clean 2x2 grid separated by thin white dividing lines on a neutral seamless studio backdrop at 1:1 aspect ratio: 1. Top-left: warm natural smile facing straight into the camera. 2. Top-right: poised, confident gaze directly at the lens. 3. Bottom-left: playful subtle wink with charming expression. 4. Bottom-right: subtle three-quarter turn glancing calmly toward the camera. Preserve identical subject, makeup, hairstyle, and styling across every panel with no text or labels.")
 	case IdentityViewModeMultiView8:
-		b.WriteString("Eight-panel 360-degree studio turnaround sheet separated by thin white dividing lines on a neutral grey seamless backdrop at 16:9 aspect ratio:\n")
-		b.WriteString("Top row (five full-body standing panels at identical scale): 1. Front view, 2. Three-quarter front view, 3. Side profile view, 4. Three-quarter back view, 5. Back view.\n")
-		b.WriteString("Bottom row (three large chest-up close-up portraits): 6. Front serene closed-lip smile, 7. Three-quarter thoughtful gaze, 8. Front poised confident gaze.\n")
-		b.WriteString("LAYOUT PRIORITY: this fixed 16:9 8-panel turnaround sheet takes strict precedence over conflicting single-frame hints; keep identical person, styling, outfit, and references in every panel with zero text, labels, or watermarks.")
+		b.WriteString(" Eight-panel 360-degree studio turnaround sheet separated by thin white dividing lines on a neutral grey seamless backdrop at 16:9 aspect ratio. Top row (five full-body standing panels at identical scale): 1. Front view, 2. Three-quarter front view, 3. Side profile view, 4. Three-quarter back view, 5. Back view. Bottom row (three large chest-up close-up portraits): 6. Front serene closed-lip smile, 7. Three-quarter thoughtful gaze, 8. Front poised confident gaze. Keep identical subject, styling, outfit, and references in every panel with no text, labels, or watermarks.")
 	default:
+		framing := "natural balanced editorial framing"
 		if strings.TrimSpace(in.Framing) != "" {
-			b.WriteString(stylingFramingFragment(in.Framing))
-		} else {
-			b.WriteString("natural balanced editorial framing matched cleanly to the outfit silhouette and pose")
+			framing = stylingFramingFragment(in.Framing)
 		}
+		b.WriteString(" Use ")
+		b.WriteString(framing)
 		if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" {
-			b.WriteString(", formatted at ")
+			b.WriteString(" at ")
 			b.WriteString(ratio)
 			b.WriteString(" aspect ratio")
 		}
 		if hasAnimal || hasFurniture {
-			b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+			b.WriteString(". Keep the styled subject and referenced companion/prop composed naturally with natural fabric folds, coherent perspective, realistic hands, no text, labels, watermarks, or split panels.")
 		} else {
-			b.WriteString(". Keep single subject centered cleanly with natural fabric folds, coherent perspective, realistic hands and feet, unretouched natural skin pores, and zero text, labels, watermarks, or split panels.")
+			b.WriteString(", centered single subject, natural fabric folds, coherent perspective, realistic hands, no text, labels, watermarks, or split panels.")
 		}
 	}
 
 	if extra := strings.TrimSpace(in.UserPrompt); extra != "" {
-		b.WriteString("\n\nADDITIONAL STYLING NOTES:\n")
+		b.WriteString(" Additional styling notes: ")
 		b.WriteString(extra)
 	}
-	b.WriteString("\n\nIDENTITY PRIORITY: Subject facial likeness and identity lock from the subject reference photo(s) take strict precedence over any conflicting aesthetic or style hints.")
 	return b.String()
 }

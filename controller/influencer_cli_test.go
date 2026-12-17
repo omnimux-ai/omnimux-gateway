@@ -683,16 +683,19 @@ func TestInfluencerCLIOptionsReflectAccountRoutesWithoutSupplierControls(t *test
 	assert.Equal(t, "720p", data["defaults"].(map[string]any)["resolution"])
 	assert.Equal(t, map[string]any{
 		"480p": map[string]any{
-			"aspect_ratios": []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
-			"available":     true,
+			"aspect_ratios":      []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+			"available":          true,
+			"recreate_available": true,
 		},
 		"720p": map[string]any{
-			"aspect_ratios": []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
-			"available":     true,
+			"aspect_ratios":      []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+			"available":          true,
+			"recreate_available": true,
 		},
 		"1080p": map[string]any{
-			"aspect_ratios": []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
-			"available":     true,
+			"aspect_ratios":      []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+			"available":          true,
+			"recreate_available": true,
 		},
 	}, data["video"].(map[string]any)["resolutions"])
 	assert.Contains(t, data["taxonomy"], "categories")

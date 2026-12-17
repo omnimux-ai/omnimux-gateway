@@ -110,7 +110,7 @@ func PostInfluencerSheet(c *gin.Context) {
 	}
 	modelName, suffixGroup := influencerModelGroup(req.Model)
 	req.Model = modelName
-	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	group, ok := resolveInfluencerWebImageGroup(c, req.Model, req.Group, suffixGroup)
 	if !ok {
 		return
 	}
@@ -453,7 +453,7 @@ func PostInfluencerMultiView(c *gin.Context) {
 	routing, _ := prepared.(*model.GenerationRoutingPolicy)
 	autoReference := routing != nil && routing.Mode == model.GenerationRoutingAuto
 	if modelName == influencerPrimaryImageModel {
-		group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+		group, ok := resolveInfluencerWebImageGroup(c, modelName, req.Group, suffixGroup)
 		if !ok {
 			return
 		}

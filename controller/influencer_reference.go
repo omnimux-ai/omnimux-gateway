@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -33,7 +34,7 @@ func PrepareInfluencerSheet(c *gin.Context) {
 		return
 	}
 	modelName, suffixGroup := influencerModelGroup(req.Model)
-	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	group, ok := resolveInfluencerWebImageGroup(c, modelName, req.Group, suffixGroup)
 	if !ok {
 		c.Abort()
 		return
@@ -161,7 +162,7 @@ func PrepareInfluencerMultiView(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	group, ok := influencerSheetGroup(c, req.Group, suffixGroup)
+	group, ok := resolveInfluencerWebImageGroup(c, modelName, req.Group, suffixGroup)
 	if !ok {
 		c.Abort()
 		return
@@ -415,6 +416,63 @@ func influencerModelGroup(raw string) (string, string) {
 		}
 	}
 	return name, ""
+}
+
+func influencerModelGroupHasEnabledChannel(ctx context.Context, modelName, group string) bool {
+	if model.DB == nil || strings.TrimSpace(modelName) == "" || strings.TrimSpace(group) == "" {
+		return false
+	}
+	var bindings []model.Ability
+	if err := model.DB.WithContext(ctx).Where("model = ? AND enabled = ?", modelName, true).Find(&bindings).Error; err != nil || len(bindings) == 0 {
+		return false
+	}
+	channelIDs := make([]int, 0, len(bindings))
+	for _, b := range bindings {
+		if b.Group == group && !slices.Contains(channelIDs, b.ChannelId) {
+			channelIDs = append(channelIDs, b.ChannelId)
+		}
+	}
+	if len(channelIDs) == 0 {
+		return false
+	}
+	var count int64
+	if err := model.DB.WithContext(ctx).Model(&model.Channel{}).Where("id IN ? AND status = ?", channelIDs, common.ChannelStatusEnabled).Count(&count).Error; err != nil {
+		return false
+	}
+	return count > 0
+}
+
+func resolveInfluencerWebImageGroup(c *gin.Context, modelName, bodyGroup string, suffixGroups ...string) (string, bool) {
+	explicit := strings.TrimSpace(bodyGroup)
+	headerGroup := c.GetHeader("X-Omnimux-Group")
+	if headerGroup == "auto" && c.GetString(ctxInfluencerQuoteGroup) != "" {
+		headerGroup = c.GetString(ctxInfluencerQuoteGroup)
+	}
+	values := append(slices.Clone(suffixGroups), headerGroup, c.GetHeader("New-Api-Group"))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if explicit != "" && explicit != value {
+			influencerError(c, http.StatusBadRequest, "group_conflict", "all explicit group sources must agree")
+			return "", false
+		}
+		explicit = value
+	}
+	if explicit != "auto" {
+		if privGroup, ok := service.ResolveInfluencerModelPrivateGroup(modelName, service.InfluencerSurfaceWeb); ok &&
+			(!service.IsInfluencerInternalGroup(explicit) || explicit == privGroup) &&
+			service.CanRouteInfluencerPrivateGroup(privGroup) &&
+			influencerModelGroupHasEnabledChannel(c.Request.Context(), modelName, privGroup) {
+			c.Request.Header.Set("X-Omnimux-Group", privGroup)
+			c.Request.Header.Del("New-Api-Group")
+			common.SetContextKey(c, constant.ContextKeyUsingGroup, privGroup)
+			common.SetContextKey(c, constant.ContextKeyTokenGroup, privGroup)
+			return privGroup, true
+		}
+	}
+	return influencerSheetGroup(c, bodyGroup, suffixGroups...)
 }
 
 func influencerSheetGroup(c *gin.Context, bodyGroup string, suffixGroups ...string) (string, bool) {

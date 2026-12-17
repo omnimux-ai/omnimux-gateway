@@ -154,7 +154,7 @@ export const MAX_BUILT_IN_SLOT_CARDS = 8
 
 export interface StylingRouteQuote {
   model: string
-  group: string
+  group?: string
   quote: { usd: number; credits: number } | null
 }
 

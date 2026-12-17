@@ -52,7 +52,7 @@ const PRIMARY_IMAGE_USAGE_FACTS: Readonly<Record<string, string | number>> = {
 
 export interface ImageRoute {
   model: string
-  group: string
+  group?: string
 }
 
 /** Legacy fallback order when gpt-image-2.6 is unavailable. */

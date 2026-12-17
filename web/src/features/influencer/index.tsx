@@ -35,6 +35,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import './influencer.css'
 import {
   deletePublishedPreset,
+  fetchInfluencerOptions,
   fetchInfluencerTasks,
   fetchPricing,
   fetchPublishedPresets,
@@ -140,6 +141,12 @@ import {
   partitionTasks,
   taskKey,
 } from './lib/multiview'
+import {
+  hasOptionsVideoResolution,
+  quoteOptionsVideoCredits,
+  resolveOptionsImageRoute,
+  resolveOptionsStylingRoute,
+} from './lib/options-quote'
 import {
   applyPresetSelection,
   publishedPresets,
@@ -260,6 +267,11 @@ export function InfluencerWorkbench() {
   const groupsQ = useQuery({
     queryKey: ['influencer', 'groups', accountId],
     queryFn: fetchUserGroups,
+    enabled: !isGuest,
+  })
+  const optionsQ = useQuery({
+    queryKey: ['influencer', 'options', 'web', accountId],
+    queryFn: () => fetchInfluencerOptions(),
     enabled: !isGuest,
   })
   const presetsQ = useQuery({
@@ -596,13 +608,20 @@ export function InfluencerWorkbench() {
       : (taxonomyQ.isPending && !taxonomy) ||
         (presetsQ.isPending && !presetsQ.data && !presetsQ.isError)
 
+  const optionsData = optionsQ.isError ? null : (optionsQ.data ?? null)
+  const optionsImageResolved = useMemo(
+    () => resolveOptionsImageRoute(optionsData),
+    [optionsData]
+  )
   const models = useMemo(() => imageModels(pricingQ.data), [pricingQ.data])
-  // The gateway is the source of truth: prefer the verified Sunburst route and
-  // fall back to the audited economy route when it is not sellable right now.
-  const imageRoute = useMemo(
+  // The gateway is the source of truth: prefer /api/influencer/v1/options
+  // private routing for primary image generation, and fall back to public
+  // routes when options are unavailable or unsupported.
+  const legacyImageRoute = useMemo(
     () => resolveImageRoute(models, groupsQ.data, pricingQ.data?.group_ratio),
     [models, groupsQ.data, pricingQ.data?.group_ratio]
   )
+  const imageRoute = optionsImageResolved?.route ?? legacyImageRoute
   const modelRow = useMemo(
     () =>
       models.find(
@@ -619,37 +638,40 @@ export function InfluencerWorkbench() {
   }, [imageRoute, currentImageModel, setImageModel])
 
   const imageGroup = imageRoute?.group ?? null
-  const multiViewGroup = imageGroup
-  const multiViewQuote = quoteCredits(
-    modelRow,
-    multiViewGroup ?? undefined,
-    pricingQ.data?.group_ratio
+  const quote = useMemo(
+    () =>
+      optionsImageResolved?.quote ??
+      (imageGroup
+        ? quoteCredits(modelRow, imageGroup, pricingQ.data?.group_ratio)
+        : null),
+    [optionsImageResolved, modelRow, imageGroup, pricingQ.data?.group_ratio]
   )
+  const multiViewQuote = quote
   let multiViewDisabledReason = ''
   if (builder.imageUploading || generationBusy) {
     multiViewDisabledReason = t(
       'Wait for the current upload or submission to finish'
     )
-  } else if (!isGuest && (!multiViewGroup || !multiViewQuote)) {
+  } else if (!isGuest && (!imageRoute || !multiViewQuote)) {
     multiViewDisabledReason = t(
       'Style reference is not available for this model'
     )
   }
-  const quote = useMemo(
-    () =>
-      imageGroup
-        ? quoteCredits(modelRow, imageGroup, pricingQ.data?.group_ratio)
-        : null,
-    [modelRow, imageGroup, pricingQ.data?.group_ratio]
-  )
   const stylingRoute = useMemo(
     () =>
+      resolveOptionsStylingRoute(
+        optionsData,
+        pricingQ.isError ? undefined : pricingQ.data,
+        groupsQ.isError ? undefined : groupsQ.data,
+        styling.state.preferredModel
+      ) ??
       resolveStylingRoute(
         pricingQ.isError ? undefined : pricingQ.data,
         groupsQ.isError ? undefined : groupsQ.data,
         styling.state.preferredModel
       ),
     [
+      optionsData,
       pricingQ.isError,
       pricingQ.data,
       groupsQ.isError,
@@ -658,19 +680,31 @@ export function InfluencerWorkbench() {
     ]
   )
   const stylingQuote = stylingRoute?.quote ?? null
-  // The video surface bills per second from the reference clip's rounded
-  // duration and the resolution tier group. Its ratio comes from the account's
-  // own groups payload so subscription discounts are the charged ones, not a
-  // second multiplier on top of a displayed full price.
+  // The video surface bills per second from /api/influencer/v1/options or the
+  // fallback resolution tier group.
   const motionQuote = useMemo(
     () =>
-      quoteVideoCredits(
-        pricingQ.data,
-        groupsQ.data,
-        motion.resolution,
-        motion.durationSec
-      ),
-    [pricingQ.data, groupsQ.data, motion.resolution, motion.durationSec]
+      hasOptionsVideoResolution(optionsData, motion.resolution)
+        ? quoteOptionsVideoCredits(
+            optionsData,
+            motion.resolution,
+            motion.durationSec,
+            motion.mode
+          )
+        : quoteVideoCredits(
+            pricingQ.data,
+            groupsQ.data,
+            motion.resolution,
+            motion.durationSec
+          ),
+    [
+      optionsData,
+      pricingQ.data,
+      groupsQ.data,
+      motion.resolution,
+      motion.durationSec,
+      motion.mode,
+    ]
   )
   // All three modes share one model line, so the per-second quote computed
   // from the reference clip is also the recreation's pre-submit amount.
@@ -753,6 +787,7 @@ export function InfluencerWorkbench() {
     storedBoards,
     pricing: pricingQ.isError ? undefined : pricingQ.data,
     groups: groupsQ.isError ? undefined : groupsQ.data,
+    options: optionsData,
     outputCapabilities: motion.outputCapabilities,
     hasActiveMultiView,
     submitSheet: submit,
@@ -780,7 +815,7 @@ export function InfluencerWorkbench() {
     ) {
       return false
     }
-    if (!builder.state.model || !imageGroup) {
+    if (!builder.state.model || !imageRoute) {
       return false
     }
     return true
@@ -792,7 +827,7 @@ export function InfluencerWorkbench() {
     builder.state.imageUrl,
     builder.state.model,
     quote,
-    imageGroup,
+    imageRoute,
   ])
 
   /** The look a guest would lose by leaving for sign-in — snapshot every time. */
@@ -850,7 +885,7 @@ export function InfluencerWorkbench() {
       ) {
         return false
       }
-      if (!imageRoute || !imageGroup || !quote) {
+      if (!imageRoute || !quote) {
         toast.error(
           imageUrl
             ? t('Style reference is not available for this model')
@@ -868,7 +903,6 @@ export function InfluencerWorkbench() {
       builder,
       generationBusy,
       imageRoute,
-      imageGroup,
       quote,
       isSubmitInFlight,
       submitGeneration,
@@ -1621,7 +1655,11 @@ export function InfluencerWorkbench() {
   // 左栏的两个面各自持有一个底部生成栏，切换 tab 时整块替换。用变量而不是在
   // JSX 里堆叠条件表达式，既保持可读，也避免嵌套三元。
   const imageGenerationUnavailable =
-    !isGuest && !pricingQ.isPending && !groupsQ.isPending && !quote
+    !isGuest &&
+    !optionsQ.isPending &&
+    !pricingQ.isPending &&
+    !groupsQ.isPending &&
+    !quote
   const imageInputs = (
     <MediaSlot
       kind='image'

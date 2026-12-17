@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { submitSheet } from '../api'
+import { submitMultiView, submitSheet, submitStyling } from '../api'
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { post } }))
@@ -181,4 +181,50 @@ describe('character sheet submission', () => {
     expect(body.seed).toBe(42)
     expect(body.size).toBe('9:16')
   })
+
+  it.each([undefined, '', 'inf-gpt-image-2.6'])(
+    'omits X-Omnimux-Group and payload group across sheet/multiview/styling when group is %s',
+    async (group) => {
+      await submitSheet({
+        model: 'gpt-image-2.6',
+        group,
+        tier: 'normal',
+        selection: { gender: ['female'] },
+        brief: '',
+        size: '16:9',
+      })
+      const sheetPayload = post.mock.calls[0]?.[1] as Record<string, unknown>
+      const sheetOpts = post.mock.calls[0]?.[2] as {
+        headers: Record<string, string>
+      }
+      expect(sheetPayload).not.toHaveProperty('group')
+      expect(sheetOpts.headers).not.toHaveProperty('X-Omnimux-Group')
+
+      await submitMultiView({
+        model: 'gpt-image-2.6',
+        group,
+        parentTaskId: 'parent-1',
+        imageUrl: 'https://example.com/parent.png',
+      })
+      const mvPayload = post.mock.calls[1]?.[1] as Record<string, unknown>
+      const mvOpts = post.mock.calls[1]?.[2] as {
+        headers: Record<string, string>
+      }
+      expect(mvPayload).not.toHaveProperty('group')
+      expect(mvOpts.headers).not.toHaveProperty('X-Omnimux-Group')
+
+      await submitStyling({
+        model: 'gpt-image-2.6',
+        group,
+        subject_images: ['https://example.com/sub.png'],
+        aspect_ratio: '3:4',
+      })
+      const stylePayload = post.mock.calls[2]?.[1] as Record<string, unknown>
+      const styleOpts = post.mock.calls[2]?.[2] as {
+        headers: Record<string, string>
+      }
+      expect(stylePayload).not.toHaveProperty('group')
+      expect(styleOpts.headers).not.toHaveProperty('X-Omnimux-Group')
+    }
+  )
 })

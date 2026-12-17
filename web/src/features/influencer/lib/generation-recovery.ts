@@ -26,12 +26,14 @@ import {
   type UpscaleSubmitBody,
 } from '../api'
 import type {
+  InfluencerWebOptions,
   MotionAspectRatio,
   PricingResponse,
   Selection,
   TaskRecord,
 } from '../types'
 import {
+  PRIMARY_IMAGE_MODEL,
   quoteHistoricalImageRoute,
   SUNBURST_MODEL,
   type ImageRoute,
@@ -46,6 +48,13 @@ import {
 } from './history'
 import type { PaywallOrigin } from './insufficient-credits'
 import { canDeriveMultiView, MULTIVIEW_SIZE } from './multiview'
+import {
+  hasOptionsVideoResolution,
+  isInfluencerPrivateGroup,
+  quoteOptionsVideoCredits,
+  resolveOptionsImageRoute,
+  resolveOptionsStylingRoute,
+} from './options-quote'
 import {
   matchingImageArtifactUrl,
   publicReferenceUrl,
@@ -88,6 +97,10 @@ export function sheetSubmitBody(
   const imageUrl = sheet.image_url?.trim() || undefined
   const sunburst = route.model === SUNBURST_MODEL
   const mode = imageUrl ? 'reference' : 'text'
+  const publicGroup =
+    route.group && !isInfluencerPrivateGroup(route.group)
+      ? route.group
+      : undefined
   return {
     tier: sheet.tier,
     selection: sheet.selection,
@@ -96,26 +109,45 @@ export function sheetSubmitBody(
     image_url: imageUrl,
     image_mode: sunburst ? mode : undefined,
     model: route.model,
-    group: route.group,
+    ...(publicGroup ? { group: publicGroup } : {}),
   }
 }
 
 export function quoteImageGenerationRoute(
   generation: Exclude<GenerationRequest, { origin: 'video' | 'upscale' }>,
   pricing: PricingResponse | undefined,
-  groups: Record<string, { ratio: number }> | undefined
+  groups: Record<string, { ratio: number }> | undefined,
+  options?: InfluencerWebOptions | null
 ): ReturnType<typeof quoteHistoricalImageRoute> {
   if (generation.origin === 'styling') {
-    return (
-      resolveStylingRoute(
+    const isPrivatePrimary =
+      generation.body.model === PRIMARY_IMAGE_MODEL &&
+      (!generation.body.group ||
+        isInfluencerPrivateGroup(generation.body.group))
+    if (isPrivatePrimary) {
+      const resolved = resolveOptionsStylingRoute(
+        options,
         pricing,
         groups,
-        generation.body.model,
-        generation.body.group
-      )?.quote ?? null
+        PRIMARY_IMAGE_MODEL
+      )
+      return resolved?.model === PRIMARY_IMAGE_MODEL ? resolved.quote : null
+    }
+    const resolved = resolveStylingRoute(
+      pricing,
+      groups,
+      generation.body.model,
+      generation.body.group
     )
+    return resolved?.model === generation.body.model ? resolved.quote : null
   }
   const { model, group } = generation.body
+  if (
+    model === PRIMARY_IMAGE_MODEL &&
+    (!group || isInfluencerPrivateGroup(group))
+  ) {
+    return resolveOptionsImageRoute(options)?.quote ?? null
+  }
   return quoteHistoricalImageRoute(
     { model, group: group ?? '' },
     pricing,
@@ -129,7 +161,8 @@ export function historicalPaywallTarget(
   history: readonly TaskRecord[],
   pricing: PricingResponse | undefined,
   groups: Record<string, { ratio: number }> | undefined,
-  outputAspects?: Record<string, MotionAspectRatio[]>
+  outputAspects?: Record<string, MotionAspectRatio[]>,
+  options?: InfluencerWebOptions | null
 ): PaywallTarget {
   const { task, accepted } = request
   const kind = taskKind(task)
@@ -152,11 +185,17 @@ export function historicalPaywallTarget(
       outputAspects
     )
     if (!body) return { origin: 'video', required: null }
+    const videoQuote = hasOptionsVideoResolution(options, body.resolution)
+      ? quoteOptionsVideoCredits(
+          options,
+          body.resolution,
+          body.duration_sec,
+          body.mode
+        )
+      : quoteVideoCredits(pricing, groups, body.resolution, body.duration_sec)
     return {
       origin: 'video',
-      required:
-        quoteVideoCredits(pricing, groups, body.resolution, body.duration_sec)
-          ?.credits ?? null,
+      required: videoQuote?.credits ?? null,
       generation: { origin: 'video', body },
     }
   }
@@ -167,22 +206,45 @@ export function historicalPaywallTarget(
     const savedGroup = task.group?.trim()
     const submitted = accepted?.generation
     if (submitted?.origin === 'styling') {
-      const quote = quoteImageGenerationRoute(submitted, pricing, groups)
+      const quote = quoteImageGenerationRoute(
+        submitted,
+        pricing,
+        groups,
+        options
+      )
       return quote
         ? { origin: 'image', required: quote.credits, generation: submitted }
         : topUpOnly
     }
     const stylingMeta = parseStylingMeta(task)
-    if (!savedModel || !savedGroup || !stylingMeta?.subject_images?.length) {
+    if (!savedModel || !stylingMeta?.subject_images?.length) {
       return topUpOnly
     }
-    const quote = resolveStylingRoute(
-      pricing,
-      groups,
-      savedModel,
-      savedGroup
-    )?.quote
+    const isPrivatePrimary =
+      savedModel === PRIMARY_IMAGE_MODEL &&
+      (!savedGroup || isInfluencerPrivateGroup(savedGroup))
+    if (!savedGroup && !isPrivatePrimary) {
+      return topUpOnly
+    }
+    const optStylingRoute = isPrivatePrimary
+      ? resolveOptionsStylingRoute(options, pricing, groups, savedModel)
+      : null
+    const optStylingQuote =
+      optStylingRoute?.model === savedModel ? optStylingRoute.quote : null
+    const legacyStylingRoute =
+      !isPrivatePrimary && savedGroup
+        ? resolveStylingRoute(pricing, groups, savedModel, savedGroup)
+        : null
+    const quote =
+      optStylingQuote ??
+      (legacyStylingRoute?.model === savedModel
+        ? legacyStylingRoute.quote
+        : null)
     if (!quote) return topUpOnly
+    const publicSavedGroup =
+      savedGroup && !isInfluencerPrivateGroup(savedGroup)
+        ? savedGroup
+        : undefined
     return {
       origin: 'image',
       required: quote.credits,
@@ -190,7 +252,7 @@ export function historicalPaywallTarget(
         origin: 'styling',
         body: {
           model: savedModel,
-          group: savedGroup,
+          ...(publicSavedGroup ? { group: publicSavedGroup } : {}),
           subject_images: stylingMeta.subject_images,
           subject_pins: stylingMeta.subject_pins,
           references: stylingMeta.references,
@@ -212,27 +274,41 @@ export function historicalPaywallTarget(
   const submitted = accepted?.generation
   if (submitted?.origin === origin) {
     const { model, group } = submitted.body
+    const bothPrivatePrimary =
+      model === PRIMARY_IMAGE_MODEL &&
+      savedModel === PRIMARY_IMAGE_MODEL &&
+      (!group || isInfluencerPrivateGroup(group)) &&
+      (!savedGroup || isInfluencerPrivateGroup(savedGroup))
     if (
       (savedModel && savedModel !== model) ||
-      (savedGroup && savedGroup !== group)
+      (!bothPrivatePrimary && savedGroup && savedGroup !== group)
     ) {
       return topUpOnly
     }
-    const quote = quoteImageGenerationRoute(submitted, pricing, groups)
+    const quote = quoteImageGenerationRoute(submitted, pricing, groups, options)
     return quote
       ? { origin, required: quote.credits, generation: submitted }
       : topUpOnly
   }
 
-  if (!savedModel || !savedGroup || !meta) return topUpOnly
-  const route = { model: savedModel, group: savedGroup }
+  const isPrivatePrimary =
+    savedModel === PRIMARY_IMAGE_MODEL &&
+    (!savedGroup || isInfluencerPrivateGroup(savedGroup))
+  if (!savedModel || (!savedGroup && !isPrivatePrimary) || !meta) {
+    return topUpOnly
+  }
+  const route: ImageRoute = isPrivatePrimary
+    ? { model: savedModel }
+    : { model: savedModel, group: savedGroup }
   const imageUrl = meta.image_url?.trim()
-  const quote = quoteHistoricalImageRoute(
-    route,
-    pricing,
-    groups,
-    origin === 'multiview' || Boolean(imageUrl)
-  )
+  const quote = isPrivatePrimary
+    ? (resolveOptionsImageRoute(options)?.quote ?? null)
+    : quoteHistoricalImageRoute(
+        route,
+        pricing,
+        groups,
+        origin === 'multiview' || Boolean(imageUrl)
+      )
   if (!quote) return topUpOnly
 
   if (origin === 'multiview') {
