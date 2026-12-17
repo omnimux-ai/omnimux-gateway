@@ -623,6 +623,9 @@ func influencerRelaySubmit(c *gin.Context, path, action string, out map[string]a
 	}
 
 	patchInfluencerTask(c, capture.body, metaJSON, action)
+	if action == ActionInfluencerMotion && c.Writer.Status() >= 200 && c.Writer.Status() < 300 {
+		recordInfluencerMotionVideoReferences(c.Request.Context(), c.GetInt("id"), meta)
+	}
 }
 
 // influencerRewriteBody replaces the request body with out as JSON, so every

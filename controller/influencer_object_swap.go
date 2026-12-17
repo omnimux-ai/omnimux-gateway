@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,15 +18,16 @@ import (
 var influencerObjectSwapPlanner = service.PlanInfluencerObjectSwapPrompt
 
 type influencerVideoPlanMetadata struct {
-	Mode              string   `json:"mode"`
-	Prompt            string   `json:"prompt"`
-	DurationSec       int      `json:"duration_sec"`
-	ImageTags         []string `json:"subject_image_tags"`
-	VerifiedIdentity  string   `json:"verified_subject_identity"`
-	VideoURL          string   `json:"video_url"`
-	VideoReferenceURL string   `json:"video_reference_url"`
-	SubjectImageURLs  []string `json:"subject_image_urls"`
-	Resolution        string   `json:"resolution"`
+	Mode               string   `json:"mode"`
+	Prompt             string   `json:"prompt"`
+	DurationSec        int      `json:"duration_sec"`
+	TrustedDurationSec int      `json:"trusted_duration_sec"`
+	ImageTags          []string `json:"subject_image_tags"`
+	VerifiedIdentity   string   `json:"verified_subject_identity"`
+	VideoURL           string   `json:"video_url"`
+	VideoReferenceURL  string   `json:"video_reference_url"`
+	SubjectImageURLs   []string `json:"subject_image_urls"`
+	Resolution         string   `json:"resolution"`
 }
 
 const influencerRecreateWebModeEnv = "INFLUENCER_RECREATE_WEB_MODE"
@@ -39,10 +41,38 @@ func influencerRecreateWebDirectEnabled() bool {
 	}
 }
 
+func applyInfluencerRecreatePlanToOut(out map[string]any, meta influencerVideoPlanMetadata, prompt string, durationSec int) {
+	out["prompt"] = prompt
+	// Seedance 2.5 uses string `seconds` and `images`; preserve `duration` +
+	// `image_urls` + `generate_audio` only if an in-flight legacy magi-2 task
+	// finishes during a rolling upgrade.
+	modelName, _ := out["model"].(string)
+	normalizedModel := strings.ToLower(strings.TrimSpace(modelName))
+	if normalizedModel == "seedance-2-5" || normalizedModel == "seedance-2.5" {
+		out["seconds"] = strconv.Itoa(durationSec)
+		out["images"] = meta.SubjectImageURLs
+		delete(out, "duration")
+		delete(out, "image_urls")
+		delete(out, "generate_audio")
+	} else {
+		out["duration"] = durationSec
+		out["image_urls"] = meta.SubjectImageURLs
+		out["generate_audio"] = true
+		delete(out, "seconds")
+		delete(out, "images")
+	}
+	// The reference clip is decomposition material only; neither video nor
+	// audio may travel to the provider. Clear legacy keys during rollout compat.
+	delete(out, "video_urls")
+	delete(out, "audio_urls")
+	delete(out, "videos")
+	delete(out, "audios")
+}
+
 // prepareInfluencerRecreatePrompt is the worker-side decomposition for a Web
-// recreation task. A plan failure is returned to the queue so the task fails
-// before any provider send and its unstarted reservation can be released.
-func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta influencerVideoPlanMetadata, out map[string]any) error {
+// recreation task. Completed results are durably fenced on the task so worker
+// restarts never replay paid planning calls; failures release before billing.
+func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta influencerVideoPlanMetadata, out map[string]any, scanner *model.SystemTask, runnerID string) error {
 	// Prefer the server-resolved reference URL: it is the stable copy stored at
 	// acceptance, while the original may be a history artifact URL whose access
 	// query expires before the queue worker runs. Historical tasks predate that
@@ -62,27 +92,113 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta
 	if len(meta.SubjectImageURLs) == 0 {
 		return errors.New("爆款复刻素材不完整，视频生成未开始")
 	}
+
+	durable := model.DB != nil && task != nil && task.ID > 0 && task.UserId > 0 && scanner != nil && runnerID != "" && task.PrivateData.GenerationQueue != nil
+	if durable {
+		preparation, begun, err := model.BeginGenerationRecreatePreparation(ctx, task, scanner, runnerID)
+		if err != nil {
+			return errors.New("爆款复刻规划准备状态不可确认，视频生成未开始")
+		}
+		if !begun {
+			if preparation != nil &&
+				preparation.State == model.GenerationRecreatePlanReady &&
+				strings.TrimSpace(preparation.Prompt) != "" &&
+				preparation.DurationSec >= service.InfluencerRecreateMinSeconds &&
+				preparation.DurationSec <= service.InfluencerRecreateMaxSeconds {
+				applyInfluencerRecreatePlanToOut(out, meta, preparation.Prompt, preparation.DurationSec)
+				return nil
+			}
+			return errors.New("爆款复刻规划未完成或结果待核对，视频生成未开始，不会自动重复规划")
+		}
+	}
+
+	directMode := influencerRecreateWebDirectEnabled()
+	planPath := model.GenerationRecreatePathThreeTurn
+	if directMode {
+		planPath = model.GenerationRecreatePathDirect
+	}
+	userID := 0
+	if task != nil {
+		userID = task.UserId
+	}
+
 	plan, err := influencerRecreatePlanner(ctx, service.InfluencerRecreatePlanInput{
-		VideoURL:   videoURL,
-		Resolution: meta.Resolution,
-		ImageURLs:  meta.SubjectImageURLs,
-		ImageTags:  meta.ImageTags,
-		UserPrompt: meta.Prompt,
-		DirectMode: influencerRecreateWebDirectEnabled(),
+		UserID:             userID,
+		VideoURL:           videoURL,
+		Resolution:         meta.Resolution,
+		ImageURLs:          meta.SubjectImageURLs,
+		ImageTags:          meta.ImageTags,
+		UserPrompt:         meta.Prompt,
+		DirectMode:         directMode,
+		TrustedDurationSec: meta.TrustedDurationSec,
 	})
+
+	var rawTraces []byte
+	if task != nil && len(plan.Traces) > 0 {
+		if encoded, traceErr := common.Marshal(plan.Traces); traceErr == nil {
+			rawTraces = encoded
+		}
+	}
+
+	validPlan := err == nil &&
+		strings.TrimSpace(plan.Prompt) != "" &&
+		plan.DurationSec >= service.InfluencerRecreateMinSeconds &&
+		plan.DurationSec <= service.InfluencerRecreateMaxSeconds
+
+	state := model.GenerationRecreatePlanReady
+	outcome := "ready"
+	if !validPlan {
+		state = model.GenerationRecreatePlanFailed
+		outcome = "failed"
+		if ctx.Err() != nil ||
+			(err != nil && (errors.Is(err, service.ErrInfluencerRecreateTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled))) ||
+			slices.ContainsFunc(plan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
+			state = model.GenerationRecreatePlanUnknown
+			outcome = "unknown"
+		}
+	}
+
+	if durable {
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer finishCancel()
+		details, marshalErr := common.Marshal(map[string]any{
+			"path":         planPath,
+			"outcome":      outcome,
+			"duration_sec": plan.DurationSec,
+			"shot_count":   plan.ShotCount,
+			"risk_flags":   plan.RiskFlags,
+			"cache_hit":    plan.CacheHit,
+		})
+		if marshalErr != nil {
+			return errors.New("爆款复刻规划结果无法保存，视频生成未开始")
+		}
+		result := model.GenerationRecreatePreparation{
+			State:   state,
+			Path:    planPath,
+			Details: details,
+		}
+		if state == model.GenerationRecreatePlanReady {
+			result.Prompt = plan.Prompt
+			result.DurationSec = plan.DurationSec
+		}
+		if finishErr := model.FinishGenerationRecreatePreparation(finishCtx, task, scanner, runnerID, result, rawTraces); finishErr != nil {
+			return errors.New("爆款复刻规划结果未确认保存，视频生成未开始")
+		}
+	} else if len(rawTraces) > 0 && task != nil {
+		task.PrivateData.PlannerTraces = append([]byte(nil), rawTraces...)
+		if model.DB != nil && task.ID > 0 {
+			_ = model.DB.WithContext(ctx).Model(&model.Task{}).Where("id = ?", task.ID).Update("private_data", task.PrivateData).Error
+		}
+	}
+
 	if err != nil {
 		if errors.Is(err, service.ErrInfluencerRecreateTimeout) || errors.Is(err, context.DeadlineExceeded) {
 			return errors.New("参考视频拆解超时，视频生成未开始")
 		}
-		return err
-	}
-	if task != nil && len(plan.Traces) > 0 {
-		if rawTraces, traceErr := common.Marshal(plan.Traces); traceErr == nil {
-			task.PrivateData.PlannerTraces = rawTraces
-			if model.DB != nil && task.ID > 0 {
-				_ = model.DB.WithContext(ctx).Model(&model.Task{}).Where("id = ?", task.ID).Update("private_data", task.PrivateData).Error
-			}
+		if state == model.GenerationRecreatePlanUnknown {
+			return errors.New("爆款复刻规划结果待核对，视频生成未开始，不会自动重复规划")
 		}
+		return err
 	}
 	if strings.TrimSpace(plan.Prompt) == "" {
 		return errors.New("参考视频拆解未生成提示词，视频生成未开始")
@@ -90,31 +206,7 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta
 	if plan.DurationSec < service.InfluencerRecreateMinSeconds || plan.DurationSec > service.InfluencerRecreateMaxSeconds {
 		return errors.New("参考视频拆解时长不可用，视频生成未开始")
 	}
-	out["prompt"] = plan.Prompt
-	// Seedance 2.5 uses string `seconds` and `images`; preserve `duration` +
-	// `image_urls` + `generate_audio` only if an in-flight legacy magi-2 task
-	// finishes during a rolling upgrade.
-	modelName, _ := out["model"].(string)
-	normalizedModel := strings.ToLower(strings.TrimSpace(modelName))
-	if normalizedModel == "seedance-2-5" || normalizedModel == "seedance-2.5" {
-		out["seconds"] = strconv.Itoa(plan.DurationSec)
-		out["images"] = meta.SubjectImageURLs
-		delete(out, "duration")
-		delete(out, "image_urls")
-		delete(out, "generate_audio")
-	} else {
-		out["duration"] = plan.DurationSec
-		out["image_urls"] = meta.SubjectImageURLs
-		out["generate_audio"] = true
-		delete(out, "seconds")
-		delete(out, "images")
-	}
-	// The reference clip is decomposition material only; neither video nor
-	// audio may travel to the provider. Clear legacy keys during rollout compat.
-	delete(out, "video_urls")
-	delete(out, "audio_urls")
-	delete(out, "videos")
-	delete(out, "audios")
+	applyInfluencerRecreatePlanToOut(out, meta, plan.Prompt, plan.DurationSec)
 	return nil
 }
 
@@ -179,6 +271,9 @@ func influencerVideoTaskNeedsPlanning(task *model.Task) (string, bool) {
 		}
 		return "replace", true
 	case "recreate":
+		if task.PrivateData.RecreatePreparation != nil {
+			return "recreate", false
+		}
 		if strings.TrimSpace(meta.VideoReferenceURL) != "" || strings.TrimSpace(meta.VideoURL) != "" {
 			return "recreate", true
 		}
@@ -205,7 +300,7 @@ func prepareInfluencerVideoPrompt(ctx context.Context, task *model.Task, out map
 		// fork: Web recreation carries the clip in task input; the planner runs
 		// here, after enqueue and before any provider send. CLI submits a
 		// compiled prompt without a clip and never reaches this branch.
-		return prepareInfluencerRecreatePrompt(ctx, task, meta, out)
+		return prepareInfluencerRecreatePrompt(ctx, task, meta, out, scanner, runnerID)
 	case "replace":
 	default:
 		return errors.New("视频生成类型不可读取，任务未开始")

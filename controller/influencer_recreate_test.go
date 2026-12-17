@@ -690,7 +690,7 @@ func TestInfluencerRecreateDispatchFailureStopsBeforeVideoAndReleasesReservation
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 
-	dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "recreate-failure")
+	dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "correction")
 
 	assert.Zero(t, videoCalls.Load(), "a failed decomposition must never reach provider video POST")
 	assert.False(t, precharged.Load(), "native video funds must never be reserved")

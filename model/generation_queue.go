@@ -770,6 +770,7 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 		}
 		task.PrivateData.ObjectSwapPreparation = current.PrivateData.ObjectSwapPreparation
 		task.PrivateData.MotionPreparation = current.PrivateData.MotionPreparation
+		task.PrivateData.RecreatePreparation = cloneGenerationRecreatePreparation(current.PrivateData.RecreatePreparation)
 		if len(task.PrivateData.PlannerTraces) == 0 && len(current.PrivateData.PlannerTraces) > 0 {
 			task.PrivateData.PlannerTraces = slices.Clone(current.PrivateData.PlannerTraces)
 		}

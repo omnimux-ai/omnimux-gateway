@@ -13,8 +13,10 @@ import (
 	_ "image/png"
 	"math"
 	httpstd "net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -90,6 +92,7 @@ var (
 // InfluencerRecreatePlanInput is everything the recreation planner may read.
 // VideoURL is decomposition material only; ImageURLs keep the caller's order.
 type InfluencerRecreatePlanInput struct {
+	UserID             int
 	VideoURL           string
 	Resolution         string
 	ImageURLs          []string
@@ -112,6 +115,7 @@ type InfluencerRecreatePlan struct {
 	Hook             string
 	RiskFlags        []string
 	Traces           []InfluencerPlannerTrace
+	CacheHit         bool
 }
 
 // influencerRecreateAnalysis is the subset of the breakdown the planner gates on
@@ -204,16 +208,28 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		parsed             influencerRecreateAnalysis
 		analysisErr        error
 		analysisGateFailed bool
+		analysisCacheHit   bool
 		imageJSON          string
 		imageErr           error
 		wg                 sync.WaitGroup
 	)
+	analysisCacheKey := influencerRecreateAnalysisCacheKey(in.UserID, ResolveInfluencerRecreatePlannerModel(), clip.RawSHA256, in.UserPrompt, durationSec)
 	wg.Go(func() {
+		if cached, ok := influencerRecreateCacheGet[influencerRecreateCachedAnalysis](stepCtx, analysisCacheKey); ok {
+			if gated, gateErr := influencerRecreateAnalysisGate(cached.AnalysisJSON); gateErr == nil {
+				analysis = cached.AnalysisJSON
+				parsed = gated
+				analysisCacheHit = true
+				return
+			}
+		}
 		analysis, analysisErr = influencerRecreateAnalyseVideo(stepCtx, clip, in, session)
 		if analysisErr == nil {
 			parsed, analysisErr = influencerRecreateAnalysisGate(analysis)
 			if analysisErr != nil {
 				analysisGateFailed = true
+			} else {
+				influencerRecreateCacheSet(stepCtx, analysisCacheKey, influencerRecreateCachedAnalysis{AnalysisJSON: analysis})
 			}
 		}
 		if analysisErr != nil {
@@ -229,20 +245,21 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 	wg.Wait()
 
 	if analysisErr != nil || imageErr != nil {
+		traces := session.tracesCopy()
 		if ctx.Err() != nil {
-			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, ctx.Err())
+			return InfluencerRecreatePlan{Traces: traces}, influencerRecreatePlanFailure(ctx, ctx.Err())
 		}
 		if analysisErr != nil && (imageErr == nil || !errors.Is(analysisErr, context.Canceled) || errors.Is(imageErr, context.Canceled)) {
 			if analysisGateFailed {
-				return InfluencerRecreatePlan{}, analysisErr
+				return InfluencerRecreatePlan{Traces: traces}, analysisErr
 			}
-			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, analysisErr)
+			return InfluencerRecreatePlan{Traces: traces}, influencerRecreatePlanFailure(ctx, analysisErr)
 		}
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, imageErr)
+		return InfluencerRecreatePlan{Traces: traces}, influencerRecreatePlanFailure(ctx, imageErr)
 	}
 	prompt, risks, err := influencerRecreateCompose(ctx, analysis, imageJSON, in, durationSec, len(in.ImageURLs), session)
 	if err != nil {
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+		return InfluencerRecreatePlan{Traces: session.tracesCopy()}, influencerRecreatePlanFailure(ctx, err)
 	}
 	hook := ""
 	if len(parsed.Hook.Mechanism) > 0 {
@@ -258,6 +275,7 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		Hook:             hook,
 		RiskFlags:        risks,
 		Traces:           session.tracesCopy(),
+		CacheHit:         analysisCacheHit,
 	}, nil
 }
 
@@ -370,7 +388,12 @@ func influencerRecreateFetchAndPrepareClip(ctx context.Context, rawURL string) (
 		}
 		return influencerRecreateClip{}, errors.New("参考视频无法读取，请重新上传 5 到 30 秒的短视频")
 	}
-	return influencerRecreatePrepareClip(ctx, video)
+	clip, err := influencerRecreatePrepareClip(ctx, video)
+	if err != nil {
+		return influencerRecreateClip{}, err
+	}
+	clip.RawSHA256 = influencerRecreateBytesSHA256Hex(video)
+	return clip, nil
 }
 
 func influencerRecreateDownscaleImage(raw []byte) ([]byte, string) {
@@ -496,9 +519,29 @@ func influencerRecreatePrepareMedia(ctx context.Context, in InfluencerRecreatePl
 }
 
 func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlanInput) (InfluencerRecreatePlan, error) {
+	modelName := ResolveInfluencerRecreatePlannerModel()
+	var staticDirectCacheKey string
+	if uriIdentity, ok := influencerRecreateStaticVideoCacheURI(in.VideoURL); ok {
+		staticDirectCacheKey = influencerRecreateDirectCacheKey(in, modelName, uriIdentity)
+		if cached, hit := influencerRecreateCacheGet[influencerRecreateCachedDirectPlan](ctx, staticDirectCacheKey); hit &&
+			strings.TrimSpace(cached.Prompt) != "" &&
+			cached.DurationSec >= InfluencerRecreateMinSeconds &&
+			cached.DurationSec <= InfluencerRecreateMaxSeconds &&
+			InfluencerRecreatePromptGate(cached.Prompt, len(in.ImageURLs)) == "" {
+			return InfluencerRecreatePlan{
+				Prompt:           cached.Prompt,
+				ShotCount:        cached.ShotCount,
+				DurationSec:      cached.DurationSec,
+				ReferenceSeconds: cached.ReferenceSeconds,
+				RiskFlags:        append([]string(nil), cached.RiskFlags...),
+				CacheHit:         true,
+			}, nil
+		}
+	}
+
 	allowEnv := strings.TrimSpace(os.Getenv(influencerRecreateAllowFileURIEnv))
 	allowFileURI := allowEnv == "1" || strings.EqualFold(allowEnv, "true") || strings.EqualFold(allowEnv, "yes")
-	protocol := influencerPlannerProtocolForModel(ResolveInfluencerRecreatePlannerModel())
+	protocol := influencerPlannerProtocolForModel(modelName)
 	canUseFileURI := allowFileURI &&
 		in.TrustedDurationSec >= InfluencerRecreateMinSeconds &&
 		in.TrustedDurationSec <= InfluencerRecreateMaxSeconds &&
@@ -507,6 +550,42 @@ func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlan
 	clip, images, err := influencerRecreatePrepareMedia(ctx, in, canUseFileURI)
 	if err != nil {
 		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	}
+
+	shaDirectCacheKey := ""
+	if clip.RawSHA256 != "" {
+		shaDirectCacheKey = influencerRecreateDirectCacheKey(in, modelName, "sha256:"+clip.RawSHA256)
+		if cached, hit := influencerRecreateCacheGet[influencerRecreateCachedDirectPlan](ctx, shaDirectCacheKey); hit &&
+			strings.TrimSpace(cached.Prompt) != "" &&
+			cached.DurationSec >= InfluencerRecreateMinSeconds &&
+			cached.DurationSec <= InfluencerRecreateMaxSeconds &&
+			InfluencerRecreatePromptGate(cached.Prompt, len(in.ImageURLs)) == "" {
+			return InfluencerRecreatePlan{
+				Prompt:           cached.Prompt,
+				ShotCount:        cached.ShotCount,
+				DurationSec:      cached.DurationSec,
+				ReferenceSeconds: cached.ReferenceSeconds,
+				RiskFlags:        append([]string(nil), cached.RiskFlags...),
+				CacheHit:         true,
+			}, nil
+		}
+	}
+
+	storeDirectCache := func(plan InfluencerRecreatePlan, rawSHA string) {
+		if strings.TrimSpace(plan.Prompt) == "" || plan.DurationSec < InfluencerRecreateMinSeconds || plan.DurationSec > InfluencerRecreateMaxSeconds {
+			return
+		}
+		entry := influencerRecreateCachedDirectPlan{
+			Prompt:           plan.Prompt,
+			ShotCount:        plan.ShotCount,
+			DurationSec:      plan.DurationSec,
+			ReferenceSeconds: plan.ReferenceSeconds,
+			RiskFlags:        plan.RiskFlags,
+		}
+		influencerRecreateCacheSet(ctx, staticDirectCacheKey, entry)
+		if rawSHA != "" {
+			influencerRecreateCacheSet(ctx, influencerRecreateDirectCacheKey(in, modelName, "sha256:"+rawSHA), entry)
+		}
 	}
 
 	var fallbackTraces []InfluencerPlannerTrace
@@ -520,30 +599,34 @@ func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlan
 			ReferenceSeconds: float64(in.TrustedDurationSec),
 		}, images, fileSession)
 		if err == nil {
+			storeDirectCache(plan, "")
 			return plan, nil
 		}
-		if ctx.Err() != nil {
-			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, ctx.Err())
-		}
 		fallbackTraces = fileSession.tracesCopy()
+		if ctx.Err() != nil {
+			return InfluencerRecreatePlan{Traces: fallbackTraces}, influencerRecreatePlanFailure(ctx, ctx.Err())
+		}
 		common.SysLog(common.LogText("influencer recreate file_uri fast path failed, falling back to inline proxy: %v", err))
 		clip, err = influencerRecreateFetchAndPrepareClip(ctx, in.VideoURL)
 		if err != nil {
-			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+			return InfluencerRecreatePlan{Traces: fallbackTraces}, influencerRecreatePlanFailure(ctx, err)
 		}
 	}
 
+	inlineSession := newInfluencerRecreatePlanSession()
 	plan, err := influencerRecreateRunDirect(ctx, in, influencerRecreateDirectSource{
 		Clip:             clip,
 		DurationSec:      clip.DurationSec,
 		ReferenceSeconds: clip.ReferenceSeconds,
-	}, images, newInfluencerRecreatePlanSession())
+	}, images, inlineSession)
 	if err != nil {
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+		traces := append(fallbackTraces, inlineSession.tracesCopy()...)
+		return InfluencerRecreatePlan{Traces: traces}, influencerRecreatePlanFailure(ctx, err)
 	}
 	if len(fallbackTraces) > 0 {
 		plan.Traces = append(fallbackTraces, plan.Traces...)
 	}
+	storeDirectCache(plan, clip.RawSHA256)
 	return plan, nil
 }
 
@@ -557,10 +640,14 @@ func influencerRecreateRunDirect(
 	var videoBlock map[string]any
 	audioHint := "音轨以视频实际为准"
 	if source.FileURI != "" {
+		mimeType := "video/mp4"
+		if parsed, parseErr := url.Parse(strings.TrimSpace(source.FileURI)); parseErr == nil && strings.EqualFold(path.Ext(parsed.Path), ".mov") {
+			mimeType = "video/quicktime"
+		}
 		videoBlock = map[string]any{
 			"type":      "file_uri",
 			"file_uri":  source.FileURI,
-			"mime_type": "video/mp4",
+			"mime_type": mimeType,
 		}
 	} else {
 		if len(source.Clip.Video) == 0 {
@@ -604,14 +691,14 @@ func influencerRecreateRunDirect(
 		}
 		reply, err := InfluencerRecreateChat(ctx, influencerRecreateDirectSystem, content, influencerRecreateDirectMaxTokens, influencerRecreateDirectReplyUsable, session)
 		if err != nil {
-			return InfluencerRecreatePlan{}, fmt.Errorf("参考视频拆解失败: %w", err)
+			return InfluencerRecreatePlan{Traces: session.tracesCopy()}, fmt.Errorf("参考视频拆解失败: %w", err)
 		}
 		var parsed influencerRecreateDirectAnswer
 		if err := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); err != nil {
-			return InfluencerRecreatePlan{}, errors.New("提示词编译结果无法解析，请重试")
+			return InfluencerRecreatePlan{Traces: session.tracesCopy()}, errors.New("提示词编译结果无法解析，请重试")
 		}
 		if strings.TrimSpace(parsed.Prompt) == "" {
-			return InfluencerRecreatePlan{}, errors.New("提示词编译结果为空，请重试")
+			return InfluencerRecreatePlan{Traces: session.tracesCopy()}, errors.New("提示词编译结果为空，请重试")
 		}
 		gate := InfluencerRecreatePromptGate(parsed.Prompt, len(images))
 		if gate == "" {
@@ -626,7 +713,7 @@ func influencerRecreateRunDirect(
 		}
 		correction = fmt.Sprintf("上一次输出违反了产品门禁（%s）。请只输出修正后的完整 JSON，确保 prompt 不包含原视频引用词且包含无字幕约束与 reference image 1..%d。", gate, len(images))
 	}
-	return InfluencerRecreatePlan{}, errors.New("提示词编译未通过门禁，请调整意图后重试")
+	return InfluencerRecreatePlan{Traces: session.tracesCopy()}, errors.New("提示词编译未通过门禁，请调整意图后重试")
 }
 
 func influencerRecreateDirectReplyUsable(reply string) error {
@@ -804,6 +891,7 @@ type influencerRecreateClip struct {
 	DurationSec      int
 	ReferenceSeconds float64
 	Video            []byte
+	RawSHA256        string
 	HasAudio         bool
 	ProxyTranscoded  bool
 }

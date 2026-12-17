@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,7 +15,10 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -561,9 +567,304 @@ func TestPrepareInfluencerRecreatePromptWebModeSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(influencerRecreateWebModeEnv, tc.envVal)
 			out := map[string]any{"model": "seedance-2-5", "prompt": ""}
-			require.NoError(t, prepareInfluencerRecreatePrompt(context.Background(), nil, meta, out))
+			require.NoError(t, prepareInfluencerRecreatePrompt(context.Background(), nil, meta, out, nil, ""))
 			assert.Equal(t, tc.wantDirect, captured.DirectMode)
 			assert.Equal(t, "6", out["seconds"])
 		})
 	}
+}
+
+func TestRecreatePreparationDurablyFencesRetriesTimeoutsAndTrustedDuration(t *testing.T) {
+	enqueueRecreateTask := func(t *testing.T, db *gorm.DB, user model.User, scanner *model.SystemTask, seq int) (*model.Task, map[string]any) {
+		t.Helper()
+		out := map[string]any{
+			"model": "seedance-2-5", "prompt": "", "seconds": "5",
+			"aspect_ratio": "9:16", "resolution": "720p",
+			"images": []any{"https://8.8.8.8/hero.png"},
+		}
+		meta := map[string]any{
+			"kind": "motion", "mode": "recreate", "prompt": "keep pacing",
+			"video_url":          "https://cdn.example.com/reference.mp4",
+			"subject_image_urls": []string{"https://8.8.8.8/hero.png"},
+			"resolution":         "720p", "duration_sec": 5,
+		}
+		body, err := common.Marshal(out)
+		require.NoError(t, err)
+		input, err := common.Marshal(meta)
+		require.NoError(t, err)
+		task := &model.Task{
+			TaskID:     fmt.Sprintf("durable-recreate-%d", seq),
+			UserId:     user.Id,
+			Group:      "default",
+			Action:     ActionInfluencerMotion,
+			Status:     model.TaskStatusWaiting,
+			Progress:   "0%",
+			Properties: model.Properties{Input: string(input), OriginModelName: "seedance-2-5"},
+			PrivateData: model.TaskPrivateData{GenerationQueue: &model.GenerationQueueRequest{
+				Path: "/pg/video/generations",
+				Body: body,
+			}},
+		}
+		require.NoError(t, task.Insert())
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+		return claimed[0], out
+	}
+
+	t.Run("ready preparation reuses compiled prompt across recovery and bypasses daily cap", func(t *testing.T) {
+		t.Setenv("INFLUENCER_VIDEO_DAILY_PLANS", "1")
+		db, user, scanner := generationCorrectionFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"upstream-ok"}`)
+		}))
+		common.RedisEnabled = true
+
+		var calls atomic.Int32
+		prev := influencerRecreatePlanner
+		t.Cleanup(func() { influencerRecreatePlanner = prev })
+		influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			calls.Add(1)
+			return service.InfluencerRecreatePlan{
+				Prompt:      "Reference image 1 holds the scene. Free of captions.",
+				DurationSec: 9,
+				ShotCount:   3,
+				RiskFlags:   []string{"identity_drift"},
+				Traces:      []service.InfluencerPlannerTrace{{Model: "gemini-4-hydrogen", Group: "g1", Outcome: "received"}},
+			}, nil
+		}
+
+		task, out := enqueueRecreateTask(t, db, user, scanner, 1)
+		require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, int32(1), calls.Load())
+		assert.Equal(t, "Reference image 1 holds the scene. Free of captions.", out["prompt"])
+		assert.Equal(t, "9", out["seconds"])
+		assert.NotEmpty(t, task.PrivateData.PlannerTraces)
+		require.NotNil(t, task.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanReady, task.PrivateData.RecreatePreparation.State)
+		assert.Equal(t, 9, task.PrivateData.RecreatePreparation.DurationSec)
+
+		// Recovery onto pre-planning body must reuse persisted preparation without calling planner or hitting daily limit.
+		var recovered model.Task
+		require.NoError(t, db.First(&recovered, task.ID).Error)
+		_, needsPlan := influencerVideoTaskNeedsPlanning(&recovered)
+		assert.False(t, needsPlan)
+		resumedOut := map[string]any{"model": "seedance-2-5", "prompt": "", "seconds": "5", "images": []any{"https://8.8.8.8/hero.png"}}
+		require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), &recovered, resumedOut, scanner, "correction"))
+		assert.Equal(t, int32(1), calls.Load())
+		assert.Equal(t, "Reference image 1 holds the scene. Free of captions.", resumedOut["prompt"])
+		assert.Equal(t, "9", resumedOut["seconds"])
+	})
+
+	t.Run("interrupted running and deadline timeout persist unknown and refuse auto-replay", func(t *testing.T) {
+		db, user, scanner := generationCorrectionFixture(t, nil)
+		var calls atomic.Int32
+		prev := influencerRecreatePlanner
+		t.Cleanup(func() { influencerRecreatePlanner = prev })
+		influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			calls.Add(1)
+			return service.InfluencerRecreatePlan{}, service.ErrInfluencerRecreateTimeout
+		}
+
+		// Timeout persists state=unknown and refuses replay on retry.
+		taskTimeout, outTimeout := enqueueRecreateTask(t, db, user, scanner, 2)
+		err := prepareInfluencerVideoPrompt(context.Background(), taskTimeout, outTimeout, scanner, "correction")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "超时")
+		assert.Equal(t, int32(1), calls.Load())
+
+		var storedTimeout model.Task
+		require.NoError(t, db.First(&storedTimeout, taskTimeout.ID).Error)
+		require.NotNil(t, storedTimeout.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanUnknown, storedTimeout.PrivateData.RecreatePreparation.State)
+
+		replayErr := prepareInfluencerVideoPrompt(context.Background(), &storedTimeout, outTimeout, scanner, "correction")
+		require.Error(t, replayErr)
+		assert.Contains(t, replayErr.Error(), "不会自动重复规划")
+		assert.Equal(t, int32(1), calls.Load())
+
+		// Pre-existing running preparation transitions to unknown without invoking planner.
+		taskRunning, outRunning := enqueueRecreateTask(t, db, user, scanner, 3)
+		taskRunning.PrivateData.RecreatePreparation = &model.GenerationRecreatePreparation{
+			State:     model.GenerationRecreatePlanRunning,
+			StartedAt: common.GetTimestamp() - 10,
+		}
+		require.NoError(t, db.Model(&model.Task{}).Where("id = ?", taskRunning.ID).Update("private_data", taskRunning.PrivateData).Error)
+		runningErr := prepareInfluencerVideoPrompt(context.Background(), taskRunning, outRunning, scanner, "correction")
+		require.Error(t, runningErr)
+		assert.Contains(t, runningErr.Error(), "不会自动重复规划")
+		assert.Equal(t, int32(1), calls.Load())
+		var storedRunning model.Task
+		require.NoError(t, db.First(&storedRunning, taskRunning.ID).Error)
+		require.NotNil(t, storedRunning.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanUnknown, storedRunning.PrivateData.RecreatePreparation.State)
+
+		// Worker context cancellation must persist unknown (never failed) and refuse replay.
+		taskCanceled, outCanceled := enqueueRecreateTask(t, db, user, scanner, 4)
+		canceledCtx, cancelFn := context.WithCancel(context.Background())
+		beforeCancelCalls := calls.Load()
+		influencerRecreatePlanner = func(planCtx context.Context, _ service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			calls.Add(1)
+			cancelFn()
+			return service.InfluencerRecreatePlan{}, planCtx.Err()
+		}
+		cancelErr := prepareInfluencerVideoPrompt(canceledCtx, taskCanceled, outCanceled, scanner, "correction")
+		require.Error(t, cancelErr)
+		assert.Contains(t, cancelErr.Error(), "不会自动重复规划")
+		assert.Equal(t, beforeCancelCalls+1, calls.Load())
+		var storedCanceled model.Task
+		require.NoError(t, db.First(&storedCanceled, taskCanceled.ID).Error)
+		require.NotNil(t, storedCanceled.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanUnknown, storedCanceled.PrivateData.RecreatePreparation.State)
+		// Replay must remain refused without invoking planner again.
+		replayCancelErr := prepareInfluencerVideoPrompt(context.Background(), &storedCanceled, outCanceled, scanner, "correction")
+		require.Error(t, replayCancelErr)
+		assert.Contains(t, replayCancelErr.Error(), "不会自动重复规划")
+		assert.Equal(t, beforeCancelCalls+1, calls.Load())
+
+		// Non-timeout transport failure with Outcome=="unknown" trace (ctx.Err() == nil)
+		// must persist state=unknown AND save PlannerTraces atomically.
+		beforeUnknownTraceCalls := calls.Load()
+		influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			calls.Add(1)
+			return service.InfluencerRecreatePlan{
+				Traces: []service.InfluencerPlannerTrace{{Model: "gemini-4-hydrogen", Group: "g1", ChannelID: 11, Outcome: "unknown", RequestID: "req-trunc-200"}},
+			}, errors.New("视频分析服务连接中断，请稍后重试")
+		}
+		taskUnknownTrace, outUnknownTrace := enqueueRecreateTask(t, db, user, scanner, 5)
+		unknownTraceErr := prepareInfluencerVideoPrompt(context.Background(), taskUnknownTrace, outUnknownTrace, scanner, "correction")
+		require.Error(t, unknownTraceErr)
+		assert.Contains(t, unknownTraceErr.Error(), "不会自动重复规划")
+		assert.Equal(t, beforeUnknownTraceCalls+1, calls.Load())
+		var storedUnknownTrace model.Task
+		require.NoError(t, db.First(&storedUnknownTrace, taskUnknownTrace.ID).Error)
+		require.NotNil(t, storedUnknownTrace.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanUnknown, storedUnknownTrace.PrivateData.RecreatePreparation.State)
+		assert.Contains(t, string(storedUnknownTrace.PrivateData.PlannerTraces), `"unknown"`)
+
+		// Normal non-unknown rejection persists state=failed AND retains failed PlannerTraces.
+		influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			calls.Add(1)
+			return service.InfluencerRecreatePlan{
+				Traces: []service.InfluencerPlannerTrace{{Model: "gemini-4-hydrogen", Group: "g1", ChannelID: 12, Outcome: "rejected", RequestID: "req-rej-400"}},
+			}, errors.New("upstream rejected")
+		}
+		taskRejectedTrace, outRejectedTrace := enqueueRecreateTask(t, db, user, scanner, 6)
+		rejectedErr := prepareInfluencerVideoPrompt(context.Background(), taskRejectedTrace, outRejectedTrace, scanner, "correction")
+		require.Error(t, rejectedErr)
+		var storedRejectedTrace model.Task
+		require.NoError(t, db.First(&storedRejectedTrace, taskRejectedTrace.ID).Error)
+		require.NotNil(t, storedRejectedTrace.PrivateData.RecreatePreparation)
+		assert.Equal(t, model.GenerationRecreatePlanFailed, storedRejectedTrace.PrivateData.RecreatePreparation.State)
+		assert.Contains(t, string(storedRejectedTrace.PrivateData.PlannerTraces), `"rejected"`)
+	})
+
+	t.Run("explore catalog reference propagates TrustedDurationSec end-to-end while browser upload leaves zero", func(t *testing.T) {
+		db := referenceInspectionTestDB(t)
+		prevFetch := *system_setting.GetFetchSetting()
+		prevDriver := storage.GetStorageDriver()
+		t.Cleanup(func() {
+			*system_setting.GetFetchSetting() = prevFetch
+			storage.SetGlobalDriver(prevDriver)
+			invalidateInfluencerExploreCache(influencerExploreSurfaceWeb)
+		})
+		system_setting.GetFetchSetting().ApplyIPFilterForDomain = false
+		driver := &influencerExploreTestDriver{
+			influencerPresetTestDriver: newInfluencerPresetTestDriver(),
+			r2:                         true,
+		}
+		storage.SetGlobalDriver(driver)
+		invalidateInfluencerExploreCache(influencerExploreSurfaceWeb)
+
+		hexID := strings.Repeat("d", 16) + ".mp4"
+		exploreVideoURL := "https://cdn.example/influencer/catalog/web/media/" + hexID
+		manifestJSON := fmt.Sprintf(`{"version":1,"hero":["tpl"],"presets":[{"id":"tpl","title":"Preset","mode":"recreate","videoUrl":%q,"thumbPath":"https://cdn.example/influencer/catalog/web/media/%s.webp","durationSec":12}],"community":[]}`, exploreVideoURL, strings.Repeat("e", 16))
+		_, putErr := driver.Upload(context.Background(), influencerExploreManifestKey(influencerExploreSurfaceWeb), []byte(manifestJSON), "application/json")
+		require.NoError(t, putErr)
+
+		ownedUploadURL := "https://cdn.example/user/uploads/file_own.mp4"
+		require.NoError(t, db.Create(&model.File{
+			FileId: "own-upload", UserId: 41, FileUrl: ownedUploadURL, Status: model.FileStatusActive, ExpiresAt: time.Now().Add(time.Hour),
+		}).Error)
+
+		buildCtx := func() *gin.Context {
+			gin.SetMode(gin.TestMode)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/pg/influencer/motion", nil)
+			c.Set("id", 41)
+			return c
+		}
+
+		// 1) Explore catalog video gets TrustedDurationSec from server manifest.
+		outCatalog, metaCatalog, _, ok := influencerRecreateQueuedGenerationOut(buildCtx(), influencerMotionRequest{
+			Mode:             "recreate",
+			VideoURL:         exploreVideoURL,
+			SubjectImageURLs: []string{"https://cdn.example/hero.png"},
+			Resolution:       "720p",
+			VideoMetadata: &service.InfluencerVideoMetadata{
+				Duration: 12, VideoDuration: 12, Width: 720, Height: 1280, FrameRate: 24, VideoCodec: "h264", Container: "mp4", SizeBytes: 1234,
+			},
+		}, "720p", "keep", []string{"https://cdn.example/hero.png"}, nil)
+		require.True(t, ok)
+		assert.Equal(t, 12, metaCatalog["trusted_duration_sec"])
+		assert.Equal(t, "explore_catalog", metaCatalog["video_duration_source"])
+
+		// 2) User uploaded video with browser-declared VideoMetadata must NOT set trusted_duration_sec.
+		outBrowser, metaBrowser, _, okBrowser := influencerRecreateQueuedGenerationOut(buildCtx(), influencerMotionRequest{
+			Mode:             "recreate",
+			VideoURL:         ownedUploadURL,
+			SubjectImageURLs: []string{"https://cdn.example/hero.png"},
+			Resolution:       "720p",
+			VideoMetadata: &service.InfluencerVideoMetadata{
+				Duration: 12, VideoDuration: 12, Width: 720, Height: 1280, FrameRate: 24, VideoCodec: "h264", Container: "mp4", SizeBytes: 1234,
+			},
+		}, "720p", "keep", []string{"https://cdn.example/hero.png"}, nil)
+		require.True(t, okBrowser)
+		assert.NotContains(t, metaBrowser, "trusted_duration_sec")
+
+		// 3) Verify end-to-end handoff through queued Task -> prepareInfluencerVideoPrompt -> TrustedDurationSec.
+		_, queueUser, queueScanner := generationCorrectionFixture(t, nil)
+		prevPlanner := influencerRecreatePlanner
+		t.Cleanup(func() { influencerRecreatePlanner = prevPlanner })
+		var seenTrusted []int
+		influencerRecreatePlanner = func(_ context.Context, in service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+			seenTrusted = append(seenTrusted, in.TrustedDurationSec)
+			return service.InfluencerRecreatePlan{
+				Prompt:      "Reference image 1 holds the scene. Free of captions.",
+				DurationSec: 12,
+			}, nil
+		}
+
+		for idx, item := range []struct {
+			out  map[string]any
+			meta map[string]any
+		}{
+			{out: outCatalog, meta: metaCatalog},
+			{out: outBrowser, meta: metaBrowser},
+		} {
+			bodyBytes, marshalErr := common.Marshal(item.out)
+			require.NoError(t, marshalErr)
+			inputBytes, marshalErr := common.Marshal(item.meta)
+			require.NoError(t, marshalErr)
+			queuedTask := &model.Task{
+				TaskID:     fmt.Sprintf("e2e-trusted-%d", idx),
+				UserId:     queueUser.Id,
+				Group:      "default",
+				Action:     ActionInfluencerMotion,
+				Status:     model.TaskStatusWaiting,
+				Progress:   "0%",
+				Properties: model.Properties{Input: string(inputBytes), OriginModelName: "seedance-2-5"},
+				PrivateData: model.TaskPrivateData{GenerationQueue: &model.GenerationQueueRequest{
+					Path: "/pg/video/generations",
+					Body: bodyBytes,
+				}},
+			}
+			require.NoError(t, queuedTask.Insert())
+			claimed, claimErr := model.ClaimGenerationTasks(context.Background(), queueUser.Id, queueScanner.TaskID)
+			require.NoError(t, claimErr)
+			require.Len(t, claimed, 1)
+			require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), claimed[0], item.out, queueScanner, "correction"))
+		}
+		assert.Equal(t, []int{12, 0}, seenTrusted)
+	})
 }

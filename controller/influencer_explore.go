@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -716,34 +717,62 @@ func influencerExplorePresignSpec(mimeType string) (ext string, maxBytes int64, 
 }
 
 func isInfluencerExploreVideoReference(ctx context.Context, raw string) (bool, error) {
+	_, ok, err := lookupInfluencerExploreVideoReference(ctx, raw)
+	return ok, err
+}
+
+func lookupInfluencerExploreVideoReference(ctx context.Context, raw string) (InfluencerExploreItem, bool, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.RawPath != "" || parsed.User != nil || parsed.Fragment != "" {
-		return false, nil
+		return InfluencerExploreItem{}, false, nil
 	}
 	matches := influencerExploreCatalogVideoPath.FindStringSubmatch(parsed.Path)
 	if len(matches) != 3 {
-		return false, nil
+		return InfluencerExploreItem{}, false, nil
 	}
 	surface, filename := matches[1], matches[2]
 	driver := storage.GetStorageDriver()
 	if driver == nil || !driver.IsR2() {
-		return false, nil
+		return InfluencerExploreItem{}, false, nil
 	}
 	key := influencerExploreMediaKey(surface, filename)
 	if driver.GetPublicURL(key) != raw {
-		return false, nil
+		return InfluencerExploreItem{}, false, nil
 	}
 	snapshot, _, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
 	if err != nil {
-		return false, err
+		return InfluencerExploreItem{}, false, err
 	}
 	relativeRef := influencerExploreMediaPrefix + surface + "/" + filename
 	for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
 		for _, item := range shelf {
 			if item.VideoURL == raw || item.VideoURL == relativeRef {
-				return true, nil
+				return item, true, nil
 			}
 		}
 	}
-	return false, nil
+	return InfluencerExploreItem{}, false, nil
+}
+
+func influencerExploreTrustedDurationSec(item InfluencerExploreItem) int {
+	var sec float64
+	if item.VideoMetadata != nil {
+		sec = item.VideoMetadata.VideoDuration
+		if sec <= 0 {
+			sec = item.VideoMetadata.Duration
+		}
+	}
+	if sec <= 0 && item.DurationSec > 0 {
+		sec = float64(item.DurationSec)
+	}
+	if sec <= 0 || math.IsNaN(sec) || math.IsInf(sec, 0) ||
+		sec < float64(service.InfluencerRecreateMinSeconds)-0.5 ||
+		sec > float64(service.InfluencerRecreateMaxSeconds)+0.5 {
+		return 0
+	}
+	rounded := int(math.Round(sec))
+	if rounded < service.InfluencerRecreateMinSeconds || rounded > service.InfluencerRecreateMaxSeconds {
+		return 0
+	}
+	return rounded
 }

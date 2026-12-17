@@ -27,6 +27,8 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1401,7 +1403,7 @@ func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
 		}
 
 		var rejectFileURI atomic.Bool
-		var seenKinds []string
+		var seenKinds, seenMimes []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, err := io.ReadAll(r.Body)
 			require.NoError(t, err)
@@ -1409,6 +1411,11 @@ func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			if strings.Contains(bodyStr, `"fileUri"`) {
 				seenKinds = append(seenKinds, "file_uri")
+				if strings.Contains(bodyStr, `"mimeType":"video/quicktime"`) {
+					seenMimes = append(seenMimes, "video/quicktime")
+				} else if strings.Contains(bodyStr, `"mimeType":"video/mp4"`) {
+					seenMimes = append(seenMimes, "video/mp4")
+				}
 				if rejectFileURI.Load() {
 					_, _ = io.WriteString(w, nativeReply(okDirectPayload, `{"promptTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50}]}`))
 					return
@@ -1430,9 +1437,20 @@ func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"file_uri"}, seenKinds)
+		assert.Equal(t, []string{"video/mp4"}, seenMimes)
 		assert.Zero(t, videoFetches.Load())
 		assert.Equal(t, int32(1), imageFetches.Load())
 		assert.Equal(t, 9, plan.DurationSec)
+
+		planMov, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:           "https://files.example.test/ref.MOV?v=1",
+			ImageURLs:          []string{"https://files.example.test/hero.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 9,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"video/mp4", "video/quicktime"}, seenMimes)
+		assert.Equal(t, 9, planMov.DurationSec)
 
 		// Reject file_uri on channel 100 -> must download video and reuse the same channel 100 with inline fallback.
 		seenKinds = nil
@@ -1490,6 +1508,92 @@ func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
 				assert.Equal(t, "file", blockType)
 			})
 		}
+	})
+
+	t.Run("preserves planner traces across error returns in direct and three-turn modes", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gemini-4-hydrogen")
+		t.Setenv(influencerRecreateAllowFileURIEnv, "true")
+
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				return []byte("small-mp4"), nil
+			}
+			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 8.0, VideoDuration: 8.0}, nil
+		}
+
+		truncatedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(string(raw), `"fileUri"`) {
+				// Reject file_uri without VIDEO tokens so fallback runs, recording fallback trace.
+				_, _ = io.WriteString(w, nativeReply(okDirectPayload, `{"promptTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50}]}`))
+				return
+			}
+			// Simulate mid-response TCP/body truncation (Content-Length mismatch -> readErr != nil, ctx.Err() == nil -> Outcome "unknown").
+			w.Header().Set("Content-Length", "1024")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"candidates":[`)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}))
+		defer truncatedServer.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, truncatedServer.URL, "k1")})
+
+		planDirectErr, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:           "https://files.example.test/ref.mp4",
+			ImageURLs:          []string{"https://files.example.test/hero.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 8,
+		})
+		require.Error(t, err)
+		require.GreaterOrEqual(t, len(planDirectErr.Traces), 2, "must retain both file_uri fallback trace and inline unknown trace")
+		hasUnknown := false
+		for _, tr := range planDirectErr.Traces {
+			if tr.Outcome == "unknown" {
+				hasUnknown = true
+				break
+			}
+		}
+		assert.True(t, hasUnknown, "inline truncated 200 JSON must preserve Outcome=unknown trace")
+
+		planThreeErr, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			DirectMode: false,
+		})
+		require.Error(t, err)
+		require.NotEmpty(t, planThreeErr.Traces)
+		threeUnknown := false
+		for _, tr := range planThreeErr.Traces {
+			if tr.Outcome == "unknown" {
+				threeUnknown = true
+				break
+			}
+		}
+		assert.True(t, threeUnknown, "three-turn error must preserve Outcome=unknown trace")
+
+		// PromptGate failure must also preserve session traces on error return.
+		gateFailServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			badPayload := `{"source_forbidden":[],"beats":["0-8s"],"prompt":"Bad prompt missing clean clause","risk_flags":[]}`
+			_, _ = io.WriteString(w, nativeReply(badPayload, `{"promptTokenCount":2450,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50},{"modality":"VIDEO","tokenCount":2400}]}`))
+		}))
+		defer gateFailServer.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, gateFailServer.URL, "k1")})
+
+		t.Setenv(influencerRecreateAllowFileURIEnv, "false")
+		planGateErr, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			DirectMode: true,
+		})
+		require.Error(t, err)
+		assert.NotEmpty(t, planGateErr.Traces)
 	})
 }
 
@@ -1567,5 +1671,212 @@ func TestInfluencerRecreatePrepareMediaCrossBranchCancel(t *testing.T) {
 		cancel()
 		_, err := influencerRecreatePrepareClip(ctx, []byte("small-mp4"))
 		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestPlanInfluencerRecreateCacheTenantIsolationAndBypass(t *testing.T) {
+	resetInfluencerRecreatePlanCache()
+	t.Cleanup(resetInfluencerRecreatePlanCache)
+
+	prevFetch := influencerMotionFetchMedia
+	prevProbe := influencerVideoPreparationProbe
+	prevChat := InfluencerRecreateChat
+	t.Cleanup(func() {
+		influencerMotionFetchMedia = prevFetch
+		influencerVideoPreparationProbe = prevProbe
+		InfluencerRecreateChat = prevChat
+	})
+
+	var fetchCalls, chatCalls atomic.Int32
+	influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+		fetchCalls.Add(1)
+		if strings.Contains(rawURL, ".mp4") {
+			return []byte("identical-mp4-payload"), nil
+		}
+		return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+	}
+	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+		return InfluencerVideoMetadata{Container: "mp4", Duration: 8.0, VideoDuration: 8.0, AudioCodec: "aac"}, nil
+	}
+
+	gatePass := true
+	InfluencerRecreateChat = func(_ context.Context, system string, _ []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+		n := chatCalls.Add(1)
+		switch system {
+		case influencerRecreateAnalysisSystem:
+			return `{"evidence":{"grade":"raw-video","media":{"analysis_status":"COMPLETE","duration_s":8.0}},"hook":{"mechanism":["contrast"]},"shots":[{"shot_id":"S01","start_s":0,"end_s":8.0,"narrative_job":"hook"}]}`, nil
+		case influencerRecreateImageSystem:
+			return `[{"image_index":1,"kind":"product","summary":"coat"}]`, nil
+		case influencerRecreateComposeSystem:
+			return `{"prompt":"Reference image 1 wears a trench coat cleanly. Free of captions.","risk_flags":[]}`, nil
+		default:
+			if !gatePass {
+				return `{"source_forbidden":[],"beats":["0-8s"],"prompt":"Bad prompt missing clean clause","risk_flags":[]}`, nil
+			}
+			return fmt.Sprintf(`{"source_forbidden":["jersey"],"beats":["0-8s: pass-%d"],"prompt":"Reference image 1 turns smoothly (run %d). The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[]}`, n, n), nil
+		}
+	}
+
+	t.Run("direct mode caches per tenant and skips media fetch plus LLM on hit", func(t *testing.T) {
+		resetInfluencerRecreatePlanCache()
+		fetchCalls.Store(0)
+		chatCalls.Store(0)
+
+		in101 := InfluencerRecreatePlanInput{
+			UserID:     101,
+			VideoURL:   "https://files.example.test/static/clip.mp4",
+			Resolution: "720p",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			ImageTags:  []string{"hero"},
+			UserPrompt: "keep studio turn",
+			DirectMode: true,
+		}
+		p1, err := PlanInfluencerRecreatePrompt(context.Background(), in101)
+		require.NoError(t, err)
+		assert.False(t, p1.CacheHit)
+		assert.Equal(t, int32(2), fetchCalls.Load())
+		assert.Equal(t, int32(1), chatCalls.Load())
+
+		// Exact repeat by same user hits cache without media fetch or LLM call.
+		p2, err := PlanInfluencerRecreatePrompt(context.Background(), in101)
+		require.NoError(t, err)
+		assert.True(t, p2.CacheHit)
+		assert.Equal(t, p1.Prompt, p2.Prompt)
+		assert.Equal(t, int32(2), fetchCalls.Load())
+		assert.Equal(t, int32(1), chatCalls.Load())
+
+		// Different user MUST NOT hit user 101 cache.
+		in102 := in101
+		in102.UserID = 102
+		pOther, err := PlanInfluencerRecreatePrompt(context.Background(), in102)
+		require.NoError(t, err)
+		assert.False(t, pOther.CacheHit)
+		assert.Equal(t, int32(2), chatCalls.Load())
+
+		// Different intent misses cache.
+		inChangedIntent := in101
+		inChangedIntent.UserPrompt = "outdoor sunny vibe"
+		pIntent, err := PlanInfluencerRecreatePrompt(context.Background(), inChangedIntent)
+		require.NoError(t, err)
+		assert.False(t, pIntent.CacheHit)
+		assert.Equal(t, int32(3), chatCalls.Load())
+
+		// UserID==0 bypasses cache completely.
+		inAnon := in101
+		inAnon.UserID = 0
+		pAnon, err := PlanInfluencerRecreatePrompt(context.Background(), inAnon)
+		require.NoError(t, err)
+		assert.False(t, pAnon.CacheHit)
+		assert.Equal(t, int32(4), chatCalls.Load())
+
+		// Env toggle disables cache.
+		t.Setenv(influencerRecreateCacheEnabledEnv, "false")
+		pDisabled, err := PlanInfluencerRecreatePrompt(context.Background(), in101)
+		require.NoError(t, err)
+		assert.False(t, pDisabled.CacheHit)
+		assert.Equal(t, int32(5), chatCalls.Load())
+	})
+
+	t.Run("rejected gate results are never cached and 3-turn shares Turn 1 analysis by raw SHA-256", func(t *testing.T) {
+		resetInfluencerRecreatePlanCache()
+		chatCalls.Store(0)
+		gatePass = false
+		in := InfluencerRecreatePlanInput{
+			UserID:     201,
+			VideoURL:   "https://files.example.test/signed/clip.mp4?token=abc",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			DirectMode: true,
+		}
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), in)
+		require.Error(t, err)
+		assert.Equal(t, int32(2), chatCalls.Load())
+
+		gatePass = true
+		pOK, err := PlanInfluencerRecreatePrompt(context.Background(), in)
+		require.NoError(t, err)
+		assert.False(t, pOK.CacheHit)
+		assert.Equal(t, int32(3), chatCalls.Load())
+
+		// Repeating with a rotated presigned query token hits post-download SHA-256 cache.
+		inRotated := in
+		inRotated.VideoURL = "https://files.example.test/signed/clip.mp4?token=xyz"
+		pRotatedHit, err := PlanInfluencerRecreatePrompt(context.Background(), inRotated)
+		require.NoError(t, err)
+		assert.True(t, pRotatedHit.CacheHit)
+		assert.Equal(t, pOK.Prompt, pRotatedHit.Prompt)
+		assert.Equal(t, int32(3), chatCalls.Load())
+
+		// Three-turn analysis cache scoped to UserID=201 skips Turn 1 on repeat with new image.
+		chatCalls.Store(0)
+		three1 := InfluencerRecreatePlanInput{
+			UserID:    201,
+			VideoURL:  "https://files.example.test/signed/clip.mp4?token=t1",
+			ImageURLs: []string{"https://files.example.test/a.png"},
+		}
+		t1, err := PlanInfluencerRecreatePrompt(context.Background(), three1)
+		require.NoError(t, err)
+		assert.False(t, t1.CacheHit)
+		assert.Equal(t, int32(3), chatCalls.Load())
+
+		three2 := three1
+		three2.VideoURL = "https://files.example.test/signed/clip.mp4?token=t2"
+		three2.ImageURLs = []string{"https://files.example.test/b.png"}
+		t2, err := PlanInfluencerRecreatePrompt(context.Background(), three2)
+		require.NoError(t, err)
+		assert.True(t, t2.CacheHit)
+		assert.Equal(t, int32(5), chatCalls.Load(), "second call skips Turn 1 and runs only Turn 2 + Turn 3")
+	})
+
+	t.Run("redis cache stores, isolates tenants, and honors TTL when enabled", func(t *testing.T) {
+		resetInfluencerRecreatePlanCache()
+		mr := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		prevRDB, prevEnabled := common.RDB, common.RedisEnabled
+		common.RDB, common.RedisEnabled = client, true
+		t.Cleanup(func() {
+			common.RDB, common.RedisEnabled = prevRDB, prevEnabled
+			_ = client.Close()
+		})
+
+		fetchCalls.Store(0)
+		chatCalls.Store(0)
+		in301 := InfluencerRecreatePlanInput{
+			UserID:     301,
+			VideoURL:   "https://files.example.test/redis/clip.mp4",
+			Resolution: "720p",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			ImageTags:  []string{"hero"},
+			UserPrompt: "redis tenant isolation",
+			DirectMode: true,
+		}
+		p1, err := PlanInfluencerRecreatePrompt(context.Background(), in301)
+		require.NoError(t, err)
+		assert.False(t, p1.CacheHit)
+		assert.Equal(t, int32(1), chatCalls.Load())
+		require.NotEmpty(t, mr.Keys())
+
+		// Second call hits miniredis even when in-memory cache is purged.
+		resetInfluencerRecreatePlanCache()
+		pHit, err := PlanInfluencerRecreatePrompt(context.Background(), in301)
+		require.NoError(t, err)
+		assert.True(t, pHit.CacheHit)
+		assert.Equal(t, p1.Prompt, pHit.Prompt)
+		assert.Equal(t, int32(1), chatCalls.Load())
+		assert.Equal(t, int32(2), fetchCalls.Load())
+
+		// Different tenant misses Redis cache.
+		in302 := in301
+		in302.UserID = 302
+		p302, err := PlanInfluencerRecreatePrompt(context.Background(), in302)
+		require.NoError(t, err)
+		assert.False(t, p302.CacheHit)
+		assert.Equal(t, int32(2), chatCalls.Load())
+
+		// Advancing past 24h TTL expires Redis entry.
+		mr.FastForward(influencerRecreateCacheTTL + time.Second)
+		pExpired, err := PlanInfluencerRecreatePrompt(context.Background(), in301)
+		require.NoError(t, err)
+		assert.False(t, pExpired.CacheHit)
+		assert.Equal(t, int32(3), chatCalls.Load())
 	})
 }

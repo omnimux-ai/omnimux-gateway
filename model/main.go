@@ -403,6 +403,7 @@ func migrateDB() error {
 		&HostedEntitlement{},
 		// fork: r2-file-storage — file metadata and 72h expiration tracking
 		&File{},
+		&InfluencerVideoReference{},
 		// fork: inspiration-publish — user-published inspiration shares with storage tiering
 		&InspirationShare{},
 		// fork: influencer-preset-publish — admin-published influencer characters
@@ -432,6 +433,9 @@ func migrateDB() error {
 	}
 	if err := BackfillPaymentProvider(); err != nil {
 		return fmt.Errorf("backfill payment provider: %w", err)
+	}
+	if err := BackfillInfluencerVideoReferences(); err != nil {
+		return fmt.Errorf("backfill influencer video references: %w", err)
 	}
 	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
 		if err := ensureSubscriptionPlanTableSQLite(); err != nil {

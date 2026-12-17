@@ -249,6 +249,9 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 	}
 	if !replay {
 		service.TrackFirstVideoStart(task, "cli")
+		if action == ActionInfluencerMotion {
+			recordInfluencerMotionVideoReferences(c.Request.Context(), task.UserId, meta)
+		}
 		c.Set("influencer_image_inputs_retained", true)
 		// A scheduled scanner also discovers this durable row after process failure.
 		if _, _, err := service.EnqueueSystemTask(model.SystemTaskTypeGenerationQueue, nil); err != nil {

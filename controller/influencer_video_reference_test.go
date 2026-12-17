@@ -26,7 +26,7 @@ func referenceInspectionTestDB(t *testing.T) *gorm.DB {
 	previousDB := model.DB
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.File{}, &model.Task{}, &model.User{}))
+	require.NoError(t, db.AutoMigrate(&model.File{}, &model.Task{}, &model.User{}, &model.InfluencerVideoReference{}, &model.Option{}))
 	model.DB = db
 	t.Cleanup(func() {
 		model.DB = previousDB
@@ -80,6 +80,7 @@ func TestInfluencerVideoReferenceSourceAcceptsOnlyControlledPresetAndOwnHistory(
 	input, err := common.Marshal(map[string]any{"video_url": "https://8.8.8.8/legacy/original.mp4", "prepared_video_url": "https://8.8.8.8/frozen.mp4"})
 	require.NoError(t, err)
 	require.NoError(t, db.Create(&model.Task{TaskID: "history", UserId: 41, Action: ActionInfluencerMotion, Properties: model.Properties{Input: string(input)}}).Error)
+	require.NoError(t, model.BackfillInfluencerVideoReferences())
 	for _, tc := range []struct {
 		raw     string
 		owner   int
@@ -98,6 +99,13 @@ func TestInfluencerVideoReferenceSourceAcceptsOnlyControlledPresetAndOwnHistory(
 		require.NoError(t, err)
 		assert.Equal(t, tc.allowed, allowed, tc.raw)
 	}
+	// Recording an indexed video reference must never revive a deleted File record.
+	deletedURL := "https://8.8.8.8/deleted-after-record.mp4"
+	require.NoError(t, db.Create(&model.File{FileId: "deleted-ref", FileUrl: deletedURL, UserId: 41, Status: model.FileStatusDeleted, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+	require.NoError(t, model.RecordInfluencerVideoReferences(context.Background(), 41, deletedURL))
+	revived, err := influencerVideoReferenceSource(context.Background(), deletedURL, 41)
+	require.NoError(t, err)
+	assert.False(t, revived)
 }
 
 func TestInspectInfluencerMotionVideoReturnsMetadataWithoutGenerationSideEffects(t *testing.T) {
