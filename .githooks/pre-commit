@@ -40,9 +40,13 @@ if [ -n "${TOP}" ]; then
   while IFS= read -r staged_file; do
     [ -z "${staged_file}" ] && continue
     case "${staged_file}" in
+      AGENTS.local.md|*/AGENTS.local.md|CLAUDE.local.md|*/CLAUDE.local.md|GEMINI.md|*/GEMINI.md|local.agents.md|*/local.agents.md|.agents/hooks.json|.agents/skills/ops-boundary|.agents/skills/ops-boundary/*|.dsh|.dsh/*)
+        printf '[pre-commit] Blocked forbidden local control file: %s\n' "${staged_file}" >&2
+        exit 1
+        ;;
       .env.example|*/.env.example|*.env.example) ;;
-      AGENTS.local.md|*/AGENTS.local.md|CLAUDE.local.md|*/CLAUDE.local.md|GEMINI.md|*/GEMINI.md|local.agents.md|*/local.agents.md|.agents/hooks.json|.agents/skills/ops-boundary|.agents/skills/ops-boundary/*|.dsh|.dsh/*|.env|*/.env|.env.*|*/.env.*|*.pem|*.key|*.p12|*.pfx|credentials.json|*/credentials.json|service-account*.json|*/service-account*.json|id_rsa|id_rsa.*|*/id_rsa|*/id_rsa.*|scripts/ops/.secrets.local.json)
-        printf '[pre-commit] Blocked forbidden local control or secret file: %s\n' "${staged_file}" >&2
+      .env|*/.env|.env.*|*/.env.*|*.pem|*.key|*.p12|*.pfx|credentials.json|*/credentials.json|service-account*.json|*/service-account*.json|id_rsa|id_rsa.*|*/id_rsa|*/id_rsa.*|scripts/ops/.secrets.local.json)
+        printf '[pre-commit] Blocked forbidden secret or env file: %s\n' "${staged_file}" >&2
         exit 1
         ;;
     esac

@@ -87,6 +87,9 @@ test('blocks sensitive content across write_file, edit_file Replacement/Edits, a
     })
     assert.equal(agyEdits.decision, 'deny', `expected Antigravity edit_file Edits deny for ${rel}`)
 
+    const agyWriteToFile = runAgy('write_to_file', { TargetFile: join(repoRoot, rel), CodeContent: content })
+    assert.equal(agyWriteToFile.decision, 'deny', `expected Antigravity write_to_file CodeContent deny for ${rel}`)
+
     const dshEdit = runDsh('edit', { file_path: join(repoRoot, rel), new_string: content })
     assert.equal(dshEdit.permissionDecision, 'deny', `expected DSH edit deny for ${rel}`)
   }
@@ -147,12 +150,31 @@ test('blocks forbidden shell staging and heredoc/pipe writes inside repo while a
     execFileSync('git', ['init', '-q'], { cwd: outsideDir })
 
     assert.equal(runAgy('run_command', { CommandLine: 'git add -f AGENTS.local.md' }).decision, 'deny')
+    assert.equal(runAgy('run_command', { CommandLine: 'git >/dev/null add .env' }).decision, 'deny')
     assert.equal(runDsh('bash', { command: 'git add .env' }).permissionDecision, 'deny')
     assert.equal(
       runAgy('run_command', {
         CommandLine: `cat <<EOF > docs/note.md\nSync with ${privateRef}\nEOF`,
       }).decision,
       'deny',
+    )
+    assert.equal(
+      runAgy('run_command', {
+        CommandLine: `tee docs/note.md <<EOF\nSync with ${privateRef}\nEOF`,
+      }).decision,
+      'deny',
+    )
+    assert.equal(
+      runAgy('run_command', {
+        CommandLine: `cat <<EOF | tee docs/note.md\nSync with ${privateRef}\nEOF`,
+      }).decision,
+      'deny',
+    )
+    assert.equal(
+      runAgy('run_command', {
+        CommandLine: `cat <<EOF > ${join(outsideDir, 'tmp.md')}\nSync with ${privateRef}\nEOF\necho clean | tee docs/clean.md`,
+      }).decision,
+      'allow',
     )
     assert.equal(
       runDsh('bash', { command: `echo "See ${privateRef}" | tee .agent-reports/out.md` }).permissionDecision,

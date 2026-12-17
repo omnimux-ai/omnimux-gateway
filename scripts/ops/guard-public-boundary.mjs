@@ -247,34 +247,22 @@ export function decideBoundaryWrite({ filePath, content, cwd, toolName }) {
   return { decision: 'allow' }
 }
 
-function stripHeredocBodies(command) {
+const HEREDOC_MARKER_PREFIX = '__OMNIMUX_HEREDOC_'
+
+function extractCommandAndHeredocs(command) {
   const lines = String(command || '').split('\n')
   const kept = []
+  const heredocs = []
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
-    kept.push(line)
     const marker = line.match(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/)
-    if (!marker) continue
-    const delimiter = marker[2]
-    const stripTabs = line.includes('<<-')
-    for (i += 1; i < lines.length; i += 1) {
-      const body = stripTabs ? lines[i].replace(/^\t+/, '') : lines[i]
-      if (body.trim() === delimiter) {
-        kept.push(lines[i])
-        break
-      }
+    if (!marker) {
+      kept.push(line)
+      continue
     }
-  }
-  return kept.join('\n')
-}
-
-function extractHeredocPayloads(command) {
-  const lines = String(command || '').split('\n')
-  const bodies = []
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]
-    const marker = line.match(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/)
-    if (!marker) continue
+    const idx = heredocs.length
+    const placeholder = `${HEREDOC_MARKER_PREFIX}${idx}__`
+    kept.push(line.replace(marker[0], ` ${placeholder} `))
     const delimiter = marker[2]
     const stripTabs = line.includes('<<-')
     const chunk = []
@@ -283,9 +271,9 @@ function extractHeredocPayloads(command) {
       if (body.trim() === delimiter) break
       chunk.push(lines[i])
     }
-    bodies.push(chunk.join('\n'))
+    heredocs.push(chunk.join('\n'))
   }
-  return bodies.join('\n')
+  return { strippedCommand: kept.join('\n'), heredocs }
 }
 
 function shellTokens(command) {
@@ -390,11 +378,12 @@ function resolveCdTarget(tokens, currentCwd) {
   return resolveDir(currentCwd, dir)
 }
 
-function commandTokenSegments(command, cwd) {
+function commandTokenSegments(command, cwd, inheritedHeredocs = null) {
   const results = []
   let segment = []
   let runningCwd = cwd
   let prevJoinOp = ''
+  const parsed = inheritedHeredocs ? { strippedCommand: command, heredocs: inheritedHeredocs } : extractCommandAndHeredocs(command)
 
   const flush = (nextJoinOp) => {
     const segCwd = runningCwd
@@ -407,7 +396,7 @@ function commandTokenSegments(command, cwd) {
           results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
         }
       }
-      results.push({ tokens: segment, cwd: segCwd, prevJoinOp, nextJoinOp })
+      results.push({ tokens: segment, cwd: segCwd, prevJoinOp, nextJoinOp, heredocs: parsed.heredocs })
       if (prevJoinOp !== '|' && nextJoinOp !== '|') {
         const cdTarget = resolveCdTarget(segment, segCwd)
         if (cdTarget) runningCwd = cdTarget
@@ -417,7 +406,7 @@ function commandTokenSegments(command, cwd) {
     prevJoinOp = nextJoinOp
   }
 
-  for (const token of shellTokens(stripHeredocBodies(command))) {
+  for (const token of shellTokens(parsed.strippedCommand)) {
     if (token === '&&' || token === '||' || token === ';' || token === '|' || token === '&') {
       flush(token)
       continue
@@ -428,20 +417,38 @@ function commandTokenSegments(command, cwd) {
   return results
 }
 
+function stripSegmentRedirects(tokens) {
+  const clean = []
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]
+    if (tok === '>' || tok === '>>') {
+      if (tokens[i + 1] === '&') {
+        i += /^\d+$/.test(tokens[i + 2] || '') ? 2 : 1
+      } else if (i + 1 < tokens.length) {
+        i += 1
+      }
+      continue
+    }
+    clean.push(tok)
+  }
+  return clean
+}
+
 function parseGitSegment(tokens, cwd) {
-  let idx = skipEnvPrefixIndex(tokens)
-  const cmdName = tokens[idx] ? tokens[idx].split('/').pop() : ''
+  const cleanTokens = stripSegmentRedirects(tokens)
+  let idx = skipEnvPrefixIndex(cleanTokens)
+  const cmdName = cleanTokens[idx] ? cleanTokens[idx].split('/').pop() : ''
   if (cmdName.toLowerCase() !== 'git') return null
   idx += 1
   let effectiveCwd = cwd
-  while (idx < tokens.length && tokens[idx].startsWith('-')) {
-    const flag = tokens[idx]
+  while (idx < cleanTokens.length && cleanTokens[idx].startsWith('-')) {
+    const flag = cleanTokens[idx]
     if (flag === '--') {
       idx += 1
       break
     }
-    if (flag === '-C' && tokens[idx + 1]) {
-      effectiveCwd = resolveDir(effectiveCwd, tokens[idx + 1])
+    if (flag === '-C' && cleanTokens[idx + 1]) {
+      effectiveCwd = resolveDir(effectiveCwd, cleanTokens[idx + 1])
       idx += 2
       continue
     }
@@ -460,13 +467,14 @@ function parseGitSegment(tokens, cwd) {
     }
     idx += 1
   }
-  const sub = String(tokens[idx] || '').toLowerCase()
-  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd }
+  const sub = String(cleanTokens[idx] || '').toLowerCase()
+  return { sub, args: cleanTokens.slice(idx + 1), cwd: effectiveCwd }
 }
 
-function collectSegmentWriteInfo(tokens) {
+function collectSegmentWriteInfo(tokens, heredocs) {
   const targets = []
   const redirectTargets = []
+  const segmentHeredocs = []
   for (let i = 0; i < tokens.length; i += 1) {
     if (tokens[i] !== '>' && tokens[i] !== '>>') continue
     const next = tokens[i + 1]
@@ -483,6 +491,13 @@ function collectSegmentWriteInfo(tokens) {
     const tok = tokens[i]
     if (tok === '>' || tok === '>>') {
       i += 1
+      continue
+    }
+    if (tok.startsWith(HEREDOC_MARKER_PREFIX)) {
+      const match = tok.match(/__OMNIMUX_HEREDOC_(\d+)__/)
+      if (match && heredocs[Number(match[1])] !== undefined) {
+        segmentHeredocs.push(heredocs[Number(match[1])])
+      }
       continue
     }
     if (!tok.startsWith('-')) cleanArgs.push(tok)
@@ -503,15 +518,23 @@ function collectSegmentWriteInfo(tokens) {
     targets.push(cleanArgs[cleanArgs.length - 1])
   }
 
-  const inlineText = cmdName === 'echo' || cmdName === 'printf' ? cleanArgs.join('\n') : ''
-  return { cmdName, targets, redirectTargets, inlineText }
+  const heredocText = segmentHeredocs.join('\n')
+  const inlineTextParts = []
+  if (cmdName === 'echo' || cmdName === 'printf') inlineTextParts.push(cleanArgs.join('\n'))
+  if (heredocText) inlineTextParts.push(heredocText)
+  return {
+    cmdName,
+    targets,
+    redirectTargets,
+    inlineText: inlineTextParts.join('\n'),
+    heredocText,
+  }
 }
 
 export function decideBoundaryBash({ command, cwd }) {
   if (!command || typeof command !== 'string') return { decision: 'allow' }
 
   const segments = commandTokenSegments(command, cwd)
-  const heredocPayload = extractHeredocPayloads(command)
   let previousInlineText = ''
 
   for (const seg of segments) {
@@ -537,7 +560,7 @@ export function decideBoundaryBash({ command, cwd }) {
       }
     }
 
-    const info = collectSegmentWriteInfo(seg.tokens)
+    const info = collectSegmentWriteInfo(seg.tokens, seg.heredocs)
     for (const target of info.targets) {
       if (!target || target === '-' || target === '/dev/null' || target === '/dev/stdout') continue
       if (target.startsWith('&') || target.startsWith('$') || target.includes('$(')) continue
@@ -550,9 +573,12 @@ export function decideBoundaryBash({ command, cwd }) {
       }
 
       const candidateParts = []
-      if (info.inlineText && info.redirectTargets.includes(target)) candidateParts.push(info.inlineText)
-      if (seg.prevJoinOp === '|' && info.cmdName === 'tee' && previousInlineText) candidateParts.push(previousInlineText)
-      if (heredocPayload && info.redirectTargets.includes(target)) candidateParts.push(heredocPayload)
+      if (info.inlineText && (info.redirectTargets.includes(target) || info.cmdName === 'tee')) {
+        candidateParts.push(info.inlineText)
+      }
+      if (seg.prevJoinOp === '|' && info.cmdName === 'tee' && previousInlineText) {
+        candidateParts.push(previousInlineText)
+      }
 
       if (candidateParts.length > 0) {
         const contentFindings = inspectContentInsideRepo(resolved.relPath, candidateParts.join('\n'))
@@ -571,7 +597,16 @@ export function decideBoundaryBash({ command, cwd }) {
 function extractWriteContent(source) {
   if (!source || typeof source !== 'object') return ''
   const parts = []
-  for (const key of ['Content', 'content', 'Replacement', 'replacement', 'new_string', 'ReplacementContent']) {
+  for (const key of [
+    'Content',
+    'content',
+    'CodeContent',
+    'code_content',
+    'Replacement',
+    'replacement',
+    'new_string',
+    'ReplacementContent',
+  ]) {
     if (typeof source[key] === 'string' && source[key]) parts.push(source[key])
   }
   const edits = Array.isArray(source.Edits)
