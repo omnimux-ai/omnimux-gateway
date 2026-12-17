@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -22,9 +23,14 @@ const (
 	influencerRecreateAnalysisMaxTokens = 16384
 	influencerRecreateImageMaxTokens    = 4096
 	influencerRecreateComposeMaxTokens  = 8192
+	influencerRecreateDirectMaxTokens   = 8192
 
 	influencerRecreateMaxJSONBytes = influencerMotionMaxReplyBytes
 )
+
+// ErrInfluencerRecreateVideoUnobserved reports that the planner provider
+// omitted VIDEO prompt tokens when a reference clip was supplied.
+var ErrInfluencerRecreateVideoUnobserved = errors.New("视频分析未能读取参考视频画面，请稍后重试")
 
 // influencerRecreateMaxStreamBytes caps raw SSE wire bytes; 16 MiB accommodates
 // 16384 streamed completion tokens without silent mid-JSON truncation.
@@ -105,26 +111,38 @@ func influencerRecreateChatViaChannel(
 		common.SysError(common.LogText("influencer recreate planner invalid group config: %v", err))
 		return "", errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
-	var exchangeCheck func(influencerPlannerExchange) error
-	if check != nil {
-		exchangeCheck = func(ex influencerPlannerExchange) error {
+	requiresVideo := influencerContentHasVideo(content)
+	exchangeCheck := func(ex influencerPlannerExchange) error {
+		if requiresVideo {
+			if modalities, reported := influencerObservedPromptModalities(ex.Usage); reported && !slices.Contains(modalities, "VIDEO") {
+				return ErrInfluencerRecreateVideoUnobserved
+			}
+		}
+		if check != nil {
 			return check(ex.Text)
 		}
+		return nil
 	}
 	modelName := ResolveInfluencerRecreatePlannerModel()
+	protocol := influencerPlannerProtocolForModel(modelName)
+	var responseMIMEType string
+	if protocol == influencerPlannerProtocolGeminiNative {
+		responseMIMEType = "application/json"
+	}
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
-		Model:           modelName,
-		Group:           group,
-		MaxRoutes:       influencerMotionPlannerMaxRoutes,
-		Protocol:        influencerPlannerProtocolForModel(modelName),
-		System:          system,
-		Content:         content,
-		MaxOutputTokens: maxOutputTokens,
-		Session:         session.ensureTransport(),
-		SelectChannel:   influencerRecreateSelectChannel,
-		Check:           exchangeCheck,
-		LogPrefix:       "influencer recreate planner",
-		UserSafeErrors:  true,
+		Model:            modelName,
+		Group:            group,
+		MaxRoutes:        influencerMotionPlannerMaxRoutes,
+		Protocol:         protocol,
+		System:           system,
+		Content:          content,
+		ResponseMIMEType: responseMIMEType,
+		MaxOutputTokens:  maxOutputTokens,
+		Session:          session.ensureTransport(),
+		SelectChannel:    influencerRecreateSelectChannel,
+		Check:            exchangeCheck,
+		LogPrefix:        "influencer recreate planner",
+		UserSafeErrors:   true,
 	})
 	return exchange.Text, err
 }

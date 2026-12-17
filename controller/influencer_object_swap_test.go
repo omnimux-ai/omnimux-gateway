@@ -526,3 +526,44 @@ func TestWorkerDailyVideoPlanLimitConfigAndEnforcement(t *testing.T) {
 	assert.Zero(t, swapCalls.Load())
 	assert.Equal(t, int32(3), videoCalls.Load())
 }
+
+func TestPrepareInfluencerRecreatePromptWebModeSelection(t *testing.T) {
+	original := influencerRecreatePlanner
+	t.Cleanup(func() { influencerRecreatePlanner = original })
+
+	var captured service.InfluencerRecreatePlanInput
+	influencerRecreatePlanner = func(_ context.Context, in service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+		captured = in
+		return service.InfluencerRecreatePlan{
+			Prompt:      "Reference image 1 holds the studio frame. The frame stays free of captions, lettering, logos and watermarks.",
+			DurationSec: 6,
+		}, nil
+	}
+
+	meta := influencerVideoPlanMetadata{
+		Mode:              "recreate",
+		VideoReferenceURL: "https://files.example.test/ref.mp4",
+		SubjectImageURLs:  []string{"https://files.example.test/hero.png"},
+		Resolution:        "720p",
+		Prompt:            "keep pacing",
+	}
+
+	for _, tc := range []struct {
+		name       string
+		envVal     string
+		wantDirect bool
+	}{
+		{name: "default unset enables direct mode", envVal: "", wantDirect: true},
+		{name: "explicit direct enables direct mode", envVal: "direct", wantDirect: true},
+		{name: "three_turn rolls back to three-turn mode", envVal: "three_turn", wantDirect: false},
+		{name: "legacy rolls back to three-turn mode", envVal: "legacy", wantDirect: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(influencerRecreateWebModeEnv, tc.envVal)
+			out := map[string]any{"model": "seedance-2-5", "prompt": ""}
+			require.NoError(t, prepareInfluencerRecreatePrompt(context.Background(), meta, out))
+			assert.Equal(t, tc.wantDirect, captured.DirectMode)
+			assert.Equal(t, "6", out["seconds"])
+		})
+	}
+}

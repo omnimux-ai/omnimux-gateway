@@ -1099,3 +1099,88 @@ func TestInfluencerPlannerEndToEndCacheSelectorOrderAndAutoDisable(t *testing.T)
 	assert.Equal(t, ch90.Id, ex2.ChannelID)
 	assert.Equal(t, []string{"p100", "p90", "p90"}, hits)
 }
+
+func TestInfluencerPlannerGeminiNativeResponseMIMEAndFileURIParts(t *testing.T) {
+	t.Run("emits generationConfig.responseMimeType only when non-empty", func(t *testing.T) {
+		var payloads []map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(raw, &body))
+			payloads = append(payloads, body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer server.Close()
+
+		line := plannerLine(100, server.URL, "k1")
+		dispatchWithMIME := func(mimeType string) {
+			_, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+				Model:            "gemini-4-hydrogen",
+				Group:            "gemini-4-multimodal",
+				MaxRoutes:        1,
+				Protocol:         influencerPlannerProtocolGeminiNative,
+				System:           "sys",
+				Content:          []map[string]any{{"type": "text", "text": "hello"}},
+				ResponseMIMEType: mimeType,
+				SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+					return selectTestPlannerChannel([]*model.Channel{line}, retry, filters), nil
+				},
+				LogPrefix: "mime test",
+			})
+			require.NoError(t, err)
+		}
+
+		dispatchWithMIME("application/json")
+		dispatchWithMIME("")
+		require.Len(t, payloads, 2)
+
+		genWithMIME, ok := payloads[0]["generationConfig"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "application/json", genWithMIME["responseMimeType"])
+
+		genWithoutMIME, ok := payloads[1]["generationConfig"].(map[string]any)
+		require.True(t, ok)
+		assert.NotContains(t, genWithoutMIME, "responseMimeType")
+	})
+
+	t.Run("maps valid file_uri blocks to fileData and detects video blocks", func(t *testing.T) {
+		validParts, err := influencerMotionNativeParts([]map[string]any{
+			{"type": "text", "text": "inspect"},
+			{"type": "file_uri", "file_uri": "https://files.example.test/clip.mp4", "mime_type": "video/mp4; codecs=avc1"},
+			{"type": "file_uri", "file_uri": "https://files.example.test/hero.jpg", "mime_type": "image/jpeg"},
+		})
+		require.NoError(t, err)
+		require.Len(t, validParts, 3)
+		assert.Equal(t, map[string]any{
+			"fileData": map[string]any{
+				"mimeType": "video/mp4",
+				"fileUri":  "https://files.example.test/clip.mp4",
+			},
+		}, validParts[1])
+		assert.Equal(t, map[string]any{
+			"fileData": map[string]any{
+				"mimeType": "image/jpeg",
+				"fileUri":  "https://files.example.test/hero.jpg",
+			},
+		}, validParts[2])
+
+		assert.True(t, influencerContentHasVideo([]map[string]any{
+			{"type": "file_uri", "file_uri": "https://files.example.test/clip.mp4", "mime_type": "video/mp4"},
+		}))
+		assert.False(t, influencerContentHasVideo([]map[string]any{
+			{"type": "file_uri", "file_uri": "https://files.example.test/hero.jpg", "mime_type": "image/jpeg"},
+		}))
+
+		for _, badBlock := range []map[string]any{
+			{"type": "file_uri", "file_uri": "http://files.example.test/clip.mp4", "mime_type": "video/mp4"},
+			{"type": "file_uri", "file_uri": "https://user:pass@files.example.test/clip.mp4", "mime_type": "video/mp4"},
+			{"type": "file_uri", "file_uri": "https://:443/clip.mp4", "mime_type": "video/mp4"},
+			{"type": "file_uri", "file_uri": "https://files.example.test/doc.pdf", "mime_type": "application/pdf"},
+		} {
+			_, err := influencerMotionNativeParts([]map[string]any{badBlock})
+			assert.Error(t, err)
+		}
+	})
+}

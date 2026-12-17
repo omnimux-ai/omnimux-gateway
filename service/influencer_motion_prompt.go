@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -564,6 +565,22 @@ func influencerObservedPromptModalities(usage json.RawMessage) ([]string, bool) 
 	return modalities, true
 }
 
+func influencerContentHasVideo(content []map[string]any) bool {
+	if influencerContentHasInlineVideo(content) {
+		return true
+	}
+	for _, block := range content {
+		if block["type"] != "file_uri" {
+			continue
+		}
+		mimeType, _ := block["mime_type"].(string)
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(mimeType)), "video/") {
+			return true
+		}
+	}
+	return false
+}
+
 func influencerContentHasInlineVideo(content []map[string]any) bool {
 	for _, block := range content {
 		switch block["type"] {
@@ -588,7 +605,7 @@ func influencerContentHasInlineVideo(content []map[string]any) bool {
 // shared planner transport; it checks VIDEO modality consumption when a turn
 // includes an inline reference clip and keeps motion's shape checks.
 func influencerMotionChatViaChannel(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
-	requiresVideo := influencerContentHasInlineVideo(content)
+	requiresVideo := influencerContentHasVideo(content)
 	exchangeCheck := func(exchange influencerPlannerChatResult) error {
 		if requiresVideo {
 			if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported && !slices.Contains(modalities, "VIDEO") {
@@ -731,6 +748,14 @@ func influencerMotionNativeParts(content []map[string]any) ([]map[string]any, er
 				return nil, err
 			}
 			parts = append(parts, part)
+		case "file_uri":
+			uri, _ := block["file_uri"].(string)
+			mimeType, _ := block["mime_type"].(string)
+			part, err := influencerMotionFileDataPart(uri, mimeType)
+			if err != nil {
+				return nil, err
+			}
+			parts = append(parts, part)
 		default:
 			return nil, errors.New("planner content block is unsupported")
 		}
@@ -739,6 +764,25 @@ func influencerMotionNativeParts(content []map[string]any) ([]map[string]any, er
 		return nil, errors.New("planner content is empty")
 	}
 	return parts, nil
+}
+
+func influencerMotionFileDataPart(uri, mimeType string) (map[string]any, error) {
+	trimmedURI := strings.TrimSpace(uri)
+	parsed, err := url.Parse(trimmedURI)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Hostname() == "" || parsed.User != nil {
+		return nil, errors.New("planner file_uri must be an https URL")
+	}
+	baseMIME, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
+	baseMIME = strings.TrimSpace(baseMIME)
+	if !strings.HasPrefix(baseMIME, "video/") && !strings.HasPrefix(baseMIME, "image/") {
+		return nil, errors.New("planner file_uri mime_type is unsupported")
+	}
+	return map[string]any{
+		"fileData": map[string]any{
+			"mimeType": baseMIME,
+			"fileUri":  trimmedURI,
+		},
+	}, nil
 }
 
 // influencerMotionInlinePart turns one inline data URL into a native inlineData
