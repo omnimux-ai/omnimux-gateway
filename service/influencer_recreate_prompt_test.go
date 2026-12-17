@@ -5,6 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +33,7 @@ import (
 
 func influencerRecreateTestClip(t *testing.T, seconds int) []byte {
 	t.Helper()
-	return influencerRecreateTestMedia(t, seconds, "mp4", false, "28", "480x854")
+	return influencerRecreateTestMedia(t, seconds, "mp4", false, "36", "480x854")
 }
 
 func influencerRecreateTestMedia(t *testing.T, seconds int, container string, withAudio bool, crf, size string) []byte {
@@ -1047,4 +1052,520 @@ func TestPlanInfluencerRecreatePromptRejectsInvalidGroupBeforeMediaFetch(t *test
 			assert.Zero(t, chatCalls)
 		})
 	}
+}
+
+func testNoisyPNGBytes(t *testing.T, width, height int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	var state uint32 = 0x12345678
+	for y := range height {
+		for x := range width {
+			state = state*1664525 + 1013904223
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(state >> 24),
+				G: uint8(state >> 16),
+				B: uint8(state >> 8),
+				A: 255,
+			})
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
+func TestPlanInfluencerRecreateDirectMode(t *testing.T) {
+	stubMediaAndProbe := func(t *testing.T) {
+		t.Helper()
+		prevFetch := influencerMotionFetchMedia
+		prevProbe := influencerVideoPreparationProbe
+		t.Cleanup(func() {
+			influencerMotionFetchMedia = prevFetch
+			influencerVideoPreparationProbe = prevProbe
+		})
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				return []byte("compact-mp4"), nil
+			}
+			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 9.0, VideoDuration: 9.0, AudioCodec: "aac"}, nil
+		}
+	}
+
+	t.Run("single call succeeds with beats, risk flags and gate check", func(t *testing.T) {
+		stubMediaAndProbe(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		var calls int
+		var sawSystem string
+		var sawContent []map[string]any
+		InfluencerRecreateChat = func(_ context.Context, system string, content []map[string]any, maxTokens int, check func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+			calls++
+			sawSystem = system
+			sawContent = content
+			assert.Equal(t, influencerRecreateDirectMaxTokens, maxTokens)
+			reply := `{"source_forbidden":["white jersey","neon logo"],"beats":["0-3s: hook","3-9s: reveal"],"prompt":"Reference image 1 wears a tailored trench coat turning cleanly in a studio. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[{"code":"identity_drift","severity":"low","note":"watch hands"}]}`
+			require.NoError(t, check(reply))
+			return reply, nil
+		}
+
+		plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			Resolution: "1080p",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			ImageTags:  []string{"hero"},
+			UserPrompt: "复刻旋转展示",
+			DirectMode: true,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, calls)
+		assert.Equal(t, influencerRecreateDirectSystem, sawSystem)
+		assert.Contains(t, plan.Prompt, "Reference image 1")
+		assert.Equal(t, 9, plan.DurationSec)
+		assert.InDelta(t, 9.0, plan.ReferenceSeconds, 0.01)
+		assert.Equal(t, 2, plan.ShotCount)
+		assert.Equal(t, []string{"identity_drift"}, plan.RiskFlags)
+		assert.Empty(t, plan.AnalysisJSON)
+		assert.Empty(t, plan.ImageJSON)
+		assert.Empty(t, plan.Hook)
+		require.GreaterOrEqual(t, len(sawContent), 6)
+		assert.Equal(t, "file", sawContent[1]["type"])
+	})
+
+	t.Run("retries once when prompt gate fails then succeeds", func(t *testing.T) {
+		stubMediaAndProbe(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		var calls int
+		var secondSawCorrection bool
+		InfluencerRecreateChat = func(_ context.Context, _ string, content []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+			calls++
+			if calls == 1 {
+				return `{"source_forbidden":["jersey"],"beats":["0-9s: reveal"],"prompt":"Recreate the original video with reference image 1. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[]}`, nil
+			}
+			last, _ := content[len(content)-1]["text"].(string)
+			secondSawCorrection = strings.Contains(last, "产品门禁")
+			return `{"source_forbidden":["jersey"],"beats":["0-9s: reveal"],"prompt":"Reference image 1 steps forward in soft daylight. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[]}`, nil
+		}
+
+		plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			DirectMode: true,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, calls)
+		assert.True(t, secondSawCorrection)
+		assert.Contains(t, plan.Prompt, "Reference image 1")
+	})
+
+	t.Run("fails closed after two gate failures", func(t *testing.T) {
+		stubMediaAndProbe(t)
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		var calls int
+		InfluencerRecreateChat = func(context.Context, string, []map[string]any, int, func(string) error, *influencerRecreatePlanSession) (string, error) {
+			calls++
+			return `{"source_forbidden":[],"beats":["0-9s"],"prompt":"Reference image 1 stands under daylight without clean frame clause.","risk_flags":[]}`, nil
+		}
+
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			ImageURLs:  []string{"https://files.example.test/hero.png"},
+			DirectMode: true,
+		})
+		require.Error(t, err)
+		assert.Equal(t, "提示词编译未通过门禁，请调整意图后重试", err.Error())
+		assert.Equal(t, 2, calls)
+	})
+
+	t.Run("reply validator rejects omitted source_forbidden", func(t *testing.T) {
+		require.Error(t, influencerRecreateDirectReplyUsable(`{"beats":["0-5s"],"prompt":"Reference image 1 stands. Free of captions."}`))
+		require.Error(t, influencerRecreateDirectReplyUsable(`{"source_forbidden":null,"beats":["0-5s"],"prompt":"Reference image 1 stands. Free of captions."}`))
+		require.Error(t, influencerRecreateDirectReplyUsable(`{"source_forbidden":[],"beats":["0-5s"],"prompt":" "}`))
+		require.NoError(t, influencerRecreateDirectReplyUsable(`{"source_forbidden":[],"beats":["0-5s"],"prompt":"Reference image 1 stands. Free of captions."}`))
+	})
+}
+
+func TestInfluencerRecreatePrepareImagesConcurrentAndDownscale(t *testing.T) {
+	t.Run("concurrently downloads and preserves upload order", func(t *testing.T) {
+		prevFetch := influencerMotionFetchMedia
+		t.Cleanup(func() { influencerMotionFetchMedia = prevFetch })
+
+		var active, maxActive atomic.Int32
+		barrier := make(chan struct{})
+		var closeBarrier sync.Once
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			cur := active.Add(1)
+			for {
+				prev := maxActive.Load()
+				if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			if cur >= 2 {
+				closeBarrier.Do(func() { close(barrier) })
+			}
+			select {
+			case <-barrier:
+			case <-time.After(500 * time.Millisecond):
+			}
+			active.Add(-1)
+			return []byte("img-" + rawURL), nil
+		}
+
+		urls := make([]string, 8)
+		tags := make([]string, 8)
+		for i := range 8 {
+			urls[i] = "https://files.example.test/" + itoa(i) + ".png"
+			tags[i] = "tag-" + itoa(i)
+		}
+		prepared, err := influencerRecreatePrepareImages(context.Background(), urls, tags)
+		require.NoError(t, err)
+		require.Len(t, prepared, 8)
+		assert.GreaterOrEqual(t, maxActive.Load(), int32(2), "image fetches must overlap concurrently")
+		for i := range 8 {
+			assert.Equal(t, "tag-"+itoa(i), prepared[i].Tag)
+			_, b64, ok := strings.Cut(prepared[i].DataURL, ";base64,")
+			require.True(t, ok)
+			decoded, decErr := base64.StdEncoding.DecodeString(b64)
+			require.NoError(t, decErr)
+			assert.Equal(t, []byte("img-"+urls[i]), decoded)
+		}
+	})
+
+	t.Run("downscales >768px and >512KiB <=768px PNGs to smaller JPEG while keeping small or invalid inputs intact", func(t *testing.T) {
+		largePNG := testNoisyPNGBytes(t, 1200, 900)
+		scaledLarge, mimeLarge := influencerRecreateDownscaleImage(largePNG)
+		assert.Equal(t, "image/jpeg", mimeLarge)
+		assert.Less(t, len(scaledLarge), len(largePNG))
+		cfgLarge, err := jpeg.DecodeConfig(bytes.NewReader(scaledLarge))
+		require.NoError(t, err)
+		assert.Equal(t, 768, cfgLarge.Width)
+		assert.Equal(t, 576, cfgLarge.Height)
+
+		heavySmallDimPNG := testNoisyPNGBytes(t, 768, 768)
+		require.Greater(t, len(heavySmallDimPNG), influencerRecreateImageReencodeBytes)
+		reencoded, mimeHeavy := influencerRecreateDownscaleImage(heavySmallDimPNG)
+		assert.Equal(t, "image/jpeg", mimeHeavy)
+		assert.Less(t, len(reencoded), len(heavySmallDimPNG))
+		cfgHeavy, err := jpeg.DecodeConfig(bytes.NewReader(reencoded))
+		require.NoError(t, err)
+		assert.Equal(t, 768, cfgHeavy.Width)
+		assert.Equal(t, 768, cfgHeavy.Height)
+
+		tinyPNG := testNoisyPNGBytes(t, 64, 64)
+		keptTiny, mimeTiny := influencerRecreateDownscaleImage(tinyPNG)
+		assert.Equal(t, "image/png", mimeTiny)
+		assert.Equal(t, tinyPNG, keptTiny)
+
+		corrupt := []byte("not-an-image-payload")
+		keptCorrupt, _ := influencerRecreateDownscaleImage(corrupt)
+		assert.Equal(t, corrupt, keptCorrupt)
+	})
+}
+
+func TestInfluencerRecreateChatVideoModalityGate(t *testing.T) {
+	nativeReply := func(text, usageJSON string) string {
+		return fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":%s}]},"finishReason":"STOP"}],"usageMetadata":%s}`, jsonStringLiteral(t, text), usageJSON)
+	}
+
+	t.Run("hands off and returns ErrInfluencerRecreateVideoUnobserved when VIDEO tokens missing", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gemini-4-hydrogen")
+		var hits []string
+		var sawMIME string
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits = append(hits, "p100")
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var req map[string]any
+			require.NoError(t, common.Unmarshal(raw, &req))
+			genCfg, _ := req["generationConfig"].(map[string]any)
+			sawMIME, _ = genCfg["responseMimeType"].(string)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"guessed"}`, `{"promptTokenCount":120,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"IMAGE","tokenCount":20}]}`))
+		}))
+		defer first.Close()
+		second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits = append(hits, "p90")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"observed"}`, `{"promptTokenCount":1920,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":1800}]}`))
+		}))
+		defer second.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, first.URL, "k1"), recreateLine(90, second.URL, "k2")})
+
+		fileURIContent := []map[string]any{
+			{"type": "text", "text": "analyze"},
+			{"type": "file_uri", "file_uri": "https://files.example.test/ref.mp4", "mime_type": "video/mp4"},
+		}
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", fileURIContent, 1024, nil, newInfluencerRecreatePlanSession())
+		require.NoError(t, err)
+		assert.Equal(t, `{"prompt":"observed"}`, reply)
+		assert.Equal(t, []string{"p100", "p90"}, hits)
+		assert.Equal(t, "application/json", sawMIME)
+
+		// When all channels report promptTokensDetails without VIDEO, fail closed with ErrInfluencerRecreateVideoUnobserved.
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, first.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+	})
+
+	t.Run("allows image-only turns without VIDEO modality", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gemini-4-hydrogen")
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`[{"image_index":1,"kind":"product","summary":"bottle"}]`, `{"promptTokenCount":358,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"IMAGE","tokenCount":258}]}`))
+		}))
+		defer server.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, server.URL, "k1")})
+
+		imageOnly := []map[string]any{
+			{"type": "text", "text": "read"},
+			{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,SU1BR0U="}},
+		}
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", imageOnly, 1024, nil, nil)
+		require.NoError(t, err)
+		assert.Contains(t, reply, "bottle")
+	})
+}
+
+func jsonStringLiteral(t *testing.T, s string) string {
+	t.Helper()
+	b, err := common.Marshal(s)
+	require.NoError(t, err)
+	return string(b)
+}
+
+func TestInfluencerRecreatePrepareClipThresholdAndNoFFmpegFallback(t *testing.T) {
+	assert.Equal(t, int64(2*1024*1024), influencerRecreateInlineVideoMaxBytes)
+
+	prevProbe := influencerVideoPreparationProbe
+	t.Cleanup(func() { influencerVideoPreparationProbe = prevProbe })
+	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+		return InfluencerVideoMetadata{Container: "mp4", Duration: 6.0, VideoDuration: 6.0, AudioCodec: "aac"}, nil
+	}
+	t.Setenv("PATH", t.TempDir())
+
+	mediumMP4 := bytes.Repeat([]byte("a"), int(influencerRecreateInlineVideoMaxBytes)+128)
+	clip, err := influencerRecreatePrepareClip(context.Background(), mediumMP4)
+	require.NoError(t, err)
+	assert.False(t, clip.ProxyTranscoded)
+	assert.Equal(t, mediumMP4, clip.Video)
+
+	oversizedMP4 := bytes.Repeat([]byte("b"), int(influencerRecreateNoFFmpegFallbackMaxBytes)+128)
+	_, err = influencerRecreatePrepareClip(context.Background(), oversizedMP4)
+	require.Error(t, err)
+	assert.Equal(t, "视频分析服务暂不可用，请稍后重试", err.Error())
+
+	influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+		return InfluencerVideoMetadata{Container: "mov", Duration: 6.0, VideoDuration: 6.0}, nil
+	}
+	_, err = influencerRecreatePrepareClip(context.Background(), []byte("tiny-mov"))
+	require.Error(t, err)
+	assert.Equal(t, "视频分析服务暂不可用，请稍后重试", err.Error())
+}
+
+func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
+	prevFetch := influencerMotionFetchMedia
+	prevProbe := influencerVideoPreparationProbe
+	t.Cleanup(func() {
+		influencerMotionFetchMedia = prevFetch
+		influencerVideoPreparationProbe = prevProbe
+	})
+
+	nativeReply := func(text, usageJSON string) string {
+		return fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":%s}]},"finishReason":"STOP"}],"usageMetadata":%s}`, jsonStringLiteral(t, text), usageJSON)
+	}
+	okDirectPayload := `{"source_forbidden":["jersey"],"beats":["0-9s: reveal"],"prompt":"Reference image 1 turns smoothly in soft light. The frame stays free of captions, lettering, logos and watermarks.","risk_flags":[]}`
+
+	t.Run("uses file_uri without downloading video then falls back cleanly to same channel on inline", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gemini-4-hydrogen")
+		t.Setenv(influencerRecreateAllowFileURIEnv, "true")
+
+		var videoFetches, imageFetches atomic.Int32
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				videoFetches.Add(1)
+				return []byte("small-mp4"), nil
+			}
+			imageFetches.Add(1)
+			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 9.0, VideoDuration: 9.0}, nil
+		}
+
+		var rejectFileURI atomic.Bool
+		var seenKinds []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			bodyStr := string(raw)
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(bodyStr, `"fileUri"`) {
+				seenKinds = append(seenKinds, "file_uri")
+				if rejectFileURI.Load() {
+					_, _ = io.WriteString(w, nativeReply(okDirectPayload, `{"promptTokenCount":50,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50}]}`))
+					return
+				}
+				_, _ = io.WriteString(w, nativeReply(okDirectPayload, `{"promptTokenCount":2450,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50},{"modality":"VIDEO","tokenCount":2400}]}`))
+				return
+			}
+			seenKinds = append(seenKinds, "inline")
+			_, _ = io.WriteString(w, nativeReply(okDirectPayload, `{"promptTokenCount":2450,"promptTokensDetails":[{"modality":"TEXT","tokenCount":50},{"modality":"VIDEO","tokenCount":2400}]}`))
+		}))
+		defer server.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, server.URL, "k1")})
+
+		plan, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:           "https://files.example.test/ref.mp4",
+			ImageURLs:          []string{"https://files.example.test/hero.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 9,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"file_uri"}, seenKinds)
+		assert.Zero(t, videoFetches.Load())
+		assert.Equal(t, int32(1), imageFetches.Load())
+		assert.Equal(t, 9, plan.DurationSec)
+
+		// Reject file_uri on channel 100 -> must download video and reuse the same channel 100 with inline fallback.
+		seenKinds = nil
+		rejectFileURI.Store(true)
+		planFallback, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:           "https://files.example.test/ref.mp4",
+			ImageURLs:          []string{"https://files.example.test/hero.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 9,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"file_uri", "inline"}, seenKinds)
+		assert.Equal(t, int32(1), videoFetches.Load())
+		assert.Contains(t, planFallback.Prompt, "Reference image 1")
+	})
+
+	t.Run("disables file_uri unless env, trusted duration and gemini_native all match", func(t *testing.T) {
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				return []byte("small-mp4"), nil
+			}
+			return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, nil
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 7.0, VideoDuration: 7.0}, nil
+		}
+		prevChat := InfluencerRecreateChat
+		t.Cleanup(func() { InfluencerRecreateChat = prevChat })
+
+		for _, tc := range []struct {
+			name    string
+			model   string
+			allow   string
+			trusted int
+		}{
+			{name: "env unset", model: "gemini-4-hydrogen", allow: "", trusted: 9},
+			{name: "trusted duration zero", model: "gemini-4-hydrogen", allow: "true", trusted: 0},
+			{name: "openai_chat model", model: "gpt-6.3-astra", allow: "true", trusted: 9},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv(influencerPlannerModelEnv, tc.model)
+				t.Setenv(influencerRecreateAllowFileURIEnv, tc.allow)
+				var blockType string
+				InfluencerRecreateChat = func(_ context.Context, _ string, content []map[string]any, _ int, _ func(string) error, _ *influencerRecreatePlanSession) (string, error) {
+					blockType, _ = content[1]["type"].(string)
+					return okDirectPayload, nil
+				}
+				_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+					VideoURL:           "https://files.example.test/ref.mp4",
+					ImageURLs:          []string{"https://files.example.test/hero.png"},
+					DirectMode:         true,
+					TrustedDurationSec: tc.trusted,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, "file", blockType)
+			})
+		}
+	})
+}
+
+func TestInfluencerRecreatePrepareMediaCrossBranchCancel(t *testing.T) {
+	t.Run("image failure canceling probe preserves image error instead of probe error", func(t *testing.T) {
+		prevFetch := influencerMotionFetchMedia
+		prevProbe := influencerVideoPreparationProbe
+		t.Cleanup(func() {
+			influencerMotionFetchMedia = prevFetch
+			influencerVideoPreparationProbe = prevProbe
+		})
+
+		probeStarted := make(chan struct{})
+		influencerMotionFetchMedia = func(_ context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				return []byte("small-mp4"), nil
+			}
+			<-probeStarted
+			return nil, errors.New("404 not found")
+		}
+		influencerVideoPreparationProbe = func(ctx context.Context, _ string) (InfluencerVideoMetadata, error) {
+			close(probeStarted)
+			<-ctx.Done()
+			return InfluencerVideoMetadata{}, ctx.Err()
+		}
+
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/ref.mp4",
+			ImageURLs:  []string{"https://files.example.test/missing.png"},
+			DirectMode: true,
+		})
+		require.Error(t, err)
+		assert.Equal(t, "第 1 张参考图无法读取", err.Error())
+	})
+
+	t.Run("video bounds failure canceling slow image download preserves video error", func(t *testing.T) {
+		prevFetch := influencerMotionFetchMedia
+		prevProbe := influencerVideoPreparationProbe
+		t.Cleanup(func() {
+			influencerMotionFetchMedia = prevFetch
+			influencerVideoPreparationProbe = prevProbe
+		})
+
+		imgStarted := make(chan struct{})
+		influencerMotionFetchMedia = func(ctx context.Context, rawURL string, _ int64) ([]byte, error) {
+			if strings.HasSuffix(rawURL, ".mp4") {
+				<-imgStarted
+				return []byte("small-mp4"), nil
+			}
+			close(imgStarted)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		influencerVideoPreparationProbe = func(context.Context, string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{Container: "mp4", Duration: 4.0, VideoDuration: 4.0}, nil
+		}
+
+		_, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			VideoURL:   "https://files.example.test/short.mp4",
+			ImageURLs:  []string{"https://files.example.test/slow.png"},
+			DirectMode: true,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "至少")
+	})
+
+	t.Run("direct clip prepare preserves parent context cancellation", func(t *testing.T) {
+		prevProbe := influencerVideoPreparationProbe
+		t.Cleanup(func() { influencerVideoPreparationProbe = prevProbe })
+		influencerVideoPreparationProbe = func(ctx context.Context, _ string) (InfluencerVideoMetadata, error) {
+			return InfluencerVideoMetadata{}, ctx.Err()
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := influencerRecreatePrepareClip(ctx, []byte("small-mp4"))
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }

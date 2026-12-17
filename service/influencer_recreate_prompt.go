@@ -1,11 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"math"
 	httpstd "net/http"
 	"os"
@@ -17,6 +22,9 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+	"golang.org/x/sync/errgroup"
 )
 
 // fork: influencer viral-recreation planning. A user supplies a reference clip
@@ -39,6 +47,9 @@ var influencerRecreateImageSystem string
 //go:embed influencer_recreate_prompts/compose.txt
 var influencerRecreateComposeSystem string
 
+//go:embed influencer_recreate_prompts/direct.txt
+var influencerRecreateDirectSystem string
+
 const (
 	// InfluencerRecreateMaxVideoBytes caps the decomposition download before
 	// inline upload or proxy transcoding to an analysis-sized MP4.
@@ -55,29 +66,37 @@ const (
 	InfluencerRecreateMinSeconds = 5
 	InfluencerRecreateMaxSeconds = 30
 
-	influencerRecreateImageBytes = 8 * 1024 * 1024
-	// The three turns run via the configured multimodal planner (default
-	// gemini_native; OpenAI SSE when configured for gpt-6.3-astra) inside the
+	influencerRecreateImageBytes               = 8 * 1024 * 1024
+	influencerRecreateImageMaxDim              = 768
+	influencerRecreateImageReencodeBytes       = 512 * 1024
+	influencerRecreateImageDownloadConcurrency = 6
+	// The multimodal planner turns run via the configured planner model inside the
 	// generation queue worker, measured in minutes for 15-30s video turns. This
 	// deadline bounds one job so a stuck supplier cannot hold the account slot.
-	influencerRecreatePlanTimeout = 600 * time.Second
+	influencerRecreatePlanTimeout     = 600 * time.Second
+	influencerRecreateAllowFileURIEnv = "INFLUENCER_RECREATE_ALLOW_FILE_URI"
 )
 
 // influencerRecreateInlineVideoMaxBytes and influencerRecreateProxyMaxBytes
-// bound the direct MP4 upload and post-transcode proxy size. Package vars for tests.
+// bound the direct MP4 upload and post-transcode proxy size. Clips <= 2 MiB are
+// uploaded inline without transcoding; larger MP4s transcode to proxy when ffmpeg
+// is present, falling back to <= 8 MiB original MP4s if ffmpeg is unavailable.
 var (
-	influencerRecreateInlineVideoMaxBytes int64 = 8 * 1024 * 1024
-	influencerRecreateProxyMaxBytes       int64 = 12 * 1024 * 1024
+	influencerRecreateInlineVideoMaxBytes      int64 = 2 * 1024 * 1024
+	influencerRecreateNoFFmpegFallbackMaxBytes int64 = 8 * 1024 * 1024
+	influencerRecreateProxyMaxBytes            int64 = 12 * 1024 * 1024
 )
 
 // InfluencerRecreatePlanInput is everything the recreation planner may read.
 // VideoURL is decomposition material only; ImageURLs keep the caller's order.
 type InfluencerRecreatePlanInput struct {
-	VideoURL   string
-	Resolution string
-	ImageURLs  []string
-	ImageTags  []string
-	UserPrompt string
+	VideoURL           string
+	Resolution         string
+	ImageURLs          []string
+	ImageTags          []string
+	UserPrompt         string
+	DirectMode         bool
+	TrustedDurationSec int
 }
 
 // InfluencerRecreatePlan is the planner's accepted result. AnalysisJSON is the
@@ -116,18 +135,27 @@ type influencerRecreateAnalysis struct {
 	} `json:"hook"`
 }
 
+type influencerRecreateRiskFlag struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Note     string `json:"note"`
+}
+
 // influencerRecreateCompose is the subset of the compose answer the planner
 // accepts; the full answer still travels to the workbench as the risk summary.
 type influencerRecreateComposeAnswer struct {
-	Prompt    string `json:"prompt"`
-	RiskFlags []struct {
-		Code     string `json:"code"`
-		Severity string `json:"severity"`
-		Note     string `json:"note"`
-	} `json:"risk_flags"`
-	Meta struct {
+	Prompt    string                       `json:"prompt"`
+	RiskFlags []influencerRecreateRiskFlag `json:"risk_flags"`
+	Meta      struct {
 		PromptCharCount int `json:"prompt_char_count"`
 	} `json:"meta"`
+}
+
+type influencerRecreateDirectAnswer struct {
+	SourceForbidden []string                     `json:"source_forbidden"`
+	Beats           []string                     `json:"beats"`
+	Prompt          string                       `json:"prompt"`
+	RiskFlags       []influencerRecreateRiskFlag `json:"risk_flags"`
 }
 
 // PlanInfluencerRecreatePrompt runs analysis, reference-image reading and prompt
@@ -154,15 +182,13 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		common.SysError(common.LogText("influencer recreate planner invalid group config: %v", err))
 		return InfluencerRecreatePlan{}, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
-
-	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerRecreateMaxVideoBytes)
-	if err != nil {
-		return InfluencerRecreatePlan{}, errors.New("参考视频无法读取，请重新上传 5 到 30 秒的短视频")
+	if in.DirectMode {
+		return planInfluencerRecreateDirect(ctx, in)
 	}
-	// The generated clip does not take a caller-chosen length: it follows the
-	// reference clip. The same temporary file feeds the probe and the key frames,
-	// so the clip is downloaded and written exactly once.
-	clip, err := influencerRecreatePrepareClip(ctx, video)
+
+	// Run video prep (download + probe + proxy) concurrently with reference image
+	// downloads/resizing before spending LLM tokens on Turn 1 and Turn 2.
+	clip, preparedImages, err := influencerRecreatePrepareMedia(ctx, in, false)
 	if err != nil {
 		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
 	}
@@ -194,7 +220,7 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		}
 	})
 	wg.Go(func() {
-		imageJSON, imageErr = influencerRecreateReadImages(stepCtx, in, session)
+		imageJSON, imageErr = influencerRecreateReadImages(stepCtx, preparedImages, session)
 		if imageErr != nil {
 			cancelStep()
 		}
@@ -239,10 +265,7 @@ func influencerRecreateAnalyseVideo(ctx context.Context, clip influencerRecreate
 	if len(clip.Video) == 0 {
 		return "", errors.New("参考视频内容为空，请重新上传")
 	}
-	intent := strings.TrimSpace(in.UserPrompt)
-	if intent == "" {
-		intent = "未指定（按结构 1:1 迁移到参考图主体）"
-	}
+	intent := influencerRecreateDefaultIntent(in.UserPrompt)
 	audioHint := "无音轨"
 	if clip.HasAudio {
 		audioHint = "含音轨"
@@ -307,36 +330,322 @@ func influencerRecreateAnalysisGate(analysis string) (influencerRecreateAnalysis
 	return parsed, nil
 }
 
-// influencerRecreateReadImages describes the caller's own references by upload
-// order. The texts are the compose turn's only source of subject appearance.
-func influencerRecreateReadImages(ctx context.Context, in InfluencerRecreatePlanInput, session *influencerRecreatePlanSession) (string, error) {
-	// Internal planner sends the MP4 inline via OpenAI Chat Completions `file`
-	// parts (`data:video/mp4;base64,...`) directly to configured channels.
-	// Empirical protocol checks on compatible gpt-6.3-astra lines showed
-	// Chat Completions `file` blocks deliver both visual and audio tracks,
-	// whereas `video_url` can be silently ignored and `/v1/responses` is not
-	// uniformly enabled; public model-governance contracts stay unchanged.
-	content := []map[string]any{
-		{"type": "text", "text": fmt.Sprintf("参考图共 %d 张，按上传顺序输出 JSON 数组。", len(in.ImageURLs))},
+type influencerRecreatePreparedImage struct {
+	Tag     string
+	DataURL string
+}
+
+type influencerRecreateDirectSource struct {
+	FileURI          string
+	Clip             influencerRecreateClip
+	DurationSec      int
+	ReferenceSeconds float64
+}
+
+func influencerRecreateDefaultIntent(raw string) string {
+	intent := strings.TrimSpace(raw)
+	if intent == "" {
+		return "未指定（按结构 1:1 迁移到参考图主体）"
 	}
-	for i, url := range in.ImageURLs {
+	return intent
+}
+
+func influencerRecreateRiskCodes(flags []influencerRecreateRiskFlag) []string {
+	risks := make([]string, 0, len(flags))
+	for _, flag := range flags {
+		if code := strings.TrimSpace(flag.Code); code != "" {
+			risks = append(risks, code)
+		}
+	}
+	return risks
+}
+
+func influencerRecreateFetchAndPrepareClip(ctx context.Context, rawURL string) (influencerRecreateClip, error) {
+	video, err := influencerMotionFetchMedia(ctx, rawURL, InfluencerRecreateMaxVideoBytes)
+	if err != nil {
+		if ctx.Err() != nil {
+			return influencerRecreateClip{}, ctx.Err()
+		}
+		return influencerRecreateClip{}, errors.New("参考视频无法读取，请重新上传 5 到 30 秒的短视频")
+	}
+	return influencerRecreatePrepareClip(ctx, video)
+}
+
+func influencerRecreateDownscaleImage(raw []byte) ([]byte, string) {
+	origMIME := httpstd.DetectContentType(raw)
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return raw, origMIME
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > 64_000_000 {
+		return raw, origMIME
+	}
+	if cfg.Width <= influencerRecreateImageMaxDim && cfg.Height <= influencerRecreateImageMaxDim && len(raw) <= influencerRecreateImageReencodeBytes {
+		return raw, origMIME
+	}
+	src, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return raw, origMIME
+	}
+	bounds := src.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 {
+		return raw, origMIME
+	}
+	dstW, dstH := w, h
+	if w > influencerRecreateImageMaxDim || h > influencerRecreateImageMaxDim {
+		if w >= h {
+			dstW = influencerRecreateImageMaxDim
+			dstH = max(1, int(math.Round(float64(h)*float64(influencerRecreateImageMaxDim)/float64(w))))
+		} else {
+			dstH = influencerRecreateImageMaxDim
+			dstW = max(1, int(math.Round(float64(w)*float64(influencerRecreateImageMaxDim)/float64(h))))
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	// Paint white backdrop first so transparent PNG cutouts encode to JPEG without black fringes.
+	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.BiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 85}); err != nil {
+		return raw, origMIME
+	}
+	if out.Len() == 0 || out.Len() >= len(raw) {
+		return raw, origMIME
+	}
+	return out.Bytes(), "image/jpeg"
+}
+
+func influencerRecreatePrepareImages(ctx context.Context, imageURLs, imageTags []string) ([]influencerRecreatePreparedImage, error) {
+	prepared := make([]influencerRecreatePreparedImage, len(imageURLs))
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(influencerRecreateImageDownloadConcurrency)
+	for i, rawURL := range imageURLs {
 		tag := ""
-		if i < len(in.ImageTags) {
-			tag = strings.TrimSpace(in.ImageTags[i])
+		if i < len(imageTags) {
+			tag = strings.TrimSpace(imageTags[i])
 		}
 		if tag == "" {
 			tag = "未标注"
 		}
-		image, err := influencerMotionFetchMedia(ctx, url, influencerRecreateImageBytes)
-		if err != nil {
-			return "", fmt.Errorf("第 %d 张参考图无法读取", i+1)
+		prepared[i].Tag = tag
+		g.Go(func() error {
+			raw, err := influencerMotionFetchMedia(gCtx, rawURL, influencerRecreateImageBytes)
+			if err != nil {
+				if gCtx.Err() != nil {
+					return gCtx.Err()
+				}
+				return fmt.Errorf("第 %d 张参考图无法读取", i+1)
+			}
+			scaled, mimeType := influencerRecreateDownscaleImage(raw)
+			prepared[i].DataURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(scaled)
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return prepared, nil
+}
+
+func influencerRecreatePrepareMedia(ctx context.Context, in InfluencerRecreatePlanInput, skipVideo bool) (influencerRecreateClip, []influencerRecreatePreparedImage, error) {
+	stepCtx, cancelStep := context.WithCancel(ctx)
+	defer cancelStep()
+
+	var (
+		images   []influencerRecreatePreparedImage
+		imageErr error
+		clip     influencerRecreateClip
+		clipErr  error
+		wg       sync.WaitGroup
+	)
+	wg.Go(func() {
+		images, imageErr = influencerRecreatePrepareImages(stepCtx, in.ImageURLs, in.ImageTags)
+		if imageErr != nil {
+			cancelStep()
 		}
-		content = append(content,
-			map[string]any{"type": "text", "text": fmt.Sprintf("参考图 %d（标签：%s）：", i+1, tag)},
-			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + httpstd.DetectContentType(image) + ";base64," + base64.StdEncoding.EncodeToString(image)}},
+	})
+	if !skipVideo {
+		wg.Go(func() {
+			clip, clipErr = influencerRecreateFetchAndPrepareClip(stepCtx, in.VideoURL)
+			if clipErr != nil {
+				cancelStep()
+			}
+		})
+	}
+	wg.Wait()
+
+	if imageErr != nil || clipErr != nil {
+		if ctx.Err() != nil {
+			return influencerRecreateClip{}, nil, ctx.Err()
+		}
+		if clipErr != nil && !errors.Is(clipErr, context.Canceled) {
+			return influencerRecreateClip{}, nil, clipErr
+		}
+		if imageErr != nil && !errors.Is(imageErr, context.Canceled) {
+			return influencerRecreateClip{}, nil, imageErr
+		}
+		if clipErr != nil {
+			return influencerRecreateClip{}, nil, clipErr
+		}
+		return influencerRecreateClip{}, nil, imageErr
+	}
+	return clip, images, nil
+}
+
+func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlanInput) (InfluencerRecreatePlan, error) {
+	allowEnv := strings.TrimSpace(os.Getenv(influencerRecreateAllowFileURIEnv))
+	allowFileURI := allowEnv == "1" || strings.EqualFold(allowEnv, "true") || strings.EqualFold(allowEnv, "yes")
+	protocol := influencerPlannerProtocolForModel(ResolveInfluencerRecreatePlannerModel())
+	canUseFileURI := allowFileURI &&
+		in.TrustedDurationSec >= InfluencerRecreateMinSeconds &&
+		in.TrustedDurationSec <= InfluencerRecreateMaxSeconds &&
+		protocol == influencerPlannerProtocolGeminiNative
+
+	clip, images, err := influencerRecreatePrepareMedia(ctx, in, canUseFileURI)
+	if err != nil {
+		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	}
+
+	if canUseFileURI {
+		// Use an isolated planner session for the file_uri attempt so channel
+		// rejections of fileUri do not block the inline proxy fallback below.
+		plan, err := influencerRecreateRunDirect(ctx, in, influencerRecreateDirectSource{
+			FileURI:          strings.TrimSpace(in.VideoURL),
+			DurationSec:      in.TrustedDurationSec,
+			ReferenceSeconds: float64(in.TrustedDurationSec),
+		}, images, newInfluencerRecreatePlanSession())
+		if err == nil {
+			return plan, nil
+		}
+		if ctx.Err() != nil {
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, ctx.Err())
+		}
+		common.SysLog(common.LogText("influencer recreate file_uri fast path failed, falling back to inline proxy: %v", err))
+		clip, err = influencerRecreateFetchAndPrepareClip(ctx, in.VideoURL)
+		if err != nil {
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+		}
+	}
+
+	plan, err := influencerRecreateRunDirect(ctx, in, influencerRecreateDirectSource{
+		Clip:             clip,
+		DurationSec:      clip.DurationSec,
+		ReferenceSeconds: clip.ReferenceSeconds,
+	}, images, newInfluencerRecreatePlanSession())
+	if err != nil {
+		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	}
+	return plan, nil
+}
+
+func influencerRecreateRunDirect(
+	ctx context.Context,
+	in InfluencerRecreatePlanInput,
+	source influencerRecreateDirectSource,
+	images []influencerRecreatePreparedImage,
+	session *influencerRecreatePlanSession,
+) (InfluencerRecreatePlan, error) {
+	var videoBlock map[string]any
+	audioHint := "音轨以视频实际为准"
+	if source.FileURI != "" {
+		videoBlock = map[string]any{
+			"type":      "file_uri",
+			"file_uri":  source.FileURI,
+			"mime_type": "video/mp4",
+		}
+	} else {
+		if len(source.Clip.Video) == 0 {
+			return InfluencerRecreatePlan{}, errors.New("参考视频内容为空，请重新上传")
+		}
+		audioHint = "无音轨"
+		if source.Clip.HasAudio {
+			audioHint = "含音轨"
+		}
+		videoBlock = map[string]any{
+			"type": "file",
+			"file": map[string]any{
+				"filename":  "reference.mp4",
+				"file_data": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(source.Clip.Video),
+			},
+		}
+	}
+
+	base := make([]map[string]any, 0, 5+len(images)*2)
+	base = append(base,
+		map[string]any{"type": "text", "text": fmt.Sprintf("参考视频为完整视频（mp4，时长 %.1f 秒，%s）。请观察其节奏、景别、运镜、Hook 与音频线索，但严禁将原片人物/服饰/品牌/字幕/专属道具写入最终 prompt。", source.ReferenceSeconds, audioHint)},
+		videoBlock,
+		map[string]any{"type": "text", "text": fmt.Sprintf("以下共 %d 张参考图，按上传顺序编号 image 1 .. image %d，其中 image 1 为主角/核心产品主体：", len(images), len(images))},
+	)
+	for i, img := range images {
+		base = append(base,
+			map[string]any{"type": "text", "text": fmt.Sprintf("image %d（标签：%s）：", i+1, img.Tag)},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": img.DataURL}},
 		)
 	}
-	reply, err := InfluencerRecreateChat(ctx, influencerRecreateImageSystem, content, influencerRecreateImageMaxTokens, influencerRecreateImageReplyUsable(len(in.ImageURLs)), session)
+	base = append(base,
+		map[string]any{"type": "text", "text": "用户意图：" + influencerRecreateDefaultIntent(in.UserPrompt)},
+		map[string]any{"type": "text", "text": fmt.Sprintf("目标参数：duration_sec=%d（跟随参考视频），aspect_ratio=9:16，resolution=%s，image_count=%d，platform=tiktok，prompt_max_chars=%d。只输出严格 JSON。", source.DurationSec, in.Resolution, len(images), InfluencerRecreateMaxPromptRunes)},
+	)
+
+	var correction string
+	for range 2 {
+		content := append([]map[string]any{}, base...)
+		if correction != "" {
+			content = append(content, map[string]any{"type": "text", "text": correction})
+		}
+		reply, err := InfluencerRecreateChat(ctx, influencerRecreateDirectSystem, content, influencerRecreateDirectMaxTokens, influencerRecreateDirectReplyUsable, session)
+		if err != nil {
+			return InfluencerRecreatePlan{}, fmt.Errorf("参考视频拆解失败: %w", err)
+		}
+		var parsed influencerRecreateDirectAnswer
+		if err := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); err != nil {
+			return InfluencerRecreatePlan{}, errors.New("提示词编译结果无法解析，请重试")
+		}
+		if strings.TrimSpace(parsed.Prompt) == "" {
+			return InfluencerRecreatePlan{}, errors.New("提示词编译结果为空，请重试")
+		}
+		gate := InfluencerRecreatePromptGate(parsed.Prompt, len(images))
+		if gate == "" {
+			return InfluencerRecreatePlan{
+				Prompt:           parsed.Prompt,
+				ShotCount:        len(parsed.Beats),
+				DurationSec:      source.DurationSec,
+				ReferenceSeconds: source.ReferenceSeconds,
+				RiskFlags:        influencerRecreateRiskCodes(parsed.RiskFlags),
+			}, nil
+		}
+		correction = fmt.Sprintf("上一次输出违反了产品门禁（%s）。请只输出修正后的完整 JSON，确保 prompt 不包含原视频引用词且包含无字幕约束与 reference image 1..%d。", gate, len(images))
+	}
+	return InfluencerRecreatePlan{}, errors.New("提示词编译未通过门禁，请调整意图后重试")
+}
+
+func influencerRecreateDirectReplyUsable(reply string) error {
+	var parsed influencerRecreateDirectAnswer
+	if err := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); err != nil {
+		return errors.New("no usable direct json")
+	}
+	if parsed.SourceForbidden == nil {
+		return errors.New("direct answer missing source_forbidden")
+	}
+	if strings.TrimSpace(parsed.Prompt) == "" {
+		return errors.New("direct answer has no prompt")
+	}
+	return nil
+}
+
+// influencerRecreateReadImages describes the caller's own references by upload
+// order. The texts are the compose turn's only source of subject appearance.
+func influencerRecreateReadImages(ctx context.Context, prepared []influencerRecreatePreparedImage, session *influencerRecreatePlanSession) (string, error) {
+	content := make([]map[string]any, 0, 1+len(prepared)*2)
+	content = append(content, map[string]any{"type": "text", "text": fmt.Sprintf("参考图共 %d 张，按上传顺序输出 JSON 数组。", len(prepared))})
+	for i, img := range prepared {
+		content = append(content,
+			map[string]any{"type": "text", "text": fmt.Sprintf("参考图 %d（标签：%s）：", i+1, img.Tag)},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": img.DataURL}},
+		)
+	}
+	reply, err := InfluencerRecreateChat(ctx, influencerRecreateImageSystem, content, influencerRecreateImageMaxTokens, influencerRecreateImageReplyUsable(len(prepared)), session)
 	if err != nil {
 		return "", fmt.Errorf("参考图分析失败: %w", err)
 	}
@@ -371,10 +680,7 @@ func influencerRecreateImageReplyUsable(count int) func(string) error {
 // One corrective retry is allowed; a second failure stops before any video is
 // billed.
 func influencerRecreateCompose(ctx context.Context, analysis, imageJSON string, in InfluencerRecreatePlanInput, durationSec, imageCount int, session *influencerRecreatePlanSession) (string, []string, error) {
-	intent := strings.TrimSpace(in.UserPrompt)
-	if intent == "" {
-		intent = "未指定（按结构 1:1 迁移到参考图主体）"
-	}
+	intent := influencerRecreateDefaultIntent(in.UserPrompt)
 	base := []map[string]any{
 		{"type": "text", "text": "参考视频结构化拆解（JSON）：\n" + analysis},
 		{"type": "text", "text": "参考图分析（按上传顺序，image 1 起）：\n" + imageJSON},
@@ -397,13 +703,7 @@ func influencerRecreateCompose(ctx context.Context, analysis, imageJSON string, 
 		}
 		gate := InfluencerRecreatePromptGate(composed.Prompt, imageCount)
 		if gate == "" {
-			risks := make([]string, 0, len(composed.RiskFlags))
-			for _, flag := range composed.RiskFlags {
-				if strings.TrimSpace(flag.Code) != "" {
-					risks = append(risks, flag.Code)
-				}
-			}
-			return composed.Prompt, risks, nil
+			return composed.Prompt, influencerRecreateRiskCodes(composed.RiskFlags), nil
 		}
 		correction = "上一次输出违反了产品门禁（" + gate + "）。请只输出修正后的完整 JSON。"
 	}
@@ -509,9 +809,12 @@ func influencerRecreatePlanFailure(ctx context.Context, err error) error {
 }
 
 // influencerRecreatePrepareClip probes the downloaded clip's real picture
-// duration and returns inline MP4 bytes directly (<= 8 MiB MP4) or after
-// transcoding an audio-preserving proxy MP4.
+// duration and returns inline MP4 bytes directly (<= 2 MiB MP4, or <= 8 MiB MP4
+// fallback without ffmpeg) or after transcoding an audio-preserving proxy MP4.
 func influencerRecreatePrepareClip(parent context.Context, video []byte) (influencerRecreateClip, error) {
+	if parent.Err() != nil {
+		return influencerRecreateClip{}, parent.Err()
+	}
 	directory, err := os.MkdirTemp("", "influencer-recreate-*")
 	if err != nil {
 		return influencerRecreateClip{}, errors.New("参考视频暂时无法读取，请重试")
@@ -523,6 +826,12 @@ func influencerRecreatePrepareClip(parent context.Context, video []byte) (influe
 	}
 	metadata, err := influencerVideoPreparationProbe(parent, path)
 	if err != nil {
+		if parent.Err() != nil {
+			return influencerRecreateClip{}, parent.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return influencerRecreateClip{}, err
+		}
 		return influencerRecreateClip{}, errors.New("参考视频无法解析，请换一段 5 到 30 秒、能正常播放的 mp4")
 	}
 	seconds := metadata.VideoDuration
@@ -549,17 +858,35 @@ func influencerRecreatePrepareClip(parent context.Context, video []byte) (influe
 			ProxyTranscoded:  false,
 		}, nil
 	}
-	proxyBytes, err := influencerRecreateTranscodeProxy(parent, path, directory)
-	if err != nil {
+	proxyBytes, err := transcodeInfluencerVideoProxy(parent, path, directory, influencerRecreateInlineVideoMaxBytes, influencerRecreateProxyMaxBytes)
+	if err == nil {
+		return influencerRecreateClip{
+			DurationSec:      rounded,
+			ReferenceSeconds: seconds,
+			Video:            proxyBytes,
+			HasAudio:         hasAudio,
+			ProxyTranscoded:  true,
+		}, nil
+	}
+	if errors.Is(err, errInfluencerProxyToolUnavailable) && metadata.Container == "mp4" && int64(len(video)) <= influencerRecreateNoFFmpegFallbackMaxBytes {
+		return influencerRecreateClip{
+			DurationSec:      rounded,
+			ReferenceSeconds: seconds,
+			Video:            video,
+			HasAudio:         hasAudio,
+			ProxyTranscoded:  false,
+		}, nil
+	}
+	switch {
+	case errors.Is(err, errInfluencerProxyToolUnavailable):
+		return influencerRecreateClip{}, errors.New("视频分析服务暂不可用，请稍后重试")
+	case errors.Is(err, errInfluencerProxyTranscodeFailed):
+		return influencerRecreateClip{}, errors.New("参考视频转码失败，请换一段视频重试")
+	case errors.Is(err, errInfluencerProxyTooLarge):
+		return influencerRecreateClip{}, errors.New("参考视频体积过大，请压缩后重试")
+	default:
 		return influencerRecreateClip{}, err
 	}
-	return influencerRecreateClip{
-		DurationSec:      rounded,
-		ReferenceSeconds: seconds,
-		Video:            proxyBytes,
-		HasAudio:         hasAudio,
-		ProxyTranscoded:  true,
-	}, nil
 }
 
 var (
@@ -567,25 +894,6 @@ var (
 	errInfluencerProxyTranscodeFailed = errors.New("video proxy transcoding failed")
 	errInfluencerProxyTooLarge        = errors.New("video proxy exceeds maximum inline size")
 )
-
-// influencerRecreateTranscodeProxy compresses oversized or non-MP4 clips into an
-// H.264/AAC proxy MP4 so native video+audio upload stays bounded.
-func influencerRecreateTranscodeProxy(ctx context.Context, inputPath, directory string) ([]byte, error) {
-	proxyBytes, err := transcodeInfluencerVideoProxy(ctx, inputPath, directory, influencerRecreateInlineVideoMaxBytes, influencerRecreateProxyMaxBytes)
-	if err == nil {
-		return proxyBytes, nil
-	}
-	switch {
-	case errors.Is(err, errInfluencerProxyToolUnavailable):
-		return nil, errors.New("视频分析服务暂不可用，请稍后重试")
-	case errors.Is(err, errInfluencerProxyTranscodeFailed):
-		return nil, errors.New("参考视频转码失败，请换一段视频重试")
-	case errors.Is(err, errInfluencerProxyTooLarge):
-		return nil, errors.New("参考视频体积过大，请压缩后重试")
-	default:
-		return nil, err
-	}
-}
 
 // transcodeInfluencerVideoProxy compresses an input video into a bounded H.264/AAC
 // MP4 proxy using a two-pass quality ladder, keeping audio when present.

@@ -987,3 +987,27 @@ func TestInfluencerRecreateRejectsUnownedReferenceAndAbortsMiddleware(t *testing
 	assert.Contains(t, recorder.Body.String(), "reference_video_forbidden")
 	assert.False(t, nextCalled, "rejected recreate reference must abort middleware chain")
 }
+
+func TestRunInfluencerRecreateAnalysisAlwaysUsesThreeTurnMode(t *testing.T) {
+	t.Setenv(influencerRecreateWebModeEnv, "direct")
+	task, _ := setupRecreateAnalysisDB(t)
+	original := influencerRecreatePlanner
+	t.Cleanup(func() { influencerRecreatePlanner = original })
+
+	var captured service.InfluencerRecreatePlanInput
+	influencerRecreatePlanner = func(_ context.Context, in service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+		captured = in
+		return service.InfluencerRecreatePlan{
+			Prompt:           validRecreatePrompt(),
+			AnalysisJSON:     `{"shots":[{"shot_id":"S01","start_s":0,"end_s":5.0,"narrative_job":"hook"}]}`,
+			ImageJSON:        `[{"image_index":1,"kind":"product","summary":"瓶身"}]`,
+			ShotCount:        1,
+			DurationSec:      5,
+			ReferenceSeconds: 5.0,
+			Hook:             "contrast",
+		}, nil
+	}
+
+	runInfluencerRecreateAnalysis(context.Background(), task)
+	assert.False(t, captured.DirectMode, "CLI analyze must preserve three-turn full breakdown regardless of Web mode env")
+}

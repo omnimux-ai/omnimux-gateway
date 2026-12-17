@@ -271,6 +271,7 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 		ImageURLs:  snapshot.ImageURLs,
 		ImageTags:  snapshot.ImageTags,
 		UserPrompt: snapshot.Prompt,
+		DirectMode: false,
 	})
 	if err != nil {
 		reason := err.Error()

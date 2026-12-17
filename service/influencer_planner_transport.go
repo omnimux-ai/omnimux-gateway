@@ -31,8 +31,8 @@ type influencerPlannerProtocol string
 const (
 	influencerPlannerProtocolGeminiNative influencerPlannerProtocol = "gemini_native"
 	influencerPlannerProtocolOpenAIChat   influencerPlannerProtocol = "openai_chat"
-	influencerPlannerModelEnv     = "INFLUENCER_PLANNER_MODEL"
-	influencerPlannerGroupEnv     = "INFLUENCER_PLANNER_GROUP"
+	influencerPlannerModelEnv                                       = "INFLUENCER_PLANNER_MODEL"
+	influencerPlannerGroupEnv                                       = "INFLUENCER_PLANNER_GROUP"
 	// fork: pin internal unbilled multimodal planners and tools to a dedicated
 	// low-cost group so they never inherit or fall back to general groups'
 	// higher-cost channels.
@@ -308,18 +308,19 @@ func (s *influencerPlannerSession) snapshotTraces() []InfluencerPlannerTrace {
 type influencerPlannerChannelSelector func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error)
 
 type influencerPlannerDispatchConfig struct {
-	Model           string
-	Group           string
-	MaxRoutes       int
-	Protocol        influencerPlannerProtocol
-	System          string
-	Content         []map[string]any
-	MaxOutputTokens int
-	Session         *influencerPlannerSession
-	SelectChannel   influencerPlannerChannelSelector
-	Check           func(influencerPlannerExchange) error
-	LogPrefix       string
-	UserSafeErrors  bool
+	Model            string
+	Group            string
+	MaxRoutes        int
+	Protocol         influencerPlannerProtocol
+	System           string
+	Content          []map[string]any
+	ResponseMIMEType string
+	MaxOutputTokens  int
+	Session          *influencerPlannerSession
+	SelectChannel    influencerPlannerChannelSelector
+	Check            func(influencerPlannerExchange) error
+	LogPrefix        string
+	UserSafeErrors   bool
 }
 
 func resolveInfluencerPlannerBaseURL(channel *model.Channel) string {
@@ -670,7 +671,11 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 				if checkErr := cfg.Check(exchange); checkErr != nil {
 					if cfg.UserSafeErrors {
 						common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
-						lastErr = errors.New("视频分析结果不可用，请稍后重试")
+						if errors.Is(checkErr, ErrInfluencerRecreateVideoUnobserved) {
+							lastErr = checkErr
+						} else {
+							lastErr = errors.New("视频分析结果不可用，请稍后重试")
+						}
 					} else {
 						common.SysLog(fmt.Sprintf("%s rejected channel %d: %v", cfg.LogPrefix, channel.Id, checkErr))
 						lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
@@ -736,15 +741,19 @@ func influencerPlannerGeminiNativeGenerate(
 	if maxTokens <= 0 {
 		maxTokens = influencerMotionPlannerMaxOutputTokens
 	}
+	generationConfig := map[string]any{
+		"maxOutputTokens": maxTokens,
+		// Low effort keeps the planner inside the queue's time budget; thinking
+		// tokens still count against maxOutputTokens.
+		"thinkingConfig": map[string]any{"thinkingLevel": "low"},
+	}
+	if mimeType := strings.TrimSpace(cfg.ResponseMIMEType); mimeType != "" {
+		generationConfig["responseMimeType"] = mimeType
+	}
 	body, err := common.Marshal(map[string]any{
 		"systemInstruction": map[string]any{"parts": []map[string]any{{"text": cfg.System}}},
 		"contents":          []map[string]any{{"role": "user", "parts": parts}},
-		"generationConfig": map[string]any{
-			"maxOutputTokens": maxTokens,
-			// Low effort keeps the planner inside the queue's time budget; thinking
-			// tokens still count against maxOutputTokens.
-			"thinkingConfig": map[string]any{"thinkingLevel": "low"},
-		},
+		"generationConfig":  generationConfig,
 	})
 	if err != nil {
 		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析请求构造失败，请稍后重试", err)

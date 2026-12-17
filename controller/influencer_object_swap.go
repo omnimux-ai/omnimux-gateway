@@ -28,6 +28,17 @@ type influencerVideoPlanMetadata struct {
 	Resolution        string   `json:"resolution"`
 }
 
+const influencerRecreateWebModeEnv = "INFLUENCER_RECREATE_WEB_MODE"
+
+func influencerRecreateWebDirectEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(influencerRecreateWebModeEnv))) {
+	case "three_turn", "legacy":
+		return false
+	default:
+		return true
+	}
+}
+
 // prepareInfluencerRecreatePrompt is the worker-side decomposition for a Web
 // recreation task. A plan failure is returned to the queue so the task fails
 // before any provider send and its unstarted reservation can be released.
@@ -57,6 +68,7 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, meta influencerVideoPl
 		ImageURLs:  meta.SubjectImageURLs,
 		ImageTags:  meta.ImageTags,
 		UserPrompt: meta.Prompt,
+		DirectMode: influencerRecreateWebDirectEnabled(),
 	})
 	if err != nil {
 		if errors.Is(err, service.ErrInfluencerRecreateTimeout) || errors.Is(err, context.DeadlineExceeded) {
