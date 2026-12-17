@@ -42,7 +42,7 @@ func influencerRecreateWebDirectEnabled() bool {
 // prepareInfluencerRecreatePrompt is the worker-side decomposition for a Web
 // recreation task. A plan failure is returned to the queue so the task fails
 // before any provider send and its unstarted reservation can be released.
-func prepareInfluencerRecreatePrompt(ctx context.Context, meta influencerVideoPlanMetadata, out map[string]any) error {
+func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta influencerVideoPlanMetadata, out map[string]any) error {
 	// Prefer the server-resolved reference URL: it is the stable copy stored at
 	// acceptance, while the original may be a history artifact URL whose access
 	// query expires before the queue worker runs. Historical tasks predate that
@@ -75,6 +75,14 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, meta influencerVideoPl
 			return errors.New("参考视频拆解超时，视频生成未开始")
 		}
 		return err
+	}
+	if task != nil && len(plan.Traces) > 0 {
+		if rawTraces, traceErr := common.Marshal(plan.Traces); traceErr == nil {
+			task.PrivateData.PlannerTraces = rawTraces
+			if model.DB != nil && task.ID > 0 {
+				_ = model.DB.WithContext(ctx).Model(&model.Task{}).Where("id = ?", task.ID).Update("private_data", task.PrivateData).Error
+			}
+		}
 	}
 	if strings.TrimSpace(plan.Prompt) == "" {
 		return errors.New("参考视频拆解未生成提示词，视频生成未开始")
@@ -197,7 +205,7 @@ func prepareInfluencerVideoPrompt(ctx context.Context, task *model.Task, out map
 		// fork: Web recreation carries the clip in task input; the planner runs
 		// here, after enqueue and before any provider send. CLI submits a
 		// compiled prompt without a clip and never reaches this branch.
-		return prepareInfluencerRecreatePrompt(ctx, meta, out)
+		return prepareInfluencerRecreatePrompt(ctx, task, meta, out)
 	case "replace":
 	default:
 		return errors.New("视频生成类型不可读取，任务未开始")

@@ -1,0 +1,82 @@
+package service
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestInfluencerSurfacePoliciesAndWriteSwitches(t *testing.T) {
+	for _, raw := range []string{"app", "APP", "web", "cli"} {
+		surface, ok := ParseInfluencerSurface(raw)
+		assert.True(t, ok, raw)
+		assert.NotEmpty(t, surface)
+	}
+	_, bad := ParseInfluencerSurface("desktop")
+	assert.False(t, bad)
+
+	appPolicy := GetInfluencerSurfacePolicy(InfluencerSurfaceApp)
+	assert.Equal(t, []string{"normal", "freak", "total"}, appPolicy.AllowedCharacterTypes)
+	assert.NotContains(t, appPolicy.AllowedCharacterTypes, "cats")
+	assert.NotContains(t, appPolicy.AllowedCharacterTypes, "dogs")
+	assert.Equal(t, 4.0, appPolicy.VideoMinInputSeconds)
+
+	// Mutating returned slice must not mutate global policy.
+	appPolicy.AllowedCharacterTypes[0] = "mutated"
+	assert.Equal(t, []string{"normal", "freak", "total"}, GetInfluencerSurfacePolicy(InfluencerSurfaceApp).AllowedCharacterTypes)
+
+	webPolicy := GetInfluencerSurfacePolicy(InfluencerSurfaceWeb)
+	assert.Equal(t, 2.0, webPolicy.VideoMinInputSeconds)
+	assert.Contains(t, webPolicy.AllowedCharacterTypes, "cats")
+
+	cliPolicy := GetInfluencerSurfacePolicy(InfluencerSurfaceCLI)
+	assert.Equal(t, 4.0, cliPolicy.VideoMinInputSeconds)
+
+	t.Setenv("INFLUENCER_CLI_CREATION_ENABLED", "")
+	t.Setenv("INFLUENCER_APP_CREATION_ENABLED", "")
+	t.Setenv("INFLUENCER_WEB_CREATION_ENABLED", "")
+	assert.False(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceCLI))
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceApp))
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceWeb))
+
+	t.Setenv("INFLUENCER_CLI_CREATION_ENABLED", "false")
+	assert.False(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceCLI))
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceApp))
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceWeb))
+
+	t.Setenv("INFLUENCER_APP_CREATION_ENABLED", "false")
+	assert.False(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceApp))
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceWeb))
+
+	t.Setenv("INFLUENCER_CLI_CREATION_ENABLED", "true")
+	assert.True(t, IsInfluencerSurfaceWriteEnabled(InfluencerSurfaceCLI))
+}
+
+func TestInfluencerModelPolicyLookupAndPrivateGroups(t *testing.T) {
+	assert.True(t, IsInfluencerInternalGroup("inf-gpt-image-2.6"))
+	assert.True(t, IsInfluencerInternalGroup("INF-planner-multimodal"))
+	assert.False(t, IsInfluencerInternalGroup("gpt-image-2.6-eco"))
+	assert.False(t, IsInfluencerInternalGroup("gemini-4-multimodal"))
+
+	group, ok := ResolveInfluencerModelPrivateGroup("gpt-image-2.6", InfluencerSurfaceApp)
+	require.True(t, ok)
+	assert.Equal(t, "inf-gpt-image-2.6", group)
+
+	upscaleGroup, ok := ResolveInfluencerModelPrivateGroup(ModelVolcImageUpscale, InfluencerSurfaceWeb)
+	require.True(t, ok)
+	assert.Equal(t, "inf-volc-image-upscale", upscaleGroup)
+
+	_, hasSeedreamPriv := ResolveInfluencerModelPrivateGroup("seedream-5-5", InfluencerSurfaceApp)
+	assert.False(t, hasSeedreamPriv)
+
+	for _, slot := range []InfluencerCapabilitySlot{SlotReasoningMotion, SlotReasoningRecreate, SlotReasoningObjSwap} {
+		entry, exists := LookupInfluencerModelPolicy(slot)
+		require.True(t, exists, slot)
+		assert.Equal(t, InfluencerModalityReasoning, entry.Modality)
+		assert.Equal(t, "inf-planner-multimodal", entry.PrimaryGroup)
+		resolved, ok := ResolveInfluencerSlotPrivateGroup(slot, InfluencerSurfaceCLI)
+		require.True(t, ok)
+		assert.Equal(t, "inf-planner-multimodal", resolved)
+	}
+}

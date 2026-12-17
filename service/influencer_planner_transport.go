@@ -37,7 +37,7 @@ const (
 	// low-cost group so they never inherit or fall back to general groups'
 	// higher-cost channels.
 	InfluencerPlannerDefaultModel = "gemini-4-hydrogen"
-	InfluencerPlannerDefaultGroup = "gemini-4-multimodal"
+	InfluencerPlannerDefaultGroup = "inf-planner-multimodal"
 )
 
 func resolveInfluencerPlannerModel(defaultModel string, envKeys ...string) string {

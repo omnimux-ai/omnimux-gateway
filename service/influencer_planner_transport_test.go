@@ -388,7 +388,7 @@ func TestInfluencerPlannerSessionConcurrentSafety(t *testing.T) {
 
 func TestResolveInfluencerPlannerGroupAndProtocol(t *testing.T) {
 	assert.Equal(t, "gemini-4-hydrogen", InfluencerPlannerDefaultModel)
-	assert.Equal(t, "gemini-4-multimodal", InfluencerPlannerDefaultGroup)
+	assert.Equal(t, "inf-planner-multimodal", InfluencerPlannerDefaultGroup)
 
 	t.Run("env precedence, single-group validation, and fail-closed on multi-group or auto", func(t *testing.T) {
 		const modeEnv = "TEST_PLANNER_MODE_GROUP"
@@ -419,7 +419,7 @@ func TestResolveInfluencerPlannerGroupAndProtocol(t *testing.T) {
 			{
 				name:     "unset envs resolve to dedicated default low-cost group",
 				defaultG: InfluencerPlannerDefaultGroup,
-				want:     "gemini-4-multimodal",
+				want:     "inf-planner-multimodal",
 			},
 			{
 				name:      "comma multi-group in mode env fails closed without falling back",
@@ -539,7 +539,7 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
-			assert.Equal(t, "gemini-4-multimodal", group)
+			assert.Equal(t, "inf-planner-multimodal", group)
 			assert.Equal(t, "gemini-4-hydrogen", modelName)
 			return selectTestPlannerChannel([]*model.Channel{plannerLine(100, server.URL, "k1")}, retry, filters), nil
 		}
@@ -560,7 +560,7 @@ func TestTikTokToolAIChatRoutesByModel(t *testing.T) {
 		t.Setenv(influencerPlannerGroupEnv, "shared-low")
 		group, err = ResolveTikTokToolAIGroup()
 		require.NoError(t, err)
-		assert.Equal(t, "shared-low", group)
+		assert.Equal(t, "gemini-4-multimodal", group)
 
 		t.Setenv(tiktokToolAIGroupEnv, "tool-low")
 		group, err = ResolveTikTokToolAIGroup()

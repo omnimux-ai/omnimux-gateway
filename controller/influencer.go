@@ -285,6 +285,8 @@ const (
 	// influencerTaskKindStyling marks a task as an image-styling sheet built
 	// from user portrait references plus optional styling references/taxonomy.
 	influencerTaskKindStyling = "styling"
+	// influencerTaskKindStyleExtract marks a single-dimension style extraction task.
+	influencerTaskKindStyleExtract = "style_extract"
 	// influencerMultiViewSize is the panel aspect the turnaround layout needs.
 	influencerMultiViewSize        = "16:9"
 	influencerImageLandscapePixels = "1920x1088"
@@ -353,7 +355,7 @@ func parseInfluencerTaskMeta(raw string) (influencerTaskMeta, bool) {
 	if err := common.Unmarshal([]byte(raw), &meta); err != nil {
 		return meta, false
 	}
-	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" && strings.TrimSpace(meta.ViewMode) == "" && strings.TrimSpace(meta.UserPrompt) == "" && len(meta.ReferenceImages) == 0 {
+	if meta.Tier == "" && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && meta.Kind != influencerTaskKindStyleExtract && len(meta.Selection) == 0 && strings.TrimSpace(meta.Brief) == "" && strings.TrimSpace(meta.ImageURL) == "" && strings.TrimSpace(meta.ViewMode) == "" && strings.TrimSpace(meta.UserPrompt) == "" && len(meta.ReferenceImages) == 0 {
 		return meta, false
 	}
 	return meta, true
@@ -415,7 +417,7 @@ func PostInfluencerMultiView(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "a multi-view board cannot be the parent of another")
 		return
 	}
-	if parentMeta.Kind == influencerTaskKindStyling {
+	if parentMeta.Kind == influencerTaskKindStyling || parentMeta.Kind == influencerTaskKindStyleExtract {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "an image styling task cannot be a multi-view parent")
 		return
 	}

@@ -330,7 +330,7 @@ func TestInfluencerRecreateAnalyseVideoSendsInlineVideo(t *testing.T) {
 
 func TestInfluencerRecreateChatViaChannelGeminiNativeDefault(t *testing.T) {
 	assert.Equal(t, "gemini-4-hydrogen", InfluencerRecreatePlannerModel)
-	assert.Equal(t, "gemini-4-multimodal", InfluencerRecreatePlannerDefaultGroup)
+	assert.Equal(t, "inf-planner-multimodal", InfluencerRecreatePlannerDefaultGroup)
 
 	var path, auth, apiKeyHeader string
 	var body map[string]any
@@ -620,7 +620,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 	})
 
 	t.Run("routes within single configured group and persists session skip", func(t *testing.T) {
-		assert.Equal(t, "gemini-4-multimodal", InfluencerRecreatePlannerDefaultGroup)
+		assert.Equal(t, "inf-planner-multimodal", InfluencerRecreatePlannerDefaultGroup)
 		t.Setenv(influencerRecreatePlannerGroupEnv, "group-low-only")
 		t.Setenv(influencerPlannerModelEnv, "gpt-6.3-astra")
 		group, err := influencerRecreatePlannerGroup()

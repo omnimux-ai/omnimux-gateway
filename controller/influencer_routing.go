@@ -74,7 +74,7 @@ func influencerImageAutoGroups(c *gin.Context, modelName, anchor string) ([]stri
 
 func prepareInfluencerSheetRouting(c *gin.Context, modelName, group string, hasImage bool) bool {
 	routing := &model.GenerationRoutingPolicy{Mode: model.GenerationRoutingGroup, Groups: []string{group}, MaxAttempts: influencerGenerationAttemptLimit()}
-	if hasImage {
+	if hasImage && modelName == "gpt-image-2.5" && group == influencerReferenceGroup {
 		routing.MaxAttempts = 1
 	}
 	if (modelName == "gpt-image-2.5" && group == influencerReferenceGroup) || (modelName == influencerImageModel && group == influencerImageGroup) {

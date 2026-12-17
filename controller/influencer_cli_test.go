@@ -1921,7 +1921,7 @@ func TestInfluencerDesignDispatchRejectsExpiredReference(t *testing.T) {
 
 	require.NoError(t, model.DB.Model(&model.File{}).Where("file_url = ?", refURL).Update("expires_at", time.Now().Add(-time.Minute)).Error)
 
-	ok := prepareInfluencerDesignDispatch(context.Background(), &task, task.PrivateData.GenerationQueue)
+	ok := prepareInfluencerDesignDispatch(context.Background(), nil, &task, task.PrivateData.GenerationQueue)
 	assert.False(t, ok)
 
 	var failed model.Task

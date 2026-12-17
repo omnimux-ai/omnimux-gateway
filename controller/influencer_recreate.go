@@ -58,19 +58,25 @@ type influencerRecreateAnalyzeRequest struct {
 	ImageTags  []string `json:"image_tags"`
 	Prompt     string   `json:"prompt"`
 	Resolution string   `json:"resolution"`
+	Surface    string   `json:"surface,omitempty"`
 }
 
 // PostInfluencerRecreateAnalyze validates the inputs and queues decomposition.
 // The workbench polls for the compiled prompt and structured breakdown.
 func PostInfluencerRecreateAnalyze(c *gin.Context) {
-	// The token-scoped route is a creation write; it follows the same switch as
-	// every other command-line creation. The session route has no such switch.
-	if c.GetBool("influencer_creation_api") && !requireInfluencerCLIWriteAvailability(c) {
-		return
-	}
 	var req influencerRecreateAnalyzeRequest
 	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
+		if c.GetBool("influencer_creation_api") && !requireInfluencerCLIWriteAvailability(c) {
+			return
+		}
 		influencerError(c, http.StatusBadRequest, "invalid_request", "参考视频参数无法解析")
+		return
+	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
+		return
+	}
+	if c.GetBool("influencer_creation_api") && !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 	video := strings.TrimSpace(req.VideoURL)
@@ -280,6 +286,11 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 		}
 		_ = model.RejectGenerationDispatch(ctx, task, reason)
 		return
+	}
+	if len(plan.Traces) > 0 {
+		if rawTraces, traceErr := common.Marshal(plan.Traces); traceErr == nil {
+			task.PrivateData.PlannerTraces = rawTraces
+		}
 	}
 	userGroup := "default"
 	if user, userErr := model.GetUserById(task.UserId, false); userErr == nil && user.Group != "" {
