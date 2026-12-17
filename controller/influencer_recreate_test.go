@@ -482,7 +482,14 @@ func TestRecreateAnalysisWorkerRecordsFailure(t *testing.T) {
 	original := influencerRecreatePlanner
 	t.Cleanup(func() { influencerRecreatePlanner = original })
 	influencerRecreatePlanner = func(ctx context.Context, in service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
-		return service.InfluencerRecreatePlan{}, service.ErrInfluencerRecreateTimeout
+		return service.InfluencerRecreatePlan{
+			Traces: []service.InfluencerPlannerTrace{{
+				Model:     "gemini-4-hydrogen",
+				Group:     "inf-planner-multimodal",
+				ChannelID: 42,
+				Outcome:   "rejected",
+			}},
+		}, service.ErrInfluencerRecreateTimeout
 	}
 	runInfluencerRecreateAnalysis(context.Background(), task)
 
@@ -491,6 +498,7 @@ func TestRecreateAnalysisWorkerRecordsFailure(t *testing.T) {
 	require.True(t, exists)
 	assert.EqualValues(t, model.TaskStatusFailure, reloaded.Status)
 	assert.Contains(t, reloaded.FailReason, "超时")
+	assert.Contains(t, string(reloaded.PrivateData.PlannerTraces), `"rejected"`)
 
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
@@ -502,6 +510,60 @@ func TestRecreateAnalysisWorkerRecordsFailure(t *testing.T) {
 	require.Equal(t, 200, recorder.Code)
 	assert.Contains(t, recorder.Body.String(), `"status":"failed"`)
 	assert.Contains(t, recorder.Body.String(), "超时")
+}
+
+func TestPostInfluencerRecreateAnalyzePropagatesPublicExploreMetadata(t *testing.T) {
+	settings := system_setting.GetFetchSetting()
+	previousSettings := *settings
+	settings.ApplyIPFilterForDomain = false
+	t.Cleanup(func() { *settings = previousSettings })
+
+	prevDriver := storage.GetStorageDriver()
+	t.Cleanup(func() {
+		storage.SetGlobalDriver(prevDriver)
+		invalidateInfluencerExploreCache(influencerExploreSurfaceWeb)
+	})
+	storage.SetGlobalDriver(nil)
+	invalidateInfluencerExploreCache(influencerExploreSurfaceWeb)
+
+	db, user, _ := generationCorrectionFixture(t, nil)
+	require.NoError(t, db.AutoMigrate(&model.File{}, &model.InfluencerVideoReference{}))
+
+	ownedUploadURL := "https://cdn.example/user/file_cli_own.mp4"
+	require.NoError(t, db.Create(&model.File{
+		FileId: "cli-own-upload", UserId: user.Id, FileUrl: ownedUploadURL, Status: model.FileStatusActive, ExpiresAt: time.Now().Add(time.Hour),
+	}).Error)
+
+	builtinURL := "https://files.omnimux.ai/influencer/motion/741a2220a4c89289.mp4"
+	reqBuiltin := validRecreateAnalyzeBody()
+	reqBuiltin["video_url"] = builtinURL
+	cBuiltin, recBuiltin := recreateAnalyzeContext(t, reqBuiltin)
+	cBuiltin.Set("id", user.Id)
+	cBuiltin.Request.Host = "app.example"
+	PostInfluencerRecreateAnalyze(cBuiltin)
+	require.Equal(t, http.StatusAccepted, recBuiltin.Code, recBuiltin.Body.String())
+
+	var taskBuiltin model.Task
+	require.NoError(t, db.Order("id DESC").First(&taskBuiltin).Error)
+	var snapBuiltin influencerRecreateAnalysisSnapshot
+	require.NoError(t, common.Unmarshal(taskBuiltin.PrivateData.GenerationQueue.Body, &snapBuiltin))
+	assert.True(t, snapBuiltin.PublicCatalogVideo)
+	assert.GreaterOrEqual(t, snapBuiltin.TrustedDurationSec, service.InfluencerRecreateMinSeconds)
+
+	reqOwned := validRecreateAnalyzeBody()
+	reqOwned["video_url"] = ownedUploadURL
+	cOwned, recOwned := recreateAnalyzeContext(t, reqOwned)
+	cOwned.Set("id", user.Id)
+	cOwned.Request.Host = "app.example"
+	PostInfluencerRecreateAnalyze(cOwned)
+	require.Equal(t, http.StatusAccepted, recOwned.Code, recOwned.Body.String())
+
+	var taskOwned model.Task
+	require.NoError(t, db.Order("id DESC").First(&taskOwned).Error)
+	var snapOwned influencerRecreateAnalysisSnapshot
+	require.NoError(t, common.Unmarshal(taskOwned.PrivateData.GenerationQueue.Body, &snapOwned))
+	assert.False(t, snapOwned.PublicCatalogVideo)
+	assert.Zero(t, snapOwned.TrustedDurationSec)
 }
 
 func TestRecreateAnalysisRejectsWithdrawnPublicImage(t *testing.T) {

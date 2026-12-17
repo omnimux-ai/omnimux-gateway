@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -866,5 +867,61 @@ func TestRecreatePreparationDurablyFencesRetriesTimeoutsAndTrustedDuration(t *te
 			require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), claimed[0], item.out, queueScanner, "correction"))
 		}
 		assert.Equal(t, []int{12, 0}, seenTrusted)
+		assert.Equal(t, true, metaCatalog["public_catalog_video"])
+		assert.NotContains(t, metaBrowser, "public_catalog_video")
+
+		// 4) When R2 manifest does NOT include builtin /influencer/motion/ URLs, lookup rejects removed builtin items;
+		//    when R2 has no custom web manifest (or storage falls back), builtin Web Explore /influencer/motion/ matches.
+		var builtinTarget influencer.BuiltinExploreItem
+		for _, candidate := range append(influencer.BuiltinWebExplore().Presets, influencer.BuiltinWebExplore().Community...) {
+			if sec := influencerExploreTrustedDurationSec(InfluencerExploreItem{
+				DurationSec: candidate.DurationSec,
+				VideoMetadata: func() *service.InfluencerVideoMetadata {
+					if candidate.VideoMetadata == nil {
+						return nil
+					}
+					return &service.InfluencerVideoMetadata{
+						Duration:      candidate.VideoMetadata.Duration,
+						VideoDuration: candidate.VideoMetadata.VideoDuration,
+					}
+				}(),
+			}); sec >= service.InfluencerRecreateMinSeconds {
+				builtinTarget = candidate
+				break
+			}
+		}
+		require.NotEmpty(t, builtinTarget.VideoURL)
+
+		// Under the custom R2 manifest above (which omitted builtinTarget), builtinTarget must NOT match.
+		_, foundCustom, errCustom := lookupInfluencerExploreVideoReference(context.Background(), builtinTarget.VideoURL)
+		require.NoError(t, errCustom)
+		assert.False(t, foundCustom, "removed builtin item must not match when custom R2 web manifest is active")
+
+		// Clear custom web manifest so web falls back to builtinWebExploreSnapshot().
+		delete(driver.objects, influencerExploreManifestKey(influencerExploreSurfaceWeb))
+		invalidateInfluencerExploreCache(influencerExploreSurfaceWeb)
+
+		_, metaBuiltin, _, okBuiltin := influencerRecreateQueuedGenerationOut(buildCtx(), influencerMotionRequest{
+			Mode:             "recreate",
+			VideoURL:         builtinTarget.VideoURL,
+			SubjectImageURLs: []string{"https://cdn.example/hero.png"},
+			Resolution:       "720p",
+			VideoMetadata: &service.InfluencerVideoMetadata{
+				Duration: 14, VideoDuration: 14, Width: 720, Height: 1280, FrameRate: 24, VideoCodec: "h264", Container: "mp4", SizeBytes: 1234,
+			},
+		}, "720p", "keep", []string{"https://cdn.example/hero.png"}, nil)
+		require.True(t, okBuiltin)
+		assert.GreaterOrEqual(t, metaBuiltin["trusted_duration_sec"], service.InfluencerRecreateMinSeconds)
+		assert.Equal(t, "explore_catalog", metaBuiltin["video_duration_source"])
+		assert.Equal(t, true, metaBuiltin["public_catalog_video"])
+
+		// Unknown hash or spoofed host under /influencer/motion/ must NOT receive trusted metadata.
+		_, foundUnknown, errUnknown := lookupInfluencerExploreVideoReference(context.Background(), "https://files.omnimux.ai/influencer/motion/deadbeefdeadbeef.mp4")
+		require.NoError(t, errUnknown)
+		assert.False(t, foundUnknown)
+		spoofed := strings.Replace(builtinTarget.VideoURL, "https://files.omnimux.ai/", "https://cdn.example/", 1)
+		_, foundSpoofed, errSpoofed := lookupInfluencerExploreVideoReference(context.Background(), spoofed)
+		require.NoError(t, errSpoofed)
+		assert.False(t, foundSpoofed)
 	})
 }

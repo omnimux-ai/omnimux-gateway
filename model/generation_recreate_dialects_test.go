@@ -328,6 +328,30 @@ func TestGenerationRecreateDatabaseMatrix(t *testing.T) {
 			require.NotNil(t, storedC.PrivateData.RecreatePreparation)
 			assert.Equal(t, GenerationRecreatePlanRunning, storedC.PrivateData.RecreatePreparation.State)
 			assert.JSONEq(t, string(keptTraces), string(storedC.PrivateData.PlannerTraces))
+
+			// 3d. RejectGenerationDispatch atomically preserves failure PlannerTraces across SQLite/MySQL/Postgres.
+			rejectedTraces := []byte(`[{"outcome":"rejected","channel_id":1}]`)
+			taskD := &Task{
+				TaskID: GenerateTaskID(),
+				UserId: user1.Id,
+				Action: constant.TaskActionInfluencerMotion,
+				Status: TaskStatusClaimed,
+				PrivateData: TaskPrivateData{GenerationQueue: &GenerationQueueRequest{
+					Path:       "/pg/video/generations",
+					Body:       []byte(`{"model":"seedance-2-5","prompt":""}`),
+					ClaimOwner: scanner.TaskID,
+				}},
+			}
+			require.NoError(t, taskD.Insert())
+			taskD.PrivateData.PlannerTraces = rejectedTraces
+			refunded := &Task{PrivateData: TaskPrivateData{BillingSource: "wallet"}}
+			require.NoError(t, RejectGenerationDispatch(ctx, taskD, "recreate plan failed", refunded))
+			var storedD Task
+			require.NoError(t, db.First(&storedD, taskD.ID).Error)
+			assert.EqualValues(t, TaskStatusFailure, storedD.Status)
+			assert.Equal(t, "recreate plan failed", storedD.FailReason)
+			assert.Equal(t, "wallet", storedD.PrivateData.BillingSource)
+			assert.JSONEq(t, string(rejectedTraces), string(storedD.PrivateData.PlannerTraces))
 		})
 	}
 	require.True(t, found, "unsupported test database selection %q", selected)

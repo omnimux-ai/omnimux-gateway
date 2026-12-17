@@ -100,6 +100,7 @@ type InfluencerRecreatePlanInput struct {
 	UserPrompt         string
 	DirectMode         bool
 	TrustedDurationSec int
+	PublicCatalogVideo bool
 }
 
 // InfluencerRecreatePlan is the planner's accepted result. AnalysisJSON is the
@@ -191,37 +192,103 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		return planInfluencerRecreateDirect(ctx, in)
 	}
 
-	// Run video prep (download + probe + proxy) concurrently with reference image
-	// downloads/resizing before spending LLM tokens on Turn 1 and Turn 2.
-	clip, preparedImages, err := influencerRecreatePrepareMedia(ctx, in, false)
-	if err != nil {
-		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	modelName := ResolveInfluencerRecreatePlannerModel()
+	canUsePublicAnalysisCache := in.PublicCatalogVideo && strings.TrimSpace(in.UserPrompt) == ""
+
+	var (
+		clip             influencerRecreateClip
+		preparedImages   []influencerRecreatePreparedImage
+		analysis         string
+		parsed           influencerRecreateAnalysis
+		analysisCacheHit bool
+		trustedURIKey    string
+		durationSec      int
+		referenceSeconds float64
+		err              error
+	)
+	if canUsePublicAnalysisCache &&
+		in.TrustedDurationSec >= InfluencerRecreateMinSeconds &&
+		in.TrustedDurationSec <= InfluencerRecreateMaxSeconds {
+		if uriID, ok := influencerRecreateStaticVideoCacheURI(in.VideoURL); ok {
+			trustedURIKey = influencerRecreatePublicAnalysisCacheKey(modelName, uriID, in.TrustedDurationSec)
+			if cached, hit := influencerRecreateCacheGet[influencerRecreateCachedAnalysis](ctx, trustedURIKey); hit {
+				if gated, gateErr := influencerRecreateAnalysisGate(cached.AnalysisJSON); gateErr == nil {
+					analysis = cached.AnalysisJSON
+					parsed = gated
+					analysisCacheHit = true
+					durationSec = in.TrustedDurationSec
+					referenceSeconds = cached.ReferenceSeconds
+					if referenceSeconds <= 0 {
+						referenceSeconds = float64(durationSec)
+					}
+				}
+			}
+		}
 	}
-	durationSec, referenceSeconds := clip.DurationSec, clip.ReferenceSeconds
+
+	if analysisCacheHit {
+		_, preparedImages, err = influencerRecreatePrepareMedia(ctx, in, true)
+		if err != nil {
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+		}
+	} else {
+		// Run video prep (download + probe + proxy) concurrently with reference image
+		// downloads/resizing before spending LLM tokens on Turn 1 and Turn 2.
+		clip, preparedImages, err = influencerRecreatePrepareMedia(ctx, in, false)
+		if err != nil {
+			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+		}
+		durationSec, referenceSeconds = clip.DurationSec, clip.ReferenceSeconds
+	}
 
 	session := newInfluencerRecreatePlanSession()
 	stepCtx, cancelStep := context.WithCancel(ctx)
 	defer cancelStep()
 
 	var (
-		analysis           string
-		parsed             influencerRecreateAnalysis
 		analysisErr        error
 		analysisGateFailed bool
-		analysisCacheHit   bool
+		hitRefSeconds      float64
 		imageJSON          string
 		imageErr           error
 		wg                 sync.WaitGroup
 	)
-	analysisCacheKey := influencerRecreateAnalysisCacheKey(in.UserID, ResolveInfluencerRecreatePlannerModel(), clip.RawSHA256, in.UserPrompt, durationSec)
+	var publicSHAKey, publicURIKey, analysisCacheKey string
+	if !analysisCacheHit {
+		if canUsePublicAnalysisCache {
+			publicSHAKey = influencerRecreatePublicAnalysisCacheKey(modelName, "sha256:"+clip.RawSHA256, durationSec)
+			if uriID, ok := influencerRecreateStaticVideoCacheURI(in.VideoURL); ok {
+				publicURIKey = influencerRecreatePublicAnalysisCacheKey(modelName, uriID, durationSec)
+			}
+		} else {
+			analysisCacheKey = influencerRecreateAnalysisCacheKey(in.UserID, modelName, clip.RawSHA256, in.UserPrompt, durationSec)
+		}
+	}
 	wg.Go(func() {
-		if cached, ok := influencerRecreateCacheGet[influencerRecreateCachedAnalysis](stepCtx, analysisCacheKey); ok {
-			if gated, gateErr := influencerRecreateAnalysisGate(cached.AnalysisJSON); gateErr == nil {
-				analysis = cached.AnalysisJSON
-				parsed = gated
-				analysisCacheHit = true
+		if analysisCacheHit {
+			return
+		}
+		tryCacheHit := func(key string) bool {
+			if key == "" {
+				return false
+			}
+			if cached, ok := influencerRecreateCacheGet[influencerRecreateCachedAnalysis](stepCtx, key); ok {
+				if gated, gateErr := influencerRecreateAnalysisGate(cached.AnalysisJSON); gateErr == nil {
+					analysis = cached.AnalysisJSON
+					parsed = gated
+					hitRefSeconds = cached.ReferenceSeconds
+					analysisCacheHit = true
+					return true
+				}
+			}
+			return false
+		}
+		if canUsePublicAnalysisCache {
+			if tryCacheHit(publicSHAKey) || (publicURIKey != trustedURIKey && tryCacheHit(publicURIKey)) {
 				return
 			}
+		} else if tryCacheHit(analysisCacheKey) {
+			return
 		}
 		analysis, analysisErr = influencerRecreateAnalyseVideo(stepCtx, clip, in, session)
 		if analysisErr == nil {
@@ -229,7 +296,16 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 			if analysisErr != nil {
 				analysisGateFailed = true
 			} else {
-				influencerRecreateCacheSet(stepCtx, analysisCacheKey, influencerRecreateCachedAnalysis{AnalysisJSON: analysis})
+				entry := influencerRecreateCachedAnalysis{
+					AnalysisJSON:     analysis,
+					ReferenceSeconds: referenceSeconds,
+				}
+				if canUsePublicAnalysisCache {
+					influencerRecreateCacheSetWithTTL(stepCtx, publicSHAKey, entry, influencerRecreatePublicCacheTTL)
+					influencerRecreateCacheSetWithTTL(stepCtx, publicURIKey, entry, influencerRecreatePublicCacheTTL)
+				} else {
+					influencerRecreateCacheSet(stepCtx, analysisCacheKey, entry)
+				}
 			}
 		}
 		if analysisErr != nil {
@@ -243,6 +319,9 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		}
 	})
 	wg.Wait()
+	if hitRefSeconds > 0 {
+		referenceSeconds = hitRefSeconds
+	}
 
 	if analysisErr != nil || imageErr != nil {
 		traces := session.tracesCopy()

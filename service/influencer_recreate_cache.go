@@ -18,6 +18,7 @@ const (
 	influencerRecreateCacheEnabledEnv = "INFLUENCER_RECREATE_CACHE_ENABLED"
 	influencerRecreateCacheKeyPrefix  = "influencer:recreate:plan:v1:"
 	influencerRecreateCacheTTL        = 24 * time.Hour
+	influencerRecreatePublicCacheTTL  = 7 * 24 * time.Hour
 	influencerRecreateCacheRedisOpTTL = 2 * time.Second
 )
 
@@ -131,6 +132,32 @@ func influencerRecreateAnalysisCacheKey(userID int, modelName, videoSHA256, user
 	return influencerRecreateCacheKeyPrefix + "analysis:" + influencerRecreateBytesSHA256Hex(payload)
 }
 
+func influencerRecreatePublicAnalysisCacheKey(modelName, videoIdentity string, durationSec int) string {
+	if !influencerRecreateCacheEnabled() || strings.TrimSpace(videoIdentity) == "" ||
+		durationSec < InfluencerRecreateMinSeconds || durationSec > InfluencerRecreateMaxSeconds {
+		return ""
+	}
+	payload, err := common.Marshal(struct {
+		Kind        string `json:"kind"`
+		Model       string `json:"model"`
+		PromptHash  string `json:"prompt_hash"`
+		VideoID     string `json:"video_id"`
+		DurationSec int    `json:"duration_sec"`
+		Intent      string `json:"intent"`
+	}{
+		Kind:        "public_analysis",
+		Model:       strings.TrimSpace(modelName),
+		PromptHash:  influencerRecreateSHA256Hex(influencerRecreateAnalysisSystem),
+		VideoID:     videoIdentity,
+		DurationSec: durationSec,
+		Intent:      influencerRecreateDefaultIntent(""),
+	})
+	if err != nil {
+		return ""
+	}
+	return influencerRecreateCacheKeyPrefix + "public-analysis:" + influencerRecreateBytesSHA256Hex(payload)
+}
+
 type influencerRecreateCachedDirectPlan struct {
 	Prompt           string   `json:"prompt"`
 	ShotCount        int      `json:"shot_count"`
@@ -140,7 +167,8 @@ type influencerRecreateCachedDirectPlan struct {
 }
 
 type influencerRecreateCachedAnalysis struct {
-	AnalysisJSON string `json:"analysis_json"`
+	AnalysisJSON     string  `json:"analysis_json"`
+	ReferenceSeconds float64 `json:"reference_seconds,omitempty"`
 }
 
 func influencerRecreateCacheGet[T any](ctx context.Context, key string) (T, bool) {
@@ -172,7 +200,11 @@ func influencerRecreateCacheGet[T any](ctx context.Context, key string) (T, bool
 }
 
 func influencerRecreateCacheSet[T any](ctx context.Context, key string, value T) {
-	if key == "" {
+	influencerRecreateCacheSetWithTTL(ctx, key, value, influencerRecreateCacheTTL)
+}
+
+func influencerRecreateCacheSetWithTTL[T any](ctx context.Context, key string, value T, ttl time.Duration) {
+	if key == "" || ttl <= 0 {
 		return
 	}
 	encoded, err := common.Marshal(value)
@@ -182,8 +214,8 @@ func influencerRecreateCacheSet[T any](ctx context.Context, key string, value T)
 	if common.RedisEnabled && common.RDB != nil {
 		opCtx, cancel := context.WithTimeout(ctx, influencerRecreateCacheRedisOpTTL)
 		defer cancel()
-		_ = common.RDB.Set(opCtx, key, string(encoded), influencerRecreateCacheTTL).Err()
+		_ = common.RDB.Set(opCtx, key, string(encoded), ttl).Err()
 		return
 	}
-	influencerRecreateMemCache().SetWithTTL(key, string(encoded), influencerRecreateCacheTTL)
+	influencerRecreateMemCache().SetWithTTL(key, string(encoded), ttl)
 }

@@ -997,6 +997,58 @@ func TestInfluencerPlannerConsecutiveFailuresAutoDisableAndAutoBanGuard(t *testi
 		assert.Equal(t, 402, ex.ChannelID)
 		assert.Empty(t, *disabled)
 	})
+
+	t.Run("isolates file_uri probes from channel auto-disable on 402 and consecutive 503s while inline keeps auto-disable", func(t *testing.T) {
+		disabled := stubPlannerSyncHealthHooks(t, true)
+		statusCode := http.StatusPaymentRequired
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(statusCode)
+			_, _ = io.WriteString(w, "upstream failure")
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer backup.Close()
+
+		autoBanOn := 1
+		chPrimary := plannerLine(100, primary.URL, "k1")
+		chPrimary.Id = 501
+		chPrimary.AutoBan = &autoBanOn
+		chBackup := plannerLine(90, backup.URL, "k2")
+		chBackup.Id = 502
+		chBackup.AutoBan = &autoBanOn
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{chPrimary, chBackup})
+
+		fileURIContent := []map[string]any{
+			{"type": "text", "text": "analyze"},
+			{"type": "file_uri", "file_uri": "https://files.omnimux.ai/influencer/motion/8332b58e800c52a1.mp4", "mime_type": "video/mp4"},
+		}
+		assert.True(t, influencerContentHasFileURI(fileURIContent))
+
+		// 1) file_uri 402 hands off to backup WITHOUT calling DisableChannel.
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", fileURIContent, 1000, nil, nil)
+		require.NoError(t, err)
+		assert.NotEmpty(t, reply)
+		assert.Empty(t, *disabled)
+
+		// 2) 4 consecutive file_uri 503s NEVER trigger consecutive auto-disable.
+		statusCode = http.StatusServiceUnavailable
+		for range 4 {
+			reply, err = influencerRecreateChatViaChannel(context.Background(), "sys", fileURIContent, 1000, nil, nil)
+			require.NoError(t, err)
+			assert.NotEmpty(t, reply)
+		}
+		assert.Empty(t, *disabled)
+
+		// 3) Regular inline request still triggers auto-disable on 402 (sanity control).
+		statusCode = http.StatusPaymentRequired
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1000, nil, nil)
+		require.NoError(t, err)
+		require.Len(t, *disabled, 1)
+		assert.Equal(t, 501, (*disabled)[0].channelID)
+	})
 }
 
 func TestInfluencerPlannerEndToEndCacheSelectorOrderAndAutoDisable(t *testing.T) {

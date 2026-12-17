@@ -726,28 +726,46 @@ func lookupInfluencerExploreVideoReference(ctx context.Context, raw string) (Inf
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.RawPath != "" || parsed.User != nil || parsed.Fragment != "" {
 		return InfluencerExploreItem{}, false, nil
 	}
-	matches := influencerExploreCatalogVideoPath.FindStringSubmatch(parsed.Path)
-	if len(matches) != 3 {
+	if matches := influencerExploreCatalogVideoPath.FindStringSubmatch(parsed.Path); len(matches) == 3 {
+		surface, filename := matches[1], matches[2]
+		driver := storage.GetStorageDriver()
+		if driver == nil || !driver.IsR2() {
+			return InfluencerExploreItem{}, false, nil
+		}
+		key := influencerExploreMediaKey(surface, filename)
+		if driver.GetPublicURL(key) != raw {
+			return InfluencerExploreItem{}, false, nil
+		}
+		snapshot, _, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
+		if err != nil {
+			return InfluencerExploreItem{}, false, err
+		}
+		relativeRef := influencerExploreMediaPrefix + surface + "/" + filename
+		for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
+			for _, item := range shelf {
+				if item.VideoURL == raw || item.VideoURL == relativeRef {
+					return item, true, nil
+				}
+			}
+		}
 		return InfluencerExploreItem{}, false, nil
 	}
-	surface, filename := matches[1], matches[2]
-	driver := storage.GetStorageDriver()
-	if driver == nil || !driver.IsR2() {
-		return InfluencerExploreItem{}, false, nil
-	}
-	key := influencerExploreMediaKey(surface, filename)
-	if driver.GetPublicURL(key) != raw {
-		return InfluencerExploreItem{}, false, nil
-	}
-	snapshot, _, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
-	if err != nil {
-		return InfluencerExploreItem{}, false, err
-	}
-	relativeRef := influencerExploreMediaPrefix + surface + "/" + filename
-	for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
-		for _, item := range shelf {
-			if item.VideoURL == raw || item.VideoURL == relativeRef {
-				return item, true, nil
+	if parsed.Host == "files.omnimux.ai" && influencerBuiltinVideoPath.MatchString(parsed.Path) {
+		var snapshot InfluencerExploreSnapshot
+		if driver := storage.GetStorageDriver(); driver != nil && driver.IsR2() {
+			loaded, _, err := loadInfluencerExploreSnapshot(ctx, driver, influencerExploreSurfaceWeb)
+			if err != nil {
+				return InfluencerExploreItem{}, false, err
+			}
+			snapshot = loaded
+		} else {
+			snapshot = builtinWebExploreSnapshot()
+		}
+		for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
+			for _, item := range shelf {
+				if item.VideoURL == raw {
+					return item, true, nil
+				}
 			}
 		}
 	}
