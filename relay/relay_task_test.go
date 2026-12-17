@@ -578,6 +578,68 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 	}
 }
 
+func TestRelayTaskSubmitDeterministicRejectionMarksNoTaskCreated(t *testing.T) {
+	service.InitHttpClient()
+	const source = `
+export const meta = {apiVersion:1,key:"status-rejection",name:"Status Rejection",version:"1.0.0",author:{name:"Test"},models:["declared-model"],fetchMode:"per_task"};
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl+"/submit", method:"POST", body:{model: ctx.model}, action:"text_to_video"}; }
+export function parseSubmitResponse(ctx, response) { return {taskId: response.body.id}; }
+export function buildQueryRequest(ctx) { return {url: ctx.baseUrl+"/query"}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+`
+
+	for _, tc := range []struct {
+		status            int
+		wantNoTaskCreated bool
+	}{
+		{status: http.StatusBadRequest, wantNoTaskCreated: true},
+		{status: http.StatusUnauthorized, wantNoTaskCreated: true},
+		{status: http.StatusPaymentRequired, wantNoTaskCreated: true},
+		{status: http.StatusForbidden, wantNoTaskCreated: true},
+		{status: http.StatusNotFound, wantNoTaskCreated: true},
+		{status: http.StatusMethodNotAllowed, wantNoTaskCreated: true},
+		{status: http.StatusRequestEntityTooLarge, wantNoTaskCreated: true},
+		{status: http.StatusUnsupportedMediaType, wantNoTaskCreated: true},
+		{status: http.StatusUnprocessableEntity, wantNoTaskCreated: true},
+		{status: http.StatusTooManyRequests, wantNoTaskCreated: true},
+		{status: http.StatusRequestTimeout, wantNoTaskCreated: false},
+		{status: http.StatusConflict, wantNoTaskCreated: false},
+		{status: http.StatusInternalServerError, wantNoTaskCreated: false},
+		{status: http.StatusBadGateway, wantNoTaskCreated: false},
+		{status: http.StatusServiceUnavailable, wantNoTaskCreated: false},
+		{status: http.StatusGatewayTimeout, wantNoTaskCreated: false},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			saveBillingConfig(t)
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode": `{"declared-model":"tiered_expr"}`,
+				"billing_setting.billing_expr": `{"declared-model":"tier(\"flat\", 3)"}`,
+			}))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"error":{"message":"upstream rejected"}}`))
+			}))
+			defer server.Close()
+
+			c, info := newTaskSubmitContext(t, "declared-model", "")
+			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+			c.Set("group", "default")
+			info.UserGroup, info.UsingGroup = "default", "default"
+			info.OriginModelName = "declared-model"
+			info.Billing = &imageReservation{limit: 1 << 30}
+			pinMappingOrderPlugin(t, c, source)
+
+			result, taskErr := RelayTaskSubmit(c, info)
+			assert.Nil(t, result)
+			require.NotNil(t, taskErr)
+			assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
+			assert.Equal(t, tc.status, taskErr.StatusCode)
+			assert.Equal(t, tc.wantNoTaskCreated, taskErr.NoTaskCreated)
+		})
+	}
+}
+
 func TestStandardImageGroupRejectsUnreviewedInputsAndAdaptorsBeforePluginAndReservation(t *testing.T) {
 	for name, extra := range map[string]string{
 		"multiple images":   `,"n":2`,
