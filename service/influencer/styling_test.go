@@ -204,8 +204,12 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "3:4",
 	})
 	assert.Contains(t, hairRefPrompt, "defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture")
-	assert.Contains(t, hairRefPrompt, "do not invent wispy, sheer, air, or stray bangs")
-	assert.Contains(t, hairRefPrompt, "ignoring any faceless mannequin bust")
+	assert.Contains(t, hairRefPrompt, "keep the forehead clear with that exact hairline and do not add fringe, wispy strands, or air bangs")
+	assert.Contains(t, hairRefPrompt, "ignoring any faceless mannequin head or stand")
+	assert.NotContains(t, hairRefPrompt, "mannequin bust")
+	assert.NotContains(t, hairRefPrompt, "exposed")
+	assert.NotContains(t, hairRefPrompt, "uncovered")
+	assert.NotContains(t, hairRefPrompt, "sheer")
 	assert.Contains(t, hairRefPrompt, "Hairstyle: follow the provided hair reference image accurately.")
 	assert.Contains(t, hairRefPrompt, "caramel brown hair (override the reference hair color while keeping natural root depth)")
 

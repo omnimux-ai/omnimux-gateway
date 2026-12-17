@@ -345,6 +345,10 @@ func influencerRecreateAnalysisResult(plan service.InfluencerRecreatePlan, resol
 // planner; the provider body never carries it and receives the compiled prompt
 // only after PlanInfluencerRecreatePrompt succeeds.
 func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionRequest, resolution, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
+	return influencerRecreateQueuedGenerationOutWithGroup(c, req, resolution, influencerMotionGroups[resolution], intent, subjectURLs, imageTags)
+}
+
+func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influencerMotionRequest, resolution, group, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
 	video := strings.TrimSpace(req.VideoURL)
 	if !isInfluencerMediaURL(video) {
 		influencerAbort(c, "video_url must be a public https address")
@@ -372,9 +376,13 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 		influencerAbort(c, "创作意图过长")
 		return nil, nil, nil, false
 	}
+	resolvedGroup := strings.TrimSpace(group)
+	if resolvedGroup == "" {
+		resolvedGroup = influencerMotionGroups[resolution]
+	}
 	out := map[string]any{
 		"model":        influencerMotionModel,
-		"group":        influencerMotionGroups[resolution],
+		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       "",
 		"seconds":      strconv.Itoa(seconds),
@@ -411,6 +419,10 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 // the clip was decomposition material only and the prompt already carries its
 // structure. The returned reason is empty when the request is usable.
 func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
+	return influencerRecreateGenerationOutForGroup(req, resolution, influencerMotionGroups[resolution], prompt, subjectURLs, imageTags)
+}
+
+func influencerRecreateGenerationOutForGroup(req influencerMotionRequest, resolution, group, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
 		return nil, nil, nil, "爆款复刻需要先拆解参考视频并生成提示词"
@@ -433,10 +445,13 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 	// (seedance-2-5, resolution tier groups), so all three modes share one public
 	// generation model id. The clip still never travels with this request; the body
 	// is the Seedance 2.5 contract (string seconds, `images`) without `video_urls`.
-	group := influencerMotionGroups[resolution]
+	resolvedGroup := strings.TrimSpace(group)
+	if resolvedGroup == "" {
+		resolvedGroup = influencerMotionGroups[resolution]
+	}
 	out := map[string]any{
 		"model":        influencerMotionModel,
-		"group":        group,
+		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       trimmed,
 		"seconds":      strconv.Itoa(seconds),
@@ -498,7 +513,7 @@ func influencerRecreatePricingFor(seconds int, userGroup string) map[string]floa
 	}
 	pricing := make(map[string]float64, len(influencerRecreateQualityChoices))
 	for _, resolution := range influencerRecreateQualityChoices {
-		group := influencerMotionGroups[resolution]
+		group := resolveInfluencerVideoQuoteGroup(nil, resolution, influencerMotionModeRecreate, service.InfluencerSurfaceWeb)
 		groupRatio := service.GetUserGroupRatio(userGroup, group)
 		// Product rule: 1 USD = 10 credits.
 		usd := baseUSD * groupRatio

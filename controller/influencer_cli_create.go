@@ -1018,13 +1018,14 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "viral recreation takes a compiled prompt and images, not a reference video")
 		return
 	}
-	group, ok := influencerMotionGroups[req.Resolution]
-	if !ok {
+	if _, ok := influencerMotionGroups[req.Resolution]; !ok {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "resolution must be 480p, 720p, or 1080p")
 		return
 	}
-	// All three modes share one generation line and its resolution tier group.
-	routeModel, routeGroup := influencerMotionModel, group
+	// Resolve the surface-scoped video private group first, falling back to the
+	// standard resolution tier group when private channels are not provisioned.
+	routeModel := influencerMotionModel
+	routeGroup := resolveInfluencerVideoRouteGroup(c, req.Resolution, req.Mode, surface, req.Mode != influencerMotionModeRecreate)
 	if !influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, req.Resolution, req.Mode != influencerMotionModeRecreate) {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video route is currently unavailable")
 		return
@@ -1061,7 +1062,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		}
 	}
 	// The common path inspects/fixes media exactly once and carries all ordered images/audio.
-	out, meta, prepared, ok := prepareInfluencerMotionRequest(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true)
+	out, meta, prepared, ok := prepareInfluencerMotionRequestWithSurface(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true, surface)
 	if !ok {
 		return
 	}
