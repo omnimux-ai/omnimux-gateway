@@ -20,7 +20,24 @@ const SELF_EXEMPT_FILES = new Set([
   'scripts/ops/check-public-boundary.test.mjs',
   'scripts/ops/check-pr-body.mjs',
   'scripts/ops/check-pr-body.test.mjs',
+  'scripts/ops/guard-public-boundary.mjs',
+  'scripts/ops/guard-public-boundary.test.mjs',
 ])
+
+const LOCAL_CONTROL_FILE_PATTERNS = [
+  /(?:^|\/)(?:AGENTS\.local\.md|CLAUDE\.local\.md|GEMINI\.md|local\.agents\.md)$/i,
+  /^\.agents\/hooks\.json$/i,
+  /^\.agents\/skills\/ops-boundary(?:\/|$)/i,
+  /^\.dsh(?:\/|$)/i,
+]
+
+const ENV_EXAMPLE_RE = /(?:^|\/)(?:[^/]*\.)?env\.example$/i
+
+const SECRET_FILE_PATTERNS = [
+  /(?:^|\/)\.env(?:\.[^/]+)?$/i,
+  /\.(?:pem|key|p12|pfx)$/i,
+  /(?:^|\/)(?:id_rsa(?:\.[^/]+)?|credentials\.json|service-account[^/]*\.json|\.secrets\.local\.json)$/i,
+]
 
 const PRIVATE_REPO_INFRA_RE =
   /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i
@@ -62,6 +79,23 @@ function git(root, args) {
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   })
+}
+
+export function inspectPublicBoundaryPath(relPath) {
+  const normalized = String(relPath || '')
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '')
+  if (!normalized || SELF_EXEMPT_FILES.has(normalized)) return []
+
+  const findings = []
+  if (LOCAL_CONTROL_FILE_PATTERNS.some((re) => re.test(normalized))) {
+    findings.push(`${normalized}: forbidden local agent/host control file`)
+  }
+  if (!ENV_EXAMPLE_RE.test(normalized) && SECRET_FILE_PATTERNS.some((re) => re.test(normalized))) {
+    findings.push(`${normalized}: forbidden plaintext secret/env/key file`)
+  }
+  return findings
 }
 
 export function inspectPublicBoundaryText(relPath, content) {
@@ -115,6 +149,7 @@ export function checkRepoPublicBoundary({ root = process.cwd(), staged = false }
 
   for (const relPath of files) {
     if (SELF_EXEMPT_FILES.has(relPath)) continue
+    findings.push(...inspectPublicBoundaryPath(relPath))
     let raw
     if (staged) {
       try {

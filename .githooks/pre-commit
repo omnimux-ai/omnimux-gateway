@@ -36,6 +36,23 @@ EOF
 fi
 
 TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "${TOP}" ]; then
+  while IFS= read -r staged_file; do
+    [ -z "${staged_file}" ] && continue
+    case "${staged_file}" in
+      AGENTS.local.md|*/AGENTS.local.md|CLAUDE.local.md|*/CLAUDE.local.md|GEMINI.md|*/GEMINI.md|local.agents.md|*/local.agents.md|.agents/hooks.json|.agents/skills/ops-boundary|.agents/skills/ops-boundary/*|.dsh|.dsh/*)
+        printf '[pre-commit] Blocked forbidden local control file: %s\n' "${staged_file}" >&2
+        exit 1
+        ;;
+      .env.example|*/.env.example|*.env.example) ;;
+      .env|*/.env|.env.*|*/.env.*|*.pem|*.key|*.p12|*.pfx|credentials.json|*/credentials.json|service-account*.json|*/service-account*.json|id_rsa|id_rsa.*|*/id_rsa|*/id_rsa.*|scripts/ops/.secrets.local.json)
+        printf '[pre-commit] Blocked forbidden secret or env file: %s\n' "${staged_file}" >&2
+        exit 1
+        ;;
+    esac
+  done < <(git diff --cached --diff-filter=ACMR --name-only)
+fi
+
 if command -v node >/dev/null 2>&1 && [ -n "${TOP}" ]; then
   if [ -f "${TOP}/scripts/ops/check-public-boundary.mjs" ]; then
     node "${TOP}/scripts/ops/check-public-boundary.mjs" --staged

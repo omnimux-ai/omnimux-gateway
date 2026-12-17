@@ -4,6 +4,8 @@ DO NOT send optional commentary
 
 Read this file in full and the applicable scoped `AGENTS.md` files. On both new and resumed tasks, follow [agent decisions and handoff](.agents/rules/development-workflow.md). For product changes, confirm the requirements, then complete [research before design](#research-before-design-fork) before proposing a solution.
 
+> **Public-repo hard gate (fork):** This repository is public forever under AGPL-3.0. Production deployment, credentials, internal runbooks/reports/evidence, pricing ledgers, operator home paths, and private-repo references belong in the separate private operations repository, never here. Read [fork-hard-gates.md](.agents/rules/fork-hard-gates.md) before editing or creating files (root `AGENTS.md` may truncate past 24 KB in some hosts).
+
 ## Overview
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
@@ -205,7 +207,7 @@ This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux
 ### Hard bounds (git)
 
 - MUST NOT push to `upstream`, push directly to `main`, or force-push published `main`. Primary checkout on `main` stays clean; product work goes through a worktree under `<repo>/.worktrees/<task>` managed by `scripts/ops/worktree.sh` (`new <task> [base] [--type feat|fix|chore|docs|refactor]`, `ship <task> --pr <num>`, `rescue-primary`, `audit`, `clean`). Do NOT merge or push `main` locally; always deliver through PR + Merge Queue and remove task worktrees after verified merge and acceptance.
-- Agent write guards: [worktree guard](scripts/ops/guard-worktree.mjs) denies protected-dir new-file and primary tracked-file edits — through `edit`/`write` and through shell writes (`>`/`>>`, `tee`, `cp`/`mv`/`ln`/`mkdir`/`touch`, `dd of=`, `sed -i`, nested `bash -c`) — plus primary `git switch`/`checkout`/`commit`, non-`ff-only origin/main` `git merge`, and pushes to `upstream` or `main`; [design guard](scripts/ops/guard-ui-design.mjs) denies [DESIGN.md](DESIGN.md) violations. Guard configuration is local and not committed.
+- Agent write guards: [worktree guard](scripts/ops/guard-worktree.mjs) denies protected-dir new-file and primary tracked-file edits — through `edit`/`write` and through shell writes (`>`/`>>`, `tee`, `cp`/`mv`/`ln`/`mkdir`/`touch`, `dd of=`, `sed -i`, nested `bash -c`) — plus primary `git switch`/`checkout`/`commit`, non-`ff-only origin/main` `git merge`, and pushes to `upstream` or `main`; [public-boundary guard](scripts/ops/guard-public-boundary.mjs) denies private-repo references, operator home paths, plaintext secrets, and forbidden local-control filenames at write/stage time; [design guard](scripts/ops/guard-ui-design.mjs) denies [DESIGN.md](DESIGN.md) violations. Guard configuration is local and not committed.
 
 ### Deployment and operations
 
