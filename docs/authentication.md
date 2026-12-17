@@ -232,6 +232,8 @@ Proof 同时绑定用户、登录会话、用户鉴权版本、会话版本和 s
 
 状态保存在 `auth_flows`：`purpose=cli_device`（device_code）与 `purpose=cli_device_user`（规范化 user_code）。确认页路径为 `/cli/login`。浏览器以 `{user_code}` 调用 `/api/user/device/code` 时只查询该流程的公开验证元信息，不创建新流程或返回 device_code；确认页原样提交服务端的 `cli.device.approve` context（device_flow_id、user_code、scopes、expires_at），不能自行扩权限或期限。批准和拒绝只接受有效浏览器登录会话。
 
+对于 `cli.device.approve` 二次验证：若浏览器当前会话通过交互式登录（`password`、`2fa`、`passkey`、`oauth*`、`wechat`、`telegram`）创建于 5 分钟内、会话安全版本未发生变更（`version = 1`），且账号当前至少存在一种可用的基线验证方式，`GET /api/verify/methods?scope=cli.device.approve` 会返回单选 `session` 验证，前端据此自动换取绑定本次设备码上下文的一次性 `X-Security-Proof`，避免刚登录后再次要求输入密码或验证码。`desktop_embed` 非交互会话、超过 5 分钟的会话、发生过安全变更（`version > 1`）的会话、基线验证方式不可用/被锁定的账号，以及其他敏感作用域仍强制要求重新认证；换票兑换时会以签发凭证时记录的 `verified_at` 复核 5 分钟窗口及会话、账户、因子与凭据实时状态。
+
 成功换票在同一消费事务内创建原生 `user_access_tokens` 设备槽，冻结为创建流程时起 30 天的绝对期限。仅替换该账户之前的设备槽及旧单系统凭据，不撤销其他手动创建的令牌；名称修改不会改变设备槽归属。个人范围固定为 API 密钥读/写/显密、文件读/写、托管业务读/写、灵感读/写、社媒发布读/写和资料读取，不含管理员、系统设置、钱包写入或账户安全操作。模型生成仍使用独立 API 密钥。兑换重查原批准浏览器会话、账户版本和凭据代次，一次性消费且创建失败整体回滚；设备槽主动撤销或过期清理也推进代次，不能复活旧授权。
 
 ### 新旧令牌升级与回退
