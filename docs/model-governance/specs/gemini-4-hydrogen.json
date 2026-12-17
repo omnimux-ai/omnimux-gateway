@@ -58,6 +58,10 @@
     "xhigh": "xhigh"
   },
   "default_reasoning_effort": "high",
+  "default_for": [
+    "chat",
+    "vision_chat"
+  ],
   "billing": {
     "unit": "per_token",
     "unit_label": {
