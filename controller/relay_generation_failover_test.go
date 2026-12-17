@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -78,7 +79,7 @@ func newNativeFailoverFixture(t *testing.T, primaryURL, backupURL string, sameGr
 	if sameGroup {
 		name, primaryType, backupType = "failover-video", constant.ChannelTypeTaskPlugin, constant.ChannelTypeTaskPlugin
 		group, mode, groups = "default", model.GenerationRoutingGroup, []string{"default"}
-		source := `export const meta={apiVersion:1,key:"native-failover-video",name:"Failover video",version:"1.0.0",author:{name:"Test"},models:["failover-video"],fetchMode:"per_task"};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",body:ctx.baseUrl.includes("not-sent.invalid")?{file:{__fileRef:"missing",encoding:"base64"}}:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){return {taskId:resp.body.id,taskData:resp.body,immediate:{status:"SUCCESS",url:resp.body.url}};}export function buildQueryRequest(){return {}}export function parseTaskResult(){return {status:"SUCCESS"}};`
+		source := `export const meta={apiVersion:1,key:"native-failover-video",name:"Failover video",version:"1.0.0",author:{name:"Test"},models:["failover-video"],fetchMode:"per_task"};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",headers:ctx.apiKey?{Authorization:"Bearer "+ctx.apiKey}:{},body:ctx.baseUrl.includes("not-sent.invalid")?{file:{__fileRef:"missing",encoding:"base64"}}:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){return {taskId:resp.body.id,taskData:resp.body,immediate:{status:"SUCCESS",url:resp.body.url}};}export function buildQueryRequest(){return {}}export function parseTaskResult(){return {status:"SUCCESS"}};`
 		_, err := pluginruntime.DefaultRegistry.Register(source, pluginruntime.Options{})
 		require.NoError(t, err)
 		t.Cleanup(func() { pluginruntime.DefaultRegistry.Unregister("native-failover-video") })
@@ -825,5 +826,435 @@ func TestNativeGenerationFailoverVideoReferenceDisabledSameGroupAndAllRejected(t
 		_, singleErr := executeTaskSubmissionWith(f2.c, f2.info, relay.RelayTaskSubmit)
 		require.NotNil(t, singleErr)
 		assert.Equal(t, int32(1), primaryCalls.Load())
+	})
+}
+
+func TestNativeGenerationDeterministic4xxRejectionFailsFastRefundsAndFailsOver(t *testing.T) {
+	require.NoError(t, i18n.Init())
+
+	t.Run("single-attempt edit or styling task fails fast and refunds on HTTP 402 and 400", func(t *testing.T) {
+		for _, status := range []int{http.StatusPaymentRequired, http.StatusBadRequest} {
+			t.Run(fmt.Sprintf("http_%d", status), func(t *testing.T) {
+				var primaryCalls, backupCalls atomic.Int32
+				primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					primaryCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"error":{"message":"upstream rejected"}}`)
+				}))
+				defer primary.Close()
+				backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					backupCalls.Add(1)
+				}))
+				defer backup.Close()
+
+				f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+				f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = 1
+				require.NoError(t, f.db.Save(f.task).Error)
+
+				outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+				require.Nil(t, outcome)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, status, taskErr.StatusCode)
+				assert.True(t, taskErr.NoTaskCreated)
+				assert.Equal(t, int32(1), primaryCalls.Load())
+				assert.Zero(t, backupCalls.Load())
+
+				var stored model.Task
+				require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+				assert.Zero(t, stored.Quota)
+				assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+				assert.Equal(t, "failed", influencerCLITaskStatus(&stored))
+				require.NotNil(t, stored.PrivateData.GenerationQueue)
+				require.NotNil(t, stored.PrivateData.GenerationQueue.Routing)
+				require.Len(t, stored.PrivateData.GenerationQueue.Routing.Attempts, 1)
+				assert.Equal(t, model.GenerationAttemptRejected, stored.PrivateData.GenerationQueue.Routing.Attempts[0].Outcome)
+
+				var user model.User
+				require.NoError(t, f.db.First(&user, f.user.Id).Error)
+				assert.Equal(t, 100000, user.Quota)
+				assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+			})
+		}
+	})
+
+	t.Run("multi-attempt fails over to backup on HTTP 402 and 429 without double charge", func(t *testing.T) {
+		for _, status := range []int{http.StatusPaymentRequired, http.StatusTooManyRequests} {
+			t.Run(fmt.Sprintf("http_%d", status), func(t *testing.T) {
+				var primaryCalls, backupCalls atomic.Int32
+				primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					primaryCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"error":{"message":"upstream rejected"}}`)
+				}))
+				defer primary.Close()
+				var backup *httptest.Server
+				backup = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					backupCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"id":"backup-ok","url":%q}`, backup.URL+"/done.mp4")
+				}))
+				defer backup.Close()
+
+				f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+				outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+				require.Nil(t, taskErr)
+				require.NotNil(t, outcome)
+				assert.Equal(t, int32(1), primaryCalls.Load())
+				assert.Equal(t, int32(1), backupCalls.Load())
+				assert.Equal(t, f.backup.Id, outcome.Task.ChannelId)
+				assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), outcome.Task.Status)
+
+				var user model.User
+				require.NoError(t, f.db.First(&user, f.user.Id).Error)
+				assert.Equal(t, 95000, user.Quota)
+			})
+		}
+	})
+
+	t.Run("multi-attempt fails fast and refunds when all candidates return HTTP 402", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusPaymentRequired, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Zero(t, stored.Quota)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("multi-attempt does not retry generic HTTP 400 and refunds immediately", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"invalid prompt parameter"}}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Zero(t, backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Zero(t, stored.Quota)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("uncertain HTTP 408 and 503 retain send fence and stay reconciling", func(t *testing.T) {
+		for _, status := range []int{http.StatusRequestTimeout, http.StatusServiceUnavailable} {
+			t.Run(fmt.Sprintf("http_%d", status), func(t *testing.T) {
+				var primaryCalls, backupCalls atomic.Int32
+				primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					primaryCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"error":{"message":"uncertain upstream state"}}`)
+				}))
+				defer primary.Close()
+				backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					backupCalls.Add(1)
+				}))
+				defer backup.Close()
+
+				f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+				outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+				require.Nil(t, outcome)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, status, taskErr.StatusCode)
+				assert.False(t, taskErr.NoTaskCreated)
+				assert.Equal(t, int32(1), primaryCalls.Load())
+				assert.Zero(t, backupCalls.Load())
+
+				var stored model.Task
+				require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+				assert.Equal(t, model.TaskStatusDispatching, stored.Status)
+				assert.NotEmpty(t, stored.FailReason)
+				assert.Equal(t, 5000, stored.Quota)
+				assert.Equal(t, "reconciling", influencerCLITaskStatus(&stored))
+				require.NotNil(t, stored.PrivateData.GenerationQueue)
+				require.NotNil(t, stored.PrivateData.GenerationQueue.Routing)
+				require.Len(t, stored.PrivateData.GenerationQueue.Routing.Attempts, 1)
+				assert.Equal(t, model.GenerationAttemptUnknown, stored.PrivateData.GenerationQueue.Routing.Attempts[0].Outcome)
+
+				var user model.User
+				require.NoError(t, f.db.First(&user, f.user.Id).Error)
+				assert.Equal(t, 95000, user.Quota)
+				assert.False(t, f.c.GetBool("generation_queue_safe_failure"))
+			})
+		}
+	})
+
+	t.Run("legacy queue without routing fails fast and refunds on HTTP 402", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		f.task.PrivateData.GenerationQueue.Routing = nil
+		require.NoError(t, f.db.Model(f.task).Select("private_data").Updates(f.task).Error)
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusPaymentRequired, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Zero(t, backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Zero(t, stored.Quota)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		assert.Equal(t, "failed", influencerCLITaskStatus(&stored))
+
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("persist attempt outcome failure keeps fail-closed reconciling without refunding", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		require.NoError(t, f.db.Callback().Update().Before("gorm:update").Register("test:fail-attempt-outcome", func(tx *gorm.DB) {
+			if !strings.HasSuffix(tx.Statement.Table, "tasks") {
+				return
+			}
+			fields, ok := tx.Statement.Dest.(map[string]any)
+			if !ok {
+				return
+			}
+			pd, ok := fields["private_data"].(model.TaskPrivateData)
+			if !ok || pd.GenerationQueue == nil || pd.GenerationQueue.Routing == nil || len(pd.GenerationQueue.Routing.Attempts) == 0 {
+				return
+			}
+			last := pd.GenerationQueue.Routing.Attempts[len(pd.GenerationQueue.Routing.Attempts)-1]
+			if last.Outcome == model.GenerationAttemptRejected {
+				tx.AddError(errors.New("injected attempt outcome write failure"))
+			}
+		}))
+		t.Cleanup(func() { require.NoError(t, f.db.Callback().Update().Remove("test:fail-attempt-outcome")) })
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, outcome)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "generation_snapshot_failed", taskErr.Code)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Zero(t, backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatusDispatching, stored.Status)
+		assert.Equal(t, 5000, stored.Quota)
+		assert.Contains(t, stored.FailReason, "generation_snapshot_failed")
+		assert.Equal(t, "reconciling", influencerCLITaskStatus(&stored))
+		require.NotNil(t, stored.PrivateData.GenerationQueue)
+		require.NotNil(t, stored.PrivateData.GenerationQueue.Routing)
+		require.Len(t, stored.PrivateData.GenerationQueue.Routing.Attempts, 1)
+		assert.Equal(t, model.GenerationAttemptPending, stored.PrivateData.GenerationQueue.Routing.Attempts[0].Outcome)
+
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+		assert.False(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	setupDirect := func(fx *nativeFailoverFixture) *[]time.Duration {
+		t.Helper()
+		delete(fx.c.Keys, "generation_queue_reserved_task")
+		require.NoError(t, fx.db.AutoMigrate(&model.Token{}))
+		tok := model.Token{UserId: fx.user.Id, Key: "direct-4xx-tok", Status: common.TokenStatusEnabled, UnlimitedQuota: true, RemainQuota: 100000}
+		require.NoError(t, fx.db.Create(&tok).Error)
+		fx.info.TokenId = tok.Id
+		fx.c.Set("token_id", tok.Id)
+		fx.c.Set("token_unlimited_quota", true)
+		common.SetContextKey(fx.c, constant.ContextKeyTokenUnlimited, true)
+		oldWait := taskSameChannelRetryWait
+		var waits []time.Duration
+		taskSameChannelRetryWait = func(ctx context.Context, delay time.Duration) error {
+			waits = append(waits, delay)
+			return ctx.Err()
+		}
+		t.Cleanup(func() { taskSameChannelRetryWait = oldWait })
+		return &waits
+	}
+
+	t.Run("non-queued multi-key channel rotates keys on 401, 402, 403, and 429 without backoff", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests} {
+			t.Run(fmt.Sprintf("http_%d", status), func(t *testing.T) {
+				var usedKeys []string
+				var server *httptest.Server
+				server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+					usedKeys = append(usedKeys, key)
+					w.Header().Set("Content-Type", "application/json")
+					if key == "key-a" {
+						w.WriteHeader(status)
+						_, _ = io.WriteString(w, `{"error":{"message":"key scoped rejection"}}`)
+						return
+					}
+					_, _ = fmt.Fprintf(w, `{"id":"multi-key-ok","url":%q}`, server.URL+"/done.mp4")
+				}))
+				defer server.Close()
+
+				f := newNativeFailoverFixture(t, server.URL, server.URL, true)
+				waits := setupDirect(f)
+				require.NoError(t, f.db.Where("channel_id = ?", f.backup.Id).Delete(&model.Ability{}).Error)
+				f.primary.Key = "key-a\nkey-b"
+				f.primary.AutoBan = common.GetPointer(0)
+				f.primary.ChannelInfo = model.ChannelInfo{
+					IsMultiKey:   true,
+					MultiKeySize: 2,
+					MultiKeyMode: constant.MultiKeyModePolling,
+				}
+				require.NoError(t, f.db.Model(&model.Channel{}).Where("id = ?", f.primary.Id).Updates(map[string]any{
+					"key":          f.primary.Key,
+					"auto_ban":     0,
+					"channel_info": f.primary.ChannelInfo,
+				}).Error)
+				require.Nil(t, middleware.SetupContextForSelectedChannel(f.c, &f.primary, f.info.OriginModelName))
+
+				outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+				require.Nil(t, taskErr)
+				require.NotNil(t, outcome)
+				assert.Equal(t, []string{"key-a", "key-b"}, usedKeys)
+				assert.Empty(t, *waits)
+			})
+		}
+	})
+
+	t.Run("non-queued single-key channel retries 429 with same-channel backoff", func(t *testing.T) {
+		var calls atomic.Int32
+		var server *httptest.Server
+		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if calls.Add(1) == 1 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":"retry-429-ok","url":%q}`, server.URL+"/done.mp4")
+		}))
+		defer server.Close()
+
+		f := newNativeFailoverFixture(t, server.URL, server.URL, true)
+		waits := setupDirect(f)
+		require.NoError(t, f.db.Where("channel_id = ?", f.backup.Id).Delete(&model.Ability{}).Error)
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, int32(2), calls.Load())
+		assert.Equal(t, []time.Duration{300 * time.Millisecond}, *waits)
+	})
+
+	t.Run("non-queued single-key channel excludes HTTP 402 for backup failover or fast fail", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		}))
+		defer primary.Close()
+		var backup *httptest.Server
+		backup = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"backup-ok","url":%q}`, backup.URL+"/done.mp4")
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		waits := setupDirect(f)
+		require.NoError(t, f.db.Model(&model.Ability{}).Where("channel_id = ?", f.backup.Id).Update("priority", int64(20)).Error)
+		require.NoError(t, f.db.Model(&model.Channel{}).Where("id = ?", f.backup.Id).Update("priority", int64(20)).Error)
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+		assert.Equal(t, f.backup.Id, outcome.Task.ChannelId)
+		assert.Empty(t, *waits)
+
+		primaryCalls.Store(0)
+		f2 := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		waits2 := setupDirect(f2)
+		require.NoError(t, f2.db.Where("channel_id = ?", f2.backup.Id).Delete(&model.Ability{}).Error)
+
+		outcome2, taskErr2 := executeTaskSubmissionWith(f2.c, f2.info, relay.RelayTaskSubmit)
+		require.Nil(t, outcome2)
+		require.NotNil(t, taskErr2)
+		assert.Equal(t, http.StatusPaymentRequired, taskErr2.StatusCode)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Empty(t, *waits2)
 	})
 }

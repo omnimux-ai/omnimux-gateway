@@ -746,7 +746,7 @@ func executeTaskSubmissionWith(
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
 		defer cancel()
 		reason := "提交结果待核对，不会自动重发"
-		if !mayHaveSent || definitelyRejected || routing == nil && relayInfo.TaskSubmitHTTPStatus == http.StatusBadRequest {
+		if !mayHaveSent || definitelyRejected || routing == nil && relay.IsDeterministicTaskSubmitRejectionStatus(relayInfo.TaskSubmitHTTPStatus) {
 			// fork: a sent row may already have been expired and refunded by
 			// a newer scanner; the persisted marker decides who releases.
 			releaseAllowed := true
@@ -963,13 +963,14 @@ func executeTaskSubmissionWith(
 				}
 				if err := persistGenerationAttemptOutcome(c, queuedTask, channel.Id, outcome); err != nil {
 					taskErr = service.TaskErrorWrapperLocal(err, "generation_snapshot_failed", http.StatusInternalServerError)
+					definitelyRejected = false
 					willRetry = false
 				}
 			}
 			if willRetry {
 				service.ExcludeAttemptedChannel(c, channel.Id)
 			}
-		} else if willRetry && (strictRawImage || taskErr.NoTaskCreated) {
+		} else if willRetry && (strictRawImage || shouldExcludeTaskChannelOnRetry(c, channel, taskErr)) {
 			service.ExcludeAttemptedChannel(c, channel.Id)
 		}
 		diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, willRetry)
@@ -1380,6 +1381,27 @@ func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
 		options = append(options, types.ErrOptionWithSkipRetry())
 	}
 	return types.NewOpenAIError(err, code, taskErr.StatusCode, options...)
+}
+
+// fork: non-queued task retries preserve same-channel 429 backoff and multi-key
+// rotation on key-scoped 401/402/403/429 rejections while still excluding
+// single-key or channel-level deterministic rejections (e.g. single-key 402,
+// 404/405, capability errors, or unsent transport failures).
+func shouldExcludeTaskChannelOnRetry(c *gin.Context, channel *model.Channel, taskErr *taskdto.TaskError) bool {
+	if taskErr == nil || !taskErr.NoTaskCreated {
+		return false
+	}
+	if taskErr.StatusCode == http.StatusTooManyRequests {
+		return false
+	}
+	isMultiKey := (channel != nil && channel.ChannelInfo.IsMultiKey) || common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey)
+	if isMultiKey {
+		switch taskErr.StatusCode {
+		case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden:
+			return false
+		}
+	}
+	return true
 }
 
 // taskChannelSelectionError decides what the client sees when channel selection

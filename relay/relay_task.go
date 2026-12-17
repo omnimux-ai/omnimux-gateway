@@ -611,7 +611,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			failure.NoTaskCreated = true
 			return nil, failure
 		}
-		return nil, service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
+		failure := service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
+		if IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) {
+			failure.NoTaskCreated = true
+		}
+		return nil, failure
 	}
 
 	// 10. Parse only. The controller presents the response after the durable
@@ -969,6 +973,30 @@ func taskStage(task *model.Task) string {
 		return "generating"
 	default:
 		return ""
+	}
+}
+
+// IsDeterministicTaskSubmitRejectionStatus reports whether an upstream HTTP
+// status proves the provider rejected the submission before creating a job.
+//
+// fork: deterministic HTTP 4xx rejections allow immediate refund or backup
+// failover without waiting for reconciliation, while 408 Request Timeout,
+// 409 Conflict, and 5xx stay uncertain (false) so they never replay or refund early.
+func IsDeterministicTaskSubmitRejectionStatus(statusCode int) bool {
+	switch statusCode {
+	case http.StatusBadRequest,
+		http.StatusUnauthorized,
+		http.StatusPaymentRequired,
+		http.StatusForbidden,
+		http.StatusNotFound,
+		http.StatusMethodNotAllowed,
+		http.StatusRequestEntityTooLarge,
+		http.StatusUnsupportedMediaType,
+		http.StatusUnprocessableEntity,
+		http.StatusTooManyRequests:
+		return true
+	default:
+		return false
 	}
 }
 
