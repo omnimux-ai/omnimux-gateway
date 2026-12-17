@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+GIT_DIR="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
+COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+
+canonical_dir() {
+  local target="$1"
+  if [ -n "${target}" ] && [ -d "${target}" ]; then
+    (cd "${target}" && pwd -P)
+  else
+    printf '%s\n' "${target}"
+  fi
+}
+
+CANON_GIT="$(canonical_dir "${GIT_DIR}")"
+CANON_COMMON="$(canonical_dir "${COMMON_DIR}")"
+
+if [ -n "${CANON_GIT}" ] && [ "${CANON_GIT}" = "${CANON_COMMON}" ] && [ "${OMNIMUX_ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+  cat >&2 <<'EOF'
+[pre-commit] Blocked: direct commits inside the primary checkout are forbidden.
+Create an isolated worktree first:
+  ./scripts/ops/worktree.sh new <task>
+EOF
+  exit 1
+fi
+
+if [ "${BRANCH}" = "main" ] || [ "${BRANCH}" = "master" ]; then
+  if [ "${OMNIMUX_ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+    cat >&2 <<EOF
+[pre-commit] Blocked: direct commits on protected branch '${BRANCH}' are forbidden.
+EOF
+    exit 1
+  fi
+fi
+
+TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if command -v node >/dev/null 2>&1 && [ -n "${TOP}" ]; then
+  if [ -f "${TOP}/scripts/ops/check-public-boundary.mjs" ]; then
+    node "${TOP}/scripts/ops/check-public-boundary.mjs" --staged
+  fi
+  if [ -f "${TOP}/scripts/ops/check-supplier-names.mjs" ]; then
+    node "${TOP}/scripts/ops/check-supplier-names.mjs"
+  fi
+fi
+
+if command -v gitleaks >/dev/null 2>&1 && [ -n "${TOP}" ] && [ -f "${TOP}/.gitleaks.toml" ]; then
+  gitleaks protect --staged --source "${TOP}" --config "${TOP}/.gitleaks.toml" --redact --no-banner
+fi

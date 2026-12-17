@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { REQUIRED_HEADINGS, validatePrBody } from './check-pr-body.mjs'
+import { checkPublicBoundary, REQUIRED_HEADINGS, validatePrBody } from './check-pr-body.mjs'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
@@ -83,4 +83,21 @@ test('fork-hard-gates.md and lessons.md stay within size and public-boundary bud
   assert.equal(lessonsText.includes('.reports/'), false)
   assert.equal(lessonsText.includes(hostUserPrefix), false)
   assert.equal(lessonsText.includes('\u00b7'), false)
+})
+
+test('checkPublicBoundary rejects private ops refs, signing identities, Keychain services, extra suppliers, and cost terms', () => {
+  const opsRef = ['omnimux', 'ops'].join('-')
+  const signing = `Developer ID Application: Test Dev (${['ABC', '1234567'].join('')})`
+  const kc = ['omnimux', 'production', 'session_secret'].join('/')
+  const extraSupplier = ['social', 'data', 'tikhub'].join('-')
+  const cost = '上游参考' + '成本 $0.01'
+  const margin = '30% approved ' + 'margin'
+
+  assert.equal(checkPublicBoundary('Clean PR summary with technical counts.').length, 0)
+  assert.ok(checkPublicBoundary(`Synced with ${opsRef}`).some((f) => f.includes('private ops/infra')))
+  assert.ok(checkPublicBoundary(`Cert: ${signing}`).some((f) => f.includes('Apple signing')))
+  assert.ok(checkPublicBoundary(`Keychain ${kc}`).some((f) => f.includes('Keychain')))
+  assert.ok(checkPublicBoundary(`Channel ${extraSupplier}`).some((f) => f.includes('supplier term')))
+  assert.ok(checkPublicBoundary(cost).some((f) => f.includes('internal ops/cost/channel')))
+  assert.ok(checkPublicBoundary(margin).some((f) => f.includes('internal ops/cost/channel')))
 })
