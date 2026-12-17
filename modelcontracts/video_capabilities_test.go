@@ -71,6 +71,39 @@ func TestVideoCapabilitiesPreserveReferenceModeAcrossChannelLimits(t *testing.T)
 	assert.NotContains(t, original.Operations[0].Inputs[1].AllowedMimes, "text/plain")
 	assert.NotContains(t, original.Operations[0].Parameters[1].Enum, "bad")
 
+	fullMuseRules, err := ReadVideoCapabilities(strings.NewReader(testVideoRuleDocument("muse-video", 8, "openai_video", `{"id":"video_multi_ref"}`)))
+	require.NoError(t, err)
+	fullRule, found := fullMuseRules.ChannelRule("muse-video", 8)
+	require.True(t, found)
+	require.Len(t, fullRule.Operations, 1)
+	fullOp := fullRule.Operations[0]
+	assert.Equal(t, "multimodal_reference", fullOp.ModeKind)
+	require.Len(t, fullOp.Inputs, 4)
+	assert.Empty(t, fullOp.Inputs[1].FirstItemRole)
+	assert.Equal(t, 10, *fullOp.Inputs[2].Max)
+	assert.Equal(t, 10, *fullOp.Inputs[3].Max)
+	assert.True(t, fullMuseRules.Accepts("muse-video", 8, VideoRequest{
+		Operation: "video_multi_ref",
+		Slots:     map[string]int{"prompt": 1, "reference_videos": 1},
+	}))
+	assert.True(t, fullMuseRules.Accepts("muse-video", 8, VideoRequest{
+		Operation: "video_multi_ref",
+		Slots:     map[string]int{"prompt": 1, "reference_images": 1, "reference_videos": 1, "reference_audios": 1},
+	}))
+	assert.False(t, fullMuseRules.Accepts("muse-video", 8, VideoRequest{
+		Operation: "video_multi_ref",
+		Slots:     map[string]int{"prompt": 1, "reference_videos": 11},
+	}))
+	assert.False(t, fullMuseRules.Accepts("muse-video", 8, VideoRequest{
+		Operation: "video_multi_ref",
+		Slots:     map[string]int{"prompt": 1},
+	}))
+
+	_, err = ReadVideoCapabilities(strings.NewReader(testVideoRuleDocument("muse-video", 9, "openai_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","min":1,"max":2}]}`)))
+	require.Error(t, err, "explicit min=1 single-slot image override must remain rejected")
+	_, err = ReadVideoCapabilities(strings.NewReader(testVideoRuleDocument("muse-video", 9, "openai_video", `{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"max":2}]}`)))
+	require.Error(t, err, "explicit required=false single-slot image override must remain rejected")
+
 	empty, err := ReadVideoCapabilities(strings.NewReader(`{"models":{"seedance-2.5":[]}}`))
 	require.NoError(t, err)
 	assert.True(t, empty.Managed("seedance-2-5"))

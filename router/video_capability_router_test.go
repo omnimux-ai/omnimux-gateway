@@ -62,17 +62,29 @@ func TestVideoCapabilityRoutesSelectAndRetryCompatibleChannels(t *testing.T) {
 						if variant.ID != "video_multi_ref" {
 							continue
 						}
-						assert.Equal(t, "image_reference", variant.ModeKind)
 						durationIndex := slices.IndexFunc(variant.Parameters, func(parameter modelcontracts.Parameter) bool {
 							return parameter.Name == "duration"
 						})
 						require.NotEqual(t, -1, durationIndex)
 						assert.EqualValues(t, 5, variant.Parameters[durationIndex].Default)
+						if group == "narrow" {
+							assert.Equal(t, "image_reference", variant.ModeKind)
+						}
 						for _, input := range variant.Inputs {
-							if input.Slot == "reference_images" {
-								assert.Equal(t, "first_frame", input.FirstItemRole)
+							switch input.Slot {
+							case "reference_images":
+								if variant.ModeKind == "image_reference" {
+									assert.Equal(t, "first_frame", input.FirstItemRole)
+								} else {
+									assert.Equal(t, "multimodal_reference", variant.ModeKind)
+									assert.Empty(t, input.FirstItemRole)
+								}
 								require.NotNil(t, input.Max)
 								limits = append(limits, *input.Max)
+							case "reference_videos", "reference_audios":
+								assert.Equal(t, "multimodal_reference", variant.ModeKind)
+								require.NotNil(t, input.Max)
+								assert.Equal(t, 10, *input.Max)
 							}
 						}
 					}
@@ -134,6 +146,44 @@ func TestVideoCapabilityRoutesSelectAndRetryCompatibleChannels(t *testing.T) {
 					assert.Equal(t, "default", task.Group)
 				})
 			}
+
+			t.Run("multimodal video audio and image references skip narrow group and normalize slots", func(t *testing.T) {
+				const (
+					mp4DataURL = "data:video/mp4;base64,AAAAGGZ0eXBtcDQyAAAAAG1wNDJpc29t"
+					mp3DataURL = "data:audio/mpeg;base64,SUQzBAAAAAAAAA=="
+				)
+				before := h.attemptCount()
+				response := h.submit(t, "/v1/videos", "", map[string]any{
+					"model":        "muse-video",
+					"prompt":       "Combine subject image with reference motion video and soundtrack",
+					"aspect_ratio": "9:16",
+					"images":       []string{images[0]},
+					"videos":       []string{mp4DataURL},
+					"audios":       []string{mp3DataURL},
+				})
+				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+				attempts := h.attemptsFrom(before)
+				require.Len(t, attempts, 2, "the image-only narrow channel must receive zero requests")
+				for _, key := range []string{"muse-primary", "muse-backup"} {
+					idx := 0
+					if key == "muse-backup" {
+						idx = 1
+					}
+					assert.Equal(t, key, attempts[idx].key)
+					assert.Equal(t, "/v1/videos", attempts[idx].path)
+					assert.Equal(t, []any{images[0]}, attempts[idx].body["images"])
+					assert.Equal(t, []any{mp4DataURL}, attempts[idx].body["videos"])
+					assert.Equal(t, []any{mp3DataURL}, attempts[idx].body["audios"])
+					assert.NotContains(t, attempts[idx].body, "operation")
+				}
+				assert.Equal(t, "video_multi_ref", h.latestTask(t).Action)
+				for _, rejected := range []map[string]any{
+					{"model": "muse-video@narrow", "prompt": "Video reference on narrow image-only channel", "videos": []string{mp4DataURL}},
+					{"model": "muse-video@narrow", "prompt": "Audio reference on narrow image-only channel", "audios": []string{mp3DataURL}},
+				} {
+					h.requireMismatch(t, "/v1/videos", "", rejected)
+				}
+			})
 
 			t.Run("changed upstream requires a new verified binding", func(t *testing.T) {
 				channel := model.Channel{Id: h.channels["muse-primary"]}

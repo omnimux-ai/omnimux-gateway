@@ -225,25 +225,25 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 		}
 		if contract.GatewayProtocol == "openai_video" &&
 			!modelcontracts.ActiveVideoCapabilities().HasHappyWanOpenAI(info.OriginModelName) {
-			needsOrderedImages := false
+			hasReferenceSlots := false
 			for _, op := range contract.Operations {
 				if op.ID != "video_multi_ref" {
 					continue
 				}
 				for _, input := range op.Inputs {
-					if input.FirstItemRole == "first_frame" {
-						needsOrderedImages = true
+					if input.Slot != "prompt" {
+						hasReferenceSlots = true
 						break
 					}
 				}
 				break
 			}
-			if needsOrderedImages {
+			if hasReferenceSlots {
 				if estimateOnly {
 					return service.TaskErrorWrapperLocal(errors.New("task quote requires prepared video images"), "generation_quote_unavailable", http.StatusServiceUnavailable)
 				}
 				body, _ := request.(map[string]any)
-				if err := prepareOrderedVideoImages(c, body, contract.ReferenceImages); err != nil {
+				if err := prepareOrderedVideoMedia(c, info, body, contract); err != nil {
 					return service.TaskErrorWrapperLocal(err, "plugin_request_invalid", http.StatusBadRequest)
 				}
 			}
@@ -446,38 +446,206 @@ func prepareRawTaskRequest(c *gin.Context, info *relaycommon.RelayInfo, requireP
 	return nil
 }
 
-// prepareOrderedVideoImages keeps verified bytes in request scope across
-// provider retries; each retry can re-run the decoder against the original URL.
-func prepareOrderedVideoImages(c *gin.Context, body map[string]any, limits *modelcontracts.MediaLimits) error {
-	if limits == nil || limits.Min == nil || limits.Max == nil {
-		return errors.New("multi-reference video image limits are unavailable")
+// prepareOrderedVideoMedia keeps verified multimodal reference bytes in request
+// scope across provider retries; each retry can re-run the decoder against the
+// original URLs without re-fetching.
+func prepareOrderedVideoMedia(c *gin.Context, info *relaycommon.RelayInfo, body map[string]any, contract modelcontracts.Contract) error {
+	if body == nil {
+		return errors.New("multi-reference video request body is unavailable")
 	}
-	images, ok := body["images"].([]any)
-	if !ok || len(images) < *limits.Min || len(images) > *limits.Max {
-		return fmt.Errorf("multi-reference video requires between %d and %d images", *limits.Min, *limits.Max)
+	const snapshotKey = "task_plugin_ordered_video_media"
+	if cached, ok := c.Get(snapshotKey); ok {
+		if snapshot, ok := cached.(map[string]any); ok {
+			for _, key := range []string{"images", "videos", "audios"} {
+				if val, exists := snapshot[key]; exists {
+					body[key] = val
+				}
+			}
+			return nil
+		}
 	}
 
-	const snapshotKey = "task_plugin_ordered_video_images"
-	if cached, ok := c.Get(snapshotKey); ok {
-		body["images"] = cached
-		return nil
+	sources := make(map[string][]string, 3)
+	for _, field := range []struct {
+		key   string
+		label string
+	}{
+		{key: "images", label: "image"},
+		{key: "videos", label: "video"},
+		{key: "audios", label: "audio"},
+	} {
+		rawVal, exists := body[field.key]
+		if !exists || rawVal == nil {
+			continue
+		}
+		switch typed := rawVal.(type) {
+		case []any:
+			out := make([]string, len(typed))
+			for i, raw := range typed {
+				s, ok := raw.(string)
+				if !ok || strings.TrimSpace(s) == "" {
+					return fmt.Errorf("reference %s %d is invalid", field.label, i+1)
+				}
+				out[i] = s
+			}
+			sources[field.key] = out
+		case []string:
+			out := make([]string, len(typed))
+			for i, s := range typed {
+				if strings.TrimSpace(s) == "" {
+					return fmt.Errorf("reference %s %d is invalid", field.label, i+1)
+				}
+				out[i] = s
+			}
+			sources[field.key] = out
+		default:
+			return fmt.Errorf("reference %ss must be an array", field.label)
+		}
 	}
+	images := sources["images"]
+	videos := sources["videos"]
+	audios := sources["audios"]
+
+	var ops []modelcontracts.Operation
+	if info != nil && info.ChannelId > 0 {
+		capabilities := modelcontracts.ActiveVideoCapabilities()
+		for _, candidateModel := range []string{info.OriginModelName, info.GetUpstreamModelName()} {
+			if candidateModel == "" {
+				continue
+			}
+			if rule, ok := capabilities.ChannelRule(candidateModel, info.ChannelId); ok {
+				for _, op := range rule.Operations {
+					if op.ID == "video_multi_ref" {
+						ops = append(ops, op)
+					}
+				}
+				break
+			}
+		}
+	}
+	if len(ops) == 0 {
+		for _, op := range contract.Operations {
+			if op.ID == "video_multi_ref" {
+				ops = append(ops, op)
+			}
+		}
+	}
+	if len(ops) == 0 {
+		return errors.New("multi-reference video configuration is unavailable")
+	}
+
+	slotCounts := map[string]int{"prompt": 1}
+	if len(images) > 0 {
+		slotCounts["reference_images"] = len(images)
+	}
+	if len(videos) > 0 {
+		slotCounts["reference_videos"] = len(videos)
+	}
+	if len(audios) > 0 {
+		slotCounts["reference_audios"] = len(audios)
+	}
+
+	var matchedOp *modelcontracts.Operation
+	for i := range ops {
+		if modelcontracts.VideoOperationAcceptsInputs(ops[i], slotCounts) {
+			matchedOp = &ops[i]
+			break
+		}
+	}
+	if matchedOp == nil {
+		if len(videos) == 0 && len(audios) == 0 {
+			for _, op := range ops {
+				for _, input := range op.Inputs {
+					if input.Slot == "reference_images" && input.Min != nil && input.Max != nil {
+						return fmt.Errorf("multi-reference video requires between %d and %d images", *input.Min, *input.Max)
+					}
+				}
+			}
+		}
+		return errors.New("multi-reference video references do not match the allowed channel inputs")
+	}
+
+	totalItems := len(images) + len(videos) + len(audios)
+	if totalItems < 1 || totalItems > 10 {
+		return errors.New("multi-reference video requires between 1 and 10 total references")
+	}
+
+	perAssetMax := map[string]int64{}
+	for _, spec := range []struct {
+		key   string
+		limit *modelcontracts.MediaLimits
+	}{
+		{key: "reference_images", limit: contract.ReferenceImages},
+		{key: "reference_videos", limit: contract.ReferenceVideos},
+		{key: "reference_audios", limit: contract.ReferenceAudios},
+	} {
+		if spec.limit != nil && spec.limit.MaxBytesEach != nil && *spec.limit.MaxBytesEach > 0 {
+			perAssetMax[spec.key] = *spec.limit.MaxBytesEach
+		}
+	}
+	for _, input := range matchedOp.Inputs {
+		if input.MaxSizeMb != nil && *input.MaxSizeMb > 0 {
+			limitBytes := int64(*input.MaxSizeMb) << 20
+			if current, exists := perAssetMax[input.Slot]; !exists || limitBytes < current {
+				perAssetMax[input.Slot] = limitBytes
+			}
+		}
+	}
+
 	remaining := maxInlineFileBytes()
-	verified := make([]any, len(images))
-	for index, raw := range images {
-		source, ok := raw.(string)
-		if !ok {
-			return fmt.Errorf("reference image %d is invalid", index+1)
+	snapshot := make(map[string]any, 3)
+
+	if len(images) > 0 {
+		verified := make([]any, len(images))
+		perImageMax := perAssetMax["reference_images"]
+		for index, source := range images {
+			imageBudget := remaining
+			if perImageMax > 0 {
+				imageBudget = min(imageBudget, perImageMax)
+			}
+			dataURL, size, err := service.LoadVideoReferenceImage(c, source, imageBudget)
+			if err != nil {
+				return fmt.Errorf("reference image %d: %w", index+1, err)
+			}
+			remaining -= size
+			verified[index] = dataURL
 		}
-		dataURL, size, err := service.LoadVideoReferenceImage(c, source, remaining)
-		if err != nil {
-			return fmt.Errorf("reference image %d: %w", index+1, err)
-		}
-		remaining -= size
-		verified[index] = dataURL
+		snapshot["images"] = verified
+		body["images"] = verified
 	}
-	c.Set(snapshotKey, verified)
-	body["images"] = verified
+
+	mediaSlots := []struct {
+		key   string
+		slot  string
+		kind  string
+		items []string
+	}{
+		{key: "videos", slot: "reference_videos", kind: "video", items: videos},
+		{key: "audios", slot: "reference_audios", kind: "audio", items: audios},
+	}
+	for _, slot := range mediaSlots {
+		if len(slot.items) == 0 {
+			continue
+		}
+		verified := make([]any, len(slot.items))
+		slotMax := perAssetMax[slot.slot]
+		for index, source := range slot.items {
+			mediaBudget := remaining
+			if slotMax > 0 {
+				mediaBudget = min(mediaBudget, slotMax)
+			}
+			dataURL, size, err := service.PrepareVideoReferenceMedia(c, slot.kind, source, mediaBudget)
+			if err != nil {
+				return fmt.Errorf("reference %s %d: %w", slot.kind, index+1, err)
+			}
+			remaining -= size
+			verified[index] = dataURL
+		}
+		snapshot[slot.key] = verified
+		body[slot.key] = verified
+	}
+
+	c.Set(snapshotKey, snapshot)
 	return nil
 }
 

@@ -461,6 +461,50 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		}
 	}
 	if operation.ID == operationVideoMultiRef {
+		if protocol == VideoProtocolOpenAI && spec.Inputs != nil {
+			baseRefSlots := 0
+			for _, input := range contract.Operations[index].Inputs {
+				if input.Role == "reference" {
+					baseRefSlots++
+				}
+			}
+			narrowedRefSlots := 0
+			narrowedImgIdx := -1
+			for i, input := range operation.Inputs {
+				if input.Role == "reference" {
+					narrowedRefSlots++
+					if input.Slot == "reference_images" {
+						narrowedImgIdx = i
+					}
+				}
+			}
+			if baseRefSlots > 1 && narrowedRefSlots == 1 && narrowedImgIdx >= 0 {
+				var rawRequired *bool
+				var rawMin *int
+				for _, rawInput := range spec.Inputs {
+					var candidate struct {
+						Slot     string `json:"slot"`
+						Required *bool  `json:"required"`
+						Min      *int   `json:"min"`
+					}
+					if _ = common.Unmarshal(rawInput, &candidate); candidate.Slot == "reference_images" {
+						rawRequired = candidate.Required
+						rawMin = candidate.Min
+						break
+					}
+				}
+				if rawRequired == nil {
+					operation.Inputs[narrowedImgIdx].Required = true
+				}
+				if rawMin == nil &&
+					operation.Inputs[narrowedImgIdx].Min != nil &&
+					*operation.Inputs[narrowedImgIdx].Min == 0 &&
+					operation.Inputs[narrowedImgIdx].Max != nil &&
+					*operation.Inputs[narrowedImgIdx].Max >= 2 {
+					operation.Inputs[narrowedImgIdx].Min = intPointer(2)
+				}
+			}
+		}
 		refSlots := 0
 		hasRequiredRef := false
 		for _, input := range operation.Inputs {
@@ -1096,6 +1140,10 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 	native := protocol == VideoProtocolGenerations
 	allowedOperations := openAIVideoOperations
 	inputLimits := map[string]int{"first_frame": 1, "reference_images": 10}
+	if !native {
+		inputLimits["reference_videos"] = 10
+		inputLimits["reference_audios"] = 10
+	}
 	enums := map[string][]string{
 		"aspect_ratio":  {"16:9", "9:16", "1:1", "adaptive"},
 		"output_format": {"mp4"},
@@ -1180,7 +1228,15 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 	if !slices.Contains(allowedOperations, operation.ID) || operation.ID == operationVideoEdit && !autoDuration {
 		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, protocol)
 	}
+	hasMultimodalMedia := false
 	for _, input := range operation.Inputs {
+		if input.Slot == "reference_videos" || input.Slot == "reference_audios" {
+			hasMultimodalMedia = true
+			break
+		}
+	}
+	for i := range operation.Inputs {
+		input := &operation.Inputs[i]
 		if input.Slot == "prompt" {
 			continue
 		}
@@ -1190,14 +1246,28 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			continue
 		}
 		limit, known := inputLimits[input.Slot]
-		firstItemRole := ""
 		minimumCount := 0
-		if !native && input.Slot == "reference_images" {
-			firstItemRole, minimumCount = "first_frame", 2
+		if !native && input.Slot == "reference_images" && !hasMultimodalMedia {
+			minimumCount = 2
+			if !input.Required || (input.FirstItemRole != "" && input.FirstItemRole != "first_frame") {
+				return fmt.Errorf("operation %q slot %q has incompatible media semantics for the %s decoder", operation.ID, input.Slot, protocol)
+			}
+		} else if input.FirstItemRole != "" {
+			return fmt.Errorf("operation %q slot %q has incompatible media semantics for the %s decoder", operation.ID, input.Slot, protocol)
 		}
-		if !known || input.FirstItemRole != firstItemRole || input.Min == nil || *input.Min < minimumCount ||
+		if !known || input.Min == nil || *input.Min < minimumCount ||
 			input.Max == nil || *input.Max < 1 || *input.Max > limit || *input.Min > *input.Max {
 			return fmt.Errorf("operation %q slot %q has incompatible media semantics for the %s decoder", operation.ID, input.Slot, protocol)
+		}
+		if !native && input.Slot == "reference_images" && !hasMultimodalMedia {
+			input.FirstItemRole = "first_frame"
+		}
+	}
+	if !native && operation.ID == operationVideoMultiRef {
+		if hasMultimodalMedia {
+			operation.ModeKind = "multimodal_reference"
+		} else {
+			operation.ModeKind = "image_reference"
 		}
 	}
 	if native && !managedNative {
@@ -1444,13 +1514,11 @@ func decodeVideoRule(raw common.RawMessage, target any, keys ...string) error {
 
 // VideoOperationAccepts tests the whole intent against one variant. A caller
 // checks each variant separately, so one channel cannot borrow another's axes.
-func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
-	if !operation.Executable || operation.ID != request.Operation ||
-		operation.GatewayProtocol != "" && request.Protocol != "" && operation.GatewayProtocol != request.Protocol {
-		return false
-	}
+// VideoOperationAcceptsInputs reports whether operation satisfies the caller's
+// reference and text slot counts without checking parameter constraints.
+func VideoOperationAcceptsInputs(operation Operation, slots map[string]int) bool {
 	for _, input := range operation.Inputs {
-		count := request.Slots[input.Slot]
+		count := slots[input.Slot]
 		if count == 0 {
 			if input.Required {
 				return false
@@ -1461,7 +1529,7 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 			return false
 		}
 	}
-	for name, count := range request.Slots {
+	for name, count := range slots {
 		if count < 0 || count > 0 && !slices.ContainsFunc(operation.Inputs, func(input Input) bool { return input.Slot == name }) {
 			return false
 		}
@@ -1469,7 +1537,7 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 	for _, group := range operation.InputGroups {
 		total := 0
 		for _, slot := range group.Slots {
-			total += request.Slots[slot]
+			total += slots[slot]
 		}
 		if total < group.MinTotal {
 			return false
@@ -1479,12 +1547,23 @@ func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
 		totalRefs := 0
 		for _, input := range operation.Inputs {
 			if input.Role == "reference" {
-				totalRefs += request.Slots[input.Slot]
+				totalRefs += slots[input.Slot]
 			}
 		}
 		if totalRefs == 0 {
 			return false
 		}
+	}
+	return true
+}
+
+func VideoOperationAccepts(operation Operation, request VideoRequest) bool {
+	if !operation.Executable || operation.ID != request.Operation ||
+		operation.GatewayProtocol != "" && request.Protocol != "" && operation.GatewayProtocol != request.Protocol {
+		return false
+	}
+	if !VideoOperationAcceptsInputs(operation, request.Slots) {
+		return false
 	}
 	for _, parameter := range operation.Parameters {
 		if _, present := request.Parameters[parameter.Name]; parameter.Required && !present {

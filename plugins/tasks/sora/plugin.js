@@ -1075,10 +1075,7 @@ function decodeMuseVideo(ctx) {
 
   const mediaFields = ["images", "image_urls", "image_with_roles", "image", "image_url", "reference_image", "input_reference"];
   const provided = mediaFields.filter((field) => request[field] != null);
-  if (
-    provided.length > 1 ||
-    ["videos", "audios", "files", "video_urls", "audio_urls", "reference_videos", "reference_audios"].some((field) => request[field] != null)
-  ) {
+  if (provided.length > 1) {
     throw new Error("Supply only one set of Muse video image inputs");
   }
   const field = provided[0];
@@ -1100,24 +1097,72 @@ function decodeMuseVideo(ctx) {
     if (typeof url !== "string" || !url.trim()) throw new Error("Muse video reference images must be non-empty");
     return url.trim();
   });
+
+  if (request.files != null) {
+    throw new Error("Muse video does not support document file references");
+  }
+  const nonImageSlots = [
+    { key: "videos", fields: ["videos", "video_urls", "reference_videos"], urlKeys: ["url", "video_url"], label: "video" },
+    { key: "audios", fields: ["audios", "audio_urls", "reference_audios"], urlKeys: ["url", "audio_url"], label: "audio" },
+  ];
+  const slotValues = { videos: [], audios: [] };
+  for (const slot of nonImageSlots) {
+    const slotProvided = slot.fields.filter((name) => request[name] != null);
+    if (slotProvided.length > 1) {
+      throw new Error(`Supply only one set of Muse video ${slot.label} inputs`);
+    }
+    const slotField = slotProvided[0];
+    if (slotField) {
+      const rawList = request[slotField];
+      if (!Array.isArray(rawList)) {
+        throw new Error(`Muse video ${slot.label} references must be an array`);
+      }
+      slotValues[slot.key] = rawList.map((item) => {
+        const url = typeof item === "string"
+          ? item
+          : (item?.[slot.urlKeys[0]] ?? item?.[slot.urlKeys[1]]);
+        if (typeof url !== "string" || !url.trim()) {
+          throw new Error(`Muse video reference ${slot.label}s must be non-empty`);
+        }
+        return url.trim();
+      });
+      for (const name of slotProvided) delete request[name];
+    }
+  }
+
+  const hasNonImageRefs = slotValues.videos.length > 0 || slotValues.audios.length > 0;
+  const totalRefs = references.length + slotValues.videos.length + slotValues.audios.length;
+
   let operation = request.operation;
   if (operation === undefined) {
     operation = "text_to_video";
-    if (references.length === 1) operation = "first_frame";
-    if (references.length > 1) operation = "video_multi_ref";
+    if (hasNonImageRefs || references.length > 1) {
+      operation = "video_multi_ref";
+    } else if (references.length === 1) {
+      operation = "first_frame";
+    }
   }
   if (!["text_to_video", "first_frame", "video_multi_ref"].includes(operation)) {
     throw new Error("Muse video generation mode is unsupported");
   }
   if (operation === "first_frame") {
+    if (hasNonImageRefs) throw new Error("Muse video first-frame mode only accepts a single image");
     if (references.length !== 1) throw new Error("Muse video first-frame mode requires one image");
-  } else if (operation === "text_to_video" && references.length !== 0) {
+  } else if (operation === "text_to_video" && totalRefs !== 0) {
+    if (hasNonImageRefs) throw new Error("Muse text-to-video does not accept reference media");
     throw new Error("Muse text-to-video does not accept reference images");
+  } else if (operation === "video_multi_ref" && (totalRefs < 1 || totalRefs > 10)) {
+    throw new Error("Muse multi-reference mode supports 1 to 10 total references");
   }
+
   for (const key of provided) delete request[key];
   delete request.operation;
   if (operation === "first_frame") request.image = references[0];
-  if (operation === "video_multi_ref") request.images = references;
+  if (operation === "video_multi_ref") {
+    if (references.length > 0) request.images = references;
+    if (slotValues.videos.length > 0) request.videos = slotValues.videos;
+    if (slotValues.audios.length > 0) request.audios = slotValues.audios;
+  }
   return { kind: "submit", model: ctx.model, action: operation, requestBody: request };
 }
 

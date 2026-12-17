@@ -307,14 +307,31 @@ var gatewayProfiles = map[string]gatewayProfile{
 			return slices.Contains(openAIVideoOperations, operationID)
 		},
 		build: func(spec specFile, operationID string) (Operation, []string, bool) {
+			multimodal := spec.ReferenceVideos != nil || spec.ReferenceAudios != nil
 			if operationID == operationVideoMultiRef {
-				images := spec.ReferenceImages
-				if images == nil || images.Min == nil || images.Max == nil || *images.Min < 2 || *images.Max < *images.Min || spec.ReferenceVideos != nil || spec.ReferenceAudios != nil {
-					return Operation{}, nil, false
+				if !multimodal {
+					images := spec.ReferenceImages
+					if images == nil || images.Min == nil || images.Max == nil || *images.Min < 2 || *images.Max < *images.Min {
+						return Operation{}, nil, false
+					}
+				} else {
+					hasValidLimit := false
+					for _, slot := range []*MediaLimits{spec.ReferenceImages, spec.ReferenceVideos, spec.ReferenceAudios} {
+						if slot == nil {
+							continue
+						}
+						if slot.Max == nil || *slot.Max < 1 || (slot.Min != nil && (*slot.Min < 0 || *slot.Max < *slot.Min)) {
+							return Operation{}, nil, false
+						}
+						hasValidLimit = true
+					}
+					if !hasValidLimit {
+						return Operation{}, nil, false
+					}
 				}
 			}
 			operation, unknowns, ok := buildVideoOperation(spec, operationID)
-			if ok && operationID == operationVideoMultiRef {
+			if ok && operationID == operationVideoMultiRef && !multimodal {
 				operation.Inputs[1].Required = true
 				operation.Inputs[1].FirstItemRole = "first_frame"
 				operation.InputGroups = deriveOperationInputGroups(operation)
