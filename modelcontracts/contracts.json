@@ -1,13 +1,13 @@
 {
   "schemaVersion": "2.0",
-  "version": "0db0efc72e598011",
+  "version": "bf93ee26c56e7037",
   "defaults": {
-    "chat": "gemini-3.8-flash",
+    "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
     "text_to_image": "gpt-image-2.6",
     "text_to_music": "suno",
     "text_to_video": "seedance-2-5",
-    "vision_chat": "gemini-3.8-flash"
+    "vision_chat": "gemini-4-hydrogen"
   },
   "brands": {
     "alibaba": {
