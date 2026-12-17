@@ -27,6 +27,10 @@ import {
   putUploadThumbnail,
 } from '../lib/media-thumbnails'
 import {
+  canNormalizeReferenceImage,
+  normalizeReferenceImageForUpload,
+} from '../lib/reference-image-normalize'
+import {
   getUploads,
   rememberUpload,
   subscribeUploads,
@@ -64,16 +68,34 @@ export function useUploadLibrary() {
       kind: UploadKind,
       metadata?: MotionVideoMetadata,
       onProgress?: (loaded: number, total: number) => void,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      options?: {
+        preserveOriginal?: boolean
+        onResolvedFile?: (file: File) => void
+      }
     ): Promise<string> => {
       if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+      const shouldNormalize =
+        kind === 'image' &&
+        !options?.preserveOriginal &&
+        canNormalizeReferenceImage(file)
+      const uploadFile = shouldNormalize
+        ? await normalizeReferenceImageForUpload(file, signal).catch(
+            (error: unknown) => {
+              if (signal?.aborted) throw error
+              return file
+            }
+          )
+        : file
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+      options?.onResolvedFile?.(uploadFile)
       // Derivative generation starts beside the upload, never before it.
       const derivative =
         kind === 'image'
-          ? generateImageThumbnail(file).catch(() => null)
+          ? generateImageThumbnail(uploadFile).catch(() => null)
           : Promise.resolve(null)
       const stored = await uploadReferenceAsset(
-        file,
+        uploadFile,
         signal,
         undefined,
         onProgress

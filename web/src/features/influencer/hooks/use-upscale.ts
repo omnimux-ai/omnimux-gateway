@@ -254,7 +254,9 @@ interface BrowserUpscaleVideoMeta {
   height?: number
 }
 
-function readBrowserVideoMetadata(file: File): Promise<BrowserUpscaleVideoMeta> {
+function readBrowserVideoMetadata(
+  file: File
+): Promise<BrowserUpscaleVideoMeta> {
   if (
     typeof document === 'undefined' ||
     typeof URL === 'undefined' ||
@@ -503,7 +505,9 @@ export function useUpscale({
 
   const imageUploader = useCharacterUploads({
     uploadImage: (file, onProgress, signal) =>
-      uploadLibrary.upload(file, 'image', undefined, onProgress, signal),
+      uploadLibrary.upload(file, 'image', undefined, onProgress, signal, {
+        preserveOriginal: true,
+      }),
     addCharacter: (source) => {
       setImageSourceTask(null)
       setImageItems((prev) => {

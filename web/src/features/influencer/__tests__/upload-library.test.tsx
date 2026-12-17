@@ -6,6 +6,7 @@ import { useAuthStore, type AuthUser } from '@/stores/auth-store'
 import { uploadReferenceAsset } from '../api'
 import { useBuilder } from '../hooks/use-builder'
 import { useMotion } from '../hooks/use-motion'
+import { useUploadLibrary } from '../hooks/use-upload-library'
 import { readBrowserVideoMetadata } from '../lib/browser-video-metadata'
 import { resetUploadCache } from '../lib/upload-library'
 
@@ -327,5 +328,78 @@ describe('page upload library', () => {
 
     expect(result.current.characters).toEqual([])
     expect(result.current.characterUploading).toBe(false)
+  })
+
+  it('normalizes oversized images before upload while keeping original library filename unless preserveOriginal is set', async () => {
+    const close = vi.fn()
+    const convertToBlob = vi.fn(
+      async () => new Blob([new Uint8Array(120_000)], { type: 'image/jpeg' })
+    )
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 4000, height: 3000, close }))
+    )
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return {
+            drawImage: vi.fn(),
+            getImageData: () => ({
+              data: new Uint8ClampedArray([255, 255, 255, 255]),
+            }),
+          }
+        }
+        convertToBlob = convertToBlob
+      }
+    )
+
+    try {
+      vi.mocked(uploadReferenceAsset)
+        .mockResolvedValueOnce(stored('https://media.example.com/norm.jpg'))
+        .mockResolvedValueOnce(stored('https://media.example.com/builder.jpg'))
+        .mockResolvedValueOnce(stored('https://media.example.com/raw.png'))
+      const largePng = new File(
+        [new Uint8Array(2.5 * 1024 * 1024)],
+        'MyPhoto.png',
+        { type: 'image/png' }
+      )
+
+      const { result } = renderHook(() => useUploadLibrary())
+      await act(async () => {
+        await result.current.upload(largePng, 'image')
+      })
+
+      const firstSent = vi.mocked(uploadReferenceAsset).mock.calls[0]?.[0]
+      expect(firstSent).toBeInstanceOf(File)
+      expect(firstSent?.name).toBe('MyPhoto.jpg')
+      expect(firstSent?.type).toBe('image/jpeg')
+      expect(firstSent?.size).toBe(120_000)
+      expect(result.current.images[0]?.fileName).toBe('MyPhoto.png')
+
+      const builder = renderHook(() => useBuilder(null))
+      await act(async () => {
+        await builder.result.current.pickImage(largePng)
+      })
+      expect(builder.result.current.state.imageUrl).toBe(
+        'https://media.example.com/builder.jpg'
+      )
+      expect(builder.result.current.state.imageMimeType).toBe('image/jpeg')
+
+      await act(async () => {
+        await result.current.upload(
+          largePng,
+          'image',
+          undefined,
+          undefined,
+          undefined,
+          { preserveOriginal: true }
+        )
+      })
+      const thirdSent = vi.mocked(uploadReferenceAsset).mock.calls[2]?.[0]
+      expect(thirdSent).toBe(largePng)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

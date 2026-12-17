@@ -180,7 +180,7 @@ export async function pruneThumbnails(ownerId: number): Promise<void> {
   }
 }
 
-function createCanvas(width: number, height: number) {
+export function createCanvas(width: number, height: number) {
   if (typeof OffscreenCanvas !== 'undefined') {
     return new OffscreenCanvas(width, height)
   }
@@ -190,7 +190,7 @@ function createCanvas(width: number, height: number) {
   return canvas
 }
 
-async function canvasToBlob(
+export async function canvasToBlob(
   canvas: HTMLCanvasElement | OffscreenCanvas,
   type: string,
   quality: number

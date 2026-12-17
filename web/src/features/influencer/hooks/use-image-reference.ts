@@ -77,8 +77,20 @@ export function useImageReference(
       active.current = true
       setUploading(true)
       try {
-        const url = await uploadFile(file, 'image')
-        if (request === identity.current) setUrl(url, file.type)
+        let uploadedMimeType = file.type
+        const url = await uploadFile(
+          file,
+          'image',
+          undefined,
+          undefined,
+          undefined,
+          {
+            onResolvedFile: (resolved) => {
+              if (resolved.type) uploadedMimeType = resolved.type
+            },
+          }
+        )
+        if (request === identity.current) setUrl(url, uploadedMimeType)
       } catch (error) {
         if (request === identity.current) {
           toast.error(
