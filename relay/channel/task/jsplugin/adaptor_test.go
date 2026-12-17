@@ -1732,6 +1732,27 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 				payload:   `{"code":200,"data":{"id":"t5","status":"completed","duration":18,"size":"1024x1792","result":{"images":[{"url":["https://cdn.example/out.webp"]}]}}}`,
 				wantFacts: nil,
 			},
+			{
+				name:      "wan3.0-video-1080p ignores wall-clock duration when explicit seconds field is absent",
+				origin:    "wan-3.0",
+				upstream:  "wan3.0-video-1080p",
+				payload:   `{"id":"t6","status":"completed","duration":153.8,"video_url":"https://cdn.example/v.mp4"}`,
+				wantFacts: nil,
+			},
+			{
+				name:      "wan3.0-video-1080p reads explicit seconds and ignores wall-clock duration",
+				origin:    "wan-3.0",
+				upstream:  "wan3.0-video-1080p",
+				payload:   `{"id":"t7","status":"completed","duration":153.8,"seconds":6,"video_url":"https://cdn.example/v.mp4"}`,
+				wantFacts: map[string]any{"seconds": float64(6)},
+			},
+			{
+				name:      "wan3.0-video-1080p clamps explicit video_duration above 3600",
+				origin:    "wan-3.0",
+				upstream:  "wan3.0-video-1080p",
+				payload:   `{"id":"t8","status":"completed","duration":153.8,"video_duration":9999,"video_url":"https://cdn.example/v.mp4"}`,
+				wantFacts: map[string]any{"seconds": float64(3600)},
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				adaptor := New(plugin)
@@ -1750,6 +1771,198 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 				info, err := adaptor.ParseTaskResult(task, resp, []byte(tc.payload))
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantFacts, info.UsageFacts)
+			})
+		}
+	})
+
+	t.Run("wan-3.0 OpenAI routes validate end-to-end, normalize request body, and extract uppercase resolution", func(t *testing.T) {
+		newWanContext := func(origin, upstream, payload string) (*TaskAdaptor, *gin.Context, *relaycommon.RelayInfo) {
+			adaptor, c, info := newJSONContext(upstream, payload)
+			info.OriginModelName = origin
+			return adaptor, c, info
+		}
+
+		for _, tc := range []struct {
+			name         string
+			origin       string
+			upstream     string
+			payload      string
+			wantFacts    map[string]any
+			wantSentRes  string
+			wantSentSec  float64
+			wantRatio    string
+			wantStripped []string
+		}{
+			{
+				name:         "wan3.0-video-1080p normalizes lowercase resolution and seconds",
+				origin:       "wan-3.0",
+				upstream:     "wan3.0-video-1080p",
+				payload:      `{"model":"wan-3.0","prompt":"p","seconds":4,"resolution":"1080p","group":"wan-3.0-1080p-eco"}`,
+				wantFacts:    map[string]any{"seconds": float64(4), "resolution": "1080P"},
+				wantSentRes:  "1080p",
+				wantSentSec:  4,
+				wantStripped: []string{"group", "operation"},
+			},
+			{
+				name:        "wan3.0-video-1080p derives fixed 1080P when resolution omitted",
+				origin:      "wan-3.0",
+				upstream:    "wan3.0-video-1080p",
+				payload:     `{"model":"wan-3.0","prompt":"p","seconds":4}`,
+				wantFacts:   map[string]any{"seconds": float64(4), "resolution": "1080P"},
+				wantSentRes: "1080p",
+				wantSentSec: 4,
+			},
+			{
+				name:         "wan3.0-video-720p normalizes duration to seconds and 720P",
+				origin:       "wan-3.0",
+				upstream:     "wan3.0-video-720p",
+				payload:      `{"model":"wan-3.0","prompt":"p","duration":5,"resolution":"720p"}`,
+				wantFacts:    map[string]any{"seconds": float64(5), "resolution": "720P"},
+				wantSentRes:  "720p",
+				wantSentSec:  5,
+				wantStripped: []string{"duration"},
+			},
+			{
+				name:        "wan3.0-video-480p derives fixed 480P when resolution omitted",
+				origin:      "wan-3.0",
+				upstream:    "wan3.0-video-480p",
+				payload:     `{"model":"wan-3.0","prompt":"p","seconds":6}`,
+				wantFacts:   map[string]any{"seconds": float64(6), "resolution": "480P"},
+				wantSentRes: "480p",
+				wantSentSec: 6,
+			},
+			{
+				name:        "wan30-720p derives fixed 720P",
+				origin:      "wan-3.0",
+				upstream:    "wan30-720p",
+				payload:     `{"model":"wan-3.0","prompt":"p","seconds":5}`,
+				wantFacts:   map[string]any{"seconds": float64(5), "resolution": "720P"},
+				wantSentRes: "720p",
+				wantSentSec: 5,
+			},
+			{
+				name:        "wan30-1080p-fast derives fixed 1080P",
+				origin:      "wan-3.0",
+				upstream:    "wan30-1080p-fast",
+				payload:     `{"model":"wan-3.0","prompt":"p","seconds":5}`,
+				wantFacts:   map[string]any{"seconds": float64(5), "resolution": "1080P"},
+				wantSentRes: "1080p",
+				wantSentSec: 5,
+			},
+			{
+				name:         "unmapped wan-3.0 accepts quality and strips quality",
+				origin:       "wan-3.0",
+				upstream:     "custom-wan",
+				payload:      `{"model":"wan-3.0","prompt":"p","seconds":5,"quality":"1080p"}`,
+				wantFacts:    map[string]any{"seconds": float64(5), "resolution": "1080P"},
+				wantSentRes:  "1080p",
+				wantSentSec:  5,
+				wantStripped: []string{"quality"},
+			},
+			{
+				name:         "wan3.0 alias derives 1080P and 16:9 from pixel size",
+				origin:       "wan3.0",
+				upstream:     "wan-openai-decoder",
+				payload:      `{"model":"wan3.0","prompt":"p","seconds":6,"size":"1920x1080"}`,
+				wantFacts:    map[string]any{"seconds": float64(6), "resolution": "1080P"},
+				wantSentRes:  "1080p",
+				wantSentSec:  6,
+				wantRatio:    "16:9",
+				wantStripped: []string{"size"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				adaptor, c, info := newWanContext(tc.origin, tc.upstream, tc.payload)
+				require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+				facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantFacts, facts)
+
+				reader, err := adaptor.BuildRequestBody(c, info)
+				require.NoError(t, err)
+				bodyBytes, err := io.ReadAll(reader)
+				require.NoError(t, err)
+				var sent map[string]any
+				require.NoError(t, common.Unmarshal(bodyBytes, &sent))
+				assert.Equal(t, tc.upstream, sent["model"])
+				assert.Equal(t, tc.wantSentRes, sent["resolution"])
+				assert.Equal(t, tc.wantSentSec, sent["seconds"])
+				if tc.wantRatio != "" {
+					assert.Equal(t, tc.wantRatio, sent["aspect_ratio"])
+				}
+				for _, stripped := range tc.wantStripped {
+					assert.NotContains(t, sent, stripped)
+				}
+			})
+		}
+
+		for _, tc := range []struct {
+			name     string
+			origin   string
+			upstream string
+			payload  string
+		}{
+			{
+				name:     "conflicting resolution on fixed 1080p route",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":4,"resolution":"720p"}`,
+			},
+			{
+				name:     "conflicting quality on fixed 1080p route",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":4,"quality":"720p"}`,
+			},
+			{
+				name:     "missing resolution on unmapped wan-3.0 upstream",
+				origin:   "wan-3.0",
+				upstream: "custom-wan",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":4}`,
+			},
+			{
+				name:     "missing seconds and duration",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","resolution":"1080p"}`,
+			},
+			{
+				name:     "explicit duration zero rejected",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","duration":0}`,
+			},
+			{
+				name:     "fractional duration rejected",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","duration":4.5}`,
+			},
+			{
+				name:     "seconds below lower bound rejected",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":3}`,
+			},
+			{
+				name:     "seconds above upper bound rejected",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":31}`,
+			},
+			{
+				name:     "empty array seconds rejected",
+				origin:   "wan-3.0",
+				upstream: "wan3.0-video-1080p",
+				payload:  `{"model":"wan-3.0","prompt":"p","seconds":[]}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				adaptor, c, info := newWanContext(tc.origin, tc.upstream, tc.payload)
+				taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
 			})
 		}
 	})

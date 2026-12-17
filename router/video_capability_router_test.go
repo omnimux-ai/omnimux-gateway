@@ -1392,7 +1392,7 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if r.Method == http.MethodGet && (key == "pool" || strings.HasPrefix(key, "seedance-2-5-")) {
+		if r.Method == http.MethodGet && (key == "pool" || strings.HasPrefix(key, "seedance-2-5-") || key == "wan-1080") {
 			h.mu.Lock()
 			h.attempts = append(h.attempts, videoCapabilityAttempt{key: key, path: r.URL.Path})
 			h.mu.Unlock()
@@ -1402,6 +1402,12 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 				_, _ = fmt.Fprintf(w, `{"code":200,"data":{"status":"completed","result":{"videos":[{"url":%q}]}}}`, clip)
 			} else if key == "seedance-2-5-480p" {
 				_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q,"seconds":"28"}`, clip)
+			} else if key == "wan-1080" {
+				if strings.HasSuffix(r.URL.Path, "/wan-1080-8s") {
+					_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q,"seconds":8,"duration":153.8}`, clip)
+				} else {
+					_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q,"duration":153.8}`, clip)
+				}
 			} else {
 				_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q}`, clip)
 			}
@@ -1446,6 +1452,10 @@ func newVideoCapabilityRouteHarness(t *testing.T) *videoCapabilityRouteHarness {
 			}
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = io.WriteString(w, `{"error":{"message":"Retry on a compatible channel"}}`)
+			return
+		}
+		if key == "wan-1080" && body["prompt"] == "wan 1080 actual seconds" {
+			_, _ = io.WriteString(w, `{"id":"wan-1080-8s","status":"queued"}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"id":"synthetic-video-task","status":"queued"}`)
@@ -2479,6 +2489,11 @@ func TestSeedance25MixedProtocolGroupSelectsMultimodalDecoder(t *testing.T) {
 
 func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	h := newVideoCapabilityRouteHarness(t)
+	originalResolver := service.GetTaskAdaptorFunc
+	t.Cleanup(func() { service.GetTaskAdaptorFunc = originalResolver })
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		return relay.GetTaskAdaptor(platform)
+	}
 	autodlSource, err := builtinplugins.Source("autodl")
 	require.NoError(t, err)
 	_, err = jsplugin.DefaultRegistry.RegisterFactory(autodlSource, jsplugin.Options{Key: "autodl"})
@@ -2671,6 +2686,8 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	assert.Equal(t, "/v1/videos", attempts[0].path)
 
 	// Wan 3.0 auto-tier routes 720p on /v1/video/generations and 1080p on /v1/videos to OpenAI.
+	beforeWan720, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
 	start = h.attemptCount()
 	wan720Resp := h.submit(t, "/v1/video/generations", "", map[string]any{
 		"model":      "wan-3.0",
@@ -2683,6 +2700,14 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	require.Len(t, attempts, 1)
 	assert.Equal(t, "wan-720", attempts[0].key)
 	assert.Equal(t, "/v1/videos", attempts[0].path)
+	afterWan720, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	expectedWan720Quota := common.QuotaRound(5 * 0.088235 * 1 * common.QuotaPerUnit)
+	assert.Equal(t, expectedWan720Quota, beforeWan720.wallet-afterWan720.wallet)
+	taskWan720 := h.latestTask(t)
+	require.NotNil(t, taskWan720.PrivateData.BillingContext)
+	require.NotNil(t, taskWan720.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, "720P", taskWan720.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
 
 	start = h.attemptCount()
 	wanStdResp := h.submit(t, "/v1/video/generations", "", map[string]any{
@@ -2698,6 +2723,55 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	require.Len(t, attempts, 1)
 	assert.Equal(t, "wan-std", attempts[0].key)
 	assert.Equal(t, "/v1/videos/generations", attempts[0].path)
+
+	// OpenAI Wan 3.0 1080p group must bill against the 1080P expression branch and preserve quota after poll.
+	beforeWan1080, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	start = h.attemptCount()
+	wan1080Resp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":    "wan-3.0@wan-3.0-1080p",
+		"prompt":   "wan 1080",
+		"duration": 5,
+	})
+	require.Equal(t, http.StatusOK, wan1080Resp.Code, wan1080Resp.Body.String())
+	attempts = h.attemptsFrom(start)
+	require.Len(t, attempts, 1)
+	assert.Equal(t, "wan-1080", attempts[0].key)
+	assert.Equal(t, "/v1/videos", attempts[0].path)
+	assert.Equal(t, "1080p", attempts[0].body["resolution"])
+	assert.EqualValues(t, 5, attempts[0].body["seconds"])
+	afterWan1080, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	expectedWan1080Quota := common.QuotaRound(5 * 0.176471 * 1.5 * common.QuotaPerUnit)
+	assert.Equal(t, expectedWan1080Quota, beforeWan1080.wallet-afterWan1080.wallet)
+	taskWan1080 := h.latestTask(t)
+	assert.Equal(t, expectedWan1080Quota, taskWan1080.Quota)
+	require.NotNil(t, taskWan1080.PrivateData.BillingContext)
+	require.NotNil(t, taskWan1080.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, "1080P", taskWan1080.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
+	assert.EqualValues(t, 5, taskWan1080.PrivateData.BillingContext.TieredSnapshot.UsageFacts["seconds"])
+	require.NoError(t, service.UpdateVideoTasks(t.Context(), taskWan1080.Platform, map[int][]string{taskWan1080.ChannelId: {taskWan1080.GetUpstreamTaskID()}}, map[string]*model.Task{taskWan1080.GetUpstreamTaskID(): &taskWan1080}))
+	afterPollWan1080, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	assert.Equal(t, afterWan1080.wallet, afterPollWan1080.wallet)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
+
+	// Explicit completion seconds settle at the preserved 1080P rate while still ignoring wall-clock duration.
+	beforeWan1080Actual, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	wan1080ActualResp := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":    "wan-3.0@wan-3.0-1080p",
+		"prompt":   "wan 1080 actual seconds",
+		"duration": 5,
+	})
+	require.Equal(t, http.StatusOK, wan1080ActualResp.Code, wan1080ActualResp.Body.String())
+	taskWan1080Actual := h.latestTask(t)
+	require.NoError(t, service.UpdateVideoTasks(t.Context(), taskWan1080Actual.Platform, map[int][]string{taskWan1080Actual.ChannelId: {taskWan1080Actual.GetUpstreamTaskID()}}, map[string]*model.Task{taskWan1080Actual.GetUpstreamTaskID(): &taskWan1080Actual}))
+	afterPollWan1080Actual, err := h.readBalances("/v1/videos", "")
+	require.NoError(t, err)
+	expectedWan1080ActualQuota := common.QuotaRound(8 * 0.176471 * 1.5 * common.QuotaPerUnit)
+	assert.Equal(t, expectedWan1080ActualQuota, beforeWan1080Actual.wallet-afterPollWan1080Actual.wallet)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), h.latestTask(t).Status)
 
 	// OpenAI Wan 3.0 720p decoder rejects last_frame, while 1080p fails capability filtering on first_frame.
 	wanLastFrameResp := h.submit(t, "/v1/videos", "", map[string]any{
