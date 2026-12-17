@@ -274,6 +274,22 @@ func PlanInfluencerMotionPrompt(parent context.Context, in InfluencerMotionPlanI
 	if err != nil {
 		return InfluencerMotionPlan{Traces: session.traces()}, err
 	}
+	if modReport := ScreenInfluencerMotionModeration(prompt); modReport.HighRisk {
+		rewritten, _ := rewriteInfluencerMotionPromptForModeration(
+			ctx,
+			prompt,
+			modReport,
+			func(candidate string) (string, error) {
+				guarded, _, guardErr := GuardInfluencerMotionPrompt(candidate)
+				return guarded, guardErr
+			},
+			session,
+		)
+		if rewritten != prompt {
+			prompt = rewritten
+			removed = true
+		}
+	}
 	return InfluencerMotionPlan{Prompt: prompt, NegationRemoved: removed, Traces: session.traces()}, nil
 }
 
@@ -285,10 +301,12 @@ var influencerMotionDepthSections = []string{
 	"【画质、声音与锁定项】",
 }
 
-// GuardInfluencerMotionDepthPrompt rejects prompts that omit/reorder any required
-// depth-motion section or contain upstream video-edit trigger words.
+// GuardInfluencerMotionDepthPrompt deterministically neutralizes high-risk phrasing
+// and rejects prompts that omit/reorder any required depth-motion section or
+// contain upstream video-edit trigger words.
 func GuardInfluencerMotionDepthPrompt(prompt string) (string, error) {
 	cleaned := strings.TrimSpace(prompt)
+	cleaned, _ = NeutralizeInfluencerMotionPrompt(cleaned)
 	if cleaned == "" || len([]rune(cleaned)) > 6000 {
 		return "", errors.New("motion depth prompt is empty or too long")
 	}
@@ -380,6 +398,15 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 			return InfluencerMotionPlan{Traces: session.traces()}, err
 		}
 	}
+	if modReport := ScreenInfluencerMotionModeration(validatedPrompt); modReport.HighRisk {
+		validatedPrompt, _ = rewriteInfluencerMotionPromptForModeration(
+			ctx,
+			validatedPrompt,
+			modReport,
+			GuardInfluencerMotionDepthPrompt,
+			session,
+		)
+	}
 	return InfluencerMotionPlan{Prompt: validatedPrompt, Traces: session.traces()}, nil
 }
 
@@ -421,11 +448,14 @@ var (
 	influencerMotionEditWords = []string{"替换", "换成", "改成", "修改", "删除", "去掉", "编辑", "原来的"}
 )
 
-// GuardInfluencerMotionPrompt removes named negations and rejects prompts that
-// would read as a video edit or break the fixed section order.
+// GuardInfluencerMotionPrompt removes named negations, applies deterministic
+// moderation neutralization, and rejects prompts that would read as a video edit
+// or break the fixed section order.
 func GuardInfluencerMotionPrompt(prompt string) (string, bool, error) {
-	cleaned := influencerMotionNegation.ReplaceAllString(strings.TrimSpace(prompt), "")
-	removed := cleaned != strings.TrimSpace(prompt)
+	trimmed := strings.TrimSpace(prompt)
+	cleaned := influencerMotionNegation.ReplaceAllString(trimmed, "")
+	cleaned, _ = NeutralizeInfluencerMotionPrompt(cleaned)
+	removed := cleaned != trimmed
 	if cleaned == "" || len([]rune(cleaned)) > 6000 {
 		return "", removed, errors.New("motion prompt is empty or too long")
 	}

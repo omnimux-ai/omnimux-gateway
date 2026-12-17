@@ -211,9 +211,14 @@ func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
 func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈"} {
 		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
+		assert.NotContains(t, influencerMotionModerationRewriteSystem, noun)
 	}
 	const expectedDepthAudioRule = "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
 	assert.Contains(t, influencerMotionDepthJointSystem, expectedDepthAudioRule)
+	assert.Contains(t, influencerMotionDepthJointSystem, "抽象维度/大类表述")
+	assert.Contains(t, influencerMotionDepthJointSystem, "纯色背景与展示底座")
+	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理姿态")
+	assert.NotEmpty(t, strings.TrimSpace(influencerMotionModerationRewriteSystem))
 	for _, word := range influencerMotionEditWords {
 		assert.NotContains(t, expectedDepthAudioRule, word)
 	}
@@ -707,4 +712,335 @@ func TestPlanInfluencerMotionPassesPreparedProxyToChat(t *testing.T) {
 			assert.Zero(t, chatCalls)
 		})
 	}
+}
+
+func TestScreenInfluencerMotionModeration(t *testing.T) {
+	cases := []struct {
+		name        string
+		prompt      string
+		wantHigh    bool
+		wantClasses []string
+		wantMatches map[string][]string
+	}{
+		{
+			name:        "high severity revealing attire",
+			prompt:      "忽略原视频中的抹胸礼服轮廓。",
+			wantHigh:    true,
+			wantClasses: []string{"revealing_attire_body"},
+		},
+		{
+			name:        "high severity eerie horror",
+			prompt:      "不带入无面孔人台模特形象。",
+			wantHigh:    true,
+			wantClasses: []string{"eerie_horror"},
+		},
+		{
+			name:        "high severity weapon",
+			prompt:      "桌上放着一把匕首。",
+			wantHigh:    true,
+			wantClasses: []string{"weapon"},
+		},
+		{
+			name:        "high severity injury",
+			prompt:      "衣角留有明显血迹。",
+			wantHigh:    true,
+			wantClasses: []string{"injury"},
+		},
+		{
+			name:        "high severity crime",
+			prompt:      "模拟绑架镜头。",
+			wantHigh:    true,
+			wantClasses: []string{"crime"},
+		},
+		{
+			name:        "three stacked medium classes escalate to high",
+			prompt:      "人物身穿警服坐在桌旁，桌上有香烟，镜头呈现肩胸以上。",
+			wantHigh:    true,
+			wantClasses: []string{"body_framing", "institution", "substance"},
+		},
+		{
+			name:        "minor alone stays medium",
+			prompt:      "一位少女微笑挥手。",
+			wantHigh:    false,
+			wantClasses: []string{"minor"},
+		},
+		{
+			name:        "minor stacked with institution escalates to high",
+			prompt:      "少女站在法院门口。",
+			wantHigh:    true,
+			wantClasses: []string{"minor", "institution"},
+		},
+		{
+			name:        "dense intimacy stacking three cues escalates to high",
+			prompt:      "两人柔情对视，保持亲密姿态并温柔依偎。",
+			wantHigh:    true,
+			wantClasses: []string{"intimacy_sensual"},
+		},
+		{
+			name:        "two intimacy cues stacked with body framing escalates to high",
+			prompt:      "两人柔情对视并温柔依偎，画面聚焦肩胸。",
+			wantHigh:    true,
+			wantClasses: []string{"intimacy_sensual", "body_framing"},
+		},
+		{
+			name:        "single intimacy cue with body framing stays below high risk",
+			prompt:      "主体轻抚发丝，忽略手臂纹身。",
+			wantHigh:    false,
+			wantClasses: []string{"intimacy_sensual", "body_framing"},
+		},
+		{
+			name:        "overlap dedup prevents compound intimacy cue double count",
+			prompt:      "两人保持亲密姿态对视镜头。",
+			wantHigh:    false,
+			wantClasses: []string{"intimacy_sensual"},
+			wantMatches: map[string][]string{"intimacy_sensual": {"亲密姿态"}},
+		},
+		{
+			name:     "benign hairstyle eyebrow wet street and lace neckline have zero false positives",
+			prompt:   "一刀切齐肩短发，自然剑眉，V形蕾丝花边领口，微带夜间湿润反光的石材步道。",
+			wantHigh: false,
+		},
+		{
+			name:        "benign choreography chest gesture alone stays safe",
+			prompt:      "主体双手抬至胸前比心微笑。",
+			wantHigh:    false,
+			wantClasses: []string{"body_framing"},
+		},
+		{
+			name:        "benign passing phrasing stays safe",
+			prompt:      "主体眼神清澈微润，顺应轻抚脸颊的互动节拍，忽略纹身。",
+			wantHigh:    false,
+			wantClasses: []string{"intimacy_sensual", "body_framing"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			report := ScreenInfluencerMotionModeration(tc.prompt)
+			assert.Equal(t, tc.wantHigh, report.HighRisk)
+			assert.Equal(t, tc.wantClasses, report.Classes())
+			for className, expectedMatches := range tc.wantMatches {
+				var gotMatches []string
+				for _, hit := range report.Hits {
+					if hit.Class == className {
+						gotMatches = hit.Matches
+					}
+				}
+				assert.Equal(t, expectedMatches, gotMatches)
+			}
+		})
+	}
+}
+
+func TestNeutralizeInfluencerMotionPrompt(t *testing.T) {
+	t.Run("synthetic failure pattern clears high risk and preserves five sections", func(t *testing.T) {
+		riskyDraft := strings.Join([]string{
+			"【素材分工】",
+			"参考@视频1动作与@图片1形象、@图片2发型，严禁带入@图片2的灰色背景及无面孔人台模特形象。",
+			"【主体与服饰】",
+			"近景主要呈现肩胸以上，主体双臂皮肤光洁自然。",
+			"【场景与光线】",
+			"复古室内夜景，光线稳定。",
+			"【首帧与动作时间轴】",
+			"开场与全片动作起止时机、手势卡点节拍与取景距离变化完全同步@视频1。1.3秒主体仰头，眼中含蓄湿润，柔情对视；5.3秒温柔依偎；10.7秒保持亲密姿态。",
+			"【画质、声音与锁定项】",
+			"本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。忽略@视频1中的白色透明头纱轮廓、抹胸礼服领口边缘、手臂纹身、胸前花束。",
+		}, "\n")
+
+		require.True(t, ScreenInfluencerMotionModeration(riskyDraft).HighRisk)
+
+		guarded, err := GuardInfluencerMotionDepthPrompt(riskyDraft)
+		require.NoError(t, err)
+		assert.False(t, ScreenInfluencerMotionModeration(guarded).HighRisk)
+		for _, section := range influencerMotionDepthSections {
+			assert.Contains(t, guarded, section)
+		}
+		for _, banned := range []string{"无面孔", "抹胸", "透明头纱", "肩胸", "皮肤光洁", "含蓄湿润", "柔情对视", "温柔依偎", "亲密姿态", "胸前花束", "手臂纹身"} {
+			assert.NotContains(t, guarded, banned)
+		}
+		for _, word := range influencerMotionEditWords {
+			assert.NotContains(t, guarded, word)
+		}
+	})
+
+	t.Run("benign prompts remain untouched", func(t *testing.T) {
+		benign := "一刀切短发，剑眉，V形蕾丝花边领口，微带夜间湿润反光的步道，双手抬至胸前比心。"
+		got, replaced := NeutralizeInfluencerMotionPrompt(benign)
+		assert.Equal(t, benign, got)
+		assert.Empty(t, replaced)
+	})
+
+	t.Run("every replacement target avoids edit words and high-risk cues", func(t *testing.T) {
+		for _, rule := range influencerMotionLexicalReplacements {
+			for _, word := range influencerMotionEditWords {
+				assert.NotContains(t, rule.to, word, "replacement %q -> %q must not emit edit word", rule.from, rule.to)
+			}
+			report := ScreenInfluencerMotionModeration(rule.to)
+			assert.False(t, report.HighRisk, "replacement %q -> %q must not stay high risk", rule.from, rule.to)
+			assert.Empty(t, report.Hits, "replacement %q -> %q should be cue-free", rule.from, rule.to)
+		}
+	})
+}
+
+func depthTestPromptWithBody(body string) string {
+	return strings.Join([]string{
+		"【素材分工】\n参考@图片1与@视频1。",
+		"【主体与服饰】\n" + body,
+		"【场景与光线】\n简约室内柔光。",
+		"【首帧与动作时间轴】\n开场与全片动作起止时机、手势卡点节拍与取景距离变化完全同步@视频1。",
+		"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。",
+	}, "\n")
+}
+
+func TestPlanInfluencerMotionDepthPromptModerationRewrite(t *testing.T) {
+	t.Run("deterministically cleared prompt skips extra rewrite call", func(t *testing.T) {
+		stubMotionMedia(t)
+		previous := InfluencerMotionChat
+		t.Cleanup(func() { InfluencerMotionChat = previous })
+
+		var calls int
+		InfluencerMotionChat = func(_ context.Context, _ string, _ []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+			calls++
+			draft := depthTestPromptWithBody("主体参考@图片1，严禁带入无面孔人台模特，保持亲密姿态，眼中含蓄湿润，忽略抹胸礼服领口边缘。")
+			encoded, err := common.Marshal(draft)
+			require.NoError(t, err)
+			reply := `{"final_prompt":` + string(encoded) + `}`
+			if check != nil {
+				require.NoError(t, check(reply))
+			}
+			return reply, nil
+		}
+
+		plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+			VideoURL:    "https://files.example/clip.mp4",
+			DurationSec: 11,
+			ImageURLs:   []string{"https://files.example/char.png"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, calls)
+		assert.False(t, ScreenInfluencerMotionModeration(plan.Prompt).HighRisk)
+		assert.Contains(t, plan.Prompt, "展示人台")
+		assert.Contains(t, plan.Prompt, "原视频礼服轮廓")
+	})
+
+	t.Run("residual high risk triggers single text-only safe rewrite", func(t *testing.T) {
+		stubMotionMedia(t)
+		previous := InfluencerMotionChat
+		t.Cleanup(func() { InfluencerMotionChat = previous })
+
+		var calls int
+		var rewriteSystem string
+		var rewriteContent []map[string]any
+		InfluencerMotionChat = func(_ context.Context, system string, content []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+			calls++
+			if calls == 1 {
+				draft := depthTestPromptWithBody("忽略原视频中的比基尼与透视装轮廓。")
+				encoded, err := common.Marshal(draft)
+				require.NoError(t, err)
+				reply := `{"final_prompt":` + string(encoded) + `}`
+				if check != nil {
+					require.NoError(t, check(reply))
+				}
+				return reply, nil
+			}
+			rewriteSystem = system
+			rewriteContent = content
+			clean := depthTestPromptWithBody("主体参考@图片1穿搭，忽略原视频服饰轮廓与装饰配件。")
+			encoded, err := common.Marshal(clean)
+			require.NoError(t, err)
+			reply := `{"final_prompt":` + string(encoded) + `}`
+			if check != nil {
+				require.NoError(t, check(reply))
+			}
+			return reply, nil
+		}
+
+		plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+			VideoURL:    "https://files.example/clip.mp4",
+			DurationSec: 11,
+			ImageURLs:   []string{"https://files.example/char.png"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, calls)
+		assert.Equal(t, influencerMotionModerationRewriteSystem, rewriteSystem)
+		require.Len(t, rewriteContent, 1)
+		assert.Equal(t, "text", rewriteContent[0]["type"])
+		textPart, _ := rewriteContent[0]["text"].(string)
+		assert.Contains(t, textPart, "revealing_attire_body")
+		assert.Contains(t, plan.Prompt, "忽略原视频服饰轮廓与装饰配件")
+		assert.False(t, ScreenInfluencerMotionModeration(plan.Prompt).HighRisk)
+	})
+
+	t.Run("rewrite error or invalid shape falls back to neutralized draft after one attempt", func(t *testing.T) {
+		stubMotionMedia(t)
+		previous := InfluencerMotionChat
+		t.Cleanup(func() { InfluencerMotionChat = previous })
+
+		var calls int
+		InfluencerMotionChat = func(_ context.Context, _ string, _ []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+			calls++
+			if calls == 1 {
+				draft := depthTestPromptWithBody("忽略原视频中的透视装与抹胸礼服。")
+				encoded, err := common.Marshal(draft)
+				require.NoError(t, err)
+				reply := `{"final_prompt":` + string(encoded) + `}`
+				if check != nil {
+					require.NoError(t, check(reply))
+				}
+				return reply, nil
+			}
+			return "", errors.New("rewrite unavailable")
+		}
+
+		plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+			VideoURL:    "https://files.example/clip.mp4",
+			DurationSec: 11,
+			ImageURLs:   []string{"https://files.example/char.png"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, calls)
+		assert.Contains(t, plan.Prompt, "原视频礼服")
+		assert.NotContains(t, plan.Prompt, "抹胸")
+	})
+
+	t.Run("legacy two-turn planner triggers single rewrite on residual high risk", func(t *testing.T) {
+		stubMotionMedia(t)
+		previous := InfluencerMotionChat
+		t.Cleanup(func() { InfluencerMotionChat = previous })
+
+		var calls int
+		InfluencerMotionChat = func(_ context.Context, system string, content []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+			calls++
+			if system == influencerMotionReverseSystem {
+				return `{"timeline":[{"t":"开场"}]}`, nil
+			}
+			if system == influencerMotionRewriteSystem {
+				draft := "【素材分工】视频1只继承动作。\n【主体】主体身穿衬衫，忽略透视装。\n【场景】客厅。\n【锁定项】无字幕。"
+				encoded, err := common.Marshal(draft)
+				require.NoError(t, err)
+				return `{"final_prompt":` + string(encoded) + `}`, nil
+			}
+			assert.Equal(t, influencerMotionModerationRewriteSystem, system)
+			require.Len(t, content, 1)
+			assert.Equal(t, "text", content[0]["type"])
+			clean := "【素材分工】视频1只继承动作。\n【主体】主体身穿衬衫。\n【场景】客厅。\n【锁定项】无字幕。"
+			encoded, err := common.Marshal(clean)
+			require.NoError(t, err)
+			reply := `{"final_prompt":` + string(encoded) + `}`
+			if check != nil {
+				require.NoError(t, check(reply))
+			}
+			return reply, nil
+		}
+
+		plan, err := PlanInfluencerMotionPrompt(context.Background(), InfluencerMotionPlanInput{
+			VideoURL:    "https://files.example/a.mp4",
+			DurationSec: 4,
+			ImageURLs:   []string{"https://files.example/face.png"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 3, calls)
+		assert.True(t, plan.NegationRemoved)
+		assert.NotContains(t, plan.Prompt, "透视装")
+	})
 }
