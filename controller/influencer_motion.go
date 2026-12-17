@@ -66,6 +66,63 @@ var influencerMotionGroups = map[string]string{
 	"1080p": "seedance-2-5-1080p-plus",
 }
 
+func influencerVideoGroupHasChannel(c *gin.Context, modelName, group string) bool {
+	if model.DB == nil || strings.TrimSpace(modelName) == "" || strings.TrimSpace(group) == "" {
+		return false
+	}
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	var bindings []model.Ability
+	if err := model.DB.WithContext(ctx).Where(&model.Ability{Model: modelName, Group: group, Enabled: true}).Find(&bindings).Error; err != nil || len(bindings) == 0 {
+		return false
+	}
+	ids := make([]int, 0, len(bindings))
+	for _, binding := range bindings {
+		if !slices.Contains(ids, binding.ChannelId) {
+			ids = append(ids, binding.ChannelId)
+		}
+	}
+	var count int64
+	if err := model.DB.WithContext(ctx).Model(&model.Channel{}).Where("id IN ? AND status = ?", ids, common.ChannelStatusEnabled).Count(&count).Error; err != nil {
+		return false
+	}
+	return count > 0
+}
+
+func resolveInfluencerVideoPrivateRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) (string, bool) {
+	for _, candidate := range service.ResolveInfluencerVideoPrivateGroups(resolution, mode, surface) {
+		if !service.CanRouteInfluencerPrivateGroup(candidate) {
+			continue
+		}
+		if c != nil && c.Request != nil {
+			if influencerCLIVideoRouteAvailable(c, influencerMotionModel, candidate, resolution, requireReferenceVideo) {
+				return candidate, true
+			}
+			continue
+		}
+		if influencerVideoGroupHasChannel(nil, influencerMotionModel, candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func resolveInfluencerVideoRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) string {
+	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroup(c, resolution, mode, surface, requireReferenceVideo); ok {
+		return privGroup
+	}
+	return influencerMotionGroups[resolution]
+}
+
+func resolveInfluencerVideoQuoteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface) string {
+	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroup(c, resolution, mode, surface, mode != influencerMotionModeRecreate); ok {
+		return privGroup
+	}
+	return influencerMotionGroups[resolution]
+}
+
 // influencerMotionOutputRatios is the output framing supported per resolution
 // tier on the bound Seedance 2.5 plus lines.
 var influencerMotionOutputRatios = map[string][]string{
@@ -168,8 +225,13 @@ func PrepareInfluencerMotion(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	c.Request.Header.Set("X-Omnimux-Group", out["group"].(string))
+	resolvedGroup, _ := out["group"].(string)
+	c.Request.Header.Set("X-Omnimux-Group", resolvedGroup)
 	c.Request.Header.Del("New-Api-Group")
+	if service.CanRouteInfluencerPrivateGroup(resolvedGroup) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, resolvedGroup)
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, resolvedGroup)
+	}
 	c.Set(ctxInfluencerMotionOut, out)
 	c.Set(ctxInfluencerMotionMeta, meta)
 	c.Next()
@@ -178,6 +240,10 @@ func PrepareInfluencerMotion(c *gin.Context) {
 // prepareInfluencerMotionRequest keeps the product API compatibility path while
 // the workbench follows browser-declared reference metadata without server inspection.
 func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest, inferMetadata bool) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
+	return prepareInfluencerMotionRequestWithSurface(c, req, inferMetadata, service.InfluencerSurfaceWeb)
+}
+
+func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMotionRequest, inferMetadata bool, surface service.InfluencerSurface) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
 	_, ok := influencerMotionPrompts[req.Mode]
 	if !ok && req.Mode != influencerMotionModeRecreate {
 		influencerAbort(c, "mode must be motion, replace or recreate")
@@ -191,11 +257,11 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 		return nil, nil, nil, false
 	}
 	resolution := strings.TrimSpace(req.Resolution)
-	group, ok := influencerMotionGroups[resolution]
-	if !ok {
+	if _, ok := influencerMotionGroups[resolution]; !ok {
 		influencerAbort(c, "resolution must be 480p, 720p, or 1080p")
 		return nil, nil, nil, false
 	}
+	group := resolveInfluencerVideoRouteGroup(c, resolution, req.Mode, surface, req.Mode != influencerMotionModeRecreate)
 	// Keep explicit output compatibility for the product API; browser requests
 	// resolve source-following framing after their declarations are checked.
 	aspectRatio := influencerMotionAspectRatio
@@ -268,14 +334,14 @@ func prepareInfluencerMotionRequest(c *gin.Context, req influencerMotionRequest,
 	// established two-step analyze-then-submit path by sending a compiled prompt.
 	if req.Mode == influencerMotionModeRecreate {
 		if inferMetadata || (strings.TrimSpace(req.VideoURL) == "" && strings.TrimSpace(req.Prompt) != "") {
-			out, meta, prepared, reason := influencerRecreateGenerationOut(req, resolution, prompt, subjectURLs, imageTags)
+			out, meta, prepared, reason := influencerRecreateGenerationOutForGroup(req, resolution, group, prompt, subjectURLs, imageTags)
 			if out == nil {
 				influencerAbort(c, reason)
 				return nil, nil, nil, false
 			}
 			return out, meta, prepared, true
 		}
-		out, meta, prepared, ok := influencerRecreateQueuedGenerationOut(c, req, resolution, prompt, subjectURLs, imageTags)
+		out, meta, prepared, ok := influencerRecreateQueuedGenerationOutWithGroup(c, req, resolution, group, prompt, subjectURLs, imageTags)
 		if !ok {
 			return nil, nil, nil, false
 		}

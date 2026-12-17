@@ -67,6 +67,17 @@ func TestInfluencerModelPolicyLookupAndPrivateGroups(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "inf-volc-image-upscale", upscaleGroup)
 
+	for _, vidUpscaleModel := range []string{ModelVolcVideoUpscaleGen, ModelVolcVideoUpscaleStandard, ModelVolcVideoUpscaleFast} {
+		g, exists := ResolveInfluencerModelPrivateGroup(vidUpscaleModel, InfluencerSurfaceApp)
+		require.True(t, exists, vidUpscaleModel)
+		assert.Equal(t, "inf-volc-video-upscale", g)
+	}
+
+	assert.Equal(t, []string{"inf-seedance-2-5-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "motion", InfluencerSurfaceApp))
+	assert.Equal(t, []string{"inf-seedance-2-5-480p"}, ResolveInfluencerVideoPrivateGroups("480P", "replace", InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-5-480p-recreate", "inf-seedance-2-5-480p"}, ResolveInfluencerVideoPrivateGroups("480p", "recreate", InfluencerSurfaceApp))
+	assert.Nil(t, ResolveInfluencerVideoPrivateGroups("4k", "motion", InfluencerSurfaceApp))
+
 	_, hasSeedreamPriv := ResolveInfluencerModelPrivateGroup("seedream-5-5", InfluencerSurfaceApp)
 	assert.False(t, hasSeedreamPriv)
 

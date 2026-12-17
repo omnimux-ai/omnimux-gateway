@@ -649,11 +649,12 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	styleExtractAvailable, styleExtractOptions := resolveInfluencerCLIStyleExtractOptions(c, surface, groupRatios)
 	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptionsForSurface(c, surface)
 	video := map[string]any{}
-	for resolution, group := range influencerMotionGroups {
-		available := influencerCLIVideoRouteAvailable(c, influencerMotionModel, group, resolution, true)
+	for resolution := range influencerMotionGroups {
+		routeGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionKind, surface, true)
+		available := influencerCLIVideoRouteAvailable(c, influencerMotionModel, routeGroup, resolution, true)
 		resEntry := gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": available}
 		if available {
-			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, group, groupRatios), true); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, routeGroup, groupRatios), true); quote != nil {
 				resEntry["billing_quote"] = quote
 			}
 		}

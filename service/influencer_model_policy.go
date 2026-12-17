@@ -225,6 +225,7 @@ var influencerSlotPolicies = map[InfluencerCapabilitySlot]InfluencerModelPolicyE
 		Slot:                  SlotVideoUpscale,
 		Modality:              InfluencerModalityVideo,
 		DefaultModel:          ModelVolcVideoUpscaleGen,
+		PrimaryGroup:          "inf-volc-video-upscale",
 		AllowFallbackToPublic: true,
 	},
 	SlotReasoningMotion: {
@@ -251,8 +252,27 @@ var influencerSlotPolicies = map[InfluencerCapabilitySlot]InfluencerModelPolicyE
 }
 
 var influencerModelPrivateGroups = map[string]InfluencerModelPolicyEntry{
-	"gpt-image-2.6":       influencerSlotPolicies[SlotImageStyling],
-	ModelVolcImageUpscale: influencerSlotPolicies[SlotImageUpscale],
+	"gpt-image-2.6":               influencerSlotPolicies[SlotImageStyling],
+	ModelVolcImageUpscale:         influencerSlotPolicies[SlotImageUpscale],
+	ModelVolcVideoUpscaleGen:      influencerSlotPolicies[SlotVideoUpscale],
+	ModelVolcVideoUpscaleStandard: influencerSlotPolicies[SlotVideoUpscale],
+	ModelVolcVideoUpscaleFast:     influencerSlotPolicies[SlotVideoUpscale],
+}
+
+// ResolveInfluencerVideoPrivateGroups returns ordered private inf-* candidate
+// groups for the given video generation resolution and mode.
+func ResolveInfluencerVideoPrivateGroups(resolution, mode string, _ InfluencerSurface) []string {
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	switch res {
+	case "480p", "720p", "1080p":
+	default:
+		return nil
+	}
+	base := InfluencerPrivateGroupPrefix + "seedance-2-5-" + res
+	if strings.ToLower(strings.TrimSpace(mode)) == "recreate" {
+		return []string{base + "-recreate", base}
+	}
+	return []string{base}
 }
 
 // LookupInfluencerModelPolicy returns the declared policy entry for a slot.

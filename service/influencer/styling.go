@@ -267,7 +267,7 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 	case "animal":
 		return "Reference image " + idx + " defines a companion animal or creature — include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
 	case "hair":
-		return "Reference image " + idx + " defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture — transfer this exact hairstyle cleanly onto the subject's head while completely ignoring any faceless mannequin bust, reference model face, skin tone, makeup, clothing, or plain studio background, and preserve the subject's true facial structure and hairline identity; when the hairstyle reference shows an open or uncovered forehead without bangs, keep the forehead cleanly exposed and do not invent wispy, sheer, air, or stray bangs." + angleHint
+		return "Reference image " + idx + " defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture — transfer this exact hairstyle cleanly onto the subject's head while completely ignoring any faceless mannequin head or stand, reference model face, skin tone, makeup, clothing, or plain studio background, and preserve the subject's true facial structure and hairline identity; when the hairstyle reference has no bangs (swept back or parted cleanly away from the forehead), keep the forehead clear with that exact hairline and do not add fringe, wispy strands, or air bangs." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}

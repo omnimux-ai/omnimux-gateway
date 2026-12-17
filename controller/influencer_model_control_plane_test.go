@@ -17,7 +17,9 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/relay"
+	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting"
@@ -237,6 +239,287 @@ func TestInfluencerOptionsBillingQuoteAndSurfaceIsolation(t *testing.T) {
 	// Unknown surface fails closed with 400.
 	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface=desktop", nil)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
+	engine, user, _ := seedPrivateInfControlPlaneFixture(t)
+	allowPrivateTaskMediaTest(t)
+
+	prevGroupRatio := ratio_setting.GetGroupRatioCopy()
+	prevCapabilities := modelcontracts.ActiveVideoCapabilities()
+	prevInspector := service.InfluencerVideoInspector
+	prevPreparer := service.InfluencerBrowserVideoPreparer
+	t.Cleanup(func() {
+		rawPrev, _ := common.Marshal(prevGroupRatio)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(string(rawPrev))
+		modelcontracts.SetVideoCapabilities(prevCapabilities)
+		service.InfluencerVideoInspector = prevInspector
+		service.InfluencerBrowserVideoPreparer = prevPreparer
+	})
+
+	withTieredBillingConfig(t, map[string]string{
+		influencerMotionModel:            billing_setting.BillingModeTieredExpr,
+		service.ModelVolcVideoUpscaleGen: billing_setting.BillingModeTieredExpr,
+	}, map[string]string{
+		influencerMotionModel:            `tier("base", u("seconds") * 0.8)`,
+		service.ModelVolcVideoUpscaleGen: `u("resolution") == "1080p" && u("fps_tier") == "lte30" ? tier("1080p_30", u("seconds") * 0.01) : tier("720p_30", u("seconds") * 0.005)`,
+	})
+
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"seedance-2-5-480p-plus":0.9,"seedance-2-5-720p-plus":1.1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1,"inf-volc-video-upscale":1.2,"inf-seedance-2-5-480p":0.5,"inf-seedance-2-5-480p-recreate":0.4,"inf-seedance-2-5-720p":0.7}`))
+
+	videoBaseURL := "https://video.example.invalid"
+	chVideoPrivate720 := model.Channel{
+		Id: 27, Name: "inf-video-720p", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: influencerMotionModel,
+		Group: "inf-seedance-2-5-720p", Key: "k-vid-720",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-5":"sd-2.5-720p-a"}`),
+	}
+	chVideoRecreate480 := model.Channel{
+		Id: 28, Name: "inf-video-480p-recreate", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: influencerMotionModel,
+		Group: "inf-seedance-2-5-480p-recreate", Key: "k-vid-480-r",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-5":"sd-2.5-480p-a"}`),
+	}
+	chVideoPrivate480 := model.Channel{
+		Id: 29, Name: "inf-video-480p", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: influencerMotionModel,
+		Group: "inf-seedance-2-5-480p", Key: "k-vid-480",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-5":"sd-2.5-480p-b"}`),
+	}
+	chVideoUpscale := model.Channel{
+		Id: 30, Name: "inf-video-upscale", Type: constant.ChannelTypeTaskPlugin,
+		Status: common.ChannelStatusEnabled, Models: service.ModelVolcVideoUpscaleGen,
+		Group: "inf-volc-video-upscale", Key: "mk-key",
+	}
+	chVideoUpscale.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+
+	for _, ch := range []*model.Channel{&chVideoPrivate720, &chVideoRecreate480, &chVideoPrivate480, &chVideoUpscale} {
+		require.NoError(t, model.DB.Create(ch).Error)
+	}
+	for _, b := range []model.Ability{
+		{Group: "inf-seedance-2-5-720p", Model: influencerMotionModel, ChannelId: chVideoPrivate720.Id, Enabled: true},
+		{Group: "inf-seedance-2-5-480p-recreate", Model: influencerMotionModel, ChannelId: chVideoRecreate480.Id, Enabled: true},
+		{Group: "inf-seedance-2-5-480p", Model: influencerMotionModel, ChannelId: chVideoPrivate480.Id, Enabled: true},
+		{Group: "inf-volc-video-upscale", Model: service.ModelVolcVideoUpscaleGen, ChannelId: chVideoUpscale.Id, Enabled: true},
+	} {
+		require.NoError(t, model.DB.Create(&b).Error)
+	}
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", int64(50_000_000)).Error)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	rulesDoc := fmt.Sprintf(`{"models":{"seedance-2-5":[{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd-2.5-720p-a","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]},{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd-2.5-480p-a","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]},{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd-2.5-480p-b","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]}]}}`,
+		chVideoPrivate720.Id, constant.ChannelTypeOpenAI,
+		chVideoRecreate480.Id, constant.ChannelTypeOpenAI,
+		chVideoPrivate480.Id, constant.ChannelTypeOpenAI,
+	)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+
+	// 1. /options?surface={app,web} quotes inf-seedance-2-5-* and inf-volc-video-upscale without leaking "inf-".
+	for _, surface := range []string{"app", "web"} {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface="+surface, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "inf-")
+
+		data := resp["data"].(map[string]any)
+		videoRes := data["video"].(map[string]any)["resolutions"].(map[string]any)
+		assert.Equal(t, true, videoRes["480p"].(map[string]any)["available"])
+		assert.Equal(t, true, videoRes["720p"].(map[string]any)["available"])
+
+		q720 := videoRes["720p"].(map[string]any)["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
+		assert.InDelta(t, 0.7, q720["ratio"].(float64), 1e-9)
+
+		q480 := videoRes["480p"].(map[string]any)["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
+		assert.InDelta(t, 0.5, q480["ratio"].(float64), 1e-9)
+
+		assert.Equal(t, true, data["availability"].(map[string]any)["video_upscale"])
+		upVidModels := data["upscale"].(map[string]any)["video"].(map[string]any)["models"].([]any)
+		var volcVidGen map[string]any
+		for _, raw := range upVidModels {
+			m := raw.(map[string]any)
+			if m["id"] == service.ModelVolcVideoUpscaleGen {
+				volcVidGen = m
+				break
+			}
+		}
+		require.NotNil(t, volcVidGen)
+		assert.Equal(t, true, volcVidGen["available"])
+		uvQuote := volcVidGen["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
+		assert.InDelta(t, 1.2, uvQuote["ratio"].(float64), 1e-9)
+	}
+
+	// 2. /api/pricing must hide video/upscale inf-* groups, and /v1/videos with X-Omnimux-Group inf-* must return 403.
+	pricingRouter := gin.New()
+	pricingRouter.GET("/api/pricing", func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		user.ToBaseUser().WriteContext(c)
+		GetPricing(c)
+	})
+	pRec := httptest.NewRecorder()
+	pricingRouter.ServeHTTP(pRec, httptest.NewRequest(http.MethodGet, "/api/pricing", nil))
+	require.Equal(t, http.StatusOK, pRec.Code)
+	assert.NotContains(t, pRec.Body.String(), "inf-")
+
+	v1Router := gin.New()
+	v1Router.Use(func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		c.Set("token_group", "default")
+		c.Set("use_access_token", true)
+		user.ToBaseUser().WriteContext(c)
+		c.Next()
+	})
+	v1Router.POST("/v1/videos", middleware.Distribute(), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	for _, blockedGroup := range []string{"inf-seedance-2-5-720p", "inf-volc-video-upscale"} {
+		v1Req := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{"model":"seedance-2-5","prompt":"test"}`))
+		v1Req.Header.Set("Content-Type", "application/json")
+		v1Req.Header.Set("X-Omnimux-Group", blockedGroup)
+		v1Rec := httptest.NewRecorder()
+		v1Router.ServeHTTP(v1Rec, v1Req)
+		assert.Equal(t, http.StatusForbidden, v1Rec.Code, blockedGroup)
+	}
+
+	// 3. Motion, recreate-only preference + backup, /pg/influencer/motion Distribute(), and video upscale private routing.
+	pngBytes := makeTestImageBytes(t, 128, 128)
+	stubControlPlaneReferenceServer(t, pngBytes)
+	subjectURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/vid-subject.png", pngBytes)
+
+	preparedVid := func(raw string) service.PreparedInfluencerVideo {
+		return service.PreparedInfluencerVideo{
+			URL: raw,
+			Metadata: service.InfluencerVideoMetadata{
+				Duration:      6.0,
+				VideoDuration: 6.0,
+				FrameRate:     30,
+				Width:         720,
+				Height:        1280,
+				Container:     "mp4",
+				VideoCodec:    "h264",
+				AudioCodec:    "aac",
+				SizeBytes:     2048,
+			},
+		}
+	}
+	service.InfluencerVideoInspector = func(_ context.Context, raw string, _ int, _ func(string) bool) (service.PreparedInfluencerVideo, error) {
+		return preparedVid(raw), nil
+	}
+	service.InfluencerBrowserVideoPreparer = func(_ context.Context, raw string, _ int, _ service.InfluencerVideoMetadata, _ func(string) bool) (service.PreparedInfluencerVideo, error) {
+		return preparedVid(raw), nil
+	}
+
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "vid-cp-motion-720p",
+		"surface":    "app",
+		"mode":       "motion",
+		"image_urls": []string{subjectURL},
+		"video_url":  "https://8.8.8.8/motion.mp4",
+		"resolution": "720p",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var motionTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"].(string)).First(&motionTask).Error)
+	assert.Equal(t, "inf-seedance-2-5-720p", motionTask.Group)
+
+	// Recreate 480p prefers inf-seedance-2-5-480p-recreate (even without reference_videos slot).
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id":   "vid-cp-recreate-480p-1",
+		"surface":      "app",
+		"mode":         "recreate",
+		"image_urls":   []string{subjectURL},
+		"prompt":       validRecreatePrompt(),
+		"duration_sec": 6,
+		"resolution":   "480p",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var recTask1 model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"].(string)).First(&recTask1).Error)
+	assert.Equal(t, "inf-seedance-2-5-480p-recreate", recTask1.Group)
+
+	// Disable recreate-only channel -> silently falls back to inf-seedance-2-5-480p.
+	require.NoError(t, model.DB.Model(&chVideoRecreate480).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id":   "vid-cp-recreate-480p-2",
+		"surface":      "app",
+		"mode":         "recreate",
+		"image_urls":   []string{subjectURL},
+		"prompt":       validRecreatePrompt(),
+		"duration_sec": 6,
+		"resolution":   "480p",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var recTask2 model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"].(string)).First(&recTask2).Error)
+	assert.Equal(t, "inf-seedance-2-5-480p", recTask2.Group)
+
+	// Web /pg/influencer/motion PrepareInfluencerMotion + middleware.Distribute() passes with inf-seedance-2-5-720p.
+	pgRouter := gin.New()
+	pgRouter.Use(func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		c.Set("token_group", "default")
+		c.Set("use_access_token", false)
+		user.ToBaseUser().WriteContext(c)
+		c.Next()
+	})
+	pgRouter.POST("/pg/influencer/motion", PrepareInfluencerMotion, middleware.Distribute(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"using_group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
+			"header":      c.GetHeader("X-Omnimux-Group"),
+		})
+	})
+	pgReqBody := func(vidURL string) []byte {
+		b, _ := common.Marshal(gin.H{
+			"mode":               "motion",
+			"resolution":         "720p",
+			"subject_image_urls": []string{subjectURL},
+			"video_url":          vidURL,
+			"video_metadata": map[string]any{
+				"duration":       6.0,
+				"video_duration": 6.0,
+				"frame_rate":     30.0,
+				"width":          720,
+				"height":         1280,
+				"container":      "mp4",
+				"video_codec":    "h264",
+				"audio_codec":    "aac",
+				"size_bytes":     2048,
+			},
+		})
+		return b
+	}
+	pgVideoURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/pg-motion.mp4", []byte("mp4-bytes"))
+	pgBody := pgReqBody(pgVideoURL)
+	pgReq := httptest.NewRequest(http.MethodPost, "/pg/influencer/motion", strings.NewReader(string(pgBody)))
+	pgReq.Header.Set("Content-Type", "application/json")
+	pgRec := httptest.NewRecorder()
+	pgRouter.ServeHTTP(pgRec, pgReq)
+	require.Equal(t, http.StatusOK, pgRec.Code, pgRec.Body.String())
+	assert.Contains(t, pgRec.Body.String(), `"using_group":"inf-seedance-2-5-720p"`)
+	assert.Contains(t, pgRec.Body.String(), `"header":"inf-seedance-2-5-720p"`)
+
+	// Recreate quote helper uses inf-seedance-2-5-480p (since recreate-only was disabled) and falls back cleanly when inf-* ratios are removed.
+	recreateQuote := influencerRecreatePricingFor(10, user.Group)
+	require.NotNil(t, recreateQuote)
+	assert.InDelta(t, 40.0, recreateQuote["480p"], 1e-6)
+	assert.InDelta(t, 56.0, recreateQuote["720p"], 1e-6)
+
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"seedance-2-5-480p-plus":0.9,"seedance-2-5-720p-plus":1.1}`))
+	fallbackPricing := influencerRecreatePricingFor(10, user.Group)
+	require.NotNil(t, fallbackPricing)
+	assert.InDelta(t, 72.0, fallbackPricing["480p"], 1e-6)
+	assert.InDelta(t, 88.0, fallbackPricing["720p"], 1e-6)
+
+	gCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	gCtx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	assert.Equal(t, "seedance-2-5-720p-plus", resolveInfluencerVideoRouteGroup(gCtx, "720p", "motion", service.InfluencerSurfaceApp, true))
 }
 
 func TestInfluencerStyleExtractReferenceFailoverAndUpscaleDispatch(t *testing.T) {
