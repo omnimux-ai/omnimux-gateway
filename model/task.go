@@ -188,6 +188,9 @@ type TaskPrivateData struct {
 	// and every retrieval surface treats the task as not found. The zero
 	// value keeps historical rows retained and retrievable.
 	ResultDiscarded bool `json:"result_discarded,omitempty"`
+	// PlannerTraces retains private multimodal planner call traces (channel_id,
+	// group, usage) for internal margin accounting without exposing them in DTOs.
+	PlannerTraces json.RawMessage `json:"planner_traces,omitempty"`
 }
 
 type TaskExecutionSnapshot struct {
@@ -341,7 +344,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.SubscriptionAllowanceEpoch == 0 && p.SubscriptionAllowanceAllocated == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 && !p.ImageResultUnverified &&
-		!p.ResultDiscarded {
+		!p.ResultDiscarded && len(p.PlannerTraces) == 0 {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。

@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	tiktokToolAIModelEnv = "TIKTOK_TOOL_AI_MODEL"
-	tiktokToolAIGroupEnv = "TIKTOK_TOOL_AI_GROUP"
+	tiktokToolAIModelEnv     = "TIKTOK_TOOL_AI_MODEL"
+	tiktokToolAIGroupEnv     = "TIKTOK_TOOL_AI_GROUP"
+	TikTokToolAIDefaultGroup = "gemini-4-multimodal"
 )
 
 // ResolveTikTokToolAIModel returns the configured model for TikTok transcript AI
@@ -17,9 +18,9 @@ func ResolveTikTokToolAIModel() string {
 }
 
 // ResolveTikTokToolAIGroup returns the single configured low-cost group for
-// TikTok transcript AI tasks, failing closed on invalid multi-group or auto values.
+// TikTok transcript AI tasks, decoupled from Influencer's private planner group.
 func ResolveTikTokToolAIGroup() (string, error) {
-	return resolveInfluencerPlannerGroup(InfluencerMotionPlannerGroup, tiktokToolAIGroupEnv, influencerPlannerGroupEnv)
+	return resolveInfluencerPlannerGroup(TikTokToolAIDefaultGroup, tiktokToolAIGroupEnv)
 }
 
 // TikTokToolAIChat executes an internal structured-JSON prompt on the shared

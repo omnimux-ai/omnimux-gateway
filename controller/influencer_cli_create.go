@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -26,6 +28,7 @@ type influencerCLIReferenceImage struct {
 
 type influencerCLICharacterRequest struct {
 	RequestID       string                        `json:"request_id"`
+	Surface         string                        `json:"surface,omitempty"`
 	Tier            string                        `json:"tier,omitempty"`
 	Selection       influencer.Selection          `json:"selection"`
 	Brief           string                        `json:"brief,omitempty"`
@@ -132,6 +135,10 @@ func findInfluencerCLICharacterModelSpec(modelName string) (influencerCLICharact
 }
 
 func resolveInfluencerCLIImageModelGroup(c *gin.Context, modelName string) (string, bool) {
+	return resolveInfluencerCLIImageModelGroupForSurface(c, modelName, resolveDefaultInfluencerSurface(c))
+}
+
+func resolveInfluencerCLIImageModelGroupForSurface(c *gin.Context, modelName string, surface service.InfluencerSurface) (string, bool) {
 	if modelName == influencerImageModel {
 		if influencerCLIImageRouteAvailable(c, false) {
 			return influencerImageGroup, true
@@ -169,6 +176,10 @@ func resolveInfluencerCLIImageModelGroup(c *gin.Context, modelName string) (stri
 		return "", false
 	}
 
+	if privGroup, ok := service.ResolveInfluencerModelPrivateGroup(modelName, surface); ok && availableGroups[privGroup] && service.CanRouteInfluencerPrivateGroup(privGroup) {
+		return privGroup, true
+	}
+
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	if userGroup == "" {
 		userGroup = c.GetString("group")
@@ -203,22 +214,26 @@ func resolveInfluencerCLIImageModelGroup(c *gin.Context, modelName string) (stri
 	return "", false
 }
 
-func resolveInfluencerCLIOptionsModels(c *gin.Context, legacyText, legacyRef bool) ([]gin.H, bool, bool) {
+func resolveInfluencerCLIOptionsModels(c *gin.Context, legacyText, legacyRef bool, surface service.InfluencerSurface, groupRatios map[string]float64) ([]gin.H, bool, bool) {
 	items := make([]gin.H, 0, len(influencerCLICharacterModelSpecs))
 	anyNewText := false
 	anyNewRef := false
 	for _, spec := range influencerCLICharacterModelSpecs {
 		available := false
+		resolvedGroup := ""
 		supportsRef := spec.SupportsReference
 		maxRefs := spec.MaxReferenceImages
 		if spec.ID == influencerImageModel {
 			available = legacyText
+			if available {
+				resolvedGroup = influencerImageGroup
+			}
 			supportsRef = legacyRef
 			if !legacyRef {
 				maxRefs = 0
 			}
 		} else {
-			_, available = resolveInfluencerCLIImageModelGroup(c, spec.ID)
+			resolvedGroup, available = resolveInfluencerCLIImageModelGroupForSurface(c, spec.ID, surface)
 			if available {
 				anyNewText = true
 				if supportsRef {
@@ -239,6 +254,11 @@ func resolveInfluencerCLIOptionsModels(c *gin.Context, legacyText, legacyRef boo
 			entry["versions"] = spec.Versions
 			entry["default_version"] = spec.DefaultVersion
 		}
+		if available && resolvedGroup != "" {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(spec.ID, resolvedGroup, groupRatios), true); quote != nil {
+				entry["billing_quote"] = quote
+			}
+		}
 		items = append(items, entry)
 	}
 	return items, anyNewText, anyNewRef
@@ -246,10 +266,12 @@ func resolveInfluencerCLIOptionsModels(c *gin.Context, legacyText, legacyRef boo
 
 type influencerCLIMultiViewRequest struct {
 	RequestID string `json:"request_id"`
+	Surface   string `json:"surface,omitempty"`
 }
 
 type influencerCLIVideoRequest struct {
 	RequestID       string   `json:"request_id"`
+	Surface         string   `json:"surface,omitempty"`
 	Mode            string   `json:"mode,omitempty"`
 	CharacterTaskID string   `json:"character_task_id,omitempty"`
 	ImageURLs       []string `json:"image_urls,omitempty"`
@@ -305,7 +327,7 @@ func influencerCLIEnabledRouteChannelIDs(c *gin.Context, modelName, group string
 	if userGroup == "" {
 		userGroup = c.GetString("group")
 	}
-	if model.DB == nil || !service.IsUserSelectableGroup(userGroup, group) {
+	if model.DB == nil || (!service.IsUserSelectableGroup(userGroup, group) && !service.CanRouteInfluencerPrivateGroup(group)) {
 		return nil
 	}
 	var bindings []model.Ability
@@ -402,6 +424,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		c,
 		&req,
 		"request_id",
+		"surface",
 		"tier",
 		"selection",
 		"brief",
@@ -418,6 +441,10 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	) {
 		return
 	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
+		return
+	}
 
 	req.Tier = strings.TrimSpace(req.Tier)
 	req.Brief = strings.TrimSpace(req.Brief)
@@ -429,6 +456,11 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	req.AspectRatio = strings.TrimSpace(req.AspectRatio)
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.Resolution = strings.TrimSpace(req.Resolution)
+
+	if surface == service.InfluencerSurfaceApp && req.Tier != "" && influencer.IsAnimalTier(req.Tier) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "animal character tiers are not supported on app surface")
+		return
+	}
 
 	isDesignFlow := req.Model != "" ||
 		req.ModelVersion != "" ||
@@ -449,8 +481,13 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		}
 		intent := req
 		intent.RequestID = ""
+		if strings.TrimSpace(req.Surface) == "" {
+			intent.Surface = ""
+		} else {
+			intent.Surface = string(surface)
+		}
 		payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "character", "input": intent})
-		if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+		if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 			return
 		}
 		request := influencerSheetRequest{Model: influencerImageModel, Tier: req.Tier, Selection: req.Selection, Brief: req.Brief, ImageURL: req.ImageURL}
@@ -634,8 +671,11 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	if normalizedModelVersion != "" {
 		designIntent["model_version"] = normalizedModelVersion
 	}
+	if strings.TrimSpace(req.Surface) != "" {
+		designIntent["surface"] = string(surface)
+	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, designIntent)
-	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 
@@ -655,7 +695,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 			resolvedGroup = influencerImageGroup
 		} else {
 			var routeOK bool
-			resolvedGroup, routeOK = resolveInfluencerCLIImageModelGroup(c, selectedSpec.ID)
+			resolvedGroup, routeOK = resolveInfluencerCLIImageModelGroupForSurface(c, selectedSpec.ID, surface)
 			if !routeOK {
 				if len(refs) > 0 {
 					influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "reference image route is unavailable")
@@ -680,7 +720,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 				}
 				continue
 			}
-			if group, ok := resolveInfluencerCLIImageModelGroup(c, candidate.ID); ok {
+			if group, ok := resolveInfluencerCLIImageModelGroupForSurface(c, candidate.ID, surface); ok {
 				selectedSpec = candidate
 				resolvedGroup = group
 				foundRoute = true
@@ -802,7 +842,6 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	if len(refURLs) > 0 {
 		out["image_urls"] = refURLs
 		path = "/pg/images/edits"
-		maxAttempts = 1
 	}
 
 	routing := &model.GenerationRoutingPolicy{
@@ -842,12 +881,20 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 func PostInfluencerCLIMultiView(c *gin.Context) {
 	defer discardUnacceptedInfluencerImages(c)
 	var req influencerCLIMultiViewRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface") {
+		return
+	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
 		return
 	}
 	parentID := strings.TrimSpace(c.Param("task_id"))
-	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "multiview", "parent_task_id": parentID})
-	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+	mvIntent := gin.H{"kind": "multiview", "parent_task_id": parentID}
+	if strings.TrimSpace(req.Surface) != "" {
+		mvIntent["surface"] = string(surface)
+	}
+	payloadHash, ok := influencerCLIHash(c, req.RequestID, mvIntent)
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 	parent, ok := ownedInfluencerCLITask(c, parentID)
@@ -912,7 +959,11 @@ func influencerCLIArtifactURL(c *gin.Context, task *model.Task, kind string) (st
 
 func PostInfluencerCLIVideo(c *gin.Context) {
 	var req influencerCLIVideoRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
+		return
+	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
 		return
 	}
 	req.Mode, req.Resolution = strings.TrimSpace(req.Mode), strings.TrimSpace(req.Resolution)
@@ -942,8 +993,13 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	intent := req
 	intent.RequestID = ""
 	intent.SourceImportID = ""
+	if strings.TrimSpace(req.Surface) == "" {
+		intent.Surface = ""
+	} else {
+		intent.Surface = string(surface)
+	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": "video", "input": intent})
-	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 	// Validate mode and resolution before checking capability availability so bad inputs still return 400.
@@ -1017,8 +1073,9 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}()
 	// CLI motion retains its 4-second minimum on the source clip and bills/renders
 	// via the 5s output floor; replace requires 5-30s (checked via video metadata).
-	if req.Mode != influencerMotionModeRecreate && (prepared.Metadata.Duration < influencerMotionCLIMinInput || (prepared.Metadata.VideoDuration != 0 && prepared.Metadata.VideoDuration < influencerMotionCLIMinInput)) {
-		influencerError(c, http.StatusBadRequest, "reference_video_invalid", "reference video must be between 4 and 30 seconds, including its actual visual duration")
+	minVideoSeconds := service.GetInfluencerSurfacePolicy(surface).VideoMinInputSeconds
+	if req.Mode != influencerMotionModeRecreate && (prepared.Metadata.Duration < minVideoSeconds || (prepared.Metadata.VideoDuration != 0 && prepared.Metadata.VideoDuration < minVideoSeconds)) {
+		influencerError(c, http.StatusBadRequest, "reference_video_invalid", fmt.Sprintf("reference video must be between %.0f and 30 seconds, including its actual visual duration", minVideoSeconds))
 		return
 	}
 	if req.VideoTaskID != "" {
@@ -1122,11 +1179,11 @@ func stylingModelMatchesRequest(spec influencerCLIStylingModelSpec, modelVersion
 	return true
 }
 
-func resolveInfluencerCLIStylingOptions(c *gin.Context) (bool, gin.H) {
+func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.InfluencerSurface, groupRatios map[string]float64) (bool, gin.H) {
 	anyAvailable := false
 	models := make([]gin.H, 0, len(influencerCLIStylingModelSpecs))
 	for _, spec := range influencerCLIStylingModelSpecs {
-		_, available := resolveInfluencerCLIImageModelGroup(c, spec.ID)
+		resolvedGroup, available := resolveInfluencerCLIImageModelGroupForSurface(c, spec.ID, surface)
 		if available {
 			anyAvailable = true
 		}
@@ -1141,6 +1198,11 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context) (bool, gin.H) {
 		if len(spec.Versions) > 0 {
 			entry["versions"] = spec.Versions
 			entry["default_version"] = spec.DefaultVersion
+		}
+		if available && resolvedGroup != "" {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(spec.ID, resolvedGroup, groupRatios), true); quote != nil {
+				entry["billing_quote"] = quote
+			}
 		}
 		models = append(models, entry)
 	}
@@ -1160,6 +1222,195 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context) (bool, gin.H) {
 		"max_prompt_characters": maxStylingPromptRunes,
 		"models":                models,
 	}
+}
+
+const (
+	styleExtractModel        = "gpt-image-2.6"
+	styleExtractModelVersion = "flare"
+	styleExtractResolution   = "1k"
+	styleExtractAspectRatio  = "3:4"
+)
+
+var styleExtractDimensions = []string{"outfit", "hair", "accessory", "scene", "style"}
+
+func styleExtractPromptForDimension(dimension string) (string, bool) {
+	switch dimension {
+	case "outfit":
+		return "Extract ONLY the complete worn outfit and garment tailoring from the subject into a clean product-style presentation on a seamless neutral light studio background; preserve silhouette, neckline cut, sleeve shape, drape, fabric weave, color, and styling details while removing the person, body, mannequin, and scene background. Clean framing, no text, no watermarks.", true
+	case "hair":
+		return "Extract ONLY the exact hairstyle, hair color, parting, hairline silhouette, bangs structure if present, length, curl/wave texture, and hair volume cleanly isolated on a neutral faceless mannequin head silhouette against a seamless neutral grey studio background; remove background clutter, jewelry, and wardrobe. No text, no watermarks.", true
+	case "accessory":
+		return "Extract ONLY the worn or carried fashion accessories (eyewear, bags, earrings, necklaces, hair ornaments, belts, footwear accents) arranged clearly in an editorial flat-lay on a seamless neutral studio surface; preserve exact materials, metal finish, shape, and proportions while removing the person and scene background. No text, no watermarks.", true
+	case "scene":
+		return "Extract ONLY the empty environment, spatial architecture, lighting mood, ambient color cast, depth, and surface textures as an unobstructed background plate; remove all people and transient foreground subjects while faithfully preserving the original scene composition and atmosphere. No text, no watermarks.", true
+	case "style":
+		return "Synthesize a pure photography aesthetic and color-grading mood reference card matching this image's tonal curve, shadow softness, highlight rolloff, contrast, grain texture, and lighting signature, composed with subtle studio light geometry and zero text or logos.", true
+	default:
+		return "", false
+	}
+}
+
+func resolveStyleExtractQuoteUnitUSD(quote *model.BillingQuote) (float64, bool) {
+	if quote == nil || len(quote.Groups) == 0 {
+		return 0, false
+	}
+	var entry model.BillingQuoteGroup
+	if def, ok := quote.Groups["default"]; ok {
+		entry = def
+	} else {
+		for _, candidate := range quote.Groups {
+			entry = candidate
+			break
+		}
+	}
+	if entry.UnitUSD != nil && *entry.UnitUSD > 0 {
+		return *entry.UnitUSD, true
+	}
+	var fallbackUSD float64
+	for _, tier := range entry.Tiers {
+		if tier.UnitUSD <= 0 {
+			continue
+		}
+		if fallbackUSD == 0 {
+			fallbackUSD = tier.UnitUSD
+		}
+		ver := strings.ToLower(fmt.Sprint(tier.When["version"]))
+		res := strings.ToUpper(fmt.Sprint(tier.When["resolution"]))
+		if res == "" || res == "<nil>" {
+			res = strings.ToUpper(fmt.Sprint(tier.When["size"]))
+		}
+		if strings.EqualFold(strings.TrimSpace(tier.Tier), "1k") && (ver == "" || ver == "<nil>" || ver == styleExtractModelVersion) {
+			return tier.UnitUSD, true
+		}
+		if (ver == "" || ver == "<nil>" || ver == styleExtractModelVersion) && res == "1K" {
+			return tier.UnitUSD, true
+		}
+	}
+	if fallbackUSD > 0 {
+		return fallbackUSD, true
+	}
+	return 0, false
+}
+
+func resolveInfluencerCLIStyleExtractOptions(c *gin.Context, surface service.InfluencerSurface, groupRatios map[string]float64) (bool, gin.H) {
+	resolvedGroup, available := resolveInfluencerCLIImageModelGroupForSurface(c, styleExtractModel, surface)
+	opts := gin.H{
+		"available":     available,
+		"model":         styleExtractModel,
+		"model_version": styleExtractModelVersion,
+		"resolution":    strings.ToUpper(styleExtractResolution),
+		"aspect_ratio":  styleExtractAspectRatio,
+		"dimensions":    styleExtractDimensions,
+	}
+	if available && resolvedGroup != "" {
+		if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(styleExtractModel, resolvedGroup, groupRatios), true); quote != nil {
+			opts["billing_quote"] = quote
+			if unitUSD, ok := resolveStyleExtractQuoteUnitUSD(quote); ok {
+				opts["unit_price_usd"] = unitUSD
+				opts["credits_per_extract"] = math.Round(unitUSD*10*100) / 100
+			}
+		}
+	}
+	return available, opts
+}
+
+type influencerCLIStyleExtractRequest struct {
+	RequestID     string   `json:"request_id"`
+	Surface       string   `json:"surface,omitempty"`
+	Dimension     string   `json:"dimension"`
+	ImageURL      string   `json:"image_url"`
+	SourceKind    string   `json:"source_kind,omitempty"`
+	SourceTimeSec *float64 `json:"source_time_sec,omitempty"`
+}
+
+func PostInfluencerCLIStyleExtract(c *gin.Context) {
+	defer discardUnacceptedInfluencerImages(c)
+	var req influencerCLIStyleExtractRequest
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "dimension", "image_url", "source_kind", "source_time_sec") {
+		return
+	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
+		return
+	}
+	req.Dimension = strings.ToLower(strings.TrimSpace(req.Dimension))
+	prompt, dimOK := styleExtractPromptForDimension(req.Dimension)
+	if !dimOK {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported style extract dimension")
+		return
+	}
+	req.ImageURL = strings.TrimSpace(req.ImageURL)
+	if req.ImageURL == "" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "image_url is required")
+		return
+	}
+	req.SourceKind = strings.ToLower(strings.TrimSpace(req.SourceKind))
+	switch req.SourceKind {
+	case "", "video_frame", "album", "preset":
+	default:
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported source_kind")
+		return
+	}
+
+	intent := req
+	intent.RequestID = ""
+	if strings.TrimSpace(req.Surface) == "" {
+		intent.Surface = ""
+	} else {
+		intent.Surface = string(surface)
+	}
+	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": influencerTaskKindStyleExtract, "input": intent})
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
+		return
+	}
+
+	resolvedGroup, routeOK := resolveInfluencerCLIImageModelGroupForSurface(c, styleExtractModel, surface)
+	if !routeOK {
+		influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "style extract image route is unavailable")
+		return
+	}
+
+	upstreamURL, metaURL, _, _, err := normalizeStylingImageURL(c.Request.Context(), c.GetInt("id"), req.ImageURL)
+	if err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+		return
+	}
+
+	out := map[string]any{
+		"model":      styleExtractModel,
+		"prompt":     prompt,
+		"image_urls": []string{upstreamURL},
+		"size":       styleExtractAspectRatio,
+		"resolution": styleExtractResolution,
+		"version":    styleExtractModelVersion,
+		"n":          1,
+	}
+	meta := map[string]any{
+		"kind":       influencerTaskKindStyleExtract,
+		"dimension":  req.Dimension,
+		"model":      styleExtractModel,
+		"surface":    string(surface),
+		"image_url":  metaURL,
+		"image_urls": []string{metaURL},
+		"size":       styleExtractAspectRatio,
+		"resolution": strings.ToUpper(styleExtractResolution),
+	}
+	if req.SourceKind != "" {
+		meta["source_kind"] = req.SourceKind
+	}
+	if req.SourceTimeSec != nil {
+		meta["source_time_sec"] = *req.SourceTimeSec
+	}
+
+	c.Set("influencer_reference_preflight", "")
+	routing := &model.GenerationRoutingPolicy{
+		Mode:        model.GenerationRoutingGroup,
+		Groups:      []string{resolvedGroup},
+		MaxAttempts: influencerGenerationAttemptLimit(),
+	}
+	c.Set(ctxInfluencerRouting, routing)
+	applyInfluencerRoutingContext(c, routing)
+	acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, "/pg/images/edits", ActionInfluencerSheet, out, meta)
 }
 
 func PostInfluencerCLIStyling(c *gin.Context) {
@@ -1196,14 +1447,22 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	req.PresetID = strings.TrimSpace(req.PresetID)
 	req.Prompt = strings.TrimSpace(req.Prompt)
 
+	var surface service.InfluencerSurface
+	if strings.TrimSpace(req.Surface) == "" {
+		surface = resolveDefaultInfluencerSurface(c)
+	} else {
+		parsedSurface, surfaceOK := service.ParseInfluencerSurface(req.Surface)
+		if !surfaceOK {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "invalid styling asset surface")
+			return
+		}
+		surface = parsedSurface
+	}
 	catalogSurface := "cli"
-	switch req.Surface {
-	case "", "cli":
-	case "app":
-		catalogSurface = req.Surface
-	default:
-		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid styling asset surface")
-		return
+	if req.Surface != "" {
+		catalogSurface = string(surface)
+	} else if surface != service.InfluencerSurfaceCLI {
+		catalogSurface = string(surface)
 	}
 
 	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
@@ -1361,11 +1620,11 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"preset_id":      req.PresetID,
 		"prompt":         req.Prompt,
 	}
-	if catalogSurface == "app" {
+	if catalogSurface != "cli" {
 		stylingIntent["surface"] = catalogSurface
 	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, stylingIntent)
-	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 
@@ -1374,7 +1633,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	if req.Model != "" {
 		selectedSpec = explicitSpec
 		var routeOK bool
-		resolvedGroup, routeOK = resolveInfluencerCLIImageModelGroup(c, selectedSpec.ID)
+		resolvedGroup, routeOK = resolveInfluencerCLIImageModelGroupForSurface(c, selectedSpec.ID, surface)
 		if !routeOK {
 			influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "styling image route is unavailable")
 			return
@@ -1385,7 +1644,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			if !stylingModelMatchesRequest(candidate, normalizedModelVersion, normalizedReqRes, aspectRatio, totalImages) {
 				continue
 			}
-			if group, ok := resolveInfluencerCLIImageModelGroup(c, candidate.ID); ok {
+			if group, ok := resolveInfluencerCLIImageModelGroupForSurface(c, candidate.ID, surface); ok {
 				selectedSpec = candidate
 				resolvedGroup = group
 				foundRoute = true
@@ -1443,7 +1702,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	routing := &model.GenerationRoutingPolicy{
 		Mode:        model.GenerationRoutingGroup,
 		Groups:      []string{resolvedGroup},
-		MaxAttempts: 1,
+		MaxAttempts: influencerGenerationAttemptLimit(),
 	}
 	c.Set(ctxInfluencerRouting, routing)
 	applyInfluencerRoutingContext(c, routing)

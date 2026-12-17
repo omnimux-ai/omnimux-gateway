@@ -770,6 +770,9 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 		}
 		task.PrivateData.ObjectSwapPreparation = current.PrivateData.ObjectSwapPreparation
 		task.PrivateData.MotionPreparation = current.PrivateData.MotionPreparation
+		if len(task.PrivateData.PlannerTraces) == 0 && len(current.PrivateData.PlannerTraces) > 0 {
+			task.PrivateData.PlannerTraces = slices.Clone(current.PrivateData.PlannerTraces)
+		}
 		result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND status = ?", reserved.ID, reserved.UserId, TaskStatusDispatching).Select("*").Updates(task)
 		if result.Error != nil {
 			return result.Error

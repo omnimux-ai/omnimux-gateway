@@ -209,7 +209,7 @@ func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
 	case IdentityViewModeTurnaround3:
 		b.WriteString("Three equal standing full-body columns aligned at identical head and shoe-sole baselines from left to right:\n")
 		b.WriteString("1. Left column: front-facing full-body standing view looking straight into the camera.\n")
-		b.WriteString("2. Center column: clean 90-degree side profile full-body standing view showing side facial contour, posture, and side garment silhouette.\n")
+		b.WriteString("2. Center column: clean 90-degree side profile full-body standing view (strictly left-facing 90-degree profile distinct from front and back columns) showing side facial contour, posture, and side garment silhouette.\n")
 		b.WriteString("3. Right column: full-body back view showing rear hairstyle, back tailoring, and full standing stance.\n")
 		b.WriteString("BACKGROUND: seamless pure white or light neutral studio backdrop (#FFFFFF) with only a subtle contact shadow beneath the feet.\n")
 		b.WriteString("LAYOUT PRIORITY: this fixed 3-column full-body turnaround geometry and clean studio backdrop take strict precedence over any conflicting background or scene descriptions in the prompt; apply the prompt strictly to face, hair, makeup, body, and outfit.")
@@ -222,7 +222,7 @@ func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
 		b.WriteString("BACKGROUND: clean seamless neutral light studio backdrop with no props or environment clutter.\n")
 		b.WriteString("LAYOUT PRIORITY: this fixed 1:1 2x2 close-up expression grid and neutral studio backdrop take strict precedence over any conflicting scene or full-body composition hints in the prompt.")
 	case IdentityViewModeMultiView8:
-		b.WriteString("Top row — five full-body standing panels at identical scale, head to toe: 1. Front view, 2. Three-quarter front view, 3. Side profile view, 4. Three-quarter back view, 5. Back view.\n")
+		b.WriteString("Top row — five full-body standing panels at identical scale, head to toe, advancing sequentially through one continuous clockwise turnaround rotation: 1. Front view, 2. Three-quarter front view (45 degrees left), 3. Side profile view (strict left-facing 90-degree silhouette), 4. Three-quarter back view (turned 135 degrees away from camera showing rear shoulder contour, never duplicating panel 3's angle), 5. Back view.\n")
 		b.WriteString("Bottom row — three large chest-up close-up portraits: 6. Front headshot with eyes gently closed and serene closed-lip smile, 7. Three-quarter headshot with thoughtful gaze, 8. Front headshot looking straight into the lens, poised and confident.\n")
 		b.WriteString("BACKGROUND: plain seamless neutral grey studio background in every panel with consistent soft diffused studio lighting.\n")
 		b.WriteString("LAYOUT PRIORITY: this fixed 16:9 8-panel turnaround sheet layout and neutral studio backdrop take strict precedence over any conflicting scene or background descriptions in the prompt.")

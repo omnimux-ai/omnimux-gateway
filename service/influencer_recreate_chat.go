@@ -44,6 +44,7 @@ type influencerRecreateRouteKey = influencerPlannerRouteKey
 type influencerRecreatePlanSession struct {
 	mu        sync.Mutex
 	transport *influencerPlannerSession
+	traces    []InfluencerPlannerTrace
 }
 
 func newInfluencerRecreatePlanSession() *influencerRecreatePlanSession {
@@ -60,6 +61,29 @@ func (s *influencerRecreatePlanSession) ensureTransport() *influencerPlannerSess
 		s.transport = newInfluencerPlannerSession()
 	}
 	return s.transport
+}
+
+func (s *influencerRecreatePlanSession) recordTrace(trace InfluencerPlannerTrace) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.traces = append(s.traces, trace)
+}
+
+func (s *influencerRecreatePlanSession) tracesCopy() []InfluencerPlannerTrace {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.traces) == 0 {
+		return nil
+	}
+	out := make([]InfluencerPlannerTrace, len(s.traces))
+	copy(out, s.traces)
+	return out
 }
 
 func (s *influencerRecreatePlanSession) isFailed(key influencerRecreateRouteKey) bool {
@@ -144,6 +168,7 @@ func influencerRecreateChatViaChannel(
 		LogPrefix:        "influencer recreate planner",
 		UserSafeErrors:   true,
 	})
+	session.recordTrace(exchange.trace())
 	return exchange.Text, err
 }
 

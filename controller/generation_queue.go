@@ -444,6 +444,10 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 	c.Set("group", user.Group)
 	c.Set("user_group", user.Group)
 	user.ToBaseUser().WriteContext(c)
+	if strings.TrimSpace(task.Group) != "" {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, task.Group)
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, task.Group)
+	}
 	var body map[string]any
 	if err := common.Unmarshal(request.Body, &body); err != nil {
 		return nil, err
@@ -541,7 +545,7 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 	if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
 		return
 	}
-	if !prepareInfluencerDesignDispatch(ctx, task, request) {
+	if !prepareInfluencerDesignDispatch(ctx, c, task, request) {
 		return
 	}
 	if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
@@ -595,7 +599,7 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 			if request.ImageInputs != nil {
 				imageURL = meta.ImageURL
 			}
-			if !parsed || parentMeta.Kind == influencerTaskKindMultiView || parentMeta.Kind == influencerTaskKindStyling || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
+			if !parsed || parentMeta.Kind == influencerTaskKindMultiView || parentMeta.Kind == influencerTaskKindStyling || parentMeta.Kind == influencerTaskKindStyleExtract || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
 				c.Set("generation_queue_preflight_failure", "父任务成品不匹配，任务未开始")
 				influencerError(c, 400, "generation_material_unavailable", "父任务成品不匹配，任务未开始")
 				return
@@ -735,12 +739,12 @@ func preflightInfluencerFrozenMedia(ctx context.Context, userID int, out map[str
 	return nil
 }
 
-func prepareInfluencerDesignDispatch(ctx context.Context, task *model.Task, request *model.GenerationQueueRequest) bool {
+func prepareInfluencerDesignDispatch(ctx context.Context, c *gin.Context, task *model.Task, request *model.GenerationQueueRequest) bool {
 	if task == nil || request == nil || task.Action != ActionInfluencerSheet || task.Properties.OriginModelName == influencerImageModel {
 		return true
 	}
-	meta, ok := parseInfluencerTaskMeta(task.Properties.Input)
-	if ok && (meta.Kind == influencerTaskKindStyling || meta.Kind == influencerTaskKindMultiView) {
+	meta, metaOK := parseInfluencerTaskMeta(task.Properties.Input)
+	if metaOK && (meta.Kind == influencerTaskKindStyling || meta.Kind == influencerTaskKindMultiView) {
 		return true
 	}
 	var out map[string]any
@@ -757,12 +761,34 @@ func prepareInfluencerDesignDispatch(ctx context.Context, task *model.Task, requ
 		failGenerationBeforeDispatch(ctx, task, "参考照片参数无效，任务未开始")
 		return false
 	}
-	for _, item := range items {
+	expanded := make([]string, len(items))
+	changed := false
+	for i, item := range items {
 		rawURL, _ := item.(string)
 		trimmed := strings.TrimSpace(rawURL)
 		if trimmed == "" {
 			failGenerationBeforeDispatch(ctx, task, "参考照片地址无效，任务未开始")
 			return false
+		}
+		if metaOK && meta.Kind == influencerTaskKindStyleExtract {
+			if err := referencetemplates.CheckAssetURL(ctx, trimmed); err != nil {
+				failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+				return false
+			}
+			if id, variant, isTpl := referencetemplates.ParseTemplateReferenceURL(trimmed); isTpl {
+				resolved, err := referencetemplates.ResolveUpstreamImage(id, variant)
+				if err != nil {
+					failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+					return false
+				}
+				expanded[i] = resolved
+				changed = true
+				continue
+			}
+			if _, _, trusted := referencetemplates.IsTrustedTemplateAssetURL(trimmed); trusted {
+				expanded[i] = trimmed
+				continue
+			}
 		}
 		if _, err := service.ResolveInfluencerImageSourceExpiry(ctx, task.UserId, trimmed); err != nil {
 			failGenerationBeforeDispatch(ctx, task, "参考照片已过期或不可用，任务未开始")
@@ -771,6 +797,22 @@ func prepareInfluencerDesignDispatch(ctx context.Context, task *model.Task, requ
 		if err := service.ValidateInfluencerReference(ctx, trimmed, influencerReferenceHTTPClient); err != nil {
 			failGenerationBeforeDispatch(ctx, task, "参考照片已过期或不可用，任务未开始")
 			return false
+		}
+		expanded[i] = trimmed
+	}
+	if changed {
+		out["image_urls"] = expanded
+		rewritten, err := common.Marshal(out)
+		if err != nil {
+			failGenerationBeforeDispatch(ctx, task, "参考材料构建失败，任务未开始")
+			return false
+		}
+		request.Body = rewritten
+		if c != nil {
+			if err := influencerRewriteBody(c, out); err != nil {
+				failGenerationBeforeDispatch(ctx, task, "参考材料构建失败，任务未开始")
+				return false
+			}
 		}
 	}
 	return true

@@ -561,7 +561,7 @@ func TestPrepareInfluencerRecreatePromptWebModeSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(influencerRecreateWebModeEnv, tc.envVal)
 			out := map[string]any{"model": "seedance-2-5", "prompt": ""}
-			require.NoError(t, prepareInfluencerRecreatePrompt(context.Background(), meta, out))
+			require.NoError(t, prepareInfluencerRecreatePrompt(context.Background(), nil, meta, out))
 			assert.Equal(t, tc.wantDirect, captured.DirectMode)
 			assert.Equal(t, "6", out["seconds"])
 		})

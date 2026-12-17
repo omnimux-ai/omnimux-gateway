@@ -13,8 +13,9 @@ func TestBuildMultiViewPromptKeepsEveryPanel(t *testing.T) {
 	for _, want := range []string{
 		"Front view",
 		"Three-quarter front view",
-		"Side profile view",
+		"Side profile view (strict left-facing 90-degree silhouette)",
 		"Three-quarter back view",
+		"never repeating the same side profile",
 		"Back view",
 		"Front headshot, eyes gently closed",
 		"Three-quarter headshot, eyes half-open",

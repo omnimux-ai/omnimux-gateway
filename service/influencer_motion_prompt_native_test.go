@@ -89,7 +89,7 @@ func TestInfluencerMotionNativePartsTranslateInlineMedia(t *testing.T) {
 
 func TestInfluencerMotionChatUsesGeminiHydrogenNativeDefault(t *testing.T) {
 	assert.Equal(t, "gemini-4-hydrogen", InfluencerMotionPlannerModel)
-	assert.Equal(t, "gemini-4-multimodal", InfluencerMotionPlannerGroup)
+	assert.Equal(t, "inf-planner-multimodal", InfluencerMotionPlannerGroup)
 
 	var path, authorization, apiKeyHeader string
 	var body map[string]any

@@ -234,7 +234,7 @@ func objectSwapOpenAISSE(t *testing.T, text, responseID, usageJSON string) strin
 
 func TestObjectSwapPlannerUsesGeminiHydrogenDefaultGroup(t *testing.T) {
 	assert.Equal(t, "gemini-4-hydrogen", InfluencerObjectSwapPlannerModel)
-	assert.Equal(t, "gemini-4-multimodal", InfluencerObjectSwapPlannerGroup)
+	assert.Equal(t, "inf-planner-multimodal", InfluencerObjectSwapPlannerGroup)
 }
 
 func TestPlanInfluencerObjectSwapUsesGeminiHydrogenDefaultLine(t *testing.T) {
@@ -269,7 +269,7 @@ func TestPlanInfluencerObjectSwapUsesGeminiHydrogenDefaultLine(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, plan.Prompt, "编辑@视频1")
 	assert.Equal(t, "gemini-4-hydrogen", plan.Trace.Model)
-	assert.Equal(t, "gemini-4-multimodal", plan.Trace.Group)
+	assert.Equal(t, "inf-planner-multimodal", plan.Trace.Group)
 	assert.Equal(t, "/v1beta/models/gemini-4-hydrogen:generateContent", path)
 	contents, _ := body["contents"].([]any)
 	require.Len(t, contents, 1)

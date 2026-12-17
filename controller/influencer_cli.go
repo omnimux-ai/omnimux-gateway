@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,6 +46,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/characters/:task_id", read, GetInfluencerCLICharacter)
 	group.POST("/characters/:task_id/multiview", write, PostInfluencerCLIMultiView)
 	group.POST("/styling", write, PostInfluencerCLIStyling)
+	group.POST("/style-extracts", write, PostInfluencerCLIStyleExtract)
 	group.POST("/videos", write, PostInfluencerCLIVideo)
 	group.POST("/videos/inspect", read, middleware.UploadRateLimit(), middleware.UserCriticalRateLimit("influencer_motion_inspect"), PostInfluencerCLIVideoInspect)
 	group.POST("/upscales", write, PostInfluencerCLIUpscale)
@@ -59,11 +59,6 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/tasks/:task_id", read, GetInfluencerCLITask)
 	group.GET("/tasks/:task_id/artifacts", read, GetInfluencerCLIArtifacts)
 	group.GET("/requests/:request_id", read, GetInfluencerCLIRequest)
-}
-
-func influencerCLIWritesEnabled() bool {
-	enabled, _ := strconv.ParseBool(os.Getenv("INFLUENCER_CLI_CREATION_ENABLED"))
-	return enabled
 }
 
 func decodeInfluencerCLIRequest(c *gin.Context, request any, fields ...string) bool {
@@ -141,12 +136,71 @@ func replayInfluencerCLIRequest(c *gin.Context, requestID, payloadHash string) b
 	return true
 }
 
-func requireInfluencerCLIWriteAvailability(c *gin.Context) bool {
-	if !influencerCLIWritesEnabled() {
-		influencerError(c, http.StatusServiceUnavailable, "influencer_creation_disabled", "new command-line creations are currently disabled; accepted requests remain recoverable")
+func resolveDefaultInfluencerSurface(c *gin.Context) service.InfluencerSurface {
+	if c != nil && !c.GetBool("use_access_token") {
+		if _, hasSession := middleware.GetSessionAuthIdentity(c); hasSession {
+			return service.InfluencerSurfaceWeb
+		}
+	}
+	return service.InfluencerSurfaceCLI
+}
+
+func resolveInfluencerRequestSurface(c *gin.Context, raw string) (service.InfluencerSurface, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return resolveDefaultInfluencerSurface(c), true
+	}
+	surface, ok := service.ParseInfluencerSurface(trimmed)
+	if !ok {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported surface: "+trimmed)
+		return "", false
+	}
+	return surface, true
+}
+
+func requireInfluencerWriteForSurface(c *gin.Context, surface service.InfluencerSurface) bool {
+	if !service.IsInfluencerSurfaceWriteEnabled(surface) {
+		msg := "new command-line creations are currently disabled; accepted requests remain recoverable"
+		if surface != service.InfluencerSurfaceCLI {
+			msg = "new creations for this surface are currently disabled; accepted requests remain recoverable"
+		}
+		influencerError(c, http.StatusServiceUnavailable, "influencer_creation_disabled", msg)
 		return false
 	}
 	return true
+}
+
+func requireInfluencerCLIWriteAvailability(c *gin.Context) bool {
+	return requireInfluencerWriteForSurface(c, resolveDefaultInfluencerSurface(c))
+}
+
+func influencerQuoteGroupRatios(c *gin.Context) map[string]float64 {
+	userGroup := ""
+	if c != nil {
+		userGroup = common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+		if userGroup == "" {
+			userGroup = c.GetString("group")
+		}
+	}
+	return service.InfluencerQuoteGroupRatios(userGroup)
+}
+
+func sanitizeInfluencerOptionsQuote(quote *model.BillingQuote, hideAllGroupNames bool) *model.BillingQuote {
+	if quote == nil {
+		return nil
+	}
+	cloned := *quote
+	if len(quote.Groups) > 0 {
+		cloned.Groups = make(map[string]model.BillingQuoteGroup, len(quote.Groups))
+		for groupName, entry := range quote.Groups {
+			outKey := groupName
+			if hideAllGroupNames || service.IsInfluencerInternalGroup(groupName) {
+				outKey = "default"
+			}
+			cloned.Groups[outKey] = entry
+		}
+	}
+	return &cloned
 }
 
 func writeInfluencerCLIRequestError(c *gin.Context, err error) {
@@ -243,6 +297,9 @@ func influencerCLITaskKind(task *model.Task) string {
 	if meta.Kind == influencerTaskKindStyling {
 		return "styling"
 	}
+	if meta.Kind == influencerTaskKindStyleExtract {
+		return "style_extract"
+	}
 	return "character"
 }
 
@@ -297,9 +354,14 @@ func influencerCLIProductInput(task *model.Task) map[string]any {
 		if value, ok := meta["image_url"]; ok && influencerCLITaskKind(task) != "multiview" {
 			result["image_url"] = value
 		}
-		for _, field := range []string{"model", "model_version", "view_mode", "aspect_ratio", "framing", "resolution", "identity_lock", "reference_images", "subject_images", "references", "preset_id"} {
+		for _, field := range []string{"model", "model_version", "view_mode", "aspect_ratio", "framing", "resolution", "identity_lock", "reference_images", "subject_images", "references", "preset_id", "dimension", "source_kind", "source_time_sec"} {
 			if value, ok := meta[field]; ok {
 				result[field] = value
+			}
+		}
+		if _, hasAspect := result["aspect_ratio"]; !hasAspect && influencerCLITaskKind(task) == "style_extract" {
+			if value, ok := meta["size"]; ok {
+				result["aspect_ratio"] = value
 			}
 		}
 		if value, ok := meta["user_prompt"].(string); ok && value != "" {
@@ -433,7 +495,7 @@ func GetInfluencerCLIArtifacts(c *gin.Context) {
 
 func influencerCLIOriginalCharacter(task *model.Task) bool {
 	meta, valid := parseInfluencerTaskMeta(task.Properties.Input)
-	return task.Action == ActionInfluencerSheet && task.Status == model.TaskStatusSuccess && valid && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && (meta.ImageMode == "" || meta.ImageMode == "text" || meta.ImageMode == "reference") && (meta.Tier == "" || influencer.ValidTier(meta.Tier)) && task.ResultRetrievable()
+	return task.Action == ActionInfluencerSheet && task.Status == model.TaskStatusSuccess && valid && meta.Kind != influencerTaskKindMultiView && meta.Kind != influencerTaskKindStyling && meta.Kind != influencerTaskKindStyleExtract && (meta.ImageMode == "" || meta.ImageMode == "text" || meta.ImageMode == "reference") && (meta.Tier == "" || influencer.ValidTier(meta.Tier)) && task.ResultRetrievable()
 }
 
 func GetInfluencerCLICharacter(c *gin.Context) {
@@ -520,7 +582,7 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 		return
 	}
 	kind, status := c.Query("kind"), c.Query("status")
-	if kind != "" && !slices.Contains([]string{"character", "multiview", "styling", "video", "image_upscale", "video_upscale"}, kind) {
+	if kind != "" && !slices.Contains([]string{"character", "multiview", "styling", "style_extract", "video", "image_upscale", "video_upscale"}, kind) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid creation kind")
 		return
 	}
@@ -571,22 +633,36 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 }
 
 func GetInfluencerCLIOptions(c *gin.Context) {
+	surface, ok := resolveInfluencerRequestSurface(c, c.Query("surface"))
+	if !ok {
+		return
+	}
+	surfacePolicy := service.GetInfluencerSurfacePolicy(surface)
+	groupRatios := influencerQuoteGroupRatios(c)
 	imageAvailable := influencerCLIImageRouteAvailable(c, false)
 	referenceAvailable := influencerCLIImageRouteAvailable(c, true)
-	models, anyNewTextAvailable, anyNewRefAvailable := resolveInfluencerCLIOptionsModels(c, imageAvailable, referenceAvailable)
-	stylingAvailable, stylingOptions := resolveInfluencerCLIStylingOptions(c)
-	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptions(c)
+	models, anyNewTextAvailable, anyNewRefAvailable := resolveInfluencerCLIOptionsModels(c, imageAvailable, referenceAvailable, surface, groupRatios)
+	stylingAvailable, stylingOptions := resolveInfluencerCLIStylingOptions(c, surface, groupRatios)
+	styleExtractAvailable, styleExtractOptions := resolveInfluencerCLIStyleExtractOptions(c, surface, groupRatios)
+	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptionsForSurface(c, surface)
 	video := map[string]any{}
 	for resolution, group := range influencerMotionGroups {
-		video[resolution] = gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": influencerCLIVideoRouteAvailable(c, influencerMotionModel, group, resolution, true)}
+		available := influencerCLIVideoRouteAvailable(c, influencerMotionModel, group, resolution, true)
+		resEntry := gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": available}
+		if available {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, group, groupRatios), true); quote != nil {
+				resEntry["billing_quote"] = quote
+			}
+		}
+		video[resolution] = resEntry
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
 		"version": 1, "taxonomy": influencer.Taxonomy(), "taxonomy_etag": influencer.ETag(),
 		"defaults":         gin.H{"tier": "normal", "mode": "motion", "resolution": influencerMotionDefaultResolution, "aspect_ratio": "9:16", "wait_timeout_seconds": 600},
-		"creation_enabled": influencerCLIWritesEnabled(),
-		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable, "styling": stylingAvailable, "image_upscale": imageUpscaleAvailable, "video_upscale": videoUpscaleAvailable},
+		"creation_enabled": service.IsInfluencerSurfaceWriteEnabled(surface),
+		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable, "styling": stylingAvailable, "style_extract": styleExtractAvailable, "image_upscale": imageUpscaleAvailable, "video_upscale": videoUpscaleAvailable},
 		"character": gin.H{
-			"types":                []string{"normal", "freak", "total", "cats", "dogs"},
+			"types":                surfacePolicy.AllowedCharacterTypes,
 			"aspect_ratio":         "16:9",
 			"aspect_ratios":        []string{"16:9", "3:4", "9:16", "1:1"},
 			"max_brief_characters": 4000,
@@ -597,10 +673,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 			"framings":             []string{"closeup", "half_body", "full_body"},
 			"models":               models,
 		},
-		"styling": stylingOptions,
-		"video":   gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": 4, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true},
-		"upscale": upscaleOptions,
-		"media":   gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
+		"styling":       stylingOptions,
+		"style_extract": styleExtractOptions,
+		"video":         gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": surfacePolicy.VideoMinInputSeconds, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true},
+		"upscale":       upscaleOptions,
+		"media":         gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
 	}})
 }
 
@@ -616,11 +693,17 @@ func PostInfluencerCLIVideoInspect(c *gin.Context) {
 		Mode        string `json:"mode"`
 		VideoURL    string `json:"video_url"`
 		VideoTaskID string `json:"video_task_id"`
+		Surface     string `json:"surface,omitempty"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
-	if !decodeInfluencerCLIRequest(c, &req, "mode", "video_url", "video_task_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "mode", "video_url", "video_task_id", "surface") {
 		return
 	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
+		return
+	}
+	minVideoSeconds := service.GetInfluencerSurfacePolicy(surface).VideoMinInputSeconds
 	req.Mode = strings.TrimSpace(req.Mode)
 	if req.Mode == "" {
 		req.Mode = "motion"
@@ -666,8 +749,8 @@ func PostInfluencerCLIVideoInspect(c *gin.Context) {
 	}
 	// CLI motion enforces a 4-second minimum on the source clip; mirror it here so
 	// inspect does not pass a 2-3.99s clip that POST /videos would reject.
-	if req.Mode != influencerMotionModeRecreate && (metadata.Duration < influencerMotionCLIMinInput || (metadata.VideoDuration != 0 && metadata.VideoDuration < influencerMotionCLIMinInput)) {
-		influencerError(c, http.StatusBadRequest, "reference_video_invalid", "reference video must be between 4 and 30 seconds, including its actual visual duration")
+	if req.Mode != influencerMotionModeRecreate && (metadata.Duration < minVideoSeconds || (metadata.VideoDuration != 0 && metadata.VideoDuration < minVideoSeconds)) {
+		influencerError(c, http.StatusBadRequest, "reference_video_invalid", fmt.Sprintf("reference video must be between %.0f and 30 seconds, including its actual visual duration", minVideoSeconds))
 		return
 	}
 	common.ApiSuccess(c, metadata)

@@ -111,6 +111,7 @@ type InfluencerRecreatePlan struct {
 	ReferenceSeconds float64
 	Hook             string
 	RiskFlags        []string
+	Traces           []InfluencerPlannerTrace
 }
 
 // influencerRecreateAnalysis is the subset of the breakdown the planner gates on
@@ -256,6 +257,7 @@ func PlanInfluencerRecreatePrompt(parent context.Context, in InfluencerRecreateP
 		ReferenceSeconds: referenceSeconds,
 		Hook:             hook,
 		RiskFlags:        risks,
+		Traces:           session.tracesCopy(),
 	}, nil
 }
 
@@ -507,20 +509,23 @@ func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlan
 		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
 	}
 
+	var fallbackTraces []InfluencerPlannerTrace
 	if canUseFileURI {
 		// Use an isolated planner session for the file_uri attempt so channel
 		// rejections of fileUri do not block the inline proxy fallback below.
+		fileSession := newInfluencerRecreatePlanSession()
 		plan, err := influencerRecreateRunDirect(ctx, in, influencerRecreateDirectSource{
 			FileURI:          strings.TrimSpace(in.VideoURL),
 			DurationSec:      in.TrustedDurationSec,
 			ReferenceSeconds: float64(in.TrustedDurationSec),
-		}, images, newInfluencerRecreatePlanSession())
+		}, images, fileSession)
 		if err == nil {
 			return plan, nil
 		}
 		if ctx.Err() != nil {
 			return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, ctx.Err())
 		}
+		fallbackTraces = fileSession.tracesCopy()
 		common.SysLog(common.LogText("influencer recreate file_uri fast path failed, falling back to inline proxy: %v", err))
 		clip, err = influencerRecreateFetchAndPrepareClip(ctx, in.VideoURL)
 		if err != nil {
@@ -535,6 +540,9 @@ func planInfluencerRecreateDirect(ctx context.Context, in InfluencerRecreatePlan
 	}, images, newInfluencerRecreatePlanSession())
 	if err != nil {
 		return InfluencerRecreatePlan{}, influencerRecreatePlanFailure(ctx, err)
+	}
+	if len(fallbackTraces) > 0 {
+		plan.Traces = append(fallbackTraces, plan.Traces...)
 	}
 	return plan, nil
 }
@@ -613,6 +621,7 @@ func influencerRecreateRunDirect(
 				DurationSec:      source.DurationSec,
 				ReferenceSeconds: source.ReferenceSeconds,
 				RiskFlags:        influencerRecreateRiskCodes(parsed.RiskFlags),
+				Traces:           session.tracesCopy(),
 			}, nil
 		}
 		correction = fmt.Sprintf("上一次输出违反了产品门禁（%s）。请只输出修正后的完整 JSON，确保 prompt 不包含原视频引用词且包含无字幕约束与 reference image 1..%d。", gate, len(images))

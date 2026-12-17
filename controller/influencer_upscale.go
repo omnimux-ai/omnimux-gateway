@@ -60,6 +60,7 @@ var influencerUpscaleHTTPClient *http.Client
 
 type influencerCLIUpscaleRequest struct {
 	RequestID       string   `json:"request_id"`
+	Surface         string   `json:"surface,omitempty"`
 	MediaType       string   `json:"media_type"`
 	Model           string   `json:"model,omitempty"`
 	SourceTaskID    string   `json:"source_task_id,omitempty"`
@@ -77,19 +78,23 @@ type influencerCLIUpscaleRequest struct {
 }
 
 func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, videoAvailable bool, payload gin.H) {
-	nb3Group, nb3Avail := resolveInfluencerCLIImageModelGroup(c, nanoBanana3ModelName)
-	volcImgGroup, volcImgAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcImageUpscale)
-	genGroup, genAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleGen)
-	stdGroup, stdAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleStandard)
-	fastGroup, fastAvail := resolveInfluencerCLIImageModelGroup(c, service.ModelVolcVideoUpscaleFast)
+	return resolveInfluencerCLIUpscaleOptionsForSurface(c, resolveDefaultInfluencerSurface(c))
+}
+
+func resolveInfluencerCLIUpscaleOptionsForSurface(c *gin.Context, surface service.InfluencerSurface) (imageAvailable bool, videoAvailable bool, payload gin.H) {
+	nb3Group, nb3Avail := resolveInfluencerCLIImageModelGroupForSurface(c, nanoBanana3ModelName, surface)
+	volcImgGroup, volcImgAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcImageUpscale, surface)
+	genGroup, genAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcVideoUpscaleGen, surface)
+	stdGroup, stdAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcVideoUpscaleStandard, surface)
+	fastGroup, fastAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcVideoUpscaleFast, surface)
 
 	imageAvailable = nb3Avail || volcImgAvail
 	videoAvailable = genAvail || stdAvail || fastAvail
 
-	_, _, groupRatios := pricingGroupView(c)
+	groupRatios := influencerQuoteGroupRatios(c)
 	withQuote := func(modelName, resolvedGroup string, avail bool, entry gin.H) gin.H {
 		if avail {
-			if quote := model.ResolveModelBillingQuoteForGroup(modelName, resolvedGroup, groupRatios); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(modelName, resolvedGroup, groupRatios), false); quote != nil {
 				entry["billing_quote"] = quote
 			}
 		}
@@ -366,6 +371,7 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 		c,
 		&req,
 		"request_id",
+		"surface",
 		"media_type",
 		"model",
 		"source_task_id",
@@ -383,6 +389,10 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	) {
 		return
 	}
+	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
+	if !ok {
+		return
+	}
 	if !normalizeUpscaleRequestFields(c, &req) {
 		return
 	}
@@ -393,16 +403,21 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	}
 	intent := req
 	intent.RequestID = ""
+	if strings.TrimSpace(req.Surface) == "" {
+		intent.Surface = ""
+	} else {
+		intent.Surface = string(surface)
+	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, gin.H{"kind": kind, "input": intent})
-	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerCLIWriteAvailability(c) {
+	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
 	}
 
 	var prep *preparedUpscaleRequest
 	if req.MediaType == "image" {
-		prep, ok = prepareInfluencerImageUpscale(c, req)
+		prep, ok = prepareInfluencerImageUpscaleForSurface(c, req, surface)
 	} else {
-		prep, ok = prepareInfluencerVideoUpscale(c, req)
+		prep, ok = prepareInfluencerVideoUpscaleForSurface(c, req, surface)
 	}
 	if !ok {
 		return
@@ -413,6 +428,10 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 }
 
 func prepareInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleRequest) (*preparedUpscaleRequest, bool) {
+	return prepareInfluencerImageUpscaleForSurface(c, req, resolveDefaultInfluencerSurface(c))
+}
+
+func prepareInfluencerImageUpscaleForSurface(c *gin.Context, req influencerCLIUpscaleRequest, surface service.InfluencerSurface) (*preparedUpscaleRequest, bool) {
 	if req.VideoURL != "" || req.ResolutionLimit != nil || req.FPS != nil ||
 		req.BitrateLevel != "" || req.Bitrate != nil || req.Scene != "" || req.EnhanceStyle != "" {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "video upscale parameters are not allowed when media_type is image")
@@ -478,7 +497,7 @@ func prepareInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReque
 		}
 	}
 
-	resolvedGroup, available := resolveInfluencerCLIImageModelGroup(c, modelName)
+	resolvedGroup, available := resolveInfluencerCLIImageModelGroupForSurface(c, modelName, surface)
 	if !available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible image upscale route is currently unavailable")
 		return nil, false
@@ -594,6 +613,10 @@ func prepareInfluencerImageUpscale(c *gin.Context, req influencerCLIUpscaleReque
 }
 
 func prepareInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleRequest) (*preparedUpscaleRequest, bool) {
+	return prepareInfluencerVideoUpscaleForSurface(c, req, resolveDefaultInfluencerSurface(c))
+}
+
+func prepareInfluencerVideoUpscaleForSurface(c *gin.Context, req influencerCLIUpscaleRequest, surface service.InfluencerSurface) (*preparedUpscaleRequest, bool) {
 	if req.ImageURL != "" || len(req.ImageURLs) > 0 || req.OutputFormat != "" {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "image upscale parameters are not allowed when media_type is video")
 		return nil, false
@@ -626,7 +649,7 @@ func prepareInfluencerVideoUpscale(c *gin.Context, req influencerCLIUpscaleReque
 		return nil, false
 	}
 
-	resolvedGroup, available := resolveInfluencerCLIImageModelGroup(c, modelName)
+	resolvedGroup, available := resolveInfluencerCLIImageModelGroupForSurface(c, modelName, surface)
 	if !available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video upscale route is currently unavailable")
 		return nil, false

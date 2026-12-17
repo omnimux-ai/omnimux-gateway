@@ -235,12 +235,12 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 const multiViewLayout = `Create a professional character reference sheet of the exact same character from the reference image, keeping their face, skin, body shape, hair, eyes, facial features, and outfit identical in every panel. Ultra-photorealistic, hyper-detailed studio photography, plain seamless neutral grey background in every panel, consistent soft diffused studio lighting throughout.
 
 LAYOUT: two rows on one wide 16:9 image with clean thin white dividing lines between panels, no text, no labels.
-Top row – five full-body panels, head to toe, same scale, standing pose:
+Top row – five full-body panels, head to toe, same scale, standing pose along one continuous clockwise turnaround rotation:
 1. Front view
-2. Three-quarter front view (turned slightly to side)
-3. Side profile view
-4. Three-quarter back view
-5. Back view
+2. Three-quarter front view (turned 45 degrees left from camera)
+3. Side profile view (strict left-facing 90-degree silhouette)
+4. Three-quarter back view (turned 135 degrees clockwise away from camera, showing far cheek edge and back-shoulder contour, distinct from panel 3 and never repeating the same side profile)
+5. Back view (facing directly away from camera)
 
 Bottom row – three large close-up portraits from the chest up:
 6. Front headshot, eyes gently closed, head tilted slightly down, with a serene closed-lip smile

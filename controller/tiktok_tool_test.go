@@ -820,7 +820,7 @@ func TestTikTokToolAITranslateAndBreakdown(t *testing.T) {
 		t.Setenv("INFLUENCER_PLANNER_GROUP", "shared-low")
 		cfg = tiktokToolAIConfig()
 		require.NoError(t, cfg.groupErr)
-		assert.Equal(t, "shared-low", cfg.group)
+		assert.Equal(t, "gemini-4-multimodal", cfg.group)
 
 		t.Setenv("TIKTOK_TOOL_AI_GROUP", "tool-low")
 		cfg = tiktokToolAIConfig()
@@ -833,7 +833,7 @@ func TestTikTokToolAITranslateAndBreakdown(t *testing.T) {
 			sharedEnv string
 		}{
 			{name: "tool comma list", toolEnv: "low,default", sharedEnv: "shared-low"},
-			{name: "shared comma list", toolEnv: "", sharedEnv: "low,default"},
+			{name: "tool duplicate comma list", toolEnv: "low, low", sharedEnv: "low,default"},
 			{name: "tool auto", toolEnv: "auto", sharedEnv: "shared-low"},
 		} {
 			t.Run(envCase.name, func(t *testing.T) {
