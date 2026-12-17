@@ -26,6 +26,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1001,4 +1002,244 @@ func TestInfluencerSplitWriteSwitchesIsolateCLIAppAndWeb(t *testing.T) {
 		"image_url":  uploadURL,
 	})
 	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+func TestInfluencerWebPGImagePrivateRoutingAndFallback(t *testing.T) {
+	engine, user, _ := seedPrivateInfControlPlaneFixture(t)
+	allowPrivateTaskMediaTest(t)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", int64(50_000_000)).Error)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	pngBytes := makeTestImageBytes(t, 128, 128)
+	stubControlPlaneReferenceServer(t, pngBytes)
+	uploadURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/pg-web-ref.png", pngBytes)
+
+	system_setting.ServerAddress = "https://8.8.8.8"
+	system_setting.TaskPublicAddress = "https://8.8.8.8"
+	parent := model.Task{
+		TaskID: "pg-mv-parent-1",
+		UserId: user.Id,
+		Action: ActionInfluencerSheet,
+		Status: model.TaskStatusSuccess,
+		Properties: model.Properties{
+			Input:           `{"tier":"normal","selection":{"gender":["female"]}}`,
+			OriginModelName: "gpt-image-2.6",
+		},
+		PrivateData: model.TaskPrivateData{ResultURL: "https://8.8.8.8/result.png"},
+	}
+	require.NoError(t, model.DB.Create(&parent).Error)
+	_, err := service.PersistTaskArtifact(context.Background(), &parent, "image", "image/png", pngBytes)
+	require.NoError(t, err)
+	parentArtifacts, _, err := resolveTaskArtifacts(&parent)
+	require.NoError(t, err)
+	require.NotEmpty(t, parentArtifacts)
+	parentArtifactURL := parentArtifacts[0].ContentURL
+
+	var lastUsingGroup, lastRewrittenGroup string
+	var lastRouting *model.GenerationRoutingPolicy
+	captureProbe := func(c *gin.Context) {
+		lastUsingGroup = common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+		var body map[string]any
+		if common.UnmarshalBodyReusable(c, &body) == nil {
+			lastRewrittenGroup, _ = body["group"].(string)
+		}
+		if rawRouting, ok := c.Get(ctxInfluencerRouting); ok {
+			if r, ok := rawRouting.(*model.GenerationRoutingPolicy); ok {
+				lastRouting = r
+			}
+		}
+	}
+
+	pgRouter := gin.New()
+	pgRouter.Use(func(c *gin.Context) {
+		c.Set("id", user.Id)
+		c.Set("group", user.Group)
+		c.Set("user_group", user.Group)
+		c.Set("token_group", "default")
+		c.Set("use_access_token", false)
+		c.Set("session_id", "web-pg-sess-1")
+		c.Set("auth_version", int64(1))
+		c.Set("session_version", int64(1))
+		user.ToBaseUser().WriteContext(c)
+		c.Next()
+	})
+	pgRouter.POST("/pg/influencer/sheet", PrepareInfluencerSheet, middleware.Distribute(), func(c *gin.Context) {
+		captureProbe(c)
+		PostInfluencerSheet(c)
+	})
+	pgRouter.POST("/pg/influencer/styling", PrepareInfluencerStyling, middleware.Distribute(), func(c *gin.Context) {
+		captureProbe(c)
+		PostInfluencerStyling(c)
+	})
+	pgRouter.POST("/pg/influencer/multiview", PrepareInfluencerMultiView, middleware.Distribute(), func(c *gin.Context) {
+		captureProbe(c)
+		PostInfluencerMultiView(c)
+	})
+
+	doPGRequest := func(path string, body gin.H, headers map[string]string) (*httptest.ResponseRecorder, map[string]any) {
+		raw, marshalErr := common.Marshal(body)
+		require.NoError(t, marshalErr)
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		pgRouter.ServeHTTP(rec, req)
+		var resp map[string]any
+		_ = common.Unmarshal(rec.Body.Bytes(), &resp)
+		return rec, resp
+	}
+
+	// 1. /pg/influencer/{sheet,styling,multiview} with omitted group and stale "default" both route to inf-gpt-image-2.6 (MaxAttempts=2).
+	for _, variant := range []struct {
+		name    string
+		group   string
+		headers map[string]string
+	}{
+		{name: "omitted_group"},
+		{name: "stale_default", group: "default", headers: map[string]string{"X-Omnimux-Group": "default"}},
+	} {
+		t.Run("sheet_"+variant.name, func(t *testing.T) {
+			lastUsingGroup, lastRewrittenGroup, lastRouting = "", "", nil
+			body := gin.H{"model": "gpt-image-2.6", "tier": "normal", "selection": gin.H{"gender": []string{"female"}}}
+			if variant.group != "" {
+				body["group"] = variant.group
+			}
+			rec, resp := doPGRequest("/pg/influencer/sheet", body, variant.headers)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "inf-gpt-image-2.6", lastUsingGroup)
+			assert.Equal(t, "inf-gpt-image-2.6", lastRewrittenGroup)
+			require.NotNil(t, lastRouting)
+			assert.Equal(t, 2, lastRouting.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, lastRouting.Groups)
+
+			taskID, _ := resp["task_id"].(string)
+			require.NotEmpty(t, taskID)
+			var task model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+			assert.Equal(t, "inf-gpt-image-2.6", task.Group)
+			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
+			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+		})
+
+		t.Run("styling_"+variant.name, func(t *testing.T) {
+			lastUsingGroup, lastRewrittenGroup, lastRouting = "", "", nil
+			body := gin.H{"model": "gpt-image-2.6", "subject_images": []string{uploadURL}, "aspect_ratio": "3:4"}
+			if variant.group != "" {
+				body["group"] = variant.group
+			}
+			rec, resp := doPGRequest("/pg/influencer/styling", body, variant.headers)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "inf-gpt-image-2.6", lastUsingGroup)
+			assert.Equal(t, "inf-gpt-image-2.6", lastRewrittenGroup)
+			require.NotNil(t, lastRouting)
+			assert.Equal(t, 2, lastRouting.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, lastRouting.Groups)
+
+			taskID, _ := resp["task_id"].(string)
+			require.NotEmpty(t, taskID)
+			var task model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+			assert.Equal(t, "inf-gpt-image-2.6", task.Group)
+			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
+			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+		})
+
+		t.Run("multiview_"+variant.name, func(t *testing.T) {
+			lastUsingGroup, lastRewrittenGroup, lastRouting = "", "", nil
+			body := gin.H{"model": "gpt-image-2.6", "parent_task_id": parent.TaskID, "image_url": parentArtifactURL, "size": "16:9"}
+			if variant.group != "" {
+				body["group"] = variant.group
+			}
+			rec, resp := doPGRequest("/pg/influencer/multiview", body, variant.headers)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "inf-gpt-image-2.6", lastUsingGroup)
+			assert.Equal(t, "inf-gpt-image-2.6", lastRewrittenGroup)
+			require.NotNil(t, lastRouting)
+			assert.Equal(t, 2, lastRouting.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, lastRouting.Groups)
+
+			taskID, _ := resp["task_id"].(string)
+			require.NotEmpty(t, taskID)
+			var task model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+			assert.Equal(t, "inf-gpt-image-2.6", task.Group)
+			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
+			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
+			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+		})
+	}
+
+	// 2. gpt-image-2.5 with explicit inf-gpt-image-2.6 is forbidden by middleware.Distribute().
+	rec, _ := doPGRequest("/pg/influencer/sheet", gin.H{
+		"model":     "gpt-image-2.5",
+		"group":     "inf-gpt-image-2.6",
+		"tier":      "normal",
+		"selection": gin.H{"gender": []string{"female"}},
+	}, nil)
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	// 3. gpt-image-2.6 with mismatched inf-volc-image-upscale is also forbidden by middleware.Distribute().
+	rec, _ = doPGRequest("/pg/influencer/sheet", gin.H{
+		"model":     "gpt-image-2.6",
+		"group":     "inf-volc-image-upscale",
+		"tier":      "normal",
+		"selection": gin.H{"gender": []string{"female"}},
+	}, nil)
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	// 4. Conflicting group sources reject immediately with 400 group_conflict.
+	rec, resp := doPGRequest("/pg/influencer/sheet", gin.H{
+		"model":     "gpt-image-2.6",
+		"group":     "default",
+		"tier":      "normal",
+		"selection": gin.H{"gender": []string{"female"}},
+	}, map[string]string{"X-Omnimux-Group": "gpt-image-2.6-eco"})
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	errObj, _ := resp["error"].(map[string]any)
+	assert.Equal(t, "group_conflict", errObj["code"])
+
+	// 5. GET /api/influencer/v1/options?surface=web exposes recreate_available & sanitized recreate_billing_quote with zero inf- leak.
+	prevGroupRatio := ratio_setting.GetGroupRatioCopy()
+	prevCapabilities := modelcontracts.ActiveVideoCapabilities()
+	t.Cleanup(func() {
+		rawPrev, _ := common.Marshal(prevGroupRatio)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(string(rawPrev))
+		modelcontracts.SetVideoCapabilities(prevCapabilities)
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"seedance-2-5-720p-plus":1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1,"inf-seedance-2-5-480p-recreate":0.4}`))
+	videoBaseURL := "https://video.example.invalid"
+	chRecreate480 := model.Channel{
+		Id: 31, Name: "web-options-recreate-480p", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: influencerMotionModel,
+		Group: "inf-seedance-2-5-480p-recreate", Key: "k-recreate-480",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-5":"sd-2.5-480p-rec"}`),
+	}
+	require.NoError(t, model.DB.Create(&chRecreate480).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{
+		Group: "inf-seedance-2-5-480p-recreate", Model: influencerMotionModel, ChannelId: chRecreate480.Id, Enabled: true,
+	}).Error)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	recRulesDoc := fmt.Sprintf(`{"models":{"seedance-2-5":[{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd-2.5-480p-rec","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":30}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]}]}}`,
+		chRecreate480.Id, constant.ChannelTypeOpenAI,
+	)
+	recRules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(recRulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(recRules)
+
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface=web", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "inf-")
+	webRes := resp["data"].(map[string]any)["video"].(map[string]any)["resolutions"].(map[string]any)["480p"].(map[string]any)
+	assert.Equal(t, true, webRes["recreate_available"])
+	recQuote := webRes["recreate_billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
+	assert.InDelta(t, 0.4, recQuote["ratio"].(float64), 1e-9)
+	assert.InDelta(t, 0.32, recQuote["unit_usd"].(float64), 1e-9)
 }

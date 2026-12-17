@@ -570,3 +570,41 @@ export interface UpscaleTaskMeta {
   scene?: string
   enhance_style?: string
 }
+
+export interface InfluencerOptionsImageModel {
+  id: string
+  available: boolean
+  supports_reference?: boolean
+  max_reference_images?: number
+  resolutions?: string[]
+  default_resolution?: string
+  aspect_ratios?: string[]
+  versions?: string[]
+  default_version?: string
+  billing_quote?: BillingQuote
+}
+
+export interface InfluencerOptionsVideoResolution {
+  aspect_ratios?: MotionAspectRatio[]
+  available: boolean
+  billing_quote?: BillingQuote
+  recreate_available?: boolean
+  recreate_billing_quote?: BillingQuote
+}
+
+export interface InfluencerWebOptions {
+  version?: number
+  availability?: Record<string, boolean>
+  character?: {
+    models?: InfluencerOptionsImageModel[]
+  }
+  styling?: {
+    default_model?: string
+    models?: InfluencerOptionsImageModel[]
+  }
+  video?: {
+    resolutions?: Record<string, InfluencerOptionsVideoResolution>
+    min_seconds?: number
+    max_seconds?: number
+  }
+}

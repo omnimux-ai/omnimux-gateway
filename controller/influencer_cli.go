@@ -658,6 +658,14 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 				resEntry["billing_quote"] = quote
 			}
 		}
+		recreateGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionModeRecreate, surface, false)
+		recreateAvailable := influencerCLIVideoRouteAvailable(c, influencerMotionModel, recreateGroup, resolution, false)
+		resEntry["recreate_available"] = recreateAvailable
+		if recreateAvailable {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, recreateGroup, groupRatios), true); quote != nil {
+				resEntry["recreate_billing_quote"] = quote
+			}
+		}
 		video[resolution] = resEntry
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{

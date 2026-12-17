@@ -332,7 +332,7 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	var hairBody map[string]any
 	require.NoError(t, common.Unmarshal(hairSaved.PrivateData.GenerationQueue.Body, &hairBody))
 	assert.Equal(t, []any{subjectURL, appHairURL}, hairBody["image_urls"])
-	assert.Contains(t, hairBody["prompt"], "defines ONLY the target hairstyle silhouette")
+	assert.Contains(t, hairBody["prompt"], "Replace the subject's hairstyle with the exact hairstyle silhouette")
 
 	hairPayload["request_id"] = "cli-hair-pin-1"
 	hairPayload["surface"] = "cli"

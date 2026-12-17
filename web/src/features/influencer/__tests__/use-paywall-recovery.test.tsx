@@ -25,23 +25,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore, type AuthUser } from '@/stores/auth-store'
 
 import {
+  fetchInfluencerOptions,
   fetchPaymentImageCatalog,
   INFLUENCER_ACTION,
   INFLUENCER_MOTION_ACTION,
   type MotionSubmitBody,
   type MultiViewSubmitBody,
   type SheetSubmitBody,
+  type StylingSubmitBody,
 } from '../api'
 import {
   usePaywallRecovery,
   type UsePaywallRecoveryOptions,
 } from '../hooks/use-paywall-recovery'
-import type { PricingResponse, TaskRecord } from '../types'
+import type {
+  InfluencerWebOptions,
+  PricingResponse,
+  TaskRecord,
+} from '../types'
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
+    fetchInfluencerOptions: vi.fn(),
     fetchPaymentImageCatalog: vi.fn(),
   }
 })
@@ -55,6 +62,7 @@ vi.mock('sonner', () => ({
   },
 }))
 
+const fetchInfluencerOptionsMock = vi.mocked(fetchInfluencerOptions)
 const fetchPaymentImageCatalogMock = vi.mocked(fetchPaymentImageCatalog)
 
 const ACCOUNT_1: AuthUser = { id: 1, username: 'alice', role: 1, quota: 0 }
@@ -805,5 +813,91 @@ describe('usePaywallRecovery', () => {
         ([event]) => event === 'influencer_paywall_subscribed'
       )
     ).toEqual([['influencer_paywall_subscribed', { origin: 'image' }]])
+  })
+
+  it('resumes a persisted inf-gpt-image-2.6 styling failure via fetchInfluencerOptions without sending inf-* group', async () => {
+    const webOptions: InfluencerWebOptions = {
+      version: 1,
+      styling: {
+        default_model: 'gpt-image-2.6',
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            billing_quote: {
+              kind: 'tiered',
+              unit: 'image',
+              groups: {
+                default: {
+                  ratio: 1.3,
+                  tiers: [
+                    {
+                      tier: '1k',
+                      when: { resolution: '1K' },
+                      unit_usd: 0.0143,
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    }
+    const failedPrivateStyling: TaskRecord = {
+      id: 199,
+      task_id: 'style-priv-fail',
+      action: INFLUENCER_ACTION,
+      group: 'inf-gpt-image-2.6',
+      status: 'FAILURE',
+      fail_reason: 'Insufficient user quota',
+      properties: {
+        origin_model_name: 'gpt-image-2.6',
+        input: JSON.stringify({
+          kind: 'styling',
+          subject_images: ['https://cdn.example.com/sub.png'],
+          aspect_ratio: '3:4',
+          view_mode: 'portrait',
+        }),
+      },
+    }
+    const submitStyling = vi.fn(
+      async (
+        _body: StylingSubmitBody,
+        _onError?: (error: unknown) => void
+      ) => ({
+        id: 200,
+        task_id: 'style-priv-retried',
+        action: INFLUENCER_ACTION,
+        status: 'QUEUED',
+      })
+    )
+    const { result } = setupHook({
+      historyItems: [failedPrivateStyling],
+      options: webOptions,
+      submitStyling,
+    })
+
+    act(() => {
+      result.current.onTopUpTask(failedPrivateStyling)
+    })
+
+    expect(result.current.paywallTarget?.origin).toBe('image')
+    expect(result.current.paywallTarget?.required).toBeCloseTo(0.143, 8)
+    expect(result.current.paywallTarget?.generation?.origin).toBe('styling')
+    if (result.current.paywallTarget?.generation?.origin === 'styling') {
+      expect(result.current.paywallTarget.generation.body.group).toBeUndefined()
+    }
+
+    fetchInfluencerOptionsMock.mockResolvedValueOnce(webOptions)
+    expect(await result.current.checkResumeAfterPayment()).toBe(true)
+    expect(fetchInfluencerOptionsMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await result.current.handleSubscribed(true)
+    })
+
+    expect(submitStyling).toHaveBeenCalledTimes(1)
+    expect(submitStyling.mock.calls[0]?.[0]).not.toHaveProperty('group')
   })
 })

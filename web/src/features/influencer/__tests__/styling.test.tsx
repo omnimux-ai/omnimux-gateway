@@ -600,6 +600,116 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(screen.queryByText('Optional')).not.toBeInTheDocument()
   })
 
+  it('uses /api/influencer/v1/options billing_quote and omits X-Omnimux-Group when submitting gpt-image-2.6', async () => {
+    const baseImpl = getMock.getMockImplementation()
+    getMock.mockImplementation(
+      (url: string, config?: { params?: Record<string, string> }) => {
+        if (url === '/api/influencer/v1/options') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                version: 1,
+                character: {
+                  models: [
+                    {
+                      id: 'gpt-image-2.6',
+                      available: true,
+                      billing_quote: {
+                        kind: 'tiered',
+                        unit: 'image',
+                        groups: {
+                          default: {
+                            ratio: 1.3,
+                            tiers: [
+                              {
+                                tier: '1k',
+                                when: { resolution: '1K' },
+                                unit_usd: 0.0143,
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+                styling: {
+                  default_model: 'gpt-image-2.6',
+                  models: [
+                    {
+                      id: 'gpt-image-2.6',
+                      available: true,
+                      billing_quote: {
+                        kind: 'tiered',
+                        unit: 'image',
+                        groups: {
+                          default: {
+                            ratio: 1.3,
+                            tiers: [
+                              {
+                                tier: '1k',
+                                when: { resolution: '1K' },
+                                unit_usd: 0.0143,
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          })
+        }
+        return baseImpl
+          ? baseImpl(url, config)
+          : Promise.resolve({ data: { success: true, data: {} } })
+      }
+    )
+
+    const user = userEvent.setup()
+    const client = createAppQueryClient()
+
+    render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(
+      await screen.findByRole('radio', { name: 'Image styling' })
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Character reference' })
+    )
+    await user.click(
+      await screen.findByRole('radio', { name: 'Reference templates' })
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Short crop portrait' })
+    )
+
+    expect(await screen.findByText(/0\.143/)).toBeInTheDocument()
+
+    const generateBtn = screen.getByRole('button', { name: /Generate/i })
+    await waitFor(() => expect(generateBtn).toBeEnabled())
+    await user.click(generateBtn)
+
+    await waitFor(() => {
+      const stylingCall = postMock.mock.calls.find(
+        ([url]) => url === '/pg/influencer/styling'
+      )
+      expect(stylingCall).toBeTruthy()
+      const payload = stylingCall?.[1] as Record<string, unknown>
+      const opts = stylingCall?.[2] as { headers?: Record<string, string> }
+      expect(payload.model).toBe('gpt-image-2.6')
+      expect(payload).not.toHaveProperty('group')
+      expect(opts.headers ?? {}).not.toHaveProperty('X-Omnimux-Group')
+    })
+  })
+
   it('shows Restyle and hides multi-view for styling history tasks in preview dialog', async () => {
     const user = userEvent.setup()
     const onRestyleResult = vi.fn()

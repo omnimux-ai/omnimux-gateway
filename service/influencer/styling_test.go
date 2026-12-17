@@ -81,7 +81,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	})
 
 	assert.Contains(t, depthPrompt, "Reference images 1 to 2")
-	assert.Contains(t, depthPrompt, "SUBJECT IDENTITY LOCK")
+	assert.Contains(t, depthPrompt, "preserving the subject's exact facial features")
 	assert.Contains(t, depthPrompt, "Reference image 3 defines the target outfit")
 	assert.Contains(t, depthPrompt, "Reference image 4 is a grayscale spatial depth map")
 	assert.Contains(t, depthPrompt, "visual costume reference image takes priority")
@@ -133,8 +133,13 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:      "half_body",
 		AspectRatio:  "3:4",
 	})
-	assert.Contains(t, minimalPrompt, "SUBJECT IDENTITY LOCK")
+	assert.Contains(t, minimalPrompt, "preserving the subject's exact facial features")
+	assert.NotContains(t, minimalPrompt, "SUBJECT IDENTITY LOCK")
+	assert.NotContains(t, minimalPrompt, "IDENTITY PRIORITY")
+	assert.NotContains(t, minimalPrompt, "REFERENCE IMAGE ROLES")
 	assert.NotContains(t, minimalPrompt, "STYLING PARAMETERS:")
+	assert.NotContains(t, minimalPrompt, "real person")
+	assert.NotContains(t, minimalPrompt, "faceless")
 	assert.NotContains(t, minimalPrompt, "Keep original")
 
 	companionOptionPrompt := BuildStylingPrompt(StylingPromptInput{
@@ -203,9 +208,14 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:      "half_body",
 		AspectRatio:  "3:4",
 	})
-	assert.Contains(t, hairRefPrompt, "defines ONLY the target hairstyle silhouette, length, layering, bangs, crown volume, and curl/wave texture")
-	assert.Contains(t, hairRefPrompt, "keep the forehead clear with that exact hairline and do not add fringe, wispy strands, or air bangs")
-	assert.Contains(t, hairRefPrompt, "ignoring any faceless mannequin head or stand")
+	assert.Contains(t, hairRefPrompt, "exact hairstyle silhouette, length, layering, parting, crown volume, and wave texture")
+	assert.Contains(t, hairRefPrompt, "keeping the forehead clear without bangs")
+	assert.Contains(t, hairRefPrompt, "keeping the subject's own face, makeup, and current outfit")
+	assert.NotContains(t, hairRefPrompt, "SUBJECT IDENTITY LOCK")
+	assert.NotContains(t, hairRefPrompt, "IDENTITY PRIORITY")
+	assert.NotContains(t, hairRefPrompt, "REFERENCE IMAGE ROLES")
+	assert.NotContains(t, hairRefPrompt, "real person")
+	assert.NotContains(t, hairRefPrompt, "faceless")
 	assert.NotContains(t, hairRefPrompt, "mannequin bust")
 	assert.NotContains(t, hairRefPrompt, "exposed")
 	assert.NotContains(t, hairRefPrompt, "uncovered")

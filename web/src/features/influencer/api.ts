@@ -30,6 +30,7 @@ import { motionAspectRatio } from './lib/motion'
 import { isTerminalStatus } from './lib/task-status'
 import type {
   InfluencerTaxonomy,
+  InfluencerWebOptions,
   ImageMode,
   MotionAspectRatio,
   MotionMode,
@@ -49,6 +50,7 @@ import type {
 export type { UpscaleSubmitBody } from './types'
 
 const TAXONOMY_PATH = '/api/influencer/taxonomy'
+const OPTIONS_PATH = '/api/influencer/v1/options'
 const SHEET_PATH = '/pg/influencer/sheet'
 const STYLING_PATH = '/pg/influencer/styling'
 const MULTIVIEW_PATH = '/pg/influencer/multiview'
@@ -116,6 +118,37 @@ export function fetchUserGroups(): Promise<UserGroups> {
   return readUserGroups()
 }
 
+function normalizePublicRequestGroup(group?: string): string | undefined {
+  const trimmed = group?.trim()
+  if (!trimmed || /^inf-/i.test(trimmed)) return undefined
+  return trimmed
+}
+
+export async function fetchInfluencerOptions(
+  config?: ApiRequestConfig
+): Promise<InfluencerWebOptions | null> {
+  const res = await api.get(OPTIONS_PATH, {
+    ...config,
+    params: {
+      ...(config?.params as Record<string, unknown> | undefined),
+      surface: 'web',
+    },
+  })
+  const body = res.data as {
+    success?: boolean
+    data?: InfluencerWebOptions
+  }
+  const payload = body?.data
+  if (
+    !body?.success ||
+    !payload ||
+    (!payload.character && !payload.styling && !payload.video)
+  ) {
+    return null
+  }
+  return payload
+}
+
 /** At payment confirmation, start new reads even if page queries are still running. */
 export function fetchPaymentImageCatalog(): Promise<
   [PricingResponse, UserGroups]
@@ -139,9 +172,10 @@ export interface SheetSubmitBody {
 }
 
 export async function submitSheet(body: SheetSubmitBody): Promise<string> {
+  const publicGroup = normalizePublicRequestGroup(body.group)
   const headers: Record<string, string> = {}
-  if (body.group) {
-    headers['X-Omnimux-Group'] = body.group
+  if (publicGroup) {
+    headers['X-Omnimux-Group'] = publicGroup
   }
   const sunburst = body.model === SUNBURST_MODEL
   const primary = body.model === PRIMARY_IMAGE_MODEL
@@ -151,6 +185,11 @@ export async function submitSheet(body: SheetSubmitBody): Promise<string> {
     brief: '',
     size: sunburst ? IMAGE_SIZE : SHEET_SIZE,
     image_url: imageUrl,
+  }
+  if (publicGroup) {
+    payload.group = publicGroup
+  } else {
+    delete payload.group
   }
   // Legacy draft and history fields are never creation intent in this form.
   delete payload.mask_url
@@ -205,24 +244,24 @@ export interface MultiViewSubmitBody {
 export async function submitMultiView(
   body: MultiViewSubmitBody
 ): Promise<string> {
+  const publicGroup = normalizePublicRequestGroup(body.group)
   const headers: Record<string, string> = {}
-  if (body.group) {
-    headers['X-Omnimux-Group'] = body.group
+  if (publicGroup) {
+    headers['X-Omnimux-Group'] = publicGroup
   }
-  const res = await api.post(
-    MULTIVIEW_PATH,
-    {
-      model: body.model,
-      group: body.group,
-      parent_task_id: body.parentTaskId,
-      image_url: body.imageUrl,
-      size: body.size ?? '16:9',
-    },
-    {
-      headers,
-      skipErrorHandler: true,
-    } as Record<string, unknown>
-  )
+  const payload: Record<string, unknown> = {
+    model: body.model,
+    parent_task_id: body.parentTaskId,
+    image_url: body.imageUrl,
+    size: body.size ?? '16:9',
+  }
+  if (publicGroup) {
+    payload.group = publicGroup
+  }
+  const res = await api.post(MULTIVIEW_PATH, payload, {
+    headers,
+    skipErrorHandler: true,
+  } as Record<string, unknown>)
   const data = res.data as {
     task_id?: string
     id?: string
@@ -797,7 +836,7 @@ export interface PublishPresetInput {
  */
 export interface StylingSubmitBody {
   model: string
-  group: string
+  group?: string
   subject_images: string[]
   subject_pins?: (ReferenceTemplatePin | null)[]
   references?: StylingReferenceMeta[]
@@ -809,9 +848,10 @@ export interface StylingSubmitBody {
 }
 
 export async function submitStyling(body: StylingSubmitBody): Promise<string> {
+  const publicGroup = normalizePublicRequestGroup(body.group)
   const headers: Record<string, string> = {}
-  if (body.group) {
-    headers['X-Omnimux-Group'] = body.group
+  if (publicGroup) {
+    headers['X-Omnimux-Group'] = publicGroup
   }
   // The editor retains preview URLs. Only the gateway should choose the
   // current delivery URL for a pinned revision, including on a saved retry.
@@ -820,7 +860,16 @@ export async function submitStyling(body: StylingSubmitBody): Promise<string> {
     const { slot, template_id, revision, variant, title } = ref
     return { slot, template_id, revision, variant, title }
   })
-  const res = await api.post(STYLING_PATH, { ...body, references }, {
+  const payload: Record<string, unknown> = {
+    ...body,
+    references,
+  }
+  if (publicGroup) {
+    payload.group = publicGroup
+  } else {
+    delete payload.group
+  }
+  const res = await api.post(STYLING_PATH, payload, {
     headers,
     skipErrorHandler: true,
   } as Record<string, unknown>)
