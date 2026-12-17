@@ -49,6 +49,7 @@ import {
 import type { PaywallOrigin } from './insufficient-credits'
 import { canDeriveMultiView, MULTIVIEW_SIZE } from './multiview'
 import {
+  hasOptionsVideoResolution,
   isInfluencerPrivateGroup,
   quoteOptionsVideoCredits,
   resolveOptionsImageRoute,
@@ -124,25 +125,21 @@ export function quoteImageGenerationRoute(
       (!generation.body.group ||
         isInfluencerPrivateGroup(generation.body.group))
     if (isPrivatePrimary) {
-      const optQuote = resolveOptionsStylingRoute(
+      const resolved = resolveOptionsStylingRoute(
         options,
         pricing,
         groups,
         PRIMARY_IMAGE_MODEL
-      )?.quote
-      if (optQuote) return optQuote
+      )
+      return resolved?.model === PRIMARY_IMAGE_MODEL ? resolved.quote : null
     }
-    const preferredGroup = isInfluencerPrivateGroup(generation.body.group)
-      ? undefined
-      : generation.body.group
-    return (
-      resolveStylingRoute(
-        pricing,
-        groups,
-        generation.body.model,
-        preferredGroup
-      )?.quote ?? null
+    const resolved = resolveStylingRoute(
+      pricing,
+      groups,
+      generation.body.model,
+      generation.body.group
     )
+    return resolved?.model === generation.body.model ? resolved.quote : null
   }
   const { model, group } = generation.body
   if (
@@ -188,18 +185,17 @@ export function historicalPaywallTarget(
       outputAspects
     )
     if (!body) return { origin: 'video', required: null }
-    return {
-      origin: 'video',
-      required:
-        quoteOptionsVideoCredits(
+    const videoQuote = hasOptionsVideoResolution(options, body.resolution)
+      ? quoteOptionsVideoCredits(
           options,
           body.resolution,
           body.duration_sec,
           body.mode
-        )?.credits ??
-        quoteVideoCredits(pricing, groups, body.resolution, body.duration_sec)
-          ?.credits ??
-        null,
+        )
+      : quoteVideoCredits(pricing, groups, body.resolution, body.duration_sec)
+    return {
+      origin: 'video',
+      required: videoQuote?.credits ?? null,
       generation: { origin: 'video', body },
     }
   }
@@ -230,9 +226,11 @@ export function historicalPaywallTarget(
     if (!savedGroup && !isPrivatePrimary) {
       return topUpOnly
     }
-    const optStylingQuote = isPrivatePrimary
-      ? resolveOptionsStylingRoute(options, pricing, groups, savedModel)?.quote
+    const optStylingRoute = isPrivatePrimary
+      ? resolveOptionsStylingRoute(options, pricing, groups, savedModel)
       : null
+    const optStylingQuote =
+      optStylingRoute?.model === savedModel ? optStylingRoute.quote : null
     const legacyStylingRoute =
       !isPrivatePrimary && savedGroup
         ? resolveStylingRoute(pricing, groups, savedModel, savedGroup)

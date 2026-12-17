@@ -399,7 +399,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		"image_urls": upstreamURLs,
 		"n":          1,
 	}
-	if group != "" {
+	if group != "" && !service.IsInfluencerInternalGroup(group) {
 		out["group"] = group
 	}
 	switch modelName {

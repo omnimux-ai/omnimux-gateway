@@ -20,8 +20,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { BillingQuote } from '@/features/pricing/types'
 
-import { historicalPaywallTarget } from '../lib/generation-recovery'
 import {
+  historicalPaywallTarget,
+  quoteImageGenerationRoute,
+} from '../lib/generation-recovery'
+import {
+  hasOptionsVideoResolution,
   quoteBillingQuoteImage,
   quoteOptionsVideoCredits,
   resolveOptionsImageRoute,
@@ -273,5 +277,132 @@ describe('options-quote convergence helpers', () => {
     if (sheetTarget.generation?.origin === 'image') {
       expect(sheetTarget.generation.body.group).toBeUndefined()
     }
+  })
+
+  it('rejects private gpt-image-2.6 styling paywall quote and recovery when gpt-image-2.6 is unavailable while nano-banana-3 is available', () => {
+    const fallbackOnlyOptions: InfluencerWebOptions = {
+      ...WEB_OPTIONS,
+      styling: {
+        ...WEB_OPTIONS.styling,
+        models: [
+          { id: 'gpt-image-2.6', available: false },
+          ...(WEB_OPTIONS.styling?.models?.slice(1) ?? []),
+        ],
+      },
+    }
+    const routeQuote = quoteImageGenerationRoute(
+      {
+        origin: 'styling',
+        body: {
+          model: 'gpt-image-2.6',
+          subject_images: ['https://cdn.example.com/sub.png'],
+          aspect_ratio: '3:4',
+        },
+      },
+      FALLBACK_PRICING,
+      USER_GROUPS,
+      fallbackOnlyOptions
+    )
+    expect(routeQuote).toBeNull()
+
+    const failedTask: TaskRecord = {
+      id: 11,
+      task_id: 'task-style-unavail',
+      action: 'influencer_sheet',
+      group: 'inf-gpt-image-2.6',
+      status: 'FAILURE',
+      fail_reason: 'Insufficient quota',
+      properties: {
+        origin_model_name: 'gpt-image-2.6',
+        input: JSON.stringify({
+          kind: 'styling',
+          subject_images: ['https://cdn.example.com/sub.png'],
+          aspect_ratio: '3:4',
+          view_mode: 'portrait',
+        }),
+      },
+    }
+    const target = historicalPaywallTarget(
+      { task: failedTask },
+      [failedTask],
+      FALLBACK_PRICING,
+      USER_GROUPS,
+      undefined,
+      fallbackOnlyOptions
+    )
+    expect(target).toEqual({ origin: 'image', required: null })
+  })
+
+  it('respects explicit recreate_available=false, prefers version=flare tiers, and skips unquotable primary styling options', () => {
+    const disabledRecreateOptions: InfluencerWebOptions = {
+      ...WEB_OPTIONS,
+      video: {
+        ...WEB_OPTIONS.video,
+        resolutions: {
+          '720p': {
+            available: true,
+            billing_quote: {
+              kind: 'linear',
+              unit: 'second',
+              groups: { default: { ratio: 0.25, unit_usd: 0.2 } },
+            },
+            recreate_available: false,
+          },
+        },
+      },
+    }
+    expect(hasOptionsVideoResolution(disabledRecreateOptions, '720p')).toBe(
+      true
+    )
+    expect(
+      quoteOptionsVideoCredits(disabledRecreateOptions, '720p', 5, 'recreate')
+    ).toBeNull()
+
+    const versionedQuote: BillingQuote = {
+      kind: 'tiered',
+      unit: 'image',
+      groups: {
+        default: {
+          ratio: 1.3,
+          tiers: [
+            {
+              tier: 'sunburst_1k',
+              when: { resolution: '1K', version: 'sunburst' },
+              unit_usd: 0.05,
+            },
+            {
+              tier: 'flare_1k',
+              when: { resolution: '1K', version: 'flare' },
+              unit_usd: 0.0143,
+            },
+          ],
+        },
+      },
+    }
+    const flare = quoteBillingQuoteImage(versionedQuote, { resolution: '1K' })
+    expect(flare?.credits).toBeCloseTo(0.143, 8)
+
+    const unquotablePrimaryOptions: InfluencerWebOptions = {
+      ...WEB_OPTIONS,
+      styling: {
+        ...WEB_OPTIONS.styling,
+        models: [
+          {
+            id: 'gpt-image-2.6',
+            available: true,
+            billing_quote: { kind: 'dynamic', groups: {} },
+          },
+          ...(WEB_OPTIONS.styling?.models?.slice(1) ?? []),
+        ],
+      },
+    }
+    const resolvedFallback = resolveOptionsStylingRoute(
+      unquotablePrimaryOptions,
+      FALLBACK_PRICING,
+      USER_GROUPS,
+      'gpt-image-2.6'
+    )
+    expect(resolvedFallback?.model).toBe('nano-banana-3')
+    expect(resolvedFallback?.group).toBe('default')
   })
 })

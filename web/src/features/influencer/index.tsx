@@ -142,6 +142,7 @@ import {
   taskKey,
 } from './lib/multiview'
 import {
+  hasOptionsVideoResolution,
   quoteOptionsVideoCredits,
   resolveOptionsImageRoute,
   resolveOptionsStylingRoute,
@@ -683,18 +684,19 @@ export function InfluencerWorkbench() {
   // fallback resolution tier group.
   const motionQuote = useMemo(
     () =>
-      quoteOptionsVideoCredits(
-        optionsData,
-        motion.resolution,
-        motion.durationSec,
-        motion.mode
-      ) ??
-      quoteVideoCredits(
-        pricingQ.data,
-        groupsQ.data,
-        motion.resolution,
-        motion.durationSec
-      ),
+      hasOptionsVideoResolution(optionsData, motion.resolution)
+        ? quoteOptionsVideoCredits(
+            optionsData,
+            motion.resolution,
+            motion.durationSec,
+            motion.mode
+          )
+        : quoteVideoCredits(
+            pricingQ.data,
+            groupsQ.data,
+            motion.resolution,
+            motion.durationSec
+          ),
     [
       optionsData,
       pricingQ.data,

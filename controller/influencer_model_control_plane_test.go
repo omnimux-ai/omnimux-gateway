@@ -1123,6 +1123,10 @@ func TestInfluencerWebPGImagePrivateRoutingAndFallback(t *testing.T) {
 			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
 			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
 			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+			var queueBody map[string]any
+			require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &queueBody))
+			_, hasInternalGroup := queueBody["group"]
+			assert.False(t, hasInternalGroup)
 		})
 
 		t.Run("styling_"+variant.name, func(t *testing.T) {
@@ -1147,6 +1151,10 @@ func TestInfluencerWebPGImagePrivateRoutingAndFallback(t *testing.T) {
 			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
 			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
 			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+			var queueBody map[string]any
+			require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &queueBody))
+			_, hasInternalGroup := queueBody["group"]
+			assert.False(t, hasInternalGroup)
 		})
 
 		t.Run("multiview_"+variant.name, func(t *testing.T) {
@@ -1171,6 +1179,10 @@ func TestInfluencerWebPGImagePrivateRoutingAndFallback(t *testing.T) {
 			require.NotNil(t, task.PrivateData.GenerationQueue.Routing)
 			assert.Equal(t, 2, task.PrivateData.GenerationQueue.Routing.MaxAttempts)
 			assert.Equal(t, []string{"inf-gpt-image-2.6"}, task.PrivateData.GenerationQueue.Routing.Groups)
+			var queueBody map[string]any
+			require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &queueBody))
+			_, hasInternalGroup := queueBody["group"]
+			assert.False(t, hasInternalGroup)
 		})
 	}
 

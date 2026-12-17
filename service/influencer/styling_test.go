@@ -230,4 +230,12 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "3:4",
 	})
 	assert.Contains(t, costumePrompt, "exact neckline geometry, sleeve length, shoulder proportions")
+
+	multiHairPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 2,
+		References:   []StylingReferenceSlot{{Slot: "hair", TemplateID: "hair-butterfly-layers", Variant: "front"}},
+		Framing:      "half_body",
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, multiHairPrompt, "current outfit from the subject reference images")
 }

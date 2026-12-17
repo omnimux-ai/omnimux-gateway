@@ -45,23 +45,40 @@ function selectQuoteGroupEntry(
   return values[0]
 }
 
+export function hasOptionsVideoResolution(
+  options: InfluencerWebOptions | null | undefined,
+  resolution: string
+): boolean {
+  return Boolean(
+    options?.video?.resolutions &&
+    Object.hasOwn(options.video.resolutions, resolution)
+  )
+}
+
 export function quoteBillingQuoteImage(
   quote: BillingQuote | undefined,
-  opts?: { resolution?: string; imageCount?: number }
+  opts?: { resolution?: string; version?: string; imageCount?: number }
 ): { usd: number; credits: number } | null {
   const groupEntry = selectQuoteGroupEntry(quote)
   if (!groupEntry) return null
 
   let unitUsd = groupEntry.unit_usd
   if (groupEntry.tiers?.length) {
-    const target = (opts?.resolution ?? '1K').trim().toLowerCase()
-    const matched =
-      groupEntry.tiers.find((tier) => {
-        const key = String(tier.when?.resolution ?? tier.tier ?? '')
+    const targetRes = (opts?.resolution ?? '1K').trim().toLowerCase()
+    const targetVer = (opts?.version ?? 'flare').trim().toLowerCase()
+    const resMatches = groupEntry.tiers.filter((tier) => {
+      const key = String(tier.when?.resolution ?? tier.tier ?? '')
+        .trim()
+        .toLowerCase()
+      return key === targetRes
+    })
+    const versioned = resMatches.find(
+      (tier) =>
+        String(tier.when?.version ?? '')
           .trim()
-          .toLowerCase()
-        return key === target
-      }) ?? groupEntry.tiers[0]
+          .toLowerCase() === targetVer
+    )
+    const matched = versioned ?? resMatches[0] ?? groupEntry.tiers[0]
     unitUsd = matched?.unit_usd
   }
 
@@ -138,7 +155,10 @@ export function resolveOptionsStylingRoute(
       resolution: '1K',
     })
     if (modelName === PRIMARY_IMAGE_MODEL) {
-      return quote ? { model: modelName, quote } : null
+      if (quote) {
+        return { model: modelName, quote }
+      }
+      continue
     }
     const fallback = resolveStylingRoute(pricing, userGroups, modelName)
     if (fallback && fallback.model === modelName && fallback.group) {

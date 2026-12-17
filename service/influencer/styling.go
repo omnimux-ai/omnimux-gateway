@@ -237,7 +237,7 @@ func parseVariantAngleHint(variant string) string {
 	}
 }
 
-func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string {
+func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot, subjectCount int) string {
 	idx := strconv.Itoa(imgIndex)
 	vLower := strings.ToLower(strings.TrimSpace(ref.Variant))
 	angleHint := parseVariantAngleHint(vLower)
@@ -267,7 +267,11 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 	case "animal":
 		return "Reference image " + idx + " defines a companion animal or creature; include this exact animal naturally beside, near, or held by the styled subject at realistic anatomical scale, texture, and matching scene lighting." + angleHint
 	case "hair":
-		return "Replace the subject's hairstyle with the exact hairstyle silhouette, length, layering, parting, crown volume, and wave texture from Reference image " + idx + ", keeping the subject's own face, makeup, and current outfit from Reference image 1, and keeping the forehead clear without bangs if Reference image " + idx + " has no bangs." + angleHint
+		subjectSource := "Reference image 1"
+		if subjectCount > 1 {
+			subjectSource = "the subject reference images"
+		}
+		return "Replace the subject's hairstyle with the exact hairstyle silhouette, length, layering, parting, crown volume, and wave texture from Reference image " + idx + ", keeping the subject's own face, makeup, and current outfit from " + subjectSource + ", and keeping the forehead clear without bangs if Reference image " + idx + " has no bangs." + angleHint
 	default:
 		return "Reference image " + idx + " serves as an additional styling reference."
 	}
@@ -305,7 +309,7 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 	for i, ref := range in.References {
 		refBySlot[ref.Slot] = ref
 		b.WriteByte(' ')
-		b.WriteString(stylingReferenceInstruction(in.SubjectCount+i+1, ref))
+		b.WriteString(stylingReferenceInstruction(in.SubjectCount+i+1, ref, in.SubjectCount))
 	}
 
 	var paramClauses []string
