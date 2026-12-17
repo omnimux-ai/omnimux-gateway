@@ -265,10 +265,11 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 }
 
 // isUnpinnedSeedanceFlashRequest reports whether this unpinned Sora-plugin task
-// targets a fixed-resolution Seedance 2.5 or 2.5 Flash OpenAI-compatible
-// route. Such requests carry multimodal fields (aspect_ratio, image_urls,
-// video_urls, audio_urls, image_with_roles, integer seconds) and non-Sora
-// resolutions that legacy TaskSubmitReq or Sora's 4-size enum would reject.
+// targets a fixed-resolution Seedance 2.5, Seedance 2.5 Flash, HappyWan, or
+// Wan 3.0 OpenAI-compatible route. Such requests carry multimodal fields
+// (aspect_ratio, image_urls, video_urls, audio_urls, image_with_roles, integer
+// seconds) and non-Sora resolutions that legacy TaskSubmitReq or Sora's 4-size
+// enum would reject.
 func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo) bool {
 	if a.plugin == nil || a.plugin.Meta.Key != "sora" || info == nil {
 		return false
@@ -284,7 +285,10 @@ func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo
 			"sd-2.5-480p-plus", "sd-2.5-720p-plus", "sd-2.5-1080p-plus",
 			"happywan-task",
 			"happywan-480-nv", "happywan-720-nv", "happywan-1080-nv",
-			"happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv":
+			"happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv",
+			"wan-3.0", "wan3.0",
+			"wan3.0-video-480p", "wan3.0-video-720p", "wan3.0-video-1080p",
+			"wan30-720p", "wan30-1080p-fast":
 			return true
 		}
 	}

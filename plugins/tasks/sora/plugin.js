@@ -3,6 +3,13 @@ const MUSE_VIDEO_MODEL = "muse-video";
 const SEEDANCE_VIDEO_DECODER = "seedance-2-5-openai-decoder";
 const SEEDANCE_MULTIMODAL_DECODER = "seedance-multimodal-openai-decoder";
 const WAN_OPENAI_DECODER = "wan-openai-decoder";
+const WAN_FIXED_RESOLUTION_MODELS = {
+  "wan3.0-video-480p": "480p",
+  "wan3.0-video-720p": "720p",
+  "wan3.0-video-1080p": "1080p",
+  "wan30-720p": "720p",
+  "wan30-1080p-fast": "1080p",
+};
 const HAPPY_WAN_OPENAI_DECODER = "happywan-openai-decoder";
 const HAPPY_WAN_PER_SECOND_MODELS = {
   "happywan-480-nv": "480p",
@@ -160,6 +167,21 @@ function happywanFixedResolution(model) {
   return HAPPY_WAN_FIXED_MODELS[trimmed(model).toLowerCase()] || "";
 }
 
+function wanFixedResolution(model) {
+  return WAN_FIXED_RESOLUTION_MODELS[trimmed(model).toLowerCase()] || "";
+}
+
+function isWan30OpenAIContext(model, upstreamModel) {
+  const m = trimmed(model).toLowerCase();
+  return (
+    m === "wan-3.0" ||
+    m === "wan3.0" ||
+    upstreamModel === WAN_OPENAI_DECODER ||
+    Boolean(wanFixedResolution(upstreamModel)) ||
+    Boolean(wanFixedResolution(model))
+  );
+}
+
 function happywanOpenAIResolution(model) {
   return happywanPerSecondResolution(model) || happywanFixedResolution(model);
 }
@@ -239,6 +261,31 @@ function isSeedanceMultimodalUsageContext(ctx) {
   const req = (ctx && ctx.requestBody) || {};
   const res = trimmed(req.resolution).toLowerCase();
   return ["480p", "720p", "1080p"].includes(res) && !trimmed(req.size);
+}
+
+function hasExplicitScalarInput(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  return true;
+}
+
+function parseWan30Seconds(req, requireExplicit) {
+  const hasSeconds = hasExplicitScalarInput(req.seconds);
+  const hasDuration = hasExplicitScalarInput(req.duration);
+  if (!hasSeconds && !hasDuration) {
+    if (requireExplicit) throw new Error("Wan 3.0 video duration must be an integer from 4 to 30 seconds");
+    return 5;
+  }
+  const parsed = [];
+  if (hasSeconds) parsed.push(parseStrictSeedanceFlashInt(req.seconds));
+  if (hasDuration) parsed.push(parseStrictSeedanceFlashInt(req.duration));
+  if (parsed.some((v) => !Number.isInteger(v) || v < 4 || v > 30)) {
+    throw new Error("Wan 3.0 video duration must be an integer from 4 to 30 seconds");
+  }
+  if (parsed.length > 1 && parsed[0] !== parsed[1]) {
+    throw new Error("duration and seconds must specify the same integer from 4 to 30");
+  }
+  return parsed[0];
 }
 
 function parseStrictSeedanceFlashInt(value) {
@@ -623,6 +670,88 @@ function buildHappyWanOpenAIBody(req, upstreamModel, skuResolution, files) {
   return body;
 }
 
+function validateWan30OpenAIParams(req, skuResolution, allowedResolutions, hasUploadedFiles) {
+  const seconds = parseWan30Seconds(req, true);
+  const { resolution: reqResolution, pixel, rawSize } = resolveHappyWanRequestResolution(req);
+  if (skuResolution && reqResolution && reqResolution !== skuResolution) {
+    throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
+  }
+  const resolution = skuResolution || reqResolution;
+  if (!allowedResolutions.includes(resolution)) {
+    throw new Error("Select a Wan 3.0 resolution group or specify resolution as " + allowedResolutions.join(" or "));
+  }
+
+  const rawAspect = trimmed(req.aspect_ratio) || trimmed(req.ratio);
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio) {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+  const allowedRatios = ["16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"];
+  if (aspectRatio && !allowedRatios.includes(aspectRatio)) {
+    throw new Error("aspect_ratio " + aspectRatio + " is not supported on this route");
+  }
+
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, totalRefs } = extractSeedanceMediaInputs(req, hasUploadedFiles);
+  if (lastFrame) {
+    throw new Error("first_last_frame is not supported on this Wan 3.0 OpenAI route");
+  }
+  if (refImages.length > 10 || refVideos.length > 5 || refAudios.length > 5) {
+    throw new Error("reference media exceeds 10 images / 5 videos / 5 audios");
+  }
+  return { seconds, resolution, aspectRatio, firstFrame, refImages, refVideos, refAudios, totalRefs };
+}
+
+function buildWanOpenAIBody(req, upstreamModel, skuResolution, files) {
+  const hasUploadedFiles = (files || []).length > 0;
+  const { seconds, resolution, aspectRatio, firstFrame, refImages, refVideos, refAudios } = validateWan30OpenAIParams(
+    req,
+    skuResolution,
+    ["480p", "720p", "1080p"],
+    hasUploadedFiles,
+  );
+  const body = requestValues(req, upstreamModel);
+  for (const key of [
+    "operation",
+    "omni_reference_task_type",
+    "duration",
+    "size",
+    "quality",
+    "ratio",
+    "image_with_roles",
+    "image_urls",
+    "images",
+    "video_urls",
+    "audio_urls",
+    "reference_image_urls",
+    "reference_video_urls",
+    "reference_audio_urls",
+    "input_reference",
+    "image",
+    "last_frame",
+    "output_format",
+    "watermark",
+    "return_last_frame",
+    "nsfw_check",
+    "draft",
+    "draft_task_id",
+    "generate_audio",
+    "audio",
+    "group",
+  ]) {
+    delete body[key];
+  }
+  body.seconds = seconds;
+  body.resolution = resolution;
+  if (aspectRatio) body.aspect_ratio = aspectRatio;
+  else delete body.aspect_ratio;
+  if (firstFrame) body.input_reference = firstFrame;
+  if (refImages.length) body.images = refImages;
+  if (refVideos.length) body.video_urls = refVideos;
+  if (refAudios.length) body.audio_urls = refAudios;
+  return body;
+}
+
 export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
   if (!String(req.prompt || "").trim()) throw new Error("field prompt is required");
@@ -654,6 +783,14 @@ export function buildSubmitRequest(ctx) {
   const happywanRes = happywanOpenAIResolution(ctx.upstreamModel);
   if (happywanRes) {
     const body = buildHappyWanOpenAIBody(req, ctx.upstreamModel, happywanRes, files);
+    if (files.length) {
+      return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, bodyType: "multipart", parts: buildSeedanceFlashMultipartParts(body, files) };
+    }
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
+  }
+  if (isWan30OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const body = buildWanOpenAIBody(req, ctx.upstreamModel, wanFixedResolution(ctx.upstreamModel) || wanFixedResolution(ctx.model), files);
     if (files.length) {
       return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, bodyType: "multipart", parts: buildSeedanceFlashMultipartParts(body, files) };
     }
@@ -708,6 +845,16 @@ export function extractUsage(ctx) {
     if (!resolution) throw new Error("HappyWan resolution is required for billing");
     return { seconds: parseHappyWanSeconds(req, false), resolution };
   }
+  if (isWan30OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const skuResolution = wanFixedResolution(ctx.upstreamModel) || wanFixedResolution(ctx.model);
+    const reqResolution = resolveHappyWanRequestResolution(req).resolution;
+    if (skuResolution && reqResolution && reqResolution !== skuResolution) {
+      throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
+    }
+    const resolution = normalizeHappyWanBillingResolution(skuResolution || reqResolution);
+    if (!resolution) throw new Error("Wan 3.0 resolution is required for billing");
+    return { seconds: parseWan30Seconds(req, false), resolution };
+  }
   if (isSeedanceEconomyVideo(ctx)) {
     // The decoder validates seconds. The resolution tier does not establish output dimensions.
     return { seconds: req.seconds };
@@ -732,6 +879,12 @@ export function extractUsageOnComplete(task, taskResult, body) {
   }
   if (isHappyWanPerSecondContext(rawTaskOrigin, taskUpstream) || isHappyWanPerSecondContext(payloadModel, "")) {
     // Some HappyWan upstreams omit seconds in poll responses; keep submit seconds when absent.
+    const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
+    if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
+    return facts;
+  }
+  if (isWan30OpenAIContext(rawTaskOrigin, taskUpstream) || isWan30OpenAIContext(payloadModel, "")) {
+    // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
     const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
     if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
     return facts;
@@ -1315,45 +1468,12 @@ function decodeWanOpenAIVideo(ctx) {
   if (typeof request.prompt !== "string" || !request.prompt.trim()) {
     throw new Error("field prompt is required");
   }
-  const seconds = parseSeedanceFlashSeconds(request, true);
-
-  const resText = trimmed(request.resolution).toLowerCase();
-  const qualText = trimmed(request.quality).toLowerCase();
-  if (resText && qualText && resText !== qualText) {
-    throw new Error("resolution and quality must match when both are provided");
-  }
-  const declared = resText || qualText;
-  const rawSize = trimmed(request.size);
-  const pixel = parsePixelSize(rawSize);
-  if (rawSize && isPixelSizeText(rawSize) && !pixel) {
-    throw new Error("size " + rawSize + " is not supported on this route");
-  }
-  if (declared && pixel && declared !== pixel.resolution) {
-    throw new Error("size resolution " + pixel.resolution + " does not match " + declared);
-  }
-  const resolution = declared || (pixel ? pixel.resolution : "");
-  if (!["720p", "1080p"].includes(resolution)) {
-    throw new Error("Select a Wan 3.0 resolution group or specify resolution as 720p or 1080p");
-  }
-
-  const rawAspect = trimmed(request.aspect_ratio) || trimmed(request.ratio);
-  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
-  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio) {
-    throw new Error("aspect_ratio and size must match when both are provided");
-  }
-  const aspectRatio = rawAspect || effectiveSizeRatio;
-  const allowedRatios = ["16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"];
-  if (aspectRatio && !allowedRatios.includes(aspectRatio)) {
-    throw new Error("aspect_ratio " + aspectRatio + " is not supported on this route");
-  }
-
-  const { firstFrame, lastFrame, refImages, refVideos, refAudios, totalRefs } = extractSeedanceMediaInputs(request, false);
-  if (lastFrame) {
-    throw new Error("first_last_frame is not supported on this Wan 3.0 OpenAI route");
-  }
-  if (refImages.length > 10 || refVideos.length > 5 || refAudios.length > 5) {
-    throw new Error("reference media exceeds 10 images / 5 videos / 5 audios");
-  }
+  const { seconds, resolution, aspectRatio, firstFrame, refImages, refVideos, refAudios, totalRefs } = validateWan30OpenAIParams(
+    request,
+    "",
+    ["720p", "1080p"],
+    false,
+  );
   const inferredOp = firstFrame ? "first_frame" : totalRefs > 0 ? "video_multi_ref" : "text_to_video";
   let operation = inferredOp;
   if (request.operation !== undefined && request.operation !== null && trimmed(request.operation) !== "") {
