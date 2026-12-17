@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -98,7 +99,8 @@ func TestMapUpstreamModel(t *testing.T) {
 	assert.Equal(t, "seedance-2.5", mapUpstreamModel("seedance-2-5"))
 	assert.Equal(t, "seedance-2-5-flash", mapUpstreamModel("seedance-2-5-flash"))
 	assert.Equal(t, "seedance-2.5-flash-text-to-video", mapUpstreamModel("seedance-2.5-flash-text-to-video"))
-	assert.Equal(t, "magi-2-text-to-video", mapUpstreamModel("magi-2"))
+	assert.Equal(t, "magi-2", mapUpstreamModel("magi-2"))
+	assert.Equal(t, "magi-2-text-to-video", mapUpstreamModel("magi-2-text-to-video"))
 	assert.Equal(t, "wan3.0-video", mapUpstreamModel("wan-3.0"))
 	assert.Equal(t, "MiniMax-H3", mapUpstreamModel("minimax-h3"))
 	assert.Equal(t, "grok-imagine-video-1.5", mapUpstreamModel("grok-imagine-video-1-5"))
@@ -397,6 +399,123 @@ func TestBuildRequestBody_EvoLinkMagi2Routes(t *testing.T) {
 			tc.check(t, sent)
 		})
 	}
+}
+
+func TestBuildRequestBody_Magi2NativeWireModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name  string
+		body  string
+		check func(t *testing.T, sent map[string]any)
+	}{
+		{
+			name: "text_to_video keeps native magi-2 wire model and fields",
+			body: `{"model":"magi-2","operation":"text_to_video","prompt":"warm coffee cup","duration":4,"resolution":"1080P","aspect_ratio":"16:9","generate_audio":true}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "magi-2", sent["model"])
+				assert.Equal(t, "1080p", sent["resolution"])
+				assert.Equal(t, "16:9", sent["aspect_ratio"])
+				assert.Equal(t, float64(4), sent["duration"])
+				assert.Equal(t, true, sent["generate_audio"])
+				assert.NotContains(t, sent, "operation")
+				assert.NotContains(t, sent, "quality")
+				assert.NotContains(t, sent, "omni_reference_task_type")
+			},
+		},
+		{
+			name: "first_last_frame preserves image_with_roles without reference override",
+			body: `{"model":"magi-2","operation":"first_last_frame","prompt":"smooth morph","image_with_roles":[{"url":"https://cdn.example.com/first.png","role":"first_frame"},{"url":"https://cdn.example.com/last.png","role":"last_frame"}]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "magi-2", sent["model"])
+				roles, ok := sent["image_with_roles"].([]any)
+				require.True(t, ok)
+				assert.Len(t, roles, 2)
+				assert.NotContains(t, sent, "operation")
+				assert.NotContains(t, sent, "image_urls")
+				assert.NotContains(t, sent, "omni_reference_task_type")
+			},
+		},
+		{
+			name: "video_multi_ref with image_urls sets omni_reference_task_type",
+			body: `{"model":"magi-2","operation":"video_multi_ref","prompt":"combine refs","image_urls":["https://cdn.example.com/a.png","https://cdn.example.com/b.png","https://cdn.example.com/c.png"]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "magi-2", sent["model"])
+				assert.Equal(t, "reference", sent["omni_reference_task_type"])
+				urls, ok := sent["image_urls"].([]any)
+				require.True(t, ok)
+				assert.Len(t, urls, 3)
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+		{
+			name: "inferred video_multi_ref without explicit operation sets omni_reference_task_type",
+			body: `{"model":"magi-2","prompt":"combine refs","image_urls":["https://cdn.example.com/a.png","https://cdn.example.com/b.png","https://cdn.example.com/c.png"]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "magi-2", sent["model"])
+				assert.Equal(t, "reference", sent["omni_reference_task_type"])
+				urls, ok := sent["image_urls"].([]any)
+				require.True(t, ok)
+				assert.Len(t, urls, 3)
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+		{
+			name: "video_multi_ref with multimodal roles video_urls audio_urls sets omni_reference_task_type",
+			body: `{"model":"magi-2","prompt":"multimodal ref","image_with_roles":[{"url":"https://cdn.example.com/ref.png","role":"reference_image"}],"video_urls":["https://cdn.example.com/clip.mp4"],"audio_urls":["https://cdn.example.com/voice.mp3"]}`,
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "magi-2", sent["model"])
+				assert.Equal(t, "reference", sent["omni_reference_task_type"])
+				roles, ok := sent["image_with_roles"].([]any)
+				require.True(t, ok)
+				assert.Len(t, roles, 1)
+				assert.Equal(t, []any{"https://cdn.example.com/clip.mp4"}, sent["video_urls"])
+				assert.Equal(t, []any{"https://cdn.example.com/voice.mp3"}, sent["audio_urls"])
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "magi-2",
+				ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: false},
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			a := &TaskAdaptor{}
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			tc.check(t, sent)
+		})
+	}
+
+	t.Run("identity model_mapping via ModelMappedHelper keeps native magi-2", func(t *testing.T) {
+		payload := `{"model":"magi-2","operation":"text_to_video","prompt":"warm coffee cup","duration":4,"resolution":"1080p","aspect_ratio":"16:9"}`
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("model_mapping", `{"magi-2":"magi-2"}`)
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "magi-2",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		require.NoError(t, helper.ModelMappedHelper(c, info, nil))
+		assert.False(t, info.IsModelMapped)
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "magi-2", sent["model"])
+		assert.NotContains(t, sent, "operation")
+	})
 }
 
 func TestBuildRequestBody_Seedance25FlashAPIMartVsEvoLink(t *testing.T) {
