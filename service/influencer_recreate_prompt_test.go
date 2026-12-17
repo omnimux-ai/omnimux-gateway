@@ -1879,4 +1879,160 @@ func TestPlanInfluencerRecreateCacheTenantIsolationAndBypass(t *testing.T) {
 		assert.False(t, pExpired.CacheHit)
 		assert.Equal(t, int32(3), chatCalls.Load())
 	})
+
+	t.Run("public catalog three-turn analysis shares Turn 1 across tenants when intent is empty while direct mode stays isolated", func(t *testing.T) {
+		resetInfluencerRecreatePlanCache()
+		fetchCalls.Store(0)
+		chatCalls.Store(0)
+
+		const publicURL = "https://files.omnimux.ai/influencer/motion/8332b58e800c52a1.mp4"
+		pA, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             501,
+			VideoURL:           publicURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/a.png"},
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, pA.CacheHit)
+		assert.Equal(t, int32(3), chatCalls.Load())
+		assert.Equal(t, int32(2), fetchCalls.Load(), "User A fetches 1 image and 1 video")
+
+		// User B with empty intent hits public Turn-1 cache BEFORE video download and skips Turn 1 LLM.
+		pB, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             502,
+			VideoURL:           publicURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/b.png"},
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.True(t, pB.CacheHit)
+		assert.Equal(t, pA.AnalysisJSON, pB.AnalysisJSON)
+		assert.Equal(t, 8, pB.DurationSec)
+		assert.Equal(t, 8.0, pB.ReferenceSeconds)
+		assert.Equal(t, int32(5), chatCalls.Load(), "User B runs only Turn 2 + Turn 3")
+		assert.Equal(t, int32(3), fetchCalls.Load(), "User B skips video download completely")
+
+		// Non-empty custom intent must NOT hit or share the public Turn-1 cache.
+		pCustomIntent, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             503,
+			VideoURL:           publicURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/c.png"},
+			UserPrompt:         "focus on neon lighting",
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, pCustomIntent.CacheHit)
+		assert.Equal(t, int32(8), chatCalls.Load(), "custom intent executes full 3 turns")
+
+		// Private uploads stay isolated even with empty intent and same URL.
+		pPriv1, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             504,
+			VideoURL:           "https://files.example.test/private/clip.mp4",
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/a.png"},
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: false,
+		})
+		require.NoError(t, err)
+		assert.False(t, pPriv1.CacheHit)
+		pPriv2, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             505,
+			VideoURL:           "https://files.example.test/private/clip.mp4",
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/b.png"},
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: false,
+		})
+		require.NoError(t, err)
+		assert.False(t, pPriv2.CacheHit)
+		assert.Equal(t, int32(14), chatCalls.Load())
+
+		// DirectMode stays strictly tenant-isolated even when PublicCatalogVideo is true.
+		pDirect1, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             506,
+			VideoURL:           publicURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/d.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, pDirect1.CacheHit)
+		pDirect2, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             507,
+			VideoURL:           publicURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/d.png"},
+			DirectMode:         true,
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, pDirect2.CacheHit)
+		assert.NotEqual(t, pDirect1.Prompt, pDirect2.Prompt)
+
+		// Mismatched TrustedDurationSec must store under probed clip duration (8s)
+		// without poisoning the wrong trusted duration key (12s).
+		resetInfluencerRecreatePlanCache()
+		fetchCalls.Store(0)
+		chatCalls.Store(0)
+		const mismatchedURL = "https://files.omnimux.ai/influencer/motion/1122334455667788.mp4"
+		pMismatch1, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             508,
+			VideoURL:           mismatchedURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/a.png"},
+			TrustedDurationSec: 12,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, pMismatch1.CacheHit)
+		assert.Equal(t, 8, pMismatch1.DurationSec)
+		assert.Equal(t, int32(3), chatCalls.Load())
+		assert.Equal(t, int32(2), fetchCalls.Load())
+
+		_, wrongKeyCached := influencerRecreateCacheGet[influencerRecreateCachedAnalysis](
+			context.Background(),
+			influencerRecreatePublicAnalysisCacheKey(ResolveInfluencerRecreatePlannerModel(), "uri:"+mismatchedURL, 12),
+		)
+		assert.False(t, wrongKeyCached, "probed 8s analysis must never be stored under mismatched TrustedDurationSec=12 key")
+
+		// Caller with the same wrong TrustedDurationSec=12 misses pre-download, probes 8s,
+		// then hits the 8s public cache post-download without invoking Turn 1 LLM.
+		pMismatch2, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             509,
+			VideoURL:           mismatchedURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/b.png"},
+			TrustedDurationSec: 12,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.True(t, pMismatch2.CacheHit)
+		assert.Equal(t, 8, pMismatch2.DurationSec)
+		assert.Equal(t, int32(5), chatCalls.Load(), "mismatched caller skips Turn 1 via probed 8s key")
+		assert.Equal(t, int32(4), fetchCalls.Load(), "mismatched caller still verifies actual video before hit")
+
+		// Caller with accurate TrustedDurationSec=8 hits pre-download and skips video download.
+		pAccurate, err := PlanInfluencerRecreatePrompt(context.Background(), InfluencerRecreatePlanInput{
+			UserID:             510,
+			VideoURL:           mismatchedURL,
+			Resolution:         "720p",
+			ImageURLs:          []string{"https://files.example.test/c.png"},
+			TrustedDurationSec: 8,
+			PublicCatalogVideo: true,
+		})
+		require.NoError(t, err)
+		assert.True(t, pAccurate.CacheHit)
+		assert.Equal(t, 8, pAccurate.DurationSec)
+		assert.Equal(t, int32(7), chatCalls.Load(), "accurate caller skips Turn 1 pre-download")
+		assert.Equal(t, int32(5), fetchCalls.Load(), "accurate caller skips video download")
+	})
 }

@@ -118,6 +118,15 @@ func influencerRecreatePlannerGroup() (string, error) {
 	return resolveInfluencerPlannerGroup(InfluencerRecreatePlannerDefaultGroup, influencerRecreatePlannerGroupEnv, influencerPlannerGroupEnv)
 }
 
+func influencerContentHasFileURI(content []map[string]any) bool {
+	for _, block := range content {
+		if blockType, _ := block["type"].(string); blockType == "file_uri" {
+			return true
+		}
+	}
+	return false
+}
+
 // influencerRecreateChatViaChannel routes one recreation planner turn inside the
 // single configured low-cost group via the shared multimodal planner transport,
 // selecting protocol from the resolved model family and never falling back
@@ -165,6 +174,7 @@ func influencerRecreateChatViaChannel(
 		Session:          session.ensureTransport(),
 		SelectChannel:    influencerRecreateSelectChannel,
 		Check:            exchangeCheck,
+		SkipAutoDisable:  influencerContentHasFileURI(content),
 		LogPrefix:        "influencer recreate planner",
 		UserSafeErrors:   true,
 	})

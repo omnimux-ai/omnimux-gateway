@@ -22,6 +22,7 @@ type influencerVideoPlanMetadata struct {
 	Prompt             string   `json:"prompt"`
 	DurationSec        int      `json:"duration_sec"`
 	TrustedDurationSec int      `json:"trusted_duration_sec"`
+	PublicCatalogVideo bool     `json:"public_catalog_video"`
 	ImageTags          []string `json:"subject_image_tags"`
 	VerifiedIdentity   string   `json:"verified_subject_identity"`
 	VideoURL           string   `json:"video_url"`
@@ -131,6 +132,7 @@ func prepareInfluencerRecreatePrompt(ctx context.Context, task *model.Task, meta
 		UserPrompt:         meta.Prompt,
 		DirectMode:         directMode,
 		TrustedDurationSec: meta.TrustedDurationSec,
+		PublicCatalogVideo: meta.PublicCatalogVideo,
 	})
 
 	var rawTraces []byte

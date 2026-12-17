@@ -412,9 +412,10 @@ func RejectGenerationDispatch(ctx context.Context, task *Task, reason string, re
 			return nil
 		}
 		updates := map[string]any{"status": TaskStatusFailure, "progress": "100%", "finish_time": time.Now().Unix(), "fail_reason": reason}
+		private := current.PrivateData
+		privateChanged := false
 		if len(refundedSnapshot) > 0 && refundedSnapshot[0] != nil {
 			snapshot := refundedSnapshot[0]
-			private := current.PrivateData
 			if current.HasVersionedSunburstImageInputs() {
 				private.ImageResultUnverified = false
 			}
@@ -427,8 +428,15 @@ func RejectGenerationDispatch(ctx context.Context, task *Task, reason string, re
 			if private.BillingContext == nil {
 				private.BillingContext = snapshot.PrivateData.BillingContext
 			}
-			updates["private_data"] = private
+			privateChanged = true
 			updates["quota"] = 0
+		}
+		if len(task.PrivateData.PlannerTraces) > 0 {
+			private.PlannerTraces = append([]byte(nil), task.PrivateData.PlannerTraces...)
+			privateChanged = true
+		}
+		if privateChanged {
+			updates["private_data"] = private
 		}
 		result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND task_id = ? AND status = ?", task.ID, task.UserId, task.TaskID, current.Status).Updates(updates)
 		if result.Error != nil {

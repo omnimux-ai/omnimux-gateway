@@ -151,14 +151,24 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 		influencerError(c, http.StatusTooManyRequests, "recreate_analysis_limit", "今天的参考视频拆解次数已用完，请明天再试")
 		return
 	}
+	var (
+		trustedDurationSec int
+		publicCatalogVideo bool
+	)
+	if exploreItem, ok, exploreErr := lookupInfluencerExploreVideoReference(c.Request.Context(), referenceURL); exploreErr == nil && ok {
+		publicCatalogVideo = true
+		trustedDurationSec = influencerExploreTrustedDurationSec(exploreItem)
+	}
 	// The analysis runs as a durable queue job: three model turns take longer than
 	// a proxied request may live, so the browser receives a task id and polls.
 	task, err := enqueueInfluencerRecreateAnalysis(c, influencerRecreateAnalysisSnapshot{
-		VideoURL:   referenceURL,
-		ImageURLs:  images,
-		ImageTags:  tags,
-		Prompt:     intent,
-		Resolution: resolution,
+		VideoURL:           referenceURL,
+		ImageURLs:          images,
+		ImageTags:          tags,
+		Prompt:             intent,
+		Resolution:         resolution,
+		TrustedDurationSec: trustedDurationSec,
+		PublicCatalogVideo: publicCatalogVideo,
 	})
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "recreation_analysis_unavailable", "拆解任务暂时无法创建，请稍后重试")
@@ -177,11 +187,13 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 // influencerRecreateAnalysisSnapshot is the durable, validated job input. It
 // carries no credential and no provider parameter.
 type influencerRecreateAnalysisSnapshot struct {
-	VideoURL   string   `json:"video_url"`
-	ImageURLs  []string `json:"image_urls"`
-	ImageTags  []string `json:"image_tags"`
-	Prompt     string   `json:"prompt"`
-	Resolution string   `json:"resolution"`
+	VideoURL           string   `json:"video_url"`
+	ImageURLs          []string `json:"image_urls"`
+	ImageTags          []string `json:"image_tags"`
+	Prompt             string   `json:"prompt"`
+	Resolution         string   `json:"resolution"`
+	TrustedDurationSec int      `json:"trusted_duration_sec,omitempty"`
+	PublicCatalogVideo bool     `json:"public_catalog_video,omitempty"`
 }
 
 // enqueueInfluencerRecreateAnalysis persists the job with the generation queue so
@@ -272,14 +284,21 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 		}
 	}
 	plan, err := influencerRecreatePlanner(ctx, service.InfluencerRecreatePlanInput{
-		UserID:     task.UserId,
-		VideoURL:   snapshot.VideoURL,
-		Resolution: snapshot.Resolution,
-		ImageURLs:  snapshot.ImageURLs,
-		ImageTags:  snapshot.ImageTags,
-		UserPrompt: snapshot.Prompt,
-		DirectMode: false,
+		UserID:             task.UserId,
+		VideoURL:           snapshot.VideoURL,
+		Resolution:         snapshot.Resolution,
+		ImageURLs:          snapshot.ImageURLs,
+		ImageTags:          snapshot.ImageTags,
+		UserPrompt:         snapshot.Prompt,
+		DirectMode:         false,
+		TrustedDurationSec: snapshot.TrustedDurationSec,
+		PublicCatalogVideo: snapshot.PublicCatalogVideo,
 	})
+	if len(plan.Traces) > 0 {
+		if rawTraces, traceErr := common.Marshal(plan.Traces); traceErr == nil {
+			task.PrivateData.PlannerTraces = rawTraces
+		}
+	}
 	if err != nil {
 		reason := err.Error()
 		if errors.Is(err, service.ErrInfluencerRecreateTimeout) || errors.Is(err, context.DeadlineExceeded) {
@@ -287,11 +306,6 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 		}
 		_ = model.RejectGenerationDispatch(ctx, task, reason)
 		return
-	}
-	if len(plan.Traces) > 0 {
-		if rawTraces, traceErr := common.Marshal(plan.Traces); traceErr == nil {
-			task.PrivateData.PlannerTraces = rawTraces
-		}
 	}
 	userGroup := "default"
 	if user, userErr := model.GetUserById(task.UserId, false); userErr == nil && user.Group != "" {
@@ -406,6 +420,7 @@ func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influenc
 		meta["video_reference_url"] = referenceURL
 	}
 	if exploreItem, ok, exploreErr := lookupInfluencerExploreVideoReference(c.Request.Context(), referenceURL); exploreErr == nil && ok {
+		meta["public_catalog_video"] = true
 		if trustedSec := influencerExploreTrustedDurationSec(exploreItem); trustedSec > 0 {
 			meta["trusted_duration_sec"] = trustedSec
 			meta["video_duration_source"] = "explore_catalog"

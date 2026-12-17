@@ -319,6 +319,7 @@ type influencerPlannerDispatchConfig struct {
 	Session          *influencerPlannerSession
 	SelectChannel    influencerPlannerChannelSelector
 	Check            func(influencerPlannerExchange) error
+	SkipAutoDisable  bool
 	LogPrefix        string
 	UserSafeErrors   bool
 }
@@ -694,7 +695,9 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 			return exchange, nil
 		}
 
-		handleInfluencerPlannerAttemptHealth(channel, key, handOff, upstreamErr)
+		if !cfg.SkipAutoDisable {
+			handleInfluencerPlannerAttemptHealth(channel, key, handOff, upstreamErr)
+		}
 		cfg.Session.recordExchange(exchange)
 		result = exchange
 		lastErr = callErr
