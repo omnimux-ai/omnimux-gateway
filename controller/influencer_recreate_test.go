@@ -827,76 +827,110 @@ func TestPostInfluencerMotionRecreateDailyAnalysisBudget(t *testing.T) {
 
 // The queued recreation worker must write planner output into the request body
 // storage used by native adaptors, and the native adaptor must pass MAGI-2
-// validation and build the reference-to-video request without video_urls.
+// validation and build the expected request body without video_urls for both
+// unmapped native channels and explicitly mapped split-SKU channels.
 func TestInfluencerRecreateWorkerBodyFeedsAPIMartPrompt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const finalPrompt = "Reference image 1 is the hero product. The frame stays free of captions, lettering, logos and watermarks."
 
-	out := map[string]any{
-		"model":          "magi-2",
-		"prompt":         "",
-		"duration":       5,
-		"aspect_ratio":   "9:16",
-		"resolution":     "1080p",
-		"generate_audio": true,
-		"image_urls":     []string{"https://cdn.example.com/hero.png"},
+	cases := []struct {
+		name  string
+		meta  *relaycommon.ChannelMeta
+		check func(t *testing.T, providerBody map[string]any)
+	}{
+		{
+			name: "native unmapped channel",
+			meta: &relaycommon.ChannelMeta{},
+			check: func(t *testing.T, providerBody map[string]any) {
+				assert.Equal(t, "magi-2", providerBody["model"])
+				assert.Equal(t, "1080p", providerBody["resolution"])
+				assert.Equal(t, "reference", providerBody["omni_reference_task_type"])
+				assert.NotContains(t, providerBody, "quality")
+			},
+		},
+		{
+			name: "explicitly mapped split-SKU channel",
+			meta: &relaycommon.ChannelMeta{
+				IsModelMapped:     true,
+				UpstreamModelName: "magi-2-text-to-video",
+			},
+			check: func(t *testing.T, providerBody map[string]any) {
+				assert.Equal(t, "magi-2-reference-to-video", providerBody["model"])
+				assert.Equal(t, "1080p", providerBody["quality"])
+				assert.NotContains(t, providerBody, "resolution")
+				assert.NotContains(t, providerBody, "omni_reference_task_type")
+			},
+		},
 	}
-	initialBody, err := common.Marshal(out)
-	require.NoError(t, err)
-	storage, err := common.CreateBodyStorage(initialBody)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = storage.Close() })
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(string(initialBody)))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Set(common.KeyBodyStorage, storage)
 
-	originalPlanner := influencerRecreatePlanner
-	t.Cleanup(func() { influencerRecreatePlanner = originalPlanner })
-	influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
-		return service.InfluencerRecreatePlan{Prompt: finalPrompt, DurationSec: 5}, nil
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := map[string]any{
+				"model":          "magi-2",
+				"prompt":         "",
+				"duration":       5,
+				"aspect_ratio":   "9:16",
+				"resolution":     "1080p",
+				"generate_audio": true,
+				"image_urls":     []string{"https://cdn.example.com/hero.png"},
+			}
+			initialBody, err := common.Marshal(out)
+			require.NoError(t, err)
+			storage, err := common.CreateBodyStorage(initialBody)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = storage.Close() })
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(string(initialBody)))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Set(common.KeyBodyStorage, storage)
+
+			originalPlanner := influencerRecreatePlanner
+			t.Cleanup(func() { influencerRecreatePlanner = originalPlanner })
+			influencerRecreatePlanner = func(context.Context, service.InfluencerRecreatePlanInput) (service.InfluencerRecreatePlan, error) {
+				return service.InfluencerRecreatePlan{Prompt: finalPrompt, DurationSec: 5}, nil
+			}
+			meta, err := common.Marshal(map[string]any{
+				"mode":               "recreate",
+				"prompt":             "make it mine",
+				"video_url":          "https://cdn.example.com/reference.mp4",
+				"subject_image_urls": []string{"https://cdn.example.com/hero.png"},
+				"resolution":         "1080p",
+			})
+			require.NoError(t, err)
+			task := &model.Task{Properties: model.Properties{Input: string(meta)}}
+
+			parsed := map[string]any{}
+			require.NoError(t, common.Unmarshal(initialBody, &parsed))
+			require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), task, parsed, nil, ""))
+			require.NoError(t, writeInfluencerMotionTaskRequestBody(c, parsed))
+
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "magi-2",
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+				ChannelMeta:     tc.meta,
+			}
+			adaptor := &apimart.TaskAdaptor{}
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info), "the worker body must pass APIMart magi-2 validation")
+			reader, err := adaptor.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			raw, err := io.ReadAll(reader)
+			require.NoError(t, err)
+			var providerBody map[string]any
+			require.NoError(t, common.Unmarshal(raw, &providerBody))
+			assert.Equal(t, finalPrompt, providerBody["prompt"])
+			assert.Equal(t, []any{"https://cdn.example.com/hero.png"}, providerBody["image_urls"])
+			assert.Equal(t, float64(5), providerBody["duration"])
+			assert.Equal(t, "9:16", providerBody["aspect_ratio"])
+			assert.Equal(t, true, providerBody["generate_audio"])
+			assert.NotContains(t, providerBody, "images")
+			assert.NotContains(t, providerBody, "seconds")
+			assert.NotContains(t, providerBody, "size")
+			assert.NotContains(t, providerBody, "video_urls")
+			assert.NotContains(t, providerBody, "videos")
+			assert.NotContains(t, providerBody, "operation")
+			tc.check(t, providerBody)
+		})
 	}
-	meta, err := common.Marshal(map[string]any{
-		"mode":               "recreate",
-		"prompt":             "make it mine",
-		"video_url":          "https://cdn.example.com/reference.mp4",
-		"subject_image_urls": []string{"https://cdn.example.com/hero.png"},
-		"resolution":         "1080p",
-	})
-	require.NoError(t, err)
-	task := &model.Task{Properties: model.Properties{Input: string(meta)}}
-
-	parsed := map[string]any{}
-	require.NoError(t, common.Unmarshal(initialBody, &parsed))
-	require.NoError(t, prepareInfluencerVideoPrompt(context.Background(), task, parsed, nil, ""))
-	require.NoError(t, writeInfluencerMotionTaskRequestBody(c, parsed))
-
-	info := &relaycommon.RelayInfo{
-		OriginModelName: "magi-2",
-		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
-		ChannelMeta:     &relaycommon.ChannelMeta{},
-	}
-	adaptor := &apimart.TaskAdaptor{}
-	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info), "the worker body must pass APIMart magi-2 validation")
-	reader, err := adaptor.BuildRequestBody(c, info)
-	require.NoError(t, err)
-	raw, err := io.ReadAll(reader)
-	require.NoError(t, err)
-	var providerBody map[string]any
-	require.NoError(t, common.Unmarshal(raw, &providerBody))
-	assert.Equal(t, "magi-2-reference-to-video", providerBody["model"])
-	assert.Equal(t, finalPrompt, providerBody["prompt"])
-	assert.Equal(t, []any{"https://cdn.example.com/hero.png"}, providerBody["image_urls"])
-	assert.Equal(t, float64(5), providerBody["duration"])
-	assert.Equal(t, "1080p", providerBody["quality"])
-	assert.Equal(t, "9:16", providerBody["aspect_ratio"])
-	assert.Equal(t, true, providerBody["generate_audio"])
-	assert.NotContains(t, providerBody, "images")
-	assert.NotContains(t, providerBody, "seconds")
-	assert.NotContains(t, providerBody, "resolution")
-	assert.NotContains(t, providerBody, "size")
-	assert.NotContains(t, providerBody, "video_urls")
-	assert.NotContains(t, providerBody, "videos")
 }
 
 func TestInfluencerRecreateRejectsUnownedReferenceAndAbortsMiddleware(t *testing.T) {

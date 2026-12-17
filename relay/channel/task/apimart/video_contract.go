@@ -30,7 +30,7 @@ var phaseOneWireModels = map[string]string{
 	"seedance-2-0-mini":      "seedance-2.0-mini",
 	"seedance-2-5":           "seedance-2.5",
 	"seedance-2-5-flash":     "seedance-2-5-flash",
-	"magi-2":                 "magi-2-text-to-video",
+	"magi-2":                 "magi-2",
 	"wan-3.0":                "wan3.0-video",
 	"happywan":               "happywan",
 	"minimax-h3":             "MiniMax-H3",

@@ -316,6 +316,14 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			normalizeEvoLinkWanRequestBody(out)
 		} else if isEvoLinkMagi2Upstream(upstream) {
 			normalizeEvoLinkMagi2RequestBody(out, operation)
+		} else if strings.EqualFold(strings.TrimSpace(upstream), "magi-2") {
+			op := operation
+			if op == "" {
+				op = inferEvoLinkOperationFromBody(out)
+			}
+			if op == opVideoMultiRef && strings.TrimSpace(asString(out["omni_reference_task_type"])) == "" {
+				out["omni_reference_task_type"] = "reference"
+			}
 		} else if isEvoLinkSeedance25FlashUpstream(upstream) {
 			normalizeEvoLinkSeedance25FlashRequestBody(out, operation)
 		}
