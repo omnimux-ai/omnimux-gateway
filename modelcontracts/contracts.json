@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "91f89554cdca5c00",
+  "version": "0db0efc72e598011",
   "defaults": {
     "chat": "gemini-3.8-flash",
     "speech_to_text": "whisper-1",
@@ -10474,7 +10474,7 @@
       "model_id": "muse-video",
       "display_name": "Muse Video",
       "schemaVersion": "2.0",
-      "contractVersion": "b3a967273ee4f760",
+      "contractVersion": "f44eaa15d8c4cb4e",
       "execution_status": "live",
       "family": "video",
       "brand_id": "muse",
@@ -10553,7 +10553,8 @@
                 "image/jpeg",
                 "image/png",
                 "image/webp"
-              ]
+              ],
+              "maxSizeMb": 40
             }
           ],
           "parameters": [
@@ -10591,7 +10592,7 @@
         },
         {
           "id": "video_multi_ref",
-          "modeKind": "image_reference",
+          "modeKind": "multimodal_reference",
           "executable": true,
           "inputs": [
             {
@@ -10603,15 +10604,59 @@
               "slot": "reference_images",
               "type": "image",
               "role": "reference",
-              "firstItemRole": "first_frame",
-              "required": true,
-              "min": 2,
+              "required": false,
+              "min": 0,
               "max": 10,
               "allowedMimes": [
                 "image/jpeg",
                 "image/png",
                 "image/webp"
-              ]
+              ],
+              "maxSizeMb": 40
+            },
+            {
+              "slot": "reference_videos",
+              "type": "video",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10,
+              "allowedMimes": [
+                "video/mp4",
+                "video/quicktime",
+                "video/webm",
+                "video/3gpp"
+              ],
+              "maxSizeMb": 40,
+              "maxDurationSec": 120
+            },
+            {
+              "slot": "reference_audios",
+              "type": "audio",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10,
+              "allowedMimes": [
+                "audio/mpeg",
+                "audio/wav",
+                "audio/mp4",
+                "audio/ogg",
+                "audio/flac",
+                "audio/aac",
+                "audio/opus"
+              ],
+              "maxSizeMb": 40
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
             }
           ],
           "parameters": [
@@ -10651,7 +10696,6 @@
       "unknowns": [
         "prompt_max_chars",
         "resolutions",
-        "reference_images.max_bytes_each",
         "operations.text_to_video.parameters.resolution",
         "operations.first_frame.parameters.resolution",
         "operations.video_multi_ref.parameters.resolution"
@@ -10687,13 +10731,40 @@
         "mp4"
       ],
       "reference_images": {
-        "min": 2,
+        "min": 0,
         "max": 10,
         "formats": [
           "image/jpeg",
           "image/png",
           "image/webp"
-        ]
+        ],
+        "max_bytes_each": 41943040
+      },
+      "reference_videos": {
+        "min": 0,
+        "max": 10,
+        "formats": [
+          "video/mp4",
+          "video/quicktime",
+          "video/webm",
+          "video/3gpp"
+        ],
+        "max_bytes_each": 41943040,
+        "max_seconds_each": 120
+      },
+      "reference_audios": {
+        "min": 0,
+        "max": 10,
+        "formats": [
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4",
+          "audio/ogg",
+          "audio/flac",
+          "audio/aac",
+          "audio/opus"
+        ],
+        "max_bytes_each": 41943040
       },
       "billing": {
         "unit": "per_second",

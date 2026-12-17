@@ -461,6 +461,268 @@ func LoadVideoReferenceImage(c *gin.Context, source string, maxBytes int64) (str
 	return "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), int64(len(data)), nil
 }
 
+const maxVideoReferenceMediaBytes int64 = 40 << 20 // 40 MiB per uploaded reference asset
+
+// PrepareVideoReferenceMedia validates and snapshots one multimodal video or
+// audio reference as a canonical base64 data URL bounded by both the caller's
+// remaining request byte budget and the 40 MiB per-asset cap.
+func PrepareVideoReferenceMedia(c *gin.Context, kind string, source string, maxBytes int64) (string, int64, error) {
+	if kind != "video" && kind != "audio" {
+		return "", 0, fmt.Errorf("unsupported reference media kind %q", kind)
+	}
+	trimmed := strings.TrimSpace(source)
+	if trimmed == "" {
+		return "", 0, fmt.Errorf("reference %s must be non-empty", kind)
+	}
+	effectiveMax := min(maxBytes, maxVideoReferenceMediaBytes)
+	if effectiveMax <= 0 {
+		return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+	}
+
+	var data []byte
+	var declaredMIME string
+
+	switch {
+	case strings.HasPrefix(strings.ToLower(trimmed), "data:"):
+		header, encoded, ok := strings.Cut(trimmed, ",")
+		if !ok {
+			return "", 0, fmt.Errorf("reference %s data URL is invalid", kind)
+		}
+		meta := strings.TrimPrefix(strings.ToLower(header), "data:")
+		hasBase64 := false
+		for part := range strings.SplitSeq(meta, ";") {
+			token := strings.TrimSpace(part)
+			if token == "base64" {
+				hasBase64 = true
+			} else if declaredMIME == "" && strings.Contains(token, "/") {
+				declaredMIME = token
+			}
+		}
+		if !hasBase64 || declaredMIME == "" || declaredMIME == "application/octet-stream" {
+			return "", 0, fmt.Errorf("reference %s data URL must declare a supported base64 MIME type", kind)
+		}
+		cleanEncoded := strings.TrimSpace(encoded)
+		if base64.StdEncoding.DecodedLen(len(cleanEncoded)) > int(effectiveMax)+2 {
+			return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(cleanEncoded)
+		if err != nil {
+			return "", 0, fmt.Errorf("reference %s base64 payload is invalid", kind)
+		}
+		if len(decoded) == 0 {
+			return "", 0, fmt.Errorf("reference %s must not be empty", kind)
+		}
+		if int64(len(decoded)) > effectiveMax {
+			return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+		}
+		data = decoded
+	default:
+		target, err := url.Parse(trimmed)
+		if err != nil || target.Hostname() == "" || target.User != nil || (!strings.EqualFold(target.Scheme, "http") && !strings.EqualFold(target.Scheme, "https")) {
+			return "", 0, fmt.Errorf("reference %s must be an http(s) URL, data URL or managed file URL", kind)
+		}
+		baseCtx := context.Background()
+		if c != nil && c.Request != nil {
+			baseCtx = c.Request.Context()
+		}
+		reqCtx, cancel := context.WithTimeout(baseCtx, 30*time.Second)
+		defer cancel()
+
+		fileID, managed := strings.CutPrefix(target.Path, "/api/v1/files/download/")
+		if managed && c != nil && c.Request != nil && strings.EqualFold(target.Host, c.Request.Host) {
+			if fileID == "" || strings.Contains(fileID, "/") {
+				return "", 0, fmt.Errorf("managed reference %s ID is invalid", kind)
+			}
+			file, lookupErr := model.GetFileByFileId(fileID)
+			userID := c.GetInt("id")
+			if lookupErr != nil || file == nil || userID <= 0 || file.UserId <= 0 || file.DownloadUrl != trimmed || file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(time.Now()) {
+				return "", 0, fmt.Errorf("managed reference %s is unavailable to this account", kind)
+			}
+			if file.FileSize > effectiveMax {
+				return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+			}
+			driver := storage.GetStorageDriver()
+			if driver == nil {
+				return "", 0, fmt.Errorf("storage driver is unavailable")
+			}
+			reader, storedMIME, size, getErr := driver.Get(reqCtx, file.StorageKey)
+			if getErr != nil {
+				return "", 0, fmt.Errorf("failed to read managed reference %s", kind)
+			}
+			if size > effectiveMax {
+				_ = reader.Close()
+				return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+			}
+			limited, readErr := io.ReadAll(io.LimitReader(reader, effectiveMax+1))
+			_ = reader.Close()
+			if readErr != nil || len(limited) == 0 {
+				return "", 0, fmt.Errorf("failed to read managed reference %s", kind)
+			}
+			if int64(len(limited)) > effectiveMax {
+				return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+			}
+			data = limited
+			declaredMIME = strings.TrimSpace(storedMIME)
+			if declaredMIME == "" {
+				declaredMIME = file.MimeType
+			}
+		} else {
+			if err := ValidateSSRFProtectedFetchURL(trimmed); err != nil {
+				return "", 0, fmt.Errorf("reference %s URL is blocked by the fetch policy", kind)
+			}
+			req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, trimmed, nil)
+			if reqErr != nil {
+				return "", 0, fmt.Errorf("reference %s URL is invalid", kind)
+			}
+			resp, fetchErr := GetSSRFProtectedHTTPClient().Do(req)
+			if fetchErr != nil {
+				return "", 0, fmt.Errorf("reference %s could not be downloaded", kind)
+			}
+			if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+				_ = resp.Body.Close()
+				return "", 0, fmt.Errorf("reference %s returned HTTP %d", kind, resp.StatusCode)
+			}
+			if resp.ContentLength > effectiveMax {
+				_ = resp.Body.Close()
+				return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+			}
+			limited, readErr := io.ReadAll(io.LimitReader(resp.Body, effectiveMax+1))
+			_ = resp.Body.Close()
+			if readErr != nil || len(limited) == 0 {
+				return "", 0, fmt.Errorf("failed to read reference %s", kind)
+			}
+			if int64(len(limited)) > effectiveMax {
+				return "", 0, fmt.Errorf("reference %ss exceed the file size limit", kind)
+			}
+			data = limited
+			declaredMIME = resp.Header.Get("Content-Type")
+		}
+	}
+
+	canonicalMIME, err := validateVideoReferenceMediaBytes(kind, declaredMIME, data)
+	if err != nil {
+		return "", 0, err
+	}
+	return "data:" + canonicalMIME + ";base64," + base64.StdEncoding.EncodeToString(data), int64(len(data)), nil
+}
+
+func normalizeVideoReferenceMIME(kind string, rawMIME string) (string, bool) {
+	mimeBase, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(rawMIME)), ";")
+	mimeBase = strings.TrimSpace(mimeBase)
+	if mimeBase == "" || mimeBase == "application/octet-stream" {
+		return "", true
+	}
+	switch kind {
+	case "video":
+		switch mimeBase {
+		case "video/mp4":
+			return "video/mp4", true
+		case "video/quicktime", "video/mov":
+			return "video/quicktime", true
+		case "video/webm":
+			return "video/webm", true
+		case "video/3gpp":
+			return "video/3gpp", true
+		}
+	case "audio":
+		switch mimeBase {
+		case "audio/mpeg", "audio/mp3":
+			return "audio/mpeg", true
+		case "audio/wav", "audio/x-wav", "audio/wave":
+			return "audio/wav", true
+		case "audio/mp4", "audio/x-m4a", "audio/m4a":
+			return "audio/mp4", true
+		case "audio/ogg":
+			return "audio/ogg", true
+		case "audio/opus":
+			return "audio/opus", true
+		case "audio/flac", "audio/x-flac":
+			return "audio/flac", true
+		case "audio/aac", "audio/x-aac":
+			return "audio/aac", true
+		}
+	}
+	return "", false
+}
+
+func validateVideoReferenceMediaBytes(kind string, declaredMIME string, data []byte) (string, error) {
+	hintMIME, allowedHint := normalizeVideoReferenceMIME(kind, declaredMIME)
+	if !allowedHint {
+		return "", fmt.Errorf("reference %s MIME type is unsupported", kind)
+	}
+
+	var detected string
+	switch kind {
+	case "video":
+		switch {
+		case len(data) >= 4 && data[0] == 0x1a && data[1] == 0x45 && data[2] == 0xdf && data[3] == 0xa3:
+			detected = "video/webm"
+		case len(data) >= 12 && binary.BigEndian.Uint32(data[0:4]) >= 8 && string(data[4:8]) == "ftyp":
+			brand := string(data[8:12])
+			switch brand {
+			case "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "avif", "avis", "M4A ", "M4B ", "M4P ":
+				detected = ""
+			case "qt  ":
+				detected = "video/quicktime"
+			default:
+				if strings.HasPrefix(brand, "3gp") || strings.HasPrefix(brand, "3g2") {
+					detected = "video/3gpp"
+				} else {
+					detected = "video/mp4"
+				}
+			}
+		case len(data) >= 8 && (string(data[4:8]) == "moov" || string(data[4:8]) == "wide") && hintMIME == "video/quicktime":
+			detected = "video/quicktime"
+		}
+		if detected == "" {
+			return "", fmt.Errorf("reference must be an MP4, MOV, WebM or 3GP video")
+		}
+	case "audio":
+		switch {
+		case len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WAVE":
+			detected = "audio/wav"
+		case len(data) >= 4 && string(data[0:4]) == "fLaC":
+			detected = "audio/flac"
+		case len(data) >= 4 && string(data[0:4]) == "OggS":
+			if hintMIME == "audio/opus" || bytes.Contains(data[:min(len(data), 64)], []byte("OpusHead")) {
+				detected = "audio/opus"
+			} else {
+				detected = "audio/ogg"
+			}
+		case len(data) >= 4 && string(data[0:4]) == "ADIF":
+			detected = "audio/aac"
+		case len(data) >= 2 && data[0] == 0xFF && (data[1]&0xF6) == 0xF0:
+			detected = "audio/aac"
+		case len(data) >= 3 && string(data[0:3]) == "ID3":
+			detected = "audio/mpeg"
+		case len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0 && (data[1]&0x06) != 0:
+			detected = "audio/mpeg"
+		case len(data) >= 12 && binary.BigEndian.Uint32(data[0:4]) >= 8 && string(data[4:8]) == "ftyp":
+			brand := string(data[8:12])
+			switch {
+			case brand == "qt  " || strings.HasPrefix(brand, "3gp") || strings.HasPrefix(brand, "3g2"):
+				detected = ""
+			case brand == "heic" || brand == "heix" || brand == "hevc" || brand == "hevx" || brand == "heim" || brand == "heis" || brand == "mif1" || brand == "msf1" || brand == "avif" || brand == "avis":
+				detected = ""
+			default:
+				detected = "audio/mp4"
+			}
+		}
+		if detected == "" {
+			return "", fmt.Errorf("reference must be an MP3, WAV, M4A, OGG, FLAC, AAC or Opus audio file")
+		}
+	}
+
+	if hintMIME != "" && hintMIME != detected {
+		compatibleOgg := kind == "audio" && (hintMIME == "audio/ogg" || hintMIME == "audio/opus") && (detected == "audio/ogg" || detected == "audio/opus")
+		if !compatibleOgg {
+			return "", fmt.Errorf("reference %s content does not match declared MIME type %s", kind, hintMIME)
+		}
+		return hintMIME, nil
+	}
+	return detected, nil
+}
+
 // GetImageConfig 获取图片配置
 func GetImageConfig(c *gin.Context, source types.FileSource) (image.Config, string, error) {
 	cachedData, err := LoadFileSource(c, source, "get_image_config")

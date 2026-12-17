@@ -651,18 +651,39 @@ func TestOpenAIVideoProfileExpandsExecutableOperations(t *testing.T) {
 	assert.Equal(t, 1, *frame.Inputs[1].Min)
 	assert.Equal(t, 1, *frame.Inputs[1].Max)
 	multi := operationByID(t, muse, "video_multi_ref")
-	assert.Equal(t, "image_reference", multi.ModeKind)
-	assert.Equal(t, multi.ModeKind, twoReferences.ModeKind)
-	assert.Empty(t, multi.InputGroups, "required single-slot image_reference needs no cross-slot inputGroups")
-	require.Len(t, multi.Inputs, 2)
+	assert.Equal(t, "multimodal_reference", multi.ModeKind)
+	assert.Equal(t, "image_reference", twoReferences.ModeKind)
+	assert.Empty(t, twoReferences.InputGroups, "required single-slot image_reference needs no cross-slot inputGroups")
+	assert.Equal(t, []InputGroup{{
+		Slots:    []string{"reference_images", "reference_videos", "reference_audios"},
+		MinTotal: 1,
+	}}, multi.InputGroups)
+	require.Len(t, multi.Inputs, 4)
+	assert.Equal(t, "prompt", multi.Inputs[0].Slot)
 	input := multi.Inputs[1]
 	assert.Equal(t, "reference_images", input.Slot)
-	assert.True(t, input.Required)
+	assert.False(t, input.Required)
 	require.NotNil(t, input.Min)
 	require.NotNil(t, input.Max)
-	assert.Equal(t, 2, *input.Min)
+	assert.Equal(t, 0, *input.Min)
 	assert.Equal(t, 10, *input.Max)
-	assert.Equal(t, "first_frame", input.FirstItemRole)
+	assert.Empty(t, input.FirstItemRole)
+	videoInput := multi.Inputs[2]
+	assert.Equal(t, "reference_videos", videoInput.Slot)
+	assert.False(t, videoInput.Required)
+	require.NotNil(t, videoInput.Min)
+	require.NotNil(t, videoInput.Max)
+	assert.Equal(t, 0, *videoInput.Min)
+	assert.Equal(t, 10, *videoInput.Max)
+	require.NotNil(t, videoInput.MaxDurationSec)
+	assert.EqualValues(t, 120, *videoInput.MaxDurationSec)
+	audioInput := multi.Inputs[3]
+	assert.Equal(t, "reference_audios", audioInput.Slot)
+	assert.False(t, audioInput.Required)
+	require.NotNil(t, audioInput.Min)
+	require.NotNil(t, audioInput.Max)
+	assert.Equal(t, 0, *audioInput.Min)
+	assert.Equal(t, 10, *audioInput.Max)
 
 	seedance := shipped.Models["seedance-2-5"]
 	assert.Equal(t, "Seedance 2.5", seedance.DisplayName)

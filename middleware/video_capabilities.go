@@ -401,8 +401,14 @@ func orderedImageVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error
 			intent.Slots["first_frame"] = 1
 		}
 	case "video_multi_ref":
-		if images, ok := body["images"].([]any); ok {
+		if images, ok := body["images"].([]any); ok && len(images) > 0 {
 			intent.Slots["reference_images"] = len(images)
+		}
+		if videos, ok := body["videos"].([]any); ok && len(videos) > 0 {
+			intent.Slots["reference_videos"] = len(videos)
+		}
+		if audios, ok := body["audios"].([]any); ok && len(audios) > 0 {
+			intent.Slots["reference_audios"] = len(audios)
 		}
 	}
 	for _, key := range []string{"duration", "output_format", "aspect_ratio"} {
