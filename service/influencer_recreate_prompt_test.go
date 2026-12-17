@@ -135,16 +135,13 @@ func stubRecreateLines(t *testing.T, expectedGroup string, lines []*model.Channe
 	t.Cleanup(func() { influencerRecreateSelectChannel = previous })
 	var mu sync.Mutex
 	attempts := make([]int, 0)
-	influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+	influencerRecreateSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, expectedGroup, group)
 		assert.Equal(t, ResolveInfluencerRecreatePlannerModel(), modelName)
 		mu.Lock()
 		attempts = append(attempts, retry)
 		mu.Unlock()
-		if retry >= len(lines) {
-			return nil, nil
-		}
-		return lines[retry], nil
+		return selectTestPlannerChannel(lines, retry, filters), nil
 	}
 	return &attempts
 }
@@ -641,17 +638,11 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		previous := influencerRecreateSelectChannel
 		t.Cleanup(func() { influencerRecreateSelectChannel = previous })
 		var groupsQueried []string
-		influencerRecreateSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		lines := []*model.Channel{recreateLine(100, primary.URL, "k1"), recreateLine(90, backup.URL, "k2")}
+		influencerRecreateSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, ResolveInfluencerRecreatePlannerModel(), modelName)
 			groupsQueried = append(groupsQueried, group)
-			switch retry {
-			case 0:
-				return recreateLine(100, primary.URL, "k1"), nil
-			case 1:
-				return recreateLine(90, backup.URL, "k2"), nil
-			default:
-				return nil, nil
-			}
+			return selectTestPlannerChannel(lines, retry, filters), nil
 		}
 
 		session := newInfluencerRecreatePlanSession()
@@ -666,7 +657,7 @@ func TestInfluencerRecreateChatViaChannelOpenAISSE(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, primaryHits)
 		assert.Equal(t, 2, backupHits)
-		assert.Equal(t, []string{"group-low-only", "group-low-only", "group-low-only", "group-low-only"}, groupsQueried)
+		assert.Equal(t, []string{"group-low-only", "group-low-only", "group-low-only"}, groupsQueried)
 		assert.NotContains(t, groupsQueried, "default")
 	})
 

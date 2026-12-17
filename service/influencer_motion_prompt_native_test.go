@@ -54,10 +54,7 @@ func stubPlannerLines(t *testing.T, lines []*model.Channel) *[]int {
 		assert.Equal(t, InfluencerMotionPlannerGroup, group)
 		assert.Equal(t, ResolveInfluencerMotionPlannerModel(), modelName)
 		attempts = append(attempts, retry)
-		if retry >= len(lines) {
-			return nil, nil
-		}
-		return lines[retry], nil
+		return selectTestPlannerChannel(lines, retry, filters), nil
 	}
 	return &attempts
 }
@@ -357,7 +354,7 @@ func TestInfluencerMotionChatStopsAtLastDistinctLine(t *testing.T) {
 
 	_, err := influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 	assert.Error(t, err)
-	assert.Equal(t, []int{0, 1}, *attempts, "the clamped tier is never replayed")
+	assert.Equal(t, []int{0, 0}, *attempts, "the clamped tier is never replayed")
 }
 
 func TestInfluencerMotionChatKeepsTimeoutUnsafeToHandOff(t *testing.T) {
@@ -488,17 +485,11 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
 		var queried []string
-		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		lines := []*model.Channel{plannerLine(100, primary.URL, "k1"), plannerLine(90, backup.URL, "k2")}
+		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, ResolveInfluencerMotionPlannerModel(), modelName)
 			queried = append(queried, group)
-			switch retry {
-			case 0:
-				return plannerLine(100, primary.URL, "k1"), nil
-			case 1:
-				return plannerLine(90, backup.URL, "k2"), nil
-			default:
-				return nil, nil
-			}
+			return selectTestPlannerChannel(lines, retry, filters), nil
 		}
 
 		session := newInfluencerMotionPlanSession()
@@ -513,7 +504,7 @@ func TestInfluencerMotionChatSingleGroupFailClosedAndEnvPrecedence(t *testing.T)
 		assert.Equal(t, "planned answer", reply)
 		assert.Equal(t, 1, primaryHits)
 		assert.Equal(t, 2, backupHits)
-		assert.Equal(t, []string{"motion-low", "motion-low", "motion-low", "motion-low"}, queried)
+		assert.Equal(t, []string{"motion-low", "motion-low", "motion-low"}, queried)
 		assert.NotContains(t, queried, "default")
 	})
 

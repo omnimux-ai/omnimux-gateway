@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,8 @@ import (
 	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/bytedance/gopkg/util/gopool"
 )
 
 type influencerPlannerProtocol string
@@ -193,16 +197,20 @@ func slicesCloneBytes(in json.RawMessage) json.RawMessage {
 }
 
 // influencerPlannerSession coordinates rejected (group, priority) route keys
-// and collects credential-free exchange traces across concurrent or sequential
-// planner turns.
+// and failed channel IDs, collecting credential-free exchange traces across
+// concurrent or sequential planner turns.
 type influencerPlannerSession struct {
-	mu        sync.RWMutex
-	failed    map[influencerPlannerRouteKey]bool
-	exchanges []influencerPlannerExchange
+	mu             sync.RWMutex
+	failed         map[influencerPlannerRouteKey]bool
+	failedChannels map[int]bool
+	exchanges      []influencerPlannerExchange
 }
 
 func newInfluencerPlannerSession() *influencerPlannerSession {
-	return &influencerPlannerSession{failed: make(map[influencerPlannerRouteKey]bool)}
+	return &influencerPlannerSession{
+		failed:         make(map[influencerPlannerRouteKey]bool),
+		failedChannels: make(map[int]bool),
+	}
 }
 
 func (s *influencerPlannerSession) isFailed(key influencerPlannerRouteKey) bool {
@@ -224,6 +232,37 @@ func (s *influencerPlannerSession) markFailed(key influencerPlannerRouteKey) {
 	}
 	s.failed[key] = true
 	s.mu.Unlock()
+}
+
+func (s *influencerPlannerSession) markChannelFailed(channelID int) {
+	if s == nil || channelID <= 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.failedChannels == nil {
+		s.failedChannels = make(map[int]bool)
+	}
+	s.failedChannels[channelID] = true
+	s.mu.Unlock()
+}
+
+func (s *influencerPlannerSession) failedChannelIDs() []int {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.failedChannels) == 0 {
+		return nil
+	}
+	ids := make([]int, 0, len(s.failedChannels))
+	for id, failed := range s.failedChannels {
+		if failed && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (s *influencerPlannerSession) failedPriorities(group string) []int64 {
@@ -342,6 +381,154 @@ func applyInfluencerPlannerHeaderOverrides(req *http.Request, channel *model.Cha
 	}
 }
 
+const influencerPlannerConsecutiveFailureDisableThreshold = 3
+
+var (
+	influencerPlannerDisableChannel = DisableChannel
+	influencerPlannerRunAsync       = func(fn func()) { gopool.Go(fn) }
+
+	influencerPlannerFailureMu      sync.Mutex
+	influencerPlannerFailureStreaks = make(map[int]int)
+)
+
+func resetInfluencerPlannerFailureStreak(channelID int) {
+	if channelID <= 0 {
+		return
+	}
+	influencerPlannerFailureMu.Lock()
+	delete(influencerPlannerFailureStreaks, channelID)
+	influencerPlannerFailureMu.Unlock()
+}
+
+func resetInfluencerPlannerFailureStreaks() {
+	influencerPlannerFailureMu.Lock()
+	clear(influencerPlannerFailureStreaks)
+	influencerPlannerFailureMu.Unlock()
+}
+
+func recordInfluencerPlannerFailureStreak(channelID int) int {
+	if channelID <= 0 {
+		return 0
+	}
+	influencerPlannerFailureMu.Lock()
+	influencerPlannerFailureStreaks[channelID]++
+	count := influencerPlannerFailureStreaks[channelID]
+	if count >= influencerPlannerConsecutiveFailureDisableThreshold {
+		delete(influencerPlannerFailureStreaks, channelID)
+	}
+	influencerPlannerFailureMu.Unlock()
+	return count
+}
+
+func handleInfluencerPlannerAttemptHealth(channel *model.Channel, key string, handOff bool, upstreamErr *types.NewAPIError) {
+	if channel == nil || channel.Id <= 0 || upstreamErr == nil || !channel.GetAutoBan() {
+		return
+	}
+	channelErr := *types.NewChannelError(
+		channel.Id,
+		channel.Type,
+		channel.Name,
+		channel.ChannelInfo.IsMultiKey,
+		key,
+		channel.GetAutoBan(),
+	)
+	if ShouldDisableChannel(upstreamErr) {
+		resetInfluencerPlannerFailureStreak(channel.Id)
+		reason := upstreamErr.MaskSensitiveErrorWithStatusCode()
+		influencerPlannerRunAsync(func() {
+			influencerPlannerDisableChannel(channelErr, reason)
+		})
+		return
+	}
+	if handOff && common.AutomaticDisableChannelEnabled {
+		count := recordInfluencerPlannerFailureStreak(channel.Id)
+		if count >= influencerPlannerConsecutiveFailureDisableThreshold {
+			reason := fmt.Sprintf("consecutive planner failures (%d): %s", count, upstreamErr.MaskSensitiveErrorWithStatusCode())
+			influencerPlannerRunAsync(func() {
+				influencerPlannerDisableChannel(channelErr, reason)
+			})
+		}
+	}
+}
+
+func influencerPlannerShouldHandOffStatus(statusCode int, raw []byte, protocol influencerPlannerProtocol) bool {
+	if statusCode == http.StatusUnauthorized ||
+		statusCode == http.StatusPaymentRequired ||
+		statusCode == http.StatusForbidden ||
+		statusCode == http.StatusNotFound ||
+		statusCode == http.StatusTooManyRequests ||
+		statusCode >= http.StatusInternalServerError {
+		return true
+	}
+	return protocol == influencerPlannerProtocolGeminiNative && isArgonNativeRejection(statusCode, raw)
+}
+
+func isInfluencerPlannerPreSendTransportError(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
+func newInfluencerPlannerUpstreamError(statusCode int, raw []byte) *types.NewAPIError {
+	msg := strings.TrimSpace(string(raw))
+	if len(msg) > 512 {
+		msg = msg[:512]
+	}
+	if msg == "" {
+		msg = fmt.Sprintf("upstream returned status %d", statusCode)
+	}
+	return types.NewOpenAIError(errors.New(msg), types.ErrorCodeBadResponseStatusCode, statusCode)
+}
+
+func influencerPlannerHandleHTTPError(
+	cfg influencerPlannerDispatchConfig,
+	channel *model.Channel,
+	protocol influencerPlannerProtocol,
+	result influencerPlannerExchange,
+	statusCode int,
+	raw []byte,
+) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
+	common.SysError(common.LogText("%s answered status %d on channel %d", cfg.LogPrefix, statusCode, channel.Id))
+	handOff := influencerPlannerShouldHandOffStatus(statusCode, raw, protocol)
+	result.Outcome = "rejected"
+	upstreamErr := newInfluencerPlannerUpstreamError(statusCode, raw)
+	var callErr error
+	if protocol == influencerPlannerProtocolGeminiNative {
+		callErr = plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂不可用，请稍后重试", fmt.Errorf("planner answered status %d on channel %d", statusCode, channel.Id))
+	} else {
+		callErr = errors.New("视频分析服务暂不可用，请稍后重试")
+	}
+	return result, handOff, upstreamErr, callErr
+}
+
+func influencerPlannerHandleDoError(
+	ctx context.Context,
+	cfg influencerPlannerDispatchConfig,
+	channel *model.Channel,
+	sanitizedEndpoint string,
+	protocol influencerPlannerProtocol,
+	result influencerPlannerExchange,
+	err error,
+) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
+	cause := unwrapInfluencerPlannerURLError(err)
+	common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
+	if ctx.Err() != nil {
+		return result, false, nil, ctx.Err()
+	}
+	handOff := isInfluencerPlannerPreSendTransportError(ctx, err)
+	var upstreamErr *types.NewAPIError
+	if handOff {
+		result.Outcome = "not_sent"
+		upstreamErr = types.NewError(cause, types.ErrorCodeDoRequestFailed)
+	}
+	if protocol == influencerPlannerProtocolGeminiNative {
+		return result, handOff, upstreamErr, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接异常，请稍后重试", fmt.Errorf("planner request failed on channel %d: %w", channel.Id, cause))
+	}
+	return result, handOff, upstreamErr, errors.New("视频分析服务连接异常，请稍后重试")
+}
+
 func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatchConfig) (influencerPlannerExchange, error) {
 	result := influencerPlannerExchange{
 		Model:   cfg.Model,
@@ -382,9 +569,37 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 	}
 
 	var lastErr error
+	seenChannelID := make(map[int]bool, cfg.MaxRoutes)
 	seenPriority := make(map[int64]bool, cfg.MaxRoutes)
-	for attempt := range cfg.MaxRoutes {
-		channel, selectErr := cfg.SelectChannel(group, cfg.Model, attempt, nil)
+	excludedSet := make(map[int]bool, cfg.MaxRoutes)
+	for _, id := range cfg.Session.failedChannelIDs() {
+		excludedSet[id] = true
+	}
+	excludeChannel := func(id int) {
+		if id > 0 {
+			excludedSet[id] = true
+		}
+	}
+	buildFilters := func() []appdto.ChannelFilter {
+		if len(excludedSet) == 0 {
+			return nil
+		}
+		ids := make([]int, 0, len(excludedSet))
+		for id := range excludedSet {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		return []appdto.ChannelFilter{{
+			Kind:              appdto.FilterExcludeChannels,
+			ExcludeChannelIDs: ids,
+		}}
+	}
+
+	for range cfg.MaxRoutes {
+		// Pass retry=0 with FilterExcludeChannels so removing or auto-disabling
+		// a higher-priority channel never skips the next priority tier and allows
+		// failing over across channels sharing the same priority.
+		channel, selectErr := cfg.SelectChannel(group, cfg.Model, 0, buildFilters())
 		if selectErr != nil {
 			common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
 			if cfg.UserSafeErrors {
@@ -398,13 +613,20 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 			break
 		}
 		priority := channel.GetPriority()
-		if seenPriority[priority] {
-			break
+		if channel.Id > 0 {
+			if seenChannelID[channel.Id] || excludedSet[channel.Id] {
+				break
+			}
+			seenChannelID[channel.Id] = true
+		} else {
+			if seenPriority[priority] {
+				break
+			}
+			seenPriority[priority] = true
 		}
-		seenPriority[priority] = true
 		routeKey := influencerPlannerRouteKey{group: group, priority: priority}
-		if cfg.Session.isFailed(routeKey) {
-			continue
+		if channel.Id <= 0 && cfg.Session.isFailed(routeKey) {
+			break
 		}
 
 		key, _, keyErr := channel.GetNextEnabledKey()
@@ -416,19 +638,22 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 				lastErr = errors.New("planner channel has no usable key")
 			}
 			cfg.Session.markFailed(routeKey)
+			cfg.Session.markChannelFailed(channel.Id)
+			excludeChannel(channel.Id)
 			continue
 		}
 
 		started := time.Now()
 		var (
-			exchange influencerPlannerExchange
-			handOff  bool
-			callErr  error
+			exchange    influencerPlannerExchange
+			handOff     bool
+			upstreamErr *types.NewAPIError
+			callErr     error
 		)
 		if cfg.Protocol == influencerPlannerProtocolGeminiNative {
-			exchange, handOff, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, group, channel, key, preparedParts)
+			exchange, handOff, upstreamErr, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, group, channel, key, preparedParts)
 		} else {
-			exchange, handOff, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, group, channel, key)
+			exchange, handOff, upstreamErr, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, group, channel, key)
 		}
 		exchange.Model = cfg.Model
 		exchange.Group = group
@@ -453,14 +678,18 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 					cfg.Session.recordExchange(exchange)
 					result = exchange
 					cfg.Session.markFailed(routeKey)
+					cfg.Session.markChannelFailed(channel.Id)
+					excludeChannel(channel.Id)
 					continue
 				}
 			}
+			resetInfluencerPlannerFailureStreak(channel.Id)
 			cfg.Session.recordExchange(exchange)
 			common.SysLog(common.LogText("%s used channel %d in %s", cfg.LogPrefix, channel.Id, time.Since(started).Round(time.Millisecond)))
 			return exchange, nil
 		}
 
+		handleInfluencerPlannerAttemptHealth(channel, key, handOff, upstreamErr)
 		cfg.Session.recordExchange(exchange)
 		result = exchange
 		lastErr = callErr
@@ -468,6 +697,8 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 			return result, callErr
 		}
 		cfg.Session.markFailed(routeKey)
+		cfg.Session.markChannelFailed(channel.Id)
+		excludeChannel(channel.Id)
 	}
 
 	if lastErr == nil {
@@ -487,7 +718,7 @@ func influencerPlannerGeminiNativeGenerate(
 	channel *model.Channel,
 	key string,
 	parts []map[string]any,
-) (influencerPlannerExchange, bool, error) {
+) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
 	result := influencerPlannerExchange{
 		Model:     cfg.Model,
 		Group:     group,
@@ -497,7 +728,7 @@ func influencerPlannerGeminiNativeGenerate(
 	baseURL := resolveInfluencerPlannerBaseURL(channel)
 	if baseURL == "" || (!strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://")) {
 		common.SysError(common.LogText("%s skipping invalid base url on channel %d", cfg.LogPrefix, channel.Id))
-		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", errors.New("planner channel has invalid base url"))
+		return result, true, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", errors.New("planner channel has invalid base url"))
 	}
 
 	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
@@ -516,7 +747,7 @@ func influencerPlannerGeminiNativeGenerate(
 		},
 	})
 	if err != nil {
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析请求构造失败，请稍后重试", err)
+		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析请求构造失败，请稍后重试", err)
 	}
 
 	endpoint := baseURL + "/v1beta/models/" + upstreamModel + ":generateContent"
@@ -525,7 +756,7 @@ func influencerPlannerGeminiNativeGenerate(
 	if err != nil {
 		cause := unwrapInfluencerPlannerURLError(err)
 		common.SysError(common.LogText("%s failed to build request for channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
-		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", fmt.Errorf("failed to build planner request on channel %d: %w", channel.Id, cause))
+		return result, true, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", fmt.Errorf("failed to build planner request on channel %d: %w", channel.Id, cause))
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("x-goog-api-key", key)
@@ -535,18 +766,13 @@ func influencerPlannerGeminiNativeGenerate(
 	client, err := GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
 	if err != nil {
 		common.SysError(common.LogText("%s proxy setup failed on channel %d: %v", cfg.LogPrefix, channel.Id, err))
-		return result, true, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", err)
+		return result, true, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", err)
 	}
-	// No retry: after handing off the request, a transport error is result-unknown.
+	// Once dialed, a transport error has an unknown remote state; only pre-send dial errors fail over.
 	result.Outcome = "unknown"
 	resp, err := client.Do(req)
 	if err != nil {
-		cause := unwrapInfluencerPlannerURLError(err)
-		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
-		if ctx.Err() != nil {
-			return result, false, ctx.Err()
-		}
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接异常，请稍后重试", fmt.Errorf("planner request failed on channel %d: %w", channel.Id, cause))
+		return influencerPlannerHandleDoError(ctx, cfg, channel, sanitizedEndpoint, influencerPlannerProtocolGeminiNative, result, err)
 	}
 	defer resp.Body.Close()
 
@@ -556,23 +782,16 @@ func influencerPlannerGeminiNativeGenerate(
 	if readErr != nil {
 		common.SysError(common.LogText("%s reply read failed on channel %d: %v", cfg.LogPrefix, channel.Id, readErr))
 		if ctx.Err() != nil {
-			return result, false, ctx.Err()
+			return result, false, nil, ctx.Err()
 		}
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接中断，请稍后重试", fmt.Errorf("planner reply is unreadable: %w", readErr))
+		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析服务连接中断，请稍后重试", fmt.Errorf("planner reply is unreadable: %w", readErr))
 	}
 	if limitReader.N <= 0 {
 		common.SysError(common.LogText("%s native reply exceeded size limit on channel %d", cfg.LogPrefix, channel.Id))
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果过长被截断，请稍后重试", errors.New("planner reply exceeded size limit"))
+		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析结果过长被截断，请稍后重试", errors.New("planner reply exceeded size limit"))
 	}
 	if resp.StatusCode != http.StatusOK {
-		common.SysError(common.LogText("%s answered status %d on channel %d", cfg.LogPrefix, resp.StatusCode, channel.Id))
-		handOff := resp.StatusCode == http.StatusUnauthorized ||
-			resp.StatusCode == http.StatusForbidden ||
-			resp.StatusCode == http.StatusTooManyRequests ||
-			resp.StatusCode >= http.StatusInternalServerError ||
-			isArgonNativeRejection(resp.StatusCode, raw)
-		result.Outcome = "rejected"
-		return result, handOff, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂不可用，请稍后重试", fmt.Errorf("planner answered status %d on channel %d", resp.StatusCode, channel.Id))
+		return influencerPlannerHandleHTTPError(cfg, channel, influencerPlannerProtocolGeminiNative, result, resp.StatusCode, raw)
 	}
 
 	reply := influencerPlannerNativeReply(raw)
@@ -584,13 +803,13 @@ func influencerPlannerGeminiNativeGenerate(
 	result.FinishReason = reply.FinishReason
 	if strings.EqualFold(strings.TrimSpace(reply.FinishReason), "MAX_TOKENS") {
 		common.SysError(common.LogText("%s truncated at native MAX_TOKENS on channel %d", cfg.LogPrefix, channel.Id))
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果超出长度上限，请稍后重试", errors.New("planner reply exceeded token limit"))
+		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析结果超出长度上限，请稍后重试", errors.New("planner reply exceeded token limit"))
 	}
 	if reply.Text == "" {
-		return result, false, plannerTransportError(cfg.UserSafeErrors, "视频分析结果不可用，请稍后重试", errors.New("planner returned no content"))
+		return result, false, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析结果不可用，请稍后重试", errors.New("planner returned no content"))
 	}
 	result.Text = reply.Text
-	return result, false, nil
+	return result, false, nil, nil
 }
 
 func plannerTransportError(userSafe bool, safeMsg string, internalErr error) error {
@@ -606,7 +825,7 @@ func influencerPlannerOpenAIChatGenerate(
 	group string,
 	channel *model.Channel,
 	key string,
-) (influencerPlannerExchange, bool, error) {
+) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
 	result := influencerPlannerExchange{
 		Model:     cfg.Model,
 		Group:     group,
@@ -614,17 +833,17 @@ func influencerPlannerOpenAIChatGenerate(
 		Outcome:   "not_sent",
 	}
 	if len(cfg.Content) == 0 {
-		return result, false, errors.New("视频分析请求内容为空，请重试")
+		return result, false, nil, errors.New("视频分析请求内容为空，请重试")
 	}
 	if channel.Type == constant.ChannelTypeAzure {
 		common.SysError(common.LogText("%s skipping unsupported azure channel %d", cfg.LogPrefix, channel.Id))
-		return result, true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 
 	baseURL := resolveInfluencerPlannerBaseURL(channel)
 	if baseURL == "" || (!strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://")) {
 		common.SysError(common.LogText("%s skipping invalid base url on channel %d", cfg.LogPrefix, channel.Id))
-		return result, true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 
 	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
@@ -644,7 +863,7 @@ func influencerPlannerOpenAIChatGenerate(
 		},
 	})
 	if err != nil {
-		return result, false, errors.New("视频分析请求构造失败，请稍后重试")
+		return result, false, nil, errors.New("视频分析请求构造失败，请稍后重试")
 	}
 
 	var endpoint string
@@ -658,7 +877,7 @@ func influencerPlannerOpenAIChatGenerate(
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		common.SysError(common.LogText("%s failed to build request for channel %d (%s)", cfg.LogPrefix, channel.Id, sanitizedEndpoint))
-		return result, true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
@@ -668,31 +887,20 @@ func influencerPlannerOpenAIChatGenerate(
 	client, err := GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
 	if err != nil {
 		common.SysError(common.LogText("%s proxy setup failed on channel %d: %v", cfg.LogPrefix, channel.Id, err))
-		return result, true, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 
 	result.Outcome = "unknown"
 	resp, err := client.Do(req)
 	if err != nil {
-		cause := unwrapInfluencerPlannerURLError(err)
-		common.SysError(common.LogText("%s request failed on channel %d (%s): %v", cfg.LogPrefix, channel.Id, sanitizedEndpoint, cause))
-		if ctx.Err() != nil {
-			return result, false, ctx.Err()
-		}
-		return result, false, errors.New("视频分析服务连接异常，请稍后重试")
+		return influencerPlannerHandleDoError(ctx, cfg, channel, sanitizedEndpoint, influencerPlannerProtocolOpenAIChat, result, err)
 	}
 	defer resp.Body.Close()
 
 	result.RequestID = resp.Header.Get("X-Request-Id")
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
-		common.SysError(common.LogText("%s answered status %d on channel %d", cfg.LogPrefix, resp.StatusCode, channel.Id))
-		handOff := resp.StatusCode == http.StatusUnauthorized ||
-			resp.StatusCode == http.StatusForbidden ||
-			resp.StatusCode == http.StatusTooManyRequests ||
-			resp.StatusCode >= http.StatusInternalServerError
-		result.Outcome = "rejected"
-		return result, handOff, errors.New("视频分析服务暂不可用，请稍后重试")
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		return influencerPlannerHandleHTTPError(cfg, channel, influencerPlannerProtocolOpenAIChat, result, resp.StatusCode, raw)
 	}
 
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
@@ -704,11 +912,11 @@ func influencerPlannerOpenAIChatGenerate(
 		result.Usage = usage
 		result.FinishReason = finishReason
 		if readErr != nil {
-			return result, false, readErr
+			return result, false, nil, readErr
 		}
 		result.Outcome = "received"
 		result.Text = text
-		return result, false, nil
+		return result, false, nil, nil
 	}
 
 	text, usage, finishReason, responseID, readErr := readInfluencerPlannerOpenAIJSON(ctx, resp.Body, cfg.LogPrefix, channel.Id)
@@ -718,11 +926,11 @@ func influencerPlannerOpenAIChatGenerate(
 	result.Usage = usage
 	result.FinishReason = finishReason
 	if readErr != nil {
-		return result, false, readErr
+		return result, false, nil, readErr
 	}
 	result.Outcome = "received"
 	result.Text = text
-	return result, false, nil
+	return result, false, nil, nil
 }
 
 func readInfluencerPlannerOpenAISSE(ctx context.Context, body io.Reader, logPrefix string, channelID int) (string, json.RawMessage, string, string, error) {

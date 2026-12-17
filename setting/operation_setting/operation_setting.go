@@ -7,6 +7,7 @@ var SelfUseModeEnabled = false
 
 var AutomaticDisableKeywords = []string{
 	"Your credit balance is too low",
+	"Insufficient balance",
 	"This organization has been disabled.",
 	"You exceeded your current quota",
 	"Permission denied",

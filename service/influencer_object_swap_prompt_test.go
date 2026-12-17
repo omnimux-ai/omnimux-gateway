@@ -194,14 +194,11 @@ func stubObjectSwapLines(t *testing.T, lines []*model.Channel) *[]int {
 	previous := influencerMotionSelectChannel
 	t.Cleanup(func() { influencerMotionSelectChannel = previous })
 	attempts := make([]int, 0)
-	influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+	influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 		assert.Equal(t, InfluencerObjectSwapPlannerGroup, group)
 		assert.Equal(t, ResolveInfluencerObjectSwapPlannerModel(), modelName)
 		attempts = append(attempts, retry)
-		if retry >= len(lines) {
-			return nil, nil
-		}
-		return lines[retry], nil
+		return selectTestPlannerChannel(lines, retry, filters), nil
 	}
 	return &attempts
 }
@@ -535,17 +532,11 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		var queriedGroups []string
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
-		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		lines := []*model.Channel{plannerLine(100, primary.URL, "k1"), plannerLine(90, backup.URL, "k2")}
+		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			assert.Equal(t, ResolveInfluencerObjectSwapPlannerModel(), modelName)
 			queriedGroups = append(queriedGroups, group)
-			switch retry {
-			case 0:
-				return plannerLine(100, primary.URL, "k1"), nil
-			case 1:
-				return plannerLine(90, backup.URL, "k2"), nil
-			default:
-				return nil, nil
-			}
+			return selectTestPlannerChannel(lines, retry, filters), nil
 		}
 
 		plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
@@ -613,12 +604,10 @@ func TestPlanInfluencerObjectSwapSingleGroupFailClosedAndEnvPrecedence(t *testin
 		var queriedGroups []string
 		previous := influencerMotionSelectChannel
 		t.Cleanup(func() { influencerMotionSelectChannel = previous })
-		influencerMotionSelectChannel = func(group, modelName string, retry int, _ []appdto.ChannelFilter) (*model.Channel, error) {
+		lines := []*model.Channel{plannerLine(100, primary.URL, "k1")}
+		influencerMotionSelectChannel = func(group, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
 			queriedGroups = append(queriedGroups, group)
-			if retry == 0 {
-				return plannerLine(100, primary.URL, "k1"), nil
-			}
-			return nil, nil
+			return selectTestPlannerChannel(lines, retry, filters), nil
 		}
 
 		plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
