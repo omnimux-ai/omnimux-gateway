@@ -357,7 +357,7 @@ func influencerCLIProductInput(task *model.Task) map[string]any {
 		if value, ok := meta["image_url"]; ok && influencerCLITaskKind(task) != "multiview" {
 			result["image_url"] = value
 		}
-		for _, field := range []string{"model", "model_version", "view_mode", "aspect_ratio", "framing", "resolution", "identity_lock", "reference_images", "subject_images", "references", "preset_id", "dimension", "source_kind", "source_time_sec"} {
+		for _, field := range []string{"mode", "model", "model_version", "view_mode", "aspect_ratio", "framing", "resolution", "identity_lock", "reference_images", "subject_images", "references", "preset_id", "dimension", "source_kind", "source_time_sec"} {
 			if value, ok := meta[field]; ok {
 				result[field] = value
 			}

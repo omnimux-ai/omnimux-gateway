@@ -1091,6 +1091,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 type influencerCLIStylingRequest struct {
 	RequestID     string                      `json:"request_id"`
 	Surface       string                      `json:"surface,omitempty"`
+	Mode          string                      `json:"mode,omitempty"`
 	Model         string                      `json:"model,omitempty"`
 	ModelVersion  string                      `json:"model_version,omitempty"`
 	Resolution    string                      `json:"resolution,omitempty"`
@@ -1122,35 +1123,35 @@ var influencerCLIStylingModelSpecs = []influencerCLIStylingModelSpec{
 		MaxReferenceImages: 16,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       slices.Clone(influencer.StylingExtendedAspectRatios),
 	},
 	{
 		ID:                 "nano-banana-3",
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       slices.Clone(influencer.StylingExtendedAspectRatios),
 	},
 	{
 		ID:                 "nano-banana-2-lite",
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9"},
 	},
 	{
 		ID:                 "nano-banana-2",
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9"},
 	},
 	{
 		ID:                 "nano-banana-pro",
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9"},
 	},
 }
 
@@ -1211,8 +1212,9 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.Influenc
 		"taxonomy":              influencer.StylingTaxonomy(),
 		"taxonomy_etag":         influencer.StylingETag(),
 		"default_model":         "gpt-image-2.6",
-		"aspect_ratios":         []string{"3:4", "9:16", "1:1", "16:9"},
-		"default_aspect_ratio":  "3:4",
+		"modes":                 []string{influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch},
+		"aspect_ratios":         slices.Clone(influencer.StylingExtendedAspectRatios),
+		"default_aspect_ratio":  "auto",
 		"view_modes":            influencer.IdentityViewModes,
 		"default_view_mode":     influencer.IdentityViewModePortrait,
 		"framings":              []string{"closeup", "half_body", "full_body"},
@@ -1422,6 +1424,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		&req,
 		"request_id",
 		"surface",
+		"mode",
 		"model",
 		"model_version",
 		"resolution",
@@ -1439,6 +1442,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 
 	req.RequestID = strings.TrimSpace(req.RequestID)
 	req.Surface = strings.TrimSpace(req.Surface)
+	req.Mode = strings.ToLower(strings.TrimSpace(req.Mode))
 	req.Model = strings.TrimSpace(req.Model)
 	req.ModelVersion = strings.TrimSpace(req.ModelVersion)
 	req.Resolution = strings.TrimSpace(req.Resolution)
@@ -1519,6 +1523,13 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		return
 	}
 
+	switch req.Mode {
+	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
+	default:
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported mode: "+req.Mode)
+		return
+	}
+
 	viewMode := req.ViewMode
 	if viewMode == "" {
 		viewMode = influencer.IdentityViewModePortrait
@@ -1527,19 +1538,31 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported view_mode: "+viewMode)
 		return
 	}
+	if req.Mode == influencer.StylingPromptModeRetouch && viewMode != influencer.IdentityViewModePortrait {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "retouch mode only supports portrait view_mode")
+		return
+	}
+	if req.Mode == influencer.StylingPromptModeRetouch && req.Prompt == "" && len(req.References) == 0 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "retouch mode requires a prompt or reference image")
+		return
+	}
 
 	framing := req.Framing
 	if framing != "" && !influencer.ValidStylingFraming(framing) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported framing: "+framing)
 		return
 	}
-	if viewMode != influencer.IdentityViewModePortrait {
+	if viewMode != influencer.IdentityViewModePortrait || req.Mode == influencer.StylingPromptModeRetouch {
 		framing = ""
 	}
 
 	aspectRatio := req.AspectRatio
 	if aspectRatio == "" {
-		aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
+		if req.Mode == influencer.StylingPromptModeRetouch {
+			aspectRatio = "auto"
+		} else {
+			aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
+		}
 	}
 	if !influencer.ValidStylingAspectRatio(aspectRatio) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported aspect_ratio: "+aspectRatio)
@@ -1621,6 +1644,9 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"preset_id":      req.PresetID,
 		"prompt":         req.Prompt,
 	}
+	if req.Mode != "" {
+		stylingIntent["mode"] = req.Mode
+	}
 	if catalogSurface != "cli" {
 		stylingIntent["surface"] = catalogSurface
 	}
@@ -1677,6 +1703,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"",
 		influencerStylingRequest{
 			Model:         selectedSpec.ID,
+			Mode:          req.Mode,
 			SubjectImages: req.SubjectImages,
 			References:    req.References,
 			Selection:     selection,

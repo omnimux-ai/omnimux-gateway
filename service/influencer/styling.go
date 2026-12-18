@@ -68,8 +68,20 @@ type StylingReferenceSlot struct {
 	Title      string
 }
 
+const (
+	StylingPromptModeStyling = "styling"
+	StylingPromptModeRetouch = "retouch"
+)
+
+// StylingExtendedAspectRatios defines the full aspect-ratio vocabulary supported
+// by portrait personal styling and AI retouch (`auto` + all 10 gpt-image-2.6 ratios).
+var StylingExtendedAspectRatios = []string{
+	"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9",
+}
+
 // StylingPromptInput captures all validated fields required to assemble a styling prompt.
 type StylingPromptInput struct {
+	Mode         string
 	SubjectCount int
 	References   []StylingReferenceSlot
 	Selection    Selection
@@ -106,7 +118,8 @@ func StylingETag() string {
 
 // ValidStylingAspectRatio checks whether ratio is accepted by image styling.
 func ValidStylingAspectRatio(ratio string) bool {
-	return slices.Contains(stylingTaxonomy.AspectRatios, strings.TrimSpace(ratio))
+	trimmed := strings.TrimSpace(ratio)
+	return slices.Contains(StylingExtendedAspectRatios, trimmed) || slices.Contains(stylingTaxonomy.AspectRatios, trimmed)
 }
 
 // ValidStylingFraming checks whether framing is accepted by image styling.
@@ -134,6 +147,9 @@ func ValidStylingViewMode(mode string) bool {
 // StylingViewModeAllowedRatios returns supported aspect ratios for a styling view mode.
 func StylingViewModeAllowedRatios(mode string) []string {
 	trimmed := strings.TrimSpace(mode)
+	if trimmed == IdentityViewModePortrait {
+		return slices.Clone(StylingExtendedAspectRatios)
+	}
 	for _, vm := range stylingTaxonomy.ViewModes {
 		if vm.ID == trimmed {
 			return slices.Clone(vm.AllowedAspectRatios)
@@ -277,8 +293,19 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot, subject
 	}
 }
 
-// BuildStylingPrompt constructs a natural-prose multi-reference prompt for personal image styling.
+// BuildStylingPrompt constructs a natural-prose multi-reference prompt for personal image styling,
+// or forwards the user's retouch instruction verbatim when Mode is StylingPromptModeRetouch.
 func BuildStylingPrompt(in StylingPromptInput) string {
+	if strings.EqualFold(strings.TrimSpace(in.Mode), StylingPromptModeRetouch) {
+		if userPrompt := strings.TrimSpace(in.UserPrompt); userPrompt != "" {
+			return userPrompt
+		}
+		if len(in.References) > 0 {
+			return "Edit Reference image 1 using the attached reference image as visual guidance."
+		}
+		return ""
+	}
+
 	viewMode := strings.TrimSpace(in.ViewMode)
 	if viewMode == "" {
 		viewMode = IdentityViewModePortrait
@@ -402,7 +429,7 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		}
 		b.WriteString(" Use ")
 		b.WriteString(framing)
-		if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" {
+		if ratio := strings.TrimSpace(in.AspectRatio); ratio != "" && ratio != "auto" {
 			b.WriteString(" at ")
 			b.WriteString(ratio)
 			b.WriteString(" aspect ratio")

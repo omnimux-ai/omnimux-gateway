@@ -2151,7 +2151,9 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.NotEmpty(t, stylingTax["categories"])
 	assert.Equal(t, influencer.StylingETag(), styling["taxonomy_etag"])
 	assert.Equal(t, "gpt-image-2.6", styling["default_model"])
-	assert.Equal(t, "3:4", styling["default_aspect_ratio"])
+	assert.Equal(t, []any{"styling", "retouch"}, styling["modes"])
+	assert.Equal(t, []any{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"}, styling["aspect_ratios"])
+	assert.Equal(t, "auto", styling["default_aspect_ratio"])
 	assert.Equal(t, "half_body", styling["default_framing"])
 	assert.Equal(t, float64(3), styling["max_subject_images"])
 	assert.Equal(t, float64(len(stylingAllowedRefSlots)), styling["max_reference_images"])
@@ -2169,12 +2171,15 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.Equal(t, []any{"flare", "sunburst"}, gpt26["versions"])
 	assert.Equal(t, "flare", gpt26["default_version"])
 	assert.Equal(t, []any{"1K", "2K"}, gpt26["resolutions"])
+	assert.Equal(t, []any{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"}, gpt26["aspect_ratios"])
 	assert.Equal(t, float64(16), gpt26["max_reference_images"])
 
 	assert.Equal(t, true, modelsByID["nano-banana-3"]["available"])
 	assert.Equal(t, []any{"1K", "2K"}, modelsByID["nano-banana-3"]["resolutions"])
+	assert.Equal(t, []any{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"}, modelsByID["nano-banana-3"]["aspect_ratios"])
 	assert.Equal(t, true, modelsByID["nano-banana-2-lite"]["available"])
 	assert.Equal(t, []any{"1K"}, modelsByID["nano-banana-2-lite"]["resolutions"])
+	assert.Equal(t, []any{"auto", "3:4", "9:16", "1:1", "16:9"}, modelsByID["nano-banana-2-lite"]["aspect_ratios"])
 	assert.Equal(t, false, modelsByID["nano-banana-2"]["available"])
 	assert.Equal(t, false, modelsByID["nano-banana-pro"]["available"])
 }
@@ -2522,9 +2527,37 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 				name: "rejects invalid aspect_ratio",
 				payload: gin.H{
 					"request_id":     "cli-styling-bad-ratio",
-					"aspect_ratio":   "4:3",
+					"aspect_ratio":   "7:5",
 					"subject_images": []string{subjectURL},
 					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects invalid mode",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-mode",
+					"mode":           "paint",
+					"subject_images": []string{subjectURL},
+					"prompt":         "Studio look",
+				},
+			},
+			{
+				name: "rejects retouch mode without prompt or reference",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-retouch-empty",
+					"mode":           "retouch",
+					"subject_images": []string{subjectURL},
+					"selection":      gin.H{"makeup": []string{"fresh_daily"}},
+				},
+			},
+			{
+				name: "rejects retouch mode with non-portrait view_mode",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-retouch-vm",
+					"mode":           "retouch",
+					"view_mode":      "turnaround_3",
+					"subject_images": []string{subjectURL},
+					"prompt":         "提取服饰",
 				},
 			},
 			{
@@ -2648,6 +2681,73 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 			"prompt":        "clean studio portrait",
 		})
 		assert.Equal(t, http.StatusBadRequest, recBadVer.Code)
+	})
+
+	t.Run("retouch direct prompt mode and extended gpt-image-2.6 ratios", func(t *testing.T) {
+		recRetouch, respRetouch := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-retouch-extract-1",
+			"mode":           "retouch",
+			"model":          "gpt-image-2.6",
+			"resolution":     "1K",
+			"aspect_ratio":   "auto",
+			"subject_images": []string{subjectURL},
+			"prompt":         "提取服饰",
+		})
+		require.Equal(t, http.StatusOK, recRetouch.Code, recRetouch.Body.String())
+		retouchData := respRetouch["data"].(map[string]any)
+		retouchID := retouchData["task_id"].(string)
+		retouchInput := retouchData["input"].(map[string]any)
+		assert.Equal(t, "retouch", retouchInput["mode"])
+		assert.Equal(t, "auto", retouchInput["aspect_ratio"])
+		assert.NotContains(t, retouchInput, "framing")
+
+		var retouchTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", retouchID).First(&retouchTask).Error)
+		var retouchOut map[string]any
+		require.NoError(t, common.Unmarshal(retouchTask.PrivateData.GenerationQueue.Body, &retouchOut))
+		assert.Equal(t, "提取服饰", retouchOut["prompt"])
+		assert.Equal(t, "auto", retouchOut["size"])
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", retouchTask.PrivateData.GenerationQueue.Path, retouchTask.PrivateData.GenerationQueue.Body)
+
+		for _, ratio := range []string{"4:5", "21:9"} {
+			for _, m := range []string{"gpt-image-2.6", "nano-banana-3"} {
+				recExt, respExt := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+					"request_id":     "cli-styling-ext-" + m + "-" + strings.ReplaceAll(ratio, ":", "x"),
+					"model":          m,
+					"aspect_ratio":   ratio,
+					"subject_images": []string{subjectURL},
+					"prompt":         "Clean studio look",
+				})
+				require.Equal(t, http.StatusOK, recExt.Code, recExt.Body.String())
+				extID := respExt["data"].(map[string]any)["task_id"].(string)
+				var extTask model.Task
+				require.NoError(t, model.DB.Where("task_id = ?", extID).First(&extTask).Error)
+				var extOut map[string]any
+				require.NoError(t, common.Unmarshal(extTask.PrivateData.GenerationQueue.Body, &extOut))
+				if m == "gpt-image-2.6" {
+					assert.Equal(t, ratio, extOut["size"])
+				} else {
+					assert.Equal(t, ratio, extOut["aspect_ratio"])
+				}
+				verifyRelayValidateAndBuild(t, m, extTask.PrivateData.GenerationQueue.Path, extTask.PrivateData.GenerationQueue.Body)
+			}
+		}
+
+		recLiteAuto, respLiteAuto := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-lite-auto-1",
+			"model":          "nano-banana-2-lite",
+			"aspect_ratio":   "auto",
+			"subject_images": []string{subjectURL},
+			"prompt":         "Warm daylight",
+		})
+		require.Equal(t, http.StatusOK, recLiteAuto.Code, recLiteAuto.Body.String())
+		liteAutoID := respLiteAuto["data"].(map[string]any)["task_id"].(string)
+		var liteAutoTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", liteAutoID).First(&liteAutoTask).Error)
+		var liteAutoOut map[string]any
+		require.NoError(t, common.Unmarshal(liteAutoTask.PrivateData.GenerationQueue.Body, &liteAutoOut))
+		assert.NotContains(t, liteAutoOut, "aspect_ratio")
+		verifyRelayValidateAndBuild(t, "nano-banana-2-lite", liteAutoTask.PrivateData.GenerationQueue.Path, liteAutoTask.PrivateData.GenerationQueue.Body)
 	})
 }
 
