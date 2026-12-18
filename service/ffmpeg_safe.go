@@ -55,26 +55,48 @@ func detectSafeVideoContainerFile(path string) (safeVideoContainerKind, error) {
 	return kind, nil
 }
 
+func safeVideoFormatWhitelistArgs(kind safeVideoContainerKind) []string {
+	if kind == safeVideoContainerEBML {
+		return []string{"-format_whitelist", "matroska,webm"}
+	}
+	return []string{
+		"-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2",
+		"-enable_drefs", "0",
+		"-use_absolute_path", "0",
+	}
+}
+
+func safeVideoFFmpegPerInputArgs(kind safeVideoContainerKind, inputPath string) []string {
+	args := []string{
+		"-probesize", "10M",
+		"-analyzeduration", "5M",
+		"-protocol_whitelist", "file,pipe",
+	}
+	args = append(args, safeVideoFormatWhitelistArgs(kind)...)
+	return append(args, "-i", inputPath)
+}
+
 func safeVideoFFmpegInputArgs(kind safeVideoContainerKind, inputPath string) []string {
 	args := []string{
 		"-nostdin", "-hide_banner", "-v", "error",
+		"-threads", "1",
+		"-max_alloc", "67108864",
+	}
+	return append(args, safeVideoFFmpegPerInputArgs(kind, inputPath)...)
+}
+
+func safeVideoFFprobeArgs(kind safeVideoContainerKind, inputPath string, extraArgs ...string) []string {
+	args := []string{
+		"-v", "error",
 		"-threads", "1",
 		"-max_alloc", "67108864",
 		"-probesize", "10M",
 		"-analyzeduration", "5M",
 		"-protocol_whitelist", "file,pipe",
 	}
-	switch kind {
-	case safeVideoContainerEBML:
-		args = append(args, "-format_whitelist", "matroska,webm")
-	default:
-		args = append(args,
-			"-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2",
-			"-enable_drefs", "0",
-			"-use_absolute_path", "0",
-		)
-	}
-	return append(args, "-i", inputPath)
+	args = append(args, safeVideoFormatWhitelistArgs(kind)...)
+	args = append(args, extraArgs...)
+	return append(args, inputPath)
 }
 
 func safePipeVideoFFmpegInputArgs(kind safeVideoContainerKind, readAheadBytes int64) []string {
@@ -87,16 +109,7 @@ func safePipeVideoFFmpegInputArgs(kind safeVideoContainerKind, readAheadBytes in
 		"-protocol_whitelist", "cache,pipe",
 		"-read_ahead_limit", strconv.FormatInt(readAheadBytes, 10),
 	}
-	switch kind {
-	case safeVideoContainerEBML:
-		args = append(args, "-format_whitelist", "matroska,webm")
-	default:
-		args = append(args,
-			"-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2",
-			"-enable_drefs", "0",
-			"-use_absolute_path", "0",
-		)
-	}
+	args = append(args, safeVideoFormatWhitelistArgs(kind)...)
 	return append(args, "-i", "cache:pipe:0")
 }
 

@@ -1,14 +1,12 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -39,6 +37,14 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 	if len(generatedVideo) == 0 || len(referenceVideo) == 0 {
 		return nil, "", errors.New("generated video and reference video must not be empty")
 	}
+	genKind := detectSafeVideoContainer(generatedVideo)
+	if genKind == safeVideoContainerUnknown {
+		return nil, "", fmt.Errorf("generated video: %w", errUnsupportedVideoContainer)
+	}
+	refKind := detectSafeVideoContainer(referenceVideo)
+	if refKind == safeVideoContainerUnknown {
+		return nil, "", fmt.Errorf("reference video: %w", errUnsupportedVideoContainer)
+	}
 	tmpDir, err := os.MkdirTemp("", "influencer-audio-mux-*")
 	if err != nil {
 		return nil, "", fmt.Errorf("create temp dir for audio mux: %w", err)
@@ -55,17 +61,16 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 		return nil, "", fmt.Errorf("write reference video: %w", err)
 	}
 
-	refHasAudio, err := mediaFileHasAudioStream(ctx, refPath)
+	refHasAudio, err := mediaFileHasAudioStream(ctx, refKind, refPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("probe reference video audio: %w", err)
 	}
 
 	if refHasAudio {
-		if err := runFFmpegMuxCommand(
-			ctx,
-			"-hide_banner", "-loglevel", "error", "-y",
-			"-i", genPath,
-			"-i", refPath,
+		args := []string{"-nostdin", "-hide_banner", "-v", "error", "-y", "-threads", "1", "-max_alloc", "67108864"}
+		args = append(args, safeVideoFFmpegPerInputArgs(genKind, genPath)...)
+		args = append(args, safeVideoFFmpegPerInputArgs(refKind, refPath)...)
+		args = append(args,
 			"-map", "0:v:0",
 			"-map", "1:a:0",
 			"-c:v", "copy",
@@ -74,7 +79,8 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 			"-shortest",
 			"-movflags", "+faststart",
 			outPath,
-		); err != nil {
+		)
+		if err := runFFmpegMuxCommand(ctx, args...); err != nil {
 			return nil, "", err
 		}
 		outBytes, err := readValidatedMP4File(outPath, MaxTaskArtifactPersistBytes)
@@ -84,7 +90,7 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 		return outBytes, MotionAudioMuxStatusMuxed, nil
 	}
 
-	genHasAudio, err := mediaFileHasAudioStream(ctx, genPath)
+	genHasAudio, err := mediaFileHasAudioStream(ctx, genKind, genPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("probe generated video audio: %w", err)
 	}
@@ -92,15 +98,15 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 		return generatedVideo, MotionAudioMuxStatusSkippedNoAudio, nil
 	}
 
-	if err := runFFmpegMuxCommand(
-		ctx,
-		"-hide_banner", "-loglevel", "error", "-y",
-		"-i", genPath,
+	args := []string{"-nostdin", "-hide_banner", "-v", "error", "-y", "-threads", "1", "-max_alloc", "67108864"}
+	args = append(args, safeVideoFFmpegPerInputArgs(genKind, genPath)...)
+	args = append(args,
 		"-c:v", "copy",
 		"-an",
 		"-movflags", "+faststart",
 		outPath,
-	); err != nil {
+	)
+	if err := runFFmpegMuxCommand(ctx, args...); err != nil {
 		return nil, "", err
 	}
 	outBytes, err := readValidatedMP4File(outPath, MaxTaskArtifactPersistBytes)
@@ -110,31 +116,19 @@ func muxInfluencerVideoWithReferenceAudio(ctx context.Context, generatedVideo, r
 	return outBytes, MotionAudioMuxStatusStrippedNoRefAudio, nil
 }
 
-func mediaFileHasAudioStream(ctx context.Context, mediaPath string) (bool, error) {
-	cmd := exec.CommandContext(
-		ctx,
-		"ffprobe",
-		"-v", "error",
-		"-select_streams", "a:0",
-		"-show_entries", "stream=codec_type",
-		"-of", "csv=p=0",
-		mediaPath,
-	)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return false, fmt.Errorf("ffprobe failed: %w: %s", err, trimFFmpegStderr(stderr.String()))
+func mediaFileHasAudioStream(ctx context.Context, kind safeVideoContainerKind, mediaPath string) (bool, error) {
+	args := safeVideoFFprobeArgs(kind, mediaPath, "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0")
+	stdout, stderr, err := runBoundedFFmpegOutput(ctx, "ffprobe", args, nil, 4096, 16*1024)
+	if err != nil {
+		return false, fmt.Errorf("ffprobe failed: %w: %s", err, trimFFmpegStderr(stderr))
 	}
-	return strings.TrimSpace(stdout.String()) != "", nil
+	return strings.TrimSpace(string(stdout)) != "", nil
 }
 
 func runFFmpegMuxCommand(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("ffmpeg failed: %w: %s", err, trimFFmpegStderr(stderr.String()))
+	_, stderr, err := runBoundedFFmpegOutput(ctx, "ffmpeg", args, nil, 4096, 16*1024)
+	if err != nil {
+		return fmt.Errorf("ffmpeg failed: %w: %s", err, trimFFmpegStderr(stderr))
 	}
 	return nil
 }

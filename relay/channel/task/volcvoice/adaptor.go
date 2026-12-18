@@ -47,9 +47,9 @@ const (
 	submitPath          = "/api/v3/tts/voice_clone"
 	queryPath           = "/api/v3/tts/get_voice"
 
-	// 官方自定义音色代号命名约束。
+	// 官方自定义音色代号命名约束（与 voice_clones.speaker_id varchar(191) 索引宽度一致）。
 	customIDMinLen = 8
-	customIDMaxLen = 256
+	customIDMaxLen = 191
 
 	// VoiceNamespacePrefix 是平台自建音色的专属命名空间。平台生成的音色一律带此前缀，
 	// 合成侧据此用一次前缀判断即可跳过官方预置音色（TTS 3.0 68 款）的归属查询，

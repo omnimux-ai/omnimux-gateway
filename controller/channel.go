@@ -1161,8 +1161,12 @@ func UpdateChannel(c *gin.Context) {
 	if _, ok := requestData["base_url"]; ok && !equalStringPtr(channel.BaseURL, originChannel.BaseURL) {
 		baseURLChanged = true
 	}
+	headerOverrideChanged := false
+	if _, ok := requestData["header_override"]; ok && !equalStringPtr(channel.HeaderOverride, originChannel.HeaderOverride) {
+		headerOverrideChanged = true
+	}
 	freshReplacementKey := strings.TrimSpace(channel.Key) != "" && (channel.KeyMode == nil || *channel.KeyMode != "append")
-	if (baseURLChanged || proxyChanged) && strings.TrimSpace(originChannel.Key) != "" && !freshReplacementKey &&
+	if (baseURLChanged || proxyChanged || headerOverrideChanged) && strings.TrimSpace(originChannel.Key) != "" && !freshReplacementKey &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSecretView) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return

@@ -3,6 +3,7 @@ package research
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tidwall/gjson"
 )
@@ -94,13 +96,81 @@ func (s *Service) defaultClipAudioHead(ctx context.Context, mediaURL string, cli
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "source media stream was empty or truncated", false)
 	}
 
-	cmd := exec.CommandContext(
-		ctx,
-		ffmpegPath,
+	return clipAudioFileHead(ctx, ffmpegPath, inPath, outPath, clipSec)
+}
+
+type boundedASRLogWriter struct {
+	limit    int
+	written  int
+	exceeded bool
+	cancel   context.CancelFunc
+}
+
+func (w *boundedASRLogWriter) Write(p []byte) (int, error) {
+	if w.limit > 0 && w.written+len(p) > w.limit {
+		w.exceeded = true
+		if w.cancel != nil {
+			w.cancel()
+		}
+		return len(p), nil
+	}
+	w.written += len(p)
+	return len(p), nil
+}
+
+func detectSafeASRMediaFormat(path string) (formatWhitelist string, isISOBMFF bool, ok bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, false, err
+	}
+	defer f.Close()
+	var hdr [16]byte
+	n, err := io.ReadFull(f, hdr[:])
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", false, false, err
+	}
+	if n >= 12 && bytes.Equal(hdr[4:8], []byte("ftyp")) {
+		return "mov,mp4,m4a,3gp,3g2,mj2", true, true, nil
+	}
+	if n >= 4 && hdr[0] == 0x1a && hdr[1] == 0x45 && hdr[2] == 0xdf && hdr[3] == 0xa3 {
+		return "matroska,webm", false, true, nil
+	}
+	if n >= 4 && bytes.Equal(hdr[:4], []byte("OggS")) {
+		return "ogg", false, true, nil
+	}
+	if (n >= 3 && bytes.Equal(hdr[:3], []byte("ID3"))) || (n >= 2 && hdr[0] == 0xff && (hdr[1]&0xe0) == 0xe0) {
+		return "mp3,aac", false, true, nil
+	}
+	if n >= 12 && bytes.Equal(hdr[:4], []byte("RIFF")) && bytes.Equal(hdr[8:12], []byte("WAVE")) {
+		return "wav", false, true, nil
+	}
+	if n >= 4 && bytes.Equal(hdr[:4], []byte("fLaC")) {
+		return "flac", false, true, nil
+	}
+	return "", false, false, nil
+}
+
+func clipAudioFileHead(ctx context.Context, ffmpegPath, inPath, outPath string, clipSec int) ([]byte, error) {
+	formatWhitelist, isISOBMFF, ok, err := detectSafeASRMediaFormat(inPath)
+	if err != nil || !ok {
+		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "unsupported source media container", false)
+	}
+
+	args := []string{
 		"-nostdin",
 		"-hide_banner",
 		"-loglevel", "error",
 		"-threads", "1",
+		"-max_alloc", "67108864",
+		"-probesize", "10M",
+		"-analyzeduration", "5M",
+		"-protocol_whitelist", "file,pipe",
+		"-format_whitelist", formatWhitelist,
+	}
+	if isISOBMFF {
+		args = append(args, "-enable_drefs", "0", "-use_absolute_path", "0")
+	}
+	args = append(args,
 		"-t", strconv.Itoa(clipSec),
 		"-i", inPath,
 		"-vn",
@@ -111,13 +181,26 @@ func (s *Service) defaultClipAudioHead(ctx context.Context, mediaURL string, cli
 		"-f", "mp3",
 		outPath,
 	)
-	var errBuf bytes.Buffer
-	cmd.Stderr = &errBuf
-	if runErr := cmd.Run(); runErr != nil {
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, ffmpegPath, args...)
+	stdout := &boundedASRLogWriter{limit: 16 * 1024, cancel: cancel}
+	stderr := &boundedASRLogWriter{limit: 16 * 1024, cancel: cancel}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.WaitDelay = 2 * time.Second
+	if runErr := cmd.Run(); runErr != nil || stdout.exceeded || stderr.exceeded {
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "failed to extract head audio segment", false)
 	}
-	audioBytes, err := os.ReadFile(outPath)
-	if err != nil || len(audioBytes) == 0 {
+
+	outFile, err := os.Open(outPath)
+	if err != nil {
+		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "clipped audio segment is empty", false)
+	}
+	defer outFile.Close()
+	audioBytes, err := io.ReadAll(io.LimitReader(outFile, maxASRMediaDownloadBytes+1))
+	if err != nil || len(audioBytes) == 0 || int64(len(audioBytes)) > maxASRMediaDownloadBytes {
 		return nil, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "clipped audio segment is empty", false)
 	}
 	return audioBytes, nil

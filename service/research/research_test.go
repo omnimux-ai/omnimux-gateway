@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1943,4 +1946,61 @@ func TestResearchVideoCodecDetectionAndPreference(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestClipAudioFileHeadSandboxing(t *testing.T) {
+	tmpDir := t.TempDir()
+	outPath := filepath.Join(tmpDir, "out.mp3")
+
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+	}{
+		{name: "hls playlist", payload: []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:5.0,\nhttp://127.0.0.1/secret\n")},
+		{name: "ffconcat", payload: []byte("ffconcat version 1.0\nfile '/etc/passwd'\n")},
+		{name: "arbitrary text", payload: []byte("not a supported audio or video container")},
+	} {
+		t.Run("rejects "+tc.name+" before exec", func(t *testing.T) {
+			inPath := filepath.Join(tmpDir, strings.ReplaceAll(tc.name, " ", "_")+".bin")
+			require.NoError(t, os.WriteFile(inPath, tc.payload, 0o600))
+			_, err := clipAudioFileHead(context.Background(), "/nonexistent-ffmpeg-binary", inPath, outPath, 5)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unsupported source media container")
+		})
+	}
+
+	ffmpegPath, lookErr := exec.LookPath("ffmpeg")
+	if lookErr != nil {
+		return
+	}
+
+	// Minimal valid 1-second 8kHz mono 16-bit PCM WAV (RIFF/WAVE).
+	const sampleRate = 8000
+	const dataLen = sampleRate * 2
+	var wav bytes.Buffer
+	wav.WriteString("RIFF")
+	wav.Write([]byte{
+		byte((36 + dataLen) & 0xff), byte((36 + dataLen) >> 8 & 0xff), byte((36 + dataLen) >> 16 & 0xff), byte((36 + dataLen) >> 24 & 0xff),
+	})
+	wav.WriteString("WAVEfmt ")
+	wav.Write([]byte{
+		16, 0, 0, 0, // PCM subchunk size
+		1, 0, // PCM format
+		1, 0, // mono
+		0x40, 0x1f, 0, 0, // 8000 Hz
+		0x80, 0x3e, 0, 0, // 16000 byte rate
+		2, 0, // block align
+		16, 0, // 16-bit
+	})
+	wav.WriteString("data")
+	wav.Write([]byte{byte(dataLen & 0xff), byte((dataLen >> 8) & 0xff), byte((dataLen >> 16) & 0xff), byte((dataLen >> 24) & 0xff)})
+	wav.Write(make([]byte, dataLen))
+
+	wavPath := filepath.Join(tmpDir, "valid.wav")
+	mp3Out := filepath.Join(tmpDir, "valid.mp3")
+	require.NoError(t, os.WriteFile(wavPath, wav.Bytes(), 0o600))
+
+	clipped, err := clipAudioFileHead(context.Background(), ffmpegPath, wavPath, mp3Out, 1)
+	require.NoError(t, err)
+	assert.NotEmpty(t, clipped)
 }

@@ -384,7 +384,7 @@ var ErrHostedAccessRequired = errors.New("active hosted account or entitlement r
 func isAllowedHostedMediaType(contentType string) bool {
 	ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
 	if ct == "" {
-		return true
+		return false
 	}
 	if ct == "image/svg+xml" {
 		return false
