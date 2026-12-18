@@ -104,22 +104,27 @@ func encodeImageThumbnail(ctx context.Context, data []byte) ([]byte, error) {
 }
 
 // Bound command output without breaking stderr draining or allowing a child
-// process to allocate unbounded Go memory.
+// process to allocate unbounded Go memory. Avoid embedding bytes.Buffer so
+// os/exec cannot bypass Write via io.ReaderFrom.
 type thumbnailBoundedBuffer struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	limit    int
 	overflow bool
 }
 
 func (b *thumbnailBoundedBuffer) Write(p []byte) (int, error) {
 	count := len(p)
-	remaining := b.limit - b.Len()
+	remaining := b.limit - b.buf.Len()
 	if count > remaining {
 		p = p[:remaining]
 		b.overflow = true
 	}
-	_, _ = b.Buffer.Write(p)
+	_, _ = b.buf.Write(p)
 	return count, nil
+}
+
+func (b *thumbnailBoundedBuffer) Bytes() []byte {
+	return b.buf.Bytes()
 }
 
 var _ io.Writer = (*thumbnailBoundedBuffer)(nil)

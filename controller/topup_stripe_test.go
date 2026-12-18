@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -461,4 +463,104 @@ func TestStripeWebhookHandlesLargeAndZeroDecimalMinorAmounts(t *testing.T) {
 			assert.Equal(t, common.TopUpStatusSuccess, st)
 		})
 	}
+}
+
+func TestEpayLogRedactsSignFromQueryAndParams(t *testing.T) {
+	db := paymentOrderTestDatabase(t)
+	user, _ := paymentTestBuyer(t, db)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("group", "default").Error)
+
+	oldPayAddr, oldEpayID, oldEpayKey := operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey
+	oldPayMethods, oldMinTopUp := operation_setting.PayMethods, operation_setting.MinTopUp
+	oldServerAddr := system_setting.ServerAddress
+	t.Cleanup(func() {
+		operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey = oldPayAddr, oldEpayID, oldEpayKey
+		operation_setting.PayMethods, operation_setting.MinTopUp = oldPayMethods, oldMinTopUp
+		system_setting.ServerAddress = oldServerAddr
+	})
+
+	operation_setting.PayAddress = "https://pay.example.com"
+	operation_setting.EpayId = "epay_id"
+	operation_setting.EpayKey = "epay_secret"
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay"}}
+	operation_setting.MinTopUp = 1
+	system_setting.ServerAddress = "https://gateway.example.com"
+
+	var logBuf bytes.Buffer
+	common.LogWriterMu.Lock()
+	oldWriter, oldErrWriter := gin.DefaultWriter, gin.DefaultErrorWriter
+	gin.DefaultWriter = &logBuf
+	gin.DefaultErrorWriter = &logBuf
+	common.LogWriterMu.Unlock()
+	t.Cleanup(func() {
+		common.LogWriterMu.Lock()
+		gin.DefaultWriter = oldWriter
+		gin.DefaultErrorWriter = oldErrWriter
+		common.LogWriterMu.Unlock()
+	})
+
+	reqRec := httptest.NewRecorder()
+	reqCtx, _ := gin.CreateTestContext(reqRec)
+	reqCtx.Request = httptest.NewRequest(http.MethodPost, "/api/user/topup", strings.NewReader(`{"amount":10,"payment_method":"alipay"}`))
+	reqCtx.Request.Header.Set("Content-Type", "application/json")
+	reqCtx.Set("id", user.Id)
+	RequestEpay(reqCtx)
+	require.Equal(t, http.StatusOK, reqRec.Code)
+
+	var epayResp struct {
+		Message string            `json:"message"`
+		Data    map[string]string `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(reqRec.Body.Bytes(), &epayResp))
+	require.Equal(t, "success", epayResp.Message)
+	createdSign := epayResp.Data["sign"]
+	tradeNo := epayResp.Data["out_trade_no"]
+	require.NotEmpty(t, createdSign)
+	require.NotEmpty(t, tradeNo)
+	assert.Contains(t, logBuf.String(), tradeNo)
+	assert.NotContains(t, logBuf.String(), createdSign)
+
+	order := model.GetTopUpByTradeNo(tradeNo)
+	require.NotNil(t, order)
+	moneyStr := fmt.Sprintf("%.2f", order.Money)
+	cbSign := epay.MD5String(fmt.Sprintf("money=%s&name=TUC10&out_trade_no=%s&pid=epay_id&trade_no=gw_1&trade_status=%s&type=alipay", moneyStr, tradeNo, epay.StatusTradeSuccess), operation_setting.EpayKey)
+	q := url.Values{
+		"money":        {moneyStr},
+		"name":         {"TUC10"},
+		"out_trade_no": {tradeNo},
+		"pid":          {"epay_id"},
+		"trade_no":     {"gw_1"},
+		"trade_status": {epay.StatusTradeSuccess},
+		"type":         {"alipay"},
+		"sign_type":    {"MD5"},
+		"sign":         {cbSign},
+	}
+
+	makeNotifyReq := func() *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/user/epay/notify?"+q.Encode(), nil)
+		r.RequestURI = r.URL.RequestURI()
+		return r
+	}
+
+	logBuf.Reset()
+	operation_setting.PayMethods = nil
+	recDisabled := httptest.NewRecorder()
+	ctxDisabled, _ := gin.CreateTestContext(recDisabled)
+	ctxDisabled.Request = makeNotifyReq()
+	EpayNotify(ctxDisabled)
+	assert.Equal(t, "fail", recDisabled.Body.String())
+	assert.Contains(t, logBuf.String(), `path="/api/user/epay/notify"`)
+	assert.NotContains(t, logBuf.String(), cbSign)
+
+	logBuf.Reset()
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay"}}
+	recEnabled := httptest.NewRecorder()
+	ctxEnabled, _ := gin.CreateTestContext(recEnabled)
+	ctxEnabled.Request = makeNotifyReq()
+	EpayNotify(ctxEnabled)
+	assert.Equal(t, "success", recEnabled.Body.String())
+	assert.Contains(t, logBuf.String(), `path="/api/user/epay/notify"`)
+	assert.NotContains(t, logBuf.String(), cbSign)
+	st, _ := paymentTestState(t, false, tradeNo)
+	assert.Equal(t, common.TopUpStatusSuccess, st)
 }

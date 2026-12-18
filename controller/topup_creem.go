@@ -142,6 +142,9 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 	referenceId := "ref_" + common.Sha1([]byte(reference))
 
 	expectedCurrency := strings.ToUpper(strings.TrimSpace(selectedProduct.Currency))
+	if expectedCurrency == "" {
+		expectedCurrency = "USD"
+	}
 	// 先创建订单记录，使用产品配置的金额和充值额度
 	topUp := &model.TopUp{
 		UserId:              id,
