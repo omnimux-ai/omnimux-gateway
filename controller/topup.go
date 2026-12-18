@@ -358,11 +358,12 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Payment information has not been configured by administrator"))
 		return
 	}
+	moneyStr := strconv.FormatFloat(payMoney, 'f', 2, 64)
 	uri, params, err := client.Purchase(&epay.PurchaseArgs{
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
 		Name:           fmt.Sprintf("TUC%d", req.Amount),
-		Money:          strconv.FormatFloat(payMoney, 'f', 2, 64),
+		Money:          moneyStr,
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
 		ReturnUrl:      returnUrl,
@@ -378,12 +379,13 @@ func RequestEpay(c *gin.Context) {
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		amount = dAmount.Div(dQuotaPerUnit).IntPart()
 	}
+	expectedMinor, _ := parseDecimalMinor(moneyStr, "CNY")
 	topUp := &model.TopUp{
 		UserId:              id,
 		Amount:              amount,
 		Money:               payMoney,
 		CreditedQuota:       int64(creditedQuota),
-		ExpectedAmountMinor: model.ExpectedMinorFromMajor(payMoney, "CNY"),
+		ExpectedAmountMinor: expectedMinor,
 		TradeNo:             tradeNo,
 		PaymentMethod:       req.PaymentMethod,
 		PaymentProvider:     model.PaymentProviderEpay,

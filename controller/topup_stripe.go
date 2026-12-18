@@ -82,8 +82,9 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		paymentError(c, common.NewMessage("Unsupported payment channel"))
 		return
 	}
-	if req.Amount < getStripeMinTopup() {
-		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": getStripeMinTopup()}), gin.H{"data": 10})
+	minTopup := max(getStripeMinTopup(), 1)
+	if req.Amount < minTopup {
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": minTopup}), gin.H{"data": 10})
 		return
 	}
 	if req.Amount > 10000 {
@@ -136,13 +137,17 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		return
 	}
 
+	storedAmount := req.Amount
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens && common.QuotaPerUnit > 0 {
+		storedAmount = decimal.NewFromInt(req.Amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
+	}
 	expectedMinor := checkoutSession.AmountSubtotal
 	if expectedMinor <= 0 {
 		expectedMinor = checkoutSession.AmountTotal
 	}
 	topUp := &model.TopUp{
 		UserId:              id,
-		Amount:              req.Amount,
+		Amount:              storedAmount,
 		Money:               chargedMoney,
 		CreditedQuota:       int64(creditedQuota),
 		ExpectedAmountMinor: expectedMinor,
@@ -564,7 +569,11 @@ func getStripeCreditedQuota(amount int64, group string) decimal.Decimal {
 	if topUpGroupRatio == 0 {
 		topUpGroupRatio = 1
 	}
-	return decimal.NewFromInt(amount).
+	base := decimal.NewFromInt(amount)
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+		return base.Mul(decimal.NewFromFloat(topUpGroupRatio))
+	}
+	return base.
 		Mul(decimal.NewFromFloat(topUpGroupRatio)).
 		Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 }

@@ -233,13 +233,15 @@ func RequestWaffoPay(c *gin.Context) {
 	}
 
 	currency := strings.ToUpper(strings.TrimSpace(getWaffoCurrency()))
+	orderAmountStr := formatWaffoAmount(payMoney, currency)
+	expectedMinor, _ := parseDecimalMinor(orderAmountStr, currency)
 	// 创建本地订单
 	topUp := &model.TopUp{
 		UserId:              id,
 		Amount:              amount,
 		Money:               payMoney,
 		CreditedQuota:       int64(creditedQuota),
-		ExpectedAmountMinor: model.ExpectedMinorFromMajor(payMoney, currency),
+		ExpectedAmountMinor: expectedMinor,
 		ExpectedCurrency:    currency,
 		TradeNo:             merchantOrderId,
 		PaymentMethod:       model.PaymentMethodWaffo,
@@ -276,7 +278,7 @@ func RequestWaffoPay(c *gin.Context) {
 	createParams := &order.CreateOrderParams{
 		PaymentRequestID: paymentRequestId,
 		MerchantOrderID:  merchantOrderId,
-		OrderAmount:      formatWaffoAmount(payMoney, currency),
+		OrderAmount:      orderAmountStr,
 		OrderCurrency:    currency,
 		OrderDescription: goodsInfo.GoodsName,
 		OrderRequestedAt: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),

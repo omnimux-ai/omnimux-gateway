@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os/exec"
 	"testing"
 
@@ -156,4 +157,17 @@ func TestImageThumbnailRealStorageRoundTrip(t *testing.T) {
 	assert.Equal(t, source, actual)
 	_, err = ResolveTaskImageThumbnail(t.Context(), &model.Task{TaskID: "other-owner"}, "image")
 	require.Error(t, err, "different task must not resolve another task derivative")
+}
+
+func TestThumbnailBoundedBufferCapsIOCopy(t *testing.T) {
+	buf := &thumbnailBoundedBuffer{limit: 64}
+	var asAny any = buf
+	_, hasReaderFrom := asAny.(io.ReaderFrom)
+	assert.False(t, hasReaderFrom, "thumbnailBoundedBuffer must not expose bytes.Buffer.ReadFrom")
+
+	written, err := io.Copy(buf, bytes.NewReader(make([]byte, 4096)))
+	require.NoError(t, err)
+	assert.EqualValues(t, 4096, written)
+	assert.True(t, buf.overflow)
+	assert.Len(t, buf.Bytes(), 64)
 }

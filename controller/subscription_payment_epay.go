@@ -85,11 +85,13 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		return
 	}
 
+	moneyStr := strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64)
+	expectedMinor, _ := parseDecimalMinor(moneyStr, "CNY")
 	order := &model.SubscriptionOrder{
 		UserId:              userId,
 		PlanId:              plan.Id,
 		Money:               plan.PriceAmount,
-		ExpectedAmountMinor: model.ExpectedMinorFromMajor(plan.PriceAmount, "CNY"),
+		ExpectedAmountMinor: expectedMinor,
 		TradeNo:             tradeNo,
 		PaymentMethod:       req.PaymentMethod,
 		PaymentProvider:     model.PaymentProviderEpay,
@@ -104,7 +106,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
 		Name:           fmt.Sprintf("SUB:%s", plan.Title),
-		Money:          strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64),
+		Money:          moneyStr,
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
 		ReturnUrl:      returnUrl,

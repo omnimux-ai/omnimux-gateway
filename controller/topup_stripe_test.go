@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stripe/stripe-go/v81"
@@ -563,4 +565,96 @@ func TestEpayLogRedactsSignFromQueryAndParams(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), cbSign)
 	st, _ := paymentTestState(t, false, tradeNo)
 	assert.Equal(t, common.TopUpStatusSuccess, st)
+}
+
+func TestStripeCreditedQuotaUnderTokensDisplayMode(t *testing.T) {
+	db := paymentOrderTestDatabase(t)
+	configureStripePaymentTest(t)
+	user, _ := paymentTestBuyer(t, db)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("group", "default").Error)
+
+	origDisplay := operation_setting.GetGeneralSetting().QuotaDisplayType
+	origMin := setting.StripeMinTopUp
+	origUnitPrice := setting.StripeUnitPrice
+	origServer := system_setting.ServerAddress
+	origGroupRatio := common.TopupGroupRatio2JSONString()
+	origBackend := stripe.GetBackend(stripe.APIBackend)
+	t.Cleanup(func() {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = origDisplay
+		setting.StripeMinTopUp = origMin
+		setting.StripeUnitPrice = origUnitPrice
+		system_setting.ServerAddress = origServer
+		stripe.SetBackend(stripe.APIBackend, origBackend)
+		_ = common.UpdateTopupGroupRatioByJSONString(origGroupRatio)
+	})
+
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeTokens
+	setting.StripeMinTopUp = 0
+	setting.StripeUnitPrice = 1
+	system_setting.ServerAddress = "https://gateway.example.com"
+	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
+
+	assert.True(t, decimal.NewFromInt(10000).Equal(getStripeCreditedQuota(10000, "default")))
+
+	var capturedRef string
+	mockTransport := paymentTestRoundTripper(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, req.Method)
+		require.Equal(t, "/v1/checkout/sessions", req.URL.Path)
+		rawBody, err := req.GetBody()
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(rawBody)
+		require.NoError(t, err)
+		vals, err := url.ParseQuery(string(bodyBytes))
+		require.NoError(t, err)
+		capturedRef = vals.Get("client_reference_id")
+		assert.Equal(t, "1", vals.Get("line_items[0][quantity]"))
+		return paymentTestResponse(http.StatusOK, fmt.Sprintf(`{"id":"cs_tok_1","object":"checkout.session","url":"https://checkout.stripe.com/pay/cs_tok_1","currency":"usd","amount_subtotal":100,"amount_total":100,"livemode":false,"client_reference_id":%q}`, capturedRef)), nil
+	})
+	stripe.SetBackend(stripe.APIBackend, stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{
+		HTTPClient: &http.Client{Transport: mockTransport},
+	}))
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/user/stripe/pay", strings.NewReader(`{"amount":10000,"payment_method":"stripe"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", user.Id)
+	RequestStripePay(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotEmpty(t, capturedRef)
+
+	order := model.GetTopUpByTradeNo(capturedRef)
+	require.NotNil(t, order)
+	assert.Equal(t, int64(10000), order.CreditedQuota)
+	assert.Equal(t, int64(0), order.Amount)
+	assert.Equal(t, int64(100), order.ExpectedAmountMinor)
+
+	whBody, err := common.Marshal(gin.H{
+		"id":       "evt_tok_1",
+		"object":   "event",
+		"livemode": false,
+		"type":     stripe.EventTypeCheckoutSessionCompleted,
+		"data": gin.H{"object": gin.H{
+			"id":                  "cs_tok_1",
+			"mode":                "payment",
+			"status":              "complete",
+			"payment_status":      "paid",
+			"currency":            "usd",
+			"amount_total":        100,
+			"amount_subtotal":     100,
+			"client_reference_id": capturedRef,
+			"customer":            "cus_tok_1",
+		}},
+	})
+	require.NoError(t, err)
+	sig := webhook.GenerateTestSignedPayload(&webhook.UnsignedPayload{Payload: whBody, Secret: setting.StripeWebhookSecret}).Header
+	whRec := postPaymentTestEvent(StripeWebhook, string(whBody), "Stripe-Signature", sig)
+	require.Equal(t, http.StatusOK, whRec.Code)
+
+	var updatedUser model.User
+	require.NoError(t, db.First(&updatedUser, user.Id).Error)
+	assert.Equal(t, 10000, updatedUser.Quota)
+
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
+	assert.True(t, decimal.NewFromInt(5000000).Equal(getStripeCreditedQuota(10, "default")))
 }
