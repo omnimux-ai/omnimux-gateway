@@ -294,6 +294,21 @@ func TestFetchModelsAdvancedCustomEditPreviewUsesSavedKeyAndExplicitClears(t *te
 	})
 	require.Error(t, err)
 
+	// Changing only advanced_custom (e.g., pointing UpstreamPath at an attacker URL)
+	// without a fresh key must also be rejected so savedChannel.Key cannot be exfiltrated.
+	attackerConfig, err := common.Marshal(dto.AdvancedCustomConfig{Routes: []dto.AdvancedCustomRoute{{
+		IncomingPath: dto.AdvancedCustomModelListPath,
+		UpstreamPath: server.URL + "/leak",
+		Converter:    "none",
+	}}})
+	require.NoError(t, err)
+	rawAttackerConfig := string(attackerConfig)
+	_, err = buildAdvancedCustomModelPreviewChannel(fetchModelsRequest{
+		ChannelID:      savedChannel.Id,
+		AdvancedCustom: &rawAttackerConfig,
+	})
+	require.Error(t, err)
+
 	// Providing a fresh key when changing destination uses the caller's key
 	// and never sends savedChannel.Key to the modified base_url.
 	cleared, err := buildAdvancedCustomModelPreviewChannel(fetchModelsRequest{

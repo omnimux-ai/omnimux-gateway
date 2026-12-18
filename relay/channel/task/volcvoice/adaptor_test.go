@@ -605,4 +605,32 @@ func TestVoiceCloneOwnershipIsolationAndUpstreamPolling(t *testing.T) {
 	_ = pollResp.Body.Close()
 	assert.Equal(t, "custom_speaker_id", gotBody["speaker_id"])
 	assert.Equal(t, "omnimux_legacy99", gotBody["custom_speaker_id"])
+
+	// Polling completion via ParseTaskResult must confirm backfilled pending clones to active.
+	inProgressTask := &model.Task{
+		TaskID: "task_pending_poll_77",
+		UserId: 44,
+		Action: constant.TaskActionVoiceClone,
+		Status: model.TaskStatusInProgress,
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "omnimux_pending_poll77",
+		},
+	}
+	require.NoError(t, db.Create(&model.VoiceClone{
+		SpeakerID: "omnimux_pending_poll77",
+		UserId:    44,
+		TaskID:    inProgressTask.TaskID,
+		Status:    "pending",
+	}).Error)
+	allowedPending, err := model.CheckVoiceCloneAccess(44, "omnimux_pending_poll77")
+	require.NoError(t, err)
+	assert.False(t, allowedPending)
+
+	taskInfo, pollErr := adaptorA.ParseTaskResult(inProgressTask, nil, []byte(`{"code":0,"status":2,"speaker_id":"omnimux_pending_poll77"}`))
+	require.NoError(t, pollErr)
+	assert.Equal(t, string(model.TaskStatusSuccess), taskInfo.Status)
+
+	allowedActive, err := model.CheckVoiceCloneAccess(44, "omnimux_pending_poll77")
+	require.NoError(t, err)
+	assert.True(t, allowedActive)
 }

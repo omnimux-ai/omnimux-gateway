@@ -611,6 +611,22 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		info.Progress = taskcommon.ProgressComplete
 		info.Url = strings.TrimSpace(upstream.DemoAudio)
 		info.RemoteUrl = info.Url
+		if model.DB != nil && task != nil && task.UserId > 0 {
+			upstreamSpeakerID := strings.TrimSpace(task.GetUpstreamTaskID())
+			speakerID := strings.TrimSpace(upstream.SpeakerID)
+			if speakerID == "" || speakerID == "custom_speaker_id" {
+				speakerID = upstreamSpeakerID
+			}
+			if speakerID == "" {
+				speakerID = strings.TrimSpace(task.TaskID)
+			}
+			if speakerID != "" {
+				_ = model.ConfirmVoiceCloneOwner(task.UserId, speakerID, task.TaskID)
+			}
+			if upstreamSpeakerID != "" && upstreamSpeakerID != speakerID {
+				_ = model.ConfirmVoiceCloneOwner(task.UserId, upstreamSpeakerID, task.TaskID)
+			}
+		}
 	case upstreamStatusFailed:
 		return relaycommon.FailTaskInfo("voice training failed upstream"), nil
 	case upstreamStatusTraining:

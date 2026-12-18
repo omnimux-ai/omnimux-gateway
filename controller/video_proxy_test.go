@@ -224,6 +224,9 @@ func TestPublicImageRouteNeverFallsBackToVideoProxyOrDisabledOwner(t *testing.T)
 	// H-1: Unauthenticated /v1/images/:task_id/content must never fall through
 	// to upstream/video proxying when the task is a video task, lacks a stored
 	// legacy image, or belongs to a disabled user.
+	oldServerAddress := system_setting.ServerAddress
+	system_setting.ServerAddress = "https://omnimux.ai"
+	t.Cleanup(func() { system_setting.ServerAddress = oldServerAddress })
 	upstreamHits := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits++

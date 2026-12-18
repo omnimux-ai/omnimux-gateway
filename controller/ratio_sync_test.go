@@ -166,6 +166,9 @@ func TestFetchUpstreamRatiosDoesNotExfiltrateChannelKeyToCallerBaseURL(t *testin
 	oldSSRF := fetchSetting.EnableSSRFProtection
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&model.Channel{}))
 	model.DB = db
 	t.Cleanup(func() {

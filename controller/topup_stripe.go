@@ -312,11 +312,43 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 	LockOrder(referenceId)
 	defer UnlockOrder(referenceId)
 
-	sessionId := strings.TrimSpace(event.GetObjectValue("id"))
-	checkoutMode := strings.TrimSpace(event.GetObjectValue("mode"))
-	currency := strings.ToUpper(strings.TrimSpace(event.GetObjectValue("currency")))
-	totalMinor, hasTotal := parseStripeMinorInt64(event.GetObjectValue("amount_total"))
-	subtotalMinor, hasSubtotal := parseStripeMinorInt64(event.GetObjectValue("amount_subtotal"))
+	var (
+		sessionID     string
+		checkoutMode  string
+		currency      string
+		totalMinor    int64
+		hasTotal      bool
+		subtotalMinor int64
+		hasSubtotal   bool
+	)
+	if event.Data != nil && len(event.Data.Raw) > 0 {
+		var session struct {
+			ID             string `json:"id"`
+			Mode           string `json:"mode"`
+			Currency       string `json:"currency"`
+			AmountTotal    *int64 `json:"amount_total"`
+			AmountSubtotal *int64 `json:"amount_subtotal"`
+		}
+		if err := common.Unmarshal(event.Data.Raw, &session); err != nil {
+			logger.LogError(ctx, common.LogText("Stripe webhook failed to decode checkout session trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
+			return nil
+		}
+		sessionID = strings.TrimSpace(session.ID)
+		checkoutMode = strings.TrimSpace(session.Mode)
+		currency = strings.ToUpper(strings.TrimSpace(session.Currency))
+		if session.AmountTotal != nil && *session.AmountTotal >= 0 {
+			totalMinor = *session.AmountTotal
+			hasTotal = true
+		}
+		if session.AmountSubtotal != nil && *session.AmountSubtotal >= 0 {
+			subtotalMinor = *session.AmountSubtotal
+			hasSubtotal = true
+		}
+	} else {
+		sessionID = strings.TrimSpace(event.GetObjectValue("id"))
+		checkoutMode = strings.TrimSpace(event.GetObjectValue("mode"))
+		currency = strings.ToUpper(strings.TrimSpace(event.GetObjectValue("currency")))
+	}
 	verifiedMinor, hasVerifiedAmount := totalMinor, hasTotal
 	if setting.StripePromotionCodesEnabled && hasSubtotal {
 		verifiedMinor = subtotalMinor
@@ -327,16 +359,18 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 		HasAmount:   hasVerifiedAmount,
 		Currency:    currency,
 		Mode:        stripeModeString(event.Livemode),
-		SessionId:   sessionId,
+		SessionId:   sessionID,
 	}
 
 	payload := map[string]any{
-		"customer":     customerId,
-		"session_id":   sessionId,
-		"mode":         checkoutMode,
-		"amount_total": event.GetObjectValue("amount_total"),
-		"currency":     currency,
-		"event_type":   string(event.Type),
+		"customer":   customerId,
+		"session_id": sessionID,
+		"mode":       checkoutMode,
+		"currency":   currency,
+		"event_type": string(event.Type),
+	}
+	if hasTotal {
+		payload["amount_total"] = totalMinor
 	}
 	if checkoutMode == "" || checkoutMode == string(stripe.CheckoutSessionModeSubscription) {
 		if err := model.CompleteSubscriptionOrderVerified(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, "", verification); err == nil {
@@ -352,7 +386,7 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 			return err
 		}
 		if checkoutMode == string(stripe.CheckoutSessionModeSubscription) {
-			logger.LogWarn(ctx, common.LogText("Stripe subscription checkout has no matching subscription order trade_no=%s session_id=%s client_ip=%s", referenceId, sessionId, callerIp))
+			logger.LogWarn(ctx, common.LogText("Stripe subscription checkout has no matching subscription order trade_no=%s session_id=%s client_ip=%s", referenceId, sessionID, callerIp))
 			return nil
 		}
 	}
@@ -380,7 +414,7 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 		return err
 	}
 
-	logger.LogInfo(ctx, common.LogText("Stripe top-up succeeded trade_no=%s amount_total=%.2f currency=%s event_type=%s client_ip=%s", referenceId, float64(totalMinor)/100, currency, string(event.Type), callerIp))
+	logger.LogInfo(ctx, common.LogText("Stripe top-up succeeded trade_no=%s amount_total=%.2f currency=%s event_type=%s client_ip=%s", referenceId, stripeCheckoutMajorAmount(float64(totalMinor), currency), currency, string(event.Type), callerIp))
 	return nil
 }
 
@@ -389,18 +423,6 @@ func stripeModeString(livemode bool) string {
 		return "live"
 	}
 	return "test"
-}
-
-func parseStripeMinorInt64(raw string) (int64, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return 0, false
-	}
-	val, err := strconv.ParseInt(trimmed, 10, 64)
-	if err != nil || val < 0 {
-		return 0, false
-	}
-	return val, true
 }
 
 func stripeCheckoutMajorAmount(minor float64, currency string) float64 {

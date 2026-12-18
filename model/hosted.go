@@ -320,8 +320,9 @@ func HasActiveHostedAccess(userID int) (bool, error) {
 		return true, nil
 	}
 	var entCount int64
+	now := common.GetTimestamp()
 	if err := DB.Model(&HostedEntitlement{}).
-		Where("user_id = ? AND status IN ? AND quantity > 0 AND expire_at > ?", userID, []string{HostedEntitlementActive, HostedEntitlementGrace}, common.GetTimestamp()).
+		Where("user_id = ? AND quantity > 0 AND ((status = ? AND expire_at > ?) OR (status = ? AND grace_until > ?))", userID, HostedEntitlementActive, now, HostedEntitlementGrace, now).
 		Count(&entCount).Error; err != nil {
 		return false, err
 	}

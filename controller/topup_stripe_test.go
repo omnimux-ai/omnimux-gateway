@@ -390,3 +390,75 @@ func TestCreemSubscriptionUsesPlanCurrencyUnderCNYDisplay(t *testing.T) {
 	st, _ := paymentTestState(t, true, reference)
 	assert.Equal(t, common.TopUpStatusSuccess, st)
 }
+
+func TestStripeWebhookHandlesLargeAndZeroDecimalMinorAmounts(t *testing.T) {
+	db := paymentOrderTestDatabase(t)
+	configureStripePaymentTest(t)
+	user, _ := paymentTestBuyer(t, db)
+
+	for _, tc := range []struct {
+		name        string
+		tradeNo     string
+		sessionID   string
+		currency    string
+		amountMinor int64
+	}{
+		{
+			name:        "USD $10,000 (1,000,000 minor units)",
+			tradeNo:     "stripe-large-usd",
+			sessionID:   "cs_live_large_usd",
+			currency:    "USD",
+			amountMinor: 1000000,
+		},
+		{
+			name:        "JPY 1,250,000 zero-decimal minor units",
+			tradeNo:     "stripe-large-jpy",
+			sessionID:   "cs_live_large_jpy",
+			currency:    "JPY",
+			amountMinor: 1250000,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tu := &model.TopUp{
+				UserId:              user.Id,
+				Amount:              10000,
+				Money:               float64(tc.amountMinor) / 100,
+				CreditedQuota:       500000,
+				ExpectedAmountMinor: tc.amountMinor,
+				ExpectedCurrency:    tc.currency,
+				ExpectedMode:        "live",
+				ProviderSessionId:   tc.sessionID,
+				TradeNo:             tc.tradeNo,
+				PaymentMethod:       model.PaymentMethodStripe,
+				PaymentProvider:     model.PaymentProviderStripe,
+				Status:              common.TopUpStatusPending,
+			}
+			require.NoError(t, tu.Insert())
+
+			body, err := common.Marshal(gin.H{
+				"id":       "evt_" + tc.tradeNo,
+				"object":   "event",
+				"livemode": true,
+				"type":     stripe.EventTypeCheckoutSessionCompleted,
+				"data": gin.H{"object": gin.H{
+					"id":                  tc.sessionID,
+					"mode":                "payment",
+					"status":              "complete",
+					"payment_status":      "paid",
+					"currency":            strings.ToLower(tc.currency),
+					"amount_total":        tc.amountMinor,
+					"amount_subtotal":     tc.amountMinor,
+					"client_reference_id": tc.tradeNo,
+					"customer":            "cus_large",
+				}},
+			})
+			require.NoError(t, err)
+			sig := webhook.GenerateTestSignedPayload(&webhook.UnsignedPayload{Payload: body, Secret: setting.StripeWebhookSecret}).Header
+			rec := postPaymentTestEvent(StripeWebhook, string(body), "Stripe-Signature", sig)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			st, _ := paymentTestState(t, false, tc.tradeNo)
+			assert.Equal(t, common.TopUpStatusSuccess, st)
+		})
+	}
+}

@@ -477,8 +477,19 @@ func verifySecurityMigrationOnDB(t *testing.T, openDB func() (*gorm.DB, func()),
 		hasAccess, err = HasActiveHostedAccess(11)
 		require.NoError(t, err)
 		assert.False(t, hasAccess)
+		graceEnt := &HostedEntitlement{
+			UserID: 11, SkuID: 1, Quantity: 1, ExpireAt: common.GetTimestamp() - 60, GraceUntil: common.GetTimestamp() + 3600, Status: HostedEntitlementGrace,
+		}
+		require.NoError(t, db.Create(graceEnt).Error)
+		hasAccess, err = HasActiveHostedAccess(11)
+		require.NoError(t, err)
+		assert.True(t, hasAccess)
+		require.NoError(t, db.Model(graceEnt).Update("grace_until", common.GetTimestamp()-10).Error)
+		hasAccess, err = HasActiveHostedAccess(11)
+		require.NoError(t, err)
+		assert.False(t, hasAccess)
 		require.NoError(t, db.Create(&HostedEntitlement{
-			UserID: 11, SkuID: 1, Quantity: 1, ExpireAt: common.GetTimestamp() + 3600, Status: HostedEntitlementActive,
+			UserID: 11, SkuID: 2, Quantity: 1, ExpireAt: common.GetTimestamp() + 3600, Status: HostedEntitlementActive,
 		}).Error)
 		hasAccess, err = HasActiveHostedAccess(11)
 		require.NoError(t, err)
