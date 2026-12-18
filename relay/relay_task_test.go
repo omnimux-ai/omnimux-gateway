@@ -17,7 +17,10 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	taskvolcvoice "github.com/QuantumNous/new-api/relay/channel/task/volcvoice"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	relaykittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -1157,4 +1160,64 @@ func TestRelayTaskSubmitStructured503NoChannelRejection(t *testing.T) {
 			assert.Equal(t, tc.wantNoTaskCreated, taskErr.NoTaskCreated)
 		})
 	}
+}
+
+func TestVoiceCloneAudioCaseInsensitiveAndDoRequestConflict(t *testing.T) {
+	c, info := newTaskSubmitContext(t, taskvolcvoice.PublicModelVoiceClone, "")
+	require.NoError(t, model.DB.AutoMigrate(&model.VoiceClone{}, &model.Task{}))
+
+	// 1. AudioHelper enforces case-insensitive namespace ownership check.
+	audioCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	audioCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
+	audioInfo := &relaycommon.RelayInfo{
+		UserId:          10,
+		OriginModelName: "tts-1",
+		Request: &relaykitdto.AudioRequest{
+			Model: "tts-1",
+			Input: "hello",
+			Voice: "OMNIMUX_unowned01",
+		},
+	}
+	apiErr := AudioHelper(audioCtx, audioInfo)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, relaykittypes.ErrorCodeInvalidRequest, apiErr.GetErrorCode())
+	assert.Contains(t, apiErr.Error(), "OMNIMUX_unowned01")
+
+	// 2. RelayTaskSubmit maps DoRequest ErrVoiceCloneOwnedByOther conflict to 403 + NoTaskCreated=true.
+	saveBillingConfig(t)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"volc-voice-clone":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"volc-voice-clone":"tier(\"flat\", 3)"}`,
+	}))
+	payload := `{"model":"volc-voice-clone","audio_data":"dGVzdA==","custom_speaker_id":"omnimux_race_voice01"}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/tasks", strings.NewReader(payload))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("group", "default")
+	c.Set("task_request", nil)
+	info.UserGroup, info.UsingGroup = "default", "default"
+	info.OriginModelName = taskvolcvoice.PublicModelVoiceClone
+	info.Billing = &imageReservation{limit: 1 << 30}
+	info.BeforeTaskSend = func(constant.TaskPlatform) error {
+		return model.DB.Create(&model.VoiceClone{
+			SpeakerID: "omnimux_race_voice01",
+			UserId:    99,
+			TaskID:    "concurrent_task",
+			Status:    "pending",
+		}).Error
+	}
+
+	result, taskErr := RelayTaskSubmit(c, info)
+	assert.Nil(t, result)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, http.StatusForbidden, taskErr.StatusCode)
+	assert.Equal(t, "voice_speaker_forbidden", taskErr.Code)
+	assert.True(t, taskErr.LocalError)
+	assert.True(t, taskErr.NoTaskCreated)
+	assert.ErrorIs(t, taskErr.Error, model.ErrVoiceCloneOwnedByOther)
+	var remaining int64
+	require.NoError(t, model.DB.Model(&model.VoiceClone{}).Where("speaker_id = ?", "omnimux_race_voice01").Count(&remaining).Error)
+	assert.EqualValues(t, 1, remaining)
+	var owner int
+	require.NoError(t, model.DB.Model(&model.VoiceClone{}).Select("user_id").Where("speaker_id = ?", "omnimux_race_voice01").Scan(&owner).Error)
+	assert.Equal(t, 99, owner)
 }

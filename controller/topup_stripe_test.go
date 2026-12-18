@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -331,4 +332,61 @@ func TestPaymentWebhookVerificationRejectsTamperedCallbacks(t *testing.T) {
 	assert.Equal(t, "fail", rec.Body.String())
 	st, _ := paymentTestState(t, true, subOrder.TradeNo)
 	assert.Equal(t, common.TopUpStatusPending, st)
+}
+
+func TestCreemSubscriptionUsesPlanCurrencyUnderCNYDisplay(t *testing.T) {
+	db := paymentOrderTestDatabase(t)
+	user, _ := paymentTestBuyer(t, db)
+	plan := model.SubscriptionPlan{
+		Title:          "USD Plan Under CNY Display",
+		PriceAmount:    29,
+		Currency:       "usd",
+		Enabled:        true,
+		DurationUnit:   model.SubscriptionDurationMonth,
+		DurationValue:  1,
+		CreemProductId: "prod_sub_29",
+	}
+	require.NoError(t, db.Create(&plan).Error)
+	model.InvalidateSubscriptionPlanCache(plan.Id)
+	t.Cleanup(func() { model.InvalidateSubscriptionPlanCache(plan.Id) })
+
+	oldDisplayType := operation_setting.GetGeneralSetting().QuotaDisplayType
+	oldCreemKey, oldCreemProducts, oldCreemSecret, oldCreemTest := setting.CreemApiKey, setting.CreemProducts, setting.CreemWebhookSecret, setting.CreemTestMode
+	t.Cleanup(func() {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplayType
+		setting.CreemApiKey, setting.CreemProducts, setting.CreemWebhookSecret, setting.CreemTestMode = oldCreemKey, oldCreemProducts, oldCreemSecret, oldCreemTest
+	})
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+	setting.CreemApiKey, setting.CreemWebhookSecret, setting.CreemTestMode = "fixture-api-key", "fixture-signing-key", false
+	setting.CreemProducts = `[{"productId":"prod_sub_29","name":"Sub 29","price":29,"currency":"USD","quota":500000}]`
+
+	var reference string
+	http.DefaultTransport = paymentTestRoundTripper(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, req.Method)
+		require.Equal(t, "/v1/checkouts", req.URL.Path)
+		var checkout CreemCheckoutRequest
+		require.NoError(t, common.DecodeJson(req.Body, &checkout))
+		reference = checkout.RequestId
+		return paymentTestResponse(http.StatusOK, `{"id":"checkout_sub_29","checkout_url":"https://creem.test/checkout/sub_29"}`), nil
+	})
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"plan_id":%d}`, plan.Id)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", user.Id)
+	SubscriptionRequestCreemPay(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotEmpty(t, reference)
+
+	order := model.GetSubscriptionOrderByTradeNo(reference)
+	require.NotNil(t, order)
+	assert.Equal(t, "USD", order.ExpectedCurrency)
+	assert.Equal(t, int64(2900), order.ExpectedAmountMinor)
+
+	webhookBody := fmt.Sprintf(`{"id":"evt_sub_29","eventType":"checkout.completed","object":{"request_id":%q,"mode":"live","product":{"id":"prod_sub_29"},"order":{"id":"ord_sub_29","status":"paid","type":"onetime","currency":"USD","amount_paid":2900,"mode":"live"}}}`, reference)
+	whRec := postPaymentTestEvent(CreemWebhook, webhookBody, CreemSignatureHeader, generateCreemSignature(webhookBody, setting.CreemWebhookSecret))
+	require.Equal(t, http.StatusOK, whRec.Code)
+	st, _ := paymentTestState(t, true, reference)
+	assert.Equal(t, common.TopUpStatusSuccess, st)
 }

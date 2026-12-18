@@ -236,15 +236,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 
 	if model.DB != nil && info != nil && info.UserId > 0 {
-		claimedNew, err := model.ClaimOrVerifyVoiceCloneOwner(info.UserId, req.SpeakerID, info.PublicTaskID)
-		if err != nil {
+		if err := model.VerifyVoiceCloneOwnershipAvailable(info.UserId, req.SpeakerID); err != nil {
 			if errors.Is(err, model.ErrVoiceCloneOwnedByOther) {
 				return service.TaskErrorWrapperLocal(err, "voice_speaker_forbidden", http.StatusForbidden)
 			}
 			return service.TaskErrorWrapper(err, "voice_owner_check_failed", http.StatusInternalServerError)
 		}
-		a.claimedNew = claimedNew
-		a.claimedUserID = info.UserId
 	}
 
 	a.parsed = req
@@ -442,8 +439,16 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 }
 
 func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (*http.Response, error) {
+	if model.DB != nil && info != nil && info.UserId > 0 && a.parsed != nil {
+		claimedNew, claimErr := model.ClaimOrVerifyVoiceCloneOwner(info.UserId, a.parsed.SpeakerID, info.PublicTaskID)
+		if claimErr != nil {
+			return nil, &channel.TaskRequestNotSentError{Err: claimErr}
+		}
+		a.claimedNew = claimedNew
+		a.claimedUserID = info.UserId
+	}
 	resp, err := channel.DoTaskApiRequest(a, c, info, requestBody)
-	if err != nil && a.claimedNew && a.parsed != nil {
+	if (err != nil || resp == nil || resp.StatusCode/100 != 2) && a.claimedNew && a.parsed != nil {
 		model.ReleaseVoiceCloneClaim(a.claimedUserID, a.parsed.SpeakerID)
 		a.claimedNew = false
 	}
@@ -488,16 +493,20 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 		speakerID = customSpeakerID
 	}
 
-	if model.DB != nil && a.claimedUserID > 0 && speakerID != "" {
+	ownerUserID := a.claimedUserID
+	if ownerUserID <= 0 && info != nil {
+		ownerUserID = info.UserId
+	}
+	if model.DB != nil && ownerUserID > 0 && speakerID != "" {
 		publicTaskID := ""
 		if info != nil {
 			publicTaskID = info.PublicTaskID
 		}
-		if err := model.ConfirmVoiceCloneOwner(a.claimedUserID, speakerID, publicTaskID); err != nil {
+		if err := model.ConfirmVoiceCloneOwner(ownerUserID, speakerID, publicTaskID); err != nil {
 			return nil, service.TaskErrorWrapper(err, "voice_owner_confirm_failed", http.StatusInternalServerError)
 		}
 		if customSpeakerID != "" && customSpeakerID != speakerID {
-			_ = model.ConfirmVoiceCloneOwner(a.claimedUserID, customSpeakerID, publicTaskID)
+			_ = model.ConfirmVoiceCloneOwner(ownerUserID, customSpeakerID, publicTaskID)
 		}
 		a.claimedNew = false
 	}

@@ -563,6 +563,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 9. 发送请求
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
+		if errors.Is(err, model.ErrVoiceCloneOwnedByOther) {
+			failure := service.TaskErrorWrapperLocal(model.ErrVoiceCloneOwnedByOther, "voice_speaker_forbidden", http.StatusForbidden)
+			failure.NoTaskCreated = true
+			return nil, failure
+		}
 		var notSent *channel.TaskRequestNotSentError
 		isNotSent := errors.As(err, &notSent)
 		// fork: map sent upstream timeouts to 504 so decideTaskRetry stops

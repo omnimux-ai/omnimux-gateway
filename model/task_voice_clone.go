@@ -117,16 +117,64 @@ func extractVoiceCloneSpeakerIDs(task *Task) []string {
 	return out
 }
 
+// lookupVoiceClone resolves the owner and status from the dedicated
+// voice_clones registry, falling back read-only to legacy succeeded tasks.
+func lookupVoiceClone(code string) (ownerID int, status string, found bool, err error) {
+	var vc VoiceClone
+	err = DB.Where("speaker_id = ?", code).First(&vc).Error
+	if err == nil {
+		return vc.UserId, vc.Status, true, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		if DB.Migrator().HasTable(&VoiceClone{}) {
+			return 0, "", false, err
+		}
+	}
+
+	var task Task
+	err = DB.
+		Where("task_id = ? AND action = ? AND status = ?", code, constant.TaskActionVoiceClone, TaskStatusSuccess).
+		First(&task).Error
+	exist, err := RecordExist(err)
+	if err != nil {
+		return 0, "", false, err
+	}
+	if !exist {
+		return 0, "", false, nil
+	}
+	return task.UserId, "active", true, nil
+}
+
+// VerifyVoiceCloneOwnershipAvailable checks that speakerID is not currently
+// claimed or owned by another user without creating a placeholder row.
+func VerifyVoiceCloneOwnershipAvailable(userID int, speakerID string) error {
+	if DB == nil {
+		return nil
+	}
+	code := strings.TrimSpace(speakerID)
+	if userID <= 0 || code == "" {
+		return errors.New("invalid voice clone owner claim")
+	}
+	ownerID, _, found, err := lookupVoiceClone(code)
+	if err != nil {
+		return err
+	}
+	if found && ownerID != userID {
+		return ErrVoiceCloneOwnedByOther
+	}
+	return nil
+}
+
 // ClaimOrVerifyVoiceCloneOwner atomically claims speakerID for userID before
 // calling upstream voice training, or verifies that userID already owns it.
 func ClaimOrVerifyVoiceCloneOwner(userID int, speakerID, taskID string) (claimedNew bool, err error) {
 	if DB == nil {
 		return false, nil
 	}
-	code := strings.TrimSpace(speakerID)
-	if userID <= 0 || code == "" {
-		return false, errors.New("invalid voice clone owner claim")
+	if err := VerifyVoiceCloneOwnershipAvailable(userID, speakerID); err != nil {
+		return false, err
 	}
+	code := strings.TrimSpace(speakerID)
 	now := common.GetTimestamp()
 	claim := VoiceClone{
 		SpeakerID: code,
@@ -215,36 +263,21 @@ func ConfirmVoiceCloneOwner(userID int, speakerID, taskID string) error {
 	return DB.Model(&VoiceClone{}).Where("id = ?", existing.Id).Updates(updates).Error
 }
 
-// GetVoiceCloneOwner resolves the owner of a trained voice from the dedicated
-// voice_clones registry, with a read-only fallback to legacy task rows.
+// GetVoiceCloneOwner resolves the active owner of a trained voice from the
+// dedicated voice_clones registry, with a read-only fallback to legacy task rows.
 func GetVoiceCloneOwner(speakerID string) (userID int, found bool, err error) {
 	code := strings.TrimSpace(speakerID)
 	if code == "" || DB == nil {
 		return 0, false, nil
 	}
-	var vc VoiceClone
-	err = DB.Where("speaker_id = ?", code).First(&vc).Error
-	if err == nil {
-		return vc.UserId, true, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		if DB.Migrator().HasTable(&VoiceClone{}) {
-			return 0, false, err
-		}
-	}
-
-	var task Task
-	err = DB.
-		Where("task_id = ? AND action = ? AND status = ?", code, constant.TaskActionVoiceClone, TaskStatusSuccess).
-		First(&task).Error
-	exist, err := RecordExist(err)
+	ownerID, status, found, err := lookupVoiceClone(code)
 	if err != nil {
 		return 0, false, err
 	}
-	if !exist {
+	if !found || status != "active" {
 		return 0, false, nil
 	}
-	return task.UserId, true, nil
+	return ownerID, true, nil
 }
 
 // UserOwnsVoiceClone reports whether the given voice code belongs to the user.
@@ -258,25 +291,33 @@ func UserOwnsVoiceClone(userID int, speakerID string) (owned bool, err error) {
 
 // CheckVoiceCloneAccess reports whether the user may synthesise with this voice.
 //
-// Platform-namespaced voices (omnimux_*) fail closed: if no ownership record
-// exists or the owner does not match userID, synthesis is denied. Official
-// preset voices outside the platform namespace remain usable by everyone.
+// Platform-namespaced voices (omnimux_*) fail closed: if no active ownership
+// record exists or the owner does not match userID, synthesis is denied. Any
+// pending or foreign owned record is also denied regardless of prefix, while
+// unknown official preset voices remain usable by everyone.
 func CheckVoiceCloneAccess(userID int, speakerID string) (allowed bool, err error) {
 	code := strings.TrimSpace(speakerID)
 	if code == "" {
 		return false, nil
 	}
-	owner, found, err := GetVoiceCloneOwner(code)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		if strings.HasPrefix(code, VoiceCloneNamespacePrefix) {
-			return false, nil
+	var (
+		ownerID int
+		status  string
+		found   bool
+	)
+	if DB != nil {
+		ownerID, status, found, err = lookupVoiceClone(code)
+		if err != nil {
+			return false, err
 		}
-		return true, nil
 	}
-	return userID > 0 && owner == userID, nil
+	if found {
+		return status == "active" && userID > 0 && ownerID == userID, nil
+	}
+	if strings.HasPrefix(strings.ToLower(code), VoiceCloneNamespacePrefix) {
+		return false, nil
+	}
+	return true, nil
 }
 
 // GetVoiceCloneTasksByUser lists a user's successfully trained voices, newest
