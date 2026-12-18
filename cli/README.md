@@ -31,7 +31,7 @@ The installer downloads a prebuilt binary from [omnimux-ai/omnimux-gateway](http
 Version pin:
 
 ```bash
-curl -fsSL https://omnimux.ai/install.sh | bash -s -- --version 0.9.1
+curl -fsSL https://omnimux.ai/install.sh | bash -s -- --version 0.9.2
 ```
 
 ### npm / pnpm / bun (Node >= 18 or Bun — recommended for AI Agents & Skills)
