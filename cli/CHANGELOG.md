@@ -1,5 +1,15 @@
 # Changelog — `@omnimux/cli`
 
+## 0.9.2
+
+### Added
+
+- Enabled the `hair` reference slot (8 styling reference slots total) in `omnimux influencer styling create` (`--ref hair=...`, `--template hair=...`, and `--input` JSON `references`) and `omnimux schema` (`#328`, `983ebb06c`).
+
+### Changed
+
+- Updated `omnimux-influencer` (`SKILL.md`), `omnimux` (`docs/actions-influencer.md`), and `image-creation` (`OMNIMUX.md`) skill guides for the `hair` slot within the 8-reference styling cap (`#328`, `983ebb06c`, `ecededf05`), and rebuilt `cli/src/data/embedded-core-skills.js`.
+
 ## 0.9.1
 
 ### Changed
