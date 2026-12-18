@@ -49,6 +49,7 @@ type influencerStylingRefInput struct {
 type influencerStylingRequest struct {
 	Model         string                         `json:"model"`
 	Group         string                         `json:"group"`
+	Mode          string                         `json:"mode,omitempty"`
 	SubjectImages []string                       `json:"subject_images"`
 	SubjectPins   []*referencetemplates.AssetRef `json:"subject_pins,omitempty"`
 	References    []influencerStylingRefInput    `json:"references,omitempty"`
@@ -249,12 +250,24 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	if verr != nil {
 		return nil, nil, "invalid_selection", verr
 	}
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	switch mode {
+	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
+	default:
+		return nil, nil, "invalid_request", fmt.Errorf("unsupported mode %q", req.Mode)
+	}
 	viewMode := strings.TrimSpace(req.ViewMode)
 	if viewMode == "" {
 		viewMode = influencer.IdentityViewModePortrait
 	}
 	if !influencer.ValidStylingViewMode(viewMode) {
 		return nil, nil, "invalid_request", fmt.Errorf("unsupported view_mode %q", viewMode)
+	}
+	if mode == influencer.StylingPromptModeRetouch && viewMode != influencer.IdentityViewModePortrait {
+		return nil, nil, "invalid_request", fmt.Errorf("retouch mode only supports portrait view_mode")
+	}
+	if mode == influencer.StylingPromptModeRetouch && strings.TrimSpace(req.UserPrompt) == "" && len(req.References) == 0 {
+		return nil, nil, "invalid_request", fmt.Errorf("retouch mode requires a prompt or reference image")
 	}
 	if opts.RequireSubstantiveChange && !stylingHasSubstantiveChange(selection, len(req.References), req.UserPrompt, viewMode) {
 		return nil, nil, "invalid_request", fmt.Errorf("provide a prompt, attach a reference image, or change at least one styling option")
@@ -264,13 +277,17 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	if framing != "" && !influencer.ValidStylingFraming(framing) {
 		return nil, nil, "invalid_request", fmt.Errorf("unsupported framing %q", framing)
 	}
-	if viewMode != influencer.IdentityViewModePortrait {
+	if viewMode != influencer.IdentityViewModePortrait || mode == influencer.StylingPromptModeRetouch {
 		framing = ""
 	}
 
 	aspectRatio := strings.TrimSpace(req.AspectRatio)
 	if aspectRatio == "" {
-		aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
+		if mode == influencer.StylingPromptModeRetouch {
+			aspectRatio = "auto"
+		} else {
+			aspectRatio = influencer.StylingViewModeDefaultRatio(viewMode)
+		}
 	}
 	if !influencer.ValidStylingAspectRatio(aspectRatio) {
 		return nil, nil, "invalid_request", fmt.Errorf("unsupported aspect_ratio %q", aspectRatio)
@@ -384,6 +401,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 
 	userPrompt := strings.TrimSpace(req.UserPrompt)
 	prompt := influencer.BuildStylingPrompt(influencer.StylingPromptInput{
+		Mode:         mode,
 		SubjectCount: len(metaSubjects),
 		References:   promptRefs,
 		Selection:    selection,
@@ -423,12 +441,16 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		out["aspect_ratio"] = aspectRatio
 		out["resolution"] = res
 	case "nano-banana-2", "nano-banana-pro":
-		out["aspect_ratio"] = aspectRatio
+		if aspectRatio != "" && aspectRatio != "auto" {
+			out["aspect_ratio"] = aspectRatio
+		}
 		if opts.Resolution != "" {
 			out["resolution"] = strings.ToUpper(opts.Resolution)
 		}
 	case "nano-banana-2-lite":
-		out["aspect_ratio"] = aspectRatio
+		if aspectRatio != "" && aspectRatio != "auto" {
+			out["aspect_ratio"] = aspectRatio
+		}
 	}
 
 	meta := map[string]any{
@@ -441,6 +463,9 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		"aspect_ratio":   aspectRatio,
 		"user_prompt":    userPrompt,
 		"size":           aspectRatio,
+	}
+	if mode != "" {
+		meta["mode"] = mode
 	}
 	if framing != "" {
 		meta["framing"] = framing

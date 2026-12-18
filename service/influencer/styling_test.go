@@ -19,10 +19,13 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	assert.NotNil(t, StylingCategoryByID("furniture"))
 	assert.NotNil(t, StylingCategoryByID("animal"))
 	assert.Nil(t, StylingOptionByID("body_type", "keep_original"))
-	assert.True(t, ValidStylingAspectRatio("3:4"))
-	assert.False(t, ValidStylingAspectRatio("21:9"))
+	for _, ratio := range []string{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"} {
+		assert.True(t, ValidStylingAspectRatio(ratio), "expected aspect ratio %s to be valid", ratio)
+	}
+	assert.False(t, ValidStylingAspectRatio("7:5"))
 	assert.True(t, ValidStylingViewMode("turnaround_3"))
 	assert.False(t, ValidStylingViewMode("panoramic"))
+	assert.Equal(t, StylingExtendedAspectRatios, StylingViewModeAllowedRatios(IdentityViewModePortrait))
 	assert.Equal(t, []string{"16:9"}, StylingViewModeAllowedRatios("turnaround_3"))
 	assert.Equal(t, "1:1", StylingViewModeDefaultRatio("expression_4"))
 	assert.True(t, ValidStylingFraming("half_body"))
@@ -238,4 +241,40 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "3:4",
 	})
 	assert.Contains(t, multiHairPrompt, "current outfit from the subject reference images")
+
+	autoStylingPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		ViewMode:     IdentityViewModePortrait,
+		AspectRatio:  "auto",
+		UserPrompt:   "柔和窗光",
+	})
+	assert.NotContains(t, autoStylingPrompt, "at auto aspect ratio")
+
+	retouchDirectPrompt := BuildStylingPrompt(StylingPromptInput{
+		Mode:         StylingPromptModeRetouch,
+		SubjectCount: 1,
+		Framing:      "half_body",
+		AspectRatio:  "auto",
+		UserPrompt:   "提取服饰",
+	})
+	assert.Equal(t, "提取服饰", retouchDirectPrompt)
+	assert.NotContains(t, retouchDirectPrompt, "photorealistic editorial portrait")
+	assert.NotContains(t, retouchDirectPrompt, "facial features")
+	assert.NotContains(t, retouchDirectPrompt, "half-body")
+	assert.NotContains(t, retouchDirectPrompt, "centered single subject")
+
+	retouchWithRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		Mode:         StylingPromptModeRetouch,
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "style", Title: "修图参考图"}},
+		UserPrompt:   "换参考图里的外套",
+	})
+	assert.Equal(t, "换参考图里的外套", retouchWithRefPrompt)
+
+	retouchRefFallbackPrompt := BuildStylingPrompt(StylingPromptInput{
+		Mode:         StylingPromptModeRetouch,
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "style", Title: "修图参考图"}},
+	})
+	assert.Equal(t, "Edit Reference image 1 using the attached reference image as visual guidance.", retouchRefFallbackPrompt)
 }
