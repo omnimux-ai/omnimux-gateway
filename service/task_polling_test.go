@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -807,6 +808,203 @@ func TestSweepTimedOutTasksAtTheDefaultDeadline(t *testing.T) {
 	assert.EqualValues(t, model.TaskStatusFailure, reloadedStuck.Status)
 	assert.Equal(t, "Task timed out", reloadedStuck.FailReason)
 	assert.Equal(t, initialQuota+taskQuota, getUserQuota(t, userID))
+}
+
+func TestSweepTimedOutInfluencerModalityDeadlines(t *testing.T) {
+	truncate(t)
+
+	const userID, initialQuota, taskQuota = 405, 100_000, 1_000
+	seedUser(t, userID, initialQuota)
+
+	prevGlobal := constant.TaskTimeoutMinutes
+	prevImg := constant.InfluencerImageTaskTimeoutMinutes
+	prevVid := constant.InfluencerVideoTaskTimeoutMinutes
+	prevUpscale := constant.InfluencerVideoUpscaleTaskTimeoutMinutes
+	constant.TaskTimeoutMinutes = 4320
+	constant.InfluencerImageTaskTimeoutMinutes = 10
+	constant.InfluencerVideoTaskTimeoutMinutes = 30
+	constant.InfluencerVideoUpscaleTaskTimeoutMinutes = 45
+	t.Cleanup(func() {
+		constant.TaskTimeoutMinutes = prevGlobal
+		constant.InfluencerImageTaskTimeoutMinutes = prevImg
+		constant.InfluencerVideoTaskTimeoutMinutes = prevVid
+		constant.InfluencerVideoUpscaleTaskTimeoutMinutes = prevUpscale
+	})
+
+	now := time.Now().Unix()
+	createCase := func(id, action, modelName string, age time.Duration) *model.Task {
+		task := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+		task.TaskID = id
+		task.Action = action
+		task.Progress = "50%"
+		task.Properties.OriginModelName = modelName
+		task.SubmitTime = now - int64(age.Seconds())
+		require.NoError(t, model.DB.Create(task).Error)
+		return task
+	}
+
+	sheetExpired := createCase("sheet_11m", "influencer_sheet", "gpt-image-2.6", 11*time.Minute)
+	sheetActive := createCase("sheet_9m", "influencer_sheet", "gpt-image-2.6", 9*time.Minute)
+	recreateExpired := createCase("recreate_11m", "influencer_recreate_analysis", "gemini-4-hydrogen", 11*time.Minute)
+	motionExpired := createCase("motion_31m", constant.TaskActionInfluencerMotion, "seedance-2-5", 31*time.Minute)
+	motionActive := createCase("motion_25m", constant.TaskActionInfluencerMotion, "seedance-2-5", 25*time.Minute)
+	imgUpscaleExpired := createCase("img_upscale_11m", constant.TaskActionInfluencerUpscale, ModelVolcImageUpscale, 11*time.Minute)
+	nanoBananaExpired := createCase("nb3_upscale_11m", constant.TaskActionInfluencerUpscale, modelNanoBanana3Upscale, 11*time.Minute)
+	nanoBananaActive := createCase("nb3_upscale_9m", constant.TaskActionInfluencerUpscale, modelNanoBanana3Upscale, 9*time.Minute)
+	vidUpscaleActive := createCase("vid_upscale_35m", constant.TaskActionInfluencerUpscale, ModelVolcVideoUpscaleGen, 35*time.Minute)
+	vidUpscaleExpired := createCase("vid_upscale_46m", constant.TaskActionInfluencerUpscale, ModelVolcVideoUpscaleGen, 46*time.Minute)
+	vidMetaExpired := createCase("vid_meta_upscale_46m", constant.TaskActionInfluencerUpscale, "custom-video-upscaler", 46*time.Minute)
+	require.NoError(t, model.DB.Model(vidMetaExpired).Update("properties", model.Properties{
+		OriginModelName: "custom-video-upscaler",
+		Input:           `{"media_type":"video"}`,
+	}).Error)
+	vidMetaActive := createCase("vid_meta_upscale_35m", constant.TaskActionInfluencerUpscale, "custom-video-upscaler", 35*time.Minute)
+	require.NoError(t, model.DB.Model(vidMetaActive).Update("properties", model.Properties{
+		OriginModelName: "custom-video-upscaler",
+		Input:           `{"media_type":"video"}`,
+	}).Error)
+	generalActive := createCase("general_60h", constant.TaskActionImageToVideo, "seedance-2-5", 60*time.Hour)
+
+	sunburstUnverified := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+	sunburstUnverified.TaskID = "sunburst_15m"
+	sunburstUnverified.Action = "influencer_sheet"
+	sunburstUnverified.Progress = "50%"
+	sunburstUnverified.Properties.OriginModelName = "gpt-image-2.5-sunburst"
+	sunburstUnverified.SubmitTime = now - int64((15 * time.Minute).Seconds())
+	sunburstUnverified.PrivateData.UpstreamTaskID = "up-sunburst-1"
+	sunburstUnverified.PrivateData.ImageInputs = &model.GenerationImageInputs{Version: 1, Mode: "text"}
+	require.NoError(t, model.DB.Create(sunburstUnverified).Error)
+
+	sweepTimedOutTasks(context.Background())
+
+	assertExpired := func(task *model.Task) {
+		t.Helper()
+		var got model.Task
+		require.NoError(t, model.DB.First(&got, task.ID).Error)
+		assert.EqualValues(t, model.TaskStatusFailure, got.Status, task.TaskID)
+		assert.Zero(t, got.Quota, task.TaskID)
+		assert.Equal(t, "Task timed out", got.FailReason, task.TaskID)
+	}
+	assertActive := func(task *model.Task) {
+		t.Helper()
+		var got model.Task
+		require.NoError(t, model.DB.First(&got, task.ID).Error)
+		assert.EqualValues(t, model.TaskStatusInProgress, got.Status, task.TaskID)
+		assert.Equal(t, taskQuota, got.Quota, task.TaskID)
+	}
+
+	assertExpired(sheetExpired)
+	assertActive(sheetActive)
+	assertExpired(recreateExpired)
+	assertExpired(motionExpired)
+	assertActive(motionActive)
+	assertExpired(imgUpscaleExpired)
+	assertExpired(nanoBananaExpired)
+	assertActive(nanoBananaActive)
+	assertActive(vidUpscaleActive)
+	assertExpired(vidUpscaleExpired)
+	assertExpired(vidMetaExpired)
+	assertActive(vidMetaActive)
+	assertActive(generalActive)
+
+	var gotSunburst model.Task
+	require.NoError(t, model.DB.First(&gotSunburst, sunburstUnverified.ID).Error)
+	assert.EqualValues(t, model.TaskStatusInProgress, gotSunburst.Status)
+	assert.Equal(t, taskQuota, gotSunburst.Quota)
+	assert.True(t, gotSunburst.PrivateData.ImageResultUnverified)
+
+	// Seven expired tasks refunded (sheetExpired, recreateExpired, motionExpired, imgUpscaleExpired, nanoBananaExpired, vidUpscaleExpired, vidMetaExpired).
+	assert.Equal(t, initialQuota+7*taskQuota, getUserQuota(t, userID))
+	assert.Equal(t, int64(7), countLogs(t))
+}
+
+func TestSweepTimedOutInfluencerModalityBucketsAvoidStarvation(t *testing.T) {
+	truncate(t)
+
+	const userID, initialQuota, taskQuota = 406, 200_000, 1_000
+	seedUser(t, userID, initialQuota)
+
+	prevGlobal := constant.TaskTimeoutMinutes
+	prevImg := constant.InfluencerImageTaskTimeoutMinutes
+	prevVid := constant.InfluencerVideoTaskTimeoutMinutes
+	prevUpscale := constant.InfluencerVideoUpscaleTaskTimeoutMinutes
+	constant.TaskTimeoutMinutes = 4320
+	constant.InfluencerImageTaskTimeoutMinutes = 10
+	constant.InfluencerVideoTaskTimeoutMinutes = 30
+	constant.InfluencerVideoUpscaleTaskTimeoutMinutes = 45
+	t.Cleanup(func() {
+		constant.TaskTimeoutMinutes = prevGlobal
+		constant.InfluencerImageTaskTimeoutMinutes = prevImg
+		constant.InfluencerVideoTaskTimeoutMinutes = prevVid
+		constant.InfluencerVideoUpscaleTaskTimeoutMinutes = prevUpscale
+	})
+
+	now := time.Now().Unix()
+	var kept []*model.Task
+	for i := 0; i < 105; i++ {
+		motion := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+		motion.TaskID = fmt.Sprintf("active_motion_%03d", i)
+		motion.Action = constant.TaskActionInfluencerMotion
+		motion.Progress = "50%"
+		motion.Properties.OriginModelName = "seedance-2-5"
+		motion.SubmitTime = now - int64((20 * time.Minute).Seconds())
+		require.NoError(t, model.DB.Create(motion).Error)
+		kept = append(kept, motion)
+
+		vidUpscale := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+		vidUpscale.TaskID = fmt.Sprintf("active_vid_upscale_%03d", i)
+		vidUpscale.Action = constant.TaskActionInfluencerUpscale
+		vidUpscale.Progress = "50%"
+		vidUpscale.Properties.OriginModelName = ModelVolcVideoUpscaleGen
+		vidUpscale.SubmitTime = now - int64((20 * time.Minute).Seconds())
+		require.NoError(t, model.DB.Create(vidUpscale).Error)
+		kept = append(kept, vidUpscale)
+
+		unverified := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+		unverified.TaskID = fmt.Sprintf("unverified_sunburst_%03d", i)
+		unverified.Action = "influencer_sheet"
+		unverified.Progress = "50%"
+		unverified.Properties.OriginModelName = "gpt-image-2.5-sunburst"
+		unverified.SubmitTime = now - int64((15 * time.Minute).Seconds())
+		unverified.PrivateData.UpstreamTaskID = fmt.Sprintf("up-%03d", i)
+		unverified.PrivateData.ImageInputs = &model.GenerationImageInputs{Version: 1, Mode: "text"}
+		unverified.PrivateData.ImageResultUnverified = true
+		require.NoError(t, model.DB.Create(unverified).Error)
+		kept = append(kept, unverified)
+	}
+
+	expiredSheet := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+	expiredSheet.TaskID = "expired_sheet_after_starvation"
+	expiredSheet.Action = "influencer_sheet"
+	expiredSheet.Progress = "50%"
+	expiredSheet.Properties.OriginModelName = "gpt-image-2.6"
+	expiredSheet.SubmitTime = now - int64((11 * time.Minute).Seconds())
+	require.NoError(t, model.DB.Create(expiredSheet).Error)
+
+	expiredNb3 := makeTask(userID, 0, taskQuota, 0, BillingSourceWallet, 0)
+	expiredNb3.TaskID = "expired_nb3_after_starvation"
+	expiredNb3.Action = constant.TaskActionInfluencerUpscale
+	expiredNb3.Progress = "50%"
+	expiredNb3.Properties.OriginModelName = modelNanoBanana3Upscale
+	expiredNb3.SubmitTime = now - int64((11 * time.Minute).Seconds())
+	require.NoError(t, model.DB.Create(expiredNb3).Error)
+
+	sweepTimedOutTasks(context.Background())
+
+	for _, expired := range []*model.Task{expiredSheet, expiredNb3} {
+		var got model.Task
+		require.NoError(t, model.DB.First(&got, expired.ID).Error)
+		assert.EqualValues(t, model.TaskStatusFailure, got.Status, expired.TaskID)
+		assert.Zero(t, got.Quota, expired.TaskID)
+	}
+	for _, active := range kept {
+		var got model.Task
+		require.NoError(t, model.DB.First(&got, active.ID).Error)
+		assert.EqualValues(t, model.TaskStatusInProgress, got.Status, active.TaskID)
+		assert.Equal(t, taskQuota, got.Quota, active.TaskID)
+	}
+	assert.Equal(t, initialQuota+2*taskQuota, getUserQuota(t, userID))
+	assert.Equal(t, int64(2), countLogs(t))
 }
 
 type scriptedPollingAdaptor struct {

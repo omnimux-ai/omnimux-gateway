@@ -191,11 +191,14 @@ func TestInfluencerRoutingVideoAndReferenceStayWithinAcceptedGroup(t *testing.T)
 		routing := generationRequestRouting(influencerRoutingContext("default"), group, "/pg/video/generations")
 		assert.Equal(t, model.GenerationRoutingGroup, routing.Mode)
 		assert.Equal(t, []string{group}, routing.Groups)
-		assert.Equal(t, 2, routing.MaxAttempts)
+		assert.Equal(t, 3, routing.MaxAttempts)
 	}
 	routing := generationRequestRouting(influencerRoutingContext("default"), influencerReferenceGroup, "/pg/images/edits")
 	assert.Equal(t, []string{influencerReferenceGroup}, routing.Groups)
 	assert.Equal(t, 1, routing.MaxAttempts)
+	common.RetryTimes = 1
+	routing = generationRequestRouting(influencerRoutingContext("default"), influencerMotionGroups["720p"], "/pg/video/generations")
+	assert.Equal(t, 2, routing.MaxAttempts)
 	common.RetryTimes = 0
 	routing = generationRequestRouting(influencerRoutingContext("default"), influencerMotionGroups["720p"], "/pg/video/generations")
 	assert.Equal(t, 1, routing.MaxAttempts)
@@ -205,10 +208,12 @@ func TestInfluencerReferenceAutoEntrySkipsIncompatibleMembersAndUnavailableAncho
 	for _, tc := range []struct {
 		upstreamModel     string
 		retries, attempts int
-	}{{"gpt-image-2.5-flare", 1, 2}, {"gpt-image-2.5-sunburst", 1, 2}, {"gpt-image-2.5-flare", 0, 1}} {
+	}{{"gpt-image-2.5-flare", 1, 2}, {"gpt-image-2.5-sunburst", 1, 2}, {"gpt-image-2.5-sunburst", 2, 3}, {"gpt-image-2.5-flare", 0, 1}} {
 		t.Run(tc.upstreamModel+"/attempts="+strconv.Itoa(tc.attempts), func(t *testing.T) {
 			db := setupInfluencerRoutingTest(t)
+			oldRetry := common.RetryTimes
 			common.RetryTimes = tc.retries
+			t.Cleanup(func() { common.RetryTimes = oldRetry })
 			oldClient := influencerReferenceHTTPClient
 			t.Cleanup(func() { influencerReferenceHTTPClient = oldClient })
 			var pngBytes bytes.Buffer

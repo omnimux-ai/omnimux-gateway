@@ -830,7 +830,7 @@ func executeTaskSubmissionWith(
 		if strictRawImage && rawImageAttempts >= 2 {
 			break
 		}
-		if routing != nil && (retryParam.GetRetry() >= routing.MaxAttempts || retryParam.GetRetry() >= 2) {
+		if routing != nil && (retryParam.GetRetry() >= routing.MaxAttempts || retryParam.GetRetry() >= model.GenerationMaxAttempts) {
 			break
 		}
 		attemptSent = false
@@ -955,7 +955,7 @@ func executeTaskSubmissionWith(
 			// fork: only a host-proven rejection may reuse the same reservation.
 			// An accepted, timed-out or unclassified POST retains the send fence.
 			definitelyRejected = routing != nil && (!attemptSent || taskErr.NoTaskCreated) && !taskErr.NoRetry
-			willRetry = willRetry && routing != nil && definitelyRejected && retryParam.GetRetry()+1 < routing.MaxAttempts && retryParam.GetRetry()+1 < 2
+			willRetry = willRetry && routing != nil && definitelyRejected && retryParam.GetRetry()+1 < routing.MaxAttempts && retryParam.GetRetry()+1 < model.GenerationMaxAttempts
 			if routing != nil && attemptSent {
 				outcome := model.GenerationAttemptUnknown
 				if definitelyRejected {

@@ -74,22 +74,153 @@ var BeforeTaskSuccessFunc func(ctx context.Context, task *model.Task) error
 // OnTaskCompletedFunc 由 main 包注入，在任务成功终态 CAS 赢家提交结算后异步预热持久化产物。
 var OnTaskCompletedFunc func(ctx context.Context, task *model.Task)
 
+const modelNanoBanana3Upscale = "nano-banana-3"
+
+var (
+	influencerImageSweepActions   = []string{"influencer_sheet", "influencer_recreate_analysis"}
+	influencerMotionSweepActions  = []string{constant.TaskActionInfluencerMotion}
+	influencerUpscaleSweepActions = []string{constant.TaskActionInfluencerUpscale}
+)
+
+func isInfluencerVideoUpscaleTask(task *model.Task) bool {
+	if task == nil {
+		return false
+	}
+	switch task.Properties.OriginModelName {
+	case ModelVolcVideoUpscaleGen, ModelVolcVideoUpscaleStandard, ModelVolcVideoUpscaleFast:
+		return true
+	case ModelVolcImageUpscale, modelNanoBanana3Upscale:
+		return false
+	default:
+		var meta struct {
+			MediaType string `json:"media_type"`
+		}
+		if common.UnmarshalJsonStr(task.Properties.Input, &meta) == nil {
+			return strings.TrimSpace(meta.MediaType) == "video"
+		}
+		return false
+	}
+}
+
+func influencerTaskTimeoutMinutes(task *model.Task) int {
+	if task == nil {
+		return 0
+	}
+	switch task.Action {
+	case "influencer_sheet", "influencer_recreate_analysis":
+		return constant.InfluencerImageTaskTimeoutMinutes
+	case constant.TaskActionInfluencerMotion:
+		return constant.InfluencerVideoTaskTimeoutMinutes
+	case constant.TaskActionInfluencerUpscale:
+		if isInfluencerVideoUpscaleTask(task) {
+			return constant.InfluencerVideoUpscaleTaskTimeoutMinutes
+		}
+		return constant.InfluencerImageTaskTimeoutMinutes
+	default:
+		return 0
+	}
+}
+
+func effectiveInfluencerModalityTimeout(modalityMinutes, globalMinutes int) int {
+	if modalityMinutes <= 0 {
+		return 0
+	}
+	if globalMinutes > 0 && globalMinutes <= modalityMinutes {
+		return 0
+	}
+	return modalityMinutes
+}
+
+func collectTimedOutInfluencerBucket(actions []string, now int64, scanCutoffMinutes int, seen map[int64]struct{}, limit int) []*model.Task {
+	if scanCutoffMinutes <= 0 || limit <= 0 || len(actions) == 0 {
+		return nil
+	}
+	cutoffUnix := now - int64(scanCutoffMinutes)*60
+	const (
+		pageSize = 100
+		maxPages = 20
+	)
+	var (
+		collected       []*model.Task
+		afterSubmitTime int64
+		afterID         int64
+	)
+	for pageIdx := 0; pageIdx < maxPages && len(collected) < limit; pageIdx++ {
+		page := model.GetTimedOutUnfinishedTasksByActionsAfter(actions, cutoffUnix, afterSubmitTime, afterID, pageSize)
+		if len(page) == 0 {
+			break
+		}
+		for _, task := range page {
+			if task == nil {
+				continue
+			}
+			afterSubmitTime = task.SubmitTime
+			afterID = task.ID
+			if _, exists := seen[task.ID]; exists {
+				continue
+			}
+			// Once an original-reconciliation image task is flagged unverified,
+			// skip it in modality scans so older unverified rows cannot starve newer expired tasks.
+			if imageTaskRequiresOriginalReconciliation(task) && task.PrivateData.ImageResultUnverified {
+				continue
+			}
+			timeoutMin := effectiveInfluencerModalityTimeout(influencerTaskTimeoutMinutes(task), constant.TaskTimeoutMinutes)
+			if timeoutMin <= 0 || task.SubmitTime <= 0 || task.SubmitTime >= now-int64(timeoutMin)*60 {
+				continue
+			}
+			seen[task.ID] = struct{}{}
+			collected = append(collected, task)
+			if len(collected) >= limit {
+				break
+			}
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+	return collected
+}
+
 // sweepTimedOutTasks 在主轮询之前独立清理超时任务。
-// 每次最多处理 100 条，剩余的下个周期继续处理。
+// 全局任务与达人分模态桶各按最多 100 条分桶推进，避免跨模态或已挂起记录饥饿阻塞；
 // 使用 per-task CAS (UpdateWithStatus) 防止覆盖被正常轮询已推进的任务。
 func sweepTimedOutTasks(ctx context.Context) {
-	if constant.TaskTimeoutMinutes <= 0 {
-		return
+	now := time.Now().Unix()
+	var tasks []*model.Task
+	seen := make(map[int64]struct{})
+	if constant.TaskTimeoutMinutes > 0 {
+		cutoff := now - int64(constant.TaskTimeoutMinutes)*60
+		for _, task := range model.GetTimedOutUnfinishedTasks(cutoff, 100) {
+			if task != nil {
+				seen[task.ID] = struct{}{}
+				tasks = append(tasks, task)
+			}
+		}
 	}
-	cutoff := time.Now().Unix() - int64(constant.TaskTimeoutMinutes)*60
-	tasks := model.GetTimedOutUnfinishedTasks(cutoff, 100)
+
+	if imageTimeout := effectiveInfluencerModalityTimeout(constant.InfluencerImageTaskTimeoutMinutes, constant.TaskTimeoutMinutes); imageTimeout > 0 {
+		tasks = append(tasks, collectTimedOutInfluencerBucket(influencerImageSweepActions, now, imageTimeout, seen, 100)...)
+	}
+	if videoTimeout := effectiveInfluencerModalityTimeout(constant.InfluencerVideoTaskTimeoutMinutes, constant.TaskTimeoutMinutes); videoTimeout > 0 {
+		tasks = append(tasks, collectTimedOutInfluencerBucket(influencerMotionSweepActions, now, videoTimeout, seen, 100)...)
+	}
+	upscaleImgTimeout := effectiveInfluencerModalityTimeout(constant.InfluencerImageTaskTimeoutMinutes, constant.TaskTimeoutMinutes)
+	upscaleVidTimeout := effectiveInfluencerModalityTimeout(constant.InfluencerVideoUpscaleTaskTimeoutMinutes, constant.TaskTimeoutMinutes)
+	upscaleScanCutoff := 0
+	for _, minutes := range []int{upscaleImgTimeout, upscaleVidTimeout} {
+		if minutes > 0 && (upscaleScanCutoff == 0 || minutes < upscaleScanCutoff) {
+			upscaleScanCutoff = minutes
+		}
+	}
+	if upscaleScanCutoff > 0 {
+		tasks = append(tasks, collectTimedOutInfluencerBucket(influencerUpscaleSweepActions, now, upscaleScanCutoff, seen, 100)...)
+	}
 	if len(tasks) == 0 {
 		return
 	}
 
 	reason := "Task timed out"
 	legacyReason := "Task timed out (a task left by the old system is not refunded; contact the administrator)"
-	now := time.Now().Unix()
 	timedOutCount := 0
 
 	for _, task := range tasks {

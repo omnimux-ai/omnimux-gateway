@@ -23,7 +23,7 @@ func influencerGenerationAttemptLimit() int {
 	if common.RetryTimes <= 0 {
 		return 1
 	}
-	return 2
+	return min(common.RetryTimes+1, model.GenerationMaxAttempts)
 }
 
 // influencerImageAutoGroups narrows the maintained native order to model-owned

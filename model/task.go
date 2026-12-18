@@ -520,6 +520,27 @@ func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
 	return tasks
 }
 
+func GetTimedOutUnfinishedTasksByActionsAfter(actions []string, cutoffUnix, afterSubmitTime, afterID int64, limit int) []*Task {
+	if len(actions) == 0 || limit <= 0 {
+		return nil
+	}
+	var tasks []*Task
+	query := DB.Where("progress != ?", "100%").
+		Where("action IN ?", actions).
+		Where("status NOT IN ?", []TaskStatus{TaskStatusFailure, TaskStatusSuccess, TaskStatusWaiting, TaskStatusClaimed, TaskStatusDispatching}).
+		Where("submit_time > 0 AND submit_time < ?", cutoffUnix)
+	if afterSubmitTime > 0 || afterID > 0 {
+		query = query.Where("(submit_time > ? OR (submit_time = ? AND id > ?))", afterSubmitTime, afterSubmitTime, afterID)
+	}
+	err := query.Order("submit_time ASC, id ASC").
+		Limit(limit).
+		Find(&tasks).Error
+	if err != nil {
+		return nil
+	}
+	return tasks
+}
+
 func GetAllUnFinishSyncTasks(limit int) []*Task {
 	var tasks []*Task
 	var err error

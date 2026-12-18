@@ -117,7 +117,7 @@ func ValidateImageTaskDurableEntry(c *gin.Context, modelName string) error {
 	case "/pg/influencer/sheet", "/pg/influencer/multiview":
 		value, _ := c.Get("influencer_generation_routing")
 		routing, ok := value.(*model.GenerationRoutingPolicy)
-		if !ok || routing == nil || len(routing.Groups) == 0 || routing.MaxAttempts < 1 || routing.MaxAttempts > 2 {
+		if !ok || routing == nil || len(routing.Groups) == 0 || routing.MaxAttempts < 1 || routing.MaxAttempts > model.GenerationMaxAttempts {
 			return ErrImageTaskDurableEntryRequired
 		}
 	case "/v1/images/generations", "/v1/images/edits", "/pg/images/generations", "/pg/images/edits":

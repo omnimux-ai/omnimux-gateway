@@ -207,8 +207,12 @@ func initConstantEnv() {
 	constant.TaskQueryLimit = GetEnvOrDefault("TASK_QUERY_LIMIT", 1000)
 	// 异步任务超时时间（分钟），超过此时间未完成的任务将被标记为失败并退款。0 表示禁用。
 	constant.TaskTimeoutMinutes = GetEnvOrDefault("TASK_TIMEOUT_MINUTES", 4320)
+	// fork: 达人工作台已受理异步任务按模态分级超时（分钟），0 表示回落全局 TASK_TIMEOUT_MINUTES。
+	constant.InfluencerImageTaskTimeoutMinutes = GetEnvOrDefault("INFLUENCER_IMAGE_TASK_TIMEOUT_MINUTES", 10)
+	constant.InfluencerVideoTaskTimeoutMinutes = GetEnvOrDefault("INFLUENCER_VIDEO_TASK_TIMEOUT_MINUTES", 30)
+	constant.InfluencerVideoUpscaleTaskTimeoutMinutes = GetEnvOrDefault("INFLUENCER_VIDEO_UPSCALE_TASK_TIMEOUT_MINUTES", 45)
 	// fork: 生成队列中提交结果不明的任务最长占用名额的分钟数；超时后判定失败并释放名额。0 表示禁用。
-	constant.GenerationDispatchTimeoutMinutes = GetEnvOrDefault("GENERATION_DISPATCH_TIMEOUT_MINUTES", 60)
+	constant.GenerationDispatchTimeoutMinutes = GetEnvOrDefault("GENERATION_DISPATCH_TIMEOUT_MINUTES", 10)
 	// Consecutive unrecognized/transient poll failures before the task is failed and refunded.
 	constant.TaskPollMaxFailures = GetEnvOrDefault("TASK_POLL_MAX_FAILURES", 20)
 	// 声明式任务协议桥只观察数据库；这些值控制一次客户端观察连接，

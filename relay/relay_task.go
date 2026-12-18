@@ -612,7 +612,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			return nil, failure
 		}
 		failure := service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
-		if IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) {
+		if IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) || isDeterministicUpstreamNoChannelRejection(resp.StatusCode, responseBody) {
 			failure.NoTaskCreated = true
 		}
 		return nil, failure
@@ -1018,4 +1018,33 @@ func extractUpstreamTaskErrorCode(body []byte) string {
 		}
 	}
 	return ""
+}
+
+// isDeterministicUpstreamNoChannelRejection reports whether an upstream HTTP 503
+// payload proves an upstream new-api distributor rejected the request before
+// dispatching to any downstream channel (carrying the distributor stage marker).
+// Generic 503 model_not_found responses without the distributor marker—or with
+// a post-attempt retry marker—stay uncertain so the send fence is never broken.
+func isDeterministicUpstreamNoChannelRejection(statusCode int, body []byte) bool {
+	if statusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	var parsed map[string]any
+	if err := common.Unmarshal(body, &parsed); err != nil || parsed == nil {
+		return false
+	}
+	nested, ok := parsed["error"].(map[string]any)
+	if !ok || nested == nil {
+		return false
+	}
+	errType, _ := nested["type"].(string)
+	errCode, _ := nested["code"].(string)
+	errMsg, _ := nested["message"].(string)
+	if strings.TrimSpace(errType) != "new_api_error" || strings.TrimSpace(errCode) != "model_not_found" {
+		return false
+	}
+	if strings.Contains(errMsg, "(retry)") || strings.Contains(errMsg, "（retry）") {
+		return false
+	}
+	return strings.Contains(errMsg, "(distributor)") || strings.Contains(errMsg, "（distributor）")
 }
