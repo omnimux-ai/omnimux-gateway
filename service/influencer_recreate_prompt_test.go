@@ -1526,7 +1526,15 @@ func TestPlanInfluencerRecreateDirectFileURIFastPathAndFallback(t *testing.T) {
 
 		truncatedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, err := io.ReadAll(r.Body)
-			require.NoError(t, err)
+			if err != nil {
+				// Three-turn mode cancels the sibling request as soon as one branch fails,
+				// aborting the peer POST body mid-stream; avoid require/t.FailNow in handler goroutines.
+				if r.Context().Err() != nil || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.Canceled) {
+					return
+				}
+				assert.NoError(t, err)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			if strings.Contains(string(raw), `"fileUri"`) {
 				// Reject file_uri without VIDEO tokens so fallback runs, recording fallback trace.
