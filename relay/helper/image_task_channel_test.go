@@ -1,12 +1,15 @@
 package helper
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -156,5 +159,41 @@ func TestImageTaskCanonicalSpecificationRequiresEveryFrozenField(t *testing.T) {
 	for _, body := range []string{`null`, `{`, `[]`, `{"model":"gpt-image-2.5-sunburst","size":"1024x576","quality":"high","n":true,"output_format":"png","response_format":"url"}`} {
 		_, err := ParseImageTaskRequestSize([]byte(body))
 		assert.Error(t, err)
+	}
+}
+
+func TestValidateImageTaskDurableEntryGenerationMaxAttempts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range []string{"/pg/influencer/sheet", "/pg/influencer/multiview"} {
+		for _, tc := range []struct {
+			name        string
+			maxAttempts int
+			wantErr     bool
+		}{
+			{name: "zero attempts rejected", maxAttempts: 0, wantErr: true},
+			{name: "single attempt accepted", maxAttempts: 1, wantErr: false},
+			{name: "GenerationMaxAttempts accepted", maxAttempts: model.GenerationMaxAttempts, wantErr: false},
+			{name: "above GenerationMaxAttempts rejected", maxAttempts: model.GenerationMaxAttempts + 1, wantErr: true},
+		} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+				c.Set("id", 7)
+				c.Set("influencer_image_mode", "reference")
+				c.Set("influencer_image_inputs", &model.GenerationImageInputs{Version: 1, Mode: "reference"})
+				c.Set("influencer_generation_routing", &model.GenerationRoutingPolicy{
+					Mode:        model.GenerationRoutingAuto,
+					Groups:      []string{"gpt-image-2.5-sunburst-image"},
+					MaxAttempts: tc.maxAttempts,
+				})
+				err := ValidateImageTaskDurableEntry(c, "gpt-image-2.5-sunburst")
+				if tc.wantErr {
+					assert.ErrorIs(t, err, ErrImageTaskDurableEntryRequired)
+				} else {
+					assert.NoError(t, err)
+				}
+			})
+		}
 	}
 }

@@ -466,7 +466,7 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 		}
 	}
 	if routing := request.Routing; routing != nil {
-		if routing.MaxAttempts < 1 || routing.MaxAttempts > 2 || len(routing.Attempts) > 0 || len(routing.Groups) == 0 || (routing.Mode != model.GenerationRoutingAuto && routing.Mode != model.GenerationRoutingGroup) || (routing.Mode == model.GenerationRoutingGroup && (len(routing.Groups) != 1 || routing.Groups[0] != task.Group)) {
+		if routing.MaxAttempts < 1 || routing.MaxAttempts > model.GenerationMaxAttempts || len(routing.Attempts) > 0 || len(routing.Groups) == 0 || (routing.Mode != model.GenerationRoutingAuto && routing.Mode != model.GenerationRoutingGroup) || (routing.Mode == model.GenerationRoutingGroup && (len(routing.Groups) != 1 || routing.Groups[0] != task.Group)) {
 			return nil, errors.New("generation routing policy is invalid or already sent")
 		}
 		reference, _ := body["image"].(string)

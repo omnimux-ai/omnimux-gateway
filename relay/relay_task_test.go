@@ -1037,3 +1037,124 @@ func TestExtractUpstreamTaskErrorCode(t *testing.T) {
 	assert.Equal(t, "", extractUpstreamTaskErrorCode([]byte(`{"code":400,"error":"plain text"}`)))
 	assert.Equal(t, "", extractUpstreamTaskErrorCode([]byte(`not json`)))
 }
+
+func TestRelayTaskSubmitStructured503NoChannelRejection(t *testing.T) {
+	source := `export const meta={apiVersion:1,key:"submit-503-test",name:"Submit 503 test",version:"1.0.0",author:{name:"Test"},models:["declared-model"],fetchMode:"per_task"};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",body:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){return {taskId:resp.body.id};}export function buildQueryRequest(){return {};}export function parseTaskResult(){return {status:"SUCCESS"};}`
+
+	for _, tc := range []struct {
+		name              string
+		status            int
+		contentType       string
+		body              string
+		wantNoTaskCreated bool
+	}{
+		{
+			name:              "503 distributor model_not_found marks NoTaskCreated",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"no available channel (distributor)","type":"new_api_error"}}`,
+			wantNoTaskCreated: true,
+		},
+		{
+			name:              "503 zh-CN full-width distributor model_not_found marks NoTaskCreated",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"分组 default 下模型 video-model 无可用渠道（distributor）","type":"new_api_error"}}`,
+			wantNoTaskCreated: true,
+		},
+		{
+			name:              "503 bare model_not_found without distributor marker keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"no available channel","type":"new_api_error"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 post-attempt half-width retry marker keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"no available channel (retry)","type":"new_api_error"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 post-attempt full-width retry marker keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"分组 default 下模型 video-model 无可用渠道（retry）","type":"new_api_error"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 generic upstream_error keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"upstream_error","message":"upstream overloaded","type":"upstream_error"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 new_api_error with non-model_not_found code keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"server_error","message":"busy","type":"new_api_error"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 empty body keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "",
+			body:              "",
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 html error page keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "text/html",
+			body:              "<!DOCTYPE html><html><body>503 Service Unavailable</body></html>",
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 plain text keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "text/plain",
+			body:              "service unavailable",
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "502 with model_not_found payload keeps NoTaskCreated false",
+			status:            http.StatusBadGateway,
+			contentType:       "application/json",
+			body:              `{"error":{"code":"model_not_found","message":"bad gateway","type":"new_api_error"}}`,
+			wantNoTaskCreated: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saveBillingConfig(t)
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode": `{"declared-model":"tiered_expr"}`,
+				"billing_setting.billing_expr": `{"declared-model":"tier(\"flat\", 3)"}`,
+			}))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.contentType != "" {
+					w.Header().Set("Content-Type", tc.contentType)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+
+			c, info := newTaskSubmitContext(t, "declared-model", "")
+			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+			c.Set("group", "default")
+			info.UserGroup, info.UsingGroup = "default", "default"
+			info.OriginModelName = "declared-model"
+			info.Billing = &imageReservation{limit: 1 << 30}
+			pinMappingOrderPlugin(t, c, source)
+
+			result, taskErr := RelayTaskSubmit(c, info)
+			assert.Nil(t, result)
+			require.NotNil(t, taskErr)
+			assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
+			assert.Equal(t, tc.status, taskErr.StatusCode)
+			assert.Equal(t, tc.wantNoTaskCreated, taskErr.NoTaskCreated)
+		})
+	}
+}

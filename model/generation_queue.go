@@ -20,6 +20,7 @@ const generationDispatchExpiryBatch = 100
 
 const SystemTaskTypeGenerationQueue = "generation_queue"
 const GenerationConcurrency = 5
+const GenerationMaxAttempts = 3
 
 // GenerationQueueRequest contains only server-normalized generation parameters,
 // never client headers, authentication, or channel credentials.
@@ -578,7 +579,7 @@ func PersistGenerationSendSnapshot(ctx context.Context, reserved, snapshot *Task
 		}
 		private := current.PrivateData
 		if routing := private.GenerationQueue.Routing; routing != nil && len(startAttempt) > 0 && startAttempt[0] {
-			if private.GenerationQueue.ReleaseStartedAt != 0 || routing.MaxAttempts < 1 || routing.MaxAttempts > 2 || len(routing.Attempts) >= routing.MaxAttempts {
+			if private.GenerationQueue.ReleaseStartedAt != 0 || routing.MaxAttempts < 1 || routing.MaxAttempts > GenerationMaxAttempts || len(routing.Attempts) >= routing.MaxAttempts {
 				return errors.New("generation send budget is exhausted or released")
 			}
 			if routing.Mode != GenerationRoutingAuto && routing.Mode != GenerationRoutingGroup || routing.Mode == GenerationRoutingGroup && len(routing.Groups) != 1 {

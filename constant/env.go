@@ -18,7 +18,10 @@ var GenerateDefaultToken bool
 var ErrorLogEnabled bool
 var TaskQueryLimit int
 var TaskTimeoutMinutes int
-var GenerationDispatchTimeoutMinutes int
+var GenerationDispatchTimeoutMinutes = 10
+var InfluencerImageTaskTimeoutMinutes = 10
+var InfluencerVideoTaskTimeoutMinutes = 30
+var InfluencerVideoUpscaleTaskTimeoutMinutes = 45
 var TaskPollMaxFailures = 20
 var TaskPluginProtocolTimeoutSeconds int
 var TaskPluginProtocolTickMilliseconds int

@@ -1258,3 +1258,160 @@ func TestNativeGenerationDeterministic4xxRejectionFailsFastRefundsAndFailsOver(t
 		assert.Empty(t, *waits2)
 	})
 }
+
+func TestNativeGenerationFailoverStructured503AndThreeAttemptCap(t *testing.T) {
+	require.NoError(t, i18n.Init())
+
+	addTertiaryChannel := func(t *testing.T, f *nativeFailoverFixture, tertiaryURL string) model.Channel {
+		t.Helper()
+		tertiary := model.Channel{
+			Name:     "tertiary",
+			Type:     constant.ChannelTypeTaskPlugin,
+			Status:   common.ChannelStatusEnabled,
+			Key:      "tertiary-test-only",
+			Group:    "default",
+			Models:   f.info.OriginModelName,
+			BaseURL:  &tertiaryURL,
+			Priority: common.GetPointer(int64(5)),
+			Setting:  common.GetPointer(`{"task_plugin_key":"native-failover-video"}`),
+		}
+		require.NoError(t, f.db.Create(&tertiary).Error)
+		require.NoError(t, f.db.Create(&model.Ability{
+			Group:     tertiary.Group,
+			Model:     f.info.OriginModelName,
+			ChannelId: tertiary.Id,
+			Enabled:   true,
+			Priority:  tertiary.Priority,
+		}).Error)
+		return tertiary
+	}
+
+	t.Run("three-attempt failover succeeds across 400 video_reference_disabled and 503 distributor model_not_found", func(t *testing.T) {
+		var primaryCalls, backupCalls, tertiaryCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"video_reference_disabled","message":"video reference disabled","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"code":"model_not_found","message":"no available channel (distributor)","type":"new_api_error"}}`)
+		}))
+		defer backup.Close()
+		var tertiaryServer *httptest.Server
+		tertiaryServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			tertiaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"tertiary-ok","url":%q}`, tertiaryServer.URL+"/done.mp4")
+		}))
+		defer tertiaryServer.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		tertiary := addTertiaryChannel(t, f, tertiaryServer.URL)
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+		assert.Equal(t, int32(1), tertiaryCalls.Load())
+		assert.Equal(t, tertiary.Id, outcome.Task.ChannelId)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), outcome.Task.Status)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+	})
+
+	t.Run("all channels exhausted on 400 and structured 503 fast-fails and refunds reservation", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"video_reference_disabled","message":"video reference disabled","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"code":"model_not_found","message":"no available channel (distributor)","type":"new_api_error"}}`)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
+		assert.Equal(t, http.StatusServiceUnavailable, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		assert.Zero(t, stored.Quota)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("generic 503 stops failover and preserves DISPATCHING reconciliation", func(t *testing.T) {
+		var primaryCalls, backupCalls, tertiaryCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"video_reference_disabled","message":"video reference disabled","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"code":"upstream_overloaded","message":"service busy","type":"upstream_error"}}`)
+		}))
+		defer backup.Close()
+		tertiaryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			tertiaryCalls.Add(1)
+			_, _ = io.WriteString(w, `{"id":"should-not-run"}`)
+		}))
+		defer tertiaryServer.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		addTertiaryChannel(t, f, tertiaryServer.URL)
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusServiceUnavailable, taskErr.StatusCode)
+		assert.False(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+		assert.Zero(t, tertiaryCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusDispatching), stored.Status)
+		assert.False(t, f.c.GetBool("generation_queue_safe_failure"))
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+	})
+}
