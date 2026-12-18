@@ -35,6 +35,7 @@ var sensitiveLogQueryKeys = map[string]struct{}{
 	"apikey":        {},
 	"key":           {},
 	"token":         {},
+	"sign":          {},
 }
 
 func RouteTag(tag string) gin.HandlerFunc {

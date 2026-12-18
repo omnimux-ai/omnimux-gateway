@@ -472,7 +472,7 @@ func TestPaymentOrderCreemCheckoutRejection(t *testing.T) {
 					status, _ := paymentTestState(t, purchase.subscription, reference)
 					require.Equal(t, common.TopUpStatusPending, status)
 					if tc.paid {
-						body := fmt.Sprintf(`{"id":"paid_fixture","eventType":"checkout.completed","object":{"request_id":%q,"order":{"id":"o_fixture","status":"paid","type":"onetime","currency":"USD","amount_paid":100}}}`, reference)
+						body := fmt.Sprintf(`{"id":"paid_fixture","eventType":"checkout.completed","object":{"request_id":%q,"mode":"live","product":{"id":"prod_fixture"},"order":{"id":"o_fixture","status":"paid","type":"onetime","currency":"USD","amount_paid":100,"mode":"live"}}}`, reference)
 						recorder := postPaymentTestEvent(CreemWebhook, body, CreemSignatureHeader, generateCreemSignature(body, setting.CreemWebhookSecret))
 						require.Equal(t, http.StatusOK, recorder.Code)
 						status, paidAt = paymentTestState(t, purchase.subscription, reference)
@@ -1225,8 +1225,8 @@ func TestStripeWebhookRetryIdempotencyAndPermanentErrors(t *testing.T) {
 	user, _ := paymentTestBuyer(t, db)
 	paidOrder := &model.TopUp{
 		UserId:          user.Id,
-		Amount:          10,
-		Money:           10,
+		Amount:          1,
+		Money:           1,
 		TradeNo:         "stripe-idempotent-paid",
 		PaymentMethod:   model.PaymentMethodStripe,
 		PaymentProvider: model.PaymentProviderStripe,
@@ -1241,7 +1241,7 @@ func TestStripeWebhookRetryIdempotencyAndPermanentErrors(t *testing.T) {
 	assert.Positive(t, completedAt)
 	var updated model.User
 	require.NoError(t, db.First(&updated, user.Id).Error)
-	assert.EqualValues(t, 10*500000, updated.Quota)
+	assert.EqualValues(t, 500000, updated.Quota)
 
 	// Replaying the same completed event must stay 200 OK without double-crediting.
 	require.Equal(t, http.StatusOK, postStripePaymentTestEvent(t, stripe.EventTypeCheckoutSessionCompleted, paidOrder.TradeNo).Code)
@@ -1249,7 +1249,7 @@ func TestStripeWebhookRetryIdempotencyAndPermanentErrors(t *testing.T) {
 	assert.Equal(t, common.TopUpStatusSuccess, statusAfterReplay)
 	assert.Equal(t, completedAt, completedAfterReplay)
 	require.NoError(t, db.First(&updated, user.Id).Error)
-	assert.EqualValues(t, 10*500000, updated.Quota)
+	assert.EqualValues(t, 500000, updated.Quota)
 
 	// Permanent order errors must acknowledge with 200 OK so Stripe stops retrying.
 	creemOrder := &model.TopUp{
@@ -1274,8 +1274,8 @@ func TestStripeWebhookRetryIdempotencyAndPermanentErrors(t *testing.T) {
 	require.NoError(t, db.Create(&overflowUser).Error)
 	overflowOrder := &model.TopUp{
 		UserId:          overflowUser.Id,
-		Amount:          10,
-		Money:           10,
+		Amount:          1,
+		Money:           1,
 		TradeNo:         "stripe-quota-overflow",
 		PaymentMethod:   model.PaymentMethodStripe,
 		PaymentProvider: model.PaymentProviderStripe,

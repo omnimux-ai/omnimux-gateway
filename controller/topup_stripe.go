@@ -82,8 +82,9 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		paymentError(c, common.NewMessage("Unsupported payment channel"))
 		return
 	}
-	if req.Amount < getStripeMinTopup() {
-		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": getStripeMinTopup()}), gin.H{"data": 10})
+	minTopup := max(getStripeMinTopup(), 1)
+	if req.Amount < minTopup {
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": minTopup}), gin.H{"data": 10})
 		return
 	}
 	if req.Amount > 10000 {
@@ -107,25 +108,28 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		paymentError(c, common.NewMessage("User does not exist"))
 		return
 	}
-	// 预设档位折扣只降低实付金额，发放的积分仍按 req.Amount 计算。
+	// 预设档位折扣只降低实付金额，发放的积分仍按 req.Amount 与分组充值倍率计算。
 	chargedMoney := getStripePayMoney(float64(req.Amount), user.Group)
-	if rejectInvalidCreditedQuota(c, id,
-		decimal.NewFromFloat(chargedMoney).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-	) {
+	creditedQuota, err := validateCreditedQuota(getStripeCreditedQuota(req.Amount, user.Group))
+	if err == nil {
+		err = model.ValidateTopUpQuotaCapacity(id, creditedQuota)
+	}
+	if err != nil {
+		paymentError(c, err)
 		return
 	}
 
 	reference := fmt.Sprintf("new-api-ref-%d-%d-%s", user.Id, time.Now().UnixMilli(), randstr.String(4))
 	referenceId := "ref_" + common.Sha1([]byte(reference))
 
-	payLink, err := genStripeLink(referenceId, user.StripeCustomer, user.Email, stripeChargeUnits(chargedMoney), req.SuccessURL, req.CancelURL)
+	checkoutSession, err := genStripeLink(referenceId, user.StripeCustomer, user.Email, stripeChargeUnits(chargedMoney), req.SuccessURL, req.CancelURL)
 	// Test→Live switch leaves a test-mode customer id on the user; live keys reject it.
 	// Clear the stale binding and retry once without a customer so Checkout can create a live one.
 	if err != nil && user.StripeCustomer != "" && strings.Contains(err.Error(), "No such customer") {
 		logger.LogWarn(c.Request.Context(), fmt.Sprintf("Stripe customer 无效，清除后重试 user_id=%d customer=%s error=%q", id, user.StripeCustomer, err.Error()))
 		_ = model.DB.Model(&model.User{}).Where("id = ?", id).Update("stripe_customer", "").Error
 		user.StripeCustomer = ""
-		payLink, err = genStripeLink(referenceId, "", user.Email, stripeChargeUnits(chargedMoney), req.SuccessURL, req.CancelURL)
+		checkoutSession, err = genStripeLink(referenceId, "", user.Email, stripeChargeUnits(chargedMoney), req.SuccessURL, req.CancelURL)
 	}
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Stripe failed to create Checkout Session user_id=%d trade_no=%s amount=%d error=%q", id, referenceId, req.Amount, err.Error()))
@@ -133,15 +137,28 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		return
 	}
 
+	storedAmount := req.Amount
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens && common.QuotaPerUnit > 0 {
+		storedAmount = decimal.NewFromInt(req.Amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
+	}
+	expectedMinor := checkoutSession.AmountSubtotal
+	if expectedMinor <= 0 {
+		expectedMinor = checkoutSession.AmountTotal
+	}
 	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          req.Amount,
-		Money:           chargedMoney,
-		TradeNo:         referenceId,
-		PaymentMethod:   model.PaymentMethodStripe,
-		PaymentProvider: model.PaymentProviderStripe,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
+		UserId:              id,
+		Amount:              storedAmount,
+		Money:               chargedMoney,
+		CreditedQuota:       int64(creditedQuota),
+		ExpectedAmountMinor: expectedMinor,
+		ExpectedCurrency:    strings.ToUpper(string(checkoutSession.Currency)),
+		ExpectedMode:        stripeModeString(checkoutSession.Livemode),
+		ProviderSessionId:   checkoutSession.ID,
+		TradeNo:             referenceId,
+		PaymentMethod:       model.PaymentMethodStripe,
+		PaymentProvider:     model.PaymentProviderStripe,
+		CreateTime:          time.Now().Unix(),
+		Status:              common.TopUpStatusPending,
 	}
 	err = topUp.Insert()
 	if err != nil {
@@ -153,7 +170,7 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",
 		"data": gin.H{
-			"pay_link": payLink,
+			"pay_link": checkoutSession.URL,
 		},
 	})
 }
@@ -194,7 +211,7 @@ func StripeWebhook(c *gin.Context) {
 	}
 
 	signature := c.GetHeader("Stripe-Signature")
-	logger.LogInfo(ctx, common.LogText("Stripe webhook received request path=%q client_ip=%s signature=%q body=%q", c.Request.RequestURI, c.ClientIP(), signature, string(payload)))
+	logger.LogInfo(ctx, common.LogText("Stripe webhook received request path=%q client_ip=%s has_signature=%t body_bytes=%d", c.Request.RequestURI, c.ClientIP(), signature != "", len(payload)))
 	event, err := webhook.ConstructEventWithOptions(payload, signature, setting.StripeWebhookSecret, webhook.ConstructEventOptions{
 		IgnoreAPIVersionMismatch: true,
 	})
@@ -299,28 +316,95 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 
 	LockOrder(referenceId)
 	defer UnlockOrder(referenceId)
-	payload := map[string]any{
-		"customer":     customerId,
-		"amount_total": event.GetObjectValue("amount_total"),
-		"currency":     strings.ToUpper(event.GetObjectValue("currency")),
-		"event_type":   string(event.Type),
-	}
-	if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, ""); err == nil {
-		logger.LogInfo(ctx, common.LogText("Stripe subscription order processed trade_no=%s event_type=%s client_ip=%s", referenceId, string(event.Type), callerIp))
-		return nil
-	} else if !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
-		logger.LogError(ctx, common.LogText("Stripe subscription order processing failed trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
-		if errors.Is(err, model.ErrPaymentMethodMismatch) || errors.Is(err, model.ErrSubscriptionOrderStatusInvalid) {
+
+	var (
+		sessionID     string
+		checkoutMode  string
+		currency      string
+		totalMinor    int64
+		hasTotal      bool
+		subtotalMinor int64
+		hasSubtotal   bool
+	)
+	if event.Data != nil && len(event.Data.Raw) > 0 {
+		var session struct {
+			ID             string `json:"id"`
+			Mode           string `json:"mode"`
+			Currency       string `json:"currency"`
+			AmountTotal    *int64 `json:"amount_total"`
+			AmountSubtotal *int64 `json:"amount_subtotal"`
+		}
+		if err := common.Unmarshal(event.Data.Raw, &session); err != nil {
+			logger.LogError(ctx, common.LogText("Stripe webhook failed to decode checkout session trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
 			return nil
 		}
-		return err
+		sessionID = strings.TrimSpace(session.ID)
+		checkoutMode = strings.TrimSpace(session.Mode)
+		currency = strings.ToUpper(strings.TrimSpace(session.Currency))
+		if session.AmountTotal != nil && *session.AmountTotal >= 0 {
+			totalMinor = *session.AmountTotal
+			hasTotal = true
+		}
+		if session.AmountSubtotal != nil && *session.AmountSubtotal >= 0 {
+			subtotalMinor = *session.AmountSubtotal
+			hasSubtotal = true
+		}
+	} else {
+		sessionID = strings.TrimSpace(event.GetObjectValue("id"))
+		checkoutMode = strings.TrimSpace(event.GetObjectValue("mode"))
+		currency = strings.ToUpper(strings.TrimSpace(event.GetObjectValue("currency")))
+	}
+	verifiedMinor, hasVerifiedAmount := totalMinor, hasTotal
+	if setting.StripePromotionCodesEnabled && hasSubtotal {
+		verifiedMinor = subtotalMinor
+		hasVerifiedAmount = true
+	}
+	verification := &model.PaymentVerification{
+		AmountMinor: verifiedMinor,
+		HasAmount:   hasVerifiedAmount,
+		Currency:    currency,
+		Mode:        stripeModeString(event.Livemode),
+		SessionId:   sessionID,
 	}
 
-	currency := strings.ToUpper(event.GetObjectValue("currency"))
-	totalMinor, _ := strconv.ParseFloat(event.GetObjectValue("amount_total"), 64)
+	payload := map[string]any{
+		"customer":   customerId,
+		"session_id": sessionID,
+		"mode":       checkoutMode,
+		"currency":   currency,
+		"event_type": string(event.Type),
+	}
+	if hasTotal {
+		payload["amount_total"] = totalMinor
+	}
+	if checkoutMode == "" || checkoutMode == string(stripe.CheckoutSessionModeSubscription) {
+		if err := model.CompleteSubscriptionOrderVerified(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, "", verification); err == nil {
+			logger.LogInfo(ctx, common.LogText("Stripe subscription order processed trade_no=%s event_type=%s client_ip=%s", referenceId, string(event.Type), callerIp))
+			return nil
+		} else if !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
+			logger.LogError(ctx, common.LogText("Stripe subscription order processing failed trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
+			if errors.Is(err, model.ErrPaymentMethodMismatch) ||
+				errors.Is(err, model.ErrSubscriptionOrderStatusInvalid) ||
+				errors.Is(err, model.ErrPaymentVerificationFailed) {
+				return nil
+			}
+			return err
+		}
+		if checkoutMode == string(stripe.CheckoutSessionModeSubscription) {
+			logger.LogWarn(ctx, common.LogText("Stripe subscription checkout has no matching subscription order trade_no=%s session_id=%s client_ip=%s", referenceId, sessionID, callerIp))
+			return nil
+		}
+	}
+
+	if checkoutMode != "" && checkoutMode != string(stripe.CheckoutSessionModePayment) {
+		logger.LogWarn(ctx, common.LogText("Stripe top-up ignored unexpected checkout mode trade_no=%s mode=%s client_ip=%s", referenceId, checkoutMode, callerIp))
+		return nil
+	}
+
 	err := model.Recharge(referenceId, customerId, callerIp, model.TopUpAnalyticsPayment{
-		Currency: currency,
-		Amount:   stripeCheckoutMajorAmount(totalMinor, currency),
+		Currency:     currency,
+		Amount:       stripeCheckoutMajorAmount(float64(totalMinor), currency),
+		Verification: verification,
 	})
 	if err != nil {
 		logger.LogError(ctx, common.LogText("Stripe top-up processing failed trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
@@ -328,14 +412,22 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 			errors.Is(err, model.ErrPaymentMethodMismatch) ||
 			errors.Is(err, model.ErrTopUpStatusInvalid) ||
 			errors.Is(err, model.ErrInvalidTopUpQuota) ||
-			errors.Is(err, model.ErrTopUpQuotaLimitExceeded) {
+			errors.Is(err, model.ErrTopUpQuotaLimitExceeded) ||
+			errors.Is(err, model.ErrPaymentVerificationFailed) {
 			return nil
 		}
 		return err
 	}
 
-	logger.LogInfo(ctx, common.LogText("Stripe top-up succeeded trade_no=%s amount_total=%.2f currency=%s event_type=%s client_ip=%s", referenceId, totalMinor/100, currency, string(event.Type), callerIp))
+	logger.LogInfo(ctx, common.LogText("Stripe top-up succeeded trade_no=%s amount_total=%.2f currency=%s event_type=%s client_ip=%s", referenceId, stripeCheckoutMajorAmount(float64(totalMinor), currency), currency, string(event.Type), callerIp))
 	return nil
+}
+
+func stripeModeString(livemode bool) string {
+	if livemode {
+		return "live"
+	}
+	return "test"
 }
 
 func stripeCheckoutMajorAmount(minor float64, currency string) float64 {
@@ -408,9 +500,9 @@ func sessionExpired(ctx context.Context, event stripe.Event) error {
 //   - cancelURL: custom URL to redirect when payment is canceled (empty for default)
 //
 // Returns the checkout session URL or an error if the session creation fails.
-func genStripeLink(referenceId string, customerId string, email string, amount int64, successURL string, cancelURL string) (string, error) {
+func genStripeLink(referenceId string, customerId string, email string, amount int64, successURL string, cancelURL string) (*stripe.CheckoutSession, error) {
 	if !strings.HasPrefix(setting.StripeApiSecret, "sk_") && !strings.HasPrefix(setting.StripeApiSecret, "rk_") {
-		return "", errors.New("invalid Stripe API key")
+		return nil, errors.New("invalid Stripe API key")
 	}
 
 	stripe.Key = setting.StripeApiSecret
@@ -449,10 +541,10 @@ func genStripeLink(referenceId string, customerId string, email string, amount i
 
 	result, err := session.New(params)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	return result.URL, nil
+	return result, nil
 }
 
 // stripeChargeUnits converts the payable money into the number of configured
@@ -477,7 +569,11 @@ func getStripeCreditedQuota(amount int64, group string) decimal.Decimal {
 	if topUpGroupRatio == 0 {
 		topUpGroupRatio = 1
 	}
-	return decimal.NewFromInt(amount).
+	base := decimal.NewFromInt(amount)
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+		return base.Mul(decimal.NewFromFloat(topUpGroupRatio))
+	}
+	return base.
 		Mul(decimal.NewFromFloat(topUpGroupRatio)).
 		Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 }

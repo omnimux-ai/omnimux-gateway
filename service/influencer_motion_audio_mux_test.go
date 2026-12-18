@@ -127,6 +127,18 @@ func TestMuxInfluencerVideoWithReferenceAudio(t *testing.T) {
 		_, _, err = muxInfluencerVideoWithReferenceAudio(context.Background(), silentGen, nil)
 		require.Error(t, err)
 	})
+
+	t.Run("rejects HLS playlist and ffconcat payloads", func(t *testing.T) {
+		for _, payload := range [][]byte{
+			[]byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:5.0,\nhttp://127.0.0.1/secret\n"),
+			[]byte("ffconcat version 1.0\nfile '/etc/passwd'\n"),
+		} {
+			_, _, err := muxInfluencerVideoWithReferenceAudio(context.Background(), payload, refLongAudio)
+			require.ErrorIs(t, err, errUnsupportedVideoContainer)
+			_, _, err = muxInfluencerVideoWithReferenceAudio(context.Background(), silentGen, payload)
+			require.ErrorIs(t, err, errUnsupportedVideoContainer)
+		}
+	})
 }
 
 func TestReadFrozenInfluencerReferenceVideoStorageAndOwnership(t *testing.T) {

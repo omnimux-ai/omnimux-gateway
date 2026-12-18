@@ -2,6 +2,7 @@ package volcvoice
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,11 +10,16 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/channel"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // ---------------------------------------------------------------------------
@@ -382,4 +388,249 @@ func TestExtractUsageFactsValidated(t *testing.T) {
 	facts, err := a.ExtractUsageFactsValidated(nil, &relaycommon.RelayInfo{OriginModelName: "volc-voice-clone"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"units": float64(1)}, facts)
+}
+
+func TestVoiceCloneOwnershipIsolationAndUpstreamPolling(t *testing.T) {
+	oldDB := model.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Task{}, &model.VoiceClone{}))
+	model.DB = db
+	t.Cleanup(func() {
+		model.DB = oldDB
+		if sqlDB, dbErr := db.DB(); dbErr == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	// H-2: Unknown platform-namespaced voice must fail closed.
+	allowed, err := model.CheckVoiceCloneAccess(10, "omnimux_unowned01")
+	require.NoError(t, err)
+	assert.False(t, allowed, "unknown omnimux_* speaker_id must fail closed")
+
+	// Case-insensitive unknown platform-namespaced voices must also fail closed.
+	allowed, err = model.CheckVoiceCloneAccess(10, "OMNIMUX_unowned01")
+	require.NoError(t, err)
+	assert.False(t, allowed, "mixed-case OMNIMUX_* speaker_id must fail closed")
+
+	// Official preset voices remain usable.
+	allowed, err = model.CheckVoiceCloneAccess(10, "zh_female_qingxin")
+	require.NoError(t, err)
+	assert.True(t, allowed)
+
+	// Non-platform-prefixed pending claims are denied for all callers until active.
+	require.NoError(t, db.Create(&model.VoiceClone{
+		SpeakerID: "custom_pending_voice",
+		UserId:    10,
+		TaskID:    "task_pending_custom",
+		Status:    "pending",
+	}).Error)
+	allowed, err = model.CheckVoiceCloneAccess(10, "custom_pending_voice")
+	require.NoError(t, err)
+	assert.False(t, allowed)
+	allowed, err = model.CheckVoiceCloneAccess(20, "custom_pending_voice")
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	// ValidateRequestAndSetAction is read-only: stopping before DoRequest (e.g. billing error)
+	// leaves zero rows in voice_clones so another user is not blocked.
+	gin.SetMode(gin.TestMode)
+	makeCtx := func(body string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/tasks", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		return c
+	}
+	payload := `{"model":"volc-voice-clone","audio_data":"dGVzdA==","custom_speaker_id":"omnimux_voiceA01"}`
+	adaptorValidateOnly := &TaskAdaptor{}
+	infoValidateOnly := &relaycommon.RelayInfo{UserId: 10, OriginModelName: PublicModelVoiceClone, TaskRelayInfo: &relaycommon.TaskRelayInfo{PublicTaskID: "task_validate_only"}}
+	require.Nil(t, adaptorValidateOnly.ValidateRequestAndSetAction(makeCtx(payload), infoValidateOnly))
+
+	var vcCount int64
+	require.NoError(t, db.Model(&model.VoiceClone{}).Where("speaker_id = ?", "omnimux_voiceA01").Count(&vcCount).Error)
+	assert.Zero(t, vcCount)
+	allowed, err = model.CheckVoiceCloneAccess(10, "omnimux_voiceA01")
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	adaptorPrecheckB := &TaskAdaptor{}
+	infoB := &relaycommon.RelayInfo{UserId: 20, OriginModelName: PublicModelVoiceClone, TaskRelayInfo: &relaycommon.TaskRelayInfo{PublicTaskID: "task_public_b"}}
+	require.Nil(t, adaptorPrecheckB.ValidateRequestAndSetAction(makeCtx(payload), infoB))
+
+	// DoRequest releases pending claim on transport error and on HTTP 400 / 500.
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	adaptorTransportErr := &TaskAdaptor{apiKey: "k"}
+	infoErr := &relaycommon.RelayInfo{
+		UserId:          10,
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: closedURL},
+		OriginModelName: PublicModelVoiceClone,
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_err_transport"},
+	}
+	require.Nil(t, adaptorTransportErr.ValidateRequestAndSetAction(makeCtx(payload), infoErr))
+	reqBody, err := adaptorTransportErr.BuildRequestBody(makeCtx(payload), infoErr)
+	require.NoError(t, err)
+	_, doErr := adaptorTransportErr.DoRequest(makeCtx(payload), infoErr, reqBody)
+	require.Error(t, doErr)
+	require.NoError(t, db.Model(&model.VoiceClone{}).Where("speaker_id = ?", "omnimux_voiceA01").Count(&vcCount).Error)
+	assert.Zero(t, vcCount)
+
+	for _, statusCode := range []int{http.StatusBadRequest, http.StatusInternalServerError} {
+		errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(statusCode)
+			_, _ = w.Write([]byte(`{"message":"upstream failure"}`))
+		}))
+		adaptorHTTP := &TaskAdaptor{apiKey: "k"}
+		infoHTTP := &relaycommon.RelayInfo{
+			UserId:          10,
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: errSrv.URL},
+			OriginModelName: PublicModelVoiceClone,
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_err_http"},
+		}
+		require.Nil(t, adaptorHTTP.ValidateRequestAndSetAction(makeCtx(payload), infoHTTP))
+		bodyReader, buildErr := adaptorHTTP.BuildRequestBody(makeCtx(payload), infoHTTP)
+		require.NoError(t, buildErr)
+		httpResp, httpErr := adaptorHTTP.DoRequest(makeCtx(payload), infoHTTP, bodyReader)
+		errSrv.Close()
+		require.NoError(t, httpErr)
+		if httpResp != nil {
+			_ = httpResp.Body.Close()
+		}
+		require.NoError(t, db.Model(&model.VoiceClone{}).Where("speaker_id = ?", "omnimux_voiceA01").Count(&vcCount).Error)
+		assert.Zero(t, vcCount, "status %d must release pending voice claim", statusCode)
+	}
+
+	// While User 10's DoRequest has an active pending claim in flight, User 20 is blocked
+	// (403 on ValidateRequestAndSetAction and TaskRequestNotSentError on DoRequest), and
+	// TTS synthesis denies pending claims for all users.
+	foreignUpstreamHit := false
+	inFlightChecksRan := false
+	successSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Caller") == "user-20" {
+			foreignUpstreamHit = true
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		inFlightChecksRan = true
+		var inFlight model.VoiceClone
+		require.NoError(t, db.Where("speaker_id = ?", "omnimux_voiceA01").First(&inFlight).Error)
+		assert.Equal(t, 10, inFlight.UserId)
+		assert.Equal(t, "pending", inFlight.Status)
+
+		allowed10, err10 := model.CheckVoiceCloneAccess(10, "omnimux_voiceA01")
+		require.NoError(t, err10)
+		assert.False(t, allowed10, "pending claim cannot synthesize before confirmation")
+		allowed20, err20 := model.CheckVoiceCloneAccess(20, "omnimux_voiceA01")
+		require.NoError(t, err20)
+		assert.False(t, allowed20)
+
+		adaptorConflictValidate := &TaskAdaptor{}
+		taskErr := adaptorConflictValidate.ValidateRequestAndSetAction(makeCtx(payload), infoB)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusForbidden, taskErr.StatusCode)
+		assert.Equal(t, "voice_speaker_forbidden", taskErr.Code)
+
+		// Also simulate TOCTOU race where User 20 validated before User 10 claimed.
+		_, raceErr := adaptorPrecheckB.DoRequest(makeCtx(payload), infoB, strings.NewReader("{}"))
+		var notSent *channel.TaskRequestNotSentError
+		require.ErrorAs(t, raceErr, &notSent)
+		assert.True(t, errors.Is(raceErr, model.ErrVoiceCloneOwnedByOther))
+
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"speaker_id":"omnimux_voiceA01","status":2}`))
+	}))
+	defer successSrv.Close()
+
+	infoB.ChannelMeta = &relaycommon.ChannelMeta{ChannelBaseUrl: successSrv.URL}
+	adaptorA := &TaskAdaptor{apiKey: "k"}
+	infoA := &relaycommon.RelayInfo{
+		UserId:          10,
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: successSrv.URL},
+		OriginModelName: PublicModelVoiceClone,
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_public_a"},
+	}
+	require.Nil(t, adaptorA.ValidateRequestAndSetAction(makeCtx(payload), infoA))
+	bodyA, err := adaptorA.BuildRequestBody(makeCtx(payload), infoA)
+	require.NoError(t, err)
+	resp, err := adaptorA.DoRequest(makeCtx(payload), infoA, bodyA)
+	require.NoError(t, err)
+	assert.True(t, inFlightChecksRan)
+	assert.False(t, foreignUpstreamHit)
+
+	// Confirm ownership and verify User 10 can synthesize while User 20 cannot.
+	_, parseErr := adaptorA.ParseResponse(nil, resp, infoA)
+	require.Nil(t, parseErr)
+
+	allowed, err = model.CheckVoiceCloneAccess(10, "omnimux_voiceA01")
+	require.NoError(t, err)
+	assert.True(t, allowed)
+	allowed, err = model.CheckVoiceCloneAccess(20, "omnimux_voiceA01")
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	// Backfill historical task whose public TaskID differs from PrivateData.UpstreamTaskID.
+	hist := &model.Task{
+		TaskID: "task_public_legacy_99",
+		UserId: 33,
+		Action: constant.TaskActionVoiceClone,
+		Status: model.TaskStatusSuccess,
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "omnimux_legacy99",
+		},
+	}
+	require.NoError(t, db.Create(hist).Error)
+	require.NoError(t, model.BackfillVoiceClones())
+	require.NoError(t, model.BackfillVoiceClones(), "backfill must be idempotent")
+
+	allowed, err = model.CheckVoiceCloneAccess(33, "omnimux_legacy99")
+	require.NoError(t, err)
+	assert.True(t, allowed)
+	allowed, err = model.CheckVoiceCloneAccess(10, "omnimux_legacy99")
+	require.NoError(t, err)
+	assert.False(t, allowed)
+
+	// FetchTask must poll using PrivateData.UpstreamTaskID rather than public TaskID.
+	var gotBody map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = common.Unmarshal(raw, &gotBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"status":2,"speaker_id":"omnimux_legacy99"}`))
+	}))
+	defer srv.Close()
+	pollResp, err := adaptorA.FetchTask(srv.URL, "secret_key", hist, "")
+	require.NoError(t, err)
+	_ = pollResp.Body.Close()
+	assert.Equal(t, "custom_speaker_id", gotBody["speaker_id"])
+	assert.Equal(t, "omnimux_legacy99", gotBody["custom_speaker_id"])
+
+	// Polling completion via ParseTaskResult must confirm backfilled pending clones to active.
+	inProgressTask := &model.Task{
+		TaskID: "task_pending_poll_77",
+		UserId: 44,
+		Action: constant.TaskActionVoiceClone,
+		Status: model.TaskStatusInProgress,
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "omnimux_pending_poll77",
+		},
+	}
+	require.NoError(t, db.Create(&model.VoiceClone{
+		SpeakerID: "omnimux_pending_poll77",
+		UserId:    44,
+		TaskID:    inProgressTask.TaskID,
+		Status:    "pending",
+	}).Error)
+	allowedPending, err := model.CheckVoiceCloneAccess(44, "omnimux_pending_poll77")
+	require.NoError(t, err)
+	assert.False(t, allowedPending)
+
+	taskInfo, pollErr := adaptorA.ParseTaskResult(inProgressTask, nil, []byte(`{"code":0,"status":2,"speaker_id":"omnimux_pending_poll77"}`))
+	require.NoError(t, pollErr)
+	assert.Equal(t, string(model.TaskStatusSuccess), taskInfo.Status)
+
+	allowedActive, err := model.CheckVoiceCloneAccess(44, "omnimux_pending_poll77")
+	require.NoError(t, err)
+	assert.True(t, allowedActive)
 }

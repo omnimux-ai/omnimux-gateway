@@ -191,7 +191,7 @@ func TestFilePresignUpload_UploadsStraightToStorageAndConfirms(t *testing.T) {
 	assert.Equal(t, model.FileStatusUploadPending, record.Status)
 	count, err := model.CountActiveUserFiles(42)
 	require.NoError(t, err)
-	assert.Equal(t, int64(0), count, "a pending ticket must not consume quota")
+	assert.Equal(t, int64(1), count, "a pending ticket must count against quota until expired or rejected")
 
 	// The client uploads the bytes itself; the gateway never sees them.
 	driver.put(t, record.StorageKey, []byte("data"), "video/mp4")

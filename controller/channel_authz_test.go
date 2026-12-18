@@ -9,10 +9,14 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestChannelHasSensitiveChanges(t *testing.T) {
@@ -201,4 +205,100 @@ func TestChannelFieldsAreClassified(t *testing.T) {
 		assert.Truef(t, classified(name),
 			"channel field %q is not classified; add it to channelSensitiveFields, channelNonSensitiveFields, channelOperationalFields, or channelReadOnlyFields in channel_authz.go", name)
 	}
+}
+
+func TestChannelSecretViewRequiredOnUpdateAndTagHeaderOverride(t *testing.T) {
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMain := common.MainDatabaseType()
+	oldMaster := common.IsMasterNode
+	oldRedis := common.RedisEnabled
+	oldCache := common.MemoryCacheEnabled
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.Ability{}, &model.Option{}, &model.AuditLog{}))
+
+	model.DB = db
+	model.LOG_DB = db
+	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	common.IsMasterNode = true
+	common.RedisEnabled = false
+	common.MemoryCacheEnabled = false
+	require.NoError(t, authz.Init(db))
+
+	const adminID = 701
+	t.Cleanup(func() {
+		_ = authz.ClearUserPermissions(adminID)
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.SetMainDatabaseType(oldMain)
+		common.IsMasterNode = oldMaster
+		common.RedisEnabled = oldRedis
+		common.MemoryCacheEnabled = oldCache
+		_ = sqlDB.Close()
+	})
+
+	require.NoError(t, authz.SetUserPermissions(adminID, authz.PermissionsMap{
+		authz.ResourceChannel: {authz.ActionSensitiveWrite: true},
+	}))
+	require.True(t, authz.Can(adminID, common.RoleAdminUser, authz.ChannelSensitiveWrite))
+	require.False(t, authz.Can(adminID, common.RoleAdminUser, authz.ChannelSecretView))
+
+	tagName := "acl-tag"
+	require.NoError(t, db.Create(&model.Channel{
+		Id:     11,
+		Name:   "acl-ch",
+		Tag:    &tagName,
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "sk-saved-secret",
+		Status: common.ChannelStatusEnabled,
+		Group:  "default",
+		Models: "gpt-4o",
+	}).Error)
+
+	gin.SetMode(gin.TestMode)
+	callHandler := func(method, path, body string, fn gin.HandlerFunc) (bool, string) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(method, path, strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", adminID)
+		c.Set("role", common.RoleAdminUser)
+		fn(c)
+		var resp struct {
+			Success bool   `json:"success"`
+			Message string `json:"message"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.Success, resp.Message
+	}
+
+	ok, msg := callHandler(http.MethodPut, "/api/channel/", `{"id":11,"type":14,"models":"gpt-4o","group":"default"}`, UpdateChannel)
+	assert.False(t, ok)
+	assert.Contains(t, msg, "Unauthorized")
+
+	ok, msg = callHandler(http.MethodPut, "/api/channel/", `{"id":11,"settings":"{\"force_format\":true}","models":"gpt-4o","group":"default"}`, UpdateChannel)
+	assert.False(t, ok)
+	assert.Contains(t, msg, "Unauthorized")
+
+	var stored model.Channel
+	require.NoError(t, db.First(&stored, 11).Error)
+	assert.Equal(t, constant.ChannelTypeOpenAI, stored.Type)
+
+	ok, msg = callHandler(http.MethodPut, "/api/channel/tag", `{"tag":"acl-tag","header_override":"{\"Authorization\":\"Bearer {api_key}\"}"}`, EditTagChannels)
+	assert.False(t, ok)
+	assert.Contains(t, msg, "Unauthorized")
+
+	require.NoError(t, authz.SetUserPermissions(adminID, authz.PermissionsMap{
+		authz.ResourceChannel: {authz.ActionSensitiveWrite: true, authz.ActionSecretView: true},
+	}))
+	require.True(t, authz.Can(adminID, common.RoleAdminUser, authz.ChannelSecretView))
+
+	ok, msg = callHandler(http.MethodPut, "/api/channel/tag", `{"tag":"acl-tag","header_override":"{\"Authorization\":\"Bearer {api_key}\"}"}`, EditTagChannels)
+	assert.True(t, ok, msg)
+	require.NoError(t, db.First(&stored, 11).Error)
+	require.NotNil(t, stored.HeaderOverride)
+	assert.Contains(t, *stored.HeaderOverride, "{api_key}")
 }

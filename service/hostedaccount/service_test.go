@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -371,8 +372,65 @@ func TestMapRegion(t *testing.T) {
 
 func TestPresignWithoutGateway(t *testing.T) {
 	svc := NewService(nil)
-	_, err := svc.PresignMedia(context.Background(), "a.mp4", "video/mp4")
+	_, err := svc.PresignMedia(context.Background(), 1, "a.mp4", "video/mp4")
 	assert.ErrorIs(t, err, ErrGatewayUnavailable)
+}
+
+func TestPresignMediaEnforcesMIMEAndActiveAccess(t *testing.T) {
+	clearHosted(t)
+	u, sku := seedUserSKU(t, 1000)
+
+	var gwCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gwCalls++
+		require.Equal(t, "/api/v1/material/getUploadUrl", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"data":{"uploadUrl":"https://upload.example/put","resourceUrl":"https://cdn.example/res.mp4"}}`))
+	}))
+	defer srv.Close()
+
+	gw := hostedgateway.NewClient(hostedgateway.Config{BaseURL: srv.URL, APIKey: "test-key"})
+	svc := NewService(gw)
+	require.True(t, svc.GatewayReady())
+
+	for _, badType := range []string{"", "   ", ";charset=utf-8", "image/svg+xml", "text/html", "application/javascript"} {
+		_, err := svc.PresignMedia(context.Background(), u.Id, "payload.svg", badType)
+		assert.ErrorIs(t, err, ErrInvalidRequest, "content_type=%q must fail closed", badType)
+	}
+	assert.Zero(t, gwCalls)
+
+	// No active account or entitlement -> ErrHostedAccessRequired.
+	_, err := svc.PresignMedia(context.Background(), u.Id, "clip.mp4", "video/mp4")
+	assert.ErrorIs(t, err, ErrHostedAccessRequired)
+	assert.Zero(t, gwCalls)
+
+	// Cancelled entitlement alone must remain denied.
+	require.NoError(t, model.DB.Create(&model.HostedEntitlement{
+		UserID:   u.Id,
+		SkuID:    sku.ID,
+		Quantity: 1,
+		ExpireAt: common.GetTimestamp() + 3600,
+		Status:   model.HostedEntitlementCancelled,
+	}).Error)
+	_, err = svc.PresignMedia(context.Background(), u.Id, "clip.mp4", "video/mp4")
+	assert.ErrorIs(t, err, ErrHostedAccessRequired)
+	assert.Zero(t, gwCalls)
+
+	// Active entitlement permits image/video/audio uploads.
+	require.NoError(t, model.DB.Create(&model.HostedEntitlement{
+		UserID:   u.Id,
+		SkuID:    sku.ID + 1,
+		Quantity: 1,
+		ExpireAt: common.GetTimestamp() + 3600,
+		Status:   model.HostedEntitlementActive,
+	}).Error)
+	for _, ct := range []string{"video/mp4", "image/png; charset=utf-8", "audio/mpeg"} {
+		out, okErr := svc.PresignMedia(context.Background(), u.Id, "ok.bin", ct)
+		require.NoError(t, okErr, "content_type=%q should succeed", ct)
+		assert.Equal(t, "https://upload.example/put", out["upload_url"])
+		assert.Equal(t, "https://cdn.example/res.mp4", out["resource_url"])
+	}
+	assert.Equal(t, 3, gwCalls)
 }
 
 func TestCreateTaskStaysPendingWithoutDispatch(t *testing.T) {

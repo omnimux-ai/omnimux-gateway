@@ -137,6 +137,12 @@ func TestInternalFileQuotaPoolIsolatedFromUserFiles(t *testing.T) {
 		CreatedAt: now, ExpiresAt: expires, Status: FileStatusActive,
 	}), "internal file cannot use user quota")
 
+	// Unexpired personalPending consumes 1 user quota slot, while internal
+	// overflow/mixedPending rows remain isolated from CountActiveUserFiles.
+	userCountBeforeNull, err := CountActiveUserFiles(11)
+	require.NoError(t, err)
+	assert.Equal(t, int64(DefaultUserMaxFiles+1), userCountBeforeNull)
+
 	// Rows with SQL NULL upload_path must count accurately based on storage_key.
 	nullUserFile := &File{
 		FileId: "null-user", UserId: 11, FileName: "nu.png", FileSize: 4, MimeType: "image/png",
@@ -147,7 +153,8 @@ func TestInternalFileQuotaPoolIsolatedFromUserFiles(t *testing.T) {
 	require.NoError(t, DB.Exec("UPDATE files SET upload_path = NULL WHERE id = ?", nullUserFile.Id).Error)
 	userCountAfterNull, err := CountActiveUserFiles(11)
 	require.NoError(t, err)
-	assert.Equal(t, int64(DefaultUserMaxFiles+1), userCountAfterNull)
+	// 2000 active personalBatch + personalPending + nullUserFile.
+	assert.Equal(t, int64(DefaultUserMaxFiles+2), userCountAfterNull)
 
 	nullInternalFile := &File{
 		FileId: "null-internal", UserId: 11, FileName: "ni.mp4", FileSize: 4, MimeType: "video/mp4",

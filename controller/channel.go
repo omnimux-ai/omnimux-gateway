@@ -998,6 +998,11 @@ func EditTagChannels(c *gin.Context) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
+	if channelTag.HeaderOverride != nil &&
+		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSecretView) {
+		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
+		return
+	}
 	if channelTag.ParamOverride != nil {
 		trimmed := strings.TrimSpace(*channelTag.ParamOverride)
 		if trimmed != "" && !json.Valid([]byte(trimmed)) {
@@ -1154,6 +1159,28 @@ func UpdateChannel(c *gin.Context) {
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
+		return
+	}
+	baseURLChanged := false
+	if _, ok := requestData["base_url"]; ok && !equalStringPtr(channel.BaseURL, originChannel.BaseURL) {
+		baseURLChanged = true
+	}
+	headerOverrideChanged := false
+	if _, ok := requestData["header_override"]; ok && !equalStringPtr(channel.HeaderOverride, originChannel.HeaderOverride) {
+		headerOverrideChanged = true
+	}
+	typeChanged := false
+	if _, ok := requestData["type"]; ok && channel.Type != originChannel.Type {
+		typeChanged = true
+	}
+	otherSettingsChanged := false
+	if _, ok := requestData["settings"]; ok && channel.OtherSettings != originChannel.OtherSettings {
+		otherSettingsChanged = true
+	}
+	freshReplacementKey := strings.TrimSpace(channel.Key) != "" && (channel.KeyMode == nil || *channel.KeyMode != "append")
+	if (baseURLChanged || proxyChanged || headerOverrideChanged || typeChanged || otherSettingsChanged) && strings.TrimSpace(originChannel.Key) != "" && !freshReplacementKey &&
+		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSecretView) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1376,6 +1403,7 @@ type fetchModelsRequest struct {
 
 func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Channel, error) {
 	var channel *model.Channel
+	var originBaseURL, originProxy, originHeaderOverride, originAdvancedCustomJSON string
 	if req.ChannelID > 0 {
 		savedChannel, err := model.GetChannelById(req.ChannelID, true)
 		if err != nil {
@@ -1384,6 +1412,12 @@ func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Chan
 		if savedChannel.Type != constant.ChannelTypeAdvancedCustom {
 			return nil, fmt.Errorf("channel %d is not an advanced custom channel", req.ChannelID)
 		}
+		originBaseURL = strings.TrimSpace(savedChannel.GetBaseURL())
+		originProxy = strings.TrimSpace(savedChannel.GetSetting().Proxy)
+		if savedChannel.HeaderOverride != nil {
+			originHeaderOverride = strings.TrimSpace(*savedChannel.HeaderOverride)
+		}
+		originAdvancedCustomJSON = common.GetJsonString(savedChannel.GetOtherSettings().AdvancedCustom)
 		channel = savedChannel
 	} else {
 		key := strings.TrimSpace(req.Key)
@@ -1434,6 +1468,28 @@ func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Chan
 		channelSettings := channel.GetSetting()
 		channelSettings.Proxy = strings.TrimSpace(*req.Proxy)
 		channel.SetSetting(channelSettings)
+	}
+
+	if req.ChannelID > 0 {
+		currentBaseURL := strings.TrimSpace(channel.GetBaseURL())
+		currentProxy := strings.TrimSpace(channel.GetSetting().Proxy)
+		currentHeaderOverride := ""
+		if channel.HeaderOverride != nil {
+			currentHeaderOverride = strings.TrimSpace(*channel.HeaderOverride)
+		}
+		advancedCustomChanged := common.GetJsonString(channel.GetOtherSettings().AdvancedCustom) != originAdvancedCustomJSON
+		destinationChanged := currentBaseURL != originBaseURL ||
+			currentProxy != originProxy ||
+			currentHeaderOverride != originHeaderOverride ||
+			advancedCustomChanged
+		if destinationChanged && strings.TrimSpace(channel.Key) != "" {
+			newKey := strings.TrimSpace(req.Key)
+			if newKey == "" {
+				return nil, fmt.Errorf("changing base_url, proxy, header_override, or advanced_custom for an existing channel requires providing a new API key")
+			}
+			channel.Key = strings.Split(newKey, "\n")[0]
+			channel.ChannelInfo = model.ChannelInfo{}
+		}
 	}
 
 	if err := validateChannel(channel, false); err != nil {

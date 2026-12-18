@@ -1081,6 +1081,10 @@ func transcodeInfluencerVideoProxy(ctx context.Context, inputPath, directory str
 	if err != nil {
 		return nil, errInfluencerProxyToolUnavailable
 	}
+	containerKind, err := detectSafeVideoContainerFile(inputPath)
+	if err != nil {
+		return nil, errInfluencerProxyTranscodeFailed
+	}
 	presets := []struct {
 		maxDim       int
 		fps          string
@@ -1101,9 +1105,9 @@ func transcodeInfluencerVideoProxy(ctx context.Context, inputPath, directory str
 			"scale=w='min(%d,iw)':h='min(%d,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1",
 			preset.maxDim, preset.maxDim,
 		)
-		command := exec.CommandContext(ctx, tool,
-			"-nostdin", "-v", "error", "-y",
-			"-i", inputPath,
+		args := append(
+			safeVideoFFmpegInputArgs(containerKind, inputPath),
+			"-y",
 			"-map", "0:v:0", "-map", "0:a:0?",
 			"-vf", scaleExpr,
 			"-r", preset.fps,
@@ -1112,7 +1116,7 @@ func transcodeInfluencerVideoProxy(ctx context.Context, inputPath, directory str
 			"-movflags", "+faststart",
 			outputPath,
 		)
-		if runErr := command.Run(); runErr != nil {
+		if _, _, runErr := runBoundedFFmpegOutput(ctx, tool, args, nil, 64<<10, 64<<10); runErr != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}

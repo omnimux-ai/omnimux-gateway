@@ -43,7 +43,7 @@ func AudioHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	// 音色代号都不带该前缀，因此既有配音流量不增加任何数据库开销。平台音色代号
 	// 由训练适配器强制落在该命名空间内，不会绕过本校验。
 	trimmedVoice := strings.TrimSpace(request.Voice)
-	if strings.HasPrefix(trimmedVoice, taskvolcvoice.VoiceNamespacePrefix) {
+	if strings.HasPrefix(strings.ToLower(trimmedVoice), taskvolcvoice.VoiceNamespacePrefix) {
 		allowed, ownErr := model.CheckVoiceCloneAccess(info.UserId, trimmedVoice)
 		if ownErr != nil {
 			return types.NewError(fmt.Errorf("voice ownership check failed: %w", ownErr), types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
