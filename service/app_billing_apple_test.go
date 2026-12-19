@@ -460,4 +460,22 @@ func TestAppBillingAppleJWSVerifyAndASNV2StateMachine(t *testing.T) {
 	bs.FillBytes(badSig[32:])
 	var outTx AppleJWSTransaction
 	assert.ErrorIs(t, VerifyAppleJWS(badInput+"."+base64.RawURLEncoding.EncodeToString(badSig), &outTx), ErrAppleJWSInvalid)
+
+	// Direct fulfillAppleTransactionForUser cross-account replay check rejects victim order.
+	_, err = fulfillAppleTransactionForUser(ctx, 302, &AppleJWSTransaction{
+		TransactionID:   "tx-pack-1",
+		BundleID:        "app.xingjingpai",
+		ProductID:       "app.xingjingpai.pack.90",
+		AppAccountToken: token301,
+		Environment:     "Production",
+	}, "hash-test", tokenOther)
+	assert.ErrorIs(t, err, ErrAppleAccountMismatch)
+
+	// REFUND with empty transactionId must fail closed.
+	var emptyRefundPayload AppleNotificationPayload
+	emptyRefundPayload.NotificationType = "REFUND"
+	emptyRefundPayload.NotificationUUID = "ev-empty-refund"
+	emptyRefundPayload.Data.BundleID = "app.xingjingpai"
+	emptyRefundPayload.Data.Environment = "Production"
+	assert.ErrorIs(t, HandleAppleServerNotification(ctx, pki.signJWS(t, emptyRefundPayload, nil)), ErrAppleJWSInvalid)
 }

@@ -131,20 +131,23 @@ func VerifyAppleJWS(jwsToken string, out any) error {
 	}
 
 	leaf := certs[0]
-	intermediate := certs[1]
-	if !certHasExtensionOID(leaf, appleOIDStoreKitLeaf) || !certHasExtensionOID(intermediate, appleOIDWWDRIntermediate) {
-		return fmt.Errorf("%w: missing Apple StoreKit certificate extension OID", ErrAppleJWSInvalid)
+	if !certHasExtensionOID(leaf, appleOIDStoreKitLeaf) {
+		return fmt.Errorf("%w: missing Apple StoreKit leaf certificate extension OID", ErrAppleJWSInvalid)
 	}
 	intermediates := x509.NewCertPool()
 	for i := 1; i < len(certs); i++ {
 		intermediates.AddCert(certs[i])
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{
+	chains, err := leaf.Verify(x509.VerifyOptions{
 		Roots:         getAppleRootCertPool(),
 		Intermediates: intermediates,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrAppleJWSInvalid, err)
+	}
+	if len(chains) == 0 || len(chains[0]) < 2 || !certHasExtensionOID(chains[0][1], appleOIDWWDRIntermediate) {
+		return fmt.Errorf("%w: missing Apple WWDR intermediate certificate extension OID", ErrAppleJWSInvalid)
 	}
 
 	ecPub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
@@ -467,6 +470,7 @@ func applySubscriptionAdvanceUpdates(
 	updates["latest_tx_id"] = txID
 	updates["environment"] = tx.Environment
 	updates["status"] = model.AppSubscriptionStatusActive
+	updates["auto_renew"] = true
 	updates["is_intro_offer"] = tx.OfferType == 1
 	updates["current_period_start"] = purchaseSec
 	updates["current_period_end"] = expiresSec
@@ -478,7 +482,10 @@ func applySubscriptionAdvanceUpdates(
 	sub.ProductID = product.ID
 	sub.SKUCode = product.SKUCode
 	sub.LatestTxID = txID
+	sub.Environment = tx.Environment
 	sub.Status = model.AppSubscriptionStatusActive
+	sub.AutoRenew = true
+	sub.IsIntroOffer = tx.OfferType == 1
 	sub.CurrentPeriodStart = purchaseSec
 	sub.CurrentPeriodEnd = expiresSec
 	sub.AllowanceTotal = product.GrantQuota
@@ -585,7 +592,7 @@ func HandleAppleServerNotification(ctx context.Context, signedPayload string) er
 				nextStatus = model.AppSubscriptionStatusInGrace
 			}
 			if err := applyAppleLifecycleUpdate(ctx, origTxID, strings.TrimSpace(tx.TransactionID), txExpiresSec, func(sub *model.AppSubscription) map[string]any {
-				if sub.Status == model.AppSubscriptionStatusRevoked {
+				if sub.Status == model.AppSubscriptionStatusRevoked || sub.Status == model.AppSubscriptionStatusExpired {
 					return nil
 				}
 				if txExpiresSec > 0 && txExpiresSec < sub.CurrentPeriodEnd {
@@ -698,7 +705,23 @@ func applyAppleRefundOrRevoke(ctx context.Context, tx *AppleJWSTransaction, even
 	if eventType == "REVOKE" {
 		targetStatus = model.AppOrderStatusRevoked
 	}
-	resolvedUserID, _ := resolveAppleNotificationUserID(ctx, tx.AppAccountToken, origTxID)
+	// Unlocked probe resolves the durable owner before acquiring any locks so the
+	// transaction always follows User -> AppSubscription -> AppCreditWallet -> AppBillingOrder.
+	resolvedUserID := 0
+	var probeOrder model.AppBillingOrder
+	if err := model.DB.WithContext(ctx).Select("user_id", "provider_original_tx_id").
+		Where("provider = ? AND provider_tx_id = ?", model.AppBillingProviderAppleIAP, txID).
+		First(&probeOrder).Error; err == nil {
+		if probeOrder.UserID > 0 {
+			resolvedUserID = probeOrder.UserID
+		}
+		if tx.OriginalTransactionID == "" && probeOrder.ProviderOriginalTxID != "" {
+			origTxID = probeOrder.ProviderOriginalTxID
+		}
+	}
+	if resolvedUserID == 0 {
+		resolvedUserID, _ = resolveAppleNotificationUserID(ctx, tx.AppAccountToken, origTxID)
+	}
 
 	return model.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
@@ -791,7 +814,7 @@ func applyAppleRefundOrRevoke(ctx context.Context, tx *AppleJWSTransaction, even
 					walletExists = true
 				}
 			}
-			if walletExists {
+			if walletExists && wallet.UserID == order.UserID {
 				clawback := min(wallet.PermanentQuota, order.GrantedQuota)
 				if clawback > 0 {
 					return db.Model(&model.AppCreditWallet{}).Where("id = ?", wallet.ID).Updates(map[string]any{

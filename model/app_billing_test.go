@@ -391,4 +391,30 @@ func TestAppBillingLayer0BenefitsAndDeviceAntiAbuse(t *testing.T) {
 	require.NoError(t, db.Where("reservation_key = ?", "rsv-delta-1").First(&openResv).Error)
 	assert.Equal(t, AppReservationStatusReserved, openResv.Status)
 	assert.Equal(t, int64(2000), openResv.TotalQuota)
+
+	// RollbackAppBillingDelta reduces open reservation while keeping status="reserved" so later ReserveAppBillingDelta succeeds.
+	rolledDelta, err := RollbackAppBillingDelta(ctx, "rsv-delta-1", 1000, false)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-1000), rolledDelta)
+	require.NoError(t, db.Where("reservation_key = ?", "rsv-delta-1").First(&openResv).Error)
+	assert.Equal(t, AppReservationStatusReserved, openResv.Status)
+	assert.Equal(t, int64(1000), openResv.TotalQuota)
+	_, err = ReserveAppBillingDelta(ctx, "rsv-delta-1", 500, false)
+	require.NoError(t, err)
+
+	// Cross-epoch positive delta must NOT overwrite SubAllowanceEpoch or refund old epoch quota into new epoch.
+	var sub202A AppSubscription
+	require.NoError(t, db.Where("original_tx_id = ?", "orig-202-a").First(&sub202A).Error)
+	require.NoError(t, db.Model(&AppSubscription{}).Where("id = ?", sub202A.ID).Updates(map[string]any{
+		"allowance_epoch": 2,
+		"allowance_used":  0,
+	}).Error)
+	require.NoError(t, db.Model(&AppCreditWallet{}).Where("user_id = ?", 202).Update("permanent_quota", 5000).Error)
+	_, err = SettleAppBillingReservation(ctx, "rsv-delta-1", 2500, false)
+	require.NoError(t, err)
+	require.NoError(t, db.Where("reservation_key = ?", "rsv-delta-1").First(&openResv).Error)
+	assert.Equal(t, int64(1), openResv.SubAllowanceEpoch)
+	assert.Equal(t, int64(1000), openResv.PackConsumed)
+	require.NoError(t, db.First(&sub202A, sub202A.ID).Error)
+	assert.Equal(t, int64(0), sub202A.AllowanceUsed)
 }

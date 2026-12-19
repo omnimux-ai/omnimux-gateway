@@ -226,8 +226,7 @@ func (a *AppBillingFunding) RollbackDelta(delta int) error {
 	if !a.reserved || a.reservationKey == "" || delta <= 0 || a.benefitApplied != "" {
 		return nil
 	}
-	target := max(a.preConsumed-int64(delta), 0)
-	applied, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, target, a.allowFallback)
+	applied, err := model.RollbackAppBillingDelta(context.Background(), a.reservationKey, int64(delta), a.allowFallback)
 	if err != nil {
 		return err
 	}

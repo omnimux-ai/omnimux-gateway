@@ -574,10 +574,31 @@ func tryReserveAppBenefitTx(tx *gorm.DB, req AppBillingPreConsumeRequest, active
 	}
 }
 
-// SettleAppBillingReservation reconciles a reservation with actualQuota.
+// SettleAppBillingReservation reconciles a reservation with actualQuota and closes it.
 // Negative deltas refund strictly in reverse waterfall order (Layer 3 -> 2 -> 1
 // guarded by SubAllowanceEpoch). Positive deltas consume in forward order.
 func SettleAppBillingReservation(ctx context.Context, reservationKey string, actualQuota int64, allowWalletFallback bool) (int64, error) {
+	return settleAppBillingReservation(ctx, reservationKey, actualQuota, allowWalletFallback, true)
+}
+
+// RollbackAppBillingDelta reduces an open reservation by delta without closing
+// it, so subsequent ReserveAppBillingDelta calls on the same session still succeed.
+func RollbackAppBillingDelta(ctx context.Context, reservationKey string, delta int64, allowWalletFallback bool) (int64, error) {
+	if reservationKey == "" || delta <= 0 || delta > common.MaxQuota {
+		return 0, errors.New("invalid app billing rollback delta")
+	}
+	var resv AppQuotaReservation
+	if err := DB.WithContext(ctx).Select("total_quota").Where("reservation_key = ?", reservationKey).First(&resv).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrAppBillingReservationNotFound
+		}
+		return 0, err
+	}
+	target := max(resv.TotalQuota-delta, 0)
+	return settleAppBillingReservation(ctx, reservationKey, target, allowWalletFallback, false)
+}
+
+func settleAppBillingReservation(ctx context.Context, reservationKey string, actualQuota int64, allowWalletFallback, closeStatus bool) (int64, error) {
 	if reservationKey == "" || actualQuota < 0 || actualQuota > common.MaxQuota {
 		return 0, errors.New("invalid app billing settlement")
 	}
@@ -632,7 +653,7 @@ func SettleAppBillingReservation(ctx context.Context, reservationKey string, act
 
 		delta := actualQuota - resv.TotalQuota
 		if delta == 0 {
-			if resv.Status != AppReservationStatusSettled {
+			if resv.Status != AppReservationStatusSettled && closeStatus {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 					"status":     AppReservationStatusSettled,
 					"updated_at": nowUnix,
@@ -652,13 +673,18 @@ func SettleAppBillingReservation(ctx context.Context, reservationKey string, act
 			var subAdd, packAdd, walletAdd int64
 			if subID > 0 {
 				var sub AppSubscription
-				if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil && sub.Status == AppSubscriptionStatusActive && sub.CurrentPeriodEnd > nowUnix {
+				if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil &&
+					sub.Status == AppSubscriptionStatusActive &&
+					sub.CurrentPeriodEnd > nowUnix &&
+					(subConsumed == 0 || sub.AllowanceEpoch == subEpoch) {
 					avail := sub.RemainingAllowance()
 					if avail > 0 {
 						take := min(remaining, avail)
 						subAdd = take
 						remaining -= take
-						subEpoch = sub.AllowanceEpoch
+						if subConsumed == 0 {
+							subEpoch = sub.AllowanceEpoch
+						}
 						if err := tx.Model(&AppSubscription{}).Where("id = ?", sub.ID).Updates(map[string]any{
 							"allowance_used": gorm.Expr("allowance_used + ?", take),
 							"updated_at":     nowUnix,
@@ -697,6 +723,14 @@ func SettleAppBillingReservation(ctx context.Context, reservationKey string, act
 			appliedDelta = subAdd + packAdd + walletAdd
 			walletDelta = walletAdd
 		} else {
+			// Global lock order: acquire AppSubscription before mutating AppCreditWallet.
+			var lockedSub *AppSubscription
+			if subConsumed > 0 && subID > 0 {
+				var sub AppSubscription
+				if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil {
+					lockedSub = &sub
+				}
+			}
 			toRefund := -delta
 			var walletRefund, packRefund, subRefund int64
 			if walletConsumed > 0 && toRefund > 0 {
@@ -720,31 +754,32 @@ func SettleAppBillingReservation(ctx context.Context, reservationKey string, act
 					return err
 				}
 			}
-			if subConsumed > 0 && subID > 0 && toRefund > 0 {
-				var sub AppSubscription
-				if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil && sub.AllowanceEpoch == subEpoch {
-					subRefund = min(toRefund, subConsumed)
-					subConsumed -= subRefund
-					newUsed := max(sub.AllowanceUsed-subRefund, 0)
-					if err := tx.Model(&AppSubscription{}).Where("id = ?", sub.ID).Updates(map[string]any{
-						"allowance_used": newUsed,
-						"updated_at":     nowUnix,
-					}).Error; err != nil {
-						return err
-					}
+			if lockedSub != nil && subConsumed > 0 && toRefund > 0 && lockedSub.AllowanceEpoch == subEpoch {
+				subRefund = min(toRefund, subConsumed)
+				subConsumed -= subRefund
+				newUsed := max(lockedSub.AllowanceUsed-subRefund, 0)
+				if err := tx.Model(&AppSubscription{}).Where("id = ?", lockedSub.ID).Updates(map[string]any{
+					"allowance_used": newUsed,
+					"updated_at":     nowUnix,
+				}).Error; err != nil {
+					return err
 				}
 			}
 			appliedDelta = -(walletRefund + packRefund + subRefund)
 			walletDelta = -walletRefund
 		}
 
+		nextStatus := resv.Status
+		if closeStatus {
+			nextStatus = AppReservationStatusSettled
+		}
 		return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 			"total_quota":         resv.TotalQuota + appliedDelta,
 			"sub_allowance_epoch": subEpoch,
 			"sub_consumed":        subConsumed,
 			"pack_consumed":       packConsumed,
 			"wallet_consumed":     walletConsumed,
-			"status":              AppReservationStatusSettled,
+			"status":              nextStatus,
 			"updated_at":          nowUnix,
 		}).Error
 	})
@@ -819,6 +854,15 @@ func RefundAppBillingReservation(ctx context.Context, reservationKey string) (in
 			}
 		}
 
+		// Global lock order: lock AppSubscription before mutating AppCreditWallet.
+		var lockedSub *AppSubscription
+		if resv.SubConsumed > 0 && resv.SubID > 0 {
+			var sub AppSubscription
+			if err := lockForUpdate(tx).First(&sub, resv.SubID).Error; err == nil {
+				lockedSub = &sub
+			}
+		}
+
 		// Reverse waterfall refund: Layer 3 -> Layer 2 -> Layer 1 (epoch-guarded).
 		if resv.WalletConsumed > 0 {
 			if err := tx.Model(&User{}).Where("id = ?", userID).
@@ -838,18 +882,15 @@ func RefundAppBillingReservation(ctx context.Context, reservationKey string) (in
 			}
 			refundedTotal += resv.PackConsumed
 		}
-		if resv.SubConsumed > 0 && resv.SubID > 0 {
-			var sub AppSubscription
-			if err := lockForUpdate(tx).First(&sub, resv.SubID).Error; err == nil && sub.AllowanceEpoch == resv.SubAllowanceEpoch {
-				newUsed := max(sub.AllowanceUsed-resv.SubConsumed, 0)
-				if err := tx.Model(&AppSubscription{}).Where("id = ?", sub.ID).Updates(map[string]any{
-					"allowance_used": newUsed,
-					"updated_at":     nowUnix,
-				}).Error; err != nil {
-					return err
-				}
-				refundedTotal += resv.SubConsumed
+		if lockedSub != nil && resv.SubConsumed > 0 && lockedSub.AllowanceEpoch == resv.SubAllowanceEpoch {
+			newUsed := max(lockedSub.AllowanceUsed-resv.SubConsumed, 0)
+			if err := tx.Model(&AppSubscription{}).Where("id = ?", lockedSub.ID).Updates(map[string]any{
+				"allowance_used": newUsed,
+				"updated_at":     nowUnix,
+			}).Error; err != nil {
+				return err
 			}
+			refundedTotal += resv.SubConsumed
 		}
 
 		return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
@@ -915,13 +956,18 @@ func ReserveAppBillingDelta(ctx context.Context, reservationKey string, delta in
 		var lockedSub *AppSubscription
 		if subID > 0 {
 			var sub AppSubscription
-			if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil && sub.Status == AppSubscriptionStatusActive && sub.CurrentPeriodEnd > nowUnix {
+			if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil &&
+				sub.Status == AppSubscriptionStatusActive &&
+				sub.CurrentPeriodEnd > nowUnix &&
+				(subConsumed == 0 || sub.AllowanceEpoch == subEpoch) {
 				lockedSub = &sub
 				avail := sub.RemainingAllowance()
 				if avail > 0 {
 					subAdd = min(remaining, avail)
 					remaining -= subAdd
-					subEpoch = sub.AllowanceEpoch
+					if subConsumed == 0 {
+						subEpoch = sub.AllowanceEpoch
+					}
 				}
 			}
 		}
