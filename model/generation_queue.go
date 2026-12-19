@@ -40,6 +40,9 @@ type GenerationQueueRequest struct {
 	// VideoUpscaleProbe retains server-probed input metadata from product-API
 	// intake so quote and submit reuse verified facts without re-downloading.
 	VideoUpscaleProbe *dto.VideoUpscaleProbeResult `json:"video_upscale_probe,omitempty"`
+	// fork: app-billing surface and server-derived Layer 0 benefit candidate.
+	BillingSurface      string                   `json:"billing_surface,omitempty"`
+	AppBenefitCandidate *dto.AppBenefitCandidate `json:"app_benefit_candidate,omitempty"`
 }
 
 type GenerationImageInputs struct {
@@ -425,6 +428,8 @@ func RejectGenerationDispatch(ctx context.Context, task *Task, reason string, re
 			private.SubscriptionWalletConsumed = snapshot.PrivateData.SubscriptionWalletConsumed
 			private.SubscriptionAllowanceEpoch = snapshot.PrivateData.SubscriptionAllowanceEpoch
 			private.SubscriptionAllowanceAllocated = snapshot.PrivateData.SubscriptionAllowanceAllocated
+			private.AppBillingReservationKey = snapshot.PrivateData.AppBillingReservationKey
+			private.AppBenefitApplied = snapshot.PrivateData.AppBenefitApplied
 			private.TokenId = snapshot.PrivateData.TokenId
 			if private.BillingContext == nil {
 				private.BillingContext = snapshot.PrivateData.BillingContext
@@ -464,6 +469,8 @@ type SyncRelaySettlement struct {
 	SubscriptionWalletConsumed     int64
 	SubscriptionAllowanceEpoch     int64
 	SubscriptionAllowanceAllocated int64
+	AppBillingReservationKey       string
+	AppBenefitApplied              string
 	TokenId                        int
 }
 
@@ -509,6 +516,8 @@ func FinishSyncGenerationDispatch(ctx context.Context, task *Task, claimOwner st
 			private.SubscriptionWalletConsumed = settlement.SubscriptionWalletConsumed
 			private.SubscriptionAllowanceEpoch = settlement.SubscriptionAllowanceEpoch
 			private.SubscriptionAllowanceAllocated = settlement.SubscriptionAllowanceAllocated
+			private.AppBillingReservationKey = settlement.AppBillingReservationKey
+			private.AppBenefitApplied = settlement.AppBenefitApplied
 			private.TokenId = settlement.TokenId
 			if settlement.UpstreamModelName != "" {
 				properties.UpstreamModelName = settlement.UpstreamModelName
@@ -549,7 +558,11 @@ func PersistGenerationSendSnapshot(ctx context.Context, reserved, snapshot *Task
 		return errors.New("invalid generation funding snapshot")
 	}
 	private := snapshot.PrivateData
-	if private.BillingSource == "subscription" && (private.SubscriptionId <= 0 || private.SubscriptionAllowanceEpoch <= 0) || private.BillingSource != "subscription" && private.SubscriptionId != 0 {
+	if private.BillingSource == "app_billing" {
+		if private.AppBillingReservationKey == "" || private.SubscriptionId != 0 {
+			return errors.New("invalid generation funding source")
+		}
+	} else if private.BillingSource == "subscription" && (private.SubscriptionId <= 0 || private.SubscriptionAllowanceEpoch <= 0) || private.BillingSource != "subscription" && private.SubscriptionId != 0 {
 		return errors.New("invalid generation funding source")
 	}
 	var savedQueue *GenerationQueueRequest
@@ -596,7 +609,7 @@ func PersistGenerationSendSnapshot(ctx context.Context, reserved, snapshot *Task
 			if len(routing.Attempts) > 0 {
 				original, next := current.PrivateData, snapshot.PrivateData
 				fundingChanged := current.Quota != snapshot.Quota || original.BillingSource != next.BillingSource || original.TokenId != next.TokenId
-				subscriptionChanged := original.SubscriptionId != next.SubscriptionId || original.SubscriptionWalletConsumed != next.SubscriptionWalletConsumed || original.SubscriptionAllowanceEpoch != next.SubscriptionAllowanceEpoch || original.SubscriptionAllowanceAllocated != next.SubscriptionAllowanceAllocated
+				subscriptionChanged := original.SubscriptionId != next.SubscriptionId || original.SubscriptionWalletConsumed != next.SubscriptionWalletConsumed || original.SubscriptionAllowanceEpoch != next.SubscriptionAllowanceEpoch || original.SubscriptionAllowanceAllocated != next.SubscriptionAllowanceAllocated || original.AppBillingReservationKey != next.AppBillingReservationKey || original.AppBenefitApplied != next.AppBenefitApplied
 				if fundingChanged || subscriptionChanged || !reflect.DeepEqual(original.BillingContext, next.BillingContext) {
 					return errors.New("generation failover funding snapshot changed")
 				}
@@ -610,6 +623,8 @@ func PersistGenerationSendSnapshot(ctx context.Context, reserved, snapshot *Task
 		private.SubscriptionWalletConsumed = snapshot.PrivateData.SubscriptionWalletConsumed
 		private.SubscriptionAllowanceEpoch = snapshot.PrivateData.SubscriptionAllowanceEpoch
 		private.SubscriptionAllowanceAllocated = snapshot.PrivateData.SubscriptionAllowanceAllocated
+		private.AppBillingReservationKey = snapshot.PrivateData.AppBillingReservationKey
+		private.AppBenefitApplied = snapshot.PrivateData.AppBenefitApplied
 		private.TokenId = snapshot.PrivateData.TokenId
 		private.NodeName = snapshot.PrivateData.NodeName
 		private.BillingContext = snapshot.PrivateData.BillingContext

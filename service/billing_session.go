@@ -15,6 +15,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -53,6 +54,16 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	if actualQuota < 0 {
 		return errors.New("actual quota cannot be negative")
+	}
+	if app, ok := s.funding.(*AppBillingFunding); ok && app.benefitApplied != "" {
+		if !s.fundingSettled {
+			if err := s.funding.Settle(0); err != nil {
+				return err
+			}
+			s.fundingSettled = true
+		}
+		s.settled = true
+		return nil
 	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
@@ -197,6 +208,9 @@ func (s *BillingSession) needsRefundLocked() bool {
 	if sub, ok := s.funding.(*SubscriptionFunding); ok && sub.preConsumed > 0 {
 		return true
 	}
+	if app, ok := s.funding.(*AppBillingFunding); ok && app.reserved {
+		return true
+	}
 	return false
 }
 
@@ -288,6 +302,18 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
 				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 		}
+		if errors.Is(err, model.ErrAppBillingInsufficientQuota) {
+			return types.NewErrorWithStatusCode(
+				errors.New(i18n.T(c, i18n.MsgQuotaUserInsufficient, map[string]any{"Remaining": logger.FormatQuota(0)})),
+				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		}
+		if errors.Is(err, model.ErrAppBenefitNotEligible) {
+			return types.NewErrorWithStatusCode(
+				err,
+				types.ErrorCode("onboarding_benefit_unavailable"), http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		}
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "no active subscription") || strings.Contains(errMsg, "subscription quota insufficient") {
 			return types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": errMsg})), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
@@ -296,6 +322,13 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 	}
 
 	s.preConsumedQuota = effectiveQuota
+	if app, ok := s.funding.(*AppBillingFunding); ok && app.benefitApplied != "" {
+		s.preConsumedQuota = 0
+		if s.tokenConsumed > 0 && !s.relayInfo.IsPlayground {
+			_ = model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, s.tokenConsumed)
+			s.tokenConsumed = 0
+		}
+	}
 
 	// ---- 同步 RelayInfo 兼容字段 ----
 	s.syncRelayInfo()
@@ -339,6 +372,17 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 		}
 		funding.allowance = ref
 		return nil
+	case *AppBillingFunding:
+		if funding.benefitApplied != "" {
+			return nil
+		}
+		if err := funding.ReserveDelta(delta); err != nil {
+			if errors.Is(err, model.ErrAppBillingInsufficientQuota) {
+				return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			}
+			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		}
+		return nil
 	default:
 		return types.NewError(fmt.Errorf("unsupported funding source: %s", s.funding.Source()), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
@@ -358,6 +402,12 @@ func (s *BillingSession) rollbackFundingReserve(delta int) {
 			common.SysLog(common.LogText("error rolling back subscription funding reserve: %s", err.Error()))
 		} else {
 			funding.allowance = ref
+		}
+	case *AppBillingFunding:
+		if funding.benefitApplied == "" {
+			if err := funding.RollbackDelta(delta); err != nil {
+				common.SysLog(common.LogText("error rolling back app billing funding reserve: %s", err.Error()))
+			}
 		}
 	}
 }
@@ -403,6 +453,8 @@ func (s *BillingSession) shouldTrust(c *gin.Context) bool {
 		// 2. SubscriptionFunding.PreConsume 忽略参数，始终用 s.amount 预扣
 		// 3. 若信任旁路将 effectiveQuota 设为 0，会导致 preConsumedQuota 与实际订阅预扣不一致
 		return false
+	case BillingSourceApp:
+		return false
 	default:
 		return false
 	}
@@ -424,11 +476,22 @@ func (s *BillingSession) syncRelayInfo() {
 		info.SubscriptionPlanTitle = sub.PlanTitle
 		info.SubscriptionAllowanceEpoch = sub.allowance.Epoch
 		info.SubscriptionAllowanceAllocated = sub.allowance.Allocated
+		info.AppBillingReservationKey = ""
+		info.AppBenefitApplied = ""
+	} else if app, ok := s.funding.(*AppBillingFunding); ok {
+		info.SubscriptionId = 0
+		info.SubscriptionPreConsumed = 0
+		info.SubscriptionAllowanceEpoch = 0
+		info.SubscriptionAllowanceAllocated = 0
+		info.AppBillingReservationKey = app.reservationKey
+		info.AppBenefitApplied = app.benefitApplied
 	} else {
 		info.SubscriptionId = 0
 		info.SubscriptionPreConsumed = 0
 		info.SubscriptionAllowanceEpoch = 0
 		info.SubscriptionAllowanceAllocated = 0
+		info.AppBillingReservationKey = ""
+		info.AppBenefitApplied = ""
 	}
 }
 
@@ -443,6 +506,37 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	}
 	if apiErr := CheckGenerationDebt(relayInfo); apiErr != nil {
 		return nil, apiErr
+	}
+
+	if relayInfo.AppBillingSurface == "app" && setting.IsAppBillingEnabled() {
+		taskID := ""
+		if relayInfo.TaskRelayInfo != nil {
+			taskID = relayInfo.TaskRelayInfo.PublicTaskID
+		}
+		reservationKey := taskID
+		if reservationKey == "" {
+			reservationKey = relayInfo.RequestId
+		}
+		if reservationKey == "" {
+			reservationKey = common.NewRequestId()
+		}
+		session := &BillingSession{
+			relayInfo: relayInfo,
+			lang:      i18n.StatedLang(c),
+			funding: &AppBillingFunding{
+				requestId:        reservationKey,
+				taskId:           taskID,
+				userId:           relayInfo.UserId,
+				modelName:        relayInfo.GetBillingModelName(),
+				benefitCandidate: relayInfo.AppBenefitCandidate,
+				allowFallback:    setting.AppBillingAllowGatewayWalletFallback(),
+				deviceMaxGrants:  setting.AppBillingOnboardingDeviceMaxGrants(),
+			},
+		}
+		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
+			return nil, apiErr
+		}
+		return session, nil
 	}
 
 	var session *BillingSession
@@ -498,6 +592,30 @@ func CheckTaskFundingAvailability(c *gin.Context, info *relaycommon.RelayInfo) *
 	if info.QuotaClamp != nil || quota < 0 {
 		return types.NewErrorWithStatusCode(errors.New("invalid task quote"), types.ErrorCodeModelPriceError,
 			http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	if info.AppBillingSurface == "app" && setting.IsAppBillingEnabled() {
+		fits, err := model.CanCoverAppBilling(
+			c.Request.Context(),
+			info.UserId,
+			int64(max(quota, 0)),
+			setting.AppBillingAllowGatewayWalletFallback(),
+			info.AppBenefitCandidate,
+			setting.AppBillingOnboardingDeviceMaxGrants(),
+		)
+		if err != nil {
+			if errors.Is(err, model.ErrAppBenefitNotEligible) {
+				return types.NewErrorWithStatusCode(err, types.ErrorCode("onboarding_benefit_unavailable"),
+					http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			}
+			return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		}
+		if !fits {
+			return types.NewErrorWithStatusCode(
+				errors.New(i18n.T(c, i18n.MsgQuotaUserInsufficient, map[string]any{"Remaining": logger.FormatQuota(0)})),
+				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		}
+		return nil
 	}
 	return tryPreferredFunding(info, func() *types.NewAPIError {
 		available, err := model.ReadWalletFundingQuota(info.UserId)

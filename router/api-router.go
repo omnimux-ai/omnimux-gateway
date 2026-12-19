@@ -81,6 +81,14 @@ func SetApiRouter(router *gin.Engine) {
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())
 		controller.RegisterInfluencerCLIRoutes(influencerCLI)
+		// fork: app-billing webhooks (cryptographically verified, no UserAuth) & hidden admin API.
+		influencerBillingWebhooks := apiRouter.Group("/influencer/v1/billing/webhooks", middleware.DisableCache(), anonymousRequestBodyLimit)
+		{
+			influencerBillingWebhooks.POST("/apple", controller.PostInfluencerBillingWebhookApple)
+			influencerBillingWebhooks.POST("/wechat", controller.PostInfluencerBillingWebhookWeChat)
+		}
+		influencerBillingAdmin := apiRouter.Group("/influencer/admin/v1/billing")
+		controller.RegisterInfluencerBillingAdminRoutes(influencerBillingAdmin)
 		// fork: multi-platform read-only research & transcript extraction
 		researchRoute := apiRouter.Group("/research/v1", middleware.UserAuth(), middleware.DisableCache())
 		{
