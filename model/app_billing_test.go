@@ -338,4 +338,57 @@ func TestAppBillingLayer0BenefitsAndDeviceAntiAbuse(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "", up2.BenefitApplied)
 	assert.Equal(t, int64(1000), up2.SubConsumed)
+
+	// Multi-subscription check: CanCoverAppBilling matches single-subscription PreConsumeAppBilling.
+	require.NoError(t, db.Create(&AppSubscription{
+		UserID:             202,
+		SKUCode:            "sub-a",
+		Provider:           AppBillingProviderAppleIAP,
+		OriginalTxID:       "orig-202-a",
+		LatestTxID:         "tx-202-a",
+		Environment:        "Production",
+		Status:             AppSubscriptionStatusActive,
+		CurrentPeriodStart: nowUnix - 10,
+		CurrentPeriodEnd:   nowUnix + 5*24*3600,
+		AllowanceTotal:     3000,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}).Error)
+	require.NoError(t, db.Create(&AppSubscription{
+		UserID:             202,
+		SKUCode:            "sub-b",
+		Provider:           AppBillingProviderAdminGrant,
+		OriginalTxID:       "orig-202-b",
+		LatestTxID:         "tx-202-b",
+		Environment:        "Admin",
+		Status:             AppSubscriptionStatusActive,
+		CurrentPeriodStart: nowUnix - 10,
+		CurrentPeriodEnd:   nowUnix + 10*24*3600,
+		AllowanceTotal:     3000,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}).Error)
+	fitsMulti, err := CanCoverAppBilling(ctx, 202, 5000, false, nil, 2)
+	require.NoError(t, err)
+	assert.False(t, fitsMulti)
+
+	// ReserveAppBillingDelta fails closed when funds cannot cover delta and keeps reservation open.
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:      "rsv-delta-1",
+		UserID:              202,
+		Amount:              2000,
+		AllowWalletFallback: false,
+		NowUnix:             nowUnix,
+	})
+	require.NoError(t, err)
+	_, err = ReserveAppBillingDelta(ctx, "rsv-delta-1", 5000, false)
+	assert.ErrorIs(t, err, ErrAppBillingInsufficientQuota)
+	var openResv AppQuotaReservation
+	require.NoError(t, db.Where("reservation_key = ?", "rsv-delta-1").First(&openResv).Error)
+	assert.Equal(t, AppReservationStatusReserved, openResv.Status)
+	assert.Equal(t, int64(2000), openResv.TotalQuota)
 }

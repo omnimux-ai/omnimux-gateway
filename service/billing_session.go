@@ -376,7 +376,13 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 		if funding.benefitApplied != "" {
 			return nil
 		}
-		return funding.Settle(delta)
+		if err := funding.ReserveDelta(delta); err != nil {
+			if errors.Is(err, model.ErrAppBillingInsufficientQuota) {
+				return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			}
+			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		}
+		return nil
 	default:
 		return types.NewError(fmt.Errorf("unsupported funding source: %s", s.funding.Source()), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
@@ -399,7 +405,7 @@ func (s *BillingSession) rollbackFundingReserve(delta int) {
 		}
 	case *AppBillingFunding:
 		if funding.benefitApplied == "" {
-			if err := funding.Settle(-delta); err != nil {
+			if err := funding.RollbackDelta(delta); err != nil {
 				common.SysLog(common.LogText("error rolling back app billing funding reserve: %s", err.Error()))
 			}
 		}

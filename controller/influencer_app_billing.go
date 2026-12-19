@@ -365,6 +365,10 @@ func GetInfluencerBillingOrders(c *gin.Context) {
 
 // Public webhook handlers (signature-verified, zero UserAuth required).
 func PostInfluencerBillingWebhookApple(c *gin.Context) {
+	if !setting.IsAppBillingEnabled() {
+		influencerError(c, http.StatusServiceUnavailable, "app_billing_disabled", "app billing is currently disabled")
+		return
+	}
 	var req struct {
 		SignedPayload string `json:"signedPayload"`
 	}
@@ -638,9 +642,12 @@ func AdminUpdateAppBillingProduct(c *gin.Context) {
 func AdminListAppBillingOrders(c *gin.Context) {
 	q := model.DB.WithContext(c.Request.Context()).Model(&model.AppBillingOrder{})
 	if rawUID := strings.TrimSpace(c.Query("user_id")); rawUID != "" {
-		if uid, err := strconv.Atoi(rawUID); err == nil && uid > 0 {
-			q = q.Where("user_id = ?", uid)
+		uid, err := strconv.Atoi(rawUID)
+		if err != nil || uid <= 0 {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "invalid user_id filter")
+			return
 		}
+		q = q.Where("user_id = ?", uid)
 	}
 	if provider := strings.TrimSpace(c.Query("provider")); provider != "" {
 		q = q.Where("provider = ?", provider)
@@ -737,6 +744,10 @@ func AdminGrantAppBillingEntitlement(c *gin.Context) {
 		var product model.AppBillingProduct
 		if err := model.DB.WithContext(c.Request.Context()).Where("sku_code = ?", strings.TrimSpace(req.SKUCode)).First(&product).Error; err != nil {
 			influencerError(c, http.StatusNotFound, "billing_product_not_found", "sku_code not found")
+			return
+		}
+		if product.ProductType != model.AppProductTypeSubscription {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "sku_code must refer to a subscription product")
 			return
 		}
 		days := req.DurationDays

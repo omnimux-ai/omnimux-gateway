@@ -153,12 +153,17 @@ func CanCoverAppBilling(ctx context.Context, userID int, requiredQuota int64, al
 	var subs []AppSubscription
 	if err := DB.WithContext(ctx).
 		Where("user_id = ? AND status = ? AND current_period_end > ?", userID, AppSubscriptionStatusActive, nowUnix).
+		Order("current_period_end ASC, id ASC").
 		Find(&subs).Error; err != nil {
 		return false, err
 	}
+	// Match PreConsumeAppBilling single-subscription allocation semantics.
 	var available int64
 	for i := range subs {
-		available += subs[i].RemainingAllowance()
+		if rem := subs[i].RemainingAllowance(); rem > 0 {
+			available = rem
+			break
+		}
 	}
 
 	var wallet AppCreditWallet
@@ -861,6 +866,132 @@ func RefundAppBillingReservation(ctx context.Context, reservationKey string) (in
 	return -refundedTotal, nil
 }
 
+// ReserveAppBillingDelta atomically reserves an additional positive delta on an
+// existing open reservation (keeping status="reserved"), failing closed with
+// ErrAppBillingInsufficientQuota when available buckets cannot cover delta.
+func ReserveAppBillingDelta(ctx context.Context, reservationKey string, delta int64, allowWalletFallback bool) (int64, error) {
+	if reservationKey == "" || delta <= 0 || delta > common.MaxQuota {
+		return 0, errors.New("invalid app billing reserve delta")
+	}
+	nowUnix := time.Now().Unix()
+	var walletDelta int64
+	var userID int
+
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var probe AppQuotaReservation
+		if err := tx.Select("id", "user_id").Where("reservation_key = ?", reservationKey).First(&probe).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAppBillingReservationNotFound
+			}
+			return err
+		}
+		userID = probe.UserID
+		if err := appBillingSQLiteWriteLock(tx, userID); err != nil {
+			return err
+		}
+		var user User
+		if err := lockForUpdate(tx).Select("id", "quota").First(&user, userID).Error; err != nil {
+			return err
+		}
+		var resv AppQuotaReservation
+		if err := lockForUpdate(tx).Where("reservation_key = ?", reservationKey).First(&resv).Error; err != nil {
+			return err
+		}
+		if resv.Status != AppReservationStatusReserved {
+			return errors.New("app billing reservation is closed")
+		}
+		if resv.BenefitKind != "" {
+			return nil
+		}
+
+		subConsumed := resv.SubConsumed
+		packConsumed := resv.PackConsumed
+		walletConsumed := resv.WalletConsumed
+		subID := resv.SubID
+		subEpoch := resv.SubAllowanceEpoch
+		remaining := delta
+
+		var subAdd, packAdd, walletAdd int64
+		var lockedSub *AppSubscription
+		if subID > 0 {
+			var sub AppSubscription
+			if err := lockForUpdate(tx).First(&sub, subID).Error; err == nil && sub.Status == AppSubscriptionStatusActive && sub.CurrentPeriodEnd > nowUnix {
+				lockedSub = &sub
+				avail := sub.RemainingAllowance()
+				if avail > 0 {
+					subAdd = min(remaining, avail)
+					remaining -= subAdd
+					subEpoch = sub.AllowanceEpoch
+				}
+			}
+		}
+		var lockedWallet *AppCreditWallet
+		if remaining > 0 {
+			var wallet AppCreditWallet
+			if err := lockForUpdate(tx).Where("user_id = ?", userID).First(&wallet).Error; err == nil && wallet.PermanentQuota > 0 {
+				lockedWallet = &wallet
+				packAdd = min(remaining, wallet.PermanentQuota)
+				remaining -= packAdd
+			}
+		}
+		if remaining > 0 && allowWalletFallback && user.Quota > 0 && int64(user.Quota) >= remaining {
+			walletAdd = remaining
+			remaining = 0
+		}
+		if remaining > 0 {
+			return ErrAppBillingInsufficientQuota
+		}
+
+		if subAdd > 0 && lockedSub != nil {
+			if err := tx.Model(&AppSubscription{}).Where("id = ?", lockedSub.ID).Updates(map[string]any{
+				"allowance_used": gorm.Expr("allowance_used + ?", subAdd),
+				"updated_at":     nowUnix,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		if packAdd > 0 && lockedWallet != nil {
+			if err := tx.Model(&AppCreditWallet{}).Where("id = ?", lockedWallet.ID).Updates(map[string]any{
+				"permanent_quota": gorm.Expr("permanent_quota - ?", packAdd),
+				"total_consumed":  gorm.Expr("total_consumed + ?", packAdd),
+				"updated_at":      nowUnix,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		if walletAdd > 0 {
+			res := tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, walletAdd).
+				Update("quota", gorm.Expr("quota - ?", walletAdd))
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return ErrAppBillingInsufficientQuota
+			}
+		}
+		subConsumed += subAdd
+		packConsumed += packAdd
+		walletConsumed += walletAdd
+		walletDelta = walletAdd
+
+		return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
+			"total_quota":         resv.TotalQuota + delta,
+			"sub_allowance_epoch": subEpoch,
+			"sub_consumed":        subConsumed,
+			"pack_consumed":       packConsumed,
+			"wallet_consumed":     walletConsumed,
+			"updated_at":          nowUnix,
+		}).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	if walletDelta > 0 {
+		syncSubscriptionSettlementCache(userID, walletDelta)
+	}
+	return delta, nil
+}
+
 // ExpireDueAppSubscriptions transitions overdue active/grace/retry App
 // subscriptions to expired without altering Gateway subscriptions.
 func ExpireDueAppSubscriptions(batchSize int) (int, error) {
@@ -881,8 +1012,8 @@ func ExpireDueAppSubscriptions(batchSize int) (int, error) {
 		return 0, nil
 	}
 	res := DB.Model(&AppSubscription{}).
-		Where("id IN ? AND status IN ?", ids,
-			[]string{AppSubscriptionStatusActive, AppSubscriptionStatusInGrace, AppSubscriptionStatusBillingRetry}).
+		Where("id IN ? AND status IN ? AND current_period_end <= ?", ids,
+			[]string{AppSubscriptionStatusActive, AppSubscriptionStatusInGrace, AppSubscriptionStatusBillingRetry}, nowUnix).
 		Updates(map[string]any{
 			"status":     AppSubscriptionStatusExpired,
 			"updated_at": nowUnix,

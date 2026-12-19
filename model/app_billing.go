@@ -236,7 +236,7 @@ func (AppBenefitCounter) TableName() string { return "app_benefit_counters" }
 type AppWebhookEvent struct {
 	ID           int64  `json:"id" gorm:"primaryKey;autoIncrement"`
 	Provider     string `json:"provider" gorm:"type:varchar(32);uniqueIndex:idx_app_webhook_provider_event;not null"`
-	EventID      string `json:"event_id" gorm:"type:varchar(191);uniqueIndex:idx_app_webhook_provider_event;not null"`
+	EventID      string `json:"event_id" gorm:"type:varchar(128);uniqueIndex:idx_app_webhook_provider_event;not null"`
 	EventType    string `json:"event_type" gorm:"type:varchar(64);not null"`
 	Subtype      string `json:"subtype" gorm:"type:varchar(64);not null"`
 	OriginalTxID string `json:"original_tx_id,omitempty" gorm:"type:varchar(191);index;not null"`

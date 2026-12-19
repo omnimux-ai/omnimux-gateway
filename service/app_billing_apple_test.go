@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"math/big"
 	"path/filepath"
@@ -64,6 +65,9 @@ func newTestApplePKI(t *testing.T) *testApplePKI {
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		ExtraExtensions: []pkix.Extension{
+			{Id: asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}, Value: []byte{0x05, 0x00}},
+		},
 	}
 	interDER, interCert := makeCert(interTmpl, rootCert, &interKey.PublicKey, rootKey)
 
@@ -76,6 +80,9 @@ func newTestApplePKI(t *testing.T) *testApplePKI {
 		NotAfter:     now.Add(24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+		ExtraExtensions: []pkix.Extension{
+			{Id: asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}, Value: []byte{0x05, 0x00}},
+		},
 	}
 	leafDER, _ := makeCert(leafTmpl, interCert, &leafKey.PublicKey, interKey)
 
@@ -340,4 +347,117 @@ func TestAppBillingAppleJWSVerifyAndASNV2StateMachine(t *testing.T) {
 	var wallet model.AppCreditWallet
 	require.NoError(t, db.Where("user_id = ?", 301).First(&wallet).Error)
 	assert.Equal(t, int64(0), wallet.PermanentQuota)
+
+	// Empty appAccountToken must be rejected (no unbound hijack).
+	emptyTokenTx := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:   "tx-empty-tok",
+		BundleID:        "app.xingjingpai",
+		ProductID:       "app.xingjingpai.pack.90",
+		AppAccountToken: "",
+		Environment:     "Production",
+	}, nil)
+	_, err = VerifyAndFulfillAppleTransaction(ctx, 301, emptyTokenTx)
+	assert.ErrorIs(t, err, ErrAppleAccountMismatch)
+
+	// Cross-account replay of an existing fulfilled order must fail without leaking victim order.
+	require.NoError(t, db.Create(&model.User{Id: 302, Username: "u302", AffCode: "u302", Status: common.UserStatusEnabled}).Error)
+	_, err = VerifyAndFulfillAppleTransaction(ctx, 302, validPack)
+	assert.ErrorIs(t, err, ErrAppleAccountMismatch)
+
+	// Historical transaction replay must not overwrite a newer subscription or reactivate revoked state.
+	staleTx := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-sub-w0-stale",
+		OriginalTransactionID: "orig-sub-301",
+		BundleID:              "app.xingjingpai",
+		ProductID:             "app.xingjingpai.sub.weekly.pro",
+		AppAccountToken:       token301,
+		PurchaseDate:          nowMs - 7*24*3600*1000,
+		ExpiresDate:           nowMs + 1*24*3600*1000,
+		Environment:           "Production",
+	}, nil)
+	staleRes, err := VerifyAndFulfillAppleTransaction(ctx, 301, staleTx)
+	require.NoError(t, err)
+	assert.Equal(t, model.AppSubscriptionStatusRevoked, staleRes.Subscription.Status)
+	assert.Equal(t, "tx-sub-w2", staleRes.Subscription.LatestTxID)
+
+	// Old-period REFUND after renewal must NOT revoke the newer active subscription.
+	subActiveTx1 := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-m-1",
+		OriginalTransactionID: "orig-m-301",
+		BundleID:              "app.xingjingpai",
+		ProductID:             "app.xingjingpai.sub.weekly.pro",
+		AppAccountToken:       token301,
+		PurchaseDate:          nowMs,
+		ExpiresDate:           nowMs + 7*24*3600*1000,
+		Environment:           "Production",
+	}, nil)
+	_, err = VerifyAndFulfillAppleTransaction(ctx, 301, subActiveTx1)
+	require.NoError(t, err)
+	subActiveTx2 := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-m-2",
+		OriginalTransactionID: "orig-m-301",
+		BundleID:              "app.xingjingpai",
+		ProductID:             "app.xingjingpai.sub.weekly.pro",
+		AppAccountToken:       token301,
+		PurchaseDate:          nowMs + 7*24*3600*1000,
+		ExpiresDate:           nowMs + 14*24*3600*1000,
+		Environment:           "Production",
+	}, nil)
+	sendNotif("ev-m-renew", "DID_RENEW", "", subActiveTx2)
+	sendNotif("ev-m-old-refund", "REFUND", "", subActiveTx1)
+	var mSub model.AppSubscription
+	require.NoError(t, db.Where("original_tx_id = ?", "orig-m-301").First(&mSub).Error)
+	assert.Equal(t, model.AppSubscriptionStatusActive, mSub.Status)
+	assert.Equal(t, "tx-m-2", mSub.LatestTxID)
+
+	// Pre-verify REFUND writes tombstone so delayed client /apple/verify grants 0 credits.
+	preRefundPack := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-pack-prerefund",
+		OriginalTransactionID: "tx-pack-prerefund",
+		BundleID:              "app.xingjingpai",
+		ProductID:             "app.xingjingpai.pack.90",
+		AppAccountToken:       token301,
+		PurchaseDate:          nowMs,
+		Environment:           "Production",
+	}, nil)
+	sendNotif("ev-pack-prerefund", "REFUND", "", preRefundPack)
+	replayTomb, err := VerifyAndFulfillAppleTransaction(ctx, 301, preRefundPack)
+	require.NoError(t, err)
+	assert.True(t, replayTomb.Replayed)
+	assert.Equal(t, model.AppOrderStatusRefunded, replayTomb.Order.Status)
+	require.NoError(t, db.Where("user_id = ?", 301).First(&wallet).Error)
+	assert.Equal(t, int64(0), wallet.PermanentQuota)
+
+	// Certificate without Apple StoreKit leaf OID must fail closed.
+	badKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	badLeafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(9),
+		Subject:      pkix.Name{CommonName: "Non-StoreKit Leaf"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+	}
+	badLeafDER, err := x509.CreateCertificate(rand.Reader, badLeafTmpl, badLeafTmpl, &badKey.PublicKey, badKey)
+	require.NoError(t, err)
+	badHdr, err := common.Marshal(map[string]any{
+		"alg": "ES256",
+		"x5c": []string{
+			base64.StdEncoding.EncodeToString(badLeafDER),
+			base64.StdEncoding.EncodeToString(pki.interDER),
+		},
+	})
+	require.NoError(t, err)
+	badBody, err := common.Marshal(AppleJWSTransaction{TransactionID: "tx-bad-oid", BundleID: "app.xingjingpai", ProductID: "app.xingjingpai.pack.90", Environment: "Production"})
+	require.NoError(t, err)
+	badInput := base64.RawURLEncoding.EncodeToString(badHdr) + "." + base64.RawURLEncoding.EncodeToString(badBody)
+	badDigest := sha256.Sum256([]byte(badInput))
+	br, bs, err := ecdsa.Sign(rand.Reader, badKey, badDigest[:])
+	require.NoError(t, err)
+	badSig := make([]byte, 64)
+	br.FillBytes(badSig[:32])
+	bs.FillBytes(badSig[32:])
+	var outTx AppleJWSTransaction
+	assert.ErrorIs(t, VerifyAppleJWS(badInput+"."+base64.RawURLEncoding.EncodeToString(badSig), &outTx), ErrAppleJWSInvalid)
 }

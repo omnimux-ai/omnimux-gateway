@@ -207,6 +207,34 @@ func (a *AppBillingFunding) Settle(delta int) error {
 	return nil
 }
 
+func (a *AppBillingFunding) ReserveDelta(delta int) error {
+	if !a.reserved || a.reservationKey == "" || delta <= 0 {
+		return nil
+	}
+	if a.benefitApplied != "" {
+		return nil
+	}
+	applied, err := model.ReserveAppBillingDelta(context.Background(), a.reservationKey, int64(delta), a.allowFallback)
+	if err != nil {
+		return err
+	}
+	a.preConsumed += applied
+	return nil
+}
+
+func (a *AppBillingFunding) RollbackDelta(delta int) error {
+	if !a.reserved || a.reservationKey == "" || delta <= 0 || a.benefitApplied != "" {
+		return nil
+	}
+	target := max(a.preConsumed-int64(delta), 0)
+	applied, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, target, a.allowFallback)
+	if err != nil {
+		return err
+	}
+	a.preConsumed += applied
+	return nil
+}
+
 func (a *AppBillingFunding) Refund() error {
 	if !a.reserved || a.reservationKey == "" {
 		return nil

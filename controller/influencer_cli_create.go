@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -463,6 +464,10 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	} else if req.UseFreeOnboardingMultiview {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_multiview is only available on app surface")
+		return
+	}
+	if req.UseFreeOnboardingMultiview && !setting.IsAppBillingEnabled() {
+		influencerError(c, http.StatusServiceUnavailable, "app_billing_disabled", "app billing is currently disabled")
 		return
 	}
 

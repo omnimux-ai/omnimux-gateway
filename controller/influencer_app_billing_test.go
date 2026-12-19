@@ -293,5 +293,33 @@ func TestInfluencerAppBillingAdminIsolationAndArbitrageGuards(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/influencer/v1/billing/webhooks/wechat", bytes.NewReader([]byte(`{}`))))
 	assert.Equal(t, http.StatusNotImplemented, w.Code)
 
+	// When APP_BILLING_ENABLED=false, Apple webhook and free onboarding character route return 503.
+	r.POST("/api/influencer/v1/billing/webhooks/apple", PostInfluencerBillingWebhookApple)
+	r.POST("/api/influencer/v1/characters", PostInfluencerCLICharacter)
+	restoreDisabled := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+		Enabled:       false,
+		AppleBundleID: "app.xingjingpai",
+	})
+	defer restoreDisabled()
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/influencer/v1/billing/webhooks/apple", bytes.NewReader([]byte(`{"signedPayload":"x"}`))))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+
+	charBody, _ := common.Marshal(map[string]any{
+		"request_id":                    "req-disabled-free-01",
+		"surface":                       "app",
+		"model":                         "gpt-image-2.6",
+		"model_version":                 "flare",
+		"view_mode":                     "turnaround_3",
+		"resolution":                    "2K",
+		"use_free_onboarding_multiview": true,
+	})
+	charReq := httptest.NewRequest(http.MethodPost, "/api/influencer/v1/characters", bytes.NewReader(charBody))
+	charReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, charReq)
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+
 	_ = time.Now()
 }
