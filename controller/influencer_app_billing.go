@@ -275,6 +275,8 @@ func PostInfluencerBillingAppleVerify(c *gin.Context) {
 	})
 }
 
+var verifyAndFulfillAppleTransaction = service.VerifyAndFulfillAppleTransaction
+
 func PostInfluencerBillingAppleRestore(c *gin.Context) {
 	if !setting.IsAppBillingEnabled() {
 		influencerError(c, http.StatusServiceUnavailable, "app_billing_disabled", "app billing is currently disabled")
@@ -295,11 +297,13 @@ func PostInfluencerBillingAppleRestore(c *gin.Context) {
 	restoredCount := 0
 	replayedCount := 0
 	failedCount := 0
+	verifiedTxIDs := make([]string, 0, len(req.SignedTransactions))
+	seenVerifiedTxIDs := make(map[string]struct{}, len(req.SignedTransactions))
 	for _, signedTx := range req.SignedTransactions {
 		if strings.TrimSpace(signedTx) == "" {
 			continue
 		}
-		res, err := service.VerifyAndFulfillAppleTransaction(c.Request.Context(), userID, signedTx)
+		res, err := verifyAndFulfillAppleTransaction(c.Request.Context(), userID, signedTx)
 		if err != nil {
 			failedCount++
 			continue
@@ -308,6 +312,15 @@ func PostInfluencerBillingAppleRestore(c *gin.Context) {
 			replayedCount++
 		} else {
 			restoredCount++
+		}
+		if res != nil && res.Order != nil && res.Order.ProviderTxID != nil {
+			txID := strings.TrimSpace(*res.Order.ProviderTxID)
+			if txID != "" {
+				if _, seen := seenVerifiedTxIDs[txID]; !seen {
+					seenVerifiedTxIDs[txID] = struct{}{}
+					verifiedTxIDs = append(verifiedTxIDs, txID)
+				}
+			}
 		}
 	}
 	me, err := buildAppBillingMePayload(c.Request.Context(), userID)
@@ -318,10 +331,11 @@ func PostInfluencerBillingAppleRestore(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"restored_count": restoredCount,
-			"replayed_count": replayedCount,
-			"failed_count":   failedCount,
-			"billing":        me,
+			"restored_count":           restoredCount,
+			"replayed_count":           replayedCount,
+			"failed_count":             failedCount,
+			"verified_transaction_ids": verifiedTxIDs,
+			"billing":                  me,
 		},
 	})
 }
