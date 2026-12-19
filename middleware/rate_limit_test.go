@@ -375,3 +375,107 @@ func TestGlobalWebRateLimitCountsFrontendFilesInStaticBucket(t *testing.T) {
 		assert.False(t, redisServer.Exists(redisIPRateLimitKey("GS", clientIP)))
 	})
 }
+
+func TestDeviceLoginTokenRateLimitIsolatedFromCriticalBucket(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prevEnable := common.CriticalRateLimitEnable
+	prevNum := common.CriticalRateLimitNum
+	prevDuration := common.CriticalRateLimitDuration
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 20
+	common.CriticalRateLimitDuration = 20 * 60
+	t.Cleanup(func() {
+		common.CriticalRateLimitEnable = prevEnable
+		common.CriticalRateLimitNum = prevNum
+		common.CriticalRateLimitDuration = prevDuration
+	})
+
+	t.Run("redis mode isolates DVT from CT bucket and enforces 60 per 60s", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.POST("/device/token", DeviceLoginTokenRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.POST("/device/code", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		const remoteAddr = "192.0.2.77:12345"
+		const clientIP = "192.0.2.77"
+		post := func(path string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req.RemoteAddr = remoteAddr
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+
+		for range 25 {
+			assert.Equal(t, http.StatusNoContent, post("/device/token").Code)
+		}
+		for range 35 {
+			assert.Equal(t, http.StatusNoContent, post("/device/token").Code)
+		}
+		limited := post("/device/token")
+		assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+		assert.Equal(t, "60", limited.Header().Get("Retry-After"))
+		assert.Equal(t, http.StatusNoContent, post("/device/code").Code)
+
+		dvtKey := redisIPRateLimitKey(deviceLoginTokenRateLimitMark, clientIP)
+		dvtCount, err := redisServer.Get(dvtKey)
+		require.NoError(t, err)
+		assert.Equal(t, "61", dvtCount)
+		assert.Equal(t, 60*time.Second, redisServer.TTL(dvtKey))
+
+		ctCount, err := redisServer.Get(redisIPRateLimitKey("CT", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "1", ctCount)
+	})
+
+	t.Run("in-memory mode isolates DVT from CT bucket and enforces 60 per 60s", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		t.Cleanup(func() { common.RedisEnabled = prevRedis })
+
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.POST("/device/token", DeviceLoginTokenRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.POST("/device/code", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		const remoteAddr = "198.51.100.77:12345"
+		post := func(path string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req.RemoteAddr = remoteAddr
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+
+		for range 60 {
+			assert.Equal(t, http.StatusNoContent, post("/device/token").Code)
+		}
+		limited := post("/device/token")
+		assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+		assert.Equal(t, "60", limited.Header().Get("Retry-After"))
+		assert.Equal(t, http.StatusNoContent, post("/device/code").Code)
+	})
+
+	t.Run("disabled mode bypasses DVT limiter", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		common.CriticalRateLimitEnable = false
+		t.Cleanup(func() {
+			common.RedisEnabled = prevRedis
+			common.CriticalRateLimitEnable = true
+		})
+
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.POST("/device/token", DeviceLoginTokenRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		for range 65 {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/device/token", nil)
+			req.RemoteAddr = "203.0.113.77:12345"
+			router.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusNoContent, rec.Code)
+		}
+	})
+}
