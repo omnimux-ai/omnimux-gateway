@@ -228,6 +228,27 @@ func TikTokToolVerifyRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(10, 10*60, "TTV")
 }
 
+const (
+	deviceLoginTokenRateLimitNum      = 60
+	deviceLoginTokenRateLimitDuration = 60
+	deviceLoginTokenRateLimitMark     = "DVT"
+)
+
+// fork: DeviceLoginTokenRateLimit bounds RFC 8628 device-token polling in its
+// own per-IP bucket so legitimate 5-second polling across a 15-minute flow
+// never consumes the shared CriticalRateLimit ("CT") budget used by login,
+// code creation, approval, and verification endpoints.
+func DeviceLoginTokenRateLimit() func(c *gin.Context) {
+	if !common.CriticalRateLimitEnable {
+		return defNext
+	}
+	return rateLimitFactory(
+		deviceLoginTokenRateLimitNum,
+		deviceLoginTokenRateLimitDuration,
+		deviceLoginTokenRateLimitMark,
+	)
+}
+
 func DownloadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.DownloadRateLimitNum, common.DownloadRateLimitDuration, "DW")
 }
