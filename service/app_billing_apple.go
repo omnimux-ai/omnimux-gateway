@@ -293,7 +293,7 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 			return err
 		}
 		var wallet model.AppCreditWallet
-		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).First(&wallet).Error; err != nil {
+		if err := model.LockForUpdate(db).Where("user_id = ?", userID).First(&wallet).Error; err != nil {
 			return err
 		}
 
@@ -320,7 +320,7 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 			nextReset = model.AppBillingNextMonthlyReset(purchaseSec, expiresSec)
 		}
 		var sub model.AppSubscription
-		err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("original_tx_id = ?", origTxID).First(&sub).Error
+		err := model.LockForUpdate(db).Where("original_tx_id = ?", origTxID).First(&sub).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			sub = model.AppSubscription{
 				UserID:               userID,
@@ -562,8 +562,13 @@ func applyAppleRefundOrRevoke(ctx context.Context, tx *AppleJWSTransaction, even
 		targetStatus = model.AppOrderStatusRevoked
 	}
 	return model.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := db.Model(&model.AppBillingOrder{}).Where("provider = ? AND provider_tx_id = ?", model.AppBillingProviderAppleIAP, tx.TransactionID).UpdateColumn("updated_at", gorm.Expr("updated_at")).Error; err != nil {
+				return err
+			}
+		}
 		var order model.AppBillingOrder
-		err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		err := model.LockForUpdate(db).
 			Where("provider = ? AND provider_tx_id = ?", model.AppBillingProviderAppleIAP, tx.TransactionID).
 			First(&order).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -595,7 +600,7 @@ func applyAppleRefundOrRevoke(ctx context.Context, tx *AppleJWSTransaction, even
 		var product model.AppBillingProduct
 		if err := db.First(&product, order.ProductID).Error; err == nil && product.ProductType == model.AppProductTypeAddonPack {
 			var wallet model.AppCreditWallet
-			if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", order.UserID).First(&wallet).Error; err == nil {
+			if err := model.LockForUpdate(db).Where("user_id = ?", order.UserID).First(&wallet).Error; err == nil {
 				clawback := min(wallet.PermanentQuota, order.GrantedQuota)
 				if clawback > 0 {
 					return db.Model(&model.AppCreditWallet{}).Where("id = ?", wallet.ID).Updates(map[string]any{

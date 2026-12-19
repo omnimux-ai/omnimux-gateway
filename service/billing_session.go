@@ -55,6 +55,16 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	if actualQuota < 0 {
 		return errors.New("actual quota cannot be negative")
 	}
+	if app, ok := s.funding.(*AppBillingFunding); ok && app.benefitApplied != "" {
+		if !s.fundingSettled {
+			if err := s.funding.Settle(0); err != nil {
+				return err
+			}
+			s.fundingSettled = true
+		}
+		s.settled = true
+		return nil
+	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
 		s.settled = true

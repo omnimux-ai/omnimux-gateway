@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
@@ -261,7 +262,16 @@ func TestInfluencerAppBillingAdminIsolationAndArbitrageGuards(t *testing.T) {
 	assert.Equal(t, dto.AppBenefitFreeMultiview, freeInfo.AppBenefitApplied)
 	assert.Equal(t, 0, session.GetPreConsumedQuota())
 
-	// RefundTaskQuota restores onboarding eligibility.
+	freeInfo.Billing = session
+	common.SetContextKey(cFree, constant.ContextKeyCaptureSyncSettlement, true)
+	require.NoError(t, service.SettleBilling(cFree, freeInfo, 10200))
+	assert.Equal(t, 0, common.GetContextKeyInt(cFree, constant.ContextKeySyncSettledQuota))
+
+	var consumedGrant model.AppOnboardingGrant
+	require.NoError(t, model.DB.Where("user_id = ?", user504.Id).First(&consumedGrant).Error)
+	assert.Equal(t, model.AppOnboardingStatusConsumed, consumedGrant.Status)
+
+	// RefundTaskQuota restores onboarding eligibility even after settle if downstream fails.
 	task := &model.Task{
 		TaskID: "task-free-504",
 		UserId: user504.Id,
