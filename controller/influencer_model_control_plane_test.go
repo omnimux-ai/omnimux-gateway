@@ -560,6 +560,12 @@ func TestInfluencerStyleExtractReferenceFailoverAndUpscaleDispatch(t *testing.T)
 	assert.EqualValues(t, 1, body["n"])
 	_, hasLegacyAspect := body["aspect_ratio"]
 	assert.False(t, hasLegacyAspect)
+	outfitPrompt, ok := body["prompt"].(string)
+	require.True(t, ok)
+	assert.Contains(t, outfitPrompt, "invisible 3D form presentation")
+	assert.Contains(t, outfitPrompt, "light neutral grey studio background")
+	assert.Contains(t, outfitPrompt, "never extend an upper-body top into a dress")
+	assert.Contains(t, outfitPrompt, "never extrapolate a cropped dress into a floor-length gown")
 
 	// Style extract task appears in GET /tasks?kind=style_extract with projected input fields, and not GET /characters.
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks?kind=style_extract", nil)
