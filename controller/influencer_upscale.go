@@ -393,6 +393,9 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
+	}
 	if !normalizeUpscaleRequestFields(c, &req) {
 		return
 	}
@@ -416,6 +419,12 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	var prep *preparedUpscaleRequest
 	if req.MediaType == "image" {
 		prep, ok = prepareInfluencerImageUpscaleForSurface(c, req, surface)
+		if ok && surface == service.InfluencerSurfaceApp && req.Model == service.ModelVolcImageUpscale {
+			common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
+				Kind:   dto.AppBenefitUnlimitedImageUpscale,
+				Strict: false,
+			})
+		}
 	} else {
 		prep, ok = prepareInfluencerVideoUpscaleForSurface(c, req, surface)
 	}
@@ -1214,7 +1223,7 @@ func finishSyncImageUpscaleTask(ctx context.Context, task *model.Task, claimOwne
 		common.SysError("sync image upscale task completion failed: " + err.Error())
 		return
 	}
-	if status == model.TaskStatusFailure && settlement != nil && (settlement.Quota > 0 || settlement.BillingSource == service.BillingSourceSubscription) {
+	if status == model.TaskStatusFailure && settlement != nil && (settlement.Quota > 0 || settlement.BillingSource == service.BillingSourceSubscription || settlement.BillingSource == service.BillingSourceApp) {
 		refundTask := *task
 		refundTask.Status = model.TaskStatusFailure
 		refundTask.Quota = settlement.Quota
@@ -1231,6 +1240,8 @@ func finishSyncImageUpscaleTask(ctx context.Context, task *model.Task, claimOwne
 		refundTask.PrivateData.SubscriptionWalletConsumed = settlement.SubscriptionWalletConsumed
 		refundTask.PrivateData.SubscriptionAllowanceEpoch = settlement.SubscriptionAllowanceEpoch
 		refundTask.PrivateData.SubscriptionAllowanceAllocated = settlement.SubscriptionAllowanceAllocated
+		refundTask.PrivateData.AppBillingReservationKey = settlement.AppBillingReservationKey
+		refundTask.PrivateData.AppBenefitApplied = settlement.AppBenefitApplied
 		refundTask.PrivateData.TokenId = settlement.TokenId
 		if settlement.OriginModelName != "" {
 			refundTask.Properties.OriginModelName = settlement.OriginModelName

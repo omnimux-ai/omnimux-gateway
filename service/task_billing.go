@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
@@ -134,9 +135,31 @@ func taskIsSubscription(task *model.Task) bool {
 	return task.PrivateData.BillingSource == BillingSourceSubscription && task.PrivateData.SubscriptionId > 0
 }
 
+func taskIsAppBilling(task *model.Task) bool {
+	return task.PrivateData.BillingSource == BillingSourceApp && task.PrivateData.AppBillingReservationKey != ""
+}
+
 // taskAdjustFunding returns the actual applied delta. Subscription funding and
 // its refund allocation persist with the task quota in one transaction.
 func taskAdjustFunding(task *model.Task, actualQuota int) (int, error) {
+	if taskIsAppBilling(task) {
+		var delta int64
+		var err error
+		if actualQuota == 0 {
+			delta, err = model.RefundAppBillingReservation(context.Background(), task.PrivateData.AppBillingReservationKey)
+		} else {
+			delta, err = model.SettleAppBillingReservation(
+				context.Background(),
+				task.PrivateData.AppBillingReservationKey,
+				int64(actualQuota),
+				setting.AppBillingAllowGatewayWalletFallback(),
+			)
+		}
+		if err != nil {
+			return 0, err
+		}
+		return int(delta), nil
+	}
 	if taskIsSubscription(task) {
 		result, err := model.SettleTaskSubscriptionQuota(task, actualQuota)
 		if err != nil {
@@ -180,6 +203,11 @@ func taskBillingOther(task *model.Task) *model.LogOther {
 		other.SetPublic("subscription_id", task.PrivateData.SubscriptionId)
 		other.SetPublic("subscription_consumed", int64(task.Quota)-task.PrivateData.SubscriptionWalletConsumed)
 		other.SetPublic("wallet_quota_deducted", task.PrivateData.SubscriptionWalletConsumed)
+	} else if taskIsAppBilling(task) {
+		other.SetPublic("billing_source", BillingSourceApp)
+		if task.PrivateData.AppBenefitApplied != "" {
+			other.SetPublic("app_benefit", task.PrivateData.AppBenefitApplied)
+		}
 	}
 	// 前端列表按 is_task 选择任务档位渲染分支,缺失会把差额/退款日志误判成普通 relay 动态计费
 	other.SetPublic("is_task", true)
@@ -318,7 +346,7 @@ func ReleaseUnloggedTaskReservation(ctx context.Context, task *model.Task, reaso
 
 func refundTaskQuota(ctx context.Context, task *model.Task, reason string, rollbackUsage bool) bool {
 	quota := task.Quota
-	if quota == 0 && !taskIsSubscription(task) {
+	if quota == 0 && !taskIsSubscription(task) && !taskIsAppBilling(task) {
 		return true
 	}
 
@@ -330,6 +358,21 @@ func refundTaskQuota(ctx context.Context, task *model.Task, reason string, rollb
 	}
 	quota = -delta
 	if quota == 0 {
+		if taskIsAppBilling(task) && task.PrivateData.AppBenefitApplied != "" {
+			other := taskBillingOther(task)
+			other.SetPublic("task_id", task.TaskID)
+			other.SetPublic("reason", reason)
+			model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
+				UserId:    task.UserId,
+				LogType:   model.LogTypeRefund,
+				ChannelId: task.ChannelId,
+				ModelName: taskModelName(task),
+				Quota:     0,
+				TokenId:   task.PrivateData.TokenId,
+				Group:     task.Group,
+				Other:     other,
+			})
+		}
 		return true
 	}
 
@@ -382,7 +425,7 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	preConsumedQuota := task.Quota
 	quotaDelta := actualQuota - preConsumedQuota
 
-	if quotaDelta == 0 && !taskIsSubscription(task) {
+	if quotaDelta == 0 && !taskIsSubscription(task) && !taskIsAppBilling(task) {
 		logger.LogInfo(ctx, common.LogText("task %s pre-consumed quota matches the actual quota (%s, %s)",
 			task.TaskID, logger.LogQuota(actualQuota), reason.Error()))
 		return

@@ -27,21 +27,22 @@ type influencerCLIReferenceImage struct {
 }
 
 type influencerCLICharacterRequest struct {
-	RequestID       string                        `json:"request_id"`
-	Surface         string                        `json:"surface,omitempty"`
-	Tier            string                        `json:"tier,omitempty"`
-	Selection       influencer.Selection          `json:"selection"`
-	Brief           string                        `json:"brief,omitempty"`
-	ImageURL        string                        `json:"image_url,omitempty"`
-	Model           string                        `json:"model,omitempty"`
-	ModelVersion    string                        `json:"model_version,omitempty"`
-	ViewMode        string                        `json:"view_mode,omitempty"`
-	Prompt          string                        `json:"prompt,omitempty"`
-	AspectRatio     string                        `json:"aspect_ratio,omitempty"`
-	Framing         string                        `json:"framing,omitempty"`
-	Resolution      string                        `json:"resolution,omitempty"`
-	ReferenceImages []influencerCLIReferenceImage `json:"reference_images,omitempty"`
-	IdentityLock    *bool                         `json:"identity_lock,omitempty"`
+	RequestID                  string                        `json:"request_id"`
+	Surface                    string                        `json:"surface,omitempty"`
+	Tier                       string                        `json:"tier,omitempty"`
+	Selection                  influencer.Selection          `json:"selection"`
+	Brief                      string                        `json:"brief,omitempty"`
+	ImageURL                   string                        `json:"image_url,omitempty"`
+	Model                      string                        `json:"model,omitempty"`
+	ModelVersion               string                        `json:"model_version,omitempty"`
+	ViewMode                   string                        `json:"view_mode,omitempty"`
+	Prompt                     string                        `json:"prompt,omitempty"`
+	AspectRatio                string                        `json:"aspect_ratio,omitempty"`
+	Framing                    string                        `json:"framing,omitempty"`
+	Resolution                 string                        `json:"resolution,omitempty"`
+	ReferenceImages            []influencerCLIReferenceImage `json:"reference_images,omitempty"`
+	IdentityLock               *bool                         `json:"identity_lock,omitempty"`
+	UseFreeOnboardingMultiview bool                          `json:"use_free_onboarding_multiview,omitempty"`
 }
 
 type influencerCLICharacterModelSpec struct {
@@ -438,6 +439,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		"resolution",
 		"reference_images",
 		"identity_lock",
+		"use_free_onboarding_multiview",
 	) {
 		return
 	}
@@ -457,6 +459,13 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.Resolution = strings.TrimSpace(req.Resolution)
 
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
+	} else if req.UseFreeOnboardingMultiview {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_multiview is only available on app surface")
+		return
+	}
+
 	if surface == service.InfluencerSurfaceApp && req.Tier != "" && influencer.IsAnimalTier(req.Tier) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "animal character tiers are not supported on app surface")
 		return
@@ -473,6 +482,10 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		req.IdentityLock != nil
 
 	if !isDesignFlow {
+		if req.UseFreeOnboardingMultiview {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_multiview requires gpt-image-2.6 flare 2K turnaround_3 or multiview_8 with a reference image")
+			return
+		}
 		if req.Tier == "" {
 			req.Tier = "normal"
 		}
@@ -674,6 +687,9 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	if strings.TrimSpace(req.Surface) != "" {
 		designIntent["surface"] = string(surface)
 	}
+	if req.UseFreeOnboardingMultiview {
+		designIntent["use_free_onboarding_multiview"] = true
+	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, designIntent)
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
 		return
@@ -738,6 +754,31 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	}
 
 	resolvedResolution := resolveCharacterDesignResolutionForSpec(selectedSpec, viewMode, normalizedReqRes)
+
+	resolvedVersionCheck := normalizedModelVersion
+	if selectedSpec.ID == "gpt-image-2.6" && resolvedVersionCheck == "" {
+		resolvedVersionCheck = "flare"
+	}
+	isMultiview2KFlare := selectedSpec.ID == "gpt-image-2.6" &&
+		resolvedVersionCheck == "flare" &&
+		strings.EqualFold(resolvedResolution, "2K") &&
+		(viewMode == "turnaround_3" || viewMode == "multiview_8")
+	if req.UseFreeOnboardingMultiview {
+		if !isMultiview2KFlare || len(refs) == 0 {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_multiview requires gpt-image-2.6 flare 2K turnaround_3 or multiview_8 with a reference image")
+			return
+		}
+		common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
+			Kind:       dto.AppBenefitFreeMultiview,
+			Strict:     true,
+			DeviceHash: service.HashAppDeviceID(c.GetHeader("X-Starmiro-Device-Id")),
+		})
+	} else if surface == service.InfluencerSurfaceApp && isMultiview2KFlare {
+		common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
+			Kind:   dto.AppBenefitQuarterly2KMultiview,
+			Strict: false,
+		})
+	}
 
 	promptRefs := make([]influencer.IdentityReferenceInput, 0, len(refs))
 	refURLs := make([]string, 0, len(refs))
@@ -888,6 +929,9 @@ func PostInfluencerCLIMultiView(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
+	}
 	parentID := strings.TrimSpace(c.Param("task_id"))
 	mvIntent := gin.H{"kind": "multiview", "parent_task_id": parentID}
 	if strings.TrimSpace(req.Surface) != "" {
@@ -965,6 +1009,9 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
 	if !ok {
 		return
+	}
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
 	req.Mode, req.Resolution = strings.TrimSpace(req.Mode), strings.TrimSpace(req.Resolution)
 	if req.Mode == "" {
@@ -1336,6 +1383,9 @@ func PostInfluencerCLIStyleExtract(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
+	}
 	req.Dimension = strings.ToLower(strings.TrimSpace(req.Dimension))
 	prompt, dimOK := styleExtractPromptForDimension(req.Dimension)
 	if !dimOK {
@@ -1691,6 +1741,15 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	resolvedVersion := selectedSpec.DefaultVersion
 	if normalizedModelVersion != "" {
 		resolvedVersion = normalizedModelVersion
+	}
+	if surface == service.InfluencerSurfaceApp {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
+		if selectedSpec.ID == "gpt-image-2.6" && strings.EqualFold(resolvedResolution, "1K") {
+			common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
+				Kind:   dto.AppBenefitDailyStyling1K,
+				Strict: false,
+			})
+		}
 	}
 
 	// Pass empty group into buildInfluencerStylingWithOptions so internal routing

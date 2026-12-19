@@ -255,6 +255,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 					SubscriptionWalletConsumed:     relayInfo.SubscriptionWalletConsumed,
 					SubscriptionAllowanceEpoch:     relayInfo.SubscriptionAllowanceEpoch,
 					SubscriptionAllowanceAllocated: relayInfo.SubscriptionAllowanceAllocated,
+					AppBillingReservationKey:       relayInfo.AppBillingReservationKey,
+					AppBenefitApplied:              relayInfo.AppBenefitApplied,
 					TokenId:                        relayInfo.TokenId,
 				})
 			}
@@ -1188,6 +1190,8 @@ func taskFundingSnapshot(c *gin.Context, info *relaycommon.RelayInfo, platform c
 	task.PrivateData.SubscriptionWalletConsumed = info.SubscriptionWalletConsumed
 	task.PrivateData.SubscriptionAllowanceEpoch = info.SubscriptionAllowanceEpoch
 	task.PrivateData.SubscriptionAllowanceAllocated = info.SubscriptionAllowanceAllocated
+	task.PrivateData.AppBillingReservationKey = info.AppBillingReservationKey
+	task.PrivateData.AppBenefitApplied = info.AppBenefitApplied
 	if !info.IsPlayground {
 		task.PrivateData.TokenId = info.TokenId
 	}

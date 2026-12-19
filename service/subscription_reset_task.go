@@ -80,6 +80,27 @@ func runSubscriptionQuotaResetOnce() {
 			break
 		}
 	}
+	// fork: maintain isolated mobile App subscription expiry and monthly resets.
+	for {
+		n, err := model.ExpireDueAppSubscriptions(subscriptionResetBatchSize)
+		if err != nil {
+			logger.LogWarn(ctx, common.LogText("app subscription expire task failed: %v", err))
+			break
+		}
+		if n < subscriptionResetBatchSize {
+			break
+		}
+	}
+	for {
+		n, err := model.ResetDueAppSubscriptions(subscriptionResetBatchSize)
+		if err != nil {
+			logger.LogWarn(ctx, common.LogText("app subscription quota reset task failed: %v", err))
+			break
+		}
+		if n < subscriptionResetBatchSize {
+			break
+		}
+	}
 	lastCleanup := time.Unix(subscriptionCleanupLast.Load(), 0)
 	if time.Since(lastCleanup) >= subscriptionCleanupInterval {
 		if _, err := model.CleanupSubscriptionPreConsumeRecords(7 * 24 * 3600); err == nil {

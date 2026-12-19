@@ -59,6 +59,12 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/tasks/:task_id", read, GetInfluencerCLITask)
 	group.GET("/tasks/:task_id/artifacts", read, GetInfluencerCLIArtifacts)
 	group.GET("/requests/:request_id", read, GetInfluencerCLIRequest)
+	// fork: app-exclusive billing routes (isolated from Gateway web billing UI).
+	group.GET("/billing/catalog", read, GetInfluencerBillingCatalog)
+	group.GET("/billing/me", read, GetInfluencerBillingMe)
+	group.POST("/billing/apple/verify", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleVerify)
+	group.POST("/billing/apple/restore", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleRestore)
+	group.GET("/billing/orders", read, GetInfluencerBillingOrders)
 }
 
 func decodeInfluencerCLIRequest(c *gin.Context, request any, fields ...string) bool {
@@ -228,6 +234,13 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		return false
 	}
 	task.PrivateData.GenerationQueue.Routing = generationRequestRouting(c, group, path)
+	if billingSurface := common.GetContextKeyString(c, constant.ContextKeyAppBillingSurface); billingSurface != "" {
+		task.PrivateData.GenerationQueue.BillingSurface = billingSurface
+	}
+	if cand, ok := common.GetContextKeyType[*dto.AppBenefitCandidate](c, constant.ContextKeyAppBenefitCandidate); ok && cand != nil {
+		cp := *cand
+		task.PrivateData.GenerationQueue.AppBenefitCandidate = &cp
+	}
 	attachPreparedVideoUpscaleProbe(c, task)
 	attachInfluencerImageInputs(c, task)
 	if apiErr := checkInfluencerGenerationFunding(c, task, out, meta); apiErr != nil {

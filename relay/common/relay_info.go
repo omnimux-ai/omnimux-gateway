@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	hostdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -160,6 +161,11 @@ type RelayInfo struct {
 	// much of it landed there. Mirrored into task private data for asynchronous work.
 	SubscriptionAllowanceEpoch     int64
 	SubscriptionAllowanceAllocated int64
+	// fork: app-billing request scoping & reservation metadata.
+	AppBillingSurface        string
+	AppBenefitCandidate      *hostdto.AppBenefitCandidate
+	AppBillingReservationKey string
+	AppBenefitApplied        string
 	// RealtimeConsumedQuota is cumulative actual usage already observed on this connection.
 	RealtimeConsumedQuota int
 	// SubscriptionPlanId / SubscriptionPlanTitle are used for logging/UI display.
@@ -685,6 +691,13 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 	userSetting, ok := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
 	if ok {
 		info.UserSetting = userSetting
+	}
+	if surface := common.GetContextKeyString(c, constant.ContextKeyAppBillingSurface); surface != "" {
+		info.AppBillingSurface = surface
+	}
+	if cand, ok := common.GetContextKeyType[*hostdto.AppBenefitCandidate](c, constant.ContextKeyAppBenefitCandidate); ok && cand != nil {
+		cp := *cand
+		info.AppBenefitCandidate = &cp
 	}
 
 	return info

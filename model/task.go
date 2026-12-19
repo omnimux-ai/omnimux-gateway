@@ -194,6 +194,9 @@ type TaskPrivateData struct {
 	// PlannerTraces retains private multimodal planner call traces (channel_id,
 	// group, usage) for internal margin accounting without exposing them in DTOs.
 	PlannerTraces json.RawMessage `json:"planner_traces,omitempty"`
+	// fork: app-billing reservation provenance for settlement and idempotent refunds.
+	AppBillingReservationKey string `json:"app_billing_reservation_key,omitempty"`
+	AppBenefitApplied        string `json:"app_benefit_applied,omitempty"`
 }
 
 type TaskExecutionSnapshot struct {
@@ -347,7 +350,8 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.SubscriptionAllowanceEpoch == 0 && p.SubscriptionAllowanceAllocated == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 && !p.ImageResultUnverified &&
-		!p.ResultDiscarded && len(p.PlannerTraces) == 0 {
+		!p.ResultDiscarded && len(p.PlannerTraces) == 0 &&
+		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。

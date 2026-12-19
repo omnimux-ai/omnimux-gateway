@@ -18,6 +18,7 @@ import (
 const (
 	BillingSourceWallet       = "wallet"
 	BillingSourceSubscription = "subscription"
+	BillingSourceApp          = "app_billing"
 )
 
 // CheckGenerationDebt checks durable account debt before a new generation,

@@ -419,6 +419,15 @@ func migrateDB() error {
 		// fork: research-video-links — normalized imported video links & events
 		&ResearchVideoImportEvent{},
 		&ResearchVideoLink{},
+		// fork: app-billing — isolated mobile subscription, addon wallet, onboarding & webhook tables
+		&AppBillingProduct{},
+		&AppBillingOrder{},
+		&AppSubscription{},
+		&AppCreditWallet{},
+		&AppQuotaReservation{},
+		&AppOnboardingGrant{},
+		&AppBenefitCounter{},
+		&AppWebhookEvent{},
 	)
 	if err != nil {
 		return err

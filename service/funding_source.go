@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"time"
 
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
 )
 
 // ---------------------------------------------------------------------------
@@ -138,6 +141,79 @@ func (s *SubscriptionFunding) Refund() error {
 	}
 	return refundWithRetry(func() error {
 		return model.RefundSubscriptionPreConsume(s.requestId)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// AppBillingFunding — 移动端专属 4 层瀑布流资金来源实现
+// ---------------------------------------------------------------------------
+
+type AppBillingFunding struct {
+	requestId        string
+	taskId           string
+	userId           int
+	modelName        string
+	benefitCandidate *dto.AppBenefitCandidate
+	allowFallback    bool
+	deviceMaxGrants  int
+
+	reservationKey string
+	benefitApplied string
+	preConsumed    int64
+	reserved       bool
+}
+
+func (a *AppBillingFunding) Source() string { return BillingSourceApp }
+
+func (a *AppBillingFunding) PreConsume(amount int) error {
+	key := a.requestId
+	if key == "" {
+		return errors.New("app billing reservation key is required")
+	}
+	res, err := model.PreConsumeAppBilling(context.Background(), model.AppBillingPreConsumeRequest{
+		ReservationKey:      key,
+		UserID:              a.userId,
+		TaskID:              a.taskId,
+		ModelName:           a.modelName,
+		Amount:              int64(max(amount, 0)),
+		AllowWalletFallback: a.allowFallback,
+		BenefitCandidate:    a.benefitCandidate,
+		DeviceMaxGrants:     a.deviceMaxGrants,
+	})
+	if err != nil {
+		return err
+	}
+	a.reservationKey = res.ReservationKey
+	a.benefitApplied = res.BenefitApplied
+	a.preConsumed = res.TotalQuota
+	a.reserved = true
+	return nil
+}
+
+func (a *AppBillingFunding) Settle(delta int) error {
+	if !a.reserved || a.reservationKey == "" {
+		return nil
+	}
+	if a.benefitApplied != "" {
+		_, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, 0, a.allowFallback)
+		return err
+	}
+	actual := max(a.preConsumed+int64(delta), 0)
+	applied, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, actual, setting.AppBillingAllowGatewayWalletFallback())
+	if err != nil {
+		return err
+	}
+	a.preConsumed += applied
+	return nil
+}
+
+func (a *AppBillingFunding) Refund() error {
+	if !a.reserved || a.reservationKey == "" {
+		return nil
+	}
+	return refundWithRetry(func() error {
+		_, err := model.RefundAppBillingReservation(context.Background(), a.reservationKey)
+		return err
 	})
 }
 

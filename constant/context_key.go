@@ -85,4 +85,8 @@ const (
 	ContextKeyCaptureSyncSettlement ContextKey = "capture_sync_settlement"
 	ContextKeySyncSettledQuota      ContextKey = "sync_settled_quota"
 	ContextKeySyncSettledInfo       ContextKey = "sync_settled_info"
+
+	// fork: app-billing request scoping & server-derived Layer 0 benefit candidate.
+	ContextKeyAppBillingSurface   ContextKey = "app_billing_surface"
+	ContextKeyAppBenefitCandidate ContextKey = "app_benefit_candidate"
 )

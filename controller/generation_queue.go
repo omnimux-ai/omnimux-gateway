@@ -107,6 +107,10 @@ func checkInfluencerWorkerPlanningFunding(c *gin.Context, task *model.Task, out 
 		UserId:      user.Id,
 		UserSetting: user.GetSetting(),
 	}
+	if task.PrivateData.GenerationQueue != nil {
+		info.AppBillingSurface = task.PrivateData.GenerationQueue.BillingSurface
+		info.AppBenefitCandidate = task.PrivateData.GenerationQueue.AppBenefitCandidate
+	}
 	if task.Group != "" && service.GetUserGroupRatio(user.Group, task.Group) == 0 {
 		info.PriceData.FreeModel = true
 	} else {
@@ -191,6 +195,13 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 		if request.VideoUpscaleProbe != nil {
 			probeCopy := *request.VideoUpscaleProbe
 			common.SetContextKey(quote, constant.ContextKeyVideoUpscaleProbe, &probeCopy)
+		}
+		if request.BillingSurface != "" {
+			common.SetContextKey(quote, constant.ContextKeyAppBillingSurface, request.BillingSurface)
+		}
+		if request.AppBenefitCandidate != nil {
+			candCopy := *request.AppBenefitCandidate
+			common.SetContextKey(quote, constant.ContextKeyAppBenefitCandidate, &candCopy)
 		}
 		constraints := service.GetChannelConstraints(quote)
 		for _, filter := range filters {
@@ -283,10 +294,21 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 	if cheapest == nil {
 		return false, nil
 	}
+	if request.BillingSurface != "" {
+		cheapest.AppBillingSurface = request.BillingSurface
+	}
+	if request.AppBenefitCandidate != nil {
+		candCopy := *request.AppBenefitCandidate
+		cheapest.AppBenefitCandidate = &candCopy
+	}
 	return true, service.CheckTaskFundingAvailability(c, cheapest)
 }
 
 func writeInfluencerFundingError(c *gin.Context, apiErr *types.NewAPIError) {
+	if apiErr.GetErrorCode() == types.ErrorCode("onboarding_benefit_unavailable") {
+		influencerError(c, http.StatusForbidden, "onboarding_benefit_unavailable", "free onboarding benefit is unavailable or already used")
+		return
+	}
 	if apiErr.GetErrorCode() == types.ErrorCodeInsufficientUserQuota {
 		influencerError(c, http.StatusForbidden, string(types.ErrorCodeInsufficientUserQuota), "Insufficient user quota")
 		return
@@ -515,6 +537,13 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 	if request.VideoUpscaleProbe != nil {
 		probeCopy := *request.VideoUpscaleProbe
 		common.SetContextKey(c, constant.ContextKeyVideoUpscaleProbe, &probeCopy)
+	}
+	if request.BillingSurface != "" {
+		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, request.BillingSurface)
+	}
+	if request.AppBenefitCandidate != nil {
+		candCopy := *request.AppBenefitCandidate
+		common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &candCopy)
 	}
 	return c, nil
 }
