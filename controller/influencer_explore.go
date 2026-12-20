@@ -66,19 +66,25 @@ type InfluencerExploreSnapshot struct {
 // InfluencerExploreItem matches the frontend MotionExplorePreset contract while
 // omitting upstream scrape provenance fields.
 type InfluencerExploreItem struct {
-	ID            string                           `json:"id"`
-	Title         string                           `json:"title"`
-	Description   string                           `json:"description,omitempty"`
-	Prompt        string                           `json:"prompt,omitempty"`
-	Mode          string                           `json:"mode"`
-	VideoURL      string                           `json:"videoUrl"`
-	ThumbPath     string                           `json:"thumbPath"`
-	ThumbKey      string                           `json:"thumbKey,omitempty"`
-	DurationSec   int                              `json:"durationSec"`
-	JobSetType    string                           `json:"jobSetType,omitempty"`
-	Category      string                           `json:"category,omitempty"`
-	Tags          []string                         `json:"tags,omitempty"`
-	VideoMetadata *service.InfluencerVideoMetadata `json:"videoMetadata,omitempty"`
+	ID             string                           `json:"id"`
+	Title          string                           `json:"title"`
+	Description    string                           `json:"description,omitempty"`
+	Prompt         string                           `json:"prompt,omitempty"`
+	Mode           string                           `json:"mode"`
+	VideoURL       string                           `json:"videoUrl"`
+	ThumbPath      string                           `json:"thumbPath"`
+	ThumbKey       string                           `json:"thumbKey,omitempty"`
+	DurationSec    int                              `json:"durationSec"`
+	JobSetType     string                           `json:"jobSetType,omitempty"`
+	Category       string                           `json:"category,omitempty"`
+	Tags           []string                         `json:"tags,omitempty"`
+	ActionType     string                           `json:"actionType,omitempty"`
+	AestheticStyle string                           `json:"aestheticStyle,omitempty"`
+	UseCases       []string                         `json:"useCases,omitempty"`
+	RecTraceID     string                           `json:"recTraceId,omitempty"`
+	PoolStage      string                           `json:"poolStage,omitempty"`
+	SourceChannel  string                           `json:"sourceChannel,omitempty"`
+	VideoMetadata  *service.InfluencerVideoMetadata `json:"videoMetadata,omitempty"`
 }
 
 type influencerExploreCacheEntry struct {
@@ -401,6 +407,9 @@ func AdminPutInfluencerExplore(c *gin.Context) {
 		return
 	}
 	invalidateInfluencerExploreCache(surface)
+	if err := syncInfluencerExploreFeatures(c.Request.Context(), surface, snapshot); err != nil {
+		common.SysError("sync influencer explore features failed (" + surface + "): " + err.Error())
+	}
 	etag := fmt.Sprintf("\"%s\"", influencerPresetDigest(encoded))
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

@@ -65,6 +65,13 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.POST("/billing/apple/verify", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleVerify)
 	group.POST("/billing/apple/restore", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleRestore)
 	group.GET("/billing/orders", read, GetInfluencerBillingOrders)
+	// fork: influencer-rec-m4 — preferences, favorites, and idempotent feed events.
+	group.GET("/profile/preferences", read, GetInfluencerProfilePreferences)
+	group.PUT("/profile/preferences", write, PutInfluencerProfilePreferences)
+	group.GET("/explore/favorites", read, GetInfluencerExploreFavorites)
+	group.PUT("/explore/favorites/:templateId", write, PutInfluencerExploreFavorite)
+	group.DELETE("/explore/favorites/:templateId", write, DeleteInfluencerExploreFavorite)
+	group.POST("/events/batch", write, PostInfluencerFeedEventsBatch)
 }
 
 func decodeInfluencerCLIRequest(c *gin.Context, request any, fields ...string) bool {
@@ -264,6 +271,17 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		service.TrackFirstVideoStart(task, "cli")
 		if action == ActionInfluencerMotion {
 			recordInfluencerMotionVideoReferences(c.Request.Context(), task.UserId, meta)
+			recTraceID, _ := meta["rec_trace_id"].(string)
+			videoURL, _ := meta["video_url"].(string)
+			templateID := ""
+			if videoURL != "" {
+				if matched, ok, lErr := lookupInfluencerExploreVideoReference(c.Request.Context(), videoURL); lErr == nil && ok {
+					templateID = matched.ID
+				}
+			}
+			if recTraceID != "" || templateID != "" {
+				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID)
+			}
 		}
 		c.Set("influencer_image_inputs_retained", true)
 		// A scheduled scanner also discovers this durable row after process failure.

@@ -71,12 +71,16 @@ func SetApiRouter(router *gin.Engine) {
 		// fork: influencer-explore-catalog — surface-isolated motion presets & community trends JSON catalog.
 		apiRouter.GET("/influencer/explore", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExplore)
 		apiRouter.GET("/influencer/explore/media/:surface/:filename", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExploreMedia)
+		// fork: influencer-rec-m4 — optional-auth personalized explore feed (guests get cold-start mix).
+		apiRouter.GET("/influencer/v1/explore/feed", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreFeed)
 		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
 		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
 		{
 			influencerExploreAdmin.PUT("/:surface", controller.AdminPutInfluencerExplore)
 			influencerExploreAdmin.POST("/:surface/assets", controller.AdminUploadInfluencerExploreAsset)
 			influencerExploreAdmin.POST("/:surface/assets/presign", controller.AdminPresignInfluencerExploreAsset)
+			influencerExploreAdmin.GET("/:surface/editorial", controller.AdminListInfluencerEditorialCampaigns)
+			influencerExploreAdmin.PUT("/:surface/editorial", controller.AdminUpsertInfluencerEditorialCampaign)
 		}
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())

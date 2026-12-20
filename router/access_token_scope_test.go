@@ -228,6 +228,20 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 		assert.Equal(t, "scope", rule.Kind(), key)
 		assert.Equal(t, service.AccessTokenScopeOf(permission), rule.Scope(), key)
 	}
+
+	knownScopes := map[string]bool{}
+	for _, resource := range service.AccessTokenScopeDictionary() {
+		for _, action := range resource.Actions {
+			knownScopes[resource.Resource+":"+action.Action] = true
+		}
+	}
+	for _, key := range middleware.AccessTokenRouteRuleKeys() {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		if !ok || rule.Kind() != "scope" {
+			continue
+		}
+		assert.True(t, knownScopes[rule.Scope()], "route %s declares unregistered scope %s", key, rule.Scope())
+	}
 }
 
 func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {

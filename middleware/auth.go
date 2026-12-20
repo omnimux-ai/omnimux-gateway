@@ -807,6 +807,7 @@ var desktopEmbedAllowedRoutes = map[string]bool{
 	"GET /api/influencer/styles":                           true,
 	"GET /api/influencer/explore":                          true,
 	"GET /api/influencer/explore/media/:surface/:filename": true,
+	"GET /api/influencer/v1/explore/feed":                  true,
 	"GET /api/assets/v1/catalog":                           true,
 	"GET /api/assets/v1/items":                             true,
 	"GET /api/assets/v1/items/:id":                         true,

@@ -428,6 +428,14 @@ func migrateDB() error {
 		&AppOnboardingGrant{},
 		&AppBenefitCounter{},
 		&AppWebhookEvent{},
+		// fork: influencer-rec-m4 — cross-DB recommendation features, profiles, favorites, events, attributions, editorial campaigns.
+		&InfluencerTemplateFeature{},
+		&InfluencerUserProfile{},
+		&InfluencerUserFavorite{},
+		&InfluencerFeedEvent{},
+		&InfluencerRecAttribution{},
+		&InfluencerEditorialCampaign{},
+		&InfluencerEditorialExposure{},
 	)
 	if err != nil {
 		return err
