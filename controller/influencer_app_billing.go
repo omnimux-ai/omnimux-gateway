@@ -74,7 +74,15 @@ func buildAppBillingMePayload(ctx context.Context, userID int) (gin.H, error) {
 	if appToken == "" && wallet.AppAccountToken != nil {
 		appToken = *wallet.AppAccountToken
 	}
+	activeSubs, err := model.ListActiveAppSubscriptions(ctx, userID, nowUnix)
+	if err != nil {
+		return nil, err
+	}
 	sub, err := model.GetActiveAppSubscription(ctx, userID, nowUnix)
+	if err != nil {
+		return nil, err
+	}
+	newUserEligible, err := model.IsUserEligibleForNewUserAppPass(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -82,10 +90,23 @@ func buildAppBillingMePayload(ctx context.Context, userID int) (gin.H, error) {
 	var subResetsAt int64
 	var subPayload any
 	var benefits dto.AppProductBenefits
+	if len(activeSubs) > 0 {
+		for i := range activeSubs {
+			subQuota += activeSubs[i].RemainingAllowance()
+			b := activeSubs[i].ParseBenefits()
+			benefits.DailyFreeStyling1K = max(benefits.DailyFreeStyling1K, b.DailyFreeStyling1K)
+			benefits.UnlimitedImageUpscale = benefits.UnlimitedImageUpscale || b.UnlimitedImageUpscale
+			benefits.ImageUpscaleDailySoftCap = max(benefits.ImageUpscaleDailySoftCap, b.ImageUpscaleDailySoftCap)
+			benefits.QuarterlyFreeMultiview = max(benefits.QuarterlyFreeMultiview, b.QuarterlyFreeMultiview)
+			benefits.MaxIdentities = max(benefits.MaxIdentities, b.MaxIdentities)
+			benefits.PriorityQueue = benefits.PriorityQueue || b.PriorityQueue
+		}
+	}
 	if sub != nil {
-		benefits = sub.ParseBenefits()
+		if len(activeSubs) == 0 {
+			benefits = sub.ParseBenefits()
+		}
 		if sub.Status == model.AppSubscriptionStatusActive && sub.CurrentPeriodEnd > nowUnix {
-			subQuota = sub.RemainingAllowance()
 			if sub.NextAllowanceResetAt > 0 {
 				subResetsAt = sub.NextAllowanceResetAt
 			} else {
@@ -106,7 +127,7 @@ func buildAppBillingMePayload(ctx context.Context, userID int) (gin.H, error) {
 			"allowance_remaining":     sub.RemainingAllowance(),
 			"allowance_credits":       rawQuotaToCreditsRounded(sub.RemainingAllowance()),
 			"next_allowance_reset_at": sub.NextAllowanceResetAt,
-			"benefits":                benefits,
+			"benefits":                sub.ParseBenefits(),
 		}
 	}
 
@@ -162,6 +183,9 @@ func buildAppBillingMePayload(ctx context.Context, userID int) (gin.H, error) {
 			"free_multiview_2k_available": onboardingStatus == model.AppOnboardingStatusEligible,
 			"status":                      onboardingStatus,
 		},
+		"eligibility": gin.H{
+			"new_user_weekly_available": newUserEligible,
+		},
 		"benefits": gin.H{
 			"daily_styling_1k_used":            stylingUsed,
 			"daily_styling_1k_limit":           benefits.DailyFreeStyling1K,
@@ -196,6 +220,8 @@ func writeAppBillingServiceError(c *gin.Context, err error) {
 		influencerError(c, http.StatusConflict, "apple_account_mismatch", err.Error())
 	case errors.Is(err, service.ErrAppleProductNotFound):
 		influencerError(c, http.StatusNotFound, "billing_product_not_found", err.Error())
+	case errors.Is(err, service.ErrAppleNewUserOfferIneligible):
+		influencerError(c, http.StatusConflict, "new_user_offer_ineligible", err.Error())
 	case errors.Is(err, service.ErrAppleConfigMissing), errors.Is(err, service.ErrAppBillingSaltMissing):
 		influencerError(c, http.StatusServiceUnavailable, "app_billing_not_configured", err.Error())
 	case errors.Is(err, service.ErrAppBillingProviderNotConfigured):
@@ -211,10 +237,20 @@ func GetInfluencerBillingCatalog(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "app_billing_error", "failed to load billing catalog")
 		return
 	}
+	newUserEligible := true
+	if userID := c.GetInt("id"); userID > 0 {
+		eligible, eligErr := model.IsUserEligibleForNewUserAppPass(c.Request.Context(), userID)
+		if eligErr != nil {
+			influencerError(c, http.StatusInternalServerError, "app_billing_error", "failed to evaluate product eligibility")
+			return
+		}
+		newUserEligible = eligible
+	}
 	subs := make([]gin.H, 0)
 	packs := make([]gin.H, 0)
 	for _, p := range products {
 		entry := serializeAppBillingProduct(p)
+		entry["eligible"] = !p.ParseBenefits().NewUserOnly || newUserEligible
 		if p.ProductType == model.AppProductTypeSubscription {
 			subs = append(subs, entry)
 		} else {
@@ -479,6 +515,18 @@ func validateAdminAppProductPayload(p *adminAppBillingProductPayload) error {
 	}
 	if p.PriceCents < 0 || p.IntroPriceCents < 0 || p.GrantQuota <= 0 || p.GrantQuota > common.MaxQuota {
 		return errors.New("price_cents/intro_price_cents must be >= 0 and grant_quota must be positive and bounded")
+	}
+	p.Benefits.TierCode = strings.TrimSpace(p.Benefits.TierCode)
+	if p.Benefits.TierCode != "" && !slices.Contains([]string{dto.AppTierStarter, dto.AppTierWeekly, dto.AppTierDaily}, p.Benefits.TierCode) {
+		return errors.New("unsupported benefits.tier_code")
+	}
+	if p.Benefits.DurationDays < 0 || p.Benefits.DurationDays > 400 {
+		return errors.New("benefits.duration_days must be between 0 and 400")
+	}
+	if p.ProductType == model.AppProductTypeSubscription && p.Benefits.NonRenewing {
+		if p.BillingPeriod != model.AppBillingPeriodOnce || p.Benefits.DurationDays <= 0 {
+			return errors.New("non_renewing subscription requires billing_period once and positive benefits.duration_days")
+		}
 	}
 	if p.AppleProductID != nil {
 		trimmed := strings.TrimSpace(*p.AppleProductID)
@@ -766,15 +814,19 @@ func AdminGrantAppBillingEntitlement(c *gin.Context) {
 		}
 		days := req.DurationDays
 		if days <= 0 || days > 400 {
-			switch product.BillingPeriod {
-			case model.AppBillingPeriodWeekly:
-				days = 7
-			case model.AppBillingPeriodQuarterly:
-				days = 90
-			case model.AppBillingPeriodYearly:
-				days = 365
-			default:
-				days = 30
+			if b := product.ParseBenefits(); b.DurationDays > 0 {
+				days = b.DurationDays
+			} else {
+				switch product.BillingPeriod {
+				case model.AppBillingPeriodWeekly, model.AppBillingPeriodOnce:
+					days = 7
+				case model.AppBillingPeriodQuarterly:
+					days = 90
+				case model.AppBillingPeriodYearly:
+					days = 365
+				default:
+					days = 30
+				}
 			}
 		}
 		endUnix := nowUnix + int64(days)*24*3600

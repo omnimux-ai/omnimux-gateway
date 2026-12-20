@@ -123,6 +123,29 @@ func appBillingCheckOnboardingDeviceCap(tx *gorm.DB, userID int, deviceHash stri
 	return count < int64(maxGrants), nil
 }
 
+// selectAppSubscriptionForQuota picks the soonest-expiring active subscription
+// that covers required in full; otherwise falls back to the active subscription
+// with the largest remaining allowance so an upgraded plan is not blocked by a
+// nearly depleted starter pass.
+func selectAppSubscriptionForQuota(subs []AppSubscription, required int64) *AppSubscription {
+	var maxSub *AppSubscription
+	var maxRem int64
+	for i := range subs {
+		rem := subs[i].RemainingAllowance()
+		if rem <= 0 {
+			continue
+		}
+		if required > 0 && rem >= required {
+			return &subs[i]
+		}
+		if maxSub == nil || rem > maxRem {
+			maxSub = &subs[i]
+			maxRem = rem
+		}
+	}
+	return maxSub
+}
+
 // CanCoverAppBilling performs a read-only solvency check across Layer 0 free
 // entitlements and the 3-tier paid waterfall (subscription -> addon pack ->
 // optional Gateway wallet fallback).
@@ -159,11 +182,8 @@ func CanCoverAppBilling(ctx context.Context, userID int, requiredQuota int64, al
 	}
 	// Match PreConsumeAppBilling single-subscription allocation semantics.
 	var available int64
-	for i := range subs {
-		if rem := subs[i].RemainingAllowance(); rem > 0 {
-			available = rem
-			break
-		}
+	if chosen := selectAppSubscriptionForQuota(subs, requiredQuota); chosen != nil {
+		available = chosen.RemainingAllowance()
 	}
 
 	var wallet AppCreditWallet
@@ -375,20 +395,12 @@ func PreConsumeAppBilling(ctx context.Context, req AppBillingPreConsumeRequest) 
 		// Paid 3-tier waterfall: Layer 1 (AppSubscription) -> Layer 2 (AppCreditWallet) -> Layer 3 (users.quota).
 		remaining := req.Amount
 		var subID, subEpoch, subShare int64
-		for i := range activeSubs {
-			if remaining <= 0 {
-				break
-			}
-			avail := activeSubs[i].RemainingAllowance()
-			if avail <= 0 {
-				continue
-			}
-			take := min(remaining, avail)
-			subID = activeSubs[i].ID
-			subEpoch = activeSubs[i].AllowanceEpoch
+		if chosen := selectAppSubscriptionForQuota(activeSubs, remaining); chosen != nil {
+			take := min(remaining, chosen.RemainingAllowance())
+			subID = chosen.ID
+			subEpoch = chosen.AllowanceEpoch
 			subShare = take
 			remaining -= take
-			break
 		}
 		var packShare int64
 		if remaining > 0 && wallet.PermanentQuota > 0 {

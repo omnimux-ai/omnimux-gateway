@@ -479,3 +479,113 @@ func TestAppBillingAppleJWSVerifyAndASNV2StateMachine(t *testing.T) {
 	emptyRefundPayload.Data.Environment = "Production"
 	assert.ErrorIs(t, HandleAppleServerNotification(ctx, pki.signJWS(t, emptyRefundPayload, nil)), ErrAppleJWSInvalid)
 }
+
+func TestAppBillingAppleNonRenewingStarterPassAndUpgrade(t *testing.T) {
+	db, pki := setupAppBillingServiceTest(t)
+	ctx := context.Background()
+	nowUnix := time.Now().Unix()
+	nowMs := nowUnix * 1000
+
+	starterAppleID := "app.xingjingpai.pass.weekly.newuser"
+	dailyAppleID := "app.xingjingpai.sub.daily_cadence.monthly"
+	require.NoError(t, db.Create(&model.User{Id: 310, Username: "u310", AffCode: "u310", Status: common.UserStatusEnabled}).Error)
+	require.NoError(t, db.Create(&model.AppBillingProduct{
+		SKUCode:                "starmiro_new_user_weekly",
+		ProductType:            model.AppProductTypeSubscription,
+		BillingPeriod:          model.AppBillingPeriodOnce,
+		Title:                  "新人专享周卡",
+		Currency:               "CNY",
+		PriceCents:             3800,
+		GrantQuota:             5_000_000,
+		AllowanceResetInterval: model.AppAllowanceResetNone,
+		BenefitsJSON:           `{"daily_free_styling_1k":5,"unlimited_image_upscale":true,"max_identities":3,"tier_code":"starter","new_user_only":true,"non_renewing":true,"duration_days":7}`,
+		AppleProductID:         &starterAppleID,
+		Status:                 model.AppProductStatusActive,
+		Version:                1,
+		CreatedAt:              nowUnix,
+		UpdatedAt:              nowUnix,
+	}).Error)
+	require.NoError(t, db.Create(&model.AppBillingProduct{
+		SKUCode:                "starmiro_daily_cadence_monthly",
+		ProductType:            model.AppProductTypeSubscription,
+		BillingPeriod:          model.AppBillingPeriodMonthly,
+		Title:                  "日更版 包月",
+		Currency:               "CNY",
+		PriceCents:             24800,
+		GrantQuota:             30_000_000,
+		AllowanceResetInterval: model.AppAllowanceResetNone,
+		BenefitsJSON:           `{"daily_free_styling_1k":10,"unlimited_image_upscale":true,"max_identities":30,"priority_queue":true,"tier_code":"daily"}`,
+		AppleProductID:         &dailyAppleID,
+		Status:                 model.AppProductStatusActive,
+		Version:                1,
+		CreatedAt:              nowUnix,
+		UpdatedAt:              nowUnix,
+	}).Error)
+
+	token310, err := ComputeAppAccountToken(310)
+	require.NoError(t, err)
+
+	// 1) First purchase of Non-Renewing Subscription (expiresDate=0 -> 7 days, auto_renew=false, 100 credits).
+	passTx1 := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-310-pass-1",
+		OriginalTransactionID: "orig-310-pass-1",
+		BundleID:              "app.xingjingpai",
+		ProductID:             starterAppleID,
+		AppAccountToken:       token310,
+		PurchaseDate:          nowMs,
+		ExpiresDate:           0,
+		Type:                  "Non-Renewing Subscription",
+		Environment:           "Production",
+	}, nil)
+	res1, err := VerifyAndFulfillAppleTransaction(ctx, 310, passTx1)
+	require.NoError(t, err)
+	assert.False(t, res1.Replayed)
+	require.NotNil(t, res1.Subscription)
+	assert.False(t, res1.Subscription.AutoRenew)
+	assert.Equal(t, int64(5_000_000), res1.Subscription.AllowanceTotal)
+	assert.Equal(t, nowUnix+7*24*3600, res1.Subscription.CurrentPeriodEnd)
+
+	// 2) Replay / Restore of the legitimate first purchase remains idempotent.
+	replayRes, err := VerifyAndFulfillAppleTransaction(ctx, 310, passTx1)
+	require.NoError(t, err)
+	assert.True(t, replayRes.Replayed)
+	assert.Equal(t, res1.Order.ID, replayRes.Order.ID)
+
+	// 3) Second distinct transaction for the new-user-only pass is rejected.
+	passTx2 := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-310-pass-2",
+		OriginalTransactionID: "orig-310-pass-2",
+		BundleID:              "app.xingjingpai",
+		ProductID:             starterAppleID,
+		AppAccountToken:       token310,
+		PurchaseDate:          nowMs + 60_000,
+		ExpiresDate:           0,
+		Type:                  "Non-Renewing Subscription",
+		Environment:           "Production",
+	}, nil)
+	_, err = VerifyAndFulfillAppleTransaction(ctx, 310, passTx2)
+	assert.ErrorIs(t, err, ErrAppleNewUserOfferIneligible)
+
+	// 4) Mid-week upgrade to recurring daily cadence plan succeeds and becomes primary.
+	dailyTx := pki.signJWS(t, AppleJWSTransaction{
+		TransactionID:         "tx-310-daily-1",
+		OriginalTransactionID: "orig-310-daily-1",
+		BundleID:              "app.xingjingpai",
+		ProductID:             dailyAppleID,
+		AppAccountToken:       token310,
+		PurchaseDate:          nowMs + 120_000,
+		ExpiresDate:           nowMs + 30*24*3600*1000,
+		Type:                  "Auto-Renewable Subscription",
+		Environment:           "Production",
+	}, nil)
+	dailyRes, err := VerifyAndFulfillAppleTransaction(ctx, 310, dailyTx)
+	require.NoError(t, err)
+	require.NotNil(t, dailyRes.Subscription)
+	assert.True(t, dailyRes.Subscription.AutoRenew)
+	assert.Equal(t, "starmiro_daily_cadence_monthly", dailyRes.Subscription.SKUCode)
+
+	primary, err := model.GetActiveAppSubscription(ctx, 310, nowUnix)
+	require.NoError(t, err)
+	require.NotNil(t, primary)
+	assert.Equal(t, "starmiro_daily_cadence_monthly", primary.SKUCode)
+}
