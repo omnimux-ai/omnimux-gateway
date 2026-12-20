@@ -125,6 +125,7 @@ func WeChatAuth(c *gin.Context) {
 				tokenName := i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": user.Username})
 				if _, err := model.EnsureDefaultGatewayToken(user.Id, tokenName); err != nil {
 					common.ApiErrorT(c, "Failed to create default token")
+					common.SysLog(common.LogText("failed to create default token: %s", err.Error()))
 					return
 				}
 			}

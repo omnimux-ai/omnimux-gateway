@@ -200,7 +200,8 @@ func initConstantEnv() {
 	constant.NotifyLimitCount = GetEnvOrDefault("NOTIFY_LIMIT_COUNT", 2)
 	constant.NotificationLimitDurationMinute = positiveUserSessionEnv("NOTIFICATION_LIMIT_DURATION_MINUTE", 10)
 	// fork: default-enable initial gateway token provisioning for new accounts;
-	// operators may still opt out explicitly via GENERATE_DEFAULT_TOKEN=false.
+	// GENERATE_DEFAULT_TOKEN=false disables signup-time provisioning only
+	// (device-login zero-token provisioning remains active for desktop clients).
 	constant.GenerateDefaultToken = GetEnvOrDefaultBool("GENERATE_DEFAULT_TOKEN", true)
 	// 是否启用错误日志
 	constant.ErrorLogEnabled = GetEnvOrDefaultBool("ERROR_LOG_ENABLED", false)

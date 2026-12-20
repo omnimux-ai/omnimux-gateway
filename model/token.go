@@ -479,11 +479,14 @@ func EnsureDefaultGatewayTokenWithTx(tx *gorm.DB, userID int, name string) (bool
 	if err := lockForUpdate(tx).Select("id").First(&user, userID).Error; err != nil {
 		return false, err
 	}
-	var count int64
-	if err := tx.Model(&Token{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+	// A locking non-aggregate read observes committed creates even after a
+	// MySQL REPEATABLE READ snapshot was established by the caller's flow read,
+	// and remains valid on PostgreSQL (which forbids COUNT(*) ... FOR UPDATE).
+	var existing []Token
+	if err := lockForUpdate(tx).Select("id").Where("user_id = ?", userID).Limit(1).Find(&existing).Error; err != nil {
 		return false, err
 	}
-	if count > 0 {
+	if len(existing) > 0 {
 		return false, nil
 	}
 	tokenName := strings.TrimSpace(name)
