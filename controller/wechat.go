@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -117,6 +119,15 @@ func WeChatAuth(c *gin.Context) {
 			if err := user.InsertWithSignup(0, signupAnalytics(c, "wechat")); err != nil {
 				common.ApiError(c, err)
 				return
+			}
+			// fork: provision a default gateway key for newly created WeChat accounts.
+			if constant.GenerateDefaultToken {
+				tokenName := i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": user.Username})
+				if _, err := model.EnsureDefaultGatewayToken(user.Id, tokenName); err != nil {
+					common.ApiErrorT(c, "Failed to create default token")
+					common.SysLog(common.LogText("failed to create default token: %s", err.Error()))
+					return
+				}
 			}
 		} else {
 			common.ApiErrorT(c, "New user registration has been disabled by administrator")
