@@ -531,7 +531,9 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 	var profile *model.InfluencerUserProfile
 	if userID > 0 {
 		loaded, pErr := model.GetOrInitInfluencerUserProfile(ctx, userID)
-		if pErr == nil && loaded != nil {
+		if pErr != nil {
+			common.SysError("load influencer user profile failed: " + pErr.Error())
+		} else if loaded != nil {
 			profile = loaded
 			assemblyInput.CreatorRole = profile.CreatorRole
 			assemblyInput.BodyPresetID = profile.BodyPresetID
@@ -1188,15 +1190,23 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 
 	catSelectUsed := make(map[string]int, len(distinctCatKeys))
 	catSelectFailed := map[string]bool{}
-	for key := range distinctCatKeys {
-		cnt, cErr := model.CountUserTagCategorySelectsToday(ctx, userID, key, now)
+	if len(distinctCatKeys) > 0 {
+		keys := make([]string, 0, len(distinctCatKeys))
+		for k := range distinctCatKeys {
+			keys = append(keys, k)
+		}
+		counts, cErr := model.CountUserTagCategorySelectsTodayBatch(ctx, userID, keys, now)
 		if cErr != nil {
 			// Fail closed on cap query error so unverified boosts are never credited.
-			common.SysError("count category_select cap failed: " + cErr.Error())
-			catSelectFailed[key] = true
-			continue
+			common.SysError("count category_select cap batch failed: " + cErr.Error())
+			for _, key := range keys {
+				catSelectFailed[key] = true
+			}
+		} else {
+			for _, key := range keys {
+				catSelectUsed[key] = max(0, counts[key]-batchCatSelectCounts[key])
+			}
 		}
-		catSelectUsed[key] = max(0, cnt-batchCatSelectCounts[key])
 	}
 
 	if mErr := model.MutateInfluencerUserProfile(ctx, userID, func(profile *model.InfluencerUserProfile) error {
@@ -1207,9 +1217,6 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		dislikedTags := model.DecodeFloatMapJSON(profile.DislikedTagsJSON)
 
 		for idx, ev := range inserted {
-			if ev.EventType != "template_impression" {
-				profile.ActiveInteractions30d++
-			}
 			if ev.EventType == "template_favorite" || ev.EventType == "template_unfavorite" || ev.EventType == "template_impression" {
 				continue
 			}
@@ -1219,6 +1226,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 
 			weight := influencer.FeedEventWeight(ev.EventType)
 			if weight == 0 {
+				profile.ActiveInteractions30d++
 				continue
 			}
 
@@ -1241,6 +1249,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 					catSelectUsed[key]++
 				}
 			}
+			profile.ActiveInteractions30d++
 
 			for _, tag := range resolvedTags[idx] {
 				if ev.EventType == "dislike_tag" {

@@ -81,6 +81,13 @@ func SetApiRouter(router *gin.Engine) {
 			influencerExploreAdmin.POST("/:surface/assets/presign", controller.AdminPresignInfluencerExploreAsset)
 			influencerExploreAdmin.GET("/:surface/editorial", controller.AdminListInfluencerEditorialCampaigns)
 			influencerExploreAdmin.PUT("/:surface/editorial", controller.AdminUpsertInfluencerEditorialCampaign)
+			// fork: influencer-rec-m5 — import tagging, supply-gap directives, seed-creator governance, and 4-gate ingestion.
+			influencerExploreAdmin.GET("/:surface/supply/pending-l2", controller.AdminListInfluencerPendingL2Imports)
+			influencerExploreAdmin.POST("/:surface/supply/analysis", controller.AdminSubmitInfluencerImportAnalysis)
+			influencerExploreAdmin.POST("/:surface/supply/recompute", controller.AdminRecomputeInfluencerSupplyLoop)
+			influencerExploreAdmin.GET("/:surface/supply/plan", controller.AdminGetInfluencerSupplyPlan)
+			influencerExploreAdmin.POST("/:surface/supply/seed-creators/:seedCreatorId/round-result", controller.AdminReportSeedCreatorRoundResult)
+			influencerExploreAdmin.POST("/:surface/supply/ingest", controller.AdminIngestInfluencerSupplyTemplate)
 		}
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())

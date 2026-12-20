@@ -181,7 +181,9 @@ func recordResearchVideoImportAsync(event *model.ResearchVideoImportEvent, upser
 			defer cancel()
 			if err := model.RecordResearchVideoImport(ctx, event, upsertCatalog, authorName); err != nil {
 				common.SysLog(common.LogText("record research video import failed: %s", err.Error()))
+				return
 			}
+			recordPublicImportLinkFromEvent(ctx, event)
 		})
 	default:
 		common.SysLog("record research video import skipped: async queue saturated")
@@ -218,6 +220,9 @@ func linkResearchVideoImportTaskAsync(userID int, importID, taskID string) {
 					return
 				}
 				if linked {
+					if mErr := model.MarkInfluencerUserImportConverted(ctx, userID, importID, taskID); mErr != nil {
+						common.SysLog(common.LogText("mark influencer user import converted failed: %s", mErr.Error()))
+					}
 					return
 				}
 			}
