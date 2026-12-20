@@ -526,6 +526,12 @@ func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
 	assert.InDelta(t, 40.0, recreateQuote["480p"], 1e-6)
 	assert.InDelta(t, 56.0, recreateQuote["720p"], 1e-6)
 
+	// App surface quotes 720p against seedance-2-6 (no recreate-only channel in fixture, so falls back to inf-seedance-2-6-720p=0.7 -> 56.0), while 480p stays on seedance-2-5 (0.5 -> 40.0).
+	appRecreateQuote := influencerRecreatePricingFor(10, user.Group, service.InfluencerSurfaceApp)
+	require.NotNil(t, appRecreateQuote)
+	assert.InDelta(t, 40.0, appRecreateQuote["480p"], 1e-6)
+	assert.InDelta(t, 56.0, appRecreateQuote["720p"], 1e-6)
+
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"seedance-2-5-480p-plus":0.9,"seedance-2-5-720p-plus":1.1,"seedance-2-6-720p-plus":1.1}`))
 	fallbackPricing := influencerRecreatePricingFor(10, user.Group)
 	require.NotNil(t, fallbackPricing)

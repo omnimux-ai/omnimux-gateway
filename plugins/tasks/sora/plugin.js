@@ -44,8 +44,11 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "sd2.6-ca4k": "4k",
   "sd2.6-ca-flash-720p": "720p",
   "sd2.6-ca-flash-1080p": "1080p",
+  "sd2.6-j1-720": "720p",
+  "sd2.6-j1-flash-720": "720p",
   "sd2.6-m9-720p": "720p",
   "sd2.6-m9-1080p": "1080p",
+  "sd2.6-m9-4k": "4k",
   "sd2.6-flash-m9-720p": "720p",
   "sd2.6-flash-m9-1080p": "1080p",
 };
@@ -1414,7 +1417,13 @@ function decodeSeedanceMultimodalVideo(ctx) {
   }
   const resolution = declared || (pixel ? pixel.resolution : "");
   const normalizedModel = normalizedSeedanceModelId(ctx.model);
-  const allowedRes = normalizedModel === "seedance-2-5-flash" ? ["480p", "720p"] : ["480p", "720p", "1080p"];
+  const allowedRes = normalizedModel === "seedance-2-6"
+    ? ["720p", "1080p", "4k"]
+    : normalizedModel === "seedance-2-6-flash"
+      ? ["720p", "1080p"]
+      : normalizedModel === "seedance-2-5-flash"
+        ? ["480p", "720p"]
+        : ["480p", "720p", "1080p"];
   if (!allowedRes.includes(resolution)) {
     throw new Error("Select a Seedance resolution group or specify resolution as " + allowedRes.join(", "));
   }
@@ -1431,7 +1440,9 @@ function decodeSeedanceMultimodalVideo(ctx) {
   }
 
   const { firstFrame, lastFrame, refImages, refVideos, refAudios, totalRefs } = extractSeedanceMediaInputs(request, false);
-  const limits = normalizedModel === "seedance-2-5-flash" ? { images: 10, videos: 5, audios: 5 } : { images: 30, videos: 10, audios: 10 };
+  const limits = (normalizedModel === "seedance-2-5-flash" || normalizedModel === "seedance-2-6-flash")
+    ? { images: 10, videos: 5, audios: 5 }
+    : { images: 30, videos: 10, audios: 10 };
   if (refImages.length > limits.images || refVideos.length > limits.videos || refAudios.length > limits.audios) {
     throw new Error("reference media exceeds " + limits.images + " images / " + limits.videos + " videos / " + limits.audios + " audios");
   }

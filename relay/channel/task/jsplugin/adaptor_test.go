@@ -4061,12 +4061,15 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 	}{
 		{"seedance-2-6", "sd2.6-m9-720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-m9-1080p", "1080p", "1080p"},
+		{"seedance-2-6", "sd2.6-m9-4k", "4k", "4k"},
+		{"seedance-2-6", "sd2.6-j1-720", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-ca720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-ca1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-ca4k", "4k", "4k"},
 		{"seedance-2-6", "jiuyue-sd2.6-720p", "720p", "720p"},
 		{"seedance-2-6-flash", "sd2.6-flash-m9-720p", "720p", "720p"},
 		{"seedance-2-6-flash", "sd2.6-flash-m9-1080p", "1080p", "1080p"},
+		{"seedance-2-6-flash", "sd2.6-j1-flash-720", "720p", "720p"},
 		{"seedance-2-6-flash", "jiuyue-sd2.6-flash-720p", "720p", "720p"},
 	}
 	for _, tc := range cases {
@@ -4106,4 +4109,72 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 			assert.Equal(t, float64(5), facts["seconds"])
 		})
 	}
+}
+
+func TestSoraPluginDecodeSeedance26AndFlashContracts(t *testing.T) {
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+
+	decode := func(modelID string, payload map[string]any) (map[string]any, error) {
+		ctx := map[string]any{
+			"model":         modelID,
+			"upstreamModel": "seedance-multimodal-openai-decoder",
+			"body":          map[string]any{"kind": "json", "value": payload},
+		}
+		res, _, err := plugin.Engine.CallPathWithMemberJSON(
+			context.Background(), 0, plugin.Meta.JSONTextMember("requestBody"),
+			"protocols", []string{"openai_video", "decodeRequest"}, ctx,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out, _ := res.(map[string]any)
+		return out, nil
+	}
+
+	makeURLs := func(n int, ext string) []string {
+		out := make([]string, n)
+		for i := range n {
+			out[i] = fmt.Sprintf("https://cdn.example.test/m-%d.%s", i, ext)
+		}
+		return out
+	}
+
+	// seedance-2-6: rejects 480p, accepts 720p/1080p/4k and 30/10/10.
+	_, err = decode("seedance-2-6", map[string]any{"model": "seedance-2-6", "prompt": "p", "seconds": 5, "resolution": "480p"})
+	require.ErrorContains(t, err, "720p, 1080p, 4k")
+	for _, res := range []string{"720p", "1080p", "4k"} {
+		out, err := decode("seedance-2-6", map[string]any{
+			"model": "seedance-2-6", "prompt": "p", "seconds": 5, "resolution": res,
+			"images": makeURLs(30, "png"), "video_urls": makeURLs(10, "mp4"), "audio_urls": makeURLs(10, "mp3"),
+		})
+		require.NoError(t, err, res)
+		assert.Equal(t, "video_multi_ref", out["action"])
+	}
+
+	// seedance-2-6-flash: rejects 480p and 4k, accepts 720p/1080p, enforces 10/5/5.
+	for _, badRes := range []string{"480p", "4k"} {
+		_, err = decode("seedance-2-6-flash", map[string]any{"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": badRes})
+		require.ErrorContains(t, err, "720p, 1080p", badRes)
+	}
+	for _, res := range []string{"720p", "1080p"} {
+		out, err := decode("seedance-2-6-flash", map[string]any{
+			"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": res,
+			"images": makeURLs(10, "png"), "video_urls": makeURLs(5, "mp4"), "audio_urls": makeURLs(5, "mp3"),
+		})
+		require.NoError(t, err, res)
+		assert.Equal(t, "video_multi_ref", out["action"])
+	}
+	_, err = decode("seedance-2-6-flash", map[string]any{
+		"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": "720p",
+		"images": makeURLs(11, "png"),
+	})
+	require.ErrorContains(t, err, "10 images / 5 videos / 5 audios")
+	_, err = decode("seedance-2-6-flash", map[string]any{
+		"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": "720p",
+		"video_urls": makeURLs(6, "mp4"),
+	})
+	require.ErrorContains(t, err, "10 images / 5 videos / 5 audios")
 }
