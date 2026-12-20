@@ -681,6 +681,9 @@ func TestInfluencerCLIOptionsReflectAccountRoutesWithoutSupplierControls(t *test
 	assert.NotContains(t, recorder.Body.String(), "seedance-2-5-1080p-plus")
 	assert.NotContains(t, recorder.Body.String(), `"group"`)
 	assert.Equal(t, "720p", data["defaults"].(map[string]any)["resolution"])
+	videoOptions := data["video"].(map[string]any)
+	assert.Equal(t, true, videoOptions["supports_image_tags"])
+	assert.Equal(t, float64(influencerMotionMaxTagLen), videoOptions["max_image_tag_characters"])
 	assert.Equal(t, map[string]any{
 		"480p": map[string]any{
 			"aspect_ratios":      []any{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
@@ -697,7 +700,7 @@ func TestInfluencerCLIOptionsReflectAccountRoutesWithoutSupplierControls(t *test
 			"available":          true,
 			"recreate_available": true,
 		},
-	}, data["video"].(map[string]any)["resolutions"])
+	}, videoOptions["resolutions"])
 	assert.Contains(t, data["taxonomy"], "categories")
 }
 
@@ -3113,4 +3116,135 @@ func TestInfluencerCLIOptionsAndVideoRespectVideoCapabilities(t *testing.T) {
 		"prompt":       validRecreatePrompt(),
 	})
 	assert.Equal(t, http.StatusOK, recRecreate.Code, recRecreate.Body.String())
+}
+
+func TestInfluencerCLIVideoImageTagsAndEmptyPrompt(t *testing.T) {
+	engine, _ := setupInfluencerCLIAPI(t)
+	prevInspector := service.InfluencerVideoInspector
+	defer func() { service.InfluencerVideoInspector = prevInspector }()
+	service.InfluencerVideoInspector = func(_ context.Context, _ string, _ int, _ func(string) bool) (service.PreparedInfluencerVideo, error) {
+		return service.PreparedInfluencerVideo{
+			Metadata: service.InfluencerVideoMetadata{
+				Duration:   5.0,
+				Width:      720,
+				Height:     1280,
+				FrameRate:  30,
+				VideoCodec: "h264",
+				Container:  "mp4",
+			},
+			URL:    motionTestFrozenVideo,
+			SHA256: "accepted-video-tags",
+		}, nil
+	}
+
+	character := model.Task{
+		TaskID:      "char-tags-main",
+		UserId:      41,
+		Action:      ActionInfluencerSheet,
+		Status:      model.TaskStatusSuccess,
+		Properties:  model.Properties{Input: `{"tier":"normal","selection":{}}`, OriginModelName: "gpt-image-2.5"},
+		PrivateData: model.TaskPrivateData{ResultURL: "https://upstream.example/char.png"},
+	}
+	require.NoError(t, model.DB.Create(&character).Error)
+
+	// 1. Empty prompt with trimmed image_tags succeeds and persists 1:1 aligned tags.
+	firstInput := gin.H{
+		"request_id": "video-tags-empty-1",
+		"mode":       "motion",
+		"prompt":     "",
+		"image_urls": []string{motionTestImage, "https://files.omnimux.ai/images/fullbody.png"},
+		"image_tags": []string{"  人脸标准卡  ", " 素衣全身卡 "},
+		"video_url":  motionTestVideo,
+	}
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", firstInput)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	taskID := resp["data"].(map[string]any)["task_id"].(string)
+	var task model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+	var meta map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(task.Properties.Input, &meta))
+	assert.Equal(t, "", meta["prompt"])
+	assert.Equal(t, []any{"人脸标准卡", "素衣全身卡"}, meta["subject_image_tags"])
+
+	// Exact replay after trimming succeeds; changing image_tags under same request_id conflicts.
+	replayInput := gin.H{
+		"request_id": "video-tags-empty-1",
+		"mode":       "motion",
+		"prompt":     "",
+		"image_urls": []string{motionTestImage, "https://files.omnimux.ai/images/fullbody.png"},
+		"image_tags": []string{"人脸标准卡", "素衣全身卡"},
+		"video_url":  motionTestVideo,
+	}
+	recReplay, respReplay := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", replayInput)
+	require.Equal(t, http.StatusOK, recReplay.Code, recReplay.Body.String())
+	assert.Equal(t, taskID, respReplay["data"].(map[string]any)["task_id"])
+	assert.Equal(t, true, respReplay["data"].(map[string]any)["replayed"])
+
+	conflictInput := gin.H{
+		"request_id": "video-tags-empty-1",
+		"mode":       "motion",
+		"prompt":     "",
+		"image_urls": []string{motionTestImage, "https://files.omnimux.ai/images/fullbody.png"},
+		"image_tags": []string{"人脸标准卡", "服装参考"},
+		"video_url":  motionTestVideo,
+	}
+	recConflict, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", conflictInput)
+	assert.Equal(t, http.StatusConflict, recConflict.Code, recConflict.Body.String())
+
+	// 2. character_task_id prepends "角色" so image_tags stay aligned with prepended image URL.
+	charInput := gin.H{
+		"request_id":        "video-tags-char-1",
+		"mode":              "motion",
+		"character_task_id": character.TaskID,
+		"image_urls":        []string{"https://files.omnimux.ai/images/outfit.png"},
+		"image_tags":        []string{"服装参考"},
+		"video_url":         motionTestVideo,
+	}
+	recChar, respChar := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", charInput)
+	require.Equal(t, http.StatusOK, recChar.Code, recChar.Body.String())
+	charVideoTaskID := respChar["data"].(map[string]any)["task_id"].(string)
+	var charVideoTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", charVideoTaskID).First(&charVideoTask).Error)
+	var charMeta map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(charVideoTask.Properties.Input, &charMeta))
+	assert.Equal(t, []any{"角色", "服装参考"}, charMeta["subject_image_tags"])
+	charURLs := charMeta["subject_image_urls"].([]any)
+	require.Len(t, charURLs, 2)
+	assert.Contains(t, charURLs[0], "/v1/tasks/char-tags-main/artifacts/image/content?access=")
+	assert.Equal(t, "https://files.omnimux.ai/images/outfit.png", charURLs[1])
+
+	// Exact 20-rune tag boundary succeeds.
+	exactTag := strings.Repeat("饰", influencerMotionMaxTagLen)
+	recExact, respExact := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "video-tags-exact-20",
+		"mode":       "motion",
+		"image_urls": []string{motionTestImage},
+		"image_tags": []string{exactTag},
+		"video_url":  motionTestVideo,
+	})
+	require.Equal(t, http.StatusOK, recExact.Code, recExact.Body.String())
+	var exactTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", respExact["data"].(map[string]any)["task_id"]).First(&exactTask).Error)
+	var exactMeta map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(exactTask.Properties.Input, &exactMeta))
+	assert.Equal(t, []any{exactTag}, exactMeta["subject_image_tags"])
+
+	// 3. Rejects more tags than image_urls and tags exceeding 20 runes.
+	recTooMany, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "video-tags-too-many",
+		"mode":       "motion",
+		"image_urls": []string{motionTestImage},
+		"image_tags": []string{"角色", "服装参考"},
+		"video_url":  motionTestVideo,
+	})
+	assert.Equal(t, http.StatusBadRequest, recTooMany.Code, recTooMany.Body.String())
+
+	recTooLong, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+		"request_id": "video-tags-too-long",
+		"mode":       "motion",
+		"image_urls": []string{motionTestImage},
+		"image_tags": []string{strings.Repeat("饰", influencerMotionMaxTagLen+1)},
+		"video_url":  motionTestVideo,
+	})
+	assert.Equal(t, http.StatusBadRequest, recTooLong.Code, recTooLong.Body.String())
 }

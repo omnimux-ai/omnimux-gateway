@@ -217,9 +217,31 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	assert.Contains(t, influencerMotionDepthJointSystem, expectedDepthAudioRule)
 	assert.Contains(t, influencerMotionDepthJointSystem, "抽象维度/大类表述")
 	assert.Contains(t, influencerMotionDepthJointSystem, "纯色背景与展示底座")
+	assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡与素衣全身卡")
+	assert.Contains(t, influencerMotionDepthJointSystem, "单槽隔离与光影融合")
 	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理姿态")
 	assert.NotEmpty(t, strings.TrimSpace(influencerMotionModerationRewriteSystem))
+	addedDepthClauses := []string{
+		"若存在多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图），首张人脸/主 character 图（通常为 @图片1）锁定面部五官、骨相与自然肤质，其余主体图补充身高比例、体态与多视角一致性。",
+		"outfit 参考图仅迁移服装款式版型、配色纹理与面料垂坠感，不带入该图人物五官、发型、姿势或背景。",
+		"hair 参考图仅迁移发型轮廓长度、层次卷度、刘海与发际线自然碎发，不带入该图人物五官、肤色、穿搭或背景。",
+		"accessory 参考图仅迁移配饰造型、材质质感与佩戴位置，不带入该图人物五官、穿搭或背景。",
+		"scene 参考图仅迁移空间陈设、环境景深与光线氛围，不带入该图可能出现的无关人物或前景杂物。",
+		"凡引入独立参考图或用户补充造型与场景要求时，主体面部、发丝边缘与衣着受光方向、明暗衰减与冷暖色温须随目标环境自然融合统一，避免贴片感。",
+		"严禁将主体参考图的纯白棚拍底色保留为视频场景背景",
+	}
+	for _, clause := range addedDepthClauses {
+		assert.Contains(t, influencerMotionDepthJointSystem, clause)
+		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
+		for _, word := range influencerMotionEditWords {
+			assert.NotContains(t, clause, word)
+		}
+	}
+	const addedRewriteClause = "排除任意参考图（含纯白棚拍主体图、人脸标准卡、素衣全身卡及服饰发型参考图）的纯色棚拍背景或展示底座时，统一写“不带入图片N的纯色背景与展示底座”，严禁将主体图的纯白底色保留为视频场景背景。"
+	assert.Contains(t, influencerMotionRewriteSystem, addedRewriteClause)
+	assert.False(t, ScreenInfluencerMotionModeration(addedRewriteClause).HighRisk)
 	for _, word := range influencerMotionEditWords {
+		assert.NotContains(t, addedRewriteClause, word)
 		assert.NotContains(t, expectedDepthAudioRule, word)
 	}
 }
@@ -275,6 +297,27 @@ func TestPlanInfluencerMotionDepthPromptSingleTurn(t *testing.T) {
 	assert.Contains(t, textBuf.String(), "@图片1（标签：角色）")
 	assert.Contains(t, textBuf.String(), "@图片2（标签：场景）")
 	assert.Contains(t, textBuf.String(), "用户要求：保持微笑")
+
+	// Empty user prompt defaults to cloud rule completion while preserving all image tags.
+	seenContent = nil
+	_, err = PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+		VideoURL:    "https://files.example/clip.mp4",
+		DurationSec: 11,
+		ImageURLs:   []string{"https://files.example/face.png", "https://files.example/fullbody.png"},
+		ImageTags:   []string{"人脸标准卡", "素衣全身卡"},
+		UserPrompt:  "",
+	})
+	require.NoError(t, err)
+	textBuf.Reset()
+	for _, part := range seenContent {
+		if part["type"] == "text" {
+			s, _ := part["text"].(string)
+			textBuf.WriteString(s)
+		}
+	}
+	assert.Contains(t, textBuf.String(), "@图片1（标签：人脸标准卡）：")
+	assert.Contains(t, textBuf.String(), "@图片2（标签：素衣全身卡）：")
+	assert.Contains(t, textBuf.String(), "用户要求：无（按规则补全）")
 }
 
 func TestConvertInfluencerMotionDepthVideo(t *testing.T) {
