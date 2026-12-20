@@ -77,6 +77,16 @@ type influencerCLIUpscaleRequest struct {
 	EnhanceStyle    string   `json:"enhance_style,omitempty"`
 }
 
+func resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail bool) string {
+	if volcImgAvail {
+		return service.ModelVolcImageUpscale
+	}
+	if nb3Avail {
+		return nanoBanana3ModelName
+	}
+	return service.ModelVolcImageUpscale
+}
+
 func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, videoAvailable bool, payload gin.H) {
 	return resolveInfluencerCLIUpscaleOptionsForSurface(c, resolveDefaultInfluencerSurface(c))
 }
@@ -107,16 +117,8 @@ func resolveInfluencerCLIUpscaleOptionsForSurface(c *gin.Context, surface servic
 
 	payload = gin.H{
 		"image": gin.H{
-			"default_model": nanoBanana3ModelName,
+			"default_model": resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail),
 			"models": []gin.H{
-				withQuote(nanoBanana3ModelName, nb3Group, nb3Avail, gin.H{
-					"id":                 nanoBanana3ModelName,
-					"available":          nb3Avail,
-					"max_images":         nanoBanana3MaxImages,
-					"resolutions":        []string{"2K", "4K", "8K"},
-					"default_resolution": "2K",
-					"output_formats":     []string{"png", "jpg", "jpeg"},
-				}),
 				withQuote(service.ModelVolcImageUpscale, volcImgGroup, volcImgAvail, gin.H{
 					"id":           service.ModelVolcImageUpscale,
 					"available":    volcImgAvail,
@@ -128,6 +130,14 @@ func resolveInfluencerCLIUpscaleOptionsForSurface(c *gin.Context, surface servic
 					"max_height":   service.VolcMaxHeight,
 					"max_bytes":    service.VolcMaxImageSize,
 					"formats":      []string{"jpeg", "png", "bmp"},
+				}),
+				withQuote(nanoBanana3ModelName, nb3Group, nb3Avail, gin.H{
+					"id":                 nanoBanana3ModelName,
+					"available":          nb3Avail,
+					"max_images":         nanoBanana3MaxImages,
+					"resolutions":        []string{"2K", "4K", "8K"},
+					"default_resolution": "2K",
+					"output_formats":     []string{"png", "jpg", "jpeg"},
 				}),
 			},
 		},
@@ -236,7 +246,7 @@ func attachPreparedVideoUpscaleProbe(c *gin.Context, task *model.Task) {
 	}
 }
 
-func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest) bool {
+func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest, surface service.InfluencerSurface) bool {
 	req.MediaType = strings.ToLower(strings.TrimSpace(req.MediaType))
 	req.Model = strings.TrimSpace(req.Model)
 	req.SourceTaskID = strings.TrimSpace(req.SourceTaskID)
@@ -261,7 +271,13 @@ func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequ
 	}
 	if req.Model == "" {
 		if req.MediaType == "image" {
-			req.Model = nanoBanana3ModelName
+			if req.Resolution != "" || req.OutputFormat != "" || len(req.ImageURLs) > 1 {
+				req.Model = nanoBanana3ModelName
+			} else {
+				_, volcImgAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcImageUpscale, surface)
+				_, nb3Avail := resolveInfluencerCLIImageModelGroupForSurface(c, nanoBanana3ModelName, surface)
+				req.Model = resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail)
+			}
 		} else {
 			req.Model = service.ModelVolcVideoUpscaleGen
 		}
@@ -313,7 +329,7 @@ func PostInfluencerUpscale(c *gin.Context) {
 	) {
 		return
 	}
-	if !normalizeUpscaleRequestFields(c, &req) {
+	if !normalizeUpscaleRequestFields(c, &req, resolveDefaultInfluencerSurface(c)) {
 		return
 	}
 
@@ -396,7 +412,7 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	if surface == service.InfluencerSurfaceApp {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
-	if !normalizeUpscaleRequestFields(c, &req) {
+	if !normalizeUpscaleRequestFields(c, &req, surface) {
 		return
 	}
 

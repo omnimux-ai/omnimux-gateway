@@ -1165,3 +1165,116 @@ func TestInfluencerUpscaleOptionsBillingQuote(t *testing.T) {
 		}
 	})
 }
+
+func TestInfluencerImageUpscaleDefaultModelSelection(t *testing.T) {
+	t.Run("both available prefers volc-image-upscale and infers nano-banana-3 for nb3 params", func(t *testing.T) {
+		engine, user, _, _ := setupInfluencerUpscaleEnv(t, 100000)
+		chNB3 := model.Channel{Id: 61, Name: "nb3-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: nanoBanana3ModelName, Group: "upscale-group", Key: "k"}
+		chVolc := model.Channel{Id: 62, Name: "volc-ch", Type: constant.ChannelTypeJimeng, Status: common.ChannelStatusEnabled, Models: service.ModelVolcImageUpscale, Group: "upscale-group", Key: "ak|sk"}
+		require.NoError(t, model.DB.Create(&chNB3).Error)
+		require.NoError(t, model.DB.Create(&chVolc).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "upscale-group", Model: nanoBanana3ModelName, ChannelId: chNB3.Id, Enabled: true}).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "upscale-group", Model: service.ModelVolcImageUpscale, ChannelId: chVolc.Id, Enabled: true}).Error)
+
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		imgOpts := resp["data"].(map[string]any)["upscale"].(map[string]any)["image"].(map[string]any)
+		assert.Equal(t, service.ModelVolcImageUpscale, imgOpts["default_model"])
+		models := imgOpts["models"].([]any)
+		require.Len(t, models, 2)
+		assert.Equal(t, service.ModelVolcImageUpscale, models[0].(map[string]any)["id"])
+		assert.Equal(t, nanoBanana3ModelName, models[1].(map[string]any)["id"])
+
+		imgURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/default-both-1.png", makeTestImageBytes(t, 128, 128))
+		rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+			"request_id": "upscale-default-both-single",
+			"media_type": "image",
+			"image_url":  imgURL,
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		taskID := resp["data"].(map[string]any)["task_id"].(string)
+		var stored model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, service.ModelVolcImageUpscale, stored.Properties.OriginModelName)
+		require.NotNil(t, stored.PrivateData.GenerationQueue)
+		assert.Equal(t, "/pg/images/edits", stored.PrivateData.GenerationQueue.Path)
+
+		rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+			"request_id": "upscale-default-both-res",
+			"media_type": "image",
+			"image_url":  imgURL,
+			"resolution": "4K",
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		resTaskID := resp["data"].(map[string]any)["task_id"].(string)
+		var resTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", resTaskID).First(&resTask).Error)
+		assert.Equal(t, nanoBanana3ModelName, resTask.Properties.OriginModelName)
+		require.NotNil(t, resTask.PrivateData.GenerationQueue)
+		assert.Equal(t, "/pg/images/generations", resTask.PrivateData.GenerationQueue.Path)
+
+		imgURL2 := createInfluencerCLIImageUpload(t, user.Id, "uploads/default-both-2.png", makeTestImageBytes(t, 128, 128))
+		rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+			"request_id": "upscale-default-both-multi",
+			"media_type": "image",
+			"image_urls": []string{imgURL, imgURL2},
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		multiTaskID := resp["data"].(map[string]any)["task_id"].(string)
+		var multiTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", multiTaskID).First(&multiTask).Error)
+		assert.Equal(t, nanoBanana3ModelName, multiTask.Properties.OriginModelName)
+	})
+
+	t.Run("only volc-image-upscale available uses volc-image-upscale", func(t *testing.T) {
+		engine, user, _, _ := setupInfluencerUpscaleEnv(t, 100000)
+		chVolc := model.Channel{Id: 63, Name: "volc-only-ch", Type: constant.ChannelTypeJimeng, Status: common.ChannelStatusEnabled, Models: service.ModelVolcImageUpscale, Group: "upscale-group", Key: "ak|sk"}
+		require.NoError(t, model.DB.Create(&chVolc).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "upscale-group", Model: service.ModelVolcImageUpscale, ChannelId: chVolc.Id, Enabled: true}).Error)
+
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		imgOpts := resp["data"].(map[string]any)["upscale"].(map[string]any)["image"].(map[string]any)
+		assert.Equal(t, service.ModelVolcImageUpscale, imgOpts["default_model"])
+
+		imgURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/default-volc-only.png", makeTestImageBytes(t, 128, 128))
+		rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+			"request_id": "upscale-default-volc-only",
+			"media_type": "image",
+			"image_url":  imgURL,
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		taskID := resp["data"].(map[string]any)["task_id"].(string)
+		var stored model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, service.ModelVolcImageUpscale, stored.Properties.OriginModelName)
+		require.NotNil(t, stored.PrivateData.GenerationQueue)
+		assert.Equal(t, "/pg/images/edits", stored.PrivateData.GenerationQueue.Path)
+	})
+
+	t.Run("only nano-banana-3 available falls back to nano-banana-3", func(t *testing.T) {
+		engine, user, _, _ := setupInfluencerUpscaleEnv(t, 100000)
+		chNB3 := model.Channel{Id: 64, Name: "nb3-only-ch", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: nanoBanana3ModelName, Group: "upscale-group", Key: "k"}
+		require.NoError(t, model.DB.Create(&chNB3).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "upscale-group", Model: nanoBanana3ModelName, ChannelId: chNB3.Id, Enabled: true}).Error)
+
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options", nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		imgOpts := resp["data"].(map[string]any)["upscale"].(map[string]any)["image"].(map[string]any)
+		assert.Equal(t, nanoBanana3ModelName, imgOpts["default_model"])
+
+		imgURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/default-nb3-only.png", makeTestImageBytes(t, 128, 128))
+		rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", gin.H{
+			"request_id": "upscale-default-nb3-only",
+			"media_type": "image",
+			"image_url":  imgURL,
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		taskID := resp["data"].(map[string]any)["task_id"].(string)
+		var stored model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, nanoBanana3ModelName, stored.Properties.OriginModelName)
+		require.NotNil(t, stored.PrivateData.GenerationQueue)
+		assert.Equal(t, "/pg/images/generations", stored.PrivateData.GenerationQueue.Path)
+	})
+}
