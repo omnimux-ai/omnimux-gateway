@@ -98,6 +98,7 @@ func setupAppBillingControllerTest(t *testing.T) (*gin.Engine, *model.User, *mod
 	userGroup.GET("/billing/catalog", GetInfluencerBillingCatalog)
 	userGroup.GET("/billing/me", GetInfluencerBillingMe)
 	userGroup.GET("/billing/orders", GetInfluencerBillingOrders)
+	userGroup.POST("/billing/apple/restore", PostInfluencerBillingAppleRestore)
 
 	adminGroup := r.Group("/api/influencer/admin/v1/billing", func(c *gin.Context) {
 		role := common.RoleCommonUser
@@ -322,4 +323,91 @@ func TestInfluencerAppBillingAdminIsolationAndArbitrageGuards(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 
 	_ = time.Now()
+}
+
+func TestPostInfluencerBillingAppleRestoreVerifiedTransactionIDs(t *testing.T) {
+	r, _, _ := setupAppBillingControllerTest(t)
+
+	t.Run("invalid JWS returns non-nil empty verified_transaction_ids array and zero orders", func(t *testing.T) {
+		body, err := common.Marshal(map[string]any{
+			"signed_transactions": []string{"not-a-valid-jws"},
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/v1/billing/apple/restore", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), `"verified_transaction_ids":[]`)
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				RestoredCount          int      `json:"restored_count"`
+				ReplayedCount          int      `json:"replayed_count"`
+				FailedCount            int      `json:"failed_count"`
+				VerifiedTransactionIDs []string `json:"verified_transaction_ids"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &resp))
+		assert.True(t, resp.Success)
+		assert.Equal(t, 0, resp.Data.RestoredCount)
+		assert.Equal(t, 0, resp.Data.ReplayedCount)
+		assert.Equal(t, 1, resp.Data.FailedCount)
+		assert.NotNil(t, resp.Data.VerifiedTransactionIDs)
+		assert.Empty(t, resp.Data.VerifiedTransactionIDs)
+
+		var orderCount int64
+		require.NoError(t, model.DB.Model(&model.AppBillingOrder{}).Count(&orderCount).Error)
+		assert.Equal(t, int64(0), orderCount)
+	})
+
+	t.Run("mixed batch returns deduplicated verified transaction IDs excluding failed and blank entries", func(t *testing.T) {
+		prev := verifyAndFulfillAppleTransaction
+		t.Cleanup(func() { verifyAndFulfillAppleTransaction = prev })
+		verifyAndFulfillAppleTransaction = func(_ context.Context, _ int, signedTx string) (*service.AppBillingFulfillmentResult, error) {
+			tx1 := "tx-1"
+			tx2 := " tx-2 "
+			switch signedTx {
+			case "okTx1", "duplicateOkTx1":
+				return &service.AppBillingFulfillmentResult{
+					Order:    &model.AppBillingOrder{ProviderTxID: &tx1},
+					Replayed: false,
+				}, nil
+			case "replayTx2":
+				return &service.AppBillingFulfillmentResult{
+					Order:    &model.AppBillingOrder{ProviderTxID: &tx2},
+					Replayed: true,
+				}, nil
+			default:
+				return nil, service.ErrAppleJWSInvalid
+			}
+		}
+
+		body, err := common.Marshal(map[string]any{
+			"signed_transactions": []string{"okTx1", "replayTx2", "duplicateOkTx1", "badTx3", ""},
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/v1/billing/apple/restore", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				RestoredCount          int      `json:"restored_count"`
+				ReplayedCount          int      `json:"replayed_count"`
+				FailedCount            int      `json:"failed_count"`
+				VerifiedTransactionIDs []string `json:"verified_transaction_ids"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &resp))
+		assert.True(t, resp.Success)
+		assert.Equal(t, 2, resp.Data.RestoredCount)
+		assert.Equal(t, 1, resp.Data.ReplayedCount)
+		assert.Equal(t, 1, resp.Data.FailedCount)
+		assert.Equal(t, []string{"tx-1", "tx-2"}, resp.Data.VerifiedTransactionIDs)
+	})
 }
