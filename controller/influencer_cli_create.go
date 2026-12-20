@@ -277,6 +277,7 @@ type influencerCLIVideoRequest struct {
 	Mode            string   `json:"mode,omitempty"`
 	CharacterTaskID string   `json:"character_task_id,omitempty"`
 	ImageURLs       []string `json:"image_urls,omitempty"`
+	ImageTags       []string `json:"image_tags,omitempty"`
 	VideoURL        string   `json:"video_url,omitempty"`
 	VideoTaskID     string   `json:"video_task_id,omitempty"`
 	Resolution      string   `json:"resolution,omitempty"`
@@ -1008,7 +1009,7 @@ func influencerCLIArtifactURL(c *gin.Context, task *model.Task, kind string) (st
 
 func PostInfluencerCLIVideo(c *gin.Context) {
 	var req influencerCLIVideoRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "image_tags", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
 		return
 	}
 	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
@@ -1035,6 +1036,17 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		req.ImageURLs[i] = strings.TrimSpace(req.ImageURLs[i])
 		if req.ImageURLs[i] == "" {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "image_urls cannot contain empty images")
+			return
+		}
+	}
+	if len(req.ImageTags) > len(req.ImageURLs) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "image_tags exceeds image_urls")
+		return
+	}
+	for i := range req.ImageTags {
+		req.ImageTags[i] = strings.TrimSpace(req.ImageTags[i])
+		if utf8.RuneCountInString(req.ImageTags[i]) > influencerMotionMaxTagLen {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "image_tags entry is too long")
 			return
 		}
 	}
@@ -1083,6 +1095,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		return
 	}
 	images := append([]string{}, req.ImageURLs...)
+	imageTags := append([]string{}, req.ImageTags...)
 	if req.CharacterTaskID != "" {
 		character, ok := ownedInfluencerCLITask(c, req.CharacterTaskID)
 		if !ok {
@@ -1097,6 +1110,9 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 			return
 		}
 		images = append([]string{imageURL}, images...)
+		if len(imageTags) > 0 {
+			imageTags = append([]string{"角色"}, imageTags...)
+		}
 	}
 	if req.VideoTaskID != "" {
 		video, ok := ownedInfluencerCLITask(c, req.VideoTaskID)
@@ -1114,7 +1130,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		}
 	}
 	// The common path inspects/fixes media exactly once and carries all ordered images/audio.
-	out, meta, prepared, ok := prepareInfluencerMotionRequestWithSurface(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true, surface)
+	out, meta, prepared, ok := prepareInfluencerMotionRequestWithSurface(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SubjectImageTags: imageTags, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true, surface)
 	if !ok {
 		return
 	}

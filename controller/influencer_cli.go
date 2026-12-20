@@ -700,7 +700,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		},
 		"styling":       stylingOptions,
 		"style_extract": styleExtractOptions,
-		"video":         gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": surfacePolicy.VideoMinInputSeconds, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true},
+		"video":         gin.H{"modes": []string{"motion", "replace"}, "resolutions": video, "min_seconds": surfacePolicy.VideoMinInputSeconds, "max_seconds": 30, "min_images": 1, "max_images": influencerMotionMaxImages, "max_prompt_characters": 4000, "preserves_reference_audio": true, "server_inspects_media": true, "supports_image_tags": true, "max_image_tag_characters": influencerMotionMaxTagLen},
 		"upscale":       upscaleOptions,
 		"media":         gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
 	}})
