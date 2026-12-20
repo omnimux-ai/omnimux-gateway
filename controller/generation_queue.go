@@ -57,6 +57,7 @@ func enqueueInfluencerGeneration(c *gin.Context, path, action string, out, meta 
 	}
 	modelName := task.Properties.OriginModelName
 	task.PrivateData.GenerationQueue.Routing = generationRequestRouting(c, group, path)
+	attachInfluencerVideoPlan(c, task)
 	attachInfluencerImageInputs(c, task)
 	if apiErr := checkInfluencerGenerationFunding(c, task, out, meta); apiErr != nil {
 		writeInfluencerFundingError(c, apiErr)
@@ -111,7 +112,11 @@ func checkInfluencerWorkerPlanningFunding(c *gin.Context, task *model.Task, out 
 		info.AppBillingSurface = task.PrivateData.GenerationQueue.BillingSurface
 		info.AppBenefitCandidate = task.PrivateData.GenerationQueue.AppBenefitCandidate
 	}
-	if task.Group != "" && service.GetUserGroupRatio(user.Group, task.Group) == 0 {
+	ratioGroup := task.Group
+	if task.PrivateData.GenerationQueue != nil && strings.TrimSpace(task.PrivateData.GenerationQueue.BillingGroup) != "" {
+		ratioGroup = task.PrivateData.GenerationQueue.BillingGroup
+	}
+	if ratioGroup != "" && service.GetUserGroupRatio(user.Group, ratioGroup) == 0 {
 		info.PriceData.FreeModel = true
 	} else {
 		info.PriceData.Quota = 1
@@ -198,6 +203,9 @@ func checkInfluencerGenerationFundingState(c *gin.Context, task *model.Task, out
 		}
 		if request.BillingSurface != "" {
 			common.SetContextKey(quote, constant.ContextKeyAppBillingSurface, request.BillingSurface)
+		}
+		if strings.TrimSpace(request.BillingGroup) != "" {
+			common.SetContextKey(quote, constant.ContextKeyBillingGroupOverride, request.BillingGroup)
 		}
 		if request.AppBenefitCandidate != nil {
 			candCopy := *request.AppBenefitCandidate
@@ -540,6 +548,9 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 	}
 	if request.BillingSurface != "" {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, request.BillingSurface)
+	}
+	if strings.TrimSpace(request.BillingGroup) != "" {
+		common.SetContextKey(c, constant.ContextKeyBillingGroupOverride, request.BillingGroup)
 	}
 	if request.AppBenefitCandidate != nil {
 		candCopy := *request.AppBenefitCandidate

@@ -89,6 +89,14 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	}
 	appendTaskLogInfo(task, other)
 	attachQuotaSaturation(c, info, other)
+	logGroup := info.UsingGroup
+	if override := strings.TrimSpace(common.GetContextKeyString(c, constant.ContextKeyBillingGroupOverride)); override != "" {
+		logGroup = override
+		other.SetAdmin("pipeline", map[string]any{
+			"stage1_group":      info.UsingGroup,
+			"stage1_channel_id": info.ChannelId,
+		})
+	}
 	logErr := model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 		ChannelId: info.ChannelId,
 		ModelName: info.OriginModelName,
@@ -96,7 +104,7 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		Quota:     info.PriceData.Quota,
 		Content:   logContent,
 		TokenId:   info.TokenId,
-		Group:     info.UsingGroup,
+		Group:     logGroup,
 		Other:     other,
 	})
 	if versionedAccounting {
@@ -299,6 +307,18 @@ func appendTaskLogInfo(task *model.Task, other *model.LogOther) {
 			})
 		}
 	}
+	if pu := task.PrivateData.PostUpscale; pu != nil {
+		other.SetAdmin("post_upscale", map[string]any{
+			"state":                   pu.State,
+			"target_resolution":       pu.TargetResolution,
+			"delivered_resolution":    pu.DeliveredResolution,
+			"stage1_channel_id":       pu.Stage1ChannelID,
+			"stage1_upstream_task_id": pu.Stage1UpstreamTaskID,
+			"stage2_channel_id":       pu.Stage2ChannelID,
+			"stage2_model":            pu.Stage2Model,
+			"stage2_upstream_task_id": pu.Stage2UpstreamTaskID,
+		})
+	}
 	if task.PrivateData.UpstreamTaskID == "" && task.PrivateData.NodeName == "" {
 		return
 	}
@@ -319,6 +339,26 @@ func taskBillingContextPriceData(bc *model.TaskBillingContext) *types.PriceData 
 		return nil
 	}
 	return priceData
+}
+
+func taskBillingChannelID(task *model.Task) int {
+	if task != nil && task.PrivateData.PostUpscale != nil && task.PrivateData.PostUpscale.Stage1ChannelID > 0 {
+		return task.PrivateData.PostUpscale.Stage1ChannelID
+	}
+	if task == nil {
+		return 0
+	}
+	return task.ChannelId
+}
+
+func taskBillingGroup(task *model.Task) string {
+	if task != nil && task.PrivateData.PostUpscale != nil && strings.TrimSpace(task.PrivateData.PostUpscale.BillingGroup) != "" {
+		return task.PrivateData.PostUpscale.BillingGroup
+	}
+	if task == nil {
+		return ""
+	}
+	return task.Group
 }
 
 // taskModelName 从 BillingContext 或 Properties 中获取模型名称。
@@ -365,11 +405,11 @@ func refundTaskQuota(ctx context.Context, task *model.Task, reason string, rollb
 			model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 				UserId:    task.UserId,
 				LogType:   model.LogTypeRefund,
-				ChannelId: task.ChannelId,
+				ChannelId: taskBillingChannelID(task),
 				ModelName: taskModelName(task),
 				Quota:     0,
 				TokenId:   task.PrivateData.TokenId,
-				Group:     task.Group,
+				Group:     taskBillingGroup(task),
 				Other:     other,
 			})
 		}
@@ -380,9 +420,11 @@ func refundTaskQuota(ctx context.Context, task *model.Task, reason string, rollb
 	taskAdjustTokenQuota(ctx, task, -quota)
 
 	// 3. 回减预扣时累计的用户和渠道用量，请求次数保持不变
+	billingChannelID := taskBillingChannelID(task)
+	billingGroup := taskBillingGroup(task)
 	if rollbackUsage {
 		model.UpdateUserUsedQuota(task.UserId, -quota)
-		model.UpdateChannelUsedQuota(task.ChannelId, -quota)
+		model.UpdateChannelUsedQuota(billingChannelID, -quota)
 	}
 
 	// 4. 记录日志
@@ -395,11 +437,11 @@ func refundTaskQuota(ctx context.Context, task *model.Task, reason string, rollb
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
 		LogType:   model.LogTypeRefund,
-		ChannelId: task.ChannelId,
+		ChannelId: billingChannelID,
 		ModelName: taskModelName(task),
 		Quota:     quota,
 		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
+		Group:     billingGroup,
 		Other:     other,
 	})
 
@@ -461,8 +503,10 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	}
 
 	// 提交阶段已经累计过一次请求；结算阶段只调整最终用量。
+	billingChannelID := taskBillingChannelID(task)
+	billingGroup := taskBillingGroup(task)
 	model.UpdateUserUsedQuota(task.UserId, quotaDelta)
-	model.UpdateChannelUsedQuota(task.ChannelId, quotaDelta)
+	model.UpdateChannelUsedQuota(billingChannelID, quotaDelta)
 
 	var logType int
 	var logQuota int
@@ -484,11 +528,11 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		UserId:    task.UserId,
 		LogType:   logType,
 		Content:   []*common.Message{reason},
-		ChannelId: task.ChannelId,
+		ChannelId: billingChannelID,
 		ModelName: taskModelName(task),
 		Quota:     logQuota,
 		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
+		Group:     billingGroup,
 		Other:     other,
 		NodeName:  task.PrivateData.NodeName,
 	})

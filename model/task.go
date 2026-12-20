@@ -197,6 +197,147 @@ type TaskPrivateData struct {
 	// fork: app-billing reservation provenance for settlement and idempotent refunds.
 	AppBillingReservationKey string `json:"app_billing_reservation_key,omitempty"`
 	AppBenefitApplied        string `json:"app_benefit_applied,omitempty"`
+	// PostUpscale tracks an internal two-stage video pipeline (Stage 1 generation
+	// followed by Stage 2 enhancement) on the same public task row.
+	PostUpscale *TaskPostUpscalePipeline `json:"post_upscale,omitempty"`
+}
+
+const (
+	PostUpscaleStatePending          = "pending"
+	PostUpscaleStateStage2Queued     = "stage2_queued"
+	PostUpscaleStateStage2Submitting = "stage2_submitting"
+	PostUpscaleStateStage2Polling    = "stage2_polling"
+	PostUpscaleStateStage2Finalizing = "stage2_finalizing"
+	PostUpscaleStateDegrading720p    = "degrading_720p"
+	PostUpscaleStateSucceeded        = "succeeded"
+	PostUpscaleStateDegraded720p     = "degraded_720p"
+	PostUpscaleStateFailed           = "failed"
+)
+
+// PostUpscaleGuard constrains a conditional PostUpscale task update under row lock.
+type PostUpscaleGuard struct {
+	ExpectedStates             []string
+	CheckAttempt               bool
+	ExpectedAttempt            int
+	CheckStage2TaskID          bool
+	ExpectedStage2TaskID       string
+	CheckFinalizingAt          bool
+	ExpectedFinalizingAt       int64
+	AllowStaleFinalizingBefore int64
+}
+
+func (g PostUpscaleGuard) Matches(pu *TaskPostUpscalePipeline) bool {
+	if pu == nil {
+		return false
+	}
+	if len(g.ExpectedStates) > 0 {
+		matched := false
+		for _, s := range g.ExpectedStates {
+			if pu.State == s {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if pu.State == PostUpscaleStateStage2Finalizing || pu.State == PostUpscaleStateDegrading720p {
+		if g.CheckFinalizingAt {
+			if pu.Stage2FinalizingAt != g.ExpectedFinalizingAt {
+				return false
+			}
+		} else if g.AllowStaleFinalizingBefore > 0 {
+			if pu.Stage2FinalizingAt != 0 && pu.Stage2FinalizingAt >= g.AllowStaleFinalizingBefore {
+				return false
+			}
+		}
+	}
+	if g.CheckAttempt && pu.Stage2Attempts != g.ExpectedAttempt {
+		return false
+	}
+	if g.CheckStage2TaskID && pu.Stage2UpstreamTaskID != g.ExpectedStage2TaskID {
+		return false
+	}
+	return true
+}
+
+// TaskPostUpscalePipeline persists state, provenance, and frozen Stage-1 billing
+// facts across process restarts and blue-green switchovers.
+type TaskPostUpscalePipeline struct {
+	State                 string                `json:"state"`
+	TargetResolution      string                `json:"target_resolution"`
+	Stage1Resolution      string                `json:"stage1_resolution"`
+	BillingGroup          string                `json:"billing_group"`
+	Stage1Group           string                `json:"stage1_group"`
+	Stage1GroupRatio      float64               `json:"stage1_group_ratio,omitempty"`
+	Stage1GroupRatioSet   bool                  `json:"stage1_group_ratio_set,omitempty"`
+	Stage2Model           string                `json:"stage2_model"`
+	Stage2Group           string                `json:"stage2_group"`
+	Stage2Scene           string                `json:"stage2_scene,omitempty"`
+	Stage2EnhanceStyle    string                `json:"stage2_enhance_style,omitempty"`
+	Stage2BitrateLevel    string                `json:"stage2_bitrate_level,omitempty"`
+	Stage1Platform        constant.TaskPlatform `json:"stage1_platform,omitempty"`
+	Stage1ChannelID       int                   `json:"stage1_channel_id,omitempty"`
+	Stage1UpstreamTaskID  string                `json:"stage1_upstream_task_id,omitempty"`
+	Stage1Key             string                `json:"stage1_key,omitempty"`
+	Stage1TaskPlugin      *TaskPluginSnapshot   `json:"stage1_task_plugin,omitempty"`
+	Stage1ResultURL       string                `json:"stage1_result_url,omitempty"`
+	Stage1Data            json.RawMessage       `json:"stage1_data,omitempty"`
+	Stage1PluginState     json.RawMessage       `json:"stage1_plugin_state,omitempty"`
+	Stage1FrozenURL       string                `json:"stage1_frozen_url,omitempty"`
+	Stage1CompletedAt     int64                 `json:"stage1_completed_at,omitempty"`
+	Stage1UsageFacts      map[string]any        `json:"stage1_usage_facts,omitempty"`
+	Stage2ChannelID       int                   `json:"stage2_channel_id,omitempty"`
+	Stage2UpstreamTaskID  string                `json:"stage2_upstream_task_id,omitempty"`
+	Stage2SubmitStartedAt int64                 `json:"stage2_submit_started_at,omitempty"`
+	Stage2SubmittedAt     int64                 `json:"stage2_submitted_at,omitempty"`
+	Stage2NextRetryAt     int64                 `json:"stage2_next_retry_at,omitempty"`
+	Stage2FinalizingAt    int64                 `json:"stage2_finalizing_at,omitempty"`
+	Stage2ArtifactStored  bool                  `json:"stage2_artifact_stored,omitempty"`
+	Stage2CompletedAt     int64                 `json:"stage2_completed_at,omitempty"`
+	Stage2Attempts        int                   `json:"stage2_attempts,omitempty"`
+	Stage2FailReason      string                `json:"stage2_fail_reason,omitempty"`
+	DeliveredResolution   string                `json:"delivered_resolution,omitempty"`
+}
+
+func cloneTaskPluginSnapshot(src *TaskPluginSnapshot) *TaskPluginSnapshot {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.Author != nil {
+		author := *src.Author
+		cp.Author = &author
+	}
+	return &cp
+}
+
+func cloneTaskPostUpscalePipeline(src *TaskPostUpscalePipeline) *TaskPostUpscalePipeline {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	cp.Stage1TaskPlugin = cloneTaskPluginSnapshot(src.Stage1TaskPlugin)
+	if src.Stage1Data != nil {
+		cp.Stage1Data = append(json.RawMessage(nil), src.Stage1Data...)
+	}
+	if src.Stage1PluginState != nil {
+		cp.Stage1PluginState = append(json.RawMessage(nil), src.Stage1PluginState...)
+	}
+	if src.Stage1UsageFacts != nil {
+		facts := make(map[string]any, len(src.Stage1UsageFacts))
+		for k, v := range src.Stage1UsageFacts {
+			facts[k] = v
+		}
+		cp.Stage1UsageFacts = facts
+	}
+	return &cp
+}
+
+// ClonePostUpscale returns a deep copy of the task's post-upscale metadata, or nil.
+func (p TaskPrivateData) ClonePostUpscale() *TaskPostUpscalePipeline {
+	return cloneTaskPostUpscalePipeline(p.PostUpscale)
 }
 
 type TaskExecutionSnapshot struct {
@@ -351,7 +492,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 && !p.ImageResultUnverified &&
 		!p.ResultDiscarded && len(p.PlannerTraces) == 0 &&
-		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" {
+		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" && p.PostUpscale == nil {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。
@@ -677,6 +818,7 @@ type taskSnapshot struct {
 	PluginState           json.RawMessage
 	PollFailures          int
 	ImageResultUnverified bool
+	PostUpscaleJSON       string
 }
 
 func (s taskSnapshot) Equal(other taskSnapshot) bool {
@@ -688,10 +830,17 @@ func (s taskSnapshot) Equal(other taskSnapshot) bool {
 		s.ResultURL == other.ResultURL &&
 		bytes.Equal(s.Data, other.Data) &&
 		bytes.Equal(s.PluginState, other.PluginState) &&
-		s.PollFailures == other.PollFailures && s.ImageResultUnverified == other.ImageResultUnverified
+		s.PollFailures == other.PollFailures && s.ImageResultUnverified == other.ImageResultUnverified &&
+		s.PostUpscaleJSON == other.PostUpscaleJSON
 }
 
 func (t *Task) Snapshot() taskSnapshot {
+	postUpscaleJSON := ""
+	if t.PrivateData.PostUpscale != nil {
+		if encoded, err := common.Marshal(t.PrivateData.PostUpscale); err == nil {
+			postUpscaleJSON = string(encoded)
+		}
+	}
 	return taskSnapshot{
 		Status:                t.Status,
 		Progress:              t.Progress,
@@ -703,6 +852,7 @@ func (t *Task) Snapshot() taskSnapshot {
 		PluginState:           t.PrivateData.PluginState,
 		PollFailures:          t.PrivateData.PollFailures,
 		ImageResultUnverified: t.PrivateData.ImageResultUnverified,
+		PostUpscaleJSON:       postUpscaleJSON,
 	}
 }
 
@@ -739,7 +889,52 @@ func UpdateTaskOutputVideoMetadata(taskID int64, metadata []byte) error {
 // Uses Model().Select("*").Updates() instead of Save() because GORM's Save
 // falls back to INSERT ON CONFLICT when the WHERE-guarded UPDATE matches
 // zero rows, which silently bypasses the CAS guard.
+// UpdateWithPostUpscaleGuard performs a locked CAS UPDATE verifying both task
+// status and the expected PostUpscale state/attempt/ownership fields.
+func (t *Task) UpdateWithPostUpscaleGuard(fromStatus TaskStatus, guard PostUpscaleGuard) (bool, error) {
+	var won bool
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&Task{}).Where("id = ?", t.ID).UpdateColumn("status", gorm.Expr("status")).Error; err != nil {
+				return err
+			}
+		}
+		var current Task
+		if err := lockForUpdate(tx).First(&current, t.ID).Error; err != nil {
+			return err
+		}
+		if current.Status != fromStatus || current.UserId != t.UserId || current.TaskID != t.TaskID {
+			return nil
+		}
+		if !guard.Matches(current.PrivateData.PostUpscale) {
+			return nil
+		}
+		if t.HasVersionedSunburstImageInputs() {
+			t.PrivateData.GenerationReservationUnlogged = current.PrivateData.GenerationReservationUnlogged
+			t.PrivateData.GenerationConsumptionLogState = current.PrivateData.GenerationConsumptionLogState
+		}
+		result := tx.Model(t).Where("status = ?", fromStatus).Select("*").Updates(t)
+		won = result.RowsAffected > 0
+		return result.Error
+	})
+	return won, err
+}
+
 func (t *Task) UpdateWithStatus(fromStatus TaskStatus) (bool, error) {
+	if pu := t.PrivateData.PostUpscale; pu != nil {
+		guard := PostUpscaleGuard{
+			ExpectedStates:       []string{pu.State},
+			CheckAttempt:         true,
+			ExpectedAttempt:      pu.Stage2Attempts,
+			CheckStage2TaskID:    true,
+			ExpectedStage2TaskID: pu.Stage2UpstreamTaskID,
+		}
+		if pu.State == PostUpscaleStateStage2Finalizing || pu.State == PostUpscaleStateDegrading720p {
+			guard.CheckFinalizingAt = true
+			guard.ExpectedFinalizingAt = pu.Stage2FinalizingAt
+		}
+		return t.UpdateWithPostUpscaleGuard(fromStatus, guard)
+	}
 	if t.HasVersionedSunburstImageInputs() {
 		var won bool
 		err := DB.Transaction(func(tx *gorm.DB) error {

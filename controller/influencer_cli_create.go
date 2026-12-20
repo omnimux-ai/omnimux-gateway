@@ -1093,14 +1093,14 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "resolution must be 480p, 720p, or 1080p")
 		return
 	}
-	// Resolve the surface-scoped video private group first, falling back to the
-	// standard resolution tier group when private channels are not provisioned.
-	routeModel := service.ResolveInfluencerVideoModel(req.Resolution, surface)
-	routeGroup := resolveInfluencerVideoRouteGroup(c, req.Resolution, req.Mode, surface, req.Mode != influencerMotionModeRecreate)
-	if !influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, req.Resolution, req.Mode != influencerMotionModeRecreate) {
+	// Resolve the surface-scoped video execution plan (native route preferred;
+	// synthesized 720p + post-upscale fallback for 1080p motion/replace).
+	plan := resolveInfluencerVideoExecutionPlan(c, req.Resolution, req.Mode, surface)
+	if !plan.Available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video route is currently unavailable")
 		return
 	}
+	routeGroup := plan.RouteGroup
 	images := append([]string{}, req.ImageURLs...)
 	imageTags := append([]string{}, req.ImageTags...)
 	if req.CharacterTaskID != "" {

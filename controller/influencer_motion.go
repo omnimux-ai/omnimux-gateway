@@ -262,8 +262,21 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		influencerAbort(c, "resolution must be 480p, 720p, or 1080p")
 		return nil, nil, nil, false
 	}
-	routeModel := service.ResolveInfluencerVideoModel(resolution, surface)
-	group := resolveInfluencerVideoRouteGroup(c, resolution, req.Mode, surface, req.Mode != influencerMotionModeRecreate)
+	plan := resolveInfluencerVideoExecutionPlan(c, resolution, req.Mode, surface)
+	routeModel := plan.RouteModel
+	if routeModel == "" {
+		routeModel = service.ResolveInfluencerVideoModel(resolution, surface)
+	}
+	group := plan.RouteGroup
+	upstreamResolution := plan.Stage1Resolution
+	if upstreamResolution == "" {
+		upstreamResolution = resolution
+	}
+	if plan.Synthesized1080p {
+		c.Set(ctxInfluencerVideoPlan, plan)
+	} else {
+		delete(c.Keys, ctxInfluencerVideoPlan)
+	}
 	// Keep explicit output compatibility for the product API; browser requests
 	// resolve source-following framing after their declarations are checked.
 	aspectRatio := influencerMotionAspectRatio
@@ -519,7 +532,7 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		"prompt":       fullPrompt,
 		"seconds":      strconv.Itoa(outputSeconds),
 		"aspect_ratio": aspectRatio,
-		"resolution":   resolution,
+		"resolution":   upstreamResolution,
 		"images":       subjectURLs,
 		"video_urls":   []string{prepared.URL},
 	}

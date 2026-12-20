@@ -187,6 +187,8 @@ func main() {
 	}
 	service.BeforeTaskSuccessFunc = controller.FinalizeCompletedTaskArtifactBeforeSuccess
 	service.OnTaskCompletedFunc = controller.ScheduleCompletedTaskArtifactPersist
+	service.SchedulePostUpscaleStage2Func = controller.SchedulePostUpscaleStage2
+	service.HandlePostUpscaleStage2FailureFunc = controller.HandlePostUpscaleStage2Failure
 
 	// Register the periodic channel test, upstream model update, and async task
 	// polling (Midjourney / Suno / video) jobs as scheduled system tasks

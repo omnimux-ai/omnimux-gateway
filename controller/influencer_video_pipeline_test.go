@@ -1,0 +1,1288 @@
+package controller
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pkg/storage"
+	builtinplugins "github.com/QuantumNous/new-api/plugins"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
+	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type fakePostUpscalePollingAdaptor struct {
+	fetchResp *http.Response
+	fetchErr  error
+	parsed    *relaycommon.TaskInfo
+	parseErr  error
+}
+
+func (f *fakePostUpscalePollingAdaptor) Init(_ *relaycommon.RelayInfo) {}
+func (f *fakePostUpscalePollingAdaptor) FetchTask(_, _ string, _ *model.Task, _ string) (*http.Response, error) {
+	if f.fetchErr != nil {
+		return nil, f.fetchErr
+	}
+	if f.fetchResp != nil {
+		return f.fetchResp, nil
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(bytes.NewReader([]byte(`{"status":"completed"}`))),
+	}, nil
+}
+func (f *fakePostUpscalePollingAdaptor) ParseTaskResult(_ *model.Task, _ *http.Response, _ []byte) (*relaycommon.TaskInfo, error) {
+	return f.parsed, f.parseErr
+}
+func (f *fakePostUpscalePollingAdaptor) AdjustBillingOnComplete(_ *model.Task, _ *relaycommon.TaskInfo) int {
+	return 0
+}
+
+type postUpscaleTestStorageDriver struct {
+	*storage.LocalStorageDriver
+	baseURL string
+}
+
+func (d *postUpscaleTestStorageDriver) GetPublicURL(key string) string {
+	return d.baseURL + "/" + key
+}
+
+func (d *postUpscaleTestStorageDriver) Upload(ctx context.Context, key string, data []byte, contentType string) (string, error) {
+	if _, err := d.LocalStorageDriver.Upload(ctx, key, data, contentType); err != nil {
+		return "", err
+	}
+	return d.GetPublicURL(key), nil
+}
+
+func setupPostUpscaleTestEnv(t *testing.T) {
+	t.Helper()
+	db, dbType := openInfluencerCLITestDatabase(
+		t,
+		&model.Task{},
+		&model.Channel{},
+		&model.Ability{},
+		&model.User{},
+		&model.UserSubscription{},
+		&model.AppSubscription{},
+		&model.AppCreditWallet{},
+		&model.AppQuotaReservation{},
+		&model.Log{},
+		&model.File{},
+		&model.Token{},
+	)
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMainDBType, oldLogDBType := common.MainDatabaseType(), common.LogDatabaseType()
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(dbType, dbType)
+	oldLogEnabled := common.LogConsumeEnabled
+	common.LogConsumeEnabled = true
+	oldRedisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	oldQueryLimit := constant.TaskQueryLimit
+	constant.TaskQueryLimit = 100
+	oldServerAddr := system_setting.ServerAddress
+	system_setting.ServerAddress = "https://gateway.example.test"
+
+	tmpDir := t.TempDir()
+	oldStorage := storage.GetStorageDriver()
+	storage.SetGlobalDriver(&postUpscaleTestStorageDriver{
+		LocalStorageDriver: storage.NewLocalStorageDriver(tmpDir),
+		baseURL:            "https://files.example.test",
+	})
+
+	oldRatio := ratio_setting.GroupRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+		"default": 1,
+		"inf-seedance-2-5-720p": 0.266544,
+		"inf-seedance-2-5-1080p": 0.376838,
+		"inf-seedance-2-5-1080p-recreate": 0.376838,
+		"inf-volc-video-upscale": 1,
+		"seedance-2-5-720p-plus": 0.266544,
+		"seedance-2-5-1080p-plus": 0.376838
+	}`))
+
+	oldSubmitter := postUpscaleStage2Submitter
+	oldFetcher := postUpscaleStage1Fetcher
+	oldReader := postUpscaleFrozenReader
+	oldValidate := postUpscaleValidateURLHook
+	oldNow := postUpscaleNow
+	oldSchedule := service.SchedulePostUpscaleStage2Func
+	oldFail := service.HandlePostUpscaleStage2FailureFunc
+	oldAdaptor := service.GetTaskAdaptorFunc
+	oldBefore := service.BeforeTaskSuccessFunc
+	oldCompleted := service.OnTaskCompletedFunc
+	oldMux := service.InfluencerMotionAudioMuxer
+
+	postUpscaleValidateURLHook = func(rawURL string) bool { return rawURL != "" }
+	fixedNow := time.Now().Truncate(time.Second)
+	postUpscaleNow = func() time.Time { return fixedNow }
+	service.SchedulePostUpscaleStage2Func = nil
+	service.HandlePostUpscaleStage2FailureFunc = HandlePostUpscaleStage2Failure
+	service.BeforeTaskSuccessFunc = FinalizeCompletedTaskArtifactBeforeSuccess
+	service.OnTaskCompletedFunc = nil
+
+	t.Cleanup(func() {
+		waitForPostUpscaleIdle()
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.SetDatabaseTypes(oldMainDBType, oldLogDBType)
+		common.LogConsumeEnabled = oldLogEnabled
+		common.RedisEnabled = oldRedisEnabled
+		constant.TaskQueryLimit = oldQueryLimit
+		system_setting.ServerAddress = oldServerAddr
+		storage.SetGlobalDriver(oldStorage)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(oldRatio)
+		postUpscaleStage2Submitter = oldSubmitter
+		postUpscaleStage1Fetcher = oldFetcher
+		postUpscaleFrozenReader = oldReader
+		postUpscaleValidateURLHook = oldValidate
+		postUpscaleNow = oldNow
+		service.SchedulePostUpscaleStage2Func = oldSchedule
+		service.HandlePostUpscaleStage2FailureFunc = oldFail
+		service.GetTaskAdaptorFunc = oldAdaptor
+		service.BeforeTaskSuccessFunc = oldBefore
+		service.OnTaskCompletedFunc = oldCompleted
+		service.InfluencerMotionAudioMuxer = oldMux
+	})
+}
+
+func makeSyntheticPortraitMP4(t *testing.T) []byte {
+	t.Helper()
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	outPath := filepath.Join(t.TempDir(), "stage1.mp4")
+	cmd := exec.Command(
+		ffmpegPath, "-y",
+		"-f", "lavfi", "-i", "color=c=black:s=720x1280:r=24:d=1",
+		"-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+		"-shortest",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-b:a", "64k",
+		outPath,
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	data, err := os.ReadFile(outPath)
+	require.NoError(t, err)
+	return data
+}
+
+func seedSeedanceChannel(t *testing.T, group, modelName string) model.Channel {
+	t.Helper()
+	ch := model.Channel{
+		Name:   "test-" + group + "-" + modelName,
+		Type:   constant.ChannelTypeCustom,
+		Status: common.ChannelStatusEnabled,
+		Group:  group,
+		Models: modelName,
+	}
+	if modelName == service.ModelVolcVideoUpscaleStandard {
+		ch.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+	}
+	require.NoError(t, model.DB.Create(&ch).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{
+		Group:     group,
+		Model:     modelName,
+		ChannelId: ch.Id,
+		Enabled:   true,
+	}).Error)
+	return ch
+}
+
+func seedBillingSnapshotForSeconds(seconds int, groupRatio float64) *model.TaskBillingContext {
+	expr := `tier("base", u("seconds") * 0.8)`
+	beforeGroup := float64(seconds) * 0.8 * common.QuotaPerUnit
+	quota, _ := common.QuotaRoundChecked(beforeGroup * groupRatio)
+	return &model.TaskBillingContext{
+		GroupRatio:      groupRatio,
+		OriginModelName: influencerMotionModel,
+		TieredSnapshot: &billingexpr.BillingSnapshot{
+			BillingMode:               "tiered_expr",
+			ModelName:                 influencerMotionModel,
+			ExprString:                expr,
+			ExprHash:                  billingexpr.ExprHashString(expr),
+			GroupRatio:                groupRatio,
+			EstimatedQuotaBeforeGroup: beforeGroup,
+			EstimatedQuotaAfterGroup:  quota,
+			EstimatedTier:             "base",
+			QuotaPerUnit:              common.QuotaPerUnit,
+			ExprVersion:               billingexpr.ExprVersion(expr),
+			TaskUsageBilling:          true,
+			UsageFacts:                map[string]any{"seconds": seconds},
+		},
+	}
+}
+
+func TestInfluencerCLIOptionsSynthesized1080pMatrix(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	recreateCh := seedSeedanceChannel(t, "inf-seedance-2-5-1080p-recreate", influencerMotionModel)
+	_ = recreateCh
+
+	newCtx := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/influencer/v1/options?surface=app", nil)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		c.Set("group", "default")
+		return c
+	}
+
+	// Without volc-video-upscale-standard channel, 1080p motion is unavailable while recreate stays independent.
+	plan := resolveInfluencerVideoExecutionPlan(newCtx(), "1080p", "motion", service.InfluencerSurfaceApp)
+	assert.False(t, plan.Available)
+	assert.False(t, plan.Synthesized1080p)
+
+	recreatePlan := resolveInfluencerVideoExecutionPlan(newCtx(), "1080p", influencerMotionModeRecreate, service.InfluencerSurfaceApp)
+	assert.True(t, recreatePlan.Available)
+	assert.False(t, recreatePlan.Synthesized1080p)
+	assert.Equal(t, "inf-seedance-2-5-1080p-recreate", recreatePlan.RouteGroup)
+
+	// Enable volc-video-upscale-standard: synthesized 1080p activates with 720p route & 1080p billing group.
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	plan = resolveInfluencerVideoExecutionPlan(newCtx(), "1080p", "motion", service.InfluencerSurfaceApp)
+	assert.True(t, plan.Available)
+	assert.True(t, plan.Synthesized1080p)
+	assert.Equal(t, service.InfluencerVideoModelSeedance25, plan.RouteModel)
+	assert.Equal(t, "720p", plan.Stage1Resolution)
+	assert.Equal(t, "inf-seedance-2-5-720p", plan.RouteGroup)
+	assert.Equal(t, "inf-seedance-2-5-1080p", plan.BillingGroup)
+
+	// Native App 720p (seedance-2-6) remains independent and unavailable when unprovisioned.
+	app720pPlan := resolveInfluencerVideoExecutionPlan(newCtx(), "720p", "motion", service.InfluencerSurfaceApp)
+	assert.False(t, app720pPlan.Available)
+	assert.Equal(t, service.InfluencerVideoModelSeedance26, app720pPlan.RouteModel)
+	assert.Equal(t, service.ModelVolcVideoUpscaleStandard, plan.Stage2Model)
+	assert.Equal(t, "aigc", plan.Stage2Scene)
+	assert.Equal(t, "natural", plan.Stage2EnhanceStyle)
+	assert.Equal(t, "high", plan.Stage2BitrateLevel)
+
+	// Disabling the upscale channel immediately closes synthesized 1080p.
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", upscaleCh.Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	plan = resolveInfluencerVideoExecutionPlan(newCtx(), "1080p", "motion", service.InfluencerSurfaceApp)
+	assert.False(t, plan.Available)
+}
+
+func TestHandleGroupRatioBillingOverrideKeepsUsingGroup(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	common.SetContextKey(c, constant.ContextKeyBillingGroupOverride, "inf-seedance-2-5-1080p")
+	info := &relaycommon.RelayInfo{
+		UserGroup:  "default",
+		UsingGroup: "inf-seedance-2-5-720p",
+	}
+	ratio := helper.HandleGroupRatio(c, info)
+	assert.InDelta(t, 0.376838, ratio.GroupRatio, 1e-6)
+	assert.Equal(t, "inf-seedance-2-5-720p", info.UsingGroup, "routing group must remain unchanged")
+}
+
+func TestInfluencerPostUpscaleHappyPathAndFloatDurationIgnored(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	user := model.User{Id: 101, Username: "qa_happy", Quota: 10_000_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	const seconds = 11
+	bc := seedBillingSnapshotForSeconds(seconds, 0.376838)
+	quoted1080p := bc.TieredSnapshot.EstimatedQuotaAfterGroup
+
+	task := &model.Task{
+		TaskID:   "task_0123456789abcdef0123456789abcdef",
+		UserId:   user.Id,
+		Group:    "inf-seedance-2-5-720p",
+		ChannelId: stage1Ch.Id,
+		Platform: constant.TaskPlatform("stage1-mock"),
+		Action:   ActionInfluencerMotion,
+		Status:   model.TaskStatusInProgress,
+		Progress: "40%",
+		Quota:    quoted1080p,
+		Properties: model.Properties{
+			OriginModelName: influencerMotionModel,
+			Input:           `{"mode":"motion","resolution":"1080p","duration_sec":11,"prepared_video_url":"https://files.example.test/influencer-reference/frozen/ref.mp4"}`,
+		},
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "s1_job_001",
+			BillingContext: bc,
+			MotionPreparation: &model.GenerationMotionPreparation{
+				State: model.GenerationMotionPlanReady,
+				Path:  model.GenerationMotionPathDepth,
+			},
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:              model.PostUpscaleStatePending,
+				TargetResolution:   "1080p",
+				Stage1Resolution:   "720p",
+				BillingGroup:       "inf-seedance-2-5-1080p",
+				Stage1Group:        "inf-seedance-2-5-720p",
+				Stage1GroupRatio:   0.266544,
+				Stage2Model:        service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:        "inf-volc-video-upscale",
+				Stage2Scene:        "aigc",
+				Stage2EnhanceStyle: "natural",
+				Stage2BitrateLevel: "high",
+			},
+		},
+		SubmitTime: postUpscaleNow().Unix(),
+	}
+	require.NoError(t, task.Insert())
+
+	var muxCalled bool
+	service.InfluencerMotionAudioMuxer = func(_ context.Context, videoBytes, _ []byte) ([]byte, string, error) {
+		muxCalled = true
+		return videoBytes, service.MotionAudioMuxStatusMuxed, nil
+	}
+	postUpscaleStage1Fetcher = func(_ context.Context, _ *model.Task) ([]byte, string, error) {
+		return mp4Bytes, "video/mp4", nil
+	}
+	postUpscaleFrozenReader = func(_ context.Context, _ int, _ string) ([]byte, error) {
+		return mp4Bytes, nil
+	}
+	// Seed frozen reference read via hook-friendly path by replacing read for ref video?
+	// Use a direct mux status assertion after setting up Stage-1 without ref failure:
+	// muxDepthMotionVideoBytes reads frozen ref via DB; verify mux is invoked and fallback preserves bytes.
+	var capturedClientToken string
+	var capturedScene, capturedStyle, capturedBitrate string
+	postUpscaleStage2Submitter = func(_ context.Context, tk *model.Task, frozenURL string, probe dto.VideoUpscaleProbeResult) (*postUpscaleStage2Receipt, error) {
+		assert.NotEmpty(t, frozenURL)
+		assert.Equal(t, 720, probe.Width)
+		assert.Equal(t, 1280, probe.Height)
+		capturedClientToken = postUpscaleClientToken(tk.TaskID)
+		capturedScene = tk.PrivateData.PostUpscale.Stage2Scene
+		capturedStyle = tk.PrivateData.PostUpscale.Stage2EnhanceStyle
+		capturedBitrate = tk.PrivateData.PostUpscale.Stage2BitrateLevel
+		return &postUpscaleStage2Receipt{
+			ChannelID:      upscaleCh.Id,
+			UpstreamTaskID: "volc_job_999",
+			TaskPlugin:     &model.TaskPluginSnapshot{Key: "volc-mediakit", Name: "Volcengine AI MediaKit", Version: "1.0.0", APIVersion: 1},
+			TaskData:       []byte(`{"status":"queued"}`),
+		}, nil
+	}
+
+	// Stage 1 completes -> intercepted into stage2_queued at 70%, NOT SUCCESS.
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		if platform == constant.TaskPlatform("stage1-mock") {
+			return &fakePostUpscalePollingAdaptor{
+				parsed: &relaycommon.TaskInfo{
+					TaskID:     "s1_job_001",
+					Status:     string(model.TaskStatusSuccess),
+					Url:        "https://upstream.example/stage1.mp4",
+					UsageFacts: map[string]any{"seconds": seconds},
+				},
+			}
+		}
+		return &fakePostUpscalePollingAdaptor{
+			parsed: &relaycommon.TaskInfo{TaskID: "volc_job_999", Status: string(model.TaskStatusQueued), Progress: "10%"},
+		}
+	}
+	service.RunTaskPollingOnce(context.Background(), nil)
+
+	var afterS1 model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterS1).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusInProgress), afterS1.Status)
+	assert.Equal(t, "70%", afterS1.Progress)
+	require.NotNil(t, afterS1.PrivateData.PostUpscale)
+	assert.Equal(t, model.PostUpscaleStateStage2Queued, afterS1.PrivateData.PostUpscale.State)
+	assert.Equal(t, stage1Ch.Id, afterS1.PrivateData.PostUpscale.Stage1ChannelID)
+
+	// Run Stage-2 handoff worker.
+	require.NoError(t, runPostUpscaleStage2Handoff(context.Background(), &afterS1))
+	_ = muxCalled // ref file wasn't seeded so mux fell back cleanly with degraded_silent
+	assert.Equal(t, "omx-s2-0123456789abcdef0123456789abcdef", capturedClientToken)
+	assert.Equal(t, "aigc", capturedScene)
+	assert.Equal(t, "natural", capturedStyle)
+	assert.Equal(t, "high", capturedBitrate)
+
+	var afterSubmit model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterSubmit).Error)
+	assert.Equal(t, postUpscalePlatformKey, afterSubmit.Platform)
+	assert.Equal(t, upscaleCh.Id, afterSubmit.ChannelId)
+	assert.Equal(t, "75%", afterSubmit.Progress)
+	assert.Equal(t, model.PostUpscaleStateStage2Polling, afterSubmit.PrivateData.PostUpscale.State)
+	assert.NotEmpty(t, afterSubmit.PrivateData.PostUpscale.Stage1FrozenURL)
+
+	projected, err := projectInfluencerCLITask(&afterSubmit, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "upscaling", projected["stage"])
+
+	// Poll QUEUED -> remapped to 80%, not plugin's 10%.
+	service.RunTaskPollingOnce(context.Background(), nil)
+	var afterQueued model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterQueued).Error)
+	assert.Equal(t, "80%", afterQueued.Progress)
+
+	// Poll IN_PROGRESS -> remapped to 90%, not plugin's 50%.
+	service.GetTaskAdaptorFunc = func(_ constant.TaskPlatform) service.TaskPollingAdaptor {
+		return &fakePostUpscalePollingAdaptor{
+			parsed: &relaycommon.TaskInfo{TaskID: "volc_job_999", Status: string(model.TaskStatusInProgress), Progress: "50%"},
+		}
+	}
+	service.RunTaskPollingOnce(context.Background(), nil)
+	var afterRunning model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterRunning).Error)
+	assert.Equal(t, "90%", afterRunning.Progress)
+
+	// Pre-seed Stage-2 1080p artifact and mark Stage2ArtifactStored so BeforeTaskSuccessFunc skips network fetch.
+	_, err = service.PersistTaskArtifact(context.Background(), &afterRunning, taskVideoArtifactKey, "video/mp4", mp4Bytes)
+	require.NoError(t, err)
+	afterRunning.PrivateData.PostUpscale.Stage2ArtifactStored = true
+	require.NoError(t, model.DB.Model(&model.Task{}).Where("id = ?", afterRunning.ID).Update("private_data", afterRunning.PrivateData).Error)
+
+	// Poll SUCCESS with float duration 11.076 -> settlement MUST ignore float seconds and keep quoted integer 11s.
+	service.GetTaskAdaptorFunc = func(_ constant.TaskPlatform) service.TaskPollingAdaptor {
+		return &fakePostUpscalePollingAdaptor{
+			parsed: &relaycommon.TaskInfo{
+				TaskID:     "volc_job_999",
+				Status:     string(model.TaskStatusSuccess),
+				Url:        "https://volc.example/out_1080p.mp4",
+				UsageFacts: map[string]any{"seconds": 11.076},
+			},
+		}
+	}
+	service.RunTaskPollingOnce(context.Background(), nil)
+
+	var done model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&done).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), done.Status)
+	assert.Equal(t, "100%", done.Progress)
+	assert.Equal(t, quoted1080p, done.Quota, "must settle strictly at Stage-1 integer seconds")
+	assert.Equal(t, model.PostUpscaleStateSucceeded, done.PrivateData.PostUpscale.State)
+	assert.Equal(t, "1080p", done.PrivateData.PostUpscale.DeliveredResolution)
+
+	var reloadedUser model.User
+	require.NoError(t, model.DB.First(&reloadedUser, user.Id).Error)
+	assert.Equal(t, 10_000_000, reloadedUser.Quota, "zero delta on happy path")
+
+	doneProj, err := projectInfluencerCLITask(&done, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "1080p", doneProj["delivered_resolution"])
+	assert.Nil(t, doneProj["stage"])
+	assert.Nil(t, doneProj["resolution_degraded"])
+}
+
+func TestInfluencerPostUpscaleCrashRecoveryAndTransientRetry(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	baseNow := time.Now().Truncate(time.Second)
+	postUpscaleNow = func() time.Time { return baseNow }
+
+	task := &model.Task{
+		TaskID:     "task_crash_recovery_000000000001",
+		UserId:     102,
+		Action:     ActionInfluencerMotion,
+		Status:     model.TaskStatusInProgress,
+		Progress:   "70%",
+		SubmitTime: baseNow.Unix(),
+		PrivateData: model.TaskPrivateData{
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:                 model.PostUpscaleStateStage2Submitting,
+				TargetResolution:      "1080p",
+				Stage1Resolution:      "720p",
+				Stage1FrozenURL:       "https://files.example.test/influencer-reference/frozen/s1.mp4",
+				Stage2Model:           service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:           "inf-volc-video-upscale",
+				Stage2SubmitStartedAt: baseNow.Unix() - 300,
+				Stage2Attempts:        1,
+			},
+		},
+	}
+	require.NoError(t, task.Insert())
+	postUpscaleFrozenReader = func(_ context.Context, _ int, _ string) ([]byte, error) {
+		return mp4Bytes, nil
+	}
+
+	var calls int
+	var tokens []string
+	postUpscaleStage2Submitter = func(_ context.Context, tk *model.Task, frozenURL string, _ dto.VideoUpscaleProbeResult) (*postUpscaleStage2Receipt, error) {
+		calls++
+		assert.Equal(t, "https://files.example.test/influencer-reference/frozen/s1.mp4", frozenURL)
+		tokens = append(tokens, postUpscaleClientToken(tk.TaskID))
+		if calls == 1 {
+			return nil, &postUpscaleSubmitError{err: errors.New("upstream 503"), transient: true}
+		}
+		return &postUpscaleStage2Receipt{
+			ChannelID:      upscaleCh.Id,
+			UpstreamTaskID: "volc_retry_ok",
+		}, nil
+	}
+
+	service.GetTaskAdaptorFunc = func(_ constant.TaskPlatform) service.TaskPollingAdaptor {
+		return &fakePostUpscalePollingAdaptor{}
+	}
+	var scheduled int
+	service.SchedulePostUpscaleStage2Func = func(_ context.Context, _ *model.Task) {
+		scheduled++
+	}
+	// Stale submitting (>240s) triggers recovery scheduling.
+	service.RunTaskPollingOnce(context.Background(), nil)
+	assert.Equal(t, 1, scheduled)
+
+	// Attempt 2 hits transient 503 -> requeued with 45s backoff and returns transient error.
+	err := runPostUpscaleStage2Handoff(context.Background(), task)
+	require.ErrorContains(t, err, "upstream 503")
+	var afterRetry model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterRetry).Error)
+	assert.Equal(t, model.PostUpscaleStateStage2Queued, afterRetry.PrivateData.PostUpscale.State)
+	assert.Equal(t, 2, afterRetry.PrivateData.PostUpscale.Stage2Attempts)
+	assert.Equal(t, baseNow.Unix()+45, afterRetry.PrivateData.PostUpscale.Stage2NextRetryAt)
+
+	// Advance clock past backoff -> Attempt 3 succeeds with identical client_token.
+	postUpscaleNow = func() time.Time { return baseNow.Add(50 * time.Second) }
+	require.NoError(t, runPostUpscaleStage2Handoff(context.Background(), &afterRetry))
+	var afterOK model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterOK).Error)
+	assert.Equal(t, model.PostUpscaleStateStage2Polling, afterOK.PrivateData.PostUpscale.State)
+	assert.Equal(t, "volc_retry_ok", afterOK.PrivateData.PostUpscale.Stage2UpstreamTaskID)
+	require.Len(t, tokens, 2)
+	assert.Equal(t, tokens[0], tokens[1])
+}
+
+func TestInfluencerPostUpscaleDegrade720pAllLedgers(t *testing.T) {
+	const seconds = 10
+	const ratio1080p = 0.376838
+	const ratio720p = 0.266544
+	beforeGroup := float64(seconds) * 0.8 * common.QuotaPerUnit
+	quota1080p, _ := common.QuotaRoundChecked(beforeGroup * ratio1080p)
+	quota720p, _ := common.QuotaRoundChecked(beforeGroup * ratio720p)
+	expectedRefund := quota1080p - quota720p
+	require.Greater(t, expectedRefund, 0)
+
+	for _, ledger := range []string{"wallet", "subscription", "app_billing"} {
+		t.Run(ledger, func(t *testing.T) {
+			setupPostUpscaleTestEnv(t)
+			mp4Bytes := makeSyntheticPortraitMP4(t)
+			stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+			upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+			user := model.User{Id: 201, Username: "qa_" + ledger, Quota: 100_000, Status: common.UserStatusEnabled, Group: "default"}
+			require.NoError(t, model.DB.Create(&user).Error)
+
+			priv := model.TaskPrivateData{
+				UpstreamTaskID: "volc_fail_job",
+				Execution: &model.TaskExecutionSnapshot{
+					TaskPlugin: &model.TaskPluginSnapshot{Key: "volc-mediakit", Name: "Volcengine AI MediaKit", Version: "1.0.0", APIVersion: 1},
+				},
+				BillingContext: seedBillingSnapshotForSeconds(seconds, ratio1080p),
+				PostUpscale: &model.TaskPostUpscalePipeline{
+					State:                model.PostUpscaleStateStage2Polling,
+					TargetResolution:     "1080p",
+					Stage1Resolution:     "720p",
+					BillingGroup:         "inf-seedance-2-5-1080p",
+					Stage1Group:          "inf-seedance-2-5-720p",
+					Stage1GroupRatio:     ratio720p,
+					Stage2Model:          service.ModelVolcVideoUpscaleStandard,
+					Stage2Group:          "inf-volc-video-upscale",
+					Stage1Platform:       constant.TaskPlatform("stage1-legacy"),
+					Stage1ChannelID:      stage1Ch.Id,
+					Stage1UpstreamTaskID: "s1_orig_job",
+					Stage1ResultURL:      "https://upstream.example/s1.mp4",
+					Stage1Data:           []byte(`{"status":"completed"}`),
+					Stage1FrozenURL:      "https://files.example.test/influencer-reference/frozen/s1.mp4",
+					Stage1UsageFacts:     map[string]any{"seconds": seconds},
+					Stage2ChannelID:      upscaleCh.Id,
+					Stage2UpstreamTaskID: "volc_fail_job",
+					Stage2SubmittedAt:    postUpscaleNow().Unix(),
+				},
+			}
+
+			var subID int
+			var appSubID int64
+			switch ledger {
+			case "subscription":
+				sub := model.UserSubscription{
+					UserId:         user.Id,
+					PlanId:         1,
+					Status:         "active",
+					AmountTotal:    int64(quota1080p + 500_000),
+					AmountUsed:     int64(quota1080p),
+					StartTime:      postUpscaleNow().Unix() - 3600,
+					EndTime:        postUpscaleNow().Unix() + 86400,
+					AllowanceEpoch: 1,
+				}
+				require.NoError(t, model.DB.Create(&sub).Error)
+				subID = sub.Id
+				priv.BillingSource = service.BillingSourceSubscription
+				priv.SubscriptionId = sub.Id
+				priv.SubscriptionAllowanceEpoch = 1
+				priv.SubscriptionAllowanceAllocated = int64(quota1080p)
+			case "app_billing":
+				appSub := model.AppSubscription{
+					UserID:             user.Id,
+					ProductID:          1,
+					SKUCode:            "pro_monthly",
+					Provider:           "apple",
+					OriginalTxID:       "orig_" + ledger,
+					LatestTxID:         "tx_" + ledger,
+					Environment:        "sandbox",
+					Status:             model.AppSubscriptionStatusActive,
+					AllowanceTotal:     int64(quota1080p + 500_000),
+					AllowanceUsed:      int64(quota1080p),
+					AllowanceEpoch:     1,
+					CurrentPeriodStart: postUpscaleNow().Unix() - 3600,
+					CurrentPeriodEnd:   postUpscaleNow().Unix() + 86400,
+					BenefitsJSON:       "{}",
+				}
+				require.NoError(t, model.DB.Create(&appSub).Error)
+				appSubID = appSub.ID
+				resv := model.AppQuotaReservation{
+					ReservationKey:    "resv_" + ledger,
+					UserID:            user.Id,
+					TaskID:            "task_degrade_" + ledger,
+					ModelName:         influencerMotionModel,
+					TotalQuota:        int64(quota1080p),
+					SubID:             appSub.ID,
+					SubAllowanceEpoch: 1,
+					SubConsumed:       int64(quota1080p),
+					Status:            model.AppReservationStatusReserved,
+				}
+				require.NoError(t, model.DB.Create(&resv).Error)
+				priv.BillingSource = service.BillingSourceApp
+				priv.AppBillingReservationKey = resv.ReservationKey
+			}
+
+			task := &model.Task{
+				TaskID:      "task_degrade_" + ledger,
+				UserId:      user.Id,
+				Group:       "inf-seedance-2-5-720p",
+				ChannelId:   upscaleCh.Id,
+				Platform:    postUpscalePlatformKey,
+				Action:      ActionInfluencerMotion,
+				Status:      model.TaskStatusInProgress,
+				Progress:    "90%",
+				Quota:       quota1080p,
+				SubmitTime:  postUpscaleNow().Unix(),
+				Properties:  model.Properties{OriginModelName: influencerMotionModel, Input: `{"mode":"motion","resolution":"1080p"}`},
+				PrivateData: priv,
+			}
+			require.NoError(t, task.Insert())
+			postUpscaleFrozenReader = func(_ context.Context, _ int, _ string) ([]byte, error) {
+				return mp4Bytes, nil
+			}
+
+			require.NoError(t, HandlePostUpscaleStage2Failure(context.Background(), task, "upscale backend failed", model.PostUpscaleGuard{ExpectedStates: []string{model.PostUpscaleStateStage2Polling}}))
+
+			var done model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&done).Error)
+			assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), done.Status)
+			assert.Equal(t, constant.TaskPlatform("stage1-legacy"), done.Platform)
+			assert.Equal(t, stage1Ch.Id, done.ChannelId)
+			assert.Equal(t, "s1_orig_job", done.PrivateData.UpstreamTaskID)
+			assert.Nil(t, done.PrivateData.Execution.TaskPlugin, "failed Stage-2 plugin must not remain attached")
+			assert.Equal(t, model.PostUpscaleStateDegraded720p, done.PrivateData.PostUpscale.State)
+			assert.Equal(t, "720p", done.PrivateData.PostUpscale.DeliveredResolution)
+			assert.Equal(t, quota720p, done.Quota)
+
+			// Stored artifact and CLI projection must serve the 720p video cleanly.
+			assert.True(t, service.IsTaskArtifactStored(&done, taskVideoArtifactKey))
+			items, err := influencerCLIArtifacts(&done)
+			require.NoError(t, err)
+			require.NotEmpty(t, items)
+
+			proj, err := projectInfluencerCLITask(&done, nil)
+			require.NoError(t, err)
+			assert.Equal(t, "720p", proj["delivered_resolution"])
+			assert.Equal(t, true, proj["resolution_degraded"])
+
+			// Verify refund landed on the right ledger AND upscale channel was never debited negative.
+			var reloadedUpscale model.Channel
+			require.NoError(t, model.DB.First(&reloadedUpscale, upscaleCh.Id).Error)
+			assert.Equal(t, int64(0), reloadedUpscale.UsedQuota)
+
+			switch ledger {
+			case "wallet":
+				var u model.User
+				require.NoError(t, model.DB.First(&u, user.Id).Error)
+				assert.Equal(t, 100_000+expectedRefund, u.Quota)
+			case "subscription":
+				var s model.UserSubscription
+				require.NoError(t, model.DB.First(&s, subID).Error)
+				assert.Equal(t, int64(quota720p), s.AmountUsed)
+			case "app_billing":
+				var s model.AppSubscription
+				require.NoError(t, model.DB.First(&s, appSubID).Error)
+				assert.Equal(t, int64(quota720p), s.AllowanceUsed)
+				var r model.AppQuotaReservation
+				require.NoError(t, model.DB.Where("reservation_key = ?", "resv_"+ledger).First(&r).Error)
+				assert.Equal(t, model.AppReservationStatusSettled, r.Status)
+				assert.Equal(t, int64(quota720p), r.TotalQuota)
+			}
+		})
+	}
+}
+
+func TestInfluencerPostUpscaleFailRefundPolicy(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	t.Setenv("INFLUENCER_1080P_POST_UPSCALE_FAILURE_POLICY", postUpscaleFailureRefund)
+
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	user := model.User{Id: 301, Username: "qa_refund", Quota: 100_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	const quota1080p = 1_500_000
+	task := &model.Task{
+		TaskID:    "task_fail_refund_000000000000001",
+		UserId:    user.Id,
+		Group:     "inf-seedance-2-5-720p",
+		ChannelId: upscaleCh.Id,
+		Platform:  postUpscalePlatformKey,
+		Action:    ActionInfluencerMotion,
+		Status:    model.TaskStatusInProgress,
+		Progress:  "90%",
+		Quota:     quota1080p,
+		PrivateData: model.TaskPrivateData{
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:           model.PostUpscaleStateStage2Polling,
+				BillingGroup:    "inf-seedance-2-5-1080p",
+				Stage1Group:     "inf-seedance-2-5-720p",
+				Stage1ChannelID: stage1Ch.Id,
+			},
+		},
+	}
+	require.NoError(t, task.Insert())
+	require.NoError(t, HandlePostUpscaleStage2Failure(context.Background(), task, "fatal error", model.PostUpscaleGuard{ExpectedStates: []string{model.PostUpscaleStateStage2Polling}}))
+
+	var failed model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&failed).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), failed.Status)
+	assert.Equal(t, stage1Ch.Id, failed.ChannelId)
+	assert.Equal(t, 0, failed.Quota)
+	assert.Equal(t, model.PostUpscaleStateFailed, failed.PrivateData.PostUpscale.State)
+
+	var u model.User
+	require.NoError(t, model.DB.First(&u, user.Id).Error)
+	assert.Equal(t, 100_000+quota1080p, u.Quota)
+
+	var upCh model.Channel
+	require.NoError(t, model.DB.First(&upCh, upscaleCh.Id).Error)
+	assert.Equal(t, int64(0), upCh.UsedQuota)
+}
+
+func TestInfluencerPostUpscaleStage1PluginStateRestore(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	user := model.User{Id: 311, Username: "qa_state", Quota: 5_000_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	const seconds = 6
+	bc := seedBillingSnapshotForSeconds(seconds, 0.376838)
+	task := &model.Task{
+		TaskID:    "task_stage1_plugin_state_00001",
+		UserId:    user.Id,
+		Group:     "inf-seedance-2-5-720p",
+		ChannelId: stage1Ch.Id,
+		Platform:  constant.TaskPlatform("stage1-mock"),
+		Action:    ActionInfluencerMotion,
+		Status:    model.TaskStatusInProgress,
+		Progress:  "50%",
+		Quota:     bc.TieredSnapshot.EstimatedQuotaAfterGroup,
+		Properties: model.Properties{
+			OriginModelName: influencerMotionModel,
+			Input:           `{"mode":"motion","resolution":"1080p","duration_sec":6}`,
+		},
+		SubmitTime: postUpscaleNow().Unix(),
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "s1_state_job",
+			PluginState:    []byte(`{"stage1_cursor":"abc"}`),
+			BillingContext: bc,
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:            model.PostUpscaleStatePending,
+				TargetResolution: "1080p",
+				Stage1Resolution: "720p",
+				BillingGroup:     "inf-seedance-2-5-1080p",
+				Stage1Group:      "inf-seedance-2-5-720p",
+				Stage1GroupRatio: 0.266544,
+				Stage2Model:      service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:      "inf-volc-video-upscale",
+			},
+		},
+	}
+	require.NoError(t, task.Insert())
+
+	service.GetTaskAdaptorFunc = func(_ constant.TaskPlatform) service.TaskPollingAdaptor {
+		return &fakePostUpscalePollingAdaptor{
+			parsed: &relaycommon.TaskInfo{
+				TaskID:      "s1_state_job",
+				Status:      string(model.TaskStatusSuccess),
+				Url:         "https://upstream.example/stage1.mp4",
+				PluginState: []byte(`{"stage1_cursor":"final"}`),
+				UsageFacts:  map[string]any{"seconds": seconds},
+			},
+		}
+	}
+	service.RunTaskPollingOnce(context.Background(), nil)
+
+	var afterS1 model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterS1).Error)
+	assert.JSONEq(t, `{"stage1_cursor":"final"}`, string(afterS1.PrivateData.PostUpscale.Stage1PluginState))
+
+	// Simulate Stage-2 having replaced PluginState and multi-key Key, then degrading back to 720p.
+	afterS1.Platform = postUpscalePlatformKey
+	afterS1.ChannelId = upscaleCh.Id
+	afterS1.PrivateData.Key = "stage2-sub-key"
+	afterS1.PrivateData.PluginState = []byte(`{"stage2_state":"failed"}`)
+	afterS1.PrivateData.PostUpscale.State = model.PostUpscaleStateStage2Polling
+	afterS1.PrivateData.PostUpscale.Stage1FrozenURL = "https://files.example.test/influencer-reference/frozen/s1.mp4"
+	require.NoError(t, model.DB.Save(&afterS1).Error)
+
+	view := stage1TaskView(&afterS1)
+	assert.JSONEq(t, `{"stage1_cursor":"final"}`, string(view.PrivateData.PluginState))
+
+	postUpscaleFrozenReader = func(_ context.Context, _ int, _ string) ([]byte, error) {
+		return mp4Bytes, nil
+	}
+	require.NoError(t, HandlePostUpscaleStage2Failure(context.Background(), &afterS1, "stage2 failed", model.PostUpscaleGuard{ExpectedStates: []string{model.PostUpscaleStateStage2Polling}}))
+
+	var done model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&done).Error)
+	assert.Equal(t, model.PostUpscaleStateDegraded720p, done.PrivateData.PostUpscale.State)
+	assert.JSONEq(t, `{"stage1_cursor":"final"}`, string(done.PrivateData.PluginState))
+	assert.Empty(t, done.PrivateData.Key)
+}
+
+func TestInfluencerSynthesized1080pCLIIntake(t *testing.T) {
+	engine, _ := setupInfluencerCLIAPI(t)
+	// Remove direct 1080p binding so motion 1080p synthesizes via 720p + volc-video-upscale-standard.
+	require.NoError(t, model.DB.Where("`group` = ? AND model = ?", influencerMotionGroups["1080p"], influencerMotionModel).Delete(&model.Ability{}).Error)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+		"default": 1,
+		"gpt-image-2.5-sunburst-image": 1,
+		"gpt-image-2.5-sunburst-test": 1,
+		"seedance-2-5-480p-plus": 1,
+		"seedance-2-5-720p-plus": 0.266544,
+		"seedance-2-5-1080p-plus": 0.376838,
+		"inf-seedance-2-5-720p": 0.266544,
+		"inf-seedance-2-5-1080p": 0.376838,
+		"inf-volc-video-upscale": 1
+	}`))
+	seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+
+	previous := service.InfluencerVideoInspector
+	t.Cleanup(func() { service.InfluencerVideoInspector = previous })
+	var inspected atomic.Int32
+	service.InfluencerVideoInspector = func(_ context.Context, _ string, owner int, _ func(string) bool) (service.PreparedInfluencerVideo, error) {
+		inspected.Add(1)
+		assert.Equal(t, 41, owner)
+		return service.PreparedInfluencerVideo{
+			Metadata: service.InfluencerVideoMetadata{Duration: 6.2, Width: 720, Height: 1280, FrameRate: 24, VideoCodec: "h264", AudioCodec: "aac", Container: "mp4"},
+			URL:      motionTestFrozenVideo,
+			SHA256:   "synth-1080p-intake-bytes",
+		}, nil
+	}
+
+	input := gin.H{
+		"mode":       "motion",
+		"request_id": "synth-1080p-intake-1",
+		"image_urls": []string{motionTestImage},
+		"video_url":  motionTestVideo,
+		"resolution": "1080p",
+	}
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", input)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	taskID := resp["data"].(map[string]any)["task_id"].(string)
+
+	var task model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+	var out, meta map[string]any
+	require.NoError(t, common.Unmarshal(task.PrivateData.GenerationQueue.Body, &out))
+	require.NoError(t, common.UnmarshalJsonStr(task.Properties.Input, &meta))
+
+	assert.Equal(t, int32(1), inspected.Load())
+	assert.Equal(t, "720p", out["resolution"])
+	assert.Equal(t, "1080p", meta["resolution"])
+	assert.Equal(t, "inf-seedance-2-5-1080p", task.PrivateData.GenerationQueue.BillingGroup)
+	require.NotNil(t, task.PrivateData.PostUpscale)
+	assert.Equal(t, model.PostUpscaleStatePending, task.PrivateData.PostUpscale.State)
+	assert.Equal(t, "720p", task.PrivateData.PostUpscale.Stage1Resolution)
+	assert.Equal(t, "1080p", task.PrivateData.PostUpscale.TargetResolution)
+	assert.Equal(t, "inf-seedance-2-5-720p", task.PrivateData.PostUpscale.Stage1Group)
+	assert.Equal(t, "inf-seedance-2-5-1080p", task.PrivateData.PostUpscale.BillingGroup)
+	assert.Equal(t, service.ModelVolcVideoUpscaleStandard, task.PrivateData.PostUpscale.Stage2Model)
+	assert.Equal(t, "high", task.PrivateData.PostUpscale.Stage2BitrateLevel)
+}
+
+func TestInfluencerPostUpscaleDefaultSubmitVolcMediaKitPayload(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+
+	prevEnabled := jsplugin.DefaultRegistry.Enabled()
+	jsplugin.DefaultRegistry.SetEnabled(true)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.SetEnabled(prevEnabled) })
+	src, err := builtinplugins.Source("volc-mediakit")
+	require.NoError(t, err)
+	registeredHere := false
+	if gen := jsplugin.DefaultRegistry.Generation(); gen == nil {
+		_, err = jsplugin.DefaultRegistry.Register(src, jsplugin.Options{Key: "volc-mediakit"})
+		require.NoError(t, err)
+		registeredHere = true
+	} else if _, exists := gen.Get("volc-mediakit"); !exists {
+		_, err = jsplugin.DefaultRegistry.Register(src, jsplugin.Options{Key: "volc-mediakit"})
+		require.NoError(t, err)
+		registeredHere = true
+	}
+	if registeredHere {
+		t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister("volc-mediakit") })
+	}
+
+	var capturedPath string
+	var capturedAuth string
+	var capturedBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		capturedAuth = r.Header.Get("Authorization")
+		raw, _ := io.ReadAll(r.Body)
+		_ = common.Unmarshal(raw, &capturedBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true,"task_id":"volc_real_123"}`))
+	}))
+	defer srv.Close()
+
+	baseURL := srv.URL
+	ch := model.Channel{
+		Name:    "volc-mk-multi-key",
+		Type:    constant.ChannelTypeCustom,
+		Status:  common.ChannelStatusEnabled,
+		Group:   "inf-volc-video-upscale",
+		Models:  service.ModelVolcVideoUpscaleStandard,
+		Key:     "key-one\nkey-two",
+		BaseURL: &baseURL,
+	}
+	ch.ChannelInfo.IsMultiKey = true
+	ch.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+	require.NoError(t, model.DB.Create(&ch).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{
+		Group:     "inf-volc-video-upscale",
+		Model:     service.ModelVolcVideoUpscaleStandard,
+		ChannelId: ch.Id,
+		Enabled:   true,
+	}).Error)
+
+	task := &model.Task{
+		TaskID: "task_volc_payload_00000001",
+		UserId: 401,
+		Action: ActionInfluencerMotion,
+		PrivateData: model.TaskPrivateData{
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:              model.PostUpscaleStateStage2Submitting,
+				TargetResolution:   "1080p",
+				Stage1Resolution:   "720p",
+				Stage2Model:        service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:        "inf-volc-video-upscale",
+				Stage2Scene:        "aigc",
+				Stage2EnhanceStyle: "natural",
+				Stage2BitrateLevel: "high",
+			},
+		},
+	}
+	probe := dto.VideoUpscaleProbeResult{
+		Container: "mov,mp4",
+		Width:     720,
+		Height:    1280,
+		Duration:  10.5,
+		FrameRate: 24,
+		IsSDR:     true,
+	}
+	receipt, err := defaultSubmitPostUpscaleStage2(context.Background(), task, "https://files.example.test/frozen/s1.mp4", probe)
+	require.NoError(t, err)
+	require.NotNil(t, receipt)
+	assert.Equal(t, ch.Id, receipt.ChannelID)
+	assert.Equal(t, "key-one", receipt.ChannelKey)
+	assert.Equal(t, "volc_real_123", receipt.UpstreamTaskID)
+	assert.Equal(t, "/api/v1/tools/enhance-video", capturedPath)
+	assert.Equal(t, "Bearer key-one", capturedAuth)
+	assert.Equal(t, "standard", capturedBody["tool_version"])
+	assert.Equal(t, "1080p", capturedBody["resolution"])
+	assert.Equal(t, "aigc", capturedBody["scene"])
+	assert.Equal(t, "natural", capturedBody["enhance_style"])
+	assert.Equal(t, "high", capturedBody["bitrate_level"])
+	assert.Equal(t, "omx-s2-volc_payload_00000001", capturedBody["client_token"])
+	assert.NotContains(t, capturedBody, "_probe")
+}
+
+func TestInfluencerPostUpscaleFinalizingClaimRejectsUnflaggedArtifactAndConcurrentSuccess(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	user := model.User{Id: 501, Username: "qa_p0", Quota: 5_000_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	now := postUpscaleNow().Unix()
+	task := &model.Task{
+		TaskID:     "task_p0_claim_guard_00000001",
+		UserId:     user.Id,
+		Group:      "inf-seedance-2-5-720p",
+		ChannelId:  upscaleCh.Id,
+		Platform:   postUpscalePlatformKey,
+		Action:     ActionInfluencerMotion,
+		Status:     model.TaskStatusInProgress,
+		Progress:   "90%",
+		Quota:      1_500_000,
+		SubmitTime: now,
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "volc_p0_job",
+			BillingContext: seedBillingSnapshotForSeconds(10, 0.376838),
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:                model.PostUpscaleStateStage2Polling,
+				TargetResolution:     "1080p",
+				Stage1Resolution:     "720p",
+				BillingGroup:         "inf-seedance-2-5-1080p",
+				Stage1Group:          "inf-seedance-2-5-720p",
+				Stage1GroupRatio:     0.266544,
+				Stage1GroupRatioSet:  true,
+				Stage2Model:          service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:          "inf-volc-video-upscale",
+				Stage1ChannelID:      stage1Ch.Id,
+				Stage1FrozenURL:      "https://files.example.test/influencer-reference/frozen/s1.mp4",
+				Stage1UsageFacts:     map[string]any{"seconds": 10},
+				Stage2ChannelID:      upscaleCh.Id,
+				Stage2UpstreamTaskID: "volc_p0_job",
+				Stage2Attempts:       1,
+				Stage2SubmittedAt:    now,
+			},
+		},
+	}
+	require.NoError(t, task.Insert())
+	// Seed an unflagged "video" artifact (simulating an aborted degrade write).
+	_, err := service.PersistTaskArtifact(context.Background(), task, taskVideoArtifactKey, "video/mp4", mp4Bytes)
+	require.NoError(t, err)
+
+	// Without Stage2ArtifactStored=true, FinalizeCompletedTaskArtifactBeforeSuccess MUST NOT accept the artifact.
+	// Without a live plugin descriptor it fails cleanly and releases the finalizing claim back to stage2_polling.
+	err = FinalizeCompletedTaskArtifactBeforeSuccess(context.Background(), task)
+	require.Error(t, err)
+	var afterFail model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&afterFail).Error)
+	assert.Equal(t, model.PostUpscaleStateStage2Polling, afterFail.PrivateData.PostUpscale.State)
+	assert.Equal(t, int64(0), afterFail.PrivateData.PostUpscale.Stage2FinalizingAt)
+
+	// Once degrading_720p is claimed, concurrent Stage-2 finalize returns ErrPostUpscaleClaimLost.
+	_, claimTS, claimed, err := claimPostUpscaleFailureTransition(context.Background(), task.TaskID, user.Id, model.PostUpscaleGuard{
+		ExpectedStates:       []string{model.PostUpscaleStateStage2Polling},
+		CheckAttempt:         true,
+		ExpectedAttempt:      1,
+		CheckStage2TaskID:    true,
+		ExpectedStage2TaskID: "volc_p0_job",
+	}, postUpscaleFailureDegrade, "degrade claimed")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.Greater(t, claimTS, int64(0))
+
+	err = FinalizeCompletedTaskArtifactBeforeSuccess(context.Background(), &afterFail)
+	assert.ErrorIs(t, err, service.ErrPostUpscaleClaimLost)
+}
+
+func TestInfluencerPostUpscaleStaleGuardsAndAttemptCap(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	upscaleCh := seedSeedanceChannel(t, "inf-volc-video-upscale", service.ModelVolcVideoUpscaleStandard)
+	user := model.User{Id: 502, Username: "qa_guards", Quota: 5_000_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	now := postUpscaleNow().Unix()
+	staleSnapshot := &model.Task{
+		TaskID:     "task_p1_guards_0000000001",
+		UserId:     user.Id,
+		Group:      "inf-seedance-2-5-720p",
+		ChannelId:  stage1Ch.Id,
+		Platform:   constant.TaskPlatform("stage1-mock"),
+		Action:     ActionInfluencerMotion,
+		Status:     model.TaskStatusInProgress,
+		Progress:   "40%",
+		Quota:      1_500_000,
+		SubmitTime: now,
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "s1_job",
+			BillingContext: seedBillingSnapshotForSeconds(10, 0.376838),
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:               model.PostUpscaleStatePending,
+				TargetResolution:    "1080p",
+				Stage1Resolution:    "720p",
+				BillingGroup:        "inf-seedance-2-5-1080p",
+				Stage1Group:         "inf-seedance-2-5-720p",
+				Stage1GroupRatio:    0.266544,
+				Stage1GroupRatioSet: true,
+				Stage2Model:         service.ModelVolcVideoUpscaleStandard,
+				Stage2Group:         "inf-volc-video-upscale",
+				Stage1ChannelID:     stage1Ch.Id,
+				Stage1FrozenURL:     "https://files.example.test/influencer-reference/frozen/s1.mp4",
+				Stage1UsageFacts:    map[string]any{"seconds": 10},
+			},
+		},
+	}
+	require.NoError(t, staleSnapshot.Insert())
+
+	// Advance DB row to stale stage2_submitting at attempt 3 (max attempts).
+	live := *staleSnapshot
+	live.Platform = postUpscalePlatformKey
+	live.ChannelId = upscaleCh.Id
+	live.Progress = "70%"
+	live.PrivateData.PostUpscale = staleSnapshot.PrivateData.ClonePostUpscale()
+	live.PrivateData.PostUpscale.State = model.PostUpscaleStateStage2Submitting
+	live.PrivateData.PostUpscale.Stage2Attempts = postUpscaleMaxAttempts
+	live.PrivateData.PostUpscale.Stage2SubmitStartedAt = now - 300
+	require.NoError(t, model.DB.Save(&live).Error)
+
+	// P1 #2: Stale IN_PROGRESS Stage-1 poller calling UpdateWithStatus MUST lose CAS.
+	staleSnapshot.Progress = "55%"
+	won, err := staleSnapshot.UpdateWithStatus(model.TaskStatusInProgress)
+	require.NoError(t, err)
+	assert.False(t, won)
+
+	// P1 #3: Stale Worker-1 calling HandlePostUpscaleStage2Failure with attempt 1 guard is a no-op.
+	require.NoError(t, HandlePostUpscaleStage2Failure(context.Background(), &live, "stale worker err", model.PostUpscaleGuard{
+		ExpectedStates:  []string{model.PostUpscaleStateStage2Submitting},
+		CheckAttempt:    true,
+		ExpectedAttempt: 1,
+	}))
+	var stillSubmitting model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", live.TaskID).First(&stillSubmitting).Error)
+	assert.Equal(t, model.PostUpscaleStateStage2Submitting, stillSubmitting.PrivateData.PostUpscale.State)
+	assert.Equal(t, postUpscaleMaxAttempts, stillSubmitting.PrivateData.PostUpscale.Stage2Attempts)
+
+	// P1 #4: Stale submitting at max attempts MUST NOT increment to 4 — it degrades directly to 720p.
+	postUpscaleFrozenReader = func(_ context.Context, _ int, _ string) ([]byte, error) { return mp4Bytes, nil }
+	require.NoError(t, runPostUpscaleStage2Handoff(context.Background(), &stillSubmitting))
+	var degraded model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", live.TaskID).First(&degraded).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), degraded.Status)
+	assert.Equal(t, model.PostUpscaleStateDegraded720p, degraded.PrivateData.PostUpscale.State)
+	assert.Equal(t, postUpscaleMaxAttempts, degraded.PrivateData.PostUpscale.Stage2Attempts)
+}
+
+func TestInfluencerPostUpscaleSweepTimeoutAndZeroRatioAndChannelFilter(t *testing.T) {
+	setupPostUpscaleTestEnv(t)
+	mp4Bytes := makeSyntheticPortraitMP4(t)
+	stage1Ch := seedSeedanceChannel(t, "inf-seedance-2-5-720p", influencerMotionModel)
+	user := model.User{Id: 503, Username: "qa_p1p2", Quota: 100_000, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(&user).Error)
+
+	// P2 #8: Higher-priority channel without volc-mediakit TaskPluginKey is skipped.
+	badCh := model.Channel{
+		Name:     "wrong-plugin-higher-priority",
+		Type:     constant.ChannelTypeCustom,
+		Status:   common.ChannelStatusEnabled,
+		Group:    "inf-volc-video-upscale",
+		Models:   service.ModelVolcVideoUpscaleStandard,
+		Priority: ptrInt64(100),
+	}
+	require.NoError(t, model.DB.Create(&badCh).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "inf-volc-video-upscale", Model: service.ModelVolcVideoUpscaleStandard, ChannelId: badCh.Id, Enabled: true}).Error)
+
+	goodCh := model.Channel{
+		Name:     "right-plugin-lower-priority",
+		Type:     constant.ChannelTypeCustom,
+		Status:   common.ChannelStatusEnabled,
+		Group:    "inf-volc-video-upscale",
+		Models:   service.ModelVolcVideoUpscaleStandard,
+		Priority: ptrInt64(10),
+	}
+	goodCh.SetSetting(relaykitdto.ChannelSettings{TaskPluginKey: "volc-mediakit"})
+	require.NoError(t, model.DB.Create(&goodCh).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "inf-volc-video-upscale", Model: service.ModelVolcVideoUpscaleStandard, ChannelId: goodCh.Id, Enabled: true}).Error)
+
+	picked, err := selectPostUpscaleChannel(context.Background(), service.ModelVolcVideoUpscaleStandard, "inf-volc-video-upscale")
+	require.NoError(t, err)
+	assert.Equal(t, goodCh.Id, picked.Id)
+
+	// P1 #5 + P2 #9: Timed-out stage2_queued with empty Stage1FrozenURL degrades via Policy A
+	// and honors explicit Stage1GroupRatio == 0 (full refund of 1080p charge).
+	oldSubmit := postUpscaleNow().Unix() - 3600
+	tQueued := &model.Task{
+		TaskID:     "task_sweep_queued_zero_ratio",
+		UserId:     user.Id,
+		Group:      "inf-seedance-2-5-720p",
+		ChannelId:  stage1Ch.Id,
+		Platform:   constant.TaskPlatform("stage1-mock"),
+		Action:     ActionInfluencerMotion,
+		Status:     model.TaskStatusInProgress,
+		Progress:   "70%",
+		Quota:      1_000_000,
+		SubmitTime: oldSubmit,
+		PrivateData: model.TaskPrivateData{
+			Key:            "stage1-sub-key",
+			BillingContext: seedBillingSnapshotForSeconds(5, 0.376838),
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:               model.PostUpscaleStateStage2Queued,
+				TargetResolution:    "1080p",
+				Stage1Resolution:    "720p",
+				BillingGroup:        "inf-seedance-2-5-1080p",
+				Stage1Group:         "inf-seedance-2-5-720p",
+				Stage1GroupRatio:    0,
+				Stage1GroupRatioSet: true,
+				Stage1ChannelID:     stage1Ch.Id,
+				Stage1Key:           "stage1-sub-key",
+				Stage1UsageFacts:    map[string]any{"seconds": 5},
+			},
+		},
+	}
+	require.NoError(t, tQueued.Insert())
+	postUpscaleStage1Fetcher = func(_ context.Context, _ *model.Task) ([]byte, string, error) { return mp4Bytes, "video/mp4", nil }
+
+	// Also seed a timed-out pending task -> marked FAILURE + PostUpscaleStateFailed.
+	tPending := &model.Task{
+		TaskID:     "task_sweep_pending_timeout",
+		UserId:     user.Id,
+		Group:      "inf-seedance-2-5-720p",
+		ChannelId:  stage1Ch.Id,
+		Platform:   constant.TaskPlatform("stage1-mock"),
+		Action:     ActionInfluencerMotion,
+		Status:     model.TaskStatusInProgress,
+		Progress:   "30%",
+		Quota:      500_000,
+		SubmitTime: oldSubmit,
+		PrivateData: model.TaskPrivateData{
+			PostUpscale: &model.TaskPostUpscalePipeline{
+				State:           model.PostUpscaleStatePending,
+				BillingGroup:    "inf-seedance-2-5-1080p",
+				Stage1Group:     "inf-seedance-2-5-720p",
+				Stage1ChannelID: stage1Ch.Id,
+			},
+		},
+	}
+	require.NoError(t, tPending.Insert())
+
+	service.GetTaskAdaptorFunc = func(_ constant.TaskPlatform) service.TaskPollingAdaptor { return &fakePostUpscalePollingAdaptor{} }
+	service.RunTaskPollingOnce(context.Background(), nil)
+
+	var gotQueued, gotPending model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", tQueued.TaskID).First(&gotQueued).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), gotQueued.Status)
+	assert.Equal(t, model.PostUpscaleStateDegraded720p, gotQueued.PrivateData.PostUpscale.State)
+	assert.Equal(t, 0, gotQueued.Quota, "explicit Stage1GroupRatio=0 must settle to 0 quota")
+	assert.Equal(t, "stage1-sub-key", gotQueued.PrivateData.Key, "Stage1Key must survive degrade")
+
+	require.NoError(t, model.DB.Where("task_id = ?", tPending.TaskID).First(&gotPending).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), gotPending.Status)
+	assert.Equal(t, model.PostUpscaleStateFailed, gotPending.PrivateData.PostUpscale.State)
+	assert.Equal(t, 0, gotPending.Quota)
+}
+
+func ptrInt64(v int64) *int64 { return &v }
