@@ -24,13 +24,14 @@ import (
 )
 
 var (
-	ErrAppleJWSInvalid       = errors.New("invalid Apple JWS signature or certificate chain")
-	ErrAppleBundleIDMismatch = errors.New("Apple bundleId does not match configured app bundle")
-	ErrAppleEnvDisallowed    = errors.New("Apple transaction environment is not allowed")
-	ErrAppleAccountMismatch  = errors.New("Apple appAccountToken does not match current account")
-	ErrAppleProductNotFound  = errors.New("App billing product not found for Apple productId")
-	ErrAppleConfigMissing    = errors.New("APP_BILLING_APPLE_BUNDLE_ID is not configured")
-	ErrAppleUserUnresolved   = errors.New("unable to resolve Gateway user for Apple notification")
+	ErrAppleJWSInvalid             = errors.New("invalid Apple JWS signature or certificate chain")
+	ErrAppleBundleIDMismatch       = errors.New("Apple bundleId does not match configured app bundle")
+	ErrAppleEnvDisallowed          = errors.New("Apple transaction environment is not allowed")
+	ErrAppleAccountMismatch        = errors.New("Apple appAccountToken does not match current account")
+	ErrAppleProductNotFound        = errors.New("App billing product not found for Apple productId")
+	ErrAppleNewUserOfferIneligible = errors.New("new-user offer is only eligible once per account")
+	ErrAppleConfigMissing          = errors.New("APP_BILLING_APPLE_BUNDLE_ID is not configured")
+	ErrAppleUserUnresolved         = errors.New("unable to resolve Gateway user for Apple notification")
 
 	// Apple StoreKit 2 certificate extension OIDs:
 	// - Leaf (StoreKit / App Store Receipt signing): 1.2.840.113635.100.6.11.1
@@ -324,6 +325,21 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 			return err
 		}
 
+		productBenefits := product.ParseBenefits()
+		if product.ProductType == model.AppProductTypeSubscription && productBenefits.NewUserOnly && tx.RevocationDate == 0 {
+			extraIDs := []string{product.SKUCode}
+			if product.AppleProductID != nil && *product.AppleProductID != "" {
+				extraIDs = append(extraIDs, *product.AppleProductID)
+			}
+			eligible, eligErr := model.IsUserEligibleForNewUserAppPassTx(db, userID, extraIDs...)
+			if eligErr != nil {
+				return eligErr
+			}
+			if !eligible {
+				return ErrAppleNewUserOfferIneligible
+			}
+		}
+
 		initialOrderStatus := model.AppOrderStatusFulfilled
 		grantedQuota := product.GrantQuota
 		refundedAt := int64(0)
@@ -376,8 +392,12 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 		}
 
 		// Subscription fulfillment / strictly monotonic renewal / upgrade.
+		isNonRenewing := strings.EqualFold(strings.TrimSpace(tx.Type), "Non-Renewing Subscription") ||
+			product.BillingPeriod == model.AppBillingPeriodOnce ||
+			productBenefits.NonRenewing
+		autoRenew := !isNonRenewing
 		if expiresSec <= 0 {
-			expiresSec = purchaseSec + defaultAppSubscriptionDurationSeconds(product.BillingPeriod)
+			expiresSec = purchaseSec + defaultAppSubscriptionDurationSeconds(product.BillingPeriod, productBenefits.DurationDays)
 		}
 		nextReset := int64(0)
 		if product.AllowanceResetInterval == model.AppAllowanceResetMonthly {
@@ -393,7 +413,7 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 				LatestTxID:           txID,
 				Environment:          tx.Environment,
 				Status:               model.AppSubscriptionStatusActive,
-				AutoRenew:            true,
+				AutoRenew:            autoRenew,
 				IsIntroOffer:         tx.OfferType == 1,
 				CurrentPeriodStart:   purchaseSec,
 				CurrentPeriodEnd:     expiresSec,
@@ -436,10 +456,10 @@ func fulfillAppleTransactionForUser(ctx context.Context, userID int, tx *AppleJW
 		} else if existingSub.Status == model.AppSubscriptionStatusRevoked {
 			// Never reactivate a revoked subscription from an older or same-period transaction.
 			if isNewerPeriod {
-				applySubscriptionAdvanceUpdates(&existingSub, updates, product, tx, txID, purchaseSec, expiresSec, nextReset)
+				applySubscriptionAdvanceUpdates(&existingSub, updates, product, tx, txID, purchaseSec, expiresSec, nextReset, autoRenew)
 			}
 		} else if isNewerPeriod || isSamePeriodUpgrade {
-			applySubscriptionAdvanceUpdates(&existingSub, updates, product, tx, txID, purchaseSec, expiresSec, nextReset)
+			applySubscriptionAdvanceUpdates(&existingSub, updates, product, tx, txID, purchaseSec, expiresSec, nextReset, autoRenew)
 		}
 
 		if len(updates) > 1 {
@@ -464,13 +484,14 @@ func applySubscriptionAdvanceUpdates(
 	tx *AppleJWSTransaction,
 	txID string,
 	purchaseSec, expiresSec, nextReset int64,
+	autoRenew bool,
 ) {
 	updates["product_id"] = product.ID
 	updates["sku_code"] = product.SKUCode
 	updates["latest_tx_id"] = txID
 	updates["environment"] = tx.Environment
 	updates["status"] = model.AppSubscriptionStatusActive
-	updates["auto_renew"] = true
+	updates["auto_renew"] = autoRenew
 	updates["is_intro_offer"] = tx.OfferType == 1
 	updates["current_period_start"] = purchaseSec
 	updates["current_period_end"] = expiresSec
@@ -484,7 +505,7 @@ func applySubscriptionAdvanceUpdates(
 	sub.LatestTxID = txID
 	sub.Environment = tx.Environment
 	sub.Status = model.AppSubscriptionStatusActive
-	sub.AutoRenew = true
+	sub.AutoRenew = autoRenew
 	sub.IsIntroOffer = tx.OfferType == 1
 	sub.CurrentPeriodStart = purchaseSec
 	sub.CurrentPeriodEnd = expiresSec
@@ -495,9 +516,12 @@ func applySubscriptionAdvanceUpdates(
 	sub.BenefitsJSON = product.BenefitsJSON
 }
 
-func defaultAppSubscriptionDurationSeconds(period string) int64 {
+func defaultAppSubscriptionDurationSeconds(period string, durationDays int) int64 {
+	if durationDays > 0 {
+		return int64(durationDays) * 24 * 3600
+	}
 	switch period {
-	case model.AppBillingPeriodWeekly:
+	case model.AppBillingPeriodWeekly, model.AppBillingPeriodOnce:
 		return 7 * 24 * 3600
 	case model.AppBillingPeriodMonthly:
 		return 30 * 24 * 3600
@@ -558,7 +582,7 @@ func HandleAppleServerNotification(ctx context.Context, signedPayload string) er
 	status := model.AppWebhookStatusIgnored
 
 	switch payload.NotificationType {
-	case "SUBSCRIBED", "DID_RENEW", "OFFER_REDEEMED", "DID_CHANGE_RENEWAL_PREF":
+	case "SUBSCRIBED", "DID_RENEW", "OFFER_REDEEMED", "DID_CHANGE_RENEWAL_PREF", "ONE_TIME_CHARGE":
 		if strings.TrimSpace(tx.TransactionID) != "" && !(payload.NotificationType == "DID_CHANGE_RENEWAL_PREF" && payload.Subtype == "DOWNGRADE") {
 			userID, err := resolveAppleNotificationUserID(ctx, tx.AppAccountToken, origTxID)
 			if err != nil {

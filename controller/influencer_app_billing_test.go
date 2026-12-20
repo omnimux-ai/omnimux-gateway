@@ -411,3 +411,202 @@ func TestPostInfluencerBillingAppleRestoreVerifiedTransactionIDs(t *testing.T) {
 		assert.Equal(t, []string{"tx-1", "tx-2"}, resp.Data.VerifiedTransactionIDs)
 	})
 }
+
+func TestInfluencerAppBillingV3CatalogEligibilityAndAggregation(t *testing.T) {
+	r, normalUser, _ := setupAppBillingControllerTest(t)
+	nowUnix := time.Now().Unix()
+
+	postProduct := func(payload map[string]any) *httptest.ResponseRecorder {
+		body, err := common.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/admin/v1/billing/products", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Test-Admin", "1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// Reject invalid tier_code and non_renewing with non-once period.
+	badTier := postProduct(map[string]any{
+		"sku_code":                 "bad_tier",
+		"product_type":             "subscription",
+		"billing_period":           "monthly",
+		"title":                    "非法档位",
+		"currency":                 "CNY",
+		"price_cents":              13800,
+		"grant_quota":              15_000_000,
+		"allowance_reset_interval": "none",
+		"status":                   "active",
+		"benefits":                 map[string]any{"tier_code": "invalid_tier"},
+	})
+	assert.Equal(t, http.StatusBadRequest, badTier.Code)
+
+	badNonRenew := postProduct(map[string]any{
+		"sku_code":                 "bad_nonrenew",
+		"product_type":             "subscription",
+		"billing_period":           "monthly",
+		"title":                    "非法非续期",
+		"currency":                 "CNY",
+		"price_cents":              3800,
+		"grant_quota":              5_000_000,
+		"allowance_reset_interval": "none",
+		"status":                   "active",
+		"benefits":                 map[string]any{"non_renewing": true, "duration_days": 7},
+	})
+	assert.Equal(t, http.StatusBadRequest, badNonRenew.Code)
+
+	// Create valid v3 starter pass and daily monthly SKU.
+	starterAppleID := "app.xingjingpai.pass.weekly.newuser"
+	w := postProduct(map[string]any{
+		"sku_code":                 "starmiro_new_user_weekly",
+		"product_type":             "subscription",
+		"billing_period":           "once",
+		"title":                    "新人专享周卡",
+		"currency":                 "CNY",
+		"price_cents":              3800,
+		"grant_quota":              5_000_000,
+		"allowance_reset_interval": "none",
+		"apple_product_id":         starterAppleID,
+		"status":                   "active",
+		"sort_order":               10,
+		"benefits": map[string]any{
+			"daily_free_styling_1k":        5,
+			"unlimited_image_upscale":      true,
+			"image_upscale_daily_soft_cap": 50,
+			"max_identities":               3,
+			"tier_code":                    "starter",
+			"new_user_only":                true,
+			"non_renewing":                 true,
+			"duration_days":                7,
+		},
+	})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	dailyAppleID := "app.xingjingpai.sub.daily_cadence.monthly"
+	w = postProduct(map[string]any{
+		"sku_code":                 "starmiro_daily_cadence_monthly",
+		"product_type":             "subscription",
+		"billing_period":           "monthly",
+		"title":                    "日更版 包月",
+		"currency":                 "CNY",
+		"price_cents":              24800,
+		"grant_quota":              30_000_000,
+		"allowance_reset_interval": "none",
+		"apple_product_id":         dailyAppleID,
+		"status":                   "active",
+		"sort_order":               40,
+		"benefits": map[string]any{
+			"daily_free_styling_1k":        10,
+			"unlimited_image_upscale":      true,
+			"image_upscale_daily_soft_cap": 50,
+			"max_identities":               30,
+			"priority_queue":               true,
+			"tier_code":                    "daily",
+		},
+	})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	// Fresh user sees eligible=true on starter pass and new_user_weekly_available=true.
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/influencer/v1/billing/catalog", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var catResp struct {
+		Data struct {
+			Subscriptions []struct {
+				SKUCode  string `json:"sku_code"`
+				Eligible bool   `json:"eligible"`
+			} `json:"subscriptions"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &catResp))
+	require.Len(t, catResp.Data.Subscriptions, 2)
+	assert.Equal(t, "starmiro_new_user_weekly", catResp.Data.Subscriptions[0].SKUCode)
+	assert.True(t, catResp.Data.Subscriptions[0].Eligible)
+
+	// Overlapping starter pass (20 credits left) + upgraded daily sub (600 credits).
+	require.NoError(t, model.DB.Create(&model.AppSubscription{
+		UserID:             normalUser.Id,
+		SKUCode:            "starmiro_new_user_weekly",
+		Provider:           model.AppBillingProviderAppleIAP,
+		OriginalTxID:       "orig-501-starter",
+		LatestTxID:         "tx-501-starter",
+		Environment:        "Production",
+		Status:             model.AppSubscriptionStatusActive,
+		AutoRenew:          false,
+		CurrentPeriodStart: nowUnix - 86400,
+		CurrentPeriodEnd:   nowUnix + 6*86400,
+		AllowanceTotal:     5_000_000,
+		AllowanceUsed:      4_000_000,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{"daily_free_styling_1k":5,"unlimited_image_upscale":true,"max_identities":3,"tier_code":"starter","new_user_only":true,"non_renewing":true,"duration_days":7}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.AppSubscription{
+		UserID:             normalUser.Id,
+		SKUCode:            "starmiro_daily_cadence_monthly",
+		Provider:           model.AppBillingProviderAppleIAP,
+		OriginalTxID:       "orig-501-daily",
+		LatestTxID:         "tx-501-daily",
+		Environment:        "Production",
+		Status:             model.AppSubscriptionStatusActive,
+		AutoRenew:          true,
+		CurrentPeriodStart: nowUnix - 60,
+		CurrentPeriodEnd:   nowUnix + 30*86400,
+		AllowanceTotal:     30_000_000,
+		AllowanceUsed:      0,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{"daily_free_styling_1k":10,"unlimited_image_upscale":true,"max_identities":30,"priority_queue":true,"tier_code":"daily"}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}).Error)
+
+	// Catalog flips eligible=false for starter pass, stays true for daily plan.
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/influencer/v1/billing/catalog", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &catResp))
+	assert.False(t, catResp.Data.Subscriptions[0].Eligible)
+	assert.True(t, catResp.Data.Subscriptions[1].Eligible)
+
+	// /billing/me aggregates 20 + 600 = 620 credits and max daily styling (10), returning daily sub as primary.
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/influencer/v1/billing/me", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var meResp struct {
+		Data struct {
+			Balances struct {
+				SubscriptionCredits   float64 `json:"subscription_credits"`
+				TotalAvailableCredits float64 `json:"total_available_credits"`
+			} `json:"balances"`
+			Subscription struct {
+				SKUCode   string `json:"sku_code"`
+				AutoRenew bool   `json:"auto_renew"`
+			} `json:"subscription"`
+			Eligibility struct {
+				NewUserWeeklyAvailable bool `json:"new_user_weekly_available"`
+			} `json:"eligibility"`
+			Benefits struct {
+				DailyStyling1KLimit int `json:"daily_styling_1k_limit"`
+			} `json:"benefits"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &meResp))
+	assert.Equal(t, 620.0, meResp.Data.Balances.SubscriptionCredits)
+	assert.Equal(t, 620.0, meResp.Data.Balances.TotalAvailableCredits)
+	assert.Equal(t, "starmiro_daily_cadence_monthly", meResp.Data.Subscription.SKUCode)
+	assert.True(t, meResp.Data.Subscription.AutoRenew)
+	assert.False(t, meResp.Data.Eligibility.NewUserWeeklyAvailable)
+	assert.Equal(t, 10, meResp.Data.Benefits.DailyStyling1KLimit)
+
+	// Error mapping returns HTTP 409 new_user_offer_ineligible.
+	errRouter := gin.New()
+	errRouter.GET("/err", func(c *gin.Context) {
+		writeAppBillingServiceError(c, service.ErrAppleNewUserOfferIneligible)
+	})
+	ew := httptest.NewRecorder()
+	errRouter.ServeHTTP(ew, httptest.NewRequest(http.MethodGet, "/err", nil))
+	assert.Equal(t, http.StatusConflict, ew.Code)
+	assert.Contains(t, ew.Body.String(), "new_user_offer_ineligible")
+}

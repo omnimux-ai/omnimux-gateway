@@ -317,20 +317,60 @@ func ListAppBillingProducts(ctx context.Context, activeOnly bool) ([]AppBillingP
 	return products, nil
 }
 
-// GetActiveAppSubscription returns the user's primary active subscription
-// (earliest expiring active row, or grace/billing_retry row if none active).
-func GetActiveAppSubscription(ctx context.Context, userID int, nowUnix int64) (*AppSubscription, error) {
-	var sub AppSubscription
-	err := DB.WithContext(ctx).
+// ListActiveAppSubscriptions returns all active, unexpired subscriptions for a
+// user ordered by earliest expiration first.
+func ListActiveAppSubscriptions(ctx context.Context, userID int, nowUnix int64) ([]AppSubscription, error) {
+	var subs []AppSubscription
+	if err := DB.WithContext(ctx).
 		Where("user_id = ? AND status = ? AND current_period_end > ?", userID, AppSubscriptionStatusActive, nowUnix).
 		Order("current_period_end ASC, id ASC").
-		First(&sub).Error
-	if err == nil {
-		return &sub, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		Find(&subs).Error; err != nil {
 		return nil, err
 	}
+	return subs, nil
+}
+
+// GetActiveAppSubscription returns the user's primary active subscription,
+// preferring recurring subscriptions over non-renewing starter passes so a
+// mid-period upgrade is never shadowed by an earlier-expiring trial pass.
+// Falls back to the latest in_grace / billing_retry row when none are active.
+func GetActiveAppSubscription(ctx context.Context, userID int, nowUnix int64) (*AppSubscription, error) {
+	activeSubs, err := ListActiveAppSubscriptions(ctx, userID, nowUnix)
+	if err != nil {
+		return nil, err
+	}
+	if len(activeSubs) > 0 {
+		best := &activeSubs[0]
+		bestRecurring := !best.ParseBenefits().NonRenewing
+		for i := 1; i < len(activeSubs); i++ {
+			cand := &activeSubs[i]
+			candRecurring := !cand.ParseBenefits().NonRenewing
+			if candRecurring != bestRecurring {
+				if candRecurring {
+					best = cand
+					bestRecurring = true
+				}
+				continue
+			}
+			if cand.AllowanceTotal != best.AllowanceTotal {
+				if cand.AllowanceTotal > best.AllowanceTotal {
+					best = cand
+				}
+				continue
+			}
+			if cand.CurrentPeriodEnd != best.CurrentPeriodEnd {
+				if cand.CurrentPeriodEnd > best.CurrentPeriodEnd {
+					best = cand
+				}
+				continue
+			}
+			if cand.ID > best.ID {
+				best = cand
+			}
+		}
+		return best, nil
+	}
+	var sub AppSubscription
 	err = DB.WithContext(ctx).
 		Where("user_id = ? AND status IN ? AND current_period_end > ?", userID, []string{AppSubscriptionStatusInGrace, AppSubscriptionStatusBillingRetry}, nowUnix).
 		Order("current_period_end DESC, id DESC").
@@ -342,6 +382,82 @@ func GetActiveAppSubscription(ctx context.Context, userID int, nowUnix int64) (*
 		return nil, err
 	}
 	return &sub, nil
+}
+
+// IsUserEligibleForNewUserAppPass reports whether userID has never held any
+// App subscription or subscription/pass order (including tombstones).
+func IsUserEligibleForNewUserAppPass(ctx context.Context, userID int) (bool, error) {
+	return IsUserEligibleForNewUserAppPassTx(DB.WithContext(ctx), userID)
+}
+
+// IsUserEligibleForNewUserAppPassTx performs the new-user pass eligibility
+// check within the caller's DB handle or transaction.
+func IsUserEligibleForNewUserAppPassTx(db *gorm.DB, userID int, extraSKUOrProductIDs ...string) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	var subCount int64
+	if err := db.Model(&AppSubscription{}).Where("user_id = ?", userID).Count(&subCount).Error; err != nil {
+		return false, err
+	}
+	if subCount > 0 {
+		return false, nil
+	}
+
+	var subProducts []AppBillingProduct
+	if err := db.Select("id", "sku_code", "apple_product_id").
+		Where("product_type = ?", AppProductTypeSubscription).
+		Find(&subProducts).Error; err != nil {
+		return false, err
+	}
+	subProductIDs := make([]int64, 0, len(subProducts))
+	seenCodes := make(map[string]struct{}, len(subProducts)*2+len(extraSKUOrProductIDs))
+	matchCodes := make([]string, 0, len(subProducts)*2+len(extraSKUOrProductIDs))
+	addCode := func(raw string) {
+		code := strings.TrimSpace(raw)
+		if code == "" {
+			return
+		}
+		if _, exists := seenCodes[code]; exists {
+			return
+		}
+		seenCodes[code] = struct{}{}
+		matchCodes = append(matchCodes, code)
+	}
+	for i := range subProducts {
+		subProductIDs = append(subProductIDs, subProducts[i].ID)
+		addCode(subProducts[i].SKUCode)
+		if subProducts[i].AppleProductID != nil {
+			addCode(*subProducts[i].AppleProductID)
+		}
+	}
+	for _, extra := range extraSKUOrProductIDs {
+		addCode(extra)
+	}
+
+	if len(subProductIDs) > 0 {
+		var orderCount int64
+		if err := db.Model(&AppBillingOrder{}).
+			Where("user_id = ? AND product_id IN ?", userID, subProductIDs).
+			Count(&orderCount).Error; err != nil {
+			return false, err
+		}
+		if orderCount > 0 {
+			return false, nil
+		}
+	}
+	if len(matchCodes) > 0 {
+		var codeOrderCount int64
+		if err := db.Model(&AppBillingOrder{}).
+			Where("user_id = ? AND sku_code IN ?", userID, matchCodes).
+			Count(&codeOrderCount).Error; err != nil {
+			return false, err
+		}
+		if codeOrderCount > 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // ResolveAppUserIDByAccountToken looks up user_id from app_credit_wallets.app_account_token.

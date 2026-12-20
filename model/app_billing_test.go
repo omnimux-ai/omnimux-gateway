@@ -418,3 +418,184 @@ func TestAppBillingLayer0BenefitsAndDeviceAntiAbuse(t *testing.T) {
 	require.NoError(t, db.First(&sub202A, sub202A.ID).Error)
 	assert.Equal(t, int64(0), sub202A.AllowanceUsed)
 }
+
+func TestAppBillingV3MultiSubUpgradeAndNewUserEligibility(t *testing.T) {
+	db := openAppBillingTestDB(t)
+	ctx := context.Background()
+	nowUnix := time.Now().Unix()
+
+	starterAppleID := "app.xingjingpai.pass.weekly.newuser"
+	dailyAppleID := "app.xingjingpai.sub.daily_cadence.monthly"
+	packAppleID := "app.xingjingpai.pack.90"
+	require.NoError(t, db.Create(&AppBillingProduct{
+		SKUCode:                "starmiro_new_user_weekly",
+		ProductType:            AppProductTypeSubscription,
+		BillingPeriod:          AppBillingPeriodOnce,
+		Title:                  "新人专享周卡",
+		Currency:               "CNY",
+		PriceCents:             3800,
+		GrantQuota:             5000000,
+		AllowanceResetInterval: AppAllowanceResetNone,
+		BenefitsJSON:           `{"daily_free_styling_1k":5,"unlimited_image_upscale":true,"max_identities":3,"tier_code":"starter","new_user_only":true,"non_renewing":true,"duration_days":7}`,
+		AppleProductID:         &starterAppleID,
+		Status:                 AppProductStatusActive,
+		Version:                1,
+		CreatedAt:              nowUnix,
+		UpdatedAt:              nowUnix,
+	}).Error)
+	require.NoError(t, db.Create(&AppBillingProduct{
+		SKUCode:                "starmiro_daily_cadence_monthly",
+		ProductType:            AppProductTypeSubscription,
+		BillingPeriod:          AppBillingPeriodMonthly,
+		Title:                  "日更版 包月",
+		Currency:               "CNY",
+		PriceCents:             24800,
+		GrantQuota:             30000000,
+		AllowanceResetInterval: AppAllowanceResetNone,
+		BenefitsJSON:           `{"daily_free_styling_1k":10,"unlimited_image_upscale":true,"max_identities":30,"priority_queue":true,"tier_code":"daily"}`,
+		AppleProductID:         &dailyAppleID,
+		Status:                 AppProductStatusActive,
+		Version:                1,
+		CreatedAt:              nowUnix,
+		UpdatedAt:              nowUnix,
+	}).Error)
+	pack := &AppBillingProduct{
+		SKUCode:                "starmiro_pack_90",
+		ProductType:            AppProductTypeAddonPack,
+		BillingPeriod:          AppBillingPeriodOnce,
+		Title:                  "90 星钻加油包",
+		Currency:               "CNY",
+		PriceCents:             4800,
+		GrantQuota:             4500000,
+		AllowanceResetInterval: AppAllowanceResetNone,
+		BenefitsJSON:           `{}`,
+		AppleProductID:         &packAppleID,
+		Status:                 AppProductStatusActive,
+		Version:                1,
+		CreatedAt:              nowUnix,
+		UpdatedAt:              nowUnix,
+	}
+	require.NoError(t, db.Create(pack).Error)
+
+	require.NoError(t, db.Create(&User{Id: 210, Username: "u210", AffCode: "u210", Status: common.UserStatusEnabled}).Error)
+	require.NoError(t, db.Create(&User{Id: 211, Username: "u211", AffCode: "u211", Status: common.UserStatusEnabled}).Error)
+
+	// Fresh user is eligible, and add-on pack order alone keeps eligibility true.
+	eligible, err := IsUserEligibleForNewUserAppPass(ctx, 210)
+	require.NoError(t, err)
+	assert.True(t, eligible)
+	require.NoError(t, db.Create(&AppBillingOrder{
+		OrderNo:      "ORD-PACK-210",
+		UserID:       210,
+		ProductID:    pack.ID,
+		SKUCode:      pack.SKUCode,
+		Provider:     AppBillingProviderAppleIAP,
+		Environment:  "Production",
+		Currency:     "CNY",
+		GrantedQuota: pack.GrantQuota,
+		Status:       AppOrderStatusFulfilled,
+		CreatedAt:    nowUnix,
+		UpdatedAt:    nowUnix,
+		FulfilledAt:  nowUnix,
+	}).Error)
+	eligible, err = IsUserEligibleForNewUserAppPass(ctx, 210)
+	require.NoError(t, err)
+	assert.True(t, eligible)
+
+	// Overlapping active starter pass (5 credits left) + upgraded daily sub (600 credits).
+	starterSub := &AppSubscription{
+		UserID:             210,
+		SKUCode:            "starmiro_new_user_weekly",
+		Provider:           AppBillingProviderAppleIAP,
+		OriginalTxID:       "orig-210-starter",
+		LatestTxID:         "tx-210-starter",
+		Environment:        "Production",
+		Status:             AppSubscriptionStatusActive,
+		AutoRenew:          false,
+		CurrentPeriodStart: nowUnix - 86400,
+		CurrentPeriodEnd:   nowUnix + 6*86400,
+		AllowanceTotal:     5_000_000,
+		AllowanceUsed:      4_750_000,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{"daily_free_styling_1k":5,"unlimited_image_upscale":true,"max_identities":3,"tier_code":"starter","new_user_only":true,"non_renewing":true,"duration_days":7}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}
+	dailySub := &AppSubscription{
+		UserID:             210,
+		SKUCode:            "starmiro_daily_cadence_monthly",
+		Provider:           AppBillingProviderAppleIAP,
+		OriginalTxID:       "orig-210-daily",
+		LatestTxID:         "tx-210-daily",
+		Environment:        "Production",
+		Status:             AppSubscriptionStatusActive,
+		AutoRenew:          true,
+		CurrentPeriodStart: nowUnix - 60,
+		CurrentPeriodEnd:   nowUnix + 30*86400,
+		AllowanceTotal:     30_000_000,
+		AllowanceUsed:      0,
+		AllowanceEpoch:     1,
+		BenefitsJSON:       `{"daily_free_styling_1k":10,"unlimited_image_upscale":true,"max_identities":30,"priority_queue":true,"tier_code":"daily"}`,
+		CreatedAt:          nowUnix,
+		UpdatedAt:          nowUnix,
+	}
+	require.NoError(t, db.Create(starterSub).Error)
+	require.NoError(t, db.Create(dailySub).Error)
+
+	// Subscription presence immediately revokes new-user weekly eligibility.
+	eligible, err = IsUserEligibleForNewUserAppPass(ctx, 210)
+	require.NoError(t, err)
+	assert.False(t, eligible)
+
+	// Primary active subscription prefers recurring daily plan over earlier-expiring starter pass.
+	primary, err := GetActiveAppSubscription(ctx, 210, nowUnix)
+	require.NoError(t, err)
+	require.NotNil(t, primary)
+	assert.Equal(t, "starmiro_daily_cadence_monthly", primary.SKUCode)
+
+	// 21-credit task is coverable and routes to daily sub; 4-credit task drains starter pass first.
+	canCover21, err := CanCoverAppBilling(ctx, 210, 1_050_000, false, nil, 2)
+	require.NoError(t, err)
+	assert.True(t, canCover21)
+
+	res21, err := PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "rsv-210-big",
+		UserID:         210,
+		Amount:         1_050_000,
+		NowUnix:        nowUnix,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, dailySub.ID, res21.SubID)
+	assert.Equal(t, int64(1_050_000), res21.SubConsumed)
+
+	res4, err := PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "rsv-210-small",
+		UserID:         210,
+		Amount:         200_000,
+		NowUnix:        nowUnix,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, starterSub.ID, res4.SubID)
+	assert.Equal(t, int64(200_000), res4.SubConsumed)
+
+	// Pre-fulfillment tombstone order with product_id=0 and matching Apple product ID blocks new-user pass.
+	eligible, err = IsUserEligibleForNewUserAppPass(ctx, 211)
+	require.NoError(t, err)
+	assert.True(t, eligible)
+	require.NoError(t, db.Create(&AppBillingOrder{
+		OrderNo:     "TMB-211-PASS",
+		UserID:      211,
+		ProductID:   0,
+		SKUCode:     starterAppleID,
+		Provider:    AppBillingProviderAppleIAP,
+		Environment: "Production",
+		Currency:    "CNY",
+		Status:      AppOrderStatusRefunded,
+		CreatedAt:   nowUnix,
+		UpdatedAt:   nowUnix,
+		RefundedAt:  nowUnix,
+	}).Error)
+	eligible, err = IsUserEligibleForNewUserAppPass(ctx, 211)
+	require.NoError(t, err)
+	assert.False(t, eligible)
+}
