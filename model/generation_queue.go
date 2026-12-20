@@ -43,6 +43,9 @@ type GenerationQueueRequest struct {
 	// fork: app-billing surface and server-derived Layer 0 benefit candidate.
 	BillingSurface      string                   `json:"billing_surface,omitempty"`
 	AppBenefitCandidate *dto.AppBenefitCandidate `json:"app_benefit_candidate,omitempty"`
+	// BillingGroup overrides the pricing ratio group for synthesized multi-stage
+	// tasks without changing the channel routing group.
+	BillingGroup string `json:"billing_group,omitempty"`
 }
 
 type GenerationImageInputs struct {
@@ -795,6 +798,7 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 		task.PrivateData.ObjectSwapPreparation = current.PrivateData.ObjectSwapPreparation
 		task.PrivateData.MotionPreparation = current.PrivateData.MotionPreparation
 		task.PrivateData.RecreatePreparation = cloneGenerationRecreatePreparation(current.PrivateData.RecreatePreparation)
+		task.PrivateData.PostUpscale = cloneTaskPostUpscalePipeline(current.PrivateData.PostUpscale)
 		if len(task.PrivateData.PlannerTraces) == 0 && len(current.PrivateData.PlannerTraces) > 0 {
 			task.PrivateData.PlannerTraces = slices.Clone(current.PrivateData.PlannerTraces)
 		}

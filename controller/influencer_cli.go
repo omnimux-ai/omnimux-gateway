@@ -248,6 +248,7 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		cp := *cand
 		task.PrivateData.GenerationQueue.AppBenefitCandidate = &cp
 	}
+	attachInfluencerVideoPlan(c, task)
 	attachPreparedVideoUpscaleProbe(c, task)
 	attachInfluencerImageInputs(c, task)
 	if apiErr := checkInfluencerGenerationFunding(c, task, out, meta); apiErr != nil {
@@ -464,6 +465,22 @@ func projectInfluencerCLITask(task *model.Task, receipt *model.InfluencerGenerat
 	}
 	result := gin.H{"request_id": requestID, "task_id": task.TaskID, "kind": influencerCLITaskKind(task), "status": influencerCLITaskStatus(task), "raw_status": task.Status, "fail_reason": common.MaskSensitiveInfo(failReason), "artifact_status": artifactStatus, "input": influencerCLIProductInput(task), "recovery_expires_at": expiresAt, "created_at": task.SubmitTime, "finished_at": task.FinishTime, "artifacts": artifacts}
 	result["result_unverified"] = task.PrivateData.ImageResultUnverified
+	if pu := task.PrivateData.PostUpscale; pu != nil {
+		if task.Status == model.TaskStatusInProgress &&
+			(pu.State == model.PostUpscaleStateStage2Queued ||
+				pu.State == model.PostUpscaleStateStage2Submitting ||
+				pu.State == model.PostUpscaleStateStage2Polling ||
+				pu.State == model.PostUpscaleStateStage2Finalizing ||
+				pu.State == model.PostUpscaleStateDegrading720p) {
+			result["stage"] = "upscaling"
+		}
+		if task.Status == model.TaskStatusSuccess && pu.DeliveredResolution != "" {
+			result["delivered_resolution"] = pu.DeliveredResolution
+		}
+		if task.Status == model.TaskStatusSuccess && pu.State == model.PostUpscaleStateDegraded720p {
+			result["resolution_degraded"] = true
+		}
+	}
 	if meta, ok := parseInfluencerTaskMeta(task.Properties.Input); ok && meta.Parent != "" {
 		result["parent_task_id"] = meta.Parent
 	}
@@ -692,11 +709,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	video := map[string]any{}
 	for resolution := range influencerMotionGroups {
 		routeModel := service.ResolveInfluencerVideoModel(resolution, surface)
-		routeGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionKind, surface, true)
-		available := influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, resolution, true)
+		plan := resolveInfluencerVideoExecutionPlan(c, resolution, influencerMotionKind, surface)
+		available := plan.Available
 		resEntry := gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": available}
 		if available {
-			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(routeModel, routeGroup, groupRatios), true); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(plan.RouteModel, plan.BillingGroup, groupRatios), true); quote != nil {
 				resEntry["billing_quote"] = quote
 			}
 		}

@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +24,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/samber/lo"
@@ -74,6 +78,74 @@ var BeforeTaskSuccessFunc func(ctx context.Context, task *model.Task) error
 // OnTaskCompletedFunc 由 main 包注入，在任务成功终态 CAS 赢家提交结算后异步预热持久化产物。
 var OnTaskCompletedFunc func(ctx context.Context, task *model.Task)
 
+// SchedulePostUpscaleStage2Func 由 main 包注入，异步推进两阶段视频任务的阶段二提交与交接。
+var SchedulePostUpscaleStage2Func func(ctx context.Context, task *model.Task)
+
+// ErrPostUpscaleClaimLost indicates another worker or poller already claimed
+// the task's Stage-2 finalizing or degrading transition.
+var ErrPostUpscaleClaimLost = errors.New("post-upscale ownership claim lost")
+
+// HandlePostUpscaleStage2FailureFunc 由 main 包注入，按配置策略处理阶段二失败（降级交付或全额退款）。
+var HandlePostUpscaleStage2FailureFunc func(ctx context.Context, task *model.Task, reason string, guard model.PostUpscaleGuard) error
+
+// FinalizeTerminalTaskForPostUpscale runs metrics and billing settlement after a
+// post-upscale degradation handler wins the terminal CAS transition.
+func FinalizeTerminalTaskForPostUpscale(ctx context.Context, task *model.Task) {
+	if task == nil {
+		return
+	}
+	TrackFirstVideoSuccess(task)
+	finalizeTerminalTask(ctx, nil, task, nil)
+}
+
+func postUpscaleStage2TimeoutMinutes() int {
+	raw := strings.TrimSpace(os.Getenv("INFLUENCER_1080P_POST_UPSCALE_STAGE2_TIMEOUT_MINUTES"))
+	if raw == "" {
+		return 20
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed <= 0 {
+		return 20
+	}
+	return parsed
+}
+
+const (
+	postUpscaleStaleSubmittingSeconds int64 = 240
+	postUpscaleStaleFinalizeSeconds   int64 = 240
+)
+
+func updateTaskWithPostUpscaleCAS(task *model.Task, fromStatus model.TaskStatus, snapPU *model.TaskPostUpscalePipeline) (bool, error) {
+	if snapPU == nil {
+		return task.UpdateWithStatus(fromStatus)
+	}
+	if curPU := task.PrivateData.PostUpscale; curPU != nil && curPU.State == model.PostUpscaleStateSucceeded {
+		return task.UpdateWithPostUpscaleGuard(fromStatus, model.PostUpscaleGuard{
+			ExpectedStates:       []string{model.PostUpscaleStateStage2Finalizing},
+			CheckAttempt:         true,
+			ExpectedAttempt:      snapPU.Stage2Attempts,
+			CheckStage2TaskID:    true,
+			ExpectedStage2TaskID: snapPU.Stage2UpstreamTaskID,
+			CheckFinalizingAt:    true,
+			ExpectedFinalizingAt: curPU.Stage2FinalizingAt,
+		})
+	}
+	guard := model.PostUpscaleGuard{
+		ExpectedStates: []string{snapPU.State},
+	}
+	if snapPU.State == model.PostUpscaleStateStage2Polling || snapPU.State == model.PostUpscaleStateStage2Finalizing {
+		guard.CheckAttempt = true
+		guard.ExpectedAttempt = snapPU.Stage2Attempts
+		guard.CheckStage2TaskID = true
+		guard.ExpectedStage2TaskID = snapPU.Stage2UpstreamTaskID
+	}
+	if snapPU.State == model.PostUpscaleStateStage2Finalizing || snapPU.State == model.PostUpscaleStateDegrading720p {
+		guard.CheckFinalizingAt = true
+		guard.ExpectedFinalizingAt = snapPU.Stage2FinalizingAt
+	}
+	return task.UpdateWithPostUpscaleGuard(fromStatus, guard)
+}
+
 const modelNanoBanana3Upscale = "nano-banana-3"
 
 var (
@@ -110,6 +182,9 @@ func influencerTaskTimeoutMinutes(task *model.Task) int {
 	case "influencer_sheet", "influencer_recreate_analysis":
 		return constant.InfluencerImageTaskTimeoutMinutes
 	case constant.TaskActionInfluencerMotion:
+		if task.PrivateData.PostUpscale != nil {
+			return constant.InfluencerVideoUpscaleTaskTimeoutMinutes
+		}
 		return constant.InfluencerVideoTaskTimeoutMinutes
 	case constant.TaskActionInfluencerUpscale:
 		if isInfluencerVideoUpscaleTask(task) {
@@ -235,6 +310,54 @@ func sweepTimedOutTasks(ctx context.Context) {
 			}
 			continue
 		}
+		if pu := task.PrivateData.PostUpscale; pu != nil {
+			if pu.State != model.PostUpscaleStatePending && HandlePostUpscaleStage2FailureFunc != nil {
+				guard := model.PostUpscaleGuard{
+					ExpectedStates: []string{
+						model.PostUpscaleStateStage2Queued,
+						model.PostUpscaleStateStage2Submitting,
+						model.PostUpscaleStateStage2Polling,
+						model.PostUpscaleStateStage2Finalizing,
+						model.PostUpscaleStateDegrading720p,
+					},
+					AllowStaleFinalizingBefore: now - postUpscaleStaleFinalizeSeconds,
+				}
+				if err := HandlePostUpscaleStage2FailureFunc(ctx, task, "Post-upscale stage timed out", guard); err != nil {
+					logger.LogError(ctx, common.LogText("sweepTimedOutTasks post-upscale fallback error for task %s: %v", task.TaskID, err))
+				}
+				continue
+			}
+			isLegacy := task.SubmitTime > 0 && task.SubmitTime < model.TaskRefundLegacyCutoff
+			oldStatus := task.Status
+			task.Status = model.TaskStatusFailure
+			task.Progress = "100%"
+			task.FinishTime = now
+			pu.State = model.PostUpscaleStateFailed
+			if isLegacy {
+				task.FailReason = legacyReason
+				pu.Stage2FailReason = legacyReason
+				task.Quota = 0
+			} else {
+				task.FailReason = reason
+				pu.Stage2FailReason = reason
+			}
+			won, err := task.UpdateWithPostUpscaleGuard(oldStatus, model.PostUpscaleGuard{
+				ExpectedStates: []string{model.PostUpscaleStatePending},
+			})
+			if err != nil {
+				logger.LogError(ctx, common.LogText("sweepTimedOutTasks CAS update error for task %s: %v", task.TaskID, err))
+				continue
+			}
+			if !won {
+				logger.LogInfo(ctx, common.LogText("sweepTimedOutTasks: task %s already transitioned, skip", task.TaskID))
+				continue
+			}
+			timedOutCount++
+			if !isLegacy && task.Quota != 0 {
+				RefundTaskQuota(ctx, task, reason)
+			}
+			continue
+		}
 		isLegacy := task.SubmitTime > 0 && task.SubmitTime < model.TaskRefundLegacyCutoff
 
 		oldStatus := task.Status
@@ -296,8 +419,61 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 	sweepTimedOutTasks(ctx)
 	allTasks := model.GetAllUnFinishSyncTasks(constant.TaskQueryLimit)
 	summary.UnfinishedTasks = len(allTasks)
+	now := time.Now().Unix()
+	stage2TimeoutSec := int64(postUpscaleStage2TimeoutMinutes()) * 60
 	platformTask := make(map[constant.TaskPlatform][]*model.Task)
 	for _, t := range allTasks {
+		if pu := t.PrivateData.PostUpscale; pu != nil {
+			switch pu.State {
+			case model.PostUpscaleStateStage2Queued:
+				if now >= pu.Stage2NextRetryAt && SchedulePostUpscaleStage2Func != nil {
+					SchedulePostUpscaleStage2Func(ctx, t)
+				}
+				continue
+			case model.PostUpscaleStateStage2Submitting:
+				if pu.Stage2SubmitStartedAt > 0 && now-pu.Stage2SubmitStartedAt > postUpscaleStaleSubmittingSeconds && SchedulePostUpscaleStage2Func != nil {
+					SchedulePostUpscaleStage2Func(ctx, t)
+				}
+				continue
+			case model.PostUpscaleStateDegrading720p:
+				if (pu.Stage2FinalizingAt == 0 || now-pu.Stage2FinalizingAt > postUpscaleStaleFinalizeSeconds) && SchedulePostUpscaleStage2Func != nil {
+					SchedulePostUpscaleStage2Func(ctx, t)
+				}
+				continue
+			case model.PostUpscaleStateStage2Finalizing:
+				if pu.Stage2FinalizingAt > 0 && now-pu.Stage2FinalizingAt <= postUpscaleStaleFinalizeSeconds {
+					continue
+				}
+				if stage2TimeoutSec > 0 && pu.Stage2SubmittedAt > 0 && now-pu.Stage2SubmittedAt > stage2TimeoutSec && HandlePostUpscaleStage2FailureFunc != nil {
+					guard := model.PostUpscaleGuard{
+						ExpectedStates:             []string{model.PostUpscaleStateStage2Finalizing},
+						CheckAttempt:               true,
+						ExpectedAttempt:            pu.Stage2Attempts,
+						CheckStage2TaskID:          true,
+						ExpectedStage2TaskID:       pu.Stage2UpstreamTaskID,
+						AllowStaleFinalizingBefore: now - postUpscaleStaleFinalizeSeconds,
+					}
+					if err := HandlePostUpscaleStage2FailureFunc(ctx, t, "1080p upscale timed out", guard); err != nil {
+						logger.LogError(ctx, common.LogText("post-upscale timeout handling failed for task %s: %v", t.TaskID, err))
+					}
+					continue
+				}
+			case model.PostUpscaleStateStage2Polling:
+				if stage2TimeoutSec > 0 && pu.Stage2SubmittedAt > 0 && now-pu.Stage2SubmittedAt > stage2TimeoutSec && HandlePostUpscaleStage2FailureFunc != nil {
+					guard := model.PostUpscaleGuard{
+						ExpectedStates:       []string{model.PostUpscaleStateStage2Polling},
+						CheckAttempt:         true,
+						ExpectedAttempt:      pu.Stage2Attempts,
+						CheckStage2TaskID:    true,
+						ExpectedStage2TaskID: pu.Stage2UpstreamTaskID,
+					}
+					if err := HandlePostUpscaleStage2FailureFunc(ctx, t, "1080p upscale timed out", guard); err != nil {
+						logger.LogError(ctx, common.LogText("post-upscale timeout handling failed for task %s: %v", t.TaskID, err))
+					}
+					continue
+				}
+			}
+		}
 		platformTask[t.Platform] = append(platformTask[t.Platform], t)
 	}
 
@@ -672,6 +848,8 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		key = privateData.Key
 	}
 	snap := task.Snapshot()
+	snapPostUpscale := task.PrivateData.ClonePostUpscale()
+	isStage2Polling := snapPostUpscale != nil && (snapPostUpscale.State == model.PostUpscaleStateStage2Polling || snapPostUpscale.State == model.PostUpscaleStateStage2Finalizing)
 	// fork: a durable synchronous receipt already contains the original
 	// result. Its public task ID must never become a supplier query ID.
 	receipt := task.PrivateData.GenerationAcceptedResult
@@ -698,6 +876,17 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	case pollClassNotFound:
 		if imageTaskRequiresOriginalReconciliation(task) {
 			return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassNotFound, resp.StatusCode, "original upstream task is not currently retrievable")
+		}
+		if isStage2Polling && HandlePostUpscaleStage2FailureFunc != nil {
+			guard := model.PostUpscaleGuard{
+				ExpectedStates:             []string{snapPostUpscale.State},
+				CheckAttempt:               true,
+				ExpectedAttempt:            snapPostUpscale.Stage2Attempts,
+				CheckStage2TaskID:          true,
+				ExpectedStage2TaskID:       snapPostUpscale.Stage2UpstreamTaskID,
+				AllowStaleFinalizingBefore: time.Now().Unix() - postUpscaleStaleFinalizeSeconds,
+			}
+			return HandlePostUpscaleStage2FailureFunc(ctx, task, "Upstream upscale task not found", guard)
 		}
 		logger.LogWarn(ctx, common.LogText("task %s poll %s (failures=%d, http=%d): %s", task.TaskID, pollClassNotFound, task.PrivateData.PollFailures, resp.StatusCode, unrecognizedPollDetail("", responseBody)))
 		return failTaskFromPoll(ctx, adaptor, task, snap.Status, "Upstream task not found")
@@ -762,35 +951,116 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 
 	now := time.Now().Unix()
 	shouldFinalizeBilling := false
+	overrideStage2Progress := false
 
 	task.Status = parsedStatus
 	switch parsedStatus {
 	case model.TaskStatusSubmitted:
-		task.Progress = taskcommon.ProgressSubmitted
+		if isStage2Polling {
+			task.Progress = "80%"
+			overrideStage2Progress = true
+		} else {
+			task.Progress = taskcommon.ProgressSubmitted
+		}
 	case model.TaskStatusQueued:
-		task.Progress = taskcommon.ProgressQueued
+		if isStage2Polling {
+			task.Progress = "80%"
+			overrideStage2Progress = true
+		} else {
+			task.Progress = taskcommon.ProgressQueued
+		}
 	case model.TaskStatusInProgress:
-		task.Progress = taskcommon.ProgressInProgress
+		if isStage2Polling {
+			task.Progress = "90%"
+			overrideStage2Progress = true
+		} else {
+			task.Progress = taskcommon.ProgressInProgress
+		}
 		if task.StartTime == 0 {
 			task.StartTime = now
 		}
 	case model.TaskStatusSuccess:
+		resolvedURL := ""
+		if strings.HasPrefix(taskResult.Url, "data:") {
+			// data: URI (e.g. Vertex base64 encoded video) — keep in Data, not in ResultURL
+			resolvedURL = taskcommon.BuildProxyURL(task.TaskID)
+		} else if taskResult.Url != "" {
+			// Direct upstream URL (e.g. Kling, Ali, Doubao, etc.)
+			resolvedURL = taskResult.Url
+		} else {
+			// No URL from adaptor — construct proxy URL using public task ID
+			resolvedURL = taskcommon.BuildProxyURL(task.TaskID)
+		}
+		if pu := task.PrivateData.PostUpscale; pu != nil && pu.State == model.PostUpscaleStatePending {
+			pu.Stage1Platform = task.Platform
+			pu.Stage1ChannelID = task.ChannelId
+			pu.Stage1UpstreamTaskID = task.PrivateData.UpstreamTaskID
+			pu.Stage1Key = task.PrivateData.Key
+			if task.PrivateData.Execution != nil && task.PrivateData.Execution.TaskPlugin != nil {
+				tp := *task.PrivateData.Execution.TaskPlugin
+				if tp.Author != nil {
+					author := *tp.Author
+					tp.Author = &author
+				}
+				pu.Stage1TaskPlugin = &tp
+			}
+			pu.Stage1ResultURL = resolvedURL
+			pu.Stage1Data = append(json.RawMessage(nil), task.Data...)
+			if len(task.PrivateData.PluginState) > 0 {
+				pu.Stage1PluginState = append(json.RawMessage(nil), task.PrivateData.PluginState...)
+			}
+			pu.Stage1CompletedAt = now
+			facts := make(map[string]any)
+			if bc := task.PrivateData.BillingContext; bc != nil && bc.TieredSnapshot != nil {
+				for k, v := range bc.TieredSnapshot.UsageFacts {
+					facts[k] = v
+				}
+			}
+			for k, v := range taskResult.UsageFacts {
+				facts[k] = v
+			}
+			if len(facts) > 0 {
+				pu.Stage1UsageFacts = facts
+			}
+			pu.State = model.PostUpscaleStateStage2Queued
+			pu.Stage2NextRetryAt = 0
+			task.PrivateData.ResultURL = resolvedURL
+			task.PrivateData.PollFailures = 0
+			task.Status = model.TaskStatusInProgress
+			task.Progress = "70%"
+			task.FinishTime = 0
+			won, updateErr := updateTaskWithPostUpscaleCAS(task, snap.Status, snapPostUpscale)
+			if updateErr != nil {
+				logger.LogError(ctx, common.LogText("UpdateWithStatus failed for post-upscale handoff task %s: %s", task.TaskID, updateErr.Error()))
+				return updateErr
+			}
+			if won && SchedulePostUpscaleStage2Func != nil {
+				SchedulePostUpscaleStage2Func(ctx, task)
+			}
+			return nil
+		}
 		task.Progress = taskcommon.ProgressComplete
 		if task.FinishTime == 0 {
 			task.FinishTime = now
 		}
-		if strings.HasPrefix(taskResult.Url, "data:") {
-			// data: URI (e.g. Vertex base64 encoded video) — keep in Data, not in ResultURL
-			task.PrivateData.ResultURL = taskcommon.BuildProxyURL(task.TaskID)
-		} else if taskResult.Url != "" {
-			// Direct upstream URL (e.g. Kling, Ali, Doubao, etc.)
-			task.PrivateData.ResultURL = taskResult.Url
-		} else {
-			// No URL from adaptor — construct proxy URL using public task ID
-			task.PrivateData.ResultURL = taskcommon.BuildProxyURL(task.TaskID)
-		}
+		task.PrivateData.ResultURL = resolvedURL
 		shouldFinalizeBilling = true
 	case model.TaskStatusFailure:
+		if isStage2Polling && HandlePostUpscaleStage2FailureFunc != nil {
+			guard := model.PostUpscaleGuard{
+				ExpectedStates:             []string{snapPostUpscale.State},
+				CheckAttempt:               true,
+				ExpectedAttempt:            snapPostUpscale.Stage2Attempts,
+				CheckStage2TaskID:          true,
+				ExpectedStage2TaskID:       snapPostUpscale.Stage2UpstreamTaskID,
+				AllowStaleFinalizingBefore: now - postUpscaleStaleFinalizeSeconds,
+			}
+			return HandlePostUpscaleStage2FailureFunc(ctx, task, taskResult.Reason, guard)
+		}
+		if pu := task.PrivateData.PostUpscale; pu != nil && pu.State == model.PostUpscaleStatePending {
+			pu.State = model.PostUpscaleStateFailed
+			pu.Stage2FailReason = taskResult.Reason
+		}
 		logger.LogJson(ctx, common.LogText("Task %s failed", taskId), task)
 		task.Status = model.TaskStatusFailure
 		task.Progress = taskcommon.ProgressComplete
@@ -802,13 +1072,16 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		taskResult.Progress = taskcommon.ProgressComplete
 		shouldFinalizeBilling = true
 	}
-	if taskResult.Progress != "" {
+	if taskResult.Progress != "" && !overrideStage2Progress {
 		task.Progress = taskResult.Progress
 	}
 
 	isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 	if task.Status == model.TaskStatusSuccess && snap.Status != model.TaskStatusSuccess && BeforeTaskSuccessFunc != nil {
 		if preErr := BeforeTaskSuccessFunc(ctx, task); preErr != nil {
+			if errors.Is(preErr, ErrPostUpscaleClaimLost) {
+				return nil
+			}
 			task.Status = snap.Status
 			task.Progress = snap.Progress
 			task.FinishTime = snap.FinishTime
@@ -816,11 +1089,12 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			task.PrivateData.ResultURL = snap.ResultURL
 			task.PrivateData.PluginState = snap.PluginState
 			task.PrivateData.MotionAudioMuxStatus = ""
+			task.PrivateData.PostUpscale = snapPostUpscale
 			return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassTransient, 0, "pre-success artifact finalization failed: "+preErr.Error())
 		}
 	}
 	if isDone && snap.Status != task.Status {
-		won, err := task.UpdateWithStatus(snap.Status)
+		won, err := updateTaskWithPostUpscaleCAS(task, snap.Status, snapPostUpscale)
 		if err != nil {
 			logger.LogError(ctx, common.LogText("UpdateWithStatus failed for task %s: %s", task.TaskID, err.Error()))
 			shouldFinalizeBilling = false
@@ -831,7 +1105,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			TrackFirstVideoSuccess(task)
 		}
 	} else if !snap.Equal(task.Snapshot()) {
-		if _, err := task.UpdateWithStatus(snap.Status); err != nil {
+		if _, err := updateTaskWithPostUpscaleCAS(task, snap.Status, snapPostUpscale); err != nil {
 			logger.LogError(ctx, common.LogText("Failed to update task %s: %s", task.TaskID, err.Error()))
 		}
 	} else {
@@ -916,6 +1190,47 @@ func settleTaskBillingOnComplete(ctx context.Context, _ TaskPollingAdaptor, task
 	if billingexpr.IsRequestScopedFixedPricing(bc.TieredSnapshot.ExprString) {
 		logger.LogInfo(ctx, fmt.Sprintf("任务 %s 请求域定价，跳过差额结算", task.TaskID))
 		return false
+	}
+	if pu := task.PrivateData.PostUpscale; pu != nil {
+		if pu.State == model.PostUpscaleStateSucceeded {
+			result, usageFacts, err := EvaluateTaskCompletionUsage(bc.TieredSnapshot, pu.Stage1UsageFacts)
+			if err != nil {
+				logger.LogWarn(ctx, common.LogText("task %s post-upscale settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
+				return true
+			}
+			bc.TieredSnapshot.UsageFacts = usageFacts
+			bc.TieredSnapshot.EstimatedTier = result.MatchedTier
+			RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
+			return true
+		}
+		if pu.State == model.PostUpscaleStateDegraded720p {
+			result, usageFacts, err := EvaluateTaskCompletionUsage(bc.TieredSnapshot, pu.Stage1UsageFacts)
+			if err != nil {
+				logger.LogWarn(ctx, common.LogText("task %s degraded post-upscale settlement failed, keeping the pre-consumed quota: %v", task.TaskID, err))
+				return true
+			}
+			stage1Ratio := pu.Stage1GroupRatio
+			ratioOK := pu.Stage1GroupRatioSet && stage1Ratio >= 0
+			if !ratioOK && stage1Ratio > 0 {
+				ratioOK = true
+			}
+			if !ratioOK && pu.Stage1Group != "" && ratio_setting.ContainsGroupRatio(pu.Stage1Group) {
+				stage1Ratio = ratio_setting.GetGroupRatio(pu.Stage1Group)
+				ratioOK = stage1Ratio >= 0
+			}
+			if !ratioOK {
+				logger.LogWarn(ctx, common.LogText("task %s degraded post-upscale missing stage1 group ratio (%s), keeping the pre-consumed quota", task.TaskID, pu.Stage1Group))
+				return true
+			}
+			actual720p, clamp := common.QuotaRoundChecked(result.ActualQuotaBeforeGroup * stage1Ratio)
+			if task.Quota > 0 && actual720p > task.Quota {
+				actual720p = task.Quota
+			}
+			bc.TieredSnapshot.UsageFacts = usageFacts
+			bc.TieredSnapshot.EstimatedTier = result.MatchedTier
+			RecalculateTaskQuota(ctx, task, actual720p, common.NewMessage("Degraded to 720p after 1080p upscale failure; refunded difference"), clamp)
+			return true
+		}
 	}
 	if bc.AutoDurationBilling && !autoDurationCompletionFactsValid(bc.TieredSnapshot.UsageFacts, taskResult) {
 		logger.LogWarn(ctx, common.LogText("task %s auto-duration completion usage is invalid or exceeds reserved duration, keeping the pre-consumed quota", task.TaskID))
@@ -1064,6 +1379,17 @@ func recordPollFailure(ctx context.Context, adaptor TaskPollingAdaptor, task *mo
 		logger.LogWarn(ctx, common.LogText("task %s poll %s (failures=%d, http=%d): %s", task.TaskID, class, task.PrivateData.PollFailures, statusCode, detail))
 	}
 	if giveUp {
+		if pu := task.PrivateData.PostUpscale; pu != nil && (pu.State == model.PostUpscaleStateStage2Polling || pu.State == model.PostUpscaleStateStage2Finalizing) && HandlePostUpscaleStage2FailureFunc != nil {
+			guard := model.PostUpscaleGuard{
+				ExpectedStates:             []string{pu.State},
+				CheckAttempt:               true,
+				ExpectedAttempt:            pu.Stage2Attempts,
+				CheckStage2TaskID:          true,
+				ExpectedStage2TaskID:       pu.Stage2UpstreamTaskID,
+				AllowStaleFinalizingBefore: time.Now().Unix() - postUpscaleStaleFinalizeSeconds,
+			}
+			return HandlePostUpscaleStage2FailureFunc(ctx, task, "Failed to query the upstream upscale task status", guard)
+		}
 		return failTaskFromPoll(ctx, adaptor, task, fromStatus, "Failed to query the upstream task status")
 	}
 	if _, err := task.UpdateWithStatus(fromStatus); err != nil {
@@ -1093,13 +1419,18 @@ func recordPollFailureForTasks(ctx context.Context, adaptor TaskPollingAdaptor, 
 
 func failTaskFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, fromStatus model.TaskStatus, reason string) error {
 	now := time.Now().Unix()
+	snapPU := task.PrivateData.ClonePostUpscale()
+	if pu := task.PrivateData.PostUpscale; pu != nil && pu.State == model.PostUpscaleStatePending {
+		pu.State = model.PostUpscaleStateFailed
+		pu.Stage2FailReason = reason
+	}
 	task.Status = model.TaskStatusFailure
 	task.Progress = taskcommon.ProgressComplete
 	if task.FinishTime == 0 {
 		task.FinishTime = now
 	}
 	task.FailReason = reason
-	won, err := task.UpdateWithStatus(fromStatus)
+	won, err := updateTaskWithPostUpscaleCAS(task, fromStatus, snapPU)
 	if err != nil {
 		return err
 	}
