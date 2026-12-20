@@ -287,6 +287,7 @@ type influencerCLIVideoRequest struct {
 	// modes derive their duration from the reference clip and ignore it.
 	DurationSec    int    `json:"duration_sec,omitempty"`
 	SourceImportID string `json:"source_import_id,omitempty"`
+	RecTraceID     string `json:"rec_trace_id,omitempty"`
 }
 
 // Product routes use enabled catalog bindings and the account's usable groups;
@@ -1009,7 +1010,7 @@ func influencerCLIArtifactURL(c *gin.Context, task *model.Task, kind string) (st
 
 func PostInfluencerCLIVideo(c *gin.Context) {
 	var req influencerCLIVideoRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "image_tags", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "image_tags", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id", "rec_trace_id") {
 		return
 	}
 	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
@@ -1028,8 +1029,13 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	req.CharacterTaskID, req.VideoTaskID, req.VideoURL, req.Prompt = strings.TrimSpace(req.CharacterTaskID), strings.TrimSpace(req.VideoTaskID), strings.TrimSpace(req.VideoURL), strings.TrimSpace(req.Prompt)
 	req.SourceImportID = strings.TrimSpace(req.SourceImportID)
+	req.RecTraceID = strings.TrimSpace(req.RecTraceID)
 	if req.SourceImportID != "" && !isValidResearchImportID(req.SourceImportID) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid source_import_id")
+		return
+	}
+	if len(req.RecTraceID) > influencerFeedMaxTraceLen {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "rec_trace_id is too long")
 		return
 	}
 	for i := range req.ImageURLs {
@@ -1057,6 +1063,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	intent := req
 	intent.RequestID = ""
 	intent.SourceImportID = ""
+	intent.RecTraceID = ""
 	if strings.TrimSpace(req.Surface) == "" {
 		intent.Surface = ""
 	} else {
@@ -1152,6 +1159,9 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	if req.SourceImportID != "" {
 		meta["source_import_id"] = req.SourceImportID
+	}
+	if req.RecTraceID != "" {
+		meta["rec_trace_id"] = req.RecTraceID
 	}
 	accepted = acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, routeGroup, "/pg/video/generations", ActionInfluencerMotion, out, meta)
 }
