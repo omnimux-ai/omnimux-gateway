@@ -344,7 +344,7 @@ func TestInfluencerRecreateChatViaChannelGeminiNativeDefault(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, common.Unmarshal(raw, &body))
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}]}`)
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":12,"totalTokenCount":132,"promptTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"VIDEO","tokenCount":100}]}}`)
 	}))
 	defer server.Close()
 
@@ -401,7 +401,7 @@ func TestInfluencerRecreateChatViaChannelGeminiNativeDefault(t *testing.T) {
 			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				hits = append(hits, "backup")
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}]}`)
+				_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"shots\":[{\"shot_id\":\"S01\"}]}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":12,"totalTokenCount":132,"promptTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"VIDEO","tokenCount":100}]}}`)
 			}))
 			defer backup.Close()
 			stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, primary.URL, "k1"), recreateLine(90, backup.URL, "k2")})
@@ -1313,6 +1313,33 @@ func TestInfluencerRecreateChatVideoModalityGate(t *testing.T) {
 
 		// When all channels report promptTokensDetails without VIDEO, fail closed with ErrInfluencerRecreateVideoUnobserved.
 		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, first.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+	})
+
+	t.Run("hands off and fails closed when gemini_native omits promptTokensDetails on video turn", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, "gemini-4-hydrogen")
+		var hits []string
+		missingDetails := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits = append(hits, "missing")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"guessed"}`, `{"promptTokenCount":47,"candidatesTokenCount":12}`))
+		}))
+		defer missingDetails.Close()
+		good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits = append(hits, "good")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"observed"}`, `{"promptTokenCount":1920,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":1800}]}`))
+		}))
+		defer good.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, missingDetails.URL, "k1"), recreateLine(90, good.URL, "k2")})
+
+		reply, err := influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, newInfluencerRecreatePlanSession())
+		require.NoError(t, err)
+		assert.Equal(t, `{"prompt":"observed"}`, reply)
+		assert.Equal(t, []string{"missing", "good"}, hits)
+
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, missingDetails.URL, "k1")})
 		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
 	})

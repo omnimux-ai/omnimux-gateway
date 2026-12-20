@@ -20,7 +20,7 @@ import (
 
 const plannerAuthRejection = `{"error":{"code":401,"message":"Invalid API key","status":"UNAUTHENTICATED"}}`
 
-const plannerNativeSuccess = `{"candidates":[{"content":{"role":"model","parts":[{"text":"thinking words","thought":true},{"text":"planned answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}`
+const plannerNativeSuccess = `{"candidates":[{"content":{"role":"model","parts":[{"text":"thinking words","thought":true},{"text":"planned answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":3,"totalTokenCount":123,"promptTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"VIDEO","tokenCount":80},{"modality":"IMAGE","tokenCount":20}]}}`
 
 const plannerOpenAISuccessSSE = "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking words\",\"content\":\"planned \"}}]}\n\n" +
 	"data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\n" +
@@ -158,6 +158,29 @@ func TestInfluencerMotionChatUsesGeminiHydrogenNativeDefault(t *testing.T) {
 		}))
 		defer zeroVideo.Close()
 		stubPlannerLines(t, []*model.Channel{plannerLine(100, zeroVideo.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
+
+		var missingHits []string
+		missingDetails := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			missingHits = append(missingHits, "missing")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":47,"candidatesTokenCount":20,"totalTokenCount":67}}`)
+		}))
+		defer missingDetails.Close()
+		goodAfterMissing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			missingHits = append(missingHits, "good")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"grounded"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1020,"promptTokensDetails":[{"modality":"TEXT","tokenCount":100},{"modality":"VIDEO","tokenCount":900},{"modality":"IMAGE","tokenCount":20}]}}`)
+		}))
+		defer goodAfterMissing.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, missingDetails.URL, "k1"), plannerLine(90, goodAfterMissing.URL, "k2")})
+		reply, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "grounded", reply)
+		assert.Equal(t, []string{"missing", "good"}, missingHits)
+
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, missingDetails.URL, "k1")})
 		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 
@@ -28,8 +27,8 @@ const (
 	influencerRecreateMaxJSONBytes = influencerMotionMaxReplyBytes
 )
 
-// ErrInfluencerRecreateVideoUnobserved reports that the planner provider
-// omitted VIDEO prompt tokens when a reference clip was supplied.
+// ErrInfluencerRecreateVideoUnobserved reports that the planner provider failed
+// to confirm VIDEO prompt tokens when a reference clip was supplied.
 var ErrInfluencerRecreateVideoUnobserved = errors.New("视频分析未能读取参考视频画面，请稍后重试")
 
 // influencerRecreateMaxStreamBytes caps raw SSE wire bytes; 16 MiB accommodates
@@ -146,10 +145,8 @@ func influencerRecreateChatViaChannel(
 	}
 	requiresVideo := influencerContentHasVideo(content)
 	exchangeCheck := func(ex influencerPlannerExchange) error {
-		if requiresVideo {
-			if modalities, reported := influencerObservedPromptModalities(ex.Usage); reported && !slices.Contains(modalities, "VIDEO") {
-				return ErrInfluencerRecreateVideoUnobserved
-			}
+		if requiresVideo && !influencerPlannerObservedRequiredModality(ex.Usage, ex.Transport, "VIDEO") {
+			return ErrInfluencerRecreateVideoUnobserved
 		}
 		if check != nil {
 			return check(ex.Text)
