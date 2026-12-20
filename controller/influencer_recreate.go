@@ -364,6 +364,10 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 }
 
 func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influencerMotionRequest, resolution, group, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
+	return influencerRecreateQueuedGenerationOutWithModelAndGroup(c, req, influencerMotionModel, resolution, group, intent, subjectURLs, imageTags)
+}
+
+func influencerRecreateQueuedGenerationOutWithModelAndGroup(c *gin.Context, req influencerMotionRequest, modelName, resolution, group, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
 	video := strings.TrimSpace(req.VideoURL)
 	if !isInfluencerMediaURL(video) {
 		influencerAbort(c, "video_url must be a public https address")
@@ -395,8 +399,12 @@ func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influenc
 	if resolvedGroup == "" {
 		resolvedGroup = influencerMotionGroups[resolution]
 	}
+	resolvedModel := strings.TrimSpace(modelName)
+	if resolvedModel == "" {
+		resolvedModel = influencerMotionModel
+	}
 	out := map[string]any{
-		"model":        influencerMotionModel,
+		"model":        resolvedModel,
 		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       "",
@@ -445,6 +453,10 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 }
 
 func influencerRecreateGenerationOutForGroup(req influencerMotionRequest, resolution, group, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
+	return influencerRecreateGenerationOutForModelAndGroup(req, influencerMotionModel, resolution, group, prompt, subjectURLs, imageTags)
+}
+
+func influencerRecreateGenerationOutForModelAndGroup(req influencerMotionRequest, modelName, resolution, group, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
 		return nil, nil, nil, "爆款复刻需要先拆解参考视频并生成提示词"
@@ -471,8 +483,12 @@ func influencerRecreateGenerationOutForGroup(req influencerMotionRequest, resolu
 	if resolvedGroup == "" {
 		resolvedGroup = influencerMotionGroups[resolution]
 	}
+	resolvedModel := strings.TrimSpace(modelName)
+	if resolvedModel == "" {
+		resolvedModel = influencerMotionModel
+	}
 	out := map[string]any{
-		"model":        influencerMotionModel,
+		"model":        resolvedModel,
 		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       trimmed,

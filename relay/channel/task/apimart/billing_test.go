@@ -83,7 +83,7 @@ func TestEstimateVideoBilling_PerCallModelsNotUsed(t *testing.T) {
 }
 
 func TestEstimateVideoBilling_AutoDurationUsesOfficialThirtySecondHold(t *testing.T) {
-	for _, model := range []string{"seedance-2-5", "seedance-2-5-flash", "seedance-2.5-flash", "wan-3.0"} {
+	for _, model := range []string{"seedance-2-5", "seedance-2-5-flash", "seedance-2.5-flash", "seedance-2-6", "seedance-2-6-flash", "seedance-2.6-flash", "wan-3.0"} {
 		r, err := estimateVideoBilling(model, map[string]any{"duration": -1})
 		require.NoError(t, err)
 		assert.Equal(t, 30.0, r["seconds"])
@@ -534,4 +534,45 @@ func TestExtractVideoUsageFacts_Wan30UppercaseResolution(t *testing.T) {
 		require.NoError(t, err, tc.input)
 		assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": tc.want}, facts, tc.input)
 	}
+}
+
+func TestSeedance26AndFlashBillingTiersAndUsageFacts(t *testing.T) {
+	r26_720, err := estimateVideoBilling("seedance-2-6", map[string]any{"duration": 5, "resolution": "720p"})
+	require.NoError(t, err)
+	assert.Equal(t, 5.0, r26_720["seconds"])
+	_, hasTier := r26_720["tier"]
+	assert.False(t, hasTier)
+
+	r26_1080In, err := estimateVideoBilling("seedance-2-6", map[string]any{"duration": 5, "resolution": "1080p", "video_urls": []any{"https://cdn.example.com/v.mp4"}})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.37424/0.25272, r26_1080In["tier"], 1e-9)
+
+	r26_4k, err := estimateVideoBilling("seedance-2-6", map[string]any{"duration": 5, "resolution": "4k"})
+	require.NoError(t, err)
+	assert.InDelta(t, 1.01088/0.25272, r26_4k["tier"], 1e-9)
+
+	_, err = estimateVideoBilling("seedance-2-6", map[string]any{"duration": 5, "resolution": "480p"})
+	require.Error(t, err)
+
+	rFlash1080, err := estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "1080p"})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.304/0.152, rFlash1080["tier"], 1e-9)
+
+	_, err = estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "4k"})
+	require.Error(t, err)
+	_, err = estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "480p"})
+	require.Error(t, err)
+
+	facts26, err := extractVideoUsageFacts("seedance-2-6", "seedance-2.6-reference-to-video", map[string]any{"duration": 5, "resolution": "4k", "video_urls": []any{"https://cdn.example.com/v.mp4"}}, 5)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": "4k", "input_media": "with_input"}, facts26)
+
+	factsFlash, err := extractVideoUsageFacts("seedance-2-6-flash", "seedance-2.6-flash-text-to-video", map[string]any{"duration": 5, "resolution": "1080p"}, 5)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": "1080p", "input_media": "none"}, factsFlash)
+
+	_, err = extractVideoUsageFacts("seedance-2-6", "seedance-2-6", map[string]any{"resolution": "480p"}, 5)
+	require.Error(t, err)
+	_, err = extractVideoUsageFacts("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{"resolution": "4k"}, 5)
+	require.Error(t, err)
 }

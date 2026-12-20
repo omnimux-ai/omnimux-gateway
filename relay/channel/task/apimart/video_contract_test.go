@@ -856,3 +856,53 @@ func TestPhaseOneVideoContracts_HappyWanBoundariesAndRouting(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "set operation")
 }
+
+func TestSeedance26AndFlashVideoContract(t *testing.T) {
+	validCases := []struct {
+		name  string
+		model string
+		body  map[string]any
+		want  string
+	}{
+		{"2.6/text-720p", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 6, "resolution": "720p", "size": "16:9"}), "720p"},
+		{"2.6/text-1080p", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 6, "resolution": "1080p", "size": "9:16"}), "1080p"},
+		{"2.6/text-4k", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 6, "resolution": "4k", "size": "16:9"}), "4k"},
+		{"2.6/pixel-1080p", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 6, "size": "1080x1920"}), "1080p"},
+		{"2.6/pixel-4k", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 6, "size": "3840x2160"}), "4k"},
+		{"2.6-flash/text-720p", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 5, "resolution": "720p", "size": "9:16"}), "720p"},
+		{"2.6-flash/text-1080p", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 5, "resolution": "1080p", "size": "16:9"}), "1080p"},
+		{"2.6/ref-30-images", "seedance-2-6", request(opVideoMultiRef, map[string]any{"prompt": "ref", "resolution": "720p", "audio_urls": []any{"asset://voice"}}), "720p"},
+		{"2.6/edit", "seedance-2-6", request(opVideoEdit, map[string]any{"prompt": "edit", "resolution": "720p", "size": "adaptive", "duration": -1, "video_urls": []any{"asset://src"}}), "720p"},
+		{"2.6-flash/extend", "seedance-2-6-flash", request(opVideoExtend, map[string]any{"prompt": "extend", "resolution": "1080p", "size": "adaptive", "duration": 6, "video_urls": []any{"asset://src"}}), "1080p"},
+	}
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := validatePhaseOneVideoRequest(tc.model, tc.body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, out["resolution"])
+		})
+	}
+
+	assert.Equal(t, "seedance-2-6", phaseOneWireModels["seedance-2-6"])
+	assert.Equal(t, "seedance-2-6-flash", phaseOneWireModels["seedance-2-6-flash"])
+
+	invalidCases := []struct {
+		name  string
+		model string
+		body  map[string]any
+		want  string
+	}{
+		{"2.6 rejects 480p", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "480p"}), "resolution"},
+		{"2.6-flash rejects 480p", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "480p"}), "resolution"},
+		{"2.6-flash rejects 4k", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "4k"}), "resolution"},
+		{"2.6-flash rejects 11 images", "seedance-2-6-flash", request(opVideoMultiRef, map[string]any{"prompt": "x", "resolution": "720p", "image_urls": []any{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}}), "10 image"},
+		{"2.6 rejects draft", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "x", "resolution": "720p", "draft": true}), "draft"},
+		{"2.6 first_frame rejects non-adaptive", "seedance-2-6", request(opFirstFrame, map[string]any{"prompt": "x", "resolution": "720p", "size": "16:9", "image_with_roles": []any{roleImage("first")}}), "requires size adaptive"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest(tc.model, tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}

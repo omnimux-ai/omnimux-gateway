@@ -1088,7 +1088,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	}
 	// Resolve the surface-scoped video private group first, falling back to the
 	// standard resolution tier group when private channels are not provisioned.
-	routeModel := influencerMotionModel
+	routeModel := service.ResolveInfluencerVideoModel(req.Resolution, surface)
 	routeGroup := resolveInfluencerVideoRouteGroup(c, req.Resolution, req.Mode, surface, req.Mode != influencerMotionModeRecreate)
 	if !influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, req.Resolution, req.Mode != influencerMotionModeRecreate) {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video route is currently unavailable")

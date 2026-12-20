@@ -259,16 +259,45 @@ var influencerModelPrivateGroups = map[string]InfluencerModelPolicyEntry{
 	ModelVolcVideoUpscaleFast:     influencerSlotPolicies[SlotVideoUpscale],
 }
 
+const (
+	// InfluencerVideoModelSeedance25 serves legacy/default Influencer video tiers.
+	InfluencerVideoModelSeedance25 = "seedance-2-5"
+	// InfluencerVideoModelSeedance26 serves App 720p Influencer video tiers.
+	InfluencerVideoModelSeedance26 = "seedance-2-6"
+)
+
+// ResolveInfluencerVideoModel returns the public video model assigned to the
+// requested resolution and client surface. Only App 720p routes to Seedance 2.6;
+// 480p, 1080p, Web, and CLI remain on Seedance 2.5.
+func ResolveInfluencerVideoModel(resolution string, surface InfluencerSurface) string {
+	if surface == InfluencerSurfaceApp && strings.EqualFold(strings.TrimSpace(resolution), "720p") {
+		return InfluencerVideoModelSeedance26
+	}
+	return InfluencerVideoModelSeedance25
+}
+
+// ResolveInfluencerVideoFallbackGroup returns the public tier group used when
+// no private inf-* group is provisioned for the requested resolution and surface.
+func ResolveInfluencerVideoFallbackGroup(resolution string, surface InfluencerSurface) string {
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	switch res {
+	case "480p", "720p", "1080p":
+	default:
+		return ""
+	}
+	return ResolveInfluencerVideoModel(res, surface) + "-" + res + "-plus"
+}
+
 // ResolveInfluencerVideoPrivateGroups returns ordered private inf-* candidate
-// groups for the given video generation resolution and mode.
-func ResolveInfluencerVideoPrivateGroups(resolution, mode string, _ InfluencerSurface) []string {
+// groups for the given video generation resolution, mode, and client surface.
+func ResolveInfluencerVideoPrivateGroups(resolution, mode string, surface InfluencerSurface) []string {
 	res := strings.ToLower(strings.TrimSpace(resolution))
 	switch res {
 	case "480p", "720p", "1080p":
 	default:
 		return nil
 	}
-	base := InfluencerPrivateGroupPrefix + "seedance-2-5-" + res
+	base := InfluencerPrivateGroupPrefix + ResolveInfluencerVideoModel(res, surface) + "-" + res
 	if strings.ToLower(strings.TrimSpace(mode)) == "recreate" {
 		return []string{base + "-recreate", base}
 	}

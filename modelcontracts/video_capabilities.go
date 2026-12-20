@@ -28,6 +28,8 @@ const (
 	VideoProfileAutoDLH3Video        = "autodl_h3_video"
 	seedance25VideoRequestModel      = "seedance-2-5"
 	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
+	seedance26VideoRequestModel      = "seedance-2-6"
+	seedance26FlashVideoRequestModel = "seedance-2-6-flash"
 	seedance20VideoRequestModel      = "seedance-2-0"
 	wan30VideoRequestModel           = "wan-3.0"
 	happywanVideoRequestModel        = "happywan"
@@ -37,7 +39,10 @@ const (
 )
 
 func isSeedanceNativeRequestModel(modelID string) bool {
-	return modelID == seedance25VideoRequestModel || modelID == seedance25FlashVideoRequestModel
+	return modelID == seedance25VideoRequestModel ||
+		modelID == seedance25FlashVideoRequestModel ||
+		modelID == seedance26VideoRequestModel ||
+		modelID == seedance26FlashVideoRequestModel
 }
 
 func isAPIMartManagedRequestModel(modelID string) bool {
@@ -662,11 +667,19 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) 
 		"reference_images": 30, "reference_videos": 10, "reference_audios": 10,
 	}
 	allowedRes := []string{"480p", "720p", "1080p"}
-	if modelID == seedance25FlashVideoRequestModel {
+	switch modelID {
+	case seedance25FlashVideoRequestModel:
 		inputLimits["reference_images"] = 10
 		inputLimits["reference_videos"] = 5
 		inputLimits["reference_audios"] = 5
 		allowedRes = []string{"480p", "720p"}
+	case seedance26VideoRequestModel:
+		allowedRes = []string{"720p", "1080p", "4k"}
+	case seedance26FlashVideoRequestModel:
+		inputLimits["reference_images"] = 10
+		inputLimits["reference_videos"] = 5
+		inputLimits["reference_audios"] = 5
+		allowedRes = []string{"720p", "1080p"}
 	}
 
 	hasPrompt, hasFirst, hasLast, refSlots := false, false, false, 0
@@ -1207,6 +1220,28 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"aspect_ratio":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"},
 				"output_format": {"mp4", "mov"},
 				"resolution":    {"480p", "720p"},
+			}
+			minDuration, maxDuration = 4, 30
+		case seedance26FlashVideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 10,
+				"reference_videos": 5, "reference_audios": 5, "source_videos": 5,
+			}
+			enums = map[string][]string{
+				"aspect_ratio":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"},
+				"output_format": {"mp4", "mov"},
+				"resolution":    {"720p", "1080p"},
+			}
+			minDuration, maxDuration = 4, 30
+		case seedance26VideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 30,
+				"reference_videos": 10, "reference_audios": 10, "source_videos": 10,
+			}
+			enums = map[string][]string{
+				"aspect_ratio":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"},
+				"output_format": {"mp4", "mov"},
+				"resolution":    {"720p", "1080p", "4k"},
 			}
 			minDuration, maxDuration = 4, 30
 		default:

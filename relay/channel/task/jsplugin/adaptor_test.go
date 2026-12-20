@@ -4047,3 +4047,63 @@ func TestVolcMediaKitHostProbeInjection(t *testing.T) {
 	require.NotNil(t, forgeErr)
 	assert.Contains(t, forgeErr.Message, "_probe")
 }
+
+func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	cases := []struct {
+		originModel string
+		upstream    string
+		resolution  string
+		wantRes     string
+	}{
+		{"seedance-2-6", "sd2.6-m9-720p", "720p", "720p"},
+		{"seedance-2-6", "sd2.6-m9-1080p", "1080p", "1080p"},
+		{"seedance-2-6", "sd2.6-ca720p", "720p", "720p"},
+		{"seedance-2-6", "sd2.6-ca1080p", "1080p", "1080p"},
+		{"seedance-2-6", "sd2.6-ca4k", "4k", "4k"},
+		{"seedance-2-6", "jiuyue-sd2.6-720p", "720p", "720p"},
+		{"seedance-2-6-flash", "sd2.6-flash-m9-720p", "720p", "720p"},
+		{"seedance-2-6-flash", "sd2.6-flash-m9-1080p", "1080p", "1080p"},
+		{"seedance-2-6-flash", "jiuyue-sd2.6-flash-720p", "720p", "720p"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.upstream, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				OriginModelName: tc.originModel,
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenAI,
+					ChannelBaseUrl:    "https://upstream.example.invalid",
+					IsModelMapped:     true,
+					UpstreamModelName: tc.upstream,
+				},
+				TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+			}
+			adaptor := New(plugin)
+			adaptor.Init(info)
+			assert.True(t, adaptor.isUnpinnedSeedanceFlashRequest(info))
+
+			payload := fmt.Sprintf(`{"model":"%s","operation":"video_multi_ref","prompt":"move","seconds":5,"resolution":"%s","aspect_ratio":"9:16","group":"inf-internal","images":["https://cdn.example.test/a.png"]}`, tc.originModel, tc.resolution)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+			reader, err := adaptor.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, tc.upstream, sent["model"])
+			assert.Equal(t, float64(5), sent["seconds"])
+			assert.Equal(t, tc.wantRes, sent["resolution"])
+			assert.NotContains(t, sent, "group")
+			assert.NotContains(t, sent, "operation")
+
+			facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+			require.NoError(t, err)
+			assert.Equal(t, float64(5), facts["seconds"])
+		})
+	}
+}

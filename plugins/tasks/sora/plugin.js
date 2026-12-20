@@ -37,6 +37,17 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "sd-2.5-480p-plus": "480p",
   "sd-2.5-720p-plus": "720p",
   "sd-2.5-1080p-plus": "1080p",
+  "jiuyue-sd2.6-720p": "720p",
+  "jiuyue-sd2.6-flash-720p": "720p",
+  "sd2.6-ca720p": "720p",
+  "sd2.6-ca1080p": "1080p",
+  "sd2.6-ca4k": "4k",
+  "sd2.6-ca-flash-720p": "720p",
+  "sd2.6-ca-flash-1080p": "1080p",
+  "sd2.6-m9-720p": "720p",
+  "sd2.6-m9-1080p": "1080p",
+  "sd2.6-flash-m9-720p": "720p",
+  "sd2.6-flash-m9-1080p": "1080p",
 };
 const SEEDANCE_FLASH_FIXED_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
 
@@ -256,11 +267,11 @@ function normalizedSeedanceModelId(model) {
 
 function isSeedanceMultimodalUsageContext(ctx) {
   const model = normalizedSeedanceModelId(ctx && ctx.model);
-  if (model !== "seedance-2-5" && model !== "seedance-2-5-flash") return false;
+  if (!["seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash"].includes(model)) return false;
   if (ctx && ctx.upstreamModel === SEEDANCE_MULTIMODAL_DECODER) return true;
   const req = (ctx && ctx.requestBody) || {};
   const res = trimmed(req.resolution).toLowerCase();
-  return ["480p", "720p", "1080p"].includes(res) && !trimmed(req.size);
+  return ["480p", "720p", "1080p", "4k"].includes(res) && !trimmed(req.size);
 }
 
 function hasExplicitScalarInput(value) {
@@ -308,7 +319,7 @@ function parseSeedanceFlashSeconds(req, requireExplicit) {
   if (hasSeconds) parsed.push(parseStrictSeedanceFlashInt(req.seconds));
   if (hasDuration) parsed.push(parseStrictSeedanceFlashInt(req.duration));
   if (parsed.some((v) => !Number.isInteger(v) || v < 4 || v > 30)) {
-    throw new Error("Seedance 2.5 Flash duration must be an integer from 4 to 30 seconds");
+    throw new Error("Seedance video duration must be an integer from 4 to 30 seconds");
   }
   if (parsed.length > 1 && parsed[0] !== parsed[1]) {
     throw new Error("duration and seconds must specify the same integer from 4 to 30");
@@ -335,7 +346,7 @@ function parsePixelSize(raw) {
   const height = Number(match[2]);
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
   const shorter = Math.min(width, height);
-  const resolution = shorter === 480 ? "480p" : shorter === 720 ? "720p" : shorter === 1080 ? "1080p" : "";
+  const resolution = shorter === 480 ? "480p" : shorter === 720 ? "720p" : shorter === 1080 ? "1080p" : shorter === 2160 ? "4k" : "";
   if (!resolution) return null;
   const ratio = width > height ? "16:9" : height > width ? "9:16" : "1:1";
   return { resolution, ratio };
@@ -892,9 +903,8 @@ export function extractUsageOnComplete(task, taskResult, body) {
   if (
     isSeedanceOpenAIUpstream(payloadModel) ||
     isSeedanceOpenAIUpstream(taskUpstream) ||
-    taskOrigin === "seedance-2-5" ||
-    taskOrigin === "seedance-2-5-flash" ||
-    ["seedance-2-5", "seedance-2-5-flash"].includes(normalizedSeedanceModelId(payloadModel))
+    ["seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash"].includes(taskOrigin) ||
+    ["seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash"].includes(normalizedSeedanceModelId(payloadModel))
   ) {
     // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
     const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);

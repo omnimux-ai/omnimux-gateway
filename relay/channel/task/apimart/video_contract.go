@@ -30,6 +30,8 @@ var phaseOneWireModels = map[string]string{
 	"seedance-2-0-mini":      "seedance-2.0-mini",
 	"seedance-2-5":           "seedance-2.5",
 	"seedance-2-5-flash":     "seedance-2-5-flash",
+	"seedance-2-6":           "seedance-2-6",
+	"seedance-2-6-flash":     "seedance-2-6-flash",
 	"magi-2":                 "magi-2",
 	"wan-3.0":                "wan3.0-video",
 	"happywan":               "happywan",
@@ -49,6 +51,10 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "seedance-2-5", true
 	case "seedance-2-5-flash", "seedance-2.5-flash", "doubao-seedance-2-5-flash", "doubao-seedance-2-5-flash-261115":
 		return "seedance-2-5-flash", true
+	case "seedance-2-6", "seedance-2.6", "doubao-seedance-2-6", "doubao-seedance-2-6-261215":
+		return "seedance-2-6", true
+	case "seedance-2-6-flash", "seedance-2.6-flash", "doubao-seedance-2-6-flash", "doubao-seedance-2-6-flash-261215":
+		return "seedance-2-6-flash", true
 	case "magi-2":
 		return "magi-2", true
 	case "wan-3.0", "wan3.0-video":
@@ -146,7 +152,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -162,7 +168,7 @@ func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[
 	}
 
 	operation := asString(normalized["operation"])
-	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "happywan" {
+	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "seedance-2-6" || modelID == "seedance-2-6-flash" || modelID == "happywan" {
 		taskType := strings.TrimSpace(asString(normalized["omni_reference_task_type"]))
 		requiredTaskType := seedanceTaskType(operation)
 		if requiredTaskType == "" && taskType != "" && taskType != "auto" {
@@ -259,7 +265,7 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 	}
 	delete(out, "seconds")
 	switch modelID {
-	case "seedance-2-5-flash", "magi-2", "wan-3.0", "happywan":
+	case "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash", "magi-2", "wan-3.0", "happywan":
 		resVal, hasRes, err := optionalString(out, "resolution")
 		if err != nil {
 			return err
@@ -277,8 +283,8 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 		delete(out, "quality")
 	}
 	switch modelID {
-	case "seedance-2-0", "seedance-2-0-fast", "seedance-2-0-mini", "seedance-2-5", "seedance-2-5-flash", "wan-3.0":
-		if modelID == "seedance-2-5-flash" {
+	case "seedance-2-0", "seedance-2-0-fast", "seedance-2-0-mini", "seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash", "wan-3.0":
+		if modelID == "seedance-2-5-flash" || modelID == "seedance-2-6" || modelID == "seedance-2-6-flash" {
 			if err := normalizeSeedanceFlashPixelSize(out); err != nil {
 				return err
 			}
@@ -371,6 +377,10 @@ func normalizeSeedanceFlashPixelSize(out map[string]any) error {
 		tierRes = "480p"
 	case 720:
 		tierRes = "720p"
+	case 1080:
+		tierRes = "1080p"
+	case 2160:
+		tierRes = "4k"
 	default:
 		return nil
 	}
@@ -412,6 +422,14 @@ func operationAllowed(modelID, operation string) bool {
 			opVideoEdit: true, opVideoExtend: true,
 		},
 		"seedance-2-5-flash": {
+			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
+			opVideoEdit: true, opVideoExtend: true,
+		},
+		"seedance-2-6": {
+			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
+			opVideoEdit: true, opVideoExtend: true,
+		},
+		"seedance-2-6-flash": {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 			opVideoEdit: true, opVideoExtend: true,
 		},
@@ -649,6 +667,8 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		modelID == "grok-imagine-video-1-5" ||
 		modelID == "seedance-2-5" ||
 		modelID == "seedance-2-5-flash" ||
+		modelID == "seedance-2-6" ||
+		modelID == "seedance-2-6-flash" ||
 		(modelID == "magi-2" && operation == opTextToVideo) ||
 		(strings.HasPrefix(modelID, "seedance-2-0") && operation == opTextToVideo) ||
 		(modelID == "wan-3.0" && operation == opTextToVideo) ||
@@ -662,8 +682,8 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		if length > 4000 {
 			return fmt.Errorf("prompt exceeds 4000 Unicode characters")
 		}
-	case "seedance-2-5", "seedance-2-5-flash":
-		// Vendor does not publish a hard prompt character ceiling for Seedance 2.5.
+	case "seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash":
+		// Vendor does not publish a hard prompt character ceiling for Seedance 2.5 / 2.6.
 	case "magi-2":
 		if length > 15000 {
 			return fmt.Errorf("prompt exceeds 15000 Unicode characters")
@@ -738,6 +758,35 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		}
 		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["size"]) != "" && asString(out["size"]) != "adaptive" {
 			return fmt.Errorf("Seedance 2.5 Flash %s requires size adaptive", operation)
+		}
+		if err := validateEnum(out, "output_format", []string{"mp4", "mov"}, false); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "omni_reference_task_type", []string{"auto", "reference", "edit", "extend"}, false); err != nil {
+			return err
+		}
+	case "seedance-2-6", "seedance-2-6-flash":
+		if draft, exists := out["draft"]; exists && draft != nil && draft != false {
+			return fmt.Errorf("draft is not supported by %s", modelID)
+		}
+		if draftID, exists := out["draft_task_id"]; exists && draftID != nil && strings.TrimSpace(asString(draftID)) != "" {
+			return fmt.Errorf("draft_task_id is not supported by %s", modelID)
+		}
+		if err := validateDuration(out, 4, 30, true); err != nil {
+			return err
+		}
+		resolutions := []string{"720p", "1080p", "4k"}
+		if modelID == "seedance-2-6-flash" {
+			resolutions = []string{"720p", "1080p"}
+		}
+		if err := validateEnum(out, "resolution", resolutions, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "size", seedanceRatios(), false); err != nil {
+			return err
+		}
+		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["size"]) != "" && asString(out["size"]) != "adaptive" {
+			return fmt.Errorf("%s %s requires size adaptive", modelID, operation)
 		}
 		if err := validateEnum(out, "output_format", []string{"mp4", "mov"}, false); err != nil {
 			return err
@@ -970,11 +1019,11 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		if operation == opVideoMultiRef && len(media.audios) > 0 && referenceImageCount+len(media.videos) == 0 {
 			return fmt.Errorf("reference audio cannot be used alone for %s", modelID)
 		}
-	case "seedance-2-5":
+	case "seedance-2-5", "seedance-2-6":
 		if referenceImageCount > 30 || len(media.videos) > 10 || len(media.audios) > 10 {
 			return fmt.Errorf("reference media count exceeds the documented 30 image / 10 video / 10 audio limits")
 		}
-	case "seedance-2-5-flash":
+	case "seedance-2-5-flash", "seedance-2-6-flash":
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 {
 			return fmt.Errorf("reference media count exceeds the documented 10 image / 5 video / 5 audio limits")
 		}
@@ -999,7 +1048,7 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 			return fmt.Errorf("Grok 1.5 generation only accepts image_urls references")
 		}
 	}
-	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "happywan" {
+	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "seedance-2-6" || modelID == "seedance-2-6-flash" || modelID == "happywan" {
 		taskType := strings.TrimSpace(asString(out["omni_reference_task_type"]))
 		expected := seedanceTaskType(operation)
 		if expected == "" && modelID == "happywan" && taskType != "" && taskType != "auto" {

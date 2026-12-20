@@ -70,6 +70,24 @@ var seedance25FlashRates = map[string]float64{
 	"720p-input": 0.0864,
 }
 
+var seedance26Rates = map[string]float64{
+	"default":     0.25272,
+	"720p":        0.25272,
+	"720p-input":  0.1512,
+	"1080p":       0.62208,
+	"1080p-input": 0.37424,
+	"4k":          1.01088,
+	"4k-input":    0.62208,
+}
+
+var seedance26FlashRates = map[string]float64{
+	"default":     0.152,
+	"720p":        0.152,
+	"720p-input":  0.091,
+	"1080p":       0.304,
+	"1080p-input": 0.182,
+}
+
 var klingV26Rates = map[string]float64{
 	"default":         0.0368,
 	"pro":             0.0625,
@@ -148,7 +166,7 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 		sec = -1
 	}
 	if sec == -1 {
-		if !hasCanonical || (canonical != "seedance-2-5" && canonical != "seedance-2-5-flash" && canonical != "wan-3.0" && canonical != "happywan") {
+		if !hasCanonical || (canonical != "seedance-2-5" && canonical != "seedance-2-5-flash" && canonical != "seedance-2-6" && canonical != "seedance-2-6-flash" && canonical != "wan-3.0" && canonical != "happywan") {
 			return nil, false, fmt.Errorf("duration -1 is not supported by %s", modelName)
 		}
 		// Seedance/Wan pre-authorize their documented 30s cap; HappyWan caps output at 45s.
@@ -290,6 +308,10 @@ func parseNonNegativeBoundedSeconds(v any, maxSec float64) (float64, bool) {
 func resolveTierRatio(modelName string, raw map[string]any) (float64, error) {
 	m := strings.ToLower(strings.TrimSpace(modelName))
 	switch {
+	case strings.Contains(m, "seedance-2-6-flash") || strings.Contains(m, "seedance-2.6-flash"):
+		return seedanceTierRatio(seedance26FlashRates, "default", raw, false, true)
+	case strings.Contains(m, "seedance-2-6") || strings.Contains(m, "seedance-2.6"):
+		return seedanceTierRatio(seedance26Rates, "default", raw, false, true)
 	case strings.Contains(m, "seedance-2-5-flash") || strings.Contains(m, "seedance-2.5-flash"):
 		return seedanceTierRatio(seedance25FlashRates, "default", raw, false, true)
 	case strings.Contains(m, "seedance-2-5") || strings.Contains(m, "seedance-2.5"):
@@ -350,6 +372,24 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 	switch {
 	case matchFamily("magi-2"):
 		// Single 1080p tier; seconds alone drives billing.
+	case matchFamily("seedance-2-6-flash", "seedance-2.6-flash"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if !slices.Contains([]string{"720p", "1080p"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(true)
+	case matchFamily("seedance-2-6", "seedance-2.6"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if !slices.Contains([]string{"720p", "1080p", "4k"}, res) {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
+		facts["input_media"] = inputLabel(true)
 	case matchFamily("seedance-2-5-flash", "seedance-2.5-flash"):
 		if res == "" || res == "default" {
 			res = "720p"

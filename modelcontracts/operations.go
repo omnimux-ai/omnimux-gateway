@@ -210,6 +210,14 @@ var apimartVideoOperations = map[string][]string{
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 		operationVideoEdit, operationVideoExtend,
 	},
+	seedance26VideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+		operationVideoEdit, operationVideoExtend,
+	},
+	seedance26FlashVideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+		operationVideoEdit, operationVideoExtend,
+	},
 	"magi-2": {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 	},
