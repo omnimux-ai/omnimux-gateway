@@ -254,7 +254,16 @@ func TestPlanInfluencerObjectSwapUsesGeminiHydrogenDefaultLine(t *testing.T) {
 				"content":      map[string]any{"role": "model", "parts": []map[string]any{{"text": "```json\n" + objectSwapReady + "\n```"}}},
 				"finishReason": "STOP",
 			}},
-			"usageMetadata": map[string]any{"promptTokenCount": 50, "candidatesTokenCount": 20, "totalTokenCount": 70},
+			"usageMetadata": map[string]any{
+				"promptTokenCount":     50,
+				"candidatesTokenCount": 20,
+				"totalTokenCount":      70,
+				"promptTokensDetails": []map[string]any{
+					{"modality": "TEXT", "tokenCount": 10},
+					{"modality": "VIDEO", "tokenCount": 30},
+					{"modality": "IMAGE", "tokenCount": 10},
+				},
+			},
 		})
 		require.NoError(t, err)
 		_, _ = w.Write(respRaw)
@@ -735,6 +744,40 @@ func TestObjectSwapUnderstandingRequiresTheMediaItSent(t *testing.T) {
 			assert.NotEmpty(t, plan.Prompt)
 		})
 	}
+}
+
+func TestInfluencerObjectSwapChatFailsClosedWithoutNativeDetails(t *testing.T) {
+	stubMotionMedia(t)
+	stubObjectSwapFrames(t, nil, nil, errors.New("frame rendering unavailable"))
+	var hits []string
+	missingDetails := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits = append(hits, "missing")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":47,"candidatesTokenCount":20,"totalTokenCount":67}}`)
+	}))
+	defer missingDetails.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits = append(hits, "good")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":20,"totalTokenCount":140,"promptTokensDetails":[{"modality":"TEXT","tokenCount":20},{"modality":"VIDEO","tokenCount":100}]}}`)
+	}))
+	defer good.Close()
+	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, missingDetails.URL, "k1"), plannerLine(90, good.URL, "k2")})
+
+	plan, err := PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+		VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+		ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"missing", "good"}, hits)
+	assert.Contains(t, plan.Prompt, "编辑@视频1")
+
+	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, missingDetails.URL, "k1")})
+	_, err = PlanInfluencerObjectSwapPrompt(context.Background(), InfluencerObjectSwapPlanInput{
+		VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+		ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+	})
+	require.ErrorIs(t, err, ErrInfluencerObjectSwapUnobserved)
 }
 
 func TestObjectSwapSendsSampledFramesWithTimestamps(t *testing.T) {

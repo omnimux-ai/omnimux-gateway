@@ -465,7 +465,14 @@ func influencerObjectSwapChatViaChannel(ctx context.Context, system string, cont
 			},
 		}, err
 	}
+	requiredModality := "IMAGE"
+	if influencerContentHasVideo(content) {
+		requiredModality = "VIDEO"
+	}
 	exchange, err := influencerPlannerChatViaChannel(ctx, resolvedModel, group, system, content, func(exchange influencerPlannerChatResult) error {
+		if !influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, requiredModality) {
+			return ErrInfluencerObjectSwapUnobserved
+		}
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil)
 	modelName := exchange.Model

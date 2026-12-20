@@ -180,8 +180,8 @@ var influencerMotionSelectChannel = model.GetRandomSatisfiedChannel
 // influencerMotionFetchMedia downloads one reference; tests replace it.
 var influencerMotionFetchMedia = influencerMotionFetch
 
-// ErrInfluencerMotionVideoUnobserved reports that the planner provider
-// returned promptTokensDetails without consuming the inline reference video.
+// ErrInfluencerMotionVideoUnobserved reports that the planner provider failed to
+// confirm VIDEO prompt token consumption for an inline reference video.
 var ErrInfluencerMotionVideoUnobserved = errors.New("motion planner did not observe the reference video")
 
 // influencerMotionInlineVideoMaxBytes and influencerMotionProxyMaxBytes bound
@@ -510,6 +510,7 @@ type influencerPlannerChatResult struct {
 	Text         string
 	Model        string
 	Group        string
+	Transport    string
 	ChannelID    int
 	RequestID    string
 	Usage        json.RawMessage
@@ -631,16 +632,27 @@ func influencerContentHasInlineVideo(content []map[string]any) bool {
 	return false
 }
 
+// influencerPlannerObservedRequiredModality checks whether the provider's usage
+// confirmed consumption of the required media modality. On gemini_native we fail
+// closed when promptTokensDetails is omitted, because silent video drops return
+// HTTP 200 STOP with no breakdown; other transports still fail closed whenever a
+// breakdown is reported without the required modality.
+func influencerPlannerObservedRequiredModality(usage json.RawMessage, transport, modality string) bool {
+	modalities, reported := influencerObservedPromptModalities(usage)
+	if transport == string(influencerPlannerProtocolGeminiNative) {
+		return reported && slices.Contains(modalities, modality)
+	}
+	return !reported || slices.Contains(modalities, modality)
+}
+
 // influencerMotionChatViaChannel is the motion planner's thin wrapper over the
 // shared planner transport; it checks VIDEO modality consumption when a turn
 // includes an inline reference clip and keeps motion's shape checks.
 func influencerMotionChatViaChannel(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
 	requiresVideo := influencerContentHasVideo(content)
 	exchangeCheck := func(exchange influencerPlannerChatResult) error {
-		if requiresVideo {
-			if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported && !slices.Contains(modalities, "VIDEO") {
-				return ErrInfluencerMotionVideoUnobserved
-			}
+		if requiresVideo && !influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, "VIDEO") {
+			return ErrInfluencerMotionVideoUnobserved
 		}
 		if check != nil {
 			return check(exchange.Text)
@@ -672,6 +684,7 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 				Text:         ex.Text,
 				Model:        ex.Model,
 				Group:        ex.Group,
+				Transport:    ex.Transport,
 				ChannelID:    ex.ChannelID,
 				RequestID:    ex.RequestID,
 				Usage:        ex.Usage,
@@ -700,6 +713,7 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 		Text:         exchange.Text,
 		Model:        exchange.Model,
 		Group:        exchange.Group,
+		Transport:    exchange.Transport,
 		ChannelID:    exchange.ChannelID,
 		RequestID:    exchange.RequestID,
 		Usage:        exchange.Usage,
