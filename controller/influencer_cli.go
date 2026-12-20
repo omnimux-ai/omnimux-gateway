@@ -681,19 +681,20 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptionsForSurface(c, surface)
 	video := map[string]any{}
 	for resolution := range influencerMotionGroups {
+		routeModel := service.ResolveInfluencerVideoModel(resolution, surface)
 		routeGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionKind, surface, true)
-		available := influencerCLIVideoRouteAvailable(c, influencerMotionModel, routeGroup, resolution, true)
+		available := influencerCLIVideoRouteAvailable(c, routeModel, routeGroup, resolution, true)
 		resEntry := gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": available}
 		if available {
-			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, routeGroup, groupRatios), true); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(routeModel, routeGroup, groupRatios), true); quote != nil {
 				resEntry["billing_quote"] = quote
 			}
 		}
 		recreateGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionModeRecreate, surface, false)
-		recreateAvailable := influencerCLIVideoRouteAvailable(c, influencerMotionModel, recreateGroup, resolution, false)
+		recreateAvailable := influencerCLIVideoRouteAvailable(c, routeModel, recreateGroup, resolution, false)
 		resEntry["recreate_available"] = recreateAvailable
 		if recreateAvailable {
-			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(influencerMotionModel, recreateGroup, groupRatios), true); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(routeModel, recreateGroup, groupRatios), true); quote != nil {
 				resEntry["recreate_billing_quote"] = quote
 			}
 		}

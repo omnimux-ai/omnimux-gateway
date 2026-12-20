@@ -2,6 +2,7 @@ package apimart
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -1540,4 +1541,68 @@ func TestParseTaskResultAndSettle_HappyWan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"seconds": float64(18)}, billedPayload.UsageFacts)
 	assert.Equal(t, 18*5000, a.AdjustBillingOnComplete(videoInputTask, billedPayload))
+}
+
+func TestSeedance26AndFlashEvoLinkAndWireModelRewrite(t *testing.T) {
+	t.Run("APIMart unmapped uses hyphenated wire model", func(t *testing.T) {
+		for _, modelID := range []string{"seedance-2-6", "seedance-2-6-flash"} {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			payload := fmt.Sprintf(`{"model":"%s","operation":"text_to_video","prompt":"fox","duration":5,"resolution":"720p","size":"16:9"}`, modelID)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: modelID,
+				ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: false},
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			}
+			a := &TaskAdaptor{}
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, modelID, sent["model"])
+		}
+	})
+
+	for _, fam := range []struct {
+		originModel string
+		upstream    string
+		prefix      string
+	}{
+		{"seedance-2-6", "seedance-2.6-text-to-video", "seedance-2.6"},
+		{"seedance-2-6-flash", "seedance-2.6-flash-text-to-video", "seedance-2.6-flash"},
+	} {
+		t.Run("EvoLink 5 modes for "+fam.prefix, func(t *testing.T) {
+			cases := []struct {
+				payload   string
+				wantModel string
+			}{
+				{fmt.Sprintf(`{"model":"%s","operation":"text_to_video","prompt":"ocean","duration":5,"resolution":"720p","aspect_ratio":"16:9","watermark":false}`, fam.originModel), fam.prefix + "-text-to-video"},
+				{fmt.Sprintf(`{"model":"%s","operation":"first_last_frame","prompt":"morph","resolution":"1080p","aspect_ratio":"adaptive","image_with_roles":[{"url":"https://cdn.example.com/f.png","role":"first_frame"},{"url":"https://cdn.example.com/l.png","role":"last_frame"}]}`, fam.originModel), fam.prefix + "-image-to-video"},
+				{fmt.Sprintf(`{"model":"%s","operation":"video_multi_ref","prompt":"ref","resolution":"720p","omni_reference_task_type":"reference","image_urls":["https://cdn.example.com/r.png"]}`, fam.originModel), fam.prefix + "-reference-to-video"},
+				{fmt.Sprintf(`{"model":"%s","operation":"video_edit","prompt":"replace","duration":-1,"resolution":"720p","size":"adaptive","omni_reference_task_type":"edit","video_urls":["https://cdn.example.com/src.mp4"]}`, fam.originModel), fam.prefix + "-video-edit"},
+				{fmt.Sprintf(`{"model":"%s","operation":"video_extend","prompt":"continue","duration":6,"resolution":"720p","size":"adaptive","omni_reference_task_type":"extend","video_urls":["https://cdn.example.com/src.mp4"]}`, fam.originModel), fam.prefix + "-video-extend"},
+			}
+			for _, tc := range cases {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.payload))
+				c.Request.Header.Set("Content-Type", "application/json")
+				info := &relaycommon.RelayInfo{
+					OriginModelName: fam.originModel,
+					ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: true, UpstreamModelName: fam.upstream},
+					TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+				}
+				a := &TaskAdaptor{}
+				require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+				reader, err := a.BuildRequestBody(c, info)
+				require.NoError(t, err)
+				var sent map[string]any
+				require.NoError(t, common.DecodeJson(reader, &sent))
+				assert.Equal(t, tc.wantModel, sent["model"])
+				assert.NotContains(t, sent, "omni_reference_task_type")
+				assert.NotContains(t, sent, "watermark")
+			}
+		})
+	}
 }

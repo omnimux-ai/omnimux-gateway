@@ -167,6 +167,7 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 		ImageTags:          tags,
 		Prompt:             intent,
 		Resolution:         resolution,
+		Surface:            string(surface),
 		TrustedDurationSec: trustedDurationSec,
 		PublicCatalogVideo: publicCatalogVideo,
 	})
@@ -192,6 +193,7 @@ type influencerRecreateAnalysisSnapshot struct {
 	ImageTags          []string `json:"image_tags"`
 	Prompt             string   `json:"prompt"`
 	Resolution         string   `json:"resolution"`
+	Surface            string   `json:"surface,omitempty"`
 	TrustedDurationSec int      `json:"trusted_duration_sec,omitempty"`
 	PublicCatalogVideo bool     `json:"public_catalog_video,omitempty"`
 }
@@ -314,14 +316,22 @@ func runInfluencerRecreateAnalysis(ctx context.Context, task *model.Task) {
 	task.Status = model.TaskStatusSuccess
 	task.Progress = "100%"
 	task.FinishTime = time.Now().Unix()
-	task.SetData(influencerRecreateAnalysisResult(plan, snapshot.Resolution, len(snapshot.ImageURLs), userGroup))
+	snapshotSurface, ok := service.ParseInfluencerSurface(snapshot.Surface)
+	if !ok {
+		snapshotSurface = service.InfluencerSurfaceWeb
+	}
+	task.SetData(influencerRecreateAnalysisResult(plan, snapshot.Resolution, len(snapshot.ImageURLs), userGroup, snapshotSurface))
 	if won, updateErr := task.UpdateWithStatus(model.TaskStatusClaimed); updateErr != nil || !won {
 		common.SysError("influencer recreation analysis result could not be saved")
 	}
 }
 
 // influencerRecreateAnalysisResult projects a plan into the poll payload.
-func influencerRecreateAnalysisResult(plan service.InfluencerRecreatePlan, resolution string, imageCount int, userGroup string) map[string]any {
+func influencerRecreateAnalysisResult(plan service.InfluencerRecreatePlan, resolution string, imageCount int, userGroup string, surfaces ...service.InfluencerSurface) map[string]any {
+	surface := service.InfluencerSurfaceWeb
+	if len(surfaces) > 0 && surfaces[0] != "" {
+		surface = surfaces[0]
+	}
 	analysis := any(nil)
 	if strings.TrimSpace(plan.AnalysisJSON) != "" {
 		var parsed map[string]any
@@ -350,7 +360,7 @@ func influencerRecreateAnalysisResult(plan service.InfluencerRecreatePlan, resol
 			"resolution":             resolution,
 			"aspect_ratio":           influencerMotionAspectRatio,
 			"image_count":            imageCount,
-			"pricing":                influencerRecreatePricingFor(plan.DurationSec, userGroup),
+			"pricing":                influencerRecreatePricingFor(plan.DurationSec, userGroup, surface),
 		},
 	}
 }
@@ -364,6 +374,10 @@ func influencerRecreateQueuedGenerationOut(c *gin.Context, req influencerMotionR
 }
 
 func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influencerMotionRequest, resolution, group, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
+	return influencerRecreateQueuedGenerationOutWithModelAndGroup(c, req, influencerMotionModel, resolution, group, intent, subjectURLs, imageTags)
+}
+
+func influencerRecreateQueuedGenerationOutWithModelAndGroup(c *gin.Context, req influencerMotionRequest, modelName, resolution, group, intent string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, bool) {
 	video := strings.TrimSpace(req.VideoURL)
 	if !isInfluencerMediaURL(video) {
 		influencerAbort(c, "video_url must be a public https address")
@@ -391,12 +405,19 @@ func influencerRecreateQueuedGenerationOutWithGroup(c *gin.Context, req influenc
 		influencerAbort(c, "创作意图过长")
 		return nil, nil, nil, false
 	}
+	resolvedModel := strings.TrimSpace(modelName)
+	if resolvedModel == "" {
+		resolvedModel = influencerMotionModel
+	}
 	resolvedGroup := strings.TrimSpace(group)
 	if resolvedGroup == "" {
-		resolvedGroup = influencerMotionGroups[resolution]
+		resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceWeb)
+		if resolvedModel == service.InfluencerVideoModelSeedance26 {
+			resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceApp)
+		}
 	}
 	out := map[string]any{
-		"model":        influencerMotionModel,
+		"model":        resolvedModel,
 		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       "",
@@ -445,6 +466,10 @@ func influencerRecreateGenerationOut(req influencerMotionRequest, resolution, pr
 }
 
 func influencerRecreateGenerationOutForGroup(req influencerMotionRequest, resolution, group, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
+	return influencerRecreateGenerationOutForModelAndGroup(req, influencerMotionModel, resolution, group, prompt, subjectURLs, imageTags)
+}
+
+func influencerRecreateGenerationOutForModelAndGroup(req influencerMotionRequest, modelName, resolution, group, prompt string, subjectURLs, imageTags []string) (map[string]any, map[string]any, *service.PreparedInfluencerVideo, string) {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
 		return nil, nil, nil, "爆款复刻需要先拆解参考视频并生成提示词"
@@ -467,12 +492,19 @@ func influencerRecreateGenerationOutForGroup(req influencerMotionRequest, resolu
 	// (seedance-2-5, resolution tier groups), so all three modes share one public
 	// generation model id. The clip still never travels with this request; the body
 	// is the Seedance 2.5 contract (string seconds, `images`) without `video_urls`.
+	resolvedModel := strings.TrimSpace(modelName)
+	if resolvedModel == "" {
+		resolvedModel = influencerMotionModel
+	}
 	resolvedGroup := strings.TrimSpace(group)
 	if resolvedGroup == "" {
-		resolvedGroup = influencerMotionGroups[resolution]
+		resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceWeb)
+		if resolvedModel == service.InfluencerVideoModelSeedance26 {
+			resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceApp)
+		}
 	}
 	out := map[string]any{
-		"model":        influencerMotionModel,
+		"model":        resolvedModel,
 		"group":        resolvedGroup,
 		"operation":    "video_multi_ref",
 		"prompt":       trimmed,
@@ -505,37 +537,48 @@ func influencerRecreatePricing(c *gin.Context, seconds int) map[string]float64 {
 	if seconds < service.InfluencerRecreateMinSeconds || seconds > service.InfluencerRecreateMaxSeconds {
 		return nil
 	}
-	return influencerRecreatePricingFor(seconds, c.GetString("group"))
+	surface := service.InfluencerSurfaceWeb
+	if raw := strings.TrimSpace(c.Query("surface")); raw != "" {
+		if parsed, ok := service.ParseInfluencerSurface(raw); ok {
+			surface = parsed
+		}
+	}
+	return influencerRecreatePricingFor(seconds, c.GetString("group"), surface)
 }
 
-// influencerRecreatePricingFor evaluates the motion surface's per-second quote
-// from the configured task billing expression and scales it by each resolution
-// tier group's ratio. The worker has no request context, so it passes the account's group.
-func influencerRecreatePricingFor(seconds int, userGroup string) map[string]float64 {
+// influencerRecreatePricingFor evaluates each resolution tier's per-second quote
+// from the model resolved for that (resolution, surface) pair and scales it by
+// the corresponding route group ratio.
+func influencerRecreatePricingFor(seconds int, userGroup string, surfaces ...service.InfluencerSurface) map[string]float64 {
 	if seconds < service.InfluencerRecreateMinSeconds || seconds > service.InfluencerRecreateMaxSeconds {
 		return nil
 	}
-	exprStr, ok := billing_setting.ResolveTaskBillingExpr("", influencerMotionModel, "")
-	if !ok || strings.TrimSpace(exprStr) == "" || billingexpr.UsesTokenVars(exprStr) {
-		return nil
-	}
-	requestScopedFixed := billingexpr.IsRequestScopedFixedPricing(exprStr)
-	if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
-		return nil
-	}
-	cost, _, err := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, billingexpr.RequestInput{
-		Usage: map[string]any{"seconds": float64(seconds)},
-	})
-	if err != nil || math.IsNaN(cost) || math.IsInf(cost, 0) || cost <= 0 {
-		return nil
-	}
-	baseUSD := cost
-	if requestScopedFixed {
-		baseUSD = cost / 1_000_000
+	surface := service.InfluencerSurfaceWeb
+	if len(surfaces) > 0 && surfaces[0] != "" {
+		surface = surfaces[0]
 	}
 	pricing := make(map[string]float64, len(influencerRecreateQualityChoices))
 	for _, resolution := range influencerRecreateQualityChoices {
-		group := resolveInfluencerVideoQuoteGroup(nil, resolution, influencerMotionModeRecreate, service.InfluencerSurfaceWeb)
+		modelName := service.ResolveInfluencerVideoModel(resolution, surface)
+		exprStr, ok := billing_setting.ResolveTaskBillingExpr("", modelName, "")
+		if !ok || strings.TrimSpace(exprStr) == "" || billingexpr.UsesTokenVars(exprStr) {
+			continue
+		}
+		requestScopedFixed := billingexpr.IsRequestScopedFixedPricing(exprStr)
+		if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
+			continue
+		}
+		cost, _, err := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, billingexpr.RequestInput{
+			Usage: map[string]any{"seconds": float64(seconds)},
+		})
+		if err != nil || math.IsNaN(cost) || math.IsInf(cost, 0) || cost <= 0 {
+			continue
+		}
+		baseUSD := cost
+		if requestScopedFixed {
+			baseUSD = cost / 1_000_000
+		}
+		group := resolveInfluencerVideoQuoteGroup(nil, resolution, influencerMotionModeRecreate, surface)
 		groupRatio := service.GetUserGroupRatio(userGroup, group)
 		// Product rule: 1 USD = 10 credits.
 		usd := baseUSD * groupRatio

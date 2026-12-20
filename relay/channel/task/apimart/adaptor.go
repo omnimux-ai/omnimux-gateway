@@ -326,6 +326,10 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			}
 		} else if isEvoLinkSeedance25FlashUpstream(upstream) {
 			normalizeEvoLinkSeedance25FlashRequestBody(out, operation)
+		} else if isEvoLinkSeedance26FlashUpstream(upstream) {
+			normalizeEvoLinkSeedance26RequestBody(out, operation, "seedance-2.6-flash")
+		} else if isEvoLinkSeedance26Upstream(upstream) {
+			normalizeEvoLinkSeedance26RequestBody(out, operation, "seedance-2.6")
 		}
 		// fork: Omni-Flash-Ext 的按次价只覆盖 ≤1080P 档，超档（4K / 超时长）在入口拒绝，避免上游计费高于售价。
 		if isOmniFlashExtModel(upstream) || isOmniFlashExtModel(info.OriginModelName) {
@@ -406,6 +410,15 @@ func isEvoLinkMagi2Upstream(name string) bool {
 
 func isEvoLinkSeedance25FlashUpstream(name string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "seedance-2.5-flash")
+}
+
+func isEvoLinkSeedance26FlashUpstream(name string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "seedance-2.6-flash")
+}
+
+func isEvoLinkSeedance26Upstream(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lower, "seedance-2.6-") && !isEvoLinkSeedance26FlashUpstream(lower)
 }
 
 func isHappyWanUpstreamOrOrigin(origin, upstream string) bool {
@@ -657,20 +670,24 @@ func normalizeEvoLinkMagi2RequestBody(body map[string]any, operation string) {
 }
 
 func normalizeEvoLinkSeedance25FlashRequestBody(body map[string]any, operation string) {
+	normalizeEvoLinkSeedance26RequestBody(body, operation, "seedance-2.5-flash")
+}
+
+func normalizeEvoLinkSeedance26RequestBody(body map[string]any, operation, modelPrefix string) {
 	if operation == "" {
 		operation = inferEvoLinkOperationFromBody(body)
 	}
 	switch operation {
 	case opFirstFrame, opFirstLastFrame:
-		body["model"] = "seedance-2.5-flash-image-to-video"
+		body["model"] = modelPrefix + "-image-to-video"
 	case opVideoMultiRef:
-		body["model"] = "seedance-2.5-flash-reference-to-video"
+		body["model"] = modelPrefix + "-reference-to-video"
 	case opVideoEdit:
-		body["model"] = "seedance-2.5-flash-video-edit"
+		body["model"] = modelPrefix + "-video-edit"
 	case opVideoExtend:
-		body["model"] = "seedance-2.5-flash-video-extend"
+		body["model"] = modelPrefix + "-video-extend"
 	default:
-		body["model"] = "seedance-2.5-flash-text-to-video"
+		body["model"] = modelPrefix + "-text-to-video"
 	}
 	flattenEvoLinkRoleImages(body, operation)
 	normalizeEvoLinkCommonVideoFields(body)
@@ -1299,6 +1316,8 @@ func (a *TaskAdaptor) GetModelList() []string {
 		"seedance-2-0-mini",
 		"seedance-2-5",
 		"seedance-2-5-flash",
+		"seedance-2-6",
+		"seedance-2-6-flash",
 		"magi-2",
 		"wan-3.0",
 		"happywan",

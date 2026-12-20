@@ -178,6 +178,18 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 		"seedance-2-5",
 		"seedance-2.5",
 	)
+	register(seedanceSpec("720p", "1080p", "4k"),
+		"seedance-2-6",
+		"seedance-2.6",
+		"doubao-seedance-2-6",
+		"doubao-seedance-2-6-261215",
+	)
+	register(seedanceSpec("720p", "1080p"),
+		"seedance-2-6-flash",
+		"seedance-2.6-flash",
+		"doubao-seedance-2-6-flash",
+		"doubao-seedance-2-6-flash-261215",
+	)
 	register(seedanceSpec("480p", "720p", "1080p", "4k"),
 		"seedance-2-0",
 		"seedance-2.0",
