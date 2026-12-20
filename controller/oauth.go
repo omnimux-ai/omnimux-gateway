@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
@@ -584,6 +586,13 @@ func findOrCreateOAuthUser(c *gin.Context, providerName string, provider oauth.P
 			if err := model.CreateUserOAuthBindingWithTx(tx, binding); err != nil {
 				return err
 			}
+			// fork: provision a default gateway key for newly created OAuth accounts.
+			if constant.GenerateDefaultToken {
+				tokenName := i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": user.Username})
+				if _, err := model.EnsureDefaultGatewayTokenWithTx(tx, user.Id, tokenName); err != nil {
+					return err
+				}
+			}
 
 			return nil
 		})
@@ -616,6 +625,13 @@ func findOrCreateOAuthUser(c *gin.Context, providerName string, provider oauth.P
 				// binding and its claim are written together: a concurrent
 				// registration of the same subject cannot produce two owners.
 				if err := model.ClaimExternalIdentityWithTx(tx, providerName, oauthUser.ProviderUserID, user.Id); err != nil {
+					return err
+				}
+			}
+			// fork: provision a default gateway key for newly created OAuth accounts.
+			if constant.GenerateDefaultToken {
+				tokenName := i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": user.Username})
+				if _, err := model.EnsureDefaultGatewayTokenWithTx(tx, user.Id, tokenName); err != nil {
 					return err
 				}
 			}

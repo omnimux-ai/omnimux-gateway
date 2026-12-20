@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
@@ -441,6 +443,82 @@ func CountUserTokens(userId int) (int64, error) {
 	var total int64
 	err := DB.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
 	return total, err
+}
+
+// fork: EnsureDefaultGatewayToken creates one enabled, unlimited, non-expiring
+// gateway token only when the user currently has zero non-deleted tokens.
+// Disabled, expired, or exhausted tokens still count as existing rows and are
+// never bypassed or recreated.
+func EnsureDefaultGatewayToken(userID int, name string) (bool, error) {
+	var created bool
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var txErr error
+		created, txErr = EnsureDefaultGatewayTokenWithTx(tx, userID, name)
+		return txErr
+	})
+	return created, err
+}
+
+// fork: EnsureDefaultGatewayTokenWithTx joins the caller's transaction while
+// serializing on the owning user row across SQLite, MySQL, and PostgreSQL.
+func EnsureDefaultGatewayTokenWithTx(tx *gorm.DB, userID int, name string) (bool, error) {
+	if tx == nil || userID <= 0 {
+		return false, nil
+	}
+	if operation_setting.GetMaxUserTokens() <= 0 {
+		return false, nil
+	}
+	// Match owner-row locking order in user_access_token.go: SQLite needs a
+	// first write rather than upgrading a deferred read transaction.
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		if err := tx.Model(&User{}).Where("id = ?", userID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+			return false, err
+		}
+	}
+	var user User
+	if err := lockForUpdate(tx).Select("id").First(&user, userID).Error; err != nil {
+		return false, err
+	}
+	var count int64
+	if err := tx.Model(&Token{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, nil
+	}
+	tokenName := strings.TrimSpace(name)
+	for len(tokenName) > 50 {
+		_, size := utf8.DecodeLastRuneInString(tokenName)
+		tokenName = tokenName[:len(tokenName)-size]
+	}
+	tokenName = strings.TrimSpace(tokenName)
+	if tokenName == "" {
+		tokenName = "default"
+	}
+	key, err := common.GenerateKey()
+	if err != nil {
+		return false, err
+	}
+	now := common.GetTimestamp()
+	token := &Token{
+		UserId:             userID,
+		Name:               tokenName,
+		Key:                key,
+		Status:             common.TokenStatusEnabled,
+		CreatedTime:        now,
+		AccessedTime:       now,
+		ExpiredTime:        -1,
+		RemainQuota:        0,
+		UnlimitedQuota:     true,
+		ModelLimitsEnabled: false,
+	}
+	if setting.DefaultUseAutoGroup {
+		token.Group = "auto"
+	}
+	if err := tx.Create(token).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // BatchDeleteTokens 删除指定用户的一组令牌，返回成功删除数量

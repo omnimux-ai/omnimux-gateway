@@ -308,6 +308,12 @@ func PollDeviceLoginToken(c *gin.Context) {
 		if rotateErr != nil {
 			return rotateErr
 		}
+		// fork: ensure zero-token accounts signing in via device login receive one
+		// default gateway key; never recreate when any token (including disabled,
+		// expired, or exhausted) already exists.
+		if _, tokenErr := model.EnsureDefaultGatewayTokenWithTx(tx, user.Id, "OmniMux Desktop"); tokenErr != nil {
+			return tokenErr
+		}
 		issuedPAT = pat
 		username = user.Username
 		return nil

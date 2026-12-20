@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -37,7 +39,7 @@ func setupDeviceLoginTestDB(t *testing.T) *gorm.DB {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.AuthFlow{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.AuthFlow{}, &model.Token{}))
 	model.DB = db
 	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
 	common.RedisEnabled = false
@@ -1179,4 +1181,218 @@ func TestDeviceLoginRecentSessionBypassRejected(t *testing.T) {
 			})
 		}
 	})
+}
+
+func approveAndRedeemDeviceLogin(t *testing.T, identity service.AuthIdentity) *httptest.ResponseRecorder {
+	t.Helper()
+	device, code := deviceLoginTestCodes(t)
+	op := deviceLoginTestOperation(t, code)
+	proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+		Method:  service.VerificationMethodSession,
+		Scope:   op.Scope,
+		Context: op.Context,
+	})
+	require.NoError(t, err)
+	approveBody, err := common.Marshal(deviceUserCodeRequest{UserCode: code})
+	require.NoError(t, err)
+	approveRec := securityEnrollmentRequest("POST", "/device/approve", string(approveBody), proof.ProofToken, identity, ApproveDeviceLogin)
+	require.Contains(t, approveRec.Body.String(), `"approved":true`)
+	return deviceLoginJSON(t, http.MethodPost, "/device/token", deviceTokenRequest{DeviceCode: device}, nil)
+}
+
+func TestDeviceLoginDefaultGatewayTokenZeroKeyAndExistingBoundary(t *testing.T) {
+	prevInterval := deviceLoginInterval
+	deviceLoginInterval = 0
+	t.Cleanup(func() { deviceLoginInterval = prevInterval })
+
+	t.Run("zero-key user gets one default token without leaking key and repeat login stays idempotent", func(t *testing.T) {
+		u, identity := setupSecurityEnrollmentTest(t)
+		rec := approveAndRedeemDeviceLogin(t, identity)
+		assert.Contains(t, rec.Body.String(), `"success":true`)
+
+		var tokens []model.Token
+		require.NoError(t, model.DB.Where("user_id = ?", u.Id).Find(&tokens).Error)
+		require.Len(t, tokens, 1)
+		tok := tokens[0]
+		assert.Equal(t, "OmniMux Desktop", tok.Name)
+		assert.Equal(t, common.TokenStatusEnabled, tok.Status)
+		assert.True(t, tok.UnlimitedQuota)
+		assert.Equal(t, int64(-1), tok.ExpiredTime)
+		assert.NotEmpty(t, tok.Key)
+		assert.NotContains(t, rec.Body.String(), tok.Key)
+		assert.NotContains(t, rec.Body.String(), "sk-")
+
+		// Second device login must not create another token.
+		rec2 := approveAndRedeemDeviceLogin(t, identity)
+		assert.Contains(t, rec2.Body.String(), `"success":true`)
+		var tokensAfter []model.Token
+		require.NoError(t, model.DB.Where("user_id = ?", u.Id).Find(&tokensAfter).Error)
+		require.Len(t, tokensAfter, 1)
+		assert.Equal(t, tok.Id, tokensAfter[0].Id)
+		assert.Equal(t, tok.Key, tokensAfter[0].Key)
+	})
+
+	t.Run("existing disabled, expired, or exhausted token is never recreated", func(t *testing.T) {
+		past := time.Now().Add(-time.Hour).Unix()
+		cases := []struct {
+			name string
+			seed model.Token
+		}{
+			{
+				name: "disabled",
+				seed: model.Token{Name: "manual-disabled", Status: common.TokenStatusDisabled, ExpiredTime: -1, UnlimitedQuota: true},
+			},
+			{
+				name: "expired",
+				seed: model.Token{Name: "manual-expired", Status: common.TokenStatusExpired, ExpiredTime: past, UnlimitedQuota: true},
+			},
+			{
+				name: "exhausted",
+				seed: model.Token{Name: "manual-exhausted", Status: common.TokenStatusExhausted, ExpiredTime: -1, UnlimitedQuota: false, RemainQuota: 0},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				u, identity := setupSecurityEnrollmentTest(t)
+				key, err := common.GenerateKey()
+				require.NoError(t, err)
+				existing := tc.seed
+				existing.UserId = u.Id
+				existing.Key = key
+				require.NoError(t, model.DB.Create(&existing).Error)
+
+				rec := approveAndRedeemDeviceLogin(t, identity)
+				assert.Contains(t, rec.Body.String(), `"success":true`)
+
+				var tokens []model.Token
+				require.NoError(t, model.DB.Where("user_id = ?", u.Id).Find(&tokens).Error)
+				require.Len(t, tokens, 1)
+				assert.Equal(t, existing.Id, tokens[0].Id)
+				assert.Equal(t, existing.Name, tokens[0].Name)
+				assert.Equal(t, existing.Status, tokens[0].Status)
+				assert.Equal(t, existing.UnlimitedQuota, tokens[0].UnlimitedQuota)
+				assert.Equal(t, existing.RemainQuota, tokens[0].RemainQuota)
+				assert.Equal(t, existing.ExpiredTime, tokens[0].ExpiredTime)
+			})
+		}
+	})
+
+	t.Run("max user tokens zero skips auto-provisioning without failing login", func(t *testing.T) {
+		u, identity := setupSecurityEnrollmentTest(t)
+		prevMax := operation_setting.GetTokenSetting().MaxUserTokens
+		operation_setting.GetTokenSetting().MaxUserTokens = 0
+		t.Cleanup(func() { operation_setting.GetTokenSetting().MaxUserTokens = prevMax })
+
+		rec := approveAndRedeemDeviceLogin(t, identity)
+		assert.Contains(t, rec.Body.String(), `"success":true`)
+		count, err := model.CountUserTokens(u.Id)
+		require.NoError(t, err)
+		assert.Zero(t, count)
+	})
+}
+
+func TestDefaultGatewayTokenSignupPaths(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		label := "disabled"
+		wantCount := int64(0)
+		if enabled {
+			label = "enabled"
+			wantCount = 1
+		}
+		t.Run("password/"+label, func(t *testing.T) {
+			setupSecurityEnrollmentTest(t)
+			prevReg, prevPw, prevVerify, prevGen := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled, constant.GenerateDefaultToken
+			common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled, constant.GenerateDefaultToken = true, true, false, enabled
+			t.Cleanup(func() {
+				common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled, constant.GenerateDefaultToken = prevReg, prevPw, prevVerify, prevGen
+			})
+
+			rec := securityEnrollmentRequest(http.MethodPost, "/api/user/register", `{"username":"pw-signup-user","password":"test-signup-password"}`, "", service.AuthIdentity{}, Register)
+			var res securityEnrollmentResponse
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &res))
+			require.True(t, res.Success, rec.Body.String())
+
+			var user model.User
+			require.NoError(t, model.DB.Where("username = ?", "pw-signup-user").First(&user).Error)
+			count, err := model.CountUserTokens(user.Id)
+			require.NoError(t, err)
+			assert.Equal(t, wantCount, count)
+		})
+
+		t.Run("wechat/"+label, func(t *testing.T) {
+			setupSecurityEnrollmentTest(t)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"success":true,"data":"wc-subject-1"}`))
+			}))
+			t.Cleanup(upstream.Close)
+			prevReg, prevEnabled, prevAddr, prevGen := common.RegisterEnabled, common.WeChatAuthEnabled, common.WeChatServerAddress, constant.GenerateDefaultToken
+			common.RegisterEnabled, common.WeChatAuthEnabled, common.WeChatServerAddress, constant.GenerateDefaultToken = true, true, upstream.URL, enabled
+			t.Cleanup(func() {
+				common.RegisterEnabled, common.WeChatAuthEnabled, common.WeChatServerAddress, constant.GenerateDefaultToken = prevReg, prevEnabled, prevAddr, prevGen
+			})
+
+			rec := securityEnrollmentRequest(http.MethodGet, "/api/oauth/wechat?code=wc-code", "", "", service.AuthIdentity{}, WeChatAuth)
+			var res securityEnrollmentResponse
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &res))
+			require.True(t, res.Success, rec.Body.String())
+
+			var user model.User
+			require.NoError(t, model.DB.Where("wechat_id = ?", "wc-subject-1").First(&user).Error)
+			count, err := model.CountUserTokens(user.Id)
+			require.NoError(t, err)
+			assert.Equal(t, wantCount, count)
+		})
+
+		t.Run("oauth/"+label, func(t *testing.T) {
+			setupSecurityEnrollmentTest(t)
+			prevReg, prevGen := common.RegisterEnabled, constant.GenerateDefaultToken
+			common.RegisterEnabled, constant.GenerateDefaultToken = true, enabled
+			t.Cleanup(func() {
+				common.RegisterEnabled, constant.GenerateDefaultToken = prevReg, prevGen
+			})
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/oauth/test", nil)
+			provider := &authFlowTestOAuthProvider{}
+			user, err := findOrCreateOAuthUser(c, "auth-flow-test", provider, &oauth.OAuthUser{
+				ProviderUserID: "oauth-subj-1",
+				Username:       "oauth-new-user",
+			}, "")
+			require.NoError(t, err)
+			count, err := model.CountUserTokens(user.Id)
+			require.NoError(t, err)
+			assert.Equal(t, wantCount, count)
+		})
+	}
+}
+
+func TestEnsureDefaultGatewayTokenConcurrent(t *testing.T) {
+	u, _ := setupSecurityEnrollmentTestForConcurrentWrites(t)
+	start := make(chan struct{})
+	var mu sync.Mutex
+	createdCount := 0
+	errs := make([]error, 0)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			<-start
+			created, err := model.EnsureDefaultGatewayToken(u.Id, "OmniMux Desktop")
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, err)
+				return
+			}
+			if created {
+				createdCount++
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	require.Empty(t, errs)
+	assert.Equal(t, 1, createdCount)
+	count, err := model.CountUserTokens(u.Id)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
 }
