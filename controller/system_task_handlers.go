@@ -25,6 +25,8 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(generationQueueHandler{})
 	service.RegisterSystemTaskHandler(imageThumbnailRecoveryHandler{})
 	service.RegisterSystemTaskHandler(influencerRecMaintenanceHandler{})
+	service.RegisterSystemTaskHandler(influencerImportTaggingHandler{})
+	service.RegisterSystemTaskHandler(influencerSupplyAggregationHandler{})
 	// The runner can claim every registered type, even when its schedule is disabled.
 	paymentExpiry := paymentOrderExpiryHandler{}
 	if paymentExpiry.Enabled() {

@@ -55,6 +55,7 @@ type InfluencerTemplateFeature struct {
 	BayesianCVR              float64 `json:"bayesian_cvr" gorm:"column:bayesian_cvr;not null;index"`
 	GapDirectiveID           string  `json:"gap_directive_id" gorm:"type:varchar(64);not null"`
 	SeedCreatorID            string  `json:"seed_creator_id" gorm:"type:varchar(64);not null"`
+	EmbeddingJSON            string  `json:"embedding_json,omitempty" gorm:"type:text"`
 	CreatedAt                int64   `json:"created_at" gorm:"not null;index"`
 	UpdatedAt                int64   `json:"updated_at" gorm:"not null"`
 }
@@ -297,6 +298,7 @@ func UpsertInfluencerTemplateFeatures(ctx context.Context, surface string, items
 			ColdStartScopeType:       influencer.ColdStartScopeGlobal,
 			ColdStartTargetUsersJSON: "[]",
 			ColdStartTargetTagsJSON:  "[]",
+			EmbeddingJSON:            "[]",
 			BayesianCVR:              influencer.DefaultBayesianBaseP0,
 			CreatedAt:                nowSec,
 			UpdatedAt:                nowSec,
@@ -423,6 +425,43 @@ func UpdateInfluencerUserPushback(ctx context.Context, userID int, pending []str
 		UpdateColumn("pending_pushback_json", EncodeStringSliceJSON(pending)).Error
 }
 
+// AppendInfluencerUserPendingPushback atomically appends templateID to pending_pushback_json
+// (deduplicated, capped at 20) without touching UpdatedAt or decaying existing tag weights.
+func AppendInfluencerUserPendingPushback(ctx context.Context, userID int, templateID string) error {
+	tplID := strings.TrimSpace(templateID)
+	if userID <= 0 || tplID == "" {
+		return nil
+	}
+	nowSec := time.Now().Unix()
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		seed := InfluencerUserProfile{UserID: userID, UpdatedAt: nowSec}
+		normalizeInfluencerUserProfileDefaults(&seed)
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoNothing: true,
+		}).Create(&seed).Error; err != nil {
+			return err
+		}
+		var profile InfluencerUserProfile
+		if err := lockForUpdate(tx).Select("user_id", "pending_pushback_json").Where("user_id = ?", userID).First(&profile).Error; err != nil {
+			return err
+		}
+		items := DecodeStringSliceJSON(profile.PendingPushbackJSON)
+		for _, existing := range items {
+			if existing == tplID {
+				return nil
+			}
+		}
+		items = append([]string{tplID}, items...)
+		if len(items) > influencer.DefaultPendingPushbackMax {
+			items = items[:influencer.DefaultPendingPushbackMax]
+		}
+		return tx.Model(&InfluencerUserProfile{}).
+			Where("user_id = ?", userID).
+			UpdateColumn("pending_pushback_json", EncodeStringSliceJSON(items)).Error
+	})
+}
+
 // ListInfluencerUserFavorites returns up to limit favorites ordered by saved_at DESC.
 func ListInfluencerUserFavorites(ctx context.Context, userID int, surface string, limit int) ([]InfluencerUserFavorite, error) {
 	if limit <= 0 || limit > influencer.DefaultFavoriteLimit {
@@ -520,8 +559,23 @@ func InfluencerDayStartUTC8(now time.Time) int64 {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc).Unix()
 }
 
-// CountUserTagCategorySelectsToday returns how many category_select events for tag were recorded today (UTC+8).
-func CountUserTagCategorySelectsToday(ctx context.Context, userID int, tag string, now time.Time) (int, error) {
+// CountUserTagCategorySelectsTodayBatch counts today's (UTC+8) category_select events across all
+// requested keys in a single query.
+func CountUserTagCategorySelectsTodayBatch(ctx context.Context, userID int, tags []string, now time.Time) (map[string]int, error) {
+	counts := make(map[string]int, len(tags))
+	if userID <= 0 || len(tags) == 0 {
+		return counts, nil
+	}
+	wanted := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		if t != "" {
+			wanted[t] = true
+			counts[t] = 0
+		}
+	}
+	if len(wanted) == 0 {
+		return counts, nil
+	}
 	dayStart := InfluencerDayStartUTC8(now)
 	var events []InfluencerFeedEvent
 	err := DB.WithContext(ctx).
@@ -529,22 +583,32 @@ func CountUserTagCategorySelectsToday(ctx context.Context, userID int, tag strin
 		Where("user_id = ? AND event_type = ? AND created_at >= ?", userID, "category_select", dayStart).
 		Find(&events).Error
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	count := 0
 	for _, ev := range events {
-		if ev.Category == tag {
-			count++
-			continue
+		matched := map[string]bool{}
+		if ev.Category != "" && wanted[ev.Category] {
+			matched[ev.Category] = true
 		}
 		for _, t := range DecodeStringSliceJSON(ev.TagsJSON) {
-			if t == tag {
-				count++
-				break
+			if wanted[t] {
+				matched[t] = true
 			}
 		}
+		for k := range matched {
+			counts[k]++
+		}
 	}
-	return count, nil
+	return counts, nil
+}
+
+// CountUserTagCategorySelectsToday returns how many category_select events for tag were recorded today (UTC+8).
+func CountUserTagCategorySelectsToday(ctx context.Context, userID int, tag string, now time.Time) (int, error) {
+	counts, err := CountUserTagCategorySelectsTodayBatch(ctx, userID, []string{tag}, now)
+	if err != nil {
+		return 0, err
+	}
+	return counts[tag], nil
 }
 
 // ListUserRemadeTemplateIDs7d returns template IDs the user submitted remakes for in the last 7 days.

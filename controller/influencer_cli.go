@@ -282,6 +282,16 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 			if recTraceID != "" || templateID != "" {
 				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID)
 			}
+			sourceImportID, _ := meta["source_import_id"].(string)
+			if sourceImportID == "" && templateID == "" && !isTelemetryOptOutHeader(c.GetHeader("X-Telemetry-Opt-Out")) {
+				durSec := 0
+				if d, ok := meta["duration_sec"].(int); ok {
+					durSec = d
+				} else if d, ok := meta["duration_sec"].(float64); ok {
+					durSec = int(d)
+				}
+				recordPrivateRemakeImportLink(c.Request.Context(), task.UserId, task.TaskID, videoURL, durSec)
+			}
 		}
 		c.Set("influencer_image_inputs_retained", true)
 		// A scheduled scanner also discovers this durable row after process failure.

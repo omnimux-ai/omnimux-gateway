@@ -436,9 +436,17 @@ func migrateDB() error {
 		&InfluencerRecAttribution{},
 		&InfluencerEditorialCampaign{},
 		&InfluencerEditorialExposure{},
+		// fork: influencer-rec-m5 — import tagging, supply-gap directives, and P0/P1/P2 seed-creator flywheel.
+		&InfluencerImportVideoAnalysis{},
+		&InfluencerUserImportLink{},
+		&InfluencerCrawlGapDirective{},
+		&InfluencerSeedCreator{},
 	)
 	if err != nil {
 		return err
+	}
+	if err := BackfillInfluencerTemplateEmbeddings(DB); err != nil {
+		return fmt.Errorf("backfill influencer template embeddings: %w", err)
 	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
