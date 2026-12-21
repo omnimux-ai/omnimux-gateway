@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -180,10 +179,19 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 	}
 	// fork: a reply that never consumed the clip describes a scene the media
 	// does not contain, and the submitted video model obeys that description.
-	// Fail closed when the provider reports modalities without the one we sent.
-	modalities, reported := influencerObservedPromptModalities(plan.Trace.Usage)
-	plan.Trace.Media = modalities
-	if reported && !influencerObjectSwapSawMedia(modalities, transport) {
+	// Fail closed when the provider reports modalities without the one we sent,
+	// unless a collapsed single-TEXT breakdown meets the conservative token floor.
+	requiredModality := "IMAGE"
+	if transport == influencerObjectSwapTransportVideo {
+		requiredModality = "VIDEO"
+	}
+	// Live gemini_native omitted-details gating already ran inside
+	// influencerObjectSwapChatViaChannel; passing transport="" here validates
+	// reported and collapsed-TEXT breakdowns without rejecting stubbed
+	// non-native responses that omit promptTokensDetails.
+	obs := influencerPlannerObservedRequiredModality(plan.Trace.Usage, "", requiredModality, influencerObjectSwapSystem, content)
+	plan.Trace.Media = obs.Modalities
+	if !obs.Observed {
 		return plan, ErrInfluencerObjectSwapUnobserved
 	}
 	auditRaw := influencerMotionStripFence(reply.Content)
@@ -302,16 +310,6 @@ func influencerObjectSwapExtractFrames(ctx context.Context, video []byte, second
 		return nil, nil, errors.New("reference video frames are unreadable")
 	}
 	return frames, times, nil
-}
-
-// influencerObjectSwapSawMedia reports whether the reported modalities include
-// the transport we actually sent.
-func influencerObjectSwapSawMedia(modalities []string, transport string) bool {
-	required := "IMAGE"
-	if transport == influencerObjectSwapTransportVideo {
-		required = "VIDEO"
-	}
-	return slices.Contains(modalities, required)
 }
 
 type influencerObjectSwapAudit struct {
@@ -470,8 +468,12 @@ func influencerObjectSwapChatViaChannel(ctx context.Context, system string, cont
 		requiredModality = "VIDEO"
 	}
 	exchange, err := influencerPlannerChatViaChannel(ctx, resolvedModel, group, system, content, func(exchange influencerPlannerChatResult) error {
-		if !influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, requiredModality) {
+		obs := influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, requiredModality, system, content)
+		if !obs.Observed {
 			return ErrInfluencerObjectSwapUnobserved
+		}
+		if obs.Inferred {
+			common.SysLog(fmt.Sprintf("influencer object swap planner inferred %s observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", requiredModality, exchange.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
 		}
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil)

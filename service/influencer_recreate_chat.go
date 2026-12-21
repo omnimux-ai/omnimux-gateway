@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -145,8 +146,14 @@ func influencerRecreateChatViaChannel(
 	}
 	requiresVideo := influencerContentHasVideo(content)
 	exchangeCheck := func(ex influencerPlannerExchange) error {
-		if requiresVideo && !influencerPlannerObservedRequiredModality(ex.Usage, ex.Transport, "VIDEO") {
-			return ErrInfluencerRecreateVideoUnobserved
+		if requiresVideo {
+			obs := influencerPlannerObservedRequiredModality(ex.Usage, ex.Transport, "VIDEO", system, content)
+			if !obs.Observed {
+				return ErrInfluencerRecreateVideoUnobserved
+			}
+			if obs.Inferred {
+				common.SysLog(fmt.Sprintf("influencer recreate planner inferred VIDEO observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", ex.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
+			}
 		}
 		if check != nil {
 			return check(ex.Text)

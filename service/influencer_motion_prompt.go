@@ -569,31 +569,167 @@ func prepareInfluencerMotionVideo(ctx context.Context, video []byte) ([]byte, er
 	return proxyBytes, nil
 }
 
-// influencerObservedPromptModalities reads the provider's own breakdown of
-// what it consumed. reported=false means the line returned no modality list, so
-// coverage stays unknown instead of being claimed either way.
-func influencerObservedPromptModalities(usage json.RawMessage) ([]string, bool) {
+const (
+	// influencerPlannerOtherImageTokens reserves per-image prompt budget for
+	// non-frame reference images when verifying VIDEO consumption or sampled
+	// frame coverage on relays that omit or collapse promptTokensDetails.
+	influencerPlannerOtherImageTokens = 1120
+	// influencerPlannerMinVideoTokens requires surplus prompt tokens beyond text
+	// and non-target images before inferring VIDEO observation.
+	influencerPlannerMinVideoTokens = 500
+	// influencerPlannerMinTokensPerImage reserves per-frame/image prompt budget
+	// below a standard 258-token tile so observed frames pass while dropped
+	// frames fail closed even alongside high-resolution reference images.
+	influencerPlannerMinTokensPerImage = 220
+)
+
+type influencerPromptUsageSummary struct {
+	PromptTokenCount int
+	Modalities       []string
+	Reported         bool
+	CollapsedText    bool
+}
+
+type influencerModalityObservation struct {
+	Observed      bool
+	Inferred      bool
+	CollapsedText bool
+	PromptTokens  int
+	MinTokens     int
+	Modalities    []string
+}
+
+func parseInfluencerPromptUsage(usage json.RawMessage) influencerPromptUsageSummary {
+	var summary influencerPromptUsageSummary
 	if len(usage) == 0 {
-		return nil, false
+		return summary
 	}
 	var parsed struct {
+		PromptTokenCount    int `json:"promptTokenCount"`
 		PromptTokensDetails []struct {
 			Modality   string `json:"modality"`
 			TokenCount int    `json:"tokenCount"`
 		} `json:"promptTokensDetails"`
 	}
-	if common.Unmarshal(usage, &parsed) != nil || len(parsed.PromptTokensDetails) == 0 {
-		return nil, false
+	if common.Unmarshal(usage, &parsed) != nil {
+		return summary
 	}
-	modalities := make([]string, 0, len(parsed.PromptTokensDetails))
+	summary.PromptTokenCount = parsed.PromptTokenCount
+	rawCount := len(parsed.PromptTokensDetails)
+	if rawCount == 0 {
+		return summary
+	}
+	summary.Reported = true
+	summary.Modalities = make([]string, 0, rawCount)
 	for _, detail := range parsed.PromptTokensDetails {
 		name := strings.ToUpper(strings.TrimSpace(detail.Modality))
 		if name == "" || detail.TokenCount <= 0 {
 			continue
 		}
-		modalities = append(modalities, name)
+		summary.Modalities = append(summary.Modalities, name)
 	}
-	return modalities, true
+	if rawCount == 1 {
+		d0 := parsed.PromptTokensDetails[0]
+		if strings.ToUpper(strings.TrimSpace(d0.Modality)) == "TEXT" &&
+			d0.TokenCount > 0 &&
+			parsed.PromptTokenCount > 0 &&
+			d0.TokenCount == parsed.PromptTokenCount {
+			summary.CollapsedText = true
+		}
+	}
+	return summary
+}
+
+// influencerObservedPromptModalities reads the provider's own breakdown of
+// what it consumed. reported=false means the line returned no modality list, so
+// coverage stays unknown instead of being claimed either way.
+func influencerObservedPromptModalities(usage json.RawMessage) ([]string, bool) {
+	summary := parseInfluencerPromptUsage(usage)
+	if !summary.Reported {
+		return nil, false
+	}
+	return summary.Modalities, true
+}
+
+func estimateInfluencerPromptTextTokens(texts ...string) int {
+	nonASCII := 0
+	asciiPlain := 0
+	asciiPunct := 0
+	for _, text := range texts {
+		for _, r := range text {
+			switch {
+			case r > 127:
+				nonASCII++
+			case (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
+				r == ' ' || r == '\t' || r == '\n' || r == '\r':
+				asciiPlain++
+			default:
+				asciiPunct++
+			}
+		}
+	}
+	return (75*nonASCII + 30*asciiPlain + 50*asciiPunct + 99) / 100
+}
+
+func isInfluencerSampledFrameLabel(block map[string]any) bool {
+	if block["type"] != "text" {
+		return false
+	}
+	text, ok := block["text"].(string)
+	return ok && strings.HasPrefix(strings.TrimSpace(text), "@视频1 第")
+}
+
+func influencerPlannerMinimumPromptTokensForModality(system string, content []map[string]any, modality string) int {
+	textParts := make([]string, 1, 1+len(content))
+	textParts[0] = system
+	imageCount := 0
+	sampledFrameCount := 0
+	for i, block := range content {
+		isImage := false
+		switch block["type"] {
+		case "text":
+			if text, ok := block["text"].(string); ok {
+				textParts = append(textParts, text)
+			}
+		case "image_url":
+			image, _ := block["image_url"].(map[string]any)
+			raw, _ := image["url"].(string)
+			normalized := strings.ToLower(strings.TrimSpace(raw))
+			if normalized != "" && !strings.HasPrefix(normalized, "data:video/") {
+				isImage = true
+			}
+		case "file":
+			file, _ := block["file"].(map[string]any)
+			raw, _ := file["file_data"].(string)
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "data:image/") {
+				isImage = true
+			}
+		case "file_uri":
+			mimeType, _ := block["mime_type"].(string)
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(mimeType)), "image/") {
+				isImage = true
+			}
+		}
+		if isImage {
+			imageCount++
+			if i > 0 && isInfluencerSampledFrameLabel(content[i-1]) {
+				sampledFrameCount++
+			}
+		}
+	}
+	textTokens := estimateInfluencerPromptTextTokens(textParts...)
+	if strings.EqualFold(strings.TrimSpace(modality), "VIDEO") {
+		return textTokens + imageCount*influencerPlannerOtherImageTokens + influencerPlannerMinVideoTokens
+	}
+	if sampledFrameCount > 0 {
+		refImageCount := imageCount - sampledFrameCount
+		return textTokens + refImageCount*influencerPlannerOtherImageTokens + sampledFrameCount*influencerPlannerMinTokensPerImage
+	}
+	requiredImages := imageCount
+	if requiredImages < 1 {
+		requiredImages = 1
+	}
+	return textTokens + requiredImages*influencerPlannerMinTokensPerImage
 }
 
 func influencerContentHasVideo(content []map[string]any) bool {
@@ -632,17 +768,41 @@ func influencerContentHasInlineVideo(content []map[string]any) bool {
 	return false
 }
 
-// influencerPlannerObservedRequiredModality checks whether the provider's usage
-// confirmed consumption of the required media modality. On gemini_native we fail
-// closed when promptTokensDetails is omitted, because silent video drops return
-// HTTP 200 STOP with no breakdown; other transports still fail closed whenever a
-// breakdown is reported without the required modality.
-func influencerPlannerObservedRequiredModality(usage json.RawMessage, transport, modality string) bool {
-	modalities, reported := influencerObservedPromptModalities(usage)
-	if transport == string(influencerPlannerProtocolGeminiNative) {
-		return reported && slices.Contains(modalities, modality)
+// influencerPlannerObservedRequiredModality checks whether usageMetadata confirms
+// consumption of the required modality. Explicit target modalities pass directly.
+// Multi-modality breakdowns missing the target or listing zero target tokens fail
+// closed. When a relay either omits promptTokensDetails (gemini_native) or
+// collapses all prompt tokens into a single TEXT entry, require promptTokenCount
+// to meet the calibrated text + image/frame + target-modality floor.
+func influencerPlannerObservedRequiredModality(usage json.RawMessage, transport, modality, system string, content []map[string]any) influencerModalityObservation {
+	required := strings.ToUpper(strings.TrimSpace(modality))
+	summary := parseInfluencerPromptUsage(usage)
+	obs := influencerModalityObservation{
+		CollapsedText: summary.CollapsedText,
+		PromptTokens:  summary.PromptTokenCount,
+		Modalities:    summary.Modalities,
 	}
-	return !reported || slices.Contains(modalities, modality)
+	if slices.Contains(summary.Modalities, required) {
+		obs.Observed = true
+		return obs
+	}
+	obs.MinTokens = influencerPlannerMinimumPromptTokensForModality(system, content, required)
+	if summary.Reported {
+		if summary.CollapsedText && summary.PromptTokenCount >= obs.MinTokens {
+			obs.Observed = true
+			obs.Inferred = true
+		}
+		return obs
+	}
+	if transport == string(influencerPlannerProtocolGeminiNative) {
+		if summary.PromptTokenCount >= obs.MinTokens {
+			obs.Observed = true
+			obs.Inferred = true
+		}
+		return obs
+	}
+	obs.Observed = true
+	return obs
 }
 
 // influencerMotionChatViaChannel is the motion planner's thin wrapper over the
@@ -651,8 +811,14 @@ func influencerPlannerObservedRequiredModality(usage json.RawMessage, transport,
 func influencerMotionChatViaChannel(ctx context.Context, system string, content []map[string]any, check func(string) error, session *influencerMotionPlanSession) (string, error) {
 	requiresVideo := influencerContentHasVideo(content)
 	exchangeCheck := func(exchange influencerPlannerChatResult) error {
-		if requiresVideo && !influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, "VIDEO") {
-			return ErrInfluencerMotionVideoUnobserved
+		if requiresVideo {
+			obs := influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, "VIDEO", system, content)
+			if !obs.Observed {
+				return ErrInfluencerMotionVideoUnobserved
+			}
+			if obs.Inferred {
+				common.SysLog(fmt.Sprintf("influencer motion planner inferred VIDEO observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", exchange.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
+			}
 		}
 		if check != nil {
 			return check(exchange.Text)

@@ -1342,6 +1342,67 @@ func TestInfluencerRecreateChatVideoModalityGate(t *testing.T) {
 		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, missingDetails.URL, "k1")})
 		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+
+		collapsedOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"collapsed-observed"}`, `{"promptTokenCount":2608,"promptTokensDetails":[{"modality":"TEXT","tokenCount":2608}]}`))
+		}))
+		defer collapsedOK.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, collapsedOK.URL, "k1")})
+		reply, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"prompt":"collapsed-observed"}`, reply)
+
+		omittedOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"omitted-observed"}`, `{"promptTokenCount":2080,"candidatesTokenCount":12}`))
+		}))
+		defer omittedOK.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, omittedOK.URL, "k1")})
+		reply, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"prompt":"omitted-observed"}`, reply)
+
+		collapsedLow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"guessed"}`, `{"promptTokenCount":47,"promptTokensDetails":[{"modality":"TEXT","tokenCount":47}]}`))
+		}))
+		defer collapsedLow.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, collapsedLow.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), "sys", recreateTestPromptContent(), 1024, nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+
+		// Realistic large mixed JSON-schema punctuation + CJK recreate prompt boundary checks.
+		bigSys := strings.Repeat(`{"shot_id":"S01","beat":"cut"},`, 600) + strings.Repeat("中", 2500)
+		bigFloor := influencerPlannerMinimumPromptTokensForModality(bigSys, recreateTestPromptContent(), "VIDEO")
+		assert.Greater(t, bigFloor, estimateInfluencerPromptTextTokens(bigSys))
+		bigBelow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"guessed"}`, fmt.Sprintf(`{"promptTokenCount":%d}`, bigFloor-1)))
+		}))
+		defer bigBelow.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, bigBelow.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), bigSys, recreateTestPromptContent(), 1024, nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+
+		bigAtFloor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"big-observed"}`, fmt.Sprintf(`{"promptTokenCount":%d,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}`, bigFloor, bigFloor)))
+		}))
+		defer bigAtFloor.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, bigAtFloor.URL, "k1")})
+		reply, err = influencerRecreateChatViaChannel(context.Background(), bigSys, recreateTestPromptContent(), 1024, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"prompt":"big-observed"}`, reply)
+
+		zeroVideo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, nativeReply(`{"prompt":"guessed"}`, `{"promptTokenCount":12000,"promptTokensDetails":[{"modality":"TEXT","tokenCount":12000},{"modality":"VIDEO","tokenCount":0}]}`))
+		}))
+		defer zeroVideo.Close()
+		stubRecreateLines(t, InfluencerRecreatePlannerDefaultGroup, []*model.Channel{recreateLine(100, zeroVideo.URL, "k1")})
+		_, err = influencerRecreateChatViaChannel(context.Background(), bigSys, recreateTestPromptContent(), 1024, nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
 	})
 
 	t.Run("allows image-only turns without VIDEO modality", func(t *testing.T) {
