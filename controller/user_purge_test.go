@@ -47,6 +47,7 @@ func setupUserPurgeTestDB(t *testing.T) *gorm.DB {
 		&model.AuthFlow{},
 		&model.UserOAuthBinding{},
 		&model.ExternalIdentityClaim{},
+		&model.UserAuthIdentity{},
 		&model.AuditLog{},
 		&model.SocialAccount{},
 		&model.SocialSeat{},

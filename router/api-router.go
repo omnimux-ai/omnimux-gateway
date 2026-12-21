@@ -140,6 +140,8 @@ func SetApiRouter(router *gin.Engine) {
 		// WeChat uses its existing authorization-code service.
 		apiRouter.GET("/oauth/wechat", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.WeChatAuth)
 		apiRouter.POST("/oauth/wechat/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), controller.WeChatBind)
+		// WeChat Open Platform (Web QR + unionid) callback must precede :provider wildcard.
+		apiRouter.GET("/oauth/wechat-open", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.WeChatOpenWebCallback)
 		apiRouter.GET("/oauth/telegram/login", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.TelegramLegacyAuth)
 		apiRouter.POST("/oauth/telegram/bind/start", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.TelegramLegacyAuth)
 		apiRouter.GET("/oauth/telegram/bind/:flow_token", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.TelegramLegacyAuth)
@@ -164,6 +166,16 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AuthLogout)
 			userRoute.POST("/auth/desktop-embed/ticket", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("desktop-embed-sso"), middleware.DisableCache(), controller.CreateDesktopEmbedTicket)
 			userRoute.POST("/auth/desktop-embed/exchange", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.ExchangeDesktopEmbedTicket)
+			// Native mobile & CN web auth (SMS OTP, WeChat Open Platform unionid, Sign in with Apple).
+			userRoute.POST("/auth/sms/send", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.SendSMSAuthCode)
+			userRoute.POST("/auth/sms/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifySMSAuthLogin)
+			userRoute.POST("/auth/sms/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.BindSMSPhone)
+			userRoute.POST("/auth/wechat-open/web/start", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.StartWeChatOpenWebAuth)
+			userRoute.POST("/auth/wechat-open/app", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.WeChatOpenAppLogin)
+			userRoute.POST("/auth/wechat-open/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.BindWeChatOpen)
+			userRoute.POST("/auth/apple", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.AppleAuthLogin)
+			userRoute.POST("/auth/apple/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.BindAppleAuth)
+			userRoute.POST("/auth/mobile/logout", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.MobileAuthLogout)
 			userRoute.POST("/register", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Register)
 			userRoute.GET("/login/encryption-key", middleware.DisableCache(), controller.GetPasswordEncryptionKey)
 			userRoute.POST("/login", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Login)

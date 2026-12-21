@@ -38,6 +38,8 @@ const (
 	AuthFlowPurposeTwoFASetup       = "2fa_setup"
 	AuthFlowPurposeSecurityProof    = "security_proof"
 	AuthFlowPurposeEmailBinding     = "email_binding"
+	AuthFlowPurposeSMSOTP           = "sms_otp"
+	AuthFlowPurposeWeChatOpen       = "wechat_open"
 	AuthFlowTokenBytes              = 32
 	AuthFlowDefaultCleanupRetention = 24 * time.Hour
 )
@@ -353,6 +355,47 @@ func ConsumeAuthFlowWithAction(token string, match AuthFlowMatch, action func(tx
 		return nil, err
 	}
 	return &consumed, nil
+}
+
+// UpdateAuthFlowLocked loads an auth flow row inside a transaction holding a
+// write lock (using lockForUpdate on MySQL/PostgreSQL and a no-op write on
+// SQLite), passes it to fn, persists any returned updates even when retErr is
+// non-nil, and returns retErr.
+func UpdateAuthFlowLocked(token string, match AuthFlowMatch, fn func(flow *AuthFlow) (map[string]any, error)) error {
+	if token == "" || match.Purpose == "" || fn == nil {
+		return ErrAuthFlowInvalid
+	}
+	tokenHash := authFlowTokenHash(token)
+	var callbackErr error
+	txErr := DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&AuthFlow{}).
+				Where("token_hash = ? AND purpose = ?", tokenHash, match.Purpose).
+				UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+				return err
+			}
+		}
+		var flow AuthFlow
+		if err := applyAuthFlowMatch(lockForUpdate(tx), token, match).First(&flow).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				callbackErr = ErrAuthFlowInvalid
+				return nil
+			}
+			return err
+		}
+		updates, retErr := fn(&flow)
+		if len(updates) > 0 {
+			if err := tx.Model(&AuthFlow{}).Where("id = ?", flow.Id).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		callbackErr = retErr
+		return nil
+	})
+	if txErr != nil {
+		return txErr
+	}
+	return callbackErr
 }
 
 func DeleteExpiredAuthFlows(now time.Time) error {

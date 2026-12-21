@@ -42,6 +42,7 @@ func TestMain(m *testing.M) {
 		&UserSession{},
 		&AuthFlow{},
 		&ExternalIdentityClaim{},
+		&UserAuthIdentity{},
 		&Token{},
 		&PasskeyCredential{},
 		&TwoFA{},

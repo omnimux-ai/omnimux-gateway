@@ -116,6 +116,12 @@ func loginMethodFromContext(c *gin.Context) string {
 		return "passkey"
 	case "/api/oauth/wechat":
 		return "wechat"
+	case "/api/oauth/wechat-open", "/api/user/auth/wechat-open/app":
+		return "wechat_open"
+	case "/api/user/auth/sms/verify":
+		return "sms"
+	case "/api/user/auth/apple":
+		return "apple"
 	case "/api/oauth/telegram/login":
 		return "telegram"
 	case "/api/oauth/:provider":
@@ -486,6 +492,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
+	phoneMasked, wechatOpenBound, appleBound := model.UserAuthIdentitySummary(user.Id)
 	return map[string]any{
 		"id":                user.Id,
 		"username":          user.Username,
@@ -494,10 +501,13 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"role":              user.Role,
 		"status":            user.Status,
 		"email":             user.Email,
+		"phone_masked":      phoneMasked,
 		"github_id":         user.GitHubId,
 		"discord_id":        user.DiscordId,
 		"oidc_id":           user.OidcId,
 		"wechat_id":         user.WeChatId,
+		"wechat_open_bound": wechatOpenBound,
+		"apple_bound":       appleBound,
 		"telegram_id":       user.TelegramId,
 		"group":             user.Group,
 		"quota":             user.Quota,
