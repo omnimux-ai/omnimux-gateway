@@ -696,6 +696,41 @@ func TestSetRouterMcpCORSIsolationAndPreflight(t *testing.T) {
 	}
 }
 
+func TestSetRouterExplorePreflightAllowsClientHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	SetRouter(engine, WebAssets{IndexPage: []byte(searchPageTestShell)})
+
+	req := httptest.NewRequest(http.MethodOptions, "/api/influencer/v1/explore/feed?surface=app", nil)
+	req.Header.Set("Origin", "https://app.example.com")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Access-Control-Request-Headers", "Authorization, Content-Type, X-Client-Surface, X-App-Version, X-Telemetry-Opt-Out, X-Starmiro-Device-Id")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusNoContent, rec.Code)
+	allowHeaders := strings.Split(rec.Header().Get("Access-Control-Allow-Headers"), ",")
+	for _, want := range []string{
+		"*",
+		"Authorization",
+		"Content-Type",
+		"X-Requested-With",
+		"X-Client-Surface",
+		"X-App-Version",
+		"X-Telemetry-Opt-Out",
+		"X-Starmiro-Device-Id",
+	} {
+		assert.Contains(t, allowHeaders, want)
+	}
+
+	authReq := httptest.NewRequest(http.MethodGet, "/api/oauth2/authorize", nil)
+	authReq.Header.Set("Origin", "https://evil.example.com")
+	authRec := httptest.NewRecorder()
+	engine.ServeHTTP(authRec, authReq)
+	assert.Empty(t, authRec.Header().Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, authRec.Header().Get("Access-Control-Allow-Credentials"))
+}
+
 func TestDesktopEmbedRouteMatrixEnforcesLeastPrivilege(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	previousDB := model.DB

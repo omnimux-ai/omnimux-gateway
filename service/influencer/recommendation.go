@@ -21,6 +21,9 @@ const (
 	FeedCategoryVibeTransform = "vibe_transform"
 	FeedCategoryOOTD          = "ootd"
 	FeedCategoryJazz          = "jazz"
+	FeedCategoryTextureOOTD   = "质感穿搭"
+	FeedCategoryMakeupStyle   = "妆造美学"
+	FeedCategoryDailyCandid   = "生活随拍"
 
 	SourceChannelPersonalized = "personalized"
 	SourceChannelTrending     = "trending"
@@ -88,6 +91,9 @@ var (
 		FeedCategoryVibeTransform,
 		FeedCategoryOOTD,
 		FeedCategoryJazz,
+		FeedCategoryTextureOOTD,
+		FeedCategoryMakeupStyle,
+		FeedCategoryDailyCandid,
 	}
 
 	HomeFeedCategoryLabels = map[string]string{
@@ -98,6 +104,9 @@ var (
 		FeedCategoryVibeTransform: "氛围变装",
 		FeedCategoryOOTD:          "穿搭街拍",
 		FeedCategoryJazz:          "爵士",
+		FeedCategoryTextureOOTD:   "质感穿搭",
+		FeedCategoryMakeupStyle:   "妆造美学",
+		FeedCategoryDailyCandid:   "生活随拍",
 	}
 
 	ActionTypeTags = []string{
@@ -164,9 +173,9 @@ var (
 
 	rolePreferredCategories = map[string][]string{
 		"live_streamer":    {FeedCategoryGesture, FeedCategoryJazz, FeedCategoryKpop},
-		"beauty_blogger":   {FeedCategoryVibeTransform, FeedCategoryGuofeng, FeedCategoryJazz},
-		"fashion_commerce": {FeedCategoryOOTD, FeedCategoryVibeTransform},
-		"mcn_operator":     {FeedCategoryKpop, FeedCategoryGesture, FeedCategoryGuofeng, FeedCategoryOOTD},
+		"beauty_blogger":   {FeedCategoryVibeTransform, FeedCategoryMakeupStyle, FeedCategoryGuofeng, FeedCategoryJazz, FeedCategoryDailyCandid},
+		"fashion_commerce": {FeedCategoryOOTD, FeedCategoryTextureOOTD, FeedCategoryVibeTransform},
+		"mcn_operator":     {FeedCategoryKpop, FeedCategoryGesture, FeedCategoryGuofeng, FeedCategoryOOTD, FeedCategoryTextureOOTD, FeedCategoryDailyCandid},
 	}
 
 	roleDefaultUseCases = map[string][]string{
@@ -183,6 +192,9 @@ var (
 		FeedCategoryVibeTransform: "outfit_transition",
 		FeedCategoryOOTD:          "street_walk",
 		FeedCategoryJazz:          "jazz_groove",
+		FeedCategoryTextureOOTD:   "street_walk",
+		FeedCategoryMakeupStyle:   "outfit_transition",
+		FeedCategoryDailyCandid:   "slow_lookback",
 	}
 
 	categoryDefaultAesthetic = map[string]string{
@@ -192,6 +204,9 @@ var (
 		FeedCategoryVibeTransform: "old_money_gala",
 		FeedCategoryOOTD:          "quiet_luxury",
 		FeedCategoryJazz:          "hk_retro",
+		FeedCategoryTextureOOTD:   "quiet_luxury",
+		FeedCategoryMakeupStyle:   "old_money_gala",
+		FeedCategoryDailyCandid:   "pure_desire",
 	}
 
 	shanghaiTZ = time.FixedZone("Asia/Shanghai", 8*3600)
@@ -363,7 +378,7 @@ func InferExploreFeatureMetadata(category string, tags []string, durationSec, wi
 		switch cat {
 		case FeedCategoryGesture, FeedCategoryJazz:
 			useCases = []string{"pre_live_warmup", "fan_reward"}
-		case FeedCategoryOOTD:
+		case FeedCategoryOOTD, FeedCategoryTextureOOTD:
 			useCases = []string{"outfit_testing", "viral_transform"}
 		default:
 			useCases = []string{"viral_transform"}

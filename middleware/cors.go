@@ -11,7 +11,16 @@ func CORS() gin.HandlerFunc {
 	config.AllowAllOrigins = true
 	config.AllowCredentials = true
 	config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
-	config.AllowHeaders = []string{"*"}
+	config.AllowHeaders = []string{
+		"*",
+		"Authorization",
+		"Content-Type",
+		"X-Requested-With",
+		"X-Client-Surface",
+		"X-App-Version",
+		"X-Telemetry-Opt-Out",
+		"X-Starmiro-Device-Id",
+	}
 	return cors.New(config)
 }
 
