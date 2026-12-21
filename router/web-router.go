@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/gin-contrib/gzip"
+	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,11 +22,22 @@ type WebAssets struct {
 
 func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.HandlerFunc) {
 	frontendFS := common.EmbedFolder(assets.BuildFS, "web/dist")
+	setWebRouterWithFrontendFS(router, assets, frontendFS, pluginDispatcher)
+}
+
+func setWebRouterWithFrontendFS(router *gin.Engine, assets WebAssets, frontendFS static.ServeFileSystem, pluginDispatcher gin.HandlerFunc) {
 	compress := gzip.Gzip(gzip.DefaultCompression)
 	// fork: assemble all page types before injecting the existing Umami script.
 	searchManifest, manifestErr := assets.BuildFS.ReadFile("web/dist/search-pages.json")
+	entryManifest, entryManifestErr := assets.BuildFS.ReadFile("web/dist/entry-manifest.json")
 	staticSitemap, _ := assets.BuildFS.ReadFile("web/dist/sitemap.xml")
 	searchPages, pageErr := buildWebSearchPages(assets.IndexPage, searchManifest)
+	entryErr := searchPages.injectEntryAssets(entryManifest)
+	if entryManifestErr != nil {
+		common.SysError(common.LogText("frontend entry manifest unavailable; falling back to client entry loading: %s", entryManifestErr.Error()))
+	} else if entryErr != nil {
+		common.SysError(common.LogText("frontend entry manifest invalid; falling back to client entry loading: %s", entryErr.Error()))
+	}
 	searchPages.injectUmami(os.Getenv("UMAMI_WEBSITE_ID"), os.Getenv("UMAMI_SCRIPT_URL"), os.Getenv("UMAMI_DOMAINS"))
 	searchPages.injectChatwoot(
 		os.Getenv("CHATWOOT_BASE_URL"),
@@ -114,7 +126,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				c.Header("Cache-Control", "no-cache")
 				c.Redirect(http.StatusMovedPermanently, location)
 				c.Abort()
-			case "/search-pages.json", "/app-routes.json":
+			case "/search-pages.json", "/app-routes.json", "/entry-manifest.json":
 				c.Header("Cache-Control", "no-cache")
 				c.Header("X-Robots-Tag", "noindex, follow")
 				c.AbortWithStatus(http.StatusNotFound)
@@ -158,6 +170,12 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 		func(c *gin.Context) {
 			if strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") || strings.HasPrefix(c.Request.RequestURI, "/assets") {
 				controller.RelayNotFound(c)
+				return
+			}
+			if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+				c.Header("Cache-Control", middleware.PrivateHTMLCacheControl)
+				c.Header("X-Robots-Tag", "noindex, follow")
+				c.AbortWithStatus(http.StatusNotFound)
 				return
 			}
 			servePage(c)

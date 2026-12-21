@@ -232,10 +232,17 @@ export default defineConfig(({ envMode }) => {
           landing: landing.map((file) => `/${file}`),
           app: app.map((file) => `/${file}`),
         })
-        const source = html.source.source().toString()
+        compilation.emitAsset(
+          'entry-manifest.json',
+          new sources.RawSource(manifest)
+        )
+        const source = html.source
+          .source()
+          .toString()
+          .replaceAll('<!--omnimux-entry-assets-->', '')
         const next = source.replace(
           '</head>',
-          `<script>window.__OMNIMUX_ENTRIES__=${manifest}</script></head>`
+          `<script>window.__OMNIMUX_ENTRIES__=${manifest}</script><!--omnimux-entry-assets--></head>`
         )
         compilation.updateAsset('index.html', new sources.RawSource(next))
       })

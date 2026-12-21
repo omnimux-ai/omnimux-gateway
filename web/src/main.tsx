@@ -16,9 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { loadEntry } from './entry-loader'
+import { loadEntry, type EntryWindow } from './entry-loader'
 import { installAnalytics } from './lib/analytics-bootstrap'
 
 installAnalytics()
 const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
-loadEntry(pathname === '/' ? 'landing' : 'app')
+const initialEntry =
+  (window as EntryWindow).__OMNIMUX_BOOTSTRAPPED_ENTRY__ ??
+  (pathname === '/' ? 'landing' : 'app')
+loadEntry(initialEntry)

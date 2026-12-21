@@ -170,6 +170,8 @@ func GetStatus(c *gin.Context) {
 		data["custom_oauth_providers"] = providersInfo
 	}
 
+	c.Header("Cache-Control", middleware.PublicStatusCacheControl)
+	middleware.AddVaryHeader(c.Writer.Header(), "Accept-Encoding")
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

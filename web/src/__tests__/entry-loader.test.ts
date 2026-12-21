@@ -25,6 +25,7 @@ describe('loadEntry', () => {
     vi.resetModules()
     document.head.innerHTML = ''
     delete (window as EntryWindow).__OMNIMUX_ENTRIES__
+    delete (window as EntryWindow).__OMNIMUX_BOOTSTRAPPED_ENTRY__
   })
 
   it('loads each manifest entry once in order and marks scripts non-async', async () => {
@@ -44,6 +45,31 @@ describe('loadEntry', () => {
     expect(scripts).toHaveLength(1)
     expect(scripts[0].getAttribute('src')).toBe('/static/js/landing.js')
     expect(scripts[0].async).toBe(false)
+  })
+
+  it('skips inserting duplicate tags when the server already bootstrapped the entry', async () => {
+    ;(window as EntryWindow).__OMNIMUX_ENTRIES__ = {
+      landing: ['/static/css/landing.css', '/static/js/landing.js'],
+      app: ['/static/css/app.css', '/static/js/app.js'],
+    }
+    ;(window as EntryWindow).__OMNIMUX_BOOTSTRAPPED_ENTRY__ = 'landing'
+    const { loadEntry } = await import('../entry-loader')
+
+    loadEntry('landing')
+    expect(document.head.querySelectorAll('link, script')).toHaveLength(0)
+
+    // Transitioning from landing to app still injects app tags dynamically.
+    loadEntry('app')
+    expect(
+      document.head.querySelectorAll('link[rel="stylesheet"]')
+    ).toHaveLength(1)
+    expect(document.head.querySelector('link')?.getAttribute('href')).toBe(
+      '/static/css/app.css'
+    )
+    expect(document.head.querySelectorAll('script')).toHaveLength(1)
+    expect(document.head.querySelector('script')?.getAttribute('src')).toBe(
+      '/static/js/app.js'
+    )
   })
 
   it('fails clearly when the build manifest is missing', async () => {

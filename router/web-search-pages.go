@@ -3,6 +3,7 @@ package router
 import (
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,7 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
-	"golang.org/x/net/html"
+	htmlparser "golang.org/x/net/html"
 	"gorm.io/gorm"
 )
 
@@ -148,14 +149,14 @@ func renderWebGuideDocument(document string) ([]byte, error) {
 			return nil, fmt.Errorf("incomplete static document")
 		}
 	}
-	doc, err := html.Parse(strings.NewReader(document))
+	doc, err := htmlparser.Parse(strings.NewReader(document))
 	if err != nil {
 		return nil, fmt.Errorf("invalid static document: %w", err)
 	}
 	// A complete shell or noscript summary is not an editorial document.
-	var hasMainContent func(*html.Node, bool) bool
-	hasMainContent = func(node *html.Node, inMain bool) bool {
-		if node.Type == html.ElementNode {
+	var hasMainContent func(*htmlparser.Node, bool) bool
+	hasMainContent = func(node *htmlparser.Node, inMain bool) bool {
+		if node.Type == htmlparser.ElementNode {
 			switch node.Data {
 			case "noscript", "script", "style", "template":
 				return false
@@ -163,7 +164,7 @@ func renderWebGuideDocument(document string) ([]byte, error) {
 				inMain = true
 			}
 		}
-		if inMain && node.Type == html.TextNode && strings.TrimSpace(node.Data) != "" {
+		if inMain && node.Type == htmlparser.TextNode && strings.TrimSpace(node.Data) != "" {
 			return true
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -334,6 +335,81 @@ func (pages webSearchPages) serveSharePage(c *gin.Context, index string) {
 	c.Data(http.StatusOK, "text/html; charset=utf-8", page)
 }
 
+const entryAssetsPlaceholder = "<!--omnimux-entry-assets-->"
+
+type webEntryManifest struct {
+	Landing []string `json:"landing"`
+	App     []string `json:"app"`
+}
+
+func renderEntryAssetTags(entryName string, files []string) string {
+	if entryName != "landing" && entryName != "app" {
+		return ""
+	}
+	var b strings.Builder
+	for _, file := range files {
+		if !strings.HasPrefix(file, "/static/") {
+			continue
+		}
+		escaped := html.EscapeString(file)
+		if strings.HasSuffix(file, ".css") {
+			b.WriteString(`<link rel="stylesheet" href="`)
+			b.WriteString(escaped)
+			b.WriteString(`" />`)
+		} else if strings.HasSuffix(file, ".js") {
+			b.WriteString(`<script defer src="`)
+			b.WriteString(escaped)
+			b.WriteString(`"></script>`)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	b.WriteString(`<script>window.__OMNIMUX_BOOTSTRAPPED_ENTRY__="`)
+	b.WriteString(entryName)
+	b.WriteString(`"</script>`)
+	return b.String()
+}
+
+func replaceEntryAssets(page []byte, snippet string) []byte {
+	doc := string(page)
+	if !strings.Contains(doc, entryAssetsPlaceholder) {
+		return page
+	}
+	replaced := strings.Replace(doc, entryAssetsPlaceholder, snippet, 1)
+	return []byte(strings.ReplaceAll(replaced, entryAssetsPlaceholder, ""))
+}
+
+// injectEntryAssets embeds route-appropriate landing/app entry tags into the
+// HTML shell so browsers discover and fetch critical assets in parallel with
+// index.js instead of waiting for dynamic DOM script insertion.
+func (pages *webSearchPages) injectEntryAssets(manifestData []byte) error {
+	var manifest webEntryManifest
+	var unmarshalErr error
+	landingTags := ""
+	appTags := ""
+	if len(manifestData) > 0 {
+		if err := common.Unmarshal(manifestData, &manifest); err != nil {
+			unmarshalErr = err
+		} else {
+			landingTags = renderEntryAssetTags("landing", manifest.Landing)
+			appTags = renderEntryAssetTags("app", manifest.App)
+		}
+	}
+	for path, page := range pages.public {
+		snippet := appTags
+		if path == "/" {
+			snippet = landingTags
+		}
+		pages.public[path] = replaceEntryAssets(page, snippet)
+	}
+	pages.private = replaceEntryAssets(pages.private, appTags)
+	if len(pages.notFound) > 0 {
+		pages.notFound = replaceEntryAssets(pages.notFound, appTags)
+	}
+	return unmarshalErr
+}
+
 func (pages webSearchPages) serve(c *gin.Context) {
 	urlPath := c.Request.URL.Path
 	if tryServeAgentMarkdown(c, urlPath) {
@@ -384,7 +460,7 @@ func (pages webSearchPages) serve(c *gin.Context) {
 		c.Header("X-Robots-Tag", "noindex, follow")
 	}
 	if isMarkdownNegotiablePath(urlPath) {
-		c.Header("Vary", "Accept-Encoding, Accept")
+		middleware.AddVaryHeader(c.Writer.Header(), "Accept")
 	}
 	c.Data(status, "text/html; charset=utf-8", page)
 }
