@@ -136,9 +136,10 @@ var influencerMotionOutputRatios = map[string][]string{
 // uses image 1 as its subject; object swap lets the video model assign image roles.
 //
 // fork: each framing carries three things the bare instruction left implicit.
-// The motion framing names the exact part of the clip to reuse (movement,
-// gestures, timing and camera movement) and then describes the setting
-// positively, because the video endpoints only document negative phrasing for
+// The motion framing locks identity to image 1 while following reference video 1
+// for movement, gestures, timing and camera movement, and lightly adapting
+// unspecified styling and setting elements positively, because the video
+// endpoints only document negative phrasing for subtitles and audio.
 // subtitles and audio. influencerMotionScene must hold for any clip, so it
 // names no clip-specific objects (windows, seats, ...) and states principles
 // instead: the structure of the shot and every object around the person stay
@@ -152,7 +153,7 @@ var influencerMotionOutputRatios = map[string][]string{
 // The replace framing preserves everything outside the chosen edit targets.
 // No framing ships a separate audio reference: the frozen video input carries
 // its own track, so every framing must state the sound contract explicitly.
-const influencerMotionScene = "The setting is a lightly redesigned version of the place in reference video 1, so a viewer instantly recognises the same situation. Keep the same type of location, the same spatial layout, the same shot size, camera angle and camera height, the same light direction, brightness and time of day, and every object around the person in the same number, position, size and distance, above all anything the person touches, leans on, is squeezed or blocked by, or is framed by, because those objects carry the joke or hook of the clip. If other people appear in the background, keep the same number of them in the same places doing the same things, with different faces, hair and clothes. Vary only surface design: colours, materials, fabric patterns, finishes and small decorative details, so the place reads as a different instance of the same setting. Keep the set free of any people, objects, light sources or scenery beyond those in reference video 1, so the main character stays the only focal point. No captions, on-screen text, logos or watermarks."
+const influencerMotionScene = "The setting is a lightly redesigned version of the place in reference video 1, so a viewer instantly recognises the same situation. Keep the same type of location, the same spatial layout, the same shot size, camera angle and camera height, the same light direction, brightness and time of day, and every object around the person in the same number, position, size and distance, above all anything the person touches, leans on, is squeezed or blocked by, or is framed by, because those objects carry the joke or hook of the clip. If other people appear in the background, keep the same number of them in the same places doing the same things, with different faces, hair and clothes. Vary only surface design: colours, materials, fabric patterns, finishes and small decorative details, so the place reads as a different instance of the same setting. For a plain or gradient backdrop with no complex props, preserve a closely related colour family, temperature and lighting mood from reference video 1 while subtly varying gradient depth and surface texture. Keep the set free of any people, objects, light sources or scenery beyond those in reference video 1, so the main character stays the only focal point. No captions, on-screen text, logos or watermarks."
 
 // influencerMotionAudioRule keeps the generated sound anchored to the frozen
 // reference. No separate audio reference is submitted: the provider video input
@@ -162,7 +163,7 @@ const influencerMotionScene = "The setting is a lightly redesigned version of th
 const influencerMotionAudioRule = " Keep the audio consistent with reference video 1: preserve its original sound and its synchronisation with the picture exactly, and keep every sound as it is."
 
 var influencerMotionPrompts = map[string]string{
-	"motion":  "Reference image 1 is the main character. Use reference video 1 only as a motion reference: follow its full-body movement, gestures, timing and camera movement in the same order. " + influencerMotionScene + " Keep the person's face, hair, body and outfit, including footwear, identical to reference image 1. Natural fabric movement, believable weight and contact, sharp focus on the subject." + influencerMotionAudioRule,
+	"motion":  "Reference image 1 defines the main character's identity. Follow the full-body movement, gestures, timing and camera movement of reference video 1 in the same order. " + influencerMotionScene + " Keep the person's face, bone structure, natural skin tone, hair colour and texture, and body proportions consistent with reference image 1. Unless another reference image or explicit instruction specifies styling, lightly adapt hairstyle shape, outfit, footwear, accessories and overall visual mood from reference video 1 instead of copying clothing or plain studio backdrops from reference image 1. Natural fabric movement, believable weight and contact, sharp focus on the subject." + influencerMotionAudioRule,
 	"replace": "编辑视频1。综合全部参考图片的核心内容及其与原片的语义、功能和交互关系，自主确定合理的替换目标与范围。图片顺序不预设用途，用户补充的明确意图优先。\n\n参考图片定义替换后目标的完整外观与可辨识特征；原视频定义事件进程、动作时序、空间关系和镜头组织。按确定的对应关系完整实现替换，消除与参考目标冲突的原有特征，不引入图片中无关内容。\n\n只修改完成替换所必需的部分，其余画面与原音沿用原片。在保持目标定义的前提下，允许自然融合所需的透视、遮挡、接触、光影和运动响应调整，保持原有交互逻辑与全片连续性。\n\n多张图片可互补同一目标或分别对应不同目标，对应关系贯穿全片稳定一致；不重复增添或混合冲突形象，缺乏合理对应的内容不强行加入。\n\n声音与参考视频1保持一致：保留视频1原音及其与画面的同步，不新增、不替换、不重写任何声音。",
 }
 
@@ -176,10 +177,10 @@ func influencerCharacterMotionPrompt(mode, characterType string) string {
 	}
 	if characterType == "cat" || characterType == "dog" {
 		subject := "the anthropomorphic " + characterType + " from reference image 1"
-		identity := " Keep the same " + characterType + " identity, animal face, muzzle, ears, fur colour and markings, tail, paws, upright two-legged body and outfit as reference image 1. Adapt the gestures to its paws and preserve its animal anatomy rather than turning it into a human or a four-legged pet. Use believable fur and fabric movement, weight and grounded contact."
-		return "Animate " + subject + ". Use reference video 1 only as a motion reference: follow its body movement, gestures, timing and camera movement in the same order. " + influencerMotionScene + identity + influencerMotionAudioRule
+		identity := " Keep the same " + characterType + " identity, animal face, muzzle, ears, fur colour and markings, tail, paws and upright two-legged body as reference image 1. Unless another reference image or explicit instruction specifies styling, lightly adapt outfit, footwear, accessories and overall visual mood from reference video 1 instead of copying clothing or plain backdrops from reference image 1. Adapt the gestures to its paws and preserve its animal anatomy rather than turning it into a human or a four-legged pet. Use believable fur and fabric movement, weight and grounded contact."
+		return "Animate " + subject + ". Follow the body movement, gestures, timing and camera movement of reference video 1 in the same order. " + influencerMotionScene + identity + influencerMotionAudioRule
 	}
-	return "Animate the character from reference image 1. Use reference video 1 only as a motion reference: follow its movement, gestures, timing and camera movement in the same order. " + influencerMotionScene + " Preserve the character's existing identity, species, body structure, colours and outfit; adapt the movement to that structure rather than altering its species. Keep believable weight, material movement and grounded contact." + influencerMotionAudioRule
+	return "Animate the character from reference image 1. Follow the movement, gestures, timing and camera movement of reference video 1 in the same order. " + influencerMotionScene + " Preserve the character's existing identity, species, body structure and colours from reference image 1. Unless another reference image or explicit instruction specifies styling, lightly adapt hairstyle, outfit, footwear, accessories and overall visual mood from reference video 1 instead of copying clothing or plain backdrops from reference image 1; adapt the movement to that structure rather than altering its species. Keep believable weight, material movement and grounded contact." + influencerMotionAudioRule
 }
 
 type influencerMotionRequest struct {
