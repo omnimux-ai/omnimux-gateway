@@ -55,6 +55,7 @@ type InfluencerTemplateFeature struct {
 	BayesianCVR              float64 `json:"bayesian_cvr" gorm:"column:bayesian_cvr;not null;index"`
 	GapDirectiveID           string  `json:"gap_directive_id" gorm:"type:varchar(64);not null"`
 	SeedCreatorID            string  `json:"seed_creator_id" gorm:"type:varchar(64);not null"`
+	SearchQueryID            string  `json:"search_query_id" gorm:"type:varchar(64)"`
 	EmbeddingJSON            string  `json:"embedding_json,omitempty" gorm:"type:text"`
 	CreatedAt                int64   `json:"created_at" gorm:"not null;index"`
 	UpdatedAt                int64   `json:"updated_at" gorm:"not null"`

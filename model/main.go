@@ -441,6 +441,9 @@ func migrateDB() error {
 		&InfluencerUserImportLink{},
 		&InfluencerCrawlGapDirective{},
 		&InfluencerSeedCreator{},
+		// fork: influencer-template-search — search events and demand-driven crawl queue.
+		&InfluencerSearchQueryEvent{},
+		&InfluencerSearchCrawlTarget{},
 	)
 	if err != nil {
 		return err

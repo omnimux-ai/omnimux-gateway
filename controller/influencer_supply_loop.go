@@ -387,12 +387,18 @@ func AdminRecomputeInfluencerSupplyLoop(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "seed_recompute_failed", "failed to recompute seed creators")
 		return
 	}
+	searchSummary, err := model.RecomputeInfluencerSearchCrawlTargets(ctx, surface, nowSec, model.InfluencerSearchCrawlRecomputeOptions{})
+	if err != nil {
+		influencerError(c, http.StatusInternalServerError, "search_recompute_failed", "failed to recompute search crawl targets")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"surface":       surface,
-			"gaps":          gapSummary,
-			"seed_creators": seedSummary,
+			"surface":        surface,
+			"gaps":           gapSummary,
+			"seed_creators":  seedSummary,
+			"search_queries": searchSummary,
 		},
 	})
 }
@@ -438,6 +444,11 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "seed_read_failed", "failed to load eligible seed creators")
 		return
 	}
+	searchQueries, err := model.ListActiveSearchCrawlTargets(ctx, surface, nowSec, influencer.DefaultSearchCrawlMaxTargets)
+	if err != nil {
+		influencerError(c, http.StatusInternalServerError, "search_read_failed", "failed to load search crawl targets")
+		return
+	}
 	quotas := influencer.ComputeDailyCrawlQuotas(budget, activePlatforms, openList)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -447,6 +458,7 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 			"quotas":           quotas,
 			"gap_directives":   gaps,
 			"seed_creators":    seeds,
+			"search_queries":   searchQueries,
 			"circuit_breakers": breakers,
 		},
 	})
@@ -567,6 +579,7 @@ func AdminIngestInfluencerSupplyTemplate(c *gin.Context) {
 		SourceCreatorKey         string    `json:"source_creator_key"`
 		GapDirectiveID           string    `json:"gap_directive_id"`
 		SeedCreatorID            string    `json:"seed_creator_id"`
+		SearchQueryID            string    `json:"search_query_id"`
 		TargetUserIDs            []int     `json:"target_user_ids"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
@@ -601,6 +614,7 @@ func AdminIngestInfluencerSupplyTemplate(c *gin.Context) {
 		SourceCreatorKey:         req.SourceCreatorKey,
 		GapDirectiveID:           req.GapDirectiveID,
 		SeedCreatorID:            req.SeedCreatorID,
+		SearchQueryID:            req.SearchQueryID,
 		TargetUserIDs:            req.TargetUserIDs,
 	}, time.Now().Unix())
 	if err != nil {
@@ -699,7 +713,12 @@ func (influencerSupplyAggregationHandler) Run(ctx context.Context, task *model.S
 			finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, sErr)
 			return
 		}
-		results[surface] = gin.H{"gaps": gaps, "seed_creators": seeds}
+		searchSummary, qErr := model.RecomputeInfluencerSearchCrawlTargets(ctx, surface, nowSec, model.InfluencerSearchCrawlRecomputeOptions{})
+		if qErr != nil {
+			finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, qErr)
+			return
+		}
+		results[surface] = gin.H{"gaps": gaps, "seed_creators": seeds, "search_queries": searchSummary}
 	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, results, nil)
 }
