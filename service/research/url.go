@@ -191,6 +191,16 @@ func parseDouyinTargetURL(parsed *url.URL, host string) (TargetURL, *ResearchErr
 	return TargetURL{}, newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "unrecognized Douyin video URL", false)
 }
 
+func sanitizeXiaohongshuXsecToken(raw string) string {
+	token := strings.TrimSpace(raw)
+	if token == "" || len(token) > 256 || strings.ContainsFunc(token, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r)
+	}) {
+		return ""
+	}
+	return token
+}
+
 func parseXiaohongshuTargetURL(parsed *url.URL, host string) (TargetURL, *ResearchError) {
 	if host == "xhslink.com" || host == "xhslink.cn" {
 		if strings.Trim(parsed.Path, "/") != "" {
@@ -206,12 +216,7 @@ func parseXiaohongshuTargetURL(parsed *url.URL, host string) (TargetURL, *Resear
 	for _, re := range []*regexp.Regexp{xhsExplorePathPattern, xhsProfileNotePathPattern} {
 		if groups := re.FindStringSubmatch(parsed.Path); groups != nil {
 			id := groups[1]
-			xsecToken := strings.TrimSpace(parsed.Query().Get("xsec_token"))
-			if len(xsecToken) > 256 || strings.ContainsFunc(xsecToken, func(r rune) bool {
-				return unicode.IsControl(r) || unicode.IsSpace(r)
-			}) {
-				xsecToken = ""
-			}
+			xsecToken := sanitizeXiaohongshuXsecToken(parsed.Query().Get("xsec_token"))
 			return TargetURL{
 				Platform:  PlatformXiaohongshu,
 				Kind:      "video",

@@ -180,12 +180,13 @@ type TranscriptResponse struct {
 
 // SearchRequest defines parameters for multi-platform keyword discovery.
 type SearchRequest struct {
-	Platform string `json:"platform"`
-	Query    string `json:"query"`
-	Range    string `json:"range"`
-	Sort     string `json:"sort"`
-	Limit    int    `json:"limit"`
-	DryRun   bool   `json:"dry_run"`
+	Platform  string `json:"platform"`
+	Query     string `json:"query"`
+	Range     string `json:"range"`
+	Sort      string `json:"sort"`
+	MediaType string `json:"media_type,omitempty"`
+	Limit     int    `json:"limit"`
+	DryRun    bool   `json:"dry_run"`
 }
 
 // NormalizeAndValidate normalizes platform aliases and validates SearchRequest.
@@ -216,6 +217,12 @@ func (r *SearchRequest) NormalizeAndValidate() error {
 	case "views", "likes", "recent":
 	default:
 		return newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "sort must be one of views, likes, recent", false)
+	}
+	r.MediaType = strings.ToLower(strings.TrimSpace(r.MediaType))
+	switch r.MediaType {
+	case "", "all", "video":
+	default:
+		return newResearchError(ErrCodeInvalidRequest, http.StatusBadRequest, "media_type must be one of all, video", false)
 	}
 	if r.Limit == 0 {
 		r.Limit = DefaultLimit

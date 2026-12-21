@@ -268,24 +268,31 @@ func (s *Service) searchDouyin(ctx context.Context, req SearchRequest) ([]Resear
 		sortType = "2"
 	}
 	publishTime := "0"
+	var warnings []string
 	switch req.Range {
 	case "7d":
 		publishTime = "7"
 	case "30d":
-		publishTime = "30"
+		publishTime = "180"
+		warnings = append(warnings, "douyin upstream supports 1d, 7d, and 180d windows; 30d uses 180d upstream window with server-side date filtering when publish time is present")
 	}
-	raw, rErr := s.doManagedGET(ctx, "douyin-search", s.Config.PathDouyinSearch, map[string]string{
-		"keyword":      req.Query,
-		"sort_type":    sortType,
-		"publish_time": publishTime,
-		"offset":       "0",
-		"count":        strconv.Itoa(req.Limit),
-	})
+	body := map[string]any{
+		"keyword":         req.Query,
+		"cursor":          0,
+		"sort_type":       sortType,
+		"publish_time":    publishTime,
+		"filter_duration": "0",
+		"content_type":    "1",
+		"search_id":       "",
+		"backtrace":       "",
+	}
+	raw, rErr := s.doManagedPOST(ctx, "douyin-search", s.Config.PathDouyinSearch, body, 0)
 	if rErr != nil {
 		return nil, nil, rErr
 	}
 	parsed := gjson.ParseBytes(raw)
-	entries := firstArrayResult(parsed, "data.data", "data.aweme_list", "data.search_item_list", "data.list")
+	entries := firstArrayResult(parsed, "data.data", "data.aweme_list", "data.search_item_list", "data.list", "data.business_data")
+	cutoff := s.Now().UTC().AddDate(0, 0, -30)
 	items := make([]ResearchItem, 0, len(entries))
 	for _, entry := range entries {
 		aweme := entry.Get("aweme_info")
@@ -295,11 +302,18 @@ func (s *Service) searchDouyin(ctx context.Context, req SearchRequest) ([]Resear
 		if !aweme.IsObject() {
 			continue
 		}
-		if item, ok := mapDouyinAwemeItem(aweme); ok {
-			items = append(items, item)
+		item, ok := mapDouyinAwemeItem(aweme)
+		if !ok {
+			continue
 		}
+		if req.Range == "30d" && item.PublishedAt != nil {
+			if t, err := time.Parse(time.RFC3339, *item.PublishedAt); err == nil && t.Before(cutoff) {
+				continue
+			}
+		}
+		items = append(items, item)
 	}
-	return items, nil, nil
+	return items, warnings, nil
 }
 
 func mapDouyinAwemeItem(aweme gjson.Result) (ResearchItem, bool) {
@@ -577,18 +591,22 @@ func (s *Service) searchXiaohongshu(ctx context.Context, req SearchRequest) ([]R
 		warnings = append(warnings, "xiaohongshu upstream supports 7d and 180d windows; 30d uses 180d upstream window with server-side date filtering when publish time is present")
 	}
 
+	noteType := "不限"
+	if req.MediaType == "video" {
+		noteType = "视频笔记"
+	}
 	raw, rErr := s.doManagedGET(ctx, "xiaohongshu-search", s.Config.PathXHSSearch, map[string]string{
 		"keyword":     req.Query,
 		"page":        "1",
 		"sort_type":   sortType,
 		"time_filter": timeFilter,
-		"note_type":   "不限",
+		"note_type":   noteType,
 	})
 	if rErr != nil {
 		return nil, nil, rErr
 	}
 	parsed := gjson.ParseBytes(raw)
-	entries := firstArrayResult(parsed, "data.items", "data.notes", "data.data.items")
+	entries := firstArrayResult(parsed, "data.data.items", "data.items", "data.notes", "data.data.notes")
 	cutoff := s.Now().UTC().AddDate(0, 0, -30)
 	items := make([]ResearchItem, 0, len(entries))
 	for _, entry := range entries {
@@ -596,7 +614,7 @@ func (s *Service) searchXiaohongshu(ctx context.Context, req SearchRequest) ([]R
 		if !note.IsObject() {
 			note = entry
 		}
-		item, ok := mapXHSNoteItem(note)
+		item, ok := mapXHSNoteItem(note, entry.Get("xsec_token").String())
 		if !ok {
 			continue
 		}
@@ -610,7 +628,7 @@ func (s *Service) searchXiaohongshu(ctx context.Context, req SearchRequest) ([]R
 	return items, warnings, nil
 }
 
-func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
+func mapXHSNoteItem(note gjson.Result, fallbackXsecToken string) (ResearchItem, bool) {
 	id := strings.TrimSpace(firstNonEmpty(note.Get("id").String(), note.Get("note_id").String()))
 	if id == "" {
 		return ResearchItem{}, false
@@ -621,6 +639,16 @@ func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
 	noteURL := strings.TrimSpace(note.Get("url").String())
 	if noteURL == "" {
 		noteURL = "https://www.xiaohongshu.com/explore/" + id
+	}
+	if xsecToken := sanitizeXiaohongshuXsecToken(firstNonEmpty(note.Get("xsec_token").String(), fallbackXsecToken)); xsecToken != "" {
+		if parsedURL, err := url.Parse(noteURL); err == nil {
+			q := parsedURL.Query()
+			if strings.TrimSpace(q.Get("xsec_token")) == "" {
+				q.Set("xsec_token", xsecToken)
+				parsedURL.RawQuery = q.Encode()
+				noteURL = parsedURL.String()
+			}
+		}
 	}
 
 	interact := note.Get("interact_info")
@@ -635,13 +663,13 @@ func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
 	if collects == nil {
 		collects = parseCompactCount(interact.Get("collected_count").String())
 	}
-	comments := optInt64(interact, "comment_count", "comments")
+	comments := optInt64(interact, "comment_count", "comments_count", "comments")
 	if comments == nil {
-		comments = parseCompactCount(interact.Get("comment_count").String())
+		comments = parseCompactCount(firstNonEmpty(interact.Get("comment_count").String(), interact.Get("comments_count").String()))
 	}
-	shares := optInt64(interact, "share_count", "shares")
+	shares := optInt64(interact, "share_count", "shared_count", "shares")
 	if shares == nil {
-		shares = parseCompactCount(interact.Get("share_count").String())
+		shares = parseCompactCount(firstNonEmpty(interact.Get("share_count").String(), interact.Get("shared_count").String()))
 	}
 
 	var views *int64
@@ -649,7 +677,13 @@ func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
 		views = v
 	}
 
-	published := unixToRFC3339Ptr(note.Get("time").Int())
+	var published *string
+	for _, tsKey := range []string{"time", "timestamp", "create_time"} {
+		if ts := note.Get(tsKey).Int(); ts > 0 {
+			published = unixToRFC3339Ptr(ts)
+			break
+		}
+	}
 	if published == nil {
 		published = parseTimeStringToRFC3339Ptr(firstNonEmpty(note.Get("create_time").String(), note.Get("published_at").String()))
 	}
@@ -662,7 +696,7 @@ func mapXHSNoteItem(note gjson.Result) (ResearchItem, bool) {
 		AuthorHandle: authorHandle,
 		AuthorName:   authorName,
 		PublishedAt:  published,
-		DurationSec:  optInt(note, "video.duration", "duration"),
+		DurationSec:  optInt(note, "video.duration", "video_duration", "video_info_v2.media.video.duration", "video_info_v2.capa.duration", "duration"),
 		Views:        views,
 		Likes:        likes,
 		Comments:     comments,
@@ -1302,10 +1336,14 @@ func (s *Service) channelXiaohongshu(ctx context.Context, req ChannelRequest) ([
 		return nil, nil, 1, rErr
 	}
 	parsed := gjson.ParseBytes(raw)
-	entries := firstArrayResult(parsed, "data.notes", "data.items", "data.list")
+	entries := firstArrayResult(parsed, "data.data.notes", "data.data.items", "data.notes", "data.items", "data.list")
 	items := make([]ResearchItem, 0, len(entries))
-	for _, note := range entries {
-		if item, ok := mapXHSNoteItem(note); ok {
+	for _, entry := range entries {
+		note := entry.Get("note")
+		if !note.IsObject() {
+			note = entry
+		}
+		if item, ok := mapXHSNoteItem(note, entry.Get("xsec_token").String()); ok {
 			items = append(items, item)
 		}
 	}

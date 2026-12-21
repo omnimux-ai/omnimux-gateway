@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -375,7 +376,20 @@ func TestSearchNormalizationAndNullViews(t *testing.T) {
 	douyinPayload := `{"code":200,"data":{"data":[{"aweme_info":{"aweme_id":"7717150431624957210","desc":"Adobe坐不住了！谷歌Nano Banana 3实测","create_time":1796789100,"author":{"sec_uid":"sec_abc","nickname":"职场懒人"},"video":{"duration":95000},"statistics":{"play_count":0,"digg_count":4662,"comment_count":125,"share_count":2046,"collect_count":3541}}},{"aweme_info":{"aweme_id":"7717150431624957211","desc":"干货收藏大于点赞","create_time":1796789200,"author":{"sec_uid":"sec_def","nickname":"教程号"},"video":{"duration":60000},"statistics":{"digg_count":100,"comment_count":150,"share_count":10,"collect_count":300}}}]}}`
 
 	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
-		assert.Equal(t, "7", r.URL.Query().Get("publish_time"))
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/douyin/search/fetch_video_search_v1", r.URL.Path)
+		rawBody, readErr := io.ReadAll(r.Body)
+		require.NoError(t, readErr)
+		var body map[string]any
+		require.NoError(t, common.Unmarshal(rawBody, &body))
+		assert.Equal(t, "Nano Banana", body["keyword"])
+		assert.Equal(t, "1", body["sort_type"])
+		assert.Equal(t, "7", body["publish_time"])
+		assert.Equal(t, "1", body["content_type"])
+		assert.Equal(t, float64(0), body["cursor"])
+		assert.Equal(t, "0", body["filter_duration"])
+		assert.Equal(t, "", body["search_id"])
+		assert.Equal(t, "", body["backtrace"])
 		return httpTextResponse(http.StatusOK, "application/json", douyinPayload), nil
 	})
 
@@ -402,6 +416,126 @@ func TestSearchNormalizationAndNullViews(t *testing.T) {
 	rawJSON, mErr := common.Marshal(res)
 	require.NoError(t, mErr)
 	assert.Contains(t, string(rawJSON), `"views":null`)
+
+	t.Run("Douyin 30d window uses 180 upstream filter, warns, and filters stale items", func(t *testing.T) {
+		fixedNow := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+		recentTS := fixedNow.AddDate(0, 0, -10).Unix()
+		staleTS := fixedNow.AddDate(0, 0, -45).Unix()
+		payload := fmt.Sprintf(`{"code":200,"data":{"data":[{"aweme_info":{"aweme_id":"1001","desc":"recent","create_time":%d,"author":{"sec_uid":"sec_1"},"video":{"duration":12000},"statistics":{"digg_count":20}}},{"aweme_info":{"aweme_id":"1002","desc":"stale","create_time":%d,"author":{"sec_uid":"sec_2"},"video":{"duration":15000},"statistics":{"digg_count":99}}}]}}`, recentTS, staleTS)
+		dySvc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, http.MethodPost, r.Method)
+			rawBody, readErr := io.ReadAll(r.Body)
+			require.NoError(t, readErr)
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(rawBody, &body))
+			assert.Equal(t, "180", body["publish_time"])
+			return httpTextResponse(http.StatusOK, "application/json", payload), nil
+		})
+		dySvc.Now = func() time.Time { return fixedNow }
+
+		out, _, sErr := dySvc.Search(context.Background(), SearchRequest{
+			Platform: "dy",
+			Query:    "氛围感",
+			Range:    "30d",
+			Sort:     "likes",
+			Limit:    10,
+		}, nil)
+		require.Nil(t, sErr)
+		require.Len(t, out.Items, 1)
+		assert.Equal(t, "1001", out.Items[0].ID)
+		assert.NotEmpty(t, out.Warnings)
+	})
+
+	t.Run("Xiaohongshu search respects media_type, preserves valid xsec_token, and parses upstream fields", func(t *testing.T) {
+		var seenNoteTypes []string
+		xhsPayload := `{"code":200,"data":{"data":{"items":[
+			{"xsec_token":"tok_entry_valid_123","note":{"id":"6b28e2b3000000001003f619","type":"video","title":"女团舞","user":{"userid":"5ab9cfd211be105c95f3033b","nickname":"Dancer"},"video_duration":14,"timestamp":1797840000,"liked_count":120,"collected_count":35,"comments_count":18,"shared_count":9}},
+			{"note":{"id":"6b28e2b3000000001003f620","type":"video","title":"坏token","xsec_token":"bad token\n123","user":{"userid":"5ab9cfd211be105c95f3033c","nickname":"BadTok"},"video_info_v2":{"media":{"video":{"duration":22}}},"time":1797840100,"liked_count":10}}
+		]}}}`
+		xhsSvc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, "/api/v1/xiaohongshu/app_v2/search_notes", r.URL.Path)
+			seenNoteTypes = append(seenNoteTypes, r.URL.Query().Get("note_type"))
+			return httpTextResponse(http.StatusOK, "application/json", xhsPayload), nil
+		})
+
+		videoRes, _, vErr := xhsSvc.Search(context.Background(), SearchRequest{
+			Platform:  "xhs",
+			Query:     "韩系 女团舞",
+			Range:     "7d",
+			Sort:      "views",
+			MediaType: "video",
+			Limit:     10,
+		}, nil)
+		require.Nil(t, vErr)
+		require.Len(t, videoRes.Items, 2)
+		assert.Equal(t, "视频笔记", seenNoteTypes[0])
+
+		item0 := videoRes.Items[0]
+		assert.Contains(t, item0.URL, "xsec_token=tok_entry_valid_123")
+		parsedTarget, pErr := ParseTargetURL(item0.URL)
+		require.Nil(t, pErr)
+		assert.Equal(t, "tok_entry_valid_123", parsedTarget.XsecToken)
+		assert.Equal(t, "https://www.xiaohongshu.com/explore/6b28e2b3000000001003f619", parsedTarget.URL)
+		require.NotNil(t, item0.DurationSec)
+		assert.Equal(t, 14, *item0.DurationSec)
+		require.NotNil(t, item0.Comments)
+		assert.Equal(t, int64(18), *item0.Comments)
+		require.NotNil(t, item0.Shares)
+		assert.Equal(t, int64(9), *item0.Shares)
+		require.NotNil(t, item0.PublishedAt)
+
+		item1 := videoRes.Items[1]
+		assert.NotContains(t, item1.URL, "xsec_token", "invalid control/whitespace xsec_token must be dropped")
+		require.NotNil(t, item1.DurationSec)
+		assert.Equal(t, 22, *item1.DurationSec)
+
+		_, _, defaultErr := xhsSvc.Search(context.Background(), SearchRequest{
+			Platform: "xhs",
+			Query:    "韩系 女团舞",
+			Range:    "7d",
+			Sort:     "views",
+			Limit:    10,
+		}, nil)
+		require.Nil(t, defaultErr)
+		assert.Equal(t, "不限", seenNoteTypes[1])
+
+		_, _, badErr := xhsSvc.Search(context.Background(), SearchRequest{
+			Platform:  "xhs",
+			Query:     "韩系 女团舞",
+			MediaType: "image",
+		}, nil)
+		require.NotNil(t, badErr)
+		assert.Equal(t, ErrCodeInvalidRequest, badErr.Code)
+		assert.Equal(t, http.StatusBadRequest, badErr.HTTPStatus)
+	})
+
+	t.Run("Xiaohongshu channel parses double-nested data.data.notes", func(t *testing.T) {
+		chPayload := `{"code":200,"data":{"code":0,"success":true,"data":{"has_more":true,"notes":[{"id":"6795f02a000000002902d8f8","type":"video","display_title":"复古穿搭","create_time":1797840000,"likes":88,"collected_count":19,"comments_count":7,"share_count":3,"user":{"userid":"5ab9cfd211be105c95f3033b","nickname":"CreatorA"}}]}}}`
+		chSvc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			assert.Equal(t, "/api/v1/xiaohongshu/app_v2/get_user_posted_notes", r.URL.Path)
+			assert.Equal(t, "5ab9cfd211be105c95f3033b", r.URL.Query().Get("user_id"))
+			return httpTextResponse(http.StatusOK, "application/json", chPayload), nil
+		})
+		chRes, _, chErr := chSvc.Channel(context.Background(), ChannelRequest{
+			Platform: "xhs",
+			Handle:   "5ab9cfd211be105c95f3033b",
+			Limit:    5,
+		}, nil)
+		require.Nil(t, chErr)
+		require.Len(t, chRes.Items, 1)
+		n := chRes.Items[0]
+		assert.Equal(t, "6795f02a000000002902d8f8", n.ID)
+		assert.Equal(t, "复古穿搭", n.Title)
+		assert.Equal(t, "5ab9cfd211be105c95f3033b", n.AuthorHandle)
+		require.NotNil(t, n.Likes)
+		assert.Equal(t, int64(88), *n.Likes)
+		require.NotNil(t, n.Comments)
+		assert.Equal(t, int64(7), *n.Comments)
+		require.NotNil(t, n.Shares)
+		assert.Equal(t, int64(3), *n.Shares)
+		require.NotNil(t, n.PublishedAt)
+	})
 }
 
 func TestChannelStatsDurationSplitOutlierAndFallbacks(t *testing.T) {
