@@ -87,10 +87,17 @@ describe('motion template generation instructions', () => {
     const nightFuel = all.find((item) => item.title === 'Night Fuel Drive')
     assert(nightFuel, 'Night Fuel Drive must be present in catalog')
     expect(motionPresetApplyBlockedKey(nightFuel)).toBeUndefined()
-    for (const item of all.filter((entry) =>
-      entry.referenceVideoUrl?.includes('cloudfront.net')
-    )) {
-      expect(motionPresetApplyBlockedKey(item), item.title).toBeUndefined()
+    const refItems = all.filter((entry) => entry.referenceVideoUrl)
+    expect(refItems).toHaveLength(43)
+    for (const item of all) {
+      expect(item.videoUrl, item.title).toMatch(
+        /^https:\/\/files\.omnimux\.ai\/influencer\/motion\//
+      )
+    }
+    for (const item of refItems) {
+      expect(item.referenceVideoUrl, item.title).toMatch(
+        /^https:\/\/files\.omnimux\.ai\/influencer\/motion\/[0-9a-f]{16}\.mp4$/
+      )
     }
 
     expect(blocked).toEqual([

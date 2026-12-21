@@ -94,7 +94,7 @@ func TestInfluencerPublishedReferenceSourcesMatchFrontendCatalog(t *testing.T) {
 
 func TestInspectInfluencerMotionVideoAdmitsExactPublishedHDSourceOnly(t *testing.T) {
 	referenceInspectionTestDB(t)
-	const published = "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/55e656fb-4b00-5b62-bc1f-8098221211a8.mp4"
+	const published = "https://files.omnimux.ai/influencer/motion/d73f8f3d7066581f.mp4"
 	previousInspector := influencerVideoReferenceInspector
 	previousFetch := *system_setting.GetFetchSetting()
 	previousAddress, previousTrusted := system_setting.ServerAddress, common.SessionCookieTrustedURLs
@@ -122,8 +122,9 @@ func TestInspectInfluencerMotionVideoAdmitsExactPublishedHDSourceOnly(t *testing
 		status    int
 	}{
 		{"published-source", published, http.StatusOK},
-		{"same-cdn-unpublished-neighbor", "https://cdn.higgsfield.ai/higgsfield_multiplier_video_explore_variant/unpublished-reference-video.mp4", http.StatusForbidden},
+		{"same-cdn-unpublished-neighbor", "https://files.omnimux.ai/influencer/motion/unpublished-reference-video.mp4", http.StatusForbidden},
 		{"query-does-not-create-another-published-source", published + "?download=1", http.StatusForbidden},
+		{"fragment-does-not-create-another-published-source", published + "#preview", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload, err := common.Marshal(map[string]any{"video_url": tc.raw, "mode": "replace"})
