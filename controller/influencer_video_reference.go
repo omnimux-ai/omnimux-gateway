@@ -165,7 +165,7 @@ func influencerVideoReferenceSource(ctx context.Context, raw string, userID int)
 	if err != nil {
 		return false, nil
 	}
-	if parsed.Host == "files.omnimux.ai" && parsed.RawQuery == "" && parsed.RawPath == "" && influencerBuiltinVideoPath.MatchString(parsed.Path) {
+	if parsed.Scheme == "https" && parsed.User == nil && parsed.Host == "files.omnimux.ai" && parsed.RawQuery == "" && !parsed.ForceQuery && parsed.Fragment == "" && parsed.RawPath == "" && influencerBuiltinVideoPath.MatchString(parsed.Path) {
 		return true, nil
 	}
 	if isPublishedInfluencerVideoReference(raw) {
