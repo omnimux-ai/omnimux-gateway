@@ -34,6 +34,8 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { AGENT_PAGES } from '../../agent/locales'
+import subsetManifest from '../../assets/cn/fonts/smiley/subset-chars.json'
 import {
   LANDING_COPIES,
   LANDING_LANG_STORAGE_KEY,
@@ -42,6 +44,13 @@ import {
 } from '../../i18n'
 import type { LandingLang } from '../../i18n/types'
 import { DesktopLanding } from '../../index'
+import {
+  COMPLIANCE_TAGGER_PAGES,
+  IMAGE_GENERATOR_PAGES,
+  TOOLS_HUB_PAGES,
+  VIRTUAL_TRY_ON_PAGES,
+} from '../../tools/catalog-content'
+import { TOOL_PAGES } from '../../tools/locales'
 
 afterEach(cleanup)
 
@@ -251,5 +260,69 @@ describe('DesktopLanding language links and headings', () => {
         .filter((link) => link.href.startsWith('https://docs.omnimux.ai'))
       expect(docsLinks.map((link) => link.href)).toEqual([expected[lang]])
     }
+  })
+
+  it('covers all Simplified Chinese and Latin display-heading glyphs in the Smiley Sans subset', () => {
+    const chars = [...subsetManifest.chars]
+    expect(subsetManifest.font).toBe('smiley-display.woff2')
+    expect(subsetManifest.count).toBe(chars.length)
+    const covered = new Set(chars)
+
+    const collectMissing = (label: string, value: unknown, out: string[]) => {
+      if (!value || typeof value !== 'object') return
+      for (const [key, entry] of Object.entries(value)) {
+        if (key === 'subtitle') continue
+        if (
+          typeof entry === 'string' &&
+          /(h1|h2|title|bigmark|heading)/i.test(key)
+        ) {
+          const absent = [...new Set(entry)].filter(
+            (ch) => (ch.codePointAt(0) ?? 0) >= 0x20 && !covered.has(ch)
+          )
+          if (absent.length > 0) {
+            out.push(`${label}.${key}: ${absent.join('')}`)
+          }
+        } else if (typeof entry === 'object') {
+          collectMissing(`${label}.${key}`, entry, out)
+        }
+      }
+    }
+
+    const missing: string[] = []
+    for (const lang of ['zh-CN', 'en', 'es', 'id'] as const) {
+      const copy = LANDING_COPIES[lang]
+      collectMissing(
+        `home.${lang}`,
+        {
+          titleA: copy.hero.titleA,
+          titleB: copy.hero.titleB,
+          flow: copy.flow.h2,
+          create: copy.create.h2,
+          agentDemo: copy.agentDemo.h2,
+          tools: copy.tools.h2,
+          surfaces: copy.surfaces.h2,
+          proof: copy.proof.h2,
+          faq: copy.faq.h2,
+          finalCta: copy.finalCta.h2,
+          paygTitle: copy.proof.paygTitle,
+          pillars: copy.proof.pillars.map((pillar) => ({
+            title: pillar.value,
+          })),
+          facts: copy.proof.facts.map((fact) => ({ title: fact.value })),
+          platforms: copy.proof.platforms.map((platform) => ({
+            title: platform,
+          })),
+        },
+        missing
+      )
+    }
+    collectMissing('agent.zh-CN', AGENT_PAGES['zh-CN'], missing)
+    collectMissing('tool.zh-CN', TOOL_PAGES['zh-CN'], missing)
+    collectMissing('hub.zh-CN', TOOLS_HUB_PAGES['zh-CN'], missing)
+    collectMissing('tagger.zh-CN', COMPLIANCE_TAGGER_PAGES['zh-CN'], missing)
+    collectMissing('imggen.zh-CN', IMAGE_GENERATOR_PAGES['zh-CN'], missing)
+    collectMissing('tryon.zh-CN', VIRTUAL_TRY_ON_PAGES['zh-CN'], missing)
+
+    expect(missing).toEqual([])
   })
 })

@@ -23,9 +23,8 @@ For commercial licensing, please contact support@quantumnous.com
 /* Editorial serif (Lora) backing the `serif` font axis and the Anthropic
  * preset's default typography. See `--font-serif` in theme.css for the
  * full Latin + CJK fallback stack and `theme-presets.css` for the cascade
- * that activates it. Loaded globally so font-switching is instantaneous
- * with no FOUT once the variable is fetched. */
-@import '@fontsource-variable/lora';
+ * that activates it. Dynamically imported in ThemeCustomizationProvider
+ * when the resolved font is `serif` so default visitors avoid downloading it. */
 
 @import './theme.css';
 @import './theme-presets.css';

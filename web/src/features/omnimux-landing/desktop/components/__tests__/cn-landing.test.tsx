@@ -23,7 +23,14 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -40,6 +47,7 @@ import {
 import { CnFaq } from '../cn/faq'
 import { CnFooter } from '../cn/footer'
 import { CnHero } from '../cn/hero'
+import { LazyVideo } from '../cn/lazy-video'
 import { CnProof } from '../cn/proof'
 import { CnSurfaces } from '../cn/surfaces'
 import { CnTools } from '../cn/tools'
@@ -390,5 +398,193 @@ describe('desktop CN tools wall and payg pricing', () => {
     expect(within(checkout).getByText('30,000 积分')).toBeTruthy()
     expect(within(checkout).getByText('$2,550')).toBeTruthy()
     expect(within(checkout).getByText(/15%/)).toBeTruthy()
+  })
+})
+
+describe('desktop CN hero reel lazy video', () => {
+  function stubReducedMotion(reduced: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: reduced && query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        onchange: null,
+        dispatchEvent: () => false,
+      }))
+    )
+  }
+
+  function setupIntersectionObserver() {
+    const observed: Array<{
+      element: Element
+      callback: IntersectionObserverCallback
+    }> = []
+    class MockIntersectionObserver {
+      callback: IntersectionObserverCallback
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback
+      }
+      observe(element: Element) {
+        observed.push({ element, callback: this.callback })
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return []
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+    return observed
+  }
+
+  it('observes only the center hero reel card and defers until window load', () => {
+    stubReducedMotion(false)
+    const observed = setupIntersectionObserver()
+    const readyStateDesc = Object.getOwnPropertyDescriptor(
+      document,
+      'readyState'
+    )
+    Object.defineProperty(document, 'readyState', {
+      value: 'interactive',
+      configurable: true,
+    })
+    try {
+      const { container } = renderWithLanding(<CnHero />)
+      const videos = [...container.querySelectorAll('.reel-card video')]
+      expect(videos).toHaveLength(7)
+      expect(observed).toHaveLength(0)
+
+      for (const [index, video] of videos.entries()) {
+        expect(video.getAttribute('src')).toBeNull()
+        if (index === 3) {
+          expect(video.getAttribute('tabindex')).toBeNull()
+        } else {
+          expect(video.getAttribute('tabindex')).toBe('0')
+        }
+      }
+
+      act(() => {
+        window.dispatchEvent(new Event('load'))
+      })
+      expect(observed).toHaveLength(1)
+      expect(observed[0]?.element).toBe(videos[3])
+    } finally {
+      if (readyStateDesc) {
+        Object.defineProperty(document, 'readyState', readyStateDesc)
+      }
+    }
+  })
+
+  it('loads and toggles interaction-mode videos on hover, focus, and click', () => {
+    stubReducedMotion(false)
+    const observed = setupIntersectionObserver()
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue()
+    const pauseSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => {})
+
+    const { container } = render(
+      <LazyVideo
+        src='/sample.mp4'
+        poster='/sample.webp'
+        activation='interaction'
+        ariaLabel='Sample clip'
+      />
+    )
+    const video = container.querySelector('video') as HTMLVideoElement
+    expect(observed).toHaveLength(0)
+    expect(video.getAttribute('src')).toBeNull()
+    expect(video).toHaveAttribute('tabindex', '0')
+    expect(video).toHaveAttribute('aria-label', 'Sample clip')
+
+    fireEvent.pointerEnter(video)
+    expect(video.getAttribute('src')).toBe('/sample.mp4')
+    expect(playSpy).toHaveBeenCalledTimes(1)
+
+    fireEvent.pointerLeave(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(1)
+
+    fireEvent.focus(video)
+    expect(playSpy).toHaveBeenCalledTimes(2)
+    fireEvent.blur(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(video)
+    expect(playSpy).toHaveBeenCalledTimes(3)
+    fireEvent.pointerLeave(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(2)
+    fireEvent.blur(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(3)
+
+    // Keyboard Enter/Space toggles pinned playback; pointerLeave does not pause focused video.
+    video.focus()
+    expect(playSpy).toHaveBeenCalledTimes(4)
+    fireEvent.pointerLeave(video)
+    expect(pauseSpy).toHaveBeenCalledTimes(3)
+    fireEvent.keyDown(video, { key: 'Enter' })
+    video.blur()
+    expect(pauseSpy).toHaveBeenCalledTimes(3)
+    fireEvent.keyDown(video, { key: ' ' })
+    expect(pauseSpy).toHaveBeenCalledTimes(4)
+  })
+
+  it('observes immediately in visible mode when document.readyState is complete', () => {
+    stubReducedMotion(false)
+    const observed = setupIntersectionObserver()
+    const readyStateDesc = Object.getOwnPropertyDescriptor(
+      document,
+      'readyState'
+    )
+    Object.defineProperty(document, 'readyState', {
+      value: 'complete',
+      configurable: true,
+    })
+    try {
+      const { container } = render(
+        <LazyVideo
+          src='/sample.mp4'
+          poster='/sample.webp'
+          activation='visible'
+          deferUntilLoad
+        />
+      )
+      expect(observed).toHaveLength(1)
+      expect(observed[0]?.element).toBe(container.querySelector('video'))
+    } finally {
+      if (readyStateDesc) {
+        Object.defineProperty(document, 'readyState', readyStateDesc)
+      }
+    }
+  })
+
+  it('never loads or plays when prefers-reduced-motion is enabled', () => {
+    stubReducedMotion(true)
+    const observed = setupIntersectionObserver()
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue()
+
+    const { container } = render(
+      <LazyVideo
+        src='/sample.mp4'
+        poster='/sample.webp'
+        activation='interaction'
+      />
+    )
+    const video = container.querySelector('video') as HTMLVideoElement
+    fireEvent.pointerEnter(video)
+    fireEvent.click(video)
+    expect(observed).toHaveLength(0)
+    expect(video.getAttribute('src')).toBeNull()
+    expect(playSpy).not.toHaveBeenCalled()
   })
 })
