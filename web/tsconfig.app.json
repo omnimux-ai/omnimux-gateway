@@ -19,7 +19,8 @@
 
     /* Alias */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@i18n-split": ["./src/i18n/split-loaders.ts"]
     },
 
     /* Linting */

@@ -40,6 +40,7 @@ function mountConfigScript(payload: string) {
 }
 
 function flushIdleLoad() {
+  vi.advanceTimersByTime(8000)
   vi.runOnlyPendingTimers()
 }
 
@@ -623,5 +624,162 @@ describe('chatwoot integration bridge', () => {
     syncChatwootRoute('/sign-in')
     expect(document.documentElement.dataset.chatwootHidden).toBe('true')
     expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+  })
+
+  it('renders a facade button, opens immediately on click, and removes facade on ready', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+    const toggleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: vi.fn(),
+      reset: vi.fn(),
+    }
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+    const facade = document.querySelector<HTMLButtonElement>(
+      '#omnimux-chatwoot-facade'
+    )
+    expect(facade).not.toBeNull()
+
+    // Clicking facade loads immediately without waiting 8s and opens on ready.
+    facade?.click()
+    expect(facade?.dataset.loading).toBe('true')
+    expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    expect(toggleSpy).toHaveBeenCalledWith('open')
+
+    // SDK load error clears loading state and a subsequent click retries cleanly.
+    resetChatwootControllerForTest()
+    toggleSpy.mockClear()
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: vi.fn(),
+      reset: vi.fn(),
+    }
+    initChatwoot({ locale: 'en', pathname: '/' })
+    const retryFacade = document.querySelector<HTMLButtonElement>(
+      '#omnimux-chatwoot-facade'
+    )
+    retryFacade?.click()
+    expect(retryFacade?.dataset.loading).toBe('true')
+    expect(retryFacade?.getAttribute('aria-busy')).toBe('true')
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('error'))
+    expect(retryFacade?.dataset.loading).toBeUndefined()
+    expect(retryFacade?.getAttribute('aria-busy')).toBeNull()
+
+    toggleSpy.mockClear()
+    retryFacade?.click()
+    expect(retryFacade?.dataset.loading).toBe('true')
+    const retriedScript = document.querySelector('#chatwoot-sdk-script')
+    expect(retriedScript).not.toBeNull()
+    retriedScript?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    expect(toggleSpy).toHaveBeenCalledWith('open')
+  })
+
+  it('preloads after 8s post-load without auto-opening, and skips preload on constrained networks', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+    const toggleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: vi.fn(),
+      reset: vi.fn(),
+    }
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    vi.advanceTimersByTime(7999)
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+    vi.advanceTimersByTime(1)
+    vi.runOnlyPendingTimers()
+    expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(toggleSpy).not.toHaveBeenCalledWith('open')
+
+    // Constrained connection skips background preload but facade click still loads.
+    resetChatwootControllerForTest()
+    const originalConnection = (
+      navigator as Navigator & { connection?: unknown }
+    ).connection
+    Object.defineProperty(navigator, 'connection', {
+      configurable: true,
+      value: { saveData: true, effectiveType: '4g' },
+    })
+    try {
+      initChatwoot({ locale: 'en', pathname: '/' })
+      flushIdleLoad()
+      expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+      document
+        .querySelector<HTMLButtonElement>('#omnimux-chatwoot-facade')
+        ?.click()
+      expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+    } finally {
+      Object.defineProperty(navigator, 'connection', {
+        configurable: true,
+        value: originalConnection,
+      })
+    }
   })
 })

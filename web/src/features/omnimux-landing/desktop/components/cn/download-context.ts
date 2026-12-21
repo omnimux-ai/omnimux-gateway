@@ -57,6 +57,8 @@ export const DownloadContext = createContext<{
    * means the download controls must be disabled.
    */
   release: DesktopRelease
+  /** Triggers the stable-channel manifest fetch once, before first interaction completes. */
+  prefetchRelease: () => void
   /** Starts the installer download for `platform`; false when unknown. */
   downloadDirect: (intent?: DownloadCtaIntent) => boolean
 }>({
@@ -64,6 +66,7 @@ export const DownloadContext = createContext<{
   platform: null,
   macArch: null,
   release: { status: 'loading' },
+  prefetchRelease: () => {},
   downloadDirect: () => false,
 })
 

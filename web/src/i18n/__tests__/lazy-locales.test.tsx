@@ -20,7 +20,11 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { useTranslation } from 'react-i18next'
 import { describe, expect, it, vi } from 'vitest'
 
-import i18n, { ensureLocaleLoaded, i18nReady } from '../config'
+import i18n, {
+  ensureConsoleLocaleLoaded,
+  ensureLocaleLoaded,
+  i18nReady,
+} from '../config'
 import en from '../locales/en.json'
 
 /**
@@ -49,6 +53,92 @@ describe('lazy interface languages', () => {
 
     expect(i18n.hasResourceBundle('zhCN', 'translation')).toBe(true)
     expect(i18n.t('Action confirmation')).toBe('操作确认')
+  })
+
+  it('loads the console locale chunk on demand without dropping public keys', async () => {
+    await i18nReady
+    await ensureConsoleLocaleLoaded('zhCN')
+
+    expect(i18n.hasResourceBundle('zhCN', 'translation')).toBe(true)
+    expect(i18n.t('Action confirmation')).toBe('操作确认')
+  })
+
+  it('retries a failed public split chunk even after the console chunk already landed', async () => {
+    await i18nReady
+    let publicAttempts = 0
+    vi.resetModules()
+    vi.doMock('@i18n-split', () => ({
+      publicLocaleLoaders: {
+        en: async () => ({ 'Public label': 'Public EN' }),
+        zhCN: async () => ({ 'Public label': '公开文案' }),
+        fr: async () => {
+          publicAttempts += 1
+          if (publicAttempts === 1) throw new Error('transient public error')
+          return { 'Public label': 'Texte public' }
+        },
+        ru: async () => ({}),
+        ja: async () => ({}),
+        vi: async () => ({}),
+        zhTW: async () => ({}),
+      },
+      consoleLocaleLoaders: {
+        en: async () => ({ 'Console label': 'Console EN' }),
+        zhCN: async () => ({ 'Console label': '控制台文案' }),
+        fr: async () => ({ 'Console label': 'Texte console' }),
+        ru: async () => ({}),
+        ja: async () => ({}),
+        vi: async () => ({}),
+        zhTW: async () => ({}),
+      },
+    }))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { ensureConsoleLocaleLoaded: loadSplitFresh } =
+        await import('../config')
+      await loadSplitFresh('fr')
+      expect(i18n.hasResourceBundle('fr', 'translation')).toBe(true)
+      expect(i18n.t('Console label', { lng: 'fr' })).toBe('Texte console')
+      expect(publicAttempts).toBe(1)
+
+      // Retrying must fetch the missed public split chunk and merge both cleanly.
+      await loadSplitFresh('fr')
+      expect(publicAttempts).toBe(2)
+      expect(i18n.t('Public label', { lng: 'fr' })).toBe('Texte public')
+      expect(i18n.t('Console label', { lng: 'fr' })).toBe('Texte console')
+    } finally {
+      errorSpy.mockRestore()
+      vi.doUnmock('@i18n-split')
+      vi.resetModules()
+      i18n.removeResourceBundle('fr', 'translation')
+      i18n.removeResourceBundle('en', 'translation')
+      i18n.addResourceBundle('en', 'translation', {})
+    }
+  })
+
+  it('does not recurse when a public chunk rejects after console locales are requested', async () => {
+    await i18nReady
+    i18n.removeResourceBundle('fr', 'translation')
+    vi.resetModules()
+    vi.doMock('../locales/fr.json', () => {
+      throw new Error('simulated public failure')
+    })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { ensureConsoleLocaleLoaded: loadConsoleFresh } =
+        await import('../config')
+      await expect(loadConsoleFresh('fr')).resolves.toBeUndefined()
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[i18n] failed to load the "fr" locale chunk',
+        expect.any(Error)
+      )
+    } finally {
+      errorSpy.mockRestore()
+      vi.doUnmock('../locales/fr.json')
+      vi.resetModules()
+      i18n.removeResourceBundle('fr', 'translation')
+      i18n.removeResourceBundle('en', 'translation')
+      i18n.addResourceBundle('en', 'translation', {})
+    }
   })
 
   it('leaves the fallback in place for a language the app does not ship', async () => {

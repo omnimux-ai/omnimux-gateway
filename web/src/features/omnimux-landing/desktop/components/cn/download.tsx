@@ -78,9 +78,18 @@ export function DownloadProvider(props: {
   const { lang } = useLanding()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const lastIntentRef = useRef<DownloadCtaIntent | null>(null)
+  const releaseRequestedRef = useRef(false)
+  const mountedRef = useRef(true)
   const [recommended, setRecommended] = useState<DownloadTarget>('mac-arm64')
   const [platform, setPlatform] = useState<DetectedPlatform>(null)
   const [release, setRelease] = useState<DesktopRelease>({ status: 'loading' })
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   // Detection touches `navigator`, so it runs after mount to keep the server
   // and first client render identical.
@@ -95,28 +104,57 @@ export function DownloadProvider(props: {
     }
   }, [])
 
-  // Read the stable-channel manifest after mount for the same reason. A 404
-  // resolves to `unavailable` (disable the UI); any other failure to `fallback`
-  // (point at the `releases/latest/` symlinks).
-  useEffect(() => {
-    let stale = false
+  // Defer the cross-origin manifest fetch until intent (hover/focus/open) or
+  // idle time after window.load so it never competes with first-paint assets.
+  const prefetchRelease = useCallback(() => {
+    if (releaseRequestedRef.current) return
+    releaseRequestedRef.current = true
     void (async () => {
       const next = await fetchDesktopRelease()
-      if (!stale) setRelease(next)
+      if (mountedRef.current) setRelease(next)
     })()
-    return () => {
-      stale = true
-    }
   }, [])
+
+  useEffect(() => {
+    let timer: number | undefined
+    let idleId: number | undefined
+    const queueIdle = () => {
+      timer = window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(prefetchRelease, {
+            timeout: 2000,
+          })
+          return
+        }
+        prefetchRelease()
+      }, 3000)
+    }
+    if (document.readyState === 'complete') {
+      queueIdle()
+    } else {
+      window.addEventListener('load', queueIdle, { once: true })
+    }
+    return () => {
+      window.removeEventListener('load', queueIdle)
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (
+        idleId !== undefined &&
+        typeof window.cancelIdleCallback === 'function'
+      ) {
+        window.cancelIdleCallback(idleId)
+      }
+    }
+  }, [prefetchRelease])
 
   const open = useCallback(
     (target?: DownloadTarget, intent?: DownloadCtaIntent) => {
+      prefetchRelease()
       lastIntentRef.current = intent ?? DEFAULT_DIALOG_INTENT
       setRecommended(target ?? platform ?? 'mac-arm64')
       const dialog = dialogRef.current
       if (dialog && !dialog.open) dialog.showModal()
     },
-    [platform]
+    [platform, prefetchRelease]
   )
 
   const downloadDirect = useCallback(
@@ -148,8 +186,15 @@ export function DownloadProvider(props: {
   const macArch = archOf(platform)
 
   const value = useMemo(
-    () => ({ open, platform, macArch, release, downloadDirect }),
-    [open, platform, macArch, release, downloadDirect]
+    () => ({
+      open,
+      platform,
+      macArch,
+      release,
+      prefetchRelease,
+      downloadDirect,
+    }),
+    [open, platform, macArch, release, prefetchRelease, downloadDirect]
   )
 
   return (

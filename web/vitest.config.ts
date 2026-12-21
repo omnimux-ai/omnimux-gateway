@@ -27,6 +27,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@i18n-split': path.resolve(__dirname, './src/i18n/split-loaders.ts'),
     },
   },
   test: {

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { consoleLocaleLoaders, publicLocaleLoaders } from '@i18n-split'
 import i18n from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
@@ -36,27 +37,11 @@ import {
  */
 const FALLBACK_LANGUAGE: InterfaceLanguageCode = 'en'
 
-/** One namespace of keys, i.e. the content of a locale file's `translation`. */
-type TranslationNamespace = Record<string, unknown>
-
-type LocaleFile = { translation: TranslationNamespace }
-
-const namespaceOf = (file: LocaleFile): TranslationNamespace => file.translation
-
-const localeLoaders: Record<
-  InterfaceLanguageCode,
-  () => Promise<TranslationNamespace>
-> = {
-  en: () => import('./locales/en.json').then((mod) => namespaceOf(mod.default)),
-  zhCN: () =>
-    import('./locales/zh.json').then((mod) => namespaceOf(mod.default)),
-  fr: () => import('./locales/fr.json').then((mod) => namespaceOf(mod.default)),
-  ru: () => import('./locales/ru.json').then((mod) => namespaceOf(mod.default)),
-  ja: () => import('./locales/ja.json').then((mod) => namespaceOf(mod.default)),
-  vi: () => import('./locales/vi.json').then((mod) => namespaceOf(mod.default)),
-  zhTW: () =>
-    import('./locales/zh-TW.json').then((mod) => namespaceOf(mod.default)),
-}
+let consoleLocaleNeeded = false
+const loadedPublicLocales = new Set<InterfaceLanguageCode>()
+const loadedConsoleLocales = new Set<InterfaceLanguageCode>()
+const inFlightPublic = new Map<InterfaceLanguageCode, Promise<void>>()
+const inFlightConsole = new Map<InterfaceLanguageCode, Promise<void>>()
 
 /**
  * Resolve a detected language onto one of our interface codes. Browsers (and
@@ -124,31 +109,122 @@ const INITIAL_LANGUAGE = resolveInitialLanguage()
  * i18next. If loading a non-English locale fails, ensures the English fallback
  * chunk is loaded so the app still renders readable text.
  */
+async function loadPublicLocaleBundle(code: InterfaceLanguageCode) {
+  if (
+    loadedPublicLocales.has(code) &&
+    i18n.hasResourceBundle(code, 'translation')
+  ) {
+    return
+  }
+  const existing = inFlightPublic.get(code)
+  if (existing) return existing
+  const task = (async () => {
+    try {
+      i18n.addResourceBundle(
+        code,
+        'translation',
+        await publicLocaleLoaders[code](),
+        true,
+        false
+      )
+      loadedPublicLocales.add(code)
+    } catch (error: unknown) {
+      // eslint-disable-next-line no-console
+      console.error(`[i18n] failed to load the "${code}" locale chunk`, error)
+      if (
+        code !== FALLBACK_LANGUAGE &&
+        !(
+          loadedPublicLocales.has(FALLBACK_LANGUAGE) &&
+          i18n.hasResourceBundle(FALLBACK_LANGUAGE, 'translation')
+        )
+      ) {
+        try {
+          i18n.addResourceBundle(
+            FALLBACK_LANGUAGE,
+            'translation',
+            await publicLocaleLoaders[FALLBACK_LANGUAGE](),
+            true,
+            false
+          )
+          loadedPublicLocales.add(FALLBACK_LANGUAGE)
+        } catch {
+          // Fallback chunk also failed; raw key strings remain usable.
+        }
+      }
+    } finally {
+      inFlightPublic.delete(code)
+    }
+  })()
+  inFlightPublic.set(code, task)
+  return task
+}
+
+async function loadConsoleLocaleBundle(code: InterfaceLanguageCode) {
+  if (
+    loadedConsoleLocales.has(code) &&
+    i18n.hasResourceBundle(code, 'translation')
+  ) {
+    return
+  }
+  const existing = inFlightConsole.get(code)
+  if (existing) return existing
+  const task = (async () => {
+    try {
+      const bundle = await consoleLocaleLoaders[code]()
+      i18n.addResourceBundle(code, 'translation', bundle, true, false)
+      loadedConsoleLocales.add(code)
+    } catch (error: unknown) {
+      // eslint-disable-next-line no-console
+      console.error(
+        `[i18n] failed to load the "${code}" console locale chunk`,
+        error
+      )
+      if (
+        code !== FALLBACK_LANGUAGE &&
+        !loadedConsoleLocales.has(FALLBACK_LANGUAGE)
+      ) {
+        try {
+          i18n.addResourceBundle(
+            FALLBACK_LANGUAGE,
+            'translation',
+            await consoleLocaleLoaders[FALLBACK_LANGUAGE](),
+            true,
+            false
+          )
+          loadedConsoleLocales.add(FALLBACK_LANGUAGE)
+        } catch {
+          // Fallback console chunk failed; public keys and raw strings remain usable.
+        }
+      }
+    } finally {
+      inFlightConsole.delete(code)
+    }
+  })()
+  inFlightConsole.set(code, task)
+  return task
+}
+
 export async function ensureLocaleLoaded(language?: string | null) {
   const code = resolveInterfaceLanguage(language)
   if (!code) return
-  if (i18n.hasResourceBundle(code, 'translation')) return
-
-  try {
-    i18n.addResourceBundle(code, 'translation', await localeLoaders[code]())
-  } catch (error: unknown) {
-    // eslint-disable-next-line no-console
-    console.error(`[i18n] failed to load the "${code}" locale chunk`, error)
-    if (
-      code !== FALLBACK_LANGUAGE &&
-      !i18n.hasResourceBundle(FALLBACK_LANGUAGE, 'translation')
-    ) {
-      try {
-        i18n.addResourceBundle(
-          FALLBACK_LANGUAGE,
-          'translation',
-          await localeLoaders[FALLBACK_LANGUAGE]()
-        )
-      } catch {
-        // Fallback chunk also failed; raw key strings remain usable.
-      }
-    }
+  await loadPublicLocaleBundle(code)
+  if (consoleLocaleNeeded) {
+    await loadConsoleLocaleBundle(code)
   }
+}
+
+/**
+ * Fetches the console-only translation chunk once a user enters an
+ * authenticated console, setup, or influencer workbench route.
+ */
+export async function ensureConsoleLocaleLoaded(language?: string | null) {
+  consoleLocaleNeeded = true
+  const code =
+    resolveInterfaceLanguage(
+      language ?? i18n.resolvedLanguage ?? i18n.language
+    ) ?? FALLBACK_LANGUAGE
+  await loadPublicLocaleBundle(code)
+  await loadConsoleLocaleBundle(code)
 }
 
 function applyDocumentLang(lng?: string | null) {

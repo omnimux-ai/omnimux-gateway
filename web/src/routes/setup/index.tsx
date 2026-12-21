@@ -20,6 +20,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { SetupWizard } from '@/features/setup'
 import { getSetupStatus } from '@/features/setup/api'
+import { ensureConsoleLocaleLoaded } from '@/i18n/config'
 
 export const Route = createFileRoute('/setup/')({
   beforeLoad: async () => {
@@ -34,6 +35,8 @@ export const Route = createFileRoute('/setup/')({
     if (status?.success && status.data?.status) {
       throw redirect({ to: '/' })
     }
+
+    await ensureConsoleLocaleLoaded()
   },
   component: SetupWizard,
 })

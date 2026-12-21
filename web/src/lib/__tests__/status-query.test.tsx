@@ -25,6 +25,7 @@ import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import {
   getModuleAccessForGuard,
+  getOptimisticModuleAccess,
   type HeaderNavModule,
 } from '@/lib/nav-modules'
 import {
@@ -268,5 +269,51 @@ describe('module guard status freshness', () => {
       errorToast: false,
       fullPageError: false,
     })
+  })
+})
+
+describe('getOptimisticModuleAccess', () => {
+  test('returns warm cache immediately without prefetching', () => {
+    stubStatusEndpoint('warm')
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(STATUS_QUERY_KEY, {
+      HeaderNavModules: { pricing: { enabled: true, requireAuth: true } },
+    })
+
+    expect(getOptimisticModuleAccess(queryClient, 'pricing')).toEqual({
+      enabled: true,
+      requireAuth: true,
+    })
+    expect(statusRequests).toHaveLength(0)
+  })
+
+  test('falls back to localStorage or default open while prefetching once in background', async () => {
+    stubStatusEndpoint('refreshed')
+    const queryClient = createQueryClient()
+    window.localStorage.setItem(
+      'status',
+      JSON.stringify({
+        HeaderNavModules: { pricing: { enabled: true, requireAuth: false } },
+      })
+    )
+
+    expect(getOptimisticModuleAccess(queryClient, 'pricing')).toEqual({
+      enabled: true,
+      requireAuth: false,
+    })
+    expect(getOptimisticModuleAccess(queryClient, 'pricing')).toEqual({
+      enabled: true,
+      requireAuth: false,
+    })
+    await waitFor(() => expect(statusRequests).toEqual(['/api/status']))
+
+    const coldClient = createQueryClient()
+    window.localStorage.clear()
+    statusRequests = []
+    expect(getOptimisticModuleAccess(coldClient, 'pricing')).toEqual({
+      enabled: true,
+      requireAuth: false,
+    })
+    await waitFor(() => expect(statusRequests).toEqual(['/api/status']))
   })
 })
