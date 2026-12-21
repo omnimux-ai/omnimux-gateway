@@ -96,7 +96,9 @@ func TestSystemPromptsStayGeneric(t *testing.T) {
 		assert.NotContains(t, influencerMotionReverseSystem, noun)
 		assert.NotContains(t, influencerMotionRewriteSystem, noun)
 	}
-	assert.Contains(t, influencerMotionRewriteSystem, "人像图是主体形象的唯一来源")
+	assert.Contains(t, influencerMotionReverseSystem, "reference_styling")
+	assert.Contains(t, influencerMotionRewriteSystem, "人像图是主体身份的唯一来源")
+	assert.Contains(t, influencerMotionRewriteSystem, "默认基于原参考视频对应元素做轻度微调")
 	assert.Contains(t, influencerMotionRewriteSystem, "参考原视频本身")
 	assert.Contains(t, influencerMotionRewriteSystem, "保留视频1原音")
 }
@@ -229,9 +231,27 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"scene 参考图仅迁移空间陈设、环境景深与光线氛围，不带入该图可能出现的无关人物或前景杂物。",
 		"凡引入独立参考图或用户补充造型与场景要求时，主体面部、发丝边缘与衣着受光方向、明暗衰减与冷暖色温须随目标环境自然融合统一，避免贴片感。",
 		"严禁将主体参考图的纯白棚拍底色保留为视频场景背景",
+		"严禁将 character 图原本穿着的素衣或日常衣物、鞋履、配饰带入成片",
+		"保留适配动作幅度的上装、下装与鞋履大类结构与风格层次，轻度微调配色明暗、面料纹理、领口袖口剪裁或局部细节",
+		"基于原参考视频的发型结构与律动轮廓（披发、扎发、层次卷度或刘海形态）做轻度微调",
+		"基于原参考视频可见配饰的大类与佩戴位置做轻度微调",
+		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入 character 图纯色背景",
+		"动作与运镜完全同步@视频1，不带入@图片1原有衣物穿搭与纯色背景，不生成多余边框、贴纸、Logo或字幕",
 	}
 	for _, clause := range addedDepthClauses {
 		assert.Contains(t, influencerMotionDepthJointSystem, clause)
+		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
+		for _, word := range influencerMotionEditWords {
+			assert.NotContains(t, clause, word)
+		}
+	}
+	rewriteAdaptationClauses := []string{
+		"人像图是主体身份的唯一来源（锁定面部五官、骨相、自然肤质与身高体型比例），优先级高于视频1中的人物外形；不带入人像图原有衣物、配饰与纯色棚拍背景（除非用户明确指定）。",
+		"服装、鞋履、发型与配饰依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
+		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入人像图纯色背景。",
+	}
+	for _, clause := range rewriteAdaptationClauses {
+		assert.Contains(t, influencerMotionRewriteSystem, clause)
 		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
 		for _, word := range influencerMotionEditWords {
 			assert.NotContains(t, clause, word)
