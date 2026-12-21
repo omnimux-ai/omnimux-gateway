@@ -148,3 +148,157 @@ func TestR2UploadAndPresignDowngradeActiveWebKeyExtensions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, ticket.Headers["Content-Disposition"])
 }
+
+func TestS3StorageOptionsRegionAndAddressingStyle(t *testing.T) {
+	pathStyleTrue := true
+	pathStyleFalse := false
+
+	cases := []struct {
+		name           string
+		opts           S3StorageOptions
+		expectedRegion string
+		expectedHost   string
+		expectedPath   string
+	}{
+		{
+			name: "default preserves auto region and path-style",
+			opts: S3StorageOptions{
+				Endpoint:  "https://account.r2.cloudflarestorage.com",
+				Bucket:    "omnimux",
+				AccessKey: "ak",
+				SecretKey: "sk",
+			},
+			expectedRegion: "auto",
+			expectedHost:   "account.r2.cloudflarestorage.com",
+			expectedPath:   "/omnimux/videos/a.mp4",
+		},
+		{
+			name: "custom region with path-style enabled",
+			opts: S3StorageOptions{
+				Endpoint:     "https://tos-s3-cn-beijing.volces.com",
+				Bucket:       "media-cn",
+				AccessKey:    "ak-cn",
+				SecretKey:    "sk-cn",
+				Region:       "cn-beijing",
+				UsePathStyle: &pathStyleTrue,
+			},
+			expectedRegion: "cn-beijing",
+			expectedHost:   "tos-s3-cn-beijing.volces.com",
+			expectedPath:   "/media-cn/videos/a.mp4",
+		},
+		{
+			name: "custom region with virtual-hosted style",
+			opts: S3StorageOptions{
+				Endpoint:     "https://tos-s3-cn-beijing.volces.com",
+				Bucket:       "media-cn",
+				AccessKey:    "ak-cn",
+				SecretKey:    "sk-cn",
+				Region:       "cn-beijing",
+				UsePathStyle: &pathStyleFalse,
+			},
+			expectedRegion: "cn-beijing",
+			expectedHost:   "media-cn.tos-s3-cn-beijing.volces.com",
+			expectedPath:   "/videos/a.mp4",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			driver, err := NewS3StorageDriverWithOptions(tc.opts)
+			require.NoError(t, err)
+
+			putTicket, err := driver.PresignPut(context.Background(), "videos/a.mp4", "video/mp4", 1024, time.Minute)
+			require.NoError(t, err)
+			assert.Equal(t, "*", putTicket.Headers["If-None-Match"])
+
+			parsedPut, err := url.Parse(putTicket.URL)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedHost, parsedPut.Host)
+			assert.Equal(t, tc.expectedPath, parsedPut.Path)
+			assert.Contains(t, parsedPut.Query().Get("X-Amz-Credential"), "/"+tc.expectedRegion+"/s3/aws4_request")
+
+			getTicket, err := driver.PresignGet(context.Background(), "videos/a.mp4", "video/mp4", `attachment; filename="a.mp4"`, time.Minute)
+			require.NoError(t, err)
+			parsedGet, err := url.Parse(getTicket.URL)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedHost, parsedGet.Host)
+			assert.Equal(t, tc.expectedPath, parsedGet.Path)
+			assert.Contains(t, parsedGet.Query().Get("X-Amz-Credential"), "/"+tc.expectedRegion+"/s3/aws4_request")
+		})
+	}
+}
+
+func TestNewR2StorageDriverFromEnvS3Compatibility(t *testing.T) {
+	clearEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range []string{
+			"R2_BUCKET_NAME", "R2_BUCKET", "S3_BUCKET_NAME",
+			"R2_ACCESS_KEY_ID", "S3_ACCESS_KEY_ID",
+			"R2_SECRET_ACCESS_KEY", "S3_SECRET_ACCESS_KEY",
+			"R2_ENDPOINT", "S3_ENDPOINT", "R2_ACCOUNT_ID",
+			"R2_PUBLIC_BASE_URL", "R2_PUBLIC_DOMAIN", "S3_PUBLIC_BASE_URL",
+			"R2_REGION", "S3_REGION",
+			"R2_USE_PATH_STYLE", "S3_USE_PATH_STYLE",
+		} {
+			t.Setenv(k, "")
+		}
+	}
+
+	t.Run("reads S3 fallback env vars and virtual-hosted flag", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("S3_BUCKET_NAME", "cn-bucket")
+		t.Setenv("S3_ACCESS_KEY_ID", "ak")
+		t.Setenv("S3_SECRET_ACCESS_KEY", "sk")
+		t.Setenv("S3_ENDPOINT", "https://tos-s3-cn-shanghai.volces.com")
+		t.Setenv("S3_PUBLIC_BASE_URL", "https://media.example")
+		t.Setenv("S3_REGION", "cn-shanghai")
+		t.Setenv("S3_USE_PATH_STYLE", "false")
+
+		driver, err := NewR2StorageDriverFromEnv()
+		require.NoError(t, err)
+		ticket, err := driver.PresignPut(context.Background(), "img/a.png", "image/png", 512, time.Minute)
+		require.NoError(t, err)
+		parsed, err := url.Parse(ticket.URL)
+		require.NoError(t, err)
+		assert.Equal(t, "cn-bucket.tos-s3-cn-shanghai.volces.com", parsed.Host)
+		assert.Equal(t, "/img/a.png", parsed.Path)
+		assert.Contains(t, parsed.Query().Get("X-Amz-Credential"), "/cn-shanghai/s3/aws4_request")
+		assert.Equal(t, "https://media.example/img/a.png", driver.GetPublicURL("img/a.png"))
+	})
+
+	t.Run("R2 region overrides S3 region", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("R2_BUCKET_NAME", "r2-bucket")
+		t.Setenv("R2_ACCESS_KEY_ID", "ak")
+		t.Setenv("R2_SECRET_ACCESS_KEY", "sk")
+		t.Setenv("R2_ENDPOINT", "https://tos-s3-cn-beijing.volces.com")
+		t.Setenv("R2_REGION", "cn-beijing")
+		t.Setenv("S3_REGION", "cn-shanghai")
+		t.Setenv("R2_USE_PATH_STYLE", "true")
+		t.Setenv("S3_USE_PATH_STYLE", "false")
+
+		driver, err := NewR2StorageDriverFromEnv()
+		require.NoError(t, err)
+		ticket, err := driver.PresignPut(context.Background(), "img/b.png", "image/png", 512, time.Minute)
+		require.NoError(t, err)
+		parsed, err := url.Parse(ticket.URL)
+		require.NoError(t, err)
+		assert.Equal(t, "tos-s3-cn-beijing.volces.com", parsed.Host)
+		assert.Equal(t, "/r2-bucket/img/b.png", parsed.Path)
+		assert.Contains(t, parsed.Query().Get("X-Amz-Credential"), "/cn-beijing/s3/aws4_request")
+	})
+
+	t.Run("rejects invalid path-style bool", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("S3_BUCKET_NAME", "cn-bucket")
+		t.Setenv("S3_ACCESS_KEY_ID", "ak")
+		t.Setenv("S3_SECRET_ACCESS_KEY", "sk")
+		t.Setenv("S3_ENDPOINT", "https://tos-s3-cn-beijing.volces.com")
+		t.Setenv("S3_USE_PATH_STYLE", "not-a-bool")
+
+		driver, err := NewR2StorageDriverFromEnv()
+		assert.Nil(t, driver)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "S3_USE_PATH_STYLE")
+	})
+}

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,64 +27,102 @@ type R2StorageDriver struct {
 	publicBaseURL string
 }
 
-// NewR2StorageDriver creates an R2 storage driver with explicit credentials.
-func NewR2StorageDriver(endpoint, bucket, accessKey, secretKey, publicBaseURL string) (*R2StorageDriver, error) {
-	if bucket == "" {
+// S3StorageOptions configures an S3-compatible object storage driver.
+type S3StorageOptions struct {
+	Endpoint      string
+	Bucket        string
+	AccessKey     string
+	SecretKey     string
+	PublicBaseURL string
+	Region        string
+	UsePathStyle  *bool
+}
+
+// NewS3StorageDriverWithOptions creates an S3-compatible storage driver with explicit options.
+// Empty Region defaults to "auto" and nil UsePathStyle defaults to true to preserve R2 behavior.
+func NewS3StorageDriverWithOptions(opts S3StorageOptions) (*R2StorageDriver, error) {
+	if opts.Bucket == "" {
 		return nil, fmt.Errorf("R2 bucket cannot be empty")
 	}
-	if accessKey == "" || secretKey == "" {
+	if opts.AccessKey == "" || opts.SecretKey == "" {
 		return nil, fmt.Errorf("R2 access key and secret key cannot be empty")
 	}
-	parsedEndpoint, endpointErr := url.Parse(endpoint)
+	parsedEndpoint, endpointErr := url.Parse(opts.Endpoint)
 	if endpointErr != nil || parsedEndpoint.Hostname() == "" || parsedEndpoint.User != nil || (parsedEndpoint.Scheme != "https" && parsedEndpoint.Scheme != "http") || parsedEndpoint.RawQuery != "" || parsedEndpoint.Fragment != "" {
 		return nil, fmt.Errorf("R2 endpoint must be an HTTP(S) origin without credentials")
 	}
 
+	region := strings.TrimSpace(opts.Region)
+	if region == "" {
+		region = "auto"
+	}
+	usePathStyle := true
+	if opts.UsePathStyle != nil {
+		usePathStyle = *opts.UsePathStyle
+	}
+
 	cfg := aws.Config{
-		Region:       "auto",
-		Credentials:  credentials.NewStaticCredentialsProvider(accessKey, secretKey, ""),
-		BaseEndpoint: aws.String(endpoint),
+		Region:       region,
+		Credentials:  credentials.NewStaticCredentialsProvider(opts.AccessKey, opts.SecretKey, ""),
+		BaseEndpoint: aws.String(opts.Endpoint),
 	}
 
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.UsePathStyle = true
+		o.UsePathStyle = usePathStyle
 	})
 
 	// fork: r2-file-storage-presign — a presigned PUT is only reproducible when
 	// nothing extra is added to the signature, so the ticket client never
 	// attaches the default trailing checksum the upload client still sends.
 	ticketClient := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.UsePathStyle = true
+		o.UsePathStyle = usePathStyle
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	})
 
 	return &R2StorageDriver{
 		client:        client,
 		presign:       s3.NewPresignClient(ticketClient),
-		bucket:        bucket,
-		publicBaseURL: strings.TrimRight(publicBaseURL, "/"),
+		bucket:        opts.Bucket,
+		publicBaseURL: strings.TrimRight(opts.PublicBaseURL, "/"),
 	}, nil
 }
 
-// NewR2StorageDriverFromEnv attempts to initialize R2 storage from environment variables.
-func NewR2StorageDriverFromEnv() (*R2StorageDriver, error) {
-	bucket := os.Getenv("R2_BUCKET_NAME")
-	if bucket == "" {
-		bucket = os.Getenv("R2_BUCKET")
+// NewR2StorageDriver creates an R2 storage driver with explicit credentials.
+func NewR2StorageDriver(endpoint, bucket, accessKey, secretKey, publicBaseURL string) (*R2StorageDriver, error) {
+	return NewS3StorageDriverWithOptions(S3StorageOptions{
+		Endpoint:      endpoint,
+		Bucket:        bucket,
+		AccessKey:     accessKey,
+		SecretKey:     secretKey,
+		PublicBaseURL: publicBaseURL,
+	})
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
 	}
+	return ""
+}
+
+// NewR2StorageDriverFromEnv attempts to initialize R2 or S3-compatible storage from environment variables.
+func NewR2StorageDriverFromEnv() (*R2StorageDriver, error) {
+	bucket := firstNonEmptyEnv("R2_BUCKET_NAME", "R2_BUCKET", "S3_BUCKET_NAME")
 	if bucket == "" {
 		return nil, fmt.Errorf("R2_BUCKET_NAME not set")
 	}
 
-	accessKey := os.Getenv("R2_ACCESS_KEY_ID")
-	secretKey := os.Getenv("R2_SECRET_ACCESS_KEY")
+	accessKey := firstNonEmptyEnv("R2_ACCESS_KEY_ID", "S3_ACCESS_KEY_ID")
+	secretKey := firstNonEmptyEnv("R2_SECRET_ACCESS_KEY", "S3_SECRET_ACCESS_KEY")
 	if accessKey == "" || secretKey == "" {
 		return nil, fmt.Errorf("R2_ACCESS_KEY_ID or R2_SECRET_ACCESS_KEY not set")
 	}
 
-	endpoint := os.Getenv("R2_ENDPOINT")
+	endpoint := firstNonEmptyEnv("R2_ENDPOINT", "S3_ENDPOINT")
 	if endpoint == "" {
-		accountID := os.Getenv("R2_ACCOUNT_ID")
+		accountID := firstNonEmptyEnv("R2_ACCOUNT_ID")
 		if accountID != "" {
 			endpoint = fmt.Sprintf("https://%s.r2.cloudflarestorage.com", accountID)
 		}
@@ -92,12 +131,27 @@ func NewR2StorageDriverFromEnv() (*R2StorageDriver, error) {
 		return nil, fmt.Errorf("R2_ENDPOINT or R2_ACCOUNT_ID not set")
 	}
 
-	publicBaseURL := os.Getenv("R2_PUBLIC_BASE_URL")
-	if publicBaseURL == "" {
-		publicBaseURL = os.Getenv("R2_PUBLIC_DOMAIN")
+	publicBaseURL := firstNonEmptyEnv("R2_PUBLIC_BASE_URL", "R2_PUBLIC_DOMAIN", "S3_PUBLIC_BASE_URL")
+	region := firstNonEmptyEnv("R2_REGION", "S3_REGION")
+
+	var usePathStyle *bool
+	if rawPathStyle := firstNonEmptyEnv("R2_USE_PATH_STYLE", "S3_USE_PATH_STYLE"); rawPathStyle != "" {
+		parsed, err := strconv.ParseBool(rawPathStyle)
+		if err != nil {
+			return nil, fmt.Errorf("invalid R2_USE_PATH_STYLE/S3_USE_PATH_STYLE value %q: %w", rawPathStyle, err)
+		}
+		usePathStyle = &parsed
 	}
 
-	return NewR2StorageDriver(endpoint, bucket, accessKey, secretKey, publicBaseURL)
+	return NewS3StorageDriverWithOptions(S3StorageOptions{
+		Endpoint:      endpoint,
+		Bucket:        bucket,
+		AccessKey:     accessKey,
+		SecretKey:     secretKey,
+		PublicBaseURL: publicBaseURL,
+		Region:        region,
+		UsePathStyle:  usePathStyle,
+	})
 }
 
 func isSafeInlineMediaContentType(contentType string) bool {
