@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -609,4 +610,125 @@ func TestInfluencerAppBillingV3CatalogEligibilityAndAggregation(t *testing.T) {
 	errRouter.ServeHTTP(ew, httptest.NewRequest(http.MethodGet, "/err", nil))
 	assert.Equal(t, http.StatusConflict, ew.Code)
 	assert.Contains(t, ew.Body.String(), "new_user_offer_ineligible")
+}
+
+func TestInfluencerAppBillingAdminUpdateAndUpsertProduct(t *testing.T) {
+	r, _, _ := setupAppBillingControllerTest(t)
+
+	send := func(method, path string, payload map[string]any) *httptest.ResponseRecorder {
+		body, err := common.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Test-Admin", "1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Create product with wechat_product_code = null.
+	createResp := send(http.MethodPost, "/api/influencer/admin/v1/billing/products", map[string]any{
+		"sku_code":                 "starmiro_weekly_pro",
+		"product_type":             "subscription",
+		"billing_period":           "weekly",
+		"title":                    "连续包周",
+		"subtitle":                 "旧版",
+		"currency":                 "CNY",
+		"price_cents":              4800,
+		"intro_price_cents":        2800,
+		"intro_period":             "P1W",
+		"grant_quota":              4_500_000,
+		"allowance_reset_interval": "none",
+		"apple_product_id":         "app.xingjingpai.sub.weekly.pro",
+		"wechat_product_code":      nil,
+		"status":                   "active",
+		"sort_order":               10,
+		"benefits":                 map[string]any{"daily_free_styling_1k": 5, "max_identities": 3},
+	})
+	require.Equal(t, http.StatusCreated, createResp.Code, createResp.Body.String())
+
+	var created struct {
+		Data struct {
+			ID      int64 `json:"id"`
+			Version int   `json:"version"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(createResp.Body.Bytes(), &created))
+	require.Greater(t, created.Data.ID, int64(0))
+	assert.Equal(t, 1, created.Data.Version)
+
+	// 2. PUT update to inactive (setting wechat_product_code non-null and zeroing intro fields).
+	updateResp := send(http.MethodPut, fmt.Sprintf("/api/influencer/admin/v1/billing/products/%d", created.Data.ID), map[string]any{
+		"sku_code":                 "starmiro_weekly_pro",
+		"product_type":             "subscription",
+		"billing_period":           "weekly",
+		"title":                    "连续包周（v2 已停用）",
+		"subtitle":                 "已被 v3 新人一次性周卡替代",
+		"currency":                 "CNY",
+		"price_cents":              4800,
+		"intro_price_cents":        0,
+		"intro_period":             "",
+		"grant_quota":              4_500_000,
+		"allowance_reset_interval": "none",
+		"apple_product_id":         "app.xingjingpai.sub.weekly.pro",
+		"wechat_product_code":      "wx_weekly_legacy",
+		"status":                   "inactive",
+		"sort_order":               201,
+		"benefits":                 map[string]any{"daily_free_styling_1k": 5, "max_identities": 3},
+	})
+	require.Equal(t, http.StatusOK, updateResp.Code, updateResp.Body.String())
+
+	var updated struct {
+		Data struct {
+			Title             string `json:"title"`
+			Status            string `json:"status"`
+			IntroPriceCents   int64  `json:"intro_price_cents"`
+			IntroPeriod       string `json:"intro_period"`
+			WeChatProductCode string `json:"wechat_product_code"`
+			SortOrder         int    `json:"sort_order"`
+			Version           int    `json:"version"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(updateResp.Body.Bytes(), &updated))
+	assert.Equal(t, "inactive", updated.Data.Status)
+	assert.Equal(t, "连续包周（v2 已停用）", updated.Data.Title)
+	assert.Equal(t, int64(0), updated.Data.IntroPriceCents)
+	assert.Equal(t, "", updated.Data.IntroPeriod)
+	assert.Equal(t, "wx_weekly_legacy", updated.Data.WeChatProductCode)
+	assert.Equal(t, 201, updated.Data.SortOrder)
+	assert.Equal(t, 2, updated.Data.Version)
+
+	// Public catalog excludes the deactivated product.
+	catW := httptest.NewRecorder()
+	r.ServeHTTP(catW, httptest.NewRequest(http.MethodGet, "/api/influencer/v1/billing/catalog", nil))
+	require.Equal(t, http.StatusOK, catW.Code)
+	assert.NotContains(t, catW.Body.String(), "starmiro_weekly_pro")
+
+	// 3. POST upsert update branch clears wechat_product_code back to null.
+	upsertResp := send(http.MethodPost, "/api/influencer/admin/v1/billing/products", map[string]any{
+		"sku_code":                 "starmiro_weekly_pro",
+		"product_type":             "subscription",
+		"billing_period":           "weekly",
+		"title":                    "连续包周（已归档）",
+		"subtitle":                 "仅保留历史订单查询",
+		"currency":                 "CNY",
+		"price_cents":              4800,
+		"intro_price_cents":        0,
+		"intro_period":             "",
+		"grant_quota":              4_500_000,
+		"allowance_reset_interval": "none",
+		"apple_product_id":         "app.xingjingpai.sub.weekly.pro",
+		"wechat_product_code":      nil,
+		"status":                   "inactive",
+		"sort_order":               202,
+		"benefits":                 map[string]any{"daily_free_styling_1k": 5, "max_identities": 3},
+	})
+	require.Equal(t, http.StatusOK, upsertResp.Code, upsertResp.Body.String())
+
+	var reloaded model.AppBillingProduct
+	require.NoError(t, model.DB.First(&reloaded, created.Data.ID).Error)
+	assert.Nil(t, reloaded.WeChatProductCode)
+	assert.Equal(t, "连续包周（已归档）", reloaded.Title)
+	assert.Equal(t, 202, reloaded.SortOrder)
+	assert.Equal(t, 3, reloaded.Version)
 }

@@ -611,26 +611,43 @@ func AdminUpsertAppBillingProduct(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "app_billing_error", "failed to query product")
 		return
 	}
-	updates := map[string]any{
-		"product_type":             payload.ProductType,
-		"billing_period":           payload.BillingPeriod,
-		"title":                    payload.Title,
-		"subtitle":                 payload.Subtitle,
-		"currency":                 payload.Currency,
-		"price_cents":              payload.PriceCents,
-		"intro_price_cents":        payload.IntroPriceCents,
-		"intro_period":             payload.IntroPeriod,
-		"grant_quota":              payload.GrantQuota,
-		"allowance_reset_interval": payload.AllowanceResetInterval,
-		"benefits_json":            string(benefitsBytes),
-		"apple_product_id":         payload.AppleProductID,
-		"wechat_product_code":      payload.WeChatProductCode,
-		"status":                   payload.Status,
-		"sort_order":               payload.SortOrder,
-		"version":                  existing.Version + 1,
-		"updated_at":               nowUnix,
-	}
-	if err := model.DB.WithContext(c.Request.Context()).Model(&existing).Updates(updates).Error; err != nil {
+	updated := existing
+	updated.ProductType = payload.ProductType
+	updated.BillingPeriod = payload.BillingPeriod
+	updated.Title = payload.Title
+	updated.Subtitle = payload.Subtitle
+	updated.Currency = payload.Currency
+	updated.PriceCents = payload.PriceCents
+	updated.IntroPriceCents = payload.IntroPriceCents
+	updated.IntroPeriod = payload.IntroPeriod
+	updated.GrantQuota = payload.GrantQuota
+	updated.AllowanceResetInterval = payload.AllowanceResetInterval
+	updated.BenefitsJSON = string(benefitsBytes)
+	updated.AppleProductID = payload.AppleProductID
+	updated.WeChatProductCode = payload.WeChatProductCode
+	updated.Status = payload.Status
+	updated.SortOrder = payload.SortOrder
+	updated.Version = existing.Version + 1
+	updated.UpdatedAt = nowUnix
+	if err := model.DB.WithContext(c.Request.Context()).Model(&existing).Select(
+		"ProductType",
+		"BillingPeriod",
+		"Title",
+		"Subtitle",
+		"Currency",
+		"PriceCents",
+		"IntroPriceCents",
+		"IntroPeriod",
+		"GrantQuota",
+		"AllowanceResetInterval",
+		"BenefitsJSON",
+		"AppleProductID",
+		"WeChatProductCode",
+		"Status",
+		"SortOrder",
+		"Version",
+		"UpdatedAt",
+	).Updates(&updated).Error; err != nil {
 		influencerError(c, http.StatusConflict, "billing_product_conflict", "failed to update product")
 		return
 	}
@@ -673,27 +690,45 @@ func AdminUpdateAppBillingProduct(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid benefits payload")
 		return
 	}
-	updates := map[string]any{
-		"sku_code":                 payload.SKUCode,
-		"product_type":             payload.ProductType,
-		"billing_period":           payload.BillingPeriod,
-		"title":                    payload.Title,
-		"subtitle":                 payload.Subtitle,
-		"currency":                 payload.Currency,
-		"price_cents":              payload.PriceCents,
-		"intro_price_cents":        payload.IntroPriceCents,
-		"intro_period":             payload.IntroPeriod,
-		"grant_quota":              payload.GrantQuota,
-		"allowance_reset_interval": payload.AllowanceResetInterval,
-		"benefits_json":            string(benefitsBytes),
-		"apple_product_id":         payload.AppleProductID,
-		"wechat_product_code":      payload.WeChatProductCode,
-		"status":                   payload.Status,
-		"sort_order":               payload.SortOrder,
-		"version":                  existing.Version + 1,
-		"updated_at":               time.Now().Unix(),
-	}
-	if err := model.DB.WithContext(c.Request.Context()).Model(&existing).Updates(updates).Error; err != nil {
+	updated := existing
+	updated.SKUCode = payload.SKUCode
+	updated.ProductType = payload.ProductType
+	updated.BillingPeriod = payload.BillingPeriod
+	updated.Title = payload.Title
+	updated.Subtitle = payload.Subtitle
+	updated.Currency = payload.Currency
+	updated.PriceCents = payload.PriceCents
+	updated.IntroPriceCents = payload.IntroPriceCents
+	updated.IntroPeriod = payload.IntroPeriod
+	updated.GrantQuota = payload.GrantQuota
+	updated.AllowanceResetInterval = payload.AllowanceResetInterval
+	updated.BenefitsJSON = string(benefitsBytes)
+	updated.AppleProductID = payload.AppleProductID
+	updated.WeChatProductCode = payload.WeChatProductCode
+	updated.Status = payload.Status
+	updated.SortOrder = payload.SortOrder
+	updated.Version = existing.Version + 1
+	updated.UpdatedAt = time.Now().Unix()
+	if err := model.DB.WithContext(c.Request.Context()).Model(&existing).Select(
+		"SKUCode",
+		"ProductType",
+		"BillingPeriod",
+		"Title",
+		"Subtitle",
+		"Currency",
+		"PriceCents",
+		"IntroPriceCents",
+		"IntroPeriod",
+		"GrantQuota",
+		"AllowanceResetInterval",
+		"BenefitsJSON",
+		"AppleProductID",
+		"WeChatProductCode",
+		"Status",
+		"SortOrder",
+		"Version",
+		"UpdatedAt",
+	).Updates(&updated).Error; err != nil {
 		influencerError(c, http.StatusConflict, "billing_product_conflict", "failed to update product")
 		return
 	}
