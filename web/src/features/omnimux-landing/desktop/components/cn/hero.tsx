@@ -495,7 +495,13 @@ export function CnHero() {
                 } as React.CSSProperties
               }
             >
-              <LazyVideo src={media.src} poster={media.poster} />
+              <LazyVideo
+                src={media.src}
+                poster={media.poster}
+                activation={index === 3 ? 'visible' : 'interaction'}
+                deferUntilLoad={index === 3}
+                ariaLabel={index === 3 ? undefined : item.title}
+              />
               <figcaption>
                 <b>{item.title}</b>
                 <span>{item.tag}</span>

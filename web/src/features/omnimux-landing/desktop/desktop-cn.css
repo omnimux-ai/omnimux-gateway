@@ -250,7 +250,8 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .reel-card {--w:clamp(118px,11.2vw,172px);position:relative;flex:none;width:var(--w);aspect-ratio:9/16;border-radius:18px;overflow:hidden;background:var(--panel-2);border:1px solid var(--hair-2);box-shadow:0 30px 60px -28px rgba(0,0,0,.9);transform:translateY(var(--y,0)) rotate(var(--r,0deg));animation:fly 1s cubic-bezier(.2,.75,.2,1) both;animation-delay:calc(var(--i) * 80ms + 150ms)}
 .omc .reel-card video,
 .omc .reel-card img {width:100%;height:100%;object-fit:cover}
-.omc .reel-card figcaption {position:absolute;inset:auto 0 0;padding:28px 12px 11px;text-align:left;background:linear-gradient(to top,rgba(9,9,11,.88),transparent);font-size:13px;line-height:1.35}
+.omc .reel-card video:focus-visible {outline:2px solid var(--violet-hi);outline-offset:-2px;border-radius:17px}
+.omc .reel-card figcaption {position:absolute;inset:auto 0 0;padding:28px 12px 11px;text-align:left;background:linear-gradient(to top,rgba(9,9,11,.88),transparent);font-size:13px;line-height:1.35;pointer-events:none}
 .omc .reel-card figcaption b {display:block;font-weight:600}
 .omc .reel-card figcaption span {color:var(--fg-2);font-size:12px}
 @keyframes fly{from{opacity:0;transform:translateY(calc(var(--y,0px) + 140px)) rotateX(38deg) rotate(calc(var(--r,0deg) * 2.5)) scale(.88)}}
