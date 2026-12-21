@@ -16,7 +16,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const maxStylingPromptRunes = 2000
+const (
+	maxStylingPromptRunes   = 2000
+	maxStylingSubjectImages = 10
+)
 
 var stylingAllowedModels = map[string]struct{}{
 	"gpt-image-2.6":      {},
@@ -233,14 +236,17 @@ func buildInfluencerStyling(ctx context.Context, userID int, modelName, group st
 }
 
 func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelName, group string, req influencerStylingRequest, opts influencerStylingBuildOptions) (map[string]any, map[string]any, string, error) {
-	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
-		return nil, nil, "invalid_request", fmt.Errorf("subject_images requires 1 to 3 reference images")
+	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > maxStylingSubjectImages {
+		return nil, nil, "invalid_request", fmt.Errorf("subject_images requires 1 to %d reference images", maxStylingSubjectImages)
 	}
 	if len(req.SubjectPins) != 0 && (opts.RejectTemplateSubjects || len(req.SubjectPins) != len(req.SubjectImages)) {
 		return nil, nil, "invalid_request", fmt.Errorf("subject_pins must match subject_images")
 	}
 	if len(req.References) > len(stylingAllowedRefSlots) {
 		return nil, nil, "invalid_request", fmt.Errorf("too many styling reference images")
+	}
+	if spec, ok := findInfluencerCLIStylingModelSpec(modelName); ok && len(req.SubjectImages)+len(req.References) > spec.MaxReferenceImages {
+		return nil, nil, "invalid_request", fmt.Errorf("total styling images exceeds %d for %s", spec.MaxReferenceImages, modelName)
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(req.UserPrompt)) > maxStylingPromptRunes {
 		return nil, nil, "invalid_request", fmt.Errorf("user_prompt exceeds %d characters", maxStylingPromptRunes)

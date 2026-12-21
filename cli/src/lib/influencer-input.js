@@ -513,8 +513,8 @@ function createInput(kind, flags) {
   }
 
   if (kind === "styling") {
-    if (!Array.isArray(input.subject_images) || input.subject_images.length < 1 || input.subject_images.length > 3) {
-      throw invalid("subject_images requires 1 to 3 reference images", "--subject");
+    if (!Array.isArray(input.subject_images) || input.subject_images.length < 1 || input.subject_images.length > 10) {
+      throw invalid("subject_images requires 1 to 10 reference images", "--subject");
     }
     input.subject_images = input.subject_images.map((raw) => {
       if (isTrustedTemplateUrl(raw)) {

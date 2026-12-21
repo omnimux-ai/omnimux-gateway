@@ -978,7 +978,7 @@ LEAVES.push(
   { name: "influencer.character.multiview", description: "Generate an optional multiview sheet from a successful original character using account credits", auth: "full", risk: "high-risk-write", dryRun: true, args: [{ name: "parent_task_id", type: "string", required: true, description: "Owned successful character task ID" }], flags: creationCommon, examples: ["omnimux influencer character multiview <task_id> --request-id views-001 --yes"] },
   { name: "influencer.styling.create", description: "Create a styled portrait from subject images, styling selections, and reference templates; consumes account credits", auth: "full", risk: "high-risk-write", dryRun: true, flags: [
     ...creationCommon,
-    influencerFlag("--subject", "file-or-https[]", "Repeatable subject portrait (1-3 required, max 5 MiB locally; templates forbidden)", true),
+    influencerFlag("--subject", "file-or-https[]", "Repeatable subject portrait (1-10 required, max 5 MiB locally; templates forbidden)", true),
     influencerFlag("--ref", "string[]", "Repeatable <slot>=<file-or-url> reference (slots: costume, pose, scene, style, accessory, furniture, animal, hair)"),
     influencerFlag("--template", "string[]", "Repeatable <slot>=<template_id>[:<variant>] shortcut resolving to /api/reference-templates/..."),
     influencerFlag("--selection", "json", "Styling taxonomy category-to-option-ID-array JSON object"),

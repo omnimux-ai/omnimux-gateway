@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -2158,7 +2159,7 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.Equal(t, []any{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"}, styling["aspect_ratios"])
 	assert.Equal(t, "auto", styling["default_aspect_ratio"])
 	assert.Equal(t, "half_body", styling["default_framing"])
-	assert.Equal(t, float64(3), styling["max_subject_images"])
+	assert.Equal(t, float64(10), styling["max_subject_images"])
 	assert.Equal(t, float64(len(stylingAllowedRefSlots)), styling["max_reference_images"])
 	assert.Equal(t, float64(maxStylingPromptRunes), styling["max_prompt_characters"])
 	assert.Equal(t, []any{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"}, styling["reference_slots"])
@@ -2416,12 +2417,58 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 			assert.Equal(t, "3:4", outMap["aspect_ratio"])
 			verifyRelayValidateAndBuild(t, m, task.PrivateData.GenerationQueue.Path, task.PrivateData.GenerationQueue.Body)
 		}
+		tenSubjects := []string{
+			subjectURL, subjectURL, subjectURL, subjectURL, subjectURL,
+			subjectURL, subjectURL, subjectURL, subjectURL, subjectURL,
+		}
+		recTen, respTen := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-ten-subjects",
+			"model":          "gpt-image-2.6",
+			"subject_images": tenSubjects,
+			"prompt":         "Warm studio beauty key light",
+		})
+		require.Equal(t, http.StatusOK, recTen.Code, recTen.Body.String())
+		tenTaskID := respTen["data"].(map[string]any)["task_id"].(string)
+		var tenTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", tenTaskID).First(&tenTask).Error)
+		var tenOut map[string]any
+		require.NoError(t, common.Unmarshal(tenTask.PrivateData.GenerationQueue.Body, &tenOut))
+		assert.Len(t, tenOut["image_urls"], 10)
+		assert.Contains(t, tenOut["prompt"], "Reference images 1 to 10")
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", tenTask.PrivateData.GenerationQueue.Path, tenTask.PrivateData.GenerationQueue.Body)
+
+		recAuto15, respAuto15 := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-auto-15-images",
+			"subject_images": tenSubjects,
+			"references": []gin.H{
+				{"slot": "costume", "url": "/api/reference-templates/costume-smart-trench/asset/default"},
+				{"slot": "pose", "url": "/api/reference-templates/pose-stand-front/asset/mannequin"},
+				{"slot": "scene", "url": "/api/reference-templates/scene-sunlit-studio/asset/default"},
+				{"slot": "style", "url": "/api/reference-templates/style-film-35mm/asset/default"},
+				{"slot": "accessory", "url": "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+			},
+		})
+		require.Equal(t, http.StatusOK, recAuto15.Code, recAuto15.Body.String())
+		auto15TaskID := respAuto15["data"].(map[string]any)["task_id"].(string)
+		var auto15Task model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", auto15TaskID).First(&auto15Task).Error)
+		var auto15Out map[string]any
+		require.NoError(t, common.Unmarshal(auto15Task.PrivateData.GenerationQueue.Body, &auto15Out))
+		assert.Equal(t, "gpt-image-2.6", auto15Out["model"])
+		assert.Len(t, auto15Out["image_urls"], 15)
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", auto15Task.PrivateData.GenerationQueue.Path, auto15Task.PrivateData.GenerationQueue.Body)
 	})
 
 	t.Run("validation and billing-bound rejections", func(t *testing.T) {
+		tenSubjects := []string{
+			subjectURL, subjectURL, subjectURL, subjectURL, subjectURL,
+			subjectURL, subjectURL, subjectURL, subjectURL, subjectURL,
+		}
+		elevenSubjects := append(slices.Clone(tenSubjects), subjectURL)
 		badCases := []struct {
 			name    string
 			payload gin.H
+			wantErr string
 		}{
 			{
 				name: "rejects group field",
@@ -2519,12 +2566,29 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 				},
 			},
 			{
-				name: "rejects more than 3 subject images",
+				name: "rejects more than 10 subject images",
 				payload: gin.H{
-					"request_id":     "cli-styling-bad-4subj",
-					"subject_images": []string{subjectURL, subjectURL, subjectURL, subjectURL},
+					"request_id":     "cli-styling-bad-11subj",
+					"subject_images": elevenSubjects,
 					"prompt":         "Studio look",
 				},
+				wantErr: "subject_images requires 1 to 10 reference images",
+			},
+			{
+				name: "rejects total images exceeding nano-banana-3 cap",
+				payload: gin.H{
+					"request_id":     "cli-styling-bad-nb3-total",
+					"model":          "nano-banana-3",
+					"subject_images": tenSubjects,
+					"references": []gin.H{
+						{"slot": "costume", "url": "/api/reference-templates/costume-smart-trench/asset/default"},
+						{"slot": "pose", "url": "/api/reference-templates/pose-stand-front/asset/mannequin"},
+						{"slot": "scene", "url": "/api/reference-templates/scene-sunlit-studio/asset/default"},
+						{"slot": "style", "url": "/api/reference-templates/style-film-35mm/asset/default"},
+						{"slot": "accessory", "url": "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+					},
+				},
+				wantErr: "selected model does not support the requested resolution, model_version, aspect_ratio, or reference images",
 			},
 			{
 				name: "rejects invalid aspect_ratio",
@@ -2594,6 +2658,9 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				rec, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", tc.payload)
 				assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+				if tc.wantErr != "" {
+					assert.Contains(t, rec.Body.String(), tc.wantErr)
+				}
 			})
 		}
 
