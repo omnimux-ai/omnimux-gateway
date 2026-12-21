@@ -360,6 +360,79 @@ func TestPlanInfluencerMotionPromptDepthParallelSuccessAndRecovery(t *testing.T)
 	}
 }
 
+func TestPlanInfluencerMotionPromptDepthSilentAudioCompatibility(t *testing.T) {
+	tests := []struct {
+		name            string
+		outModel        string
+		originModel     string
+		wantSilentAudio bool
+	}{
+		{name: "seedance-2-5 keeps generate_audio=false", outModel: "seedance-2-5", wantSilentAudio: true},
+		{name: "seedance-2-6 omits generate_audio", outModel: "seedance-2-6", wantSilentAudio: false},
+		{name: "seedance-2.6 dotted alias omits generate_audio", outModel: "Seedance-2.6", wantSilentAudio: false},
+		{name: "seedance-2-6-flash omits generate_audio", outModel: "seedance-2-6-flash", wantSilentAudio: false},
+		{name: "fallback origin_model_name seedance-2-6 omits generate_audio", outModel: "", originModel: "seedance-2-6", wantSilentAudio: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out := map[string]any{
+				"prompt":     "fixed",
+				"video_urls": []any{"https://files.example/orig.mp4"},
+				"image_urls": []any{"https://files.example/char.png"},
+			}
+			if tc.outModel != "" {
+				out["model"] = tc.outModel
+			}
+			_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+			if tc.originModel != "" {
+				task.Properties.OriginModelName = tc.originModel
+				require.NoError(t, model.DB.Model(task).Update("properties", task.Properties).Error)
+			}
+
+			stubMotionDepthPipeline(
+				t,
+				true,
+				func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+					return service.InfluencerMotionPlan{
+						Prompt: "depth prompt",
+						Traces: []service.InfluencerPlannerTrace{{Outcome: "received", Transport: "gemini_native"}},
+					}, nil
+				},
+				func(context.Context, int, string) (string, func(), error) {
+					return "https://files.example/depth.mp4", func() {}, nil
+				},
+			)
+
+			require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+			assert.Equal(t, []string{"https://files.example/depth.mp4"}, out["video_urls"])
+			if tc.wantSilentAudio {
+				assert.Equal(t, false, out["generate_audio"])
+			} else {
+				assert.NotContains(t, out, "generate_audio")
+			}
+
+			var stored model.Task
+			require.NoError(t, model.DB.First(&stored, task.ID).Error)
+			recoveredOut := map[string]any{
+				"prompt":         "fixed",
+				"video_urls":     []any{"https://files.example/orig.mp4"},
+				"image_urls":     []any{"https://files.example/char.png"},
+				"generate_audio": false,
+			}
+			if tc.outModel != "" {
+				recoveredOut["model"] = tc.outModel
+			}
+			require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), &stored, recoveredOut, scanner, "correction"))
+			if tc.wantSilentAudio {
+				assert.Equal(t, false, recoveredOut["generate_audio"])
+			} else {
+				assert.NotContains(t, recoveredOut, "generate_audio")
+			}
+		})
+	}
+}
+
 func TestPlanInfluencerMotionPromptDepthFallbackAtomicity(t *testing.T) {
 	t.Run("depth converter fails cancels sibling and falls back", func(t *testing.T) {
 		stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "rgb-fallback"}, nil, nil)
