@@ -139,11 +139,17 @@ func recJSONReq(t *testing.T, engine *gin.Engine, method, path string, userID in
 	return rec
 }
 
+type feedCategoryResp struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
 type feedRespEnvelope struct {
 	Success bool `json:"success"`
 	Data    struct {
 		FeedMode   string                  `json:"feed_mode"`
 		RecTraceID string                  `json:"rec_trace_id"`
+		Categories []feedCategoryResp      `json:"categories"`
 		Items      []InfluencerExploreItem `json:"items"`
 		NextCursor *string                 `json:"next_cursor"`
 		HasMore    bool                    `json:"has_more"`
@@ -623,4 +629,76 @@ func TestInfluencerRecommendationControllerAcceptance(t *testing.T) {
 	assert.Len(t, smallEnv.Data.Items, 6)
 	assert.False(t, smallEnv.Data.HasMore)
 	assert.Nil(t, smallEnv.Data.NextCursor)
+}
+
+func TestInfluencerExploreFeedExposesExpandedCategories(t *testing.T) {
+	baseItems := []InfluencerExploreItem{
+		{ID: "tpl_gesture", Title: "Gesture", Mode: "motion", VideoURL: "https://files.example.com/g.mp4", ThumbPath: "https://files.example.com/g.webp", DurationSec: 10, Category: "gesture"},
+		{ID: "tpl_kpop", Title: "Kpop", Mode: "motion", VideoURL: "https://files.example.com/k.mp4", ThumbPath: "https://files.example.com/k.webp", DurationSec: 12, Category: "kpop"},
+		{ID: "tpl_guofeng", Title: "Guofeng", Mode: "motion", VideoURL: "https://files.example.com/f.mp4", ThumbPath: "https://files.example.com/f.webp", DurationSec: 11, Category: "guofeng"},
+		{ID: "tpl_jazz", Title: "Jazz", Mode: "motion", VideoURL: "https://files.example.com/j.mp4", ThumbPath: "https://files.example.com/j.webp", DurationSec: 13, Category: "jazz"},
+		{ID: "tpl_texture", Title: "Texture", Mode: "motion", VideoURL: "https://files.example.com/t.mp4", ThumbPath: "https://files.example.com/t.webp", DurationSec: 10, Category: "质感穿搭"},
+		{ID: "tpl_makeup", Title: "Makeup", Mode: "motion", VideoURL: "https://files.example.com/m.mp4", ThumbPath: "https://files.example.com/m.webp", DurationSec: 9, Category: "妆造美学"},
+		{ID: "tpl_candid", Title: "Candid", Mode: "motion", VideoURL: "https://files.example.com/c.mp4", ThumbPath: "https://files.example.com/c.webp", DurationSec: 11, Category: "生活随拍"},
+	}
+
+	t.Run("exposes expanded categories in order and omits absent legacy categories", func(t *testing.T) {
+		engine, _ := setupInfluencerRecTestEnv(t, baseItems)
+		rec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app", 0, nil, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var env feedRespEnvelope
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &env))
+		assert.Equal(t, []feedCategoryResp{
+			{ID: "recommended", Label: "推荐"},
+			{ID: "gesture", Label: "手势舞"},
+			{ID: "kpop", Label: "女团"},
+			{ID: "guofeng", Label: "国风"},
+			{ID: "jazz", Label: "爵士"},
+			{ID: "质感穿搭", Label: "质感穿搭"},
+			{ID: "妆造美学", Label: "妆造美学"},
+			{ID: "生活随拍", Label: "生活随拍"},
+		}, env.Data.Categories)
+	})
+
+	t.Run("filters each expanded category and applies default action and aesthetic", func(t *testing.T) {
+		engine, _ := setupInfluencerRecTestEnv(t, baseItems)
+		cases := []struct {
+			category      string
+			wantAction    string
+			wantAesthetic string
+			wantUseCases  []string
+		}{
+			{category: "质感穿搭", wantAction: "street_walk", wantAesthetic: "quiet_luxury", wantUseCases: []string{"outfit_testing", "viral_transform"}},
+			{category: "妆造美学", wantAction: "outfit_transition", wantAesthetic: "old_money_gala", wantUseCases: []string{"viral_transform"}},
+			{category: "生活随拍", wantAction: "slow_lookback", wantAesthetic: "pure_desire", wantUseCases: []string{"viral_transform"}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.category, func(t *testing.T) {
+				rec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app&category="+url.QueryEscape(tc.category), 0, nil, nil)
+				require.Equal(t, http.StatusOK, rec.Code)
+
+				var env feedRespEnvelope
+				require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &env))
+				require.Len(t, env.Data.Items, 1)
+				assert.Equal(t, tc.category, env.Data.Items[0].Category)
+				assert.Equal(t, tc.wantAction, env.Data.Items[0].ActionType)
+				assert.Equal(t, tc.wantAesthetic, env.Data.Items[0].AestheticStyle)
+				assert.Equal(t, tc.wantUseCases, env.Data.Items[0].UseCases)
+			})
+		}
+	})
+
+	t.Run("omits 生活随拍 pill when no templates exist for it", func(t *testing.T) {
+		withoutCandid := baseItems[:len(baseItems)-1]
+		engine, _ := setupInfluencerRecTestEnv(t, withoutCandid)
+		rec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app", 0, nil, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var env feedRespEnvelope
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &env))
+		assert.NotContains(t, env.Data.Categories, feedCategoryResp{ID: "生活随拍", Label: "生活随拍"})
+		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "质感穿搭", Label: "质感穿搭"})
+		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "妆造美学", Label: "妆造美学"})
+	})
 }
