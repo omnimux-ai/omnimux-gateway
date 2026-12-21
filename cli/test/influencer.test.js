@@ -1223,6 +1223,40 @@ test("influencer process: styling input submits pinned catalog references withou
   ]);
 });
 
+test("influencer process: styling input accepts 10 subject_images and rejects 11 locally", async (t) => {
+  const fx = await fixture(t, (_req, res, call) => {
+    if (call.url === "/api/influencer/v1/styling" && call.method === "POST") {
+      json(res, 200, task({ request_id: call.body.request_id, kind: "styling" }));
+    } else json(res, 500, { code: "unexpected_network" });
+  });
+  const inputFile = path.join(fx.root, "styling-subjects.json");
+  const args = ["influencer", "styling", "create", "--input", inputFile, "--yes"];
+  const tenSubjects = Array.from({ length: 10 }, (_, i) => `https://files.example.test/subject-${i + 1}.png`);
+
+  fs.writeFileSync(inputFile, JSON.stringify({
+    request_id: "styling-11-subjects",
+    subject_images: [...tenSubjects, "https://files.example.test/subject-11.png"],
+    prompt: "Studio look",
+  }));
+  const bad = await fx.run(args);
+  assert.equal(bad.code, 3, bad.stderr);
+  assert.equal(envelopes(bad).error.type, "usage");
+  assert.match(envelopes(bad).error.message, /subject_images requires 1 to 10 reference images/);
+  assert.equal(fx.calls.length, 0);
+
+  const okInput = {
+    request_id: "styling-10-subjects",
+    subject_images: tenSubjects,
+    prompt: "Studio look",
+  };
+  fs.writeFileSync(inputFile, JSON.stringify(okInput));
+  const ok = await fx.run(args);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(fx.calls.map(({ body, method, url }) => ({ body, method, url })), [
+    { body: okInput, method: "POST", url: "/api/influencer/v1/styling" },
+  ]);
+});
+
 test("influencer process: upscale create validates image/video constraints and submits to /upscales", async (t) => {
   const submitted = [];
   const fx = await fixture(t, (_req, res, call) => {

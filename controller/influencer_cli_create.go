@@ -1298,7 +1298,7 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.Influenc
 		"framings":              []string{"closeup", "half_body", "full_body"},
 		"default_framing":       "half_body",
 		"reference_slots":       []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"},
-		"max_subject_images":    3,
+		"max_subject_images":    maxStylingSubjectImages,
 		"max_reference_images":  len(stylingAllowedRefSlots),
 		"max_prompt_characters": maxStylingPromptRunes,
 		"models":                models,
@@ -1551,8 +1551,8 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		catalogSurface = string(surface)
 	}
 
-	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > 3 {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "subject_images requires 1 to 3 reference images")
+	if len(req.SubjectImages) == 0 || len(req.SubjectImages) > maxStylingSubjectImages {
+		influencerError(c, http.StatusBadRequest, "invalid_request", fmt.Sprintf("subject_images requires 1 to %d reference images", maxStylingSubjectImages))
 		return
 	}
 	for i := range req.SubjectImages {

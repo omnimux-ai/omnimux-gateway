@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -519,18 +520,83 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	assert.Equal(t, 1, outNBLite["n"])
 	assert.NotContains(t, outNBLite, "resolution")
 
+	tenSubjects := make([]string, 10)
+	for i := range tenSubjects {
+		tenSubjects[i] = "/api/reference-templates/portrait-short-natural/asset/default"
+	}
+	elevenSubjects := append(slices.Clone(tenSubjects), "/api/reference-templates/portrait-short-natural/asset/default")
+
+	outTen, _, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: tenSubjects,
+	})
+	require.NoError(t, err)
+	assert.Len(t, outTen["image_urls"], 10)
+	assert.Contains(t, outTen["prompt"], "Reference images 1 to 10")
+
+	outNB3ExactCap, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-3", "default", influencerStylingRequest{
+		Model:         "nano-banana-3",
+		Group:         "default",
+		SubjectImages: tenSubjects,
+		References: []influencerStylingRefInput{
+			{Slot: "costume", URL: "/api/reference-templates/costume-smart-trench/asset/default"},
+			{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+			{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
+			{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Len(t, outNB3ExactCap["image_urls"], 14)
+
+	outGPTExactCap, _, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: tenSubjects,
+		References: []influencerStylingRefInput{
+			{Slot: "costume", URL: "/api/reference-templates/costume-smart-trench/asset/default"},
+			{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+			{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
+			{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+			{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+			{Slot: "furniture", URL: cdnFurnitureURL},
+		},
+	})
+	require.NoError(t, err)
+	assert.Len(t, outGPTExactCap["image_urls"], 16)
+
 	cases := []struct {
-		name string
-		req  influencerStylingRequest
-		mod  string
+		name    string
+		req     influencerStylingRequest
+		mod     string
+		wantErr string
 	}{
-		{"missing subjects", influencerStylingRequest{Model: "gpt-image-2.6"}, "gpt-image-2.6"},
-		{"four subjects", influencerStylingRequest{Model: "gpt-image-2.6", SubjectImages: []string{
-			"/api/reference-templates/portrait-short-natural/asset/default",
-			"/api/reference-templates/portrait-medium-editorial/asset/default",
-			"/api/reference-templates/portrait-long-cinematic/asset/default",
-			"/api/reference-templates/portrait-short-natural/asset/default",
-		}}, "gpt-image-2.6"},
+		{"missing subjects", influencerStylingRequest{Model: "gpt-image-2.6"}, "gpt-image-2.6", "subject_images requires 1 to 10 reference images"},
+		{"eleven subjects", influencerStylingRequest{Model: "gpt-image-2.6", SubjectImages: elevenSubjects}, "gpt-image-2.6", "subject_images requires 1 to 10 reference images"},
+		{"nano-banana-3 total images exceed model cap", influencerStylingRequest{
+			Model:         "nano-banana-3",
+			SubjectImages: tenSubjects,
+			References: []influencerStylingRefInput{
+				{Slot: "costume", URL: "/api/reference-templates/costume-smart-trench/asset/default"},
+				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
+				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+			},
+		}, "nano-banana-3", "total styling images exceeds 14 for nano-banana-3"},
+		{"gpt-image-2.6 total images exceed model cap", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			SubjectImages: tenSubjects,
+			References: []influencerStylingRefInput{
+				{Slot: "costume", URL: "/api/reference-templates/costume-smart-trench/asset/default"},
+				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
+				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
+				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
+				{Slot: "furniture", URL: cdnFurnitureURL},
+				{Slot: "animal", URL: cdnAnimalURL},
+			},
+		}, "gpt-image-2.6", "total styling images exceeds 16 for gpt-image-2.6"},
 		{"duplicate slot", influencerStylingRequest{
 			Model:         "gpt-image-2.6",
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
@@ -538,21 +604,21 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
 				{Slot: "pose", URL: "/api/reference-templates/pose-sit-relaxed/asset/mannequin"},
 			},
-		}, "gpt-image-2.6"},
+		}, "gpt-image-2.6", ""},
 		{"missing template", influencerStylingRequest{
 			Model:         "gpt-image-2.6",
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
 			References: []influencerStylingRefInput{
 				{Slot: "pose", URL: "/api/reference-templates/does-not-exist/asset/mannequin"},
 			},
-		}, "gpt-image-2.6"},
+		}, "gpt-image-2.6", ""},
 		{"unsupported slot", influencerStylingRequest{
 			Model:         "gpt-image-2.6",
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
 			References: []influencerStylingRefInput{
 				{Slot: "vehicle", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
 			},
-		}, "gpt-image-2.6"},
+		}, "gpt-image-2.6", ""},
 		{"too many references", influencerStylingRequest{
 			Model:         "gpt-image-2.6",
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
@@ -567,19 +633,19 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "hair", URL: cdnAnimalURL},
 				{Slot: "portrait", URL: "/api/reference-templates/portrait-short-natural/asset/default"},
 			},
-		}, "gpt-image-2.6"},
+		}, "gpt-image-2.6", "too many styling reference images"},
 		{"prompt too long", influencerStylingRequest{
 			Model:         "gpt-image-2.6",
 			SubjectImages: []string{"/api/reference-templates/portrait-short-natural/asset/default"},
 			UserPrompt:    strings.Repeat("a", maxStylingPromptRunes+1),
-		}, "gpt-image-2.6"},
+		}, "gpt-image-2.6", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, _, reqErr := buildInfluencerStyling(context.Background(), 7, tc.mod, "default", tc.req)
 			require.Error(t, reqErr)
-			if tc.name == "too many references" {
-				assert.Contains(t, reqErr.Error(), "too many styling reference images")
+			if tc.wantErr != "" {
+				assert.Contains(t, reqErr.Error(), tc.wantErr)
 			}
 		})
 	}
