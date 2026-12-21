@@ -630,6 +630,35 @@ func TestAssetPublicationRetainsPinnedImagesAcrossRollbackAndRevocation(t *testi
 	cli := a
 	cli.Surfaces = []string{"cli"}
 	require.NoError(t, publish(pointer{Version: release(cli)}))
+	t.Run("meta dims region allowlist", func(t *testing.T) {
+		char := cli
+		char.ID = "char-region"
+		char.Aliases = nil
+		char.Category = "character"
+		char.Slot = ""
+		char.Market = MarketNonCN
+		char.Surfaces = []string{"desktop"}
+		char.Usages = []string{"preview"}
+		char.Meta = map[string]any{"dims": map[string]any{"type": "digital-human", "region": "Asia"}}
+		charCat := func(item Asset) string {
+			return upload("releases/$hash.json", AssetCatalog{
+				Schema: 1, Items: []Asset{item},
+				Categories: []Category{{ID: "character", ZH: "角色", EN: "Characters"}},
+			})
+		}
+		require.NoError(t, publish(pointer{Version: charCat(char)}))
+		c, err := CurrentCatalog(ctx)
+		require.NoError(t, err)
+		items := c.Surface("desktop").Items
+		require.Len(t, items, 1)
+		assert.Equal(t, map[string]any{"type": "digital-human", "region": "Asia"}, items[0].Meta["dims"])
+
+		invalid := char
+		invalid.Meta = map[string]any{"dims": map[string]any{"type": "digital-human", "unknown_dim": "x"}}
+		assert.Error(t, publish(pointer{Version: charCat(invalid)}))
+		ResetCache()
+		require.NoError(t, publish(pointer{Version: release(cli)}))
+	})
 	missingSlot := cli
 	missingSlot.Slot = ""
 	require.Error(t, publish(pointer{Version: release(missingSlot)}))

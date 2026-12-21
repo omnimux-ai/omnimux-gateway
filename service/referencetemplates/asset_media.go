@@ -65,7 +65,7 @@ func (a Asset) validMetadata(origins map[string]bool) bool {
 				return false
 			}
 			for k, v := range dims {
-				if _, ok := v.(string); !ok || !slices.Contains([]string{"type", "gender", "age", "figure", "name", "industry", "scene", "pose", "outfit"}, k) {
+				if _, ok := v.(string); !ok || !slices.Contains([]string{"type", "region", "gender", "age", "figure", "name", "industry", "scene", "pose", "outfit"}, k) {
 					return false
 				}
 			}
