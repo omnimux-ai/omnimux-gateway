@@ -890,6 +890,13 @@ export const zhTW: LandingCopy = {
       {
         title: '工具',
         links: [
+          { label: '全部 AI 工具', href: '/zh-tw/tools' },
+          { label: 'AI 圖片生成', href: '/zh-tw/tools/ai-image-generator' },
+          { label: 'AI 虛擬試穿', href: '/zh-tw/tools/virtual-try-on' },
+          {
+            label: 'Amazon AI 合規標記',
+            href: '/zh-tw/tools/synthetic-performer-tagger',
+          },
           {
             label: 'TikTok 影片下載',
             href: '/zh-tw/tools/tiktok-video-downloader',
@@ -902,24 +909,16 @@ export const zhTW: LandingCopy = {
             label: 'TikTok 字幕提取',
             href: '/zh-tw/tools/tiktok-transcript-generator',
           },
-          { label: '商品生影片', href: '#tools' },
-          { label: '爆款複刻', href: '#tools' },
-          { label: '影片轉提示詞', href: '#tools' },
-          { label: '商品套圖', href: '#tools' },
-          { label: '商品詳情圖', href: '#tools' },
-          { label: '圖文輪播', href: '#tools' },
-          { label: '數位人形象', href: '#tools' },
-          { label: '字幕燒錄', href: '#tools' },
         ],
       },
       {
         title: '模型',
         links: [
-          { label: 'Seedance 2.5', href: '#models' },
-          { label: 'Seedance 2.0', href: '#models' },
-          { label: 'GPT Image 2.5', href: '#models' },
-          { label: 'Nano Banana', href: '#models' },
-          { label: 'Suno', href: '#models' },
+          { label: 'Seedance 2.5', href: '/pricing/seedance-2-5' },
+          { label: 'Seedance 2.0', href: '/pricing/seedance-2-0' },
+          { label: 'GPT Image 2.6', href: '/pricing/gpt-image-2.6' },
+          { label: 'Nano Banana 2.1', href: '/pricing/nano-banana-2-1' },
+          { label: 'Suno', href: '/pricing/suno' },
         ],
       },
       {
@@ -928,6 +927,9 @@ export const zhTW: LandingCopy = {
           { label: '文件', href: docsQuickstartUrl('zh-TW'), external: true },
           { label: '教學', href: '/guides', external: true },
           { label: '部落格', href: '/blog', external: true },
+          { label: 'MCP', href: '/zh-tw/mcp' },
+          { label: 'CLI', href: '/zh-tw/cli' },
+          { label: 'Skills', href: '/zh-tw/skills' },
           {
             label: '服務狀態',
             href: 'https://status.omnimux.ai',
