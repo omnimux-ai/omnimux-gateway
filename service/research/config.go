@@ -156,7 +156,7 @@ func LoadConfig() Config {
 		PathXSearch:                common.GetEnvOrDefaultString("RESEARCH_PATH_X_SEARCH", "/api/v1/twitter/web/fetch_search_timeline"),
 		PathXUserPosts:             common.GetEnvOrDefaultString("RESEARCH_PATH_X_USER_POSTS", "/api/v1/twitter/web/fetch_user_post_tweet"),
 		PathXVideo:                 common.GetEnvOrDefaultString("RESEARCH_PATH_X_VIDEO", "/api/v1/twitter/web/fetch_tweet_detail"),
-		PathDouyinSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_SEARCH", "/api/v1/douyin/search/fetch_general_search"),
+		PathDouyinSearch:           common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_SEARCH", "/api/v1/douyin/search/fetch_video_search_v1"),
 		PathDouyinUserPosts:        common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_USER_POSTS", "/api/v1/douyin/app/v3/fetch_user_post_videos"),
 		PathDouyinVideo:            common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_VIDEO", "/api/v1/douyin/app/v3/fetch_one_video_v3"),
 		PathDouyinVideoByShare:     common.GetEnvOrDefaultString("RESEARCH_PATH_DOUYIN_VIDEO_BY_SHARE", "/api/v1/douyin/app/v3/fetch_one_video_by_share_url"),
