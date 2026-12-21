@@ -127,6 +127,7 @@ function summary(title: string, body: string, brand: SiteBrand): string {
     `<a href="${base}/mcp">MCP</a>`,
     `<a href="${base}/cli">CLI</a>`,
     `<a href="${base}/guides">Guides</a>`,
+    `<a href="${base}/about">About</a>`,
     `<a href="${DOCS_URL}/en/quickstart">Docs</a>`,
   ].join(' | ')
   return `<noscript><div id="geo-ssr"><header>${paragraph(`${brand.brandName} - ${hostname}`)}<nav>${nav}</nav></header><main><h1>${escapeHtml(title)}</h1>${body}</main></div></noscript>`

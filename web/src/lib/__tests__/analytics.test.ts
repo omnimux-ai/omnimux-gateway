@@ -904,7 +904,9 @@ describe('Umami beforeSend filter', () => {
       'https://billing.stripe.com/p/session/abc',
       'https://appleid.apple.com/auth/authorize',
       'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      'https://github.com/login',
       'https://github.com/login/oauth/authorize?client_id=abc',
+      'https://github.com/sessions',
       'https://github.com/sessions/two-factor',
     ]) {
       expect(

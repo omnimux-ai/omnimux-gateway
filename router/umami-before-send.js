@@ -70,7 +70,7 @@
 
   function isAuthOrPaymentReferrer(refUrl) {
     var host = String(refUrl.hostname || '').toLowerCase();
-    if (/^accounts\.google\.[a-z.]+$/.test(host)) {
+    if (/^accounts\.google\.(?:com|[a-z]{2})(?:\.[a-z]{2})?\.?$/.test(host)) {
       return true;
     }
     if (

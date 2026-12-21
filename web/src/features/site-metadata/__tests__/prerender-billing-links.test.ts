@@ -96,6 +96,9 @@ function billingClaimRemainder(text: string): string {
  */
 const INFLUENCER_HREF = /href="(?:https?:\/\/[^/"]+)?\/influencer(?=["?#/])/
 
+const APPROVED_SEARCH_PRICING =
+  'Pay-as-you-go credits with volume top-up discounts, no subscription required. Check current model rates before you generate.'
+
 describe('prerendered billing copy and studio links', () => {
   it('keeps /pricing and /inspiration heads and summaries free of subscription and free-credit claims', () => {
     for (const path of ['/pricing', '/inspiration']) {
@@ -113,11 +116,12 @@ describe('prerendered billing copy and studio links', () => {
   })
 
   it('states the approved pricing sentence on /pricing', () => {
+    expect(SEARCH_PRICING).toBe(APPROVED_SEARCH_PRICING)
     const page = manifest.pages['/pricing']
     expect(page.head).toContain(
-      `<meta name="description" content="${SEARCH_PRICING}" />`
+      `<meta name="description" content="${APPROVED_SEARCH_PRICING}" />`
     )
-    expect(page.summary).toContain(`<p>${SEARCH_PRICING}</p>`)
+    expect(page.summary).toContain(`<p>${APPROVED_SEARCH_PRICING}</p>`)
   })
 
   it('does not link /pricing, /inspiration or /ai-influencer-studio to /influencer', () => {

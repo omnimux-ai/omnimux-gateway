@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -237,11 +238,10 @@ func isAPISubdomainHost(requestHost, canonicalSiteURL string) bool {
 
 // applyAPISubdomainNoindex aligns the HTML meta robots directive with the
 // X-Robots-Tag header on api. subdomains so crawlers never see conflicting signals.
+var apiSubdomainMetaRobotsPattern = regexp.MustCompile(`(?i)<meta\s+name="robots"\s+content="index,\s*follow"\s*/?>`)
+
 func applyAPISubdomainNoindex(page []byte) []byte {
-	htmlText := string(page)
-	htmlText = strings.ReplaceAll(htmlText, `<meta name="robots" content="index,follow" />`, `<meta name="robots" content="noindex,follow" />`)
-	htmlText = strings.ReplaceAll(htmlText, `<meta name="robots" content="index, follow" />`, `<meta name="robots" content="noindex, follow" />`)
-	return []byte(htmlText)
+	return apiSubdomainMetaRobotsPattern.ReplaceAll(page, []byte(`<meta name="robots" content="noindex,follow" />`))
 }
 
 // fork: inspiration share pages get their own indexable head only when the

@@ -461,13 +461,28 @@ func TestWebSearchPagesCachePolicySplitsPublicPrivateAnd404(t *testing.T) {
 }
 
 func TestWebAPISubdomainRobotsAndNoindexMetaAlignment(t *testing.T) {
-	t.Setenv("UMAMI_WEBSITE_ID", "test-website-id")
+	prevShareLookup := inspirationShareLookup
+	t.Cleanup(func() { inspirationShareLookup = prevShareLookup })
+	inspirationShareLookup = func(shareID string) (*model.InspirationShare, error) {
+		if shareID == "perm-guide-share" {
+			return &model.InspirationShare{
+				Title:       "Sample",
+				Description: "Sample description",
+				CoverUrl:    "https://omnimux.ai/og.png",
+			}, nil
+		}
+		return nil, gorm.ErrRecordNotFound
+	}
+
 	manifest := searchPageTestManifest(t)
 	var parsed webSearchManifest
 	require.NoError(t, common.Unmarshal(manifest, &parsed))
 	home := parsed.Pages["/"]
 	home.Head = `<title>Home | OmniMux</title><meta name="robots" content="index,follow" /><link rel="canonical" href="https://omnimux.ai/" />`
 	parsed.Pages["/"] = home
+	guide := parsed.Pages["/guides"]
+	guide.DocumentHTML = `<!doctype html><html lang="en"><head><title>Guides | OmniMux</title><meta name="robots" content="index,follow"><link rel="canonical" href="https://omnimux.ai/guides"></head><body><main><h1>Guides</h1></main></body></html>`
+	parsed.Pages["/guides"] = guide
 	updatedManifest, err := common.Marshal(parsed)
 	require.NoError(t, err)
 
@@ -478,7 +493,12 @@ func TestWebAPISubdomainRobotsAndNoindexMetaAlignment(t *testing.T) {
 		byID:  map[string]inspirationCatalogZone{"seedance-2.5": {ID: "seedance-2.5", Label: "Seedance 2.5", MediaType: "video", Count: 10}},
 	}
 	pages.catalog.expiresAt = time.Now().Add(time.Hour)
-	routes, err := buildWebAppRoutes([]byte(appRouteTestManifest))
+	var appManifest webAppRouteManifest
+	require.NoError(t, common.Unmarshal([]byte(appRouteTestManifest), &appManifest))
+	appManifest.Paths = append(appManifest.Paths, "/guides")
+	appData, err := common.Marshal(appManifest)
+	require.NoError(t, err)
+	routes, err := buildWebAppRoutes(appData)
 	require.NoError(t, err)
 
 	engine := gin.New()
@@ -496,12 +516,13 @@ func TestWebAPISubdomainRobotsAndNoindexMetaAlignment(t *testing.T) {
 
 	pagesRouter := gin.New()
 	pagesRouter.NoRoute(routes.serve(pages))
-	for _, path := range []string{"/", "/inspiration/models/seedance-2.5"} {
+	for _, path := range []string{"/", "/guides", "/inspiration/models/seedance-2.5", "/s/perm-guide-share"} {
 		apiPage := performHostRequest(pagesRouter, http.MethodGet, path, "api.omnimux.ai")
 		require.Equal(t, http.StatusOK, apiPage.Code, path)
 		assert.Equal(t, "noindex, follow", apiPage.Header().Get("X-Robots-Tag"), path)
 		assert.Contains(t, apiPage.Body.String(), `<meta name="robots" content="noindex,follow" />`, path)
-		assert.NotContains(t, apiPage.Body.String(), `<meta name="robots" content="index,follow" />`, path)
+		assert.NotContains(t, apiPage.Body.String(), `content="index,follow"`, path)
+		assert.NotContains(t, apiPage.Body.String(), `content="index, follow"`, path)
 	}
 }
 

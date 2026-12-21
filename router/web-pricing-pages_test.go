@@ -274,10 +274,22 @@ func TestRetiredPricingModelRedirects(t *testing.T) {
 		}
 	})
 
-	t.Run("returns 404 when successor is missing", func(t *testing.T) {
+	t.Run("returns 404 when successor is missing, private-only, or double-encoded", func(t *testing.T) {
 		withStubbedPricingPagesCatalog(t, nil)
 		resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "omnimux.ai")
 		assert.Equal(t, http.StatusNotFound, resp.Code)
+
+		withStubbedPricingPagesCatalog(t, []model.Pricing{
+			{ModelName: "gpt-image-2.6", BrandName: "OpenAI", EnableGroup: []string{"vip-internal"}, Contract: pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")},
+		})
+		privResp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "omnimux.ai")
+		assert.Equal(t, http.StatusNotFound, privResp.Code)
+
+		withStubbedPricingPagesCatalog(t, liveRows)
+		doubleEnc := performHostRequest(pagesOnly, http.MethodGet, "/pricing/gpt-image-2%252e5", "omnimux.ai")
+		assert.Equal(t, http.StatusOK, doubleEnc.Code)
+		assert.Equal(t, "noindex, follow", doubleEnc.Header().Get("X-Robots-Tag"))
+		assert.Empty(t, doubleEnc.Header().Get("Location"))
 	})
 
 	t.Run("serves normally when old slug is live", func(t *testing.T) {

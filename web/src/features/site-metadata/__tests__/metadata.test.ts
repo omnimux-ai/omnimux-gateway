@@ -190,6 +190,7 @@ describe('public page metadata', () => {
       '/mcp',
       '/cli',
       '/guides',
+      '/about',
     ]) {
       expect(homeSummary, hubPath).toContain(`href="https://omnimux.ai${hubPath}"`)
     }

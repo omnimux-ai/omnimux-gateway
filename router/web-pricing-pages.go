@@ -53,7 +53,9 @@ func retiredPricingModelRedirectPath(canonical string) (string, bool) {
 	if !found {
 		return "", false
 	}
-	if !webPricingModelExists(name) && webPricingModelExists(target) {
+	if !webPricingModelExists(name) && slices.ContainsFunc(indexablePricingModels(), func(row model.Pricing) bool {
+		return row.ModelName == target
+	}) {
 		return pricingModelsPrefix + target, true
 	}
 	return "", false
@@ -787,7 +789,7 @@ func (pages webSearchPages) servePricingModelPage(c *gin.Context) {
 		pages.servePricingModelPrivateOK(c)
 		return
 	}
-	if targetPath, redirected := retiredPricingModelRedirectPath(pricingModelsPrefix + modelName); redirected {
+	if targetPath, redirected := retiredPricingModelRedirectPath(pricingModelsPrefix + rawSegment); redirected {
 		location := targetPath
 		if c.Request.URL.RawQuery != "" {
 			location += "?" + c.Request.URL.RawQuery
