@@ -305,20 +305,33 @@ func generateSixDigitOTP() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
+const smsRateLimitLua = `
+local c = redis.call('INCR', KEYS[1])
+if c == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return c
+`
+
 func allowSMSWindow(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
 	if common.RDB != nil {
-		count, err := common.RDB.Incr(ctx, key).Result()
+		ttlSecs := max(int(window/time.Second), 1)
+		res, err := common.RDB.Eval(ctx, smsRateLimitLua, []string{key}, ttlSecs).Int64()
 		if err != nil {
 			return false, err
 		}
-		if count == 1 {
-			_ = common.RDB.Expire(ctx, key, window).Err()
-		}
-		return count <= int64(limit), nil
+		return res <= int64(limit), nil
 	}
 	now := time.Now()
 	smsMemLimitMu.Lock()
 	defer smsMemLimitMu.Unlock()
+	if len(smsMemBuckets) > 1024 {
+		for k, b := range smsMemBuckets {
+			if !b.resetAt.After(now) {
+				delete(smsMemBuckets, k)
+			}
+		}
+	}
 	bucket, ok := smsMemBuckets[key]
 	if !ok || !bucket.resetAt.After(now) {
 		smsMemBuckets[key] = smsMemBucket{count: 1, resetAt: now.Add(window)}
@@ -416,6 +429,9 @@ func SendSMSOTP(ctx context.Context, phoneE164, intent, clientIP string) (challe
 // VerifySMSOTP atomically verifies and consumes an OTP challenge.
 // Failed attempts are committed up to MaxAttempts before locking out the challenge.
 func VerifySMSOTP(phoneE164, challengeToken, code, intent string) error {
+	if !system_setting.MobileAuthConfigSnapshot().SMSAuthEnabled {
+		return ErrSMSAuthDisabled
+	}
 	trimmedCode := strings.TrimSpace(code)
 	if len(trimmedCode) != 6 {
 		return ErrSMSOTPFormat
@@ -430,7 +446,7 @@ func VerifySMSOTP(phoneE164, challengeToken, code, intent string) error {
 	}
 
 	candidateHash := smsOTPHash(trimmedCode)
-	return model.UpdateAuthFlowLocked(
+	err := model.UpdateAuthFlowLocked(
 		challengeToken,
 		model.AuthFlowMatch{Purpose: model.AuthFlowPurposeSMSOTP},
 		func(flow *model.AuthFlow) (map[string]any, error) {
@@ -464,4 +480,8 @@ func VerifySMSOTP(phoneE164, challengeToken, code, intent string) error {
 			return map[string]any{"consumed_at": now}, nil
 		},
 	)
+	if errors.Is(err, model.ErrAuthFlowInvalid) || errors.Is(err, model.ErrAuthFlowExpired) || errors.Is(err, model.ErrAuthFlowConsumed) {
+		return ErrSMSOTPInvalid
+	}
+	return err
 }

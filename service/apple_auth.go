@@ -37,6 +37,7 @@ type AppleIdentity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
+	ExpiresAt     time.Time
 }
 
 type appleClaims struct {
@@ -155,12 +156,18 @@ func fetchAppleJWKS(ctx context.Context, jwksURL string) (map[string]*rsa.Public
 		if jwk.Kty != "RSA" || jwk.Kid == "" || jwk.N == "" || jwk.E == "" {
 			continue
 		}
+		if jwk.Use != "" && jwk.Use != "sig" {
+			continue
+		}
+		if jwk.Alg != "" && jwk.Alg != "RS256" {
+			continue
+		}
 		nBytes, err := base64.RawURLEncoding.DecodeString(jwk.N)
 		if err != nil {
 			continue
 		}
 		eBytes, err := base64.RawURLEncoding.DecodeString(jwk.E)
-		if err != nil || len(eBytes) == 0 {
+		if err != nil || len(eBytes) == 0 || len(eBytes) > 4 {
 			continue
 		}
 		var eInt int
@@ -208,6 +215,7 @@ func VerifyAppleIdentityToken(ctx context.Context, identityToken, rawNonce strin
 		jwt.WithIssuer(appleIssuer),
 		jwt.WithLeeway(60*time.Second),
 		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
 	)
 	if err != nil || !parsed.Valid {
 		return nil, ErrAppleTokenInvalid
@@ -225,10 +233,14 @@ func VerifyAppleIdentityToken(ctx context.Context, identityToken, rawNonce strin
 	if !audienceMatched {
 		return nil, ErrAppleTokenInvalid
 	}
-	if rawNonce != "" {
+	tokenNonce := strings.TrimSpace(claims.Nonce)
+	if tokenNonce != "" || rawNonce != "" {
+		if tokenNonce == "" || rawNonce == "" {
+			return nil, ErrAppleTokenInvalid
+		}
 		sum := sha256.Sum256([]byte(rawNonce))
 		expectedNonce := hex.EncodeToString(sum[:])
-		if subtle.ConstantTimeCompare([]byte(strings.ToLower(claims.Nonce)), []byte(expectedNonce)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(strings.ToLower(tokenNonce)), []byte(expectedNonce)) != 1 {
 			return nil, ErrAppleTokenInvalid
 		}
 	}
@@ -239,9 +251,14 @@ func VerifyAppleIdentityToken(ctx context.Context, identityToken, rawNonce strin
 	case string:
 		verified = strings.EqualFold(v, "true")
 	}
+	var expiresAt time.Time
+	if claims.ExpiresAt != nil {
+		expiresAt = claims.ExpiresAt.Time
+	}
 	return &AppleIdentity{
 		Subject:       strings.TrimSpace(claims.Subject),
 		Email:         strings.TrimSpace(claims.Email),
 		EmailVerified: verified,
+		ExpiresAt:     expiresAt,
 	}, nil
 }

@@ -8586,6 +8586,7 @@
     "Two-factor authentication enabled successfully!": "Authentification à deux facteurs activée avec succès!",
     "Two-factor authentication is already enabled.": "L’authentification à deux facteurs est déjà activée.",
     "Two-factor authentication is not enabled.": "L’authentification à deux facteurs n’est pas activée.",
+    "Two-factor authentication is required": "Une authentification à deux facteurs est requise",
     "Two-factor authentication is temporarily locked.": "L’authentification à deux facteurs est temporairement verrouillée.",
     "Two-factor authentication reset": "Authentification à deux facteurs réinitialisée",
     "Two-Step Verification": "Validation en deux étapes",

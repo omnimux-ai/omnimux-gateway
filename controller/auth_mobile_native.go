@@ -156,6 +156,20 @@ func completeNativeAuthLogin(c *gin.Context, user *model.User, clientType, metho
 	}
 	c.Set("login_method", method)
 	if clientType == clientTypeMobileApp {
+		challenge, err := service.StartLoginVerification(user, method)
+		if err != nil {
+			if errors.Is(err, service.ErrVerificationUnavailable) {
+				common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Two-factor authentication is required"))
+				return
+			}
+			writeSecurityOperationError(c, err)
+			return
+		}
+		if challenge != nil {
+			setAuthNoStore(c)
+			common.ApiSuccess(c, challenge)
+			return
+		}
 		issueMobileAppLogin(c, user, method)
 		return
 	}
@@ -204,11 +218,8 @@ func SendSMSAuthCode(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	clientType := normalizeAuthClientType(req.ClientType)
-	if clientType != clientTypeMobileApp {
-		if !verifyTurnstileTokenForWebSMS(c, req.TurnstileToken) {
-			return
-		}
+	if !verifyTurnstileTokenForWebSMS(c, req.TurnstileToken) {
+		return
 	}
 	phoneE164, err := model.NormalizePhoneE164(req.Phone)
 	if err != nil {
@@ -473,6 +484,16 @@ func BindWeChatOpen(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid request")
 		return
 	}
+	appID, appSecret := cfg.WeChatOpenWebAppID, cfg.WeChatOpenWebAppSecret
+	meta := "web"
+	if normalizeAuthClientType(req.ClientType) == clientTypeMobileApp {
+		appID, appSecret = cfg.WeChatOpenAppID, cfg.WeChatOpenAppSecret
+		meta = "app"
+	}
+	if appID == "" || appSecret == "" {
+		common.ApiErrorT(c, "{{provider}} login and registration has not been enabled by administrator", providerParams("WeChat"))
+		return
+	}
 	ctxBytes, err := common.Marshal(service.AccountBindingContext{Provider: "wechat_open"})
 	if err != nil {
 		writeSecurityOperationError(c, err)
@@ -480,12 +501,6 @@ func BindWeChatOpen(c *gin.Context) {
 	}
 	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeAccountBind, Context: ctxBytes}) == nil {
 		return
-	}
-	appID, appSecret := cfg.WeChatOpenWebAppID, cfg.WeChatOpenWebAppSecret
-	meta := "web"
-	if normalizeAuthClientType(req.ClientType) == clientTypeMobileApp {
-		appID, appSecret = cfg.WeChatOpenAppID, cfg.WeChatOpenAppSecret
-		meta = "app"
 	}
 	wxID, err := service.ExchangeWeChatOpenCode(c.Request.Context(), appID, appSecret, req.Code)
 	if err != nil {
@@ -525,6 +540,10 @@ func AppleAuthLogin(c *gin.Context) {
 			common.ApiErrorT(c, "{{provider}} login and registration has not been enabled by administrator", providerParams("Apple"))
 			return
 		}
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
+		return
+	}
+	if err := model.ClaimExternalAuthAssertion("apple_id_token", req.IdentityToken, appleID.ExpiresAt); err != nil {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
 		return
 	}
@@ -577,8 +596,15 @@ func BindAppleAuth(c *gin.Context) {
 		return
 	}
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
+		if err := model.ClaimExternalAuthAssertionWithTx(tx, "apple_id_token", req.IdentityToken, appleID.ExpiresAt); err != nil {
+			return err
+		}
 		return model.BindUserAuthIdentityWithTx(tx, identity.UserID, model.AuthIdentityProviderApple, appleID.Subject, "apple")
 	}); err != nil {
+		if errors.Is(err, model.ErrAuthFlowConsumed) || errors.Is(err, model.ErrAuthFlowInvalid) {
+			common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
+			return
+		}
 		if errors.Is(err, model.ErrAuthIdentityAlreadyBound) {
 			common.ApiErrorT(c, "This {{provider}} account has already been bound", providerParams("Apple"))
 			return

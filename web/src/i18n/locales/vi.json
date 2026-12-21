@@ -8586,6 +8586,7 @@
     "Two-factor authentication enabled successfully!": "Xác thực hai yếu tố đã được bật thành công!",
     "Two-factor authentication is already enabled.": "Xác thực hai yếu tố đã được bật.",
     "Two-factor authentication is not enabled.": "Xác thực hai yếu tố chưa được bật.",
+    "Two-factor authentication is required": "Yêu cầu xác thực hai yếu tố",
     "Two-factor authentication is temporarily locked.": "Xác thực hai yếu tố tạm thời bị khóa.",
     "Two-factor authentication reset": "Xác thực hai yếu tố đã được đặt lại",
     "Two-Step Verification": "Xác minh hai bước",

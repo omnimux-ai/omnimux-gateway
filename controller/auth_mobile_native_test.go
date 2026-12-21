@@ -135,7 +135,7 @@ func TestMobileNativeAuthVolcengineSMSSigningAndSend(t *testing.T) {
 
 func TestMobileNativeAuthSMSFlowAndProtections(t *testing.T) {
 	db := setupDesktopEmbedSSOTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}))
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
 	prevReg := common.RegisterEnabled
 	prevTurnstile := common.TurnstileCheckEnabled
 	common.RegisterEnabled = true
@@ -157,14 +157,34 @@ func TestMobileNativeAuthSMSFlowAndProtections(t *testing.T) {
 	service.ResetSMSRateLimitState()
 	router := newMobileNativeAuthRouter()
 
-	// Web SMS without Turnstile fails closed.
+	// Turnstile cannot be bypassed by self-declared client_type=mobile_app.
 	webNoTurnstile := postMobileJSON(router, "/api/user/auth/sms/send", map[string]string{
 		"phone":       "13800138001",
 		"client_type": "web",
 	}, nil)
 	assert.Equal(t, http.StatusOK, webNoTurnstile.Code)
 	assert.Contains(t, webNoTurnstile.Body.String(), "Turnstile token is empty")
+	mobileNoTurnstile := postMobileJSON(router, "/api/user/auth/sms/send", map[string]string{
+		"phone":       "13800138001",
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusOK, mobileNoTurnstile.Code)
+	assert.Contains(t, mobileNoTurnstile.Body.String(), "Turnstile token is empty")
 	assert.Equal(t, 0, stub.sendCount)
+
+	// Disable Turnstile for unit tests covering OTP lifecycle & protections.
+	common.TurnstileCheckEnabled = false
+
+	// Unknown challenge_token returns the same generic error (never HTTP 502).
+	unknownVerify := postMobileJSON(router, "/api/user/auth/sms/verify", map[string]string{
+		"phone":           "13800138001",
+		"challenge_token": "nonexistent-challenge-token",
+		"code":            "123456",
+		"client_type":     "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusOK, unknownVerify.Code)
+	assert.Contains(t, unknownVerify.Body.String(), "Verification code is incorrect or has expired")
+	assert.NotContains(t, unknownVerify.Body.String(), "Failed to send")
 
 	// Mobile App SMS succeeds and normalizes +86.
 	sendRes := postMobileJSON(router, "/api/user/auth/sms/send", map[string]string{
@@ -310,6 +330,29 @@ func TestMobileNativeAuthSMSFlowAndProtections(t *testing.T) {
 		assert.NotContains(t, string(blob), stub.lastCode)
 		assert.NotContains(t, string(blob), loginBody.Data.AccessToken)
 	}
+
+	// MFA-enabled account cannot bypass 2FA via client_type=mobile_app.
+	require.NoError(t, db.Create(&model.TwoFA{UserId: loginBody.Data.User.ID, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
+	service.ResetSMSRateLimitState()
+	sendMFA := postMobileJSON(router, "/api/user/auth/sms/send", map[string]string{
+		"phone":       "13800138003",
+		"client_type": "mobile_app",
+	}, nil)
+	var mfaSend struct {
+		Data struct {
+			ChallengeToken string `json:"challenge_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(sendMFA.Body.Bytes(), &mfaSend))
+	mfaRes := postMobileJSON(router, "/api/user/auth/sms/verify", map[string]string{
+		"phone":           "13800138003",
+		"challenge_token": mfaSend.Data.ChallengeToken,
+		"code":            stub.lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, mfaRes.Code)
+	assert.Contains(t, mfaRes.Body.String(), `"require_verification":true`)
+	assert.NotContains(t, mfaRes.Body.String(), `"access_token"`)
 
 	// Hard-delete releases user_auth_identities rows.
 	require.NoError(t, model.DeleteUserAuthIdentitiesByUserIdWithTx(db, loginBody.Data.User.ID))
@@ -499,7 +542,7 @@ func TestMobileNativeAuthWeChatOpenUnionIDMergeAndFailClosed(t *testing.T) {
 
 func TestMobileNativeAuthAppleJWKSAndValidation(t *testing.T) {
 	db := setupDesktopEmbedSSOTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}))
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
 	prevReg := common.RegisterEnabled
 	common.RegisterEnabled = true
 	t.Cleanup(func() { common.RegisterEnabled = prevReg })
@@ -551,8 +594,9 @@ func TestMobileNativeAuthAppleJWKSAndValidation(t *testing.T) {
 	router := newMobileNativeAuthRouter()
 
 	// Valid token + matching nonce logs in and sets apple_bound.
+	validAppleToken := signToken(kid, "app.xingjingpai", "apple-sub-001", hashedNonce, time.Now().Add(time.Hour))
 	okRes := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
-		"identity_token": signToken(kid, "app.xingjingpai", "apple-sub-001", hashedNonce, time.Now().Add(time.Hour)),
+		"identity_token": validAppleToken,
 		"raw_nonce":      rawNonce,
 		"client_type":    "mobile_app",
 	}, nil)
@@ -570,7 +614,15 @@ func TestMobileNativeAuthAppleJWKSAndValidation(t *testing.T) {
 	require.True(t, okBody.Success, okRes.Body.String())
 	assert.True(t, okBody.Data.User.AppleBound)
 
-	// Invalid cases all return 401.
+	// Replaying the same Apple identity_token returns 401.
+	replayApple := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
+		"identity_token": validAppleToken,
+		"raw_nonce":      rawNonce,
+		"client_type":    "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusUnauthorized, replayApple.Code)
+
+	// Invalid cases all return 401 (including omitted raw_nonce when token carries nonce).
 	badCases := []struct {
 		name     string
 		tok      string
@@ -579,6 +631,7 @@ func TestMobileNativeAuthAppleJWKSAndValidation(t *testing.T) {
 		{"wrong audience", signToken(kid, "com.other.app", "apple-sub-002", hashedNonce, time.Now().Add(time.Hour)), rawNonce},
 		{"expired", signToken(kid, "app.xingjingpai", "apple-sub-003", hashedNonce, time.Now().Add(-5*time.Minute)), rawNonce},
 		{"bad nonce", signToken(kid, "app.xingjingpai", "apple-sub-004", hashedNonce, time.Now().Add(time.Hour)), "wrong-nonce"},
+		{"omitted raw_nonce", signToken(kid, "app.xingjingpai", "apple-sub-006", hashedNonce, time.Now().Add(time.Hour)), ""},
 		{"unknown kid", signToken("unknown-kid", "app.xingjingpai", "apple-sub-005", hashedNonce, time.Now().Add(time.Hour)), rawNonce},
 	}
 	for _, tc := range badCases {

@@ -8586,6 +8586,7 @@
     "Two-factor authentication enabled successfully!": "Two-factor authentication enabled successfully!",
     "Two-factor authentication is already enabled.": "Two-factor authentication is already enabled.",
     "Two-factor authentication is not enabled.": "Two-factor authentication is not enabled.",
+    "Two-factor authentication is required": "Two-factor authentication is required",
     "Two-factor authentication is temporarily locked.": "Two-factor authentication is temporarily locked.",
     "Two-factor authentication reset": "Two-factor authentication reset",
     "Two-Step Verification": "Two-Step Verification",
