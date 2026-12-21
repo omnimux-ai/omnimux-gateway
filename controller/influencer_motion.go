@@ -729,6 +729,24 @@ func setInfluencerMotionVideoURL(out map[string]any, videoURL string) {
 	out["videos"] = []string{videoURL}
 }
 
+// fork: applyExplicitSilentDepthAudio omits generate_audio=false on Seedance 2.6
+// models whose upstream route rejects explicit silent output with HTTP 400.
+// Post-success depth audio muxing still replaces or strips the output track
+// from the original reference video before the task becomes SUCCESS.
+func applyExplicitSilentDepthAudio(out map[string]any, task *model.Task) {
+	modelName, _ := out["model"].(string)
+	if strings.TrimSpace(modelName) == "" && task != nil {
+		modelName = task.Properties.OriginModelName
+	}
+	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(modelName)), ".", "-")
+	switch normalized {
+	case service.InfluencerVideoModelSeedance26, "seedance-2-6-flash":
+		delete(out, "generate_audio")
+	default:
+		out["generate_audio"] = false
+	}
+}
+
 // prepareInfluencerMotionPrompt durably fences motion prompt and optional depth
 // planning inside the queue worker before any upstream video send or native
 // charge. Completed results are restored identically on recovery; planning
@@ -760,7 +778,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					return errors.New("动作规划结果不完整，视频生成未开始")
 				}
 				setInfluencerMotionVideoURL(out, preparation.VideoURL)
-				out["generate_audio"] = false
+				applyExplicitSilentDepthAudio(out, task)
 			}
 			out["prompt"] = preparation.Prompt
 			return nil
@@ -836,7 +854,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					return errors.New("动作规划结果未确认保存，视频生成未开始")
 				}
 				out["prompt"] = finalPrompt
-				out["generate_audio"] = false
+				applyExplicitSilentDepthAudio(out, task)
 				setInfluencerMotionVideoURL(out, depthURL)
 				return nil
 			}
