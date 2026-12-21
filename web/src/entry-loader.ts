@@ -22,6 +22,7 @@ export type EntryManifest = Record<EntryName, readonly string[]>
 
 export type EntryWindow = Window & {
   __OMNIMUX_ENTRIES__?: EntryManifest
+  __OMNIMUX_BOOTSTRAPPED_ENTRY__?: EntryName
   __omnimuxUnmountLanding?: () => void
 }
 
@@ -42,6 +43,10 @@ function readManifest(): EntryManifest {
  */
 export function loadEntry(name: EntryName): void {
   if (loadedEntries.has(name)) return
+  if ((window as EntryWindow).__OMNIMUX_BOOTSTRAPPED_ENTRY__ === name) {
+    loadedEntries.add(name)
+    return
+  }
   loadedEntries.add(name)
   for (const url of readManifest()[name]) {
     if (url.endsWith('.css')) {

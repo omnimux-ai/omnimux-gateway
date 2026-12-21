@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/gin-contrib/gzip"
+	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -207,10 +210,23 @@ func TestWebCacheHeadersDoNotLeakOntoPluginRoutes(t *testing.T) {
 			c.JSON(http.StatusOK, gin.H{"status": "queued"})
 		},
 	))
+	tempDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "static", "js"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "static", "guides"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "static", "js", "app.abc12345.js"), []byte("console.log('ok')"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "static", "guides", "photo.webp"), []byte("RIFF\x00\x00\x00\x00WEBPVP8 "), 0o644))
 	outer.NoRoute(
 		(&pluginRouteDispatcher{registry: registry}).dispatch,
 		middleware.Cache(),
-		func(c *gin.Context) { c.String(http.StatusOK, "fallback") },
+		middleware.ServeFrontendFiles(static.LocalFile(tempDir, false)),
+		func(c *gin.Context) {
+			if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+				c.Header("Cache-Control", middleware.PrivateHTMLCacheControl)
+				c.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			c.String(http.StatusOK, "fallback")
+		},
 	)
 
 	pluginResponse := performPluginRequest(outer, http.MethodGet, "/vendor/status/task-1")
@@ -218,8 +234,20 @@ func TestWebCacheHeadersDoNotLeakOntoPluginRoutes(t *testing.T) {
 	assert.Empty(t, pluginResponse.Header().Get("Cache-Version"))
 
 	fallbackResponse := performPluginRequest(outer, http.MethodGet, "/unknown")
-	assert.Equal(t, "max-age=604800", fallbackResponse.Header().Get("Cache-Control"))
+	assert.Equal(t, middleware.PublicStaticCacheControl, fallbackResponse.Header().Get("Cache-Control"))
 	assert.NotEmpty(t, fallbackResponse.Header().Get("Cache-Version"))
+
+	staticResponse := performPluginRequest(outer, http.MethodGet, "/static/js/app.abc12345.js")
+	assert.Equal(t, http.StatusOK, staticResponse.Code)
+	assert.Equal(t, middleware.HashedStaticCacheControl, staticResponse.Header().Get("Cache-Control"))
+
+	guideResponse := performPluginRequest(outer, http.MethodGet, "/static/guides/photo.webp")
+	assert.Equal(t, http.StatusOK, guideResponse.Code)
+	assert.Equal(t, middleware.PublicStaticCacheControl, guideResponse.Header().Get("Cache-Control"))
+
+	missingStatic := performPluginRequest(outer, http.MethodGet, "/static/js/missing.abc12345.js")
+	assert.Equal(t, http.StatusNotFound, missingStatic.Code)
+	assert.Equal(t, middleware.PrivateHTMLCacheControl, missingStatic.Header().Get("Cache-Control"))
 }
 
 func TestPluginInnerContextImportsRequestMetadataAndTrustedProxyConfig(t *testing.T) {

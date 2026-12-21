@@ -1,8 +1,14 @@
 package router
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +16,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/andybalholm/brotli"
+	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -553,4 +561,139 @@ func TestWebErrorRoutesReturn404WithoutAnalytics(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestWebSearchPagesInjectEntryAssets(t *testing.T) {
+	shell := strings.Replace(searchPageTestShell, "</head>", "<!--omnimux-entry-assets--><!--omnimux-entry-assets--></head>", 1)
+	pages, err := buildWebSearchPages([]byte(shell), searchPageTestManifest(t))
+	require.NoError(t, err)
+	manifest := []byte(`{"landing":["/static/css/landing.css","/static/js/landing.js","https://evil.example/x.js"],"app":["/static/css/app.css","/static/js/app.js"]}`)
+	require.NoError(t, pages.injectEntryAssets(manifest))
+
+	home := string(pages.public["/"])
+	assert.Contains(t, home, `<link rel="stylesheet" href="/static/css/landing.css" />`)
+	assert.Contains(t, home, `<script defer src="/static/js/landing.js"></script>`)
+	assert.Equal(t, 1, strings.Count(home, `window.__OMNIMUX_BOOTSTRAPPED_ENTRY__="landing"`))
+	assert.NotContains(t, home, `/static/js/app.js`)
+	assert.NotContains(t, home, `evil.example`)
+	assert.NotContains(t, home, entryAssetsPlaceholder)
+
+	pricing := string(pages.public["/pricing"])
+	assert.Contains(t, pricing, `<link rel="stylesheet" href="/static/css/app.css" />`)
+	assert.Contains(t, pricing, `<script defer src="/static/js/app.js"></script>`)
+	assert.Equal(t, 1, strings.Count(pricing, `window.__OMNIMUX_BOOTSTRAPPED_ENTRY__="app"`))
+	assert.NotContains(t, pricing, `/static/js/landing.js`)
+	assert.NotContains(t, pricing, entryAssetsPlaceholder)
+
+	private := string(pages.private)
+	assert.Contains(t, private, `/static/js/app.js`)
+	assert.NotContains(t, private, `/static/js/landing.js`)
+	assert.NotContains(t, private, entryAssetsPlaceholder)
+
+	notFound := string(pages.notFound)
+	assert.Contains(t, notFound, `/static/js/app.js`)
+	assert.NotContains(t, notFound, `/static/js/landing.js`)
+	assert.NotContains(t, notFound, entryAssetsPlaceholder)
+
+	guide := string(pages.public["/guides"])
+	assert.NotContains(t, guide, `__OMNIMUX_BOOTSTRAPPED_ENTRY__`)
+	assert.NotContains(t, guide, `/static/js/app.js`)
+	assert.NotContains(t, guide, `/static/js/landing.js`)
+
+	// Strict allowlist rejects unexpected entry names.
+	assert.Empty(t, renderEntryAssetTags(`landing";alert(1);//`, []string{"/static/js/app.js"}))
+
+	// Invalid manifest returns error and strips duplicate placeholders safely.
+	fallback, err := buildWebSearchPages([]byte(shell), searchPageTestManifest(t))
+	require.NoError(t, err)
+	require.Error(t, fallback.injectEntryAssets([]byte(`not-json`)))
+	assert.NotContains(t, string(fallback.public["/"]), entryAssetsPlaceholder)
+	assert.NotContains(t, string(fallback.public["/"]), `__OMNIMUX_BOOTSTRAPPED_ENTRY__`)
+	assert.NotContains(t, string(fallback.notFound), entryAssetsPlaceholder)
+}
+
+func TestSetWebRouterServesPrecompressedStaticAndBlocksEntryManifest(t *testing.T) {
+	tempDir := t.TempDir()
+	script := []byte(strings.Repeat("export const value = 123;\n", 400))
+	webp := []byte("RIFF\x00\x00\x00\x00WEBPVP8 ")
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "static", "js"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, "static", "guides"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "static", "js", "app.1234abcd.js"), script, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "static", "guides", "guide.webp"), webp, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "entry-manifest.json"), []byte(`{"landing":[],"app":[]}`), 0o644))
+
+	engine := gin.New()
+	setWebRouterWithFrontendFS(engine, WebAssets{IndexPage: []byte(searchPageTestShell)}, static.LocalFile(tempDir, false), func(c *gin.Context) { c.Next() })
+
+	// Precompressed JS must not be double-compressed by gin-contrib/gzip.
+	brReq := httptest.NewRequest(http.MethodGet, "/static/js/app.1234abcd.js", nil)
+	brReq.Header.Set("Accept-Encoding", "gzip, deflate, br")
+	brRec := httptest.NewRecorder()
+	engine.ServeHTTP(brRec, brReq)
+	require.Equal(t, http.StatusOK, brRec.Code)
+	assert.Equal(t, "br", brRec.Header().Get("Content-Encoding"))
+	assert.Equal(t, "Accept-Encoding", brRec.Header().Get("Vary"))
+	assert.Equal(t, middleware.HashedStaticCacheControl, brRec.Header().Get("Cache-Control"))
+	assert.Equal(t, strconv.Itoa(brRec.Body.Len()), brRec.Header().Get("Content-Length"))
+	decoded, err := io.ReadAll(brotli.NewReader(bytes.NewReader(brRec.Body.Bytes())))
+	require.NoError(t, err)
+	assert.Equal(t, script, decoded)
+
+	// Unhashed guide image stays PublicStaticCacheControl without Vary or recompression.
+	guideReq := httptest.NewRequest(http.MethodGet, "/static/guides/guide.webp", nil)
+	guideReq.Header.Set("Accept-Encoding", "gzip, deflate, br")
+	guideRec := httptest.NewRecorder()
+	engine.ServeHTTP(guideRec, guideReq)
+	require.Equal(t, http.StatusOK, guideRec.Code)
+	assert.Empty(t, guideRec.Header().Get("Content-Encoding"))
+	assert.Empty(t, guideRec.Header().Get("Vary"))
+	assert.Equal(t, middleware.PublicStaticCacheControl, guideRec.Header().Get("Cache-Control"))
+	assert.Equal(t, webp, guideRec.Body.Bytes())
+
+	// Missing /static/* returns 404 without immutable caching.
+	missingRec := performPluginRequest(engine, http.MethodGet, "/static/js/missing.1234abcd.js")
+	require.Equal(t, http.StatusNotFound, missingRec.Code)
+	assert.Equal(t, middleware.PrivateHTMLCacheControl, missingRec.Header().Get("Cache-Control"))
+	assert.Equal(t, "noindex, follow", missingRec.Header().Get("X-Robots-Tag"))
+
+	// /entry-manifest.json stays blocked from public serving.
+	manifestRec := performPluginRequest(engine, http.MethodGet, "/entry-manifest.json")
+	require.Equal(t, http.StatusNotFound, manifestRec.Code)
+	assert.Equal(t, "no-cache", manifestRec.Header().Get("Cache-Control"))
+	assert.Equal(t, "noindex, follow", manifestRec.Header().Get("X-Robots-Tag"))
+}
+
+func TestApiStatusPublicCacheHeadersThroughApiRouter(t *testing.T) {
+	engine := gin.New()
+	engine.Use(middleware.CORS(), func(c *gin.Context) {
+		// Simulate an upstream/CORS middleware emitting Vary: Origin
+		// (default AllowAllOrigins=true responds with "*" and omits Vary: Origin).
+		c.Header("Vary", "Origin")
+		c.Next()
+	})
+	SetApiRouter(engine)
+
+	// Without gzip rewriting Vary (gin-contrib/gzip@v0.0.6 handler.go:54 calls
+	// c.Header("Vary", "Accept-Encoding")), GetStatus must preserve existing Vary.
+	plainReq := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	plainReq.Header.Set("Origin", "https://omnimux.ai")
+	plainReq.Header.Set("Accept-Encoding", "identity")
+	plainRec := httptest.NewRecorder()
+	engine.ServeHTTP(plainRec, plainReq)
+	require.Equal(t, http.StatusOK, plainRec.Code)
+	assert.Equal(t, middleware.PublicStatusCacheControl, plainRec.Header().Get("Cache-Control"))
+	assert.Empty(t, plainRec.Header().Get("Set-Cookie"))
+	assert.Equal(t, "Origin, Accept-Encoding", plainRec.Header().Get("Vary"))
+
+	// Through gzip middleware, cache headers and absence of Set-Cookie remain intact.
+	gzReq := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	gzReq.Header.Set("Origin", "https://omnimux.ai")
+	gzReq.Header.Set("Accept-Encoding", "gzip")
+	gzRec := httptest.NewRecorder()
+	engine.ServeHTTP(gzRec, gzReq)
+	require.Equal(t, http.StatusOK, gzRec.Code)
+	assert.Equal(t, middleware.PublicStatusCacheControl, gzRec.Header().Get("Cache-Control"))
+	assert.Empty(t, gzRec.Header().Get("Set-Cookie"))
+	assert.Equal(t, "gzip", gzRec.Header().Get("Content-Encoding"))
+	assert.Contains(t, gzRec.Header().Get("Vary"), "Accept-Encoding")
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
@@ -390,6 +391,9 @@ func TestTelegramOAuthConfigurationAndLegacyEndpoints(t *testing.T) {
 	require.NoError(t, model.DB.Where(&model.Option{Key: "telegram.client_id"}).First(&stored).Error)
 	assert.Equal(t, "12345", stored.Value)
 	status := securityEnrollmentRequest("GET", "/api/status", "", "", fixture.identity, GetStatus)
+	assert.Equal(t, middleware.PublicStatusCacheControl, status.Header().Get("Cache-Control"))
+	assert.Equal(t, "Accept-Encoding", status.Header().Get("Vary"))
+	assert.Empty(t, status.Header().Get("Set-Cookie"))
 	assert.Contains(t, status.Body.String(), `"telegram_oauth_configured":true`)
 	assert.NotContains(t, status.Body.String(), "telegram-client-secret")
 	options := securityEnrollmentRequest("GET", "/api/option/", "", "", fixture.identity, GetOptions)
