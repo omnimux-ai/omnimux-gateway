@@ -896,6 +896,40 @@ describe('Umami beforeSend filter', () => {
       url: `${window.location.origin}/`,
       referrer: 'https://www.google.com/search',
     })
+
+    for (const pollutedReferrer of [
+      'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
+      'https://accounts.google.com.sg/',
+      'https://checkout.stripe.com/c/pay/cs_live_123',
+      'https://billing.stripe.com/p/session/abc',
+      'https://appleid.apple.com/auth/authorize',
+      'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      'https://github.com/login',
+      'https://github.com/login/oauth/authorize?client_id=abc',
+      'https://github.com/sessions',
+      'https://github.com/sessions/two-factor',
+    ]) {
+      expect(
+        beforeSend('event', {
+          url: `${window.location.origin}/cli/login`,
+          referrer: pollutedReferrer,
+        }),
+        pollutedReferrer
+      ).toMatchObject({
+        url: `${window.location.origin}/cli/login`,
+        referrer: '',
+      })
+    }
+
+    expect(
+      beforeSend('event', {
+        url: `${window.location.origin}/`,
+        referrer: 'https://github.com/omnimux-ai/omnimux-gateway?tab=readme',
+      })
+    ).toMatchObject({
+      url: `${window.location.origin}/`,
+      referrer: 'https://github.com/omnimux-ai/omnimux-gateway',
+    })
   })
 
   it('fails closed on invalid payloads', () => {

@@ -217,6 +217,8 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Equal(t, http.StatusOK, apiResp.Code)
 	assert.Equal(t, "noindex, follow", apiResp.Header().Get("X-Robots-Tag"))
 	assert.Equal(t, middleware.PrivateHTMLCacheControl, apiResp.Header().Get("Cache-Control"))
+	assert.Contains(t, apiResp.Body.String(), `<meta name="robots" content="noindex,follow" />`)
+	assert.NotContains(t, apiResp.Body.String(), `<meta name="robots" content="index,follow" />`)
 
 	// Decoupled dynamic sitemap appends indexable pricing models even when inspiration snapshot is nil,
 	// preserving xmlns:xhtml and excluding aliases, private models, and uncontracted models.
@@ -238,4 +240,64 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.NotContains(t, merged, "vendor%2Fmodel")
 	assert.NotContains(t, merged, "internal-vip-only")
 	assert.NotContains(t, merged, "uncontracted-legacy")
+}
+
+func TestRetiredPricingModelRedirects(t *testing.T) {
+	liveRows := []model.Pricing{
+		{ModelName: "gpt-image-2.6", BrandName: "OpenAI", EnableGroup: []string{"all"}, Contract: pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")},
+		{ModelName: "seedream-5-5", BrandName: "ByteDance", EnableGroup: []string{"all"}, Contract: pricingTestContract("seedream-5-5", "ByteDance", "text_to_image")},
+	}
+	pages, err := buildWebSearchPages([]byte(searchPageTestShell), searchPageTestManifest(t))
+	require.NoError(t, err)
+	routes, err := buildWebAppRoutes([]byte(appRouteTestManifest))
+	require.NoError(t, err)
+	outer := gin.New()
+	outer.NoRoute(routes.serve(pages))
+	pagesOnly := gin.New()
+	pagesOnly.NoRoute(pages.serve)
+
+	t.Run("redirects retired slugs when successor is live", func(t *testing.T) {
+		withStubbedPricingPagesCatalog(t, liveRows)
+		for _, tc := range []struct {
+			path string
+			want string
+		}{
+			{path: "/pricing/gpt-image-2.5?utm_source=test", want: "/pricing/gpt-image-2.6?utm_source=test"},
+			{path: "/pricing/seedream-5-0-pro", want: "/pricing/seedream-5-5"},
+		} {
+			resp := performHostRequest(outer, http.MethodGet, tc.path, "omnimux.ai")
+			assert.Equal(t, http.StatusMovedPermanently, resp.Code, tc.path)
+			assert.Equal(t, tc.want, resp.Header().Get("Location"), tc.path)
+			direct := performHostRequest(pagesOnly, http.MethodGet, tc.path, "omnimux.ai")
+			assert.Equal(t, http.StatusMovedPermanently, direct.Code, tc.path)
+			assert.Equal(t, tc.want, direct.Header().Get("Location"), tc.path)
+		}
+	})
+
+	t.Run("returns 404 when successor is missing, private-only, or double-encoded", func(t *testing.T) {
+		withStubbedPricingPagesCatalog(t, nil)
+		resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "omnimux.ai")
+		assert.Equal(t, http.StatusNotFound, resp.Code)
+
+		withStubbedPricingPagesCatalog(t, []model.Pricing{
+			{ModelName: "gpt-image-2.6", BrandName: "OpenAI", EnableGroup: []string{"vip-internal"}, Contract: pricingTestContract("gpt-image-2.6", "OpenAI", "text_to_image")},
+		})
+		privResp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "omnimux.ai")
+		assert.Equal(t, http.StatusNotFound, privResp.Code)
+
+		withStubbedPricingPagesCatalog(t, liveRows)
+		doubleEnc := performHostRequest(pagesOnly, http.MethodGet, "/pricing/gpt-image-2%252e5", "omnimux.ai")
+		assert.Equal(t, http.StatusOK, doubleEnc.Code)
+		assert.Equal(t, "noindex, follow", doubleEnc.Header().Get("X-Robots-Tag"))
+		assert.Empty(t, doubleEnc.Header().Get("Location"))
+	})
+
+	t.Run("serves normally when old slug is live", func(t *testing.T) {
+		withStubbedPricingPagesCatalog(t, append([]model.Pricing{
+			{ModelName: "gpt-image-2.5", BrandName: "OpenAI", EnableGroup: []string{"all"}, Contract: pricingTestContract("gpt-image-2.5", "OpenAI", "text_to_image")},
+		}, liveRows...))
+		resp := performHostRequest(outer, http.MethodGet, "/pricing/gpt-image-2.5", "omnimux.ai")
+		assert.Equal(t, http.StatusOK, resp.Code)
+		assert.Empty(t, resp.Header().Get("Location"))
+	})
 }

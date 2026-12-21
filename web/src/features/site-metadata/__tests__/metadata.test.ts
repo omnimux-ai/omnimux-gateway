@@ -176,11 +176,25 @@ describe('public page metadata', () => {
     ).toBe(false)
   })
 
-  it('states no subscription and paid trial packs on the homepage', () => {
-    expect(HOMEPAGE_DESCRIPTION).toContain(
-      'No subscription; trial packs are paid.'
-    )
+  it('states pay-as-you-go with no subscription on the homepage and links core hubs in noscript nav', () => {
+    expect(HOMEPAGE_DESCRIPTION).toContain('Pay-as-you-go, no subscription.')
+    expect(HOMEPAGE_DESCRIPTION).not.toContain('trial packs are paid')
     expect(HOMEPAGE_DESCRIPTION.length).toBeLessThanOrEqual(160)
+    const homeSummary = manifest.pages['/'].summary
+    for (const hubPath of [
+      '/pricing',
+      '/tools',
+      '/blog',
+      '/inspiration',
+      '/ai-influencer-studio',
+      '/mcp',
+      '/cli',
+      '/guides',
+      '/about',
+    ]) {
+      expect(homeSummary, hubPath).toContain(`href="https://omnimux.ai${hubPath}"`)
+    }
+    expect(homeSummary).not.toContain('·')
   })
 
   it('keeps public heads and fallbacks free of subscription offers and free-credit claims', () => {

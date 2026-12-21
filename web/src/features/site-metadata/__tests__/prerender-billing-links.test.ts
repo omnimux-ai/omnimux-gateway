@@ -28,7 +28,7 @@ import { describe, expect, it } from 'vitest'
 
 import { landingStructuredData } from '../../../../scripts/landing-structured-data.mjs'
 import translations from '../../../i18n/locales/en.json'
-import { PRODUCT_DESCRIPTION } from '../content'
+import { PRODUCT_DESCRIPTION, SEARCH_PRICING } from '../content'
 import { createSearchPageManifest } from '../metadata'
 
 const brand = {
@@ -96,8 +96,8 @@ function billingClaimRemainder(text: string): string {
  */
 const INFLUENCER_HREF = /href="(?:https?:\/\/[^/"]+)?\/influencer(?=["?#/])/
 
-const SEARCH_PRICING_SENTENCE =
-  'Top up credits and pay per generation. No subscription; trial packs are paid. Check current prices before you generate.'
+const APPROVED_SEARCH_PRICING =
+  'Pay-as-you-go credits with volume top-up discounts, no subscription required. Check current model rates before you generate.'
 
 describe('prerendered billing copy and studio links', () => {
   it('keeps /pricing and /inspiration heads and summaries free of subscription and free-credit claims', () => {
@@ -116,11 +116,12 @@ describe('prerendered billing copy and studio links', () => {
   })
 
   it('states the approved pricing sentence on /pricing', () => {
+    expect(SEARCH_PRICING).toBe(APPROVED_SEARCH_PRICING)
     const page = manifest.pages['/pricing']
     expect(page.head).toContain(
-      `<meta name="description" content="${SEARCH_PRICING_SENTENCE}" />`
+      `<meta name="description" content="${APPROVED_SEARCH_PRICING}" />`
     )
-    expect(page.summary).toContain(`<p>${SEARCH_PRICING_SENTENCE}</p>`)
+    expect(page.summary).toContain(`<p>${APPROVED_SEARCH_PRICING}</p>`)
   })
 
   it('does not link /pricing, /inspiration or /ai-influencer-studio to /influencer', () => {

@@ -459,3 +459,98 @@ func TestWebSearchPagesCachePolicySplitsPublicPrivateAnd404(t *testing.T) {
 		assert.Equal(t, "noindex, follow", response.Header().Get("X-Robots-Tag"), path)
 	}
 }
+
+func TestWebAPISubdomainRobotsAndNoindexMetaAlignment(t *testing.T) {
+	prevShareLookup := inspirationShareLookup
+	t.Cleanup(func() { inspirationShareLookup = prevShareLookup })
+	inspirationShareLookup = func(shareID string) (*model.InspirationShare, error) {
+		if shareID == "perm-guide-share" {
+			return &model.InspirationShare{
+				Title:       "Sample",
+				Description: "Sample description",
+				CoverUrl:    "https://omnimux.ai/og.png",
+			}, nil
+		}
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	manifest := searchPageTestManifest(t)
+	var parsed webSearchManifest
+	require.NoError(t, common.Unmarshal(manifest, &parsed))
+	home := parsed.Pages["/"]
+	home.Head = `<title>Home | OmniMux</title><meta name="robots" content="index,follow" /><link rel="canonical" href="https://omnimux.ai/" />`
+	parsed.Pages["/"] = home
+	guide := parsed.Pages["/guides"]
+	guide.DocumentHTML = `<!doctype html><html lang="en"><head><title>Guides | OmniMux</title><meta name="robots" content="index,follow"><link rel="canonical" href="https://omnimux.ai/guides"></head><body><main><h1>Guides</h1></main></body></html>`
+	parsed.Pages["/guides"] = guide
+	updatedManifest, err := common.Marshal(parsed)
+	require.NoError(t, err)
+
+	pages, err := buildWebSearchPages([]byte(searchPageTestShell), updatedManifest)
+	require.NoError(t, err)
+	pages.catalog.snapshot = &inspirationCatalogSnapshot{
+		zones: []inspirationCatalogZone{{ID: "seedance-2.5", Label: "Seedance 2.5", MediaType: "video", Count: 10}},
+		byID:  map[string]inspirationCatalogZone{"seedance-2.5": {ID: "seedance-2.5", Label: "Seedance 2.5", MediaType: "video", Count: 10}},
+	}
+	pages.catalog.expiresAt = time.Now().Add(time.Hour)
+	var appManifest webAppRouteManifest
+	require.NoError(t, common.Unmarshal([]byte(appRouteTestManifest), &appManifest))
+	appManifest.Paths = append(appManifest.Paths, "/guides")
+	appData, err := common.Marshal(appManifest)
+	require.NoError(t, err)
+	routes, err := buildWebAppRoutes(appData)
+	require.NoError(t, err)
+
+	engine := gin.New()
+	SetWebRouter(engine, WebAssets{IndexPage: []byte(searchPageTestShell)}, func(c *gin.Context) { c.Next() })
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		apiRobots := performHostRequest(engine, method, "/robots.txt", "api.omnimux.ai")
+		require.Equal(t, http.StatusOK, apiRobots.Code, method)
+		assert.Equal(t, "noindex, nofollow", apiRobots.Header().Get("X-Robots-Tag"), method)
+		assert.Equal(t, "text/plain; charset=utf-8", apiRobots.Header().Get("Content-Type"), method)
+		if method == http.MethodGet {
+			assert.Equal(t, "User-agent: *\nDisallow: /\n", apiRobots.Body.String())
+		}
+	}
+
+	pagesRouter := gin.New()
+	pagesRouter.NoRoute(routes.serve(pages))
+	for _, path := range []string{"/", "/guides", "/inspiration/models/seedance-2.5", "/s/perm-guide-share"} {
+		apiPage := performHostRequest(pagesRouter, http.MethodGet, path, "api.omnimux.ai")
+		require.Equal(t, http.StatusOK, apiPage.Code, path)
+		assert.Equal(t, "noindex, follow", apiPage.Header().Get("X-Robots-Tag"), path)
+		assert.Contains(t, apiPage.Body.String(), `<meta name="robots" content="noindex,follow" />`, path)
+		assert.NotContains(t, apiPage.Body.String(), `content="index,follow"`, path)
+		assert.NotContains(t, apiPage.Body.String(), `content="index, follow"`, path)
+	}
+}
+
+func TestWebErrorRoutesReturn404WithoutAnalytics(t *testing.T) {
+	pages, err := buildWebSearchPages([]byte(searchPageTestShell), searchPageTestManifest(t))
+	require.NoError(t, err)
+	pages.injectUmami("test-website-id", "https://analytics.example/script.js", "gateway.example")
+	pages.injectChatwoot("https://chat.example.com", "cw-public-token", "dark")
+
+	var manifest webAppRouteManifest
+	require.NoError(t, common.Unmarshal([]byte(appRouteTestManifest), &manifest))
+	manifest.Paths = append(manifest.Paths, "/401", "/403", "/404", "/500", "/503")
+	data, err := common.Marshal(manifest)
+	require.NoError(t, err)
+	routes, err := buildWebAppRoutes(data)
+	require.NoError(t, err)
+
+	engine := gin.New()
+	engine.NoRoute(routes.serve(pages))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, path := range []string{"/401", "/403", "/404", "/500", "/503"} {
+			resp := performPluginRequest(engine, method, path)
+			require.Equal(t, http.StatusNotFound, resp.Code, method+" "+path)
+			assert.Equal(t, "noindex, follow", resp.Header().Get("X-Robots-Tag"), method+" "+path)
+			if method == http.MethodGet {
+				assert.NotContains(t, resp.Body.String(), `data-website-id="test-website-id"`, path)
+				assert.NotContains(t, resp.Body.String(), `id="omnimux-chatwoot-config"`, path)
+			}
+		}
+	}
+}

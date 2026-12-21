@@ -42,6 +42,16 @@ var webPricingModelExists = func(name string) bool {
 	return slices.ContainsFunc(catalogue, func(pricing model.Pricing) bool { return pricing.ModelName == name })
 }
 
+// webErrorPagePaths are SPA-only status routes; direct requests return HTTP 404
+// so crawlers drop them without recording soft 404s or synthetic 5xx errors.
+var webErrorPagePaths = map[string]bool{
+	"/401": true,
+	"/403": true,
+	"/404": true,
+	"/500": true,
+	"/503": true,
+}
+
 var webAppRouteSegment = regexp.MustCompile(`^(?:[A-Za-z0-9._~-]+|\$[A-Za-z_][A-Za-z0-9_]*)$`)
 
 func buildWebAppRoutes(data []byte) (webAppRoutes, error) {
@@ -206,7 +216,16 @@ func (routes webAppRoutes) serve(pages webSearchPages) gin.HandlerFunc {
 			c.Redirect(http.StatusMovedPermanently, location)
 			return
 		}
-		if matched && webDynamicPageExists(canonical) {
+		if targetPath, redirected := retiredPricingModelRedirectPath(canonical); redirected {
+			location := targetPath
+			if c.Request.URL.RawQuery != "" {
+				location += "?" + c.Request.URL.RawQuery
+			}
+			c.Header("Cache-Control", "no-cache")
+			c.Redirect(http.StatusMovedPermanently, location)
+			return
+		}
+		if matched && !webErrorPagePaths[canonical] && webDynamicPageExists(canonical) {
 			pages.serve(c)
 			return
 		}

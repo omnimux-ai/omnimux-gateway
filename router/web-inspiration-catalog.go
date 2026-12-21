@@ -924,6 +924,7 @@ func (pages webSearchPages) serveInspirationModelPage(c *gin.Context, urlPath st
 	if isAPISubdomainHost(c.Request.Host, siteURL) {
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
+		page = applyAPISubdomainNoindex(page)
 	} else {
 		middleware.SetHTMLCacheHeaders(c, true)
 	}

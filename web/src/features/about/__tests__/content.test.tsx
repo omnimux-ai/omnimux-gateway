@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  ABOUT_PRICING,
   PRODUCT_DESCRIPTION,
-  SEARCH_PRICING,
 } from '@/features/site-metadata/content'
 
 import { About } from '../index'
@@ -47,7 +47,7 @@ describe('about page content', () => {
     expect(
       screen.getByRole('link', { name: 'Documentation · docs.omnimux.ai' })
     ).toHaveAttribute('href', 'https://docs.omnimux.ai/en/quickstart')
-    expect(screen.getByText(SEARCH_PRICING)).toBeInTheDocument()
+    expect(screen.getByText(ABOUT_PRICING)).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: 'X · @OmniMuxai' })
     ).toHaveAttribute('href', 'https://x.com/OmniMuxai')

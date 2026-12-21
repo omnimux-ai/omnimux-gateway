@@ -34,6 +34,33 @@ var (
 	}
 )
 
+// fork: retired public model pricing slugs that permanently redirect to their live successor.
+var retiredPricingModelRedirects = map[string]string{
+	"gpt-image-2.5":    "gpt-image-2.6",
+	"seedream-5-0-pro": "seedream-5-5",
+}
+
+func retiredPricingModelRedirectPath(canonical string) (string, bool) {
+	modelID, ok := strings.CutPrefix(canonical, pricingModelsPrefix)
+	if !ok || modelID == "" || strings.Contains(modelID, "/") {
+		return "", false
+	}
+	name, err := url.PathUnescape(modelID)
+	if err != nil || name == "" {
+		return "", false
+	}
+	target, found := retiredPricingModelRedirects[name]
+	if !found {
+		return "", false
+	}
+	if !webPricingModelExists(name) && slices.ContainsFunc(indexablePricingModels(), func(row model.Pricing) bool {
+		return row.ModelName == target
+	}) {
+		return pricingModelsPrefix + target, true
+	}
+	return "", false
+}
+
 var pricingWordDisplayMap = map[string]string{
 	"ai":       "AI",
 	"api":      "API",
@@ -712,6 +739,8 @@ func pricingModelSummary(siteURL string, row model.Pricing) string {
 	}
 	links = append(links,
 		fmt.Sprintf(`<a href="%s/pricing">All Model Pricing</a>`, esc(siteURL)),
+		fmt.Sprintf(`<a href="%s/tools">AI Tools</a>`, esc(siteURL)),
+		fmt.Sprintf(`<a href="%s/mcp">MCP</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/inspiration">Prompt Inspiration</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/ai-influencer-studio">AI Influencer Studio</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/cli">OmniMux CLI</a>`, esc(siteURL)),
@@ -721,8 +750,10 @@ func pricingModelSummary(siteURL string, row model.Pricing) string {
 	nav := strings.Join([]string{
 		fmt.Sprintf(`<a href="%s/">Home</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/pricing">Pricing</a>`, esc(siteURL)),
-		fmt.Sprintf(`<a href="%s/inspiration">Inspiration</a>`, esc(siteURL)),
+		fmt.Sprintf(`<a href="%s/tools">Tools</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/blog">Blog</a>`, esc(siteURL)),
+		fmt.Sprintf(`<a href="%s/inspiration">Inspiration</a>`, esc(siteURL)),
+		fmt.Sprintf(`<a href="%s/mcp">MCP</a>`, esc(siteURL)),
 		fmt.Sprintf(`<a href="%s/guides">Guides</a>`, esc(siteURL)),
 	}, " | ")
 
@@ -758,6 +789,15 @@ func (pages webSearchPages) servePricingModelPage(c *gin.Context) {
 		pages.servePricingModelPrivateOK(c)
 		return
 	}
+	if targetPath, redirected := retiredPricingModelRedirectPath(pricingModelsPrefix + rawSegment); redirected {
+		location := targetPath
+		if c.Request.URL.RawQuery != "" {
+			location += "?" + c.Request.URL.RawQuery
+		}
+		c.Header("Cache-Control", "no-cache")
+		c.Redirect(http.StatusMovedPermanently, location)
+		return
+	}
 	var matched model.Pricing
 	found := false
 	for _, row := range indexablePricingModels() {
@@ -782,6 +822,7 @@ func (pages webSearchPages) servePricingModelPage(c *gin.Context) {
 	if isAPISubdomainHost(c.Request.Host, siteURL) {
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
+		page = applyAPISubdomainNoindex(page)
 	} else {
 		middleware.SetHTMLCacheHeaders(c, true)
 	}
