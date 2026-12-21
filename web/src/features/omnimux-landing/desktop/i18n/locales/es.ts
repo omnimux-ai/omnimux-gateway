@@ -956,6 +956,16 @@ export const es: LandingCopy = {
       {
         title: 'Herramientas',
         links: [
+          { label: 'Todas las herramientas IA', href: '/es/tools' },
+          {
+            label: 'Generador de Imágenes IA',
+            href: '/es/tools/ai-image-generator',
+          },
+          { label: 'Probador Virtual IA', href: '/es/tools/virtual-try-on' },
+          {
+            label: 'Etiquetador IA Amazon',
+            href: '/es/tools/synthetic-performer-tagger',
+          },
           {
             label: 'Descargador de vídeos de TikTok',
             href: '/es/tools/tiktok-video-downloader',
@@ -968,24 +978,16 @@ export const es: LandingCopy = {
             label: 'Transcripción de TikTok',
             href: '/es/tools/tiktok-transcript-generator',
           },
-          { label: 'Producto a vídeo', href: '#tools' },
-          { label: 'Recreación viral', href: '#tools' },
-          { label: 'Vídeo a prompt', href: '#tools' },
-          { label: 'Sets de imágenes de producto', href: '#tools' },
-          { label: 'Imágenes de página de detalle', href: '#tools' },
-          { label: 'Carruseles de imágenes', href: '#tools' },
-          { label: 'Humanos digitales', href: '#tools' },
-          { label: 'Subtítulos incrustados', href: '#tools' },
         ],
       },
       {
         title: 'Modelos',
         links: [
-          { label: 'Seedance 2.5', href: '#models' },
-          { label: 'Seedance 2.0', href: '#models' },
-          { label: 'GPT Image 2.5', href: '#models' },
-          { label: 'Nano Banana', href: '#models' },
-          { label: 'Suno', href: '#models' },
+          { label: 'Seedance 2.5', href: '/pricing/seedance-2-5' },
+          { label: 'Seedance 2.0', href: '/pricing/seedance-2-0' },
+          { label: 'GPT Image 2.6', href: '/pricing/gpt-image-2.6' },
+          { label: 'Nano Banana 2.1', href: '/pricing/nano-banana-2-1' },
+          { label: 'Suno', href: '/pricing/suno' },
         ],
       },
       {
@@ -998,6 +1000,9 @@ export const es: LandingCopy = {
           },
           { label: 'Guías', href: '/guides', external: true },
           { label: 'Blog', href: '/blog', external: true },
+          { label: 'MCP', href: '/es/mcp' },
+          { label: 'CLI', href: '/es/cli' },
+          { label: 'Skills', href: '/es/skills' },
           {
             label: 'Estado',
             href: 'https://status.omnimux.ai',

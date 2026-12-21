@@ -931,6 +931,13 @@ export const ja: LandingCopy = {
       {
         title: 'ツール',
         links: [
+          { label: 'すべての AI ツール', href: '/ja/tools' },
+          { label: 'AI 画像生成', href: '/ja/tools/ai-image-generator' },
+          { label: 'AI バーチャル試着', href: '/ja/tools/virtual-try-on' },
+          {
+            label: 'Amazon AI 人物開示タグ',
+            href: '/ja/tools/synthetic-performer-tagger',
+          },
           {
             label: 'TikTok 動画ダウンローダー',
             href: '/ja/tools/tiktok-video-downloader',
@@ -943,24 +950,16 @@ export const ja: LandingCopy = {
             label: 'TikTok 字幕抽出',
             href: '/ja/tools/tiktok-transcript-generator',
           },
-          { label: '商品から動画', href: '#tools' },
-          { label: 'バズ動画の再現', href: '#tools' },
-          { label: '動画をプロンプト化', href: '#tools' },
-          { label: '商品画像セット', href: '#tools' },
-          { label: '商品詳細画像', href: '#tools' },
-          { label: '画像カルーセル', href: '#tools' },
-          { label: 'デジタルヒューマン', href: '#tools' },
-          { label: '字幕焼き付け', href: '#tools' },
         ],
       },
       {
         title: 'モデル',
         links: [
-          { label: 'Seedance 2.5', href: '#models' },
-          { label: 'Seedance 2.0', href: '#models' },
-          { label: 'GPT Image 2.5', href: '#models' },
-          { label: 'Nano Banana', href: '#models' },
-          { label: 'Suno', href: '#models' },
+          { label: 'Seedance 2.5', href: '/pricing/seedance-2-5' },
+          { label: 'Seedance 2.0', href: '/pricing/seedance-2-0' },
+          { label: 'GPT Image 2.6', href: '/pricing/gpt-image-2.6' },
+          { label: 'Nano Banana 2.1', href: '/pricing/nano-banana-2-1' },
+          { label: 'Suno', href: '/pricing/suno' },
         ],
       },
       {
@@ -973,6 +972,9 @@ export const ja: LandingCopy = {
           },
           { label: 'ガイド', href: '/guides', external: true },
           { label: 'ブログ', href: '/blog/ja', external: true },
+          { label: 'MCP', href: '/ja/mcp' },
+          { label: 'CLI', href: '/ja/cli' },
+          { label: 'Skills', href: '/ja/skills' },
           {
             label: 'ステータス',
             href: 'https://status.omnimux.ai',

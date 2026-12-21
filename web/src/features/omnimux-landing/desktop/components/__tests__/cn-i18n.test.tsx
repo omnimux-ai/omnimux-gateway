@@ -50,7 +50,12 @@ import {
   TOOLS_HUB_PAGES,
   VIRTUAL_TRY_ON_PAGES,
 } from '../../tools/catalog-content'
+import {
+  STANDALONE_TOOL_PATHS,
+  TOOLS_HUB_PATHS,
+} from '../../tools/catalog-paths'
 import { TOOL_PAGES } from '../../tools/locales'
+import { TOOL_PATHS } from '../../tools/paths'
 
 afterEach(cleanup)
 
@@ -259,6 +264,55 @@ describe('DesktopLanding language links and headings', () => {
         .flatMap((column) => column.links)
         .filter((link) => link.href.startsWith('https://docs.omnimux.ai'))
       expect(docsLinks.map((link) => link.href)).toEqual([expected[lang]])
+    }
+  })
+
+  it('replaces dead footer anchors with crawlable tool, pricing, and agent routes in every locale', () => {
+    const modelHrefs = [
+      '/pricing/seedance-2-5',
+      '/pricing/seedance-2-0',
+      '/pricing/gpt-image-2.6',
+      '/pricing/nano-banana-2-1',
+      '/pricing/suno',
+    ]
+    const agentHrefs: Record<LandingLang, string[]> = {
+      en: ['/mcp', '/cli', '/skills'],
+      'zh-CN': ['/zh/mcp', '/zh/cli', '/zh/skills'],
+      'zh-TW': ['/zh-tw/mcp', '/zh-tw/cli', '/zh-tw/skills'],
+      ja: ['/ja/mcp', '/ja/cli', '/ja/skills'],
+      es: ['/es/mcp', '/es/cli', '/es/skills'],
+      id: ['/id/mcp', '/id/cli', '/id/skills'],
+    }
+    for (const { code } of LANDING_LANGS) {
+      const columns = LANDING_COPIES[code].footer.columns
+      const allHrefs = columns.flatMap((column) =>
+        column.links.map((link) => link.href)
+      )
+      expect(allHrefs, code).not.toContain('#tools')
+      expect(allHrefs, code).not.toContain('#models')
+
+      const toolHrefs = columns[1].links.map((link) => link.href)
+      expect(toolHrefs, `${code} tools`).toEqual([
+        TOOLS_HUB_PATHS[code],
+        STANDALONE_TOOL_PATHS[code].aiImageGenerator,
+        STANDALONE_TOOL_PATHS[code].virtualTryOn,
+        STANDALONE_TOOL_PATHS[code].complianceTagger,
+        TOOL_PATHS[code].video,
+        TOOL_PATHS[code].photo,
+        TOOL_PATHS[code].transcript,
+      ])
+
+      expect(
+        columns[2].links.map((link) => link.href),
+        `${code} models`
+      ).toEqual(modelHrefs)
+
+      const resourceLinks = columns[3].links
+      for (const href of agentHrefs[code]) {
+        const entry = resourceLinks.find((link) => link.href === href)
+        expect(entry, `${code} missing ${href}`).toBeDefined()
+        expect(entry?.external, `${code} ${href} external`).toBeFalsy()
+      }
     }
   })
 

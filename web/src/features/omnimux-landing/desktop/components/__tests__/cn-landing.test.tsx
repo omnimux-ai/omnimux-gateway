@@ -344,6 +344,15 @@ describe('desktop CN GitHub referrer links', () => {
     expect(link?.getAttribute('target')).toBe('_blank')
     expect(link?.getAttribute('rel')).toBe('noopener')
   })
+
+  it('renders crawlable internal links for pricing, tools hub, and MCP in the footer', async () => {
+    const { container } = await renderFooter()
+    expect(container.querySelector('a[href="#models"]')).toBeNull()
+    expect(container.querySelector('a[href="#tools"]')).toBeNull()
+    for (const href of ['/pricing/seedance-2-5', '/zh/tools', '/zh/mcp']) {
+      expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull()
+    }
+  })
 })
 
 describe('desktop CN tools wall and payg pricing', () => {

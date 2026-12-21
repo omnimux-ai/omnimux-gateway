@@ -932,6 +932,13 @@ export const id: LandingCopy = {
       {
         title: 'Alat',
         links: [
+          { label: 'Semua Alat AI', href: '/id/tools' },
+          { label: 'Generator Gambar AI', href: '/id/tools/ai-image-generator' },
+          { label: 'Coba Pakaian AI', href: '/id/tools/virtual-try-on' },
+          {
+            label: 'Penanda Kepatuhan AI Amazon',
+            href: '/id/tools/synthetic-performer-tagger',
+          },
           {
             label: 'Pengunduh Video TikTok',
             href: '/id/tools/tiktok-video-downloader',
@@ -944,24 +951,16 @@ export const id: LandingCopy = {
             label: 'Transkrip TikTok',
             href: '/id/tools/tiktok-transcript-generator',
           },
-          { label: 'Produk ke video', href: '#tools' },
-          { label: 'Buat ulang viral', href: '#tools' },
-          { label: 'Video ke prompt', href: '#tools' },
-          { label: 'Set gambar produk', href: '#tools' },
-          { label: 'Gambar halaman detail', href: '#tools' },
-          { label: 'Carousel gambar', href: '#tools' },
-          { label: 'Digital human', href: '#tools' },
-          { label: 'Burn-in subtitle', href: '#tools' },
         ],
       },
       {
         title: 'Model',
         links: [
-          { label: 'Seedance 2.5', href: '#models' },
-          { label: 'Seedance 2.0', href: '#models' },
-          { label: 'GPT Image 2.5', href: '#models' },
-          { label: 'Nano Banana', href: '#models' },
-          { label: 'Suno', href: '#models' },
+          { label: 'Seedance 2.5', href: '/pricing/seedance-2-5' },
+          { label: 'Seedance 2.0', href: '/pricing/seedance-2-0' },
+          { label: 'GPT Image 2.6', href: '/pricing/gpt-image-2.6' },
+          { label: 'Nano Banana 2.1', href: '/pricing/nano-banana-2-1' },
+          { label: 'Suno', href: '/pricing/suno' },
         ],
       },
       {
@@ -974,6 +973,9 @@ export const id: LandingCopy = {
           },
           { label: 'Panduan', href: '/guides', external: true },
           { label: 'Blog', href: '/blog', external: true },
+          { label: 'MCP', href: '/id/mcp' },
+          { label: 'CLI', href: '/id/cli' },
+          { label: 'Skills', href: '/id/skills' },
           {
             label: 'Status',
             href: 'https://status.omnimux.ai',
