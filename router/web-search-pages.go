@@ -235,6 +235,15 @@ func isAPISubdomainHost(requestHost, canonicalSiteURL string) bool {
 	return reqHost == "api."+siteHost
 }
 
+// applyAPISubdomainNoindex aligns the HTML meta robots directive with the
+// X-Robots-Tag header on api. subdomains so crawlers never see conflicting signals.
+func applyAPISubdomainNoindex(page []byte) []byte {
+	htmlText := string(page)
+	htmlText = strings.ReplaceAll(htmlText, `<meta name="robots" content="index,follow" />`, `<meta name="robots" content="noindex,follow" />`)
+	htmlText = strings.ReplaceAll(htmlText, `<meta name="robots" content="index, follow" />`, `<meta name="robots" content="noindex, follow" />`)
+	return []byte(htmlText)
+}
+
 // fork: inspiration share pages get their own indexable head only when the
 // share is a durable, complete record. Ephemeral (72h) and incomplete shares
 // stay noindex so temporary links never enter the index.
@@ -318,6 +327,7 @@ func (pages webSearchPages) serveSharePage(c *gin.Context, index string) {
 	if isAPISubdomainHost(c.Request.Host, siteUrl) {
 		middleware.SetHTMLCacheHeaders(c, false)
 		c.Header("X-Robots-Tag", "noindex, follow")
+		page = applyAPISubdomainNoindex(page)
 	} else {
 		middleware.SetHTMLCacheHeaders(c, true)
 	}
@@ -360,6 +370,7 @@ func (pages webSearchPages) serve(c *gin.Context) {
 		if isAPISubdomainHost(c.Request.Host, searchPageCanonicalHost(pages.public["/"])) {
 			middleware.SetHTMLCacheHeaders(c, false)
 			c.Header("X-Robots-Tag", "noindex, follow")
+			page = applyAPISubdomainNoindex(page)
 		} else {
 			middleware.SetHTMLCacheHeaders(c, true)
 		}

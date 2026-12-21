@@ -68,6 +68,33 @@
     return kept.toString();
   }
 
+  function isAuthOrPaymentReferrer(refUrl) {
+    var host = String(refUrl.hostname || '').toLowerCase();
+    if (/^accounts\.google\.[a-z.]+$/.test(host)) {
+      return true;
+    }
+    if (
+      host === 'checkout.stripe.com' ||
+      host === 'billing.stripe.com' ||
+      host === 'appleid.apple.com' ||
+      host === 'login.microsoftonline.com'
+    ) {
+      return true;
+    }
+    if (host === 'github.com') {
+      var refPath = normalizePath(refUrl.pathname);
+      if (
+        refPath === '/login' ||
+        refPath.indexOf('/login/') === 0 ||
+        refPath === '/sessions' ||
+        refPath.indexOf('/sessions/') === 0
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function sanitizeReferrer(raw, origin) {
     var trimmed = raw.trim();
     if (!trimmed) {
@@ -79,6 +106,9 @@
         return '';
       }
       if (refUrl.origin === origin && isExcludedPath(refUrl.pathname)) {
+        return '';
+      }
+      if (isAuthOrPaymentReferrer(refUrl)) {
         return '';
       }
       return refUrl.origin + refUrl.pathname;

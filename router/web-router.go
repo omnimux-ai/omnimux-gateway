@@ -119,7 +119,22 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				c.Header("X-Robots-Tag", "noindex, follow")
 				c.AbortWithStatus(http.StatusNotFound)
 			case "/robots.txt":
+				canonicalSiteURL := searchPageCanonicalHost(searchPages.public["/"])
+				if canonicalSiteURL == "" {
+					canonicalSiteURL = searchPageCanonicalHost(assets.IndexPage)
+				}
 				c.Header("Cache-Control", "no-cache")
+				if isAPISubdomainHost(c.Request.Host, canonicalSiteURL) && (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) {
+					c.Header("X-Robots-Tag", "noindex, nofollow")
+					if c.Request.Method == http.MethodHead {
+						c.Header("Content-Type", "text/plain; charset=utf-8")
+						c.Status(http.StatusOK)
+						c.Abort()
+						return
+					}
+					c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte("User-agent: *\nDisallow: /\n"))
+					c.Abort()
+				}
 			case "/sitemap.xml":
 				canonicalSiteURL := searchPageCanonicalHost(searchPages.public["/"])
 				if canonicalSiteURL == "" {

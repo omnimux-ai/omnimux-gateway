@@ -115,7 +115,21 @@ function paragraph(text: string): string {
 }
 
 function summary(title: string, body: string, brand: SiteBrand): string {
-  return `<noscript><div id="geo-ssr"><header>${paragraph(`${brand.brandName} · ${new URL(brand.siteUrl).hostname}`)}<nav><a href="${escapeHtml(brand.siteUrl)}/">Home</a> · <a href="${escapeHtml(brand.siteUrl)}/about">About</a> · <a href="${DOCS_URL}/en/quickstart">Docs</a> · <a href="${escapeHtml(brand.siteUrl)}/guides">Guides (English)</a></nav></header><main><h1>${escapeHtml(title)}</h1>${body}</main></div></noscript>`
+  const base = escapeHtml(brand.siteUrl)
+  const hostname = escapeHtml(new URL(brand.siteUrl).hostname)
+  const nav = [
+    `<a href="${base}/">Home</a>`,
+    `<a href="${base}/pricing">Pricing</a>`,
+    `<a href="${base}/tools">Tools</a>`,
+    `<a href="${base}/blog">Blog</a>`,
+    `<a href="${base}/inspiration">Inspiration</a>`,
+    `<a href="${base}/ai-influencer-studio">AI Influencer Studio</a>`,
+    `<a href="${base}/mcp">MCP</a>`,
+    `<a href="${base}/cli">CLI</a>`,
+    `<a href="${base}/guides">Guides</a>`,
+    `<a href="${DOCS_URL}/en/quickstart">Docs</a>`,
+  ].join(' | ')
+  return `<noscript><div id="geo-ssr"><header>${paragraph(`${brand.brandName} - ${hostname}`)}<nav>${nav}</nav></header><main><h1>${escapeHtml(title)}</h1>${body}</main></div></noscript>`
 }
 
 /** Build and browser navigation consume this same explicit public-page allowlist. */
@@ -143,7 +157,7 @@ export function createSearchPageManifest(
       HOMEPAGE_DESCRIPTION
     )}<h2>How it works</h2><ol>${HOMEPAGE_STEPS.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>${paragraph(
       SEARCH_PRICING
-    )}<h2>Start creating</h2><p><a href="${escapeHtml(brand.siteUrl)}/pricing">Model pricing</a> · <a href="${escapeHtml(brand.siteUrl)}/inspiration">Inspiration</a> · <a href="${escapeHtml(brand.siteUrl)}/ai-influencer-studio">Character studio</a></p>`,
+    )}<h2>Start creating</h2><p><a href="${escapeHtml(brand.siteUrl)}/pricing">Model pricing</a> | <a href="${escapeHtml(brand.siteUrl)}/tools">AI tools</a> | <a href="${escapeHtml(brand.siteUrl)}/blog">Blog</a> | <a href="${escapeHtml(brand.siteUrl)}/inspiration">Inspiration</a> | <a href="${escapeHtml(brand.siteUrl)}/ai-influencer-studio">Character studio</a> | <a href="${escapeHtml(brand.siteUrl)}/mcp">MCP</a> | <a href="${escapeHtml(brand.siteUrl)}/cli">CLI</a></p>`,
     brand
   )
   const about = summary(
@@ -176,7 +190,7 @@ export function createSearchPageManifest(
       path: '/ai-influencer-studio',
       title: `AI Influencer Studio — Remake Product Videos | ${brand.brandName}`,
       description:
-        'Create AI characters, analyze viral product clips, and regenerate UGC-style ads with your product. Pay per generation — no free studio credits.',
+        'Create AI characters, analyze viral product clips, and regenerate UGC-style ads with your product. Pay-as-you-go credits, no subscription required.',
       summary: summary(
         'AI Influencer Studio',
         `${paragraph(
@@ -216,16 +230,14 @@ export function createSearchPageManifest(
     {
       path: '/pricing',
       title: `${brand.brandName} Pricing — Pay-as-you-go AI Product Video Credits`,
-      description:
-        // fork: verbatim SEARCH_PRICING sentence from #764 (web/src/features/site-metadata/content.ts).
-        'Top up credits and pay per generation. No subscription; trial packs are paid. Check current prices before you generate.',
+      description: SEARCH_PRICING,
       summary: summary(
         'Model pricing and generation credits',
         `${paragraph(
           'Browse the live catalog of generation rates across text, image, video, audio, and social models. Prices and credit balances update from your wallet and the current price list.'
         )}${paragraph(
-          'Top up credits and pay per generation. No subscription; trial packs are paid. Check current prices before you generate.'
-        )}<h2>Supported API &amp; model families</h2><ul><li><strong>Language models</strong>: Claude, GPT, and Gemini families through one OpenAI-compatible API (<code>POST /v1/chat/completions</code> and <code>/v1/responses</code>).</li><li><strong>Image generation &amp; editing</strong>: Grok Imagine, Nano Banana, Seedream, Qwen Image, and VolcEngine 2x image upscaling.</li><li><strong>Video generation</strong>: Seedance, MiniMax H3, Wan, and LTX digital human workflows.</li><li><strong>Audio</strong>: Doubao ASR speech-to-text, Doubao TTS 3.0 speech synthesis, and IndexTTS.</li></ul><h2>Resources</h2><p><a href="${escapeHtml(docsQuickstartUrl())}">API Quickstart</a> · <a href="${escapeHtml(brand.siteUrl)}/ai-influencer-studio">AI Influencer Studio</a></p><h2>FAQ</h2><h3>${escapeHtml(translatedText('influencer_landing.faq.q2'))}</h3>${paragraph(translatedText('influencer_landing.faq.a2'))}<h3>${escapeHtml(translatedText('influencer_landing.faq.q3'))}</h3>${paragraph(translatedText('influencer_landing.faq.a3'))}`,
+          SEARCH_PRICING
+        )}<h2>Supported API &amp; model families</h2><ul><li><strong>Language models</strong>: Claude, GPT, and Gemini families through one OpenAI-compatible API (<code>POST /v1/chat/completions</code> and <code>/v1/responses</code>).</li><li><strong>Image generation &amp; editing</strong>: Grok Imagine, Nano Banana, Seedream, Qwen Image, and VolcEngine 2x image upscaling.</li><li><strong>Video generation</strong>: Seedance, MiniMax H3, Wan, and LTX digital human workflows.</li><li><strong>Audio</strong>: Doubao ASR speech-to-text, Doubao TTS 3.0 speech synthesis, and IndexTTS.</li></ul><h2>Resources</h2><p><a href="${escapeHtml(docsQuickstartUrl())}">API Quickstart</a> | <a href="${escapeHtml(brand.siteUrl)}/ai-influencer-studio">AI Influencer Studio</a> | <a href="${escapeHtml(brand.siteUrl)}/tools">AI Tools</a> | <a href="${escapeHtml(brand.siteUrl)}/blog">Blog</a> | <a href="${escapeHtml(brand.siteUrl)}/mcp">MCP</a> | <a href="${escapeHtml(brand.siteUrl)}/cli">CLI</a></p><h2>FAQ</h2><h3>${escapeHtml(translatedText('influencer_landing.faq.q2'))}</h3>${paragraph(translatedText('influencer_landing.faq.a2'))}<h3>${escapeHtml(translatedText('influencer_landing.faq.q3'))}</h3>${paragraph(translatedText('influencer_landing.faq.a3'))}`,
         brand
       ),
     },
