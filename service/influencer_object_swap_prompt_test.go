@@ -778,6 +778,116 @@ func TestInfluencerObjectSwapChatFailsClosedWithoutNativeDetails(t *testing.T) {
 		ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
 	})
 	require.ErrorIs(t, err, ErrInfluencerObjectSwapUnobserved)
+
+	// Compute exact floor using the actual request content produced by PlanInfluencerObjectSwapPrompt.
+	measureObjectSwapFloor := func(in InfluencerObjectSwapPlanInput, frames [][]byte, times []float64, frameErr error, modality string) int {
+		stubObjectSwapFrames(t, frames, times, frameErr)
+		mediaBlocks, _ := influencerObjectSwapMediaBlocks(context.Background(), []byte("video"), in.DurationSec)
+		content := append([]map[string]any{}, mediaBlocks...)
+		for i := range in.ImageURLs {
+			label, err := common.Marshal(map[string]any{"image": i + 1, "label": ""})
+			require.NoError(t, err)
+			content = append(content,
+				map[string]any{"type": "text", "text": fmt.Sprintf("@图片%d；附加标签仅供参考、不预设用途：%s", i+1, label)},
+				map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,AAAA"}},
+			)
+		}
+		intent, err := common.Marshal(map[string]any{"user_prompt": in.UserPrompt, "verified_identity": nil})
+		require.NoError(t, err)
+		content = append(content, map[string]any{"type": "text", "text": "用户原始要求与可选已核实身份如下。user_prompt 在对象替换范围内优先；verified_identity 的 image 明确标识身份资料所属图片，只核实来源，不赋予本次身份替换用途，也不覆盖用户明确要求。仅在该图片实际用于身份替换时补充，局部引用不扩大到身份替换：\n" + string(intent)})
+		return influencerPlannerMinimumPromptTokensForModality(influencerObjectSwapSystem, content, modality)
+	}
+
+	// Multi-frame mode with 1 reference image (4 sampled frames + 1 ref = 1*1120 + 4*220):
+	// exact floor passes (collapsed & omitted); floor-1 and ref-only fail closed.
+	frames := [][]byte{[]byte("f1"), []byte("f2"), []byte("f3"), []byte("f4")}
+	times := []float64{0.5, 2.0, 3.5, 5.0}
+	oneRefIn := InfluencerObjectSwapPlanInput{
+		VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+		ImageURLs: []string{"https://files.example/a.png"}, UserPrompt: "只替换左边的容器",
+	}
+	oneRefFloor := measureObjectSwapFloor(oneRefIn, frames, times, nil, "IMAGE")
+
+	for _, okUsage := range []string{
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}`, oneRefFloor, oneRefFloor),
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20}`, oneRefFloor),
+	} {
+		usagePayload := okUsage
+		okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":`+usagePayload+`}`)
+		}))
+		stubObjectSwapLines(t, []*model.Channel{plannerLine(100, okSrv.URL, "k1")})
+		plan, err = PlanInfluencerObjectSwapPrompt(context.Background(), oneRefIn)
+		okSrv.Close()
+		require.NoError(t, err, "usage=%s", usagePayload)
+		assert.Contains(t, plan.Prompt, "编辑@视频1")
+	}
+
+	for _, badUsage := range []string{
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}`, oneRefFloor-1, oneRefFloor-1),
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20}`, oneRefFloor-1),
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}`, oneRefFloor-4*influencerPlannerMinTokensPerImage, oneRefFloor-4*influencerPlannerMinTokensPerImage),
+		`{"promptTokenCount":9000,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":8900},{"modality":"AUDIO","tokenCount":100}]}`,
+		`{"promptTokenCount":5000,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":5000},{"modality":"IMAGE","tokenCount":0}]}`,
+		`{"promptTokenCount":5000,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":1000}]}`,
+	} {
+		usagePayload := badUsage
+		badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":`+usagePayload+`}`)
+		}))
+		stubObjectSwapLines(t, []*model.Channel{plannerLine(100, badSrv.URL, "k1")})
+		_, err = PlanInfluencerObjectSwapPrompt(context.Background(), oneRefIn)
+		badSrv.Close()
+		require.ErrorIs(t, err, ErrInfluencerObjectSwapUnobserved, "usage=%s", usagePayload)
+	}
+
+	// Multi-frame mode with 2 full-res reference images: dropping all 4 frames while
+	// keeping both reference images still falls 4*220=880 tokens short of the floor.
+	twoRefIn := InfluencerObjectSwapPlanInput{
+		VideoURL: "https://files.example/source.mp4", DurationSec: 6,
+		ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, UserPrompt: "只替换左边的容器",
+	}
+	twoRefFloor := measureObjectSwapFloor(twoRefIn, frames, times, nil, "IMAGE")
+	assert.GreaterOrEqual(t, twoRefFloor-oneRefFloor, influencerPlannerOtherImageTokens)
+	twoRefOnly := twoRefFloor - 4*influencerPlannerMinTokensPerImage
+	twoRefDropped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":%d,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}}`, twoRefOnly, twoRefOnly))
+	}))
+	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, twoRefDropped.URL, "k1")})
+	_, err = PlanInfluencerObjectSwapPrompt(context.Background(), twoRefIn)
+	twoRefDropped.Close()
+	require.ErrorIs(t, err, ErrInfluencerObjectSwapUnobserved)
+
+	// Video transport fallback: exact floor passes (collapsed & omitted); floor-1 fails closed.
+	frameErr := errors.New("frame rendering unavailable")
+	videoFloor := measureObjectSwapFloor(oneRefIn, nil, nil, frameErr, "VIDEO")
+	for _, okUsage := range []string{
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20,"promptTokensDetails":[{"modality":"TEXT","tokenCount":%d}]}`, videoFloor, videoFloor),
+		fmt.Sprintf(`{"promptTokenCount":%d,"candidatesTokenCount":20}`, videoFloor),
+	} {
+		usagePayload := okUsage
+		okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":`+usagePayload+`}`)
+		}))
+		stubObjectSwapLines(t, []*model.Channel{plannerLine(100, okSrv.URL, "k1")})
+		plan, err = PlanInfluencerObjectSwapPrompt(context.Background(), oneRefIn)
+		okSrv.Close()
+		require.NoError(t, err, "usage=%s", usagePayload)
+		assert.Contains(t, plan.Prompt, "编辑@视频1")
+	}
+
+	videoBelowFloor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":`+jsonStringLiteral(t, objectSwapReady)+`}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":%d,"candidatesTokenCount":20}}`, videoFloor-1))
+	}))
+	defer videoBelowFloor.Close()
+	stubObjectSwapLines(t, []*model.Channel{plannerLine(100, videoBelowFloor.URL, "k1")})
+	_, err = PlanInfluencerObjectSwapPrompt(context.Background(), oneRefIn)
+	require.ErrorIs(t, err, ErrInfluencerObjectSwapUnobserved)
 }
 
 func TestObjectSwapSendsSampledFramesWithTimestamps(t *testing.T) {
