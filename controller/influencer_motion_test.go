@@ -350,6 +350,8 @@ func TestInfluencerMotionPromptDescribesVariedSceneForEveryCharacterType(t *test
 			assert.Contains(t, prompt, "lightly adapt")
 			assert.Contains(t, prompt, "closely related colour family")
 			assert.NotContains(t, prompt, "identical to reference image 1")
+			assert.NotContains(t, prompt, "and outfit as reference image 1")
+			assert.NotContains(t, prompt, "colours and outfit")
 			assert.Contains(t, prompt, influencerMotionAudioRule, "no separate audio reference, so the prompt owns the audio contract")
 			assert.NotContains(t, prompt, "camera framing")
 			lower := strings.ToLower(prompt)

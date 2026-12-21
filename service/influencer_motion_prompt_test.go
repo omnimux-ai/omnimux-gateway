@@ -246,9 +246,11 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		}
 	}
 	rewriteAdaptationClauses := []string{
-		"人像图是主体身份的唯一来源（锁定面部五官、骨相、自然肤质与身高体型比例），优先级高于视频1中的人物外形；不带入人像图原有衣物、配饰与纯色棚拍背景（除非用户明确指定）。",
+		"用户提示词 > 用户参考图（角色/服饰/发型/配饰/场景/道具/风格各司其职） > 视频1（动作、节拍、空间、原音） > 原参考视频视觉元素轻度微调与拆解补全。",
+		"人像图是主体身份的唯一来源（锁定面部五官、骨相、自然肤质与身高体型比例），优先级高于视频1中的人物脸型五官与身份；不带入人像图原有衣物、配饰与纯色棚拍背景（除非用户明确指定）。",
 		"服装、鞋履、发型与配饰依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
 		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入人像图纯色背景。",
+		"主体面部五官、骨相、自然肤质与身高体型比例与人像图一致，不带入人像图原有衣物穿搭与纯色背景",
 	}
 	for _, clause := range rewriteAdaptationClauses {
 		assert.Contains(t, influencerMotionRewriteSystem, clause)
@@ -256,6 +258,17 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		for _, word := range influencerMotionEditWords {
 			assert.NotContains(t, clause, word)
 		}
+	}
+	const moderationExample = "参考图原有穿搭、纯色背景与展示底座"
+	assert.Contains(t, influencerMotionModerationRewriteSystem, moderationExample)
+	assert.False(t, ScreenInfluencerMotionModeration(moderationExample).HighRisk)
+	for _, word := range influencerMotionEditWords {
+		assert.NotContains(t, moderationExample, word)
+	}
+	for _, legacy := range []string{"主体外形与人像图一致", "人像图（主体形象）", "严禁沿用原参考视频", "下装补全", "与纯色背景与展示底座"} {
+		assert.NotContains(t, influencerMotionDepthJointSystem, legacy)
+		assert.NotContains(t, influencerMotionRewriteSystem, legacy)
+		assert.NotContains(t, influencerMotionModerationRewriteSystem, legacy)
 	}
 	const addedRewriteClause = "排除任意参考图（含纯白棚拍主体图、人脸标准卡、素衣全身卡及服饰发型参考图）的纯色棚拍背景或展示底座时，统一写“不带入图片N的纯色背景与展示底座”，严禁将主体图的纯白底色保留为视频场景背景。"
 	assert.Contains(t, influencerMotionRewriteSystem, addedRewriteClause)
