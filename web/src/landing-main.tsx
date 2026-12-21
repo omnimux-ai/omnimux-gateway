@@ -40,6 +40,7 @@ import { loadEntry, type EntryWindow } from './entry-loader'
 import { saveAffiliateCode } from './features/auth/lib/storage'
 import { DesktopLanding } from './features/omnimux-landing/desktop'
 import {
+  getInlineLandingCopy,
   loadLandingCopy,
   resolveLandingLang,
 } from './features/omnimux-landing/desktop/i18n/context'
@@ -62,6 +63,7 @@ import {
 import { applyFaviconToDom } from './lib/dom-utils'
 import { initializeFrontendCache } from './lib/frontend-cache'
 import { captureFirstTouch } from './lib/growth-tracking'
+import { readCachedStatus } from './lib/status-query'
 import { useAuthStore } from './stores/auth-store'
 
 initializeFrontendCache()
@@ -76,13 +78,37 @@ if (affiliateCode) saveAffiliateCode(affiliateCode)
 let landingInitial: { copy: LandingCopy; lang: LandingLang } | null = null
 let setupStatusChecked = false
 
-async function redirectToSetupIfNeeded() {
+function scheduleDeferredSetupCheck() {
   if (setupStatusChecked) return
-  const status = await getSetupStatus().catch(() => null)
-  if (status?.success && status.data) {
+  if (readCachedStatus()?.setup === true) {
     setupStatusChecked = true
-    if (!status.data.status) window.location.replace('/setup')
+    return
   }
+  const runCheck = () => {
+    if (setupStatusChecked) return
+    void getSetupStatus()
+      .then((status) => {
+        if (status?.success && status.data) {
+          setupStatusChecked = true
+          if (!status.data.status) window.location.replace('/setup')
+        }
+      })
+      .catch(() => {
+        // Non-blocking setup probe; avoid interrupting landing paint.
+      })
+  }
+  const queueIdle = () => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runCheck, { timeout: 5000 })
+      return
+    }
+    window.setTimeout(runCheck, 3000)
+  }
+  if (document.readyState === 'complete') {
+    queueIdle()
+    return
+  }
+  window.addEventListener('load', queueIdle, { once: true })
 }
 
 function LandingRoot() {
@@ -182,13 +208,18 @@ export async function mountLanding() {
   const rootElement = document.querySelector<HTMLElement>('#root')
   if (!rootElement) throw new Error('Root element not found')
   void bootstrapAuthentication()
-  void redirectToSetupIfNeeded()
+  scheduleDeferredSetupCheck()
   const lang = resolveLandingLang()
+  const inlineCopy = getInlineLandingCopy(lang)
   let copy: LandingCopy
-  try {
-    copy = await loadLandingCopy(lang)
-  } catch {
-    copy = await loadLandingCopy('en')
+  if (inlineCopy) {
+    copy = inlineCopy
+  } else {
+    try {
+      copy = await loadLandingCopy(lang)
+    } catch {
+      copy = getInlineLandingCopy('en') ?? (await loadLandingCopy('en'))
+    }
   }
   const queryClient = new QueryClient({
     defaultOptions: {

@@ -29,6 +29,8 @@ import {
 
 import { LANDING_LANG_STORAGE_KEY } from '@/lib/landing-storage'
 
+import { en } from './locales/en'
+import { zhCN } from './locales/zh-CN'
 import type { LandingCopy, LandingLang, LandingLangOption } from './types'
 
 export { LANDING_LANG_STORAGE_KEY } from '@/lib/landing-storage'
@@ -43,12 +45,18 @@ export const LANDING_LANGS: readonly LandingLangOption[] = [
 ]
 
 const copyLoaders: Record<LandingLang, () => Promise<LandingCopy>> = {
-  en: () => import('./locales/en').then((mod) => mod.en),
+  en: () => Promise.resolve(en),
   id: () => import('./locales/id').then((mod) => mod.id),
   es: () => import('./locales/es').then((mod) => mod.es),
   ja: () => import('./locales/ja').then((mod) => mod.ja),
   'zh-TW': () => import('./locales/zh-TW').then((mod) => mod.zhTW),
-  'zh-CN': () => import('./locales/zh-CN').then((mod) => mod.zhCN),
+  'zh-CN': () => Promise.resolve(zhCN),
+}
+
+export function getInlineLandingCopy(lang: LandingLang): LandingCopy | null {
+  if (lang === 'en') return en
+  if (lang === 'zh-CN') return zhCN
+  return null
 }
 
 export function loadLandingCopy(lang: LandingLang): Promise<LandingCopy> {
@@ -176,9 +184,10 @@ export function LandingLangProviderBase(props: LandingLangProviderProps) {
   const [copyState, setCopyState] = useState<{
     lang: LandingLang
     copy: LandingCopy
-  } | null>(() =>
-    props.initialCopy ? { lang, copy: props.initialCopy } : null
-  )
+  } | null>(() => {
+    const initial = props.initialCopy ?? getInlineLandingCopy(lang)
+    return initial ? { lang, copy: initial } : null
+  })
   const langOptions = useMemo(
     () =>
       langs

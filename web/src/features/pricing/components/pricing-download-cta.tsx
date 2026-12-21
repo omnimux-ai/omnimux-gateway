@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button'
@@ -31,11 +32,44 @@ import { cn } from '@/lib/utils'
 
 export function PricingDownloadCta() {
   const { t, i18n } = useTranslation()
+  const [releaseEnabled, setReleaseEnabled] = useState(false)
   const { data: release } = useQuery({
     queryKey: ['desktop-release', 'stable'],
     queryFn: () => fetchDesktopRelease(),
+    enabled: releaseEnabled,
   })
   const urls = releaseUrls(release ?? { status: 'loading' })
+
+  useEffect(() => {
+    if (releaseEnabled) return
+    let timer: number | undefined
+    let idleId: number | undefined
+    const trigger = () => setReleaseEnabled(true)
+    const queueIdle = () => {
+      timer = window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(trigger, { timeout: 2000 })
+          return
+        }
+        trigger()
+      }, 3000)
+    }
+    if (document.readyState === 'complete') {
+      queueIdle()
+    } else {
+      window.addEventListener('load', queueIdle, { once: true })
+    }
+    return () => {
+      window.removeEventListener('load', queueIdle)
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (
+        idleId !== undefined &&
+        typeof window.cancelIdleCallback === 'function'
+      ) {
+        window.cancelIdleCallback(idleId)
+      }
+    }
+  }, [releaseEnabled])
 
   if (!urls) return null
 
@@ -82,6 +116,8 @@ export function PricingDownloadCta() {
                   'h-10 rounded-full px-4'
                 )}
                 href={installer.url}
+                onMouseEnter={() => setReleaseEnabled(true)}
+                onFocus={() => setReleaseEnabled(true)}
                 onClick={() =>
                   trackDownloadCtaClick(
                     {

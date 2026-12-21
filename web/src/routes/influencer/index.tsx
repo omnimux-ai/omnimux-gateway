@@ -28,6 +28,7 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
 import { InfluencerWorkbench } from '@/features/influencer'
+import { ensureConsoleLocaleLoaded } from '@/i18n/config'
 import { convertDetectedLanguage } from '@/i18n/languages'
 import { resolveAuthentication } from '@/lib/auth-session'
 import { getDesktopEmbedBridge, isDesktopEmbedMode } from '@/lib/desktop-embed'
@@ -42,7 +43,7 @@ export const Route = createFileRoute('/influencer/')({
   validateSearch: searchSchema,
   beforeLoad: async () => {
     // Guests may browse the workbench; resolve only to tell visitor from user.
-    await resolveAuthentication()
+    await Promise.all([resolveAuthentication(), ensureConsoleLocaleLoaded()])
   },
   component: InfluencerPage,
 })

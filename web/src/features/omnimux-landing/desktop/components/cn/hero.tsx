@@ -69,7 +69,7 @@ const HERO_COMPOSER_INTENT: DownloadCtaIntent = {
 const SPACED_H1_LANGS: ReadonlySet<LandingLang> = new Set(['en', 'es', 'id'])
 
 export function CnHero() {
-  const { open, platform, macArch, release } = useDownload()
+  const { open, platform, macArch, release, prefetchRelease } = useDownload()
   const reduced = usePrefersReducedMotion()
   const landing = useLanding()
   const copy = landing.copy.hero
@@ -319,6 +319,8 @@ export function CnHero() {
                   href={dlMainHref ?? undefined}
                   aria-disabled={urls ? undefined : true}
                   title={urls ? undefined : copy.dlUnavailable}
+                  onMouseEnter={prefetchRelease}
+                  onFocus={prefetchRelease}
                   onClick={() => {
                     if (!dlMainHref) return
                     trackHomeHeroCtaClick('download', heroPlatform)
@@ -352,7 +354,12 @@ export function CnHero() {
                   aria-label={copy.dlMenuAria}
                   className='split-caret'
                   type='button'
-                  onClick={() => setDlOpen((v) => !v)}
+                  onMouseEnter={prefetchRelease}
+                  onFocus={prefetchRelease}
+                  onClick={() => {
+                    prefetchRelease()
+                    setDlOpen((v) => !v)
+                  }}
                 >
                   <svg
                     aria-hidden='true'

@@ -18,7 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { QueryClient } from '@tanstack/react-query'
 
-import { readCachedStatus, statusQueryOptions } from '@/lib/status-query'
+import {
+  STATUS_QUERY_KEY,
+  readCachedStatus,
+  statusQueryOptions,
+  type StatusData,
+} from '@/lib/status-query'
 
 export type ModuleAccess = { enabled: boolean; requireAuth: boolean }
 
@@ -194,6 +199,34 @@ export async function getModuleAccessForGuard(
       requireAuth: true,
     }
   }
+}
+
+/**
+ * Return module access immediately from the in-memory query cache or persisted
+ * status snapshot while refreshing missing/stale status in the background.
+ * Use on public routes like `/pricing` so cold navigation never stalls on
+ * `/api/status`; pair with a reactive `useStatus()` redirect effect.
+ */
+export function getOptimisticModuleAccess(
+  queryClient: QueryClient,
+  module: HeaderNavModule
+): ModuleAccess {
+  const cached =
+    queryClient.getQueryData<StatusData | null>(STATUS_QUERY_KEY) ??
+    readCachedStatus()
+  const state = queryClient.getQueryState(STATUS_QUERY_KEY)
+  const staleTime =
+    typeof statusQueryOptions.staleTime === 'number'
+      ? statusQueryOptions.staleTime
+      : 0
+  const isFresh =
+    Boolean(state?.data !== undefined) &&
+    !state?.isInvalidated &&
+    Date.now() - (state?.dataUpdatedAt ?? 0) < staleTime
+  if (!isFresh) {
+    void queryClient.prefetchQuery(statusQueryOptions)
+  }
+  return getModuleAccessFromStatus(cached, module)
 }
 
 /**

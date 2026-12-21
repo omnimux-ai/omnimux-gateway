@@ -76,6 +76,7 @@ interface ChatwootController {
   failed: boolean
   ready: boolean
   suppressed: boolean
+  openOnReady: boolean
   resetPending: boolean
   resetEpoch: number
   locale: string
@@ -83,6 +84,9 @@ interface ChatwootController {
   identifiedUserId: string | null
   identifiedKey: string | null
   themeObserver: MutationObserver | null
+  preloadTimer: number | null
+  idleCallbackId: number | null
+  onWindowLoad: (() => void) | null
   onReady: () => void
   onMessage: (event: MessageEvent) => void
 }
@@ -99,6 +103,9 @@ const CHATWOOT_SCRIPT_ID = 'chatwoot-sdk-script'
 const CHATWOOT_SCRIPT_SELECTOR = `#${CHATWOOT_SCRIPT_ID}`
 const CHATWOOT_HOST_STYLE_ID = 'omnimux-chatwoot-host-style'
 const CHATWOOT_HOST_STYLE_SELECTOR = `#${CHATWOOT_HOST_STYLE_ID}`
+const CHATWOOT_FACADE_ID = 'omnimux-chatwoot-facade'
+const CHATWOOT_FACADE_SELECTOR = `#${CHATWOOT_FACADE_ID}`
+const CHATWOOT_PRELOAD_DELAY_MS = 8000
 const CHATWOOT_WIDGET_IFRAME_SELECTOR = '#chatwoot_live_chat_widget'
 const CHATWOOT_MESSAGE_PREFIX = 'chatwoot-widget:'
 
@@ -106,10 +113,44 @@ const CHATWOOT_HOST_STYLES = `
 html[data-chatwoot-hidden='true'] .woot-widget-bubble,
 html[data-chatwoot-hidden='true'] .woot--bubble-holder,
 html[data-chatwoot-hidden='true'] .woot-widget-holder,
-html[data-chatwoot-hidden='true'] .woot-widget-holder--unread {
+html[data-chatwoot-hidden='true'] .woot-widget-holder--unread,
+html[data-chatwoot-hidden='true'] #omnimux-chatwoot-facade {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+#omnimux-chatwoot-facade {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: #6757e7;
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.14);
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+#omnimux-chatwoot-facade:active {
+  transform: scale(0.96);
+}
+#omnimux-chatwoot-facade[data-loading='true'] {
+  opacity: 0.78;
+  cursor: progress;
+}
+html.light #omnimux-chatwoot-facade {
+  box-shadow:
+    0 10px 24px rgba(103, 87, 231, 0.28),
+    0 0 0 1px rgba(103, 87, 231, 0.22);
 }
 .woot-widget-bubble {
   background: #6757e7;
@@ -153,6 +194,15 @@ html.light .woot-widget-bubble {
   .woot-widget-bubble:not(.woot-widget--expanded) {
     width: 52px;
     height: 52px;
+  }
+  #omnimux-chatwoot-facade {
+    width: 52px;
+    height: 52px;
+  }
+}
+@media (max-width: 767px) {
+  html[data-chatwoot-mobile-lift='true'] #omnimux-chatwoot-facade {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 `.trim()
@@ -259,11 +309,120 @@ function applyHostVisibilityAttributes(
   }
 }
 
+function cancelScheduledLoad(controller: ChatwootController): void {
+  if (controller.onWindowLoad) {
+    window.removeEventListener('load', controller.onWindowLoad)
+    controller.onWindowLoad = null
+  }
+  if (controller.preloadTimer !== null) {
+    window.clearTimeout(controller.preloadTimer)
+    controller.preloadTimer = null
+  }
+  if (
+    controller.idleCallbackId !== null &&
+    typeof window.cancelIdleCallback === 'function'
+  ) {
+    window.cancelIdleCallback(controller.idleCallbackId)
+    controller.idleCallbackId = null
+  }
+  if (!controller.scriptLoaded) {
+    controller.scriptScheduled = false
+  }
+}
+
+function isConstrainedConnection(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const connection = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string }
+    }
+  ).connection
+  if (!connection) return false
+  return (
+    connection.saveData === true ||
+    connection.effectiveType === '2g' ||
+    connection.effectiveType === 'slow-2g'
+  )
+}
+
+function removeFacadeButton(): void {
+  if (typeof document === 'undefined') return
+  document.querySelector(CHATWOOT_FACADE_SELECTOR)?.remove()
+}
+
+function clearFacadeLoading(): void {
+  if (typeof document === 'undefined') return
+  const button = document.querySelector<HTMLButtonElement>(
+    CHATWOOT_FACADE_SELECTOR
+  )
+  if (!button) return
+  delete button.dataset.loading
+  button.removeAttribute('aria-busy')
+}
+
+function facadeAriaLabel(locale: string): string {
+  if (locale === 'zh_CN') return '打开客服对话'
+  if (locale === 'zh_TW') return '開啟客服對話'
+  if (locale === 'ja') return 'サポートチャットを開く'
+  return 'Open support chat'
+}
+
+function ensureFacadeButton(controller: ChatwootController): void {
+  if (typeof document === 'undefined') return
+  if (controller.suppressed || controller.ready) {
+    removeFacadeButton()
+    return
+  }
+  const existing = document.querySelector<HTMLButtonElement>(
+    CHATWOOT_FACADE_SELECTOR
+  )
+  if (existing) {
+    existing.setAttribute('aria-label', facadeAriaLabel(controller.locale))
+    return
+  }
+  const button = document.createElement('button')
+  button.id = CHATWOOT_FACADE_ID
+  button.type = 'button'
+  button.setAttribute('aria-label', facadeAriaLabel(controller.locale))
+  button.innerHTML =
+    '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M20 11.5a8.5 8.5 0 0 1-12.56 7.46L3 20l1.04-4.44A8.5 8.5 0 1 1 20 11.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  button.addEventListener('click', () => {
+    const win = window as ChatwootWindow
+    if (controller.ready && !controller.suppressed) {
+      removeFacadeButton()
+      try {
+        win.$chatwoot?.toggle?.('open')
+      } catch {
+        // Ignore transient widget frame errors.
+      }
+      return
+    }
+    if (controller.failed) {
+      document.querySelector(CHATWOOT_SCRIPT_SELECTOR)?.remove()
+      controller.failed = false
+      controller.scriptLoaded = false
+      controller.scriptScheduled = false
+    }
+    controller.openOnReady = true
+    cancelScheduledLoad(controller)
+    button.dataset.loading = 'true'
+    button.setAttribute('aria-busy', 'true')
+    loadChatwootSdk(controller)
+  })
+  document.body?.append(button)
+}
+
 function applyVisibilityToWidget(controller: ChatwootController): void {
   applyHostVisibilityAttributes(controller.suppressed, true)
   const win = window as ChatwootWindow
   if (win.chatwootSettings) {
     win.chatwootSettings.hideMessageBubble = controller.suppressed
+  }
+  if (controller.suppressed) {
+    cancelScheduledLoad(controller)
+    removeFacadeButton()
+  } else if (!controller.ready) {
+    ensureFacadeButton(controller)
   }
   if (!controller.ready || controller.resetPending) return
   try {
@@ -570,10 +729,14 @@ function loadChatwootSdk(controller: ChatwootController): void {
       })
     } catch {
       controller.failed = true
+      controller.openOnReady = false
+      clearFacadeLoading()
     }
   })
   script.addEventListener('error', () => {
     controller.failed = true
+    controller.openOnReady = false
+    clearFacadeLoading()
   })
 
   const target = document.head ?? document.body
@@ -582,19 +745,53 @@ function loadChatwootSdk(controller: ChatwootController): void {
 
 function scheduleSdkLoad(controller: ChatwootController): void {
   if (
+    controller.suppressed ||
     controller.scriptScheduled ||
     controller.scriptLoaded ||
     controller.failed
   ) {
     return
   }
-  controller.scriptScheduled = true
-  const start = () => loadChatwootSdk(controller)
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(start, { timeout: 2000 })
+  if (isConstrainedConnection()) {
     return
   }
-  window.setTimeout(start, 0)
+  controller.scriptScheduled = true
+  const start = () => {
+    controller.idleCallbackId = null
+    controller.preloadTimer = null
+    loadChatwootSdk(controller)
+  }
+  const queueDelay = () => {
+    if (controller.suppressed || controller.scriptLoaded || controller.failed) {
+      return
+    }
+    controller.preloadTimer = window.setTimeout(() => {
+      controller.preloadTimer = null
+      if (
+        controller.suppressed ||
+        controller.scriptLoaded ||
+        controller.failed
+      ) {
+        return
+      }
+      if (typeof window.requestIdleCallback === 'function') {
+        controller.idleCallbackId = window.requestIdleCallback(start, {
+          timeout: 2000,
+        })
+        return
+      }
+      controller.preloadTimer = window.setTimeout(start, 0)
+    }, CHATWOOT_PRELOAD_DELAY_MS)
+  }
+  if (document.readyState === 'complete') {
+    queueDelay()
+    return
+  }
+  controller.onWindowLoad = () => {
+    controller.onWindowLoad = null
+    queueDelay()
+  }
+  window.addEventListener('load', controller.onWindowLoad, { once: true })
 }
 
 function parseWidgetLoadedMessage(
@@ -646,6 +843,7 @@ export function initChatwoot(options?: {
       failed: false,
       ready: false,
       suppressed,
+      openOnReady: false,
       resetPending: false,
       resetEpoch: 0,
       locale: initialLocale,
@@ -653,13 +851,21 @@ export function initChatwoot(options?: {
       identifiedUserId: null,
       identifiedKey: null,
       themeObserver: null,
+      preloadTimer: null,
+      idleCallbackId: null,
+      onWindowLoad: null,
       onReady: () => {
         created.ready = true
         created.resetPending = false
+        removeFacadeButton()
         try {
           applyColorSchemeToWidget(created)
           win.$chatwoot?.setLocale(created.locale)
           applyVisibilityToWidget(created)
+          if (created.openOnReady && !created.suppressed) {
+            created.openOnReady = false
+            win.$chatwoot?.toggle?.('open')
+          }
         } catch {
           // Ignore transient widget frame errors.
         }
@@ -709,6 +915,7 @@ export function initChatwoot(options?: {
   }
 
   if (!controller.suppressed) {
+    ensureFacadeButton(controller)
     scheduleSdkLoad(controller)
   }
 }
@@ -739,6 +946,12 @@ export function syncChatwootLocale(language?: string | null): void {
   if (!controller) return
   const nextLocale = toChatwootLocale(language)
   controller.locale = nextLocale
+  const facade = document.querySelector<HTMLButtonElement>(
+    CHATWOOT_FACADE_SELECTOR
+  )
+  if (facade) {
+    facade.setAttribute('aria-label', facadeAriaLabel(nextLocale))
+  }
   const win = window as ChatwootWindow
   if (win.$chatwoot) {
     win.$chatwoot.locale = nextLocale
@@ -780,12 +993,14 @@ export function resetChatwootControllerForTest(): void {
   const win = window as ChatwootWindow
   const existing = win.__OMNIMUX_CHATWOOT_CONTROLLER__
   if (existing) {
+    cancelScheduledLoad(existing)
     existing.themeObserver?.disconnect()
     existing.themeObserver = null
     window.removeEventListener('chatwoot:ready', existing.onReady)
     window.removeEventListener('message', existing.onMessage)
     delete win.__OMNIMUX_CHATWOOT_CONTROLLER__
   }
+  removeFacadeButton()
   delete win.chatwootSettings
   delete win.chatwootSDK
   delete win.$chatwoot

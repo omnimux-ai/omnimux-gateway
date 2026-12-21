@@ -16,11 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import z from 'zod'
 
 import { Pricing } from '@/features/pricing'
-import { getModuleAccessForGuard } from '@/lib/nav-modules'
+import { useStatus } from '@/hooks/use-status'
+import {
+  getModuleAccessFromStatus,
+  getOptimisticModuleAccess,
+} from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
 // Router search parsing can decode a bare numeric vendor ID or quota type as
@@ -53,8 +58,8 @@ const pricingSearchSchema = z.object({
 
 export const Route = createFileRoute('/pricing/')({
   validateSearch: pricingSearchSchema,
-  beforeLoad: async ({ context, location }) => {
-    const access = await getModuleAccessForGuard(context.queryClient, 'pricing')
+  beforeLoad: ({ context, location }) => {
+    const access = getOptimisticModuleAccess(context.queryClient, 'pricing')
     if (!access.enabled) {
       throw redirect({ to: '/' })
     }
@@ -72,8 +77,45 @@ export const Route = createFileRoute('/pricing/')({
 })
 
 function PricingRoute() {
+  const navigate = useNavigate()
+  const { status, loading } = useStatus()
+  const isAuthenticated = Boolean(useAuthStore((state) => state.auth.user))
+  const hasResolvedAccess = Boolean(!loading && status)
+  const access = hasResolvedAccess
+    ? getModuleAccessFromStatus(status, 'pricing')
+    : null
+  const accessEnabled = access?.enabled ?? true
+  const accessRequireAuth = access?.requireAuth ?? false
+  const blocked =
+    hasResolvedAccess &&
+    (!accessEnabled || (accessRequireAuth && !isAuthenticated))
+
+  useEffect(() => {
+    if (!hasResolvedAccess) return
+    if (!accessEnabled) {
+      void navigate({ to: '/', replace: true })
+      return
+    }
+    if (accessRequireAuth && !isAuthenticated) {
+      void navigate({
+        to: '/sign-in',
+        search: {
+          redirect: `${window.location.pathname}${window.location.search}`,
+        },
+        replace: true,
+      })
+    }
+  }, [
+    hasResolvedAccess,
+    accessEnabled,
+    accessRequireAuth,
+    navigate,
+    isAuthenticated,
+  ])
+
   const { search, vendor, modality, tag, group, quotaType, endpointType } =
     Route.useSearch()
+  if (blocked) return null
   const filters = {
     search,
     vendor,

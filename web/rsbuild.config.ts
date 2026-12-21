@@ -14,6 +14,7 @@ import { tanstackRouter } from '@tanstack/router-plugin/rspack'
 import { marked } from 'marked'
 
 import { landingStructuredData } from './scripts/landing-structured-data.mjs'
+import { writeSplitI18nArtifacts } from './scripts/split-i18n-public-keys.mjs'
 import { renderGuideDocuments } from './src/features/guides/render'
 import { acceptableUseContent } from './src/features/legal-pages/content/acceptable-use'
 import { privacyContent } from './src/features/legal-pages/content/privacy'
@@ -199,6 +200,17 @@ export default defineConfig(({ envMode }) => {
       )
     },
   }
+  const i18nSplitPlugin: RsbuildPlugin = {
+    name: 'omnimux-i18n-split',
+    setup(api) {
+      api.onBeforeBuild(() => {
+        writeSplitI18nArtifacts({ webRoot: __dirname })
+      })
+      api.onBeforeStartDevServer(() => {
+        writeSplitI18nArtifacts({ webRoot: __dirname })
+      })
+    },
+  }
   const searchPageContract: RsbuildPlugin = {
     name: 'omnimux-search-page-contract',
     setup(api) {
@@ -275,6 +287,7 @@ export default defineConfig(({ envMode }) => {
     plugins: [
       pluginReact(),
       pluginTailwindcss({ optimize: false }),
+      i18nSplitPlugin,
       entryManifestPlugin,
       searchPageContract,
     ],
@@ -377,8 +390,15 @@ export default defineConfig(({ envMode }) => {
       },
     },
     resolve: {
+      // Ensure @i18n-split resolves to the generated cache loaders rather than
+      // tsconfig.app.json's typecheck/Vitest fallback path.
+      aliasStrategy: 'prefer-alias',
       alias: {
         '@': path.resolve(__dirname, './src'),
+        '@i18n-split': path.resolve(
+          __dirname,
+          './node_modules/.cache/omnimux-i18n/split-loaders.ts'
+        ),
         // MediaInfo's browser bundle references this adjacent WASM asset, while
         // its published package exports the binary from dist/ instead.
         'MediaInfoModule.wasm$': path.resolve(

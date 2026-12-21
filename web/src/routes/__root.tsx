@@ -43,13 +43,14 @@ import {
   clearAuthentication,
 } from '@/lib/auth-session'
 import { subscribeAuthSessionEvents } from '@/lib/auth-session-sync'
-import { isDesktopEmbedMode } from '@/lib/desktop-embed'
 import {
   initChatwoot,
   syncChatwootRoute,
   syncChatwootUser,
 } from '@/lib/chatwoot'
+import { isDesktopEmbedMode } from '@/lib/desktop-embed'
 import { resolveLegacyRoute } from '@/lib/legacy-route'
+import { ensureStatus } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 
 function RootComponent() {
@@ -70,6 +71,36 @@ function RootComponent() {
 
   // Load system configuration (logo, system name, etc.) from backend
   useSystemConfig({ autoLoad: true })
+
+  useEffect(() => {
+    if (setupStatusChecked || routePathname.startsWith('/setup')) return
+    let cancelled = false
+    void ensureStatus(queryClient)
+      .then((status) => {
+        if (cancelled) return
+        if (typeof status?.setup === 'boolean') {
+          setupStatusChecked = true
+          if (!status.setup) {
+            void navigate({ to: '/setup', replace: true })
+          }
+          return null
+        }
+        return getSetupStatus().catch(() => null)
+      })
+      .then((legacyStatus) => {
+        if (cancelled || !legacyStatus?.success || !legacyStatus.data) return
+        setupStatusChecked = true
+        if (!legacyStatus.data.status) {
+          void navigate({ to: '/setup', replace: true })
+        }
+      })
+      .catch(() => {
+        // Non-blocking setup probe; retry on next route mount if needed.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [navigate, queryClient, routePathname])
 
   useEffect(() => {
     initChatwoot({
@@ -157,33 +188,7 @@ export const Route = createRootRouteWithContext<{
       throw redirect({ href: legacyTarget, replace: true })
     }
 
-    const pathname = location?.pathname || ''
-    const needsSetupCheck =
-      !setupStatusChecked && !pathname.startsWith('/setup')
-    const authBootstrap = bootstrapAuthentication()
-
-    // 只检查 setup 状态（如果需要）
-    if (needsSetupCheck) {
-      const [status] = await Promise.all([
-        getSetupStatus().catch((error) => {
-          if (import.meta.env.DEV) {
-            // eslint-disable-next-line no-console
-            console.warn('[root.beforeLoad] setup status check failed', error)
-          }
-          return null
-        }),
-        authBootstrap,
-      ])
-
-      if (status?.success && status.data) {
-        if (!status.data.status) {
-          throw redirect({ to: '/setup' })
-        }
-        setupStatusChecked = true
-      }
-    } else {
-      await authBootstrap
-    }
+    await bootstrapAuthentication()
   },
   component: RootComponent,
   notFoundComponent: NotFoundError,
