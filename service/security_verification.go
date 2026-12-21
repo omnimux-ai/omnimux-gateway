@@ -200,6 +200,10 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 			if len(fields) != 2 || context.Code == "" || len(context.Code) > 128 || context.Email != "" {
 				return VerificationBinding{}, ErrVerificationContextInvalid
 			}
+		case "phone", "wechat_open", "apple":
+			if len(fields) != 1 || context.Email != "" || context.Code != "" {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
 		default:
 			if len(fields) != 1 || context.Provider == "" || len(context.Provider) > 64 || oauth.GetProvider(context.Provider) == nil {
 				return VerificationBinding{}, ErrVerificationContextInvalid
