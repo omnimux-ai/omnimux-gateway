@@ -36,6 +36,8 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 		&model.InfluencerUserImportLink{},
 		&model.InfluencerCrawlGapDirective{},
 		&model.InfluencerSeedCreator{},
+		&model.InfluencerSearchQueryEvent{},
+		&model.InfluencerSearchCrawlTarget{},
 	))
 	ctx := context.Background()
 	nowSec := time.Now().Unix()

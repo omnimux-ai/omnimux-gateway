@@ -73,6 +73,10 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/influencer/explore/media/:surface/:filename", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExploreMedia)
 		// fork: influencer-rec-m4 — optional-auth personalized explore feed (guests get cold-start mix).
 		apiRouter.GET("/influencer/v1/explore/feed", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreFeed)
+		// fork: influencer-template-search — optional-auth template search, hot queries, and demand queueing.
+		apiRouter.GET("/influencer/v1/explore/search", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearch)
+		apiRouter.GET("/influencer/v1/explore/search/hot", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearchHot)
+		apiRouter.POST("/influencer/v1/explore/search/queries", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.PostInfluencerExploreSearchQuery)
 		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
 		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
 		{

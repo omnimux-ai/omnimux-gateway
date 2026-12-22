@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1242,6 +1243,7 @@ type InfluencerSupplyIngestRecord struct {
 	SourceCreatorKey         string
 	GapDirectiveID           string
 	SeedCreatorID            string
+	SearchQueryID            string
 	TargetUserIDs            []int
 }
 
@@ -1282,6 +1284,21 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 			}
 			if len(req.TargetUserIDs) == 0 {
 				req.TargetUserIDs = DecodeIntSliceJSON(sc.TriggerUserIDs7dJSON)
+			}
+		}
+	}
+	if req.SearchQueryID != "" {
+		trimmedQueryID := truncateRunes(strings.TrimSpace(req.SearchQueryID), 64)
+		var sq InfluencerSearchCrawlTarget
+		err := DB.WithContext(ctx).Where("query_id = ? AND surface = ?", trimmedQueryID, surface).First(&sq).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return result, err
+		}
+		if err == nil {
+			for _, uid := range DecodeIntSliceJSON(sq.TargetUserIDsJSON) {
+				if uid > 0 && !slices.Contains(req.TargetUserIDs, uid) {
+					req.TargetUserIDs = append(req.TargetUserIDs, uid)
+				}
 			}
 		}
 	}
@@ -1368,6 +1385,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		BayesianCVR:              influencer.DefaultBayesianBaseP0,
 		GapDirectiveID:           truncateRunes(req.GapDirectiveID, 64),
 		SeedCreatorID:            truncateRunes(req.SeedCreatorID, 64),
+		SearchQueryID:            truncateRunes(strings.TrimSpace(req.SearchQueryID), 64),
 		EmbeddingJSON:            EncodeFloatSliceJSON(req.Embedding),
 		CreatedAt:                nowSec,
 		UpdatedAt:                nowSec,
@@ -1425,6 +1443,29 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 				}
 				if err := tx.Model(&InfluencerCrawlGapDirective{}).
 					Where("directive_id = ?", row.GapDirectiveID).
+					Updates(map[string]any{
+						"collected_count": nextCollected,
+						"status":          nextStatus,
+						"updated_at":      nowSec,
+					}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if row.SearchQueryID != "" {
+			var sq InfluencerSearchCrawlTarget
+			sErr := lockForUpdate(tx).Where("query_id = ? AND surface = ?", row.SearchQueryID, surface).First(&sq).Error
+			if sErr != nil && !errors.Is(sErr, gorm.ErrRecordNotFound) {
+				return sErr
+			}
+			if sErr == nil {
+				nextCollected := sq.CollectedCount + 1
+				nextStatus := sq.Status
+				if nextCollected >= sq.TargetCount && sq.TargetCount > 0 {
+					nextStatus = influencer.SearchCrawlStatusFulfilled
+				}
+				if err := tx.Model(&InfluencerSearchCrawlTarget{}).
+					Where("query_id = ? AND surface = ?", row.SearchQueryID, surface).
 					Updates(map[string]any{
 						"collected_count": nextCollected,
 						"status":          nextStatus,
