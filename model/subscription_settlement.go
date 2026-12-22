@@ -39,8 +39,8 @@ func checkSubscriptionWalletDebt(user *User) error {
 }
 
 // SubscriptionQuotaSettlement describes signed consumption: positive consumes,
-// negative refunds. SubscriptionDelta retains native cross-reset refund
-// semantics (usage clamps to zero); AmountUsed is the resulting durable usage.
+// negative refunds. SubscriptionDelta applies to the reservation's allowance
+// generation. AmountUsed is the resulting durable usage.
 // Allowance is the caller's claim after the settlement, carrying the allowance
 // generation the applied subscription delta belongs to.
 type SubscriptionQuotaSettlement struct {
@@ -57,16 +57,24 @@ type SubscriptionQuotaSettlement struct {
 // caller's claim on the allowance generation that funded this request; the
 // returned settlement reports the claim's next state.
 func SettleUserSubscriptionDelta(userID, subscriptionID int, delta, walletConsumed int64, ref SubscriptionAllowanceRef) (*SubscriptionQuotaSettlement, error) {
+	return SettleSubscriptionQuota(userID, subscriptionID, delta, walletConsumed, ref, nil)
+}
+
+// SettleSubscriptionQuota settles delivered usage against the allowance and
+// wallet, and includes the token adjustment in the direct-write transaction.
+func SettleSubscriptionQuota(userID, subscriptionID int, delta, walletConsumed int64, ref SubscriptionAllowanceRef, token *SettlementToken) (*SubscriptionQuotaSettlement, error) {
 	var result *SubscriptionQuotaSettlement
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		var err error
-		result, err = settleUserSubscriptionDeltaTx(tx, userID, subscriptionID, delta, walletConsumed, ref)
-		return err
+	err := settleQuota(delta, token, userID, func(tx *gorm.DB) (int64, error) {
+		settlement, err := settleUserSubscriptionDeltaTx(tx, userID, subscriptionID, delta, walletConsumed, ref)
+		if err != nil {
+			return 0, err
+		}
+		result = settlement
+		return result.WalletDelta, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	syncSubscriptionSettlementCache(userID, result.WalletDelta)
 	return result, nil
 }
 

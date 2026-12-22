@@ -1362,12 +1362,25 @@ func renderTaskPluginQuery(
 	)
 	tasksByID := make(map[string]*model.Task, len(tasks))
 	for _, task := range tasks {
-		tasksByID[task.TaskID] = task
+		// SQL collations may match a different spelling of a platform or ID.
+		if task.ResultRetrievable() && slices.Contains(platforms, task.Platform) {
+			tasksByID[task.TaskID] = task
+		}
 	}
+	collectMissing := pinned.Route.Type == pluginruntime.RouteTypeDynamic && pinned.Route.Missing == pluginruntime.RouteMissingCollect
 	views := make([]dto.TaskView, 0, len(taskIDs))
+	missed := []string{}
+	seenMissed := map[string]struct{}{}
 	for _, taskID := range taskIDs {
 		task := tasksByID[taskID]
-		if task == nil || !task.ResultRetrievable() {
+		if task == nil {
+			if collectMissing {
+				if _, seen := seenMissed[taskID]; !seen {
+					seenMissed[taskID] = struct{}{}
+					missed = append(missed, taskID)
+				}
+				continue
+			}
 			logger.LogDebug(
 				c,
 				"task_plugin subsystem=query event=lookup_failed generation=%d plugin=%q reason=task_not_found requested=%d found=%d",
@@ -1397,7 +1410,11 @@ func renderTaskPluginQuery(
 		return
 	}
 	renderStarted := time.Now()
-	result, err := pinned.Plugin.Engine.CallPath(c.Request.Context(), "native", []string{renderer}, requestContext.JSValue(), pluginruntime.RawJSON(encoded))
+	presenterContext := requestContext.JSValue()
+	if collectMissing {
+		presenterContext["missedTaskIds"] = missed
+	}
+	result, err := pinned.Plugin.Engine.CallPath(c.Request.Context(), "native", []string{renderer}, presenterContext, pluginruntime.RawJSON(encoded))
 	if err != nil {
 		logger.LogDebug(
 			c,
@@ -1436,17 +1453,15 @@ func RespondTaskPluginError(c *gin.Context, taskErr *dto.TaskError) bool {
 	}
 	sanitized := sanitizedTaskPluginError(taskErr.StatusCode, taskErr.Message)
 	requestID := c.GetString(common.RequestIdKey)
+	sanitized.RequestID = requestID
+	if pinned.Route.Type == pluginruntime.RouteTypeSubmit && pinned.Route.UpstreamError == pluginruntime.RouteUpstreamErrorStructured {
+		sanitized.Upstream = taskErr.Upstream
+	}
 	hasRenderer, err := pinned.Plugin.Engine.HasCallablePath(c.Request.Context(), "native", "error")
 	requestValue, exists := c.Get(pluginruntime.ContextKeyRouteRequest)
 	requestContext, ok := requestValue.(pluginruntime.RouteRequestContext)
 	if err == nil && hasRenderer && exists && ok {
-		body, callErr := pinned.Plugin.Engine.CallMember(c.Request.Context(), "native", "error", requestContext.JSValue(), map[string]any{
-			"code":       sanitized.Code,
-			"message":    sanitized.Message,
-			"httpStatus": sanitized.HTTPStatus,
-			"retryable":  sanitized.Retryable,
-			"requestId":  requestID,
-		})
+		body, callErr := pinned.Plugin.Engine.CallMember(c.Request.Context(), "native", "error", requestContext.JSValue(), sanitized)
 		if callErr == nil {
 			logger.LogDebug(
 				c,

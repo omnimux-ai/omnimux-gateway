@@ -21,7 +21,7 @@ type FundingSource interface {
 	// PreConsume 从该资金来源预扣 amount 额度
 	PreConsume(amount int) error
 	// Settle 根据差额调整资金来源（正数补扣，负数退还）
-	Settle(delta int) error
+	Settle(delta int, token *model.SettlementToken) error
 	// Refund 退还所有预扣费
 	Refund() error
 }
@@ -57,14 +57,8 @@ func (w *WalletFunding) PreConsume(amount int) error {
 	return nil
 }
 
-func (w *WalletFunding) Settle(delta int) error {
-	if delta == 0 {
-		return nil
-	}
-	if delta > 0 {
-		return model.DecreaseUserQuota(w.userId, delta, false)
-	}
-	return model.IncreaseUserQuota(w.userId, -delta, false)
+func (w *WalletFunding) Settle(delta int, token *model.SettlementToken) error {
+	return model.SettleWalletQuota(w.userId, delta, token)
 }
 
 func (w *WalletFunding) Refund() error {
@@ -120,11 +114,11 @@ func (s *SubscriptionFunding) PreConsume(_ int) error {
 	return nil
 }
 
-func (s *SubscriptionFunding) Settle(delta int) error {
+func (s *SubscriptionFunding) Settle(delta int, token *model.SettlementToken) error {
 	if delta == 0 {
 		return nil
 	}
-	result, err := model.SettleUserSubscriptionDelta(s.userId, s.subscriptionId, int64(delta), s.walletConsumed, s.allowance)
+	result, err := model.SettleSubscriptionQuota(s.userId, s.subscriptionId, int64(delta), s.walletConsumed, s.allowance, token)
 	if err != nil {
 		return err
 	}
@@ -190,7 +184,7 @@ func (a *AppBillingFunding) PreConsume(amount int) error {
 	return nil
 }
 
-func (a *AppBillingFunding) Settle(delta int) error {
+func (a *AppBillingFunding) Settle(delta int, _ *model.SettlementToken) error {
 	if !a.reserved || a.reservationKey == "" {
 		return nil
 	}

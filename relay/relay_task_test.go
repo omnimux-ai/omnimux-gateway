@@ -886,6 +886,7 @@ func TestRelayTaskSubmitUpstreamErrorClassificationAndHTMLSanitization(t *testin
 	service.InitHttpClient()
 	const source = `
 export const meta = {apiVersion:1,key:"err-probe",name:"Error Probe",version:"1.0.0",author:{name:"Test"},models:["declared-model"],fetchMode:"per_task"};
+export const native = {decode(ctx) { return {kind:"submit", model:"declared-model", requestBody:ctx.body.value}; }, created() { return {}; }, error(ctx, error) { return {message:error.message, upstream:error.upstream}; }};
 export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl+"/submit", method:"POST", body:{model: ctx.model}, action:"text_to_video"}; }
 export function parseSubmitResponse(ctx, response) { return {taskId: response.body.id}; }
 export function buildQueryRequest(ctx) { return {url: ctx.baseUrl+"/query"}; }
@@ -899,6 +900,9 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 		body            string
 		wantMessage     string
 		forbidSubstring string
+		structured      bool
+		retryAfter      []string
+		wantProjection  *dto.TaskUpstreamError
 	}{
 		{
 			name:            "html 502 gateway page is sanitized",
@@ -937,6 +941,41 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			body:        "upstream database down",
 			wantMessage: "upstream database down",
 		},
+		{
+			name:   "structured 422 exposes a permitted code and canonical delay",
+			status: http.StatusUnprocessableEntity, structured: true, retryAfter: []string{"0007"},
+			body:        `{"error":{"code":"invalid_value","message":"private upstream detail"}}`,
+			wantMessage: "task submission returned HTTP 422", forbidSubstring: "private upstream detail",
+			wantProjection: &dto.TaskUpstreamError{Status: 422, Code: "invalid_value", RetryAfter: "7"},
+		},
+		{
+			name:   "structured 400 exposes numeric code and canonical date",
+			status: http.StatusBadRequest, structured: true,
+			retryAfter: []string{"Sunday, 06-Nov-94 08:49:37 GMT"},
+			body:       `{"code":-123}`, wantMessage: "task submission returned HTTP 400",
+			wantProjection: &dto.TaskUpstreamError{Status: 400, Code: int32(-123), RetryAfter: "Sun, 06 Nov 1994 08:49:37 GMT"},
+		},
+		{
+			name:   "structured 400 drops free-form code and repeated header",
+			status: http.StatusBadRequest, structured: true, retryAfter: []string{"1", "2"},
+			body:        `{"code":"private upstream detail"}`,
+			wantMessage: "task submission returned HTTP 400", forbidSubstring: "private upstream detail",
+			wantProjection: &dto.TaskUpstreamError{Status: 400},
+		},
+		{
+			name:   "structured 400 ignores valid prefix of oversized response",
+			status: http.StatusBadRequest, structured: true,
+			body:           `{"code":"invalid_value"}` + strings.Repeat(" ", maxTaskErrorBodyBytes),
+			wantMessage:    "task submission returned HTTP 400",
+			wantProjection: &dto.TaskUpstreamError{Status: 400},
+		},
+		{
+			name:   "structured 429 ignores body and accepts delay",
+			status: http.StatusTooManyRequests, structured: true, retryAfter: []string{"8"},
+			body:        `{"code":"invalid_value","message":"private upstream detail"}`,
+			wantMessage: "task submission returned HTTP 429", forbidSubstring: "private upstream detail",
+			wantProjection: &dto.TaskUpstreamError{Status: 429, RetryAfter: "8"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saveBillingConfig(t)
@@ -947,6 +986,9 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if tc.contentType != "" {
 					w.Header().Set("Content-Type", tc.contentType)
+				}
+				for _, value := range tc.retryAfter {
+					w.Header().Add("Retry-After", value)
 				}
 				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
@@ -959,7 +1001,15 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			info.UserGroup, info.UsingGroup = "default", "default"
 			info.OriginModelName = "declared-model"
 			info.Billing = &imageReservation{limit: 1 << 30}
-			pinMappingOrderPlugin(t, c, source)
+			if tc.structured {
+				declaringSource := strings.Replace(source, `fetchMode:"per_task"`, `fetchMode:"per_task",routes:[{method:"POST",path:"/vendor/submit",type:"submit",decode:"decode",render:"created",upstreamError:"structured"}]`, 1)
+				plugin, err := pluginruntime.NewRegistry().Register(declaringSource, pluginruntime.Options{})
+				require.NoError(t, err)
+				c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Plugin: plugin})
+				c.Set(pluginruntime.ContextKeyPinnedRoute, pluginruntime.PinnedRoute{Plugin: plugin, Route: plugin.Meta.Routes[0]})
+			} else {
+				pinMappingOrderPlugin(t, c, source)
+			}
 
 			result, taskErr := RelayTaskSubmit(c, info)
 			assert.Nil(t, result)
@@ -967,6 +1017,11 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
 			assert.Equal(t, tc.status, taskErr.StatusCode)
 			assert.Equal(t, tc.wantMessage, taskErr.Message)
+			assert.Equal(t, tc.wantProjection, taskErr.Upstream)
+			if tc.structured {
+				assert.True(t, taskErr.NoTaskCreated)
+				assert.EqualError(t, taskErr.Error, tc.wantMessage)
+			}
 			if tc.forbidSubstring != "" {
 				assert.NotContains(t, taskErr.Message, tc.forbidSubstring)
 			}

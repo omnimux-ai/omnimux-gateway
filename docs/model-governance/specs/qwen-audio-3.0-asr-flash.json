@@ -1,0 +1,57 @@
+{
+  "model_id": "qwen-audio-3.0-asr-flash",
+  "display_name": "Qwen Audio 3.0 ASR Flash",
+  "vendor": "Alibaba",
+  "vendor_model_id": "qwen-audio-3.0-asr-flash",
+  "family": "audio",
+  "capability": "短音频语音转写",
+  "operations": [
+    "speech_to_text"
+  ],
+  "status": "partial",
+  "basis": "line_restricted",
+  "execution": {
+    "status": "stub",
+    "reason": "已登记原生插件适配，尚未验证在售网关线路"
+  },
+  "service_notes": "插件原生接口仅返回聚合 JSON。模型尚未进入公开目录。",
+  "checked_at": "2026-12-22",
+  "sources": [
+    {
+      "claim": "单个音频文件最长 300 秒",
+      "url": "https://docs.qwencloud.com/developer-guides/speech/asr#usage-limits",
+      "quote": "≤2 GB; ≤5 minutes",
+      "retrieved_at": "2026-12-22"
+    }
+  ],
+  "audio_kind": "asr",
+  "input_formats": [
+    "aac",
+    "amr",
+    "avi",
+    "flac",
+    "flv",
+    "m4a",
+    "mkv",
+    "mov",
+    "mp3",
+    "mp4",
+    "mpeg",
+    "ogg",
+    "opus",
+    "wav",
+    "webm",
+    "wma",
+    "wmv"
+  ],
+  "max_input_seconds": 300,
+  "max_input_bytes": null,
+  "output_formats": [
+    "json"
+  ],
+  "voices": null,
+  "languages": null,
+  "unknowns": [
+    "实际网关线路的上传字节上限和可用语言尚未核验"
+  ]
+}

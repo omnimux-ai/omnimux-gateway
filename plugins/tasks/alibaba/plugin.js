@@ -133,6 +133,21 @@ const IMAGE_COUNT_FIELD = {
 
 const WAN_IMAGE_USAGE_SCHEMA = { image_count: IMAGE_COUNT_FIELD };
 
+// https://docs.qwencloud.com/api-reference/speech-recognition/qwen-audio-asr/http-api
+const ASR_FLASH_MODEL = "qwen-audio-3.0-asr-flash";
+const ASR_FLASH_SECONDS = 5 * 60;
+
+// https://docs.qwencloud.com/api-reference/speech-recognition/qwen-audio-asr-filetrans/http-api
+// One file of up to 12 hours. Each selected track is metered independently.
+const FILETRANS_MODEL = "qwen-audio-3.0-asr-flash-filetrans";
+const FILETRANS_TRACK_SECONDS = 12 * 60 * 60;
+const MAX_FILETRANS_TRACKS = 128;
+const TRANSCRIPTION_SECONDS = {
+  type: "number",
+  unit: "second",
+  description: { en: "Speech transcription unit price", zh: "语音转写单价" },
+};
+
 // Z-Image is priced differently when prompt rewriting is enabled.
 const Z_IMAGE_USAGE_SCHEMA = {
   image_count: IMAGE_COUNT_FIELD,
@@ -219,10 +234,10 @@ export const meta = {
   name: "Alibaba Bailian",
   icon: "Bailian.Color",
   description: {
-    en: "Alibaba Cloud Bailian image and video generation (Wan, Qwen-Image, Z-Image)",
-    zh: "阿里云百炼图片与视频生成（万相、千问图像、Z-Image）",
+    en: "Alibaba Bailian and QwenCloud image generation, video generation and speech transcription",
+    zh: "阿里云百炼与 QwenCloud 图片生成、视频生成和语音转写",
   },
-  version: "1.4.2",
+  version: "1.6.0",
   author: { name: "QuantumNous" },
   channelTypes: [17],
   // Literal metadata also supports the dashboard's static script preview.
@@ -273,6 +288,8 @@ export const meta = {
     "qwen-image-edit-plus",
     "qwen-image-edit-max",
     "z-image-turbo",
+    "qwen-audio-3.0-asr-flash",
+    "qwen-audio-3.0-asr-flash-filetrans",
   ].concat(IMAGE_MODEL_SNAPSHOTS),
   fetchMode: "per_task",
   upstreams: ["vendor", "new_api"],
@@ -288,15 +305,25 @@ export const meta = {
     },
     { models: Z_IMAGE_MODELS, schema: Z_IMAGE_USAGE_SCHEMA },
     { models: QWEN_IMAGE3_MODELS, schema: QWEN_IMAGE3_USAGE_SCHEMA },
+    { models: [ASR_FLASH_MODEL], schema: { seconds: { ...TRANSCRIPTION_SECONDS, maxSeconds: ASR_FLASH_SECONDS } } },
+    { models: [FILETRANS_MODEL], schema: { seconds: { ...TRANSCRIPTION_SECONDS, maxSeconds: FILETRANS_TRACK_SECONDS * MAX_FILETRANS_TRACKS } } },
   ].concat(wanVideoUsageProfiles()),
   routes: [
+    {
+      method: "POST",
+      path: "/ali/api/v1/services/audio/asr/transcription",
+      type: "submit",
+      models: [FILETRANS_MODEL],
+      decode: "createTranscriptionTask",
+      render: "taskCreated",
+    },
     // Synchronous vendor call with no task to re-query; the response is
     // delivered once and never persisted.
     {
       method: "POST",
       path: "/ali/api/v1/services/aigc/multimodal-generation/generation",
       type: "submit",
-      models: ["wan2.7-image-pro", "wan2.7-image", "wan2.6-image", "wan2.6-t2i"].concat(Object.keys(QWEN_IMAGE_LIMITS), IMAGE_MODEL_SNAPSHOTS),
+      models: ["wan2.7-image-pro", "wan2.7-image", "wan2.6-image", "wan2.6-t2i"].concat(Object.keys(QWEN_IMAGE_LIMITS), IMAGE_MODEL_SNAPSHOTS, ASR_FLASH_MODEL),
       decode: "createImageTask",
       render: "imageCreated",
       retainResult: false,
@@ -330,7 +357,11 @@ export const meta = {
     { method: "GET", path: "/ali/api/v1/tasks/:task_id", type: "query", render: "taskStatus" },
   ],
   protocols: [
-    { name: "openai_responses", supports: ["stream", "sync", "background"] },
+    {
+      name: "openai_responses",
+      models: Object.keys(WAN_MODELS).concat(WAN_VIDEO_SNAPSHOTS, Object.keys(IMAGE_MODELS), IMAGE_MODEL_SNAPSHOTS),
+      supports: ["stream", "sync", "background"],
+    },
     { name: "openai_video", models: Object.keys(WAN_MODELS).concat(["wan2.7-t2v-2026-04-25", "wan2.7-t2v-2026-06-12", "wan2.7-i2v-2026-04-25"]) },
     { name: "openai_image", models: Object.keys(IMAGE_MODELS).concat(IMAGE_MODEL_SNAPSHOTS) },
   ],
@@ -391,17 +422,28 @@ function modelProfile(model) {
   return WAN_MODELS[key];
 }
 
+// A known mapped model takes precedence. An opaque upstream ID keeps the
+// declared model's image limits and billing profile.
+function imageModelKey(ctx) {
+  if (!ctx) return "";
+  for (const name of [ctx.upstreamModel, ctx.model || (ctx.requestBody || {}).model]) {
+    const key = modelKey(name);
+    if (Object.prototype.hasOwnProperty.call(IMAGE_MODELS, key)) return key;
+    if (Object.prototype.hasOwnProperty.call(WAN_MODELS, key) || key === ASR_FLASH_MODEL || key === FILETRANS_MODEL) break;
+  }
+  return "";
+}
+
 function imageModel(ctx) {
-  const key = modelKey(ctx.upstreamModel || ctx.model || (ctx.requestBody || {}).model);
-  return Object.prototype.hasOwnProperty.call(IMAGE_MODELS, key) ? IMAGE_MODELS[key] : undefined;
+  return IMAGE_MODELS[imageModelKey(ctx)];
 }
 
 function qwenImage3(ctx) {
-  return QWEN_IMAGE3_MODELS.includes(modelKey(ctx.upstreamModel || ctx.model || (ctx.requestBody || {}).model));
+  return QWEN_IMAGE3_MODELS.includes(imageModelKey(ctx));
 }
 
 function zImage(ctx) {
-  return Z_IMAGE_MODELS.includes(modelKey(ctx.upstreamModel || ctx.model || (ctx.requestBody || {}).model));
+  return Z_IMAGE_MODELS.includes(imageModelKey(ctx));
 }
 
 // Host file placeholders stand in for uploaded edit images; the host inlines
@@ -425,10 +467,11 @@ function sizePixels(size) {
 
 function convertImage(ctx) {
   const req = ctx.requestBody || {};
-  const model = ctx.upstreamModel || req.model;
-  const profile = imageModel(ctx);
+  const model = ctx.upstreamModel || req.model || ctx.model;
+  const imageKey = imageModelKey(ctx);
+  const profile = IMAGE_MODELS[imageKey];
   if (!profile) throw new Error("unsupported image model: " + model);
-  const limits = QWEN_IMAGE_LIMITS[modelKey(model)];
+  const limits = QWEN_IMAGE_LIMITS[imageKey];
   const metadata = objectValue(req.metadata, "metadata");
   if (metadata.model !== undefined && metadata.model !== model) throw new Error("can't change model with metadata");
   const mode = metadata.upstream_mode ?? (profile === "qwen" ? "sync" : "async");
@@ -569,7 +612,7 @@ function convertImage(ctx) {
   if (parameters.size !== undefined) {
     if (typeof parameters.size !== "string") throw new Error("size must be a string");
     parameters.size = parameters.size.replace(/x/i, "*");
-    const supports4K = modelKey(model) === "wan2.7-image-pro" && !imageCount && !parameters.enable_sequential;
+    const supports4K = imageKey === "wan2.7-image-pro" && !imageCount && !parameters.enable_sequential;
     if (["1K", "2K", "4K"].includes(parameters.size)) {
       if ((profile !== "image26" && profile !== "image27") || parameters.enable_interleave) throw new Error("this model requires a width*height image size");
       if (parameters.size === "4K" && !supports4K) throw new Error("4K is only supported by wan2.7-image-pro text-to-image without sequential output");
@@ -578,7 +621,7 @@ function convertImage(ctx) {
       if (!dims) throw new Error("size must be width*height or a supported resolution preset");
       const width = dims.width,
         height = dims.height;
-      const legacySize = profile === "legacy" && modelKey(model) !== "wan2.5-t2i-preview";
+      const legacySize = profile === "legacy" && imageKey !== "wan2.5-t2i-preview";
       const maxPixels =
         profile === "image27"
           ? supports4K
@@ -973,7 +1016,103 @@ function responsesOutputText(ctx, task) {
   return parts.join("\n\n");
 }
 
+function transcriptionModel(ctx) {
+  const model = ctx.upstreamModel || ctx.model || ctx.requestBody?.model;
+  return model === FILETRANS_MODEL || model === ASR_FLASH_MODEL ? model : "";
+}
+
+// Flash accepts one short recording in the last user turn, optionally
+// preceded by text context. Keep format, language hints and hotwords intact.
+function flashTranscriptionRequest(ctx) {
+  const req = ctx.requestBody.metadata ?? ctx.requestBody;
+  const input = objectValue(req.input, "input");
+  const parameters = objectValue(req.parameters, "parameters");
+  if (typeof parameters.format !== "string" || !parameters.format.trim()) throw new Error("parameters.format is required");
+  const messages = input.messages;
+  if (!Array.isArray(messages) || !messages.length) throw new Error("input.messages is required");
+  let hasAudio = false;
+  for (const message of messages) {
+    if (!Array.isArray(message?.content)) throw new Error("message content must be an array");
+    for (const part of message.content) {
+      if (part?.type !== "input_audio") continue;
+      if (hasAudio || message !== messages[messages.length - 1] || message.role !== "user")
+        throw new Error("only the last user message may contain one input_audio");
+      const data = part.input_audio?.data;
+      if (typeof data !== "string" || !/^(?:https?:\/\/[^/?#\s]\S*$|data:audio\/[^;,\s]+;base64,\S)/i.test(data))
+        throw new Error("input_audio.data must be an HTTP or HTTPS URL or a Base64 audio data URI");
+      hasAudio = true;
+    }
+  }
+  if (!hasAudio) throw new Error("input_audio is required");
+  return { model: ASR_FLASH_MODEL, input, parameters };
+}
+
+// Native and generic task submissions use the same validated file and
+// track selection. Client-supplied durations never enter the reservation.
+function fileTransRequest(ctx, req) {
+  const payload = req.metadata ?? req;
+  const input = objectValue(payload.input, "input");
+  const parameters = objectValue(payload.parameters, "parameters");
+  const urls = input.file_urls;
+  if (!Array.isArray(urls) || urls.length !== 1 || typeof urls[0] !== "string" || !/^(https?|oss):\/\/[^/?#\s]\S*$/i.test(urls[0]))
+    throw new Error("input.file_urls must contain one HTTP, HTTPS or temporary OSS URL");
+  const tracks = parameters.channel_id === undefined ? [0] : parameters.channel_id;
+  if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_FILETRANS_TRACKS)
+    throw new Error("parameters.channel_id must contain 1 to " + MAX_FILETRANS_TRACKS + " track indices");
+  if (tracks.some((id) => !Number.isSafeInteger(id) || id < 0) || new Set(tracks).size !== tracks.length)
+    throw new Error("parameters.channel_id must contain distinct non-negative integers");
+  return {
+    body: { model: ctx.upstreamModel || req.model, input, parameters },
+    maxSeconds: FILETRANS_TRACK_SECONDS * tracks.length,
+  };
+}
+
+function transcriptionURL(body) {
+  const results = body.output?.results;
+  if (!Array.isArray(results) || results.length !== 1) return "";
+  const result = results[0];
+  if (result?.subtask_status !== "SUCCEEDED" || typeof result.transcription_url !== "string") return "";
+  return /^https?:\/\/[^/?#\s]\S*$/i.test(result.transcription_url) ? result.transcription_url : "";
+}
+
+// Flash reports processed audio seconds. Filetrans reports combined speech
+// seconds for all tracks, excluding silence. Never infer either from tokens.
+function transcriptionSeconds(task, body) {
+  const seconds = body.usage?.duration;
+  const reserved = transcriptionModel(task) === ASR_FLASH_MODEL ? ASR_FLASH_SECONDS : (task.state?.maxSeconds ?? FILETRANS_TRACK_SECONDS);
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > reserved) throw new Error("invalid transcription usage.duration");
+  return seconds;
+}
+
 export function buildSubmitRequest(ctx) {
+  const asr = transcriptionModel(ctx);
+  if (asr === ASR_FLASH_MODEL) {
+    return {
+      url: apiRoot(ctx) + "/api/v1/services/aigc/multimodal-generation/generation",
+      method: "POST",
+      headers: { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json" },
+      body: flashTranscriptionRequest(ctx),
+      action: "audio_transcription",
+    };
+  }
+  if (asr === FILETRANS_MODEL) {
+    const body = fileTransRequest(ctx, ctx.requestBody).body;
+    const headers = { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json", "X-DashScope-Async": "enable" };
+    if (/^oss:/i.test(body.input.file_urls[0])) {
+      const ossOptIn = Object.entries(ctx.requestHeaders || {}).some(
+        ([key, value]) => key.toLowerCase() === "x-dashscope-ossresourceresolve" && value === "enable"
+      );
+      if (!ossOptIn) throw new Error("temporary OSS URLs require X-DashScope-OssResourceResolve: enable");
+      headers["X-DashScope-OssResourceResolve"] = "enable";
+    }
+    return {
+      url: apiRoot(ctx) + "/api/v1/services/audio/asr/transcription",
+      method: "POST",
+      headers,
+      body,
+      action: "audio_transcription",
+    };
+  }
   if (imageModel(ctx)) {
     const converted = convertImage(ctx);
     const headers = { Authorization: "Bearer " + ctx.apiKey, "Content-Type": "application/json" };
@@ -1058,6 +1197,15 @@ export function parseSubmitEventDelta(ctx, event, previousState) {
 export function parseSubmitResponse(ctx, resp) {
   const body = resp.body || {};
   if (body.code) throw new Error(body.code + ": " + (body.message || ""));
+  const asr = transcriptionModel(ctx);
+  if (asr === ASR_FLASH_MODEL) {
+    const taskId = ctx.publicTaskId || body.request_id;
+    if (!taskId || (typeof body.output?.text !== "string" && typeof body.output?.sentence?.text !== "string"))
+      throw new Error("missing transcription result");
+    // A completed transcript must not be resubmitted when usage is invalid.
+    // The completion hook validates usage and the host keeps the reservation on error.
+    return { taskId, taskData: body, immediate: { status: "SUCCESS", progress: "100%" } };
+  }
   if (imageModel(ctx) && convertImage(ctx).synchronous) {
     const content = imageContent(body);
     const images = content.filter(function (part) {
@@ -1073,10 +1221,23 @@ export function parseSubmitResponse(ctx, resp) {
     return { taskId: taskId, taskData: body, immediate: { status: "SUCCESS", progress: "100%", url: images.length ? images[0].image : "" } };
   }
   if (!body.output || !body.output.task_id) throw new Error("task_id is empty");
+  if (asr === FILETRANS_MODEL) {
+    const { maxSeconds } = fileTransRequest(ctx, ctx.requestBody);
+    return { taskId: body.output.task_id, taskData: body, state: { maxSeconds } };
+  }
   return { taskId: body.output.task_id, taskData: body };
 }
 
 export function extractUsage(ctx) {
+  const asr = transcriptionModel(ctx);
+  if (asr === ASR_FLASH_MODEL) {
+    flashTranscriptionRequest(ctx);
+    return ctx.usagePurpose === "billing_ratios" ? {} : { seconds: ASR_FLASH_SECONDS };
+  }
+  if (asr === FILETRANS_MODEL) {
+    const { maxSeconds } = fileTransRequest(ctx, ctx.requestBody);
+    return ctx.usagePurpose === "billing_ratios" ? {} : { seconds: maxSeconds };
+  }
   if (imageModel(ctx)) {
     const converted = convertImage(ctx);
     const estimate = imageEstimate(ctx, converted);
@@ -1114,6 +1275,10 @@ export function extractUsageOnSubmit(ctx, body) {
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
+  if (transcriptionModel(task)) {
+    if (taskResult.status !== "SUCCESS") return {};
+    return { seconds: transcriptionSeconds(task, body) };
+  }
   if (imageModel(task)) return imageUsage(task, body || {});
   const output = (body && body.output) || {};
   const usage = (body && body.usage) || {};
@@ -1149,6 +1314,15 @@ export function parseTaskResult(ctx, body) {
   if (output.task_status === "PENDING") return { status: "QUEUED" };
   if (output.task_status === "RUNNING") return { status: "IN_PROGRESS" };
   if (output.task_status === "SUCCEEDED") {
+    if (transcriptionModel(ctx) === FILETRANS_MODEL) {
+      const result = output.results?.[0];
+      if (result?.subtask_status === "FAILED") return { status: "FAILURE", reason: result.message || result.code || "transcription failed" };
+      const url = transcriptionURL(body);
+      if (!url) return { status: "UNKNOWN", reason: "missing transcription result" };
+      // Completion is authoritative only when the provider reports bounded usage.
+      transcriptionSeconds(ctx, body);
+      return { status: "SUCCESS", url };
+    }
     if (imageModel(ctx)) {
       const content = imageContent(body);
       const images = content.filter(function (part) {
@@ -1191,6 +1365,7 @@ function videoURL(body) {
 export function listArtifacts(task) {
   if (task.status !== "SUCCESS") return [];
   const body = artifactData(task);
+  if (task.action === "audio_transcription" && transcriptionURL(body)) return [{ key: "transcription", type: "file", mimeType: "application/json" }];
   const images = imageContent(body).filter(function (part) {
     return part.image;
   });
@@ -1204,6 +1379,7 @@ export function listArtifacts(task) {
 export function buildContentRequest(ctx) {
   let url;
   if (ctx.artifactKey === "video") url = videoURL(artifactData(ctx));
+  else if (ctx.artifactKey === "transcription") url = transcriptionURL(artifactData(ctx));
   else {
     const images = imageContent(artifactData(ctx)).filter(function (part) {
       return part.image;
@@ -1218,6 +1394,11 @@ export function buildContentRequest(ctx) {
 }
 
 export const native = {
+  createTranscriptionTask: function (ctx) {
+    if (ctx.body?.kind !== "json") throw new Error("JSON body required");
+    const req = objectValue(ctx.body.value, "request body");
+    return { kind: "submit", model: req.model, action: "audio_transcription", requestBody: fileTransRequest(ctx, req).body };
+  },
   createImageTask: function (ctx) {
     if (!ctx.body || ctx.body.kind !== "json" || !ctx.body.value || typeof ctx.body.value !== "object" || Array.isArray(ctx.body.value))
       throw new Error("JSON object required");
@@ -1232,6 +1413,10 @@ export const native = {
         upstream_mode: String(ctx.path || "").includes("/multimodal-generation/") ? "sync" : "async",
       },
     };
+    if (req.model === ASR_FLASH_MODEL) {
+      flashTranscriptionRequest({ requestBody });
+      return { kind: "submit", model: req.model, action: "audio_transcription", requestBody };
+    }
     return { kind: "submit", model: req.model, requestBody: requestBody };
   },
   imageCreated: function (ctx, task) {
@@ -1264,6 +1449,11 @@ export const native = {
   taskStatus: function (ctx, task) {
     const data = task.data || {},
       output = Object.assign({}, data.output || {}, { task_id: task.task_id });
+    if (task.action === "audio_transcription" && task.status === "FAILURE" && ["PENDING", "RUNNING", "SUCCEEDED", undefined].includes(output.task_status)) {
+      output.task_status = "FAILED";
+      output.code = "InternalError";
+      output.message = task.fail_reason || "task failed";
+    }
     return Object.assign({}, data, { output: output });
   },
   error: function (ctx, error) {

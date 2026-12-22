@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -20,9 +21,16 @@ import (
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	taskplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	asrFlashModel  = "qwen-audio-3.0-asr-flash"
+	fileTransModel = "qwen-audio-3.0-asr-flash-filetrans"
 )
 
 func TestAlibabaResponsesProtocol(t *testing.T) {
@@ -32,17 +40,21 @@ func TestAlibabaResponsesProtocol(t *testing.T) {
 	plugin, err := registry.RegisterFactory(source, jsplugin.Options{Key: "alibaba"})
 	require.NoError(t, err)
 
-	t.Run("claims every Ali model", func(t *testing.T) {
+	t.Run("claims image and video models", func(t *testing.T) {
 		for _, model := range plugin.Meta.Models {
 			binding, found := registry.Generation().LookupEndpoint("POST", "/v1/responses", model)
+			if model == asrFlashModel || model == fileTransModel {
+				require.False(t, found, model)
+				continue
+			}
 			require.True(t, found, model)
 			assert.Same(t, plugin, binding.Plugin)
 			assert.Equal(t, "openai_responses", binding.Protocol)
 		}
 	})
 
-	t.Run("selects image and video usage profiles for every declared model", func(t *testing.T) {
-		require.Len(t, plugin.Meta.UsageProfiles, 9)
+	t.Run("selects usage profiles for every declared model", func(t *testing.T) {
+		require.Len(t, plugin.Meta.UsageProfiles, 11)
 		covered := make(map[string]bool)
 		for _, profile := range plugin.Meta.UsageProfiles {
 			for _, name := range profile.Models {
@@ -60,6 +72,9 @@ func TestAlibabaResponsesProtocol(t *testing.T) {
 				assert.ElementsMatch(t, []string{"image_count", "output_image_type", "input_image_count"}, keysOf(schema), name)
 				assert.Equal(t, plugin.Meta.UsageSchema["image_count"], schema["image_count"], name)
 				assert.Equal(t, []string{"qima_output_1k", "qima_output_2k"}, schema["output_image_type"].Enum, name)
+			case name == asrFlashModel || name == fileTransModel:
+				assert.ElementsMatch(t, []string{"seconds"}, keysOf(schema), name)
+				assert.Equal(t, "second", schema["seconds"].Unit, name)
 			case name == "z-image-turbo":
 				assert.ElementsMatch(t, []string{"image_count", "prompt_extend"}, keysOf(schema), name)
 				assert.Equal(t, "boolean", schema["prompt_extend"].Type, name)
@@ -1073,6 +1088,61 @@ func decodeAlibabaImage(t *testing.T, plugin *jsplugin.LoadedPlugin, operation s
 	return alibabaObject(t, value), nil
 }
 
+func TestAlibabaImageModelMapping(t *testing.T) {
+	plugin := newAlibabaPlugin(t)
+	const declared, upstream = "qwen-image-3.0", "qwen/qwen-image-3.0"
+	intent, err := decodeAlibabaImage(t, plugin, "generate", map[string]any{"model": declared, "prompt": "a cat", "n": 2, "size": "1024x1024"})
+	require.NoError(t, err)
+	request := intent["requestBody"].(map[string]any)
+	body, facts, url := submitAlibabaRequest(t, plugin, upstream, request)
+	assert.Equal(t, "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation", url)
+	assert.Equal(t, upstream, body["model"])
+	assert.Equal(t, map[string]any{"image_count": float64(2), "output_image_type": "qima_output_1k", "input_image_count": float64(0)}, facts)
+
+	// Synchronous submit parsing and legacy ratio settlement preserve the mapped image profile.
+	submitCtx := map[string]any{"model": declared, "upstreamModel": upstream, "publicTaskId": "task_public", "requestBody": request}
+	result := map[string]any{
+		"output": map[string]any{"results": []any{map[string]any{"url": "https://cdn.example/cat.png"}}},
+		"usage":  map[string]any{"output_image_count": 1, "output_image_type": "qima_output_2k", "input_image_count": 0},
+	}
+	parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", submitCtx, map[string]any{"statusCode": 200, "body": result})
+	require.NoError(t, err)
+	parsedObj := alibabaObject(t, parsed)
+	assert.Equal(t, "task_public", parsedObj["taskId"])
+	assert.Equal(t, "SUCCESS", parsedObj["immediate"].(map[string]any)["status"])
+	ratios, err := plugin.Engine.Call(t.Context(), "extractUsageOnSubmit", submitCtx, result)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"image_count": float64(1)}, alibabaObject(t, ratios))
+
+	// Completion only has the two stored model names, without the request.
+	task := map[string]any{"model": declared, "upstreamModel": upstream}
+	actual, err := plugin.Engine.Call(t.Context(), "extractUsageOnComplete", task, map[string]any{"status": "SUCCESS"}, result)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"image_count": float64(1), "output_image_type": "qima_output_2k", "input_image_count": float64(0)}, alibabaObject(t, actual))
+
+	// A known Wan video mapping takes precedence over the declared image model.
+	videoDesc, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"model": declared, "upstreamModel": "wan3.0-video", "baseUrl": "https://dashscope.aliyuncs.com", "apiKey": "key",
+		"requestBody": map[string]any{"model": declared, "prompt": "a cat"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis", alibabaObject(t, videoDesc)["url"])
+
+	for _, tc := range []struct {
+		target  string
+		count   int
+		wantErr string
+	}{
+		{upstream, 7, "n must be an integer between 1 and 6"},
+		{"qwen-image-plus", 2, "n must be 1 for this model"},
+	} {
+		_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": declared, "upstreamModel": tc.target, "requestBody": map[string]any{"model": declared, "prompt": "a cat", "n": tc.count},
+		})
+		require.ErrorContains(t, err, tc.wantErr)
+	}
+}
+
 // OpenAI image requests map onto the DashScope services the models support,
 // reserve the requested count, and reject counts the vendor would refuse
 // before any quota is reserved.
@@ -1390,4 +1460,214 @@ func TestAlibabaOpenAIImageCountDerivationAndRender(t *testing.T) {
 		// metadata keeps the upstream body so clients still see DashScope usage.
 		assert.Equal(t, float64(2), rendered["metadata"].(map[string]any)["usage"].(map[string]any)["image_count"])
 	})
+}
+
+func TestAlibabaFileTrans(t *testing.T) {
+	const path = "/api/v1/services/audio/asr/transcription"
+	const base = "https://ap-southeast-1.maas.qwencloudapi.com"
+	const transcript = "https://cdn.example/transcript.json"
+	registry := jsplugin.NewRegistry()
+	source, err := builtinplugins.Source("alibaba")
+	require.NoError(t, err)
+	plugin, err := registry.RegisterFactory(source, jsplugin.Options{Key: "alibaba"})
+	require.NoError(t, err)
+	for _, prefix := range []string{"/ali"} {
+		binding, found := registry.Generation().LookupDeclaredRoute(http.MethodPost, prefix+path)
+		require.True(t, found, prefix)
+		assert.Equal(t, []string{fileTransModel}, binding.Route.Models)
+	}
+	for _, endpoint := range []string{"/v1/videos", "/v1/images/generations", "/v1/audio/transcriptions"} {
+		_, found := registry.Generation().LookupEndpoint(http.MethodPost, endpoint, fileTransModel)
+		assert.False(t, found, endpoint)
+	}
+	for _, pathPrefix := range []string{"", "/alibaba"} {
+		_, found := registry.Generation().LookupDeclaredRoute(http.MethodPost, pathPrefix+path)
+		assert.False(t, found, pathPrefix)
+	}
+	binding, _ := registry.Generation().LookupDeclaredRoute(http.MethodPost, "/ali"+path)
+	decode := func(input, parameters any) (any, error) {
+		return plugin.Engine.CallPath(t.Context(), "native", []string{binding.Route.Decode}, map[string]any{
+			"body": map[string]any{"kind": "json", "value": map[string]any{
+				"model": "my-asr", "input": input, "parameters": parameters, "duration": 1,
+			}},
+		})
+	}
+	input := map[string]any{"file_urls": []any{"https://example.org/recording.wav"}}
+	for _, urls := range []any{nil, "https://example.org/a", []any{}, []any{"https://a", "https://b"}, []any{"data:audio/mp3;base64,AA=="}} {
+		_, err := decode(map[string]any{"file_urls": urls}, nil)
+		require.Error(t, err, urls)
+	}
+	for _, ids := range []any{0, []any{}, []any{-1}, []any{0.5}, []any{"0"}, []any{0, 0}, make([]any, 129)} {
+		_, err := decode(input, map[string]any{"channel_id": ids})
+		require.ErrorContains(t, err, "channel_id")
+	}
+	// The generic task endpoint bypasses the native decoder.
+	_, err = plugin.Engine.CallPath(t.Context(), "buildSubmitRequest", nil, map[string]any{
+		"upstreamModel": fileTransModel, "requestBody": map[string]any{"metadata": map[string]any{"input": input, "parameters": map[string]any{"channel_id": []any{0, 0}}}},
+	})
+	require.ErrorContains(t, err, "channel_id")
+	oss, err := decode(map[string]any{"file_urls": []any{"oss://temp/audio"}}, nil)
+	require.NoError(t, err)
+	ossDriver := map[string]any{
+		"baseUrl": base, "upstreamModel": fileTransModel, "requestBody": alibabaObject(t, oss)["requestBody"],
+	}
+	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ossDriver)
+	require.ErrorContains(t, err, "X-DashScope-OssResourceResolve")
+	ossDriver["requestHeaders"] = map[string]any{"X-Dashscope-Ossresourceresolve": "enable"}
+	sentOSS, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ossDriver)
+	require.NoError(t, err)
+	assert.Equal(t, "enable", alibabaObject(t, sentOSS)["headers"].(map[string]any)["X-DashScope-OssResourceResolve"])
+	intent, err := decode(input, nil)
+	require.NoError(t, err)
+	body, facts, url := submitAlibabaRequest(t, plugin, fileTransModel, alibabaObject(t, intent)["requestBody"].(map[string]any))
+	assert.Equal(t, "https://dashscope.aliyuncs.com"+path, url)
+	assert.Equal(t, map[string]any{"model": fileTransModel, "input": input, "parameters": map[string]any{}}, body)
+	assert.Equal(t, map[string]any{"seconds": float64(43200)}, facts)
+
+	params := map[string]any{"channel_id": []any{0, 1}, "language_hints": []any{"zh"}, "diarization_enabled": false}
+	intent, err = decode(input, params)
+	require.NoError(t, err)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+	c.Set("task_request", alibabaObject(t, intent)["requestBody"])
+	info := &relaycommon.RelayInfo{OriginModelName: "my-asr", TaskRelayInfo: &relaycommon.TaskRelayInfo{PublicTaskID: "task_public"},
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeAli, ChannelBaseUrl: base, ApiKey: "key", UpstreamModelName: fileTransModel}}
+	adaptor := taskplugin.New(plugin)
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+	url, err = adaptor.BuildRequestURL(info)
+	require.NoError(t, err)
+	assert.Equal(t, base+path, url)
+	req := httptest.NewRequest(http.MethodPost, url, nil)
+	require.NoError(t, adaptor.BuildRequestHeader(c, req, info))
+	assert.Equal(t, "enable", req.Header.Get("X-DashScope-Async"))
+	assert.Equal(t, "Bearer key", req.Header.Get("Authorization"))
+	reader, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var sent map[string]any
+	require.NoError(t, common.DecodeJson(reader, &sent))
+	assert.Equal(t, alibabaObject(t, params), sent["parameters"])
+	facts, err = adaptor.ExtractUsageFactsValidated(c, info)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(86400)}, facts)
+	ratios, err := adaptor.EstimateBillingValidated(c, info)
+	require.NoError(t, err)
+	assert.Empty(t, ratios, "legacy per-call pricing must not charge for the entire reservation")
+
+	resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(`{"output":{"task_id":"vendor","task_status":"PENDING"}}`))}
+	submit, taskErr := adaptor.ParseResponse(c, resp, info)
+	require.Nil(t, taskErr)
+	assert.Nil(t, submit.Immediate)
+	assert.Equal(t, "vendor", submit.UpstreamTaskID)
+	task := &model.Task{TaskID: info.PublicTaskID, Action: info.Action, Properties: model.Properties{OriginModelName: "my-asr", UpstreamModelName: fileTransModel},
+		PrivateData: model.TaskPrivateData{PluginState: submit.PluginState, UpstreamTaskID: submit.UpstreamTaskID}}
+	expr, ok := billing_setting.ResolveTaskBillingExpr("alibaba", "my-asr", fileTransModel)
+	require.True(t, ok)
+	schema, _ := plugin.Meta.UsageForModel(fileTransModel)
+	require.NoError(t, billing_setting.SmokeTestTaskExpr(expr, schema))
+	snap := &billingexpr.BillingSnapshot{TaskUsageBilling: true, ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+		QuotaPerUnit: 500000, GroupRatio: 1, UsageFacts: facts}
+	for _, tc := range []struct{ seconds, quota int }{{0, 0}, {6, 105}, {7200, 126000}, {86400, 1512000}} {
+		data := []byte(fmt.Sprintf(`{"output":{"task_status":"SUCCEEDED","duration":999,"results":[{"subtask_status":"SUCCEEDED","transcription_url":%q}]},"usage":{"duration":%d,"total_tokens":800}}`, transcript, tc.seconds))
+		result, err := adaptor.ParseTaskResult(task, resp, data)
+		require.NoError(t, err)
+		require.Equal(t, "SUCCESS", result.Status)
+		assert.Equal(t, transcript, result.Url)
+		actual, usage, err := service.EvaluateTaskCompletionUsage(snap, result.UsageFacts)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": float64(tc.seconds)}, usage)
+		assert.Equal(t, tc.quota, actual.ActualQuotaAfterGroup)
+		task.Data = data
+	}
+	task.Status = model.TaskStatusSuccess
+	artifacts, err := adaptor.ListArtifacts(task)
+	require.NoError(t, err)
+	require.Len(t, artifacts, 1)
+	assert.Equal(t, "file", artifacts[0].Type)
+	content, err := adaptor.BuildContentRequest(t.Context(), task, artifacts[0].Key, relaychannel.TaskArtifactClientRequest{Method: http.MethodGet})
+	require.NoError(t, err)
+	assert.Equal(t, transcript, content.URL)
+	assert.True(t, content.Credentialless)
+	assert.Empty(t, content.Headers)
+
+	for _, duration := range []string{"null", "-1", "0.5", `"6"`, "86401", "1e30"} {
+		_, err := adaptor.ParseTaskResult(task, resp, []byte(fmt.Sprintf(`{"output":{"task_status":"SUCCEEDED","duration":1,"results":[{"subtask_status":"SUCCEEDED","transcription_url":%q}]},"usage":{"duration":%s}}`, transcript, duration)))
+		require.ErrorContains(t, err, "usage.duration")
+	}
+	for response, want := range map[string]string{
+		`{"output":{"task_status":"PENDING"}}`:                                           "QUEUED",
+		`{"output":{"task_status":"RUNNING"}}`:                                           "IN_PROGRESS",
+		`{"output":{"task_status":"FAILED"}}`:                                            "FAILURE",
+		`{"output":{"task_status":"SUCCEEDED","results":[{"subtask_status":"FAILED"}]}}`: "FAILURE",
+		`{"output":{"task_status":"SUCCEEDED","results":[]}}`:                            "UNKNOWN",
+	} {
+		result, err := adaptor.ParseTaskResult(task, resp, []byte(response))
+		require.NoError(t, err)
+		assert.Equal(t, want, result.Status)
+		assert.Empty(t, result.UsageFacts)
+	}
+}
+
+func TestAlibabaASRFlash(t *testing.T) {
+	plugin := newAlibabaPlugin(t)
+	path := "/ali/api/v1/services/aigc/multimodal-generation/generation"
+	input := map[string]any{"messages": []any{map[string]any{
+		"role": "user",
+		"content": []any{map[string]any{
+			"type": "input_audio", "input_audio": map[string]any{"data": "https://cdn.example/sample.wav"},
+		}},
+	}}}
+	params := map[string]any{"format": "wav", "language_hints": []any{"zh"}}
+	decode := func(body map[string]any) (any, error) {
+		return plugin.Engine.CallPath(t.Context(), "native", []string{"createImageTask"}, map[string]any{
+			"path": path, "body": map[string]any{"kind": "json", "value": body},
+		})
+	}
+	request := map[string]any{"model": asrFlashModel, "input": input, "parameters": params, "duration": 1}
+	intent, err := decode(request)
+	require.NoError(t, err)
+	body, facts, url := submitAlibabaRequest(t, plugin, asrFlashModel, alibabaObject(t, intent)["requestBody"].(map[string]any))
+	assert.Equal(t, "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation", url)
+	assert.Equal(t, map[string]any{"model": asrFlashModel, "input": input, "parameters": params}, body)
+	assert.Equal(t, map[string]any{"seconds": float64(300)}, facts)
+	_, err = decode(map[string]any{"model": asrFlashModel, "input": input, "parameters": params, "stream": true})
+	require.ErrorContains(t, err, "aggregated JSON")
+	_, err = decode(map[string]any{"model": asrFlashModel, "input": input})
+	require.ErrorContains(t, err, "parameters.format")
+	_, err = decode(map[string]any{"model": asrFlashModel, "parameters": params})
+	require.ErrorContains(t, err, "input.messages")
+
+	info := &relaycommon.RelayInfo{
+		OriginModelName: asrFlashModel,
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_public"},
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeAli, UpstreamModelName: asrFlashModel},
+	}
+	adaptor := taskplugin.New(plugin)
+	adaptor.Init(info)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+	for _, tc := range []struct {
+		name     string
+		duration string
+		facts    map[string]any
+	}{
+		{"reported audio seconds", "12", map[string]any{"seconds": float64(12)}},
+		{"zero seconds", "0", map[string]any{"seconds": float64(0)}},
+		{"out of range retains reservation", "301", nil},
+		{"missing usage retains reservation", "null", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"output":{"text":"你好"},"usage":{"duration":%s}}`, tc.duration))),
+			}
+			out, taskErr := adaptor.ParseResponse(c, resp, info)
+			require.Nil(t, taskErr)
+			require.NotNil(t, out.Immediate)
+			assert.Equal(t, "SUCCESS", out.Immediate.Status)
+			assert.Equal(t, tc.facts, out.Immediate.UsageFacts)
+		})
+	}
 }

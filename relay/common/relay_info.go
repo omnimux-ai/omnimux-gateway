@@ -168,6 +168,8 @@ type RelayInfo struct {
 	AppBenefitApplied        string
 	// RealtimeConsumedQuota is cumulative actual usage already observed on this connection.
 	RealtimeConsumedQuota int
+	// RealtimeCommitUnknown blocks replay when a partial charge may have committed.
+	RealtimeCommitUnknown bool
 	// SubscriptionPlanId / SubscriptionPlanTitle are used for logging/UI display.
 	SubscriptionPlanId    int
 	SubscriptionPlanTitle string

@@ -35,7 +35,8 @@ type BillingSession struct {
 	tokenConsumed    int    // 令牌额度实际扣减量
 	extraReserved    int    // 发送前补充预扣的额度（订阅退款时需要单独回滚）
 	trusted          bool   // 是否命中信任额度旁路
-	fundingSettled   bool   // funding.Settle 已成功，资金来源已提交
+	settlementDelta  int    // 固定已开始结算的额度差额
+	commitErr        error  // 提交结果不明时禁止重放
 	partialSettled   bool   // Completed realtime usage has already been charged.
 	settled          bool   // Settle 全部完成（资金 + 令牌）
 	refunded         bool   // Refund 已调用
@@ -43,58 +44,64 @@ type BillingSession struct {
 	mu               sync.Mutex
 }
 
-// Settle 根据实际消耗额度进行结算。
-// 资金来源和令牌额度分两步提交：若资金来源已提交但令牌调整失败，
-// 会标记 fundingSettled 防止 Refund 对已提交的资金来源执行退款。
+// Settle reconciles delivered usage with the reservation. A known rollback
+// can be retried, but an ambiguous commit must never replay its delta.
 func (s *BillingSession) Settle(actualQuota int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.settled {
+	if s.settled || s.refunded {
 		return nil
+	}
+	if s.commitErr != nil {
+		return s.commitErr
 	}
 	if actualQuota < 0 {
 		return errors.New("actual quota cannot be negative")
 	}
+	delta := actualQuota - s.preConsumedQuota
+	if s.settlementDelta != 0 && delta != s.settlementDelta {
+		return errors.New("cannot change quota during settlement retry")
+	}
 	if app, ok := s.funding.(*AppBillingFunding); ok && app.benefitApplied != "" {
-		if !s.fundingSettled {
-			if err := s.funding.Settle(0); err != nil {
-				return err
-			}
-			s.fundingSettled = true
+		if err := app.Settle(0, nil); err != nil {
+			return err
 		}
 		s.settled = true
 		return nil
 	}
-	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
 		s.settled = true
 		return nil
 	}
-	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
-	if !s.fundingSettled {
-		if err := s.funding.Settle(delta); err != nil {
+	token := settlementToken(s.relayInfo)
+	if app, ok := s.funding.(*AppBillingFunding); ok {
+		// App reservations have a separate durable lifecycle.
+		if err := app.Settle(delta, nil); err != nil {
 			return err
 		}
-		s.fundingSettled = true
+		s.settled = true
+		return adjustAppSettlementToken(token, delta)
 	}
-	// 2) 调整令牌额度
-	var tokenErr error
-	if !s.relayInfo.IsPlayground {
-		if delta > 0 {
-			tokenErr = model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, delta)
-		} else {
-			tokenErr = model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, -delta)
+	s.settlementDelta = delta
+	if err := s.funding.Settle(delta, token); err != nil {
+		if errors.Is(err, model.ErrSettlementCommitUnknown) {
+			s.commitErr = err
 		}
-		if tokenErr != nil {
-			// 资金来源已提交，令牌调整失败只能记录日志；标记 settled 防止 Refund 误退资金
-			common.SysLog(common.LogText("error adjusting token quota after funding settled (userId=%d, tokenId=%d, delta=%d): %s",
-				s.relayInfo.UserId, s.relayInfo.TokenId, delta, tokenErr.Error()))
-		}
+		return err
 	}
-	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
 	s.syncSubscriptionSettlement()
 	s.settled = true
-	return tokenErr
+	return nil
+}
+
+func adjustAppSettlementToken(token *model.SettlementToken, delta int) error {
+	if token == nil {
+		return nil
+	}
+	if delta > 0 {
+		return model.DecreaseTokenQuota(token.ID, token.Key, delta)
+	}
+	return model.IncreaseTokenQuota(token.ID, token.Key, -delta)
 }
 
 // SettlePartial charges newly observed cumulative usage without closing the
@@ -103,7 +110,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 func (s *BillingSession) SettlePartial(actualQuota int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.settled || s.refunded {
+	if s.commitErr != nil {
+		return s.commitErr
+	}
+	if s.settled || s.refunded || s.settlementDelta != 0 {
 		return errors.New("billing session is closed")
 	}
 	if actualQuota < 0 {
@@ -113,17 +123,24 @@ func (s *BillingSession) SettlePartial(actualQuota int) error {
 	if delta <= 0 {
 		return nil
 	}
-	if err := s.funding.Settle(delta); err != nil {
+	token := settlementToken(s.relayInfo)
+	if err := s.funding.Settle(delta, token); err != nil {
+		if errors.Is(err, model.ErrSettlementCommitUnknown) {
+			s.commitErr = err
+			s.relayInfo.RealtimeCommitUnknown = true
+		}
 		return err
 	}
 	s.partialSettled = true
 	s.preConsumedQuota = actualQuota
 	s.relayInfo.FinalPreConsumedQuota = actualQuota
 	s.syncSubscriptionSettlement()
-	if !s.relayInfo.IsPlayground {
-		if err := model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, delta); err != nil {
+	if _, ok := s.funding.(*AppBillingFunding); ok {
+		if err := adjustAppSettlementToken(token, delta); err != nil {
 			return err
 		}
+	}
+	if token != nil {
 		s.tokenConsumed += delta
 	}
 	return nil
@@ -197,8 +214,7 @@ func (s *BillingSession) NeedsRefund() bool {
 }
 
 func (s *BillingSession) needsRefundLocked() bool {
-	if s.settled || s.refunded || s.fundingSettled || s.partialSettled {
-		// fundingSettled 时资金来源已提交结算，不能再退预扣费
+	if s.settled || s.refunded || s.settlementDelta != 0 || s.partialSettled || s.commitErr != nil {
 		return false
 	}
 	if s.tokenConsumed > 0 {
@@ -228,7 +244,7 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 		_, imageRequest = s.relayInfo.Request.(*dto.ImageRequest)
 		imageRequest = imageRequest || s.relayInfo.ImageRequestCount > 0
 	}
-	if s.settled || s.refunded || s.trusted && !imageRequest || targetQuota <= s.preConsumedQuota {
+	if s.settled || s.refunded || s.settlementDelta != 0 || s.commitErr != nil || s.trusted && !imageRequest || targetQuota <= s.preConsumedQuota {
 		return nil
 	}
 

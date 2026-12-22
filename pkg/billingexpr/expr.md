@@ -153,6 +153,8 @@ OpenAI 已于 2026-05-12 下线 DALL·E 2/3；其校验、默认值和倍率保�
 `estimated_image_count` 保存本次发送前的数量；JSON/multipart 图片参数上下文只保留计费需要的标量，不保留图片或提示词内容。
 结算使用独立的实际数量，不修改被冻结的 `param("n")`。正常结束
 的 SSE 可以减少数量，客户端提前断开不能减少应收数量。最终消费日志记录 `image_count`。
+`generateContent` 和 `streamGenerateContent` 的 Gemini 原生调用使用 `image_count` 定价时，
+只计入非思考部分中包含图片载荷的成品，空载荷和占位 MIME 类型不计入。流式响应收到明确终止信号后才可下调计费数量。
 阿里百炼图片模型（万相、Qwen-Image、Z-Image）由 alibaba 任务插件通过 `openai_image` 宿主协议承接：
 其数量是任务用量事实 `u("image_count")`，提交时按请求数量预留，完成时按上游 `usage.image_count`
 （Qwen-Image-3.0 为 `usage.output_image_count`）或按各 `choices[].message.content[]` / `results[]`
@@ -355,7 +357,9 @@ declared value list. The schema description is display-only metadata and never
 affects evaluation. `token` is the host unit for upstream billing tokens (for
 example doubao `usage.completion_tokens`). `credit` is the host unit for vendor
 resource-pack units (for example kling `final_unit_deduction`). Both share the
-int32 quota bound, not the 3600-second / 128-count limits.
+int32 quota bound. Counts are capped at 128. Seconds default to a limit of
+3600 per field. A numeric `second` field can declare `maxSeconds` to price
+long recordings, up to 5,529,600 seconds across all tracks.
 
 Task usage billing has a deliberately different conversion rule from token
 billing:
@@ -408,7 +412,7 @@ range tiers are not part of the current canonical shape. Request rules after
 Before saving, the host compiles every expression, rejects literal `u()` keys
 that the selected task plugin did not declare, and smoke-tests usage vectors.
 Every numeric field is exercised at 0, 1, and its host-owned unit ceiling
-(`second` 3600, `count` 128, `token`/`credit` int32 max). Enum values are exercised as a
+(`second` the field's `maxSeconds` or 3600, `count` 128, `token`/`credit` int32 max). Enum values are exercised as a
 Cartesian product. Smoke vectors are capped at
 64, reducing oversized enum dimensions to their first and last values. Every
 evaluated result must be finite and non-negative.
@@ -475,7 +479,7 @@ After the upstream response returns with actual token usage:
 1. `BuildTieredTokenParams(usage, isClaudeUsageSemantic, usedVars)`:
    - Reads actual token counts from `dto.Usage`
    - For GPT-format APIs (prompt_tokens includes everything): subtracts sub-categories from P/C **only when** the expression uses their variables (detected via AST introspection of the compiled expression)
-   - For Claude-format APIs: cache reads omitted from the expression are added to input; separately priced cache remains separate
+   - For Claude-format APIs: cache reads omitted from the expression are added to input; separately priced cache remains separate. When Anthropic usage reports a larger cache-write total than the reported TTL splits, writes without a TTL are counted in `cc` at the 5-minute rate.
 
 2. `TryTieredSettle(relayInfo, params)`:
    - Uses the captured `BillingSnapshot`, whose group-dependent fields have been refreshed from the final selected group

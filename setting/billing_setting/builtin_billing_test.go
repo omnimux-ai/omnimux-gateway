@@ -395,3 +395,42 @@ func TestTypeSafeJevBuiltinBillingAndOverrides(t *testing.T) {
 		assert.Equal(t, `tier("alias", u("input_tokens") * 0.084 / 1000000)`, custom)
 	})
 }
+
+func TestQwenAudioTranscriptionBuiltinPriceAndOverrides(t *testing.T) {
+	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	saved := *settings
+	t.Cleanup(func() { *settings = saved })
+	*settings = billing_setting.BillingSetting{
+		BillingMode:       map[string]string{},
+		BillingExpr:       map[string]string{},
+		PluginBillingExpr: map[string]string{},
+	}
+
+	for _, name := range []string{"qwen-audio-3.0-asr-flash", "qwen-audio-3.0-asr-flash-filetrans"} {
+		t.Run(name, func(t *testing.T) {
+			expr, ok := billing_setting.ResolveTaskBillingExpr("alibaba", name, name)
+			require.True(t, ok)
+			usage := billingexpr.RequestInput{Usage: map[string]any{"seconds": float64(60)}}
+			snapshot := &billingexpr.BillingSnapshot{
+				ExprString: expr, ExprHash: billingexpr.ExprHashString(expr), ExprVersion: 1,
+				GroupRatio: 1, QuotaPerUnit: 500000, TaskUsageBilling: true,
+			}
+			charge, err := billingexpr.ComputeTieredQuotaWithRequest(snapshot, billingexpr.TokenParams{}, usage)
+			require.NoError(t, err)
+			assert.Equal(t, 1050, charge.ActualQuotaAfterGroup)
+
+			const modelExpr = `tier("deployment", u("seconds") * 0.00003)`
+			settings.BillingMode[name] = billing_setting.BillingModeTieredExpr
+			settings.BillingExpr[name] = modelExpr
+			actual, ok := billing_setting.ResolveTaskBillingExpr("alibaba", name, name)
+			require.True(t, ok)
+			assert.Equal(t, modelExpr, actual)
+
+			const pluginExpr = `tier("provider", u("seconds") * 0.000032)`
+			settings.PluginBillingExpr["alibaba::"+name] = pluginExpr
+			actual, ok = billing_setting.ResolveTaskBillingExpr("alibaba", name, name)
+			require.True(t, ok)
+			assert.Equal(t, pluginExpr, actual)
+		})
+	}
+}

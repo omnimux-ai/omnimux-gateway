@@ -1026,6 +1026,11 @@ func buildAudioOperations(spec specFile) ([]Operation, []string) {
 	operations := make([]Operation, 0, len(spec.Operations))
 	var unknown []string
 	seen := map[string]bool{}
+	executable := true
+	if spec.Execution != nil {
+		status := strings.TrimSpace(spec.Execution.Status)
+		executable = status != "stub" && status != "unavailable"
+	}
 	for _, declaredID := range spec.Operations {
 		operationID := canonicalAudioOperationID(declaredID)
 		if operationID == "" || seen[operationID] {
@@ -1036,16 +1041,23 @@ func buildAudioOperations(spec specFile) ([]Operation, []string) {
 		if spec.AudioKind == "asr" {
 			outputType = "text"
 		}
-		operations = append(operations, Operation{
+		operation := Operation{
 			ID:         operationID,
-			Executable: true,
-			Inputs:     audioInputs(spec, operationID),
-			Parameters: mergeParameters(nil, spec, operationID),
+			Executable: executable,
+			Inputs:     []Input{},
+			Parameters: []Parameter{},
 			Output: OperationOutput{
 				Type:    outputType,
 				Formats: canonical(spec.OutputFormats),
 			},
-		})
+		}
+		if executable {
+			operation.Inputs = audioInputs(spec, operationID)
+			operation.Parameters = mergeParameters(nil, spec, operationID)
+		} else {
+			unknown = append(unknown, "operations."+operationID+".inputs", "operations."+operationID+".parameters")
+		}
+		operations = append(operations, operation)
 	}
 	return operations, unknown
 }

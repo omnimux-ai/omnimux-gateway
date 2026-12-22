@@ -179,7 +179,10 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 					}
 
 					if realtimeEvent.Type == dto.RealtimeEventTypeResponseDone {
-						realtimeUsage := realtimeEvent.Response.Usage
+						var realtimeUsage *dto.RealtimeUsage
+						if realtimeEvent.Response != nil {
+							realtimeUsage = realtimeEvent.Response.Usage
+						}
 						if realtimeUsage != nil {
 							usage.TotalTokens += realtimeUsage.TotalTokens
 							usage.InputTokens += realtimeUsage.InputTokens

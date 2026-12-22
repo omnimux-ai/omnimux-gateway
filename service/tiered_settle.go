@@ -27,12 +27,17 @@ func BuildTieredTokenParams(usage *dto.Usage, isClaudeUsageSemantic bool, usedVa
 	p := float64(usage.PromptTokens)
 	c := float64(usage.CompletionTokens)
 	cr := float64(usage.PromptTokensDetails.CachedTokens)
-	cc5m := float64(usage.PromptTokensDetails.CacheCreationTokensTotal())
+	cacheWrites := usage.PromptTokensDetails.CacheCreationTokensTotal()
+	cc5m := float64(cacheWrites)
 	cc1h := float64(0)
 
 	if usage.UsageSemantic == "anthropic" {
-		cc1h = float64(usage.ClaudeCacheCreation1hTokens)
-		cc5m = float64(usage.ClaudeCacheCreation5mTokens)
+		writes1h := max(usage.ClaudeCacheCreation1hTokens, 0)
+		// The aggregate may include writes with no reported TTL. Charge that
+		// remainder at the 5-minute rate without summing untrusted split counts.
+		writes5m := max(usage.ClaudeCacheCreation5mTokens, cacheWrites-writes1h, 0)
+		cc5m = float64(writes5m)
+		cc1h = float64(writes1h)
 	}
 
 	img := float64(usage.PromptTokensDetails.ImageTokens)

@@ -144,6 +144,111 @@ func TestRedisBatchReserveNeverFallsBackToStaleDatabaseBalance(t *testing.T) {
 	assert.Equal(t, 7, reloadedToken.UsedQuota)
 }
 
+func TestWalletSettlementPreservesRedisReservations(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		name := "direct"
+		if batch {
+			name = "batch"
+		}
+		t.Run(name, func(t *testing.T) {
+			truncateTables(t)
+			resetBatchUpdateTestState(t)
+			useUserCacheMiniRedis(t)
+			common.BatchUpdateEnabled = batch
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			require.NoError(t, populateUserCache(user))
+			_, err := cacheInitToken(token)
+			require.NoError(t, err)
+			// A reservation that has not reached this instance's queue or SQL.
+			result, err := cacheTryReserveUserQuota(user.Id, 20)
+			require.NoError(t, err)
+			require.Equal(t, cacheQuotaOK, result)
+			result, err = cacheTryReserveTokenQuota(token.Id, token.Key, 20)
+			require.NoError(t, err)
+			require.Equal(t, cacheQuotaOK, result)
+			require.NoError(t, SettleWalletQuota(user.Id, 30, &SettlementToken{ID: token.Id, Key: token.Key}))
+			if batch {
+				assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+				batchUpdate()
+			}
+			assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 70, getTokenFromDB(t, token.Id).RemainQuota)
+			cachedUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			cachedToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 50, cachedUser.Quota)
+			assert.Equal(t, 50, cachedToken.RemainQuota)
+			assert.Equal(t, 50, cachedToken.UsedQuota)
+		})
+	}
+}
+
+func TestQuotaSettlementDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupQuotaMatrixDB(t, dialect, &User{}, &Token{}, &UserSubscription{})
+			resetBatchUpdateTestState(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			tokenRef := &SettlementToken{ID: token.Id, Key: token.Key}
+			missingToken := &SettlementToken{ID: token.Id + 1, Key: "missing-settlement-token"}
+
+			require.ErrorIs(t, SettleWalletQuota(user.Id, 30, missingToken), gorm.ErrRecordNotFound)
+			assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+			require.NoError(t, SettleWalletQuota(user.Id, 30, tokenRef))
+			require.NoError(t, SettleWalletQuota(user.Id, -10, tokenRef))
+			assert.Equal(t, 80, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
+
+			require.NoError(t, db.Model(&user).Update("quota", 20).Error)
+			sub := UserSubscription{UserId: user.Id, AmountTotal: 100, AmountUsed: 70, Status: "active", AllowanceEpoch: 1}
+			seedSubscriptionResetSub(t, &sub)
+			ref := SubscriptionAllowanceRef{Epoch: sub.AllowanceEpoch, Allocated: 20}
+			_, err := SettleSubscriptionQuota(user.Id, sub.Id, 60, 0, ref, missingToken)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 70, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+
+			charged, err := SettleSubscriptionQuota(user.Id, sub.Id, 60, 0, ref, tokenRef)
+			require.NoError(t, err)
+			assert.EqualValues(t, 30, charged.WalletDelta)
+			assert.Equal(t, -10, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 100, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+			assert.Equal(t, 20, getTokenFromDB(t, token.Id).RemainQuota)
+
+			// A late refund restores that request's wallet charge without
+			// returning any of its retired allowance to the new window.
+			require.NoError(t, db.Model(&sub).Updates(map[string]any{"amount_used": 60, "allowance_epoch": 2}).Error)
+			_, err = SettleSubscriptionQuota(user.Id, sub.Id, -60, charged.WalletDelta, charged.Allowance, missingToken)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			assert.Equal(t, -10, getUserQuotaFromDB(t, user.Id))
+			refunded, err := SettleSubscriptionQuota(user.Id, sub.Id, -60, charged.WalletDelta, charged.Allowance, tokenRef)
+			require.NoError(t, err)
+			assert.EqualValues(t, -30, refunded.WalletDelta)
+			assert.Zero(t, refunded.SubscriptionDelta)
+			assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 60, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
+		})
+	}
+}
+
+func TestSettlementAfterTokenDeletion(t *testing.T) {
+	truncateTables(t)
+	user := createReserveTestUser(t, 100)
+	token := Token{UserId: user.Id, Key: "deleted-in-flight", RemainQuota: 100}
+	require.NoError(t, DB.Create(&token).Error)
+	require.NoError(t, DB.Delete(&token).Error)
+	require.NoError(t, SettleWalletQuota(user.Id, 40, &SettlementToken{ID: token.Id, Key: token.Key}))
+	assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	var stored Token
+	require.NoError(t, DB.Unscoped().First(&stored, token.Id).Error)
+	assert.True(t, stored.DeletedAt.Valid)
+	assert.Equal(t, 40, stored.UsedQuota)
+}
+
 func TestBatchUpdateAccumulatesTwoMaximumRequestCharges(t *testing.T) {
 	truncateTables(t)
 	resetBatchUpdateTestState(t)

@@ -38,7 +38,15 @@ export interface ProtocolDecodeContext extends NativeDecodeContext {protocol: Pr
 export type SubmitIntent = {kind: "submit"; model: string; action?: string; requestBody?: unknown; originTaskIds?: readonly string[]; idempotencyKey?: string};
 export type QueryIntent = {kind: "query"; taskIds: readonly string[]};
 export type TaskIntent = SubmitIntent | QueryIntent;
-export interface NativeRoute {method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; type: "submit" | "query" | "dynamic"; action?: string; taskIdParam?: string; decode?: string; render: string; models?: readonly string[]; retainResult?: boolean}
+type NativeRouteBase = {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  render: string;
+};
+export type NativeRoute =
+  | (NativeRouteBase & {type: "submit"; decode: string; action?: string; models?: readonly string[]; retainResult?: boolean; upstreamError?: "structured"; taskIdParam?: never; missing?: never})
+  | (NativeRouteBase & {type: "query"; taskIdParam?: string; decode?: never; action?: never; models?: never; retainResult?: never; missing?: never; upstreamError?: never})
+  | (NativeRouteBase & {type: "dynamic"; decode: string; action?: string; models?: readonly string[]; retainResult?: boolean; missing?: "collect"; taskIdParam?: never; upstreamError?: never});
 export type ProtocolName = "openai_responses" | "openai_video" | "openai_image" | "openai_audio_speech";
 export type ResponsesMode = "stream" | "sync" | "background";
 export type ProtocolClaim =
@@ -54,7 +62,8 @@ export type ImageResponseEntry = {url?: string; b64_json?: string; revised_promp
 export type LocalizedText = string | ({ en: string } & Record<string, string>);
 export type UsageFieldSchema =
   | {type: "number"; unit: "count"; unitLabel?: LocalizedText; description?: LocalizedText}
-  | {type: "number"; unit: "second" | "token" | "credit"; unitLabel?: never; description?: LocalizedText}
+  | {type: "number"; unit: "second"; /** Inclusive integer limit, 1 to 5529600. Defaults to 3600. */ maxSeconds?: number; unitLabel?: never; description?: LocalizedText}
+  | {type: "number"; unit: "token" | "credit"; unitLabel?: never; description?: LocalizedText}
   | {type: "boolean"; unitLabel?: never; description?: LocalizedText}
   | {enum: readonly string[]; unitLabel?: never; description?: LocalizedText; enumLabels?: Readonly<Record<string, LocalizedText>>};
 export type UsageExample = {label: string; facts: Readonly<Record<string, string | number | boolean>>};
@@ -70,7 +79,9 @@ export interface UpstreamResponse {statusCode: number; headers: Readonly<Record<
 export interface NormalizedTaskResult {taskId?: string; status: "NOT_START" | "SUBMITTED" | "QUEUED" | "IN_PROGRESS" | "SUCCESS" | "FAILURE" | "UNKNOWN"; progress?: string; reason?: string; url?: string; remoteUrl?: string; completionTokens?: number; totalTokens?: number}
 export interface TaskArtifact {key: string; type: "video" | "audio" | "image" | "file"; mimeType?: string}
 export declare const meta: Meta;
-export declare const native: Record<string, ((ctx: NativeDecodeContext) => TaskIntent) | ((ctx: NativeDecodeContext, task: TaskView | readonly TaskView[]) => unknown)> & {error?: (ctx: NativeDecodeContext, error: {code: string; message: string; httpStatus: number; retryable: boolean}) => unknown};
+export interface NativeQueryContext extends NativeDecodeContext {missedTaskIds?: readonly string[]}
+export interface NativeUpstreamError {status: number; code?: string | number; retryAfter?: string}
+export declare const native: Record<string, ((ctx: NativeDecodeContext) => TaskIntent) | ((ctx: NativeQueryContext, task: TaskView | readonly TaskView[]) => unknown)> & {error?: (ctx: NativeDecodeContext, error: {code: string; message: string; httpStatus: number; retryable: boolean; requestId: string; upstream?: NativeUpstreamError}) => unknown};
 export declare const protocols: {
   openai_responses?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; renderEvents?(ctx: unknown, task: TaskView, previousState: unknown): unknown; renderFinal?(ctx: unknown, task: TaskView): unknown};
   openai_video?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): unknown};
