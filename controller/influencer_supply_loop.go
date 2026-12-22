@@ -8,13 +8,146 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/research"
 	"github.com/gin-gonic/gin"
 )
+
+const (
+	importResolveHintRedisPrefix = "influencer:import_resolve_url:"
+	importResolveHintTTL         = 48 * time.Hour
+	importResolveHintMaxMemItems = 1024
+	importResolveHintRedisIO     = 500 * time.Millisecond
+)
+
+type importResolveHintEntry struct {
+	url       string
+	expiresAt time.Time
+}
+
+var (
+	importResolveHintMu  sync.Mutex
+	importResolveHintMem = make(map[string]importResolveHintEntry)
+)
+
+// buildEphemeralImportResolveURL returns a sanitized short-lived resolution URL
+// for Xiaohongshu imports (short link or explore URL carrying only xsec_token).
+// Persistent canonical_url columns remain token-free.
+func buildEphemeralImportResolveURL(rawURL string, resolved *research.ResolvedVideo) string {
+	if resolved == nil || resolved.Platform != research.PlatformXiaohongshu {
+		return ""
+	}
+	target, err := research.ParseTargetURL(strings.TrimSpace(rawURL))
+	if err != nil || target.Platform != research.PlatformXiaohongshu {
+		return ""
+	}
+	if target.IsShort && target.URL != "" {
+		return target.URL
+	}
+	if target.XsecToken == "" {
+		return ""
+	}
+	noteID := strings.TrimSpace(resolved.ID)
+	if noteID == "" {
+		noteID = strings.TrimSpace(target.VideoID)
+	}
+	if noteID == "" {
+		return ""
+	}
+	q := url.Values{"xsec_token": {target.XsecToken}}
+	return "https://www.xiaohongshu.com/explore/" + url.PathEscape(noteID) + "?" + q.Encode()
+}
+
+func storeImportResolveURLHint(mediaFingerprint, resolveURL string) {
+	fp := strings.TrimSpace(mediaFingerprint)
+	hint := strings.TrimSpace(resolveURL)
+	if fp == "" || hint == "" {
+		return
+	}
+	if common.RedisEnabled && common.RDB != nil {
+		rctx, cancel := context.WithTimeout(context.Background(), importResolveHintRedisIO)
+		defer cancel()
+		if err := common.RDB.Set(rctx, importResolveHintRedisPrefix+fp, hint, importResolveHintTTL).Err(); err != nil {
+			common.SysLog(common.LogText("store import resolve hint failed: %s", err.Error()))
+		}
+		return
+	}
+	now := time.Now()
+	importResolveHintMu.Lock()
+	defer importResolveHintMu.Unlock()
+	for k, v := range importResolveHintMem {
+		if !now.Before(v.expiresAt) {
+			delete(importResolveHintMem, k)
+		}
+	}
+	if _, exists := importResolveHintMem[fp]; !exists && len(importResolveHintMem) >= importResolveHintMaxMemItems {
+		oldestKey := ""
+		var oldestExp time.Time
+		for k, v := range importResolveHintMem {
+			if oldestKey == "" || v.expiresAt.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = v.expiresAt
+			}
+		}
+		if oldestKey != "" {
+			delete(importResolveHintMem, oldestKey)
+		}
+	}
+	importResolveHintMem[fp] = importResolveHintEntry{
+		url:       hint,
+		expiresAt: now.Add(importResolveHintTTL),
+	}
+}
+
+func loadImportResolveURLHint(ctx context.Context, mediaFingerprint string) string {
+	fp := strings.TrimSpace(mediaFingerprint)
+	if fp == "" {
+		return ""
+	}
+	if common.RedisEnabled && common.RDB != nil {
+		rctx, cancel := context.WithTimeout(ctx, importResolveHintRedisIO)
+		defer cancel()
+		val, err := common.RDB.Get(rctx, importResolveHintRedisPrefix+fp).Result()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(val)
+	}
+	now := time.Now()
+	importResolveHintMu.Lock()
+	defer importResolveHintMu.Unlock()
+	entry, ok := importResolveHintMem[fp]
+	if !ok {
+		return ""
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(importResolveHintMem, fp)
+		return ""
+	}
+	return entry.url
+}
+
+func deleteImportResolveURLHint(ctx context.Context, mediaFingerprint string) {
+	fp := strings.TrimSpace(mediaFingerprint)
+	if fp == "" {
+		return
+	}
+	importResolveHintMu.Lock()
+	delete(importResolveHintMem, fp)
+	importResolveHintMu.Unlock()
+	if common.RedisEnabled && common.RDB != nil {
+		rctx, cancel := context.WithTimeout(ctx, importResolveHintRedisIO)
+		defer cancel()
+		if err := common.RDB.Del(rctx, importResolveHintRedisPrefix+fp).Err(); err != nil {
+			common.SysLog(common.LogText("delete import resolve hint failed: %s", err.Error()))
+		}
+	}
+}
 
 // MediaFingerprintForCanonicalKey hashes a normalized platform:video_id key into a stable DB fingerprint.
 func MediaFingerprintForCanonicalKey(canonicalKey string) string {
@@ -119,6 +252,7 @@ type influencerPendingL2ItemDTO struct {
 	SourceChannel    string `json:"source_channel"`
 	Platform         string `json:"platform"`
 	CanonicalURL     string `json:"canonical_url,omitempty"`
+	ResolveURL       string `json:"resolve_url,omitempty"`
 	Title            string `json:"title,omitempty"`
 	DurationSec      int    `json:"duration_sec"`
 	Converted        bool   `json:"converted_to_remake"`
@@ -146,6 +280,7 @@ func processImportTaggingBatch(ctx context.Context, now time.Time, dailyLimit in
 			common.SysError("credit cached import links failed: " + cErr.Error())
 			continue
 		}
+		deleteImportResolveURLHint(ctx, item.MediaFingerprint)
 		cachedCredited += n
 	}
 
@@ -182,6 +317,7 @@ func processImportTaggingBatch(ctx context.Context, now time.Time, dailyLimit in
 			if _, cErr := creditClaimedLinksWithAnalysis(ctx, analysis, nowSec, allowPrivate, true); cErr != nil {
 				common.SysError("credit L1 import links failed: " + cErr.Error())
 			}
+			deleteImportResolveURLHint(ctx, item.MediaFingerprint)
 			l1Resolved++
 			continue
 		}
@@ -195,6 +331,9 @@ func processImportTaggingBatch(ctx context.Context, now time.Time, dailyLimit in
 		if item.SourceChannel == influencer.ImportChannelPublicLink {
 			dto.CanonicalURL = item.CanonicalURL
 			dto.Title = item.Title
+			if hint := loadImportResolveURLHint(ctx, item.MediaFingerprint); hint != "" {
+				dto.ResolveURL = hint
+			}
 		}
 		pendingL2 = append(pendingL2, dto)
 	}
@@ -320,6 +459,7 @@ func AdminSubmitInfluencerImportAnalysis(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "analysis_save_failed", "failed to save import analysis")
 		return
 	}
+	deleteImportResolveURLHint(ctx, fp)
 	credited, err := creditClaimedLinksWithAnalysis(ctx, analysis, nowSec, allowPrivateAlbumSelfTagging(), stage != influencer.AnalysisStageSkipped)
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "analysis_credit_failed", "failed to credit matching imports")

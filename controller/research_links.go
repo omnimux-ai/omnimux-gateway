@@ -272,6 +272,11 @@ func recordResearchVideoGatewaySuccess(c *gin.Context, userID int, req research.
 		AppVersion:       strings.TrimSpace(c.GetHeader("X-App-Version")),
 		CreatedAt:        time.Now().Unix(),
 	}
+	if canonicalKey != "" {
+		if hint := buildEphemeralImportResolveURL(req.URL, resolved); hint != "" {
+			storeImportResolveURLHint(MediaFingerprintForCanonicalKey(canonicalKey), hint)
+		}
+	}
 	researchImportRecorder(evt, canonicalKey != "", resolved.AuthorName)
 	return importID
 }
