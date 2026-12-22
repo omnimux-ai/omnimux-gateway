@@ -77,6 +77,7 @@ func SetApiRouter(router *gin.Engine) {
 		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
 		{
 			influencerExploreAdmin.PUT("/:surface", controller.AdminPutInfluencerExplore)
+			influencerExploreAdmin.POST("/:surface/publish-link", controller.AdminPublishInfluencerExploreFromLink)
 			influencerExploreAdmin.POST("/:surface/assets", controller.AdminUploadInfluencerExploreAsset)
 			influencerExploreAdmin.POST("/:surface/assets/presign", controller.AdminPresignInfluencerExploreAsset)
 			influencerExploreAdmin.GET("/:surface/editorial", controller.AdminListInfluencerEditorialCampaigns)

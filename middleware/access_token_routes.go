@@ -319,6 +319,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/influencer/presets":                                                                 accessTokenScopeRule("influencer_admin:write"),
 	"DELETE /api/influencer/presets/:id":                                                           accessTokenScopeRule("influencer_admin:write"),
 	"PUT /api/influencer/admin/explore/:surface":                                                   accessTokenScopeRule("influencer_admin:write"),
+	"POST /api/influencer/admin/explore/:surface/publish-link":                                     accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/assets":                                           accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/assets/presign":                                   accessTokenScopeRule("influencer_admin:write"),
 	"GET /api/influencer/admin/explore/:surface/editorial":                                         accessTokenScopeRule("influencer_admin:write"),

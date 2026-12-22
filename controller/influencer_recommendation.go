@@ -211,6 +211,9 @@ func isClientRenderableMotionTemplate(item InfluencerExploreItem) bool {
 }
 
 func syncInfluencerExploreFeatures(ctx context.Context, surface string, snapshot InfluencerExploreSnapshot) error {
+	if model.DB == nil {
+		return nil
+	}
 	seeds := buildTemplateSeedsFromSnapshot(snapshot)
 	return model.UpsertInfluencerTemplateFeatures(ctx, surface, seeds)
 }

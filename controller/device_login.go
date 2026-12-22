@@ -46,8 +46,9 @@ type deviceLoginUserPayload struct {
 }
 
 type deviceCodeRequest struct {
-	ClientName string  `json:"client_name"`
-	UserCode   *string `json:"user_code"`
+	ClientName   string  `json:"client_name"`
+	UserCode     *string `json:"user_code"`
+	ScopeProfile string  `json:"scope_profile,omitempty"`
 }
 
 type deviceTokenRequest struct {
@@ -84,6 +85,11 @@ func CreateDeviceLoginCode(c *gin.Context) {
 	if len([]rune(clientName)) > 128 {
 		clientName = string([]rune(clientName)[:128])
 	}
+	scopes, ok := resolveDeviceLoginScopes(req.ScopeProfile)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid scope_profile"})
+		return
+	}
 	expiresAt := time.Now().Add(time.Duration(deviceLoginExpiresIn) * time.Second)
 	devicePayload, err := common.Marshal(deviceLoginDevicePayload{
 		Interval:   deviceLoginInterval,
@@ -113,7 +119,7 @@ func CreateDeviceLoginCode(c *gin.Context) {
 	}
 
 	grant := &service.CliDeviceApproveContext{
-		DeviceFlowID: deviceFlow.Id, UserCode: userCode, ClientName: clientName, Scopes: deviceLoginScopes(),
+		DeviceFlowID: deviceFlow.Id, UserCode: userCode, ClientName: clientName, Scopes: scopes,
 		ExpiresAt: time.Now().Unix() + int64(service.AccessTokenDefaultExpiryDays)*24*60*60,
 	}
 	var pending deviceLoginDevicePayload
@@ -300,7 +306,14 @@ func PollDeviceLoginToken(c *gin.Context) {
 		if user.AccessTokenGeneration != *fresh.AccessTokenGeneration {
 			return model.ErrAuthFlowInvalid
 		}
-		scopes, err := service.NormalizeAccessTokenScopes(user.Id, common.RoleCommonUser, fresh.Grant.Scopes)
+		effectiveRole := common.RoleCommonUser
+		if slices.Equal(fresh.Grant.Scopes, deviceLoginAdminScopes()) {
+			if user.Role < common.RoleAdminUser {
+				return model.ErrAuthFlowInvalid
+			}
+			effectiveRole = user.Role
+		}
+		scopes, err := service.NormalizeAccessTokenScopes(user.Id, effectiveRole, fresh.Grant.Scopes)
 		if err != nil {
 			return err
 		}
@@ -370,6 +383,11 @@ func ApproveDeviceLogin(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "invalid or expired user code"})
 		return
 	}
+	requiresAdmin := slices.Equal(grant.Scopes, deviceLoginAdminScopes())
+	if requiresAdmin && c.GetInt("role") < common.RoleAdminUser {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_INSUFFICIENT_PRIVILEGE", "message": "admin privileges required"})
+		return
+	}
 	operation, err := deviceLoginOperation(deviceFlow, grant)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "invalid or expired user code"})
@@ -405,6 +423,9 @@ func ApproveDeviceLogin(c *gin.Context) {
 		user, err := model.ValidateAuthSessionUserWithTx(tx, authorization.AuthSessionIdentity)
 		if err != nil {
 			return err
+		}
+		if requiresAdmin && user.Role < common.RoleAdminUser {
+			return model.ErrAuthFlowInvalid
 		}
 		var freshFlow model.AuthFlow
 		if err := tx.First(&freshFlow, deviceFlow.Id).Error; err != nil {
@@ -595,7 +616,7 @@ func deviceLoginVerificationURI(c *gin.Context) string {
 	return base + "/cli/login"
 }
 
-// deviceLoginScopes is the fixed personal grant used by the user CLI.
+// deviceLoginScopes is the fixed personal grant used by the user CLI and apps.
 func deviceLoginScopes() []string {
 	return []string{
 		"api_key:read", "api_key:reveal", "api_key:write", "files:read", "files:write",
@@ -605,9 +626,31 @@ func deviceLoginScopes() []string {
 	}
 }
 
+// deviceLoginAdminScopes adds the existing influencer_admin:write scope
+// strictly for accounts with role >= RoleAdminUser.
+func deviceLoginAdminScopes() []string {
+	scopes := append(slices.Clone(deviceLoginScopes()), "influencer_admin:write")
+	slices.Sort(scopes)
+	return scopes
+}
+
+func resolveDeviceLoginScopes(profile string) ([]string, bool) {
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "", "personal":
+		return deviceLoginScopes(), true
+	case "influencer_admin":
+		return deviceLoginAdminScopes(), true
+	default:
+		return nil, false
+	}
+}
+
 func deviceLoginOperation(flow *model.AuthFlow, grant *service.CliDeviceApproveContext) (service.VerificationOperation, error) {
 	if flow == nil || grant == nil || grant.DeviceFlowID != flow.Id || normalizeDeviceUserCode(grant.UserCode) != grant.UserCode ||
-		grant.ExpiresAt <= time.Now().Unix() || !slices.Equal(grant.Scopes, deviceLoginScopes()) {
+		grant.ExpiresAt <= time.Now().Unix() {
+		return service.VerificationOperation{}, model.ErrAuthFlowInvalid
+	}
+	if !slices.Equal(grant.Scopes, deviceLoginScopes()) && !slices.Equal(grant.Scopes, deviceLoginAdminScopes()) {
 		return service.VerificationOperation{}, model.ErrAuthFlowInvalid
 	}
 	context, err := common.Marshal(grant)

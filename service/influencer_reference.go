@@ -36,6 +36,11 @@ func influencerReferenceProtection() (*common.SSRFProtection, bool, error) {
 	return protection, true, nil
 }
 
+// CheckInfluencerReferenceURL verifies that raw is a safe public HTTPS media URL.
+func CheckInfluencerReferenceURL(raw string) error {
+	return influencerReferenceURL(raw)
+}
+
 func influencerReferenceURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {

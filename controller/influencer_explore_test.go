@@ -3,6 +3,8 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -11,12 +13,16 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/research"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,6 +88,7 @@ func influencerExploreTestEngine() *gin.Engine {
 	engine.GET("/api/influencer/explore", GetInfluencerExplore)
 	engine.GET("/api/influencer/explore/media/:surface/:filename", GetInfluencerExploreMedia)
 	engine.PUT("/api/influencer/admin/explore/:surface", AdminPutInfluencerExplore)
+	engine.POST("/api/influencer/admin/explore/:surface/publish-link", AdminPublishInfluencerExploreFromLink)
 	engine.POST("/api/influencer/admin/explore/:surface/assets", AdminUploadInfluencerExploreAsset)
 	engine.POST("/api/influencer/admin/explore/:surface/assets/presign", AdminPresignInfluencerExploreAsset)
 	return engine
@@ -485,4 +492,252 @@ func TestInfluencerExploreWebBuiltinFallbackAndR2Override(t *testing.T) {
 	assert.Empty(t, overriddenResp.Data.Hero)
 	assert.Empty(t, overriddenResp.Data.Presets)
 	assert.Empty(t, overriddenResp.Data.Community)
+}
+
+func TestAdminPublishInfluencerExploreFromLinkAndDedupe(t *testing.T) {
+	driver := setupInfluencerExploreTest(t, false)
+	engine := influencerExploreTestEngine()
+
+	mp4Bytes := append(influencerExploreSampleMP4(), []byte("unique-video-payload-01")...)
+	coverBytes := influencerExploreSamplePNG(t, 720, 1280)
+	videoSum := sha256.Sum256(mp4Bytes)
+	videoDigest16 := hex.EncodeToString(videoSum[:])[:16]
+
+	prevResearch := influencerExploreResearchVideoFn
+	prevDownload := influencerExploreDownloadVideoFn
+	prevPrep := service.InfluencerTemplateMediaPreparer
+	prevRec := service.InfluencerTemplateRecognizer
+	t.Cleanup(func() {
+		influencerExploreResearchVideoFn = prevResearch
+		influencerExploreDownloadVideoFn = prevDownload
+		service.InfluencerTemplateMediaPreparer = prevPrep
+		service.InfluencerTemplateRecognizer = prevRec
+	})
+
+	resolvedID := "export_99887766"
+	resolvedPlatform := research.PlatformWeChatChannels
+	decodeKeySeen := uint64(0)
+	researchCalls := 0
+	var recResult service.InfluencerTemplateRecognitionResult
+
+	influencerExploreResearchVideoFn = func(_ context.Context, req research.VideoRequest, _ research.ChargeCallback) (*research.ResolvedVideo, *research.DryRunPreview, *research.ResearchError) {
+		researchCalls++
+		return &research.ResolvedVideo{
+			Platform:    resolvedPlatform,
+			ID:          resolvedID,
+			URL:         req.URL,
+			Title:       "国风旗袍 #穿搭",
+			Description: "优雅转身",
+			DecodeKey:   "123456789",
+			Variants: []research.ResolvedVideoVariant{
+				{
+					Spec:        "default",
+					UpstreamURL: "https://finder.video.qq.com/mock.mp4",
+					Codec:       "h264",
+				},
+			},
+		}, nil, nil
+	}
+	influencerExploreDownloadVideoFn = func(_ context.Context, _ string, _ string, dstPath string, _ int64, decodeKey uint64) (int64, string, []byte, error) {
+		decodeKeySeen = decodeKey
+		if err := os.WriteFile(dstPath, mp4Bytes, 0o600); err != nil {
+			return 0, "", nil, err
+		}
+		sum := sha256.Sum256(mp4Bytes)
+		head := mp4Bytes
+		if len(head) > 64 {
+			head = head[:64]
+		}
+		return int64(len(mp4Bytes)), hex.EncodeToString(sum[:]), head, nil
+	}
+	service.InfluencerTemplateMediaPreparer = func(_ context.Context, _ string, _ []byte) (service.PreparedTemplateMedia, error) {
+		return service.PreparedTemplateMedia{
+			Probe: dto.VideoUpscaleProbeResult{
+				Container: "mp4",
+				Width:     1080,
+				Height:    1920,
+				Duration:  12.4,
+				FrameRate: 30,
+			},
+			CoverBytes:     coverBytes,
+			CoverMIME:      "image/png",
+			CoverExt:       "png",
+			SampledFrames:  [][]byte{{0xff, 0xd8, 0xff}},
+			VideoCodec:     "h264",
+			AudioCodec:     "aac",
+			ContainerLabel: "mp4",
+		}, nil
+	}
+	recResult = service.InfluencerTemplateRecognitionResult{
+		IsFemaleSolo:      true,
+		Title:             "墨底绣花旗袍",
+		Category:          "guofeng",
+		ActionTypes:       []string{"slow_lookback"},
+		AestheticStyles:   []string{"cool_guofeng"},
+		OutfitTags:        []string{"new_chinese"},
+		SceneTags:         []string{"garden_courtyard"},
+		UseCases:          []string{"viral_transform"},
+		Framing:           "full_body",
+		MotionIntensity:   "low",
+		RemakeFeasibility: 0.9,
+		Source:            "vlm",
+	}
+	service.InfluencerTemplateRecognizer = func(_ context.Context, _ service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		return recResult, nil
+	}
+
+	// 1. Happy path publishes immediately, decrypts WeChat Channels, and populates catalog.
+	pubRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"分享自视频号 https://weixin.qq.com/sph/ADkM5PlGnK"}`)
+	require.Equal(t, http.StatusOK, pubRec.Code, pubRec.Body.String())
+	assert.Equal(t, uint64(123456789), decodeKeySeen)
+	assert.Equal(t, 1, researchCalls)
+	var pubResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Template          InfluencerExploreItem `json:"template"`
+			CategoryLabel     string                `json:"category_label"`
+			RecognitionSource string                `json:"recognition_source"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(pubRec.Body.Bytes(), &pubResp))
+	assert.True(t, pubResp.Success)
+	assert.Equal(t, "墨底绣花旗袍", pubResp.Data.Template.Title)
+	assert.Equal(t, "guofeng", pubResp.Data.Template.Category)
+	assert.Equal(t, 12, pubResp.Data.Template.DurationSec)
+	assert.Equal(t, "vlm", pubResp.Data.RecognitionSource)
+	assert.Equal(t, "国风", pubResp.Data.CategoryLabel)
+	assert.Contains(t, pubResp.Data.Template.VideoURL, videoDigest16+".mp4")
+
+	// 2. Layer 1 dedupe: identical link rejected before calling research upstream again.
+	dup1 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/ADkM5PlGnK"}`)
+	require.Equal(t, http.StatusConflict, dup1.Code, dup1.Body.String())
+	assert.Equal(t, 1, researchCalls)
+	assert.Contains(t, dup1.Body.String(), `"code":"duplicate_template"`)
+	assert.Contains(t, dup1.Body.String(), `"duplicate_reason":"canonical_video_id"`)
+
+	// 3. Layer 2 dedupe: different share URL resolving to the same platform:id is rejected.
+	dup2 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/OTHERCODE1"}`)
+	require.Equal(t, http.StatusConflict, dup2.Code, dup2.Body.String())
+	assert.Equal(t, 2, researchCalls)
+	assert.Contains(t, dup2.Body.String(), `"duplicate_reason":"canonical_video_id"`)
+
+	// 4. Layer 3 dedupe: different video ID with identical binary content is rejected.
+	resolvedID = "export_different_id"
+	dup3 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/ANOTHERCODE"}`)
+	require.Equal(t, http.StatusConflict, dup3.Code, dup3.Body.String())
+	assert.Contains(t, dup3.Body.String(), `"duplicate_reason":"video_content"`)
+
+	// 5. Non-female subject is rejected without polluting catalog.
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-male-payload-02")...)
+	resolvedID = "export_male_clip"
+	recResult = service.InfluencerTemplateRecognitionResult{
+		IsFemaleSolo: false,
+		RejectReason: "画面包含男性主体，仅支持纯女性视频",
+		Source:       "vlm",
+	}
+	nonFemale := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/MALECODE02"}`)
+	require.Equal(t, http.StatusUnprocessableEntity, nonFemale.Code, nonFemale.Body.String())
+	assert.Contains(t, nonFemale.Body.String(), `"code":"non_female_subject"`)
+
+	// Catalog still contains exactly the single published template.
+	getRec := httptest.NewRecorder()
+	engine.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=app", nil))
+	require.Equal(t, http.StatusOK, getRec.Code)
+	var snapResp struct {
+		Data InfluencerExploreSnapshot `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(getRec.Body.Bytes(), &snapResp))
+	require.Len(t, snapResp.Data.Community, 1)
+	assert.Equal(t, pubResp.Data.Template.ID, snapResp.Data.Community[0].ID)
+
+	// Private dedupe index lives under R2 prefix and is never exposed via explore media route.
+	assert.Contains(t, driver.objects, "influencer/catalog/app/publish-link-index.json")
+	indexGet := httptest.NewRecorder()
+	engine.ServeHTTP(indexGet, httptest.NewRequest(http.MethodGet, "/api/influencer/explore/media/app/publish-link-index.json", nil))
+	assert.Equal(t, http.StatusNotFound, indexGet.Code)
+
+	// 6. VLM error fails closed (503) without mutating catalog.
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-vlm-err-payload-03")...)
+	resolvedID = "export_vlm_err"
+	service.InfluencerTemplateRecognizer = func(_ context.Context, _ service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		return service.InfluencerTemplateRecognitionResult{}, errors.New("vlm unavailable")
+	}
+	vlmErrRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/VLMERR0003"}`)
+	require.Equal(t, http.StatusServiceUnavailable, vlmErrRec.Code, vlmErrRec.Body.String())
+	assert.Contains(t, vlmErrRec.Body.String(), `"code":"recognition_failed"`)
+
+	// Restore healthy recognizer for remaining edge-case checks.
+	service.InfluencerTemplateRecognizer = func(_ context.Context, _ service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		return recResult, nil
+	}
+	recResult = service.InfluencerTemplateRecognitionResult{
+		IsFemaleSolo:      true,
+		Title:             "清新街拍",
+		Category:          "ootd",
+		ActionTypes:       []string{"street_walk"},
+		AestheticStyles:   []string{"french_chic"},
+		UseCases:          []string{"outfit_testing"},
+		Framing:           "full_body",
+		MotionIntensity:   "medium",
+		RemakeFeasibility: 0.9,
+		Source:            "vlm",
+	}
+
+	// 7. Invalid custom category returns 400.
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-bad-cat-04")...)
+	resolvedID = "export_bad_cat"
+	badCatRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/BADCAT0004","category":"unknown_cat"}`)
+	require.Equal(t, http.StatusBadRequest, badCatRec.Code, badCatRec.Body.String())
+
+	// 8. Direct URLs with distinct query params do not collide.
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-direct-1")...)
+	direct1 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://cdn.example/video.mp4?id=1"}`)
+	require.Equal(t, http.StatusOK, direct1.Code, direct1.Body.String())
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-direct-2")...)
+	direct2 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://cdn.example/video.mp4?id=2"}`)
+	require.Equal(t, http.StatusOK, direct2.Code, direct2.Body.String())
+
+	// 9. Bilibili ?p=1 and ?p=2 do not collide.
+	resolvedPlatform = research.PlatformBilibili
+	resolvedID = "BV1xx411c7mD"
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-bili-p1")...)
+	bili1 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://www.bilibili.com/video/BV1xx411c7mD?p=1"}`)
+	require.Equal(t, http.StatusOK, bili1.Code, bili1.Body.String())
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-bili-p2")...)
+	bili2 := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://www.bilibili.com/video/BV1xx411c7mD?p=2"}`)
+	require.Equal(t, http.StatusOK, bili2.Code, bili2.Body.String())
+
+	// 10. Self-healing: clearing manifest allows re-publishing a previously indexed link.
+	clearRec := influencerExploreJSONRequest(t, engine, http.MethodPut, "/api/influencer/admin/explore/app", `{"version":1,"hero":[],"presets":[],"community":[]}`)
+	require.Equal(t, http.StatusOK, clearRec.Code, clearRec.Body.String())
+	resolvedPlatform = research.PlatformWeChatChannels
+	resolvedID = "export_99887766"
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-video-payload-01")...)
+	repubRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/ADkM5PlGnK"}`)
+	require.Equal(t, http.StatusOK, repubRec.Code, repubRec.Body.String())
+
+	// 11. Full presets (len == influencerExploreMaxItems) fails with 409 catalog_full instead of silently dropping item.
+	fullPresets := make([]InfluencerExploreItem, influencerExploreMaxItems)
+	thumbHex := influencerPresetDigest(coverBytes) + ".png"
+	vidHex := influencerPresetDigest(mp4Bytes) + ".mp4"
+	for i := range fullPresets {
+		fullPresets[i] = InfluencerExploreItem{
+			ID:          fmt.Sprintf("preset_%d", i),
+			Title:       "满库占位",
+			Mode:        "motion",
+			VideoURL:    "/api/influencer/explore/media/app/" + vidHex,
+			ThumbPath:   "/api/influencer/explore/media/app/" + thumbHex,
+			DurationSec: 10,
+		}
+	}
+	fullBytes, err := common.Marshal(InfluencerExploreSnapshot{Version: 1, Surface: "app", Hero: []string{}, Presets: fullPresets, Community: []InfluencerExploreItem{}})
+	require.NoError(t, err)
+	_, err = driver.Upload(context.Background(), influencerExploreManifestKey("app"), fullBytes, "application/json")
+	require.NoError(t, err)
+	invalidateInfluencerExploreCache("app")
+	mp4Bytes = append(influencerExploreSampleMP4(), []byte("unique-full-catalog-05")...)
+	resolvedID = "export_full_cat"
+	fullRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/FULLCAT005"}`)
+	require.Equal(t, http.StatusConflict, fullRec.Code, fullRec.Body.String())
+	assert.Contains(t, fullRec.Body.String(), `"code":"catalog_full"`)
 }

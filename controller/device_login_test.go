@@ -1398,3 +1398,172 @@ func TestEnsureDefaultGatewayTokenConcurrent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 }
+
+func TestDeviceLoginInfluencerAdminScopeProfile(t *testing.T) {
+	prevInterval := deviceLoginInterval
+	deviceLoginInterval = 0
+	t.Cleanup(func() { deviceLoginInterval = prevInterval })
+
+	t.Run("invalid scope_profile rejected with 400", func(t *testing.T) {
+		rec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+			"client_name":   "starmiro",
+			"scope_profile": "root_all",
+		}, nil)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("common user cannot approve influencer_admin scope", func(t *testing.T) {
+		user, identity := setupSecurityEnrollmentTest(t)
+		codeRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+			"client_name":   "starmiro",
+			"scope_profile": "influencer_admin",
+		}, nil)
+		require.Equal(t, http.StatusOK, codeRec.Code)
+		var codeBody map[string]any
+		require.NoError(t, json.Unmarshal(codeRec.Body.Bytes(), &codeBody))
+		data := codeBody["data"].(map[string]any)
+		userCode := data["user_code"].(string)
+
+		op := deviceLoginTestOperation(t, userCode)
+		proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:  service.VerificationMethodSession,
+			Scope:   op.Scope,
+			Context: op.Context,
+		})
+		require.NoError(t, err)
+
+		approveRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/approve", map[string]string{
+			"user_code": userCode,
+		}, func(c *gin.Context) {
+			c.Set("id", user.Id)
+			c.Set("role", common.RoleCommonUser)
+			c.Set("session_id", identity.SessionID)
+			c.Set("auth_version", identity.UserAuthVersion)
+			c.Set("session_version", identity.SessionVersion)
+			c.Request.Header.Set("X-Security-Proof", proof.ProofToken)
+		})
+		assert.Equal(t, http.StatusForbidden, approveRec.Code)
+		assert.Contains(t, approveRec.Body.String(), "AUTH_INSUFFICIENT_PRIVILEGE")
+	})
+
+	t.Run("admin user gets influencer_admin:write and GetSelf exposes capability", func(t *testing.T) {
+		user, identity := setupSecurityEnrollmentTest(t)
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("role", common.RoleAdminUser).Error)
+
+		codeRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+			"client_name":   "starmiro",
+			"scope_profile": "influencer_admin",
+		}, nil)
+		require.Equal(t, http.StatusOK, codeRec.Code)
+		var codeBody map[string]any
+		require.NoError(t, json.Unmarshal(codeRec.Body.Bytes(), &codeBody))
+		data := codeBody["data"].(map[string]any)
+		deviceCode := data["device_code"].(string)
+		userCode := data["user_code"].(string)
+
+		op := deviceLoginTestOperation(t, userCode)
+		proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:  service.VerificationMethodSession,
+			Scope:   op.Scope,
+			Context: op.Context,
+		})
+		require.NoError(t, err)
+
+		approveRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/approve", map[string]string{
+			"user_code": userCode,
+		}, func(c *gin.Context) {
+			c.Set("id", user.Id)
+			c.Set("role", common.RoleAdminUser)
+			c.Set("session_id", identity.SessionID)
+			c.Set("auth_version", identity.UserAuthVersion)
+			c.Set("session_version", identity.SessionVersion)
+			c.Request.Header.Set("X-Security-Proof", proof.ProofToken)
+		})
+		require.Equal(t, http.StatusOK, approveRec.Code, approveRec.Body.String())
+		assert.Contains(t, approveRec.Body.String(), `"approved":true`)
+
+		tokenRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/token", map[string]string{
+			"device_code": deviceCode,
+			"grant_type":  deviceLoginGrantType,
+		}, nil)
+		require.Equal(t, http.StatusOK, tokenRec.Code)
+		var tokenBody map[string]any
+		require.NoError(t, json.Unmarshal(tokenRec.Body.Bytes(), &tokenBody))
+		require.True(t, tokenBody["success"].(bool), tokenRec.Body.String())
+		pat := tokenBody["data"].(map[string]any)["access_token"].(string)
+
+		validated, err := model.FindUserAccessTokenByHash(model.AccessTokenFingerprint(pat))
+		require.NoError(t, err)
+		require.NotNil(t, validated)
+		assert.Contains(t, validated.GetScopes(), "influencer_admin:write")
+
+		// Verify GetSelf exposes permissions.influencer_admin_write accurately.
+		checkSelf := func(role int, usePAT bool, scopes []string) bool {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/user/self", nil)
+			c.Set("id", user.Id)
+			c.Set("role", role)
+			c.Set("use_access_token", usePAT)
+			c.Set("access_token_scopes", scopes)
+			GetSelf(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var selfResp struct {
+				Data struct {
+					Permissions map[string]any `json:"permissions"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &selfResp))
+			flag, _ := selfResp.Data.Permissions["influencer_admin_write"].(bool)
+			return flag
+		}
+		assert.True(t, checkSelf(common.RoleAdminUser, true, validated.GetScopes()))
+		assert.False(t, checkSelf(common.RoleAdminUser, true, deviceLoginScopes()))
+		assert.False(t, checkSelf(common.RoleCommonUser, true, validated.GetScopes()))
+		assert.True(t, checkSelf(common.RoleAdminUser, false, nil))
+	})
+
+	t.Run("demoted admin cannot redeem previously approved admin grant", func(t *testing.T) {
+		user, identity := setupSecurityEnrollmentTest(t)
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("role", common.RoleAdminUser).Error)
+
+		codeRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+			"client_name":   "starmiro",
+			"scope_profile": "influencer_admin",
+		}, nil)
+		require.Equal(t, http.StatusOK, codeRec.Code)
+		var codeBody map[string]any
+		require.NoError(t, json.Unmarshal(codeRec.Body.Bytes(), &codeBody))
+		data := codeBody["data"].(map[string]any)
+		deviceCode := data["device_code"].(string)
+		userCode := data["user_code"].(string)
+
+		op := deviceLoginTestOperation(t, userCode)
+		proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:  service.VerificationMethodSession,
+			Scope:   op.Scope,
+			Context: op.Context,
+		})
+		require.NoError(t, err)
+
+		approveRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/approve", map[string]string{
+			"user_code": userCode,
+		}, func(c *gin.Context) {
+			c.Set("id", user.Id)
+			c.Set("role", common.RoleAdminUser)
+			c.Set("session_id", identity.SessionID)
+			c.Set("auth_version", identity.UserAuthVersion)
+			c.Set("session_version", identity.SessionVersion)
+			c.Request.Header.Set("X-Security-Proof", proof.ProofToken)
+		})
+		require.Contains(t, approveRec.Body.String(), `"approved":true`)
+
+		// Demote before redemption.
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("role", common.RoleCommonUser).Error)
+		tokenRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/token", map[string]string{
+			"device_code": deviceCode,
+			"grant_type":  deviceLoginGrantType,
+		}, nil)
+		assert.Contains(t, tokenRec.Body.String(), `"code":"invalid_grant"`)
+	})
+}
