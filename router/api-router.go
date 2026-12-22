@@ -94,6 +94,8 @@ func SetApiRouter(router *gin.Engine) {
 			influencerExploreAdmin.POST("/:surface/supply/seed-creators/:seedCreatorId/round-result", controller.AdminReportSeedCreatorRoundResult)
 			influencerExploreAdmin.POST("/:surface/supply/ingest", controller.AdminIngestInfluencerSupplyTemplate)
 		}
+		// Keep async publish job polling outside CriticalRateLimit so background queues poll freely.
+		apiRouter.GET("/influencer/admin/explore/:surface/publish-link/jobs", middleware.AdminAuth(), middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), controller.AdminListInfluencerExplorePublishJobs)
 		// fork: creator CLI uses explicit personal grants without opening /pg.
 		influencerCLI := apiRouter.Group("/influencer/v1", middleware.UserAuth(), middleware.DisableCache())
 		controller.RegisterInfluencerCLIRoutes(influencerCLI)
