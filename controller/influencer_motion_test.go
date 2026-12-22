@@ -354,6 +354,11 @@ func TestInfluencerMotionPromptDescribesVariedSceneForEveryCharacterType(t *test
 			assert.NotContains(t, prompt, "colours and outfit")
 			assert.Contains(t, prompt, influencerMotionAudioRule, "no separate audio reference, so the prompt owns the audio contract")
 			assert.NotContains(t, prompt, "camera framing")
+			assert.NotContains(t, prompt, "lightly adapt hairstyle")
+			if characterType == "" || characterType == "human" {
+				assert.Contains(t, prompt, "unless another reference image or explicit instruction specifies a hairstyle")
+				assert.Contains(t, prompt, "full hairstyle")
+			}
 			lower := strings.ToLower(prompt)
 			for _, editWord := range []string{"replace", "modify", "change", "add ", "remove", "delete", "edit"} {
 				assert.NotContains(t, lower, editWord)
