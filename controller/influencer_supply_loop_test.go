@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service/influencer"
+	"github.com/QuantumNous/new-api/service/research"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -428,3 +430,218 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 	}
 	assert.True(t, foundForB, "cross-style User B must discover promoted flywheel template")
 }
+
+func TestBuildEphemeralImportResolveURLAndPendingL2Lifecycle(t *testing.T) {
+	cases := []struct {
+		name     string
+		rawURL   string
+		resolved *research.ResolvedVideo
+		want     string
+	}{
+		{
+			name:   "xhs_explore_keeps_only_xsec_token",
+			rawURL: "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a?xsec_token=tok123&xhsshare=copy",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformXiaohongshu,
+				ID:       "66682fe0000000001d01bb9a",
+			},
+			want: "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a?xsec_token=tok123",
+		},
+		{
+			name:   "xhs_short_link_drops_extra_query",
+			rawURL: "https://xhslink.com/o/abc123?utm=drop",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformXiaohongshu,
+				ID:       "66682fe0000000001d01bb9a",
+			},
+			want: "https://xhslink.com/o/abc123",
+		},
+		{
+			name:   "xhs_bare_explore_returns_empty",
+			rawURL: "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformXiaohongshu,
+				ID:       "66682fe0000000001d01bb9a",
+			},
+			want: "",
+		},
+		{
+			name:   "xhs_invalid_control_char_token_dropped",
+			rawURL: "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a?xsec_token=bad%00tok",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformXiaohongshu,
+				ID:       "66682fe0000000001d01bb9a",
+			},
+			want: "",
+		},
+		{
+			name:   "douyin_returns_empty",
+			rawURL: "https://www.douyin.com/video/7412893045128940812?previous_page=web",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformDouyin,
+				ID:       "7412893045128940812",
+			},
+			want: "",
+		},
+		{
+			name:   "tiktok_returns_empty",
+			rawURL: "https://www.tiktok.com/@creator/video/7412893045128940812",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformTikTok,
+				ID:       "7412893045128940812",
+			},
+			want: "",
+		},
+		{
+			name:   "bilibili_returns_empty",
+			rawURL: "https://www.bilibili.com/video/BV1xx411c7XD",
+			resolved: &research.ResolvedVideo{
+				Platform: research.PlatformBilibili,
+				ID:       "BV1xx411c7XD",
+			},
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, buildEphemeralImportResolveURL(tc.rawURL, tc.resolved))
+		})
+	}
+
+	engine, _ := setupInfluencerRecTestEnv(t, makeRecCatalogItems(4))
+	mountSupplyTestRoutes(engine)
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.Option{},
+		&model.InfluencerImportVideoAnalysis{},
+		&model.InfluencerUserImportLink{},
+	))
+	prevRedisEnabled := common.RedisEnabled
+	prevRDB := common.RDB
+	common.RedisEnabled = false
+	common.RDB = nil
+	t.Cleanup(func() {
+		common.RedisEnabled = prevRedisEnabled
+		common.RDB = prevRDB
+		importResolveHintMu.Lock()
+		clear(importResolveHintMem)
+		importResolveHintMu.Unlock()
+	})
+
+	ctx := context.Background()
+	nowSec := time.Now().Unix()
+	fpL2 := MediaFingerprintForCanonicalKey("xiaohongshu:66682fe0000000001d01bb9a")
+	fpSkip := MediaFingerprintForCanonicalKey("xiaohongshu:6138bb9b0000000021035935")
+	fpPriv := "priv_xhs_hint_isolation"
+	t.Cleanup(func() {
+		deleteImportResolveURLHint(ctx, fpL2)
+		deleteImportResolveURLHint(ctx, fpSkip)
+		deleteImportResolveURLHint(ctx, fpPriv)
+	})
+
+	// Capture hint via recordResearchVideoGatewaySuccess while keeping canonical_url token-free.
+	prevRecorder := researchImportRecorder
+	var recordedEvent *model.ResearchVideoImportEvent
+	researchImportRecorder = func(event *model.ResearchVideoImportEvent, _ bool, _ string) {
+		recordedEvent = event
+	}
+	t.Cleanup(func() {
+		researchImportRecorder = prevRecorder
+	})
+	ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ginCtx.Request = httptest.NewRequest(http.MethodPost, "/api/research/v1/video", nil)
+	recordResearchVideoGatewaySuccess(ginCtx, 701, research.VideoRequest{
+		URL: "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a?xsec_token=liveTok42&xhsshare=copy",
+	}, &research.ResolvedVideo{
+		Platform:    research.PlatformXiaohongshu,
+		ID:          "66682fe0000000001d01bb9a",
+		URL:         "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a",
+		Title:       "阳光碎碎念",
+		DurationSec: ptrInt(16),
+	}, 10*time.Millisecond)
+	require.NotNil(t, recordedEvent)
+	assert.NotContains(t, recordedEvent.CanonicalURL, "xsec_token")
+	recordPublicImportLinkFromEvent(ctx, recordedEvent)
+
+	// Second XHS row to test analysis_stage=skipped clearing hint and not consuming daily quota.
+	storeImportResolveURLHint(fpSkip, "https://www.xiaohongshu.com/explore/6138bb9b0000000021035935?xsec_token=skipTok99")
+	require.NoError(t, model.RecordInfluencerUserImportLink(ctx, &model.InfluencerUserImportLink{
+		UserID: 702, ImportID: "imp_xhs_skip", MediaFingerprint: fpSkip,
+		SourceChannel: influencer.ImportChannelPublicLink, Platform: research.PlatformXiaohongshu,
+		CanonicalURL: "https://www.xiaohongshu.com/explore/6138bb9b0000000021035935",
+		Title:        "下班日常", DurationSec: 20, CreatedAt: nowSec,
+	}))
+
+	// Private remake must never emit resolve_url even if a hint exists under its fingerprint.
+	storeImportResolveURLHint(fpPriv, "https://www.xiaohongshu.com/explore/6694e07000000000250050da?xsec_token=neverLeak")
+	require.NoError(t, model.RecordInfluencerUserImportLink(ctx, &model.InfluencerUserImportLink{
+		UserID: 703, ImportID: "prv_xhs_703", MediaFingerprint: fpPriv,
+		SourceChannel: influencer.ImportChannelPrivateRemake, Platform: "private",
+		ConvertedToRemake: true, DurationSec: 12, CreatedAt: nowSec,
+	}))
+	t.Setenv("ENABLE_PRIVATE_ALBUM_SELF_TAGGING", "true")
+
+	pendingRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/pending-l2?limit=20", 0, nil, nil)
+	require.Equal(t, http.StatusOK, pendingRec.Code)
+	var pendingEnv struct {
+		Data struct {
+			Items []influencerPendingL2ItemDTO `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(pendingRec.Body.Bytes(), &pendingEnv))
+	byFP := make(map[string]influencerPendingL2ItemDTO, len(pendingEnv.Data.Items))
+	for _, it := range pendingEnv.Data.Items {
+		byFP[it.MediaFingerprint] = it
+	}
+	require.Contains(t, byFP, fpL2)
+	assert.Equal(t, "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a", byFP[fpL2].CanonicalURL)
+	assert.NotContains(t, byFP[fpL2].CanonicalURL, "xsec_token")
+	assert.Equal(t, "https://www.xiaohongshu.com/explore/66682fe0000000001d01bb9a?xsec_token=liveTok42", byFP[fpL2].ResolveURL)
+
+	require.Contains(t, byFP, fpSkip)
+	assert.Equal(t, "https://www.xiaohongshu.com/explore/6138bb9b0000000021035935?xsec_token=skipTok99", byFP[fpSkip].ResolveURL)
+
+	require.Contains(t, byFP, fpPriv)
+	assert.Empty(t, byFP[fpPriv].CanonicalURL)
+	assert.Empty(t, byFP[fpPriv].ResolveURL)
+	assert.Empty(t, byFP[fpPriv].Title)
+
+	// Confirm DB canonical_url stays token-free.
+	var dbRow model.InfluencerUserImportLink
+	require.NoError(t, model.DB.Where("media_fingerprint = ?", fpL2).First(&dbRow).Error)
+	assert.NotContains(t, dbRow.CanonicalURL, "xsec_token")
+
+	// Submitting l2_vlm clears the cached hint.
+	l2Rec := recJSONReq(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/supply/analysis", 0, map[string]any{
+		"media_fingerprint": fpL2, "source_channel": "public_link", "platform": "xiaohongshu",
+		"analysis_stage": "l2_vlm", "is_female_solo": true,
+		"action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"},
+		"duration_sec": 16, "remake_feasibility": 0.9, "confidence": 0.92,
+	}, nil)
+	require.Equal(t, http.StatusOK, l2Rec.Code)
+	assert.Empty(t, loadImportResolveURLHint(ctx, fpL2))
+
+	// Submitting skipped clears the cached hint, marks analyzed_at > 0, and does not consume daily uncached quota.
+	skipRec := recJSONReq(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/supply/analysis", 0, map[string]any{
+		"media_fingerprint": fpSkip, "source_channel": "public_link", "platform": "xiaohongshu",
+		"analysis_stage": "skipped", "is_female_solo": false,
+		"duration_sec": 20, "remake_feasibility": 0, "confidence": 0,
+	}, nil)
+	require.Equal(t, http.StatusOK, skipRec.Code)
+	assert.Empty(t, loadImportResolveURLHint(ctx, fpSkip))
+
+	var skippedRow model.InfluencerUserImportLink
+	require.NoError(t, model.DB.Where("media_fingerprint = ?", fpSkip).First(&skippedRow).Error)
+	assert.Greater(t, skippedRow.AnalyzedAt, int64(0))
+	assert.False(t, skippedRow.ConsumedUncachedQuota)
+
+	afterRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/pending-l2?limit=20", 0, nil, nil)
+	require.Equal(t, http.StatusOK, afterRec.Code)
+	pendingEnv.Data.Items = nil
+	require.NoError(t, common.Unmarshal(afterRec.Body.Bytes(), &pendingEnv))
+	for _, it := range pendingEnv.Data.Items {
+		assert.NotEqual(t, fpL2, it.MediaFingerprint)
+		assert.NotEqual(t, fpSkip, it.MediaFingerprint)
+	}
+}
+
+func ptrInt(v int) *int { return &v }
