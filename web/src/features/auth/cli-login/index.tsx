@@ -166,6 +166,7 @@ export function CliLogin() {
   const [switchingAccount, setSwitchingAccount] = useState(false)
   const [grant, setGrant] = useState<DeviceGrantResponse['data'] | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
+  const switchingAccountRef = useRef(false)
   const mountedRef = useRef(true)
   const verification = useSecureVerification()
   const cancelVerification = verification.cancel
@@ -269,11 +270,10 @@ export function CliLogin() {
   }
 
   const handleSwitchAccount = async () => {
-    if (switchingAccount || submitting) return
-    const current = currentOperation.current
-    currentOperation.current = null
-    current?.abort()
-    cancelVerification()
+    if (switchingAccountRef.current || currentOperation.current || submitting) {
+      return
+    }
+    switchingAccountRef.current = true
     setSwitchingAccount(true)
     try {
       const response = await logout()
@@ -293,6 +293,7 @@ export function CliLogin() {
         handleServerError(error, t('Failed to sign out session'))
       }
     } finally {
+      switchingAccountRef.current = false
       if (mountedRef.current) {
         setSwitchingAccount(false)
       }
@@ -300,7 +301,7 @@ export function CliLogin() {
   }
 
   const runAction = async (action: 'approve' | 'deny') => {
-    if (currentOperation.current || switchingAccount) return
+    if (currentOperation.current || switchingAccountRef.current) return
     if (!user) {
       redirectToSignIn()
       return
@@ -391,11 +392,27 @@ export function CliLogin() {
         isAxiosError(error) && error.response?.data
           ? error.response.data
           : undefined
-      toast.error(
-        serverPayload
-          ? getServerErrorMessage(serverPayload, t('Invalid or expired code'))
-          : t('Invalid or expired code')
-      )
+      const payloadCode =
+        serverPayload &&
+        typeof serverPayload === 'object' &&
+        'code' in serverPayload
+          ? (serverPayload as { code?: unknown }).code
+          : undefined
+      if (
+        isAxiosError(error) &&
+        error.response?.status === 403 &&
+        payloadCode === 'AUTH_INSUFFICIENT_PRIVILEGE'
+      ) {
+        handleServerError(error, t('Invalid or expired code'), {
+          title: t('Admin privileges are required for this action.'),
+        })
+      } else {
+        handleServerError(error, t('Invalid or expired code'), {
+          title: serverPayload
+            ? getServerErrorMessage(serverPayload, t('Invalid or expired code'))
+            : t('Invalid or expired code'),
+        })
+      }
     } finally {
       if (currentOperation.current === controller) {
         currentOperation.current = null
@@ -671,7 +688,7 @@ export function CliLogin() {
           >
             {t('Deny')}
           </Button>
-          <div className='flex min-h-11 items-center justify-center'>
+          <div className='flex justify-center'>
             <Button
               type='button'
               variant='ghost'
