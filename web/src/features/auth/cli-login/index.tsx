@@ -16,11 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { isAxiosError } from 'axios'
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   ShieldAlert,
   Terminal,
   X,
@@ -32,6 +36,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { logout } from '@/features/auth/api'
 import {
   AUTH_INPUT_CLASS,
   AUTH_PRIMARY_BUTTON_CLASS,
@@ -42,6 +47,8 @@ import {
   SecureVerificationDialog,
   useSecureVerification,
 } from '@/features/auth/secure-verification'
+import { clearAuthenticatedClientState } from '@/lib/auth-session'
+import { handleServerError } from '@/lib/handle-server-error'
 import { api } from '@/lib/http-client'
 import { getServerErrorMessage } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -140,6 +147,7 @@ function DeviceCodeField(props: {
 export function CliLogin() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const search = useSearch({ from: '/cli/login' })
   const user = useAuthStore((s) => s.auth.user)
   const sessionId = useAuthStore((s) => s.auth.session?.sid)
@@ -155,10 +163,19 @@ export function CliLogin() {
   const [status, setStatus] = useState<'idle' | 'approved' | 'denied'>('idle')
   const [closeState, setCloseState] = useState<'closing' | 'manual'>('closing')
   const [submitting, setSubmitting] = useState(false)
+  const [switchingAccount, setSwitchingAccount] = useState(false)
   const [grant, setGrant] = useState<DeviceGrantResponse['data'] | null>(null)
   const currentOperation = useRef<AbortController | null>(null)
+  const mountedRef = useRef(true)
   const verification = useSecureVerification()
   const cancelVerification = verification.cancel
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     setUserCode(prefilledCode)
@@ -251,8 +268,39 @@ export function CliLogin() {
     })
   }
 
+  const handleSwitchAccount = async () => {
+    if (switchingAccount || submitting) return
+    const current = currentOperation.current
+    currentOperation.current = null
+    current?.abort()
+    cancelVerification()
+    setSwitchingAccount(true)
+    try {
+      const response = await logout()
+      if (!mountedRef.current) return
+      if (!response.success) {
+        handleServerError(response, t('Failed to sign out session'))
+        return
+      }
+      clearAuthenticatedClientState(queryClient)
+      void navigate({
+        to: '/sign-in',
+        search: { redirect: cliRedirectTarget },
+        replace: true,
+      })
+    } catch (error: unknown) {
+      if (mountedRef.current) {
+        handleServerError(error, t('Failed to sign out session'))
+      }
+    } finally {
+      if (mountedRef.current) {
+        setSwitchingAccount(false)
+      }
+    }
+  }
+
   const runAction = async (action: 'approve' | 'deny') => {
-    if (currentOperation.current) return
+    if (currentOperation.current || switchingAccount) return
     if (!user) {
       redirectToSignIn()
       return
@@ -337,9 +385,17 @@ export function CliLogin() {
       if (action === 'deny') {
         toast.success(t('CLI authorization denied'))
       }
-    } catch {
+    } catch (error: unknown) {
       if (currentOperation.current !== controller) return
-      toast.error(t('Invalid or expired code'))
+      const serverPayload =
+        isAxiosError(error) && error.response?.data
+          ? error.response.data
+          : undefined
+      toast.error(
+        serverPayload
+          ? getServerErrorMessage(serverPayload, t('Invalid or expired code'))
+          : t('Invalid or expired code')
+      )
     } finally {
       if (currentOperation.current === controller) {
         currentOperation.current = null
@@ -375,7 +431,7 @@ export function CliLogin() {
           userCode={userCode}
           isEditing={isEditingCode}
           codeReady={codeReady}
-          disabled={submitting}
+          disabled={submitting || switchingAccount}
           showDoneWhenEmpty
           onChange={setUserCode}
           onEditingChange={setIsEditingCode}
@@ -575,7 +631,7 @@ export function CliLogin() {
             <Input
               id='user-code'
               value={userCode}
-              disabled={submitting}
+              disabled={submitting || switchingAccount}
               onChange={(e) => setUserCode(formatBackupCode(e.target.value))}
               placeholder='XXXX-XXXX'
               maxLength={9}
@@ -601,7 +657,7 @@ export function CliLogin() {
           <Button
             type='button'
             className={AUTH_PRIMARY_BUTTON_CLASS}
-            disabled={submitting || !codeReady}
+            disabled={submitting || switchingAccount || !codeReady}
             onClick={() => void runAction('approve')}
           >
             {t('Authorize CLI')}
@@ -610,11 +666,31 @@ export function CliLogin() {
             type='button'
             variant='outline'
             className={AUTH_SECONDARY_BUTTON_CLASS}
-            disabled={submitting || !codeReady}
+            disabled={submitting || switchingAccount || !codeReady}
             onClick={() => void runAction('deny')}
           >
             {t('Deny')}
           </Button>
+          <div className='flex min-h-11 items-center justify-center'>
+            <Button
+              type='button'
+              variant='ghost'
+              disabled={submitting || switchingAccount}
+              onClick={() => void handleSwitchAccount()}
+              className='text-muted-foreground hover:text-foreground h-11 gap-2 rounded-full px-4 text-sm font-medium'
+            >
+              {switchingAccount ? (
+                <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+              ) : (
+                <ArrowLeftRight className='size-4' aria-hidden='true' />
+              )}
+              <span>
+                {switchingAccount
+                  ? t('Switching account...')
+                  : t('Switch account')}
+              </span>
+            </Button>
+          </div>
         </div>
       </div>
     )

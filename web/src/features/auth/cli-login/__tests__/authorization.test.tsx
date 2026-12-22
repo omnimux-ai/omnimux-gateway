@@ -34,6 +34,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError, AxiosHeaders } from 'axios'
 import i18next from 'i18next'
 import { Toaster, toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -664,4 +665,172 @@ it('does not attempt to close the window after denying authorization', async () 
     await vi.advanceTimersByTimeAsync(1200)
   })
   expect(window.close).not.toHaveBeenCalled()
+})
+
+it('switch account signs out the server session, clears auth state, and keeps the device code in the sign-in redirect', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return grantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/user/auth/logout') {
+      return { data: { success: true, message: '' } }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const { router } = renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Switch account' })
+  )
+  expect(await screen.findByText('Sign-in destination')).toBeVisible()
+  expect(api.post).toHaveBeenCalledWith(
+    '/api/user/auth/logout',
+    undefined,
+    expect.objectContaining({
+      headers: { 'X-Auth-Session': 'local-session' },
+      skipAuthRefresh: true,
+      skipErrorHandler: true,
+    })
+  )
+  expect(useAuthStore.getState().auth.user).toBeNull()
+  expect(useAuthStore.getState().auth.session).toBeNull()
+  expect(router.state.location.search).toEqual({
+    redirect: '/cli/login?user_code=ABCD-EFGH',
+  })
+  expect(router.history.length).toBe(1)
+})
+
+it('switch account works with an incomplete or empty device code', async () => {
+  vi.mocked(api.post).mockImplementation(async (url) => {
+    if (url === '/api/user/auth/logout') {
+      return { data: { success: true, message: '' } }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const { router } = renderAuthorization('/cli/login')
+  const switchButton = await screen.findByRole('button', {
+    name: 'Switch account',
+  })
+  expect(switchButton).toBeEnabled()
+  await userEvent.click(switchButton)
+  expect(await screen.findByText('Sign-in destination')).toBeVisible()
+  expect(router.state.location.search).toEqual({
+    redirect: '/cli/login',
+  })
+})
+
+it('failed logout during switch account keeps the user signed in and retryable', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return grantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/user/auth/logout') {
+      return { data: { success: false, message: 'Failed to sign out session' } }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const { router } = renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Switch account' })
+  )
+  expect(await screen.findByText('Failed to sign out session')).toBeVisible()
+  expect(router.state.location.pathname).toBe('/cli/login')
+  expect(useAuthStore.getState().auth.user?.id).toBe(bundle.user.id)
+  expect(screen.getByRole('button', { name: 'Switch account' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
+})
+
+it('rejected logout request keeps the user signed in and retryable', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return grantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/user/auth/logout') {
+      throw new Error('network down')
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const { router } = renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Switch account' })
+  )
+  expect(await screen.findByText('network down')).toBeVisible()
+  expect(router.state.location.pathname).toBe('/cli/login')
+  expect(useAuthStore.getState().auth.user?.id).toBe(bundle.user.id)
+  expect(screen.getByRole('button', { name: 'Switch account' })).toBeEnabled()
+})
+
+it('duplicate switch account clicks send one logout and disable controls while switching', async () => {
+  let resolveLogout!: (value: { data: { success: boolean } }) => void
+  const logoutPromise = new Promise<{ data: { success: boolean } }>(
+    (resolve) => {
+      resolveLogout = resolve
+    }
+  )
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return grantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/user/auth/logout') {
+      return logoutPromise
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  const switchButton = await screen.findByRole('button', {
+    name: 'Switch account',
+  })
+  fireEvent.click(switchButton)
+  fireEvent.click(switchButton)
+  expect(
+    await screen.findByRole('button', { name: 'Switching account...' })
+  ).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.filter(([url]) => url === '/api/user/auth/logout')
+  ).toHaveLength(1)
+  await act(async () => {
+    resolveLogout({ data: { success: true } })
+    await logoutPromise
+  })
+  expect(await screen.findByText('Sign-in destination')).toBeVisible()
+})
+
+it('shows admin privilege error instead of invalid code when approve returns 403 AUTH_INSUFFICIENT_PRIVILEGE', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return grantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/verify') return proofResponse()
+    if (url === '/api/user/device/approve') {
+      throw new AxiosError(
+        'Request failed with status code 403',
+        'ERR_BAD_REQUEST',
+        undefined,
+        undefined,
+        {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: new AxiosHeaders(),
+          config: { headers: new AxiosHeaders() },
+          data: {
+            success: false,
+            code: 'AUTH_INSUFFICIENT_PRIVILEGE',
+            message: 'admin privileges required',
+          },
+        }
+      )
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  renderAuthorization()
+  const user = userEvent.setup()
+  await openVerification(user)
+  await submitPassword(user)
+  expect(
+    await screen.findByText('Admin privileges are required for this action.')
+  ).toBeVisible()
+  expect(screen.queryByText('Invalid or expired code')).not.toBeInTheDocument()
 })
