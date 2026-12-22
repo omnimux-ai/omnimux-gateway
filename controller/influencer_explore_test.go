@@ -1148,25 +1148,33 @@ func TestAdminPublishInfluencerExploreAsyncLifecycle(t *testing.T) {
 	influencerExploreInFlightMu.Unlock()
 	service.InfluencerTemplateRecognizer = origRecFn
 
-	// 10. Detached context drops credentials, audit/token pointers, and body.
-	rawReq := httptest.NewRequest(http.MethodPost, "/api/influencer/admin/explore/app/publish-link", strings.NewReader(`{"url":"https://example.com"}`))
+	// 10. Detached context drops credentials, audit/token pointers, and body, while preserving engine for ClientIP().
+	probeEngine := gin.New()
+	var detached *gin.Context
+	probeEngine.POST("/probe", func(srcCtx *gin.Context) {
+		srcCtx.Set("id", 7)
+		srcCtx.Set(common.RequestIdKey, "req-123")
+		srcCtx.Set("access_token_audit", "should-not-copy")
+		srcCtx.Set("access_token_lookup", "should-not-copy")
+		detached = newDetachedPublishGinContext(context.Background(), srcCtx)
+		srcCtx.Status(http.StatusOK)
+	})
+	rawReq := httptest.NewRequest(http.MethodPost, "/probe", strings.NewReader(`{"url":"https://example.com"}`))
 	rawReq.Header.Set("Authorization", "Bearer secret-token")
 	rawReq.Header.Set("Cookie", "session=secret-cookie")
 	rawReq.Header.Set("X-Forwarded-Proto", "https")
 	rawReq.Header.Set("Accept-Language", "zh-CN")
-	srcCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	srcCtx.Request = rawReq
-	srcCtx.Set("id", 7)
-	srcCtx.Set(common.RequestIdKey, "req-123")
-	srcCtx.Set("access_token_audit", "should-not-copy")
-	srcCtx.Set("access_token_lookup", "should-not-copy")
-	detached := newDetachedPublishGinContext(context.Background(), srcCtx)
+	rawReq.Header.Set("X-Forwarded-For", "203.0.113.10")
+	probeEngine.ServeHTTP(httptest.NewRecorder(), rawReq)
+	require.NotNil(t, detached)
 	assert.Equal(t, http.NoBody, detached.Request.Body)
 	assert.Equal(t, int64(0), detached.Request.ContentLength)
 	assert.Empty(t, detached.Request.Header.Get("Authorization"))
 	assert.Empty(t, detached.Request.Header.Get("Cookie"))
 	assert.Equal(t, "https", detached.Request.Header.Get("X-Forwarded-Proto"))
 	assert.Equal(t, "zh-CN", detached.Request.Header.Get("Accept-Language"))
+	assert.Equal(t, "203.0.113.10", detached.Request.Header.Get("X-Forwarded-For"))
+	assert.NotPanics(t, func() { _ = detached.ClientIP() })
 	assert.Equal(t, 7, detached.GetInt("id"))
 	assert.Equal(t, "req-123", detached.GetString(common.RequestIdKey))
 	_, hasAudit := detached.Get("access_token_audit")

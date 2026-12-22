@@ -246,12 +246,13 @@ func listInfluencerExplorePublishJobs(ctx context.Context, surface string, userI
 }
 
 // newDetachedPublishGinContext builds a minimal gin.Context for background execution
+// while retaining gin's engine pointer (needed by ClientIP during consume logging)
 // without retaining the recycled HTTP body, credentials, ResponseWriter, or mutable
 // request-scoped audit/token middleware pointers.
 func newDetachedPublishGinContext(ctx context.Context, src *gin.Context) *gin.Context {
-	bgGin := &gin.Context{
-		Keys: map[string]any{},
-	}
+	bgGin := src.Copy()
+	bgGin.Keys = map[string]any{}
+	bgGin.Params = nil
 	allowKeys := []string{
 		common.RequestIdKey,
 		common.UpstreamRequestIdKey,
@@ -276,7 +277,7 @@ func newDetachedPublishGinContext(ctx context.Context, src *gin.Context) *gin.Co
 			Body:       http.NoBody,
 			Header:     make(http.Header),
 		}).WithContext(ctx)
-		for _, hdr := range []string{"X-Forwarded-Proto", "Accept-Language"} {
+		for _, hdr := range []string{"X-Forwarded-Proto", "Accept-Language", "X-Forwarded-For", "X-Real-IP"} {
 			if val := src.Request.Header.Get(hdr); val != "" {
 				req.Header.Set(hdr, val)
 			}
