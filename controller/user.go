@@ -466,6 +466,11 @@ func GetSelf(c *gin.Context) {
 	// consistent with the authorization decision made for this request.
 	permissions := calculateUserPermissions(userRole)
 	permissions["admin_permissions"] = authz.Capabilities(id, userRole)
+	canPublishTemplates := userRole >= common.RoleAdminUser &&
+		(!c.GetBool("use_access_token") ||
+			c.GetBool("access_token_legacy") ||
+			service.AccessTokenScopeGranted(c.GetStringSlice("access_token_scopes"), "influencer_admin:write"))
+	permissions["influencer_admin_write"] = canPublishTemplates
 	responseData["permissions"] = permissions
 	if _, isBrowserSession := middleware.GetSessionAuthIdentity(c); isBrowserSession {
 		attachBrowserChatwootIdentity(responseData, user.Id)

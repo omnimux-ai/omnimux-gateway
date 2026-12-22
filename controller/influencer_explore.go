@@ -160,6 +160,23 @@ func loadInfluencerExploreSnapshot(ctx context.Context, driver storage.StorageDr
 		return cached.snapshot, cached.etag, nil
 	}
 
+	snapshot, etag, err := readInfluencerExploreSnapshotFresh(ctx, driver, surface)
+	if err != nil {
+		return InfluencerExploreSnapshot{}, "", err
+	}
+
+	influencerExploreCacheMu.Lock()
+	influencerExploreCache[surface] = influencerExploreCacheEntry{
+		snapshot:  snapshot,
+		etag:      etag,
+		expiresAt: now.Add(influencerExploreCacheTTL),
+		driver:    driver,
+	}
+	influencerExploreCacheMu.Unlock()
+	return snapshot, etag, nil
+}
+
+func readInfluencerExploreSnapshotFresh(ctx context.Context, driver storage.StorageDriver, surface string) (InfluencerExploreSnapshot, string, error) {
 	key := influencerExploreManifestKey(surface)
 	var snapshot InfluencerExploreSnapshot
 	missing := false
@@ -210,15 +227,6 @@ func loadInfluencerExploreSnapshot(ctx context.Context, driver storage.StorageDr
 		return InfluencerExploreSnapshot{}, "", err
 	}
 	etag := fmt.Sprintf("\"%s\"", influencerPresetDigest(canonical))
-
-	influencerExploreCacheMu.Lock()
-	influencerExploreCache[surface] = influencerExploreCacheEntry{
-		snapshot:  snapshot,
-		etag:      etag,
-		expiresAt: now.Add(influencerExploreCacheTTL),
-		driver:    driver,
-	}
-	influencerExploreCacheMu.Unlock()
 	return snapshot, etag, nil
 }
 
@@ -395,6 +403,11 @@ func AdminPutInfluencerExplore(c *gin.Context) {
 	if driver == nil {
 		influencerError(c, http.StatusServiceUnavailable, "storage_unavailable", "storage backend is unavailable")
 		return
+	}
+	surfaceMu := influencerExplorePublishMuBySrf[surface]
+	if surfaceMu != nil {
+		surfaceMu.Lock()
+		defer surfaceMu.Unlock()
 	}
 	encoded, err := common.Marshal(snapshot)
 	if err != nil {
