@@ -577,9 +577,9 @@ const maxUpstreamErrorSummaryScanBytes = 4096
 
 var (
 	researchLogURLPattern      = regexp.MustCompile(`https?://[^\s"'<>]+`)
-	researchLogRelQueryPattern = regexp.MustCompile(`(^|[\s"'(\[])(/[^\s"'<>?]+\?[^\s"'<>]+)`)
+	researchLogRelQueryPattern = regexp.MustCompile(`(^|[\s"'(\[=:])(/[^\s"'<>?]+\?[^\s"'<>]+)`)
 	researchLogBasicPattern    = regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9._\-+/=]+`)
-	researchLogSecretKVPattern = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|id_token|x[_-]?api[_-]?key|api[_-]?key|authorization|signature|password|secret|cookie|token|sign|sig|key)"?\s*[:=]\s*)(?:\[redacted\]|<REDACTED>|"[^"]*"|'[^']*'|[^\s&"',;}\]]+)`)
+	researchLogSecretKVPattern = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|id_token|x[_-]?api[_-]?key|api[_-]?key|authorization|signature|password|secret|cookie|token|sign|sig|key)"?\s*[:=]\s*)(?:\[redacted\]|<REDACTED>|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&"',;}\]]+)`)
 )
 
 func truncateUTF8Bytes(s string, maxBytes int) string {

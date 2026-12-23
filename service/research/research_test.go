@@ -2178,6 +2178,16 @@ func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
 			want: `{"unknown_err":"x","token":[redacted],"api_key":[redacted]}`,
 		},
 		{
+			name: "json_fallback_redacts_escaped_quote_secret",
+			raw:  `{"unknown":"x","token":"abc\"def"}`,
+			want: `{"unknown":"x","token":[redacted]}`,
+		},
+		{
+			name: "rel_query_after_equals_and_colon_redacted",
+			raw:  `{"message":"/v1/foo?session_id=secret123&uid=42","detail":"redirect:/v1/foo?code=oauth_xyz"}`,
+			want: `message=/v1/foo?[redacted] detail=redirect:/v1/foo?[redacted]`,
+		},
+		{
 			name:   "sk_basic_apikey_and_rel_query_redacted",
 			raw:    `{"message":"err sk-proj-abc123456 Authorization: Basic dXNlcjpwYXNz key=custom_secret_9876 /v1/foo?key=AIza123&signature=abc"}`,
 			apiKey: "custom_secret_9876",
@@ -2202,6 +2212,11 @@ func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
 			name: "multibyte_cjk_truncated_safely",
 			raw:  strings.Repeat("测", 210),
 			want: strings.Repeat("测", 200) + "...",
+		},
+		{
+			name: "utf8_4096_byte_scan_boundary_safe",
+			raw:  strings.Repeat("a", 4095) + "测" + strings.Repeat("b", 20),
+			want: strings.Repeat("a", 200) + "...",
 		},
 	}
 	for _, tc := range cases {
