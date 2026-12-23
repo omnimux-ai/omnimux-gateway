@@ -413,10 +413,14 @@ type quotaFaultConn struct {
 	dropDebitReply *atomic.Bool
 	failLookup     *atomic.Bool
 	onReplyLoss    func()
+	beforeCleanup  func()
 	awaitDebit     bool
 }
 
 func (c *quotaFaultConn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("hdel")) {
+		c.beforeCleanup()
+	}
 	c.awaitDebit = bytes.Contains(p, []byte("HINCRBY"))
 	if !c.awaitDebit && bytes.Contains(p, []byte("QuotaGeneration")) && c.failLookup.CompareAndSwap(true, false) {
 		return 0, context.DeadlineExceeded
@@ -442,12 +446,22 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 	dial := opts.Dialer
 	var dropDebitReply, failLookup atomic.Bool
 	var expireKey atomic.Pointer[string]
+	var waitForFlush atomic.Pointer[chan struct{}]
+	var cleanupBlocked atomic.Bool
 	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dial(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup, onReplyLoss: func() {
+		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup, beforeCleanup: func() {
+			if flushed := waitForFlush.Swap(nil); flushed != nil {
+				select {
+				case <-*flushed:
+				case <-time.After(2 * time.Second):
+					cleanupBlocked.Store(true)
+				}
+			}
+		}, onReplyLoss: func() {
 			if pattern := expireKey.Swap(nil); pattern != nil {
 				ctx := context.Background()
 				keys, err := original.Keys(ctx, *pattern).Result()
@@ -483,6 +497,8 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		// Evict independent receipt keys while retaining the balance.
 		pattern := "quota:reserved:{" + getUserCacheKey(user.Id) + "}:*"
 		expireKey.Store(&pattern)
+		flushed := make(chan struct{})
+		waitForFlush.Store(&flushed)
 		dropDebitReply.Store(true)
 		reserved, err := TryReserveUserQuota(user.Id, 30)
 		require.NoError(t, err)
@@ -491,8 +507,14 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		current, err := GetUserCache(user.Id)
 		require.NoError(t, err)
 		assert.Equal(t, 70, current.Quota)
-		assert.Equal(t, fieldsBefore, original.HLen(t.Context(), getUserCacheKey(user.Id)).Val())
 		batchUpdate()
+		close(flushed)
+		require.Eventually(t, func() bool {
+			n, err := original.HLen(t.Context(), getUserCacheKey(user.Id)).Result()
+			return err == nil && n == fieldsBefore
+		}, 3*time.Second, 10*time.Millisecond)
+		require.Nil(t, waitForFlush.Load())
+		assert.False(t, cleanupBlocked.Load(), "receipt cleanup cannot delay queueing the debit")
 		assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
 	})
 

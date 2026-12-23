@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
 )
 
@@ -103,13 +104,16 @@ func reserveCachedQuota(script, key string, amount int64, id int, guard any, tra
 		receipt := "QuotaHold:" + common.GetUUID()
 		result, err := common.RDB.Eval(context.Background(), replay+script, []string{key}, amount, id, guard, "", receipt).Int()
 		if err == nil && result == 1 {
-			// Only a retry of this call needs the receipt. A failed cleanup
-			// leaves it to expire with the hash and must not undo the hold.
-			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-			defer cancel()
-			if cleanupErr := common.RDB.HDel(ctx, key, receipt).Err(); cleanupErr != nil {
-				common.SysError(common.LogText("failed to clear quota reservation receipt: %s", cleanupErr))
-			}
+			// Do not hold up the batch queue or a purchase transaction for
+			// cleanup. An unremoved receipt expires with the balance hash.
+			client := common.RDB
+			gopool.Go(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+				defer cancel()
+				if cleanupErr := client.HDel(ctx, key, receipt).Err(); cleanupErr != nil {
+					common.SysError(common.LogText("failed to clear quota reservation receipt: %s", cleanupErr))
+				}
+			})
 		}
 		status, err := quotaResultFromLua(result, err)
 		return status, "", err
