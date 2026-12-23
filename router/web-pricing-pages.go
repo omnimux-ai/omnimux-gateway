@@ -76,6 +76,7 @@ var pricingWordDisplayMap = map[string]string{
 	"kling":    "Kling",
 	"llm":      "LLM",
 	"minimax":  "MiniMax",
+	"muse":     "Muse",
 	"seedasr":  "SeedASR",
 	"tts":      "TTS",
 }

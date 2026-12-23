@@ -184,6 +184,7 @@ const (
 	profileAutoDLH3Video     = "autodl_h3_video"
 	profileHappyWanOpenAI    = VideoProfileHappyWanOpenAI
 	profileKling45OpenAI     = VideoProfileKling45OpenAI
+	profileMuse20OpenAI      = VideoProfileMuse20OpenAI
 	profileOpenAIVideo       = VideoProtocolOpenAI
 	profileVolcMediaKitVideo = "volc_mediakit_video"
 )
@@ -239,6 +240,9 @@ var apimartVideoOperations = map[string][]string{
 	kling45VideoRequestModel: {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame,
 	},
+	muse20VideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+	},
 }
 
 // falH3VideoOperations mirrors the three branches of validateMediaOperation in
@@ -269,6 +273,13 @@ var happywanOpenAIVideoOperations = []string{
 // plugins/tasks/sora/plugin.js: text, first_frame, and first_last_frame.
 var kling45OpenAIVideoOperations = []string{
 	operationTextToVideo, operationFirstFrame, operationFirstLastFrame,
+}
+
+// muse20OpenAIVideoOperations mirrors decodeMuse20OpenAIVideo in
+// plugins/tasks/sora/plugin.js: text, first_frame, first_last_frame, and
+// video_multi_ref.
+var muse20OpenAIVideoOperations = []string{
+	operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 }
 
 // openAIVideoOperations mirrors the host protocol openai_video in
@@ -323,6 +334,12 @@ var gatewayProfiles = map[string]gatewayProfile{
 	profileKling45OpenAI: {
 		allows: func(_, operationID string) bool {
 			return slices.Contains(kling45OpenAIVideoOperations, operationID)
+		},
+		build: buildVideoOperation,
+	},
+	profileMuse20OpenAI: {
+		allows: func(_, operationID string) bool {
+			return slices.Contains(muse20OpenAIVideoOperations, operationID)
 		},
 		build: buildVideoOperation,
 	},

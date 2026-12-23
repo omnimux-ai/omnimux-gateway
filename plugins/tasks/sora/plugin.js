@@ -29,6 +29,13 @@ const KLING45_FIXED_RESOLUTION_MODELS = {
 };
 const KLING45_UNIFIED_MODELS = ["kling-4.5"];
 const KLING45_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+const MUSE20_OPENAI_DECODER = "muse20-openai-decoder";
+const MUSE20_FIXED_RESOLUTION_MODELS = {
+  "muse-2.0-m9-720p": "720p",
+};
+const MUSE20_UNIFIED_MODELS = ["muse-video-2.0"];
+const MUSE20_EXT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2"];
+const MUSE20_POOL_RATIOS = ["16:9", "9:16", "1:1"];
 const SEEDANCE_FLASH_CA_RESOLUTIONS = {
   "sd2.5-ca-flash-480p": "480p",
   "sd2.5-ca-flash-720p": "720p",
@@ -431,6 +438,227 @@ function validateKling45OpenAIParams(req, skuResolution, requireExplicitSeconds,
     operation = explicitOp;
   }
   return { seconds, resolution, aspectRatio, firstFrame, lastFrame, hasFrames, operation };
+}
+
+function muse20FixedResolution(model) {
+  return MUSE20_FIXED_RESOLUTION_MODELS[trimmed(model).toLowerCase()] || "";
+}
+
+function isMuse20OpenAIContext(model, upstreamModel) {
+  const m = trimmed(model).toLowerCase();
+  const u = trimmed(upstreamModel).toLowerCase();
+  return (
+    m === "muse-video-2-0" ||
+    m === "muse-video-2.0" ||
+    u === MUSE20_OPENAI_DECODER ||
+    Boolean(muse20FixedResolution(u)) ||
+    Boolean(muse20FixedResolution(m)) ||
+    MUSE20_UNIFIED_MODELS.includes(u) ||
+    MUSE20_UNIFIED_MODELS.includes(m)
+  );
+}
+
+function parseMuse20Seconds(req, minSec, maxSec, defaultSec) {
+  const hasSeconds = hasExplicitScalarInput(req.seconds);
+  const hasDuration = hasExplicitScalarInput(req.duration);
+  if (!hasSeconds && !hasDuration) {
+    if (defaultSec !== undefined) return defaultSec;
+    throw new Error("Muse Video 2.0 duration must be an integer from " + minSec + " to " + maxSec + " seconds");
+  }
+  const parsed = [];
+  if (hasSeconds) parsed.push(parseStrictSeedanceFlashInt(req.seconds));
+  if (hasDuration) parsed.push(parseStrictSeedanceFlashInt(req.duration));
+  if (parsed.some((v) => !Number.isInteger(v) || v < minSec || v > maxSec)) {
+    throw new Error("Muse Video 2.0 duration must be an integer from " + minSec + " to " + maxSec + " seconds");
+  }
+  if (parsed.length > 1 && parsed[0] !== parsed[1]) {
+    throw new Error("duration and seconds must specify the same integer");
+  }
+  return parsed[0];
+}
+
+function extractMuse20MediaInputs(req) {
+  const asList = function (fields, label, urlKeys) {
+    const present = fields.filter((k) => req[k] !== undefined && req[k] !== null);
+    if (present.length > 1) throw new Error("supply only one set of Muse Video 2.0 " + label + " inputs");
+    if (!present.length) return [];
+    const raw = req[present[0]];
+    if (!Array.isArray(raw)) throw new Error("Muse Video 2.0 " + label + " references must be an array");
+    return raw.map((item) => {
+      let url = "";
+      if (typeof item === "string") {
+        url = item;
+      } else if (item && typeof item === "object") {
+        for (const uk of urlKeys) {
+          if (typeof item[uk] === "string" && item[uk].trim()) {
+            url = item[uk];
+            break;
+          }
+        }
+      }
+      if (typeof url !== "string" || !url.trim()) {
+        throw new Error("Muse Video 2.0 " + label + " reference entries must be non-empty URLs");
+      }
+      return url.trim();
+    });
+  };
+  const refImages = asList(["reference_image_urls", "reference_images", "image_urls", "images"], "image", ["url", "image_url"]);
+  const refVideos = asList(["reference_video_urls", "reference_videos", "video_urls", "videos"], "video", ["url", "video_url"]);
+  const refAudios = asList(["reference_audio_urls", "reference_audios", "audio_urls", "audios"], "audio", ["url", "audio_url"]);
+
+  const asOptUrl = function (field) {
+    const val = req[field];
+    if (val === undefined || val === null) return "";
+    if (typeof val !== "string") throw new Error(field + " must be a URL string");
+    return val.trim();
+  };
+  const firstCandidates = [
+    ["first_frame", asOptUrl("first_frame")],
+    ["first_frame_image", asOptUrl("first_frame_image")],
+    ["input_reference", asOptUrl("input_reference")],
+    ["image", asOptUrl("image")],
+    ["image_url", asOptUrl("image_url")],
+  ].filter((p) => p[1] !== "");
+  if (firstCandidates.length > 1) throw new Error("supply at most one first_frame source for Muse Video 2.0");
+  const lastCandidates = [
+    ["last_frame", asOptUrl("last_frame")],
+    ["last_frame_image", asOptUrl("last_frame_image")],
+  ].filter((p) => p[1] !== "");
+  if (lastCandidates.length > 1) throw new Error("supply at most one last_frame source for Muse Video 2.0");
+
+  let firstFrame = firstCandidates.length ? firstCandidates[0][1] : "";
+  let lastFrame = lastCandidates.length ? lastCandidates[0][1] : "";
+  if (req.image_with_roles !== undefined && req.image_with_roles !== null) {
+    if (!Array.isArray(req.image_with_roles)) throw new Error("image_with_roles must be an array");
+    for (const row of req.image_with_roles) {
+      if (!row || typeof row !== "object") throw new Error("image_with_roles entries must be objects");
+      const url = typeof row.url === "string" ? row.url.trim() : "";
+      if (!url) throw new Error("image_with_roles url is required");
+      const role = trimmed(row.role).toLowerCase();
+      if (role === "first" || role === "first_frame") {
+        if (firstFrame) throw new Error("at most one first_frame image is allowed");
+        firstFrame = url;
+      } else if (role === "last" || role === "last_frame") {
+        if (lastFrame) throw new Error("at most one last_frame image is allowed");
+        lastFrame = url;
+      } else if (role === "reference" || role === "reference_image") {
+        refImages.push(url);
+      } else {
+        throw new Error("unsupported image_with_roles role: " + role);
+      }
+    }
+  }
+  if (lastFrame && !firstFrame) throw new Error("last_frame requires first_frame");
+  const hasFrames = Boolean(firstFrame || lastFrame);
+  const totalRefs = refImages.length + refVideos.length + refAudios.length;
+  if (hasFrames && totalRefs > 0) {
+    throw new Error("frame inputs and reference media arrays are mutually exclusive");
+  }
+  return { firstFrame, lastFrame, refImages, refVideos, refAudios, hasFrames, totalRefs };
+}
+
+function buildMuse20OpenAIBody(req, upstreamModel, files) {
+  if ((files || []).length > 0) {
+    throw new Error("multipart file uploads are not supported on this Muse Video 2.0 route");
+  }
+  const upstream = trimmed(upstreamModel).toLowerCase();
+  if (typeof req.prompt !== "string" || !req.prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, hasFrames, totalRefs } = extractMuse20MediaInputs(req);
+  const explicitAspect = trimmed(req.aspect_ratio);
+  const explicitRatio = trimmed(req.ratio);
+  if (explicitAspect && explicitRatio && explicitAspect !== explicitRatio) {
+    throw new Error("aspect_ratio and ratio must match when both are provided");
+  }
+  const rawAspect = explicitAspect || explicitRatio;
+  const pixelOrSize = resolveHappyWanRequestResolution(req);
+  if (pixelOrSize.resolution && pixelOrSize.resolution !== "720p") {
+    throw new Error("resolution " + pixelOrSize.resolution + " is not supported for Muse Video 2.0 (only 720p)");
+  }
+  const effectiveSizeRatio = pixelOrSize.pixel ? pixelOrSize.pixel.ratio : pixelOrSize.rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+  const hasGenAudio = req.generate_audio !== undefined && req.generate_audio !== null;
+  if (hasGenAudio && typeof req.generate_audio !== "boolean") {
+    throw new Error("generate_audio must be a boolean");
+  }
+  const hasAudio = req.audio !== undefined && req.audio !== null;
+  if (hasAudio && typeof req.audio !== "boolean") {
+    throw new Error("audio must be a boolean");
+  }
+  if (hasGenAudio && hasAudio && req.generate_audio !== req.audio) {
+    throw new Error("generate_audio and audio must agree for Muse Video 2.0");
+  }
+  const wantGenAudio = hasGenAudio ? req.generate_audio : hasAudio ? req.audio : undefined;
+
+  // Self-hosted pool upstream: matches legacy muse-video wire shape.
+  if (upstream === MUSE_VIDEO_MODEL) {
+    if (wantGenAudio === false) throw new Error("generate_audio cannot be disabled on the Muse Video 2.0 pool route");
+    if (lastFrame) throw new Error("last_frame is not supported on the Muse Video 2.0 pool route");
+    if (totalRefs > 10) throw new Error("Muse Video 2.0 pool route supports at most 10 total references");
+    if (aspectRatio && !MUSE20_POOL_RATIOS.includes(aspectRatio) && aspectRatio !== "adaptive") {
+      throw new Error("aspect_ratio " + aspectRatio + " is not supported on the Muse Video 2.0 pool route");
+    }
+    const duration = parseMuse20Seconds(req, 4, 30, 5);
+    const body = { model: MUSE_VIDEO_MODEL, prompt: req.prompt, duration };
+    if (aspectRatio === "16:9") body.size = "1280x720";
+    else if (aspectRatio === "9:16") body.size = "720x1280";
+    else if (aspectRatio === "1:1") body.size = "1:1";
+    if (firstFrame) body.image = firstFrame;
+    if (refImages.length) body.images = refImages;
+    if (refVideos.length) body.videos = refVideos;
+    if (refAudios.length) body.audios = refAudios;
+    return body;
+  }
+
+  // Unified (muse-video-2.0) and fixed-resolution (muse-2.0-m9-720p) OpenAI routes:
+  // both reject first_frame/last_frame and 21:9, and require 720p.
+  if (hasFrames) {
+    throw new Error("first_frame and last_frame are not supported on this Muse Video 2.0 route; pass reference images instead");
+  }
+  if (refImages.length > 20 || refVideos.length > 5 || refAudios.length > 5) {
+    throw new Error("reference media exceeds 20 images / 5 videos / 5 audios");
+  }
+  if (aspectRatio && !MUSE20_EXT_RATIOS.includes(aspectRatio)) {
+    throw new Error("aspect_ratio " + aspectRatio + " is not supported on this Muse Video 2.0 route; use one of " + MUSE20_EXT_RATIOS.join(", "));
+  }
+  if (upstream === "muse-video-2.0") {
+    const seconds = parseMuse20Seconds(req, 4, 30, 5);
+    const body = {
+      model: upstreamModel,
+      prompt: req.prompt,
+      resolution: "720p",
+      seconds: String(seconds),
+    };
+    if (aspectRatio) body.aspect_ratio = aspectRatio;
+    if (refImages.length) body.reference_image_urls = refImages;
+    if (refVideos.length) body.reference_videos = refVideos;
+    if (refAudios.length) body.audio_urls = refAudios;
+    if (wantGenAudio !== undefined) body.generate_audio = wantGenAudio;
+    return body;
+  }
+  if (upstream === "muse-2.0-m9-720p") {
+    if (wantGenAudio === false) throw new Error("generate_audio cannot be disabled on this Muse Video 2.0 route");
+    if (Array.from(req.prompt).length > 10000) {
+      throw new Error("prompt exceeds 10000 characters on this Muse Video 2.0 route");
+    }
+    const seconds = parseMuse20Seconds(req, 4, 30, 5);
+    const body = {
+      model: upstreamModel,
+      prompt: req.prompt,
+      resolution: "720p",
+      seconds,
+    };
+    if (aspectRatio) body.aspect_ratio = aspectRatio;
+    if (refImages.length) body.images = refImages;
+    if (refVideos.length) body.videos = refVideos;
+    if (refAudios.length) body.audios = refAudios;
+    return body;
+  }
+  throw new Error("unsupported upstream model for Muse Video 2.0 OpenAI route: " + upstreamModel);
 }
 
 function buildKling45OpenAIBody(req, upstreamModel, files) {
@@ -1099,6 +1327,11 @@ export function buildSubmitRequest(ctx) {
     headers["Content-Type"] = "application/json";
     return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
   }
+  if (isMuse20OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const body = buildMuse20OpenAIBody(req, ctx.upstreamModel, files);
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
+  }
   if (!isAsyncImageModel(ctx.upstreamModel || ctx.model || req.model)) {
     validateGenericSeconds(req);
   }
@@ -1170,6 +1403,13 @@ export function extractUsage(ctx) {
     if (!resolution) throw new Error("Kling 4.5 resolution is required for billing");
     return { seconds: parseKling45Seconds(req, false), resolution };
   }
+  if (isMuse20OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const reqResolution = resolveHappyWanRequestResolution(req).resolution;
+    if (reqResolution && reqResolution !== "720p") {
+      throw new Error("resolution " + reqResolution + " is not supported for Muse Video 2.0 (only 720p)");
+    }
+    return { seconds: parseMuse20Seconds(req, 4, 30, 5), resolution: "720p" };
+  }
   if (isSeedanceEconomyVideo(ctx)) {
     // The decoder validates seconds. The resolution tier does not establish output dimensions.
     return { seconds: req.seconds };
@@ -1208,6 +1448,18 @@ export function extractUsageOnComplete(task, taskResult, body) {
     // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
     const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
     if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
+    return facts;
+  }
+  if (isMuse20OpenAIContext(rawTaskOrigin, taskUpstream) || isMuse20OpenAIContext(payloadModel, "")) {
+    // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only, capped at contract max 30s.
+    for (const candidate of [payload.seconds, payload.video_duration, payload.actual_duration]) {
+      if (candidate === undefined || candidate === null || candidate === "") continue;
+      const seconds = Number(candidate);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        facts.seconds = Math.min(seconds, 30);
+        break;
+      }
+    }
     return facts;
   }
   if (
@@ -1925,6 +2177,87 @@ function decodeKling45OpenAIVideo(ctx) {
   return { kind: "submit", model: ctx.model, action: operation, requestBody };
 }
 
+function decodeMuse20OpenAIVideo(ctx) {
+  const request = ctx.body?.value;
+  if (ctx.body?.kind !== "json" || !request || typeof request !== "object" || Array.isArray(request)) {
+    throw new Error("Muse Video 2.0 requires a JSON object");
+  }
+  if (request.stream !== undefined && request.stream !== false) {
+    throw new Error("Unsupported field stream for this Muse Video 2.0 route");
+  }
+  if (typeof request.prompt !== "string" || !request.prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  if (request.files != null) {
+    throw new Error("Muse Video 2.0 does not support document file references");
+  }
+  if (request.output_format !== undefined && request.output_format !== null && trimmed(request.output_format) !== "") {
+    if (trimmed(request.output_format).toLowerCase() !== "mp4") {
+      throw new Error("output_format only supports mp4 for Muse Video 2.0");
+    }
+  }
+  const seconds = parseMuse20Seconds(request, 4, 30, 5);
+  const { resolution: reqResolution, pixel, rawSize } = resolveHappyWanRequestResolution(request);
+  if (reqResolution && reqResolution !== "720p") {
+    throw new Error("resolution " + reqResolution + " is not supported for Muse Video 2.0 (only 720p)");
+  }
+  const explicitAspect = trimmed(request.aspect_ratio);
+  const explicitRatio = trimmed(request.ratio);
+  if (explicitAspect && explicitRatio && explicitAspect !== explicitRatio) {
+    throw new Error("aspect_ratio and ratio must match when both are provided");
+  }
+  const rawAspect = explicitAspect || explicitRatio;
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+  const allowedRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2", "21:9", "adaptive"];
+  if (aspectRatio && !allowedRatios.includes(aspectRatio)) {
+    throw new Error("aspect_ratio " + aspectRatio + " is not supported for Muse Video 2.0");
+  }
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, totalRefs } = extractMuse20MediaInputs(request);
+  if (refImages.length > 20 || refVideos.length > 5 || refAudios.length > 5) {
+    throw new Error("reference media exceeds Muse Video 2.0 limits");
+  }
+  const inferredOp = firstFrame && lastFrame ? "first_last_frame" : firstFrame ? "first_frame" : totalRefs > 0 ? "video_multi_ref" : "text_to_video";
+  let operation = inferredOp;
+  if (request.operation !== undefined && request.operation !== null && trimmed(request.operation) !== "") {
+    const explicitOp = trimmed(request.operation);
+    if (!["text_to_video", "first_frame", "first_last_frame", "video_multi_ref"].includes(explicitOp) || explicitOp !== inferredOp) {
+      throw new Error("operation " + explicitOp + " conflicts with the supplied Muse Video 2.0 media inputs");
+    }
+    operation = explicitOp;
+  }
+  const requestBody = {
+    model: ctx.model,
+    prompt: request.prompt,
+    seconds,
+    resolution: "720p",
+  };
+  if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
+  if (firstFrame) requestBody.input_reference = firstFrame;
+  if (lastFrame) requestBody.last_frame = lastFrame;
+  if (refImages.length) requestBody.images = refImages;
+  if (refVideos.length) requestBody.video_urls = refVideos;
+  if (refAudios.length) requestBody.audio_urls = refAudios;
+  const hasGenAudio = request.generate_audio !== undefined && request.generate_audio !== null;
+  if (hasGenAudio && typeof request.generate_audio !== "boolean") {
+    throw new Error("generate_audio must be a boolean");
+  }
+  const hasAudio = request.audio !== undefined && request.audio !== null;
+  if (hasAudio && typeof request.audio !== "boolean") {
+    throw new Error("audio must be a boolean");
+  }
+  if (hasGenAudio && hasAudio && request.generate_audio !== request.audio) {
+    throw new Error("generate_audio and audio must agree for Muse Video 2.0");
+  }
+  if (hasGenAudio || hasAudio) {
+    requestBody.generate_audio = hasGenAudio ? request.generate_audio : request.audio;
+  }
+  return { kind: "submit", model: ctx.model, action: operation, requestBody };
+}
+
 protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (ctx.upstreamModel === SEEDANCE_VIDEO_DECODER) return decodeSeedanceVideo(ctx);
@@ -1932,6 +2265,7 @@ protocols.openai_video = {
     if (ctx.upstreamModel === WAN_OPENAI_DECODER) return decodeWanOpenAIVideo(ctx);
     if (ctx.upstreamModel === HAPPY_WAN_OPENAI_DECODER) return decodeHappyWanOpenAIVideo(ctx);
     if (ctx.upstreamModel === KLING45_OPENAI_DECODER) return decodeKling45OpenAIVideo(ctx);
+    if (ctx.upstreamModel === MUSE20_OPENAI_DECODER) return decodeMuse20OpenAIVideo(ctx);
     if (ctx.model === MUSE_VIDEO_MODEL || ctx.upstreamModel === MUSE_VIDEO_MODEL) return decodeMuseVideo(ctx);
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {

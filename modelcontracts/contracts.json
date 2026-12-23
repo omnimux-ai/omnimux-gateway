@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "f5aaf404f59173d7",
+  "version": "d520b46f5bf81542",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -11121,6 +11121,464 @@
         "notes": {
           "en": "Charged by the requested video duration; the final per-second quote includes group and membership multipliers; use the platform quote before submission.",
           "zh": "按请求的视频时长计费；实际每秒费用受分组和会员倍率影响，以平台提交前报价为准。"
+        }
+      }
+    },
+    "muse-video-2-0": {
+      "model_id": "muse-video-2-0",
+      "display_name": "Muse Video 2.0",
+      "schemaVersion": "2.0",
+      "contractVersion": "8649f7862a174168",
+      "execution_status": "live",
+      "family": "video",
+      "brand_id": "muse",
+      "brand_name": "Muse",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "输出 720p MP4 视频（默认含同步音轨，部分线路支持通过 generate_audio=false 生成静音视频）。标准档支持 4–30 秒整数时长、最多 20 张参考图、5 段参考视频与 5 段参考音频；具体时长上限、是否支持首尾帧及 21:9 画幅、附件总数与单文件大小上限因线路分组而异，以各分组有效契约与提交前报价为准。一期暂不开放视频编辑（video_edit）与视频延长（video_extend）。",
+      "operation_ids": [
+        "text_to_video",
+        "first_frame",
+        "first_last_frame",
+        "video_multi_ref"
+      ],
+      "operations": [
+        {
+          "id": "text_to_video",
+          "modeKind": "text_to_video",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "720p"
+              ],
+              "default": "720p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "1:1",
+                "16:9",
+                "9:16",
+                "4:3",
+                "3:4",
+                "2:3",
+                "3:2",
+                "21:9",
+                "adaptive"
+              ]
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp4"
+              ]
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
+          }
+        },
+        {
+          "id": "first_frame",
+          "modeKind": "first_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+              ],
+              "maxSizeMb": 40
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "720p"
+              ],
+              "default": "720p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp4"
+              ]
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
+          }
+        },
+        {
+          "id": "first_last_frame",
+          "modeKind": "first_last_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+              ],
+              "maxSizeMb": 40
+            },
+            {
+              "slot": "last_frame",
+              "type": "image",
+              "role": "last_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+              ],
+              "maxSizeMb": 40
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "720p"
+              ],
+              "default": "720p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp4"
+              ]
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
+          }
+        },
+        {
+          "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_images",
+              "type": "image",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 20,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+              ],
+              "maxSizeMb": 40
+            },
+            {
+              "slot": "reference_videos",
+              "type": "video",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 5,
+              "allowedMimes": [
+                "video/mp4",
+                "video/quicktime",
+                "video/webm",
+                "video/3gpp"
+              ],
+              "maxSizeMb": 40,
+              "maxDurationSec": 120
+            },
+            {
+              "slot": "reference_audios",
+              "type": "audio",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 5,
+              "allowedMimes": [
+                "audio/mpeg",
+                "audio/wav",
+                "audio/mp4",
+                "audio/ogg",
+                "audio/flac",
+                "audio/aac",
+                "audio/opus"
+              ],
+              "maxSizeMb": 40
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "720p"
+              ],
+              "default": "720p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "1:1",
+                "16:9",
+                "9:16",
+                "4:3",
+                "3:4",
+                "2:3",
+                "3:2",
+                "21:9",
+                "adaptive"
+              ]
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp4"
+              ]
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "output": {
+            "type": "video",
+            "formats": [
+              "mp4"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        },
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
+      "durations_seconds": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "720p"
+      ],
+      "aspect_ratios": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "2:3",
+        "3:2",
+        "21:9",
+        "adaptive"
+      ],
+      "audio_supported": true,
+      "output_formats": [
+        "mp4"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 20,
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
+        ],
+        "max_bytes_each": 41943040
+      },
+      "reference_videos": {
+        "min": 0,
+        "max": 5,
+        "formats": [
+          "video/mp4",
+          "video/quicktime",
+          "video/webm",
+          "video/3gpp"
+        ],
+        "max_bytes_each": 41943040,
+        "max_seconds_each": 120
+      },
+      "reference_audios": {
+        "min": 0,
+        "max": 5,
+        "formats": [
+          "audio/mpeg",
+          "audio/wav",
+          "audio/mp4",
+          "audio/ogg",
+          "audio/flac",
+          "audio/aac",
+          "audio/opus"
+        ],
+        "max_bytes_each": 41943040
+      },
+      "billing": {
+        "unit": "per_second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "unit_price_usd": 0.08,
+        "pricing_basis": "duration_seconds",
+        "notes": {
+          "en": "Charged by requested video duration at an official reference rate of USD 0.08/s; final per-second quotes reflect group and membership multipliers.",
+          "zh": "按请求的视频时长计费，官方基准价为 0.08 USD/秒；实际每秒费用受分组与会员倍率影响，以平台提交前报价为准。"
         }
       }
     },

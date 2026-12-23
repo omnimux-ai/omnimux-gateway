@@ -4324,3 +4324,170 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 	assert.Equal(t, "https://cdn.example.test/f.png", aliasBody["input_reference"])
 	assert.Equal(t, "https://cdn.example.test/l.png", aliasBody["last_frame"])
 }
+
+func TestSoraPluginMuse20OpenAIRoutingAndBilling(t *testing.T) {
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+
+	decode := func(payload map[string]any) (map[string]any, error) {
+		ctx := map[string]any{
+			"model":         "muse-video-2-0",
+			"upstreamModel": "muse20-openai-decoder",
+			"body":          map[string]any{"kind": "json", "value": payload},
+		}
+		res, _, err := plugin.Engine.CallPathWithMemberJSON(
+			context.Background(), 0, plugin.Meta.JSONTextMember("requestBody"),
+			"protocols", []string{"openai_video", "decodeRequest"}, ctx,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out, _ := res.(map[string]any)
+		return out, nil
+	}
+
+	// Legacy muse-video must not be intercepted by the muse-video-2-0 unpinned routing guard.
+	legacyInfo := &relaycommon.RelayInfo{
+		OriginModelName: "muse-video",
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, IsModelMapped: false},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+	}
+	assert.False(t, New(plugin).isUnpinnedSeedanceFlashRequest(legacyInfo))
+
+	buildSent := func(upstream, payload string) (map[string]any, map[string]any, error) {
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "muse-video-2-0",
+			ChannelMeta: &relaycommon.ChannelMeta{
+				ChannelType:       constant.ChannelTypeOpenAI,
+				ChannelBaseUrl:    "https://upstream.example.invalid",
+				IsModelMapped:     true,
+				UpstreamModelName: upstream,
+			},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+		}
+		adaptor := New(plugin)
+		adaptor.Init(info)
+		assert.True(t, adaptor.isUnpinnedSeedanceFlashRequest(info))
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		if apiErr := adaptor.ValidateRequestAndSetAction(c, info); apiErr != nil {
+			return nil, nil, errors.New(apiErr.Message)
+		}
+		reader, err := adaptor.BuildRequestBody(c, info)
+		if err != nil {
+			return nil, nil, err
+		}
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+		if err != nil {
+			return sent, nil, err
+		}
+		return sent, facts, nil
+	}
+
+	// Route 1: eco OpenAI unified model emits string seconds, mandatory 720p, and reference_image_urls.
+	ecoSent, ecoFacts, err := buildSent("muse-video-2.0", `{"model":"muse-video-2-0","prompt":"drift","seconds":4,"aspect_ratio":"16:9","reference_image_urls":["https://cdn.example.test/r.png"]}`)
+	require.NoError(t, err)
+	assert.Equal(t, "muse-video-2.0", ecoSent["model"])
+	assert.Equal(t, "4", ecoSent["seconds"])
+	assert.Equal(t, "720p", ecoSent["resolution"])
+	assert.Equal(t, []any{"https://cdn.example.test/r.png"}, ecoSent["reference_image_urls"])
+	assert.NotContains(t, ecoSent, "mode")
+	assert.Equal(t, float64(4), ecoFacts["seconds"])
+	assert.Equal(t, "720p", ecoFacts["resolution"])
+
+	// Route 2: pro OpenAI fixed-resolution model emits integer seconds, images array, and never emits mode:reference.
+	proSent, proFacts, err := buildSent("muse-2.0-m9-720p", `{"model":"muse-video-2-0","prompt":"drift","seconds":30,"aspect_ratio":"9:16","reference_image_urls":["https://cdn.example.test/r.png"]}`)
+	require.NoError(t, err)
+	assert.Equal(t, "muse-2.0-m9-720p", proSent["model"])
+	assert.Equal(t, float64(30), proSent["seconds"])
+	assert.Equal(t, "720p", proSent["resolution"])
+	assert.Equal(t, []any{"https://cdn.example.test/r.png"}, proSent["images"])
+	assert.NotContains(t, proSent, "reference_image_urls")
+	assert.NotContains(t, proSent, "mode")
+	assert.Equal(t, float64(30), proFacts["seconds"])
+
+	// Route 3: self-pool route maps 16:9 to 1280x720 and sends duration + legacy muse-video model.
+	poolSent, poolFacts, err := buildSent("muse-video", `{"model":"muse-video-2-0","prompt":"drift","seconds":5,"aspect_ratio":"16:9"}`)
+	require.NoError(t, err)
+	assert.Equal(t, "muse-video", poolSent["model"])
+	assert.Equal(t, float64(5), poolSent["duration"])
+	assert.Equal(t, "1280x720", poolSent["size"])
+	assert.NotContains(t, poolSent, "resolution")
+	assert.Equal(t, float64(5), poolFacts["seconds"])
+
+	// Route-specific rejections on eco/pro/pool.
+	for _, tc := range []struct {
+		name     string
+		upstream string
+		payload  string
+		wantErr  string
+	}{
+		{"eco rejects first_frame", "muse-video-2.0", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"first_frame":"https://cdn.example.test/f.png"}`, "first_frame"},
+		{"eco rejects 21:9", "muse-video-2.0", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"aspect_ratio":"21:9"}`, "21:9"},
+		{"eco rejects 31s", "muse-video-2.0", `{"model":"muse-video-2-0","prompt":"p","seconds":31}`, "4 to 30"},
+		{"pro rejects first_frame", "muse-2.0-m9-720p", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"first_frame":"https://cdn.example.test/f.png"}`, "first_frame"},
+		{"pro rejects 21:9", "muse-2.0-m9-720p", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"aspect_ratio":"21:9"}`, "21:9"},
+		{"pro rejects seconds 31", "muse-2.0-m9-720p", `{"model":"muse-video-2-0","prompt":"p","seconds":31}`, "4 to 30"},
+		{"pool rejects last_frame", "muse-video", `{"model":"muse-video-2-0","prompt":"p","seconds":5,"first_frame":"https://cdn.example.test/f.png","last_frame":"https://cdn.example.test/l.png"}`, "last_frame"},
+		{"pool rejects 21:9", "muse-video", `{"model":"muse-video-2-0","prompt":"p","seconds":5,"aspect_ratio":"21:9"}`, "21:9"},
+		{"pool rejects seconds 2", "muse-video", `{"model":"muse-video-2-0","prompt":"p","seconds":2}`, "4 to 30"},
+		{"pool rejects generate_audio false", "muse-video", `{"model":"muse-video-2-0","prompt":"p","seconds":5,"generate_audio":false}`, "cannot be disabled"},
+		{"pro rejects generate_audio false", "muse-2.0-m9-720p", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"generate_audio":false}`, "cannot be disabled"},
+		{"direct build rejects 1080p", "muse-video-2.0", `{"model":"muse-video-2-0","prompt":"p","seconds":4,"resolution":"1080p"}`, "720p"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := buildSent(tc.upstream, tc.payload)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+
+	// Completion settlement ignores outer wall-clock duration and keeps explicit seconds.
+	resNoSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+		map[string]any{"model": "muse-video-2-0", "upstreamModel": "muse-video-2.0"},
+		map[string]any{"status": "SUCCESS"},
+		map[string]any{"model": "muse-video-2.0", "status": "completed", "duration": 272},
+	)
+	require.NoError(t, err)
+	assert.Empty(t, resNoSec)
+
+	resWithSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+		map[string]any{"model": "muse-video-2-0", "upstreamModel": "muse-video-2.0"},
+		map[string]any{"status": "SUCCESS"},
+		map[string]any{"model": "muse-video-2.0", "status": "completed", "seconds": "4", "duration": 272},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": int64(4)}, resWithSec)
+
+	resCapped, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+		map[string]any{"model": "muse-video-2-0", "upstreamModel": "muse-video-2.0"},
+		map[string]any{"status": "SUCCESS"},
+		map[string]any{"model": "muse-video-2.0", "status": "completed", "seconds": "0", "video_duration": 120},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": int64(30)}, resCapped)
+
+	// Decoder checks (video/audio ref limit 5, resolution 720p, output_format mp4, conflict checks).
+	for _, tc := range []struct {
+		name    string
+		payload map[string]any
+		wantErr string
+	}{
+		{"rejects output_format mov", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "output_format": "mov"}, "only supports mp4"},
+		{"rejects audio conflict", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "generate_audio": false, "audio": true}, "must agree"},
+		{"rejects 6 reference videos", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "videos": []string{"1", "2", "3", "4", "5", "6"}}, "limits"},
+		{"rejects 6 reference audios", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "audios": []string{"1", "2", "3", "4", "5", "6"}}, "limits"},
+		{"rejects 1080p", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "resolution": "1080p"}, "720p"},
+		{"rejects aspect_ratio ratio conflict", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "aspect_ratio": "16:9", "ratio": "9:16"}, "must match"},
+		{"rejects mixing frame and ref", map[string]any{"model": "muse-video-2-0", "prompt": "p", "seconds": 4, "first_frame": "https://a/f.png", "reference_image_urls": []string{"https://a/r.png"}}, "mutually exclusive"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decode(tc.payload)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}

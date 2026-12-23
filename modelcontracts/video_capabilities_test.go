@@ -815,6 +815,83 @@ func TestVideoCapabilitiesKling45Rules(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestVideoCapabilitiesMuse20Rules(t *testing.T) {
+	doc := fmt.Sprintf(`{"models":{
+		"muse-video-2-0":[
+			{"channel_id":201,"channel_type":%d,"profile":%q,"upstream_model":"muse-video-2.0","base_url":"https://example.com/eco","evidence":"eco","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":20},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]}
+			]},
+			{"channel_id":202,"channel_type":%d,"profile":"apimart_video","upstream_model":"muse-video-2-ext","base_url":"https://example.com/plus","evidence":"plus","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}]}
+			]},
+			{"channel_id":203,"channel_type":%d,"profile":%q,"upstream_model":"muse-2.0-m9-720p","base_url":"https://example.com/pro","evidence":"pro","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":20},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]}
+			]},
+			{"channel_id":204,"channel_type":%d,"profile":%q,"upstream_model":"muse-video","base_url":"https://example.com/pool","evidence":"pool","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["16:9","9:16","1:1"]}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive"}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["16:9","9:16","1:1"]}]}
+			]}
+		]
+	}}`, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI, constant.ChannelTypeApiMart, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI)
+
+	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
+	require.NoError(t, err)
+	assert.True(t, rules.HasMuse20OpenAI("muse-video-2-0"))
+	assert.False(t, rules.HasMuse20OpenAI("muse-video"))
+	assert.True(t, rules.HasProtocol("muse-video-2-0", VideoProtocolGenerations))
+	assert.True(t, rules.HasProtocol("muse-video-2-0", VideoProtocolOpenAI))
+	assert.True(t, rules.Accepts("muse-video-2-0", 201, VideoRequest{
+		Operation: "video_multi_ref", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1, "reference_images": 1}, Parameters: map[string]any{"duration": 4, "resolution": "720p", "aspect_ratio": "16:9"},
+	}))
+	assert.False(t, rules.Accepts("muse-video-2-0", 201, VideoRequest{
+		Operation: "first_frame", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1, "first_frame": 1}, Parameters: map[string]any{"duration": 4, "resolution": "720p"},
+	}))
+	assert.False(t, rules.Accepts("muse-video-2-0", 203, VideoRequest{
+		Operation: "text_to_video", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1}, Parameters: map[string]any{"duration": 4, "resolution": "720p", "aspect_ratio": "21:9"},
+	}))
+	assert.False(t, rules.Accepts("muse-video-2-0", 203, VideoRequest{
+		Operation: "text_to_video", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1}, Parameters: map[string]any{"duration": 45, "resolution": "720p"},
+	}))
+	assert.True(t, rules.Accepts("muse-video-2-0", 203, VideoRequest{
+		Operation: "text_to_video", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1}, Parameters: map[string]any{"duration": 30, "resolution": "720p", "aspect_ratio": "16:9"},
+	}))
+	assert.False(t, rules.Accepts("muse-video-2-0", 203, VideoRequest{
+		Operation: "text_to_video", Protocol: VideoProtocolOpenAI,
+		Slots: map[string]int{"prompt": 1}, Parameters: map[string]any{"duration": 30, "resolution": "720p"},
+	}))
+	assert.True(t, rules.Accepts("muse-video-2-0", 202, VideoRequest{
+		Operation: "first_last_frame", Protocol: VideoProtocolGenerations,
+		Slots: map[string]int{"prompt": 1, "first_frame": 1, "last_frame": 1}, Parameters: map[string]any{"duration": 4, "resolution": "720p", "aspect_ratio": "adaptive"},
+	}))
+	assert.False(t, rules.Accepts("muse-video-2-0", 202, VideoRequest{
+		Operation: "video_multi_ref", Protocol: VideoProtocolGenerations,
+		Slots: map[string]int{"prompt": 1, "reference_images": 11}, Parameters: map[string]any{"duration": 4, "resolution": "720p"},
+	}))
+	badAPIMartRef := fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":202,"channel_type":%d,"profile":"apimart_video","upstream_model":"muse-video-2-ext","base_url":"https://example.com","evidence":"e","operations":[{"id":"video_multi_ref"}]}]}}`, constant.ChannelTypeApiMart)
+	_, err = ReadVideoCapabilities(strings.NewReader(badAPIMartRef))
+	require.Error(t, err)
+	badMax := fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":203,"channel_type":%d,"profile":%q,"upstream_model":"muse-2.0-m9-720p","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":60},{"name":"resolution","enum":["720p"],"fixed":"720p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(badMax))
+	require.Error(t, err)
+	badVideos := fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":201,"channel_type":%d,"profile":%q,"upstream_model":"muse-video-2.0","base_url":"https://example.com","evidence":"e","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_videos","min":0,"max":6}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(badVideos))
+	require.Error(t, err)
+	badRes := fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":201,"channel_type":%d,"profile":%q,"upstream_model":"muse-video-2.0","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["1080p"],"fixed":"1080p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileMuse20OpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(badRes))
+	require.Error(t, err)
+}
+
 func TestPruneSubsumedVideoOperationsDropsStrictSubsets(t *testing.T) {
 	floatPtr := func(v float64) *float64 { return &v }
 	wide := Operation{

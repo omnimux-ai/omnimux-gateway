@@ -969,3 +969,55 @@ func TestKling45VideoContract(t *testing.T) {
 	assert.Equal(t, map[string]int{"prompt": 1, "first_frame": 1, "last_frame": 1}, routeReq.Slots)
 	assert.Equal(t, map[string]any{"duration": 10, "resolution": "480p", "aspect_ratio": "adaptive"}, routeReq.Parameters)
 }
+
+func TestMuse20VideoContract(t *testing.T) {
+	assert.Equal(t, "muse-video-2-ext", phaseOneWireModels["muse-video-2-0"])
+	validCases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"text-720p-mp4-stripped", request(opTextToVideo, map[string]any{"prompt": "lake", "duration": 4, "resolution": "720p", "aspect_ratio": "21:9", "output_format": "mp4", "generate_audio": false}), "720p"},
+		{"seconds-size-audio-alias", map[string]any{"prompt": "city", "seconds": "30", "quality": "720P", "size": "adaptive", "audio": false}, "720p"},
+		{"first-last-image-with-roles", map[string]any{"prompt": "morph", "duration": 4, "resolution": "720p", "first_frame_image": "https://cdn.example.com/f.png", "last_frame_image": "https://cdn.example.com/l.png"}, "720p"},
+		{"multi-ref-within-10", request(opVideoMultiRef, map[string]any{"prompt": "ref", "duration": 5, "resolution": "720p", "image_urls": []any{"https://a/1.png", "https://a/2.png"}, "videos": []any{"https://a/v.mp4"}, "audios": []any{"https://a/a.mp3"}}), "720p"},
+	}
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := validatePhaseOneVideoRequest("muse-video-2-0", tc.body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, out["resolution"])
+			assert.NotContains(t, out, "output_format")
+		})
+	}
+	invalidCases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"rejects duration 2", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 2}), "4 to 30"},
+		{"rejects duration 31", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 31}), "4 to 30"},
+		{"rejects resolution 1080p", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 4, "resolution": "1080p"}), "resolution"},
+		{"rejects output_format mov", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 4, "output_format": "mov"}), "only supports mp4"},
+		{"rejects draft", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 4, "draft": true}), "draft"},
+		{"rejects over 10 refs", request(opVideoMultiRef, map[string]any{"prompt": "x", "duration": 4, "image_urls": []any{"1", "2", "3", "4", "5", "6"}, "video_urls": []any{"1", "2", "3"}, "audio_urls": []any{"1", "2"}}), "at most 10"},
+		{"rejects 6 videos", request(opVideoMultiRef, map[string]any{"prompt": "x", "duration": 4, "video_urls": []any{"1", "2", "3", "4", "5", "6"}}), "videos <= 5"},
+		{"rejects 11 reference images", request(opVideoMultiRef, map[string]any{"prompt": "x", "duration": 4, "image_urls": []any{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}}), "at most 10"},
+		{"rejects non-adaptive first_frame ratio", request(opFirstFrame, map[string]any{"prompt": "x", "duration": 4, "aspect_ratio": "16:9", "image_with_roles": []any{roleImage("first")}}), "requires aspect_ratio adaptive"},
+		{"rejects last_frame only", map[string]any{"prompt": "x", "duration": 4, "last_frame_image": "https://cdn.example.com/l.png"}, "requires first_frame_image"},
+		{"rejects audio conflict", map[string]any{"prompt": "x", "duration": 4, "generate_audio": false, "audio": true}, "must agree"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest("muse-video-2-0", tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+	routeReq, err := VideoRoutingRequest("muse-video-2-0", map[string]any{
+		"prompt": "ref", "seconds": "4", "resolution": "720p", "videos": []any{"https://a/v.mp4"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opVideoMultiRef, routeReq.Operation)
+	assert.Equal(t, map[string]int{"prompt": 1, "reference_videos": 1}, routeReq.Slots)
+	assert.Equal(t, map[string]any{"duration": 4, "resolution": "720p"}, routeReq.Parameters)
+}

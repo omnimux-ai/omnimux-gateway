@@ -334,6 +334,8 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			normalizeEvoLinkKling45RequestBody(out, operation)
 		} else if isKling45UpstreamOrOrigin(info.OriginModelName, upstream) {
 			normalizeKling45APIMartRequestBody(out, operation)
+		} else if isMuse20UpstreamOrOrigin(info.OriginModelName, upstream) {
+			normalizeMuse20APIMartRequestBody(out, operation)
 		}
 		// fork: Omni-Flash-Ext 的按次价只覆盖 ≤1080P 档，超档（4K / 超时长）在入口拒绝，避免上游计费高于售价。
 		if isOmniFlashExtModel(upstream) || isOmniFlashExtModel(info.OriginModelName) {
@@ -506,6 +508,30 @@ func normalizeEvoLinkKling45RequestBody(body map[string]any, operation string) {
 	}
 	for _, field := range []string{"nsfw_check", "audio", "generate_audio", "output_format", "watermark", "return_last_frame", "omni_reference_task_type", "generation_type"} {
 		delete(body, field)
+	}
+}
+
+func isMuse20UpstreamOrOrigin(origin, upstream string) bool {
+	for _, candidate := range []string{origin, upstream} {
+		if canonical, ok := canonicalPhaseOneVideoModel(candidate); ok && canonical == "muse-video-2-0" {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeMuse20APIMartRequestBody(body map[string]any, operation string) {
+	if operation == "" {
+		operation = inferEvoLinkOperationFromBody(body)
+	}
+	delete(body, "size")
+	delete(body, "quality")
+	delete(body, "audio")
+	if strings.EqualFold(asString(body["aspect_ratio"]), "adaptive") {
+		body["aspect_ratio"] = "auto"
+	}
+	if operation == opFirstFrame || operation == opFirstLastFrame {
+		delete(body, "aspect_ratio")
 	}
 }
 
@@ -1400,6 +1426,7 @@ func (a *TaskAdaptor) GetModelList() []string {
 		"kling-v2-6",
 		"kling-v3",
 		"kling-4-5",
+		"muse-video-2-0",
 		"seedance-2-0",
 		"seedance-2-0-fast",
 		"seedance-2-0-mini",
