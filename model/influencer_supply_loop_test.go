@@ -57,6 +57,30 @@ type legacyM4TemplateFeature struct {
 
 func (legacyM4TemplateFeature) TableName() string { return "influencer_template_features" }
 
+type legacyM5GapDirective struct {
+	DirectiveID         string  `gorm:"type:varchar(64);primaryKey"`
+	Surface             string  `gorm:"type:varchar(16);not null;index:idx_icgd_surface_status,priority:1"`
+	TagBucket           string  `gorm:"type:varchar(96);not null;index"`
+	ActionType          string  `gorm:"type:varchar(64);not null"`
+	AestheticStyle      string  `gorm:"type:varchar(64);not null"`
+	Priority            string  `gorm:"type:varchar(32);not null;index"`
+	GapScore            float64 `gorm:"not null;index"`
+	UniqueUsers7d       int     `gorm:"column:unique_users_7d;not null"`
+	ImportCount7d       int     `gorm:"column:import_count_7d;not null"`
+	RemakeCount7d       int     `gorm:"column:remake_count_7d;not null"`
+	ActiveSupplyCount   int     `gorm:"not null"`
+	TargetPlatformsJSON string  `gorm:"type:text;not null"`
+	SeedQueriesJSON     string  `gorm:"type:text;not null"`
+	TargetCount         int     `gorm:"not null"`
+	CollectedCount      int     `gorm:"not null"`
+	Status              string  `gorm:"type:varchar(32);not null;index:idx_icgd_surface_status,priority:2"`
+	ExpiresAt           int64   `gorm:"not null;index"`
+	CreatedAt           int64   `gorm:"not null"`
+	UpdatedAt           int64   `gorm:"not null"`
+}
+
+func (legacyM5GapDirective) TableName() string { return "influencer_crawl_gap_directives" }
+
 func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 	selected := os.Getenv("__TEST_REC_DB_DIALECT")
 	if selected == "" {
@@ -147,6 +171,16 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: nowSec - 3600, UpdatedAt: nowSec - 3600,
 			}).Error)
 
+			// Simulate upgrading a non-empty M5 influencer_crawl_gap_directives table (no target_user_ids_json).
+			require.NoError(t, db.AutoMigrate(&legacyM5GapDirective{}))
+			require.NoError(t, db.Create(&legacyM5GapDirective{
+				DirectiveID: "gap_app_legacy_row", Surface: "app", TagBucket: "gesture_dance:pure_desire",
+				ActionType: "gesture_dance", AestheticStyle: "pure_desire", Priority: influencer.GapPriorityP2Trending,
+				GapScore: 1.0, UniqueUsers7d: 3, ImportCount7d: 3, RemakeCount7d: 0, ActiveSupplyCount: 2,
+				TargetPlatformsJSON: `["douyin"]`, SeedQueriesJSON: `["legacy"]`, TargetCount: 2, CollectedCount: 0,
+				Status: influencer.GapStatusPending, ExpiresAt: nowSec + 3600, CreatedAt: nowSec - 3600, UpdatedAt: nowSec - 3600,
+			}).Error)
+
 			models := []any{
 				&Option{},
 				&InfluencerTemplateFeature{},
@@ -160,14 +194,20 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 				&InfluencerUserImportLink{},
 				&InfluencerCrawlGapDirective{},
 				&InfluencerSeedCreator{},
+				&InfluencerSearchQueryEvent{},
+				&InfluencerSearchCrawlTarget{},
 			}
-			// Run AutoMigrate + backfill + second AutoMigrate across all 11 rec + supply models (plus Option).
+			// Run AutoMigrate + backfill + second AutoMigrate across all rec + supply + search models (plus Option).
 			require.NoError(t, db.AutoMigrate(models...))
 			require.NoError(t, BackfillInfluencerTemplateEmbeddings(db))
 			require.NoError(t, db.AutoMigrate(models...))
 			var upgraded InfluencerTemplateFeature
 			require.NoError(t, db.Model(&InfluencerTemplateFeature{}).Select("embedding_json").Where("surface = ? AND template_id = ?", "app", "tpl_legacy_m4").First(&upgraded).Error)
 			assert.Equal(t, "[]", upgraded.EmbeddingJSON, "legacy M4 row must upgrade cleanly and backfill embedding_json")
+			var upgradedGap InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", "gap_app_legacy_row").First(&upgradedGap).Error)
+			assert.Equal(t, "gesture_dance:pure_desire", upgradedGap.TagBucket)
+			assert.Empty(t, DecodeIntSliceJSON(upgradedGap.TargetUserIDsJSON))
 
 			// Channel B privacy stripping on both links and analysis rows.
 			require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
@@ -238,8 +278,9 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 1, gapSum.ZeroSupplyCount)
 			activeGaps, err := ListActiveGapDirectives(ctx, "app", nowSec)
 			require.NoError(t, err)
-			require.Len(t, activeGaps, 1)
+			require.Len(t, activeGaps, 2)
 			assert.Equal(t, influencer.GapPriorityP0ZeroSupply, activeGaps[0].Priority)
+			assert.Equal(t, "gap_app_legacy_row", activeGaps[1].DirectiveID)
 
 			seedSum, err := RecomputeInfluencerSeedCreators(ctx, nowSec, InfluencerSeedCreatorOptions{
 				Surface: "app", P0WeeklyCap: 3, P1WeeklyCap: 2, EvictEmptyRounds: 3, EvictLowCVRRound: 2,
@@ -308,6 +349,80 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			breakers, err := GetInfluencerPlatformCircuitBreakers(ctx, nowSec)
 			require.NoError(t, err)
 			assert.Equal(t, influencer.CircuitHalfOpen, breakers["douyin"].Status)
+
+			// Active-user feed events merge into shared bucket directive, exclude disliked tags, and push back via GapDirectiveID.
+			require.NoError(t, SaveInfluencerUserProfile(ctx, &InfluencerUserProfile{
+				UserID: 403, DislikedTagsJSON: `{"makeup_closeup":-4}`,
+			}))
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u401_fav", UserID: 401, Surface: "app", SessionID: "s1",
+				TemplateID: "tpl_makeup_seed", EventType: "template_favorite",
+				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 120,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u402_click", UserID: 402, Surface: "app", SessionID: "s2",
+				TemplateID: "tpl_makeup_seed", EventType: "remake_click",
+				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 60,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u403_disliked", UserID: 403, Surface: "app", SessionID: "s3",
+				TemplateID: "tpl_makeup_seed", EventType: "template_favorite",
+				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 30,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u404_imp_only", UserID: 404, Surface: "app", SessionID: "s4",
+				TemplateID: "tpl_makeup_seed", EventType: "template_impression",
+				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 10,
+			}).Error)
+			// Medium-intent threshold: 3x category_select = 4.5 >= 4.0 qualifies user 405.
+			for i := range 3 {
+				require.NoError(t, db.Create(&InfluencerFeedEvent{
+					EventID: "ev_u405_cat_" + strconv.Itoa(i), UserID: 405, Surface: "app", SessionID: "s5",
+					TemplateID: "tpl_daily_seed", EventType: "category_select",
+					Category: influencer.FeedCategoryDailyCandid, TagsJSON: `["daily_candid","everyday_natural"]`, CreatedAt: nowSec - int64(20-i),
+				}).Error)
+			}
+
+			dynGapSum, err := RecomputeInfluencerSupplyGaps(ctx, nowSec, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, dynGapSum.ActiveUsers, 3)
+
+			makeupDirID := influencer.ComputeGapDirectiveID("app", "makeup_closeup", "old_money_gala")
+			var makeupDir InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", makeupDirID).First(&makeupDir).Error)
+			assert.Equal(t, []int{401, 402}, DecodeIntSliceJSON(makeupDir.TargetUserIDsJSON), "disliked 403 and impression-only 404 must be excluded")
+			assert.Equal(t, 4, makeupDir.TargetCount)
+
+			dailyDirID := influencer.ComputeGapDirectiveID("app", "daily_candid", "everyday_natural")
+			var dailyDir InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", dailyDirID).First(&dailyDir).Error)
+			assert.Equal(t, []int{405}, DecodeIntSliceJSON(dailyDir.TargetUserIDsJSON))
+			assert.Equal(t, 2, dailyDir.TargetCount)
+
+			dynBudget, err := ComputeInfluencerActiveSupplyBudget(ctx, "app", nowSec, influencer.DynamicBudgetInput{})
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, dynBudget.ActiveUsers, 6)
+			assert.Greater(t, dynBudget.EffectiveBudget, influencer.DefaultBudgetMinFloor)
+
+			// Ingest with GapDirectiveID alone must auto-enqueue target_user_ids into PendingPushbackJSON.
+			gapIngestRes, err := IngestQualityGatedTemplate(ctx, "app", InfluencerSupplyIngestRecord{
+				TemplateID: "tpl_m5_gap_pb_1", Category: influencer.FeedCategoryMakeupStyle,
+				Tags:        []string{"makeup_closeup", "old_money_gala"},
+				ActionTypes: []string{"makeup_closeup"}, AestheticStyles: []string{"old_money_gala"},
+				DurationSec: 12, Width: 540, Height: 960, IsFemaleSolo: true, RemakeFeasibility: 0.88,
+				Embedding: []float64{0, 1, 0}, GapDirectiveID: makeupDirID,
+			}, nowSec)
+			require.NoError(t, err)
+			require.True(t, gapIngestRes.GateResult.Passed)
+			require.True(t, gapIngestRes.Inserted)
+			assert.Equal(t, 2, gapIngestRes.PushbackCnt)
+			for _, uid := range []int{401, 402} {
+				prof, pErr := GetOrInitInfluencerUserProfile(ctx, uid)
+				require.NoError(t, pErr)
+				assert.Contains(t, DecodeStringSliceJSON(prof.PendingPushbackJSON), "tpl_m5_gap_pb_1")
+			}
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

@@ -19,6 +19,7 @@ const (
 
 	GapPriorityP0ZeroSupply = "P0_ZERO_SUPPLY"
 	GapPriorityP1HighGap    = "P1_HIGH_GAP"
+	GapPriorityP1UserActive = "P1_USER_ACTIVE"
 	GapPriorityP2Trending   = "P2_TRENDING"
 
 	GapStatusPending   = "pending"
@@ -43,24 +44,37 @@ const (
 	GateVisualDedupe        = "gate_visual_dedupe"
 	GateWeeklyCapTaxonomy   = "gate_weekly_cap_and_taxonomy"
 
-	DefaultDailyImportSampleLimit     = 5
-	DefaultGapMinUniqueUsers          = 3
-	DefaultGapDirectiveTTLHours       = 72
-	DefaultGapMaxDirectives           = 10
-	DefaultGapUserDailyCap            = 2
-	DefaultSeedP0WeeklyCap            = 3
-	DefaultSeedP1WeeklyCap            = 2
-	DefaultSeedEvictEmptyRounds       = 3
-	DefaultSeedEvictLowCVRRounds      = 2
-	DefaultQualityMinDurationSec      = 4
-	DefaultQualityMaxDurationSec      = 25
-	DefaultQualityMinShortEdgePx      = 720
-	DefaultQualityMinFeasibility      = 0.65
-	DefaultQualityMaxCosineSim        = 0.92
-	DefaultImportTagBoostBase         = 8.0
-	DefaultImportTagBoostConvertedAdd = 6.0
-	DefaultDailyCrawlBudget           = 40
-	DefaultPendingPushbackMax         = 20
+	DefaultDailyImportSampleLimit          = 5
+	DefaultGapMinUniqueUsers               = 3
+	DefaultGapDirectiveTTLHours            = 72
+	DefaultGapMaxDirectives                = 25
+	DefaultGapUserDailyCap                 = 2
+	DefaultSeedP0WeeklyCap                 = 3
+	DefaultSeedP1WeeklyCap                 = 2
+	DefaultSeedEvictEmptyRounds            = 3
+	DefaultSeedEvictLowCVRRounds           = 2
+	DefaultQualityMinDurationSec           = 4
+	DefaultQualityMaxDurationSec           = 30
+	DefaultQualityMinShortEdgePx           = 540
+	DefaultQualityMinAspectRatio           = 0.40
+	DefaultQualityMaxAspectRatio           = 0.85
+	DefaultQualityMinFeasibility           = 0.65
+	DefaultQualityMaxCosineSim             = 0.92
+	DefaultImportTagBoostBase              = 8.0
+	DefaultImportTagBoostConvertedAdd      = 6.0
+	DefaultDailyCrawlBudget                = 40
+	DefaultBudgetBaseFloor                 = 4
+	DefaultBudgetMinFloor                  = 6
+	DefaultBudgetMaxCeiling                = 60
+	DefaultBudgetPerActiveUser             = 2
+	DefaultBudgetHighIntentUserCap         = 3
+	DefaultBudgetPerBucketCap              = 6
+	DefaultBudgetLinearUserKnee            = 20
+	DefaultUserDemandActiveWindowHours     = 24
+	DefaultUserDemandFallbackWindowHours   = 72
+	DefaultUserDemandMediumWeightThreshold = 4.0
+	DefaultUserDemandMaxBucketsPerUser     = 2
+	DefaultPendingPushbackMax              = 20
 )
 
 var (
@@ -78,18 +92,21 @@ var (
 		"street_walk":       {"street_walk", "街拍", "走路", "ootd", "穿搭走秀", "walk", "catwalk", "runway", "街走"},
 		"seated_tease":      {"seated_tease", "坐姿", "互动", "镜头感", "坐着拍", "seated", "sitting"},
 		"lipsync_closeup":   {"lipsync_closeup", "对口型", "口型", "特写", "自拍", "lipsync", "lip sync", "closeup", "表情管理"},
+		"makeup_closeup":    {"makeup_closeup", "妆造", "化妆", "妆容", "发型", "编发", "美妆", "makeup", "hairstyle"},
+		"daily_candid":      {"daily_candid", "生活随拍", "随拍", "日常", "碎片", "vlog", "candid", "daily life"},
 	}
 
 	aestheticKeywordMap = map[string][]string{
-		"pure_desire":     {"pure_desire", "纯欲", "清纯", "甜欲", "初恋脸", "软妹"},
-		"old_money_gala":  {"old_money_gala", "老钱", "礼服", "晚宴", "名媛", "轻奢晚宴", "old money", "gala"},
-		"kpop_idol":       {"kpop_idol", "韩系女团", "韩系", "打歌服", "爱豆", "甜酷女团", "kpop", "idol"},
-		"cool_guofeng":    {"cool_guofeng", "清冷国风", "国风", "新中式", "汉服", "古风", "旗袍", "guofeng", "hanfu", "new chinese"},
-		"hk_retro":        {"hk_retro", "港风", "复古港风", "港片", "hk retro", "hong kong retro", "复古"},
-		"quiet_luxury":    {"quiet_luxury", "静奢", "极简", "高级感", "通勤", "quiet luxury", "minimal", "old money"},
-		"sweet_spicy_y2k": {"sweet_spicy_y2k", "甜酷", "辣妹", "y2k", "千禧", "sweet spicy"},
-		"island_sunset":   {"island_sunset", "海岛", "落日", "海边", "度假", "beach", "sunset", "island"},
-		"french_chic":     {"french_chic", "法式", "法式复古", "法式慵懒", "慵懒风", "french chic", "french", "parisian"},
+		"pure_desire":      {"pure_desire", "纯欲", "清纯", "甜欲", "初恋脸", "软妹"},
+		"old_money_gala":   {"old_money_gala", "老钱", "礼服", "晚宴", "名媛", "轻奢晚宴", "old money", "gala"},
+		"kpop_idol":        {"kpop_idol", "韩系女团", "韩系", "打歌服", "爱豆", "甜酷女团", "kpop", "idol"},
+		"cool_guofeng":     {"cool_guofeng", "清冷国风", "国风", "新中式", "汉服", "古风", "旗袍", "guofeng", "hanfu", "new chinese"},
+		"hk_retro":         {"hk_retro", "港风", "复古港风", "港片", "hk retro", "hong kong retro", "复古"},
+		"quiet_luxury":     {"quiet_luxury", "静奢", "极简", "高级感", "通勤", "quiet luxury", "minimal", "old money"},
+		"sweet_spicy_y2k":  {"sweet_spicy_y2k", "甜酷", "辣妹", "y2k", "千禧", "sweet spicy"},
+		"island_sunset":    {"island_sunset", "海岛", "落日", "海边", "度假", "beach", "sunset", "island"},
+		"french_chic":      {"french_chic", "法式", "法式复古", "法式慵懒", "慵懒风", "french chic", "french", "parisian"},
+		"everyday_natural": {"everyday_natural", "日常自然", "生活感", "随手拍", "松弛感", "自然光", "everyday", "natural"},
 	}
 
 	outfitKeywordMap = map[string][]string{
@@ -235,7 +252,7 @@ func ClassifyImportVideoL1(title, platform string, durationSec int) ImportTaggin
 
 	if slices.Contains(res.ActionTypes, "street_walk") || slices.Contains(res.ActionTypes, "outfit_transition") {
 		res.Framing = "full_body"
-	} else if slices.Contains(res.ActionTypes, "lipsync_closeup") || slices.Contains(res.ActionTypes, "seated_tease") {
+	} else if slices.Contains(res.ActionTypes, "lipsync_closeup") || slices.Contains(res.ActionTypes, "seated_tease") || slices.Contains(res.ActionTypes, "makeup_closeup") {
 		res.Framing = "closeup"
 		res.MotionIntensity = "low"
 	}
@@ -461,10 +478,17 @@ func ValidateTemplateQualityGates(in TemplateQualityGateInput, existingEmbedding
 
 	// Gate 2: physical video feasibility.
 	if in.DurationSec < DefaultQualityMinDurationSec || in.DurationSec > DefaultQualityMaxDurationSec {
-		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "duration must be between 4 and 25 seconds"}
+		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "duration must be between 4 and 30 seconds"}
 	}
 	if in.Width <= 0 || in.Height <= 0 || min(in.Width, in.Height) < DefaultQualityMinShortEdgePx {
-		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "video resolution short edge must be at least 720px"}
+		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "video resolution short edge must be at least 540px"}
+	}
+	if in.Height <= in.Width {
+		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "video must be vertical portrait (height > width)"}
+	}
+	aspectRatio := float64(in.Width) / float64(in.Height)
+	if aspectRatio < DefaultQualityMinAspectRatio || aspectRatio > DefaultQualityMaxAspectRatio {
+		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "video portrait aspect ratio must be between 0.40 and 0.85"}
 	}
 	if in.HeavyFaceOcclusion || in.ExcessiveCuts {
 		return TemplateQualityGateResult{Passed: false, FailedGate: GatePhysicalFeasibility, Reason: "video rejected for heavy face occlusion or excessive cuts"}
@@ -560,6 +584,155 @@ func ComputeDailyCrawlQuotas(totalBudget int, activeSeedPlatforms, openCircuitPl
 
 	reallocated := int(math.Round(float64(baseSeed) * openFraction))
 	reallocated = max(0, min(baseSeed, reallocated))
+	gapBonus := int(math.Round(float64(reallocated) * 0.6))
+	trendBonus := reallocated - gapBonus
+
+	return DailyCrawlQuotas{
+		TotalBudget:     totalBudget,
+		GapDirectives:   baseGap + gapBonus,
+		SeedCreators:    baseSeed - reallocated,
+		Trending:        baseTrending + trendBonus,
+		BaselineRefresh: baseBaseline,
+		ReallocatedSeed: reallocated,
+	}
+}
+
+// IsStrongDemandFeedEvent reports whether eventType qualifies an active user with a single interaction.
+func IsStrongDemandFeedEvent(eventType string) bool {
+	switch strings.TrimSpace(eventType) {
+	case "remake_submit", "work_save", "upscale", "import_video_tag", "template_favorite", "remake_click":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsMediumDemandFeedEvent reports whether eventType counts toward the cumulative medium-intent activation threshold.
+func IsMediumDemandFeedEvent(eventType string) bool {
+	switch strings.TrimSpace(eventType) {
+	case "preview_loop_ge2", "preview_complete", "template_open", "category_select":
+		return true
+	default:
+		return false
+	}
+}
+
+// DynamicBudgetInput configures per-active-user daily crawl budget sizing with sublinear dampening.
+type DynamicBudgetInput struct {
+	ActiveUsers           int
+	MergedBucketTargetSum int
+	BaseFloor             int
+	MinFloor              int
+	MaxCeiling            int
+	PerActiveUser         int
+	LinearUserKnee        int
+}
+
+// DynamicBudgetResult reports the effective crawl budget and its active-user breakdown.
+type DynamicBudgetResult struct {
+	EffectiveBudget  int `json:"effective_budget"`
+	BaseFloor        int `json:"base_floor"`
+	UserDrivenBudget int `json:"user_driven_budget"`
+	UserBudgetCap    int `json:"user_budget_cap"`
+	ActiveUsers      int `json:"active_users"`
+}
+
+// ComputeDynamicDailyCrawlBudget scales daily crawl capacity from qualified active users and merged demand buckets.
+func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
+	baseFloor := in.BaseFloor
+	if baseFloor <= 0 {
+		baseFloor = DefaultBudgetBaseFloor
+	}
+	minFloor := in.MinFloor
+	if minFloor <= 0 {
+		minFloor = DefaultBudgetMinFloor
+	}
+	maxCeiling := in.MaxCeiling
+	if maxCeiling <= 0 {
+		maxCeiling = DefaultBudgetMaxCeiling
+	}
+	if maxCeiling < minFloor {
+		maxCeiling = minFloor
+	}
+	perUser := in.PerActiveUser
+	if perUser <= 0 {
+		perUser = DefaultBudgetPerActiveUser
+	}
+	knee := in.LinearUserKnee
+	if knee <= 0 {
+		knee = DefaultBudgetLinearUserKnee
+	}
+	activeUsers := max(0, in.ActiveUsers)
+
+	userCap := 0
+	if activeUsers > 0 {
+		if activeUsers <= knee {
+			userCap = activeUsers * perUser
+		} else {
+			userCap = knee*perUser + int(math.Floor(6.0*math.Sqrt(float64(activeUsers-knee))))
+		}
+	}
+
+	rawUserNeed := max(0, in.MergedBucketTargetSum)
+	if rawUserNeed == 0 && activeUsers > 0 {
+		rawUserNeed = min(activeUsers*perUser, userCap)
+	}
+	userBudget := min(rawUserNeed, userCap)
+	effective := max(minFloor, min(maxCeiling, baseFloor+userBudget))
+	return DynamicBudgetResult{
+		EffectiveBudget:  effective,
+		BaseFloor:        baseFloor,
+		UserDrivenBudget: userBudget,
+		UserBudgetCap:    userCap,
+		ActiveUsers:      activeUsers,
+	}
+}
+
+// ComputeDynamicCrawlQuotas splits totalBudget 55/25/12/8 when user-driven demand is present
+// (80% user-driven queues, 20% discovery/baseline) and reallocates circuit-open seed share 3:2.
+// Falls back to ComputeDailyCrawlQuotas when userDrivenDemand <= 0.
+func ComputeDynamicCrawlQuotas(totalBudget, userDrivenDemand int, activeSeedPlatforms, openCircuitPlatforms []string) DailyCrawlQuotas {
+	if totalBudget <= 0 {
+		return DailyCrawlQuotas{}
+	}
+	if userDrivenDemand <= 0 {
+		return ComputeDailyCrawlQuotas(totalBudget, activeSeedPlatforms, openCircuitPlatforms)
+	}
+	baseGap := int(math.Round(float64(totalBudget) * 0.55))
+	baseSeed := int(math.Round(float64(totalBudget) * 0.25))
+	baseTrending := int(math.Round(float64(totalBudget) * 0.12))
+	baseBaseline := max(0, totalBudget-baseGap-baseSeed-baseTrending)
+
+	openSet := make(map[string]bool, len(openCircuitPlatforms))
+	for _, p := range openCircuitPlatforms {
+		if norm := strings.ToLower(strings.TrimSpace(p)); norm != "" {
+			openSet[norm] = true
+		}
+	}
+	openFraction := 0.0
+	if len(activeSeedPlatforms) > 0 {
+		seen := make(map[string]bool, len(activeSeedPlatforms))
+		totalPlatforms := 0
+		openCount := 0
+		for _, p := range activeSeedPlatforms {
+			norm := strings.ToLower(strings.TrimSpace(p))
+			if norm == "" || seen[norm] {
+				continue
+			}
+			seen[norm] = true
+			totalPlatforms++
+			if openSet[norm] {
+				openCount++
+			}
+		}
+		if totalPlatforms > 0 {
+			openFraction = float64(openCount) / float64(totalPlatforms)
+		}
+	} else if len(openSet) > 0 {
+		openFraction = 1.0
+	}
+
+	reallocated := max(0, min(baseSeed, int(math.Round(float64(baseSeed)*openFraction))))
 	gapBonus := int(math.Round(float64(reallocated) * 0.6))
 	trendBonus := reallocated - gapBonus
 

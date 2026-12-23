@@ -340,6 +340,9 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "category is too long")
 		return
 	}
+	if category != influencer.FeedCategoryRecommended && category != influencer.FeedCategoryFavorites {
+		category = influencer.NormalizeHomeFeedCategory(category, nil)
+	}
 	pageSize := influencer.DefaultExplorePageSize
 	if rawSize := strings.TrimSpace(c.Query("page_size")); rawSize != "" {
 		parsed, err := strconv.Atoi(rawSize)
@@ -505,6 +508,9 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 				cand.IsEditorial = true
 				cand.EditorialPriority = prio
 			}
+			if cand.Category != "" {
+				cand.Category = influencer.NormalizeHomeFeedCategory(cand.Category, cand.ActionTypes)
+			}
 			if cand.IsFemaleSolo && cand.PoolStage != influencer.PoolStageDemoted && cand.Category != "" {
 				availableCats[cand.Category] = true
 			}
@@ -621,6 +627,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		src.AestheticStyle = firstAesthetic
 		src.UseCases = entry.Candidate.UseCases
 		src.RecTraceID = recTraceID
+		src.Category = entry.Candidate.Category
 		src.PoolStage = entry.Candidate.PoolStage
 		src.SourceChannel = entry.SourceChannel
 		items = append(items, src)

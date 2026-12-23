@@ -21,6 +21,9 @@ const (
 	FeedCategoryVibeTransform = "vibe_transform"
 	FeedCategoryOOTD          = "ootd"
 	FeedCategoryJazz          = "jazz"
+	FeedCategoryVibe          = "氛围感"
+	FeedCategoryBeatTransform = "变装卡点"
+	FeedCategorySweetInteract = "甜妹互动"
 	FeedCategoryTextureOOTD   = "质感穿搭"
 	FeedCategoryMakeupStyle   = "妆造美学"
 	FeedCategoryDailyCandid   = "生活随拍"
@@ -88,9 +91,10 @@ var (
 		FeedCategoryGesture,
 		FeedCategoryKpop,
 		FeedCategoryGuofeng,
-		FeedCategoryVibeTransform,
-		FeedCategoryOOTD,
 		FeedCategoryJazz,
+		FeedCategoryVibe,
+		FeedCategoryBeatTransform,
+		FeedCategorySweetInteract,
 		FeedCategoryTextureOOTD,
 		FeedCategoryMakeupStyle,
 		FeedCategoryDailyCandid,
@@ -101,12 +105,16 @@ var (
 		FeedCategoryGesture:       "手势舞",
 		FeedCategoryKpop:          "女团",
 		FeedCategoryGuofeng:       "国风",
-		FeedCategoryVibeTransform: "氛围变装",
-		FeedCategoryOOTD:          "穿搭街拍",
 		FeedCategoryJazz:          "爵士",
+		FeedCategoryVibe:          "氛围感",
+		FeedCategoryBeatTransform: "变装卡点",
+		FeedCategorySweetInteract: "甜妹互动",
 		FeedCategoryTextureOOTD:   "质感穿搭",
 		FeedCategoryMakeupStyle:   "妆造美学",
 		FeedCategoryDailyCandid:   "生活随拍",
+		// Legacy read-side compatibility labels.
+		FeedCategoryVibeTransform: "氛围变装",
+		FeedCategoryOOTD:          "穿搭街拍",
 	}
 
 	ActionTypeTags = []string{
@@ -118,6 +126,8 @@ var (
 		"street_walk",
 		"seated_tease",
 		"lipsync_closeup",
+		"makeup_closeup",
+		"daily_candid",
 	}
 
 	AestheticStyleTags = []string{
@@ -130,6 +140,7 @@ var (
 		"sweet_spicy_y2k",
 		"island_sunset",
 		"french_chic",
+		"everyday_natural",
 	}
 
 	UseCaseTags = []string{
@@ -172,10 +183,10 @@ var (
 	}
 
 	rolePreferredCategories = map[string][]string{
-		"live_streamer":    {FeedCategoryGesture, FeedCategoryJazz, FeedCategoryKpop},
-		"beauty_blogger":   {FeedCategoryVibeTransform, FeedCategoryMakeupStyle, FeedCategoryGuofeng, FeedCategoryJazz, FeedCategoryDailyCandid},
-		"fashion_commerce": {FeedCategoryOOTD, FeedCategoryTextureOOTD, FeedCategoryVibeTransform},
-		"mcn_operator":     {FeedCategoryKpop, FeedCategoryGesture, FeedCategoryGuofeng, FeedCategoryOOTD, FeedCategoryTextureOOTD, FeedCategoryDailyCandid},
+		"live_streamer":    {FeedCategoryGesture, FeedCategoryJazz, FeedCategoryKpop, FeedCategorySweetInteract},
+		"beauty_blogger":   {FeedCategoryVibe, FeedCategoryBeatTransform, FeedCategoryMakeupStyle, FeedCategoryGuofeng, FeedCategoryJazz, FeedCategoryDailyCandid},
+		"fashion_commerce": {FeedCategoryTextureOOTD, FeedCategoryBeatTransform, FeedCategoryVibe},
+		"mcn_operator":     {FeedCategoryKpop, FeedCategoryGesture, FeedCategoryGuofeng, FeedCategoryTextureOOTD, FeedCategorySweetInteract, FeedCategoryDailyCandid},
 	}
 
 	roleDefaultUseCases = map[string][]string{
@@ -189,24 +200,26 @@ var (
 		FeedCategoryGesture:       "gesture_dance",
 		FeedCategoryKpop:          "kpop_beat",
 		FeedCategoryGuofeng:       "slow_lookback",
-		FeedCategoryVibeTransform: "outfit_transition",
-		FeedCategoryOOTD:          "street_walk",
 		FeedCategoryJazz:          "jazz_groove",
+		FeedCategoryVibe:          "slow_lookback",
+		FeedCategoryBeatTransform: "outfit_transition",
+		FeedCategorySweetInteract: "seated_tease",
 		FeedCategoryTextureOOTD:   "street_walk",
-		FeedCategoryMakeupStyle:   "outfit_transition",
-		FeedCategoryDailyCandid:   "slow_lookback",
+		FeedCategoryMakeupStyle:   "makeup_closeup",
+		FeedCategoryDailyCandid:   "daily_candid",
 	}
 
 	categoryDefaultAesthetic = map[string]string{
 		FeedCategoryGesture:       "pure_desire",
 		FeedCategoryKpop:          "kpop_idol",
 		FeedCategoryGuofeng:       "cool_guofeng",
-		FeedCategoryVibeTransform: "old_money_gala",
-		FeedCategoryOOTD:          "quiet_luxury",
 		FeedCategoryJazz:          "hk_retro",
+		FeedCategoryVibe:          "french_chic",
+		FeedCategoryBeatTransform: "sweet_spicy_y2k",
+		FeedCategorySweetInteract: "pure_desire",
 		FeedCategoryTextureOOTD:   "quiet_luxury",
 		FeedCategoryMakeupStyle:   "old_money_gala",
-		FeedCategoryDailyCandid:   "pure_desire",
+		FeedCategoryDailyCandid:   "everyday_natural",
 	}
 
 	shanghaiTZ = time.FixedZone("Asia/Shanghai", 8*3600)
@@ -321,9 +334,73 @@ type InferredTemplateFeatures struct {
 	RemakeFeasibility float64
 }
 
+// NormalizeHomeFeedCategory maps legacy category IDs and Chinese labels to the canonical 10-category ID.
+// Returns the trimmed lowercased value when unrecognized.
+func NormalizeHomeFeedCategory(raw string, actionTypes []string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	switch lower {
+	case FeedCategoryVibeTransform, "氛围变装":
+		if slices.Contains(actionTypes, "outfit_transition") {
+			return FeedCategoryBeatTransform
+		}
+		return FeedCategoryVibe
+	case FeedCategoryOOTD, "穿搭街拍":
+		return FeedCategoryTextureOOTD
+	case FeedCategoryGesture, "手势舞":
+		return FeedCategoryGesture
+	case FeedCategoryKpop, "女团", "女团舞":
+		return FeedCategoryKpop
+	case FeedCategoryGuofeng, "国风":
+		return FeedCategoryGuofeng
+	case FeedCategoryJazz, "爵士", "爵士舞":
+		return FeedCategoryJazz
+	case FeedCategoryVibe, FeedCategoryBeatTransform, FeedCategorySweetInteract,
+		FeedCategoryTextureOOTD, FeedCategoryMakeupStyle, FeedCategoryDailyCandid:
+		return trimmed
+	default:
+		return lower
+	}
+}
+
+// ResolveHomeCategory maps normalized action and aesthetic tags to the canonical 10-category ID.
+func ResolveHomeCategory(actionTypes, aestheticStyles []string) string {
+	switch {
+	case slices.Contains(actionTypes, "gesture_dance"):
+		return FeedCategoryGesture
+	case slices.Contains(actionTypes, "kpop_beat"), slices.Contains(aestheticStyles, "kpop_idol"):
+		return FeedCategoryKpop
+	case slices.Contains(aestheticStyles, "cool_guofeng"):
+		return FeedCategoryGuofeng
+	case slices.Contains(actionTypes, "jazz_groove"):
+		return FeedCategoryJazz
+	case slices.Contains(actionTypes, "outfit_transition"):
+		return FeedCategoryBeatTransform
+	case slices.Contains(actionTypes, "makeup_closeup"):
+		return FeedCategoryMakeupStyle
+	case slices.Contains(actionTypes, "street_walk"), slices.Contains(aestheticStyles, "quiet_luxury"):
+		return FeedCategoryTextureOOTD
+	case slices.Contains(actionTypes, "seated_tease"), slices.Contains(actionTypes, "lipsync_closeup"):
+		return FeedCategorySweetInteract
+	case slices.Contains(actionTypes, "daily_candid"), slices.Contains(aestheticStyles, "everyday_natural"):
+		return FeedCategoryDailyCandid
+	case slices.Contains(actionTypes, "slow_lookback"),
+		slices.Contains(aestheticStyles, "old_money_gala"),
+		slices.Contains(aestheticStyles, "hk_retro"),
+		slices.Contains(aestheticStyles, "french_chic"),
+		slices.Contains(aestheticStyles, "island_sunset"),
+		slices.Contains(aestheticStyles, "pure_desire"):
+		return FeedCategoryVibe
+	default:
+		return FeedCategoryDailyCandid
+	}
+}
+
 // InferExploreFeatureMetadata normalizes catalog snapshot attributes into the locked taxonomy.
 func InferExploreFeatureMetadata(category string, tags []string, durationSec, width, height int) InferredTemplateFeatures {
-	cat := strings.ToLower(strings.TrimSpace(category))
 	normTags := NormalizeExploreTags(tags)
 
 	var actions []string
@@ -358,11 +435,10 @@ func InferExploreFeatureMetadata(category string, tags []string, durationSec, wi
 		}
 	}
 
+	cat := NormalizeHomeFeedCategory(category, actions)
 	if len(actions) == 0 {
 		if defAction, ok := categoryDefaultAction[cat]; ok {
 			actions = []string{defAction}
-		} else if cat == FeedCategoryOOTD {
-			actions = []string{"street_walk"}
 		} else {
 			actions = []string{"gesture_dance"}
 		}
@@ -378,7 +454,7 @@ func InferExploreFeatureMetadata(category string, tags []string, durationSec, wi
 		switch cat {
 		case FeedCategoryGesture, FeedCategoryJazz:
 			useCases = []string{"pre_live_warmup", "fan_reward"}
-		case FeedCategoryOOTD, FeedCategoryTextureOOTD:
+		case FeedCategoryTextureOOTD:
 			useCases = []string{"outfit_testing", "viral_transform"}
 		default:
 			useCases = []string{"viral_transform"}
@@ -389,7 +465,7 @@ func InferExploreFeatureMetadata(category string, tags []string, durationSec, wi
 			framing = "full_body"
 		}
 	}
-	if slices.Contains(actions, "lipsync_closeup") || slices.Contains(actions, "seated_tease") {
+	if slices.Contains(actions, "lipsync_closeup") || slices.Contains(actions, "seated_tease") || slices.Contains(actions, "makeup_closeup") {
 		framing = "closeup"
 		motion = "low"
 	}

@@ -550,7 +550,9 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
 		return
 	}
-	budget := resolveInfluencerFeedEnvInt("INFLUENCER_DAILY_CRAWL_BUDGET", influencer.DefaultDailyCrawlBudget)
+	budget := 0
+	budgetMode := "active_user_dynamic"
+	manualBudget := false
 	if rawBudget := strings.TrimSpace(c.Query("daily_budget")); rawBudget != "" {
 		parsed, err := strconv.Atoi(rawBudget)
 		if err != nil || parsed < 1 || parsed > 500 {
@@ -558,6 +560,8 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 			return
 		}
 		budget = parsed
+		budgetMode = "manual_override"
+		manualBudget = true
 	}
 	ctx := c.Request.Context()
 	nowSec := time.Now().Unix()
@@ -589,17 +593,44 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 		influencerError(c, http.StatusInternalServerError, "search_read_failed", "failed to load search crawl targets")
 		return
 	}
-	quotas := influencer.ComputeDailyCrawlQuotas(budget, activePlatforms, openList)
+	var quotas influencer.DailyCrawlQuotas
+	activeUsers := 0
+	userDrivenBudget := 0
+	baseFloor := resolveInfluencerFeedEnvInt("INFLUENCER_BUDGET_BASE_FLOOR", influencer.DefaultBudgetBaseFloor)
+	if manualBudget {
+		quotas = influencer.ComputeDailyCrawlQuotas(budget, activePlatforms, openList)
+	} else {
+		dyn, bErr := model.ComputeInfluencerActiveSupplyBudget(ctx, surface, nowSec, influencer.DynamicBudgetInput{
+			BaseFloor:      baseFloor,
+			MinFloor:       resolveInfluencerFeedEnvInt("INFLUENCER_BUDGET_MIN_FLOOR", influencer.DefaultBudgetMinFloor),
+			MaxCeiling:     resolveInfluencerFeedEnvInt("INFLUENCER_BUDGET_MAX_CEILING", influencer.DefaultBudgetMaxCeiling),
+			PerActiveUser:  resolveInfluencerFeedEnvInt("INFLUENCER_BUDGET_PER_ACTIVE_USER", influencer.DefaultBudgetPerActiveUser),
+			LinearUserKnee: resolveInfluencerFeedEnvInt("INFLUENCER_BUDGET_LINEAR_USER_KNEE", influencer.DefaultBudgetLinearUserKnee),
+		})
+		if bErr != nil {
+			influencerError(c, http.StatusInternalServerError, "budget_compute_failed", "failed to compute dynamic crawl budget")
+			return
+		}
+		budget = dyn.EffectiveBudget
+		activeUsers = dyn.ActiveUsers
+		userDrivenBudget = dyn.UserDrivenBudget
+		baseFloor = dyn.BaseFloor
+		quotas = influencer.ComputeDynamicCrawlQuotas(budget, userDrivenBudget, activePlatforms, openList)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"surface":          surface,
-			"daily_budget":     budget,
-			"quotas":           quotas,
-			"gap_directives":   gaps,
-			"seed_creators":    seeds,
-			"search_queries":   searchQueries,
-			"circuit_breakers": breakers,
+			"surface":            surface,
+			"daily_budget":       budget,
+			"budget_mode":        budgetMode,
+			"active_users":       activeUsers,
+			"user_driven_budget": userDrivenBudget,
+			"base_floor":         baseFloor,
+			"quotas":             quotas,
+			"gap_directives":     gaps,
+			"seed_creators":      seeds,
+			"search_queries":     searchQueries,
+			"circuit_breakers":   breakers,
 		},
 	})
 }

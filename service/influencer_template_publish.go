@@ -30,9 +30,10 @@ var allowedExploreTemplateCategories = []string{
 	influencer.FeedCategoryGesture,
 	influencer.FeedCategoryKpop,
 	influencer.FeedCategoryGuofeng,
-	influencer.FeedCategoryVibeTransform,
-	influencer.FeedCategoryOOTD,
 	influencer.FeedCategoryJazz,
+	influencer.FeedCategoryVibe,
+	influencer.FeedCategoryBeatTransform,
+	influencer.FeedCategorySweetInteract,
 	influencer.FeedCategoryTextureOOTD,
 	influencer.FeedCategoryMakeupStyle,
 	influencer.FeedCategoryDailyCandid,
@@ -236,9 +237,9 @@ const templatePublishSystemPrompt = `你是纯女性创作者短视频模板库�
 硬性规则：
 1. 纯女性单人主体门禁：仅当画面主角为单人女性时 is_female_solo=true；若为男性主体、多人舞/情侣、纯宠物/非人主角，必须置 is_female_solo=false 并在 reject_reason 中用简短中文说明原因。
 2. title 必须是 4 到 12 个汉字左右的简洁画面风格标题（例如「墨底绣花旗袍」「暗场聚光灯爵士」「暖光居家手势舞」），禁止包含 #话题、中点“·”、换行、@账号名、平台名。
-3. category 必须从以下枚举中单选一项：["gesture", "kpop", "guofeng", "vibe_transform", "ootd", "jazz", "质感穿搭", "妆造美学", "生活随拍"]。
-4. action_types 仅可从 ["gesture_dance", "kpop_beat", "jazz_groove", "slow_lookback", "outfit_transition", "street_walk", "seated_tease", "lipsync_closeup"] 选取 1 到 2 项。
-5. aesthetic_styles 仅可从 ["pure_desire", "old_money_gala", "kpop_idol", "cool_guofeng", "hk_retro", "quiet_luxury", "sweet_spicy_y2k", "island_sunset", "french_chic"] 选取 1 到 2 项。
+3. category 必须从以下枚举中单选一项：["gesture", "kpop", "guofeng", "jazz", "氛围感", "变装卡点", "甜妹互动", "质感穿搭", "妆造美学", "生活随拍"]。
+4. action_types 仅可从 ["gesture_dance", "kpop_beat", "jazz_groove", "slow_lookback", "outfit_transition", "street_walk", "seated_tease", "lipsync_closeup", "makeup_closeup", "daily_candid"] 选取 1 到 2 项。
+5. aesthetic_styles 仅可从 ["pure_desire", "old_money_gala", "kpop_idol", "cool_guofeng", "hk_retro", "quiet_luxury", "sweet_spicy_y2k", "island_sunset", "french_chic", "everyday_natural"] 选取 1 到 2 项。
 6. use_cases 仅可从 ["pre_live_warmup", "viral_transform", "fan_reward", "outfit_testing"] 选取 1 到 2 项。
 7. outfit_tags 与 scene_tags 用简短英文小写标签（如 knit, silk, hanfu, new_chinese, warm_home, city_street, clean_studio 等）。
 8. remake_feasibility 取值 0 到 1。`
@@ -395,48 +396,18 @@ func normalizeTemplateRecognitionResult(raw rawTemplateRecognitionPayload, in In
 // ResolveExploreCategoryFromTags maps normalized action and aesthetic tags to
 // an active Home explore category ID.
 func ResolveExploreCategoryFromTags(actionTypes, aestheticStyles []string) string {
-	switch {
-	case slices.Contains(actionTypes, "gesture_dance"):
-		return influencer.FeedCategoryGesture
-	case slices.Contains(actionTypes, "kpop_beat"):
-		return influencer.FeedCategoryKpop
-	case slices.Contains(actionTypes, "jazz_groove"):
-		return influencer.FeedCategoryJazz
-	case slices.Contains(aestheticStyles, "cool_guofeng"):
-		return influencer.FeedCategoryGuofeng
-	case slices.Contains(actionTypes, "outfit_transition"):
-		return influencer.FeedCategoryVibeTransform
-	case slices.Contains(actionTypes, "street_walk"):
-		return influencer.FeedCategoryOOTD
-	case slices.Contains(aestheticStyles, "old_money_gala"), slices.Contains(aestheticStyles, "hk_retro"):
-		return influencer.FeedCategoryMakeupStyle
-	case slices.Contains(aestheticStyles, "quiet_luxury"), slices.Contains(aestheticStyles, "french_chic"):
-		return influencer.FeedCategoryTextureOOTD
-	default:
-		return influencer.FeedCategoryDailyCandid
-	}
+	return influencer.ResolveHomeCategory(actionTypes, aestheticStyles)
 }
 
 // NormalizeExploreTemplateCategory validates raw against the allowed explore
-// category IDs or Chinese labels and returns the canonical category ID.
+// category IDs, legacy aliases, or Chinese labels and returns the canonical category ID.
 func NormalizeExploreTemplateCategory(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
+	normalized := influencer.NormalizeHomeFeedCategory(raw, nil)
+	if normalized == "" {
 		return ""
 	}
-	lower := strings.ToLower(trimmed)
-	for _, cat := range allowedExploreTemplateCategories {
-		if strings.ToLower(cat) == lower {
-			return cat
-		}
-	}
-	for id, label := range influencer.HomeFeedCategoryLabels {
-		if id == influencer.FeedCategoryRecommended {
-			continue
-		}
-		if strings.ToLower(label) == lower {
-			return id
-		}
+	if slices.Contains(allowedExploreTemplateCategories, normalized) {
+		return normalized
 	}
 	return ""
 }
