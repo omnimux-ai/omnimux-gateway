@@ -1044,6 +1044,29 @@ export function fail(mode) {
 	}
 }
 
+func TestEarlyNativeErrorSaturationLeavesOrdinaryHooksAvailable(t *testing.T) {
+	engine, err := Compile(`
+export const native = {error() { return {denied:true}; }};
+export function run() { return 42; }
+`, Options{Concurrency: 1})
+	require.NoError(t, err)
+	for range cap(earlyNativeErrorSlots) {
+		earlyNativeErrorSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(earlyNativeErrorSlots) {
+			<-earlyNativeErrorSlots
+		}
+	})
+
+	body, err := engine.RenderEarlyNativeError(t.Context(), nil, nil)
+	assert.ErrorIs(t, err, ErrCallAdmissionTimeout)
+	assert.Empty(t, body)
+	value, err := engine.Call(t.Context(), "run")
+	require.NoError(t, err)
+	assert.Equal(t, int64(42), value)
+}
+
 func TestEngineParkedLimitDecoupledFromConcurrency(t *testing.T) {
 	engine, err := Compile(`
 export function fetchOnce() { return utils.fetch({url: "https://api.example/slow"}).status; }

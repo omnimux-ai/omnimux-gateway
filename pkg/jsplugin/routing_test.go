@@ -521,6 +521,29 @@ func TestNativeRouteExtensionsValidateTypeAndErrorHook(t *testing.T) {
 	}
 }
 
+func TestEarlyNativeErrorManifestRequiresAnExplicitBooleanAndPresenter(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, presenter, wantError string
+		wantEnabled                       bool
+	}{
+		{name: "omitted"},
+		{name: "false without hook", field: "earlyNativeError:false,"},
+		{name: "true with callable hook", field: "earlyNativeError:true,", presenter: `export const native = {error(){return {};}};`, wantEnabled: true},
+		{name: "true without hook", field: "earlyNativeError:true,", wantError: "earlyNativeError requires native.error"},
+		{name: "nonboolean", field: `earlyNativeError:"yes",`, wantError: "earlyNativeError must be a boolean"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plugin, err := CompilePlugin(routingTestPluginSource("early-error", 0, `["m"]`, tc.field, tc.presenter), Options{})
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantEnabled, plugin.Meta.EarlyNativeError)
+		})
+	}
+}
+
 func TestRouteRequestContextKeepsFormAndMultipartValuesAcrossDecoderWrites(t *testing.T) {
 	plugin, err := CompilePlugin(routingTestPluginSource("route-request-writes", 0, `["gpt-5.5"]`, "", `
 export function decodeJob(ctx) {

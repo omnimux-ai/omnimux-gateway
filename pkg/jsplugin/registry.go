@@ -104,6 +104,7 @@ type Meta struct {
 	FetchMode            string                      `json:"fetchMode"`
 	AllowedHosts         []string                    `json:"allowedHosts"`
 	Upstreams            []string                    `json:"upstreams,omitempty"`
+	EarlyNativeError     bool                        `json:"earlyNativeError,omitempty"`
 	Routes               []Route                     `json:"routes"`
 	Protocols            []ProtocolClaim             `json:"protocols"`
 	UsageSchema          map[string]UsageFieldSchema `json:"usageSchema,omitempty"`
@@ -429,13 +430,19 @@ func CompilePlugin(source string, options Options) (*LoadedPlugin, error) {
 			}
 		}
 	}
-	if slices.ContainsFunc(meta.Routes, func(route Route) bool { return route.UpstreamError == RouteUpstreamErrorStructured }) {
+	errorHookReason := ""
+	if meta.EarlyNativeError {
+		errorHookReason = "earlyNativeError"
+	} else if slices.ContainsFunc(meta.Routes, func(route Route) bool { return route.UpstreamError == RouteUpstreamErrorStructured }) {
+		errorHookReason = "upstreamError"
+	}
+	if errorHookReason != "" {
 		has, hasErr := engine.HasCallablePath(context.Background(), "native", "error")
 		if hasErr != nil {
 			return nil, hasErr
 		}
 		if !has {
-			return nil, fmt.Errorf("plugin %s meta upstreamError requires native.error", meta.Key)
+			return nil, fmt.Errorf("plugin %s meta %s requires native.error", meta.Key, errorHookReason)
 		}
 	}
 	for _, claim := range meta.Protocols {
@@ -1059,7 +1066,7 @@ func decodeMeta(value any) (Meta, error) {
 	}
 	for field := range object {
 		switch field {
-		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "auth", "endpoints", "submitPaths", "actions":
+		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "earlyNativeError", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "auth", "endpoints", "submitPaths", "actions":
 		default:
 			return Meta{}, &UnknownMetaFieldError{Field: field}
 		}
@@ -1158,6 +1165,11 @@ func decodeMeta(value any) (Meta, error) {
 	meta.Upstreams, err = strictStringSlice(object, "upstreams")
 	if err != nil {
 		return Meta{}, err
+	}
+	if value, exists := object["earlyNativeError"]; exists {
+		if meta.EarlyNativeError, ok = value.(bool); !ok {
+			return Meta{}, fmt.Errorf("plugin meta earlyNativeError must be a boolean")
+		}
 	}
 	meta.Routes, err = decodeRoutes(object["routes"])
 	if err != nil {

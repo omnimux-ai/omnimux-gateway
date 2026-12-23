@@ -1440,6 +1440,42 @@ func renderTaskPluginQuery(
 	c.JSON(http.StatusOK, result)
 }
 
+// respondEarlyNativeAuthError exposes only the declared route and a generic
+// error after TokenAuth aborts. The host controls the status and headers.
+func respondEarlyNativeAuthError(c *gin.Context, statusCode int) bool {
+	if (statusCode != http.StatusUnauthorized && statusCode != http.StatusForbidden) ||
+		!c.IsAborted() || c.Writer.Written() {
+		return false
+	}
+	if _, prepared := c.Get(pluginruntime.ContextKeyRouteRequest); prepared {
+		return false
+	}
+	pinned, _ := common.GetContextKeyType[pluginruntime.PinnedRoute](c, pluginruntime.ContextKeyPinnedRoute)
+	if pinned.Plugin == nil || !pinned.Plugin.Meta.EarlyNativeError {
+		return false
+	}
+	switch pinned.Route.Type {
+	case pluginruntime.RouteTypeSubmit, pluginruntime.RouteTypeQuery, pluginruntime.RouteTypeDynamic:
+	default:
+		return false
+	}
+	request := map[string]any{
+		"path": pinned.Route.Path, "method": pinned.Route.Method,
+		"params": map[string]string{}, "query": map[string][]string{},
+		"requestHeaders": map[string]string{}, "body": nil,
+	}
+	failure := sanitizedTaskPluginError(statusCode, "")
+	failure.RequestID = c.GetString(common.RequestIdKey)
+	body, err := pinned.Plugin.Engine.RenderEarlyNativeError(c.Request.Context(), request, failure)
+	if err != nil {
+		logger.LogDebug(c, "task_plugin subsystem=route event=early_error_fallback plugin=%q status=%d",
+			pinned.Plugin.Meta.Key, statusCode)
+		return false
+	}
+	c.Data(statusCode, "application/json; charset=utf-8", body)
+	return true
+}
+
 // RespondTaskPluginError gives a pinned plugin a sanitized error DTO and writes
 // its native error body. The host-provided status remains authoritative.
 func RespondTaskPluginError(c *gin.Context, taskErr *dto.TaskError) bool {

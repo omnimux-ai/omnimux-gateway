@@ -215,7 +215,7 @@ func Compile(source string, options Options) (*Engine, error) {
 		hooks:       make(map[hookKey]moejs.Hook),
 		exports:     make(map[string]struct{}),
 	}
-	instance, err := engine.newRuntime(context.Background())
+	instance, err := engine.newRuntime(context.Background(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -400,6 +400,79 @@ func (e *Engine) CallPathWithMemberJSON(
 	args ...any,
 ) (result any, text json.RawMessage, err error) {
 	return e.call(ctx, callOptions{admissionTimeout: admissionTimeout, jsonMember: member}, exportName, members, args...)
+}
+
+const (
+	earlyNativeErrorTimeout     = 250 * time.Millisecond
+	earlyNativeErrorMemoryLimit = 8 << 20
+	earlyNativeErrorBodyLimit   = 64 << 10
+)
+
+// Authentication failures occur before the ordinary model request limiter.
+// Contention here falls back immediately without occupying a normal hook slot.
+var earlyNativeErrorSlots = make(chan struct{}, 4)
+
+// RenderEarlyNativeError runs native.error without prior request globals or a
+// fetcher. This runtime is never used for authenticated requests or pooled.
+func (e *Engine) RenderEarlyNativeError(ctx context.Context, request, failure any) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case earlyNativeErrorSlots <- struct{}{}:
+		defer func() { <-earlyNativeErrorSlots }()
+	default:
+		return nil, ErrCallAdmissionTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, earlyNativeErrorTimeout)
+	defer cancel()
+	hook, err := e.hook("native", []string{"error"})
+	if err != nil {
+		return nil, err
+	}
+	instance, err := e.newRuntime(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	runtime := instance.runtime
+	watchdog := watchRuntimeContext(runtime, ctx, earlyNativeErrorTimeout, context.DeadlineExceeded)
+	defer watchdog.stop()
+
+	args := make([]moejs.Value, 0, 2)
+	for _, arg := range []any{request, failure} {
+		value, _ := pluginValue(runtime, arg, 0)
+		converted, err := runtime.FromGo(value)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, converted)
+	}
+	result, err := runtime.Call(hook, args...)
+	if err != nil {
+		return nil, err
+	}
+	budget := &jsonStateBudget{ctx: ctx, bytes: earlyNativeErrorBodyLimit, nodes: maxJSONToolNodes, realm: runtime.Realm()}
+	node, err := newJSONStateNode(result, 0, budget)
+	if err != nil {
+		return nil, err
+	}
+	if len(node.object) == 0 {
+		return nil, errors.New("native authentication error must return a non-empty JSON object")
+	}
+	for _, key := range []string{"__status", "__headers", "__body"} {
+		if _, found := node.object[key]; found {
+			return nil, errors.New("native authentication error cannot return a reply wrapper")
+		}
+	}
+	body, err := common.Marshal(node.value())
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > earlyNativeErrorBodyLimit {
+		return nil, errors.New("native authentication error exceeds the body limit")
+	}
+	return body, ctx.Err()
 }
 
 // callOptions is what a hook call does besides calling: the bound on waiting
@@ -864,7 +937,7 @@ func (e *Engine) getRuntime(ctx context.Context) (*runtimeInstance, error) {
 		return instance, nil
 	}
 	e.poolMu.Unlock()
-	return e.newRuntime(ctx)
+	return e.newRuntime(ctx, false)
 }
 
 // runtimeWatchdog interrupts a runtime with timeoutError once it has run for
@@ -936,14 +1009,20 @@ func (w *runtimeWatchdog) resume() {
 	}
 }
 
-func (e *Engine) newRuntime(ctx context.Context) (*runtimeInstance, error) {
+func (e *Engine) newRuntime(ctx context.Context, authErrorOnly bool) (*runtimeInstance, error) {
 	// Code compiled from strings would bypass the upload-time syntax checks,
 	// so eval and the Function constructors throw an EvalError.
-	runtime := moejs.NewRuntime(moejs.Options{DisableDynamicCode: true})
+	options := moejs.Options{DisableDynamicCode: true}
+	if authErrorOnly {
+		options.MemoryLimit = earlyNativeErrorMemoryLimit
+	}
+	runtime := moejs.NewRuntime(options)
 	logContext := &runtimeLogContext{context: ctx}
 	instance := &runtimeInstance{runtime: runtime, logContext: logContext}
 	logOutput := e.log
-	if logOutput == nil {
+	if authErrorOnly {
+		logOutput = func(string) {}
+	} else if logOutput == nil {
 		logOutput = func(message string) {
 			logger.LogDebug(logContext.context, "task_plugin subsystem=runtime event=console message=%q", message)
 		}

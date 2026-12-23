@@ -1,6 +1,21 @@
 package controller
 
-import "github.com/QuantumNous/new-api/model"
+import (
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/gin-gonic/gin"
+)
+
+// fork: a route grant such as channel:read does not grant access to
+// sensitive fields, even when the token belongs to a root user.
+func canAccessChannelField(c *gin.Context, permission authz.Permission) bool {
+	if c.GetBool("use_access_token") &&
+		!service.AccessTokenScopeGranted(c.GetStringSlice("access_token_scopes"), service.AccessTokenScopeOf(permission)) {
+		return false
+	}
+	return authz.Can(c.GetInt("id"), c.GetInt("role"), permission)
+}
 
 func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, requestData map[string]any) bool {
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {

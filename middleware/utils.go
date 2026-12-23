@@ -21,16 +21,34 @@ func abortWithOpenAiMessage(c *gin.Context, statusCode int, message string, code
 		Message:    message,
 		StatusCode: statusCode,
 	}) {
-		c.JSON(statusCode, gin.H{
-			"error": gin.H{
-				"message": common.MessageWithRequestId(message, c.GetString(common.RequestIdKey)),
-				"type":    "new_api_error",
-				"code":    codeStr,
-			},
-		})
+		writeOpenAIErrorMessage(c, statusCode, message, codeStr)
 	}
 	c.Abort()
 	logger.LogError(c.Request.Context(), common.LogText("user %d | %s", userId, message))
+}
+
+// abortTokenAuthMessage fixes the authentication result before a native route
+// can render its own JSON envelope.
+func abortTokenAuthMessage(c *gin.Context, statusCode int, message string, code ...types.ErrorCode) {
+	c.Abort()
+	if !respondEarlyNativeAuthError(c, statusCode) && !c.Writer.Written() {
+		codeStr := ""
+		if len(code) > 0 {
+			codeStr = string(code[0])
+		}
+		writeOpenAIErrorMessage(c, statusCode, message, codeStr)
+	}
+	logger.LogError(c.Request.Context(), common.LogText("user %d | %s", c.GetInt("id"), message))
+}
+
+func writeOpenAIErrorMessage(c *gin.Context, statusCode int, message, code string) {
+	c.JSON(statusCode, gin.H{
+		"error": gin.H{
+			"message": common.MessageWithRequestId(message, c.GetString(common.RequestIdKey)),
+			"type":    "new_api_error",
+			"code":    code,
+		},
+	})
 }
 
 func abortWithMidjourneyMessage(c *gin.Context, statusCode int, code int, description string) {

@@ -2,7 +2,6 @@ package common
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"os"
@@ -30,36 +29,24 @@ func GenerateTOTPSecret(accountName string) (*otp.Key, error) {
 	return totp.Generate(totp.GenerateOpts{
 		Issuer:      issuer,
 		AccountName: accountName,
-		Period:      30,
+		Period:      TOTPPeriodSeconds,
 		Digits:      otp.DigitsSix,
 		Algorithm:   otp.AlgorithmSHA1,
 	})
 }
 
-const totpPeriodSeconds int64 = 30
+const TOTPPeriodSeconds = 30
 
-// ValidateTOTPCodeStep validates a TOTP code and returns the matched time step.
-// The step is the single-use unit: callers persist it and reject any accepted
-// step that is not strictly newer, which makes replay within the 30s window fail.
+// ValidateTOTPCodeStep validates the current server time step. Callers persist
+// the step to atomically reject subsequent uses.
 func ValidateTOTPCodeStep(secret, code string, now time.Time) (int64, bool) {
-	cleanCode := strings.ReplaceAll(code, " ", "")
-	if len(cleanCode) != 6 {
+	valid, err := totp.ValidateCustom(strings.ReplaceAll(code, " ", ""), secret, now.UTC(), totp.ValidateOpts{
+		Period: TOTPPeriodSeconds, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1,
+	})
+	if err != nil || !valid {
 		return 0, false
 	}
-	currentStep := now.UTC().Unix() / totpPeriodSeconds
-	for offset := int64(-1); offset <= 1; offset++ {
-		step := currentStep + offset
-		expected, err := totp.GenerateCodeCustom(secret, time.Unix(step*totpPeriodSeconds, 0).UTC(), totp.ValidateOpts{
-			Period:    uint(totpPeriodSeconds),
-			Skew:      0,
-			Digits:    otp.DigitsSix,
-			Algorithm: otp.AlgorithmSHA1,
-		})
-		if err == nil && subtle.ConstantTimeCompare([]byte(expected), []byte(cleanCode)) == 1 {
-			return step, true
-		}
-	}
-	return 0, false
+	return now.Unix() / TOTPPeriodSeconds, true
 }
 
 // ValidateTOTPCode 验证TOTP验证码
@@ -168,6 +155,6 @@ func ValidateNumericCode(code string) (string, error) {
 func GenerateQRCodeData(secret, username string) string {
 	issuer := Get2FAIssuer()
 	accountName := fmt.Sprintf("%s (%s)", username, issuer)
-	return fmt.Sprintf("otpauth://totp/%s:%s?secret=%s&issuer=%s&digits=6&period=30",
-		issuer, accountName, secret, issuer)
+	return fmt.Sprintf("otpauth://totp/%s:%s?secret=%s&issuer=%s&digits=6&period=%d",
+		issuer, accountName, secret, issuer, TOTPPeriodSeconds)
 }
