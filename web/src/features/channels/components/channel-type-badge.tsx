@@ -89,10 +89,10 @@ export function TaskPluginChannelBadge(props: { pluginKey?: string }) {
 
   return (
     <div
-      className='flex max-w-full min-w-0 items-center gap-1.5'
+      className='flex max-w-full min-w-0 items-center gap-1.5 max-sm:flex-wrap'
       title={
         props.pluginKey
-          ? `${t('Task Plugin')} · ${label} (${props.pluginKey})`
+          ? `${t('Task Plugin')} ${label} (${props.pluginKey})`
           : label
       }
     >
@@ -117,7 +117,7 @@ export function TaskPluginChannelBadge(props: { pluginKey?: string }) {
           size='sm'
           copyable={false}
           showDot={false}
-          className='shrink-0 text-[10px]'
+          className='shrink-0'
         />
       )}
     </div>
