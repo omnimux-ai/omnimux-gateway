@@ -1,21 +1,27 @@
 package service
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	hostdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	hosttypes "github.com/QuantumNous/new-api/types"
 
@@ -92,6 +98,251 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			runFixedPriceAccountingCases(t, db, logDB)
 		})
 	}
+}
+
+// The hook runs after the driver's commit to simulate a lost acknowledgement.
+type settlementCommitTestPool struct {
+	*sql.DB
+	afterCommit func() error
+}
+
+type settlementCommitTestTx struct {
+	*sql.Tx
+	afterCommit func() error
+}
+
+func (p settlementCommitTestPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	tx, err := p.DB.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &settlementCommitTestTx{tx, p.afterCommit}, nil
+}
+
+func (tx settlementCommitTestTx) Commit() error {
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+	return tx.afterCommit()
+}
+
+func hookSettlementCommit(t *testing.T, hook func() error) {
+	t.Helper()
+	db := model.DB
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	original := db.Statement.ConnPool
+	// Cache reloads inside the hook may commit their own transactions.
+	var fired atomic.Bool
+	db.Statement.ConnPool = &settlementCommitTestPool{sqlDB, func() error {
+		if fired.CompareAndSwap(false, true) {
+			return hook()
+		}
+		return nil
+	}}
+	t.Cleanup(func() { db.Statement.ConnPool = original })
+}
+
+func setupSettlementCacheDB(t *testing.T) *relaycommon.RelayInfo {
+	t.Helper()
+	_, info := setupSubscriptionDebtBilling(t, 100, 1000)
+	t.Setenv("LOG_SQL_DSN", "")
+	oldMaster := common.IsMasterNode
+	common.IsMasterNode = false
+	t.Cleanup(func() { common.IsMasterNode = oldMaster })
+	require.NoError(t, model.InitLogDB())
+	return info
+}
+
+func TestSettlementDoesNotReapplyDeltaAfterRedisReload(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	server, _, _, _ := useIndependentAuthSessionRedis(t)
+	_, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	_, err = model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	hookSettlementCommit(t, func() error {
+		server.FlushAll()
+		if _, err := model.GetUserCache(info.UserId); err != nil {
+			return err
+		}
+		_, err := model.GetTokenByKey(info.TokenKey, false)
+		return err
+	})
+	require.NoError(t, model.SettleWalletQuota(info.UserId, 30, &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey}))
+	user, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	token, err := model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	assert.Equal(t, 70, user.Quota)
+	assert.Equal(t, 970, token.RemainQuota)
+	assert.Equal(t, 30, token.UsedQuota)
+}
+
+func TestUnknownRefundRestoresSpendableQuota(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", info.UserId).Update("quota", 10).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", info.TokenId).Updates(map[string]any{
+		"remain_quota": 0, "used_quota": 50,
+	}).Error)
+	user, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	require.Equal(t, 10, user.Quota)
+	token, err := model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	require.Zero(t, token.RemainQuota)
+	hookSettlementCommit(t, func() error { return errors.New("lost refund acknowledgement") })
+	err = model.SettleWalletQuota(info.UserId, -50, &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey})
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+
+	user, err = model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	assert.Equal(t, 60, user.Quota)
+	token, err = model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	assert.Equal(t, 50, token.RemainQuota)
+	assert.Zero(t, token.UsedQuota)
+	ok, err := model.TryReserveUserQuota(info.UserId, 30)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	ok, err = model.TryReserveTokenQuota(info.TokenId, info.TokenKey, 30, false)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, 30, getUserQuota(t, info.UserId))
+	assert.Equal(t, 30, getTokenUsedQuota(t, info.TokenId))
+}
+
+func TestUnknownReservationDoesNotRestoreSpentQuota(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	_, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	hookSettlementCommit(t, func() error { return errors.New("lost reservation acknowledgement") })
+	ok, err := model.TryReserveUserQuota(info.UserId, 80)
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+	assert.False(t, ok)
+	user, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	assert.Equal(t, 20, user.Quota)
+	assert.Equal(t, 20, getUserQuota(t, info.UserId))
+}
+
+func TestUnknownSettlementCannotAuthorizeFromStaleRedis(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	_, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	_, err = model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	hookSettlementCommit(t, func() error { return errors.New("lost settlement acknowledgement") })
+	err = model.SettleWalletQuota(info.UserId, 30, &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey})
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+
+	// A lost acknowledgement must not leave the original 100/1000 spendable.
+	ok, err := model.TryReserveUserQuota(info.UserId, 80)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	ok, err = model.TryReserveTokenQuota(info.TokenId, info.TokenKey, 980, false)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.Equal(t, 70, getUserQuota(t, info.UserId))
+	assert.Equal(t, 30, getTokenUsedQuota(t, info.TokenId))
+}
+
+func TestSettlementFailureRecordsConfirmedQuota(t *testing.T) {
+	ctx, info := setupSubscriptionDebtBilling(t, 20, 1000)
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 1}
+	seedChannel(t, 1)
+	info.OriginModelName = "settlement-rollback"
+	info.UsingGroup = "default"
+	info.StartTime = time.Now()
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	const expr = `tier("base", p * 2)`
+	info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+		BillingMode: "tiered_expr", ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+		GroupRatio: 1, QuotaPerUnit: common.QuotaPerUnit,
+	}
+	require.Nil(t, PreConsumeBilling(ctx, 100, info))
+	// A missing token forces the settlement to roll back its allowance and wallet updates.
+	require.NoError(t, model.DB.Unscoped().Delete(&model.Token{}, info.TokenId).Error)
+	PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 200, TotalTokens: 200}, nil)
+	var user model.User
+	var channel model.Channel
+	var sub model.UserSubscription
+	require.NoError(t, model.DB.First(&user, info.UserId).Error)
+	require.NoError(t, model.DB.First(&channel, info.ChannelId).Error)
+	require.NoError(t, model.DB.First(&sub, 1).Error)
+	assert.EqualValues(t, 950, sub.AmountUsed)
+	assert.Equal(t, 20, user.Quota)
+	assert.EqualValues(t, 100, user.UsedQuota)
+	assert.EqualValues(t, 100, channel.UsedQuota)
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, 100, log.Quota)
+	assert.Contains(t, log.Other, `"settlement_failure":{"commit_unknown":false,"expected_quota":200,"pre_consumed_quota":100}`)
+	assert.False(t, info.Billing.(*BillingSession).NeedsRefund())
+}
+
+func TestRealtimeSettlementDoesNotReplayUnknownCommit(t *testing.T) {
+	ctx, info := setupSubscriptionDebtBilling(t, 20, 1000)
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 1}
+	seedChannel(t, 1)
+	info.OriginModelName = "realtime-settlement"
+	info.UsingGroup = "default"
+	info.StartTime = time.Now()
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	const expr = `tier("base", p * 2)`
+	info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+		BillingMode: "tiered_expr", ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+		GroupRatio: 1, QuotaPerUnit: common.QuotaPerUnit,
+	}
+	require.Nil(t, PreConsumeBilling(ctx, 100, info))
+	usage := &dto.RealtimeUsage{InputTokens: 200, TotalTokens: 200}
+	usage.InputTokenDetails.TextTokens = 200
+	t.Run("lost acknowledgement", func(t *testing.T) {
+		hookSettlementCommit(t, func() error { return errors.New("lost settlement acknowledgement") })
+		require.ErrorIs(t, PreWssConsumeQuota(ctx, info, usage), model.ErrSettlementCommitUnknown)
+	})
+	require.ErrorIs(t, PreWssConsumeQuota(ctx, info, usage), model.ErrSettlementCommitUnknown)
+	assert.False(t, info.Billing.(*BillingSession).NeedsRefund())
+	PostWssConsumeQuota(ctx, info, "upstream-model-alias", usage, nil)
+	assert.Equal(t, -30, getUserQuota(t, info.UserId))
+	assert.Equal(t, 200, getTokenUsedQuota(t, info.TokenId))
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, info.OriginModelName, log.ModelName)
+	assert.Contains(t, log.Other, `"settlement_failure":{"commit_unknown":true,"expected_quota":200,"pre_consumed_quota":100}`)
+}
+
+func TestAppBenefitSettlementKeepsTokenAndWalletUncharged(t *testing.T) {
+	ctx, info := setupSubscriptionDebtBilling(t, 20, 1000)
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 1}
+	seedChannel(t, 1)
+	info.AppBillingSurface = "app"
+	info.AppBenefitCandidate = &hostdto.AppBenefitCandidate{
+		Kind: hostdto.AppBenefitFreeMultiview, Strict: true, DeviceHash: "app-benefit-test-device",
+	}
+	t.Cleanup(setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{Enabled: true, OnboardingDeviceMaxGrants: 2}))
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.AppSubscription{}, &model.AppCreditWallet{}, &model.AppQuotaReservation{}, &model.AppOnboardingGrant{},
+	))
+	require.Nil(t, PreConsumeBilling(ctx, 100, info))
+	require.Equal(t, hostdto.AppBenefitFreeMultiview, info.AppBenefitApplied)
+	require.Zero(t, info.Billing.GetPreConsumedQuota())
+
+	quota, failure := settleUsageQuota(ctx, info, 200, true)
+	require.Nil(t, failure)
+	assert.Zero(t, quota)
+	assert.Equal(t, 20, getUserQuota(t, info.UserId))
+	assert.Zero(t, getTokenUsedQuota(t, info.TokenId))
+	assert.False(t, info.Billing.(*BillingSession).NeedsRefund())
+	var reservation model.AppQuotaReservation
+	var grant model.AppOnboardingGrant
+	require.NoError(t, model.DB.Where("reservation_key = ?", info.AppBillingReservationKey).First(&reservation).Error)
+	require.NoError(t, model.DB.Where("user_id = ?", info.UserId).First(&grant).Error)
+	assert.Equal(t, model.AppReservationStatusSettled, reservation.Status)
+	assert.Equal(t, model.AppOnboardingStatusConsumed, grant.Status)
 }
 
 func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {

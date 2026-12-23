@@ -1,15 +1,23 @@
 package model
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"math"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,6 +150,570 @@ func TestRedisBatchReserveNeverFallsBackToStaleDatabaseBalance(t *testing.T) {
 	reloadedToken := getTokenFromDB(t, token.Id)
 	assert.Equal(t, 2, reloadedToken.RemainQuota)
 	assert.Equal(t, 7, reloadedToken.UsedQuota)
+}
+
+func TestWalletSettlementPreservesRedisReservations(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		name := "direct"
+		if batch {
+			name = "batch"
+		}
+		t.Run(name, func(t *testing.T) {
+			truncateTables(t)
+			resetBatchUpdateTestState(t)
+			useUserCacheMiniRedis(t)
+			common.BatchUpdateEnabled = batch
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			require.NoError(t, populateUserCache(user))
+			_, err := cacheInitToken(token)
+			require.NoError(t, err)
+			// A reservation that has not reached this instance's queue or SQL.
+			result, err := cacheTryReserveUserQuota(user.Id, 20)
+			require.NoError(t, err)
+			require.Equal(t, cacheQuotaOK, result)
+			result, err = cacheTryReserveTokenQuota(token.Id, token.Key, 20)
+			require.NoError(t, err)
+			require.Equal(t, cacheQuotaOK, result)
+			require.NoError(t, SettleWalletQuota(user.Id, 30, &SettlementToken{ID: token.Id, Key: token.Key}))
+			if batch {
+				assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+				batchUpdate()
+			}
+			assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 70, getTokenFromDB(t, token.Id).RemainQuota)
+			cachedUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			cachedToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 50, cachedUser.Quota)
+			assert.Equal(t, 50, cachedToken.RemainQuota)
+			assert.Equal(t, 50, cachedToken.UsedQuota)
+		})
+	}
+}
+
+func TestQuotaSettlementDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupQuotaMatrixDB(t, dialect, &User{}, &Token{}, &UserSubscription{})
+			resetBatchUpdateTestState(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			tokenRef := &SettlementToken{ID: token.Id, Key: token.Key}
+			missingToken := &SettlementToken{ID: token.Id + 1, Key: "missing-settlement-token"}
+
+			require.ErrorIs(t, SettleWalletQuota(user.Id, 30, missingToken), gorm.ErrRecordNotFound)
+			assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+			require.NoError(t, SettleWalletQuota(user.Id, 30, tokenRef))
+			require.NoError(t, SettleWalletQuota(user.Id, -10, tokenRef))
+			assert.Equal(t, 80, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
+
+			require.NoError(t, db.Model(&user).Update("quota", 20).Error)
+			sub := UserSubscription{UserId: user.Id, AmountTotal: 100, AmountUsed: 70, Status: "active", AllowanceEpoch: 1}
+			seedSubscriptionResetSub(t, &sub)
+			ref := SubscriptionAllowanceRef{Epoch: sub.AllowanceEpoch, Allocated: 20}
+			_, err := SettleSubscriptionQuota(user.Id, sub.Id, 60, 0, ref, missingToken)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 70, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+
+			charged, err := SettleSubscriptionQuota(user.Id, sub.Id, 60, 0, ref, tokenRef)
+			require.NoError(t, err)
+			assert.EqualValues(t, 30, charged.WalletDelta)
+			assert.Equal(t, -10, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 100, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+			assert.Equal(t, 20, getTokenFromDB(t, token.Id).RemainQuota)
+
+			// A late refund restores that request's wallet charge without
+			// returning any of its retired allowance to the new window.
+			require.NoError(t, db.Model(&sub).Updates(map[string]any{"amount_used": 60, "allowance_epoch": 2}).Error)
+			_, err = SettleSubscriptionQuota(user.Id, sub.Id, -60, charged.WalletDelta, charged.Allowance, missingToken)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			assert.Equal(t, -10, getUserQuotaFromDB(t, user.Id))
+			refunded, err := SettleSubscriptionQuota(user.Id, sub.Id, -60, charged.WalletDelta, charged.Allowance, tokenRef)
+			require.NoError(t, err)
+			assert.EqualValues(t, -30, refunded.WalletDelta)
+			assert.Zero(t, refunded.SubscriptionDelta)
+			assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
+			assert.EqualValues(t, 60, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
+		})
+	}
+}
+
+type delayedQuotaFills struct {
+	commands [][]any
+}
+
+func (h *delayedQuotaFills) BeforeProcess(ctx context.Context, cmd redis.Cmder) (context.Context, error) {
+	if cmd.Name() == "eval" && len(h.commands) < 2 && strings.Contains(cmd.Args()[1].(string), "'CacheMAC'") {
+		h.commands = append(h.commands, append([]any(nil), cmd.Args()...))
+		// Let the client deadline actually expire while SQL holds the lock.
+		<-ctx.Done()
+		return ctx, ctx.Err()
+	}
+	return ctx, nil
+}
+
+func (*delayedQuotaFills) AfterProcess(context.Context, redis.Cmder) error { return nil }
+
+func (*delayedQuotaFills) BeforeProcessPipeline(ctx context.Context, _ []redis.Cmder) (context.Context, error) {
+	return ctx, nil
+}
+
+func (*delayedQuotaFills) AfterProcessPipeline(context.Context, []redis.Cmder) error { return nil }
+
+func TestDelayedQuotaFillsCannotHideRefund(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 10)
+	token := createReserveTestToken(t, 0)
+	require.NoError(t, DB.Model(&token).Update("used_quota", 30).Error)
+	hook := &delayedQuotaFills{}
+	common.RDB.AddHook(hook)
+	_, err := GetUserCache(user.Id)
+	require.NoError(t, err)
+	_, err = GetTokenByKey(token.Key, false)
+	require.NoError(t, err)
+	require.Len(t, hook.commands, 2)
+
+	// Redis can execute a command even after its caller has timed out and
+	// released the SQL lock. Deliver both old snapshots after the refund.
+	require.NoError(t, SettleWalletQuota(user.Id, -30, &SettlementToken{ID: token.Id, Key: token.Key}))
+	for _, args := range hook.commands {
+		require.NoError(t, common.RDB.Do(context.Background(), args...).Err())
+	}
+	currentUser, err := GetUserCache(user.Id)
+	require.NoError(t, err)
+	currentToken, err := GetTokenByKey(token.Key, false)
+	require.NoError(t, err)
+	assert.Equal(t, 40, currentUser.Quota)
+	assert.Equal(t, 30, currentToken.RemainQuota)
+	assert.Zero(t, currentToken.UsedQuota)
+}
+
+func TestQuotaHydrationLockFailureDoesNotReturnStaleIdentity(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 100)
+	token := createReserveTestToken(t, 100)
+
+	// A restrictive update can begin after the initial lookup and prevent
+	// the locked read. Neither lookup may authorize from its earlier snapshot.
+	const callback = "quota_hydration_lock_timeout"
+	require.NoError(t, DB.Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if _, locked := tx.Statement.ConnPool.(gorm.TxCommitter); !locked {
+			return
+		}
+		switch tx.Statement.Dest.(type) {
+		case *User:
+			require.NoError(t, SetUserAuthVersionFence(user.Id, user.AuthVersion+1))
+		case *Token:
+			require.NoError(t, invalidateTokenCacheForMutation(token.Key))
+		default:
+			return
+		}
+		tx.AddError(context.DeadlineExceeded)
+	}))
+	t.Cleanup(func() { assert.NoError(t, DB.Callback().Query().Remove(callback)) })
+
+	gotUser, err := GetUserCache(user.Id)
+	assert.Error(t, err)
+	assert.Nil(t, gotUser)
+	gotToken, err := GetTokenByKey(token.Key, false)
+	assert.Error(t, err)
+	assert.Nil(t, gotToken)
+}
+
+func TestQuotaHydrationDoesNotPublishPreSettlementSnapshot(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupQuotaMatrixDB(t, dialect, &User{}, &Token{})
+			oldKeyCol := commonKeyCol
+			if dialect == "postgres" {
+				commonKeyCol = `"key"`
+			} else {
+				commonKeyCol = "`key`"
+			}
+			t.Cleanup(func() { commonKeyCol = oldKeyCol })
+			resetBatchUpdateTestState(t)
+			useUserCacheMiniRedis(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+
+			userRead, tokenRead := make(chan struct{}), make(chan struct{})
+			allowPublish := make(chan struct{})
+			var capturedUser, capturedToken atomic.Bool
+			require.NoError(t, db.Callback().Query().After("gorm:query").Register("hold_pre_settlement_snapshots", func(tx *gorm.DB) {
+				var read chan struct{}
+				switch tx.Statement.Dest.(type) {
+				case *User:
+					if capturedUser.CompareAndSwap(false, true) {
+						read = userRead
+					}
+				case *Token:
+					if capturedToken.CompareAndSwap(false, true) {
+						read = tokenRead
+					}
+				}
+				if read != nil {
+					close(read)
+					select {
+					case <-allowPublish:
+					case <-time.After(10 * time.Second):
+						tx.AddError(errors.New("test did not release quota hydration"))
+					}
+				}
+			}))
+			userErr, tokenErr := make(chan error, 1), make(chan error, 1)
+			go func() {
+				_, err := GetUserCache(user.Id)
+				userErr <- err
+			}()
+			go func() {
+				_, err := GetTokenByKey(token.Key, false)
+				tokenErr <- err
+			}()
+			defer func() {
+				if allowPublish != nil {
+					close(allowPublish)
+				}
+			}()
+			for _, ready := range []<-chan struct{}{userRead, tokenRead} {
+				select {
+				case <-ready:
+				case <-time.After(5 * time.Second):
+					t.Fatal("first SQL snapshot was not read")
+				}
+			}
+			require.NoError(t, SettleWalletQuota(user.Id, 30, &SettlementToken{ID: token.Id, Key: token.Key}))
+			close(allowPublish)
+			require.NoError(t, <-userErr)
+			require.NoError(t, <-tokenErr)
+			allowPublish = nil
+			cachedUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			cachedToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 70, cachedUser.Quota)
+			assert.Equal(t, 70, cachedToken.RemainQuota)
+			assert.Equal(t, 30, cachedToken.UsedQuota)
+		})
+	}
+}
+
+// Simulate a command whose reply was lost after Redis executed it, or
+// a timeout before a generation lookup could be sent.
+type quotaFaultConn struct {
+	net.Conn
+	dropDebitReply *atomic.Bool
+	failLookup     *atomic.Bool
+	onReplyLoss    func()
+	beforeCleanup  func()
+	awaitDebit     bool
+}
+
+func (c *quotaFaultConn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("hdel")) {
+		c.beforeCleanup()
+	}
+	c.awaitDebit = bytes.Contains(p, []byte("HINCRBY"))
+	if !c.awaitDebit && bytes.Contains(p, []byte("QuotaGeneration")) && c.failLookup.CompareAndSwap(true, false) {
+		return 0, context.DeadlineExceeded
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *quotaFaultConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.awaitDebit && (bytes.Contains(p[:n], []byte(":1\r\n")) || bytes.Contains(p[:n], []byte(":0\r\n"))) && c.dropDebitReply.CompareAndSwap(true, false) {
+		c.onReplyLoss()
+		return 0, io.EOF
+	}
+	return n, err
+}
+
+func TestQuotaCacheTransportFailures(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	original := common.RDB
+	opts := *original.Options()
+	dial := opts.Dialer
+	var dropDebitReply, failLookup atomic.Bool
+	var expireKey atomic.Pointer[string]
+	var waitForFlush atomic.Pointer[chan struct{}]
+	var cleanupBlocked atomic.Bool
+	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup, beforeCleanup: func() {
+			if flushed := waitForFlush.Swap(nil); flushed != nil {
+				select {
+				case <-*flushed:
+				case <-time.After(2 * time.Second):
+					cleanupBlocked.Store(true)
+				}
+			}
+		}, onReplyLoss: func() {
+			if pattern := expireKey.Swap(nil); pattern != nil {
+				ctx := context.Background()
+				keys, err := original.Keys(ctx, *pattern).Result()
+				assert.NoError(t, err)
+				if len(keys) > 0 {
+					assert.NoError(t, original.Del(ctx, keys...).Err())
+				}
+			}
+		}}, nil
+	}
+	common.RDB = redis.NewClient(&opts)
+	t.Cleanup(func() { common.RDB.Close(); common.RDB = original })
+
+	t.Run("debit reply lost", func(t *testing.T) {
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		dropDebitReply.Store(true)
+		require.NoError(t, SettleWalletQuota(user.Id, 40, nil))
+		require.False(t, dropDebitReply.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 60, current.Quota)
+		assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("batch approval reply lost", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		fieldsBefore, err := original.HLen(t.Context(), getUserCacheKey(user.Id)).Result()
+		require.NoError(t, err)
+		// Evict independent receipt keys while retaining the balance.
+		pattern := "quota:reserved:{" + getUserCacheKey(user.Id) + "}:*"
+		expireKey.Store(&pattern)
+		flushed := make(chan struct{})
+		waitForFlush.Store(&flushed)
+		dropDebitReply.Store(true)
+		reserved, err := TryReserveUserQuota(user.Id, 30)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		require.False(t, dropDebitReply.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 70, current.Quota)
+		batchUpdate()
+		close(flushed)
+		require.Eventually(t, func() bool {
+			n, err := original.HLen(t.Context(), getUserCacheKey(user.Id)).Result()
+			return err == nil && n == fieldsBefore
+		}, 3*time.Second, 10*time.Millisecond)
+		require.Nil(t, waitForFlush.Load())
+		assert.False(t, cleanupBlocked.Load(), "receipt cleanup cannot delay queueing the debit")
+		assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("balance expires before batch retry", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		key := getUserCacheKey(user.Id)
+		expireKey.Store(&key)
+		dropDebitReply.Store(true)
+		reserved, err := TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		require.Nil(t, expireKey.Load())
+		reserved, err = TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		assert.False(t, reserved)
+		batchUpdate()
+		assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("batch denial reply lost", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		reserved, err := TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		dropDebitReply.Store(true)
+		_, _, err = ReserveWalletForDirectPurchase(user.Id, 80)
+		require.False(t, dropDebitReply.Load())
+		assert.ErrorIs(t, err, ErrInsufficientWalletQuota)
+		assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 20, current.Quota)
+	})
+
+	t.Run("lookup timeout and rollback before commit acknowledgement", func(t *testing.T) {
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		const callback = "rollback_before_quota_commit"
+		var rolledBack atomic.Bool
+		require.NoError(t, DB.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+			if !rolledBack.CompareAndSwap(false, true) {
+				return
+			}
+			require.NoError(t, tx.Rollback().Error)
+			failLookup.Store(true)
+		}))
+		t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+		ok, err := TryReserveUserQuota(user.Id, 80)
+		require.ErrorIs(t, err, ErrSettlementCommitUnknown)
+		assert.False(t, ok)
+		require.False(t, failLookup.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 100, current.Quota)
+		assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+	})
+}
+
+func TestQuotaReservationSurvivesReloadBeforeSQLWrite(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			setupQuotaMatrixDB(t, dialect, &User{}, &Token{})
+			resetBatchUpdateTestState(t)
+			cache := useUserCacheMiniRedis(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			require.NoError(t, populateUserCache(user))
+			_, err := cacheInitToken(token)
+			require.NoError(t, err)
+
+			// An uncertain settlement can evict the original hash after the Redis
+			// reservation. A replacement loaded before SQL updates the row contains
+			// another request's reservation, but not ours.
+			const callback = "reload_before_quota_reservation"
+			require.NoError(t, DB.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+				switch tx.Statement.Model.(type) {
+				case *User:
+					cache.Del(getUserCacheKey(user.Id))
+					require.NoError(t, populateUserCache(user))
+					result, err := cacheTryReserveUserQuota(user.Id, 10)
+					require.NoError(t, err)
+					require.Equal(t, cacheQuotaOK, result)
+				case *Token:
+					cache.Del(getTokenCacheKey(token.Key))
+					_, err := cacheInitToken(token)
+					require.NoError(t, err)
+					result, err := cacheTryReserveTokenQuota(token.Id, token.Key, 10)
+					require.NoError(t, err)
+					require.Equal(t, cacheQuotaOK, result)
+				}
+			}))
+			t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+
+			ok, err := TryReserveUserQuota(user.Id, 70)
+			require.NoError(t, err)
+			require.True(t, ok)
+			ok, err = TryReserveTokenQuota(token.Id, token.Key, 70, false)
+			require.NoError(t, err)
+			require.True(t, ok)
+			currentUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			currentToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 20, currentUser.Quota)
+			assert.Equal(t, 20, currentToken.RemainQuota)
+			assert.Equal(t, 80, currentToken.UsedQuota)
+			assert.Equal(t, 30, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 30, getTokenFromDB(t, token.Id).RemainQuota)
+		})
+	}
+}
+
+func TestQuotaReservationRollbackDoesNotCreditNewHash(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	cache := useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 70)
+	token := createReserveTestToken(t, 70)
+	staleUser, staleToken := user, token
+	staleUser.Quota, staleToken.RemainQuota = 100, 100
+	require.NoError(t, populateUserCache(staleUser))
+	_, err := cacheInitToken(staleToken)
+	require.NoError(t, err)
+
+	const callback = "rehydrate_quota_after_denied_reservation"
+	require.NoError(t, DB.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+		switch tx.Statement.Model.(type) {
+		case *User:
+			cache.Del(getUserCacheKey(user.Id))
+			tx.AddError(populateUserCache(user))
+		case *Token:
+			cache.Del(getTokenCacheKey(token.Key))
+			_, err := cacheInitToken(token)
+			tx.AddError(err)
+		}
+	}))
+	t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+
+	reserved, err := TryReserveUserQuota(user.Id, 80)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+	reserved, err = TryReserveTokenQuota(token.Id, token.Key, 80, false)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+
+	currentUser, err := cacheGetUserBase(user.Id)
+	require.NoError(t, err)
+	currentToken, err := cacheGetTokenByKey(token.Key)
+	require.NoError(t, err)
+	assert.Equal(t, 70, currentUser.Quota)
+	assert.Equal(t, 70, currentToken.RemainQuota)
+	assert.Zero(t, currentToken.UsedQuota)
+}
+
+func TestSQLiteQuotaHydrationLockOnDeferredTransaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota-deferred.db") + "?_pragma=busy_timeout(25)&_pragma=journal_mode(WAL)"
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, pool.Close()) })
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, db.Create(&Token{Id: 1, Key: "deferred-lock-fixture"}).Error)
+	oldDB := DB
+	DB = db
+	t.Cleanup(func() { DB = oldDB })
+	useUserCacheMiniRedis(t)
+	require.NoError(t, db.Exec(`CREATE TRIGGER forbid_status_update BEFORE UPDATE ON tokens
+		WHEN NEW.status = OLD.status BEGIN SELECT RAISE(ABORT, 'token row must not be touched'); END`).Error)
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	t.Cleanup(func() { _ = tx.Rollback().Error })
+
+	require.NoError(t, lockSQLiteQuotaCacheRow(tx, &Token{}, 1))
+	_, err = GetTokenByKey("missing-hydration-fixture", false)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "invalid keys must not wait for a SQLite write lock")
+	nextWrite := db.Model(&Token{}).Where("id = 1").UpdateColumn("status", 2)
+	require.ErrorContains(t, nextWrite.Error, "database is locked")
+	require.NoError(t, tx.Commit().Error)
+	require.NoError(t, db.Model(&Token{}).Where("id = 1").UpdateColumn("status", 2).Error)
+}
+
+func TestSettlementAfterTokenDeletion(t *testing.T) {
+	truncateTables(t)
+	user := createReserveTestUser(t, 100)
+	token := Token{UserId: user.Id, Key: "deleted-in-flight", RemainQuota: 100}
+	require.NoError(t, DB.Create(&token).Error)
+	require.NoError(t, DB.Delete(&token).Error)
+	require.NoError(t, SettleWalletQuota(user.Id, 40, &SettlementToken{ID: token.Id, Key: token.Key}))
+	assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	var stored Token
+	require.NoError(t, DB.Unscoped().First(&stored, token.Id).Error)
+	assert.True(t, stored.DeletedAt.Valid)
+	assert.Equal(t, 40, stored.UsedQuota)
 }
 
 func TestBatchUpdateAccumulatesTwoMaximumRequestCharges(t *testing.T) {

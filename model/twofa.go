@@ -18,6 +18,7 @@ type TwoFA struct {
 	IsEnabled      bool           `json:"is_enabled"`
 	FailedAttempts int            `json:"failed_attempts" gorm:"default:0"`
 	LockedUntil    *time.Time     `json:"locked_until,omitempty"`
+	LastUsedStep   int64          `json:"-" gorm:"not null;default:0"`
 	LastUsedAt     *time.Time     `json:"last_used_at,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
@@ -75,9 +76,17 @@ func (t *TwoFA) updateUsageState() error {
 
 // ResetFailedAttempts 重置失败尝试次数
 func (t *TwoFA) ResetFailedAttempts() error {
-	t.FailedAttempts = 0
-	t.LockedUntil = nil
-	return t.updateUsageState()
+	if t.Id == 0 {
+		return errors.New("2FA record ID is empty")
+	}
+	if err := DB.Model(&TwoFA{}).Where("id = ?", t.Id).Updates(map[string]any{
+		"failed_attempts": 0,
+		"locked_until":    nil,
+	}).Error; err != nil {
+		return err
+	}
+	t.FailedAttempts, t.LockedUntil = 0, nil
+	return nil
 }
 
 // IncrementFailedAttempts 增加失败尝试次数
@@ -273,43 +282,45 @@ func disableTwoFAWithAuthVersion(userId int, identity *AuthSessionIdentity) erro
 	return PublishUserAuthCache(userId)
 }
 
-// ValidateTOTPAndUpdateUsage 验证TOTP并更新使用记录
+// ValidateTOTPAndUpdateUsage verifies a single-use code for an active factor.
 func (t *TwoFA) ValidateTOTPAndUpdateUsage(code string) (bool, error) {
-	// 检查是否被锁定
 	if t.IsLocked() {
 		return false, fmt.Errorf("the account is locked, retry after %v", t.LockedUntil.Format("2006-01-02 15:04:05"))
 	}
+	if !t.IsEnabled {
+		return false, ErrTwoFANotEnabled
+	}
+	accepted, err := t.consumeTOTP(DB, code, time.Now().UTC())
+	if errors.Is(err, ErrTwoFACodeInvalid) {
+		return false, t.IncrementFailedAttempts()
+	}
+	return accepted, err
+}
 
-	// 验证TOTP码并取得匹配的 time-step。LastUsedAt 之前只表示“最近使用”，
-	// 现在同时作为单次性的持久化 step 栅栏。
-	now := time.Now().UTC()
+// consumeTOTP activates or checks the factor in the same atomic step update.
+// A valid code rejected by the conditional update does not count as a bad guess.
+func (t *TwoFA) consumeTOTP(tx *gorm.DB, code string, now time.Time) (bool, error) {
 	step, valid := common.ValidateTOTPCodeStep(t.Secret, code, now)
 	if !valid {
-		if err := t.IncrementFailedAttempts(); err != nil {
-			return false, err
-		}
-		return false, nil
+		return false, ErrTwoFACodeInvalid
 	}
-	stepStart := time.Unix(step*30, 0).UTC()
-
-	t.FailedAttempts = 0
-	t.LockedUntil = nil
-	t.LastUsedAt = &now
-	result := DB.Model(&TwoFA{}).
-		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", t.Id, stepStart).
+	// Legacy rows recorded only the time of use and accepted codes one step
+	// ahead. Keep that step closed until the first new-format consumption.
+	legacyCutoff := time.Unix((step-1)*common.TOTPPeriodSeconds, 0).UTC()
+	result := tx.Model(&TwoFA{}).
+		Where("id = ? AND user_id = ? AND is_enabled = ?", t.Id, t.UserId, t.IsEnabled).
+		Where("last_used_step < ?", step).
+		Where("(last_used_step <> 0 OR last_used_at IS NULL OR last_used_at < ?)", legacyCutoff).
+		Where("(locked_until IS NULL OR locked_until <= ?)", now).
 		Updates(map[string]any{
-			"failed_attempts": t.FailedAttempts,
-			"locked_until":    t.LockedUntil,
-			"last_used_at":    t.LastUsedAt,
+			"is_enabled": true, "last_used_step": step, "last_used_at": now,
+			"locked_until": nil, "failed_attempts": 0,
 		})
-	if result.Error != nil {
+	if result.Error != nil || result.RowsAffected != 1 {
 		return false, result.Error
 	}
-	if result.RowsAffected == 0 {
-		// A concurrent request already consumed this time-step, or the same
-		// code was replayed after a successful use.
-		return false, nil
-	}
+	t.IsEnabled, t.LastUsedStep, t.LastUsedAt = true, step, &now
+	t.FailedAttempts, t.LockedUntil = 0, nil
 	return true, nil
 }
 

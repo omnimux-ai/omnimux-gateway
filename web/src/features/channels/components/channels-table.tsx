@@ -44,8 +44,14 @@ import {
 } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
+import {
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  hasPermission,
+} from '@/lib/admin-permissions'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getChannels, searchChannels, getGroups } from '../api'
 import {
@@ -90,6 +96,18 @@ function isDisabledChannelRow(channel: Channel) {
 
 export function ChannelsTable() {
   const { t } = useTranslation()
+  const currentUser = useAuthStore((state) => state.auth.user)
+  const canSearchByKey =
+    hasPermission(
+      currentUser,
+      ADMIN_PERMISSION_RESOURCES.CHANNEL,
+      ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE
+    ) &&
+    hasPermission(
+      currentUser,
+      ADMIN_PERMISSION_RESOURCES.CHANNEL,
+      ADMIN_PERMISSION_ACTIONS.SECRET_VIEW
+    )
   const {
     enableTagMode,
     idSort,
@@ -431,7 +449,9 @@ export function ChannelsTable() {
       applyHeaderSize
       toolbarProps={{
         collapsibleOnMobile: true,
-        searchPlaceholder: t('Filter by name, ID, or key...'),
+        searchPlaceholder: canSearchByKey
+          ? t('Filter by name, ID, or key...')
+          : t('Filter by name or ID...'),
         searchDebounceMs: 500,
         onReset: () => {
           resetModelFilterInput()

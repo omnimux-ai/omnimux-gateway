@@ -86,7 +86,10 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if relayInfo == nil {
 		return errors.New("relay info is missing")
 	}
-	if relayInfo.UsePrice {
+	if relayInfo.RealtimeCommitUnknown {
+		return model.ErrSettlementCommitUnknown
+	}
+	if relayInfo.UsePrice || relayInfo.PriceData.UsePrice {
 		return nil
 	}
 	snap := relayInfo.TieredBillingSnapshot
@@ -139,6 +142,7 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if delta > 0 {
 		if relayInfo.BillingSource == BillingSourceSubscription {
 			if err := PostConsumeQuota(relayInfo, delta, 0, false); err != nil {
+				relayInfo.RealtimeCommitUnknown = errors.Is(err, model.ErrSettlementCommitUnknown)
 				return err
 			}
 		} else {
@@ -165,6 +169,9 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 
 func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelName string,
 	usage *dto.RealtimeUsage, extraContent []*common.Message) {
+	if billingModel := relayInfo.GetBillingModelName(); billingModel != "" {
+		modelName = billingModel
+	}
 	if usage == nil {
 		usage = &dto.RealtimeUsage{}
 	}
@@ -195,14 +202,8 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		logContent = append(logContent, common.NewMessage("Possibly an upstream timeout"))
 		logger.LogError(ctx, common.LogText("total tokens is 0, cannot consume quota, userId %d, channelId %d, tokenId %d, model %s， pre-consumed quota %d",
 			relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, modelName, relayInfo.FinalPreConsumedQuota))
-	} else {
-		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, quota)
-		model.UpdateChannelUsedQuota(relayInfo.ChannelId, quota)
 	}
-
-	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
-		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
-	}
+	quota, settlementFailure := settleUsageQuota(ctx, relayInfo, quota, totalTokens != 0)
 
 	logModel := modelName
 	logContent = append(logContent, extraContent...)
@@ -210,6 +211,9 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		0, 0, 0, 0, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
+	}
+	if settlementFailure != nil {
+		other.SetAdmin("settlement_failure", settlementFailure)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
@@ -289,14 +293,8 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		logContent = append(logContent, common.NewMessage("Possibly an upstream timeout"))
 		logger.LogError(ctx, common.LogText("total tokens is 0, cannot consume quota, userId %d, channelId %d, tokenId %d, model %s， pre-consumed quota %d",
 			relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, billingModelName, relayInfo.FinalPreConsumedQuota))
-	} else {
-		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, quota)
-		model.UpdateChannelUsedQuota(relayInfo.ChannelId, quota)
 	}
-
-	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
-		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
-	}
+	quota, settlementFailure := settleUsageQuota(ctx, relayInfo, quota, totalTokens != 0 || fixedPriceBilling)
 
 	logModel := billingModelName
 	logContent = append(logContent, extraContent...)
@@ -304,6 +302,9 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		0, 0, 0, 0, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
+	}
+	if settlementFailure != nil {
+		other.SetAdmin("settlement_failure", settlementFailure)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
@@ -345,32 +346,23 @@ func PreConsumeTokenQuota(relayInfo *relaycommon.RelayInfo, quota int) error {
 	return nil
 }
 
-type postConsumeQuotaResult struct {
-	FundingApplied bool
-	TokenApplied   bool
-}
-
 func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int, sendEmail bool) error {
-	_, err := postConsumeQuotaWithResult(relayInfo, quota, preConsumedQuota, sendEmail)
-	return err
-}
-
-func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int, sendEmail bool) (result postConsumeQuotaResult, err error) {
-
-	// 1) Consume from wallet quota OR subscription item
-	if relayInfo != nil && relayInfo.BillingSource == BillingSourceSubscription {
+	if relayInfo == nil {
+		return errors.New("relay info is missing")
+	}
+	token := settlementToken(relayInfo)
+	if relayInfo.BillingSource == BillingSourceSubscription {
 		if relayInfo.SubscriptionId == 0 {
-			return result, errors.New("subscription id is missing")
+			return errors.New("subscription id is missing")
 		}
-		delta := int64(quota)
-		if delta != 0 {
-			settlement, err := model.SettleUserSubscriptionDelta(relayInfo.UserId, relayInfo.SubscriptionId, delta, relayInfo.SubscriptionWalletConsumed,
+		if quota != 0 {
+			settlement, err := model.SettleSubscriptionQuota(relayInfo.UserId, relayInfo.SubscriptionId, int64(quota), relayInfo.SubscriptionWalletConsumed,
 				model.SubscriptionAllowanceRef{
 					Epoch:     relayInfo.SubscriptionAllowanceEpoch,
 					Allocated: relayInfo.SubscriptionAllowanceAllocated,
-				})
+				}, token)
 			if err != nil {
-				return result, err
+				return err
 			}
 			relayInfo.SubscriptionPostDelta += settlement.SubscriptionDelta
 			relayInfo.SubscriptionWalletConsumed += settlement.WalletDelta
@@ -378,38 +370,13 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 			relayInfo.SubscriptionAllowanceAllocated = settlement.Allowance.Allocated
 			relayInfo.SubscriptionAmountUsedAfterPreConsume = settlement.AmountUsed - relayInfo.SubscriptionPostDelta
 		}
-	} else {
-		// Wallet
-		if quota > 0 {
-			err = model.DecreaseUserQuota(relayInfo.UserId, quota, false)
-		} else {
-			err = model.IncreaseUserQuota(relayInfo.UserId, -quota, false)
-		}
-		if err != nil {
-			return result, err
-		}
+	} else if err := model.SettleWalletQuota(relayInfo.UserId, quota, token); err != nil {
+		return err
 	}
-	result.FundingApplied = true
-
-	if !relayInfo.IsPlayground {
-		if quota > 0 {
-			err = model.DecreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, quota)
-		} else {
-			err = model.IncreaseTokenQuota(relayInfo.TokenId, relayInfo.TokenKey, -quota)
-		}
-		if err != nil {
-			return result, err
-		}
-		result.TokenApplied = true
+	if sendEmail && quota+preConsumedQuota != 0 {
+		checkAndSendQuotaNotify(relayInfo, quota, preConsumedQuota)
 	}
-
-	if sendEmail {
-		if (quota + preConsumedQuota) != 0 {
-			checkAndSendQuotaNotify(relayInfo, quota, preConsumedQuota)
-		}
-	}
-
-	return result, nil
+	return nil
 }
 
 func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int) {

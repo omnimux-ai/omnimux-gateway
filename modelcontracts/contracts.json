@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "3fea6119094a576d",
+  "version": "47a99d5d528cfdef",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -11969,6 +11969,126 @@
         ],
         "max_bytes_each": 7340032
       }
+    },
+    "qwen-audio-3.0-asr-flash": {
+      "model_id": "qwen-audio-3.0-asr-flash",
+      "display_name": "Qwen Audio 3.0 ASR Flash",
+      "schemaVersion": "2.0",
+      "contractVersion": "8c58869405871517",
+      "execution_status": "stub",
+      "execution_reason": "已登记原生插件适配，尚未验证在售网关线路",
+      "family": "audio",
+      "brand_id": "alibaba",
+      "brand_name": "Alibaba",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "插件原生接口仅返回聚合 JSON。模型尚未进入公开目录。",
+      "operation_ids": [
+        "speech_to_text"
+      ],
+      "operations": [
+        {
+          "id": "speech_to_text",
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
+          "output": {
+            "type": "text",
+            "formats": [
+              "json"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "max_input_bytes",
+        "operations.speech_to_text.inputs",
+        "operations.speech_to_text.parameters"
+      ],
+      "audio_kind": "asr",
+      "input_formats": [
+        "aac",
+        "amr",
+        "avi",
+        "flac",
+        "flv",
+        "m4a",
+        "mkv",
+        "mov",
+        "mp3",
+        "mp4",
+        "mpeg",
+        "ogg",
+        "opus",
+        "wav",
+        "webm",
+        "wma",
+        "wmv"
+      ],
+      "max_input_seconds": 300,
+      "output_formats": [
+        "json"
+      ]
+    },
+    "qwen-audio-3.0-asr-flash-filetrans": {
+      "model_id": "qwen-audio-3.0-asr-flash-filetrans",
+      "display_name": "Qwen Audio 3.0 ASR Flash Filetrans",
+      "schemaVersion": "2.0",
+      "contractVersion": "e4b1bd957abe0849",
+      "execution_status": "stub",
+      "execution_reason": "已登记原生插件适配，尚未验证在售网关线路",
+      "family": "audio",
+      "brand_id": "alibaba",
+      "brand_name": "Alibaba",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "插件原生接口异步提交文件，通过任务查询获取转写结果。模型尚未进入公开目录。",
+      "operation_ids": [
+        "speech_to_text"
+      ],
+      "operations": [
+        {
+          "id": "speech_to_text",
+          "executable": false,
+          "inputs": [],
+          "parameters": [],
+          "output": {
+            "type": "text",
+            "formats": [
+              "json"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "max_input_bytes",
+        "operations.speech_to_text.inputs",
+        "operations.speech_to_text.parameters"
+      ],
+      "audio_kind": "asr",
+      "input_formats": [
+        "aac",
+        "amr",
+        "avi",
+        "flac",
+        "flv",
+        "m4a",
+        "mkv",
+        "mov",
+        "mp3",
+        "mp4",
+        "mpeg",
+        "ogg",
+        "opus",
+        "wav",
+        "webm",
+        "wma",
+        "wmv"
+      ],
+      "max_input_seconds": 43200,
+      "output_formats": [
+        "json"
+      ]
     },
     "qwen-image-3-0": {
       "model_id": "qwen-image-3-0",

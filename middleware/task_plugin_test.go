@@ -1239,6 +1239,78 @@ export function parseTaskResult() { return {status: "SUCCESS"}; }
 	assert.NotContains(t, recorder.Body.String(), "secret")
 }
 
+func TestPrepareTaskPluginDynamicQueryCollectsMisses(t *testing.T) {
+	setupTaskPluginRouteDB(t)
+	plugin := compileTaskRoutePlugin(t, `
+export const meta = {apiVersion:1,key:"collect-query",name:"Query",version:"1.0.0",author:{name:"Test"},models:["query-model"],fetchMode:"per_task",routes:[
+  {method:"POST",path:"/vendor/collect",type:"dynamic",decode:"decode",render:"query",missing:"collect"},
+  {method:"POST",path:"/vendor/query",type:"dynamic",decode:"decode",render:"query"}
+]};
+export const native = {
+  decode(ctx) { return {kind:"query", taskIds:ctx.body.value.ids}; },
+  query(ctx, tasks) { return {ids: tasks.map(task => task.task_id), missed: ctx.missedTaskIds}; },
+};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {taskId:"one"}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+`)
+	for _, task := range []*model.Task{
+		{TaskID: "own", UserId: 7, Platform: "collect-query", Status: model.TaskStatusSuccess},
+		{TaskID: "foreign", UserId: 8, Platform: "collect-query", Status: model.TaskStatusSuccess},
+		{TaskID: "wrong-platform", UserId: 7, Platform: "other-plugin", Status: model.TaskStatusSuccess},
+		{TaskID: "discarded", UserId: 7, Platform: "collect-query", Status: model.TaskStatusSuccess,
+			PrivateData: model.TaskPrivateData{ResultDiscarded: true}},
+	} {
+		insertTaskPluginRouteTask(t, task)
+	}
+
+	router := gin.New()
+	for index, route := range plugin.Meta.Routes {
+		router.POST(route.Path,
+			pinTaskPluginRoute(plugin, index),
+			func(c *gin.Context) {
+				c.Set("id", 7)
+				c.Next()
+			},
+			PrepareTaskPluginRoute(),
+			func(c *gin.Context) { t.Error("a query entered task submission") },
+		)
+	}
+	for _, tc := range []struct {
+		name, path, request, response string
+		status                        int
+	}{
+		{
+			name: "mixed", path: "/vendor/collect",
+			request:  `{"ids":["foreign","own","wrong-platform","missing","discarded","own","foreign"]}`,
+			response: `{"ids":["own","own"],"missed":["foreign","wrong-platform","missing","discarded"]}`,
+			status:   http.StatusOK,
+		},
+		{
+			name: "all missing", path: "/vendor/collect", request: `{"ids":["missing","foreign"]}`,
+			response: `{"ids":[],"missed":["missing","foreign"]}`, status: http.StatusOK,
+		},
+		{
+			name: "empty", path: "/vendor/collect", request: `{"ids":[]}`,
+			response: `{"ids":[],"missed":[]}`, status: http.StatusOK,
+		},
+		{
+			name: "legacy", path: "/vendor/query", request: `{"ids":["own","foreign"]}`,
+			response: `{"code":"task_not_found","message":"Task not found","data":null}`, status: http.StatusNotFound,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.request))
+			request.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			assert.Equal(t, tc.status, recorder.Code)
+			assert.JSONEq(t, tc.response, recorder.Body.String())
+		})
+	}
+}
+
 func TestPrepareTaskPluginDynamicDecoderRejectsRendererField(t *testing.T) {
 	plugin := compileTaskRoutePlugin(t, `
 export const meta = {apiVersion:1,key:"dynamic-renderer",name:"Dynamic",version:"1.0.0",author:{name:"Test"},models:["model"],fetchMode:"per_task",routes:[{method:"POST",path:"/vendor/query",type:"dynamic",decode:"decode",render:"show"}]};
@@ -1343,6 +1415,132 @@ export const native = {status: function(ctx, task) { return {id: task.task_id}; 
 	}
 }
 
+func TestTokenAuthEarlyNativeErrorKeepsDenialAndIsolatesInput(t *testing.T) {
+	require.NoError(t, appI18n.Init())
+	setupDashboardAuthMiddlewareTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+	owner := &model.User{Username: "plugin-denied", Status: common.UserStatusDisabled, Group: "default", AffCode: "plugin-denied"}
+	require.NoError(t, model.DB.Create(owner).Error)
+	key, err := common.GenerateKey()
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.Token{
+		UserId: owner.Id, Key: key, Name: "fixture", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true,
+	}).Error)
+
+	plugin := compileTaskRoutePlugin(t, strings.Replace(genericTaskPluginSource, `fetchMode: "per_task"`, `fetchMode: "per_task", earlyNativeError: true, routes:[
+		{method:"POST",path:"/vendor/jobs/:id",type:"submit",decode:"decode",render:"created"}
+	]`, 1)+`
+let prior = null;
+export function remember(value) { prior = value; }
+export function recall() { return prior; }
+export const native = {
+	decode() { throw new Error("a denied request reached the decoder"); },
+	created() { return {}; },
+	error(ctx, failure) {
+		let fetchAvailable = true;
+		try { utils.fetch({url:"https://example.invalid"}); } catch (error) { fetchAvailable = false; }
+		return {ctx, failure, prior, fetchAvailable};
+	}
+};
+`)
+	_, err = plugin.Engine.Call(t.Context(), "remember", "prior authenticated data")
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.POST("/vendor/jobs/:id",
+		pinTaskPluginRoute(plugin, 0),
+		func(c *gin.Context) { c.Set(common.RequestIdKey, "native-auth-req") },
+		TokenAuth(),
+		PrepareTaskPluginRoute(),
+		func(c *gin.Context) { t.Error("denied native route executed") },
+	)
+	for _, tc := range []struct {
+		name, authorization, failure string
+		status                       int
+	}{
+		{name: "missing credential", status: http.StatusUnauthorized, failure: `{"code":"authentication_error","message":"Authentication failed","httpStatus":401,"retryable":false,"requestId":"native-auth-req"}`},
+		{name: "disabled account", authorization: "Bearer sk-" + key, status: http.StatusForbidden, failure: `{"code":"permission_denied","message":"Access denied","httpStatus":403,"retryable":false,"requestId":"native-auth-req"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/vendor/jobs/private-path?hint=private-query", strings.NewReader(`{"input":"private-body"}`))
+			request.Header.Set("Authorization", tc.authorization)
+			request.Header.Set("Cookie", "private-cookie")
+			request.Header.Set("Content-Type", "application/json")
+			request = request.WithContext(jsplugin.WithFetcher(t.Context(), func(context.Context, jsplugin.FetchRequest) (jsplugin.FetchResponse, error) {
+				t.Error("auth error renderer had network access")
+				return jsplugin.FetchResponse{Status: http.StatusOK}, nil
+			}))
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			assert.Equal(t, tc.status, recorder.Code)
+			assert.Equal(t, "application/json; charset=utf-8", recorder.Header().Get("Content-Type"))
+			assert.JSONEq(t, `{"ctx":{"path":"/vendor/jobs/:id","method":"POST","params":{},"query":{},"requestHeaders":{},"body":null},
+				"failure":`+tc.failure+`,"prior":null,"fetchAvailable":false}`, recorder.Body.String())
+		})
+	}
+	prior, err := plugin.Engine.Call(t.Context(), "recall")
+	require.NoError(t, err)
+	assert.Equal(t, "prior authenticated data", prior)
+}
+
+func TestTokenAuthEarlyNativeErrorFallsBackWithHostStatus(t *testing.T) {
+	require.NoError(t, appI18n.Init())
+	for _, tc := range []struct {
+		name, hook                                 string
+		optIn, canceled, prepared, otherMiddleware bool
+	}{
+		{name: "default", hook: `return {unexpected:true};`},
+		{name: "status wrapper", hook: `return {__status:200, harmless:true};`, optIn: true},
+		{name: "headers wrapper", hook: `return {__headers:{"Retry-After":"1"}};`, optIn: true},
+		{name: "body wrapper", hook: `return {__body:{}};`, optIn: true},
+		{name: "array", hook: `return [{status:200}];`, optIn: true},
+		{name: "empty", hook: `return {};`, optIn: true},
+		{name: "oversized", hook: `return {x:"x".repeat(65536)};`, optIn: true},
+		{name: "throws", hook: `throw new Error("private hook detail");`, optIn: true},
+		{name: "timeout", hook: `while (true) {}`, optIn: true},
+		{name: "canceled", hook: `return {unexpected:true};`, optIn: true, canceled: true},
+		{name: "pre-populated request context", hook: `return {unexpected:true};`, optIn: true, prepared: true},
+		{name: "unrelated middleware", hook: `return {unexpected:true};`, optIn: true, otherMiddleware: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := fmt.Sprintf(`fetchMode: "per_task", earlyNativeError:%t, routes:[
+				{method:"GET",path:"/vendor/jobs/:id",type:"query",taskIdParam:"id",render:"job"}
+			]`, tc.optIn)
+			plugin := compileTaskRoutePlugin(t, strings.Replace(genericTaskPluginSource, `fetchMode: "per_task"`, manifest, 1)+
+				`export const native = {job(){return {};}, error(){`+tc.hook+`}};`)
+			router := gin.New()
+			auth, wantStatus := TokenAuth(), http.StatusUnauthorized
+			if tc.otherMiddleware {
+				wantStatus = http.StatusForbidden
+				auth = func(c *gin.Context) { abortWithOpenAiMessage(c, http.StatusForbidden, "other denial") }
+			}
+			router.GET("/vendor/jobs/:id", pinTaskPluginRoute(plugin, 0), func(c *gin.Context) {
+				if tc.prepared {
+					c.Set(jsplugin.ContextKeyRouteRequest, jsplugin.RouteRequestContext{
+						Body: map[string]any{"value": "private pre-populated body"},
+					})
+				}
+			}, auth, func(c *gin.Context) {
+				t.Error("denied route executed")
+			})
+			ctx := t.Context()
+			if tc.canceled {
+				canceled, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = canceled
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, "/vendor/jobs/example", nil))
+			assert.Equal(t, wantStatus, recorder.Code)
+			assert.Contains(t, recorder.Body.String(), `"type":"new_api_error"`)
+			assert.NotContains(t, recorder.Body.String(), "private hook detail")
+			assert.Empty(t, recorder.Header().Get("Retry-After"))
+		})
+	}
+}
+
 func TestRespondTaskPluginErrorNeverExposesInternalDetails(t *testing.T) {
 	plugin := compileTaskRoutePlugin(t, `
 export const meta = {
@@ -1355,7 +1553,9 @@ export function parseSubmitResponse() { return {taskId: "one"}; }
 export function buildQueryRequest() { return {url: "https://example.com"}; }
 export function parseTaskResult() { return {status: "SUCCESS"}; }
 export const native = {error: function(ctx, error) {
-	return {path: ctx.path, code: error.code, message: error.message, status: error.httpStatus, retryable: error.retryable, keys: Object.keys(error).sort()};
+	const response = {path: ctx.path, code: error.code, message: error.message, status: error.httpStatus, retryable: error.retryable, keys: Object.keys(error).sort()};
+	if (error.upstream) response.upstream = error.upstream;
+	return response;
 }};
 `)
 	recorder := httptest.NewRecorder()
@@ -1372,6 +1572,7 @@ export const native = {error: function(ctx, error) {
 		Data:       map[string]any{"authorization": "Bearer secret"},
 		StatusCode: http.StatusBadGateway,
 		Error:      assert.AnError,
+		Upstream:   &dto.TaskUpstreamError{Status: http.StatusBadGateway, RetryAfter: "10"},
 	})
 
 	assert.True(t, handled)
@@ -1387,6 +1588,27 @@ export const native = {error: function(ctx, error) {
 	assert.NotContains(t, recorder.Body.String(), "upstream.invalid")
 	assert.NotContains(t, recorder.Body.String(), "secret")
 	assert.NotContains(t, recorder.Body.String(), "password")
+
+	structured := httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(structured)
+	c.Request = httptest.NewRequest(http.MethodPost, "/vendor/failure", nil)
+	c.Set(jsplugin.ContextKeyPinnedRoute, jsplugin.PinnedRoute{
+		Plugin: plugin, Route: jsplugin.Route{Type: jsplugin.RouteTypeSubmit, UpstreamError: jsplugin.RouteUpstreamErrorStructured},
+	})
+	c.Set(jsplugin.ContextKeyRouteRequest, jsplugin.RouteRequestContext{Path: "/vendor/failure", Method: http.MethodPost})
+	require.True(t, RespondTaskPluginError(c, &dto.TaskError{StatusCode: http.StatusTooManyRequests,
+		Upstream: &dto.TaskUpstreamError{Status: http.StatusTooManyRequests, RetryAfter: "10"},
+	}))
+	assert.Equal(t, http.StatusTooManyRequests, structured.Code)
+	assert.JSONEq(t, `{
+	  "path": "/vendor/failure",
+	  "code": "rate_limit_exceeded",
+	  "message": "Too many requests",
+	  "status": 429,
+	  "retryable": true,
+	  "upstream": {"status": 429, "retryAfter": "10"},
+	  "keys": ["code", "httpStatus", "message", "requestId", "retryable", "upstream"]
+	}`, structured.Body.String())
 }
 
 func TestTaskPluginErrorFallbackIsSanitized(t *testing.T) {

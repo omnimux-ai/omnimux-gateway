@@ -74,20 +74,29 @@ func cacheInitToken(token Token) (int, error) {
 	if !common.RedisEnabled {
 		return 0, nil
 	}
-	allowIps := ""
-	if token.AllowIps != nil {
-		allowIps = *token.AllowIps
-	}
-	cacheKey := getTokenCacheKey(token.Key)
+	repair, observedMAC := tokenCacheRepairState(token.Key)
+	return writeTokenCache(context.Background(), token, repair, observedMAC)
+}
+
+func tokenCacheRepairState(key string) (bool, string) {
+	cacheKey := getTokenCacheKey(key)
 	var existing Token
 	readErr := common.RedisHGetObj(cacheKey, &existing)
 	if readErr != nil {
 		// Decoding stops at the first unreadable field, before CacheMAC.
 		existing.CacheMAC, _ = common.RDB.HGet(context.Background(), cacheKey, "CacheMAC").Result()
 	}
-	existing.Key = token.Key
+	existing.Key = key
 	existingMAC, macErr := existing.cacheMAC()
-	repair := readErr != nil || macErr != nil || !validAuthCacheMAC(existingMAC, existing.CacheMAC, existing.CacheExpiresAt)
+	return readErr != nil || macErr != nil || !validAuthCacheMAC(existingMAC, existing.CacheMAC, existing.CacheExpiresAt), existing.CacheMAC
+}
+
+func writeTokenCache(ctx context.Context, token Token, repair bool, observedMAC string) (int, error) {
+	allowIps := ""
+	if token.AllowIps != nil {
+		allowIps = *token.AllowIps
+	}
+	cacheKey := getTokenCacheKey(token.Key)
 	token.CacheExpiresAt = time.Now().Add(time.Duration(tokenCacheTTLSeconds()) * time.Second).UnixMilli()
 	mac, err := token.cacheMAC()
 	if err != nil {
@@ -121,7 +130,7 @@ if exists == 1 then
 end
 return 1`
 
-	return common.RDB.Eval(context.Background(), script, []string{
+	return evalCacheFill(ctx, true, script, []string{
 		cacheKey, getTokenCacheFenceKey(token.Key),
 	},
 		token.Id, token.UserId, token.Status, token.Name,
@@ -130,8 +139,8 @@ return 1`
 		token.ModelLimits, allowIps, token.Group, strconv.FormatBool(token.CrossGroupRetry),
 		token.AutoGroups, token.RemainQuota, token.UsedQuota,
 		tokenCacheTTLSeconds(),
-		token.CacheExpiresAt, mac, strconv.FormatBool(repair), existing.CacheMAC,
-	).Int()
+		token.CacheExpiresAt, mac, strconv.FormatBool(repair), observedMAC,
+	)
 }
 
 // cacheGetTokenByKey 从缓存读取 token；不完整的哈希（如仅有配额字段）会被拒绝。

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -66,11 +67,76 @@ func parseStatusFilter(statusParam string) int {
 	}
 }
 
-func clearChannelInfo(channel *model.Channel) {
-	if channel.ChannelInfo.IsMultiKey {
-		channel.ChannelInfo.MultiKeyDisabledReason = nil
-		channel.ChannelInfo.MultiKeyDisabledTime = nil
+type channelResponse struct {
+	model.Channel
+	HasParamOverride bool `json:"has_param_override,omitempty"`
+}
+
+// Project a copy. The model getters can repair invalid settings in storage,
+// which must never happen while listing channels.
+func channelForReader(stored *model.Channel, sensitive bool) channelResponse {
+	view := channelResponse{Channel: *stored}
+	view.Key = ""
+	view.Keys = nil
+	view.ChannelInfo.MultiKeyDisabledReason = nil
+	view.ChannelInfo.MultiKeyDisabledTime = nil
+	view.HasParamOverride = view.ParamOverride != nil && strings.TrimSpace(*view.ParamOverride) != ""
+	if sensitive {
+		return view
 	}
+	view.HeaderOverride, view.ParamOverride, view.Setting = nil, nil, nil
+	view.BaseURL, view.OpenAIOrganization, view.Other = nil, nil, ""
+	// Legacy channels also stored endpoint URLs inside other_info.
+	view.OtherInfo = ""
+	var status struct {
+		Reason string `json:"status_reason,omitempty"`
+		Time   int64  `json:"status_time,omitempty"`
+	}
+	if stored.OtherInfo != "" && common.UnmarshalJsonStr(stored.OtherInfo, &status) == nil {
+		status.Reason = common.MaskSensitiveInfo(status.Reason)
+		if data, err := common.Marshal(status); err == nil {
+			view.OtherInfo = string(data)
+		}
+	}
+	var routing struct {
+		Plugin      string   `json:"task_plugin_key,omitempty"`
+		Extensions  []string `json:"task_extend_plugin_keys,omitempty"`
+		PassThrough bool     `json:"pass_through_body_enabled,omitempty"`
+	}
+	if stored.Setting != nil && common.UnmarshalJsonStr(*stored.Setting, &routing) == nil {
+		if data, err := common.Marshal(routing); err == nil {
+			view.Setting = new(string(data))
+		}
+	}
+	view.OtherSettings = modelUpdateSettings(stored.OtherSettings)
+	return view
+}
+
+func modelUpdateSettings(raw string) string {
+	var updates struct {
+		Check     bool     `json:"upstream_model_update_check_enabled,omitempty"`
+		Sync      bool     `json:"upstream_model_update_auto_sync_enabled,omitempty"`
+		CheckedAt int64    `json:"upstream_model_update_last_check_time,omitempty"`
+		Added     []string `json:"upstream_model_update_last_detected_models,omitempty"`
+		Removed   []string `json:"upstream_model_update_last_removed_models,omitempty"`
+		Ignored   []string `json:"upstream_model_update_ignored_models,omitempty"`
+	}
+	if raw == "" || common.UnmarshalJsonStr(raw, &updates) != nil {
+		return ""
+	}
+	data, err := common.Marshal(updates)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func channelsForReader(channels []*model.Channel, sensitive bool) []channelResponse {
+	views := make([]channelResponse, 0, len(channels))
+	for _, ch := range channels {
+		views = append(views, channelForReader(ch, sensitive))
+	}
+	return views
 }
 
 func channelIDsFromChannels(channels []*model.Channel) []int {
@@ -256,10 +322,6 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 
-	for _, datum := range channelData {
-		clearChannelInfo(datum)
-	}
-
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
 		Type  int64
@@ -275,7 +337,7 @@ func GetAllChannels(c *gin.Context) {
 		typeCounts[r.Type] = r.Count
 	}
 	common.ApiSuccess(c, gin.H{
-		"items":       channelData,
+		"items":       channelsForReader(channelData, canAccessChannelField(c, authz.ChannelSensitiveWrite)),
 		"total":       total,
 		"page":        pageInfo.GetPage(),
 		"page_size":   pageInfo.GetPageSize(),
@@ -361,6 +423,11 @@ func FixChannelsAbilities(c *gin.Context) {
 }
 
 func SearchChannels(c *gin.Context) {
+	sensitive := canAccessChannelField(c, authz.ChannelSensitiveWrite)
+	access := model.ChannelSearchAccess{
+		BaseURL: sensitive,
+		Key:     sensitive && canAccessChannelField(c, authz.ChannelSecretView),
+	}
 	keyword := c.Query("keyword")
 	group := c.Query("group")
 	modelKeyword := c.Query("model")
@@ -371,7 +438,7 @@ func SearchChannels(c *gin.Context) {
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
 	channelData := make([]*model.Channel, 0)
 	if enableTagMode {
-		tags, err := model.SearchTags(keyword, group, modelKeyword, idSort)
+		tags, err := model.SearchTags(keyword, group, modelKeyword, access, idSort)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -390,7 +457,7 @@ func SearchChannels(c *gin.Context) {
 			}
 		}
 	} else {
-		channels, err := model.SearchChannels(keyword, group, modelKeyword, idSort, sortOptions)
+		channels, err := model.SearchChannels(keyword, group, modelKeyword, access, sortOptions)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -451,15 +518,11 @@ func SearchChannels(c *gin.Context) {
 
 	pagedData := channelData[startIdx:endIdx]
 
-	for _, datum := range pagedData {
-		clearChannelInfo(datum)
-	}
-
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"items":       pagedData,
+			"items":       channelsForReader(pagedData, sensitive),
 			"total":       total,
 			"type_counts": typeCounts,
 		},
@@ -478,14 +541,8 @@ func GetChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if channel != nil {
-		clearChannelInfo(channel)
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    channel,
-	})
+	sensitive := canAccessChannelField(c, authz.ChannelSensitiveWrite)
+	common.ApiSuccess(c, channelForReader(channel, sensitive))
 	return
 }
 
@@ -994,12 +1051,12 @@ func EditTagChannels(c *gin.Context) {
 		return
 	}
 	if (channelTag.ParamOverride != nil || channelTag.HeaderOverride != nil) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		!canAccessChannelField(c, authz.ChannelSensitiveWrite) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
 	if channelTag.HeaderOverride != nil &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSecretView) {
+		!canAccessChannelField(c, authz.ChannelSecretView) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1120,23 +1177,34 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 
-	baseURLFromPluginDefault := channel.Type == constant.ChannelTypeTaskPlugin &&
-		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
-	// 使用统一的校验函数
-	if err := validateChannel(&channel.Channel, false); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	// Preserve existing ChannelInfo to ensure multi-key channels keep correct state even if the client does not send ChannelInfo in the request.
 	originChannel, err := model.GetChannelById(channel.Id, true)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	originProxy := originChannel.GetSetting().Proxy
+	// An omitted destination on an existing plugin channel must retain its
+	// stored address. Only an explicit reset should select the plugin default.
+	_, addressProvided := requestData["base_url"]
+	keepPluginAddress := !addressProvided && channel.Type == constant.ChannelTypeTaskPlugin && originChannel.Type == channel.Type
+	if keepPluginAddress {
+		channel.BaseURL = originChannel.BaseURL
+	}
+	baseURLFromPluginDefault := !keepPluginAddress && channel.Type == constant.ChannelTypeTaskPlugin &&
+		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
+	if err := validateChannel(&channel.Channel, false); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if keepPluginAddress {
+		channel.BaseURL = nil
+	} else if baseURLFromPluginDefault {
+		requestData["base_url"] = channel.BaseURL
+	}
+	var originProxy string
 	proxyChanged := false
 	_, settingProvided := requestData["setting"]
 	if settingProvided {
+		originProxy = originChannel.GetSetting().Proxy
 		newProxy, _ := service.NormalizeProxyURL(channel.GetSetting().Proxy)
 		normalizedOriginProxy, originProxyErr := service.NormalizeProxyURL(originProxy)
 		proxyChanged = originProxyErr != nil || normalizedOriginProxy != newProxy
@@ -1157,8 +1225,8 @@ func UpdateChannel(c *gin.Context) {
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
 	channel.ChannelInfo = originChannel.ChannelInfo
 
-	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+	sensitive := canAccessChannelField(c, authz.ChannelSensitiveWrite)
+	if channelHasSensitiveChanges(&channel, originChannel, requestData) && !sensitive {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1180,7 +1248,7 @@ func UpdateChannel(c *gin.Context) {
 	}
 	freshReplacementKey := strings.TrimSpace(channel.Key) != "" && (channel.KeyMode == nil || *channel.KeyMode != "append")
 	if (baseURLChanged || proxyChanged || headerOverrideChanged || typeChanged || otherSettingsChanged) && strings.TrimSpace(originChannel.Key) != "" && !freshReplacementKey &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSecretView) {
+		!canAccessChannelField(c, authz.ChannelSecretView) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1302,8 +1370,7 @@ func UpdateChannel(c *gin.Context) {
 		updateAudit["base_url_source"] = "plugin_default"
 	}
 	recordManageAudit(c, "channel.update", updateAudit)
-	channel.Key = ""
-	clearChannelInfo(&channel.Channel)
+	channel.Channel = channelForReader(&channel.Channel, sensitive).Channel
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -1739,7 +1806,7 @@ type KeyStatus struct {
 	Status       int    `json:"status"` // 1: enabled, 2: disabled
 	DisabledTime int64  `json:"disabled_time,omitempty"`
 	Reason       string `json:"reason,omitempty"`
-	KeyPreview   string `json:"key_preview"` // first 10 chars of key for identification
+	KeyPreview   string `json:"key_preview"`
 }
 
 // ManageMultiKeys handles multi-key management operations
@@ -1762,7 +1829,7 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 	}
 	if multiKeyActionRequiresSensitiveWrite(request.Action) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
+		!canAccessChannelField(c, authz.ChannelSensitiveWrite) {
 		common.ApiErrorT(c, "Unauthorized, insufficient privileges")
 		return
 	}
@@ -1830,10 +1897,10 @@ func ManageMultiKeys(c *gin.Context) {
 				}
 			}
 
-			// Create key preview (first 10 chars)
-			keyPreview := key
-			if len(key) > 10 {
-				keyPreview = key[:10] + "..."
+			// Do not reveal a whole short credential or split a UTF-8 code point.
+			keyPreview := "****"
+			if len(key) >= 16 && utf8.ValidString(key[:4]) {
+				keyPreview = key[:4] + "****"
 			}
 
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{

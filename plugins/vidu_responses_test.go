@@ -169,3 +169,33 @@ func TestViduMetadataBoundsAndUsageAlignment(t *testing.T) {
 		assert.Equal(t, map[string]any{"duration": float64(8), "resolution": "1080p"}, usage)
 	})
 }
+
+func TestViduResultAndArtifactPreferWatermarkedVideo(t *testing.T) {
+	source, err := builtinplugins.Source("vidu")
+	require.NoError(t, err)
+	plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "vidu"})
+	require.NoError(t, err)
+
+	const plain = "https://cdn.example/video.mp4"
+	const marked = "https://cdn.example/watermarked.mp4"
+	for _, tc := range []struct {
+		name, watermark, want string
+	}{
+		{"with watermark", marked, marked},
+		{"without watermark", "", plain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			creation := map[string]any{"url": plain, "watermarked_url": tc.watermark}
+			data := map[string]any{"state": "success", "creations": []any{creation}}
+			value, err := plugin.Engine.Call(t.Context(), "parseTaskResult", map[string]any{}, data)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, decodePluginValue(t, value)["url"])
+
+			descriptor, err := plugin.Engine.Call(t.Context(), "buildContentRequest", map[string]any{
+				"artifactKey": "video", "data": data, "clientRequest": map[string]any{"method": "GET"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"url": tc.want, "method": "GET", "credentialless": true}, decodePluginValue(t, descriptor))
+		})
+	}
+}

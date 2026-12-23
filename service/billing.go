@@ -123,9 +123,53 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 // SettleBilling — 后结算辅助函数
 // ---------------------------------------------------------------------------
 
+func settlementToken(info *relaycommon.RelayInfo) *model.SettlementToken {
+	// Legacy wallet-only calls can have neither a session nor a token.
+	if info.IsPlayground || (info.Billing == nil && info.TokenId == 0 && info.TokenKey == "") {
+		return nil
+	}
+	return &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey}
+}
+
+// settleUsageQuota records the confirmed reservation after a rollback and
+// reports both amounts to admins when the commit outcome is uncertain.
+func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, quota int, billable bool) (int, map[string]any) {
+	var failure map[string]any
+	if info.AppBenefitApplied != "" {
+		quota = 0
+	}
+	if err := SettleBilling(ctx, info, quota); err != nil {
+		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+		reserved := info.FinalPreConsumedQuota
+		if info.Billing != nil {
+			reserved = info.Billing.GetPreConsumedQuota()
+		}
+		unknown := errors.Is(err, model.ErrSettlementCommitUnknown)
+		failure = map[string]any{
+			"expected_quota": quota, "pre_consumed_quota": reserved, "commit_unknown": unknown,
+		}
+		// App reservations have a separate settlement record and may already
+		// have applied a funding adjustment if the token write failed.
+		if !unknown && info.BillingSource != BillingSourceApp {
+			quota = reserved
+		}
+	}
+	if billable || quota > 0 {
+		model.UpdateUserUsedQuotaAndRequestCount(info.UserId, quota)
+		model.UpdateChannelUsedQuota(info.ChannelId, quota)
+	}
+	return quota, failure
+}
+
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
 func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+	if relayInfo.RealtimeCommitUnknown {
+		return model.ErrSettlementCommitUnknown
+	}
+	if actualQuota < 0 {
+		return errors.New("actual quota cannot be negative")
+	}
 	if relayInfo.AppBenefitApplied != "" {
 		actualQuota = 0
 	}

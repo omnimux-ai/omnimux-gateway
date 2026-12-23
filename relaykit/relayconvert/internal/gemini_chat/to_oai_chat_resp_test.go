@@ -324,3 +324,36 @@ func TestGeminiToChatStreamGroundingArrivingLaterMatchesVerbatimText(t *testing.
 		{start: 5, end: 6, text: "晴"},
 	}, citations)
 }
+
+func TestGeminiToChatStreamFinishesEachChoiceInADedicatedChunk(t *testing.T) {
+	state := NewGeminiToChatStreamState("chatcmpl-test", 1)
+	for _, tc := range []struct {
+		index              int64
+		text, reason, want string
+	}{
+		{0, "first candidate", "MAX_TOKENS", types.FinishReasonLength},
+		{1, "second candidate", "STOP", types.FinishReasonStop},
+	} {
+		chunks, err := state.ConvertChunk(&dto.GeminiChatResponse{Candidates: []dto.GeminiChatCandidate{{
+			Index:        tc.index,
+			Content:      dto.GeminiChatContent{Parts: []dto.GeminiPart{{Text: tc.text}}},
+			FinishReason: &tc.reason,
+		}}}, "gemini-test", nil)
+		require.NoError(t, err)
+		require.Len(t, chunks, 2)
+		require.Len(t, chunks[0].Choices, 1)
+		require.Len(t, chunks[1].Choices, 1)
+		payload := chunks[0].Choices[0]
+		assert.Equal(t, int(tc.index), payload.Index)
+		assert.Equal(t, tc.text, payload.Delta.GetContentString())
+		assert.Nil(t, payload.FinishReason)
+		terminal := chunks[1].Choices[0]
+		assert.Equal(t, int(tc.index), terminal.Index)
+		assert.Empty(t, terminal.Delta.GetContentString())
+		require.NotNil(t, terminal.FinishReason)
+		assert.Equal(t, tc.want, *terminal.FinishReason)
+	}
+	chunks, err := state.Finalize("gemini-test")
+	require.NoError(t, err)
+	assert.Empty(t, chunks)
+}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"weak"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/gin-gonic/gin"
 	jsoniter "github.com/json-iterator/go"
@@ -747,11 +749,11 @@ export function run(fetch) {
 	<-entered
 	// Another call takes the lent slot and the caller leaves before the fetch
 	// returns, so the slot cannot be taken back.
-	engine.semaphore <- struct{}{}
+	require.NoError(t, engine.acquireCallSlot(t.Context(), 0))
 	cancel()
 	close(release)
 	err = <-result
-	<-engine.semaphore
+	engine.releaseCallSlot()
 
 	require.ErrorIs(t, err, context.Canceled)
 	var hookErr *HookError
@@ -759,8 +761,8 @@ export function run(fetch) {
 	value, err := engine.Call(t.Context(), "run", false)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), value, "an interrupted runtime must be discarded")
-	assert.Empty(t, engine.semaphore)
-	assert.Empty(t, engine.parked)
+	assert.Zero(t, engine.active)
+	assert.Zero(t, engine.parked)
 }
 
 func TestEnginePreservesMutableExportAndMemberBindings(t *testing.T) {
@@ -792,12 +794,12 @@ export function assign(){later=function(){return 2;};}
 `, Options{Concurrency: 1})
 	require.NoError(t, err)
 
-	engine.semaphore <- struct{}{}
+	require.NoError(t, engine.acquireCallSlot(t.Context(), 0))
 	assert.True(t, engine.HasExport("run"))
 	assert.False(t, engine.HasExport("later"))
 	assert.False(t, engine.HasExport("unset"))
 	assert.False(t, engine.HasExport("missing"))
-	<-engine.semaphore
+	engine.releaseCallSlot()
 
 	_, err = engine.Call(t.Context(), "assign")
 	require.NoError(t, err)
@@ -873,14 +875,14 @@ export const protocols = {
 `, Options{Key: "admission", Version: "1", Concurrency: 1})
 	require.NoError(t, err)
 
-	engine.semaphore <- struct{}{}
+	require.NoError(t, engine.acquireCallSlot(t.Context(), 0))
 	_, err = engine.CallPathWithAdmissionTimeout(
 		context.Background(),
 		time.Nanosecond,
 		"protocols",
 		[]string{"responses", "renderEvents"},
 	)
-	<-engine.semaphore
+	engine.releaseCallSlot()
 
 	require.ErrorIs(t, err, ErrCallAdmissionTimeout)
 	result, err := engine.CallPathWithAdmissionTimeout(
@@ -1040,4 +1042,152 @@ export function fail(mode) {
 			assert.Equal(t, tc.wantCode, hookErr.StatusCode)
 		})
 	}
+}
+
+func TestEarlyNativeErrorSaturationLeavesOrdinaryHooksAvailable(t *testing.T) {
+	engine, err := Compile(`
+export const native = {error() { return {denied:true}; }};
+export function run() { return 42; }
+`, Options{Concurrency: 1})
+	require.NoError(t, err)
+	for range cap(earlyNativeErrorSlots) {
+		earlyNativeErrorSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(earlyNativeErrorSlots) {
+			<-earlyNativeErrorSlots
+		}
+	})
+
+	body, err := engine.RenderEarlyNativeError(t.Context(), nil, nil)
+	assert.ErrorIs(t, err, ErrCallAdmissionTimeout)
+	assert.Empty(t, body)
+	value, err := engine.Call(t.Context(), "run")
+	require.NoError(t, err)
+	assert.Equal(t, int64(42), value)
+}
+
+func TestEngineParkedLimitDecoupledFromConcurrency(t *testing.T) {
+	engine, err := Compile(`
+export function fetchOnce() { return utils.fetch({url: "https://api.example/slow"}).status; }
+export function plain() { return 42; }
+`, Options{Key: "parked", Version: "1", Concurrency: 1, MaxParked: 3})
+	require.NoError(t, err)
+
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	ctx := WithFetcher(t.Context(), func(context.Context, FetchRequest) (FetchResponse, error) {
+		entered <- struct{}{}
+		<-release
+		return FetchResponse{Status: http.StatusOK}, nil
+	})
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 3 {
+		wg.Go(func() {
+			_, callErr := engine.Call(ctx, "fetchOnce")
+			errs <- callErr
+		})
+	}
+	for range 3 {
+		<-entered
+	}
+
+	// All 3 fetches parked off-slot, leaving the single JS slot free.
+	value, err := engine.Call(t.Context(), "plain")
+	require.NoError(t, err)
+	assert.Equal(t, int64(42), value)
+
+	// A 4th fetch exhausts MaxParked and holds the JS slot while waiting.
+	wg.Go(func() {
+		_, callErr := engine.Call(ctx, "fetchOnce")
+		errs <- callErr
+	})
+	<-entered
+
+	_, err = engine.CallPathWithAdmissionTimeout(t.Context(), time.Nanosecond, "plain", nil)
+	require.ErrorIs(t, err, ErrCallAdmissionTimeout)
+
+	close(release)
+	wg.Wait()
+	close(errs)
+	for callErr := range errs {
+		require.NoError(t, callErr)
+	}
+	assert.Zero(t, engine.active)
+	assert.Zero(t, engine.parked)
+}
+
+func TestEngineIdlePoolSizeBoundsRetainedRuntimes(t *testing.T) {
+	var initialized atomic.Int64
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	engine, err := Compile(`
+console.log("init");
+export function run() { utils.unixNow(); return 1; }
+`, Options{
+		Key:          "idle-pool",
+		Version:      "1",
+		Concurrency:  4,
+		IdlePoolSize: 2,
+		Log:          func(string) { initialized.Add(1) },
+		Now: func() time.Time {
+			entered <- struct{}{}
+			<-release
+			return time.Unix(1, 0)
+		},
+	})
+	require.NoError(t, err)
+
+	runBatch := func(n int) {
+		release = make(chan struct{})
+		var wg sync.WaitGroup
+		for range n {
+			wg.Go(func() {
+				_, callErr := engine.Call(t.Context(), "run")
+				assert.NoError(t, callErr)
+			})
+		}
+		for range n {
+			<-entered
+		}
+		close(release)
+		wg.Wait()
+	}
+
+	runBatch(4)
+	assert.Equal(t, int64(4), initialized.Load())
+	assert.Len(t, engine.idle, 2)
+
+	// Up to IdlePoolSize concurrent calls reuse retained runtimes.
+	runBatch(2)
+	assert.Equal(t, int64(4), initialized.Load())
+
+	// Exceeding IdlePoolSize creates only the extra runtime needed.
+	runBatch(3)
+	assert.Equal(t, int64(5), initialized.Load())
+	assert.Len(t, engine.idle, 2)
+}
+
+func TestEngineUsesGatewayLimitsLoadedAfterCompile(t *testing.T) {
+	concurrency, maxParked, idlePoolSize := constant.PluginConcurrency, constant.PluginMaxParked, constant.PluginIdlePoolSize
+	t.Cleanup(func() {
+		constant.PluginConcurrency, constant.PluginMaxParked, constant.PluginIdlePoolSize = concurrency, maxParked, idlePoolSize
+	})
+	constant.PluginConcurrency, constant.PluginMaxParked, constant.PluginIdlePoolSize = 0, 0, 0
+	engine, err := Compile(`export function run() { return 1; }`, Options{})
+	require.NoError(t, err)
+
+	constant.PluginConcurrency, constant.PluginMaxParked, constant.PluginIdlePoolSize = 1, 2, 3
+	require.NoError(t, engine.acquireCallSlot(t.Context(), 0))
+	_, err = engine.CallPathWithAdmissionTimeout(t.Context(), time.Nanosecond, "run", nil)
+	assert.ErrorIs(t, err, ErrCallAdmissionTimeout)
+	engine.releaseCallSlot()
+
+	value, err := engine.Call(t.Context(), "run")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), value)
+	assert.Equal(t, 2, engine.maxParkedLimit())
+	assert.Equal(t, 3, engine.idlePoolLimit())
 }

@@ -10,6 +10,17 @@ var GetMediaToken bool
 var GetMediaTokenNotStream bool
 var UpdateTask bool
 var MaxRequestBodyMB int
+
+// PluginConcurrency caps active JavaScript hooks per plugin. Zero uses the
+// built-in limit.
+var PluginConcurrency int
+
+// PluginMaxParked caps hooks that release an execution slot during utils.fetch.
+// Zero uses the plugin's concurrency limit.
+var PluginMaxParked int
+
+// PluginIdlePoolSize caps idle runtimes per plugin. Zero uses concurrency.
+var PluginIdlePoolSize int
 var AnonymousRequestBodyLimitKB int
 var AzureDefaultAPIVersion string
 var NotifyLimitCount int

@@ -71,6 +71,7 @@ import { MultiSelect } from '@/components/multi-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ComboboxInput } from '@/components/ui/combobox-input'
 import {
   Form,
   FormControl,
@@ -168,6 +169,7 @@ import {
   CHANNEL_FORM_DEFAULT_VALUES,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
+  routingFormSchema,
   channelsQueryKeys,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
@@ -275,6 +277,11 @@ const MODEL_MAPPING_PREVIEW_FALLBACK: Array<{
   source: string
   target: string
 }> = [{ source: 'client-model', target: 'upstream-model' }]
+
+const ALIBABA_CHANNEL_TYPE = 17
+const BAILIAN_BASE_URL = 'https://dashscope.aliyuncs.com'
+const QWENCLOUD_SINGAPORE_BASE_URL =
+  'https://ap-southeast-1.maas.qwencloudapi.com'
 
 const ADVANCED_CUSTOM_ROUTE_TYPE_PREVIEW_LIMIT = 3
 const UPSTREAM_DETECTED_MODEL_PREVIEW_LIMIT = 8
@@ -571,7 +578,9 @@ export function ChannelMutateDrawer({
 
   // Form setup
   const form = useForm<ChannelFormValues>({
-    resolver: zodResolver(channelFormSchema),
+    resolver: zodResolver(
+      sensitiveLocked ? routingFormSchema : channelFormSchema
+    ),
     defaultValues: CHANNEL_FORM_DEFAULT_VALUES,
   })
 
@@ -593,6 +602,27 @@ export function ChannelMutateDrawer({
   const currentStatus = formValues.status
   const currentBaseUrl = formValues.base_url
   const currentTaskPluginKey = formValues.task_plugin_key
+  const isAlibabaChannel =
+    currentType === ALIBABA_CHANNEL_TYPE ||
+    (currentType === CHANNEL_TYPE_TASK_PLUGIN &&
+      currentTaskPluginKey === 'alibaba')
+  const bailianBaseUrl =
+    defaultBaseURLs?.[ALIBABA_CHANNEL_TYPE] || BAILIAN_BASE_URL
+  const alibabaEndpoints = useMemo(
+    () => [
+      {
+        value: bailianBaseUrl,
+        label: t('Ali'),
+        description: bailianBaseUrl,
+      },
+      {
+        value: QWENCLOUD_SINGAPORE_BASE_URL,
+        label: t('QwenCloud (Singapore)'),
+        description: QWENCLOUD_SINGAPORE_BASE_URL,
+      },
+    ],
+    [bailianBaseUrl, t]
+  )
   const currentTaskExtendPluginKeys = formValues.task_extend_plugin_keys
   const currentKey = formValues.key
   const currentModels = formValues.models
@@ -789,6 +819,13 @@ export function ChannelMutateDrawer({
           (item) => item.key === currentTaskPluginKey
         )
       : undefined
+  const pluginDefaultBaseUrl = boundTaskPlugin?.baseUrl
+  const showPluginDefaultAddress =
+    pluginDefaultBaseUrl &&
+    (!isAlibabaChannel ||
+      !alibabaEndpoints.some(
+        (endpoint) => endpoint.value === pluginDefaultBaseUrl
+      ))
   const providerLabel =
     boundTaskPlugin?.name ||
     (currentType === CHANNEL_TYPE_TASK_PLUGIN && currentTaskPluginKey) ||
@@ -4153,53 +4190,76 @@ export function ChannelMutateDrawer({
                       {t('Base URL')}
                     </FormLabel>
                     <FormControl>
-                      <Input placeholder={baseUrlPlaceholder} {...field} />
+                      {isAlibabaChannel ? (
+                        <ComboboxInput
+                          options={alibabaEndpoints}
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          placeholder={
+                            currentType === ALIBABA_CHANNEL_TYPE
+                              ? bailianBaseUrl
+                              : t('Select or enter a Base URL')
+                          }
+                          emptyText='No matching items'
+                          allowCustomValue
+                          disabled={sensitiveLocked}
+                        />
+                      ) : (
+                        <Input placeholder={baseUrlPlaceholder} {...field} />
+                      )}
                     </FormControl>
-                    {currentType !== CHANNEL_TYPE_TASK_PLUGIN && (
+                    {isAlibabaChannel && !showPluginDefaultAddress && (
                       <FormDescription>
-                        {t(
-                          'Custom API base URL. For official channels, OmniMux has built-in addresses. Only fill this for third-party proxy sites or special endpoints. Do not add /v1 or trailing slash.'
-                        )}
+                        {t('Use an API key for the selected region.')}
                       </FormDescription>
                     )}
-                    {currentType === CHANNEL_TYPE_TASK_PLUGIN &&
-                      !boundTaskPlugin?.baseUrl && (
+                    {!isAlibabaChannel &&
+                      currentType !== CHANNEL_TYPE_TASK_PLUGIN && (
+                        <FormDescription>
+                          {t(
+                            'Custom API base URL. For official channels, OmniMux has built-in addresses. Only fill this for third-party proxy sites or special endpoints. Do not add /v1 or trailing slash.'
+                          )}
+                        </FormDescription>
+                      )}
+                    {!isAlibabaChannel &&
+                      currentType === CHANNEL_TYPE_TASK_PLUGIN &&
+                      !pluginDefaultBaseUrl && (
                         <FormDescription>
                           {t(
                             'The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.'
                           )}
                         </FormDescription>
                       )}
-                    {currentType === CHANNEL_TYPE_TASK_PLUGIN &&
-                      boundTaskPlugin?.baseUrl && (
-                        <FormDescription className='flex flex-wrap items-center gap-x-1'>
-                          <span>{t('Plugin default')}:</span>
-                          <span className='font-mono break-all'>
-                            {boundTaskPlugin.baseUrl}
+                    {showPluginDefaultAddress && (
+                      <FormDescription className='flex flex-wrap items-center gap-x-1'>
+                        {isAlibabaChannel && (
+                          <span className='basis-full'>
+                            {t('Use an API key for the selected region.')}
                           </span>
-                          {(field.value ?? '').trim().replace(/\/+$/, '') !==
-                            boundTaskPlugin.baseUrl && (
-                            <Button
-                              type='button'
-                              variant='link'
-                              size='xs'
-                              className='h-auto p-0'
-                              onClick={() =>
-                                form.setValue(
-                                  'base_url',
-                                  boundTaskPlugin.baseUrl ?? '',
-                                  {
-                                    shouldDirty: true,
-                                    shouldValidate: true,
-                                  }
-                                )
-                              }
-                            >
-                              {t('Use default')}
-                            </Button>
-                          )}
-                        </FormDescription>
-                      )}
+                        )}
+                        <span>{t('Plugin default')}:</span>
+                        <span className='font-mono break-all'>
+                          {pluginDefaultBaseUrl}
+                        </span>
+                        {(field.value ?? '').trim().replace(/\/+$/, '') !==
+                          pluginDefaultBaseUrl && (
+                          <Button
+                            type='button'
+                            variant='link'
+                            size='xs'
+                            className='h-auto p-0'
+                            onClick={() =>
+                              form.setValue('base_url', pluginDefaultBaseUrl, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              })
+                            }
+                          >
+                            {t('Use default')}
+                          </Button>
+                        )}
+                      </FormDescription>
+                    )}
                     <FormMessage />
                     {(taskPluginBaseUrlTrust?.plainHttp ||
                       taskPluginBaseUrlTrust?.privateHost) && (
@@ -4225,62 +4285,63 @@ export function ChannelMutateDrawer({
               />
             )}
 
-            {currentType === CHANNEL_TYPE_ADVANCED_CUSTOM && (
-              <FormField
-                control={form.control}
-                name='advanced_custom'
-                render={({ field }) => (
-                  <FormItem className='space-y-3 border-y py-4'>
-                    <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
-                      <div className='space-y-2'>
-                        <FormLabel>{t('Advanced Custom Routes')}</FormLabel>
-                        <div className='flex flex-wrap gap-2'>
-                          <Badge variant='secondary'>
-                            {t('Routes')}: {advancedCustomStats.routeCount}
-                          </Badge>
-                          {advancedCustomRouteTypeLabels.map((label) => (
-                            <Badge
-                              key={label}
-                              variant='outline'
-                              className='max-w-[12rem]'
-                              title={label}
-                            >
-                              <span className='truncate'>{label}</span>
+            {currentType === CHANNEL_TYPE_ADVANCED_CUSTOM &&
+              !sensitiveLocked && (
+                <FormField
+                  control={form.control}
+                  name='advanced_custom'
+                  render={({ field }) => (
+                    <FormItem className='space-y-3 border-y py-4'>
+                      <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
+                        <div className='space-y-2'>
+                          <FormLabel>{t('Advanced Custom Routes')}</FormLabel>
+                          <div className='flex flex-wrap gap-2'>
+                            <Badge variant='secondary'>
+                              {t('Routes')}: {advancedCustomStats.routeCount}
                             </Badge>
-                          ))}
-                          {hiddenAdvancedCustomRouteTypeCount > 0 && (
-                            <Badge
-                              variant='outline'
-                              title={advancedCustomRouteTypeTitle}
-                            >
-                              +{hiddenAdvancedCustomRouteTypeCount}
-                            </Badge>
-                          )}
-                          {!advancedCustomStats.valid && (
-                            <Badge variant='destructive'>
-                              {t('Incomplete')}
-                            </Badge>
-                          )}
+                            {advancedCustomRouteTypeLabels.map((label) => (
+                              <Badge
+                                key={label}
+                                variant='outline'
+                                className='max-w-[12rem]'
+                                title={label}
+                              >
+                                <span className='truncate'>{label}</span>
+                              </Badge>
+                            ))}
+                            {hiddenAdvancedCustomRouteTypeCount > 0 && (
+                              <Badge
+                                variant='outline'
+                                title={advancedCustomRouteTypeTitle}
+                              >
+                                +{hiddenAdvancedCustomRouteTypeCount}
+                              </Badge>
+                            )}
+                            {!advancedCustomStats.valid && (
+                              <Badge variant='destructive'>
+                                {t('Incomplete')}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          onClick={() => setAdvancedCustomEditorOpen(true)}
+                        >
+                          <Route className='mr-2 h-4 w-4' />
+                          {t('Configure routes')}
+                        </Button>
                       </div>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        onClick={() => setAdvancedCustomEditorOpen(true)}
-                      >
-                        <Route className='mr-2 h-4 w-4' />
-                        {t('Configure routes')}
-                      </Button>
-                    </div>
-                    <FormControl>
-                      <input type='hidden' {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
+                      <FormControl>
+                        <input type='hidden' {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
             <ChannelAuthSection>
               {!isEditing && (
@@ -4653,6 +4714,7 @@ export function ChannelMutateDrawer({
         section={configurationSection}
         onSectionChange={setConfigurationSection}
         statuses={configuration.sections}
+        connectionReadOnly={sensitiveLocked}
         badges={{
           routing: {
             count: mappingCount,

@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -594,7 +595,35 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// or 202 Accepted, and parseSubmitResponse receives the exact status code.
 	if resp.StatusCode/100 != 2 {
 		info.TaskSubmitHTTPStatus = resp.StatusCode
-		responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxTaskErrorBodyBytes))
+		pinned, _ := common.GetContextKeyType[jsplugin.PinnedRoute](c, jsplugin.ContextKeyPinnedRoute)
+		structured := pinned.Route.Type == jsplugin.RouteTypeSubmit && pinned.Route.UpstreamError == jsplugin.RouteUpstreamErrorStructured
+		bodyLimit := int64(maxTaskErrorBodyBytes)
+		if structured {
+			bodyLimit++
+		}
+		responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+		classifyBody := responseBody[:min(len(responseBody), maxTaskErrorBodyBytes)]
+		code := "fail_to_fetch_task"
+		if resp.StatusCode == http.StatusBadRequest && extractUpstreamTaskErrorCode(classifyBody) == "video_reference_disabled" {
+			code = "video_reference_disabled"
+		}
+		noTaskCreated := code == "video_reference_disabled" || IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) ||
+			isDeterministicUpstreamNoChannelRejection(resp.StatusCode, classifyBody)
+		if structured {
+			var projectionBody []byte
+			if readErr == nil && len(responseBody) <= maxTaskErrorBodyBytes {
+				projectionBody = responseBody
+			}
+			message := fmt.Sprintf("task submission returned HTTP %d", resp.StatusCode)
+			return nil, &dto.TaskError{
+				Code:          code,
+				StatusCode:    resp.StatusCode,
+				NoTaskCreated: noTaskCreated,
+				Message:       message,
+				Error:         errors.New(message),
+				Upstream:      structuredTaskUpstreamError(resp.StatusCode, resp.Header, projectionBody),
+			}
+		}
 		errMsg := string(responseBody)
 		// fork: sanitize raw 5xx HTML gateway pages and empty bodies so callers do
 		// not receive edge HTML error pages while keeping JSON/text errors intact.
@@ -611,15 +640,8 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				}
 			}
 		}
-		if resp.StatusCode == http.StatusBadRequest && extractUpstreamTaskErrorCode(responseBody) == "video_reference_disabled" {
-			failure := service.TaskErrorWrapper(errors.New(errMsg), "video_reference_disabled", resp.StatusCode)
-			failure.NoTaskCreated = true
-			return nil, failure
-		}
-		failure := service.TaskErrorWrapper(errors.New(errMsg), "fail_to_fetch_task", resp.StatusCode)
-		if IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) || isDeterministicUpstreamNoChannelRejection(resp.StatusCode, responseBody) {
-			failure.NoTaskCreated = true
-		}
+		failure := service.TaskErrorWrapper(errors.New(errMsg), code, resp.StatusCode)
+		failure.NoTaskCreated = noTaskCreated
 		return nil, failure
 	}
 
@@ -1005,6 +1027,48 @@ func IsDeterministicTaskSubmitRejectionStatus(statusCode int) bool {
 	default:
 		return false
 	}
+}
+
+// structuredTaskUpstreamError exposes only a bounded public projection to the
+// native presenter. Free-form response text stays outside TaskError and logs.
+func structuredTaskUpstreamError(status int, header http.Header, body []byte) *dto.TaskUpstreamError {
+	upstream := &dto.TaskUpstreamError{Status: status}
+	if values := header.Values("Retry-After"); len(values) == 1 {
+		value := strings.Trim(values[0], " \t")
+		if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+			upstream.RetryAfter = strconv.FormatUint(seconds, 10)
+		} else if date, err := http.ParseTime(value); err == nil {
+			upstream.RetryAfter = date.UTC().Format(http.TimeFormat)
+		}
+	}
+	if (status != http.StatusBadRequest && status != http.StatusUnprocessableEntity) || len(body) == 0 {
+		return upstream
+	}
+
+	var fields map[string]json.RawMessage
+	if common.Unmarshal(body, &fields) != nil {
+		return upstream
+	}
+	raw, present := fields["code"]
+	if !present {
+		var nested map[string]json.RawMessage
+		if common.Unmarshal(fields["error"], &nested) != nil {
+			return upstream
+		}
+		raw = nested["code"]
+	}
+	if code, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 32); err == nil {
+		upstream.Code = int32(code)
+	} else {
+		var name string
+		if common.Unmarshal(raw, &name) == nil {
+			switch name {
+			case "invalid_request_error", "invalid_parameter", "invalid_value", "content_policy_violation":
+				upstream.Code = name
+			}
+		}
+	}
+	return upstream
 }
 
 // extractUpstreamTaskErrorCode inspects deterministic JSON rejections for a top-level

@@ -422,6 +422,9 @@ export const channelFormSchema = z
     }
   })
 
+// Routing-only edits can omit the private configuration needed for cross-field checks.
+export const routingFormSchema = z.object(channelFormSchema.shape)
+
 export type ChannelFormValues = z.infer<typeof channelFormSchema>
 
 // ============================================================================

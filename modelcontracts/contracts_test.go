@@ -1272,6 +1272,24 @@ func TestContractIsLiveExecutable(t *testing.T) {
 	}
 }
 
+func TestAudioSpecsRespectExplicitNonLiveExecutionStatus(t *testing.T) {
+	for _, status := range []string{"stub", "unavailable"} {
+		t.Run(status, func(t *testing.T) {
+			contract, err := projectContract(specFile{
+				ModelID: "native-asr", Family: "audio", AudioKind: "asr", Operations: []string{"speech_to_text"},
+				Execution: &ExecutionSpec{Status: status, Reason: "No verified route"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, status, contract.ExecutionStatus)
+			assert.False(t, contract.IsLiveExecutable())
+			assert.Equal(t, []string{"speech_to_text"}, contract.OperationIDs)
+			require.Len(t, contract.Operations, 1)
+			assert.False(t, contract.Operations[0].Executable)
+			assert.Empty(t, contract.Endpoints)
+		})
+	}
+}
+
 func TestExecutionStatusContradictionsAreRefused(t *testing.T) {
 	t.Run("live without executable operation", func(t *testing.T) {
 		_, err := buildSpecDirResult(t, map[string]string{

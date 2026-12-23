@@ -1,8 +1,12 @@
 package billing_setting
 
-// Built-in token prices use actual USD per million tokens. Keep new model
+// Built-in expressions use real prices in USD. Keep new model
 // defaults here instead of splitting them across the legacy ratio tables.
 var builtinBillingExpr = map[string]string{
+	// https://docs.qwencloud.com/developer-guides/getting-started/model-prices (Singapore International, 2026-12-22).
+	// Flash bills processed audio seconds. Filetrans bills recognized speech seconds.
+	"qwen-audio-3.0-asr-flash":           `tier("base", u("seconds") * 0.000035)`,
+	"qwen-audio-3.0-asr-flash-filetrans": `tier("base", u("seconds") * 0.000035)`,
 	// https://developers.openai.com/api/docs/pricing (Standard, 2026-09-09).
 	// The Images API reports image output in output_tokens, normalized to c.
 	"gpt-image-2":            `tier("standard", p * 5 + cr * 1.25 + img * 8 + img_cr * 2 + c * 30)`,

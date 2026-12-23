@@ -9,13 +9,14 @@ type TaskError struct {
 	NoRetry bool `json:"-"`
 	// NoTaskCreated is host-owned evidence that this attempt never created
 	// upstream work. Transport failures and unclassified responses leave it false.
-	NoTaskCreated bool   `json:"-"`
-	Code          string `json:"code"`
-	Message       string `json:"message"`
-	Data          any    `json:"data"`
-	StatusCode    int    `json:"-"`
-	LocalError    bool   `json:"-"`
-	Error         error  `json:"-"`
+	NoTaskCreated bool               `json:"-"`
+	Code          string             `json:"code"`
+	Message       string             `json:"message"`
+	Data          any                `json:"data"`
+	StatusCode    int                `json:"-"`
+	LocalError    bool               `json:"-"`
+	Error         error              `json:"-"`
+	Upstream      *TaskUpstreamError `json:"-"`
 }
 
 type TaskData interface {

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -295,9 +296,27 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		return nil, err
 	}
 	if common.RedisEnabled {
-		// 用数据库快照初始化或修复元数据，Lua 保留正在使用的额度计数。
-		// 初始化失败不影响本次读取。
-		if _, cacheErr := cacheInitToken(*token); cacheErr != nil {
+		// Cache publication is best effort. A failed locked read cannot
+		// fall back to an earlier, potentially revoked token.
+		var cacheErr error
+		if common.BatchUpdateEnabled {
+			_, cacheErr = cacheInitToken(*token)
+		} else {
+			repair, observedMAC := tokenCacheRepairState(key)
+			err := withQuotaCacheHydrationLock(&Token{}, token.Id, func(ctx context.Context, tx *gorm.DB) error {
+				var current Token
+				if err := tx.Where(commonKeyCol+" = ?", key).First(&current, token.Id).Error; err != nil {
+					return err
+				}
+				token = &current
+				_, cacheErr = writeTokenCache(ctx, current, repair, observedMAC)
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		if cacheErr != nil {
 			common.SysLog(common.LogText("failed to init token cache: %s", cacheErr.Error()))
 		}
 	}

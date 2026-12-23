@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -279,38 +282,46 @@ func TestPendingTwoFASetupAPIsRejectEnabledFactor(t *testing.T) {
 
 func TestSecurityFactorMutationsAdvanceUserAuthVersion(t *testing.T) {
 	truncateTables(t)
+	synctest.Test(t, func(t *testing.T) {
+		user := User{
+			Username:    "security-factor-version-user",
+			Password:    "password",
+			Role:        common.RoleCommonUser,
+			Status:      common.UserStatusEnabled,
+			Group:       "default",
+			AuthVersion: 1,
+		}
+		require.NoError(t, DB.Create(&user).Error)
+		session := UserSession{SID: "factor-version-session", UserID: user.Id, Version: 1, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: time.Now().Add(time.Hour).Unix()}
+		require.NoError(t, DB.Create(&session).Error)
+		identity := AuthSessionIdentity{UserID: user.Id, SessionID: session.SID, UserAuthVersion: 1, SessionVersion: 1}
+		authorization := &AuthFlowAuthorization{AuthSessionIdentity: identity, ProofID: 1, Scope: "2fa.setup", ContextHash: "setup-context", Method: "password"}
+		token, err := CreateTwoFAEnrollment(identity, authorization, "JBSWY3DPEHPK3PXP", []string{"ABCD-1234"}, time.Now().Add(time.Minute))
+		require.NoError(t, err)
+		code, err := totp.GenerateCode("JBSWY3DPEHPK3PXP", time.Now())
+		require.NoError(t, err)
+		require.NoError(t, EnableTwoFAEnrollment(identity, token, code))
+		factor, err := GetTwoFAByUserId(user.Id)
+		require.NoError(t, err)
+		require.NotNil(t, factor)
+		accepted, err := factor.ValidateTOTPAndUpdateUsage(code)
+		require.NoError(t, err)
+		assert.False(t, accepted, "the enrollment code has already been consumed")
+		assert.Zero(t, factor.FailedAttempts)
+		assertUserAuthVersion(t, user.Id, 2)
+		assert.ErrorIs(t, EnableTwoFAEnrollment(identity, token, code), ErrTwoFASetupInvalid)
+		assertUserAuthVersion(t, user.Id, 2)
+		require.NoError(t, ReplaceBackupCodesWithAuthVersion(user.Id, []string{"ABCD-1234"}))
+		assertUserAuthVersion(t, user.Id, 3)
+		require.NoError(t, DisableTwoFAWithAuthVersion(user.Id))
+		assertUserAuthVersion(t, user.Id, 4)
 
-	user := User{
-		Username:    "security-factor-version-user",
-		Password:    "password",
-		Role:        common.RoleCommonUser,
-		Status:      common.UserStatusEnabled,
-		Group:       "default",
-		AuthVersion: 1,
-	}
-	require.NoError(t, DB.Create(&user).Error)
-	session := UserSession{SID: "factor-version-session", UserID: user.Id, Version: 1, UserAuthVersion: 1, Status: UserSessionStatusActive, ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	require.NoError(t, DB.Create(&session).Error)
-	identity := AuthSessionIdentity{UserID: user.Id, SessionID: session.SID, UserAuthVersion: 1, SessionVersion: 1}
-	authorization := &AuthFlowAuthorization{AuthSessionIdentity: identity, ProofID: 1, Scope: "2fa.setup", ContextHash: "setup-context", Method: "password"}
-	token, err := CreateTwoFAEnrollment(identity, authorization, "JBSWY3DPEHPK3PXP", []string{"ABCD-1234"}, time.Now().Add(time.Minute))
-	require.NoError(t, err)
-	code, err := totp.GenerateCode("JBSWY3DPEHPK3PXP", time.Now())
-	require.NoError(t, err)
-	require.NoError(t, EnableTwoFAEnrollment(identity, token, code))
-	assertUserAuthVersion(t, user.Id, 2)
-	assert.ErrorIs(t, EnableTwoFAEnrollment(identity, token, code), ErrTwoFASetupInvalid)
-	assertUserAuthVersion(t, user.Id, 2)
-	require.NoError(t, ReplaceBackupCodesWithAuthVersion(user.Id, []string{"ABCD-1234"}))
-	assertUserAuthVersion(t, user.Id, 3)
-	require.NoError(t, DisableTwoFAWithAuthVersion(user.Id))
-	assertUserAuthVersion(t, user.Id, 4)
-
-	credential := &PasskeyCredential{UserID: user.Id, CredentialID: "credential-id", PublicKey: "public-key"}
-	require.NoError(t, UpsertPasskeyCredentialWithAuthVersion(credential))
-	assertUserAuthVersion(t, user.Id, 5)
-	require.NoError(t, DeletePasskeyByUserIDWithAuthVersion(user.Id))
-	assertUserAuthVersion(t, user.Id, 6)
+		credential := &PasskeyCredential{UserID: user.Id, CredentialID: "credential-id", PublicKey: "public-key"}
+		require.NoError(t, UpsertPasskeyCredentialWithAuthVersion(credential))
+		assertUserAuthVersion(t, user.Id, 5)
+		require.NoError(t, DeletePasskeyByUserIDWithAuthVersion(user.Id))
+		assertUserAuthVersion(t, user.Id, 6)
+	})
 }
 
 func TestUpdatePasskeyAssertionStateCannotRewriteRegistrationIdentity(t *testing.T) {
@@ -386,22 +397,181 @@ func TestUpdatePasskeyAssertionStateCannotRewriteRegistrationIdentity(t *testing
 	assert.ErrorIs(t, UpdatePasskeyAssertionState(user.Id, validated, usedAt, "example.com"), ErrPasskeyNotFound)
 }
 
-func TestValidateTOTPCodeRejectsReplayInSameStep(t *testing.T) {
+func TestAuthenticatorCodeLifetime(t *testing.T) {
 	truncateTables(t)
-	user := User{Username: "totp-replay", Password: "password"}
-	require.NoError(t, DB.Create(&user).Error)
-	factor := TwoFA{UserId: user.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}
+	factor := TwoFA{UserId: 550, IsEnabled: true, Secret: "JBSWY3DPEHPK3PXP"}
 	require.NoError(t, DB.Create(&factor).Error)
+	require.NoError(t, replaceBackupCodesWithTx(DB, factor.UserId, []string{"ABCD-1234", "EFGH-5678"}))
 
-	code, err := totp.GenerateCode(factor.Secret, time.Now())
-	require.NoError(t, err)
-	valid, err := factor.ValidateTOTPAndUpdateUsage(code)
-	require.NoError(t, err)
-	require.True(t, valid)
+	synctest.Test(t, func(t *testing.T) {
+		const period = common.TOTPPeriodSeconds * time.Second
+		current, err := totp.GenerateCode(factor.Secret, time.Now())
+		require.NoError(t, err)
+		future, err := totp.GenerateCode(factor.Secret, time.Now().Add(period))
+		require.NoError(t, err)
+		accepted, err := factor.ValidateTOTPAndUpdateUsage(future)
+		require.NoError(t, err)
+		assert.False(t, accepted, "an authenticator code cannot be used before its time step")
+		assert.Equal(t, 1, factor.FailedAttempts)
 
-	valid, err = factor.ValidateTOTPAndUpdateUsage(code)
-	require.NoError(t, err)
-	assert.False(t, valid, "the same TOTP time-step must not be accepted twice")
+		type result struct {
+			accepted bool
+			err      error
+		}
+		results := make(chan result, 2)
+		for range 2 {
+			go func(factor TwoFA) {
+				accepted, err := factor.ValidateTOTPAndUpdateUsage(current)
+				results <- result{accepted, err}
+			}(factor)
+		}
+		a, b := <-results, <-results
+		require.NoError(t, a.err)
+		require.NoError(t, b.err)
+		assert.NotEqual(t, a.accepted, b.accepted, "only one concurrent verification can use a code")
+
+		accepted, err = factor.ValidateBackupCodeAndUpdateUsage("ABCD-1234")
+		require.NoError(t, err)
+		require.True(t, accepted)
+		require.NoError(t, factor.ResetFailedAttempts())
+		accepted, err = factor.ValidateTOTPAndUpdateUsage(current)
+		require.NoError(t, err)
+		assert.False(t, accepted, "recovery and attempt resets must preserve TOTP consumption")
+		assert.Zero(t, factor.FailedAttempts, "a valid replay is not a bad guess")
+
+		time.Sleep(period)
+		accepted, err = factor.ValidateTOTPAndUpdateUsage(current)
+		require.NoError(t, err)
+		assert.False(t, accepted, "an authenticator code expires at the next step")
+		accepted, err = factor.ValidateBackupCodeAndUpdateUsage("EFGH-5678")
+		require.NoError(t, err)
+		require.True(t, accepted)
+		accepted, err = factor.ValidateTOTPAndUpdateUsage(future)
+		require.NoError(t, err)
+		assert.True(t, accepted, "a recovery code must not consume the current authenticator code")
+	})
+}
+
+func TestAuthenticatorRejectsStaleFactor(t *testing.T) {
+	truncateTables(t)
+	factor := TwoFA{UserId: 551, IsEnabled: true, Secret: "JBSWY3DPEHPK3PXP"}
+	require.NoError(t, DB.Create(&factor).Error)
+	synctest.Test(t, func(t *testing.T) {
+		code, err := totp.GenerateCode(factor.Secret, time.Now())
+		require.NoError(t, err)
+		for _, change := range []map[string]any{
+			{"locked_until": time.Now().Add(time.Minute), "failed_attempts": common.MaxFailAttempts},
+			{"is_enabled": false, "locked_until": nil},
+		} {
+			require.NoError(t, DB.Model(&TwoFA{}).Where("id = ?", factor.Id).Updates(change).Error)
+			accepted, err := factor.ValidateTOTPAndUpdateUsage(code)
+			require.NoError(t, err)
+			assert.False(t, accepted)
+		}
+	})
+}
+
+// legacyTwoFAMigration matches the TwoFA schema shipped at cli-v0.9.2.
+type legacyTwoFAMigration struct {
+	Id             int    `gorm:"primaryKey"`
+	UserId         int    `gorm:"unique;not null;index"`
+	Secret         string `gorm:"type:varchar(255);not null"`
+	IsEnabled      bool
+	FailedAttempts int `gorm:"default:0"`
+	LockedUntil    *time.Time
+	LastUsedAt     *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	DeletedAt      gorm.DeletedAt `gorm:"index"`
+}
+
+func TestTwoFATOTPMigrationDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []struct {
+		name, env string
+	}{
+		{"sqlite", ""},
+		{"mysql", "TEST_MYSQL_DSN"},
+		{"postgres", "TEST_POSTGRES_DSN"},
+	} {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := "local"
+			if dialect.env != "" {
+				dsn = os.Getenv(dialect.env)
+				if dsn == "" {
+					t.Skip(dialect.env + " is not configured")
+				}
+			} else {
+				oldPath := common.SQLitePath
+				common.SQLitePath = filepath.Join(t.TempDir(), "twofa.db")
+				t.Cleanup(func() { common.SQLitePath = oldPath })
+			}
+			db, _, err := openDatabaseDSN(dsn, "TOTP test", false)
+			require.NoError(t, err)
+			pool, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, pool.Close()) })
+			versionQuery := "SELECT version()"
+			if dialect.name == "sqlite" {
+				versionQuery = "SELECT sqlite_version()"
+			}
+			var version string
+			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version %s", version)
+			for _, schema := range []string{"fresh", "legacy"} {
+				t.Run(schema, func(t *testing.T) {
+					tableName := "twofa_otp_" + schema + "_" + common.GetUUID()[:8]
+					recorder := &migrationSQLRecorder{}
+					db := db.Session(&gorm.Session{Logger: recorder})
+					require.False(t, db.Migrator().HasTable(tableName))
+					t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(tableName)) })
+
+					const seed = "JBSWY3DPEHPK3PXP"
+					const period = common.TOTPPeriodSeconds * time.Second
+					now := time.Date(2026, time.December, 22, 12, 0, 0, 0, time.UTC)
+					if schema == "legacy" {
+						require.NoError(t, db.Table(tableName).AutoMigrate(&legacyTwoFAMigration{}))
+						used := now.Add(-time.Second)
+						require.NoError(t, db.Table(tableName).Create(&legacyTwoFAMigration{
+							UserId: 77, Secret: seed, IsEnabled: true, LastUsedAt: &used, FailedAttempts: 2,
+						}).Error)
+					}
+					require.NoError(t, db.Table(tableName).AutoMigrate(&TwoFA{}))
+					recorder.reset()
+					require.NoError(t, db.Table(tableName).AutoMigrate(&TwoFA{}))
+					assert.Empty(t, recorder.schemaMutations(), "repeat migration should leave the schema unchanged")
+					require.True(t, db.Table(tableName).Migrator().HasIndex(&TwoFA{}, "idx_"+tableName+"_deleted_at"))
+
+					if schema == "fresh" {
+						require.NoError(t, db.Table(tableName).Create(&TwoFA{UserId: 77, Secret: seed, IsEnabled: true}).Error)
+					}
+					var factor TwoFA
+					require.NoError(t, db.Table(tableName).First(&factor).Error)
+					assert.Equal(t, 77, factor.UserId)
+					assert.True(t, factor.IsEnabled)
+					require.Error(t, db.Table(tableName).Create(&TwoFA{UserId: factor.UserId, Secret: seed}).Error, "the factor must remain unique per user")
+					if schema == "legacy" {
+						require.NotNil(t, factor.LastUsedAt)
+						assert.Equal(t, now.Add(-time.Second).Unix(), factor.LastUsedAt.Unix())
+						assert.Equal(t, 2, factor.FailedAttempts)
+						code, err := totp.GenerateCode(seed, now)
+						require.NoError(t, err)
+						accepted, err := factor.consumeTOTP(db.Table(tableName), code, now)
+						require.NoError(t, err)
+						assert.False(t, accepted, "the previous server could already have consumed this step")
+						now = now.Add(period)
+					}
+					code, err := totp.GenerateCode(seed, now)
+					require.NoError(t, err)
+					accepted, err := factor.consumeTOTP(db.Table(tableName), code, now)
+					require.NoError(t, err)
+					require.True(t, accepted)
+					accepted, err = factor.consumeTOTP(db.Table(tableName), code, now)
+					require.NoError(t, err)
+					assert.False(t, accepted)
+				})
+			}
+		})
+	}
 }
 
 func assertUserAuthVersion(t *testing.T, userID int, expected int64) {
