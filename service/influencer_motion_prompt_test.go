@@ -243,7 +243,8 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"不提取也不套用原参考视频人物的面部化妆",
 		"不强加原参考视频人物佩戴的耳饰、项链、手链、戒指、发饰或帽饰",
 		"明确忽略 @视频1 中原参考视频的房间轮廓、门窗墙体、背景杂物与明暗闪烁",
-		"@视频1仅用于参考躯干、头部与四肢动作及运镜，人物面部五官、原生面容状态与默认发型完整保持@图片1，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰，不带入@图片1原有衣物穿搭与纯色背景，不生成多余边框、贴纸、Logo或字幕",
+		"@视频1仅用于参考躯干、头部与四肢动作及运镜，人物面部五官、原生面容状态与默认发型完整保持@图片1，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰，不带入@图片1原有衣物穿搭、原有饰品与纯色背景，不生成多余边框、贴纸、Logo或字幕",
+		"不带入@图片1原有饰品，宁缺毋滥",
 		"切勿遗漏「旁白」等字词",
 	}
 	for _, clause := range addedDepthClauses {
@@ -252,6 +253,10 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		for _, word := range influencerMotionEditWords {
 			assert.NotContains(t, clause, word)
 		}
+	}
+	for _, specific := range []string{"化妆刷", "粉盒"} {
+		assert.NotContains(t, influencerMotionDepthJointSystem, specific)
+		assert.NotContains(t, influencerMotionReverseSystem, specific)
 	}
 	for _, removedNoise := range []string{
 		"reference_makeup",
@@ -283,7 +288,7 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"文字描述遵循宁缺毋滥，不强行堆砌泛化容貌形容词，不套用原参考视频的面部五官或妆容",
 		"服装与鞋履依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
 		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入人像图纯色背景。",
-		"视频1仅用于参考动作与运镜；主体面部五官、骨相、自然肤质、原生面容状态、身高体型比例与（未另行指定发型时的）发型与人像图一致，不带入人像图原有衣物穿搭与纯色背景，不受原参考视频人脸、妆容、发型与无关饰品影响；用户另有指定时以用户为准",
+		"视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、原生面容状态、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准",
 	}
 	for _, clause := range rewriteAdaptationClauses {
 		assert.Contains(t, influencerMotionRewriteSystem, clause)
@@ -292,12 +297,21 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 			assert.NotContains(t, clause, word)
 		}
 	}
+	const rewriteLockMandate = "视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、原生面容状态、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准；画面中没有主体的复制品；全程没有字幕、文字叠层、贴纸、Logo、水印。"
+	assert.Contains(t, influencerMotionRewriteSystem, rewriteLockMandate)
+	lockPrompt := "【主体】主体与人像图一致。\n【场景】客厅。\n【锁定项】" + rewriteLockMandate
+	cleanedLockPrompt, removedLock, err := GuardInfluencerMotionPrompt(lockPrompt)
+	require.NoError(t, err)
+	assert.False(t, removedLock, "mandated rewrite lock clause must not be altered by negation guard")
+	assert.Equal(t, lockPrompt, cleanedLockPrompt)
 	for _, removedRewrite := range []string{
 		"reference_styling.makeup",
 		"reference_styling.jewelry",
 		"不带入人像图原有妆容风格",
 		"两到三个稳定特征",
 		"妆容与饰品默认遵循原参考视频解析结果",
+		"无关饰品影响",
+		"针对原主体脸部或发型的禁止项",
 	} {
 		assert.NotContains(t, influencerMotionRewriteSystem, removedRewrite)
 	}
