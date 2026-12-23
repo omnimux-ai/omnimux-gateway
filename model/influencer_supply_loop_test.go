@@ -370,6 +370,11 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 30,
 			}).Error)
 			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u403_weak_daily", UserID: 403, Surface: "app", SessionID: "s3",
+				TemplateID: "tpl_daily_seed", EventType: "category_select",
+				Category: influencer.FeedCategoryDailyCandid, TagsJSON: `["daily_candid","everyday_natural"]`, CreatedAt: nowSec - 25,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
 				EventID: "ev_u404_imp_only", UserID: 404, Surface: "app", SessionID: "s4",
 				TemplateID: "tpl_makeup_seed", EventType: "template_impression",
 				Category: influencer.FeedCategoryMakeupStyle, TagsJSON: `["makeup_closeup","old_money_gala"]`, CreatedAt: nowSec - 10,
@@ -459,6 +464,18 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 4, dailyAfterRecompute.TargetCount)
 			assert.Equal(t, []int{405, 408}, DecodeIntSliceJSON(dailyAfterRecompute.TargetUserIDsJSON))
 
+			// Cross-surface GapDirectiveID must not pull target users or mutate counters across surfaces.
+			crossRes, err := IngestQualityGatedTemplate(ctx, "web", InfluencerSupplyIngestRecord{
+				TemplateID: "tpl_m5_gap_cross_web", Category: influencer.FeedCategoryMakeupStyle,
+				Tags:        []string{"makeup_closeup", "old_money_gala"},
+				ActionTypes: []string{"makeup_closeup"}, AestheticStyles: []string{"old_money_gala"},
+				DurationSec: 12, Width: 540, Height: 960, IsFemaleSolo: true, RemakeFeasibility: 0.88,
+				Embedding: []float64{0, 0, 1}, GapDirectiveID: makeupDirID,
+			}, nowSec)
+			require.NoError(t, err)
+			require.True(t, crossRes.GateResult.Passed)
+			assert.Equal(t, 0, crossRes.PushbackCnt)
+
 			// Ingest with GapDirectiveID alone must auto-enqueue target_user_ids into PendingPushbackJSON.
 			gapIngestRes, err := IngestQualityGatedTemplate(ctx, "app", InfluencerSupplyIngestRecord{
 				TemplateID: "tpl_m5_gap_pb_1", Category: influencer.FeedCategoryMakeupStyle,
@@ -476,6 +493,44 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 				require.NoError(t, pErr)
 				assert.Contains(t, DecodeStringSliceJSON(prof.PendingPushbackJSON), "tpl_m5_gap_pb_1")
 			}
+
+			// Adding 1 active user to a pending legacy 7d import bucket must keep default target_count=5 and status=pending.
+			require.NoError(t, UpsertInfluencerImportVideoAnalysis(ctx, &InfluencerImportVideoAnalysis{
+				MediaFingerprint: "fp_legacy_jazz", SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
+				AnalysisStage: influencer.AnalysisStageL1Text, IsFemaleSolo: true,
+				ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+				RemakeFeasibility: 0.88, Confidence: 0.92, AnalyzedAt: nowSec - 96*3600,
+			}))
+			for _, u := range []int{501, 502, 503} {
+				require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
+					UserID: u, ImportID: "imp_jazz_" + strconv.Itoa(u), MediaFingerprint: "fp_legacy_jazz",
+					SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
+					CreatedAt: nowSec - 96*3600, AnalyzedAt: nowSec - 96*3600,
+				}))
+			}
+			jazzDirID := influencer.ComputeGapDirectiveID("app", "jazz_groove", "hk_retro")
+			require.NoError(t, db.Create(&InfluencerCrawlGapDirective{
+				DirectiveID: jazzDirID, Surface: "app", TagBucket: "jazz_groove:hk_retro",
+				ActionType: "jazz_groove", AestheticStyle: "hk_retro", Priority: influencer.GapPriorityP0ZeroSupply,
+				GapScore: 6.0, UniqueUsers7d: 3, ImportCount7d: 3, ActiveSupplyCount: 0,
+				TargetPlatformsJSON: `["douyin"]`, SeedQueriesJSON: `["hk_retro jazz_groove"]`,
+				TargetUserIDsJSON: "[]", TargetCount: 5, CollectedCount: 3,
+				Status: influencer.GapStatusPending, ExpiresAt: nowSec + 3600, CreatedAt: nowSec - 3600, UpdatedAt: nowSec - 3600,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u409_jazz", UserID: 409, Surface: "app", SessionID: "s9",
+				TemplateID: "tpl_jazz_seed", EventType: "template_favorite",
+				Category: influencer.FeedCategoryJazz, TagsJSON: `["jazz_groove","hk_retro"]`, CreatedAt: nowSec + 150,
+			}).Error)
+			_, err = RecomputeInfluencerSupplyGaps(ctx, nowSec+160, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			var jazzAfter InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", jazzDirID).First(&jazzAfter).Error)
+			assert.Equal(t, 5, jazzAfter.TargetCount, "legacy pending target_count must not shrink to 2 when 1 active user joins")
+			assert.Equal(t, 3, jazzAfter.CollectedCount)
+			assert.Equal(t, influencer.GapStatusPending, jazzAfter.Status)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

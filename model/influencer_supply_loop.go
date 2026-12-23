@@ -795,13 +795,25 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		if len(actions) == 0 || len(aesthetics) == 0 {
 			continue
 		}
+		bad := dislikedTagsByUser[ev.UserID]
+		hasNonDisliked := false
+		for _, act := range actions {
+			for _, aes := range aesthetics {
+				if bad[strings.ToLower(act)] || bad[strings.ToLower(aes)] {
+					continue
+				}
+				hasNonDisliked = true
+			}
+		}
+		if !hasNonDisliked {
+			continue
+		}
 		u := ensureUserAgg(userIntents, ev.UserID)
 		if influencer.IsStrongDemandFeedEvent(ev.EventType) {
 			u.strongCount++
 		} else if influencer.IsMediumDemandFeedEvent(ev.EventType) {
 			u.mediumWeight += weight * recencyFactor
 		}
-		bad := dislikedTagsByUser[ev.UserID]
 		for _, act := range actions {
 			for _, aes := range aesthetics {
 				if bad[strings.ToLower(act)] || bad[strings.ToLower(aes)] {
@@ -888,7 +900,12 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		if explicitTargetCount {
 			targetCount = opts.TargetCount
 		} else if activeUserCnt > 0 {
-			targetCount = max(2, min(influencer.DefaultBudgetPerBucketCap, activeUserCnt*influencer.DefaultBudgetPerActiveUser))
+			activeTarget := max(2, min(influencer.DefaultBudgetPerBucketCap, activeUserCnt*influencer.DefaultBudgetPerActiveUser))
+			if legacyEligible {
+				targetCount = max(defaultImportTargetCount, activeTarget)
+			} else {
+				targetCount = activeTarget
+			}
 		}
 		targetUsers := make([]int, 0, len(agg.activeUsers))
 		for uid := range agg.activeUsers {
@@ -1794,8 +1811,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 			}
 		}
 	}
-	if req.GapDirectiveID != "" {
-		trimmedGapID := truncateRunes(strings.TrimSpace(req.GapDirectiveID), 64)
+	if trimmedGapID := truncateRunes(strings.TrimSpace(req.GapDirectiveID), 64); trimmedGapID != "" {
 		var gd InfluencerCrawlGapDirective
 		err := DB.WithContext(ctx).Where("directive_id = ? AND surface = ?", trimmedGapID, surface).First(&gd).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {

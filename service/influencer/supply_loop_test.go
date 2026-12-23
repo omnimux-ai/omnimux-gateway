@@ -108,6 +108,10 @@ func TestDynamicDailyCrawlBudgetAndQuotas(t *testing.T) {
 	hundred := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200})
 	assert.Equal(t, 60, hundred.EffectiveBudget, "hard ceiling must cap runaway DAU demand")
 
+	explicitZero := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 10, MergedBucketTargetSum: 0, HasExplicitDemand: true})
+	assert.Equal(t, 6, explicitZero.EffectiveBudget, "explicit zero remaining demand must not fall back to per-user cap")
+	assert.Equal(t, 0, explicitZero.UserDrivenBudget)
+
 	qUser := ComputeDynamicCrawlQuotas(20, 16, []string{"douyin", "xiaohongshu"}, nil)
 	assert.Equal(t, 11, qUser.GapDirectives)
 	assert.Equal(t, 5, qUser.SeedCreators)
