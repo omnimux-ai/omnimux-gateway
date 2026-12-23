@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omnimux.dev/schemas/app-social-video/app-social-video-plan.schema.json",
+  "title": "App Social Video & Launch Carousel Plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "mode",
+    "productionTier",
+    "distributionChannel",
+    "language",
+    "aspectRatio",
+    "app",
+    "visualPayoff2s",
+    "benchmarks",
+    "evidence",
+    "canvasPlan",
+    "clipPlan"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["social-video", "evergreen-paid", "launch-carousel"]
+    },
+    "productionTier": {
+      "type": "string",
+      "enum": ["faceless", "light-pov", "talking"]
+    },
+    "distributionChannel": {
+      "type": "string",
+      "enum": [
+        "tiktok-organic",
+        "reels-organic",
+        "shorts-organic",
+        "douyin-organic",
+        "matrix-test",
+        "meta-paid",
+        "tiktok-spark",
+        "creator-seed",
+        "tiktok-photo",
+        "xiaohongshu",
+        "instagram-carousel"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "enum": ["zh", "en", "es", "pt-br", "ja", "ko"]
+    },
+    "aspectRatio": {
+      "type": "string",
+      "enum": ["9:16", "4:5", "3:4", "1:1"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "brand", "category", "monetizationModel", "realUiAssets"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "brand": { "type": "string", "minLength": 1 },
+        "category": { "type": "string", "minLength": 1 },
+        "monetizationModel": {
+          "type": "string",
+          "enum": ["free", "freemium", "trial-subscription", "hard-paywall", "one-time-paid"]
+        },
+        "realUiAssets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "forbiddenClaims": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "visualPayoff2s": {
+      "type": "string",
+      "minLength": 8
+    },
+    "benchmarkExemptionReason": {
+      "type": "string"
+    },
+    "benchmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "platform", "sourceUrl", "borrowedCraft"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "platform": {
+            "type": "string",
+            "enum": ["tiktok", "instagram", "youtube", "x", "meta", "douyin", "xiaohongshu", "inspiration"]
+          },
+          "sourceUrl": { "type": "string", "minLength": 1 },
+          "plays": { "type": "number", "minimum": 0 },
+          "likeRatePct": { "type": "number", "minimum": 0, "maximum": 100 },
+          "boostSuspected": { "type": "boolean" },
+          "borrowedCraft": { "type": "string", "minLength": 1 },
+          "trapWarning": { "type": "string" }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "claim", "source", "verified"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "claim": { "type": "string", "minLength": 1 },
+          "source": { "type": "string", "minLength": 1 },
+          "verified": { "type": "boolean" }
+        }
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "angle", "durationSec", "visualHook", "uiFidelity"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "angle": { "type": "string", "minLength": 1 },
+          "durationSec": { "type": "number", "minimum": 1.5, "maximum": 3.5 },
+          "visualHook": { "type": "string", "minLength": 1 },
+          "overlayText": { "type": "string" },
+          "speechText": { "type": "string" },
+          "showsDenseAppUi": { "type": "boolean" },
+          "uiFidelity": {
+            "type": "string",
+            "enum": ["none", "real-screen-recording", "real-screenshot-overlay", "motion-code-ui", "ai-generated-ui"]
+          },
+          "hasVisibleLipSync": { "type": "boolean" },
+          "forbidMouthMovement": { "type": "boolean" },
+          "videoPrompt": { "type": "string" },
+          "evidenceIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "coreDemoShots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["shotId", "durationSec", "action", "showsDenseAppUi", "uiFidelity"],
+        "properties": {
+          "shotId": { "type": "string", "minLength": 1 },
+          "durationSec": { "type": "number", "exclusiveMinimum": 0 },
+          "action": { "type": "string", "minLength": 1 },
+          "showsDenseAppUi": { "type": "boolean" },
+          "uiFidelity": {
+            "type": "string",
+            "enum": ["none", "real-screen-recording", "real-screenshot-overlay", "motion-code-ui", "ai-generated-ui"]
+          },
+          "hasVisibleLipSync": { "type": "boolean" },
+          "forbidMouthMovement": { "type": "boolean" },
+          "isPayoffShot": { "type": "boolean" },
+          "overlayText": { "type": "string" },
+          "speechText": { "type": "string" },
+          "videoPrompt": { "type": "string" },
+          "evidenceIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "visualPayoffAtSec": {
+      "type": "number",
+      "minimum": 0
+    },
+    "closingCta": {
+      "type": "string"
+    },
+    "carousel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appFirstEntrySlide", "saveOrShareTrigger", "slides"],
+      "properties": {
+        "appFirstEntrySlide": { "type": "integer", "minimum": 1 },
+        "allowEarlyEntryReason": { "type": "string" },
+        "saveOrShareTrigger": { "type": "string", "minLength": 1 },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["slideNumber", "role", "headline", "uiFidelity"],
+            "properties": {
+              "slideNumber": { "type": "integer", "minimum": 1 },
+              "role": { "type": "string", "minLength": 1 },
+              "headline": { "type": "string", "minLength": 1 },
+              "body": { "type": "string" },
+              "showsApp": { "type": "boolean" },
+              "showsDenseAppUi": { "type": "boolean" },
+              "uiFidelity": {
+                "type": "string",
+                "enum": ["none", "real-screen-recording", "real-screenshot-overlay", "motion-code-ui", "ai-generated-ui"]
+              },
+              "imagePrompt": { "type": "string" },
+              "evidenceIds": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "canvasPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceTitle", "maxParallel"],
+      "properties": {
+        "workspaceTitle": { "type": "string", "minLength": 1 },
+        "maxParallel": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "maxPoints": { "type": "number", "exclusiveMinimum": 0 },
+        "pilotHookId": { "type": "string" }
+      }
+    },
+    "clipPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["useMotionCodeUi", "exportConfirmed", "loudnessTargetLufs"],
+      "properties": {
+        "useMotionCodeUi": { "type": "boolean" },
+        "exportConfirmed": { "type": "boolean" },
+        "loudnessTargetLufs": { "type": "number", "minimum": -24, "maximum": -8 },
+        "deliverCleanVariant": { "type": "boolean" }
+      }
+    }
+  }
+}

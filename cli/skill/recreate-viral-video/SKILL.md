@@ -32,6 +32,9 @@ metadata:
 按任务需要读取根目录下的支持材料：
 
 - `docs/usage.md`：适用场景、输入准备和交付方式。
+- `references/kernel-methodology.md`：跨端共享方法论内核（五级证据等级、五维结构拆解、A/B/C/D 适配分级与原创合规矩阵）。
+- `schemas/video-replication-plan.schema.json`：跨端共享的结构化复刻计划 Schema。
+- `validate-video-replication-plan.mjs`：位于技能根目录的可选零依赖计划预检脚本（无 `scripts/` 目录）。
 - `docs/input-output-spec.md`：输入字段、分析中间结果和输出包结构。
 - `docs/compliance-notes.md`：版权、广告、身份和平台边界。
 - `prompts/analysis-instructions.md`：参考视频结构拆解要点。

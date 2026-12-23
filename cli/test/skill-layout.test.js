@@ -27,6 +27,7 @@ const EXPECTED_BUSINESS = [
   "multi-angle-product-image",
   "a-plus-content",
   "infographic",
+  "app-social-video",
 ];
 
 const EXPECTED_CORE = new Set([

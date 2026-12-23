@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "kernels": [
+    {
+      "canonicalSlug": "app-social-video",
+      "localSlug": "app-social-video",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/01-app-brief-and-paywall-truth.md": {
+          "localPath": "references/01-app-brief-and-paywall-truth.md",
+          "sha256": "e9612cd1d0f291b62d9288bfc35be08246d34229a8855ca781b4816b3f25b53e"
+        },
+        "references/02-benchmark-and-boost-audit.md": {
+          "localPath": "references/02-benchmark-and-boost-audit.md",
+          "sha256": "2bfe4c9e9d1dfafc10a2f731e743f34060ed0788854759701bd21412de1ec886"
+        },
+        "references/03-modular-hooks-and-carousel-spec.md": {
+          "localPath": "references/03-modular-hooks-and-carousel-spec.md",
+          "sha256": "69df56b4c605f5a48d8f1dcccda21104184701d5b452adb62c1bc205f9a9d3ba"
+        },
+        "references/04-canvas-dag-and-ui-motion.md": {
+          "localPath": "references/04-canvas-dag-and-ui-motion.md",
+          "sha256": "641a7513e5b88b4d75c78cf71d94bb034294c06d5eb98ab6cdf91982bddf82f6"
+        },
+        "schemas/app-social-video-plan.schema.json": {
+          "localPath": "schemas/app-social-video-plan.schema.json",
+          "sha256": "cfacd36f84d6d8869ae6b5969cecc3904008c9b30b3a41f2578d47ad46934947"
+        },
+        "validator": {
+          "localPath": "validate-app-social-plan.mjs",
+          "sha256": "dc19a3dc903b742e33b77aa93a982a72de491fb395af0d0d80da4467fa1ce233"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "replicate-viral-video",
+      "localSlug": "recreate-viral-video",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "e98ef8d179cdc6c07dfaafbcea7d7c3ea312345451b9da82386dbf32fa55729a"
+        },
+        "schemas/video-replication-plan.schema.json": {
+          "localPath": "schemas/video-replication-plan.schema.json",
+          "sha256": "4ed460d4c102519b44d1203ed5537f5d3838d4c1241714a7cfa572e3842bbda6"
+        },
+        "validator": {
+          "localPath": "validate-video-replication-plan.mjs",
+          "sha256": "0d8f1aa401a39bb3843d8d3a8784bf9770ea0c91853f74fe8a53cc49bf32ddf8"
+        }
+      }
+    }
+  ]
+}
