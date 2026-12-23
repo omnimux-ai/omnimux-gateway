@@ -89,6 +89,7 @@ type InfluencerCrawlGapDirective struct {
 	ActiveSupplyCount   int     `json:"active_supply_count" gorm:"not null"`
 	TargetPlatformsJSON string  `json:"target_platforms_json" gorm:"type:text;not null"`
 	SeedQueriesJSON     string  `json:"seed_queries_json" gorm:"type:text;not null"`
+	TargetUserIDsJSON   string  `json:"target_user_ids_json" gorm:"column:target_user_ids_json;type:text"`
 	TargetCount         int     `json:"target_count" gorm:"not null"`
 	CollectedCount      int     `json:"collected_count" gorm:"not null"`
 	Status              string  `json:"status" gorm:"type:varchar(32);not null;index:idx_icgd_surface_status,priority:2"`
@@ -481,9 +482,24 @@ type InfluencerSupplyGapSummary struct {
 	ExpiredDirectives int64 `json:"expired_directives"`
 	ActiveDirectives  int   `json:"active_directives"`
 	ZeroSupplyCount   int   `json:"zero_supply_count"`
+	ActiveUsers       int   `json:"active_users"`
 }
 
-// RecomputeInfluencerSupplyGaps aggregates anonymized 7d women-only import demand against active supply.
+func gapDirectivePriorityRank(priority string) int {
+	switch priority {
+	case influencer.GapPriorityP0ZeroSupply:
+		return 0
+	case influencer.GapPriorityP1HighGap:
+		return 1
+	case influencer.GapPriorityP1UserActive:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// RecomputeInfluencerSupplyGaps aggregates 7d women-only import demand and 72h qualified active-user
+// feed events into merged (action_type, aesthetic_style) acquisition directives with target_user_ids.
 func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts InfluencerSupplyGapOptions) (InfluencerSupplyGapSummary, error) {
 	var summary InfluencerSupplyGapSummary
 	if DB == nil {
@@ -501,8 +517,10 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 	if opts.TTLHours <= 0 {
 		opts.TTLHours = influencer.DefaultGapDirectiveTTLHours
 	}
-	if opts.TargetCount <= 0 {
-		opts.TargetCount = 5
+	explicitTargetCount := opts.TargetCount > 0
+	defaultImportTargetCount := opts.TargetCount
+	if defaultImportTargetCount <= 0 {
+		defaultImportTargetCount = 5
 	}
 
 	expRes := DB.WithContext(ctx).Model(&InfluencerCrawlGapDirective{}).
@@ -513,44 +531,67 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 	}
 	summary.ExpiredDirectives = expRes.RowsAffected
 
-	windowStart := nowSec - 7*24*3600
+	window7dStart := nowSec - 7*24*3600
+	window72hStart := nowSec - int64(influencer.DefaultUserDemandFallbackWindowHours)*3600
+	window24hStart := nowSec - int64(influencer.DefaultUserDemandActiveWindowHours)*3600
+
 	var links []InfluencerUserImportLink
 	if err := DB.WithContext(ctx).
-		Where("telemetry_opt_out = ? AND analyzed_at > 0 AND created_at >= ?", false, windowStart).
+		Where("telemetry_opt_out = ? AND analyzed_at > 0 AND created_at >= ?", false, window7dStart).
 		Find(&links).Error; err != nil {
 		return summary, err
 	}
-	if len(links) == 0 {
+
+	analysisByFP := map[string]InfluencerImportVideoAnalysis{}
+	if len(links) > 0 {
+		fps := make([]string, 0, len(links))
+		seenFP := map[string]bool{}
+		for _, l := range links {
+			if !seenFP[l.MediaFingerprint] {
+				seenFP[l.MediaFingerprint] = true
+				fps = append(fps, l.MediaFingerprint)
+			}
+		}
+		var analyses []InfluencerImportVideoAnalysis
+		if err := DB.WithContext(ctx).Where("media_fingerprint IN ? AND is_female_solo = ?", fps, true).Find(&analyses).Error; err != nil {
+			return summary, err
+		}
+		analysisByFP = make(map[string]InfluencerImportVideoAnalysis, len(analyses))
+		for _, a := range analyses {
+			analysisByFP[a.MediaFingerprint] = a
+		}
+	}
+
+	positiveEventTypes := []string{
+		"remake_submit", "work_save", "upscale", "import_video_tag",
+		"template_favorite", "remake_click",
+		"preview_loop_ge2", "preview_complete", "template_open", "category_select",
+	}
+	var events []InfluencerFeedEvent
+	if err := DB.WithContext(ctx).
+		Where("surface = ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", opts.Surface, window72hStart, positiveEventTypes).
+		Find(&events).Error; err != nil {
+		return summary, err
+	}
+	if len(links) == 0 && len(events) == 0 {
 		return summary, nil
 	}
 
-	fps := make([]string, 0, len(links))
-	seenFP := map[string]bool{}
-	for _, l := range links {
-		if !seenFP[l.MediaFingerprint] {
-			seenFP[l.MediaFingerprint] = true
-			fps = append(fps, l.MediaFingerprint)
-		}
-	}
-	var analyses []InfluencerImportVideoAnalysis
-	if err := DB.WithContext(ctx).Where("media_fingerprint IN ? AND is_female_solo = ?", fps, true).Find(&analyses).Error; err != nil {
-		return summary, err
-	}
-	analysisByFP := make(map[string]InfluencerImportVideoAnalysis, len(analyses))
-	for _, a := range analyses {
-		analysisByFP[a.MediaFingerprint] = a
-	}
-
-	// Count active supply per (action_type, aesthetic_style) bucket on opts.Surface.
+	// Load active supply per (action_type, aesthetic_style) bucket on opts.Surface and template features for events.
 	var feats []InfluencerTemplateFeature
 	if err := DB.WithContext(ctx).
-		Select("action_types_json", "aesthetic_styles_json").
-		Where("surface = ? AND pool_stage = ? AND is_female_solo = ?", opts.Surface, influencer.PoolStageActive, true).
+		Select("template_id", "action_types_json", "aesthetic_styles_json", "pool_stage", "is_female_solo").
+		Where("surface = ?", opts.Surface).
 		Find(&feats).Error; err != nil {
 		return summary, err
 	}
 	supplyCount := map[string]int{}
+	featByTplID := make(map[string]InfluencerTemplateFeature, len(feats))
 	for _, f := range feats {
+		featByTplID[f.TemplateID] = f
+		if f.PoolStage != influencer.PoolStageActive || !f.IsFemaleSolo {
+			continue
+		}
 		actions := DecodeStringSliceJSON(f.ActionTypesJSON)
 		aesthetics := DecodeStringSliceJSON(f.AestheticStylesJSON)
 		for _, a := range actions {
@@ -560,15 +601,95 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		}
 	}
 
+	involvedUIDSet := map[int]bool{}
+	for _, l := range links {
+		if l.UserID > 0 {
+			involvedUIDSet[l.UserID] = true
+		}
+	}
+	for _, ev := range events {
+		if ev.UserID > 0 {
+			involvedUIDSet[ev.UserID] = true
+		}
+	}
+	dislikedTagsByUser := map[int]map[string]bool{}
+	if len(involvedUIDSet) > 0 {
+		uids := make([]int, 0, len(involvedUIDSet))
+		for uid := range involvedUIDSet {
+			uids = append(uids, uid)
+		}
+		var profiles []InfluencerUserProfile
+		if err := DB.WithContext(ctx).
+			Select("user_id", "disliked_tags_json").
+			Where("user_id IN ?", uids).
+			Find(&profiles).Error; err != nil {
+			return summary, err
+		}
+		for _, p := range profiles {
+			dm := DecodeFloatMapJSON(p.DislikedTagsJSON)
+			if len(dm) == 0 {
+				continue
+			}
+			bad := map[string]bool{}
+			for k, v := range dm {
+				if v < 0 {
+					bad[strings.ToLower(strings.TrimSpace(k))] = true
+				}
+			}
+			if len(bad) > 0 {
+				dislikedTagsByUser[p.UserID] = bad
+			}
+		}
+	}
+
+	type userIntentAgg struct {
+		strongCount  int
+		import72h    int
+		mediumWeight float64
+		bucketWeight map[string]float64
+		bucketAction map[string]string
+		bucketAes    map[string]string
+	}
+	ensureUserAgg := func(m map[int]*userIntentAgg, uid int) *userIntentAgg {
+		u, ok := m[uid]
+		if !ok {
+			u = &userIntentAgg{
+				bucketWeight: map[string]float64{},
+				bucketAction: map[string]string{},
+				bucketAes:    map[string]string{},
+			}
+			m[uid] = u
+		}
+		return u
+	}
+	userIntents := map[int]*userIntentAgg{}
+
 	type bucketAgg struct {
-		action    string
-		aesthetic string
-		users     map[int]bool
-		imports   int
-		remakes   int
-		platforms map[string]bool
+		action            string
+		aesthetic         string
+		users             map[int]bool
+		activeUsers       map[int]bool
+		imports           int
+		remakes           int
+		activeIntentScore float64
+		platforms         map[string]bool
 	}
 	buckets := map[string]*bucketAgg{}
+	ensureBucket := func(act, aes string) *bucketAgg {
+		k := act + ":" + aes
+		agg, exists := buckets[k]
+		if !exists {
+			agg = &bucketAgg{
+				action:      act,
+				aesthetic:   aes,
+				users:       map[int]bool{},
+				activeUsers: map[int]bool{},
+				platforms:   map[string]bool{},
+			}
+			buckets[k] = agg
+		}
+		return agg
+	}
 	userDayBucket := map[string]int{}
 	loc := time.FixedZone("Asia/Shanghai", 8*3600)
 
@@ -582,25 +703,25 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		if len(actions) == 0 || len(aesthetics) == 0 {
 			continue
 		}
+		bad := dislikedTagsByUser[l.UserID]
 		dayKey := time.Unix(l.CreatedAt, 0).In(loc).Format("2006-01-02")
+		isRecent72h := l.CreatedAt >= window72hStart
+		recencyFactor := 0.5
+		if l.CreatedAt >= window24hStart {
+			recencyFactor = 1.0
+		}
 		for _, act := range actions {
 			for _, aes := range aesthetics {
+				if bad[strings.ToLower(act)] || bad[strings.ToLower(aes)] {
+					continue
+				}
 				bucketKey := act + ":" + aes
 				udKey := dayKey + ":" + bucketKey + ":" + itoaSimple(l.UserID)
 				if userDayBucket[udKey] >= influencer.DefaultGapUserDailyCap {
 					continue
 				}
 				userDayBucket[udKey]++
-				agg, exists := buckets[bucketKey]
-				if !exists {
-					agg = &bucketAgg{
-						action:    act,
-						aesthetic: aes,
-						users:     map[int]bool{},
-						platforms: map[string]bool{},
-					}
-					buckets[bucketKey] = agg
-				}
+				agg := ensureBucket(act, aes)
 				agg.users[l.UserID] = true
 				agg.imports++
 				if l.ConvertedToRemake {
@@ -610,35 +731,202 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 				if l.SourceChannel == influencer.ImportChannelPublicLink && l.Platform != "" && l.Platform != "private" {
 					agg.platforms[l.Platform] = true
 				}
+				if isRecent72h && l.UserID > 0 {
+					u := ensureUserAgg(userIntents, l.UserID)
+					u.import72h++
+					delta := influencer.FeedEventWeight("import_video_tag") * recencyFactor
+					if l.ConvertedToRemake {
+						delta += 4.0 * recencyFactor
+					}
+					u.bucketWeight[bucketKey] += delta
+					u.bucketAction[bucketKey] = act
+					u.bucketAes[bucketKey] = aes
+				}
 			}
 		}
 	}
 
+	for _, ev := range events {
+		weight := influencer.FeedEventWeight(ev.EventType)
+		if weight <= 0 {
+			continue
+		}
+		recencyFactor := 0.5
+		if ev.CreatedAt >= window24hStart {
+			recencyFactor = 1.0
+		}
+		var actions, aesthetics []string
+		if feat, ok := featByTplID[ev.TemplateID]; ok {
+			if !feat.IsFemaleSolo {
+				continue
+			}
+			actions = DecodeStringSliceJSON(feat.ActionTypesJSON)
+			aesthetics = DecodeStringSliceJSON(feat.AestheticStylesJSON)
+		}
+		if len(actions) == 0 || len(aesthetics) == 0 {
+			rawTags := influencer.NormalizeExploreTags(DecodeStringSliceJSON(ev.TagsJSON))
+			hasExplicitTag := false
+			for _, t := range rawTags {
+				if slices.Contains(influencer.ActionTypeTags, t) || slices.Contains(influencer.AestheticStyleTags, t) {
+					hasExplicitTag = true
+					break
+				}
+			}
+			normCat := influencer.NormalizeHomeFeedCategory(ev.Category, nil)
+			hasCanonicalCategory := normCat != "" &&
+				normCat != influencer.FeedCategoryRecommended &&
+				normCat != influencer.FeedCategoryFavorites &&
+				normCat != "all" &&
+				slices.Contains(influencer.HomeFeedCategoryOrder, normCat)
+			if !hasCanonicalCategory && !hasExplicitTag {
+				continue
+			}
+			inferred := influencer.InferExploreFeatureMetadata(normCat, rawTags, 12, 720, 1280)
+			if !inferred.IsFemaleSolo {
+				continue
+			}
+			if len(actions) == 0 {
+				actions = inferred.ActionTypes
+			}
+			if len(aesthetics) == 0 {
+				aesthetics = inferred.AestheticStyles
+			}
+		}
+		if len(actions) == 0 || len(aesthetics) == 0 {
+			continue
+		}
+		bad := dislikedTagsByUser[ev.UserID]
+		hasNonDisliked := false
+		for _, act := range actions {
+			for _, aes := range aesthetics {
+				if bad[strings.ToLower(act)] || bad[strings.ToLower(aes)] {
+					continue
+				}
+				hasNonDisliked = true
+			}
+		}
+		if !hasNonDisliked {
+			continue
+		}
+		u := ensureUserAgg(userIntents, ev.UserID)
+		if influencer.IsStrongDemandFeedEvent(ev.EventType) {
+			u.strongCount++
+		} else if influencer.IsMediumDemandFeedEvent(ev.EventType) {
+			u.mediumWeight += weight * recencyFactor
+		}
+		for _, act := range actions {
+			for _, aes := range aesthetics {
+				if bad[strings.ToLower(act)] || bad[strings.ToLower(aes)] {
+					continue
+				}
+				bk := act + ":" + aes
+				u.bucketWeight[bk] += weight * recencyFactor
+				u.bucketAction[bk] = act
+				u.bucketAes[bk] = aes
+			}
+		}
+	}
+
+	// Select each qualified active user's Top-2 non-disliked interest buckets and merge demand across users.
+	qualifiedActiveUsers := 0
+	for uid, u := range userIntents {
+		isQualified := u.strongCount >= 1 || u.import72h >= 1 || u.mediumWeight >= influencer.DefaultUserDemandMediumWeightThreshold
+		if !isQualified || len(u.bucketWeight) == 0 {
+			continue
+		}
+		qualifiedActiveUsers++
+		type weightedBucket struct {
+			key    string
+			weight float64
+		}
+		picks := make([]weightedBucket, 0, len(u.bucketWeight))
+		for k, w := range u.bucketWeight {
+			if w > 0 {
+				picks = append(picks, weightedBucket{key: k, weight: w})
+			}
+		}
+		sort.SliceStable(picks, func(i, j int) bool {
+			if picks[i].weight != picks[j].weight {
+				return picks[i].weight > picks[j].weight
+			}
+			return picks[i].key < picks[j].key
+		})
+		if len(picks) > influencer.DefaultUserDemandMaxBucketsPerUser {
+			picks = picks[:influencer.DefaultUserDemandMaxBucketsPerUser]
+		}
+		for _, pick := range picks {
+			agg := ensureBucket(u.bucketAction[pick.key], u.bucketAes[pick.key])
+			agg.users[uid] = true
+			agg.activeUsers[uid] = true
+			agg.activeIntentScore += pick.weight
+		}
+	}
+	summary.ActiveUsers = qualifiedActiveUsers
+
 	type rankedDirective struct {
-		key      string
-		agg      *bucketAgg
-		priority string
-		score    float64
-		supply   int
+		key         string
+		agg         *bucketAgg
+		priority    string
+		score       float64
+		supply      int
+		targetCount int
+		targetUsers []int
 	}
 	ranked := make([]rankedDirective, 0, len(buckets))
 	for k, agg := range buckets {
 		sup := supplyCount[k]
-		prio, eligible := influencer.ClassifyGapPriority(len(agg.users), agg.imports, agg.remakes, sup, opts.MinUniqueUsers)
-		if !eligible {
+		activeUserCnt := len(agg.activeUsers)
+		basePriority, legacyEligible := influencer.ClassifyGapPriority(len(agg.users), agg.imports, agg.remakes, sup, opts.MinUniqueUsers)
+		if !legacyEligible && activeUserCnt == 0 {
 			continue
 		}
+		score := influencer.ComputeSupplyGapScore(len(agg.users), agg.imports, agg.remakes, sup)
+		if activeUserCnt > 0 {
+			score += (float64(activeUserCnt)*1.5 + agg.activeIntentScore*0.1) / float64(sup+1)
+		}
+		prio := basePriority
+		switch {
+		case sup <= 0 && (len(agg.users) >= opts.MinUniqueUsers || agg.remakes >= 1 || activeUserCnt >= 1):
+			prio = influencer.GapPriorityP0ZeroSupply
+		case legacyEligible && basePriority == influencer.GapPriorityP1HighGap:
+			prio = influencer.GapPriorityP1HighGap
+		case activeUserCnt >= 1:
+			prio = influencer.GapPriorityP1UserActive
+		case prio == "":
+			prio = influencer.GapPriorityP2Trending
+		}
+
+		targetCount := defaultImportTargetCount
+		if explicitTargetCount {
+			targetCount = opts.TargetCount
+		} else if activeUserCnt > 0 {
+			activeTarget := max(2, min(influencer.DefaultBudgetPerBucketCap, activeUserCnt*influencer.DefaultBudgetPerActiveUser))
+			if legacyEligible {
+				targetCount = max(defaultImportTargetCount, activeTarget)
+			} else {
+				targetCount = activeTarget
+			}
+		}
+		targetUsers := make([]int, 0, len(agg.activeUsers))
+		for uid := range agg.activeUsers {
+			targetUsers = append(targetUsers, uid)
+		}
+		slices.Sort(targetUsers)
 		ranked = append(ranked, rankedDirective{
-			key:      k,
-			agg:      agg,
-			priority: prio,
-			score:    influencer.ComputeSupplyGapScore(len(agg.users), agg.imports, agg.remakes, sup),
-			supply:   sup,
+			key:         k,
+			agg:         agg,
+			priority:    prio,
+			score:       score,
+			supply:      sup,
+			targetCount: targetCount,
+			targetUsers: targetUsers,
 		})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {
-		if (ranked[i].priority == influencer.GapPriorityP0ZeroSupply) != (ranked[j].priority == influencer.GapPriorityP0ZeroSupply) {
-			return ranked[i].priority == influencer.GapPriorityP0ZeroSupply
+		pi := gapDirectivePriorityRank(ranked[i].priority)
+		pj := gapDirectivePriorityRank(ranked[j].priority)
+		if pi != pj {
+			return pi < pj
 		}
 		if ranked[i].score != ranked[j].score {
 			return ranked[i].score > ranked[j].score
@@ -661,6 +949,7 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		}
 		queries := []string{r.agg.aesthetic + " " + r.agg.action}
 		id := influencer.ComputeGapDirectiveID(opts.Surface, r.agg.action, r.agg.aesthetic)
+		targetUsersJSON := EncodeIntSliceJSON(r.targetUsers)
 
 		var existing InfluencerCrawlGapDirective
 		findErr := DB.WithContext(ctx).Where("directive_id = ?", id).First(&existing).Error
@@ -679,7 +968,8 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 				ActiveSupplyCount:   r.supply,
 				TargetPlatformsJSON: EncodeStringSliceJSON(platforms),
 				SeedQueriesJSON:     EncodeStringSliceJSON(queries),
-				TargetCount:         opts.TargetCount,
+				TargetUserIDsJSON:   targetUsersJSON,
+				TargetCount:         r.targetCount,
 				CollectedCount:      0,
 				Status:              influencer.GapStatusPending,
 				ExpiresAt:           expiresAt,
@@ -694,11 +984,35 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		} else {
 			nextStatus := existing.Status
 			collected := existing.CollectedCount
-			if existing.Status == influencer.GapStatusExpired || existing.Status == influencer.GapStatusFulfilled {
+			nextTargetCount := r.targetCount
+			nextExpiresAt := expiresAt
+			if existing.Status == influencer.GapStatusExpired || (existing.ExpiresAt > 0 && existing.ExpiresAt <= nowSec) {
 				nextStatus = influencer.GapStatusPending
 				collected = 0
+			} else if existing.Status == influencer.GapStatusFulfilled {
+				prevUsers := DecodeIntSliceJSON(existing.TargetUserIDsJSON)
+				hasNewTargetUser := false
+				for _, uid := range r.targetUsers {
+					if !slices.Contains(prevUsers, uid) {
+						hasNewTargetUser = true
+						break
+					}
+				}
+				if hasNewTargetUser {
+					nextStatus = influencer.GapStatusPending
+					nextTargetCount = max(existing.TargetCount, r.targetCount)
+					if nextTargetCount <= collected {
+						nextTargetCount = collected + max(1, influencer.DefaultBudgetPerActiveUser)
+					}
+				} else {
+					// Preserve fulfilled state inside TTL so the same 72h interactions do not re-trigger crawling.
+					nextTargetCount = existing.TargetCount
+					nextExpiresAt = existing.ExpiresAt
+				}
+			} else if nextTargetCount > 0 && collected >= nextTargetCount {
+				nextStatus = influencer.GapStatusFulfilled
 			}
-			if err := DB.WithContext(ctx).Model(&InfluencerCrawlGapDirective{}).Where("directive_id = ?", id).Updates(map[string]any{
+			if err := DB.WithContext(ctx).Model(&InfluencerCrawlGapDirective{}).Where("directive_id = ? AND surface = ?", id, opts.Surface).Updates(map[string]any{
 				"priority":              r.priority,
 				"gap_score":             r.score,
 				"unique_users_7d":       len(r.agg.users),
@@ -707,9 +1021,11 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 				"active_supply_count":   r.supply,
 				"target_platforms_json": EncodeStringSliceJSON(platforms),
 				"seed_queries_json":     EncodeStringSliceJSON(queries),
+				"target_user_ids_json":  targetUsersJSON,
+				"target_count":          nextTargetCount,
 				"collected_count":       collected,
 				"status":                nextStatus,
-				"expires_at":            expiresAt,
+				"expires_at":            nextExpiresAt,
 				"updated_at":            nowSec,
 			}).Error; err != nil {
 				return summary, err
@@ -721,6 +1037,199 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		}
 	}
 	return summary, nil
+}
+
+// ComputeInfluencerActiveSupplyBudget counts distinct qualified active users across demand tables
+// and recent 72h feed events, then sizes the daily crawl budget with sublinear dampening.
+func ComputeInfluencerActiveSupplyBudget(ctx context.Context, surface string, nowSec int64, opts influencer.DynamicBudgetInput) (influencer.DynamicBudgetResult, error) {
+	if DB == nil {
+		return influencer.ComputeDynamicDailyCrawlBudget(opts), nil
+	}
+	if surface == "" {
+		surface = influencer.FeedSurfaceApp
+	}
+	if nowSec <= 0 {
+		nowSec = time.Now().Unix()
+	}
+	activeUserSet := map[int]bool{}
+	mergedRemaining := 0
+
+	gaps, err := ListActiveGapDirectives(ctx, surface, nowSec)
+	if err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	for _, g := range gaps {
+		for _, uid := range DecodeIntSliceJSON(g.TargetUserIDsJSON) {
+			if uid > 0 {
+				activeUserSet[uid] = true
+			}
+		}
+		if rem := g.TargetCount - g.CollectedCount; rem > 0 {
+			mergedRemaining += rem
+		}
+	}
+
+	searches, err := ListActiveSearchCrawlTargets(ctx, surface, nowSec, influencer.DefaultSearchCrawlMaxTargets)
+	if err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	for _, sq := range searches {
+		for _, uid := range DecodeIntSliceJSON(sq.TargetUserIDsJSON) {
+			if uid > 0 {
+				activeUserSet[uid] = true
+			}
+		}
+		if rem := sq.TargetCount - sq.CollectedCount; rem > 0 {
+			mergedRemaining += rem
+		}
+	}
+
+	seeds, _, err := ListEligibleSeedCreators(ctx, nil)
+	if err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	for _, sc := range seeds {
+		for _, uid := range DecodeIntSliceJSON(sc.TriggerUserIDs7dJSON) {
+			if uid > 0 {
+				activeUserSet[uid] = true
+			}
+		}
+	}
+
+	window72hStart := nowSec - int64(influencer.DefaultUserDemandFallbackWindowHours)*3600
+	window24hStart := nowSec - int64(influencer.DefaultUserDemandActiveWindowHours)*3600
+	positiveEventTypes := []string{
+		"remake_submit", "work_save", "upscale", "import_video_tag",
+		"template_favorite", "remake_click",
+		"preview_loop_ge2", "preview_complete", "template_open", "category_select",
+	}
+	var events []InfluencerFeedEvent
+	if err := DB.WithContext(ctx).
+		Select("user_id", "event_type", "template_id", "category", "tags_json", "created_at").
+		Where("surface = ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", surface, window72hStart, positiveEventTypes).
+		Find(&events).Error; err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	var featRows []InfluencerTemplateFeature
+	if err := DB.WithContext(ctx).
+		Select("template_id", "is_female_solo", "action_types_json", "aesthetic_styles_json").
+		Where("surface = ?", surface).
+		Find(&featRows).Error; err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	featByTpl := make(map[string]InfluencerTemplateFeature, len(featRows))
+	for _, f := range featRows {
+		featByTpl[f.TemplateID] = f
+	}
+	evUIDSet := map[int]bool{}
+	for _, ev := range events {
+		if ev.UserID > 0 {
+			evUIDSet[ev.UserID] = true
+		}
+	}
+	dislikedByUID := map[int]map[string]bool{}
+	if len(evUIDSet) > 0 {
+		uids := make([]int, 0, len(evUIDSet))
+		for uid := range evUIDSet {
+			uids = append(uids, uid)
+		}
+		var profiles []InfluencerUserProfile
+		if err := DB.WithContext(ctx).Select("user_id", "disliked_tags_json").Where("user_id IN ?", uids).Find(&profiles).Error; err != nil {
+			return influencer.DynamicBudgetResult{}, err
+		}
+		for _, p := range profiles {
+			dm := DecodeFloatMapJSON(p.DislikedTagsJSON)
+			if len(dm) == 0 {
+				continue
+			}
+			bad := map[string]bool{}
+			for k, v := range dm {
+				if v < 0 {
+					bad[strings.ToLower(strings.TrimSpace(k))] = true
+				}
+			}
+			if len(bad) > 0 {
+				dislikedByUID[p.UserID] = bad
+			}
+		}
+	}
+	medWeightByUser := map[int]float64{}
+	for _, ev := range events {
+		var actions, aesthetics []string
+		if feat, ok := featByTpl[ev.TemplateID]; ok {
+			if !feat.IsFemaleSolo {
+				continue
+			}
+			actions = DecodeStringSliceJSON(feat.ActionTypesJSON)
+			aesthetics = DecodeStringSliceJSON(feat.AestheticStylesJSON)
+		}
+		if len(actions) == 0 || len(aesthetics) == 0 {
+			rawTags := influencer.NormalizeExploreTags(DecodeStringSliceJSON(ev.TagsJSON))
+			hasTag := false
+			for _, t := range rawTags {
+				if slices.Contains(influencer.ActionTypeTags, t) || slices.Contains(influencer.AestheticStyleTags, t) {
+					hasTag = true
+					break
+				}
+			}
+			normCat := influencer.NormalizeHomeFeedCategory(ev.Category, nil)
+			hasCat := normCat != "" &&
+				normCat != influencer.FeedCategoryRecommended &&
+				normCat != influencer.FeedCategoryFavorites &&
+				normCat != "all" &&
+				slices.Contains(influencer.HomeFeedCategoryOrder, normCat)
+			if !hasCat && !hasTag {
+				continue
+			}
+			inferred := influencer.InferExploreFeatureMetadata(normCat, rawTags, 12, 720, 1280)
+			if !inferred.IsFemaleSolo {
+				continue
+			}
+			if len(actions) == 0 {
+				actions = inferred.ActionTypes
+			}
+			if len(aesthetics) == 0 {
+				aesthetics = inferred.AestheticStyles
+			}
+		}
+		bad := dislikedByUID[ev.UserID]
+		hasNonDisliked := false
+		for _, act := range actions {
+			for _, aes := range aesthetics {
+				if !bad[strings.ToLower(act)] && !bad[strings.ToLower(aes)] {
+					hasNonDisliked = true
+					break
+				}
+			}
+			if hasNonDisliked {
+				break
+			}
+		}
+		if !hasNonDisliked {
+			continue
+		}
+		if influencer.IsStrongDemandFeedEvent(ev.EventType) {
+			activeUserSet[ev.UserID] = true
+			continue
+		}
+		if influencer.IsMediumDemandFeedEvent(ev.EventType) {
+			factor := 0.5
+			if ev.CreatedAt >= window24hStart {
+				factor = 1.0
+			}
+			medWeightByUser[ev.UserID] += influencer.FeedEventWeight(ev.EventType) * factor
+		}
+	}
+	for uid, w := range medWeightByUser {
+		if w >= influencer.DefaultUserDemandMediumWeightThreshold {
+			activeUserSet[uid] = true
+		}
+	}
+
+	opts.ActiveUsers = len(activeUserSet)
+	opts.MergedBucketTargetSum = mergedRemaining
+	opts.HasExplicitDemand = true
+	return influencer.ComputeDynamicDailyCrawlBudget(opts), nil
 }
 
 func itoaSimple(v int) string {
@@ -756,10 +1265,10 @@ func ListActiveGapDirectives(ctx context.Context, surface string, nowSec int64) 
 		return nil, err
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		pi := rows[i].Priority == influencer.GapPriorityP0ZeroSupply
-		pj := rows[j].Priority == influencer.GapPriorityP0ZeroSupply
+		pi := gapDirectivePriorityRank(rows[i].Priority)
+		pj := gapDirectivePriorityRank(rows[j].Priority)
 		if pi != pj {
-			return pi
+			return pi < pj
 		}
 		if rows[i].GapScore != rows[j].GapScore {
 			return rows[i].GapScore > rows[j].GapScore
@@ -1302,6 +1811,20 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 			}
 		}
 	}
+	if trimmedGapID := truncateRunes(strings.TrimSpace(req.GapDirectiveID), 64); trimmedGapID != "" {
+		var gd InfluencerCrawlGapDirective
+		err := DB.WithContext(ctx).Where("directive_id = ? AND surface = ?", trimmedGapID, surface).First(&gd).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return result, err
+		}
+		if err == nil {
+			for _, uid := range DecodeIntSliceJSON(gd.TargetUserIDsJSON) {
+				if uid > 0 && !slices.Contains(req.TargetUserIDs, uid) {
+					req.TargetUserIDs = append(req.TargetUserIDs, uid)
+				}
+			}
+		}
+	}
 
 	var existingFeatRows []InfluencerTemplateFeature
 	if err := DB.WithContext(ctx).
@@ -1383,7 +1906,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		ColdStartTargetTagsJSON:  EncodeStringSliceJSON(targetTags),
 		ColdStartStartedAt:       nowSec,
 		BayesianCVR:              influencer.DefaultBayesianBaseP0,
-		GapDirectiveID:           truncateRunes(req.GapDirectiveID, 64),
+		GapDirectiveID:           truncateRunes(strings.TrimSpace(req.GapDirectiveID), 64),
 		SeedCreatorID:            truncateRunes(req.SeedCreatorID, 64),
 		SearchQueryID:            truncateRunes(strings.TrimSpace(req.SearchQueryID), 64),
 		EmbeddingJSON:            EncodeFloatSliceJSON(req.Embedding),
@@ -1431,7 +1954,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		}
 		if row.GapDirectiveID != "" {
 			var gd InfluencerCrawlGapDirective
-			gErr := lockForUpdate(tx).Where("directive_id = ?", row.GapDirectiveID).First(&gd).Error
+			gErr := lockForUpdate(tx).Where("directive_id = ? AND surface = ?", row.GapDirectiveID, surface).First(&gd).Error
 			if gErr != nil && !errors.Is(gErr, gorm.ErrRecordNotFound) {
 				return gErr
 			}
@@ -1442,7 +1965,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 					nextStatus = influencer.GapStatusFulfilled
 				}
 				if err := tx.Model(&InfluencerCrawlGapDirective{}).
-					Where("directive_id = ?", row.GapDirectiveID).
+					Where("directive_id = ? AND surface = ?", row.GapDirectiveID, surface).
 					Updates(map[string]any{
 						"collected_count": nextCollected,
 						"status":          nextStatus,

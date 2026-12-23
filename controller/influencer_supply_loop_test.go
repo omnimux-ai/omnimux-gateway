@@ -239,12 +239,14 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 	require.Equal(t, http.StatusOK, planRec.Code)
 	var planEnv struct {
 		Data struct {
+			BudgetMode    string                              `json:"budget_mode"`
 			Quotas        influencer.DailyCrawlQuotas         `json:"quotas"`
 			GapDirectives []model.InfluencerCrawlGapDirective `json:"gap_directives"`
 			SeedCreators  []model.InfluencerSeedCreator       `json:"seed_creators"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(planRec.Body.Bytes(), &planEnv))
+	assert.Equal(t, "manual_override", planEnv.Data.BudgetMode)
 	assert.Equal(t, 18, planEnv.Data.Quotas.GapDirectives)
 	assert.Equal(t, 10, planEnv.Data.Quotas.SeedCreators)
 	assert.Equal(t, 8, planEnv.Data.Quotas.Trending)
@@ -277,7 +279,9 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 		{"male_subject", map[string]any{"template_id": "bad_1", "is_female_solo": false, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1080, "height": 1920, "remake_feasibility": 0.9}, influencer.GateWomenOnly},
 		{"multi_person_tag", map[string]any{"template_id": "bad_2", "is_female_solo": true, "tags": []string{"multi_person"}, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1080, "height": 1920, "remake_feasibility": 0.9}, influencer.GateWomenOnly},
 		{"short_duration", map[string]any{"template_id": "bad_3", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 3, "width": 1080, "height": 1920, "remake_feasibility": 0.9}, influencer.GatePhysicalFeasibility},
+		{"too_long", map[string]any{"template_id": "bad_3b", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 31, "width": 1080, "height": 1920, "remake_feasibility": 0.9}, influencer.GatePhysicalFeasibility},
 		{"low_resolution", map[string]any{"template_id": "bad_4", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 480, "height": 854, "remake_feasibility": 0.9}, influencer.GatePhysicalFeasibility},
+		{"landscape", map[string]any{"template_id": "bad_4b", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1280, "height": 720, "remake_feasibility": 0.9}, influencer.GatePhysicalFeasibility},
 		{"low_feasibility", map[string]any{"template_id": "bad_5", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1080, "height": 1920, "remake_feasibility": 0.4}, influencer.GatePhysicalFeasibility},
 		{"visual_dup", map[string]any{"template_id": "bad_6", "is_female_solo": true, "action_types": []string{"slow_lookback"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1080, "height": 1920, "remake_feasibility": 0.9, "precomputed_max_similarity": 0.95}, influencer.GateVisualDedupe},
 		{"bad_taxonomy", map[string]any{"template_id": "bad_7", "is_female_solo": true, "action_types": []string{"invalid_act"}, "aesthetic_styles": []string{"french_chic"}, "duration_sec": 10, "width": 1080, "height": 1920, "remake_feasibility": 0.9}, influencer.GateWeeklyCapTaxonomy},
@@ -340,6 +344,24 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 	assert.Equal(t, 0, planEnv.Data.Quotas.SeedCreators)
 	assert.Equal(t, 12, planEnv.Data.Quotas.Trending)
 	assert.Equal(t, 4, planEnv.Data.Quotas.BaselineRefresh)
+
+	// Dynamic budget mode (no daily_budget param) sizes budget from qualified active users.
+	dynPlanRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", 0, nil, nil)
+	require.Equal(t, http.StatusOK, dynPlanRec.Code)
+	var dynPlanEnv struct {
+		Data struct {
+			DailyBudget      int                         `json:"daily_budget"`
+			BudgetMode       string                      `json:"budget_mode"`
+			ActiveUsers      int                         `json:"active_users"`
+			UserDrivenBudget int                         `json:"user_driven_budget"`
+			Quotas           influencer.DailyCrawlQuotas `json:"quotas"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(dynPlanRec.Body.Bytes(), &dynPlanEnv))
+	assert.Equal(t, "active_user_dynamic", dynPlanEnv.Data.BudgetMode)
+	assert.GreaterOrEqual(t, dynPlanEnv.Data.DailyBudget, influencer.DefaultBudgetMinFloor)
+	assert.LessOrEqual(t, dynPlanEnv.Data.DailyBudget, influencer.DefaultBudgetMaxCeiling)
+	assert.Equal(t, dynPlanEnv.Data.DailyBudget, dynPlanEnv.Data.Quotas.TotalBudget)
 
 	// TC-M5-10: Full flywheel E2E (ingest -> trigger user Top 6 -> 2nd refresh clears -> 150 high-CVR imps -> active -> cross-style User B discovers it).
 	flyID := "tpl_flywheel_e2e"

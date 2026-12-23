@@ -1,0 +1,126 @@
+package influencer
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestNormalizeAndResolveHomeFeedCategories(t *testing.T) {
+	assert.Len(t, HomeFeedCategoryOrder, 11)
+
+	cases := []struct {
+		name    string
+		raw     string
+		actions []string
+		want    string
+	}{
+		{"legacy_vibe_transform_default", "vibe_transform", []string{"slow_lookback"}, FeedCategoryVibe},
+		{"legacy_vibe_transform_outfit", "vibe_transform", []string{"outfit_transition"}, FeedCategoryBeatTransform},
+		{"legacy_vibe_label", "氛围变装", nil, FeedCategoryVibe},
+		{"legacy_ootd", "ootd", nil, FeedCategoryTextureOOTD},
+		{"legacy_ootd_label", "穿搭街拍", nil, FeedCategoryTextureOOTD},
+		{"cn_label_guofeng", "国风", nil, FeedCategoryGuofeng},
+		{"cn_label_gesture", "手势舞", nil, FeedCategoryGesture},
+		{"canonical_daily", "生活随拍", nil, FeedCategoryDailyCandid},
+		{"canonical_makeup", "妆造美学", nil, FeedCategoryMakeupStyle},
+		{"canonical_sweet", "甜妹互动", nil, FeedCategorySweetInteract},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, NormalizeHomeFeedCategory(tc.raw, tc.actions))
+		})
+	}
+
+	assert.Equal(t, FeedCategoryMakeupStyle, ResolveHomeCategory([]string{"makeup_closeup"}, []string{"old_money_gala"}))
+	assert.Equal(t, FeedCategoryDailyCandid, ResolveHomeCategory([]string{"daily_candid"}, []string{"everyday_natural"}))
+	assert.Equal(t, FeedCategoryBeatTransform, ResolveHomeCategory([]string{"outfit_transition"}, []string{"pure_desire"}))
+	assert.Equal(t, FeedCategorySweetInteract, ResolveHomeCategory([]string{"seated_tease"}, []string{"pure_desire"}))
+	assert.Equal(t, FeedCategoryVibe, ResolveHomeCategory([]string{"slow_lookback"}, []string{"french_chic"}))
+	assert.Equal(t, FeedCategoryTextureOOTD, ResolveHomeCategory([]string{"street_walk"}, []string{"quiet_luxury"}))
+
+	inferred := InferExploreFeatureMetadata("ootd", []string{"street_walk", "quiet_luxury"}, 12, 720, 1280)
+	assert.Equal(t, FeedCategoryTextureOOTD, inferred.Category)
+	makeup := InferExploreFeatureMetadata("妆造美学", nil, 10, 720, 1280)
+	assert.Equal(t, []string{"makeup_closeup"}, makeup.ActionTypes)
+	assert.Equal(t, "closeup", makeup.Framing)
+	assert.Equal(t, "low", makeup.MotionIntensity)
+}
+
+func TestValidateTemplateQualityGatesUnifiedPortraitAndDuration(t *testing.T) {
+	base := TemplateQualityGateInput{
+		IsFemaleSolo:      true,
+		ActionTypes:       []string{"daily_candid"},
+		AestheticStyles:   []string{"everyday_natural"},
+		DurationSec:       30,
+		Width:             540,
+		Height:            960,
+		RemakeFeasibility: 0.85,
+	}
+	assert.True(t, ValidateTemplateQualityGates(base, nil).Passed, "540x960 30s vertical video must pass")
+
+	cases := []struct {
+		name string
+		mod  func(*TemplateQualityGateInput)
+		gate string
+		sub  string
+	}{
+		{"too_short", func(in *TemplateQualityGateInput) { in.DurationSec = 3 }, GatePhysicalFeasibility, "4 and 30"},
+		{"too_long", func(in *TemplateQualityGateInput) { in.DurationSec = 31 }, GatePhysicalFeasibility, "4 and 30"},
+		{"short_edge_below_540", func(in *TemplateQualityGateInput) { in.Width, in.Height = 480, 854 }, GatePhysicalFeasibility, "540px"},
+		{"landscape", func(in *TemplateQualityGateInput) { in.Width, in.Height = 1280, 720 }, GatePhysicalFeasibility, "vertical portrait"},
+		{"square", func(in *TemplateQualityGateInput) { in.Width, in.Height = 720, 720 }, GatePhysicalFeasibility, "vertical portrait"},
+		{"too_narrow", func(in *TemplateQualityGateInput) { in.Width, in.Height = 540, 1600 }, GatePhysicalFeasibility, "0.40 and 0.85"},
+		{"too_wide_portrait", func(in *TemplateQualityGateInput) { in.Width, in.Height = 900, 1000 }, GatePhysicalFeasibility, "0.40 and 0.85"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base
+			tc.mod(&in)
+			res := ValidateTemplateQualityGates(in, nil)
+			require.False(t, res.Passed)
+			assert.Equal(t, tc.gate, res.FailedGate)
+			assert.Contains(t, res.Reason, tc.sub)
+		})
+	}
+
+	l1 := ClassifyImportVideoL1("日常自然 生活随拍 咖啡馆", "xiaohongshu", 28)
+	assert.True(t, l1.IsFemaleSolo)
+	assert.Contains(t, l1.ActionTypes, "daily_candid")
+	assert.Contains(t, l1.AestheticStyles, "everyday_natural")
+	assert.True(t, l1.L1Sufficient)
+}
+
+func TestDynamicDailyCrawlBudgetAndQuotas(t *testing.T) {
+	zero := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 0})
+	assert.Equal(t, 6, zero.EffectiveBudget)
+	assert.Equal(t, 0, zero.UserDrivenBudget)
+
+	three := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 3, MergedBucketTargetSum: 6})
+	assert.Equal(t, 10, three.EffectiveBudget)
+	assert.Equal(t, 6, three.UserDrivenBudget)
+
+	twenty := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 20, MergedBucketTargetSum: 32})
+	assert.Equal(t, 36, twenty.EffectiveBudget)
+	assert.Equal(t, 40, twenty.UserBudgetCap)
+
+	hundred := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200})
+	assert.Equal(t, 60, hundred.EffectiveBudget, "hard ceiling must cap runaway DAU demand")
+
+	explicitZero := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 10, MergedBucketTargetSum: 0, HasExplicitDemand: true})
+	assert.Equal(t, 6, explicitZero.EffectiveBudget, "explicit zero remaining demand must not fall back to per-user cap")
+	assert.Equal(t, 0, explicitZero.UserDrivenBudget)
+
+	qUser := ComputeDynamicCrawlQuotas(20, 16, []string{"douyin", "xiaohongshu"}, nil)
+	assert.Equal(t, 11, qUser.GapDirectives)
+	assert.Equal(t, 5, qUser.SeedCreators)
+	assert.Equal(t, 2, qUser.Trending)
+	assert.Equal(t, 2, qUser.BaselineRefresh)
+
+	qBreaker := ComputeDynamicCrawlQuotas(20, 16, []string{"xiaohongshu"}, []string{"xiaohongshu"})
+	assert.Equal(t, 14, qBreaker.GapDirectives)
+	assert.Equal(t, 0, qBreaker.SeedCreators)
+	assert.Equal(t, 4, qBreaker.Trending)
+	assert.Equal(t, 2, qBreaker.BaselineRefresh)
+}

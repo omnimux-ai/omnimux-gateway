@@ -670,8 +670,8 @@ func TestInfluencerExploreFeedExposesExpandedCategories(t *testing.T) {
 			wantUseCases  []string
 		}{
 			{category: "质感穿搭", wantAction: "street_walk", wantAesthetic: "quiet_luxury", wantUseCases: []string{"outfit_testing", "viral_transform"}},
-			{category: "妆造美学", wantAction: "outfit_transition", wantAesthetic: "old_money_gala", wantUseCases: []string{"viral_transform"}},
-			{category: "生活随拍", wantAction: "slow_lookback", wantAesthetic: "pure_desire", wantUseCases: []string{"viral_transform"}},
+			{category: "妆造美学", wantAction: "makeup_closeup", wantAesthetic: "old_money_gala", wantUseCases: []string{"viral_transform"}},
+			{category: "生活随拍", wantAction: "daily_candid", wantAesthetic: "everyday_natural", wantUseCases: []string{"viral_transform"}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.category, func(t *testing.T) {
@@ -700,5 +700,24 @@ func TestInfluencerExploreFeedExposesExpandedCategories(t *testing.T) {
 		assert.NotContains(t, env.Data.Categories, feedCategoryResp{ID: "生活随拍", Label: "生活随拍"})
 		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "质感穿搭", Label: "质感穿搭"})
 		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "妆造美学", Label: "妆造美学"})
+	})
+
+	t.Run("normalizes legacy vibe_transform and ootd categories on read", func(t *testing.T) {
+		legacyItems := []InfluencerExploreItem{
+			{ID: "leg_vibe", Title: "Vibe", Mode: "motion", VideoURL: "https://files.example.com/v.mp4", ThumbPath: "https://files.example.com/v.webp", DurationSec: 12, Category: "vibe_transform", Tags: []string{"slow_lookback"}},
+			{ID: "leg_beat", Title: "Beat", Mode: "motion", VideoURL: "https://files.example.com/b.mp4", ThumbPath: "https://files.example.com/b.webp", DurationSec: 12, Category: "vibe_transform", Tags: []string{"outfit_transition"}},
+			{ID: "leg_ootd", Title: "OOTD", Mode: "motion", VideoURL: "https://files.example.com/o.mp4", ThumbPath: "https://files.example.com/o.webp", DurationSec: 12, Category: "ootd", Tags: []string{"street_walk"}},
+		}
+		engine, _ := setupInfluencerRecTestEnv(t, legacyItems)
+		rec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app&category=ootd", 0, nil, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var env feedRespEnvelope
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &env))
+		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "氛围感", Label: "氛围感"})
+		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "变装卡点", Label: "变装卡点"})
+		assert.Contains(t, env.Data.Categories, feedCategoryResp{ID: "质感穿搭", Label: "质感穿搭"})
+		require.Len(t, env.Data.Items, 1)
+		assert.Equal(t, "leg_ootd", env.Data.Items[0].ID)
+		assert.Equal(t, "质感穿搭", env.Data.Items[0].Category)
 	})
 }
