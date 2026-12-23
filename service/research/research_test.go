@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1468,8 +1469,18 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		res1, _, err1 := svc.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
 		require.Nil(t, err1)
 		assert.Equal(t, "/api/v1/douyin/app/v3/fetch_one_video_v3", calledPaths[0])
+		assert.Equal(t, "dy_handle", res1.AuthorHandle)
+		assert.Equal(t, "dy_handle", res1.AuthorChannelID)
 		assert.Equal(t, "https://v26-web.douyinvod.com/1080_clean.mp4", res1.Selected.UpstreamURL)
 		assert.NotContains(t, res1.Variants[1].UpstreamURL, "/playwm/")
+
+		svcSecUID := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", strings.Replace(dyPayload, `"author":{"unique_id":"dy_handle"`, `"author":{"unique_id":"dy_handle","sec_uid":"MS4wLjABAAAA_CaseMix_99"`, 1)), nil
+		})
+		resSecUID, _, errSec := svcSecUID.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
+		require.Nil(t, errSec)
+		assert.Equal(t, "dy_handle", resSecUID.AuthorHandle)
+		assert.Equal(t, "MS4wLjABAAAA_CaseMix_99", resSecUID.AuthorChannelID)
 
 		res2, _, err2 := svc.Video(context.Background(), VideoRequest{URL: "https://v.douyin.com/L4FJNR3/"}, nil)
 		require.Nil(t, err2)
@@ -2137,4 +2148,113 @@ func TestClipAudioFileHeadSandboxing(t *testing.T) {
 	clipped, err := clipAudioFileHead(context.Background(), ffmpegPath, wavPath, mp3Out, 1)
 	require.NoError(t, err)
 	assert.NotEmpty(t, clipped)
+}
+
+func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
+	cases := []struct {
+		name   string
+		raw    string
+		apiKey string
+		want   string
+	}{
+		{
+			name: "empty",
+			raw:  "   \n\t ",
+			want: "empty body",
+		},
+		{
+			name: "json_fields_redacted",
+			raw:  `{"code":400,"message":"bad query","detail":"see https://api.example.com/v1/x?foo=bar&token=abc&sig=xyz Bearer secret.jwt.tok cookie=s123"}`,
+			want: "code=400 message=bad query detail=see [PRIVATE_MEDIA_URL] Bearer <REDACTED> cookie=[redacted]",
+		},
+		{
+			name: "json_url_without_known_token_param_still_strips_query",
+			raw:  `{"message":"fetch https://api.example.com/v1/x?foo=bar failed"}`,
+			want: "message=fetch https://api.example.com/v1/x?[redacted] failed",
+		},
+		{
+			name: "json_fallback_redacts_colon_secrets",
+			raw:  `{"unknown_err":"x","token":"tok_live_123","api_key":"sk-live-456"}`,
+			want: `{"unknown_err":"x","token":[redacted],"api_key":[redacted]}`,
+		},
+		{
+			name: "json_fallback_redacts_escaped_quote_secret",
+			raw:  `{"unknown":"x","token":"abc\"def"}`,
+			want: `{"unknown":"x","token":[redacted]}`,
+		},
+		{
+			name: "rel_query_after_equals_and_colon_redacted",
+			raw:  `{"message":"/v1/foo?session_id=secret123&uid=42","detail":"redirect:/v1/foo?code=oauth_xyz"}`,
+			want: `message=/v1/foo?[redacted] detail=redirect:/v1/foo?[redacted]`,
+		},
+		{
+			name:   "sk_basic_apikey_and_rel_query_redacted",
+			raw:    `{"message":"err sk-proj-abc123456 Authorization: Basic dXNlcjpwYXNz key=custom_secret_9876 /v1/foo?key=AIza123&signature=abc"}`,
+			apiKey: "custom_secret_9876",
+			want:   `message=err sk-<REDACTED> Authorization: [redacted] [redacted] key=[redacted] /v1/foo?[redacted]`,
+		},
+		{
+			name: "cookie_header_redacted",
+			raw:  `{"message":"Cookie: session=xyz; foo=bar"}`,
+			want: `message=Cookie: [redacted]`,
+		},
+		{
+			name: "nested_error_object",
+			raw:  `{"error":{"code":"bad_param","message":"invalid keyword"}}`,
+			want: "error.code=bad_param error.message=invalid keyword",
+		},
+		{
+			name: "plain_text_truncated",
+			raw:  strings.Repeat("x", 240),
+			want: strings.Repeat("x", 200) + "...",
+		},
+		{
+			name: "multibyte_cjk_truncated_safely",
+			raw:  strings.Repeat("测", 210),
+			want: strings.Repeat("测", 200) + "...",
+		},
+		{
+			name: "utf8_4096_byte_scan_boundary_safe",
+			raw:  strings.Repeat("a", 4095) + "测" + strings.Repeat("b", 20),
+			want: strings.Repeat("a", 200) + "...",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, summarizeUpstreamErrorBody([]byte(tc.raw), tc.apiKey))
+		})
+	}
+
+	var logBuf bytes.Buffer
+	common.LogWriterMu.Lock()
+	prevErrWriter := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = &logBuf
+	common.LogWriterMu.Unlock()
+	t.Cleanup(func() {
+		common.LogWriterMu.Lock()
+		gin.DefaultErrorWriter = prevErrWriter
+		common.LogWriterMu.Unlock()
+	})
+
+	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusBadRequest, "application/json", `{"code":400,"detail":"invalid param for upstream-fixture-tok","token":"leak_me"}`), nil
+	})
+	_, _, rErr := svc.Search(context.Background(), SearchRequest{Platform: "xhs", Query: "secret_query_val", Range: "7d"}, nil)
+	require.NotNil(t, rErr)
+	assert.Equal(t, http.StatusBadGateway, rErr.HTTPStatus)
+	assert.Equal(t, "upstream returned status 400", rErr.Message)
+
+	common.LogWriterMu.RLock()
+	logged := logBuf.String()
+	common.LogWriterMu.RUnlock()
+	assert.Contains(t, logged, "research upstream error:")
+	assert.Contains(t, logged, "model=xiaohongshu-search")
+	assert.Contains(t, logged, "path=/api/v1/xiaohongshu/app_v2/search_notes")
+	assert.NotContains(t, logged, "?keyword=")
+	assert.NotContains(t, logged, "secret_query_val")
+	assert.Contains(t, logged, "status=400")
+	assert.Contains(t, logged, "code=upstream_unavailable")
+	assert.Contains(t, logged, "summary=")
+	assert.NotContains(t, logged, "leak_me")
+	assert.NotContains(t, logged, "upstream-fixture-tok")
 }

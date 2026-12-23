@@ -529,6 +529,7 @@ type ResolvedVideo struct {
 	Title            string
 	Description      string
 	AuthorHandle     string
+	AuthorChannelID  string
 	AuthorName       string
 	PublishedAt      *string
 	DurationSec      *int

@@ -167,9 +167,12 @@ func truncateRunesMax(s string, maxRunes int) string {
 // NormalizeSourceCreatorKey builds a canonical platform-scoped creator identifier.
 func NormalizeSourceCreatorKey(platform, authorHandle string) string {
 	p := strings.ToLower(strings.TrimSpace(platform))
-	h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(authorHandle), "@")))
+	h := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(authorHandle), "@"))
 	if p == "" || h == "" {
 		return ""
+	}
+	if p != "douyin" && !strings.HasPrefix(h, "MS4wLjAB") {
+		h = strings.ToLower(h)
 	}
 	return truncateRunesMax(p+":"+h, 191)
 }

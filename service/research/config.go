@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -475,7 +477,7 @@ func (s *Service) doManagedGET(ctx context.Context, modelHint, path string, quer
 
 	var bodyBytes []byte
 	callErr := s.doWithSingleRetry(ctx, func(attemptCtx context.Context) (bool, *ResearchError) {
-		raw, retryable, rErr := s.executeManagedRequest(attemptCtx, up, http.MethodGet, endpoint, nil)
+		raw, retryable, rErr := s.executeManagedRequest(attemptCtx, up, modelHint, http.MethodGet, endpoint, nil)
 		if rErr != nil {
 			return retryable, rErr
 		}
@@ -515,14 +517,14 @@ func (s *Service) doManagedPOST(ctx context.Context, modelHint, path string, pay
 	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	raw, _, reqErr := s.executeManagedRequest(attemptCtx, up, http.MethodPost, endpoint, encoded)
+	raw, _, reqErr := s.executeManagedRequest(attemptCtx, up, modelHint, http.MethodPost, endpoint, encoded)
 	if reqErr != nil {
 		return nil, reqErr
 	}
 	return raw, nil
 }
 
-func (s *Service) executeManagedRequest(ctx context.Context, up *ManagedUpstream, method, endpoint string, body []byte) ([]byte, bool, *ResearchError) {
+func (s *Service) executeManagedRequest(ctx context.Context, up *ManagedUpstream, modelHint, method, endpoint string, body []byte) ([]byte, bool, *ResearchError) {
 	var bodyReader io.Reader
 	if len(body) > 0 {
 		bodyReader = bytes.NewReader(body)
@@ -564,9 +566,92 @@ func (s *Service) executeManagedRequest(ctx context.Context, up *ManagedUpstream
 		return nil, false, newResearchError(ErrCodeUpstreamUnavailable, http.StatusBadGateway, "upstream response exceeded size limit", false)
 	}
 	if rErr := classifyManagedResponseStatus(resp.StatusCode, resp.Header, raw); rErr != nil {
+		common.SysError(common.LogText("research upstream error: model=%s path=%s status=%d code=%s summary=%s",
+			modelHint, req.URL.Path, resp.StatusCode, rErr.Code, summarizeUpstreamErrorBody(raw, up.APIKey)))
 		return nil, rErr.Code == ErrCodeUpstreamUnavailable && isRetryableHTTPStatus(resp.StatusCode), rErr
 	}
 	return raw, false, nil
+}
+
+const maxUpstreamErrorSummaryScanBytes = 4096
+
+var (
+	researchLogURLPattern      = regexp.MustCompile(`https?://[^\s"'<>]+`)
+	researchLogRelQueryPattern = regexp.MustCompile(`(^|[\s"'(\[=:])(/[^\s"'<>?]+\?[^\s"'<>]+)`)
+	researchLogBasicPattern    = regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9._\-+/=]+`)
+	researchLogSecretKVPattern = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|id_token|x[_-]?api[_-]?key|api[_-]?key|authorization|signature|password|secret|cookie|token|sign|sig|key)"?\s*[:=]\s*)(?:\[redacted\]|<REDACTED>|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&"',;}\]]+)`)
+)
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+func summarizeUpstreamErrorBody(raw []byte, apiKey string) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return "empty body"
+	}
+	summary := ""
+	if gjson.ValidBytes(raw) {
+		parsed := gjson.ParseBytes(raw)
+		if parsed.IsObject() {
+			var parts []string
+			for _, field := range []string{"code", "status", "message", "msg", "detail", "error.code", "error.message"} {
+				res := parsed.Get(field)
+				if !res.Exists() || res.IsObject() || res.IsArray() {
+					continue
+				}
+				val := strings.TrimSpace(res.String())
+				if val != "" {
+					parts = append(parts, field+"="+val)
+				}
+			}
+			if errVal := parsed.Get("error"); errVal.Exists() && !errVal.IsObject() && !errVal.IsArray() {
+				if val := strings.TrimSpace(errVal.String()); val != "" {
+					parts = append(parts, "error="+val)
+				}
+			}
+			if len(parts) > 0 {
+				summary = strings.Join(parts, " ")
+			}
+		}
+	}
+	if summary == "" {
+		summary = trimmed
+	}
+	// Cap raw/extracted text before whitespace normalization and regex scans so large HTML errors do not allocate megabytes.
+	summary = truncateUTF8Bytes(summary, maxUpstreamErrorSummaryScanBytes)
+	summary = strings.Join(strings.Fields(summary), " ")
+	if trimmedKey := strings.TrimSpace(apiKey); len(trimmedKey) >= 4 {
+		summary = strings.ReplaceAll(summary, trimmedKey, "[redacted]")
+	}
+	summary = SanitizeText(summary)
+	summary = researchLogURLPattern.ReplaceAllStringFunc(summary, func(match string) string {
+		if base, _, hasQuery := strings.Cut(match, "?"); hasQuery {
+			return base + "?[redacted]"
+		}
+		return match
+	})
+	summary = researchLogRelQueryPattern.ReplaceAllStringFunc(summary, func(match string) string {
+		if base, _, hasQuery := strings.Cut(match, "?"); hasQuery {
+			return base + "?[redacted]"
+		}
+		return match
+	})
+	summary = researchLogBasicPattern.ReplaceAllString(summary, "Basic [redacted]")
+	summary = researchLogSecretKVPattern.ReplaceAllString(summary, "${1}[redacted]")
+	if utf8.RuneCountInString(summary) > 200 {
+		runes := []rune(summary)
+		summary = string(runes[:200]) + "..."
+	}
+	return summary
 }
 
 func classifyManagedResponseStatus(statusCode int, headers http.Header, raw []byte) *ResearchError {
