@@ -425,7 +425,7 @@ func (c *quotaFaultConn) Write(p []byte) (int, error) {
 
 func (c *quotaFaultConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
-	if c.awaitDebit && bytes.Contains(p[:n], []byte(":1\r\n")) && c.dropDebitReply.CompareAndSwap(true, false) {
+	if c.awaitDebit && (bytes.Contains(p[:n], []byte(":1\r\n")) || bytes.Contains(p[:n], []byte(":0\r\n"))) && c.dropDebitReply.CompareAndSwap(true, false) {
 		return 0, io.EOF
 	}
 	return n, err
@@ -459,6 +459,40 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 60, current.Quota)
 		assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("batch approval reply lost", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		dropDebitReply.Store(true)
+		reserved, err := TryReserveUserQuota(user.Id, 30)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		require.False(t, dropDebitReply.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 70, current.Quota)
+		batchUpdate()
+		assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("batch denial reply lost", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		reserved, err := TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		dropDebitReply.Store(true)
+		_, _, err = ReserveWalletForDirectPurchase(user.Id, 80)
+		require.False(t, dropDebitReply.Load())
+		assert.ErrorIs(t, err, ErrInsufficientWalletQuota)
+		assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 20, current.Quota)
 	})
 
 	t.Run("lookup timeout and rollback before commit acknowledgement", func(t *testing.T) {

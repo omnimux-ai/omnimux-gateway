@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -63,6 +64,7 @@ if ARGV[4] ~= '' then
   redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
   return redis.call('HGET', KEYS[1], 'QuotaGeneration')
 end
+redis.call('SET', KEYS[2], '1', 'EX', 60)
 return 1`
 
 const tokenQuotaDeltaScript = `
@@ -91,11 +93,21 @@ func quotaResultFromLua(result int, err error) (cacheQuotaResult, error) {
 }
 
 func reserveCachedQuota(script, key string, amount int64, id int, guard any, trackGeneration bool) (cacheQuotaResult, string, error) {
-	var candidate string
-	if trackGeneration {
-		candidate = common.GetUUID()
+	// Batch queues and balance purchases rely on the existing Redis
+	// decision. Their SQL balance can still include unflushed spending.
+	if !trackGeneration {
+		// Retry a lost reply without repeating a successful hold. The
+		// same-slot receipt outlives this call's entire retry window.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		receipt := "quota:reserved:{" + key + "}:" + common.GetUUID()
+		const replay = `if redis.call('EXISTS', KEYS[2]) == 1 then return 1 end
+`
+		result, err := common.RDB.Eval(ctx, replay+script, []string{key, receipt}, amount, id, guard, "").Int()
+		status, err := quotaResultFromLua(result, err)
+		return status, "", err
 	}
-	result, err := evalQuotaMutation(script, key, amount, id, guard, candidate)
+	result, err := evalQuotaMutation(script, key, amount, id, guard, common.GetUUID())
 	if err != nil {
 		return cacheQuotaMiss, "", err
 	}
