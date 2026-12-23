@@ -41,6 +41,7 @@
       "path": "recreate-viral-video",
       "role": "business",
       "tier": "core",
+      "canonicalId": "replicate-viral-video",
       "requires": [
         "omnimux"
       ]
@@ -176,6 +177,16 @@
       "path": "infographic",
       "role": "business",
       "tier": "library",
+      "requires": [
+        "omnimux"
+      ]
+    },
+    {
+      "id": "app-social-video",
+      "path": "app-social-video",
+      "role": "business",
+      "tier": "library",
+      "canonicalId": "app-social-video",
       "requires": [
         "omnimux"
       ]

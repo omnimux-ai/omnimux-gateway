@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OmniMux Video Replication Plan",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schemaVersion", "source", "targetProduct", "shots", "qaCheckpointsSec"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["referenceKind", "durationSec", "aspectRatio"],
+      "properties": {
+        "referenceKind": { "type": "string", "enum": ["inspiration", "local-video", "url"] },
+        "durationSec": { "type": "number", "exclusiveMinimum": 0 },
+        "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
+        "lengthOverrideConfirmed": { "type": "boolean" }
+      }
+    },
+    "targetProduct": {
+      "type": "object",
+      "required": ["name", "confirmedFacts", "forbiddenClaims"],
+      "properties": {
+        "productId": { "type": "string" },
+        "name": { "type": "string", "minLength": 1 },
+        "confirmedFacts": { "type": "array", "items": { "type": "string" } },
+        "forbiddenClaims": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "startSec", "endSec", "route", "prompt"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "startSec": { "type": "number", "minimum": 0 },
+          "endSec": { "type": "number", "exclusiveMinimum": 0 },
+          "route": { "type": "string", "enum": ["talking-head", "b-roll", "motion-code", "product-real"] },
+          "prompt": { "type": "string" },
+          "speechText": { "type": "string" },
+          "references": { "type": "array", "items": { "type": "string" } },
+          "forbidMouthMovement": { "type": "boolean" }
+        }
+      }
+    },
+    "qaCheckpointsSec": {
+      "type": "array",
+      "minItems": 3,
+      "items": { "type": "number", "minimum": 0 }
+    }
+  }
+}

@@ -469,3 +469,46 @@ test("dangling symlinks are reported in status/doctor and repaired/unlinked clea
     ["omnimux", "omnimux-research"]
   );
 });
+
+test("listPackageSkills and skillStatus surface optional canonicalId and replacedBy metadata", () => {
+  const src = path.join(dir, "pkg-canonical");
+  fs.mkdirSync(path.join(src, "omnimux"), { recursive: true });
+  fs.mkdirSync(path.join(src, "recreate-viral-video"), { recursive: true });
+  fs.mkdirSync(path.join(src, "legacy-skill"), { recursive: true });
+  fs.writeFileSync(
+    path.join(src, "manifest.json"),
+    JSON.stringify({
+      version: 1,
+      skills: [
+        { id: "omnimux", path: "omnimux", role: "shared", required: true },
+        {
+          id: "recreate-viral-video",
+          path: "recreate-viral-video",
+          role: "business",
+          tier: "core",
+          requires: ["omnimux"],
+          canonicalId: "replicate-viral-video",
+        },
+        {
+          id: "legacy-skill",
+          path: "legacy-skill",
+          role: "business",
+          tier: "library",
+          requires: ["omnimux"],
+          replacedBy: "recreate-viral-video",
+        },
+      ],
+    })
+  );
+  fs.writeFileSync(path.join(src, "omnimux", "SKILL.md"), "---\nname: omnimux\n---\n# hub\n");
+  fs.writeFileSync(path.join(src, "recreate-viral-video", "SKILL.md"), "---\nname: recreate-viral-video\n---\n# viral\n");
+  fs.writeFileSync(path.join(src, "legacy-skill", "SKILL.md"), "---\nname: legacy-skill\n---\n# legacy\n");
+  process.env.OMNIMUX_SKILL_SOURCE = src;
+
+  const st = skill.skillStatus();
+  assert.equal(st.success, true);
+  const byId = new Map(st.catalog.map((item) => [item.id, item]));
+  assert.equal(Object.hasOwn(byId.get("omnimux"), "canonical_id"), false);
+  assert.equal(byId.get("recreate-viral-video").canonical_id, "replicate-viral-video");
+  assert.equal(byId.get("legacy-skill").replaced_by, "recreate-viral-video");
+});

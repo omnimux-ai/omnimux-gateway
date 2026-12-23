@@ -239,7 +239,7 @@ function isSkillRoot(dir) {
 
 /**
  * @param {string} skillRoot
- * @returns {Array<{ id: string, path: string, role: string, tier: "core"|"library", required?: boolean, requires?: string[] }>}
+ * @returns {Array<{ id: string, path: string, role: string, tier: "core"|"library", required?: boolean, requires?: string[], canonicalId?: string, replacedBy?: string }>}
  */
 function listPackageSkills(skillRoot) {
   const manifestPath = path.join(skillRoot, "manifest.json");
@@ -249,14 +249,19 @@ function listPackageSkills(skillRoot) {
       if (raw && Array.isArray(raw.skills)) {
         return raw.skills
           .filter((s) => s && !isBlank(s.id) && !isBlank(s.path))
-          .map((s) => ({
-            id: String(s.id).trim(),
-            path: String(s.path).trim(),
-            role: s.role === "shared" ? "shared" : "business",
-            tier: s.tier === "library" ? "library" : "core",
-            required: !!s.required,
-            requires: Array.isArray(s.requires) ? s.requires.map(String) : [],
-          }));
+          .map((s) => {
+            const entry = {
+              id: String(s.id).trim(),
+              path: String(s.path).trim(),
+              role: s.role === "shared" ? "shared" : "business",
+              tier: s.tier === "library" ? "library" : "core",
+              required: !!s.required,
+              requires: Array.isArray(s.requires) ? s.requires.map(String) : [],
+            };
+            if (!isBlank(s.canonicalId)) entry.canonicalId = String(s.canonicalId).trim();
+            if (!isBlank(s.replacedBy)) entry.replacedBy = String(s.replacedBy).trim();
+            return entry;
+          });
       }
     } catch {
       // fall through to scan
@@ -1152,7 +1157,14 @@ function skillStatus(options = {}) {
       source: rootInfo.source,
       ...(rootInfo.error ? { error: rootInfo.error } : {}),
     },
-    catalog: catalog.map((s) => ({ id: s.id, role: s.role, tier: s.tier, requires: s.requires })),
+    catalog: catalog.map((s) => ({
+      id: s.id,
+      role: s.role,
+      tier: s.tier,
+      requires: s.requires,
+      ...(s.canonicalId ? { canonical_id: s.canonicalId } : {}),
+      ...(s.replacedBy ? { replaced_by: s.replacedBy } : {}),
+    })),
     agent_skills: agentSkills,
     drifts,
     recommendation:

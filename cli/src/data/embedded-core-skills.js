@@ -3,7 +3,7 @@
 module.exports = {
   "schema_version": 1,
   "cli_version": "0.9.2",
-  "total_catalog_skills": 20,
+  "total_catalog_skills": 21,
   "skill": {
     "id": "omnimux",
     "path": "omnimux",
