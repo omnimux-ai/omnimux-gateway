@@ -441,6 +441,8 @@ export function ChannelsTable() {
       )}
       skeletonKeyPrefix='channel-skeleton'
       enableCardView
+      mobileTouchTargets
+      tableHeaderClassName='max-sm:[&_button]:min-h-11'
       viewModeStorageKey={CHANNELS_VIEW_MODE_STORAGE_KEY}
       renderCard={(row, { isSelected }) => (
         <ChannelCard row={row} isSelected={isSelected} />
@@ -458,6 +460,7 @@ export function ChannelsTable() {
         },
         additionalSearch: (
           <Input
+            aria-label={t('Filter by model...')}
             placeholder={t('Filter by model...')}
             value={modelFilterInput}
             onChange={onModelFilterInputChange}

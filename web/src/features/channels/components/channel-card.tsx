@@ -89,24 +89,22 @@ function ChannelCardComponent({
         className='flex min-w-0 flex-col gap-3'
       >
         {/* Row 1: selection + type, with status badge + actions menu */}
-        <div className='flex items-center justify-between gap-2'>
-          <div className='flex min-w-0 flex-1 items-center gap-2'>
+        <div className='flex items-center justify-between gap-2 max-sm:flex-wrap'>
+          <div className='flex min-w-0 flex-1 items-center gap-2 max-sm:min-w-24'>
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
             <div className='min-w-0 overflow-hidden'>{typeCell}</div>
           </div>
-          <div className='flex shrink-0 items-center gap-1.5'>
+          <div className='flex shrink-0 items-center gap-1.5 max-sm:ms-auto max-sm:max-w-full max-sm:flex-wrap max-sm:justify-end'>
             {showStatusBadge && statusCell}
             {actionsCell}
           </div>
         </div>
 
-        {/* Both rows share their columns: identity/balance on the left,
-          priority/response and weight/last tested on the right. */}
         <StatusBadgeTypeContext.Provider value='text'>
-          <div className='grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-3'>
-            <div className='min-w-0 overflow-hidden text-sm'>
+          <div className='grid grid-cols-2 items-start gap-3 max-[335px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]'>
+            <div className='min-w-0 overflow-hidden text-sm max-sm:col-span-full'>
               {!isTagRow && (
                 <div className={labelClass}>
                   #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
@@ -122,7 +120,7 @@ function ChannelCardComponent({
               <span className={labelClass}>{t('Weight')}</span>
               {weightCell}
             </div>
-            <dl className='col-span-3 grid grid-cols-subgrid gap-y-1'>
+            <dl className='col-span-full grid grid-cols-3 gap-x-3 gap-y-1 sm:grid-cols-subgrid'>
               <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
                 <dt className={labelClass}>{t('Used / Remaining')}</dt>
                 <dd className='min-w-0 text-sm tabular-nums [&_[data-slot=status-badge]]:!ml-0 [&>div]:ml-0 [&>div]:flex-wrap [&>div]:gap-x-3'>

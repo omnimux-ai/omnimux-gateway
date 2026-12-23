@@ -35,6 +35,7 @@ import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type { Channel } from '../../types'
+import { ChannelsPrimaryButtons } from '../channels-primary-buttons'
 import { ChannelsProvider } from '../channels-provider'
 import { ChannelsTable } from '../channels-table'
 
@@ -113,6 +114,7 @@ async function renderChannelsPage(searchGate: () => Promise<void>) {
     path: 'channels/',
     component: () => (
       <ChannelsProvider>
+        <ChannelsPrimaryButtons />
         <ChannelsTable />
       </ChannelsProvider>
     ),
@@ -157,6 +159,17 @@ it('refetches the channel list with the current filters and marks Refresh busy w
   await waitFor(() => expect(refresh).toHaveAttribute('aria-busy', 'false'))
 })
 
+it('opens the named channel menu by keyboard and returns focus on Escape', async () => {
+  const user = userEvent.setup()
+  await renderChannelsPage(() => Promise.resolve())
+  const trigger = screen.getByRole('button', { name: 'More actions' })
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('menu')).toBeVisible()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(trigger).toHaveFocus())
+})
+
 it.each([
   [false, false, 'Filter by name or ID...'],
   [true, false, 'Filter by name or ID...'],
@@ -180,6 +193,11 @@ it.each([
       },
     })
     await renderChannelsPage(() => Promise.resolve())
-    expect(screen.getByPlaceholderText(placeholder)).toBeVisible()
+    expect(screen.getByRole('textbox', { name: placeholder })).toBe(
+      screen.getByPlaceholderText(placeholder)
+    )
+    expect(
+      screen.getByRole('textbox', { name: 'Filter by model...' })
+    ).toBeVisible()
   }
 )

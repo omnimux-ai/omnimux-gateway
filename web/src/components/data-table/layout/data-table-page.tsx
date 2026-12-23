@@ -209,6 +209,9 @@ export type DataTablePageProps<TData> = {
   /** Minimal previous/next pagination for narrow feature layouts. */
   compactPagination?: boolean
 
+  /** Enlarge touch targets on narrow screens. */
+  mobileTouchTargets?: boolean
+
   /**
    * Render pagination via `PageFooterPortal` (sticks to page footer).
    * Defaults to `true`. Set `false` to render inline below the table.
@@ -332,7 +335,11 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
   const cardViewActive = !!props.enableCardView
 
   const viewToggle = cardViewActive ? (
-    <DataTableViewModeToggle value={viewMode} onChange={setViewMode} />
+    <DataTableViewModeToggle
+      value={viewMode}
+      onChange={setViewMode}
+      className={props.mobileTouchTargets ? 'max-sm:h-auto' : undefined}
+    />
   ) : undefined
 
   const toolbarNode = renderToolbar(props, viewToggle)
@@ -381,6 +388,11 @@ function renderToolbar<TData>(
       <DataTableToolbar
         table={props.table}
         {...props.toolbarProps}
+        className={cn(
+          props.toolbarProps.className,
+          props.mobileTouchTargets &&
+            'max-sm:[&_button]:min-h-11! max-sm:[&_button]:min-w-11 max-sm:[&_input]:min-h-11'
+        )}
         viewToggle={props.toolbarProps.viewToggle ?? viewToggle}
       />
     )
@@ -399,6 +411,7 @@ function renderPagination<TData>(
     <DataTablePagination
       table={props.table}
       compact={props.compactPagination}
+      mobileTouchTargets={props.mobileTouchTargets}
     />
   )
 

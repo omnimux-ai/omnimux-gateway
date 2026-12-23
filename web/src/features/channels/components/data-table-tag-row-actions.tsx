@@ -69,7 +69,7 @@ export function DataTableTagRowActions({ row }: DataTableTagRowActionsProps) {
   }
 
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div className='-ml-1.5 flex items-center gap-1 max-sm:ml-0 max-sm:gap-2 max-sm:[&>button]:size-11'>
       <Tooltip>
         <TooltipTrigger
           render={

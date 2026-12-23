@@ -212,6 +212,7 @@ function TagPriorityCell({ channel }: { channel: TagRow }) {
   return (
     <>
       <NumericSpinnerInput
+        label={t('Priority')}
         value={priority ?? 0}
         onChange={(value) => {
           setPendingValue(value)
@@ -250,6 +251,7 @@ function ChannelFieldCell({
   field: 'priority' | 'weight'
   min: number
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const fieldUpdateScheduler = useMemo(
     () =>
@@ -263,6 +265,7 @@ function ChannelFieldCell({
 
   return (
     <NumericSpinnerInput
+      label={field === 'priority' ? t('Priority') : t('Weight')}
       value={value ?? 0}
       onChange={fieldUpdateScheduler.schedule}
       onCommit={fieldUpdateScheduler.flush}
@@ -301,6 +304,7 @@ function TagWeightCell({ channel }: { channel: TagRow }) {
   return (
     <>
       <NumericSpinnerInput
+        label={t('Weight')}
         value={weight ?? 0}
         onChange={(value) => {
           setPendingValue(value)
@@ -646,6 +650,7 @@ export function useChannelsColumns(
                     table.toggleAllPageRowsSelected(!!value)
                   }
                   aria-label={t('Select all')}
+                  className='max-sm:m-3.5 max-sm:after:-inset-4'
                 />
               ),
               cell: ({ row }) => {
@@ -661,6 +666,7 @@ export function useChannelsColumns(
                     checked={row.getIsSelected()}
                     onCheckedChange={(value) => row.toggleSelected(!!value)}
                     aria-label={t('Select row')}
+                    className='max-sm:m-3.5 max-sm:after:-inset-4'
                   />
                 )
               },
@@ -697,19 +703,22 @@ export function useChannelsColumns(
           if (isTagRow) {
             const tag = (row.original as TagRow).tag || name
             const childrenCount = (row.original as TagRow).children?.length || 0
+            const expanded = row.getIsExpanded()
 
             return (
               <div className='flex items-center gap-2'>
                 <Button
                   variant='ghost'
                   size='sm'
-                  className='h-6 w-6 p-0'
+                  className='h-6 w-6 p-0 max-sm:size-11'
+                  aria-label={expanded ? t('Collapse') : t('Expand')}
+                  aria-expanded={expanded}
                   onClick={row.getToggleExpandedHandler()}
                 >
-                  {row.getIsExpanded() ? (
-                    <ChevronDown className='h-4 w-4' />
+                  {expanded ? (
+                    <ChevronDown className='h-4 w-4' aria-hidden='true' />
                   ) : (
-                    <ChevronRight className='h-4 w-4' />
+                    <ChevronRight className='h-4 w-4' aria-hidden='true' />
                   )}
                 </Button>
                 <div className='flex items-center gap-1.5'>
@@ -764,12 +773,17 @@ export function useChannelsColumns(
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <SlidersHorizontal
+                            <span
                               role='img'
                               aria-label={t('Override request parameters')}
                               tabIndex={0}
-                              className='text-info h-3.5 w-3.5 flex-shrink-0'
-                            />
+                              className='text-info inline-flex shrink-0 items-center justify-center max-sm:size-11'
+                            >
+                              <SlidersHorizontal
+                                className='size-3.5'
+                                aria-hidden='true'
+                              />
+                            </span>
                           }
                         />
                         <TooltipContent side='top'>

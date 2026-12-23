@@ -60,7 +60,7 @@ export function Channels() {
           render={
             <Badge
               variant='outline'
-              className='shrink-0 cursor-pointer'
+              className='shrink-0 cursor-pointer max-sm:relative max-sm:overflow-visible max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3.5'
               aria-label={t('Retry Settings')}
               render={
                 <Link
