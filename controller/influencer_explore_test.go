@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,7 +45,9 @@ func (d *influencerExploreTestDriver) Head(_ context.Context, key string) (*stor
 	if d.forceHeadErr != nil {
 		return nil, d.forceHeadErr
 	}
+	d.mu.RLock()
 	obj, ok := d.objects[key]
+	d.mu.RUnlock()
 	if !ok {
 		return nil, storage.ErrObjectNotFound
 	}
@@ -89,6 +92,7 @@ func influencerExploreTestEngine() *gin.Engine {
 	engine.GET("/api/influencer/explore/media/:surface/:filename", GetInfluencerExploreMedia)
 	engine.PUT("/api/influencer/admin/explore/:surface", AdminPutInfluencerExplore)
 	engine.POST("/api/influencer/admin/explore/:surface/publish-link", AdminPublishInfluencerExploreFromLink)
+	engine.GET("/api/influencer/admin/explore/:surface/publish-link/jobs", AdminListInfluencerExplorePublishJobs)
 	engine.POST("/api/influencer/admin/explore/:surface/assets", AdminUploadInfluencerExploreAsset)
 	engine.POST("/api/influencer/admin/explore/:surface/assets/presign", AdminPresignInfluencerExploreAsset)
 	return engine
@@ -740,4 +744,458 @@ func TestAdminPublishInfluencerExploreFromLinkAndDedupe(t *testing.T) {
 	fullRec := influencerExploreJSONRequest(t, engine, http.MethodPost, "/api/influencer/admin/explore/app/publish-link", `{"url":"https://weixin.qq.com/sph/FULLCAT005"}`)
 	require.Equal(t, http.StatusConflict, fullRec.Code, fullRec.Body.String())
 	assert.Contains(t, fullRec.Body.String(), `"code":"catalog_full"`)
+}
+
+func resetInfluencerPublishAsyncStateForTest() {
+	influencerPublishJobMu.Lock()
+	influencerPublishJobsMem = map[string]InfluencerExplorePublishJob{}
+	influencerPublishJobOrderMem = map[string][]string{}
+	influencerPublishJobMu.Unlock()
+	influencerExploreInFlightMu.Lock()
+	influencerExploreInFlightKeys = map[string]struct{}{}
+	influencerExploreInFlightMu.Unlock()
+}
+
+func influencerExploreAsyncTestEngine(userID int) *gin.Engine {
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		if raw := c.GetHeader("X-Test-User-ID"); raw != "" {
+			var parsed int
+			_, _ = fmt.Sscanf(raw, "%d", &parsed)
+			c.Set("id", parsed)
+		} else {
+			c.Set("id", userID)
+		}
+		c.Next()
+	})
+	engine.GET("/api/influencer/explore", GetInfluencerExplore)
+	engine.POST("/api/influencer/admin/explore/:surface/publish-link", AdminPublishInfluencerExploreFromLink)
+	engine.GET("/api/influencer/admin/explore/:surface/publish-link/jobs", AdminListInfluencerExplorePublishJobs)
+	return engine
+}
+
+func waitForPublishJobTerminal(t *testing.T, engine *gin.Engine, userHeader, surface, jobID string) InfluencerExplorePublishJob {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		req := httptest.NewRequest(http.MethodGet, "/api/influencer/admin/explore/"+surface+"/publish-link/jobs?limit=20", nil)
+		if userHeader != "" {
+			req.Header.Set("X-Test-User-ID", userHeader)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Surface string                        `json:"surface"`
+				Jobs    []InfluencerExplorePublishJob `json:"jobs"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		for _, job := range resp.Data.Jobs {
+			if job.ID == jobID && job.Status != InfluencerExplorePublishJobQueued && job.Status != InfluencerExplorePublishJobRunning {
+				return job
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for async publish job %s", jobID)
+	return InfluencerExplorePublishJob{}
+}
+
+func TestAdminPublishInfluencerExploreAsyncLifecycle(t *testing.T) {
+	setupInfluencerExploreTest(t, false)
+	resetInfluencerPublishAsyncStateForTest()
+	t.Cleanup(resetInfluencerPublishAsyncStateForTest)
+	engine := influencerExploreAsyncTestEngine(7)
+
+	coverBytes := influencerExploreSamplePNG(t, 720, 1280)
+	prevResearch := influencerExploreResearchVideoFn
+	prevDownload := influencerExploreDownloadVideoFn
+	prevPrep := service.InfluencerTemplateMediaPreparer
+	prevRec := service.InfluencerTemplateRecognizer
+	t.Cleanup(func() {
+		influencerExploreResearchVideoFn = prevResearch
+		influencerExploreDownloadVideoFn = prevDownload
+		service.InfluencerTemplateMediaPreparer = prevPrep
+		service.InfluencerTemplateRecognizer = prevRec
+	})
+
+	type mockClip struct {
+		resolvedID string
+		payload    []byte
+		title      string
+		femaleSolo bool
+		reject     string
+		blockCh    chan struct{}
+		startedCh  chan struct{}
+	}
+	var mockMu sync.Mutex
+	clips := map[string]*mockClip{
+		"https://weixin.qq.com/sph/ASYNC00001": {
+			resolvedID: "exp_async_1",
+			payload:    append(influencerExploreSampleMP4(), []byte("async-payload-1")...),
+			title:      "后台模板一",
+			femaleSolo: true,
+		},
+		"https://weixin.qq.com/sph/ASYNC00002": {
+			resolvedID: "exp_async_2",
+			payload:    append(influencerExploreSampleMP4(), []byte("async-payload-2")...),
+			title:      "后台模板二",
+			femaleSolo: true,
+		},
+		"https://weixin.qq.com/sph/ASYNC_DUP2": {
+			resolvedID: "exp_async_1",
+			payload:    append(influencerExploreSampleMP4(), []byte("async-payload-1")...),
+			title:      "重复短链",
+			femaleSolo: true,
+		},
+		"https://weixin.qq.com/sph/ASYNC_MALE": {
+			resolvedID: "exp_async_male",
+			payload:    append(influencerExploreSampleMP4(), []byte("async-payload-male")...),
+			title:      "非女性视频",
+			femaleSolo: false,
+			reject:     "仅支持单人女性创作者视频",
+		},
+	}
+
+	influencerExploreResearchVideoFn = func(_ context.Context, req research.VideoRequest, _ research.ChargeCallback) (*research.ResolvedVideo, *research.DryRunPreview, *research.ResearchError) {
+		mockMu.Lock()
+		clip := clips[req.URL]
+		mockMu.Unlock()
+		if clip == nil {
+			return nil, nil, &research.ResearchError{Code: research.ErrCodeInvalidRequest, HTTPStatus: http.StatusBadRequest, Message: "unknown mock link"}
+		}
+		if clip.startedCh != nil {
+			select {
+			case <-clip.startedCh:
+			default:
+				close(clip.startedCh)
+			}
+		}
+		if clip.blockCh != nil {
+			<-clip.blockCh
+		}
+		return &research.ResolvedVideo{
+			Platform: research.PlatformWeChatChannels,
+			ID:       clip.resolvedID,
+			URL:      req.URL,
+			Title:    clip.title,
+			Variants: []research.ResolvedVideoVariant{
+				{Spec: "default", UpstreamURL: "https://finder.video.qq.com/" + clip.resolvedID + ".mp4", Codec: "h264"},
+			},
+		}, nil, nil
+	}
+	influencerExploreDownloadVideoFn = func(_ context.Context, _ string, rawURL string, dstPath string, _ int64, _ uint64) (int64, string, []byte, error) {
+		mockMu.Lock()
+		var data []byte
+		for _, clip := range clips {
+			if strings.Contains(rawURL, clip.resolvedID+".mp4") {
+				data = clip.payload
+				break
+			}
+		}
+		mockMu.Unlock()
+		if len(data) == 0 {
+			return 0, "", nil, errors.New("missing mock video")
+		}
+		if err := os.WriteFile(dstPath, data, 0o600); err != nil {
+			return 0, "", nil, err
+		}
+		sum := sha256.Sum256(data)
+		head := data
+		if len(head) > 64 {
+			head = head[:64]
+		}
+		return int64(len(data)), hex.EncodeToString(sum[:]), head, nil
+	}
+	service.InfluencerTemplateMediaPreparer = func(_ context.Context, videoPath string, _ []byte) (service.PreparedTemplateMedia, error) {
+		raw, err := os.ReadFile(videoPath)
+		if err != nil {
+			return service.PreparedTemplateMedia{}, err
+		}
+		return service.PreparedTemplateMedia{
+			Probe:          dto.VideoUpscaleProbeResult{Container: "mp4", Width: 1080, Height: 1920, Duration: 10.2, FrameRate: 30},
+			CoverBytes:     coverBytes,
+			CoverMIME:      "image/png",
+			CoverExt:       "png",
+			SampledFrames:  [][]byte{raw[:min(8, len(raw))]},
+			VideoCodec:     "h264",
+			AudioCodec:     "aac",
+			ContainerLabel: "mp4",
+		}, nil
+	}
+	service.InfluencerTemplateRecognizer = func(_ context.Context, in service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		mockMu.Lock()
+		var matched *mockClip
+		for _, clip := range clips {
+			if clip.title == in.RawTitle {
+				matched = clip
+				break
+			}
+		}
+		mockMu.Unlock()
+		if matched != nil && !matched.femaleSolo {
+			return service.InfluencerTemplateRecognitionResult{IsFemaleSolo: false, RejectReason: matched.reject, Source: "vlm"}, nil
+		}
+		title := in.RawTitle
+		if title == "" {
+			title = "默认标题"
+		}
+		return service.InfluencerTemplateRecognitionResult{
+			IsFemaleSolo:      true,
+			Title:             title,
+			Category:          "guofeng",
+			ActionTypes:       []string{"slow_lookback"},
+			AestheticStyles:   []string{"cool_guofeng"},
+			UseCases:          []string{"viral_transform"},
+			Framing:           "full_body",
+			MotionIntensity:   "low",
+			RemakeFeasibility: 0.9,
+			Source:            "vlm",
+		}, nil
+	}
+
+	enqueue := func(userHeader, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/admin/explore/app/publish-link", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if userHeader != "" {
+			req.Header.Set("X-Test-User-ID", userHeader)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Invalid category fails fast synchronously without enqueueing a job.
+	badCat := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC00001","category":"unknown_cat","async":true}`)
+	require.Equal(t, http.StatusBadRequest, badCat.Code, badCat.Body.String())
+
+	// 2. Async enqueue returns 202 Accepted and completes into catalog + jobs GET.
+	enq1 := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC00001","async":true}`)
+	require.Equal(t, http.StatusAccepted, enq1.Code, enq1.Body.String())
+	var enqResp1 struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Surface string                      `json:"surface"`
+			Job     InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(enq1.Body.Bytes(), &enqResp1))
+	assert.True(t, enqResp1.Success)
+	assert.Equal(t, InfluencerExplorePublishJobQueued, enqResp1.Data.Job.Status)
+	done1 := waitForPublishJobTerminal(t, engine, "7", "app", enqResp1.Data.Job.ID)
+	assert.Equal(t, InfluencerExplorePublishJobSucceeded, done1.Status)
+	require.NotNil(t, done1.Template)
+	assert.Equal(t, "后台模板一", done1.Template.Title)
+	assert.Equal(t, "国风", done1.CategoryLabel)
+
+	// 3. Pre-resolve duplicate returns 409 synchronously without creating a job.
+	dupSync := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC00001","async":true}`)
+	require.Equal(t, http.StatusConflict, dupSync.Code, dupSync.Body.String())
+	assert.Contains(t, dupSync.Body.String(), `"code":"duplicate_template"`)
+
+	// 4. Post-resolve duplicate marks job status as duplicate and releases locks.
+	enqDup := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_DUP2","async":true}`)
+	require.Equal(t, http.StatusAccepted, enqDup.Code, enqDup.Body.String())
+	var dupResp struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(enqDup.Body.Bytes(), &dupResp))
+	doneDup := waitForPublishJobTerminal(t, engine, "7", "app", dupResp.Data.Job.ID)
+	assert.Equal(t, InfluencerExplorePublishJobDuplicate, doneDup.Status)
+	require.NotNil(t, doneDup.ExistingTemplate)
+	assert.Equal(t, done1.Template.ID, doneDup.ExistingTemplate.ID)
+
+	// 5. Non-female clip fails asynchronously and releases locks.
+	enqMale := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_MALE","async":true}`)
+	require.Equal(t, http.StatusAccepted, enqMale.Code, enqMale.Body.String())
+	var maleResp struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(enqMale.Body.Bytes(), &maleResp))
+	doneMale := waitForPublishJobTerminal(t, engine, "7", "app", maleResp.Data.Job.ID)
+	assert.Equal(t, InfluencerExplorePublishJobFailed, doneMale.Status)
+	assert.Equal(t, "non_female_subject", doneMale.ErrorCode)
+	influencerExploreInFlightMu.Lock()
+	assert.Empty(t, influencerExploreInFlightKeys)
+	influencerExploreInFlightMu.Unlock()
+
+	// 6. Two concurrent async publishes persist both items and reject duplicate in-flight key with 409.
+	blockA := make(chan struct{})
+	startedA := make(chan struct{})
+	mockMu.Lock()
+	clips["https://weixin.qq.com/sph/ASYNC_LOCK"] = &mockClip{
+		resolvedID: "exp_async_lock",
+		payload:    append(influencerExploreSampleMP4(), []byte("async-payload-lock")...),
+		title:      "并发模板甲",
+		femaleSolo: true,
+		blockCh:    blockA,
+		startedCh:  startedA,
+	}
+	mockMu.Unlock()
+
+	enqLock := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_LOCK","async":true}`)
+	require.Equal(t, http.StatusAccepted, enqLock.Code, enqLock.Body.String())
+	var lockResp struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(enqLock.Body.Bytes(), &lockResp))
+	<-startedA
+
+	inFlight := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_LOCK","async":true}`)
+	require.Equal(t, http.StatusConflict, inFlight.Code, inFlight.Body.String())
+	assert.Contains(t, inFlight.Body.String(), `"code":"duplicate_in_progress"`)
+
+	enq2 := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC00002","async":true}`)
+	require.Equal(t, http.StatusAccepted, enq2.Code, enq2.Body.String())
+	var enqResp2 struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(enq2.Body.Bytes(), &enqResp2))
+	close(blockA)
+
+	doneLock := waitForPublishJobTerminal(t, engine, "7", "app", lockResp.Data.Job.ID)
+	done2 := waitForPublishJobTerminal(t, engine, "7", "app", enqResp2.Data.Job.ID)
+	assert.Equal(t, InfluencerExplorePublishJobSucceeded, doneLock.Status)
+	assert.Equal(t, InfluencerExplorePublishJobSucceeded, done2.Status)
+	influencerExploreInFlightMu.Lock()
+	assert.Empty(t, influencerExploreInFlightKeys)
+	influencerExploreInFlightMu.Unlock()
+
+	getRec := httptest.NewRecorder()
+	engine.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/influencer/explore?surface=app", nil))
+	require.Equal(t, http.StatusOK, getRec.Code)
+	var snapResp struct {
+		Data InfluencerExploreSnapshot `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(getRec.Body.Bytes(), &snapResp))
+	assert.Len(t, snapResp.Data.Community, 3)
+
+	// 7. Job list isolates by user_id and surface, and rejects invalid surface with 400.
+	otherUserReq := httptest.NewRequest(http.MethodGet, "/api/influencer/admin/explore/app/publish-link/jobs", nil)
+	otherUserReq.Header.Set("X-Test-User-ID", "99")
+	otherUserRec := httptest.NewRecorder()
+	engine.ServeHTTP(otherUserRec, otherUserReq)
+	require.Equal(t, http.StatusOK, otherUserRec.Code)
+	assert.Contains(t, otherUserRec.Body.String(), `"jobs":[]`)
+
+	webReq := httptest.NewRequest(http.MethodGet, "/api/influencer/admin/explore/web/publish-link/jobs", nil)
+	webReq.Header.Set("X-Test-User-ID", "7")
+	webRec := httptest.NewRecorder()
+	engine.ServeHTTP(webRec, webReq)
+	require.Equal(t, http.StatusOK, webRec.Code)
+	assert.Contains(t, webRec.Body.String(), `"jobs":[]`)
+
+	badSurfaceRec := httptest.NewRecorder()
+	engine.ServeHTTP(badSurfaceRec, httptest.NewRequest(http.MethodGet, "/api/influencer/admin/explore/desktop/publish-link/jobs", nil))
+	assert.Equal(t, http.StatusBadRequest, badSurfaceRec.Code)
+
+	// 8. Queue-full returns 429 and releases in-flight lock.
+	for range influencerPublishAsyncMaxQueued {
+		influencerPublishAsyncQueueSlots <- struct{}{}
+	}
+	fullQueueRec := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_FULL","async":true}`)
+	require.Equal(t, http.StatusTooManyRequests, fullQueueRec.Code, fullQueueRec.Body.String())
+	assert.Contains(t, fullQueueRec.Body.String(), `"code":"queue_full"`)
+	influencerExploreInFlightMu.Lock()
+	assert.Empty(t, influencerExploreInFlightKeys)
+	influencerExploreInFlightMu.Unlock()
+	for range influencerPublishAsyncMaxQueued {
+		<-influencerPublishAsyncQueueSlots
+	}
+
+	// 9. Panic recovery inside async job persists failed/internal_error and releases locks/slots.
+	mockMu.Lock()
+	clips["https://weixin.qq.com/sph/ASYNC_PANIC"] = &mockClip{
+		resolvedID: "exp_async_panic",
+		payload:    append(influencerExploreSampleMP4(), []byte("async-payload-panic")...),
+		title:      "panic_clip",
+		femaleSolo: true,
+	}
+	mockMu.Unlock()
+	origRecFn := service.InfluencerTemplateRecognizer
+	service.InfluencerTemplateRecognizer = func(ctx context.Context, in service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		if in.RawTitle == "panic_clip" {
+			panic("simulated async recognizer panic")
+		}
+		return origRecFn(ctx, in)
+	}
+	panicRec := enqueue("7", `{"url":"https://weixin.qq.com/sph/ASYNC_PANIC","async":true}`)
+	require.Equal(t, http.StatusAccepted, panicRec.Code, panicRec.Body.String())
+	var panicResp struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(panicRec.Body.Bytes(), &panicResp))
+	donePanic := waitForPublishJobTerminal(t, engine, "7", "app", panicResp.Data.Job.ID)
+	assert.Equal(t, InfluencerExplorePublishJobFailed, donePanic.Status)
+	assert.Equal(t, "internal_error", donePanic.ErrorCode)
+	assert.Empty(t, influencerPublishAsyncQueueSlots)
+	assert.Empty(t, influencerPublishAsyncWorkerSem)
+	influencerExploreInFlightMu.Lock()
+	assert.Empty(t, influencerExploreInFlightKeys)
+	influencerExploreInFlightMu.Unlock()
+	service.InfluencerTemplateRecognizer = origRecFn
+
+	// 10. Detached context drops credentials, audit/token pointers, and body, while preserving engine for ClientIP().
+	probeEngine := gin.New()
+	var detached *gin.Context
+	probeEngine.POST("/probe", func(srcCtx *gin.Context) {
+		srcCtx.Set("id", 7)
+		srcCtx.Set(common.RequestIdKey, "req-123")
+		srcCtx.Set("access_token_audit", "should-not-copy")
+		srcCtx.Set("access_token_lookup", "should-not-copy")
+		detached = newDetachedPublishGinContext(context.Background(), srcCtx)
+		srcCtx.Status(http.StatusOK)
+	})
+	rawReq := httptest.NewRequest(http.MethodPost, "/probe", strings.NewReader(`{"url":"https://example.com"}`))
+	rawReq.Header.Set("Authorization", "Bearer secret-token")
+	rawReq.Header.Set("Cookie", "session=secret-cookie")
+	rawReq.Header.Set("X-Forwarded-Proto", "https")
+	rawReq.Header.Set("Accept-Language", "zh-CN")
+	rawReq.Header.Set("X-Forwarded-For", "203.0.113.10")
+	probeEngine.ServeHTTP(httptest.NewRecorder(), rawReq)
+	require.NotNil(t, detached)
+	assert.Equal(t, http.NoBody, detached.Request.Body)
+	assert.Equal(t, int64(0), detached.Request.ContentLength)
+	assert.Empty(t, detached.Request.Header.Get("Authorization"))
+	assert.Empty(t, detached.Request.Header.Get("Cookie"))
+	assert.Equal(t, "https", detached.Request.Header.Get("X-Forwarded-Proto"))
+	assert.Equal(t, "zh-CN", detached.Request.Header.Get("Accept-Language"))
+	assert.Equal(t, "203.0.113.10", detached.Request.Header.Get("X-Forwarded-For"))
+	assert.NotPanics(t, func() { _ = detached.ClientIP() })
+	assert.Equal(t, 7, detached.GetInt("id"))
+	assert.Equal(t, "req-123", detached.GetString(common.RequestIdKey))
+	_, hasAudit := detached.Get("access_token_audit")
+	_, hasLookup := detached.Get("access_token_lookup")
+	assert.False(t, hasAudit)
+	assert.False(t, hasLookup)
+
+	// 11. In-memory store caps job list at influencerPublishAsyncMaxJobList (30).
+	for i := range influencerPublishAsyncMaxJobList + 5 {
+		_, err := saveInfluencerExplorePublishJob(context.Background(), InfluencerExplorePublishJob{
+			ID:        fmt.Sprintf("pub_cap_%02d", i),
+			Surface:   "app",
+			UserID:    42,
+			SourceURL: "https://weixin.qq.com/sph/CAP",
+			Platform:  "wechat_channels",
+			Status:    InfluencerExplorePublishJobSucceeded,
+		}, true)
+		require.NoError(t, err)
+	}
+	capped, err := listInfluencerExplorePublishJobs(context.Background(), "app", 42, 50)
+	require.NoError(t, err)
+	assert.Len(t, capped, influencerPublishAsyncMaxJobList)
+	assert.Equal(t, "pub_cap_34", capped[0].ID)
 }

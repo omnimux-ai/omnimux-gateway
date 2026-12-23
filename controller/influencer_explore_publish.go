@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,12 +15,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
@@ -29,9 +32,14 @@ import (
 )
 
 const (
-	influencerExploreMinShortEdgePx = 480
-	influencerExploreMaxIndexBytes  = 4 << 20
-	influencerPublishDownloadLimit  = 60 * time.Second
+	influencerExploreMinShortEdgePx  = 480
+	influencerExploreMaxIndexBytes   = 4 << 20
+	influencerPublishDownloadLimit   = 60 * time.Second
+	influencerPublishAsyncMaxQueued  = 12
+	influencerPublishAsyncMaxWorkers = 3
+	influencerPublishAsyncJobTTL     = 24 * time.Hour
+	influencerPublishAsyncMaxJobList = 30
+	influencerPublishAsyncJobTimeout = 4 * time.Minute
 )
 
 var (
@@ -42,9 +50,242 @@ var (
 		influencerExploreSurfaceApp: {},
 		influencerExploreSurfaceWeb: {},
 	}
-	influencerExploreInFlightMu   sync.Mutex
-	influencerExploreInFlightKeys = map[string]struct{}{}
+	influencerExploreInFlightMu      sync.Mutex
+	influencerExploreInFlightKeys    = map[string]struct{}{}
+	influencerPublishAsyncQueueSlots = make(chan struct{}, influencerPublishAsyncMaxQueued)
+	influencerPublishAsyncWorkerSem  = make(chan struct{}, influencerPublishAsyncMaxWorkers)
+	influencerPublishJobMu           sync.RWMutex
+	influencerPublishJobsMem         = map[string]InfluencerExplorePublishJob{}
+	influencerPublishJobOrderMem     = map[string][]string{}
 )
+
+// InfluencerExplorePublishJobStatus tracks the lifecycle of an async publish-link job.
+type InfluencerExplorePublishJobStatus string
+
+const (
+	InfluencerExplorePublishJobQueued    InfluencerExplorePublishJobStatus = "queued"
+	InfluencerExplorePublishJobRunning   InfluencerExplorePublishJobStatus = "running"
+	InfluencerExplorePublishJobSucceeded InfluencerExplorePublishJobStatus = "succeeded"
+	InfluencerExplorePublishJobDuplicate InfluencerExplorePublishJobStatus = "duplicate"
+	InfluencerExplorePublishJobFailed    InfluencerExplorePublishJobStatus = "failed"
+)
+
+// InfluencerExplorePublishJob is returned by async publish-link enqueue and job list endpoints.
+type InfluencerExplorePublishJob struct {
+	ID               string                            `json:"id"`
+	Surface          string                            `json:"surface"`
+	UserID           int                               `json:"user_id"`
+	SourceURL        string                            `json:"source_url"`
+	Platform         string                            `json:"platform"`
+	Status           InfluencerExplorePublishJobStatus `json:"status"`
+	ErrorCode        string                            `json:"error_code,omitempty"`
+	ErrorMessage     string                            `json:"error_message,omitempty"`
+	DuplicateReason  string                            `json:"duplicate_reason,omitempty"`
+	Template         *InfluencerExploreItem            `json:"template,omitempty"`
+	CategoryLabel    string                            `json:"category_label,omitempty"`
+	ExistingTemplate *InfluencerExploreItem            `json:"existing_template,omitempty"`
+	CreatedAt        string                            `json:"created_at"`
+	UpdatedAt        string                            `json:"updated_at"`
+}
+
+func influencerPublishJobKey(surface, jobID string) string {
+	return "influencer:explore:publish_job:" + surface + ":" + jobID
+}
+
+func influencerPublishJobListKey(surface string, userID int) string {
+	return "influencer:explore:publish_jobs:" + surface + ":" + strconv.Itoa(userID)
+}
+
+func newPublishJobID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))
+		return "pub_" + hex.EncodeToString(sum[:8])
+	}
+	return "pub_" + hex.EncodeToString(b[:])
+}
+
+func cloneExploreItem(item *InfluencerExploreItem) *InfluencerExploreItem {
+	if item == nil {
+		return nil
+	}
+	copied := *item
+	if item.Tags != nil {
+		copied.Tags = append([]string(nil), item.Tags...)
+	}
+	if item.UseCases != nil {
+		copied.UseCases = append([]string(nil), item.UseCases...)
+	}
+	if item.VideoMetadata != nil {
+		meta := *item.VideoMetadata
+		copied.VideoMetadata = &meta
+	}
+	return &copied
+}
+
+func clonePublishJob(job InfluencerExplorePublishJob) InfluencerExplorePublishJob {
+	job.Template = cloneExploreItem(job.Template)
+	job.ExistingTemplate = cloneExploreItem(job.ExistingTemplate)
+	return job
+}
+
+func saveInfluencerExplorePublishJob(ctx context.Context, job InfluencerExplorePublishJob, recordInList bool) (InfluencerExplorePublishJob, error) {
+	job.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if job.CreatedAt == "" {
+		job.CreatedAt = job.UpdatedAt
+	}
+	if common.RedisEnabled && common.RDB != nil {
+		encoded, err := common.Marshal(job)
+		if err != nil {
+			return job, err
+		}
+		jobKey := influencerPublishJobKey(job.Surface, job.ID)
+		if err := common.RDB.Set(ctx, jobKey, string(encoded), influencerPublishAsyncJobTTL).Err(); err != nil {
+			return job, err
+		}
+		if recordInList {
+			listKey := influencerPublishJobListKey(job.Surface, job.UserID)
+			pipe := common.RDB.Pipeline()
+			pipe.LPush(ctx, listKey, job.ID)
+			pipe.LTrim(ctx, listKey, 0, influencerPublishAsyncMaxJobList-1)
+			pipe.Expire(ctx, listKey, influencerPublishAsyncJobTTL)
+			if _, err := pipe.Exec(ctx); err != nil {
+				return job, err
+			}
+		}
+		return job, nil
+	}
+
+	influencerPublishJobMu.Lock()
+	defer influencerPublishJobMu.Unlock()
+	mapKey := influencerPublishJobKey(job.Surface, job.ID)
+	influencerPublishJobsMem[mapKey] = clonePublishJob(job)
+	if recordInList {
+		listKey := influencerPublishJobListKey(job.Surface, job.UserID)
+		order := append([]string{job.ID}, influencerPublishJobOrderMem[listKey]...)
+		if len(order) > influencerPublishAsyncMaxJobList {
+			for _, droppedID := range order[influencerPublishAsyncMaxJobList:] {
+				delete(influencerPublishJobsMem, influencerPublishJobKey(job.Surface, droppedID))
+			}
+			order = order[:influencerPublishAsyncMaxJobList]
+		}
+		influencerPublishJobOrderMem[listKey] = order
+	}
+	return job, nil
+}
+
+func listInfluencerExplorePublishJobs(ctx context.Context, surface string, userID int, limit int) ([]InfluencerExplorePublishJob, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > influencerPublishAsyncMaxJobList {
+		limit = influencerPublishAsyncMaxJobList
+	}
+
+	if common.RedisEnabled && common.RDB != nil {
+		listKey := influencerPublishJobListKey(surface, userID)
+		ids, err := common.RDB.LRange(ctx, listKey, 0, int64(limit-1)).Result()
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			return []InfluencerExplorePublishJob{}, nil
+		}
+		keys := make([]string, len(ids))
+		for i, id := range ids {
+			keys[i] = influencerPublishJobKey(surface, id)
+		}
+		rawVals, err := common.RDB.MGet(ctx, keys...).Result()
+		if err != nil {
+			return nil, err
+		}
+		jobs := make([]InfluencerExplorePublishJob, 0, len(rawVals))
+		for _, raw := range rawVals {
+			if raw == nil {
+				continue
+			}
+			rawStr, ok := raw.(string)
+			if !ok || rawStr == "" {
+				continue
+			}
+			var job InfluencerExplorePublishJob
+			if err := common.Unmarshal([]byte(rawStr), &job); err != nil {
+				continue
+			}
+			if job.Surface != surface || job.UserID != userID {
+				continue
+			}
+			jobs = append(jobs, job)
+		}
+		return jobs, nil
+	}
+
+	influencerPublishJobMu.RLock()
+	defer influencerPublishJobMu.RUnlock()
+	listKey := influencerPublishJobListKey(surface, userID)
+	ids := influencerPublishJobOrderMem[listKey]
+	if len(ids) == 0 {
+		return []InfluencerExplorePublishJob{}, nil
+	}
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	cutoff := time.Now().UTC().Add(-influencerPublishAsyncJobTTL)
+	jobs := make([]InfluencerExplorePublishJob, 0, len(ids))
+	for _, id := range ids {
+		job, ok := influencerPublishJobsMem[influencerPublishJobKey(surface, id)]
+		if !ok || job.Surface != surface || job.UserID != userID {
+			continue
+		}
+		if ts, err := time.Parse(time.RFC3339Nano, job.UpdatedAt); err == nil && ts.Before(cutoff) {
+			continue
+		}
+		jobs = append(jobs, clonePublishJob(job))
+	}
+	return jobs, nil
+}
+
+// newDetachedPublishGinContext builds a minimal gin.Context for background execution
+// while retaining gin's engine pointer (needed by ClientIP during consume logging)
+// without retaining the recycled HTTP body, credentials, ResponseWriter, or mutable
+// request-scoped audit/token middleware pointers.
+func newDetachedPublishGinContext(ctx context.Context, src *gin.Context) *gin.Context {
+	bgGin := src.Copy()
+	bgGin.Keys = map[string]any{}
+	bgGin.Params = nil
+	allowKeys := []string{
+		common.RequestIdKey,
+		common.UpstreamRequestIdKey,
+		"id",
+		"username",
+		"token_quota",
+		string(constant.ContextKeyUserSetting),
+		string(constant.ContextKeyLanguage),
+	}
+	for _, key := range allowKeys {
+		if val, ok := src.Get(key); ok {
+			bgGin.Set(key, val)
+		}
+	}
+	if src.Request != nil {
+		req := (&http.Request{
+			Method:     src.Request.Method,
+			URL:        src.Request.URL,
+			Host:       src.Request.Host,
+			TLS:        src.Request.TLS,
+			RemoteAddr: src.Request.RemoteAddr,
+			Body:       http.NoBody,
+			Header:     make(http.Header),
+		}).WithContext(ctx)
+		for _, hdr := range []string{"X-Forwarded-Proto", "Accept-Language", "X-Forwarded-For", "X-Real-IP"} {
+			if val := src.Request.Header.Get(hdr); val != "" {
+				req.Header.Set(hdr, val)
+			}
+		}
+		bgGin.Request = req
+	}
+	return bgGin
+}
 
 // influencerExploreResearchVideoFn resolves a supported social link into internal
 // upstream media details. Tests replace it to stay network-free.
@@ -580,135 +821,62 @@ func downloadExplorePublishCover(ctx context.Context, platform, rawURL string, m
 	return data, nil
 }
 
-// AdminPublishInfluencerExploreFromLink handles POST /api/influencer/admin/explore/:surface/publish-link.
-// It resolves a supported share URL, enforces 4-layer anti-duplicate checks, probes and
-// tags the clip automatically for the women-only catalog, uploads media to R2, prepends
-// the template to motion-explore.json, invalidates the cache, and syncs active features.
-func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
-	surface, ok := parseInfluencerExploreSurface(c.Param("surface"), false)
-	if !ok {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
-		return
-	}
-	if !limitFileUploadBody(c, 64<<10) {
-		return
-	}
-	var req struct {
-		URL      string   `json:"url"`
-		Title    string   `json:"title,omitempty"`
-		Category string   `json:"category,omitempty"`
-		Tags     []string `json:"tags,omitempty"`
-	}
-	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "请求参数无法解析")
-		return
-	}
-	extractedURL := extractPublishShareURL(req.URL)
-	if extractedURL == "" {
-		influencerError(c, http.StatusBadRequest, "invalid_link", "请输入有效的视频链接")
-		return
-	}
+type explorePublishPipelineInput struct {
+	surface         string
+	extractedURL    string
+	isDirect        bool
+	customTitle     string
+	customCategory  string
+	customTags      []string
+	driver          storage.StorageDriver
+	snapshot        InfluencerExploreSnapshot
+	linkIndex       influencerExploreLinkIndex
+	sourceURLKeys   []string
+	canonicalKeys   []string
+	templateIDs     []string
+	preCanonicalKey string
+	bilibiliPage    int
+	userID          int
+	ginCtx          *gin.Context
+}
 
-	isDirect := false
-	parsedTarget, parseErr := research.ParseTargetURL(extractedURL)
-	if parseErr != nil {
-		parsedRaw, urlErr := url.Parse(extractedURL)
-		if urlErr == nil && parsedRaw.Scheme == "https" && influencerExploreDirectVideoRe.MatchString(parsedRaw.Path) {
-			isDirect = true
-		} else {
-			msg := "暂不支持该平台链接，支持视频号、抖音、小红书、快手、TikTok、B站、Instagram、X 及直链视频"
-			if parseErr.Code == research.ErrCodeInvalidRequest && strings.Contains(strings.ToLower(parseErr.Message), "photo") {
-				msg = "暂不支持图文帖，请粘贴视频链接"
-			}
-			influencerError(c, http.StatusBadRequest, "invalid_link", msg)
-			return
-		}
-	} else if parsedTarget.Kind == "photo" {
-		influencerError(c, http.StatusBadRequest, "invalid_link", "暂不支持图文帖，请粘贴视频链接")
-		return
-	}
+type explorePublishOutcome struct {
+	status          int
+	errCode         string
+	errMessage      string
+	duplicate       bool
+	duplicateReason string
+	existing        *InfluencerExploreItem
+	template        *InfluencerExploreItem
+	categoryLabel   string
+	recSource       string
+	publishedAt     string
+	platform        string
+}
 
-	driver := storage.GetStorageDriver()
-	if driver == nil {
-		influencerError(c, http.StatusServiceUnavailable, "storage_unavailable", "存储服务暂不可用，请稍后重试")
-		return
-	}
-
-	ctx := c.Request.Context()
-	inputURLKey := normalizePublishSourceURLKey(extractedURL, isDirect)
-	preCanonicalKey := ""
-	preTemplateID := ""
-	sourceURLKeys := []string{inputURLKey}
-	canonicalKeys := []string{}
-	templateIDs := []string{}
-	bilibiliPage := 0
-
-	if !isDirect {
-		if parsedTarget.Platform == research.PlatformBilibili && parsedTarget.Page > 1 {
-			bilibiliPage = parsedTarget.Page
-		}
-		if targetKey := normalizePublishSourceURLKey(parsedTarget.URL, false); targetKey != "" && targetKey != inputURLKey {
-			sourceURLKeys = append(sourceURLKeys, targetKey)
-		}
-		if parsedTarget.VideoID != "" {
-			preCanonicalKey = strings.ToLower(parsedTarget.Platform + ":" + parsedTarget.VideoID)
-			if bilibiliPage > 1 {
-				preCanonicalKey += fmt.Sprintf(":p%d", bilibiliPage)
-			}
-			preTemplateID = buildPublishTemplateID(preCanonicalKey)
-			canonicalKeys = append(canonicalKeys, preCanonicalKey)
-			templateIDs = append(templateIDs, preTemplateID)
-		}
-	}
-
-	// Layer 4: singleflight in-flight lock on input URL and pre-resolved canonical ID.
-	heldLocks, acquired := tryAcquireInFlightPublishKeys(surface, append(append([]string{}, sourceURLKeys...), canonicalKeys...)...)
-	if !acquired {
-		influencerError(c, http.StatusConflict, "duplicate_in_progress", "该链接正在发布处理中，请稍候")
-		return
-	}
-	defer func() {
-		releaseInFlightPublishKeys(heldLocks)
-	}()
-
-	// Layer 1: pre-resolve duplicate check against live manifest + private index.
-	snapshot, _, err := readInfluencerExploreSnapshotFresh(ctx, driver, surface)
-	if err != nil {
-		common.SysError("publish-link read explore manifest failed: " + err.Error())
-		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取模板库失败，请稍后重试")
-		return
-	}
-	linkIndex, idxErr := loadInfluencerExploreLinkIndex(ctx, driver, surface)
-	if idxErr != nil {
-		common.SysError("publish-link read link index failed: " + idxErr.Error())
-		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取防重索引失败，请稍后重试")
-		return
-	}
-	if existing, reason, dup := findDuplicateTemplate(snapshot, linkIndex, publishDuplicateCheck{
-		sourceURLKeys: sourceURLKeys,
-		canonicalKeys: canonicalKeys,
-		templateIDs:   templateIDs,
-	}); dup {
-		respondDuplicateTemplate(c, existing, reason)
-		return
-	}
+func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelineInput) explorePublishOutcome {
+	sourceURLKeys := append([]string(nil), in.sourceURLKeys...)
+	canonicalKeys := append([]string(nil), in.canonicalKeys...)
+	templateIDs := append([]string(nil), in.templateIDs...)
+	snapshot := in.snapshot
+	linkIndex := in.linkIndex
 
 	var (
 		platformName   = "direct"
 		rawTitle       = ""
 		rawDescription = ""
-		mediaURL       = extractedURL
+		mediaURL       = in.extractedURL
 		coverFallback  = ""
 		decodeKey      uint64
 		canonicalKey   = ""
 		templateID     = ""
 	)
 
-	if !isDirect {
+	if !in.isDirect {
 		resolved, _, rErr := influencerExploreResearchVideoFn(
 			ctx,
-			research.VideoRequest{URL: extractedURL, Quality: "highest", TelemetryOptOut: true},
-			makeResearchChargeCallback(c, c.GetInt("id")),
+			research.VideoRequest{URL: in.extractedURL, Quality: "highest", TelemetryOptOut: true},
+			makeResearchChargeCallback(in.ginCtx, in.userID),
 		)
 		if rErr != nil || resolved == nil {
 			msg := "视频链接解析失败，请确认链接有效后重试"
@@ -721,8 +889,7 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 					msg = rErr.Message
 				}
 			}
-			influencerError(c, status, "resolve_failed", msg)
-			return
+			return explorePublishOutcome{status: status, errCode: "resolve_failed", errMessage: msg, platform: platformName}
 		}
 		platformName = strings.ToLower(strings.TrimSpace(resolved.Platform))
 		rawTitle = strings.TrimSpace(resolved.Title)
@@ -733,8 +900,8 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		}
 		if resolvedID := strings.TrimSpace(resolved.ID); resolvedID != "" {
 			canonicalKey = strings.ToLower(platformName + ":" + resolvedID)
-			if platformName == research.PlatformBilibili && bilibiliPage > 1 && !strings.Contains(strings.ToLower(resolvedID), ":p") {
-				canonicalKey += fmt.Sprintf(":p%d", bilibiliPage)
+			if platformName == research.PlatformBilibili && in.bilibiliPage > 1 && !strings.Contains(strings.ToLower(resolvedID), ":p") {
+				canonicalKey += fmt.Sprintf(":p%d", in.bilibiliPage)
 			}
 			templateID = buildPublishTemplateID(canonicalKey)
 			canonicalKeys = append(canonicalKeys, canonicalKey)
@@ -743,26 +910,23 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		if platformName == research.PlatformWeChatChannels && strings.TrimSpace(resolved.DecodeKey) != "" {
 			parsedKey, keyErr := strconv.ParseUint(strings.TrimSpace(resolved.DecodeKey), 10, 64)
 			if keyErr != nil {
-				influencerError(c, http.StatusBadGateway, "resolve_failed", "视频解密参数异常，请稍后重试")
-				return
+				return explorePublishOutcome{status: http.StatusBadGateway, errCode: "resolve_failed", errMessage: "视频解密参数异常，请稍后重试", platform: platformName}
 			}
 			decodeKey = parsedKey
 		}
 		bestVariant := selectBestPublishVariant(resolved)
 		mediaURL = strings.TrimSpace(bestVariant.UpstreamURL)
 		if mediaURL == "" {
-			influencerError(c, http.StatusBadGateway, "resolve_failed", "未获取到可用的视频地址")
-			return
+			return explorePublishOutcome{status: http.StatusBadGateway, errCode: "resolve_failed", errMessage: "未获取到可用的视频地址", platform: platformName}
 		}
 
 		// Acquire post-resolve canonical lock if different from pre-resolve keys.
-		if canonicalKey != "" && canonicalKey != preCanonicalKey {
-			moreLocks, moreOK := tryAcquireInFlightPublishKeys(surface, canonicalKey)
+		if canonicalKey != "" && canonicalKey != in.preCanonicalKey {
+			moreLocks, moreOK := tryAcquireInFlightPublishKeys(in.surface, canonicalKey)
 			if !moreOK {
-				influencerError(c, http.StatusConflict, "duplicate_in_progress", "该链接正在发布处理中，请稍候")
-				return
+				return explorePublishOutcome{status: http.StatusConflict, errCode: "duplicate_in_progress", errMessage: "该链接正在发布处理中，请稍候", platform: platformName}
 			}
-			heldLocks = append(heldLocks, moreLocks...)
+			defer releaseInFlightPublishKeys(moreLocks)
 		}
 
 		// Layer 2: post-resolve dedupe catches short links resolving to the same video ID.
@@ -771,15 +935,21 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 			canonicalKeys: canonicalKeys,
 			templateIDs:   templateIDs,
 		}); dup {
-			respondDuplicateTemplate(c, existing, reason)
-			return
+			return explorePublishOutcome{
+				status:          http.StatusConflict,
+				errCode:         "duplicate_template",
+				errMessage:      "该链接对应的模板已存在，无需重复发布",
+				duplicate:       true,
+				duplicateReason: reason,
+				existing:        cloneExploreItem(&existing),
+				platform:        platformName,
+			}
 		}
 	}
 
 	tmpDir, tmpErr := os.MkdirTemp("", "influencer-publish-link-*")
 	if tmpErr != nil {
-		influencerError(c, http.StatusInternalServerError, "internal_error", "临时文件初始化失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "临时文件初始化失败，请稍后重试", platform: platformName}
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -787,13 +957,11 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 	videoSize, videoSHA256, headBytes, dlErr := influencerExploreDownloadVideoFn(ctx, platformName, mediaURL, rawPath, service.InfluencerVideoMaxBytes, decodeKey)
 	if dlErr != nil {
 		common.SysError("publish-link download video failed: " + dlErr.Error())
-		influencerError(c, http.StatusBadGateway, "download_failed", "视频下载失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusBadGateway, errCode: "download_failed", errMessage: "视频下载失败，请稍后重试", platform: platformName}
 	}
 	videoMIME, videoExt, okContainer := detectInfluencerExploreVideoContainer(headBytes)
 	if !okContainer {
-		influencerError(c, http.StatusUnprocessableEntity, "invalid_video_format", "下载内容不是有效的 MP4 或 MOV 视频文件")
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "invalid_video_format", errMessage: "下载内容不是有效的 MP4 或 MOV 视频文件", platform: platformName}
 	}
 
 	videoDigest16 := videoSHA256[:16]
@@ -811,31 +979,34 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		templateIDs:   templateIDs,
 		videoSHA256:   videoSHA256,
 	}); dup {
-		respondDuplicateTemplate(c, existing, reason)
-		return
+		return explorePublishOutcome{
+			status:          http.StatusConflict,
+			errCode:         "duplicate_template",
+			errMessage:      "该链接对应的模板已存在，无需重复发布",
+			duplicate:       true,
+			duplicateReason: reason,
+			existing:        cloneExploreItem(&existing),
+			platform:        platformName,
+		}
 	}
 
 	videoPath := filepath.Join(tmpDir, "source."+videoExt)
 	if err := os.Rename(rawPath, videoPath); err != nil {
-		influencerError(c, http.StatusInternalServerError, "internal_error", "视频写入临时目录失败")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "视频写入临时目录失败", platform: platformName}
 	}
 
 	prepared, prepErr := service.InfluencerTemplateMediaPreparer(ctx, videoPath, nil)
 	if prepErr != nil {
 		common.SysError("publish-link prepare media failed: " + prepErr.Error())
-		influencerError(c, http.StatusUnprocessableEntity, "media_probe_failed", "视频参数解析失败，请确认链接为有效短视频")
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "media_probe_failed", errMessage: "视频参数解析失败，请确认链接为有效短视频", platform: platformName}
 	}
 
 	roundedDuration := int(math.Round(prepared.Probe.Duration))
 	if roundedDuration < influencer.MinTemplateDurationSec || roundedDuration > influencer.MaxTemplateDurationSec {
-		influencerError(c, http.StatusUnprocessableEntity, "invalid_video_duration", "模板视频时长需在 4 到 30 秒之间")
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "invalid_video_duration", errMessage: "模板视频时长需在 4 到 30 秒之间", platform: platformName}
 	}
 	if prepared.Probe.Width <= 0 || prepared.Probe.Height <= 0 || min(prepared.Probe.Width, prepared.Probe.Height) < influencerExploreMinShortEdgePx {
-		influencerError(c, http.StatusUnprocessableEntity, "invalid_video_resolution", "视频清晰度过低，短边需至少 480px")
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "invalid_video_resolution", errMessage: "视频清晰度过低，短边需至少 480px", platform: platformName}
 	}
 
 	coverBytes := prepared.CoverBytes
@@ -851,8 +1022,7 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		}
 	}
 	if len(coverBytes) == 0 {
-		influencerError(c, http.StatusUnprocessableEntity, "cover_extract_failed", "无法截取模板封面图，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "cover_extract_failed", errMessage: "无法截取模板封面图，请稍后重试", platform: platformName}
 	}
 
 	rec, recErr := service.InfluencerTemplateRecognizer(ctx, service.InfluencerTemplateRecognitionInput{
@@ -866,30 +1036,23 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 	})
 	if recErr != nil {
 		common.SysError("publish-link recognition failed: " + recErr.Error())
-		influencerError(c, http.StatusServiceUnavailable, "recognition_failed", "视频内容识别暂不可用，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "recognition_failed", errMessage: "视频内容识别暂不可用，请稍后重试", platform: platformName}
 	}
 	if !rec.IsFemaleSolo {
 		reason := strings.TrimSpace(strings.ReplaceAll(rec.RejectReason, "\u00b7", " "))
 		if reason == "" {
 			reason = "仅支持单人女性创作者视频，未通过纯女性内容识别"
 		}
-		influencerError(c, http.StatusUnprocessableEntity, "non_female_subject", reason)
-		return
+		return explorePublishOutcome{status: http.StatusUnprocessableEntity, errCode: "non_female_subject", errMessage: reason, platform: platformName}
 	}
 
 	finalTitle := rec.Title
-	if customTitle := strings.TrimSpace(req.Title); customTitle != "" {
+	if customTitle := strings.TrimSpace(in.customTitle); customTitle != "" {
 		finalTitle = service.SanitizeExploreTemplateTitle(customTitle, rec.Title)
 	}
 	finalCategory := rec.Category
-	if customCat := strings.TrimSpace(req.Category); customCat != "" {
-		normalizedCat := service.NormalizeExploreTemplateCategory(customCat)
-		if normalizedCat == "" {
-			influencerError(c, http.StatusBadRequest, "invalid_request", "不支持的模板分类")
-			return
-		}
-		finalCategory = normalizedCat
+	if in.customCategory != "" {
+		finalCategory = in.customCategory
 	}
 	combinedTags := make([]string, 0, 20)
 	addUnique := func(src []string) {
@@ -913,8 +1076,8 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 			}
 		}
 	}
-	if len(req.Tags) > 0 {
-		addUnique(req.Tags)
+	if len(in.customTags) > 0 {
+		addUnique(in.customTags)
 	} else {
 		addUnique(rec.AestheticStyles)
 		addUnique(rec.ActionTypes)
@@ -928,19 +1091,19 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 	}
 
 	videoFilename := videoDigest16 + "." + videoExt
-	videoKey := influencerExploreMediaKey(surface, videoFilename)
-	videoDeliveryURL := influencerExploreMediaPrefix + surface + "/" + videoFilename
-	if driver.IsR2() {
-		if publicURL := driver.GetPublicURL(videoKey); isIsolatedPublicFileURL(c, publicURL) {
+	videoKey := influencerExploreMediaKey(in.surface, videoFilename)
+	videoDeliveryURL := influencerExploreMediaPrefix + in.surface + "/" + videoFilename
+	if in.driver.IsR2() {
+		if publicURL := in.driver.GetPublicURL(videoKey); isIsolatedPublicFileURL(in.ginCtx, publicURL) {
 			videoDeliveryURL = publicURL
 		}
 	}
 
 	coverFilename := influencerPresetDigest(coverBytes) + "." + coverExt
-	coverKey := influencerExploreMediaKey(surface, coverFilename)
-	coverDeliveryURL := influencerExploreMediaPrefix + surface + "/" + coverFilename
-	if driver.IsR2() {
-		if publicURL := driver.GetPublicURL(coverKey); isIsolatedPublicFileURL(c, publicURL) {
+	coverKey := influencerExploreMediaKey(in.surface, coverFilename)
+	coverDeliveryURL := influencerExploreMediaPrefix + in.surface + "/" + coverFilename
+	if in.driver.IsR2() {
+		if publicURL := in.driver.GetPublicURL(coverKey); isIsolatedPublicFileURL(in.ginCtx, publicURL) {
 			coverDeliveryURL = publicURL
 		}
 	}
@@ -984,21 +1147,19 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 
 	// Serialized read-modify-write per surface prevents concurrent publishes from clobbering each other
 	// and avoids uploading orphan R2 objects on lost races, full catalogs, or invalid manifests.
-	surfaceMu := influencerExplorePublishMuBySrf[surface]
+	surfaceMu := influencerExplorePublishMuBySrf[in.surface]
 	surfaceMu.Lock()
 	defer surfaceMu.Unlock()
 
-	latestSnapshot, _, err := readInfluencerExploreSnapshotFresh(ctx, driver, surface)
+	latestSnapshot, _, err := readInfluencerExploreSnapshotFresh(ctx, in.driver, in.surface)
 	if err != nil {
 		common.SysError("publish-link reload explore manifest failed: " + err.Error())
-		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取最新模板库失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "explore_unavailable", errMessage: "读取最新模板库失败，请稍后重试", platform: platformName}
 	}
-	latestIndex, err := loadInfluencerExploreLinkIndex(ctx, driver, surface)
+	latestIndex, err := loadInfluencerExploreLinkIndex(ctx, in.driver, in.surface)
 	if err != nil {
 		common.SysError("publish-link reload link index failed: " + err.Error())
-		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取最新防重索引失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "explore_unavailable", errMessage: "读取最新防重索引失败，请稍后重试", platform: platformName}
 	}
 	if existing, reason, dup := findDuplicateTemplate(latestSnapshot, latestIndex, publishDuplicateCheck{
 		sourceURLKeys: sourceURLKeys,
@@ -1006,46 +1167,47 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		templateIDs:   templateIDs,
 		videoSHA256:   videoSHA256,
 	}); dup {
-		respondDuplicateTemplate(c, existing, reason)
-		return
+		return explorePublishOutcome{
+			status:          http.StatusConflict,
+			errCode:         "duplicate_template",
+			errMessage:      "该链接对应的模板已存在，无需重复发布",
+			duplicate:       true,
+			duplicateReason: reason,
+			existing:        cloneExploreItem(&existing),
+			platform:        platformName,
+		}
 	}
 
 	maxCommunity := max(0, influencerExploreMaxItems-len(latestSnapshot.Presets))
 	if maxCommunity == 0 {
-		influencerError(c, http.StatusConflict, "catalog_full", "模板库已满，无法继续发布")
-		return
+		return explorePublishOutcome{status: http.StatusConflict, errCode: "catalog_full", errMessage: "模板库已满，无法继续发布", platform: platformName}
 	}
 	latestSnapshot.Community = append([]InfluencerExploreItem{newItem}, latestSnapshot.Community...)
 	if len(latestSnapshot.Community) > maxCommunity {
 		latestSnapshot.Community = latestSnapshot.Community[:maxCommunity]
 	}
-	if err := validateAndNormalizeInfluencerExploreSnapshot(&latestSnapshot, surface); err != nil {
-		influencerError(c, http.StatusBadRequest, "invalid_request", err.Error())
-		return
+	if err := validateAndNormalizeInfluencerExploreSnapshot(&latestSnapshot, in.surface); err != nil {
+		return explorePublishOutcome{status: http.StatusBadRequest, errCode: "invalid_request", errMessage: err.Error(), platform: platformName}
 	}
 
 	encodedSnapshot, err := common.Marshal(latestSnapshot)
 	if err != nil {
-		influencerError(c, http.StatusInternalServerError, "internal_error", "序列化模板库失败")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "序列化模板库失败", platform: platformName}
 	}
 
 	videoBytes, readErr := os.ReadFile(videoPath)
 	if readErr != nil {
 		common.SysError("publish-link read video file failed: " + readErr.Error())
-		influencerError(c, http.StatusInternalServerError, "internal_error", "读取模板视频失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "读取模板视频失败，请稍后重试", platform: platformName}
 	}
-	if _, err := driver.Upload(ctx, videoKey, videoBytes, videoMIME); err != nil {
+	if _, err := in.driver.Upload(ctx, videoKey, videoBytes, videoMIME); err != nil {
 		common.SysError("publish-link upload video failed: " + err.Error())
-		influencerError(c, http.StatusInternalServerError, "storage_failed", "模板视频上传失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "模板视频上传失败，请稍后重试", platform: platformName}
 	}
 	videoBytes = nil
-	if _, err := driver.Upload(ctx, coverKey, coverBytes, coverMIME); err != nil {
+	if _, err := in.driver.Upload(ctx, coverKey, coverBytes, coverMIME); err != nil {
 		common.SysError("publish-link upload cover failed: " + err.Error())
-		influencerError(c, http.StatusInternalServerError, "storage_failed", "模板封面上传失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "模板封面上传失败，请稍后重试", platform: platformName}
 	}
 
 	// Persist dedupe index before manifest so index entries stay fail-closed and self-heal
@@ -1067,32 +1229,382 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		}
 	}
 	latestIndex.ByVideoSHA256[videoSHA256] = entry
-	if err := saveInfluencerExploreLinkIndex(ctx, driver, surface, latestIndex); err != nil {
+	if err := saveInfluencerExploreLinkIndex(ctx, in.driver, in.surface, latestIndex); err != nil {
 		common.SysError("publish-link save link index failed: " + err.Error())
-		influencerError(c, http.StatusInternalServerError, "storage_failed", "写入防重索引失败，请稍后重试")
-		return
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "写入防重索引失败，请稍后重试", platform: platformName}
 	}
-	if _, err := driver.Upload(ctx, influencerExploreManifestKey(surface), encodedSnapshot, "application/json"); err != nil {
+	if _, err := in.driver.Upload(ctx, influencerExploreManifestKey(in.surface), encodedSnapshot, "application/json"); err != nil {
 		common.SysError("publish-link upload manifest failed: " + err.Error())
-		influencerError(c, http.StatusInternalServerError, "storage_failed", "写入模板库失败，请稍后重试")
+		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "写入模板库失败，请稍后重试", platform: platformName}
+	}
+
+	invalidateInfluencerExploreCache(in.surface)
+	if model.DB != nil {
+		if err := syncInfluencerExploreFeatures(ctx, in.surface, latestSnapshot); err != nil {
+			common.SysError("publish-link sync explore features failed (" + in.surface + "): " + err.Error())
+		}
+	}
+
+	return explorePublishOutcome{
+		status:        http.StatusOK,
+		template:      cloneExploreItem(&newItem),
+		categoryLabel: categoryLabel,
+		recSource:     rec.Source,
+		publishedAt:   latestSnapshot.UpdatedAt,
+		platform:      platformName,
+	}
+}
+
+func runAsyncExplorePublishJob(
+	bgCtx context.Context,
+	cancel context.CancelFunc,
+	job InfluencerExplorePublishJob,
+	in explorePublishPipelineInput,
+	heldLocks []string,
+) {
+	persistJob := func(updated InfluencerExplorePublishJob) {
+		saveCtx, saveCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer saveCancel()
+		if _, err := saveInfluencerExplorePublishJob(saveCtx, updated, false); err != nil {
+			common.SysError("publish-link persist job state failed (" + updated.ID + "): " + err.Error())
+		}
+	}
+
+	var (
+		workerHeld bool
+		workerOnce sync.Once
+		locksOnce  sync.Once
+		slotOnce   sync.Once
+	)
+	releaseWorker := func() {
+		if workerHeld {
+			workerOnce.Do(func() { <-influencerPublishAsyncWorkerSem })
+		}
+	}
+	releaseLocks := func() {
+		locksOnce.Do(func() { releaseInFlightPublishKeys(heldLocks) })
+	}
+	releaseSlot := func() {
+		slotOnce.Do(func() { <-influencerPublishAsyncQueueSlots })
+	}
+	// Release all concurrency guards before persisting terminal state so immediate
+	// follow-up retries see clean locks/slots as soon as GET .../jobs reports completion.
+	releaseBeforeTerminal := func() {
+		releaseWorker()
+		releaseLocks()
+		releaseSlot()
+	}
+
+	defer cancel()
+	defer releaseSlot()
+	defer releaseLocks()
+	defer releaseWorker()
+	defer func() {
+		if r := recover(); r != nil {
+			common.SysError(fmt.Sprintf("publish-link async panic (%s): %v\n%s", job.ID, r, string(debug.Stack())))
+			job.Status = InfluencerExplorePublishJobFailed
+			job.ErrorCode = "internal_error"
+			job.ErrorMessage = "后台发布任务异常中断，请稍后重试"
+			releaseBeforeTerminal()
+			persistJob(job)
+		}
+	}()
+
+	select {
+	case influencerPublishAsyncWorkerSem <- struct{}{}:
+		workerHeld = true
+	case <-bgCtx.Done():
+		job.Status = InfluencerExplorePublishJobFailed
+		job.ErrorCode = "request_timeout"
+		job.ErrorMessage = "后台发布排队超时，请稍后重试"
+		releaseBeforeTerminal()
+		persistJob(job)
 		return
 	}
 
-	invalidateInfluencerExploreCache(surface)
-	if model.DB != nil {
-		if err := syncInfluencerExploreFeatures(ctx, surface, latestSnapshot); err != nil {
-			common.SysError("publish-link sync explore features failed (" + surface + "): " + err.Error())
+	job.Status = InfluencerExplorePublishJobRunning
+	persistJob(job)
+
+	outcome := executeExplorePublishPipeline(bgCtx, in)
+	if outcome.platform != "" {
+		job.Platform = outcome.platform
+	}
+	switch {
+	case outcome.errCode == "" && outcome.template != nil:
+		job.Status = InfluencerExplorePublishJobSucceeded
+		job.Template = outcome.template
+		job.CategoryLabel = outcome.categoryLabel
+		job.ErrorCode = ""
+		job.ErrorMessage = ""
+	case outcome.duplicate:
+		job.Status = InfluencerExplorePublishJobDuplicate
+		job.DuplicateReason = outcome.duplicateReason
+		job.ExistingTemplate = outcome.existing
+		job.ErrorCode = "duplicate_template"
+		job.ErrorMessage = outcome.errMessage
+	default:
+		job.Status = InfluencerExplorePublishJobFailed
+		job.ErrorCode = outcome.errCode
+		job.ErrorMessage = outcome.errMessage
+	}
+	releaseBeforeTerminal()
+	persistJob(job)
+}
+
+// AdminListInfluencerExplorePublishJobs handles GET /api/influencer/admin/explore/:surface/publish-link/jobs.
+// Mounted outside CriticalRateLimit so clients can poll background job status cleanly.
+func AdminListInfluencerExplorePublishJobs(c *gin.Context) {
+	surface, ok := parseInfluencerExploreSurface(c.Param("surface"), false)
+	if !ok {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
+		return
+	}
+	limit := 20
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 {
+			limit = parsed
 		}
+	}
+	if limit > influencerPublishAsyncMaxJobList {
+		limit = influencerPublishAsyncMaxJobList
+	}
+	jobs, err := listInfluencerExplorePublishJobs(c.Request.Context(), surface, c.GetInt("id"), limit)
+	if err != nil {
+		common.SysError("publish-link list jobs failed: " + err.Error())
+		influencerError(c, http.StatusServiceUnavailable, "jobs_unavailable", "读取后台发布任务失败，请稍后重试")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"surface": surface,
+			"jobs":    jobs,
+		},
+	})
+}
+
+// AdminPublishInfluencerExploreFromLink handles POST /api/influencer/admin/explore/:surface/publish-link.
+// It resolves a supported share URL, enforces 4-layer anti-duplicate checks, probes and
+// tags the clip automatically for the women-only catalog, uploads media to R2, prepends
+// the template to motion-explore.json, invalidates the cache, and syncs active features.
+// When async=true, pre-validation and Layer 1/4 dedupe execute synchronously before
+// returning 202 Accepted with a queued background job.
+func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
+	surface, ok := parseInfluencerExploreSurface(c.Param("surface"), false)
+	if !ok {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
+		return
+	}
+	if !limitFileUploadBody(c, 64<<10) {
+		return
+	}
+	var req struct {
+		URL      string   `json:"url"`
+		Title    string   `json:"title,omitempty"`
+		Category string   `json:"category,omitempty"`
+		Tags     []string `json:"tags,omitempty"`
+		Async    bool     `json:"async,omitempty"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "请求参数无法解析")
+		return
+	}
+	extractedURL := extractPublishShareURL(req.URL)
+	if extractedURL == "" {
+		influencerError(c, http.StatusBadRequest, "invalid_link", "请输入有效的视频链接")
+		return
+	}
+
+	normalizedCategory := ""
+	if customCat := strings.TrimSpace(req.Category); customCat != "" {
+		normalizedCategory = service.NormalizeExploreTemplateCategory(customCat)
+		if normalizedCategory == "" {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "不支持的模板分类")
+			return
+		}
+	}
+
+	isDirect := false
+	initialPlatform := "direct"
+	parsedTarget, parseErr := research.ParseTargetURL(extractedURL)
+	if parseErr != nil {
+		parsedRaw, urlErr := url.Parse(extractedURL)
+		if urlErr == nil && parsedRaw.Scheme == "https" && influencerExploreDirectVideoRe.MatchString(parsedRaw.Path) {
+			isDirect = true
+		} else {
+			msg := "暂不支持该平台链接，支持视频号、抖音、小红书、快手、TikTok、B站、Instagram、X 及直链视频"
+			if parseErr.Code == research.ErrCodeInvalidRequest && strings.Contains(strings.ToLower(parseErr.Message), "photo") {
+				msg = "暂不支持图文帖，请粘贴视频链接"
+			}
+			influencerError(c, http.StatusBadRequest, "invalid_link", msg)
+			return
+		}
+	} else if parsedTarget.Kind == "photo" {
+		influencerError(c, http.StatusBadRequest, "invalid_link", "暂不支持图文帖，请粘贴视频链接")
+		return
+	} else if strings.TrimSpace(parsedTarget.Platform) != "" {
+		initialPlatform = strings.ToLower(strings.TrimSpace(parsedTarget.Platform))
+	}
+
+	driver := storage.GetStorageDriver()
+	if driver == nil {
+		influencerError(c, http.StatusServiceUnavailable, "storage_unavailable", "存储服务暂不可用，请稍后重试")
+		return
+	}
+
+	ctx := c.Request.Context()
+	inputURLKey := normalizePublishSourceURLKey(extractedURL, isDirect)
+	preCanonicalKey := ""
+	preTemplateID := ""
+	sourceURLKeys := []string{inputURLKey}
+	canonicalKeys := []string{}
+	templateIDs := []string{}
+	bilibiliPage := 0
+
+	if !isDirect {
+		if parsedTarget.Platform == research.PlatformBilibili && parsedTarget.Page > 1 {
+			bilibiliPage = parsedTarget.Page
+		}
+		if targetKey := normalizePublishSourceURLKey(parsedTarget.URL, false); targetKey != "" && targetKey != inputURLKey {
+			sourceURLKeys = append(sourceURLKeys, targetKey)
+		}
+		if parsedTarget.VideoID != "" {
+			preCanonicalKey = strings.ToLower(parsedTarget.Platform + ":" + parsedTarget.VideoID)
+			if bilibiliPage > 1 {
+				preCanonicalKey += fmt.Sprintf(":p%d", bilibiliPage)
+			}
+			preTemplateID = buildPublishTemplateID(preCanonicalKey)
+			canonicalKeys = append(canonicalKeys, preCanonicalKey)
+			templateIDs = append(templateIDs, preTemplateID)
+		}
+	}
+
+	// Layer 4: singleflight in-flight lock on input URL and pre-resolved canonical ID.
+	heldLocks, acquired := tryAcquireInFlightPublishKeys(surface, append(append([]string{}, sourceURLKeys...), canonicalKeys...)...)
+	if !acquired {
+		influencerError(c, http.StatusConflict, "duplicate_in_progress", "该链接正在发布处理中，请稍候")
+		return
+	}
+	locksTransferred := false
+	defer func() {
+		if !locksTransferred {
+			releaseInFlightPublishKeys(heldLocks)
+		}
+	}()
+
+	// Layer 1: pre-resolve duplicate check against live manifest + private index.
+	snapshot, _, err := readInfluencerExploreSnapshotFresh(ctx, driver, surface)
+	if err != nil {
+		common.SysError("publish-link read explore manifest failed: " + err.Error())
+		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取模板库失败，请稍后重试")
+		return
+	}
+	linkIndex, idxErr := loadInfluencerExploreLinkIndex(ctx, driver, surface)
+	if idxErr != nil {
+		common.SysError("publish-link read link index failed: " + idxErr.Error())
+		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "读取防重索引失败，请稍后重试")
+		return
+	}
+	if existing, reason, dup := findDuplicateTemplate(snapshot, linkIndex, publishDuplicateCheck{
+		sourceURLKeys: sourceURLKeys,
+		canonicalKeys: canonicalKeys,
+		templateIDs:   templateIDs,
+	}); dup {
+		respondDuplicateTemplate(c, existing, reason)
+		return
+	}
+
+	userID := c.GetInt("id")
+	pipelineInput := explorePublishPipelineInput{
+		surface:         surface,
+		extractedURL:    extractedURL,
+		isDirect:        isDirect,
+		customTitle:     req.Title,
+		customCategory:  normalizedCategory,
+		customTags:      req.Tags,
+		driver:          driver,
+		snapshot:        snapshot,
+		linkIndex:       linkIndex,
+		sourceURLKeys:   sourceURLKeys,
+		canonicalKeys:   canonicalKeys,
+		templateIDs:     templateIDs,
+		preCanonicalKey: preCanonicalKey,
+		bilibiliPage:    bilibiliPage,
+		userID:          userID,
+		ginCtx:          c,
+	}
+
+	if req.Async {
+		select {
+		case influencerPublishAsyncQueueSlots <- struct{}{}:
+		default:
+			influencerError(c, http.StatusTooManyRequests, "queue_full", "后台发布队列已满，请稍候再试")
+			return
+		}
+		slotTransferred := false
+		defer func() {
+			if !slotTransferred {
+				<-influencerPublishAsyncQueueSlots
+			}
+		}()
+
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		job := InfluencerExplorePublishJob{
+			ID:        newPublishJobID(),
+			Surface:   surface,
+			UserID:    userID,
+			SourceURL: extractedURL,
+			Platform:  initialPlatform,
+			Status:    InfluencerExplorePublishJobQueued,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		job, err = saveInfluencerExplorePublishJob(ctx, job, true)
+		if err != nil {
+			common.SysError("publish-link enqueue job failed: " + err.Error())
+			influencerError(c, http.StatusServiceUnavailable, "jobs_unavailable", "后台任务队列暂不可用，请稍后重试")
+			return
+		}
+
+		bgCtx, cancel := context.WithTimeout(context.Background(), influencerPublishAsyncJobTimeout)
+		defer func() {
+			if !slotTransferred {
+				cancel()
+			}
+		}()
+		pipelineInput.ginCtx = newDetachedPublishGinContext(bgCtx, c)
+		locksTransferred = true
+		slotTransferred = true
+		go runAsyncExplorePublishJob(bgCtx, cancel, job, pipelineInput, heldLocks)
+
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"data": gin.H{
+				"surface": surface,
+				"job":     job,
+			},
+		})
+		return
+	}
+
+	outcome := executeExplorePublishPipeline(ctx, pipelineInput)
+	if outcome.duplicate && outcome.existing != nil {
+		respondDuplicateTemplate(c, *outcome.existing, outcome.duplicateReason)
+		return
+	}
+	if outcome.errCode != "" || outcome.template == nil {
+		influencerError(c, outcome.status, outcome.errCode, outcome.errMessage)
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
 			"surface":            surface,
-			"template":           newItem,
-			"category_label":     categoryLabel,
-			"recognition_source": rec.Source,
-			"published_at":       latestSnapshot.UpdatedAt,
+			"template":           *outcome.template,
+			"category_label":     outcome.categoryLabel,
+			"recognition_source": outcome.recSource,
+			"published_at":       outcome.publishedAt,
 		},
 	})
 }
