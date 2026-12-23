@@ -465,7 +465,8 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 		contract, _ := modelcontracts.For(modelName)
 		for group, operations := range groups {
 			if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) ||
-				rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) {
+				rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) ||
+				rules.HasKling45OpenAI(modelName) {
 				projectSeedanceEconomyResolution(operations, contract.GatewayProtocol)
 			}
 			unique := make(map[string]modelcontracts.Operation, len(operations))

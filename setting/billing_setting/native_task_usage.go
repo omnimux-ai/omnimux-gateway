@@ -274,6 +274,16 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 			{Label: "Default 5s", Facts: map[string]any{"seconds": 5, "mode": "default"}},
 		},
 	}, "kling-v3")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds":    videoSecondsField(),
+			"resolution": resolutionEnumField("Output video resolution", "输出视频分辨率", "480p", "1080p"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "480p 10s", Facts: map[string]any{"seconds": 10, "resolution": "480p"}},
+			{Label: "1080p 10s", Facts: map[string]any{"seconds": 10, "resolution": "1080p"}},
+		},
+	}, "kling-4-5", "kling-4.5", "kling-v4.5-preview", "kling-4.5-preview")
 
 	// Async image models.
 	register(NativeTaskUsageSpec{

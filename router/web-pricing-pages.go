@@ -73,6 +73,7 @@ var pricingWordDisplayMap = map[string]string{
 	"happywan": "HappyWan",
 	"indextts": "IndexTTS",
 	"jev":      "JEV",
+	"kling":    "Kling",
 	"llm":      "LLM",
 	"minimax":  "MiniMax",
 	"seedasr":  "SeedASR",

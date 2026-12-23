@@ -224,7 +224,8 @@ func (a *TaskAdaptor) validateRequest(c *gin.Context, info *relaycommon.RelayInf
 			contract, _ = modelcontracts.For(info.GetUpstreamModelName())
 		}
 		if contract.GatewayProtocol == "openai_video" &&
-			!modelcontracts.ActiveVideoCapabilities().HasHappyWanOpenAI(info.OriginModelName) {
+			!modelcontracts.ActiveVideoCapabilities().HasHappyWanOpenAI(info.OriginModelName) &&
+			!modelcontracts.ActiveVideoCapabilities().HasKling45OpenAI(info.OriginModelName) {
 			hasReferenceSlots := false
 			for _, op := range contract.Operations {
 				if op.ID != "video_multi_ref" {
@@ -298,7 +299,8 @@ func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo
 			"happywan-480-fixed-nv", "happywan-720-fixed-nv", "happywan-1080-fixed-nv",
 			"wan-3.0", "wan3.0",
 			"wan3.0-video-480p", "wan3.0-video-720p", "wan3.0-video-1080p",
-			"wan30-720p", "wan30-1080p-fast":
+			"wan30-720p", "wan30-1080p-fast",
+			"kling-4-5", "kling-4.5", "kling-v4.5-j-480p", "kling-v4.5-j-1080p":
 			return true
 		}
 	}
@@ -320,7 +322,8 @@ func (a *TaskAdaptor) isPinnedManagedOpenAIVideoRequest(c *gin.Context) bool {
 	return pinned.MappedModel == model.Seedance25OpenAIDecoder ||
 		pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder ||
 		pinned.MappedModel == model.WanOpenAIDecoder ||
-		pinned.MappedModel == model.HappyWanOpenAIDecoder
+		pinned.MappedModel == model.HappyWanOpenAIDecoder ||
+		pinned.MappedModel == model.Kling45OpenAIDecoder
 }
 
 func (a *TaskAdaptor) isUnpinnedAutoDLRequest() bool {

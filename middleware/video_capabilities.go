@@ -94,7 +94,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 			return videoCapabilityUnavailable(c, modelName)
 		}
 		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) ||
-			rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) {
+			rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) ||
+			rules.HasKling45OpenAI(modelName) {
 			if pinned.Model != modelName {
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -107,6 +108,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				intent, err = wanOpenAIVideoIntent(c)
 			case model.HappyWanOpenAIDecoder:
 				intent, err = happywanOpenAIVideoIntent(c)
+			case model.Kling45OpenAIDecoder:
+				intent, err = kling45OpenAIVideoIntent(c)
 			default:
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -205,6 +208,17 @@ func happywanOpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, err
 	}
 	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
 		intent.Parameters["resolution"] = strings.ToUpper(strings.TrimSpace(res))
+	}
+	return intent, nil
+}
+
+func kling45OpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
+	intent, err := seedanceMultimodalOpenAIVideoIntent(c)
+	if err != nil {
+		return modelcontracts.VideoRequest{}, errors.New("the Kling 4.5 video request could not be normalized")
+	}
+	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
+		intent.Parameters["resolution"] = strings.ToLower(strings.TrimSpace(res))
 	}
 	return intent, nil
 }

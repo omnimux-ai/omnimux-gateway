@@ -37,6 +37,7 @@ var phaseOneWireModels = map[string]string{
 	"happywan":               "happywan",
 	"minimax-h3":             "MiniMax-H3",
 	"grok-imagine-video-1-5": "grok-imagine-video-1.5",
+	"kling-4-5":              "kling-v4.5-preview",
 }
 
 func canonicalPhaseOneVideoModel(name string) (string, bool) {
@@ -65,6 +66,8 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "minimax-h3", true
 	case "grok-imagine-video-1-5", "grok-imagine-video-1.5":
 		return "grok-imagine-video-1-5", true
+	case "kling-4-5", "kling-4.5", "kling-v4.5-preview", "kling-4.5-preview":
+		return "kling-4-5", true
 	default:
 		return "", false
 	}
@@ -152,7 +155,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "kling-4-5" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -254,6 +257,9 @@ func VideoRoutingRequest(requestModel string, raw map[string]any) (modelcontract
 // generic video submit fields used across the gateway; APIMart expects
 // `duration`/`size` for the seedance and wan families.
 func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
+	if modelID == "kling-4-5" {
+		return normalizeKling45GatewayFields(out)
+	}
 	if _, exists := out["duration"]; !exists {
 		if value, exists := out["seconds"]; exists && value != nil {
 			if seconds, err := anyToInt(value); err == nil {
@@ -348,6 +354,106 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 			out["audio"] = genAudio
 		}
 		delete(out, "generate_audio")
+	}
+	return nil
+}
+
+func normalizeKling45GatewayFields(out map[string]any) error {
+	durVal, hasDur := out["duration"]
+	hasDur = hasDur && durVal != nil
+	secVal, hasSec := out["seconds"]
+	hasSec = hasSec && secVal != nil
+	if hasDur && hasSec {
+		d, dErr := strictInteger(durVal)
+		s, sErr := anyToInt(secVal)
+		if dErr != nil || sErr != nil || d != s {
+			return fmt.Errorf("duration and seconds must match when both are provided for kling-4-5")
+		}
+		out["duration"] = d
+	} else if !hasDur && hasSec {
+		if s, err := anyToInt(secVal); err == nil {
+			out["duration"] = s
+		} else {
+			out["duration"] = secVal
+		}
+	}
+	delete(out, "seconds")
+
+	resVal, hasRes, err := optionalString(out, "resolution")
+	if err != nil {
+		return err
+	}
+	qualVal, hasQual, err := optionalString(out, "quality")
+	if err != nil {
+		return err
+	}
+	if hasRes && hasQual && !strings.EqualFold(resVal, qualVal) {
+		return fmt.Errorf("resolution and quality must match when both are provided")
+	}
+	if !hasRes && hasQual {
+		out["resolution"] = qualVal
+	}
+	delete(out, "quality")
+
+	ratioVal, hasRatio, err := optionalString(out, "aspect_ratio")
+	if err != nil {
+		return err
+	}
+	sizeVal, hasSize, err := optionalString(out, "size")
+	if err != nil {
+		return err
+	}
+	if hasRatio && hasSize && ratioVal != sizeVal {
+		return fmt.Errorf("aspect_ratio and size must match when both are provided")
+	}
+	if !hasRatio && hasSize {
+		out["aspect_ratio"] = sizeVal
+	}
+	delete(out, "size")
+
+	firstFrame, hasFirst, err := optionalString(out, "first_frame_image")
+	if err != nil {
+		return err
+	}
+	lastFrame, hasLast, err := optionalString(out, "last_frame_image")
+	if err != nil {
+		return err
+	}
+	delete(out, "first_frame_image")
+	delete(out, "last_frame_image")
+	if hasLast && !hasFirst {
+		return fmt.Errorf("last_frame_image requires first_frame_image for kling-4-5")
+	}
+	if hasFirst {
+		if val, exists := out["image_with_roles"]; exists && val != nil {
+			return fmt.Errorf("first_frame_image and image_with_roles cannot both be set for kling-4-5")
+		}
+		if val, exists := out["image_urls"]; exists && val != nil {
+			return fmt.Errorf("first_frame_image and image_urls cannot both be set for kling-4-5")
+		}
+		roles := []any{map[string]any{"url": firstFrame, "role": "first_frame"}}
+		if hasLast {
+			roles = append(roles, map[string]any{"url": lastFrame, "role": "last_frame"})
+		}
+		out["image_with_roles"] = roles
+		return nil
+	}
+
+	if _, hasRoles := out["image_with_roles"]; !hasRoles || out["image_with_roles"] == nil {
+		if urls, err := normalizeStringArray(out, "image_urls"); err != nil {
+			return err
+		} else if len(urls) > 2 {
+			return fmt.Errorf("kling-4-5 accepts at most 2 frame images")
+		} else if len(urls) == 1 {
+			out["image_with_roles"] = []any{map[string]any{"url": urls[0], "role": "first_frame"}}
+			delete(out, "image_urls")
+		} else if len(urls) == 2 {
+			out["image_with_roles"] = []any{
+				map[string]any{"url": urls[0], "role": "first_frame"},
+				map[string]any{"url": urls[1], "role": "last_frame"},
+			}
+			delete(out, "image_urls")
+		}
 	}
 	return nil
 }
@@ -449,6 +555,9 @@ func operationAllowed(modelID, operation string) bool {
 		},
 		"grok-imagine-video-1-5": {
 			opTextToVideo: true, opVideoMultiRef: true,
+		},
+		"kling-4-5": {
+			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true,
 		},
 	}
 	return allowed[modelID][operation]
@@ -565,6 +674,17 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 			return media, fmt.Errorf("image_urls and image_with_roles cannot both be set for happywan")
 		}
 	}
+	if modelID == "kling-4-5" {
+		if media.hasFile || media.hasLink || len(media.videos) > 0 || len(media.audios) > 0 {
+			return media, fmt.Errorf("file_url, link_url, video_urls, and audio_urls are not supported by kling-4-5")
+		}
+		if media.roles.reference > 0 || len(media.images) > 0 {
+			return media, fmt.Errorf("reference images are not supported by kling-4-5; use first_frame and optional last_frame")
+		}
+		if media.roles.first > 1 || media.roles.last > 1 {
+			return media, fmt.Errorf("kling-4-5 accepts at most one first_frame and one last_frame image")
+		}
+	}
 	return media, nil
 }
 
@@ -672,7 +792,8 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		(modelID == "magi-2" && operation == opTextToVideo) ||
 		(strings.HasPrefix(modelID, "seedance-2-0") && operation == opTextToVideo) ||
 		(modelID == "wan-3.0" && operation == opTextToVideo) ||
-		(modelID == "happywan" && operation == opTextToVideo)
+		(modelID == "happywan" && operation == opTextToVideo) ||
+		(modelID == "kling-4-5" && operation == opTextToVideo)
 	if required && (!exists || strings.TrimSpace(prompt) == "") {
 		return fmt.Errorf("prompt is required for %s %s", modelID, operation)
 	}
@@ -703,6 +824,19 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 	case "grok-imagine-video-1-5":
 		if length > 8000 {
 			return fmt.Errorf("prompt exceeds 8000 Unicode characters")
+		}
+	case "kling-4-5":
+		var enCount, nonEnCount int64
+		for _, r := range prompt {
+			if r < 128 {
+				enCount++
+			} else {
+				nonEnCount++
+			}
+		}
+		// Official limit: enCount/52000 + nonEnCount/22000 <= 1 (exact integer form).
+		if enCount*11+nonEnCount*26 > 572000 {
+			return fmt.Errorf("prompt exceeds kling-4-5 length limit (52000 ASCII / 22000 non-ASCII proportional limit)")
 		}
 	}
 	return nil
@@ -900,10 +1034,49 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		if err := validateEnum(out, "aspect_ratio", []string{"auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"}, false); err != nil {
 			return err
 		}
+	case "kling-4-5":
+		for _, unsupported := range []string{
+			"output_format", "watermark", "return_last_frame",
+			"omni_reference_task_type", "generation_type", "tools",
+			"seed", "file_url", "link_url", "prompt_mode",
+		} {
+			if value, exists := out[unsupported]; exists && value != nil {
+				return fmt.Errorf("%s is not supported by kling-4-5", unsupported)
+			}
+		}
+		if draft, exists := out["draft"]; exists && draft != nil && draft != false {
+			return fmt.Errorf("draft is not supported by kling-4-5")
+		}
+		if draftID, exists := out["draft_task_id"]; exists && draftID != nil {
+			text, ok := draftID.(string)
+			if !ok || strings.TrimSpace(text) != "" {
+				return fmt.Errorf("draft_task_id is not supported by kling-4-5")
+			}
+		}
+		if err := validateDuration(out, 3, 45, false); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "resolution", []string{"480p", "1080p"}, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "aspect_ratio", seedanceRatios(), false); err != nil {
+			return err
+		}
+		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["aspect_ratio"]) != "" && asString(out["aspect_ratio"]) != "adaptive" {
+			return fmt.Errorf("kling-4-5 %s requires aspect_ratio adaptive", operation)
+		}
 	}
 	for _, field := range []string{"generate_audio", "audio", "watermark", "return_last_frame", "nsfw_check"} {
 		if err := validateOptionalBool(out, field); err != nil {
 			return err
+		}
+	}
+	if modelID == "kling-4-5" {
+		if audio, hasAudio := out["audio"].(bool); hasAudio && !audio {
+			return fmt.Errorf("audio cannot be disabled for kling-4-5")
+		}
+		if generateAudio, hasGenerateAudio := out["generate_audio"].(bool); hasGenerateAudio && !generateAudio {
+			return fmt.Errorf("generate_audio cannot be disabled for kling-4-5")
 		}
 	}
 	if modelID == "magi-2" {

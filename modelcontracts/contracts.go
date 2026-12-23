@@ -454,7 +454,8 @@ func projectContract(spec specFile) (Contract, error) {
 			spec.ModelID != seedance26VideoRequestModel &&
 			spec.ModelID != seedance26FlashVideoRequestModel &&
 			spec.ModelID != wan30VideoRequestModel &&
-			spec.ModelID != happywanVideoRequestModel:
+			spec.ModelID != happywanVideoRequestModel &&
+			spec.ModelID != kling45VideoRequestModel:
 			contract.GatewayProtocol = VideoProtocolGenerations
 		}
 	}
@@ -904,7 +905,7 @@ func projectEndpoints(spec specFile, contract Contract) []Endpoint {
 			switch spec.ModelID {
 			case seedance25VideoRequestModel, seedance25FlashVideoRequestModel,
 				seedance26VideoRequestModel, seedance26FlashVideoRequestModel,
-				wan30VideoRequestModel, happywanVideoRequestModel:
+				wan30VideoRequestModel, happywanVideoRequestModel, kling45VideoRequestModel:
 				endpoints = append(endpoints,
 					Endpoint{Name: "videos_create", Method: "POST", Path: "/v1/videos"},
 					Endpoint{Name: "videos_retrieve", Method: "GET", Path: "/v1/videos/{task_id}"},

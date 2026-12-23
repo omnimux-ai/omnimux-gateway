@@ -183,6 +183,7 @@ const (
 	profileFalH3LipSync      = "fal_h3_lip_sync"
 	profileAutoDLH3Video     = "autodl_h3_video"
 	profileHappyWanOpenAI    = VideoProfileHappyWanOpenAI
+	profileKling45OpenAI     = VideoProfileKling45OpenAI
 	profileOpenAIVideo       = VideoProtocolOpenAI
 	profileVolcMediaKitVideo = "volc_mediakit_video"
 )
@@ -235,6 +236,9 @@ var apimartVideoOperations = map[string][]string{
 	"grok-imagine-video-1-5": {
 		operationTextToVideo, operationVideoMultiRef,
 	},
+	kling45VideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame,
+	},
 }
 
 // falH3VideoOperations mirrors the three branches of validateMediaOperation in
@@ -259,6 +263,12 @@ var autodlH3VideoOperations = []string{
 // videos, end_frame-only, video_edit, or video_extend.
 var happywanOpenAIVideoOperations = []string{
 	operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+}
+
+// kling45OpenAIVideoOperations mirrors decodeKling45OpenAIVideo in
+// plugins/tasks/sora/plugin.js: text, first_frame, and first_last_frame.
+var kling45OpenAIVideoOperations = []string{
+	operationTextToVideo, operationFirstFrame, operationFirstLastFrame,
 }
 
 // openAIVideoOperations mirrors the host protocol openai_video in
@@ -307,6 +317,12 @@ var gatewayProfiles = map[string]gatewayProfile{
 	profileHappyWanOpenAI: {
 		allows: func(_, operationID string) bool {
 			return slices.Contains(happywanOpenAIVideoOperations, operationID)
+		},
+		build: buildVideoOperation,
+	},
+	profileKling45OpenAI: {
+		allows: func(_, operationID string) bool {
+			return slices.Contains(kling45OpenAIVideoOperations, operationID)
 		},
 		build: buildVideoOperation,
 	},

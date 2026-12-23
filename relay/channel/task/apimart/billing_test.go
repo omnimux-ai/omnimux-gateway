@@ -576,3 +576,34 @@ func TestSeedance26AndFlashBillingTiersAndUsageFacts(t *testing.T) {
 	_, err = extractVideoUsageFacts("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{"resolution": "4k"}, 5)
 	require.Error(t, err)
 }
+
+func TestKling45BillingTiersAndUsageFacts(t *testing.T) {
+	r1080, err := estimateVideoBilling("kling-4-5", map[string]any{"duration": 10})
+	require.NoError(t, err)
+	assert.Equal(t, 10.0, r1080["seconds"])
+	_, hasTier := r1080["tier"]
+	assert.False(t, hasTier)
+
+	r480, err := estimateVideoBilling("kling-4-5", map[string]any{"duration": 3, "resolution": "480P"})
+	require.NoError(t, err)
+	assert.Equal(t, 3.0, r480["seconds"])
+	assert.InDelta(t, 0.05294/0.19853, r480["tier"], 1e-9)
+
+	for _, bad := range []map[string]any{
+		{"duration": -1},
+		{"duration": 2},
+		{"duration": 46},
+		{"duration": 5, "resolution": "720p"},
+	} {
+		_, err := estimateVideoBilling("kling-4-5", bad)
+		require.Error(t, err)
+	}
+
+	facts, err := extractVideoUsageFacts("kling-4-5", "kling-v4.5-preview", map[string]any{"duration": 10, "resolution": "480P"}, 10)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 10.0, "resolution": "480p"}, facts)
+
+	factsDefault, err := extractVideoUsageFacts("kling-4-5", "kling-v4.5-preview", map[string]any{"duration": 3}, 3)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 3.0, "resolution": "1080p"}, factsDefault)
+}

@@ -330,6 +330,10 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			normalizeEvoLinkSeedance26RequestBody(out, operation, "seedance-2.6-flash")
 		} else if isEvoLinkSeedance26Upstream(upstream) {
 			normalizeEvoLinkSeedance26RequestBody(out, operation, "seedance-2.6")
+		} else if isEvoLinkKling45Upstream(upstream) {
+			normalizeEvoLinkKling45RequestBody(out, operation)
+		} else if isKling45UpstreamOrOrigin(info.OriginModelName, upstream) {
+			normalizeKling45APIMartRequestBody(out, operation)
 		}
 		// fork: Omni-Flash-Ext 的按次价只覆盖 ≤1080P 档，超档（4K / 超时长）在入口拒绝，避免上游计费高于售价。
 		if isOmniFlashExtModel(upstream) || isOmniFlashExtModel(info.OriginModelName) {
@@ -419,6 +423,90 @@ func isEvoLinkSeedance26FlashUpstream(name string) bool {
 func isEvoLinkSeedance26Upstream(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	return strings.HasPrefix(lower, "seedance-2.6-") && !isEvoLinkSeedance26FlashUpstream(lower)
+}
+
+func isEvoLinkKling45Upstream(name string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "kling-v4.5-preview-")
+}
+
+func isKling45UpstreamOrOrigin(origin, upstream string) bool {
+	for _, candidate := range []string{origin, upstream} {
+		if canonical, ok := canonicalPhaseOneVideoModel(candidate); ok && canonical == "kling-4-5" {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeKling45APIMartRequestBody(body map[string]any, operation string) {
+	if operation == "" {
+		operation = inferEvoLinkOperationFromBody(body)
+	}
+	delete(body, "audio")
+	delete(body, "generate_audio")
+	delete(body, "size")
+	delete(body, "quality")
+	// APIMart rejects aspect_ratio on frame-driven Kling 4.5 requests and does
+	// not document "adaptive" as an explicit T2V ratio.
+	if operation == opFirstFrame || operation == opFirstLastFrame || strings.EqualFold(asString(body["aspect_ratio"]), "adaptive") {
+		delete(body, "aspect_ratio")
+	}
+}
+
+func normalizeEvoLinkKling45RequestBody(body map[string]any, operation string) {
+	if operation == "" {
+		operation = inferEvoLinkOperationFromBody(body)
+	}
+	if operation == opFirstFrame || operation == opFirstLastFrame {
+		body["model"] = "kling-v4.5-preview-image-to-video"
+	} else {
+		body["model"] = "kling-v4.5-preview-text-to-video"
+	}
+	var first, last string
+	if raw, exists := body["image_with_roles"]; exists && raw != nil {
+		var rows []map[string]any
+		switch typed := raw.(type) {
+		case []any:
+			for _, item := range typed {
+				if m, ok := item.(map[string]any); ok {
+					rows = append(rows, m)
+				}
+			}
+		case []map[string]any:
+			rows = typed
+		}
+		for _, row := range rows {
+			u := strings.TrimSpace(asString(row["url"]))
+			if u == "" {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(asString(row["role"]))) {
+			case "first", "first_frame":
+				if first == "" {
+					first = u
+				}
+			case "last", "last_frame":
+				if last == "" {
+					last = u
+				}
+			}
+		}
+	}
+	delete(body, "image_with_roles")
+	delete(body, "image_urls")
+	if first != "" {
+		body["image_start"] = first
+	}
+	if last != "" {
+		body["image_end"] = last
+	}
+	normalizeEvoLinkCommonVideoFields(body)
+	if operation == opFirstFrame || operation == opFirstLastFrame || strings.EqualFold(asString(body["aspect_ratio"]), "adaptive") {
+		delete(body, "aspect_ratio")
+	}
+	for _, field := range []string{"nsfw_check", "audio", "generate_audio", "output_format", "watermark", "return_last_frame", "omni_reference_task_type", "generation_type"} {
+		delete(body, field)
+	}
 }
 
 func isHappyWanUpstreamOrOrigin(origin, upstream string) bool {
@@ -1311,6 +1399,7 @@ func (a *TaskAdaptor) GetModelList() []string {
 	return []string{
 		"kling-v2-6",
 		"kling-v3",
+		"kling-4-5",
 		"seedance-2-0",
 		"seedance-2-0-fast",
 		"seedance-2-0-mini",
