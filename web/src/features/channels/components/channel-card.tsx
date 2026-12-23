@@ -103,7 +103,8 @@ function ChannelCardComponent({
         </div>
 
         <StatusBadgeTypeContext.Provider value='text'>
-          <div className='grid grid-cols-2 items-start gap-3 max-[335px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]'>
+          {/* Two expanded steppers need 308px plus their gap and the card gutters. */}
+          <div className='grid grid-cols-2 items-start gap-3 max-[370px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]'>
             <div className='min-w-0 overflow-hidden text-sm max-sm:col-span-full'>
               {!isTagRow && (
                 <div className={labelClass}>

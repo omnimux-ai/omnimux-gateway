@@ -193,7 +193,7 @@ export function NumericSpinnerInput({
             disabled={disabled}
             title={localValue}
             className={cn(
-              'focus-visible:ring-ring h-7 min-w-8 max-w-16 cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:w-11',
+              'focus-visible:ring-ring h-7 min-w-8 max-w-16 cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:min-w-11',
               disabled && 'cursor-default opacity-50'
             )}
           >
