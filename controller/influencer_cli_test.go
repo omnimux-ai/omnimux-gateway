@@ -2161,6 +2161,9 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.Equal(t, "half_body", styling["default_framing"])
 	assert.Equal(t, float64(10), styling["max_subject_images"])
 	assert.Equal(t, float64(len(stylingAllowedRefSlots)), styling["max_reference_images"])
+	assert.Equal(t, true, styling["retouch_supports_multiple_references"])
+	assert.Equal(t, float64(maxStylingRetouchReferences), styling["retouch_max_reference_images"])
+	assert.Equal(t, float64(maxStylingRetouchTotalImages), styling["retouch_max_total_images"])
 	assert.Equal(t, float64(maxStylingPromptRunes), styling["max_prompt_characters"])
 	assert.Equal(t, []any{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"}, styling["reference_slots"])
 
@@ -2778,6 +2781,50 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 		assert.Equal(t, "提取服饰", retouchOut["prompt"])
 		assert.Equal(t, "auto", retouchOut["size"])
 		verifyRelayValidateAndBuild(t, "gpt-image-2.6", retouchTask.PrivateData.GenerationQueue.Path, retouchTask.PrivateData.GenerationQueue.Body)
+
+		styleRef := gin.H{"slot": "style", "url": "/api/reference-templates/style-film-35mm/asset/default"}
+		sevenStyleRefs := make([]gin.H, 7)
+		for i := range sevenStyleRefs {
+			sevenStyleRefs[i] = styleRef
+		}
+		recRetouchMulti, respRetouchMulti := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-retouch-multi-1",
+			"mode":           "retouch",
+			"model":          "gpt-image-2.6",
+			"resolution":     "1K",
+			"aspect_ratio":   "auto",
+			"subject_images": []string{subjectURL, subjectURL, subjectURL},
+			"references":     sevenStyleRefs,
+		})
+		require.Equal(t, http.StatusOK, recRetouchMulti.Code, recRetouchMulti.Body.String())
+		multiID := respRetouchMulti["data"].(map[string]any)["task_id"].(string)
+		var multiTask model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", multiID).First(&multiTask).Error)
+		var multiOut map[string]any
+		require.NoError(t, common.Unmarshal(multiTask.PrivateData.GenerationQueue.Body, &multiOut))
+		assert.Len(t, multiOut["image_urls"], 10)
+		assert.Equal(t, "Edit Reference images 1 to 3 using the attached reference images as visual guidance.", multiOut["prompt"])
+		verifyRelayValidateAndBuild(t, "gpt-image-2.6", multiTask.PrivateData.GenerationQueue.Path, multiTask.PrivateData.GenerationQueue.Body)
+
+		recRetouchOverCap, respRetouchOverCap := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-retouch-over-11",
+			"mode":           "retouch",
+			"model":          "gpt-image-2.6",
+			"subject_images": []string{subjectURL, subjectURL, subjectURL, subjectURL},
+			"references":     sevenStyleRefs,
+		})
+		assert.Equal(t, http.StatusBadRequest, recRetouchOverCap.Code)
+		assert.Contains(t, fmt.Sprint(respRetouchOverCap["message"]), "retouch mode supports at most 10 total images")
+
+		recRetouchTenRefs, respRetouchTenRefs := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "cli-styling-retouch-10refs",
+			"mode":           "retouch",
+			"model":          "gpt-image-2.6",
+			"subject_images": []string{subjectURL},
+			"references":     append(slices.Clone(sevenStyleRefs), styleRef, styleRef, styleRef),
+		})
+		assert.Equal(t, http.StatusBadRequest, recRetouchTenRefs.Code)
+		assert.Contains(t, fmt.Sprint(respRetouchTenRefs["message"]), "too many retouch reference images")
 
 		for _, ratio := range []string{"4:5", "21:9"} {
 			for _, m := range []string{"gpt-image-2.6", "nano-banana-3"} {

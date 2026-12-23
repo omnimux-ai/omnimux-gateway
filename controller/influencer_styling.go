@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	maxStylingPromptRunes   = 2000
-	maxStylingSubjectImages = 10
+	maxStylingPromptRunes        = 2000
+	maxStylingSubjectImages      = 10
+	maxStylingRetouchTotalImages = maxStylingSubjectImages
+	maxStylingRetouchReferences  = maxStylingRetouchTotalImages - 1
 )
 
 var stylingAllowedModels = map[string]struct{}{
@@ -242,7 +244,21 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	if len(req.SubjectPins) != 0 && (opts.RejectTemplateSubjects || len(req.SubjectPins) != len(req.SubjectImages)) {
 		return nil, nil, "invalid_request", fmt.Errorf("subject_pins must match subject_images")
 	}
-	if len(req.References) > len(stylingAllowedRefSlots) {
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	switch mode {
+	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
+	default:
+		return nil, nil, "invalid_request", fmt.Errorf("unsupported mode %q", req.Mode)
+	}
+	isRetouch := mode == influencer.StylingPromptModeRetouch
+	if isRetouch {
+		if len(req.References) > maxStylingRetouchReferences {
+			return nil, nil, "invalid_request", fmt.Errorf("too many retouch reference images")
+		}
+		if len(req.SubjectImages)+len(req.References) > maxStylingRetouchTotalImages {
+			return nil, nil, "invalid_request", fmt.Errorf("retouch mode supports at most %d total images", maxStylingRetouchTotalImages)
+		}
+	} else if len(req.References) > len(stylingAllowedRefSlots) {
 		return nil, nil, "invalid_request", fmt.Errorf("too many styling reference images")
 	}
 	if spec, ok := findInfluencerCLIStylingModelSpec(modelName); ok && len(req.SubjectImages)+len(req.References) > spec.MaxReferenceImages {
@@ -255,12 +271,6 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	selection, verr := influencer.ValidateStylingSelection(req.Selection)
 	if verr != nil {
 		return nil, nil, "invalid_selection", verr
-	}
-	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	switch mode {
-	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
-	default:
-		return nil, nil, "invalid_request", fmt.Errorf("unsupported mode %q", req.Mode)
 	}
 	viewMode := strings.TrimSpace(req.ViewMode)
 	if viewMode == "" {
@@ -350,10 +360,12 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		if _, allowed := stylingAllowedRefSlots[slot]; !allowed {
 			return nil, nil, "invalid_request", fmt.Errorf("unsupported reference slot %q", slot)
 		}
-		if _, dup := seenSlots[slot]; dup {
-			return nil, nil, "invalid_request", fmt.Errorf("duplicate reference slot %q", slot)
+		if !isRetouch {
+			if _, dup := seenSlots[slot]; dup {
+				return nil, nil, "invalid_request", fmt.Errorf("duplicate reference slot %q", slot)
+			}
+			seenSlots[slot] = struct{}{}
 		}
-		seenSlots[slot] = struct{}{}
 
 		// Preserve the chosen variant across a publication between selection
 		// and submission. Legacy callers still submit URL-only references.
