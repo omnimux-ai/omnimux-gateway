@@ -565,12 +565,64 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, outGPTExactCap["image_urls"], 16)
 
+	nineStyleRefs := make([]influencerStylingRefInput, 9)
+	for i := range nineStyleRefs {
+		nineStyleRefs[i] = influencerStylingRefInput{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"}
+	}
+	tenStyleRefs := append(slices.Clone(nineStyleRefs), influencerStylingRefInput{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"})
+	sevenStyleRefs := slices.Clone(nineStyleRefs[:7])
+
+	outRetouchOnePlusNine, _, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Mode:          influencer.StylingPromptModeRetouch,
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: tenSubjects[:1],
+		References:    nineStyleRefs,
+	})
+	require.NoError(t, err)
+	assert.Len(t, outRetouchOnePlusNine["image_urls"], 10)
+	assert.Equal(t, "Edit Reference image 1 using the attached reference images as visual guidance.", outRetouchOnePlusNine["prompt"])
+
+	outRetouchThreePlusSeven, _, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Mode:          influencer.StylingPromptModeRetouch,
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: tenSubjects[:3],
+		References:    sevenStyleRefs,
+	})
+	require.NoError(t, err)
+	assert.Len(t, outRetouchThreePlusSeven["image_urls"], 10)
+	assert.Equal(t, "Edit Reference images 1 to 3 using the attached reference images as visual guidance.", outRetouchThreePlusSeven["prompt"])
+
+	outRetouchSingleRef, _, _, err := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Mode:          influencer.StylingPromptModeRetouch,
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: tenSubjects[:1],
+		References:    nineStyleRefs[:1],
+	})
+	require.NoError(t, err)
+	assert.Len(t, outRetouchSingleRef["image_urls"], 2)
+	assert.Equal(t, "Edit Reference image 1 using the attached reference image as visual guidance.", outRetouchSingleRef["prompt"])
+
 	cases := []struct {
 		name    string
 		req     influencerStylingRequest
 		mod     string
 		wantErr string
 	}{
+		{"retouch rejects 10 references", influencerStylingRequest{
+			Mode:          influencer.StylingPromptModeRetouch,
+			Model:         "gpt-image-2.6",
+			SubjectImages: tenSubjects[:1],
+			References:    tenStyleRefs,
+		}, "gpt-image-2.6", "too many retouch reference images"},
+		{"retouch rejects total images above 10", influencerStylingRequest{
+			Mode:          influencer.StylingPromptModeRetouch,
+			Model:         "gpt-image-2.6",
+			SubjectImages: tenSubjects[:4],
+			References:    sevenStyleRefs,
+		}, "gpt-image-2.6", "retouch mode supports at most 10 total images"},
 		{"missing subjects", influencerStylingRequest{Model: "gpt-image-2.6"}, "gpt-image-2.6", "subject_images requires 1 to 10 reference images"},
 		{"eleven subjects", influencerStylingRequest{Model: "gpt-image-2.6", SubjectImages: elevenSubjects}, "gpt-image-2.6", "subject_images requires 1 to 10 reference images"},
 		{"nano-banana-3 total images exceed model cap", influencerStylingRequest{

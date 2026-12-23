@@ -301,6 +301,12 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 			return userPrompt
 		}
 		if len(in.References) > 0 {
+			if in.SubjectCount > 1 {
+				return fmt.Sprintf("Edit Reference images 1 to %d using the attached reference images as visual guidance.", in.SubjectCount)
+			}
+			if len(in.References) > 1 {
+				return "Edit Reference image 1 using the attached reference images as visual guidance."
+			}
 			return "Edit Reference image 1 using the attached reference image as visual guidance."
 		}
 		return ""

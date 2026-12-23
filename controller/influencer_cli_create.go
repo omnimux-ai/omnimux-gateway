@@ -1287,21 +1287,24 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.Influenc
 		models = append(models, entry)
 	}
 	return anyAvailable, gin.H{
-		"taxonomy":              influencer.StylingTaxonomy(),
-		"taxonomy_etag":         influencer.StylingETag(),
-		"default_model":         "gpt-image-2.6",
-		"modes":                 []string{influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch},
-		"aspect_ratios":         slices.Clone(influencer.StylingExtendedAspectRatios),
-		"default_aspect_ratio":  "auto",
-		"view_modes":            influencer.IdentityViewModes,
-		"default_view_mode":     influencer.IdentityViewModePortrait,
-		"framings":              []string{"closeup", "half_body", "full_body"},
-		"default_framing":       "half_body",
-		"reference_slots":       []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"},
-		"max_subject_images":    maxStylingSubjectImages,
-		"max_reference_images":  len(stylingAllowedRefSlots),
-		"max_prompt_characters": maxStylingPromptRunes,
-		"models":                models,
+		"taxonomy":                             influencer.StylingTaxonomy(),
+		"taxonomy_etag":                        influencer.StylingETag(),
+		"default_model":                        "gpt-image-2.6",
+		"modes":                                []string{influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch},
+		"aspect_ratios":                        slices.Clone(influencer.StylingExtendedAspectRatios),
+		"default_aspect_ratio":                 "auto",
+		"view_modes":                           influencer.IdentityViewModes,
+		"default_view_mode":                    influencer.IdentityViewModePortrait,
+		"framings":                             []string{"closeup", "half_body", "full_body"},
+		"default_framing":                      "half_body",
+		"reference_slots":                      []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"},
+		"max_subject_images":                   maxStylingSubjectImages,
+		"max_reference_images":                 len(stylingAllowedRefSlots),
+		"retouch_supports_multiple_references": true,
+		"retouch_max_reference_images":         maxStylingRetouchReferences,
+		"retouch_max_total_images":             maxStylingRetouchTotalImages,
+		"max_prompt_characters":                maxStylingPromptRunes,
+		"models":                               models,
 	}
 }
 
@@ -1568,7 +1571,23 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		req.SubjectImages[i] = trimmed
 	}
 
-	if len(req.References) > len(stylingAllowedRefSlots) {
+	switch req.Mode {
+	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
+	default:
+		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported mode: "+req.Mode)
+		return
+	}
+	isRetouch := req.Mode == influencer.StylingPromptModeRetouch
+	if isRetouch {
+		if len(req.References) > maxStylingRetouchReferences {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "too many retouch reference images")
+			return
+		}
+		if len(req.SubjectImages)+len(req.References) > maxStylingRetouchTotalImages {
+			influencerError(c, http.StatusBadRequest, "invalid_request", fmt.Sprintf("retouch mode supports at most %d total images", maxStylingRetouchTotalImages))
+			return
+		}
+	} else if len(req.References) > len(stylingAllowedRefSlots) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "too many styling reference images")
 		return
 	}
@@ -1584,11 +1603,13 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported reference slot: "+slot)
 			return
 		}
-		if _, dup := seenSlots[slot]; dup {
-			influencerError(c, http.StatusBadRequest, "invalid_request", "duplicate reference slot: "+slot)
-			return
+		if !isRetouch {
+			if _, dup := seenSlots[slot]; dup {
+				influencerError(c, http.StatusBadRequest, "invalid_request", "duplicate reference slot: "+slot)
+				return
+			}
+			seenSlots[slot] = struct{}{}
 		}
-		seenSlots[slot] = struct{}{}
 		if req.References[i].URL == "" && (req.References[i].TemplateID == "" || req.References[i].Revision == "") {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "reference url is required")
 			return
@@ -1601,13 +1622,6 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	}
 	if utf8.RuneCountInString(req.Prompt) > maxStylingPromptRunes {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "prompt exceeds 2000 characters")
-		return
-	}
-
-	switch req.Mode {
-	case "", influencer.StylingPromptModeStyling, influencer.StylingPromptModeRetouch:
-	default:
-		influencerError(c, http.StatusBadRequest, "invalid_request", "unsupported mode: "+req.Mode)
 		return
 	}
 
