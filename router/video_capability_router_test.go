@@ -3418,3 +3418,206 @@ func TestKling45GroupedRoutingAndBilling(t *testing.T) {
 	assert.Equal(t, "kling-4-5-1080p-eco", task1080.Group)
 	assert.Equal(t, 315000, task1080.Quota)
 }
+
+func TestMuse20GroupedRoutingAndBilling(t *testing.T) {
+	h := newVideoCapabilityRouteHarness(t)
+	originalResolver := service.GetTaskAdaptorFunc
+	t.Cleanup(func() { service.GetTaskAdaptorFunc = originalResolver })
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		return relay.GetTaskAdaptor(platform)
+	}
+
+	assert.Equal(t, "Muse Video 2.0", pricingModelDisplayName(model.Pricing{ModelName: "muse-video-2-0"}))
+
+	const richQuota = 50000000
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", h.userID).Update("quota", richQuota).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", h.userID).Update("remain_quota", richQuota).Error)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"muse-video-2-0":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"muse-video-2-0":"tier(\"720p\", u(\"seconds\") * 0.08)"}`,
+	}))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+		"default": 1,
+		"muse-video-2-0-pool": 0.11,
+		"muse-video-2-0-eco": 0.16,
+		"muse-video-2-0-plus": 0.22,
+		"muse-video-2-0-pro": 0.375
+	}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{
+		"default": "Default",
+		"muse-video-2-0-pool": "Muse Video 2.0 Pool",
+		"muse-video-2-0-eco": "Muse Video 2.0 Eco",
+		"muse-video-2-0-plus": "Muse Video 2.0 Plus",
+		"muse-video-2-0-pro": "Muse Video 2.0 Pro"
+	}`))
+
+	var mu sync.Mutex
+	var attempts []videoCapabilityAttempt
+	openAIUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			attempts = append(attempts, videoCapabilityAttempt{key: key, path: r.URL.Path})
+			mu.Unlock()
+			clip := "http://" + r.Host + "/fixtures/clip.mp4"
+			_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q}`, clip)
+			return
+		}
+		var body map[string]any
+		require.NoError(t, common.DecodeJson(r.Body, &body))
+		mu.Lock()
+		attempts = append(attempts, videoCapabilityAttempt{key: key, path: r.URL.Path, body: body})
+		mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"queued"}`, "m20-"+key)
+	}))
+	t.Cleanup(openAIUpstream.Close)
+
+	addOpenAIChannel := func(key, group, upstreamModel string) int {
+		mapping, err := common.Marshal(map[string]string{"muse-video-2-0": upstreamModel})
+		require.NoError(t, err)
+		priority := int64(20)
+		ch := model.Channel{
+			Type: constant.ChannelTypeOpenAI, Key: key, Name: key, Models: "muse-video-2-0", Group: group,
+			BaseURL: &openAIUpstream.URL, Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: common.GetPointer(0),
+			ModelMapping: common.GetPointer(string(mapping)),
+		}
+		require.NoError(t, model.DB.Create(&ch).Error)
+		require.NoError(t, ch.AddAbilities(nil))
+		return ch.Id
+	}
+
+	chPool := addOpenAIChannel("m20-pool", "muse-video-2-0-pool", "muse-video")
+	chEco := addOpenAIChannel("m20-eco", "muse-video-2-0-eco", "muse-video-2.0")
+	chPlus := h.addSyntheticChannel(t, "m20-plus", "muse-video-2-0", "muse-video-2-0-plus", "muse-video-2-ext", constant.ChannelTypeApiMart, 20)
+	chPro := addOpenAIChannel("m20-pro", "muse-video-2-0-pro", "muse-2.0-m9-720p")
+
+	extOps := `[
+		{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]},
+		{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":20},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["1:1","16:9","9:16","4:3","3:4","2:3","3:2"]}]}
+	]`
+	poolOps := `[
+		{"id":"text_to_video","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["16:9","9:16","1:1"]}]},
+		{"id":"first_frame","parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive"}]},
+		{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","minimum":4,"maximum":30},{"name":"resolution","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","enum":["16:9","9:16","1:1"]}]}
+	]`
+	rulesDoc := fmt.Sprintf(`{"models":{"muse-video-2-0":[
+		{"channel_id":%d,"channel_type":%d,"profile":"muse20_openai_video","upstream_model":"muse-video","base_url":%q,"evidence":"pool","operations":%s},
+		{"channel_id":%d,"channel_type":%d,"profile":"muse20_openai_video","upstream_model":"muse-video-2.0","base_url":%q,"evidence":"eco","operations":%s},
+		{"channel_id":%d,"channel_type":%d,"profile":"apimart_video","upstream_model":"muse-video-2-ext","base_url":%q,"evidence":"plus","operations":[{"id":"text_to_video"},{"id":"first_frame"},{"id":"first_last_frame"},{"id":"video_multi_ref","inputs":[{"slot":"prompt","required":true},{"slot":"reference_images","min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}]}]},
+		{"channel_id":%d,"channel_type":%d,"profile":"muse20_openai_video","upstream_model":"muse-2.0-m9-720p","base_url":%q,"evidence":"pro","operations":%s}
+	]}}`,
+		chPool, constant.ChannelTypeOpenAI, openAIUpstream.URL, poolOps,
+		chEco, constant.ChannelTypeOpenAI, openAIUpstream.URL, extOps,
+		chPlus, constant.ChannelTypeApiMart, h.upstreamURL,
+		chPro, constant.ChannelTypeOpenAI, openAIUpstream.URL, extOps,
+	)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	// 1. pool routes to legacy muse-video wire shape and charges 22000 quota for 5s.
+	respPool := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "muse-video-2-0@muse-video-2-0-pool",
+		"prompt":       "calm lake",
+		"seconds":      5,
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, respPool.Code, respPool.Body.String())
+	mu.Lock()
+	require.Len(t, attempts, 1)
+	attPool := attempts[0]
+	attempts = nil
+	mu.Unlock()
+	assert.Equal(t, "m20-pool", attPool.key)
+	assert.Equal(t, "muse-video", attPool.body["model"])
+	assert.EqualValues(t, 5, attPool.body["duration"])
+	assert.Equal(t, "1280x720", attPool.body["size"])
+	taskPool := h.latestTask(t)
+	assert.Equal(t, "muse-video-2-0-pool", taskPool.Group)
+	assert.Equal(t, 22000, taskPool.Quota)
+
+	// 2. eco emits string seconds, mandatory 720p, reference_image_urls and charges 25600 quota for 4s.
+	respEco := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":                "muse-video-2-0@muse-video-2-0-eco",
+		"prompt":               "drift",
+		"seconds":              4,
+		"aspect_ratio":         "16:9",
+		"reference_image_urls": []string{"https://media.example/r.png"},
+	})
+	require.Equal(t, http.StatusOK, respEco.Code, respEco.Body.String())
+	mu.Lock()
+	require.Len(t, attempts, 1)
+	attEco := attempts[0]
+	attempts = nil
+	mu.Unlock()
+	assert.Equal(t, "m20-eco", attEco.key)
+	assert.Equal(t, "muse-video-2.0", attEco.body["model"])
+	assert.Equal(t, "4", attEco.body["seconds"])
+	assert.Equal(t, "720p", attEco.body["resolution"])
+	assert.Equal(t, []any{"https://media.example/r.png"}, attEco.body["reference_image_urls"])
+	taskEco := h.latestTask(t)
+	assert.Equal(t, "muse-video-2-0-eco", taskEco.Group)
+	assert.Equal(t, 25600, taskEco.Quota)
+
+	// 3. plus routes to APIMart native with generate_audio=false, strips aspect_ratio on FLF, charges 35200 quota for 4s.
+	beforePlus := h.attemptCount()
+	respPlus := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":          "muse-video-2-0@muse-video-2-0-plus",
+		"prompt":         "morph",
+		"duration":       4,
+		"resolution":     "720p",
+		"generate_audio": false,
+		"image_with_roles": []map[string]any{
+			{"url": "https://media.example/f.png", "role": "first_frame"},
+			{"url": "https://media.example/l.png", "role": "last_frame"},
+		},
+	})
+	require.Equal(t, http.StatusOK, respPlus.Code, respPlus.Body.String())
+	plusAttempts := h.attemptsFrom(beforePlus)
+	require.Len(t, plusAttempts, 1)
+	assert.Equal(t, "muse-video-2-ext", plusAttempts[0].body["model"])
+	assert.Equal(t, false, plusAttempts[0].body["generate_audio"])
+	assert.NotContains(t, plusAttempts[0].body, "aspect_ratio")
+	taskPlus := h.latestTask(t)
+	assert.Equal(t, "muse-video-2-0-plus", taskPlus.Group)
+	assert.Equal(t, 35200, taskPlus.Quota)
+
+	// 4. pro emits integer seconds, images array, no mode, charges 60000 quota for 4s.
+	respPro := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":                "muse-video-2-0@muse-video-2-0-pro",
+		"prompt":               "drift",
+		"seconds":              4,
+		"aspect_ratio":         "9:16",
+		"reference_image_urls": []string{"https://media.example/r.png"},
+	})
+	require.Equal(t, http.StatusOK, respPro.Code, respPro.Body.String())
+	mu.Lock()
+	require.Len(t, attempts, 1)
+	attPro := attempts[0]
+	attempts = nil
+	mu.Unlock()
+	assert.Equal(t, "m20-pro", attPro.key)
+	assert.Equal(t, "muse-2.0-m9-720p", attPro.body["model"])
+	assert.EqualValues(t, 4, attPro.body["seconds"])
+	assert.Equal(t, []any{"https://media.example/r.png"}, attPro.body["images"])
+	assert.NotContains(t, attPro.body, "mode")
+	taskPro := h.latestTask(t)
+	assert.Equal(t, "muse-video-2-0-pro", taskPro.Group)
+	assert.Equal(t, 60000, taskPro.Quota)
+
+	// 5. Negative capability rejections return HTTP 400.
+	for _, bad := range []map[string]any{
+		{"model": "muse-video-2-0@muse-video-2-0-eco", "prompt": "p", "seconds": 4, "first_frame": "https://media.example/f.png"},
+		{"model": "muse-video-2-0@muse-video-2-0-pro", "prompt": "p", "seconds": 4, "first_frame": "https://media.example/f.png"},
+		{"model": "muse-video-2-0@muse-video-2-0-eco", "prompt": "p", "seconds": 4, "aspect_ratio": "21:9"},
+		{"model": "muse-video-2-0@muse-video-2-0-pro", "prompt": "p", "seconds": 4, "aspect_ratio": "21:9"},
+		{"model": "muse-video-2-0@muse-video-2-0-pool", "prompt": "p", "seconds": 4, "aspect_ratio": "21:9"},
+		{"model": "muse-video-2-0@muse-video-2-0-pro", "prompt": "p", "seconds": 31},
+	} {
+		resp := h.submit(t, "/v1/videos", "", bad)
+		assert.Equal(t, http.StatusBadRequest, resp.Code, "body=%s", resp.Body.String())
+	}
+}

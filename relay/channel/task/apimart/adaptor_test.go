@@ -1676,3 +1676,48 @@ func TestKling45APIMartAndEvoLinkRequestNormalization(t *testing.T) {
 		assert.NotContains(t, sent, "aspect_ratio")
 	})
 }
+
+func TestMuse20APIMartRequestNormalization(t *testing.T) {
+	t.Run("t2v maps adaptive to auto and preserves generate_audio false", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		payload := `{"model":"muse-video-2-0","prompt":"lake","duration":4,"resolution":"720p","aspect_ratio":"adaptive","audio":false}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "muse-video-2-0",
+			ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: false},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "muse-video-2-ext", sent["model"])
+		assert.Equal(t, "auto", sent["aspect_ratio"])
+		assert.Equal(t, false, sent["generate_audio"])
+		assert.NotContains(t, sent, "audio")
+	})
+
+	t.Run("first_last_frame strips aspect_ratio", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		payload := `{"model":"muse-video-2-0","prompt":"morph","duration":4,"resolution":"720p","aspect_ratio":"adaptive","generate_audio":false,"image_with_roles":[{"url":"https://cdn.example.com/f.png","role":"first_frame"},{"url":"https://cdn.example.com/l.png","role":"last_frame"}]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "muse-video-2-0",
+			ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: true, UpstreamModelName: "muse-video-2-ext"},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "muse-video-2-ext", sent["model"])
+		assert.Equal(t, false, sent["generate_audio"])
+		assert.NotContains(t, sent, "aspect_ratio")
+	})
+}

@@ -607,3 +607,25 @@ func TestKling45BillingTiersAndUsageFacts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"seconds": 3.0, "resolution": "1080p"}, factsDefault)
 }
+
+func TestMuse20BillingTiersAndUsageFacts(t *testing.T) {
+	r720, err := estimateVideoBilling("muse-video-2-0", map[string]any{"duration": 4, "resolution": "720p"})
+	require.NoError(t, err)
+	assert.Equal(t, 4.0, r720["seconds"])
+	_, hasTier := r720["tier"]
+	assert.False(t, hasTier)
+
+	for _, bad := range []map[string]any{
+		{"duration": -1},
+		{"duration": 2},
+		{"duration": 31},
+		{"duration": 4, "resolution": "1080p"},
+	} {
+		_, err := estimateVideoBilling("muse-video-2-0", bad)
+		require.Error(t, err)
+	}
+
+	facts, err := extractVideoUsageFacts("muse-video-2-0", "muse-video-2-ext", map[string]any{"duration": 4}, 4)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 4.0, "resolution": "720p"}, facts)
+}

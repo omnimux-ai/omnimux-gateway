@@ -95,7 +95,7 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 		}
 		if rules.HasSeedance25OpenAI(modelName) || rules.HasSeedanceMultimodalOpenAI(modelName) ||
 			rules.HasWanOpenAI(modelName) || rules.HasHappyWanOpenAI(modelName) ||
-			rules.HasKling45OpenAI(modelName) {
+			rules.HasKling45OpenAI(modelName) || rules.HasMuse20OpenAI(modelName) {
 			if pinned.Model != modelName {
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -110,6 +110,8 @@ func prepareVideoCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				intent, err = happywanOpenAIVideoIntent(c)
 			case model.Kling45OpenAIDecoder:
 				intent, err = kling45OpenAIVideoIntent(c)
+			case model.Muse20OpenAIDecoder:
+				intent, err = muse20OpenAIVideoIntent(c)
 			default:
 				return videoCapabilityUnavailable(c, modelName)
 			}
@@ -219,6 +221,23 @@ func kling45OpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, erro
 	}
 	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
 		intent.Parameters["resolution"] = strings.ToLower(strings.TrimSpace(res))
+	}
+	return intent, nil
+}
+
+func muse20OpenAIVideoIntent(c *gin.Context) (modelcontracts.VideoRequest, error) {
+	intent, err := seedanceMultimodalOpenAIVideoIntent(c)
+	if err != nil {
+		return modelcontracts.VideoRequest{}, errors.New("the Muse Video 2.0 request could not be normalized")
+	}
+	if res, ok := intent.Parameters["resolution"].(string); ok && res != "" {
+		intent.Parameters["resolution"] = strings.ToLower(strings.TrimSpace(res))
+	}
+	value, _ := c.Get("task_request")
+	if body, ok := value.(map[string]any); ok {
+		if ga, ok := body["generate_audio"].(bool); ok {
+			intent.Parameters["generate_audio"] = ga
+		}
 	}
 	return intent, nil
 }

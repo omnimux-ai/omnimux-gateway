@@ -111,6 +111,12 @@ var kling45Rates = map[string]float64{
 	"1080p":   0.19853,
 }
 
+// muse-video-2-0 base = default (720p) 0.012; verified 720p rate 0.012 USD/s.
+var muse20Rates = map[string]float64{
+	"default": 0.012,
+	"720p":    0.012,
+}
+
 // wan-3.0 public ModelPrice anchors the official wan3.0-video standard 1080P
 // list price (¥1.20/s). EvoLink exposes the same capability across 480P/720P/
 // 1080P and bills each resolution at the official Alibaba ratio; the ratios
@@ -191,6 +197,8 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 		return nil, false, fmt.Errorf("duration must be an integer from 4 to 30 for %s", modelName)
 	} else if hasCanonical && canonical == "kling-4-5" && (sec < 3 || sec > 45) {
 		return nil, false, fmt.Errorf("duration must be an integer from 3 to 45 for %s", modelName)
+	} else if hasCanonical && canonical == "muse-video-2-0" && (sec < 4 || sec > 30) {
+		return nil, false, fmt.Errorf("duration must be an integer from 4 to 30 for %s", modelName)
 	}
 	if isHappyWan && hasVideoInput(raw) {
 		sec += happywanMaxDurationSeconds
@@ -339,6 +347,8 @@ func resolveTierRatio(modelName string, raw map[string]any) (float64, error) {
 		return klingTierRatio(klingV3Rates, "default", raw)
 	case strings.Contains(m, "kling-4-5") || strings.Contains(m, "kling-4.5") || strings.Contains(m, "kling-v4.5-preview"):
 		return kling45TierRatio(raw)
+	case strings.Contains(m, "muse-video-2-0") || strings.Contains(m, "muse-video-2.0") || strings.Contains(m, "muse-video-2-ext"):
+		return muse20TierRatio(raw)
 	case strings.Contains(m, "wan3.0") || strings.Contains(m, "wan-3.0"):
 		return wan30TierRatio(raw)
 	case m == "happywan":
@@ -478,6 +488,14 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
 		}
 		facts["resolution"] = res
+	case matchFamily("muse-video-2-0", "muse-video-2.0", "muse-video-2-ext"):
+		if res == "" || res == "default" {
+			res = "720p"
+		}
+		if res != "720p" {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["resolution"] = res
 	}
 	return facts, nil
 }
@@ -522,6 +540,14 @@ func kling45TierRatio(raw map[string]any) (float64, error) {
 		rate = kling45Rates["1080p"]
 	}
 	return rate / kling45Rates["default"], nil
+}
+
+func muse20TierRatio(raw map[string]any) (float64, error) {
+	resolution, explicit := parseResolution(raw)
+	if explicit && resolution != "720p" && resolution != "default" {
+		return 0, fmt.Errorf("unsupported resolution %q for this model", resolution)
+	}
+	return muse20Rates["720p"] / muse20Rates["default"], nil
 }
 
 func happywanTierRatio(raw map[string]any) (float64, error) {

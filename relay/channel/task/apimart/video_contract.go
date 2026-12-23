@@ -38,6 +38,7 @@ var phaseOneWireModels = map[string]string{
 	"minimax-h3":             "MiniMax-H3",
 	"grok-imagine-video-1-5": "grok-imagine-video-1.5",
 	"kling-4-5":              "kling-v4.5-preview",
+	"muse-video-2-0":         "muse-video-2-ext",
 }
 
 func canonicalPhaseOneVideoModel(name string) (string, bool) {
@@ -68,6 +69,8 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "grok-imagine-video-1-5", true
 	case "kling-4-5", "kling-4.5", "kling-v4.5-preview", "kling-4.5-preview":
 		return "kling-4-5", true
+	case "muse-video-2-0", "muse-video-2.0", "muse-video-2-ext":
+		return "muse-video-2-0", true
 	default:
 		return "", false
 	}
@@ -155,7 +158,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "kling-4-5" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "kling-4-5" && modelID != "muse-video-2-0" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -259,6 +262,9 @@ func VideoRoutingRequest(requestModel string, raw map[string]any) (modelcontract
 func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 	if modelID == "kling-4-5" {
 		return normalizeKling45GatewayFields(out)
+	}
+	if modelID == "muse-video-2-0" {
+		return normalizeMuse20GatewayFields(out)
 	}
 	if _, exists := out["duration"]; !exists {
 		if value, exists := out["seconds"]; exists && value != nil {
@@ -458,6 +464,113 @@ func normalizeKling45GatewayFields(out map[string]any) error {
 	return nil
 }
 
+func normalizeMuse20GatewayFields(out map[string]any) error {
+	durVal, hasDur := out["duration"]
+	hasDur = hasDur && durVal != nil
+	secVal, hasSec := out["seconds"]
+	hasSec = hasSec && secVal != nil
+	if hasDur && hasSec {
+		d, dErr := strictInteger(durVal)
+		s, sErr := anyToInt(secVal)
+		if dErr != nil || sErr != nil || d != s {
+			return fmt.Errorf("duration and seconds must match when both are provided for muse-video-2-0")
+		}
+		out["duration"] = d
+	} else if !hasDur && hasSec {
+		if s, err := anyToInt(secVal); err == nil {
+			out["duration"] = s
+		} else {
+			out["duration"] = secVal
+		}
+	}
+	delete(out, "seconds")
+
+	resVal, hasRes, err := optionalString(out, "resolution")
+	if err != nil {
+		return err
+	}
+	qualVal, hasQual, err := optionalString(out, "quality")
+	if err != nil {
+		return err
+	}
+	if hasRes && hasQual && !strings.EqualFold(resVal, qualVal) {
+		return fmt.Errorf("resolution and quality must match when both are provided")
+	}
+	if !hasRes && hasQual {
+		out["resolution"] = qualVal
+	}
+	delete(out, "quality")
+
+	ratioVal, hasRatio, err := optionalString(out, "aspect_ratio")
+	if err != nil {
+		return err
+	}
+	sizeVal, hasSize, err := optionalString(out, "size")
+	if err != nil {
+		return err
+	}
+	if hasRatio && hasSize && ratioVal != sizeVal {
+		return fmt.Errorf("aspect_ratio and size must match when both are provided")
+	}
+	if !hasRatio && hasSize {
+		out["aspect_ratio"] = sizeVal
+	}
+	delete(out, "size")
+
+	for _, pair := range [][2]string{{"videos", "video_urls"}, {"audios", "audio_urls"}} {
+		if value, exists := out[pair[0]]; exists && value != nil {
+			if existing, hasCanonical := out[pair[1]]; hasCanonical && existing != nil {
+				return fmt.Errorf("%s and %s cannot both be set for muse-video-2-0", pair[0], pair[1])
+			}
+			out[pair[1]] = value
+			delete(out, pair[0])
+		}
+	}
+
+	firstFrame, hasFirst, err := optionalString(out, "first_frame_image")
+	if err != nil {
+		return err
+	}
+	lastFrame, hasLast, err := optionalString(out, "last_frame_image")
+	if err != nil {
+		return err
+	}
+	delete(out, "first_frame_image")
+	delete(out, "last_frame_image")
+	if hasLast && !hasFirst {
+		return fmt.Errorf("last_frame_image requires first_frame_image for muse-video-2-0")
+	}
+	if hasFirst {
+		if val, exists := out["image_with_roles"]; exists && val != nil {
+			return fmt.Errorf("first_frame_image and image_with_roles cannot both be set for muse-video-2-0")
+		}
+		if val, exists := out["image_urls"]; exists && val != nil {
+			return fmt.Errorf("first_frame_image and image_urls cannot both be set for muse-video-2-0")
+		}
+		roles := []any{map[string]any{"url": firstFrame, "role": "first_frame"}}
+		if hasLast {
+			roles = append(roles, map[string]any{"url": lastFrame, "role": "last_frame"})
+		}
+		out["image_with_roles"] = roles
+	}
+	if err := validateOptionalBool(out, "generate_audio"); err != nil {
+		return err
+	}
+	if err := validateOptionalBool(out, "audio"); err != nil {
+		return err
+	}
+	genAudio, hasGenAudio := out["generate_audio"].(bool)
+	audio, hasAudio := out["audio"].(bool)
+	if hasGenAudio && hasAudio && genAudio != audio {
+		return fmt.Errorf("generate_audio and audio must agree for muse-video-2-0")
+	}
+	if !hasGenAudio && hasAudio {
+		out["generate_audio"] = audio
+	}
+	delete(out, "audio")
+	return nil
+}
+
 // normalizeSeedanceFlashPixelSize translates OpenAI-style WxH pixel sizes
 // (e.g. "854x480", "1280x720") into resolution + aspect ratio for
 // seedance-2-5-flash so tier-group example sizes work end-to-end.
@@ -558,6 +671,9 @@ func operationAllowed(modelID, operation string) bool {
 		},
 		"kling-4-5": {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true,
+		},
+		"muse-video-2-0": {
+			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 		},
 	}
 	return allowed[modelID][operation]
@@ -685,6 +801,14 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 			return media, fmt.Errorf("kling-4-5 accepts at most one first_frame and one last_frame image")
 		}
 	}
+	if modelID == "muse-video-2-0" {
+		if media.hasFile || media.hasLink {
+			return media, fmt.Errorf("file_url and link_url are not supported by muse-video-2-0")
+		}
+		if media.roles.first > 1 || media.roles.last > 1 {
+			return media, fmt.Errorf("muse-video-2-0 accepts at most one first_frame and one last_frame image")
+		}
+	}
 	return media, nil
 }
 
@@ -793,7 +917,8 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		(strings.HasPrefix(modelID, "seedance-2-0") && operation == opTextToVideo) ||
 		(modelID == "wan-3.0" && operation == opTextToVideo) ||
 		(modelID == "happywan" && operation == opTextToVideo) ||
-		(modelID == "kling-4-5" && operation == opTextToVideo)
+		(modelID == "kling-4-5" && operation == opTextToVideo) ||
+		(modelID == "muse-video-2-0")
 	if required && (!exists || strings.TrimSpace(prompt) == "") {
 		return fmt.Errorf("prompt is required for %s %s", modelID, operation)
 	}
@@ -1065,6 +1190,44 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["aspect_ratio"]) != "" && asString(out["aspect_ratio"]) != "adaptive" {
 			return fmt.Errorf("kling-4-5 %s requires aspect_ratio adaptive", operation)
 		}
+	case "muse-video-2-0":
+		for _, unsupported := range []string{
+			"watermark", "return_last_frame",
+			"omni_reference_task_type", "generation_type", "tools",
+			"seed", "file_url", "link_url", "prompt_mode",
+		} {
+			if value, exists := out[unsupported]; exists && value != nil {
+				return fmt.Errorf("%s is not supported by muse-video-2-0", unsupported)
+			}
+		}
+		if fmtVal, hasFmt, err := optionalString(out, "output_format"); err != nil {
+			return err
+		} else if hasFmt {
+			if !strings.EqualFold(fmtVal, "mp4") {
+				return fmt.Errorf("output_format only supports mp4 for muse-video-2-0")
+			}
+			delete(out, "output_format")
+		}
+		if draft, exists := out["draft"]; exists && draft != nil && draft != false {
+			return fmt.Errorf("draft is not supported by muse-video-2-0")
+		}
+		if draftID, exists := out["draft_task_id"]; exists && draftID != nil {
+			if text, ok := draftID.(string); !ok || strings.TrimSpace(text) != "" {
+				return fmt.Errorf("draft_task_id is not supported by muse-video-2-0")
+			}
+		}
+		if err := validateDuration(out, 4, 30, false); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "resolution", []string{"720p"}, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "aspect_ratio", []string{"1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2", "21:9", "adaptive"}, false); err != nil {
+			return err
+		}
+		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["aspect_ratio"]) != "" && asString(out["aspect_ratio"]) != "adaptive" {
+			return fmt.Errorf("muse-video-2-0 %s requires aspect_ratio adaptive", operation)
+		}
 	}
 	for _, field := range []string{"generate_audio", "audio", "watermark", "return_last_frame", "nsfw_check"} {
 		if err := validateOptionalBool(out, field); err != nil {
@@ -1219,6 +1382,10 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		// APIMart publishes no image_urls count ceiling for Grok 1.5.
 		if len(media.videos) > 0 || len(media.audios) > 0 || frameCount > 0 {
 			return fmt.Errorf("Grok 1.5 generation only accepts image_urls references")
+		}
+	case "muse-video-2-0":
+		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 || referenceCount+frameCount > 10 {
+			return fmt.Errorf("muse-video-2-0 accepts at most 10 total media attachments (videos <= 5, audios <= 5)")
 		}
 	}
 	if modelID == "seedance-2-5" || modelID == "seedance-2-5-flash" || modelID == "seedance-2-6" || modelID == "seedance-2-6-flash" || modelID == "happywan" {

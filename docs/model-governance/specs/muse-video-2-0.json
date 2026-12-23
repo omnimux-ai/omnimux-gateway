@@ -1,0 +1,173 @@
+{
+  "model_id": "muse-video-2-0",
+  "display_name": "Muse Video 2.0",
+  "family": "video",
+  "vendor": "Muse",
+  "vendor_model_id": "muse-video-2.0",
+  "capability": "视频生成（文生视频 / 首帧图生视频 / 首尾帧 / 多模态参考，720p，支持同步音轨）",
+  "operations": [
+    "text_to_video",
+    "first_frame",
+    "first_last_frame",
+    "video_multi_ref"
+  ],
+  "gateway": {
+    "profile": "apimart_video",
+    "operations": [
+      "text_to_video",
+      "first_frame",
+      "first_last_frame",
+      "video_multi_ref"
+    ],
+    "mode_kinds": {
+      "text_to_video": "text_to_video",
+      "first_frame": "first_frame",
+      "first_last_frame": "first_last_frame",
+      "video_multi_ref": "multimodal_reference"
+    },
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 muse-video-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref"
+  },
+  "status": "partial",
+  "basis": "line_restricted",
+  "service_notes": "输出 720p MP4 视频（默认含同步音轨，部分线路支持通过 generate_audio=false 生成静音视频）。标准档支持 4–30 秒整数时长、最多 20 张参考图、5 段参考视频与 5 段参考音频；具体时长上限、是否支持首尾帧及 21:9 画幅、附件总数与单文件大小上限因线路分组而异，以各分组有效契约与提交前报价为准。一期暂不开放视频编辑（video_edit）与视频延长（video_extend）。",
+  "checked_at": "2026-12-23",
+  "sources": [
+    {
+      "claim": "Muse Video 2 原生支持 720p 分辨率、4 至 30 秒整数时长，并支持 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 画幅比例",
+      "url": "https://fal.ai/models/meta/muse-video-2/text-to-video",
+      "quote": "Muse Video 2 generates videos with audio from text descriptions of scenes, actions, camera movements, and dialogue, with configurable durations from 4 to 30 seconds.",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "官方定价基准为每秒 0.08 USD（5 秒 0.40 USD，10 秒 0.80 USD），支持多模态参考输入：最多 20 张参考图、5 段参考视频与 5 段参考音频",
+      "url": "https://fal.ai/models/meta/muse-video-2/reference-to-video",
+      "quote": "Your request will cost $0.08 per second of video generated. A 5-second video will cost $0.40, and a 10-second video will cost $0.80.",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "多模态参考槽位上限为最多 20 张参考图片、5 段参考视频与 5 段参考音频",
+      "url": "https://fal.ai/models/meta/muse-video-2/reference-to-video",
+      "quote": "Up to 20 reference images (characters, products, places, first frames), named @Image1, @Image2, ... in the prompt.",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "参考音频槽位上限为最多 5 段音频素材，参考视频单段上限与接入协议限制由网关逐组契约约束",
+      "url": "https://fal.ai/models/meta/muse-video-2/reference-to-video",
+      "quote": "Up to 5 voice or music clips, named @Audio1, @Audio2, ... in the prompt.",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "单参考素材大小上限 40 MiB（41943040 字节），参考视频最长 120 秒（网关接入层参考限制）",
+      "url": "https://github.com/czg86389-hub/muse2api/blob/1919c5497f8d46e2a157d316db9b2c5964125da2/engine.py#L45",
+      "quote": "MAX_REFERENCE_IMAGE_BYTES = 40 * 1024 * 1024",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "网关接入层参考视频最长 120 秒",
+      "url": "https://github.com/czg86389-hub/muse2api/blob/1919c5497f8d46e2a157d316db9b2c5964125da2/engine.py#L47",
+      "quote": "MAX_REFERENCE_VIDEO_SECONDS = 120",
+      "retrieved_at": "2026-12-23"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 muse-video-2-0 允许 text_to_video / first_frame / first_last_frame / video_multi_ref",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\"muse-video-2-0\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t},",
+      "retrieved_at": "2026-12-23"
+    }
+  ],
+  "notes": "Meta Muse Video 2 官方型号为 muse-video-2.0，公开 ID 遵循媒体家族禁点号规范使用 muse-video-2-0。原生支持 720p MP4 视频与同步音轨；不同线路分组在时长范围、是否支持首尾帧、画幅集合（是否含 21:9/adaptive）、附件总数上限及是否支持关闭音轨上存在差异，请以各分组有效契约与提交前报价为准。一期暂不开放视频编辑与视频延长。",
+  "reference_images": {
+    "min": 0,
+    "max": 20,
+    "max_bytes_each": 41943040,
+    "formats": [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ],
+    "source_claim": "最多 20 张参考图片，单文件上限 40 MiB（41943040 字节）；部分线路对全模态附件总数有更窄限制，以各分组有效契约为准。"
+  },
+  "reference_videos": {
+    "min": 0,
+    "max": 5,
+    "max_bytes_each": 41943040,
+    "max_seconds_each": 120,
+    "formats": [
+      "video/mp4",
+      "video/quicktime",
+      "video/webm",
+      "video/3gpp"
+    ],
+    "source_claim": "最多 5 段参考视频，单文件上限 40 MiB（41943040 字节），单段最长 120 秒；具体线路可能要求参考视频时长不超过输出时长。"
+  },
+  "reference_audios": {
+    "min": 0,
+    "max": 5,
+    "max_bytes_each": 41943040,
+    "formats": [
+      "audio/mpeg",
+      "audio/wav",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/flac",
+      "audio/aac",
+      "audio/opus"
+    ],
+    "source_claim": "最多 5 段参考音频，单文件上限 40 MiB（41943040 字节）。"
+  },
+  "durations_seconds": {
+    "min": 4,
+    "max": 30
+  },
+  "resolutions": [
+    "720p"
+  ],
+  "aspect_ratios": [
+    "1:1",
+    "16:9",
+    "9:16",
+    "4:3",
+    "3:4",
+    "2:3",
+    "3:2",
+    "21:9",
+    "adaptive"
+  ],
+  "output_formats": [
+    "mp4"
+  ],
+  "audio_supported": true,
+  "prompt_max_chars": null,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "720p"
+      ],
+      "default": "720p"
+    },
+    {
+      "name": "generate_audio",
+      "type": "boolean",
+      "default": true
+    }
+  ],
+  "unknowns": [
+    "提示词最大字符上限官方未统一公布，故 prompt_max_chars 保持 null。",
+    "不同线路对输出视频码率与音频采样率未单独公布。"
+  ],
+  "billing": {
+    "unit": "per_second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "duration_seconds",
+    "unit_price_usd": 0.08,
+    "notes": {
+      "zh": "按请求的视频时长计费，官方基准价为 0.08 USD/秒；实际每秒费用受分组与会员倍率影响，以平台提交前报价为准。",
+      "en": "Charged by requested video duration at an official reference rate of USD 0.08/s; final per-second quotes reflect group and membership multipliers."
+    }
+  }
+}
