@@ -61,7 +61,40 @@ it('shows a valid empty page with navigation disabled', () => {
   ).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDisabled()
 })
-it('keeps page size selection available in the default layout', () => {
+it('changes the number of pages using the named page size selector', async () => {
+  const user = userEvent.setup()
   render(<Fixture />)
-  expect(screen.getByRole('combobox')).toBeVisible()
+  const selector = screen.getByRole('combobox', { name: 'Rows per page' })
+
+  selector.focus()
+  await user.keyboard('{Enter}')
+  const tenRows = await screen.findByRole('option', { name: '10' })
+  await user.click(tenRows)
+
+  expect(selector).toHaveTextContent('10')
+  expect(screen.queryByRole('button', { name: 'Go to page 2' })).toBeNull()
+})
+it('announces the current page and supports keyboard navigation in the default layout', async () => {
+  const user = userEvent.setup()
+  render(<Fixture />)
+  const first = screen.getByRole('button', { name: 'Go to first page' })
+  const previous = screen.getByRole('button', { name: 'Go to previous page' })
+  const next = screen.getByRole('button', { name: 'Go to next page' })
+  const last = screen.getByRole('button', { name: 'Go to last page' })
+  const pageOne = screen.getByRole('button', { name: 'Go to page 1' })
+  const pageTwo = screen.getByRole('button', { name: 'Go to page 2' })
+
+  expect(first).toBeDisabled()
+  expect(previous).toBeDisabled()
+  expect(pageOne).toHaveAttribute('aria-current', 'page')
+
+  next.focus()
+  await user.keyboard('{Enter}')
+  expect(pageTwo).toHaveAttribute('aria-current', 'page')
+  expect(pageOne).not.toHaveAttribute('aria-current')
+  expect(next).toBeDisabled()
+  expect(last).toBeDisabled()
+
+  await user.click(pageOne)
+  expect(pageOne).toHaveAttribute('aria-current', 'page')
 })

@@ -36,11 +36,16 @@ import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useUserDisplay } from '@/hooks/use-user-display'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { ROLE } from '@/lib/roles'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 const avatarFallbackClassName = 'font-semibold text-white'
 
-export function ProfileDropdown() {
+export function ProfileDropdown({
+  triggerClassName,
+}: {
+  triggerClassName?: string
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [open, setOpen] = useDialogState()
@@ -63,7 +68,11 @@ export function ProfileDropdown() {
           render={
             <Button
               variant='ghost'
-              className='relative size-6 rounded-full p-0'
+              aria-label={t('Profile')}
+              className={cn(
+                'relative size-6 rounded-full p-0',
+                triggerClassName
+              )}
             />
           }
         >

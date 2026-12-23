@@ -57,6 +57,7 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { MODEL_FETCHABLE_TYPES } from '../constants'
@@ -162,7 +163,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   }
 
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div
+      className={cn(
+        '-ml-1.5 flex items-center gap-1 max-sm:ml-0 max-sm:gap-2 max-sm:[&>button]:size-11',
+        layout !== 'card' &&
+          'max-sm:grid max-sm:w-max max-sm:grid-cols-[auto_auto]'
+      )}
+    >
       {layout !== 'card' && (
         <Tooltip>
           <TooltipTrigger
@@ -255,12 +262,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           render={
             <Button
               variant='ghost'
+              aria-label={t('Open menu')}
               className='data-popup-open:bg-muted flex h-8 w-8 p-0'
             />
           }
         >
-          <MoreHorizontal className='h-4 w-4' />
-          <span className='sr-only'>{t('Open menu')}</span>
+          <MoreHorizontal aria-hidden='true' className='h-4 w-4' />
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end' className='w-48'>
           {layout === 'card' && (

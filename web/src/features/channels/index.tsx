@@ -58,21 +58,18 @@ export function Channels() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <Badge
-              variant='outline'
-              className='shrink-0 cursor-pointer'
+            <Link
+              to='/system-settings/request-policies/$section'
+              params={{ section: 'routing' }}
+              className='focus-visible:ring-ring inline-flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11'
               aria-label={t('Retry Settings')}
-              render={
-                <Link
-                  to='/system-settings/request-policies/$section'
-                  params={{ section: 'routing' }}
-                />
-              }
             />
           }
         >
-          <span>{retryLabel}</span>
-          <Settings2 data-icon='inline-end' />
+          <Badge variant='outline'>
+            <span>{retryLabel}</span>
+            <Settings2 data-icon='inline-end' />
+          </Badge>
         </TooltipTrigger>
         <TooltipContent>
           <p>{t('Retry Settings')}</p>

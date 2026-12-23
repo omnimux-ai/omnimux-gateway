@@ -20,7 +20,6 @@ import { Minus, Plus } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 interface NumericSpinnerInputProps {
@@ -32,7 +31,7 @@ interface NumericSpinnerInputProps {
   step?: number
   disabled?: boolean
   className?: string
-  label?: string
+  label: string
 }
 
 export function NumericSpinnerInput({
@@ -50,6 +49,7 @@ export function NumericSpinnerInput({
   const [localValue, setLocalValue] = useState(String(value ?? 0))
   const [editing, setEditing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const [restoreFocus, setRestoreFocus] = useState(false)
 
   useEffect(() => {
     if (!editing) {
@@ -83,6 +83,7 @@ export function NumericSpinnerInput({
 
   const handleStartEdit = () => {
     if (disabled) return
+    setRestoreFocus(false)
     setEditing(true)
     requestAnimationFrame(() => inputRef.current?.select())
   }
@@ -131,61 +132,70 @@ export function NumericSpinnerInput({
     } else if (e.key === 'Escape') {
       setEditing(false)
       setLocalValue(String(value ?? 0))
+    } else {
+      return
     }
+    // Restore on mount so a batch dialog can remember the initiating button.
+    setRestoreFocus(true)
   }
 
   const atMin = min !== undefined && Number(localValue) <= min
   const atMax = max !== undefined && Number(localValue) >= max
 
+  const stepButtonClass =
+    'text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex h-7 w-6 shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:w-11 max-sm:text-muted-foreground max-sm:disabled:opacity-30'
+
   return (
     <div className={cn('inline-flex items-center', className)}>
-      {label && (
-        <Label className='text-muted-foreground mr-1.5 text-xs'>{label}</Label>
-      )}
       <div
+        role='group'
+        aria-label={label}
         onBlur={handleControlBlur}
         className={cn(
-          'group/spinner border-input inline-flex h-7 items-center gap-0 rounded-md border transition-colors',
+          'group/spinner border-input inline-flex h-7 items-center gap-0 rounded-md border transition-colors max-sm:h-auto',
           !disabled && 'hover:bg-muted/60',
           editing && 'bg-muted/60 ring-primary/30 ring-1'
         )}
       >
         <button
           type='button'
-          tabIndex={-1}
           aria-label={t('Decrement')}
           onClick={handleDecrement}
           disabled={disabled || atMin}
           className={cn(
-            'text-muted-foreground/0 group-hover/spinner:text-muted-foreground flex h-7 w-6 shrink-0 items-center justify-center rounded-l-md transition-colors',
+            stepButtonClass,
+            'rounded-s-md',
             !disabled &&
               !atMin &&
               'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted',
             (disabled || atMin) && 'group-hover/spinner:opacity-30'
           )}
         >
-          <Minus className='size-3' />
+          <Minus className='size-3' aria-hidden='true' />
         </button>
 
         {editing ? (
           <input
             ref={inputRef}
             type='text'
+            aria-label={label}
             value={localValue}
             onChange={handleInputChange}
             onBlur={commitValue}
             onKeyDown={handleKeyDown}
-            className='h-7 w-10 bg-transparent text-center font-mono text-sm outline-none'
+            className='h-7 w-10 bg-transparent text-center font-mono text-sm outline-none max-sm:h-11 max-sm:w-11 max-sm:text-base'
             autoFocus
           />
         ) : (
           <button
+            autoFocus={restoreFocus}
             type='button'
+            aria-label={`${label} ${localValue}`}
             onClick={handleStartEdit}
             disabled={disabled}
             title={localValue}
             className={cn(
-              'h-7 min-w-8 max-w-16 cursor-text truncate px-1 text-center font-mono text-sm tabular-nums',
+              'focus-visible:ring-ring h-7 min-w-8 max-w-16 cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:min-w-11',
               disabled && 'cursor-default opacity-50'
             )}
           >
@@ -195,19 +205,19 @@ export function NumericSpinnerInput({
 
         <button
           type='button'
-          tabIndex={-1}
           aria-label={t('Increment')}
           onClick={handleIncrement}
           disabled={disabled || atMax}
           className={cn(
-            'text-muted-foreground/0 group-hover/spinner:text-muted-foreground flex h-7 w-6 shrink-0 items-center justify-center rounded-r-md transition-colors',
+            stepButtonClass,
+            'rounded-e-md',
             !disabled &&
               !atMax &&
               'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted',
             (disabled || atMax) && 'group-hover/spinner:opacity-30'
           )}
         >
-          <Plus className='size-3' />
+          <Plus className='size-3' aria-hidden='true' />
         </button>
       </div>
     </div>
