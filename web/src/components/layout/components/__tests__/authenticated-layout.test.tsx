@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -64,6 +65,27 @@ describe('AuthenticatedLayout', () => {
 
     expect(screen.queryByText('Protected page')).toBeNull()
     expect(onMount).not.toHaveBeenCalled()
+  })
+
+  it('links to a focusable main region before the page controls', async () => {
+    const user = userEvent.setup()
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role: 1 })
+    render(
+      <AuthenticatedLayout>
+        <button type='button'>Page action</button>
+      </AuthenticatedLayout>
+    )
+
+    const skip = screen.getByRole('link', { name: 'Skip to Main' })
+    const main = screen.getByRole('main')
+    await user.tab()
+    expect(skip).toHaveFocus()
+    expect(skip).toHaveAttribute('href', `#${main.id}`)
+    expect(main).toHaveAttribute('tabindex', '-1')
+    main.focus()
+    expect(main).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Page action' })).toHaveFocus()
   })
 
   it('unmounts authenticated children immediately on sign-out', () => {
