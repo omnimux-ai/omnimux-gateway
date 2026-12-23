@@ -9,7 +9,7 @@
     "judgment"
   ],
   "status": "partial",
-  "checked_at": "2026-11-27",
+  "checked_at": "2026-12-22",
   "context_window_tokens": 65536,
   "max_output_tokens": null,
   "input_modalities": [
@@ -38,10 +38,10 @@
       "retrieved_at": "2026-11-27"
     },
     {
-      "claim": "Box question primitive requires Jev 1.14.",
+      "claim": "Box questions require Jev 1.14 or later.",
       "url": "https://docs.typesafe.ai/models",
-      "quote": "Box questions need Jev 1.14.",
-      "retrieved_at": "2026-11-27"
+      "quote": "Box questions require Jev 1.14 or later.",
+      "retrieved_at": "2026-12-22"
     },
     {
       "claim": "TypeSafe charges $0.042 per 1M input tokens ($42 per Btok) and output tokens are free.",
@@ -50,16 +50,16 @@
       "retrieved_at": "2026-11-27"
     },
     {
-      "claim": "OmniMux routes jev-1.14.0 through the embedded official typesafe@1.2.0 task plugin.",
+      "claim": "OmniMux routes jev-1.14.0 through the embedded typesafe@1.2.1 task plugin.",
       "url": "repo:plugins/tasks/typesafe/plugin.js",
-      "quote": "const MODELS = [\"jev-1.14.0\", \"jev-1.13.0\", \"jev-latest\", \"jev-preview\"];",
-      "retrieved_at": "2026-11-27"
+      "quote": "const MODELS = [\"jev-1.16.0\", \"jev-1.14.0\", \"jev-1.13.0\", \"jev-latest\", \"jev-preview\"];",
+      "retrieved_at": "2026-12-22"
     }
   ],
   "unknowns": [
     "max_output_tokens: System One models return structured typed answers (Choice, Score, Noul, Box) rather than free-form token streams and TypeSafe docs publish no max_output_tokens limit."
   ],
-  "notes": "Served via embedded official QuantumNous/new-api-plugins typesafe@1.2.0 plugin (POST /v1/systemone and POST /typesafe/v1/systemone). Default limits are 64k (65536) per-request and 32k per-question; TypeSafe-Danger-Zone-Long-Context: true raises both to 262k tokens (plugin reserves 65792 or 262400 input tokens including TypeSafe's 256-token request prefix and settles on upstream usage.input_tokens). Task billing expression: tier(\"base\", u(\"input_tokens\") * 0.042 / 1000000).",
+  "notes": "Served via embedded typesafe@1.2.1 plugin (POST /v1/systemone and POST /typesafe/v1/systemone). Default limits are 64k (65536) per-request and 32k per-question; TypeSafe-Danger-Zone-Long-Context: true raises both to 262k tokens (plugin reserves 65792 or 262400 input tokens including TypeSafe's 256-token request prefix and settles on upstream usage.input_tokens). Task billing expression: tier(\"base\", u(\"input_tokens\") * 0.042 / 1000000).",
   "billing": {
     "unit": "per_token",
     "unit_label": {

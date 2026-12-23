@@ -31,8 +31,8 @@ func roundTripTypeSafeValue(t *testing.T, value any) map[string]any {
 func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 	plugin := loadTypeSafePlugin(t)
 
-	assert.Equal(t, "1.2.0", plugin.Meta.Version)
-	assert.Equal(t, []string{"jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"}, plugin.Meta.Models)
+	assert.Equal(t, "1.2.1", plugin.Meta.Version)
+	assert.Equal(t, []string{"jev-1.16.0", "jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"}, plugin.Meta.Models)
 	assert.Equal(t, "https://api.typesafe.ai", plugin.Meta.BaseURL)
 	assert.True(t, plugin.Meta.SupportsUpstream(jsplugin.UpstreamKindVendor))
 	assert.True(t, plugin.Meta.SupportsUpstream(jsplugin.UpstreamKindNewAPI))
@@ -44,7 +44,7 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 	require.NoError(t, jsplugin.ValidateIconImage(mediaType, iconBytes))
 
 	baseRequest := map[string]any{
-		"model": "jev-1.14.0",
+		"model": "jev-1.16.0",
 		"state": map[string]any{"zeta": "1", "alpha": "2"},
 		"questions": map[string]any{
 			"q1": map[string]any{"type": "noul", "instructions": "Is this valid?"},
@@ -56,7 +56,7 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 			"baseUrl":        "https://api.typesafe.ai/v1/",
 			"apiKey":         "ts-key",
 			"model":          "jev",
-			"upstreamModel":  "jev-latest",
+			"upstreamModel":  "jev-1.16.0",
 			"requestBody":    baseRequest,
 			"requestHeaders": map[string]any{},
 			"files":          []any{},
@@ -71,15 +71,15 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 		assert.Equal(t, "application/json", headers["Content-Type"])
 		assert.NotContains(t, headers, "TypeSafe-Danger-Zone-Images")
 		assert.NotContains(t, headers, "TypeSafe-Danger-Zone-Long-Context")
-		assert.Equal(t, "jev-latest", desc["body"].(map[string]any)["model"])
+		assert.Equal(t, "jev-1.16.0", desc["body"].(map[string]any)["model"])
 
 		gatewayDesc, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
 			"baseUrl":       "https://gateway.example",
 			"apiKey":        "sk-gw",
-			"model":         "jev-1.14.0",
-			"upstreamModel": "jev-1.14.0",
+			"model":         "jev-1.16.0",
+			"upstreamModel": "jev-1.16.0",
 			"requestBody": map[string]any{
-				"model":     "jev-1.14.0",
+				"model":     "jev-1.16.0",
 				"state":     "photo",
 				"questions": map[string]any{"find": map[string]any{"type": "box"}},
 				"assets":    map[string]any{"photo": map[string]any{"type": "image", "format": "png", "part": "img1"}},
@@ -105,8 +105,8 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 	t.Run("extractUsage and extractUsageOnComplete enforce token budgets", func(t *testing.T) {
 		ratios, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
 			"usagePurpose":   "billing_ratios",
-			"model":          "jev-1.14.0",
-			"upstreamModel":  "jev-1.14.0",
+			"model":          "jev-1.16.0",
+			"upstreamModel":  "jev-1.16.0",
 			"requestBody":    baseRequest,
 			"requestHeaders": map[string]any{},
 		})
@@ -115,8 +115,8 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 
 		defaultFacts, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
 			"usagePurpose":   "facts",
-			"model":          "jev-1.14.0",
-			"upstreamModel":  "jev-1.14.0",
+			"model":          "jev-1.16.0",
+			"upstreamModel":  "jev-1.16.0",
 			"requestBody":    baseRequest,
 			"requestHeaders": map[string]any{},
 		})
@@ -125,8 +125,8 @@ func TestEmbeddedTypeSafePluginContract(t *testing.T) {
 
 		longFacts, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
 			"usagePurpose":   "facts",
-			"model":          "jev-1.14.0",
-			"upstreamModel":  "jev-1.14.0",
+			"model":          "jev-1.16.0",
+			"upstreamModel":  "jev-1.16.0",
 			"requestBody":    baseRequest,
 			"requestHeaders": map[string]any{"Typesafe-Danger-Zone-Long-Context": "true"},
 		})

@@ -2,13 +2,16 @@
 // Jev accepts 64Ki input tokens per request, or 256Ki with the long-context
 // header (https://docs.typesafe.ai/models#context-length). TypeSafe bills a
 // 256-token request prefix that this limit leaves out, so a request reports at
-// most 65,792 or 262,400 input tokens (measured on jev-1.13.0 and jev-1.14.0).
+// most 65,792 or 262,400 input tokens (measured on jev-1.13.0 and jev-1.14.0;
+// jev-1.16.0 documents the same 64Ki/256Ki limits).
 // Reserve that maximum without guessing the proprietary tokenizer; completion
 // replaces it with upstream usage.input_tokens.
+// Fork modification: adds jev-1.16.0 on top of upstream
+// QuantumNous/new-api-plugins typesafe@1.2.0.
 const MAX_INPUT_TOKENS = 65792;
 const LONG_CONTEXT_INPUT_TOKENS = 262400;
 const LONG_CONTEXT_HEADER = "TypeSafe-Danger-Zone-Long-Context";
-const MODELS = ["jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"];
+const MODELS = ["jev-1.16.0", "jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"];
 // TypeSafe rejects any other top-level request member.
 const REQUEST_FIELDS = ["model", "state", "questions", "assets"];
 
@@ -17,7 +20,7 @@ export const meta = {
   key: "typesafe",
   name: "TypeSafe",
   sortPriority: 90,
-  version: "1.2.0",
+  version: "1.2.1",
   icon: "text:TS",
   author: { name: "QuantumNous", url: "https://github.com/QuantumNous" },
   website: "https://typesafe.ai",

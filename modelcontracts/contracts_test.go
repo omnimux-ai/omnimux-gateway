@@ -1485,7 +1485,7 @@ func TestGemini4ArgonLimitsAndJevJudgmentContracts(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"chat"}, carbon.OperationIDs)
 
-	for _, id := range []string{"jev", "jev-1.13.0", "jev-1.14.0", "jev-latest", "jev-preview"} {
+	for _, id := range []string{"jev", "jev-1.13.0", "jev-1.14.0", "jev-1.16.0", "jev-latest", "jev-preview"} {
 		contract, ok := For(id)
 		require.True(t, ok, id)
 		assert.Equal(t, []string{"judgment"}, contract.OperationIDs, id)
