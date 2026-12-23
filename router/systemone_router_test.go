@@ -107,8 +107,8 @@ func setupTypeSafeRouterTest(t *testing.T, startQuota int, upstreamHandler http.
 		Status:       common.ChannelStatusEnabled,
 		Name:         "typesafe-official",
 		Key:          "upstream-typesafe-key",
-		Models:       "jev,jev-1.14.0,jev-1.13.0,jev-latest,jev-preview",
-		ModelMapping: common.GetPointer(`{"jev":"jev-latest"}`),
+		Models:       "jev,jev-1.16.0,jev-1.14.0,jev-1.13.0,jev-latest,jev-preview",
+		ModelMapping: common.GetPointer(`{"jev":"jev-1.16.0"}`),
 		Setting:      common.GetPointer(`{"task_plugin_key":"typesafe"}`),
 		Group:        "default",
 		BaseURL:      &upstream.URL,
@@ -124,10 +124,10 @@ func setupTypeSafeRouterTest(t *testing.T, startQuota int, upstreamHandler http.
 }
 
 func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *testing.T) {
-	t.Run("vendor route jev-1.14.0 preserves state key order and does not retain result", func(t *testing.T) {
+	t.Run("vendor route jev-1.16.0 preserves state key order and does not retain result", func(t *testing.T) {
 		var calls int
 		var upstreamPath, upstreamAuth, rawUpstreamBody string
-		upstreamResponse := `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","answer":true}},"usage":{"input_tokens":100,"output_tokens":12}}`
+		upstreamResponse := `{"model":"jev-1.16.0","answers":{"q":{"type":"noul","answer":true}},"usage":{"input_tokens":100,"output_tokens":12}}`
 
 		engine, _ := setupTypeSafeRouterTest(t, systemOneTestStartQuota, func(w http.ResponseWriter, r *http.Request) {
 			calls++
@@ -141,7 +141,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 			require.NoError(t, err)
 		})
 
-		clientBody := `{"model":"jev-1.14.0","state":{"zeta":1,"alpha":2,"duration":3601,"count":999,"n":"No"},"questions":{"q":{"type":"noul"}}}`
+		clientBody := `{"model":"jev-1.16.0","state":{"zeta":1,"alpha":2,"duration":3601,"count":999,"n":"No"},"questions":{"q":{"type":"noul"}}}`
 		req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(clientBody))
 		req.Header.Set("Authorization", "Bearer typesafetoken")
 		req.Header.Set("Content-Type", "application/json")
@@ -170,14 +170,14 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 		assert.True(t, task.PrivateData.ResultDiscarded)
 	})
 
-	t.Run("legacy jev alias resolves to jev-latest via channel mapping", func(t *testing.T) {
+	t.Run("jev alias resolves to jev-1.16.0 via channel mapping", func(t *testing.T) {
 		var received map[string]any
 		engine, _ := setupTypeSafeRouterTest(t, systemOneTestStartQuota, func(w http.ResponseWriter, r *http.Request) {
 			raw, err := io.ReadAll(r.Body)
 			require.NoError(t, err)
 			require.NoError(t, common.Unmarshal(raw, &received))
 			w.Header().Set("Content-Type", "application/json")
-			_, err = w.Write([]byte(`{"model":"jev-latest","answers":{"q":{"type":"noul","answer":false}},"usage":{"input_tokens":100000}}`))
+			_, err = w.Write([]byte(`{"model":"jev-1.16.0","answers":{"q":{"type":"noul","answer":false}},"usage":{"input_tokens":100000}}`))
 			require.NoError(t, err)
 		})
 
@@ -189,7 +189,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 		engine.ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Equal(t, "jev-latest", received["model"])
+		assert.Equal(t, "jev-1.16.0", received["model"])
 
 		var user model.User
 		require.NoError(t, model.DB.First(&user, 90).Error)
@@ -203,7 +203,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 			w.WriteHeader(http.StatusOK)
 		})
 
-		req := httptest.NewRequest(http.MethodPost, "/typesafe/v1/systemone", strings.NewReader(`{"model":"jev-1.14.0","state":"long context check","questions":{"q":{"type":"noul"}}}`))
+		req := httptest.NewRequest(http.MethodPost, "/typesafe/v1/systemone", strings.NewReader(`{"model":"jev-1.16.0","state":"long context check","questions":{"q":{"type":"noul"}}}`))
 		req.Header.Set("Authorization", "Bearer typesafetoken")
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("TypeSafe-Danger-Zone-Long-Context", "true")
@@ -233,11 +233,11 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 			leakedAPIKey = r.Header.Get("X-Api-Key")
 			leakedGoogleKey = r.Header.Get("X-Goog-Api-Key")
 			w.Header().Set("Content-Type", "application/json")
-			_, err := w.Write([]byte(`{"model":"jev-1.14.0","answers":{"q":{"type":"noul","answer":true}},"usage":{"input_tokens":200000}}`))
+			_, err := w.Write([]byte(`{"model":"jev-1.16.0","answers":{"q":{"type":"noul","answer":true}},"usage":{"input_tokens":200000}}`))
 			require.NoError(t, err)
 		})
 
-		req := httptest.NewRequest(http.MethodPost, "/typesafe/v1/systemone", strings.NewReader(`{"model":"jev-1.14.0","state":"long context ok","questions":{"q":{"type":"noul"}}}`))
+		req := httptest.NewRequest(http.MethodPost, "/typesafe/v1/systemone", strings.NewReader(`{"model":"jev-1.16.0","state":"long context ok","questions":{"q":{"type":"noul"}}}`))
 		req.Header.Set("Authorization", "Bearer typesafetoken")
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("TypeSafe-Danger-Zone-Long-Context", "true")
@@ -292,13 +292,13 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 				})
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, err = w.Write([]byte(`{"model":"jev-1.14.0","answers":{"b":{"type":"box","answer":{"box":[10,20,30,40]}}},"usage":{"input_tokens":1000}}`))
+			_, err = w.Write([]byte(`{"model":"jev-1.16.0","answers":{"b":{"type":"box","answer":{"box":[10,20,30,40]}}},"usage":{"input_tokens":1000}}`))
 			require.NoError(t, err)
 		})
 
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
-		require.NoError(t, writer.WriteField("request", `{"model":"jev-1.14.0","state":"locate object","assets":{"img1":"img1"},"questions":{"b":{"type":"box"}}}`))
+		require.NoError(t, writer.WriteField("request", `{"model":"jev-1.16.0","state":"locate object","assets":{"img1":"img1"},"questions":{"b":{"type":"box"}}}`))
 		fileWriter, err := writer.CreateFormFile("img1", "test.png")
 		require.NoError(t, err)
 		_, err = fileWriter.Write(imageBytes)
@@ -318,7 +318,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 		assert.Equal(t, "request", parts[0].field)
 		var forwardedReq map[string]any
 		require.NoError(t, common.Unmarshal(parts[0].data, &forwardedReq))
-		assert.Equal(t, "jev-1.14.0", forwardedReq["model"])
+		assert.Equal(t, "jev-1.16.0", forwardedReq["model"])
 		assert.Equal(t, "img1", parts[1].field)
 		assert.Equal(t, "test.png", parts[1].filename)
 		assert.Equal(t, imageBytes, parts[1].data)
@@ -341,7 +341,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 				calls++
 			})
 
-			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.14.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
+			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.16.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			engine.ServeHTTP(rec, req)
@@ -379,7 +379,7 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 				require.NoError(t, err)
 			})
 
-			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.14.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
+			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.16.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
 			req.Header.Set("Authorization", "Bearer typesafetoken")
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -402,11 +402,11 @@ func TestSystemOnePluginRoutesPreserveOrderAliasHeadersMultipartAndBilling(t *te
 		t.Run("missing usage.input_tokens fails closed and keeps standard reservation", func(t *testing.T) {
 			engine, _ := setupTypeSafeRouterTest(t, systemOneTestStartQuota, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, err := w.Write([]byte(`{"model":"jev-1.14.0","answers":{"q":{"type":"noul","answer":true}}}`))
+				_, err := w.Write([]byte(`{"model":"jev-1.16.0","answers":{"q":{"type":"noul","answer":true}}}`))
 				require.NoError(t, err)
 			})
 
-			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.14.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
+			req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(`{"model":"jev-1.16.0","state":"hi","questions":{"q":{"type":"noul"}}}`))
 			req.Header.Set("Authorization", "Bearer typesafetoken")
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()

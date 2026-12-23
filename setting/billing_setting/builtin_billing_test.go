@@ -332,7 +332,7 @@ func TestTypeSafeJevBuiltinBillingAndOverrides(t *testing.T) {
 	const wantExpr = `tier("base", u("input_tokens") * 0.042 / 1000000)`
 	require.NoError(t, billing_setting.SmokeTestTaskExpr(wantExpr, schema))
 
-	for _, name := range []string{"jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"} {
+	for _, name := range []string{"jev-1.16.0", "jev-1.14.0", "jev-1.13.0", "jev-latest", "jev-preview"} {
 		t.Run(name, func(t *testing.T) {
 			*settings = billing_setting.BillingSetting{
 				BillingMode:       map[string]string{},
@@ -384,13 +384,17 @@ func TestTypeSafeJevBuiltinBillingAndOverrides(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"jev": 0.021}`))
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{}`))
 
-		expr, ok := billing_setting.ResolveTaskBillingExpr("typesafe", "jev", "jev-latest")
+		expr, ok := billing_setting.ResolveTaskBillingExpr("typesafe", "jev", "jev-1.16.0")
 		require.True(t, ok)
 		assert.Equal(t, wantExpr, expr)
 
+		latestExpr, ok := billing_setting.ResolveTaskBillingExpr("typesafe", "jev", "jev-latest")
+		require.True(t, ok)
+		assert.Equal(t, wantExpr, latestExpr)
+
 		settings.BillingMode["jev"] = billing_setting.BillingModeTieredExpr
 		settings.BillingExpr["jev"] = `tier("alias", u("input_tokens") * 0.084 / 1000000)`
-		custom, ok := billing_setting.ResolveTaskBillingExpr("typesafe", "jev", "jev-latest")
+		custom, ok := billing_setting.ResolveTaskBillingExpr("typesafe", "jev", "jev-1.16.0")
 		require.True(t, ok)
 		assert.Equal(t, `tier("alias", u("input_tokens") * 0.084 / 1000000)`, custom)
 	})

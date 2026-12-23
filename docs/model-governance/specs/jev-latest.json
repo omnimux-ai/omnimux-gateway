@@ -9,7 +9,7 @@
     "judgment"
   ],
   "status": "partial",
-  "checked_at": "2026-11-27",
+  "checked_at": "2026-12-22",
   "context_window_tokens": 65536,
   "max_output_tokens": null,
   "input_modalities": [
@@ -22,8 +22,8 @@
     {
       "claim": "jev-latest is TypeSafe's official alias pointing to the most recent stable release (currently jev-1.14.0).",
       "url": "https://docs.typesafe.ai/models",
-      "quote": "The most recent stable, official release. The default in our client SDKs, and the name the examples in these docs use.",
-      "retrieved_at": "2026-11-27"
+      "quote": "The latest stable release and the default in our client SDKs.",
+      "retrieved_at": "2026-12-22"
     },
     {
       "claim": "Underlying model Jev 1.14 has a default 64k (65536) per-request context and 32k per-question context, expandable to 262k tokens via TypeSafe-Danger-Zone-Long-Context: true.",
@@ -44,17 +44,17 @@
       "retrieved_at": "2026-11-27"
     },
     {
-      "claim": "OmniMux routes jev-latest through the embedded official typesafe@1.2.0 task plugin.",
+      "claim": "OmniMux routes jev-latest through the embedded typesafe@1.2.1 task plugin.",
       "url": "repo:plugins/tasks/typesafe/plugin.js",
-      "quote": "const MODELS = [\"jev-1.14.0\", \"jev-1.13.0\", \"jev-latest\", \"jev-preview\"];",
-      "retrieved_at": "2026-11-27"
+      "quote": "const MODELS = [\"jev-1.16.0\", \"jev-1.14.0\", \"jev-1.13.0\", \"jev-latest\", \"jev-preview\"];",
+      "retrieved_at": "2026-12-22"
     }
   ],
   "unknowns": [
     "alias_target_stability: TypeSafe states that jev-latest moves when a new stable release ships and does not publish advance cutover dates.",
     "max_output_tokens: System One models return structured typed answers rather than free-form token streams and TypeSafe docs publish no max_output_tokens limit."
   ],
-  "notes": "Official stable alias currently pointing to jev-1.14.0, served via embedded official QuantumNous/new-api-plugins typesafe@1.2.0 plugin. Task billing expression: tier(\"base\", u(\"input_tokens\") * 0.042 / 1000000).",
+  "notes": "Official stable alias currently pointing to jev-1.14.0, served via embedded typesafe@1.2.1 plugin. Task billing expression: tier(\"base\", u(\"input_tokens\") * 0.042 / 1000000).",
   "billing": {
     "unit": "per_token",
     "unit_label": {

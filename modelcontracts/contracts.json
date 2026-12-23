@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "47a99d5d528cfdef",
+  "version": "43df22ebb4818094",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -7137,6 +7137,73 @@
       "display_name": "Jev 1.14.0",
       "schemaVersion": "2.0",
       "contractVersion": "2006d1ffd885d008",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "typesafe-ai",
+      "brand_name": "TypeSafe AI",
+      "status": "partial",
+      "operation_ids": [
+        "judgment"
+      ],
+      "operations": [
+        {
+          "id": "judgment",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "max_output_tokens"
+      ],
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "tool_calling": false,
+      "streaming": false,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "context_window_tokens": 65536,
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.042,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Charged by reported usage: input tokens cost $0.042 per 1M tokens; output tokens are free.",
+          "zh": "按上游返回用量计费：输入词元 $0.042/百万词元，输出词元免费。"
+        }
+      }
+    },
+    "jev-1.16.0": {
+      "model_id": "jev-1.16.0",
+      "display_name": "Jev 1.16.0",
+      "schemaVersion": "2.0",
+      "contractVersion": "9886fee70f0d892f",
       "execution_status": "live",
       "family": "llm",
       "brand_id": "typesafe-ai",

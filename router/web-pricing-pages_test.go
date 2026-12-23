@@ -88,6 +88,12 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 			Contract:    jevContract,
 		},
 		{
+			ModelName:   "jev-1.16.0",
+			BrandName:   "TypeSafe AI",
+			EnableGroup: []string{"default"},
+			Contract:    jevContract,
+		},
+		{
 			ModelName:   "jev-1.13.0",
 			BrandName:   "TypeSafe AI",
 			EnableGroup: []string{"default"},
@@ -182,7 +188,7 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Equal(t, "/pricing/seedance-2-5?utm=1", trailing.Header().Get("Location"))
 
 	// Version snapshot, non-public group, encoded slash, and uncontracted models stay 200 noindex.
-	for _, path := range []string{"/pricing/jev-1.13.0", "/pricing/jev-latest", "/pricing/jev-preview", "/pricing/vendor%2Fmodel", "/pricing/internal-vip-only", "/pricing/uncontracted-legacy"} {
+	for _, path := range []string{"/pricing/jev-1.16.0", "/pricing/jev-1.13.0", "/pricing/jev-latest", "/pricing/jev-preview", "/pricing/vendor%2Fmodel", "/pricing/internal-vip-only", "/pricing/uncontracted-legacy"} {
 		res := performHostRequest(outer, http.MethodGet, path, "omnimux.ai")
 		assert.Equal(t, http.StatusOK, res.Code, path)
 		assert.Equal(t, "noindex, follow", res.Header().Get("X-Robots-Tag"), path)
@@ -234,6 +240,7 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 	assert.Equal(t, "Structured Judgment", formatPricingOperationLabel("judgment"))
 	assert.Equal(t, "Sound Effects", formatPricingOperationLabel("sound_effect_generation"))
 	assert.NotContains(t, merged, "gpt-image-2.5")
+	assert.NotContains(t, merged, "jev-1.16.0")
 	assert.NotContains(t, merged, "jev-1.13.0")
 	assert.NotContains(t, merged, "jev-latest")
 	assert.NotContains(t, merged, "jev-preview")
