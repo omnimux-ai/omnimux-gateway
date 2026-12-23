@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,17 +132,30 @@ func hookSettlementCommit(t *testing.T, hook func() error) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	original := db.Statement.ConnPool
-	db.Statement.ConnPool = &settlementCommitTestPool{sqlDB, hook}
+	// Cache reloads inside the hook may commit their own transactions.
+	var fired atomic.Bool
+	db.Statement.ConnPool = &settlementCommitTestPool{sqlDB, func() error {
+		if fired.CompareAndSwap(false, true) {
+			return hook()
+		}
+		return nil
+	}}
 	t.Cleanup(func() { db.Statement.ConnPool = original })
 }
 
-func TestSettlementDoesNotReapplyDeltaAfterRedisReload(t *testing.T) {
+func setupSettlementCacheDB(t *testing.T) *relaycommon.RelayInfo {
+	t.Helper()
 	_, info := setupSubscriptionDebtBilling(t, 100, 1000)
 	t.Setenv("LOG_SQL_DSN", "")
 	oldMaster := common.IsMasterNode
 	common.IsMasterNode = false
 	t.Cleanup(func() { common.IsMasterNode = oldMaster })
 	require.NoError(t, model.InitLogDB())
+	return info
+}
+
+func TestSettlementDoesNotReapplyDeltaAfterRedisReload(t *testing.T) {
+	info := setupSettlementCacheDB(t)
 	server, _, _, _ := useIndependentAuthSessionRedis(t)
 	_, err := model.GetUserCache(info.UserId)
 	require.NoError(t, err)
@@ -163,6 +177,28 @@ func TestSettlementDoesNotReapplyDeltaAfterRedisReload(t *testing.T) {
 	assert.Equal(t, 70, user.Quota)
 	assert.Equal(t, 970, token.RemainQuota)
 	assert.Equal(t, 30, token.UsedQuota)
+}
+
+func TestUnknownSettlementCannotAuthorizeFromStaleRedis(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	_, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	_, err = model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	hookSettlementCommit(t, func() error { return errors.New("lost settlement acknowledgement") })
+	err = model.SettleWalletQuota(info.UserId, 30, &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey})
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+
+	// A lost acknowledgement must not leave the original 100/1000 spendable.
+	ok, err := model.TryReserveUserQuota(info.UserId, 80)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	ok, err = model.TryReserveTokenQuota(info.TokenId, info.TokenKey, 980, false)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.Equal(t, 70, getUserQuota(t, info.UserId))
+	assert.Equal(t, 30, getTokenUsedQuota(t, info.TokenId))
 }
 
 func TestSettlementFailureRecordsConfirmedQuota(t *testing.T) {

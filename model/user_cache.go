@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const userCacheSchemaVersion = 2
@@ -116,11 +118,24 @@ func GetUserCache(userId int) (*UserBase, error) {
 		if floorErr == nil && floor > user.AuthVersion {
 			return nil, ErrUserAuthCachePending
 		}
-		if err := populateUserCache(*user); err != nil {
-			if errors.Is(err, ErrUserAuthCachePending) {
-				return nil, err
+		var cacheErr error
+		if common.BatchUpdateEnabled {
+			cacheErr = populateUserCache(*user)
+		} else {
+			cacheErr = withQuotaCacheHydrationLock(&User{}, userId, func(ctx context.Context, tx *gorm.DB) error {
+				var current User
+				if err := tx.Omit("password", "access_token").First(&current, userId).Error; err != nil {
+					return err
+				}
+				user = &current
+				return writeUserCacheWithContext(ctx, current.ToBaseUser(), true)
+			})
+		}
+		if cacheErr != nil {
+			if errors.Is(cacheErr, ErrUserAuthCachePending) || errors.Is(cacheErr, gorm.ErrRecordNotFound) {
+				return nil, cacheErr
 			}
-			common.SysLog(common.LogText("failed to synchronously populate user cache: %s", err.Error()))
+			common.SysLog(common.LogText("failed to synchronously populate user cache: %s", cacheErr.Error()))
 		}
 	}
 	return user.ToBaseUser(), nil

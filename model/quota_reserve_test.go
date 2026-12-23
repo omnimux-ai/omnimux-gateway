@@ -1,9 +1,12 @@
 package model
 
 import (
+	"errors"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -233,6 +236,153 @@ func TestQuotaSettlementDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
 		})
 	}
+}
+
+func TestQuotaHydrationDoesNotPublishPreSettlementSnapshot(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupQuotaMatrixDB(t, dialect, &User{}, &Token{})
+			oldKeyCol := commonKeyCol
+			if dialect == "postgres" {
+				commonKeyCol = `"key"`
+			} else {
+				commonKeyCol = "`key`"
+			}
+			t.Cleanup(func() { commonKeyCol = oldKeyCol })
+			resetBatchUpdateTestState(t)
+			useUserCacheMiniRedis(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+
+			userRead, tokenRead := make(chan struct{}), make(chan struct{})
+			allowPublish := make(chan struct{})
+			var capturedUser, capturedToken atomic.Bool
+			require.NoError(t, db.Callback().Query().After("gorm:query").Register("hold_pre_settlement_snapshots", func(tx *gorm.DB) {
+				var read chan struct{}
+				switch tx.Statement.Dest.(type) {
+				case *User:
+					if capturedUser.CompareAndSwap(false, true) {
+						read = userRead
+					}
+				case *Token:
+					if capturedToken.CompareAndSwap(false, true) {
+						read = tokenRead
+					}
+				}
+				if read != nil {
+					close(read)
+					select {
+					case <-allowPublish:
+					case <-time.After(10 * time.Second):
+						tx.AddError(errors.New("test did not release quota hydration"))
+					}
+				}
+			}))
+			userErr, tokenErr := make(chan error, 1), make(chan error, 1)
+			go func() {
+				_, err := GetUserCache(user.Id)
+				userErr <- err
+			}()
+			go func() {
+				_, err := GetTokenByKey(token.Key, false)
+				tokenErr <- err
+			}()
+			defer func() {
+				if allowPublish != nil {
+					close(allowPublish)
+				}
+			}()
+			for _, ready := range []<-chan struct{}{userRead, tokenRead} {
+				select {
+				case <-ready:
+				case <-time.After(5 * time.Second):
+					t.Fatal("first SQL snapshot was not read")
+				}
+			}
+			require.NoError(t, SettleWalletQuota(user.Id, 30, &SettlementToken{ID: token.Id, Key: token.Key}))
+			close(allowPublish)
+			require.NoError(t, <-userErr)
+			require.NoError(t, <-tokenErr)
+			allowPublish = nil
+			cachedUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			cachedToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 70, cachedUser.Quota)
+			assert.Equal(t, 70, cachedToken.RemainQuota)
+			assert.Equal(t, 30, cachedToken.UsedQuota)
+		})
+	}
+}
+
+func TestQuotaReservationRollbackDoesNotCreditNewHash(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	cache := useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 70)
+	token := createReserveTestToken(t, 70)
+	staleUser, staleToken := user, token
+	staleUser.Quota, staleToken.RemainQuota = 100, 100
+	require.NoError(t, populateUserCache(staleUser))
+	_, err := cacheInitToken(staleToken)
+	require.NoError(t, err)
+
+	const callback = "rehydrate_quota_after_denied_reservation"
+	require.NoError(t, DB.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+		switch tx.Statement.Model.(type) {
+		case *User:
+			cache.Del(getUserCacheKey(user.Id))
+			tx.AddError(populateUserCache(user))
+		case *Token:
+			cache.Del(getTokenCacheKey(token.Key))
+			_, err := cacheInitToken(token)
+			tx.AddError(err)
+		}
+	}))
+	t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+
+	reserved, err := TryReserveUserQuota(user.Id, 80)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+	reserved, err = TryReserveTokenQuota(token.Id, token.Key, 80, false)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+
+	currentUser, err := cacheGetUserBase(user.Id)
+	require.NoError(t, err)
+	currentToken, err := cacheGetTokenByKey(token.Key)
+	require.NoError(t, err)
+	assert.Equal(t, 70, currentUser.Quota)
+	assert.Equal(t, 70, currentToken.RemainQuota)
+	assert.Zero(t, currentToken.UsedQuota)
+}
+
+func TestSQLiteQuotaHydrationLockOnDeferredTransaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota-deferred.db") + "?_pragma=busy_timeout(25)&_pragma=journal_mode(WAL)"
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, pool.Close()) })
+	require.NoError(t, db.AutoMigrate(&Token{}))
+	require.NoError(t, db.Create(&Token{Id: 1, Key: "deferred-lock-fixture"}).Error)
+	oldDB := DB
+	DB = db
+	t.Cleanup(func() { DB = oldDB })
+	useUserCacheMiniRedis(t)
+	require.NoError(t, db.Exec(`CREATE TRIGGER forbid_status_update BEFORE UPDATE ON tokens
+		WHEN NEW.status = OLD.status BEGIN SELECT RAISE(ABORT, 'token row must not be touched'); END`).Error)
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	t.Cleanup(func() { _ = tx.Rollback().Error })
+
+	require.NoError(t, lockSQLiteQuotaCacheRow(tx, &Token{}, 1))
+	_, err = GetTokenByKey("missing-hydration-fixture", false)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "invalid keys must not wait for a SQLite write lock")
+	nextWrite := db.Model(&Token{}).Where("id = 1").UpdateColumn("status", 2)
+	require.ErrorContains(t, nextWrite.Error, "database is locked")
+	require.NoError(t, tx.Commit().Error)
+	require.NoError(t, db.Model(&Token{}).Where("id = 1").UpdateColumn("status", 2).Error)
 }
 
 func TestSettlementAfterTokenDeletion(t *testing.T) {
