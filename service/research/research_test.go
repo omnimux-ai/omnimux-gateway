@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2151,9 +2152,10 @@ func TestClipAudioFileHeadSandboxing(t *testing.T) {
 
 func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
 	cases := []struct {
-		name string
-		raw  string
-		want string
+		name   string
+		raw    string
+		apiKey string
+		want   string
 	}{
 		{
 			name: "empty",
@@ -2162,8 +2164,29 @@ func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
 		},
 		{
 			name: "json_fields_redacted",
-			raw:  `{"code":400,"message":"bad query","detail":"see https://api.example.com/v1/x?token=abc&sig=xyz Bearer secret.jwt.tok cookie=s123"}`,
-			want: "code=400 message=bad query detail=see https://api.example.com/v1/x?[redacted] Bearer [redacted] cookie=[redacted]",
+			raw:  `{"code":400,"message":"bad query","detail":"see https://api.example.com/v1/x?foo=bar&token=abc&sig=xyz Bearer secret.jwt.tok cookie=s123"}`,
+			want: "code=400 message=bad query detail=see [PRIVATE_MEDIA_URL] Bearer <REDACTED> cookie=[redacted]",
+		},
+		{
+			name: "json_url_without_known_token_param_still_strips_query",
+			raw:  `{"message":"fetch https://api.example.com/v1/x?foo=bar failed"}`,
+			want: "message=fetch https://api.example.com/v1/x?[redacted] failed",
+		},
+		{
+			name: "json_fallback_redacts_colon_secrets",
+			raw:  `{"unknown_err":"x","token":"tok_live_123","api_key":"sk-live-456"}`,
+			want: `{"unknown_err":"x","token":[redacted],"api_key":[redacted]}`,
+		},
+		{
+			name:   "sk_basic_apikey_and_rel_query_redacted",
+			raw:    `{"message":"err sk-proj-abc123456 Authorization: Basic dXNlcjpwYXNz key=custom_secret_9876 /v1/foo?key=AIza123&signature=abc"}`,
+			apiKey: "custom_secret_9876",
+			want:   `message=err sk-<REDACTED> Authorization: [redacted] [redacted] key=[redacted] /v1/foo?[redacted]`,
+		},
+		{
+			name: "cookie_header_redacted",
+			raw:  `{"message":"Cookie: session=xyz; foo=bar"}`,
+			want: `message=Cookie: [redacted]`,
 		},
 		{
 			name: "nested_error_object",
@@ -2175,18 +2198,48 @@ func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
 			raw:  strings.Repeat("x", 240),
 			want: strings.Repeat("x", 200) + "...",
 		},
+		{
+			name: "multibyte_cjk_truncated_safely",
+			raw:  strings.Repeat("测", 210),
+			want: strings.Repeat("测", 200) + "...",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, summarizeUpstreamErrorBody([]byte(tc.raw)))
+			assert.Equal(t, tc.want, summarizeUpstreamErrorBody([]byte(tc.raw), tc.apiKey))
 		})
 	}
 
-	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
-		return httpTextResponse(http.StatusBadRequest, "application/json", `{"code":400,"detail":"invalid param","token":"leak_me"}`), nil
+	var logBuf bytes.Buffer
+	common.LogWriterMu.Lock()
+	prevErrWriter := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = &logBuf
+	common.LogWriterMu.Unlock()
+	t.Cleanup(func() {
+		common.LogWriterMu.Lock()
+		gin.DefaultErrorWriter = prevErrWriter
+		common.LogWriterMu.Unlock()
 	})
-	_, _, rErr := svc.Search(context.Background(), SearchRequest{Platform: "xhs", Query: "demo", Range: "7d"}, nil)
+
+	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusBadRequest, "application/json", `{"code":400,"detail":"invalid param for upstream-fixture-tok","token":"leak_me"}`), nil
+	})
+	_, _, rErr := svc.Search(context.Background(), SearchRequest{Platform: "xhs", Query: "secret_query_val", Range: "7d"}, nil)
 	require.NotNil(t, rErr)
 	assert.Equal(t, http.StatusBadGateway, rErr.HTTPStatus)
 	assert.Equal(t, "upstream returned status 400", rErr.Message)
+
+	common.LogWriterMu.RLock()
+	logged := logBuf.String()
+	common.LogWriterMu.RUnlock()
+	assert.Contains(t, logged, "research upstream error:")
+	assert.Contains(t, logged, "model=xiaohongshu-search")
+	assert.Contains(t, logged, "path=/api/v1/xiaohongshu/app_v2/search_notes")
+	assert.NotContains(t, logged, "?keyword=")
+	assert.NotContains(t, logged, "secret_query_val")
+	assert.Contains(t, logged, "status=400")
+	assert.Contains(t, logged, "code=upstream_unavailable")
+	assert.Contains(t, logged, "summary=")
+	assert.NotContains(t, logged, "leak_me")
+	assert.NotContains(t, logged, "upstream-fixture-tok")
 }

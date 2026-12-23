@@ -1,7 +1,9 @@
 package influencer
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,4 +142,47 @@ func TestNormalizeSourceCreatorKeyPreservesSecUIDCase(t *testing.T) {
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, NormalizeSourceCreatorKey(tc.platform, tc.handle))
 	}
+}
+
+func TestAssembleFeedCreatorDiversityCaseInsensitive(t *testing.T) {
+	now := time.Now()
+	makeCand := func(id, creatorKey string, cvr float64, ageSec int64, style string) FeedCandidate {
+		return FeedCandidate{
+			ID:                id,
+			Category:          FeedCategoryGesture,
+			ActionTypes:       []string{"gesture_dance"},
+			AestheticStyles:   []string{style},
+			IsFemaleSolo:      true,
+			RemakeFeasibility: 0.9,
+			SourceCreatorKey:  creatorKey,
+			PoolStage:         PoolStageActive,
+			BayesianCVR:       cvr,
+			Impressions7d:     100,
+			CreatedAt:         now.Unix() - ageSec,
+		}
+	}
+	res := AssembleExploreFeedPage(FeedAssemblyInput{
+		UserID:   1,
+		IsGuest:  true,
+		Category: FeedCategoryRecommended,
+		PageSize: MinExplorePageSize,
+		Now:      now,
+		Candidates: []FeedCandidate{
+			makeCand("tpl_same_lower", "douyin:ms4wljabaaaa_same99", 0.50, 10, "pure_desire"),
+			makeCand("tpl_same_mixed", "douyin:MS4wLjABAAAA_Same99", 0.49, 20, "sweet_spicy_y2k"),
+			makeCand("tpl_other_1", "douyin:MS4wLjABAAAA_Other1", 0.30, 30, "hk_retro"),
+			makeCand("tpl_other_2", "douyin:MS4wLjABAAAA_Other2", 0.29, 40, "french_chic"),
+			makeCand("tpl_other_3", "douyin:MS4wLjABAAAA_Other3", 0.28, 50, "cool_guofeng"),
+			makeCand("tpl_other_4", "douyin:MS4wLjABAAAA_Other4", 0.27, 60, "kpop_idol"),
+			makeCand("tpl_other_5", "douyin:MS4wLjABAAAA_Other5", 0.26, 70, "everyday_natural"),
+		},
+	})
+	require.Len(t, res.Items, MinExplorePageSize)
+	sameCount := 0
+	for _, it := range res.Items {
+		if strings.EqualFold(it.Candidate.SourceCreatorKey, "douyin:MS4wLjABAAAA_Same99") {
+			sameCount++
+		}
+	}
+	assert.Equal(t, 1, sameCount, "mixed-case and lowercased Douyin source_creator_key must share creator diversity quota")
 }

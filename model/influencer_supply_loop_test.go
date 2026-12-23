@@ -545,11 +545,26 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			for _, fp := range []string{"fp_dy_case_1", "fp_dy_case_2"} {
 				require.NoError(t, UpsertInfluencerImportVideoAnalysis(ctx, &InfluencerImportVideoAnalysis{
 					MediaFingerprint: fp, SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
-					AnalysisStage: influencer.AnalysisStageL1Text, IsFemaleSolo: true,
+					SourceCreatorKey: "douyin:" + secUID,
+					AnalysisStage:    influencer.AnalysisStageL1Text, IsFemaleSolo: true,
 					ActionTypesJSON: `["gesture_dance"]`, AestheticStylesJSON: `["pure_desire"]`,
 					RemakeFeasibility: 0.9, Confidence: 0.9, AnalyzedAt: nowSec,
 				}))
 			}
+			var storedAnalysis InfluencerImportVideoAnalysis
+			require.NoError(t, db.Where("media_fingerprint = ?", "fp_dy_case_2").First(&storedAnalysis).Error)
+			assert.Equal(t, "douyin:"+secUID, storedAnalysis.SourceCreatorKey)
+			ingestCaseRes, err := IngestQualityGatedTemplate(ctx, "app", InfluencerSupplyIngestRecord{
+				TemplateID: "tpl_m5_dy_case_1", Category: "gesture", ActionTypes: []string{"gesture_dance"}, AestheticStyles: []string{"pure_desire"},
+				DurationSec: 12, Width: 540, Height: 960, IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				SourceCreatorKey: "douyin:" + secUID, Embedding: []float64{0, 0, 1},
+			}, nowSec)
+			require.NoError(t, err)
+			require.True(t, ingestCaseRes.GateResult.Passed)
+			var storedFeat InfluencerTemplateFeature
+			require.NoError(t, db.Where("surface = ? AND template_id = ?", "app", "tpl_m5_dy_case_1").First(&storedFeat).Error)
+			assert.Equal(t, "douyin:"+secUID, storedFeat.SourceCreatorKey)
+
 			require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
 				UserID: 601, ImportID: "imp_dy_case_1", MediaFingerprint: "fp_dy_case_1",
 				SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
@@ -569,6 +584,16 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			var healedSeed InfluencerSeedCreator
 			require.NoError(t, db.Where("seed_creator_id = ?", secSeedID).First(&healedSeed).Error)
 			assert.Equal(t, secUID, healedSeed.AuthorKey)
+
+			// Subsequent recompute seeing only lowercase links must not regress a healed mixed-case AuthorKey.
+			require.NoError(t, db.Model(&InfluencerUserImportLink{}).Where("import_id = ?", "imp_dy_case_2").Update("source_creator_key", "douyin:"+lowerSecUID).Error)
+			_, err = RecomputeInfluencerSeedCreators(ctx, nowSec+250, InfluencerSeedCreatorOptions{
+				P0WeeklyCap: 3, P1WeeklyCap: 2, EvictEmptyRounds: 3, EvictLowCVRRound: 2,
+			})
+			require.NoError(t, err)
+			var afterLowerSeed InfluencerSeedCreator
+			require.NoError(t, db.Where("seed_creator_id = ?", secSeedID).First(&afterLowerSeed).Error)
+			assert.Equal(t, secUID, afterLowerSeed.AuthorKey)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

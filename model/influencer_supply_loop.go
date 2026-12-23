@@ -216,7 +216,6 @@ func normalizeAnalysisJSONDefaults(row *InfluencerImportVideoAnalysis) {
 	}
 }
 
-// RecordInfluencerUserImportLink inserts a link/private import row idempotently by import_id.
 func normalizeSourceCreatorKeyField(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -229,6 +228,7 @@ func normalizeSourceCreatorKeyField(raw string) string {
 	return influencer.NormalizeSourceCreatorKey(platform, author)
 }
 
+// RecordInfluencerUserImportLink inserts a link/private import row idempotently by import_id.
 func RecordInfluencerUserImportLink(ctx context.Context, row *InfluencerUserImportLink) error {
 	if DB == nil || row == nil {
 		return nil

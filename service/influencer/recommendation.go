@@ -1203,7 +1203,8 @@ func AssembleExploreFeedPage(in FeedAssemblyInput) FeedAssemblyResult {
 	selected := make([]FeedAssemblyItem, 0, in.PageSize)
 
 	canTakeDiversity := func(cand FeedCandidate, strictCreator, strictWindow bool) bool {
-		if strictCreator && cand.SourceCreatorKey != "" && creatorCounts[cand.SourceCreatorKey] >= 1 {
+		creatorKey := strings.ToLower(strings.TrimSpace(cand.SourceCreatorKey))
+		if strictCreator && creatorKey != "" && creatorCounts[creatorKey] >= 1 {
 			return false
 		}
 		if strictWindow {
@@ -1259,8 +1260,8 @@ func AssembleExploreFeedPage(in FeedAssemblyInput) FeedAssemblyResult {
 					continue
 				}
 				usedIDs[sc.cand.ID] = true
-				if sc.cand.SourceCreatorKey != "" {
-					creatorCounts[sc.cand.SourceCreatorKey]++
+				if creatorKey := strings.ToLower(strings.TrimSpace(sc.cand.SourceCreatorKey)); creatorKey != "" {
+					creatorCounts[creatorKey]++
 				}
 				if ch == SourceChannelEditorial {
 					editorialUsed++

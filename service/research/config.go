@@ -567,19 +567,33 @@ func (s *Service) executeManagedRequest(ctx context.Context, up *ManagedUpstream
 	}
 	if rErr := classifyManagedResponseStatus(resp.StatusCode, resp.Header, raw); rErr != nil {
 		common.SysError(common.LogText("research upstream error: model=%s path=%s status=%d code=%s summary=%s",
-			modelHint, req.URL.Path, resp.StatusCode, rErr.Code, summarizeUpstreamErrorBody(raw)))
+			modelHint, req.URL.Path, resp.StatusCode, rErr.Code, summarizeUpstreamErrorBody(raw, up.APIKey)))
 		return nil, rErr.Code == ErrCodeUpstreamUnavailable && isRetryableHTTPStatus(resp.StatusCode), rErr
 	}
 	return raw, false, nil
 }
 
+const maxUpstreamErrorSummaryScanBytes = 4096
+
 var (
-	researchLogURLPattern    = regexp.MustCompile(`https?://[^\s"'<>]+`)
-	researchLogBearerPattern = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._\-+/=]+`)
-	researchLogKVSecretPat   = regexp.MustCompile(`(?i)(token|cookie|api[_-]?key|secret|password|sig)=[^\s&"',;]+`)
+	researchLogURLPattern      = regexp.MustCompile(`https?://[^\s"'<>]+`)
+	researchLogRelQueryPattern = regexp.MustCompile(`(^|[\s"'(\[])(/[^\s"'<>?]+\?[^\s"'<>]+)`)
+	researchLogBasicPattern    = regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9._\-+/=]+`)
+	researchLogSecretKVPattern = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|id_token|x[_-]?api[_-]?key|api[_-]?key|authorization|signature|password|secret|cookie|token|sign|sig|key)"?\s*[:=]\s*)(?:\[redacted\]|<REDACTED>|"[^"]*"|'[^']*'|[^\s&"',;}\]]+)`)
 )
 
-func summarizeUpstreamErrorBody(raw []byte) string {
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+func summarizeUpstreamErrorBody(raw []byte, apiKey string) string {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
 		return "empty body"
@@ -612,15 +626,27 @@ func summarizeUpstreamErrorBody(raw []byte) string {
 	if summary == "" {
 		summary = trimmed
 	}
+	// Cap raw/extracted text before whitespace normalization and regex scans so large HTML errors do not allocate megabytes.
+	summary = truncateUTF8Bytes(summary, maxUpstreamErrorSummaryScanBytes)
 	summary = strings.Join(strings.Fields(summary), " ")
+	if trimmedKey := strings.TrimSpace(apiKey); len(trimmedKey) >= 4 {
+		summary = strings.ReplaceAll(summary, trimmedKey, "[redacted]")
+	}
+	summary = SanitizeText(summary)
 	summary = researchLogURLPattern.ReplaceAllStringFunc(summary, func(match string) string {
 		if base, _, hasQuery := strings.Cut(match, "?"); hasQuery {
 			return base + "?[redacted]"
 		}
 		return match
 	})
-	summary = researchLogBearerPattern.ReplaceAllString(summary, "Bearer [redacted]")
-	summary = researchLogKVSecretPat.ReplaceAllString(summary, "$1=[redacted]")
+	summary = researchLogRelQueryPattern.ReplaceAllStringFunc(summary, func(match string) string {
+		if base, _, hasQuery := strings.Cut(match, "?"); hasQuery {
+			return base + "?[redacted]"
+		}
+		return match
+	})
+	summary = researchLogBasicPattern.ReplaceAllString(summary, "Basic [redacted]")
+	summary = researchLogSecretKVPattern.ReplaceAllString(summary, "${1}[redacted]")
 	if utf8.RuneCountInString(summary) > 200 {
 		runes := []rune(summary)
 		summary = string(runes[:200]) + "..."
