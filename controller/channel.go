@@ -86,11 +86,16 @@ func channelForReader(stored *model.Channel, sensitive bool) channelResponse {
 	}
 	view.HeaderOverride, view.ParamOverride, view.Setting = nil, nil, nil
 	view.BaseURL, view.OpenAIOrganization, view.Other = nil, nil, ""
-	if view.OtherInfo != "" {
-		info := view.GetOtherInfo()
-		if reason, ok := info["status_reason"].(string); ok {
-			info["status_reason"] = common.MaskSensitiveInfo(reason)
-			view.SetOtherInfo(info)
+	// Legacy channels also stored endpoint URLs inside other_info.
+	view.OtherInfo = ""
+	var status struct {
+		Reason string `json:"status_reason,omitempty"`
+		Time   int64  `json:"status_time,omitempty"`
+	}
+	if stored.OtherInfo != "" && common.UnmarshalJsonStr(stored.OtherInfo, &status) == nil {
+		status.Reason = common.MaskSensitiveInfo(status.Reason)
+		if data, err := common.Marshal(status); err == nil {
+			view.OtherInfo = string(data)
 		}
 	}
 	var routing struct {
@@ -126,8 +131,7 @@ func modelUpdateSettings(raw string) string {
 	return string(data)
 }
 
-func channelsForReader(c *gin.Context, channels []*model.Channel) []channelResponse {
-	sensitive := canAccessChannelField(c, authz.ChannelSensitiveWrite)
+func channelsForReader(channels []*model.Channel, sensitive bool) []channelResponse {
 	views := make([]channelResponse, 0, len(channels))
 	for _, ch := range channels {
 		views = append(views, channelForReader(ch, sensitive))
@@ -333,7 +337,7 @@ func GetAllChannels(c *gin.Context) {
 		typeCounts[r.Type] = r.Count
 	}
 	common.ApiSuccess(c, gin.H{
-		"items":       channelsForReader(c, channelData),
+		"items":       channelsForReader(channelData, canAccessChannelField(c, authz.ChannelSensitiveWrite)),
 		"total":       total,
 		"page":        pageInfo.GetPage(),
 		"page_size":   pageInfo.GetPageSize(),
@@ -419,6 +423,11 @@ func FixChannelsAbilities(c *gin.Context) {
 }
 
 func SearchChannels(c *gin.Context) {
+	sensitive := canAccessChannelField(c, authz.ChannelSensitiveWrite)
+	access := model.ChannelSearchAccess{
+		BaseURL: sensitive,
+		Key:     sensitive && canAccessChannelField(c, authz.ChannelSecretView),
+	}
 	keyword := c.Query("keyword")
 	group := c.Query("group")
 	modelKeyword := c.Query("model")
@@ -429,7 +438,7 @@ func SearchChannels(c *gin.Context) {
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
 	channelData := make([]*model.Channel, 0)
 	if enableTagMode {
-		tags, err := model.SearchTags(keyword, group, modelKeyword, idSort)
+		tags, err := model.SearchTags(keyword, group, modelKeyword, access, idSort)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -448,7 +457,7 @@ func SearchChannels(c *gin.Context) {
 			}
 		}
 	} else {
-		channels, err := model.SearchChannels(keyword, group, modelKeyword, idSort, sortOptions)
+		channels, err := model.SearchChannels(keyword, group, modelKeyword, access, sortOptions)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -513,7 +522,7 @@ func SearchChannels(c *gin.Context) {
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"items":       channelsForReader(c, pagedData),
+			"items":       channelsForReader(pagedData, sensitive),
 			"total":       total,
 			"type_counts": typeCounts,
 		},
@@ -1168,18 +1177,28 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 
-	baseURLFromPluginDefault := channel.Type == constant.ChannelTypeTaskPlugin &&
-		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
-	// 使用统一的校验函数
-	if err := validateChannel(&channel.Channel, false); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	// Preserve existing ChannelInfo to ensure multi-key channels keep correct state even if the client does not send ChannelInfo in the request.
 	originChannel, err := model.GetChannelById(channel.Id, true)
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	// An omitted destination on an existing plugin channel must retain its
+	// stored address. Only an explicit reset should select the plugin default.
+	_, addressProvided := requestData["base_url"]
+	keepPluginAddress := !addressProvided && channel.Type == constant.ChannelTypeTaskPlugin && originChannel.Type == channel.Type
+	if keepPluginAddress {
+		channel.BaseURL = originChannel.BaseURL
+	}
+	baseURLFromPluginDefault := !keepPluginAddress && channel.Type == constant.ChannelTypeTaskPlugin &&
+		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
+	if err := validateChannel(&channel.Channel, false); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if keepPluginAddress {
+		channel.BaseURL = nil
+	} else if baseURLFromPluginDefault {
+		requestData["base_url"] = channel.BaseURL
 	}
 	var originProxy string
 	proxyChanged := false

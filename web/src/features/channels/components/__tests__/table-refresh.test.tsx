@@ -31,6 +31,8 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { Channel } from '../../types'
 import { ChannelsProvider } from '../channels-provider'
@@ -43,6 +45,7 @@ await i18n.init({
   initAsync: false,
 })
 const clients: QueryClient[] = []
+const originalAuth = useAuthStore.getState().auth
 
 function channel(name: string): Channel {
   return {
@@ -80,6 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  useAuthStore.setState({ auth: originalAuth })
   localStorage.clear()
   clients.splice(0).forEach((client) => client.clear())
   vi.restoreAllMocks()
@@ -152,3 +156,30 @@ it('refetches the channel list with the current filters and marks Refresh busy w
   release()
   await waitFor(() => expect(refresh).toHaveAttribute('aria-busy', 'false'))
 })
+
+it.each([
+  [false, false, 'Filter by name or ID...'],
+  [true, false, 'Filter by name or ID...'],
+  [false, true, 'Filter by name or ID...'],
+  [true, true, 'Filter by name, ID, or key...'],
+] as const)(
+  'uses the supported search fields with sensitive_write=%s and secret_view=%s',
+  async (sensitiveWrite, secretView, placeholder) => {
+    useAuthStore.getState().auth.setUser({
+      id: 10,
+      username: 'operator',
+      role: ROLE.ADMIN,
+      permissions: {
+        admin_permissions: {
+          channel: {
+            read: true,
+            sensitive_write: sensitiveWrite,
+            secret_view: secretView,
+          },
+        },
+      },
+    })
+    await renderChannelsPage(() => Promise.resolve())
+    expect(screen.getByPlaceholderText(placeholder)).toBeVisible()
+  }
+)

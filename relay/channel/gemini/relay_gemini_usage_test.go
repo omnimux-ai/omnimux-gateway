@@ -1210,3 +1210,63 @@ func TestGeminiChatStreamKeepsToolDeltasSeparateFromTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestGeminiChatStreamKeepsFirstFrameToolsOnTheirCandidates(t *testing.T) {
+	previous := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previous })
+
+	for _, tc := range []struct {
+		name, candidateZero string
+		hasFirstCall        bool
+	}{
+		{"empty first candidate", `{"index":0,"content":{"parts":[]}}`, false},
+		{"both candidates call tools", `{"index":0,"content":{"parts":[{"functionCall":{"id":"call-zero","name":"first","args":{"value":0}}}]}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			info := &relaycommon.RelayInfo{
+				IsStream: true, RelayFormat: types.RelayFormatOpenAI, DisablePing: true,
+				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "gemini-test"},
+			}
+			body := `data: {"candidates":[` + tc.candidateZero + `,{"index":1,"content":{"parts":[{"functionCall":{"id":"call-one","name":"second","args":{"value":1}}}]}}]}` + "\n\n" +
+				"data: [DONE]\n\n"
+			_, apiErr := GeminiChatStreamHandler(c, info, &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))})
+			require.Nil(t, apiErr)
+
+			calls := make(map[int]dto.ToolCallResponse)
+			for line := range strings.SplitSeq(w.Body.String(), "\n") {
+				data, ok := strings.CutPrefix(strings.TrimSpace(line), "data: ")
+				if !ok || data == "[DONE]" {
+					continue
+				}
+				var chunk dto.ChatCompletionsStreamResponse
+				require.NoError(t, common.UnmarshalJsonStr(data, &chunk))
+				for _, choice := range chunk.Choices {
+					for _, delta := range choice.Delta.ToolCalls {
+						call := calls[choice.Index]
+						if delta.ID != "" {
+							assert.Empty(t, call.ID, "tool identity must be emitted once")
+							call.ID = delta.ID
+							call.Function.Name = delta.Function.Name
+						}
+						call.Function.Arguments += delta.Function.Arguments
+						calls[choice.Index] = call
+					}
+				}
+			}
+			assert.Equal(t, "call-one", calls[1].ID)
+			assert.Equal(t, "second", calls[1].Function.Name)
+			assert.JSONEq(t, `{"value":1}`, calls[1].Function.Arguments)
+			if tc.hasFirstCall {
+				assert.Equal(t, "call-zero", calls[0].ID)
+				assert.Equal(t, "first", calls[0].Function.Name)
+				assert.JSONEq(t, `{"value":0}`, calls[0].Function.Arguments)
+			} else {
+				assert.NotContains(t, calls, 0)
+			}
+		})
+	}
+}

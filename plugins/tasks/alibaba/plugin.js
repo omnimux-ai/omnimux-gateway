@@ -1449,7 +1449,8 @@ export const native = {
   taskStatus: function (ctx, task) {
     const data = task.data || {},
       output = Object.assign({}, data.output || {}, { task_id: task.task_id });
-    if (task.action === "audio_transcription" && task.status === "FAILURE" && ["PENDING", "RUNNING", "SUCCEEDED", undefined].includes(output.task_status)) {
+    // Poll failures can leave the last upstream reply in task.data.
+    if (task.status === "FAILURE" && ["PENDING", "RUNNING", "SUCCEEDED", undefined].includes(output.task_status)) {
       output.task_status = "FAILED";
       output.code = "InternalError";
       output.message = task.fail_reason || "task failed";

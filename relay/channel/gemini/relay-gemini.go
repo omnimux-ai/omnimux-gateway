@@ -529,31 +529,31 @@ func GeminiChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *
 
 		logger.LogDebug(c, "info.SendResponseCount = %d", info.SendResponseCount)
 		if info.SendResponseCount == 0 && (len(payload) != 0 || len(terminal) != 0 || info.RelayFormat == types.RelayFormatClaude) {
-			// send first response
 			emptyResponse := helper.GenerateStartEmptyResponse(id, createAt, info.UpstreamModelName, nil)
 			// Claude message_start is emitted from this first OpenAI chunk.
 			// Carry upstream usage when the current Gemini frame provided it.
 			emptyResponse.Usage = response.Usage
-			if response.IsToolCall() {
-				if len(emptyResponse.Choices) > 0 && len(response.Choices) > 0 {
-					toolCalls := response.Choices[0].Delta.ToolCalls
-					copiedToolCalls := make([]dto.ToolCallResponse, len(toolCalls))
-					for idx := range toolCalls {
-						copiedToolCalls[idx] = toolCalls[idx]
-						copiedToolCalls[idx].Function.Arguments = ""
+			if len(payload) > 0 {
+				roleChoice := emptyResponse.Choices[0]
+				emptyResponse.Choices = emptyResponse.Choices[:0]
+				for _, choice := range payload {
+					start := roleChoice
+					start.Index = choice.Index
+					// Tool identity in the start chunk must match the candidate
+					// and tool index of its argument delta.
+					start.Delta.ToolCalls = slices.Clone(choice.Delta.ToolCalls)
+					for idx := range start.Delta.ToolCalls {
+						start.Delta.ToolCalls[idx].Function.Arguments = ""
+						tool := &choice.Delta.ToolCalls[idx]
+						tool.ID = ""
+						tool.Type = nil
+						tool.Function.Name = ""
 					}
-					emptyResponse.Choices[0].Delta.ToolCalls = copiedToolCalls
+					emptyResponse.Choices = append(emptyResponse.Choices, start)
 				}
-				err := handleStream(c, info, emptyResponse)
-				if err != nil {
-					logger.LogError(c, err.Error())
-				}
-				response.ClearToolCalls()
-			} else {
-				err := handleStream(c, info, emptyResponse)
-				if err != nil {
-					logger.LogError(c, err.Error())
-				}
+			}
+			if err := handleStream(c, info, emptyResponse); err != nil {
+				logger.LogError(c, err.Error())
 			}
 		}
 

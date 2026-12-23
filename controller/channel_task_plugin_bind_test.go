@@ -90,7 +90,7 @@ func TestUpdateChannelTaskPluginRequiresBindPermission(t *testing.T) {
 	setupTaskPluginBindChannelTest(t)
 	const key = "channel-bind-update"
 	source := `
-export const meta = {apiVersion: 1, key: "channel-bind-update", name: "Bind", version: "1.0.0", author: {name: "Test"}, models: ["doc"], fetchMode: "per_task"};
+export const meta = {apiVersion: 1, key: "channel-bind-update", name: "Bind", baseUrl: "https://default.example", version: "1.0.0", author: {name: "Test"}, models: ["doc"], fetchMode: "per_task"};
 export function buildSubmitRequest() { return {}; }
 export function parseSubmitResponse() { return {}; }
 export function buildQueryRequest() { return {}; }
@@ -129,6 +129,21 @@ export function parseTaskResult() { return {}; }
 	UpdateChannel(context)
 	assert.Contains(t, recorder.Body.String(), "task plugin channels require the task_plugin.bind permission")
 	assert.Contains(t, recorder.Body.String(), `"success":false`)
+
+	require.NoError(t, authz.SetUserPermissions(42, authz.PermissionsMap{
+		authz.ResourceTaskPlugin: {authz.ActionBind: true},
+		authz.ResourceChannel:    {authz.ActionWrite: true},
+	}))
+	routing := strings.Replace(payload, `"base_url":"https://example.com",`, "", 1)
+	routing = strings.Replace(routing, `"key":"sk",`, "", 1)
+	updated := putUpdateChannel(t, 42, common.RoleAdminUser, routing)
+	require.Contains(t, updated.Body.String(), `"success":true`)
+	stored, err := model.GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	require.Equal(t, baseURL, stored.GetBaseURL())
+	explicitDefault := strings.Replace(payload, `"base_url":"https://example.com"`, `"base_url":""`, 1)
+	denied := putUpdateChannel(t, 42, common.RoleAdminUser, explicitDefault)
+	assert.Contains(t, denied.Body.String(), `"success":false`)
 }
 
 func TestAddChannelTaskPluginPersistsPluginDefaultBaseURLAndAuditsSource(t *testing.T) {

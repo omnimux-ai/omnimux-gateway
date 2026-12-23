@@ -311,8 +311,9 @@ func TestChannelReaderResponses(t *testing.T) {
 	require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
 	require.NoError(t, authz.Init(model.DB))
 	row := model.Channel{
-		Type: 1, Name: "routing-only", Models: "test-model", Group: "default",
-		BaseURL: new("https://hidden-host.example"), OpenAIOrganization: new("hidden-org"), Other: "hidden-other",
+		Type: 1, Name: "routing-only", Models: "test-model", Group: "default", Tag: new("routing-group"),
+		OtherInfo: `{"base_url":"hidden-legacy","public_url":"hidden-public","api_url":"hidden-api","status_time":12345}`,
+		BaseURL:   new("https://hidden-host.example"), OpenAIOrganization: new("hidden-org"), Other: "hidden-other",
 		Key: "short-key\nlong-private-credential", ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2},
 		Setting:       new(`{"proxy":"http://hidden-proxy","task_extend_plugin_keys":["image"],"pass_through_body_enabled":true,"system_prompt":"hidden-prompt"}`),
 		OtherSettings: `{"plugin_config":{"key":"hidden-plugin"},"upstream_model_update_last_detected_models":["pending-model"]}`,
@@ -361,6 +362,21 @@ func TestChannelReaderResponses(t *testing.T) {
 	assert.NotContains(t, fullScope, "short-key")
 	revoked := request(t, GetChannel, "/api/channel/"+id, "", 2, common.RoleAdminUser, "channel:read", "channel:sensitive_write")
 	assert.NotContains(t, revoked, "hidden-")
+	for _, mode := range []string{"false", "true"} {
+		search := "/api/channel/search?tag_mode=" + mode + "&keyword="
+		byName := request(t, SearchChannels, search+"routing-only", "", 2, common.RoleAdminUser)
+		assert.Contains(t, byName, `"total":1`)
+		assert.Contains(t, byName, "status_time")
+		assert.NotContains(t, byName, "hidden-")
+		for _, keyword := range []string{"hidden-host", "short-key%0Along-private-credential"} {
+			limited := request(t, SearchChannels, search+keyword, "", 1, common.RoleRootUser, "channel:read")
+			assert.Contains(t, limited, `"total":0`)
+			full := request(t, SearchChannels, search+keyword, "", 1, common.RoleRootUser)
+			assert.Contains(t, full, `"total":1`)
+		}
+		byKey := request(t, SearchChannels, search+"short-key%0Along-private-credential", "", 43, common.RoleAdminUser)
+		assert.Contains(t, byKey, `"total":0`)
+	}
 	for _, tc := range []struct {
 		name       string
 		handler    gin.HandlerFunc

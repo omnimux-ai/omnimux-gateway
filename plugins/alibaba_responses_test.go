@@ -1607,6 +1607,72 @@ func TestAlibabaFileTrans(t *testing.T) {
 		assert.Equal(t, want, result.Status)
 		assert.Empty(t, result.UsageFacts)
 	}
+
+	t.Run("native query projects gateway failures", func(t *testing.T) {
+		const queryPath = "/ali/api/v1/tasks/:task_id"
+		const reason = "Failed to query the upstream task status"
+		query, found := registry.Generation().LookupDeclaredRoute(http.MethodGet, queryPath)
+		require.True(t, found)
+		for _, tc := range []struct {
+			name   string
+			status model.TaskStatus
+			data   []byte
+			want   map[string]any
+		}{
+			{
+				name:   "poll limit with stale submission snapshot",
+				status: model.TaskStatusFailure,
+				data:   submit.TaskData,
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
+				name:   "poll limit with stale running snapshot",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"RUNNING"}}`),
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
+				name:   "gateway rejected incomplete success",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"SUCCEEDED"}}`),
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
+				name:   "missing upstream snapshot",
+				status: model.TaskStatusFailure,
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
+				name:   "upstream reported failure",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"FAILED","code":"FILE_403_FORBIDDEN","message":"cannot open file"}}`),
+				want:   map[string]any{"task_status": "FAILED", "code": "FILE_403_FORBIDDEN", "message": "cannot open file"},
+			},
+			{
+				name:   "currently pending",
+				status: model.TaskStatusQueued,
+				data:   submit.TaskData,
+				want:   map[string]any{"task_status": "PENDING"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				task.Status = tc.status
+				task.FailReason = ""
+				if tc.status == model.TaskStatusFailure {
+					task.FailReason = reason
+				}
+				task.Data = tc.data
+				view, err := service.BuildTaskPluginView(task)
+				require.NoError(t, err)
+				encoded, err := common.Marshal(view)
+				require.NoError(t, err)
+				value, err := plugin.Engine.CallPath(t.Context(), "native", []string{query.Route.Render}, map[string]any{}, jsplugin.RawJSON(encoded))
+				require.NoError(t, err)
+				tc.want["task_id"] = info.PublicTaskID
+				assert.Equal(t, tc.want, alibabaObject(t, value)["output"])
+			})
+		}
+	})
 }
 
 func TestAlibabaASRFlash(t *testing.T) {
