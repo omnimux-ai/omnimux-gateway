@@ -4178,3 +4178,149 @@ func TestSoraPluginDecodeSeedance26AndFlashContracts(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "10 images / 5 videos / 5 audios")
 }
+
+func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+
+	decode := func(payload map[string]any) (map[string]any, error) {
+		ctx := map[string]any{
+			"model":         "kling-4-5",
+			"upstreamModel": "kling45-openai-decoder",
+			"body":          map[string]any{"kind": "json", "value": payload},
+		}
+		res, _, err := plugin.Engine.CallPathWithMemberJSON(
+			context.Background(), 0, plugin.Meta.JSONTextMember("requestBody"),
+			"protocols", []string{"openai_video", "decodeRequest"}, ctx,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out, _ := res.(map[string]any)
+		return out, nil
+	}
+
+	// Fixed-resolution SKU omits `resolution` on wire and emits `first_frame` + `last_frame`.
+	for _, tc := range []struct {
+		upstream string
+		res      string
+		wantRes  bool
+	}{
+		{"kling-v4.5-j-480p", "480p", false},
+		{"kling-v4.5-j-1080p", "1080p", false},
+		{"kling-4.5", "480p", true},
+		{"kling-4.5", "1080p", true},
+	} {
+		t.Run(tc.upstream+"-"+tc.res, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "kling-4-5",
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenAI,
+					ChannelBaseUrl:    "https://upstream.example.invalid",
+					IsModelMapped:     true,
+					UpstreamModelName: tc.upstream,
+				},
+				TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+			}
+			adaptor := New(plugin)
+			adaptor.Init(info)
+			assert.True(t, adaptor.isUnpinnedSeedanceFlashRequest(info))
+
+			payload := fmt.Sprintf(`{"model":"kling-4-5","prompt":"morph","seconds":10,"resolution":"%s","aspect_ratio":"adaptive","image_with_roles":[{"url":"https://cdn.example.test/f.png","role":"first_frame"},{"url":"https://cdn.example.test/l.png","role":"last_frame"}]}`, tc.res)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+			reader, err := adaptor.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, tc.upstream, sent["model"])
+			assert.Equal(t, float64(10), sent["seconds"])
+			assert.Equal(t, "https://cdn.example.test/f.png", sent["first_frame"])
+			assert.Equal(t, "https://cdn.example.test/l.png", sent["last_frame"])
+			assert.NotContains(t, sent, "aspect_ratio")
+			assert.NotContains(t, sent, "input_reference")
+			assert.NotContains(t, sent, "image_with_roles")
+			if tc.wantRes {
+				assert.Equal(t, tc.res, sent["resolution"])
+			} else {
+				assert.NotContains(t, sent, "resolution")
+			}
+
+			facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+			require.NoError(t, err)
+			assert.Equal(t, float64(10), facts["seconds"])
+			assert.Equal(t, tc.res, facts["resolution"])
+		})
+	}
+
+	// Completion without seconds preserves submit quota (returns empty facts); outer duration ignored.
+	resNoSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+		map[string]any{"model": "kling-4-5", "upstreamModel": "kling-4.5"},
+		map[string]any{"status": "SUCCESS"},
+		map[string]any{"model": "kling-4.5", "status": "completed", "duration": 152},
+	)
+	require.NoError(t, err)
+	assert.Empty(t, resNoSec)
+
+	// Decoder stores input_reference/last_frame for capability filtering and rejects invalid shapes.
+	decoded, err := decode(map[string]any{
+		"model": "kling-4-5", "prompt": "morph", "seconds": "12", "resolution": "1080P",
+		"first_frame": "https://cdn.example.test/f.png", "last_frame": "https://cdn.example.test/l.png",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "first_last_frame", decoded["action"])
+	reqBody := decoded["requestBody"].(map[string]any)
+	assert.Equal(t, "https://cdn.example.test/f.png", reqBody["input_reference"])
+	assert.Equal(t, "https://cdn.example.test/l.png", reqBody["last_frame"])
+	assert.Equal(t, "1080p", reqBody["resolution"])
+
+	for _, tc := range []struct {
+		name    string
+		payload map[string]any
+		wantErr string
+	}{
+		{"seconds 5 rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 5, "resolution": "480p"}, "10 to 45"},
+		{"audio false rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "audio": false}, "cannot be disabled"},
+		{"last_frame only rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "last_frame": "https://cdn.example.test/l.png"}, "requires first_frame"},
+		{"adaptive on t2v rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "aspect_ratio": "adaptive"}, "text_to_video"},
+		{"resolution 720p rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "720p"}, "not supported"},
+		{"reference_image_urls rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "reference_image_urls": []string{"https://cdn.example.test/r.png"}}, "reference_image_urls"},
+		{"reference_images rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "reference_images": []string{"https://cdn.example.test/r.png"}}, "reference_images"},
+		{"draft rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "draft": true}, "draft"},
+		{"prompt_mode rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "prompt_mode": "precision"}, "prompt_mode"},
+		{"aspect_ratio ratio conflict rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "aspect_ratio": "16:9", "ratio": "9:16"}, "must match"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decode(tc.payload)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+
+	// Unpinned multipart upload is rejected instead of falling through as text_to_video.
+	_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+		"model":         "kling-4-5",
+		"upstreamModel": "kling-v4.5-j-480p",
+		"baseUrl":       "https://upstream.example.invalid",
+		"apiKey":        "k",
+		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10},
+		"files":         []map[string]any{{"field": "input_reference", "ref": "r1", "filename": "f.png"}},
+	})
+	require.ErrorContains(t, err, "multipart")
+
+	// first_frame_image / last_frame_image aliases map cleanly to input_reference / last_frame.
+	aliasDecoded, err := decode(map[string]any{
+		"model": "kling-4-5", "prompt": "alias", "seconds": 10, "resolution": "480p",
+		"first_frame_image": "https://cdn.example.test/f.png",
+		"last_frame_image":  "https://cdn.example.test/l.png",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "first_last_frame", aliasDecoded["action"])
+	aliasBody := aliasDecoded["requestBody"].(map[string]any)
+	assert.Equal(t, "https://cdn.example.test/f.png", aliasBody["input_reference"])
+	assert.Equal(t, "https://cdn.example.test/l.png", aliasBody["last_frame"])
+}

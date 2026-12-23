@@ -777,6 +777,44 @@ func TestVideoCapabilitiesHappyWanRules(t *testing.T) {
 	}
 }
 
+func TestVideoCapabilitiesKling45Rules(t *testing.T) {
+	doc := fmt.Sprintf(`{"models":{
+		"kling-4-5":[
+			{"channel_id":32,"channel_type":%d,"profile":"apimart_video","upstream_model":"kling-v4.5-preview","base_url":"https://example.com/native","evidence":"native","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"}
+			]},
+			{"channel_id":151,"channel_type":%d,"profile":%q,"upstream_model":"kling-4.5","base_url":"https://example.com/openai","evidence":"openai 480p","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]}]},
+				{"id":"first_frame","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio"}]},
+				{"id":"first_last_frame","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio"}]}
+			]}
+		]
+	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeOpenAI, VideoProfileKling45OpenAI)
+
+	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
+	require.NoError(t, err)
+	assert.True(t, rules.HasKling45OpenAI("kling-4-5"))
+	assert.True(t, rules.HasProtocol("kling-4-5", VideoProtocolGenerations))
+	assert.True(t, rules.HasProtocol("kling-4-5", VideoProtocolOpenAI))
+	assert.True(t, rules.Accepts("kling-4-5", 151, VideoRequest{
+		Operation:  "first_last_frame",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "first_frame": 1, "last_frame": 1},
+		Parameters: map[string]any{"duration": 10, "resolution": "480p", "aspect_ratio": "adaptive"},
+	}))
+	assert.False(t, rules.Accepts("kling-4-5", 151, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "480p"},
+	}))
+	bad := fmt.Sprintf(`{"models":{"kling-4-5":[{"channel_id":151,"channel_type":%d,"profile":%q,"upstream_model":"kling-4.5","base_url":"https://example.com","evidence":"e","operations":[{"id":"text_to_video","parameters":[{"name":"duration","minimum":3,"maximum":45},{"name":"resolution","enum":["480p"],"fixed":"480p"}]}]}]}}`, constant.ChannelTypeOpenAI, VideoProfileKling45OpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(bad))
+	require.Error(t, err)
+}
+
 func TestPruneSubsumedVideoOperationsDropsStrictSubsets(t *testing.T) {
 	floatPtr := func(v float64) *float64 { return &v }
 	wide := Operation{

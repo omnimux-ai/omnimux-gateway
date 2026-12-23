@@ -25,6 +25,7 @@ const (
 	VideoProfileSeedanceOpenAI       = "seedance_openai_video"
 	VideoProfileWanOpenAI            = "wan_openai_video"
 	VideoProfileHappyWanOpenAI       = "happywan_openai_video"
+	VideoProfileKling45OpenAI        = "kling45_openai_video"
 	VideoProfileAutoDLH3Video        = "autodl_h3_video"
 	seedance25VideoRequestModel      = "seedance-2-5"
 	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
@@ -34,6 +35,7 @@ const (
 	wan30VideoRequestModel           = "wan-3.0"
 	happywanVideoRequestModel        = "happywan"
 	happywanTaskVideoRequestModel    = "happywan-task"
+	kling45VideoRequestModel         = "kling-4-5"
 	magi2VideoRequestModel           = "magi-2"
 	minimaxH3VideoModel              = "minimax-h3-video"
 )
@@ -50,6 +52,7 @@ func isAPIMartManagedRequestModel(modelID string) bool {
 		modelID == seedance20VideoRequestModel ||
 		modelID == wan30VideoRequestModel ||
 		modelID == happywanVideoRequestModel ||
+		modelID == kling45VideoRequestModel ||
 		modelID == magi2VideoRequestModel
 }
 
@@ -107,6 +110,7 @@ type videoModelRules struct {
 	seedanceMultimodalOpenAI bool
 	wanOpenAI                bool
 	happywanOpenAI           bool
+	kling45OpenAI            bool
 	autodlH3Video            bool
 }
 
@@ -163,6 +167,11 @@ func (rules *VideoCapabilities) HasWanOpenAI(modelID string) bool {
 // HasHappyWanOpenAI reports whether this public model has the HappyWan OpenAI decoder.
 func (rules *VideoCapabilities) HasHappyWanOpenAI(modelID string) bool {
 	return rules.rulesForModel(modelID).happywanOpenAI
+}
+
+// HasKling45OpenAI reports whether this public model has the Kling 4.5 OpenAI decoder.
+func (rules *VideoCapabilities) HasKling45OpenAI(modelID string) bool {
+	return rules.rulesForModel(modelID).kling45OpenAI
 }
 
 // HasAutoDLH3Video reports whether this public model runs through the AutoDL H3 workflow plugin.
@@ -325,6 +334,7 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI
 			model.wanOpenAI = model.wanOpenAI || channel.Profile == VideoProfileWanOpenAI
 			model.happywanOpenAI = model.happywanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI
+			model.kling45OpenAI = model.kling45OpenAI || channel.Profile == VideoProfileKling45OpenAI
 			model.autodlH3Video = model.autodlH3Video || channel.Profile == VideoProfileAutoDLH3Video
 		}
 		for _, channel := range model.channels {
@@ -386,6 +396,10 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 		validType = (contract.ModelID == happywanVideoRequestModel && contract.GatewayProtocol != VideoProtocolOpenAI ||
 			contract.ModelID == happywanTaskVideoRequestModel && contract.GatewayProtocol == VideoProtocolOpenAI) &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
+	case VideoProfileKling45OpenAI:
+		channel.Protocol = VideoProtocolOpenAI
+		validType = contract.ModelID == kling45VideoRequestModel && contract.GatewayProtocol != VideoProtocolOpenAI &&
+			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
 	case VideoProfileAutoDLH3Video:
 		channel.Protocol = VideoProtocolOpenAI
 		validType = contract.ModelID == minimaxH3VideoModel && channel.ChannelType == constant.ChannelTypeTaskPlugin &&
@@ -411,7 +425,8 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 			return VideoChannelRule{}, err
 		}
 		if channel.Profile == VideoProfileSeedance25OpenAI || channel.Profile == VideoProfileSeedanceOpenAI ||
-			channel.Profile == VideoProfileWanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI {
+			channel.Profile == VideoProfileWanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI ||
+			channel.Profile == VideoProfileKling45OpenAI {
 			for _, parameter := range operation.Parameters {
 				if parameter.Name != "resolution" {
 					continue
@@ -554,6 +569,11 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		return operation, nil
 	case VideoProfileHappyWanOpenAI:
 		if err := validateHappyWanOpenAIVideoOperation(&operation); err != nil {
+			return Operation{}, err
+		}
+		return operation, nil
+	case VideoProfileKling45OpenAI:
+		if err := validateKling45OpenAIVideoOperation(&operation); err != nil {
 			return Operation{}, err
 		}
 		return operation, nil
@@ -1002,6 +1022,93 @@ func validateHappyWanOpenAIVideoOperation(operation *Operation) error {
 	return nil
 }
 
+func validateKling45OpenAIVideoOperation(operation *Operation) error {
+	switch operation.ID {
+	case operationTextToVideo, operationFirstFrame, operationFirstLastFrame:
+	default:
+		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, VideoProfileKling45OpenAI)
+	}
+	inputLimits := map[string]int{"first_frame": 1, "last_frame": 1}
+	hasPrompt, hasFirst, hasLast := false, false, false
+	for _, input := range operation.Inputs {
+		if input.Slot == "prompt" {
+			if !input.Required {
+				return fmt.Errorf("%s requires a prompt input", VideoProfileKling45OpenAI)
+			}
+			hasPrompt = true
+			continue
+		}
+		limit, known := inputLimits[input.Slot]
+		if !known || input.FirstItemRole != "" || input.Min == nil || input.Max == nil ||
+			*input.Min < 0 || *input.Max < 1 || *input.Max > limit || *input.Min > *input.Max {
+			return fmt.Errorf("operation %q slot %q has incompatible media semantics for %s", operation.ID, input.Slot, VideoProfileKling45OpenAI)
+		}
+		if input.Slot == "first_frame" {
+			hasFirst = true
+		} else {
+			hasLast = true
+		}
+	}
+	if !hasPrompt {
+		return fmt.Errorf("%s requires a prompt input", VideoProfileKling45OpenAI)
+	}
+	switch operation.ID {
+	case operationTextToVideo:
+		if hasFirst || hasLast {
+			return fmt.Errorf("text_to_video accepts only prompt input")
+		}
+	case operationFirstFrame:
+		if !hasFirst || hasLast {
+			return fmt.Errorf("first_frame requires prompt and first_frame only")
+		}
+	case operationFirstLastFrame:
+		if !hasFirst || !hasLast {
+			return fmt.Errorf("first_last_frame requires prompt, first_frame and last_frame only")
+		}
+	}
+	allowedRatios := []string{"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
+	if operation.ID == operationFirstFrame || operation.ID == operationFirstLastFrame {
+		allowedRatios = []string{"adaptive"}
+	}
+	allowedRes := []string{"480p", "1080p"}
+	hasDuration, hasResolution := false, false
+	for i := range operation.Parameters {
+		parameter := &operation.Parameters[i]
+		switch parameter.Name {
+		case "duration":
+			if !validIntegerParameterRange(*parameter, 10, 45) || parameter.Default != nil {
+				return fmt.Errorf("%s requires an explicit integer duration from 10 to 45 seconds", VideoProfileKling45OpenAI)
+			}
+			parameter.Required = true
+			hasDuration = true
+		case "resolution":
+			resolution, ok := parameter.Fixed.(string)
+			if parameter.Type != "enum" || !ok || !slices.Contains(allowedRes, resolution) {
+				return fmt.Errorf("%s requires one fixed resolution in %v", VideoProfileKling45OpenAI, allowedRes)
+			}
+			parameter.Default = nil
+			parameter.Required = true
+			hasResolution = true
+		case "aspect_ratio":
+			if !validStringEnumParameter(*parameter, allowedRatios) {
+				return fmt.Errorf("%s aspect_ratio is invalid or conflicts with its enum", VideoProfileKling45OpenAI)
+			}
+		case "generate_audio":
+			if parameter.Type != "boolean" || parameter.Fixed != true {
+				return fmt.Errorf("%s generate_audio must be fixed true", VideoProfileKling45OpenAI)
+			}
+		default:
+			return fmt.Errorf("parameter %q is unavailable for %s", parameter.Name, VideoProfileKling45OpenAI)
+		}
+	}
+	if !hasDuration || !hasResolution {
+		return fmt.Errorf("%s requires duration and fixed resolution parameters", VideoProfileKling45OpenAI)
+	}
+	stripMediaPresentationLimits(operation)
+	operation.ModeKind = operation.ID
+	return nil
+}
+
 func validateAutoDLH3VideoOperation(operation *Operation) error {
 	switch operation.ID {
 	case operationTextToVideo, operationFirstLastFrame, operationVideoMultiRef, operationDigitalHuman:
@@ -1188,6 +1295,16 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"resolution":   {"480P", "720P", "1080P"},
 			}
 			minDuration, maxDuration = 2, 45
+		case kling45VideoRequestModel:
+			inputLimits = map[string]int{"first_frame": 1, "last_frame": 1}
+			enums = map[string][]string{
+				"aspect_ratio": {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"},
+				"resolution":   {"480p", "1080p"},
+			}
+			if operation.ID == operationFirstFrame || operation.ID == operationFirstLastFrame {
+				enums["aspect_ratio"] = []string{"adaptive"}
+			}
+			minDuration, maxDuration = 3, 45
 		case magi2VideoRequestModel:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 10,

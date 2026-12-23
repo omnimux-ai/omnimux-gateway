@@ -1606,3 +1606,73 @@ func TestSeedance26AndFlashEvoLinkAndWireModelRewrite(t *testing.T) {
 		})
 	}
 }
+
+func TestKling45APIMartAndEvoLinkRequestNormalization(t *testing.T) {
+	t.Run("APIMart unmapped uses kling-v4.5-preview and strips adaptive/audio", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		payload := `{"model":"kling-4-5","operation":"text_to_video","prompt":"lake","duration":3,"resolution":"480p","aspect_ratio":"adaptive","generate_audio":true}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "kling-4-5",
+			ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: false},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "kling-v4.5-preview", sent["model"])
+		assert.NotContains(t, sent, "aspect_ratio")
+		assert.NotContains(t, sent, "generate_audio")
+		assert.NotContains(t, sent, "audio")
+	})
+
+	t.Run("APIMart frame mode strips aspect_ratio", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		payload := `{"model":"kling-4-5","prompt":"morph","duration":3,"resolution":"1080p","aspect_ratio":"adaptive","image_with_roles":[{"url":"https://cdn.example.com/f.png","role":"first_frame"},{"url":"https://cdn.example.com/l.png","role":"last_frame"}]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "kling-4-5",
+			ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: true, UpstreamModelName: "kling-v4.5-preview"},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "kling-v4.5-preview", sent["model"])
+		assert.NotContains(t, sent, "aspect_ratio")
+	})
+
+	t.Run("EvoLink rewrites FLF to image-to-video with image_start/image_end/quality", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		payload := `{"model":"kling-4-5","prompt":"morph","duration":5,"resolution":"480p","aspect_ratio":"adaptive","nsfw_check":false,"image_with_roles":[{"url":"https://cdn.example.com/f.png","role":"first_frame"},{"url":"https://cdn.example.com/l.png","role":"last_frame"}]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "kling-4-5",
+			ChannelMeta:     &relaycommon.ChannelMeta{IsModelMapped: true, UpstreamModelName: "kling-v4.5-preview-text-to-video"},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "kling-v4.5-preview-image-to-video", sent["model"])
+		assert.Equal(t, "https://cdn.example.com/f.png", sent["image_start"])
+		assert.Equal(t, "https://cdn.example.com/l.png", sent["image_end"])
+		assert.Equal(t, "480p", sent["quality"])
+		assert.NotContains(t, sent, "resolution")
+		assert.NotContains(t, sent, "image_with_roles")
+		assert.NotContains(t, sent, "nsfw_check")
+		assert.NotContains(t, sent, "aspect_ratio")
+	})
+}

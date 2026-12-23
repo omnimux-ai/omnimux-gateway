@@ -22,6 +22,13 @@ const HAPPY_WAN_FIXED_MODELS = {
   "happywan-1080-fixed-nv": "1080p",
 };
 const HAPPY_WAN_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+const KLING45_OPENAI_DECODER = "kling45-openai-decoder";
+const KLING45_FIXED_RESOLUTION_MODELS = {
+  "kling-v4.5-j-480p": "480p",
+  "kling-v4.5-j-1080p": "1080p",
+};
+const KLING45_UNIFIED_MODELS = ["kling-4.5"];
+const KLING45_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
 const SEEDANCE_FLASH_CA_RESOLUTIONS = {
   "sd2.5-ca-flash-480p": "480p",
   "sd2.5-ca-flash-720p": "720p",
@@ -212,6 +219,279 @@ function isHappyWanPerSecondContext(model, upstreamModel) {
     Boolean(happywanPerSecondResolution(upstreamModel)) ||
     Boolean(happywanPerSecondResolution(model))
   );
+}
+
+function kling45FixedResolution(model) {
+  return KLING45_FIXED_RESOLUTION_MODELS[trimmed(model).toLowerCase()] || "";
+}
+
+function isKling45OpenAIContext(model, upstreamModel) {
+  const m = trimmed(model).toLowerCase();
+  const u = trimmed(upstreamModel).toLowerCase();
+  return (
+    m === "kling-4-5" ||
+    m === "kling-4.5" ||
+    u === KLING45_OPENAI_DECODER ||
+    Boolean(kling45FixedResolution(u)) ||
+    Boolean(kling45FixedResolution(m)) ||
+    KLING45_UNIFIED_MODELS.includes(u) ||
+    KLING45_UNIFIED_MODELS.includes(m)
+  );
+}
+
+function parseKling45Seconds(req, requireExplicit) {
+  const hasSeconds = hasExplicitScalarInput(req.seconds);
+  const hasDuration = hasExplicitScalarInput(req.duration);
+  if (!hasSeconds && !hasDuration) {
+    if (requireExplicit) throw new Error("Kling 4.5 video duration must be an integer from 10 to 45 seconds");
+    return 10;
+  }
+  const parsed = [];
+  if (hasSeconds) parsed.push(parseStrictSeedanceFlashInt(req.seconds));
+  if (hasDuration) parsed.push(parseStrictSeedanceFlashInt(req.duration));
+  if (parsed.some((v) => !Number.isInteger(v) || v < 10 || v > 45)) {
+    throw new Error("Kling 4.5 video duration must be an integer from 10 to 45 seconds");
+  }
+  if (parsed.length > 1 && parsed[0] !== parsed[1]) {
+    throw new Error("duration and seconds must specify the same integer from 10 to 45");
+  }
+  return parsed[0];
+}
+
+function validateKling45Prompt(prompt) {
+  if (typeof prompt !== "string" || !prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  let enCount = 0;
+  let nonEnCount = 0;
+  for (const ch of prompt) {
+    if (ch.codePointAt(0) < 128) enCount++;
+    else nonEnCount++;
+  }
+  // Exact integer form of enCount/52000 + nonEnCount/22000 <= 1.
+  if (enCount * 11 + nonEnCount * 26 > 572000) {
+    throw new Error("prompt exceeds kling-4-5 length limit (52000 ASCII / 22000 non-ASCII proportional limit)");
+  }
+}
+
+function rejectKling45UnsupportedFields(req) {
+  if (req.stream !== undefined && req.stream !== false) {
+    throw new Error("Unsupported field stream for this Kling 4.5 video route");
+  }
+  if (req.draft !== undefined && req.draft !== null && req.draft !== false) {
+    throw new Error("draft is not supported for Kling 4.5");
+  }
+  if (req.draft_task_id !== undefined && req.draft_task_id !== null && trimmed(req.draft_task_id) !== "") {
+    throw new Error("draft_task_id is not supported for Kling 4.5");
+  }
+  if (req.prompt_mode !== undefined && req.prompt_mode !== null && trimmed(req.prompt_mode) !== "") {
+    throw new Error("prompt_mode is not supported for Kling 4.5");
+  }
+  if (req.audio === false || req.generate_audio === false) {
+    throw new Error("synchronized audio cannot be disabled for Kling 4.5");
+  }
+  if (req.audio !== undefined && req.audio !== null && req.audio !== true) {
+    throw new Error("audio must be boolean true when provided for Kling 4.5");
+  }
+  if (req.generate_audio !== undefined && req.generate_audio !== null && req.generate_audio !== true) {
+    throw new Error("generate_audio must be boolean true when provided for Kling 4.5");
+  }
+  for (const field of ["file_url", "link_url"]) {
+    if (req[field] !== undefined && req[field] !== null && trimmed(req[field]) !== "") {
+      throw new Error(field + " is not supported for Kling 4.5");
+    }
+  }
+  for (const field of ["video_urls", "audio_urls", "reference_image_urls", "reference_images", "reference_video_urls", "reference_audio_urls", "videos", "audios"]) {
+    const v = req[field];
+    if (v !== undefined && v !== null && (!Array.isArray(v) || v.length > 0)) {
+      throw new Error(field + " is not supported for Kling 4.5");
+    }
+  }
+  for (const field of ["image_tail", "video_url", "audio_url"]) {
+    if (req[field] !== undefined && req[field] !== null && trimmed(req[field]) !== "") {
+      throw new Error(field + " is not supported for Kling 4.5");
+    }
+  }
+}
+
+function extractKling45Frames(req) {
+  const asOptionalURL = function (field) {
+    const val = req[field];
+    if (val === undefined || val === null) return "";
+    if (typeof val !== "string") throw new Error(field + " must be a URL string");
+    return val.trim();
+  };
+  const firstCandidates = [
+    ["first_frame", asOptionalURL("first_frame")],
+    ["first_frame_image", asOptionalURL("first_frame_image")],
+    ["input_reference", asOptionalURL("input_reference")],
+    ["image", asOptionalURL("image")],
+  ].filter((pair) => pair[1] !== "");
+  if (firstCandidates.length > 1) {
+    throw new Error("supply at most one first_frame source for Kling 4.5");
+  }
+  const lastCandidates = [
+    ["last_frame", asOptionalURL("last_frame")],
+    ["last_frame_image", asOptionalURL("last_frame_image")],
+  ].filter((pair) => pair[1] !== "");
+  if (lastCandidates.length > 1) {
+    throw new Error("supply at most one last_frame source for Kling 4.5");
+  }
+  const listFields = ["image_urls", "images"].filter((k) => req[k] !== undefined && req[k] !== null);
+  if (listFields.length > 1) {
+    throw new Error("supply only one of image_urls or images for Kling 4.5");
+  }
+  const hasRoles = req.image_with_roles !== undefined && req.image_with_roles !== null;
+  let firstFrame = firstCandidates.length ? firstCandidates[0][1] : "";
+  let lastFrame = lastCandidates.length ? lastCandidates[0][1] : "";
+  if ((firstFrame || lastFrame) && (hasRoles || listFields.length > 0)) {
+    throw new Error("cannot mix frame fields with image_with_roles or image_urls/images for Kling 4.5");
+  }
+  if (hasRoles && listFields.length > 0) {
+    throw new Error("cannot mix image_with_roles with image_urls/images for Kling 4.5");
+  }
+  if (hasRoles) {
+    if (!Array.isArray(req.image_with_roles)) throw new Error("image_with_roles must be an array");
+    for (const row of req.image_with_roles) {
+      if (!row || typeof row !== "object") throw new Error("image_with_roles entries must be objects");
+      const url = typeof row.url === "string" ? row.url.trim() : "";
+      if (!url) throw new Error("image_with_roles url is required");
+      const role = trimmed(row.role).toLowerCase();
+      if (role === "first" || role === "first_frame") {
+        if (firstFrame) throw new Error("at most one first_frame image is allowed");
+        firstFrame = url;
+      } else if (role === "last" || role === "last_frame") {
+        if (lastFrame) throw new Error("at most one last_frame image is allowed");
+        lastFrame = url;
+      } else {
+        throw new Error("unsupported image_with_roles role for Kling 4.5: " + role);
+      }
+    }
+  } else if (listFields.length === 1) {
+    const urls = parseUrlList(req[listFields[0]], listFields[0]);
+    if (urls.length > 2) throw new Error("Kling 4.5 accepts at most 2 frame images");
+    if (urls.length >= 1) firstFrame = urls[0];
+    if (urls.length === 2) lastFrame = urls[1];
+  }
+  if (lastFrame && !firstFrame) {
+    throw new Error("last_frame requires first_frame for Kling 4.5");
+  }
+  return { firstFrame, lastFrame, hasFrames: Boolean(firstFrame || lastFrame) };
+}
+
+function validateKling45OpenAIParams(req, skuResolution, requireExplicitSeconds, requireResolution, hasUploadedFiles) {
+  if (hasUploadedFiles) {
+    throw new Error("multipart file uploads are not supported for Kling 4.5");
+  }
+  rejectKling45UnsupportedFields(req);
+  validateKling45Prompt(req.prompt);
+  const seconds = parseKling45Seconds(req, requireExplicitSeconds);
+  const { resolution: reqResolution, pixel, rawSize } = resolveHappyWanRequestResolution(req);
+  if (reqResolution && !["480p", "1080p"].includes(reqResolution)) {
+    throw new Error("resolution " + reqResolution + " is not supported for Kling 4.5 (use 480p or 1080p)");
+  }
+  if (skuResolution && reqResolution && reqResolution !== skuResolution) {
+    throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
+  }
+  const resolution = skuResolution || reqResolution;
+  if (requireResolution && !["480p", "1080p"].includes(resolution)) {
+    throw new Error("Select a Kling 4.5 resolution group or specify resolution as 480p or 1080p");
+  }
+  const explicitAspect = trimmed(req.aspect_ratio);
+  const explicitRatio = trimmed(req.ratio);
+  if (explicitAspect && explicitRatio && explicitAspect !== explicitRatio) {
+    throw new Error("aspect_ratio and ratio must match when both are provided");
+  }
+  const rawAspect = explicitAspect || explicitRatio;
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const aspectRatio = rawAspect || effectiveSizeRatio;
+  const { firstFrame, lastFrame, hasFrames } = extractKling45Frames(req);
+  if (aspectRatio === "adaptive") {
+    if (!hasFrames) {
+      throw new Error("aspect_ratio adaptive is not supported for Kling 4.5 text_to_video; use one of " + KLING45_FIXED_RATIOS.join(", "));
+    }
+  } else if (aspectRatio) {
+    if (hasFrames) {
+      throw new Error("aspect_ratio must be adaptive or omitted for first_frame and first_last_frame on Kling 4.5");
+    }
+    if (!KLING45_FIXED_RATIOS.includes(aspectRatio)) {
+      throw new Error("aspect_ratio " + aspectRatio + " is not supported for Kling 4.5; use one of " + KLING45_FIXED_RATIOS.join(", "));
+    }
+  }
+  const inferredOp = firstFrame && lastFrame ? "first_last_frame" : firstFrame ? "first_frame" : "text_to_video";
+  let operation = inferredOp;
+  if (req.operation !== undefined && req.operation !== null && trimmed(req.operation) !== "") {
+    const explicitOp = trimmed(req.operation);
+    if (!["text_to_video", "first_frame", "first_last_frame"].includes(explicitOp) || explicitOp !== inferredOp) {
+      throw new Error("operation " + explicitOp + " conflicts with the supplied Kling 4.5 media inputs");
+    }
+    operation = explicitOp;
+  }
+  return { seconds, resolution, aspectRatio, firstFrame, lastFrame, hasFrames, operation };
+}
+
+function buildKling45OpenAIBody(req, upstreamModel, files) {
+  const skuResolution = kling45FixedResolution(upstreamModel);
+  const hasUploadedFiles = (files || []).length > 0;
+  const { seconds, resolution, aspectRatio, firstFrame, lastFrame, hasFrames } = validateKling45OpenAIParams(
+    req,
+    skuResolution,
+    true,
+    !skuResolution,
+    hasUploadedFiles,
+  );
+  const body = requestValues(req, upstreamModel);
+  for (const key of [
+    "operation",
+    "omni_reference_task_type",
+    "generation_type",
+    "duration",
+    "resolution",
+    "quality",
+    "size",
+    "ratio",
+    "image_with_roles",
+    "image_urls",
+    "images",
+    "video_urls",
+    "audio_urls",
+    "reference_image_urls",
+    "reference_video_urls",
+    "reference_audio_urls",
+    "input_reference",
+    "image",
+    "first_frame",
+    "first_frame_image",
+    "last_frame",
+    "last_frame_image",
+    "output_format",
+    "watermark",
+    "return_last_frame",
+    "nsfw_check",
+    "draft",
+    "draft_task_id",
+    "prompt_mode",
+    "generate_audio",
+    "audio",
+    "group",
+  ]) {
+    delete body[key];
+  }
+  body.seconds = seconds;
+  if (!skuResolution && resolution) {
+    body.resolution = resolution;
+  }
+  if (!hasFrames && aspectRatio && aspectRatio !== "adaptive") {
+    body.aspect_ratio = aspectRatio;
+  } else {
+    delete body.aspect_ratio;
+  }
+  if (firstFrame) body.first_frame = firstFrame;
+  if (lastFrame) body.last_frame = lastFrame;
+  return body;
 }
 
 function parseHappyWanSeconds(req, requireExplicit) {
@@ -811,6 +1091,14 @@ export function buildSubmitRequest(ctx) {
     headers["Content-Type"] = "application/json";
     return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
   }
+  if (isKling45OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const body = buildKling45OpenAIBody(req, ctx.upstreamModel, files);
+    if (files.length) {
+      return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, bodyType: "multipart", parts: buildSeedanceFlashMultipartParts(body, files) };
+    }
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
+  }
   if (!isAsyncImageModel(ctx.upstreamModel || ctx.model || req.model)) {
     validateGenericSeconds(req);
   }
@@ -869,6 +1157,19 @@ export function extractUsage(ctx) {
     if (!resolution) throw new Error("Wan 3.0 resolution is required for billing");
     return { seconds: parseWan30Seconds(req, false), resolution };
   }
+  if (isKling45OpenAIContext(ctx.model, ctx.upstreamModel)) {
+    const skuResolution = kling45FixedResolution(ctx.upstreamModel) || kling45FixedResolution(ctx.model);
+    const reqResolution = resolveHappyWanRequestResolution(req).resolution;
+    if (reqResolution && !["480p", "1080p"].includes(reqResolution)) {
+      throw new Error("resolution " + reqResolution + " is not supported for Kling 4.5");
+    }
+    if (skuResolution && reqResolution && reqResolution !== skuResolution) {
+      throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
+    }
+    const resolution = skuResolution || reqResolution;
+    if (!resolution) throw new Error("Kling 4.5 resolution is required for billing");
+    return { seconds: parseKling45Seconds(req, false), resolution };
+  }
   if (isSeedanceEconomyVideo(ctx)) {
     // The decoder validates seconds. The resolution tier does not establish output dimensions.
     return { seconds: req.seconds };
@@ -898,6 +1199,12 @@ export function extractUsageOnComplete(task, taskResult, body) {
     return facts;
   }
   if (isWan30OpenAIContext(rawTaskOrigin, taskUpstream) || isWan30OpenAIContext(payloadModel, "")) {
+    // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
+    const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
+    if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
+    return facts;
+  }
+  if (isKling45OpenAIContext(rawTaskOrigin, taskUpstream) || isKling45OpenAIContext(payloadModel, "")) {
     // Ignore ambiguous outer `duration` (often wall-clock elapsed time); accept explicit media seconds only.
     const seconds = Number(payload.seconds || payload.video_duration || payload.actual_duration || 0);
     if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, 3600);
@@ -1594,12 +1901,37 @@ function decodeHappyWanOpenAIVideo(ctx) {
   return { kind: "submit", model: ctx.model, action: operation, requestBody };
 }
 
+function decodeKling45OpenAIVideo(ctx) {
+  const request = ctx.body?.value;
+  if (ctx.body?.kind !== "json" || !request || typeof request !== "object" || Array.isArray(request)) {
+    throw new Error("Kling 4.5 video requires a JSON object");
+  }
+  const { seconds, resolution, aspectRatio, firstFrame, lastFrame, operation } = validateKling45OpenAIParams(
+    request,
+    "",
+    true,
+    true,
+    false,
+  );
+  const requestBody = {
+    model: ctx.model,
+    prompt: request.prompt,
+    seconds: seconds,
+    resolution: resolution,
+  };
+  if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
+  if (firstFrame) requestBody.input_reference = firstFrame;
+  if (lastFrame) requestBody.last_frame = lastFrame;
+  return { kind: "submit", model: ctx.model, action: operation, requestBody };
+}
+
 protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (ctx.upstreamModel === SEEDANCE_VIDEO_DECODER) return decodeSeedanceVideo(ctx);
     if (ctx.upstreamModel === SEEDANCE_MULTIMODAL_DECODER) return decodeSeedanceMultimodalVideo(ctx);
     if (ctx.upstreamModel === WAN_OPENAI_DECODER) return decodeWanOpenAIVideo(ctx);
     if (ctx.upstreamModel === HAPPY_WAN_OPENAI_DECODER) return decodeHappyWanOpenAIVideo(ctx);
+    if (ctx.upstreamModel === KLING45_OPENAI_DECODER) return decodeKling45OpenAIVideo(ctx);
     if (ctx.model === MUSE_VIDEO_MODEL || ctx.upstreamModel === MUSE_VIDEO_MODEL) return decodeMuseVideo(ctx);
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {

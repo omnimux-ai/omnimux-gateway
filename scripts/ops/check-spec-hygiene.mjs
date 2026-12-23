@@ -59,7 +59,7 @@ const MVP_PHASE_CROP_MATCHER = /\bMVP\b|一期|二期|phase\s*(?:1|2|one|two)\b|
 function scrubRegisteredCodeRefs(rawText) {
   return rawText
     .replaceAll(
-      /"profile"\s*:\s*"(?:apimart_video|autodl_h3_video|fal_h3_video|fal_h3_lip_sync|happywan_openai_video|openai_video|volc_mediakit_video)"/g,
+      /"profile"\s*:\s*"(?:apimart_video|autodl_h3_video|fal_h3_video|fal_h3_lip_sync|happywan_openai_video|kling45_openai_video|openai_video|volc_mediakit_video)"/g,
       '"profile": "<registered>"',
     )
     .replaceAll(

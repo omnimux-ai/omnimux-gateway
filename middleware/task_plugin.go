@@ -375,8 +375,9 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		seedanceMultimodalOpenAI := rules.HasSeedanceMultimodalOpenAI(claimedModel)
 		wanOpenAI := rules.HasWanOpenAI(claimedModel)
 		happywanOpenAI := rules.HasHappyWanOpenAI(claimedModel)
+		kling45OpenAI := rules.HasKling45OpenAI(claimedModel)
 		seedanceOpenAI := seedanceEconomyOpenAI || seedanceMultimodalOpenAI
-		managedOpenAI := seedanceOpenAI || wanOpenAI || happywanOpenAI
+		managedOpenAI := seedanceOpenAI || wanOpenAI || happywanOpenAI || kling45OpenAI
 		if managedOpenAI && videoProtocol != "" {
 			// Use the same explicit-group authorization and precedence as distribution.
 			if !applyPerRequestModelGroup(c, modelRequest) {
@@ -438,6 +439,8 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 						mappedModel = model.WanOpenAIDecoder
 					} else if happywanOpenAI {
 						mappedModel = model.HappyWanOpenAIDecoder
+					} else if kling45OpenAI {
+						mappedModel = model.Kling45OpenAIDecoder
 					} else if seedanceMultimodalOpenAI && !seedanceEconomyOpenAI {
 						mappedModel = model.SeedanceMultimodalOpenAIDecoder
 					} else {
@@ -768,11 +771,12 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 				requestBody != nil && (pinned.MappedModel == model.Seedance25OpenAIDecoder ||
 				pinned.MappedModel == model.SeedanceMultimodalOpenAIDecoder ||
 				pinned.MappedModel == model.WanOpenAIDecoder ||
-				pinned.MappedModel == model.HappyWanOpenAIDecoder) {
+				pinned.MappedModel == model.HappyWanOpenAIDecoder ||
+				pinned.MappedModel == model.Kling45OpenAIDecoder) {
 				_, hasResolution := requestBody["resolution"]
 				_, hasQuality := requestBody["quality"]
 				rawSize, _ := requestBody["size"].(string)
-				usesSizeOrQualityTier := pinned.MappedModel == model.WanOpenAIDecoder || pinned.MappedModel == model.HappyWanOpenAIDecoder
+				usesSizeOrQualityTier := pinned.MappedModel == model.WanOpenAIDecoder || pinned.MappedModel == model.HappyWanOpenAIDecoder || pinned.MappedModel == model.Kling45OpenAIDecoder
 				if !hasResolution && (!usesSizeOrQualityTier || (!hasQuality && videoTierFromText(rawSize) == "")) {
 					// Use the same prepared JSON for filtering and the adaptor's retry decoder.
 					requestBody["resolution"] = resolution

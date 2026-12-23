@@ -906,3 +906,66 @@ func TestSeedance26AndFlashVideoContract(t *testing.T) {
 		})
 	}
 }
+
+func TestKling45VideoContract(t *testing.T) {
+	validCases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"text-480p", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 3, "resolution": "480P", "aspect_ratio": "16:9"}), "480p"},
+		{"text-1080p-seconds-size", map[string]any{"prompt": "city", "seconds": "45", "quality": "1080p", "size": "9:16"}, "1080p"},
+		{"first-frame-alias", map[string]any{"prompt": "move", "duration": 10, "resolution": "1080p", "aspect_ratio": "adaptive", "first_frame_image": "https://cdn.example.com/first.png"}, "1080p"},
+		{"first-last-image-urls", map[string]any{"prompt": "transition", "duration": 12, "resolution": "480p", "image_urls": []any{"https://cdn.example.com/first.png", "https://cdn.example.com/last.png"}}, "480p"},
+		{"audio-true-ok", request(opTextToVideo, map[string]any{"prompt": "waves", "duration": 5, "resolution": "480p", "generate_audio": true}), "480p"},
+	}
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := validatePhaseOneVideoRequest("kling-4-5", tc.body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, out["resolution"])
+		})
+	}
+	assert.Equal(t, "kling-v4.5-preview", phaseOneWireModels["kling-4-5"])
+
+	invalidCases := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"rejects duration 2", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 2}), "3 to 45"},
+		{"rejects duration 46", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 46}), "3 to 45"},
+		{"rejects duration -1", request(opTextToVideo, map[string]any{"prompt": "x", "duration": -1}), "3 to 45"},
+		{"rejects duration seconds conflict", map[string]any{"prompt": "x", "duration": 5, "seconds": 6}, "must match"},
+		{"rejects resolution 720p", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "720p"}), "resolution"},
+		{"rejects audio false", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "audio": false}), "cannot be disabled"},
+		{"rejects generate_audio false", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "generate_audio": false}), "cannot be disabled"},
+		{"rejects draft", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "draft": true}), "draft"},
+		{"rejects prompt_mode", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "prompt_mode": "precision"}), "prompt_mode"},
+		{"rejects last_frame only", map[string]any{"prompt": "x", "duration": 5, "last_frame_image": "https://cdn.example.com/last.png"}, "requires first_frame_image"},
+		{"rejects 3 image_urls", map[string]any{"prompt": "x", "duration": 5, "image_urls": []any{"https://a/1.png", "https://a/2.png", "https://a/3.png"}}, "at most 2"},
+		{"rejects reference role", map[string]any{"prompt": "x", "duration": 5, "image_with_roles": []any{roleImage("reference")}}, "not supported"},
+		{"rejects video_urls", map[string]any{"prompt": "x", "duration": 5, "video_urls": []any{"https://a/v.mp4"}}, "not supported"},
+		{"rejects non-adaptive first_frame ratio", request(opFirstFrame, map[string]any{"prompt": "x", "duration": 5, "aspect_ratio": "16:9", "image_with_roles": []any{roleImage("first")}}), "requires aspect_ratio adaptive"},
+		{"rejects proportional prompt overflow", request(opTextToVideo, map[string]any{"prompt": strings.Repeat("a", 52001), "duration": 5}), "proportional limit"},
+		{"rejects mixed proportional prompt overflow", request(opTextToVideo, map[string]any{"prompt": strings.Repeat("a", 26000) + strings.Repeat("中", 11001), "duration": 5}), "proportional limit"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest("kling-4-5", tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	routeReq, err := VideoRoutingRequest("kling-4-5", map[string]any{
+		"prompt":           "morph",
+		"seconds":          "10",
+		"resolution":       "480P",
+		"aspect_ratio":     "adaptive",
+		"image_with_roles": []any{roleImage("first"), roleImage("last")},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opFirstLastFrame, routeReq.Operation)
+	assert.Equal(t, map[string]int{"prompt": 1, "first_frame": 1, "last_frame": 1}, routeReq.Slots)
+	assert.Equal(t, map[string]any{"duration": 10, "resolution": "480p", "aspect_ratio": "adaptive"}, routeReq.Parameters)
+}

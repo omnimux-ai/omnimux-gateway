@@ -32,6 +32,9 @@ const (
 	// HappyWanOpenAIDecoder selects the fixed-resolution HappyWan OpenAI
 	// decoder in the factory Sora plugin.
 	HappyWanOpenAIDecoder = "happywan-openai-decoder"
+	// Kling45OpenAIDecoder selects the fixed-resolution Kling 4.5 OpenAI
+	// decoder in the factory Sora plugin.
+	Kling45OpenAIDecoder = "kling45-openai-decoder"
 )
 
 func IsFactorySoraVideoPlugin(plugin *jsplugin.LoadedPlugin) bool {
@@ -73,6 +76,8 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 				profileDecoder = WanOpenAIDecoder
 			case modelcontracts.VideoProfileHappyWanOpenAI:
 				profileDecoder = HappyWanOpenAIDecoder
+			case modelcontracts.VideoProfileKling45OpenAI:
+				profileDecoder = Kling45OpenAIDecoder
 			}
 			if profileDecoder != "" {
 				ambiguousDecoder = ambiguousDecoder || (decoder != "" && decoder != profileDecoder)
@@ -220,7 +225,8 @@ func videoChannelQualified(rules *modelcontracts.VideoCapabilities, generation *
 		if identity.Profile == modelcontracts.VideoProfileSeedance25OpenAI ||
 			identity.Profile == modelcontracts.VideoProfileSeedanceOpenAI ||
 			identity.Profile == modelcontracts.VideoProfileWanOpenAI ||
-			identity.Profile == modelcontracts.VideoProfileHappyWanOpenAI {
+			identity.Profile == modelcontracts.VideoProfileHappyWanOpenAI ||
+			identity.Profile == modelcontracts.VideoProfileKling45OpenAI {
 			owner, _ := generation.GetByChannelType(ch.Type)
 			return ch.Type == constant.ChannelTypeOpenAI && IsFactorySoraVideoPlugin(owner) &&
 				slices.ContainsFunc(generation.LookupEndpointCandidates(http.MethodPost, "/v1/videos", SoraVideoBindingModel), func(candidate jsplugin.ProtocolBinding) bool {

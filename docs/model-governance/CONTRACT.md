@@ -309,7 +309,7 @@ make model-contract-check
 ```jsonc
 {
   "gateway": {
-    "profile": "apimart_video",          // 当前：apimart_video | fal_h3_video | fal_h3_lip_sync | autodl_h3_video | happywan_openai_video | openai_video | volc_mediakit_video
+    "profile": "apimart_video",          // 当前：apimart_video | fal_h3_video | fal_h3_lip_sync | autodl_h3_video | happywan_openai_video | kling45_openai_video | openai_video | volc_mediakit_video
     "operations": [                       // 网关实际可执行的操作 ID，非空、无重复
       "text_to_video", "first_frame", "first_last_frame", "video_multi_ref"
     ],
@@ -327,6 +327,7 @@ make model-contract-check
 - `profile` 是投影模板名，不是自由文本。当前只允许 `apimart_video`、`fal_h3_video`、
   `fal_h3_lip_sync`、`autodl_h3_video`（AutoDL task plugin，channel type 65）、
   `happywan_openai_video`（工厂 Sora 插件下的 HappyWan OpenAI 固定分辨率解码器）、
+  `kling45_openai_video`（工厂 Sora 插件下的 Kling 4.5 OpenAI 固定分辨率解码器）、
   `openai_video`（task plugin host protocol，`POST /v1/videos` + `GET /v1/videos/:task_id`，
   见 `pkg/jsplugin/routing.go`）与 `volc_mediakit_video`（视频高清修复 `video_upscale` 协议模板）；新增模板必须在 `modelcontracts` 内注册并同步扩展门禁白名单。
 - `gateway.operations` 必须与本仓实际执行代码一致（`relay/channel/task/apimart/video_contract.go`
@@ -730,7 +731,7 @@ PY
 新公开 ID 由渠道模型映射到该解码器的既有目标。Muse 解码器补齐 5 秒默认时长，变体声明 `parameters` 时需包含
 `duration`，范围不含 5 秒时调用方须显式传值。新增原生公开 ID 的变体要求调用方显式填写正时长。
 
-`seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约；`wan_openai_video` 支持 `wan-3.0` 固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `video_multi_ref`），`happywan_openai_video` 支持 `happywan` 与 `happywan-task` 的固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`，4–45 秒整数时长，至多 50 张参考图与 10 段参考音频，不接收参考视频），`apimart_video` 亦支持 `wan-3.0` 原生渠道（6 项操作含 `document_to_video` / `webpage_to_video`）以及 `happywan` 原生渠道（`text_to_video` / `first_frame` / `end_frame` / `first_last_frame` / `video_multi_ref` / `video_edit` / `video_extend`，2–45 秒或 `-1` 智能时长，480P/720P/1080P）；`autodl_h3_video` 通过 `autodl` 任务插件以 `openai_video` 协议（`POST /v1/videos` / `GET /v1/videos/:task_id`，并在未携带协议头时兼容 `POST /v1/video/generations` 与 `/pg/video/generations` 绑定该插件）支持 `minimax-h3-video` 的插件渠道（`text_to_video` / `first_last_frame` / `video_multi_ref` / `digital_human`）。
+`seedance25_openai_video` profile 仅用于 `seedance-2-5` 的单图经济 OpenAI 渠道，由工厂 Sora 插件解码并按渠道映射提交；`seedance_openai_video` profile 支持 `seedance-2-5` 与 `seedance-2-5-flash` 的固定分辨率多模态 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`），两者及 `apimart_video` 均可在 `OMNIMUX_VIDEO_CAPABILITIES_FILE` 中为两个公开 ID 分别按分组声明完整能力契约；`wan_openai_video` 支持 `wan-3.0` 固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `video_multi_ref`），`happywan_openai_video` 支持 `happywan` 与 `happywan-task` 的固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame` / `video_multi_ref`，4–45 秒整数时长，至多 50 张参考图与 10 段参考音频，不接收参考视频），`kling45_openai_video` 支持 `kling-4-5` 的固定分辨率 OpenAI 渠道（`text_to_video` / `first_frame` / `first_last_frame`，10–45 秒整数时长，480p/1080p，固定开启同步音频），`apimart_video` 亦支持 `wan-3.0` 原生渠道（6 项操作含 `document_to_video` / `webpage_to_video`）以及 `happywan` 原生渠道（`text_to_video` / `first_frame` / `end_frame` / `first_last_frame` / `video_multi_ref` / `video_edit` / `video_extend`，2–45 秒或 `-1` 智能时长，480P/720P/1080P）；`autodl_h3_video` 通过 `autodl` 任务插件以 `openai_video` 协议（`POST /v1/videos` / `GET /v1/videos/:task_id`，并在未携带协议头时兼容 `POST /v1/video/generations` 与 `/pg/video/generations` 绑定该插件）支持 `minimax-h3-video` 的插件渠道（`text_to_video` / `first_last_frame` / `video_multi_ref` / `digital_human`）。
 当某个 `video_multi_ref` 变体无单个 `required: true` 且 `min >= 1` 的参考槽位时，操作对象附加 `inputGroups: [{ slots: [...], minTotal: 1 }]`，且路由匹配阶段（`VideoOperationAccepts`）强制跨槽总计数满足 `minTotal`。
 对外协议为 `openai_video`。`seedance25_openai_video` 的 `video_multi_ref` 变体发布 `modeKind: "image_reference"`，用 `reference_images` 槽承载一张无首尾帧角色的图片 URL。
 `seedance_openai_video` 在 `POST /v1/videos` 上接受字段：`prompt`、`duration` / `seconds`（4–30 秒整数）、`resolution`（单一固定分辨率分组可省略或传入同值）、`aspect_ratio` / `size`、首帧 `input_reference` 或单图 `image` 别名（二者互斥；也可用 `image_with_roles` 的 `first` / `first_frame` 角色）、尾帧 `last_frame`（或 `image_with_roles` 的 `last` / `last_frame` 角色）、以及多模态参考数组 `images` / `image_urls` / `reference_image_urls`、`video_urls` / `reference_video_urls`、`audio_urls` / `reference_audio_urls`（与首/尾帧互斥）。

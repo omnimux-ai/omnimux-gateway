@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "43df22ebb4818094",
+  "version": "f5aaf404f59173d7",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -7861,6 +7861,283 @@
       },
       "context_window_tokens": 1048576,
       "max_output_tokens": 1048576
+    },
+    "kling-4-5": {
+      "model_id": "kling-4-5",
+      "display_name": "Kling 4.5",
+      "schemaVersion": "2.0",
+      "contractVersion": "5fae8af5d7b808b2",
+      "execution_status": "live",
+      "family": "video",
+      "brand_id": "kling",
+      "brand_name": "Kling",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "对外提供文生视频、首帧图生视频与首尾帧生视频（不支持仅尾帧、参考图列表、参考视频或参考音频），原生支持 480p 与 1080p 且始终包含同步音轨（不可关闭）。一期暂不开放样片转正片（draft-to-video）与白名单精准模式（prompt_mode=precision）。标准档支持 3–45 秒整数时长，部分经济档线路仅支持 10–45 秒整数时长，具体以各分组有效契约与提交前报价为准。",
+      "operation_ids": [
+        "text_to_video",
+        "first_frame",
+        "first_last_frame"
+      ],
+      "operations": [
+        {
+          "id": "text_to_video",
+          "modeKind": "text_to_video",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480p",
+                "1080p"
+              ],
+              "default": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "21:9",
+                "16:9",
+                "4:3",
+                "1:1",
+                "3:4",
+                "9:16",
+                "adaptive"
+              ]
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true,
+              "fixed": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_frame",
+          "modeKind": "first_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png"
+              ],
+              "maxSizeMb": 30
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480p",
+                "1080p"
+              ],
+              "default": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true,
+              "fixed": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_last_frame",
+          "modeKind": "first_last_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png"
+              ],
+              "maxSizeMb": 30
+            },
+            {
+              "slot": "last_frame",
+              "type": "image",
+              "role": "last_frame",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png"
+              ],
+              "maxSizeMb": 30
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 45,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "480p",
+                "1080p"
+              ],
+              "default": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "adaptive"
+              ],
+              "default": "adaptive",
+              "fixed": "adaptive"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean",
+              "default": true,
+              "fixed": true
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        },
+        {
+          "name": "videos_create",
+          "method": "POST",
+          "path": "/v1/videos"
+        },
+        {
+          "name": "videos_retrieve",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}"
+        },
+        {
+          "name": "videos_content",
+          "method": "GET",
+          "path": "/v1/videos/{task_id}/content"
+        }
+      ],
+      "durations_seconds": {
+        "min": 3,
+        "max": 45
+      },
+      "resolutions": [
+        "480p",
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16",
+        "adaptive"
+      ],
+      "audio_supported": true,
+      "reference_images": {
+        "min": 0,
+        "max": 2,
+        "formats": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "max_bytes_each": 31457280
+      },
+      "billing": {
+        "unit": "per_second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "unit_price_usd": 0.28,
+        "pricing_basis": "duration_seconds",
+        "notes": {
+          "en": "Charged by output duration and resolution tier (official unit list: 0.4 credits/s at 480p, 1.5 credits/s at 1080p). Platform base list rates are USD 0.075/s (480p) and USD 0.28/s (1080p); final cost reflects resolution tier, group ratio, and membership multipliers.",
+          "zh": "按输出时长与分辨率档位计费（官方基准：480p 为 0.4 积分/秒，1080p 为 1.5 积分/秒）。平台标准基准价为 480p 0.075 USD/秒、1080p 0.28 USD/秒，实际费用受分辨率档位、分组与会员倍率影响，以提交前报价为准。"
+        }
+      }
     },
     "kling-o3": {
       "model_id": "kling-o3",

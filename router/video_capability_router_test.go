@@ -3270,3 +3270,151 @@ func TestHappyWanOpenAIAndTaskGroupedRoutingAndBilling(t *testing.T) {
 	assert.Equal(t, "720p", attemptHeaderProto.body["resolution"])
 	assert.Equal(t, "happywan-task-720p", h.latestTask(t).Group)
 }
+
+func TestKling45GroupedRoutingAndBilling(t *testing.T) {
+	h := newVideoCapabilityRouteHarness(t)
+	originalResolver := service.GetTaskAdaptorFunc
+	t.Cleanup(func() { service.GetTaskAdaptorFunc = originalResolver })
+	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
+		return relay.GetTaskAdaptor(platform)
+	}
+
+	const richQuota = 50000000
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", h.userID).Update("quota", richQuota).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", h.userID).Update("remain_quota", richQuota).Error)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"kling-4-5":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"kling-4-5":"u(\"resolution\") == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.075) : tier(\"1080p\", u(\"seconds\") * 0.28)"}`,
+	}))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+		"default": 1,
+		"kling-4-5-480p-eco": 0.56,
+		"kling-4-5-1080p-eco": 0.225
+	}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{
+		"default": "Default",
+		"kling-4-5-480p-eco": "Kling 4.5 480p Eco",
+		"kling-4-5-1080p-eco": "Kling 4.5 1080p Eco"
+	}`))
+
+	var mu sync.Mutex
+	var attempts []videoCapabilityAttempt
+	openAIUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			attempts = append(attempts, videoCapabilityAttempt{key: key, path: r.URL.Path})
+			mu.Unlock()
+			clip := "http://" + r.Host + "/fixtures/clip.mp4"
+			_, _ = fmt.Fprintf(w, `{"status":"completed","video_url":%q}`, clip)
+			return
+		}
+		var body map[string]any
+		require.NoError(t, common.DecodeJson(r.Body, &body))
+		mu.Lock()
+		attempts = append(attempts, videoCapabilityAttempt{key: key, path: r.URL.Path, body: body})
+		mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"queued"}`, "k45-"+key)
+	}))
+	t.Cleanup(openAIUpstream.Close)
+
+	addOpenAIChannel := func(key, group, upstreamModel string) int {
+		mapping, err := common.Marshal(map[string]string{"kling-4-5": upstreamModel})
+		require.NoError(t, err)
+		priority := int64(20)
+		ch := model.Channel{
+			Type: constant.ChannelTypeOpenAI, Key: key, Name: key, Models: "kling-4-5", Group: group,
+			BaseURL: &openAIUpstream.URL, Status: common.ChannelStatusEnabled, Priority: &priority, AutoBan: common.GetPointer(0),
+			ModelMapping: common.GetPointer(string(mapping)),
+		}
+		require.NoError(t, model.DB.Create(&ch).Error)
+		require.NoError(t, ch.AddAbilities(nil))
+		return ch.Id
+	}
+
+	chNative := h.addSyntheticChannel(t, "k45-native-default", "kling-4-5", "default", "kling-v4.5-preview", constant.ChannelTypeApiMart, 20)
+	chEco480 := addOpenAIChannel("k45-eco-480", "kling-4-5-480p-eco", "kling-v4.5-j-480p")
+	chEco1080 := addOpenAIChannel("k45-eco-1080", "kling-4-5-1080p-eco", "kling-4.5")
+
+	ecoOps := func(res string) string {
+		return fmt.Sprintf(`[
+			{"id":"text_to_video","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["21:9","16:9","4:3","1:1","3:4","9:16"]},{"name":"generate_audio","type":"boolean","fixed":true}]},
+			{"id":"first_frame","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"},{"name":"generate_audio","type":"boolean","fixed":true}]},
+			{"id":"first_last_frame","parameters":[{"name":"duration","minimum":10,"maximum":45},{"name":"resolution","enum":[%[1]q],"fixed":%[1]q},{"name":"aspect_ratio","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"},{"name":"generate_audio","type":"boolean","fixed":true}]}
+		]`, res)
+	}
+	rulesDoc := fmt.Sprintf(`{"models":{"kling-4-5":[
+		{"channel_id":%d,"channel_type":%d,"profile":"apimart_video","upstream_model":"kling-v4.5-preview","base_url":%q,"evidence":"native","operations":[{"id":"text_to_video"},{"id":"first_frame"},{"id":"first_last_frame"}]},
+		{"channel_id":%d,"channel_type":%d,"profile":"kling45_openai_video","upstream_model":"kling-v4.5-j-480p","base_url":%q,"evidence":"eco-480p","operations":%s},
+		{"channel_id":%d,"channel_type":%d,"profile":"kling45_openai_video","upstream_model":"kling-4.5","base_url":%q,"evidence":"eco-1080p","operations":%s}
+	]}}`,
+		chNative, constant.ChannelTypeApiMart, h.upstreamURL,
+		chEco480, constant.ChannelTypeOpenAI, openAIUpstream.URL, ecoOps("480p"),
+		chEco1080, constant.ChannelTypeOpenAI, openAIUpstream.URL, ecoOps("1080p"),
+	)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	// 1. default group routes to APIMart and charges 112500 quota for 480p 3s.
+	respDefault := h.submit(t, "/v1/video/generations", "", map[string]any{
+		"model":        "kling-4-5@default",
+		"prompt":       "calm lake",
+		"duration":     3,
+		"resolution":   "480p",
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, respDefault.Code, respDefault.Body.String())
+	taskDefault := h.latestTask(t)
+	assert.Equal(t, "default", taskDefault.Group)
+	assert.Equal(t, 112500, taskDefault.Quota)
+
+	// 2. kling-4-5-480p-eco routes to fixed-res OpenAI SKU (omits resolution) and charges 210000 quota for 10s.
+	resp480 := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "kling-4-5@kling-4-5-480p-eco",
+		"prompt":       "morning breeze",
+		"seconds":      10,
+		"aspect_ratio": "16:9",
+	})
+	require.Equal(t, http.StatusOK, resp480.Code, resp480.Body.String())
+	mu.Lock()
+	require.Len(t, attempts, 1)
+	att480 := attempts[0]
+	attempts = nil
+	mu.Unlock()
+	assert.Equal(t, "k45-eco-480", att480.key)
+	assert.Equal(t, "kling-v4.5-j-480p", att480.body["model"])
+	assert.NotContains(t, att480.body, "resolution")
+	assert.EqualValues(t, 10, att480.body["seconds"])
+	task480 := h.latestTask(t)
+	assert.Equal(t, "kling-4-5-480p-eco", task480.Group)
+	assert.Equal(t, 210000, task480.Quota)
+
+	// 3. kling-4-5-1080p-eco routes to unified OpenAI SKU (includes resolution + first_frame/last_frame) and charges 315000 quota for 10s.
+	resp1080 := h.submit(t, "/v1/videos", "", map[string]any{
+		"model":        "kling-4-5@kling-4-5-1080p-eco",
+		"prompt":       "transition",
+		"seconds":      10,
+		"first_frame":  "https://media.example/f.png",
+		"last_frame":   "https://media.example/l.png",
+		"aspect_ratio": "adaptive",
+	})
+	require.Equal(t, http.StatusOK, resp1080.Code, resp1080.Body.String())
+	mu.Lock()
+	require.Len(t, attempts, 1)
+	att1080 := attempts[0]
+	attempts = nil
+	mu.Unlock()
+	assert.Equal(t, "k45-eco-1080", att1080.key)
+	assert.Equal(t, "kling-4.5", att1080.body["model"])
+	assert.Equal(t, "1080p", att1080.body["resolution"])
+	assert.Equal(t, "https://media.example/f.png", att1080.body["first_frame"])
+	assert.Equal(t, "https://media.example/l.png", att1080.body["last_frame"])
+	assert.NotContains(t, att1080.body, "aspect_ratio")
+	task1080 := h.latestTask(t)
+	assert.Equal(t, "kling-4-5-1080p-eco", task1080.Group)
+	assert.Equal(t, 315000, task1080.Quota)
+}
