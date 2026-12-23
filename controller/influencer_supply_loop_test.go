@@ -239,12 +239,14 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 	require.Equal(t, http.StatusOK, planRec.Code)
 	var planEnv struct {
 		Data struct {
+			BudgetMode    string                              `json:"budget_mode"`
 			Quotas        influencer.DailyCrawlQuotas         `json:"quotas"`
 			GapDirectives []model.InfluencerCrawlGapDirective `json:"gap_directives"`
 			SeedCreators  []model.InfluencerSeedCreator       `json:"seed_creators"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(planRec.Body.Bytes(), &planEnv))
+	assert.Equal(t, "manual_override", planEnv.Data.BudgetMode)
 	assert.Equal(t, 18, planEnv.Data.Quotas.GapDirectives)
 	assert.Equal(t, 10, planEnv.Data.Quotas.SeedCreators)
 	assert.Equal(t, 8, planEnv.Data.Quotas.Trending)

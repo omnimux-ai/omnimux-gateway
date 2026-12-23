@@ -621,6 +621,7 @@ func IsMediumDemandFeedEvent(eventType string) bool {
 type DynamicBudgetInput struct {
 	ActiveUsers           int
 	MergedBucketTargetSum int
+	HasExplicitDemand     bool
 	BaseFloor             int
 	MinFloor              int
 	MaxCeiling            int
@@ -674,7 +675,7 @@ func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 	}
 
 	rawUserNeed := max(0, in.MergedBucketTargetSum)
-	if rawUserNeed == 0 && activeUsers > 0 {
+	if rawUserNeed == 0 && activeUsers > 0 && !in.HasExplicitDemand {
 		rawUserNeed = min(activeUsers*perUser, userCap)
 	}
 	userBudget := min(rawUserNeed, userCap)

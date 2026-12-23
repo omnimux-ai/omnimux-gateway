@@ -350,7 +350,7 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, influencer.CircuitHalfOpen, breakers["douyin"].Status)
 
-			// Active-user feed events merge into shared bucket directive, exclude disliked tags, and push back via GapDirectiveID.
+			// Assert exact active user count and exclude disliked/non-female/recommended events.
 			require.NoError(t, SaveInfluencerUserProfile(ctx, &InfluencerUserProfile{
 				UserID: 403, DislikedTagsJSON: `{"makeup_closeup":-4}`,
 			}))
@@ -383,11 +383,32 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 				}).Error)
 			}
 
+			// Non-female template event and recommended category_select taps must never fabricate directives.
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_non_female_1", Category: influencer.FeedCategoryDailyCandid,
+				TagsJSON: `["male"]`, ActionTypesJSON: `["street_walk"]`, AestheticStylesJSON: `["everyday_natural"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "half_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketStandard,
+				IsFemaleSolo: false, PoolStage: influencer.PoolStageActive, CreatedAt: nowSec - 600, UpdatedAt: nowSec - 600,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u406_non_female", UserID: 406, Surface: "app", SessionID: "s6",
+				TemplateID: "tpl_non_female_1", EventType: "template_favorite",
+				Category: influencer.FeedCategoryDailyCandid, TagsJSON: `["daily_candid","everyday_natural"]`, CreatedAt: nowSec - 10,
+			}).Error)
+			for i := range 3 {
+				require.NoError(t, db.Create(&InfluencerFeedEvent{
+					EventID: "ev_u407_rec_" + strconv.Itoa(i), UserID: 407, Surface: "app", SessionID: "s7",
+					TemplateID: "", EventType: "category_select",
+					Category: influencer.FeedCategoryRecommended, TagsJSON: "[]", CreatedAt: nowSec - int64(15-i),
+				}).Error)
+			}
+
 			dynGapSum, err := RecomputeInfluencerSupplyGaps(ctx, nowSec, InfluencerSupplyGapOptions{
 				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
 			})
 			require.NoError(t, err)
-			assert.GreaterOrEqual(t, dynGapSum.ActiveUsers, 3)
+			assert.Equal(t, 6, dynGapSum.ActiveUsers, "users 10/11/12 (imports) + 401/402/405 qualify; 403/404/406/407 excluded")
 
 			makeupDirID := influencer.ComputeGapDirectiveID("app", "makeup_closeup", "old_money_gala")
 			var makeupDir InfluencerCrawlGapDirective
@@ -401,10 +422,42 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, []int{405}, DecodeIntSliceJSON(dailyDir.TargetUserIDsJSON))
 			assert.Equal(t, 2, dailyDir.TargetCount)
 
+			var fabricated InfluencerCrawlGapDirective
+			assert.ErrorIs(t, db.Where("directive_id = ?", influencer.ComputeGapDirectiveID("app", "gesture_dance", "pure_desire")).First(&fabricated).Error, gorm.ErrRecordNotFound)
+
 			dynBudget, err := ComputeInfluencerActiveSupplyBudget(ctx, "app", nowSec, influencer.DynamicBudgetInput{})
 			require.NoError(t, err)
-			assert.GreaterOrEqual(t, dynBudget.ActiveUsers, 6)
+			assert.Equal(t, 6, dynBudget.ActiveUsers)
 			assert.Greater(t, dynBudget.EffectiveBudget, influencer.DefaultBudgetMinFloor)
+
+			// Fulfilled directive inside 72h TTL must NOT reset to pending/0 on recompute unless a new user joins.
+			require.NoError(t, db.Model(&InfluencerCrawlGapDirective{}).
+				Where("directive_id = ? AND surface = ?", dailyDirID, "app").
+				Updates(map[string]any{"status": influencer.GapStatusFulfilled, "collected_count": 2}).Error)
+			_, err = RecomputeInfluencerSupplyGaps(ctx, nowSec+60, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			var dailyAfterRecompute InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", dailyDirID).First(&dailyAfterRecompute).Error)
+			assert.Equal(t, influencer.GapStatusFulfilled, dailyAfterRecompute.Status)
+			assert.Equal(t, 2, dailyAfterRecompute.CollectedCount)
+
+			// Adding a new qualified user 408 to the fulfilled bucket reopens it incrementally without resetting collected_count.
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u408_daily", UserID: 408, Surface: "app", SessionID: "s8",
+				TemplateID: "tpl_daily_seed", EventType: "template_favorite",
+				Category: influencer.FeedCategoryDailyCandid, TagsJSON: `["daily_candid","everyday_natural"]`, CreatedAt: nowSec + 90,
+			}).Error)
+			_, err = RecomputeInfluencerSupplyGaps(ctx, nowSec+120, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			require.NoError(t, db.Where("directive_id = ?", dailyDirID).First(&dailyAfterRecompute).Error)
+			assert.Equal(t, influencer.GapStatusPending, dailyAfterRecompute.Status)
+			assert.Equal(t, 2, dailyAfterRecompute.CollectedCount)
+			assert.Equal(t, 4, dailyAfterRecompute.TargetCount)
+			assert.Equal(t, []int{405, 408}, DecodeIntSliceJSON(dailyAfterRecompute.TargetUserIDsJSON))
 
 			// Ingest with GapDirectiveID alone must auto-enqueue target_user_ids into PendingPushbackJSON.
 			gapIngestRes, err := IngestQualityGatedTemplate(ctx, "app", InfluencerSupplyIngestRecord{

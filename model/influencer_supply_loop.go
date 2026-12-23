@@ -756,12 +756,35 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 			recencyFactor = 1.0
 		}
 		var actions, aesthetics []string
-		if feat, ok := featByTplID[ev.TemplateID]; ok && feat.IsFemaleSolo {
+		if feat, ok := featByTplID[ev.TemplateID]; ok {
+			if !feat.IsFemaleSolo {
+				continue
+			}
 			actions = DecodeStringSliceJSON(feat.ActionTypesJSON)
 			aesthetics = DecodeStringSliceJSON(feat.AestheticStylesJSON)
 		}
 		if len(actions) == 0 || len(aesthetics) == 0 {
-			inferred := influencer.InferExploreFeatureMetadata(ev.Category, DecodeStringSliceJSON(ev.TagsJSON), 12, 720, 1280)
+			rawTags := influencer.NormalizeExploreTags(DecodeStringSliceJSON(ev.TagsJSON))
+			hasExplicitTag := false
+			for _, t := range rawTags {
+				if slices.Contains(influencer.ActionTypeTags, t) || slices.Contains(influencer.AestheticStyleTags, t) {
+					hasExplicitTag = true
+					break
+				}
+			}
+			normCat := influencer.NormalizeHomeFeedCategory(ev.Category, nil)
+			hasCanonicalCategory := normCat != "" &&
+				normCat != influencer.FeedCategoryRecommended &&
+				normCat != influencer.FeedCategoryFavorites &&
+				normCat != "all" &&
+				slices.Contains(influencer.HomeFeedCategoryOrder, normCat)
+			if !hasCanonicalCategory && !hasExplicitTag {
+				continue
+			}
+			inferred := influencer.InferExploreFeatureMetadata(normCat, rawTags, 12, 720, 1280)
+			if !inferred.IsFemaleSolo {
+				continue
+			}
 			if len(actions) == 0 {
 				actions = inferred.ActionTypes
 			}
@@ -944,11 +967,35 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		} else {
 			nextStatus := existing.Status
 			collected := existing.CollectedCount
-			if existing.Status == influencer.GapStatusExpired || existing.Status == influencer.GapStatusFulfilled {
+			nextTargetCount := r.targetCount
+			nextExpiresAt := expiresAt
+			if existing.Status == influencer.GapStatusExpired || (existing.ExpiresAt > 0 && existing.ExpiresAt <= nowSec) {
 				nextStatus = influencer.GapStatusPending
 				collected = 0
+			} else if existing.Status == influencer.GapStatusFulfilled {
+				prevUsers := DecodeIntSliceJSON(existing.TargetUserIDsJSON)
+				hasNewTargetUser := false
+				for _, uid := range r.targetUsers {
+					if !slices.Contains(prevUsers, uid) {
+						hasNewTargetUser = true
+						break
+					}
+				}
+				if hasNewTargetUser {
+					nextStatus = influencer.GapStatusPending
+					nextTargetCount = max(existing.TargetCount, r.targetCount)
+					if nextTargetCount <= collected {
+						nextTargetCount = collected + max(1, influencer.DefaultBudgetPerActiveUser)
+					}
+				} else {
+					// Preserve fulfilled state inside TTL so the same 72h interactions do not re-trigger crawling.
+					nextTargetCount = existing.TargetCount
+					nextExpiresAt = existing.ExpiresAt
+				}
+			} else if nextTargetCount > 0 && collected >= nextTargetCount {
+				nextStatus = influencer.GapStatusFulfilled
 			}
-			if err := DB.WithContext(ctx).Model(&InfluencerCrawlGapDirective{}).Where("directive_id = ?", id).Updates(map[string]any{
+			if err := DB.WithContext(ctx).Model(&InfluencerCrawlGapDirective{}).Where("directive_id = ? AND surface = ?", id, opts.Surface).Updates(map[string]any{
 				"priority":              r.priority,
 				"gap_score":             r.score,
 				"unique_users_7d":       len(r.agg.users),
@@ -958,10 +1005,10 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 				"target_platforms_json": EncodeStringSliceJSON(platforms),
 				"seed_queries_json":     EncodeStringSliceJSON(queries),
 				"target_user_ids_json":  targetUsersJSON,
-				"target_count":          r.targetCount,
+				"target_count":          nextTargetCount,
 				"collected_count":       collected,
 				"status":                nextStatus,
-				"expires_at":            expiresAt,
+				"expires_at":            nextExpiresAt,
 				"updated_at":            nowSec,
 			}).Error; err != nil {
 				return summary, err
@@ -1041,13 +1088,109 @@ func ComputeInfluencerActiveSupplyBudget(ctx context.Context, surface string, no
 	}
 	var events []InfluencerFeedEvent
 	if err := DB.WithContext(ctx).
-		Select("user_id", "event_type", "created_at").
+		Select("user_id", "event_type", "template_id", "category", "tags_json", "created_at").
 		Where("surface = ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", surface, window72hStart, positiveEventTypes).
 		Find(&events).Error; err != nil {
 		return influencer.DynamicBudgetResult{}, err
 	}
+	var featRows []InfluencerTemplateFeature
+	if err := DB.WithContext(ctx).
+		Select("template_id", "is_female_solo", "action_types_json", "aesthetic_styles_json").
+		Where("surface = ?", surface).
+		Find(&featRows).Error; err != nil {
+		return influencer.DynamicBudgetResult{}, err
+	}
+	featByTpl := make(map[string]InfluencerTemplateFeature, len(featRows))
+	for _, f := range featRows {
+		featByTpl[f.TemplateID] = f
+	}
+	evUIDSet := map[int]bool{}
+	for _, ev := range events {
+		if ev.UserID > 0 {
+			evUIDSet[ev.UserID] = true
+		}
+	}
+	dislikedByUID := map[int]map[string]bool{}
+	if len(evUIDSet) > 0 {
+		uids := make([]int, 0, len(evUIDSet))
+		for uid := range evUIDSet {
+			uids = append(uids, uid)
+		}
+		var profiles []InfluencerUserProfile
+		if err := DB.WithContext(ctx).Select("user_id", "disliked_tags_json").Where("user_id IN ?", uids).Find(&profiles).Error; err != nil {
+			return influencer.DynamicBudgetResult{}, err
+		}
+		for _, p := range profiles {
+			dm := DecodeFloatMapJSON(p.DislikedTagsJSON)
+			if len(dm) == 0 {
+				continue
+			}
+			bad := map[string]bool{}
+			for k, v := range dm {
+				if v < 0 {
+					bad[strings.ToLower(strings.TrimSpace(k))] = true
+				}
+			}
+			if len(bad) > 0 {
+				dislikedByUID[p.UserID] = bad
+			}
+		}
+	}
 	medWeightByUser := map[int]float64{}
 	for _, ev := range events {
+		var actions, aesthetics []string
+		if feat, ok := featByTpl[ev.TemplateID]; ok {
+			if !feat.IsFemaleSolo {
+				continue
+			}
+			actions = DecodeStringSliceJSON(feat.ActionTypesJSON)
+			aesthetics = DecodeStringSliceJSON(feat.AestheticStylesJSON)
+		}
+		if len(actions) == 0 || len(aesthetics) == 0 {
+			rawTags := influencer.NormalizeExploreTags(DecodeStringSliceJSON(ev.TagsJSON))
+			hasTag := false
+			for _, t := range rawTags {
+				if slices.Contains(influencer.ActionTypeTags, t) || slices.Contains(influencer.AestheticStyleTags, t) {
+					hasTag = true
+					break
+				}
+			}
+			normCat := influencer.NormalizeHomeFeedCategory(ev.Category, nil)
+			hasCat := normCat != "" &&
+				normCat != influencer.FeedCategoryRecommended &&
+				normCat != influencer.FeedCategoryFavorites &&
+				normCat != "all" &&
+				slices.Contains(influencer.HomeFeedCategoryOrder, normCat)
+			if !hasCat && !hasTag {
+				continue
+			}
+			inferred := influencer.InferExploreFeatureMetadata(normCat, rawTags, 12, 720, 1280)
+			if !inferred.IsFemaleSolo {
+				continue
+			}
+			if len(actions) == 0 {
+				actions = inferred.ActionTypes
+			}
+			if len(aesthetics) == 0 {
+				aesthetics = inferred.AestheticStyles
+			}
+		}
+		bad := dislikedByUID[ev.UserID]
+		hasNonDisliked := false
+		for _, act := range actions {
+			for _, aes := range aesthetics {
+				if !bad[strings.ToLower(act)] && !bad[strings.ToLower(aes)] {
+					hasNonDisliked = true
+					break
+				}
+			}
+			if hasNonDisliked {
+				break
+			}
+		}
+		if !hasNonDisliked {
+			continue
+		}
 		if influencer.IsStrongDemandFeedEvent(ev.EventType) {
 			activeUserSet[ev.UserID] = true
 			continue
@@ -1068,6 +1211,7 @@ func ComputeInfluencerActiveSupplyBudget(ctx context.Context, surface string, no
 
 	opts.ActiveUsers = len(activeUserSet)
 	opts.MergedBucketTargetSum = mergedRemaining
+	opts.HasExplicitDemand = true
 	return influencer.ComputeDynamicDailyCrawlBudget(opts), nil
 }
 
@@ -1746,7 +1890,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		ColdStartTargetTagsJSON:  EncodeStringSliceJSON(targetTags),
 		ColdStartStartedAt:       nowSec,
 		BayesianCVR:              influencer.DefaultBayesianBaseP0,
-		GapDirectiveID:           truncateRunes(req.GapDirectiveID, 64),
+		GapDirectiveID:           truncateRunes(strings.TrimSpace(req.GapDirectiveID), 64),
 		SeedCreatorID:            truncateRunes(req.SeedCreatorID, 64),
 		SearchQueryID:            truncateRunes(strings.TrimSpace(req.SearchQueryID), 64),
 		EmbeddingJSON:            EncodeFloatSliceJSON(req.Embedding),
@@ -1794,7 +1938,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		}
 		if row.GapDirectiveID != "" {
 			var gd InfluencerCrawlGapDirective
-			gErr := lockForUpdate(tx).Where("directive_id = ?", row.GapDirectiveID).First(&gd).Error
+			gErr := lockForUpdate(tx).Where("directive_id = ? AND surface = ?", row.GapDirectiveID, surface).First(&gd).Error
 			if gErr != nil && !errors.Is(gErr, gorm.ErrRecordNotFound) {
 				return gErr
 			}
@@ -1805,7 +1949,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 					nextStatus = influencer.GapStatusFulfilled
 				}
 				if err := tx.Model(&InfluencerCrawlGapDirective{}).
-					Where("directive_id = ?", row.GapDirectiveID).
+					Where("directive_id = ? AND surface = ?", row.GapDirectiveID, surface).
 					Updates(map[string]any{
 						"collected_count": nextCollected,
 						"status":          nextStatus,
