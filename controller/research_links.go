@@ -249,6 +249,10 @@ func recordResearchVideoGatewaySuccess(c *gin.Context, userID int, req research.
 	if resolved.DurationSec != nil && *resolved.DurationSec > 0 {
 		dur = *resolved.DurationSec
 	}
+	creatorKeyHandle := strings.TrimSpace(resolved.AuthorChannelID)
+	if creatorKeyHandle == "" {
+		creatorKeyHandle = resolved.AuthorHandle
+	}
 	evt := &model.ResearchVideoImportEvent{
 		ImportID:         importID,
 		UserID:           userID,
@@ -263,6 +267,7 @@ func recordResearchVideoGatewaySuccess(c *gin.Context, userID int, req research.
 		LatencyMs:        max(0, latency.Milliseconds()),
 		Title:            resolved.Title,
 		AuthorHandle:     resolved.AuthorHandle,
+		CreatorKeyHandle: creatorKeyHandle,
 		DurationSec:      dur,
 		RequestedQuality: req.Quality,
 		SelectedQuality:  resolved.SelectedQuality,

@@ -217,6 +217,18 @@ func normalizeAnalysisJSONDefaults(row *InfluencerImportVideoAnalysis) {
 }
 
 // RecordInfluencerUserImportLink inserts a link/private import row idempotently by import_id.
+func normalizeSourceCreatorKeyField(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	platform, author, hasColon := strings.Cut(trimmed, ":")
+	if !hasColon {
+		return truncateRunes(strings.ToLower(trimmed), 191)
+	}
+	return influencer.NormalizeSourceCreatorKey(platform, author)
+}
+
 func RecordInfluencerUserImportLink(ctx context.Context, row *InfluencerUserImportLink) error {
 	if DB == nil || row == nil {
 		return nil
@@ -225,7 +237,7 @@ func RecordInfluencerUserImportLink(ctx context.Context, row *InfluencerUserImpo
 	row.MediaFingerprint = truncateRunes(row.MediaFingerprint, 128)
 	row.Platform = truncateRunes(strings.ToLower(row.Platform), 32)
 	row.CanonicalURL = truncateRunes(row.CanonicalURL, 512)
-	row.SourceCreatorKey = truncateRunes(strings.ToLower(row.SourceCreatorKey), 191)
+	row.SourceCreatorKey = normalizeSourceCreatorKeyField(row.SourceCreatorKey)
 	row.Title = truncateRunes(row.Title, 255)
 	row.TaskID = truncateRunes(row.TaskID, 128)
 	if row.ImportID == "" || row.UserID <= 0 || row.MediaFingerprint == "" {
@@ -267,7 +279,7 @@ func UpsertInfluencerImportVideoAnalysis(ctx context.Context, row *InfluencerImp
 	row.MediaFingerprint = truncateRunes(row.MediaFingerprint, 128)
 	row.Platform = truncateRunes(strings.ToLower(row.Platform), 32)
 	row.CanonicalURL = truncateRunes(row.CanonicalURL, 512)
-	row.SourceCreatorKey = truncateRunes(strings.ToLower(row.SourceCreatorKey), 191)
+	row.SourceCreatorKey = normalizeSourceCreatorKeyField(row.SourceCreatorKey)
 	row.Title = truncateRunes(row.Title, 255)
 	if row.MediaFingerprint == "" {
 		return errors.New("media_fingerprint is required")
@@ -1374,12 +1386,17 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 		if !ok {
 			continue
 		}
-		platform, authorKey, hasColon := strings.Cut(strings.ToLower(strings.TrimSpace(l.SourceCreatorKey)), ":")
+		rawPlatform, rawAuthor, hasColon := strings.Cut(strings.TrimSpace(l.SourceCreatorKey), ":")
+		platform := strings.ToLower(strings.TrimSpace(rawPlatform))
+		authorKey := strings.TrimSpace(rawAuthor)
 		if !hasColon || platform == "" || authorKey == "" {
 			continue
 		}
+		if platform != "douyin" && !strings.HasPrefix(authorKey, "MS4wLjAB") {
+			authorKey = strings.ToLower(authorKey)
+		}
 		authorKey = truncateRunes(authorKey, 128)
-		ckey := platform + ":" + authorKey
+		ckey := platform + ":" + strings.ToLower(authorKey)
 		agg, exists := creators[ckey]
 		if !exists {
 			agg = &creatorAgg{
@@ -1390,6 +1407,8 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 				primaryTagCnt: map[string]int{},
 			}
 			creators[ckey] = agg
+		} else if agg.authorKey == strings.ToLower(agg.authorKey) && authorKey != strings.ToLower(authorKey) {
+			agg.authorKey = authorKey
 		}
 		if l.ConvertedToRemake {
 			agg.remakeUsers[l.UserID] = true
@@ -1482,7 +1501,7 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 			if status == "" {
 				status = influencer.SeedStatusActive
 			}
-			if err := DB.WithContext(ctx).Model(&InfluencerSeedCreator{}).Where("seed_creator_id = ?", id).Updates(map[string]any{
+			updates := map[string]any{
 				"tier":                     tier,
 				"unique_remake_users_14d":  len(agg.remakeUsers),
 				"total_remakes_14d":        agg.totalRemakes,
@@ -1491,7 +1510,11 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 				"weekly_cap":               capNum,
 				"status":                   status,
 				"updated_at":               nowSec,
-			}).Error; err != nil {
+			}
+			if existing.AuthorKey != agg.authorKey && strings.EqualFold(existing.AuthorKey, agg.authorKey) && agg.authorKey != strings.ToLower(agg.authorKey) {
+				updates["author_key"] = agg.authorKey
+			}
+			if err := DB.WithContext(ctx).Model(&InfluencerSeedCreator{}).Where("seed_creator_id = ?", id).Updates(updates).Error; err != nil {
 				return summary, err
 			}
 		}
@@ -1899,7 +1922,7 @@ func IngestQualityGatedTemplate(ctx context.Context, surface string, req Influen
 		DurationBucket:           influencer.DurationBucketForSeconds(req.DurationSec),
 		IsFemaleSolo:             true,
 		RemakeFeasibility:        req.RemakeFeasibility,
-		SourceCreatorKey:         truncateRunes(strings.ToLower(req.SourceCreatorKey), 191),
+		SourceCreatorKey:         normalizeSourceCreatorKeyField(req.SourceCreatorKey),
 		PoolStage:                influencer.PoolStageColdStart,
 		ColdStartScopeType:       influencer.ColdStartScopeNarrowTag,
 		ColdStartTargetUsersJSON: EncodeIntSliceJSON(req.TargetUserIDs),

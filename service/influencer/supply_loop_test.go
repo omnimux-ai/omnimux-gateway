@@ -124,3 +124,20 @@ func TestDynamicDailyCrawlBudgetAndQuotas(t *testing.T) {
 	assert.Equal(t, 4, qBreaker.Trending)
 	assert.Equal(t, 2, qBreaker.BaselineRefresh)
 }
+
+func TestNormalizeSourceCreatorKeyPreservesSecUIDCase(t *testing.T) {
+	cases := []struct {
+		platform string
+		handle   string
+		want     string
+	}{
+		{platform: "douyin", handle: "@MS4wLjABAAAA_AbCd", want: "douyin:MS4wLjABAAAA_AbCd"},
+		{platform: "tiktok", handle: "MS4wLjABAAAA_XyZ", want: "tiktok:MS4wLjABAAAA_XyZ"},
+		{platform: "tiktok", handle: "@MixedUser", want: "tiktok:mixeduser"},
+		{platform: "xiaohongshu", handle: "5E51F545", want: "xiaohongshu:5e51f545"},
+		{platform: "douyin", handle: "   ", want: ""},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, NormalizeSourceCreatorKey(tc.platform, tc.handle))
+	}
+}

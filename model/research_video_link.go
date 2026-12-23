@@ -73,6 +73,7 @@ type ResearchVideoImportEvent struct {
 	LatencyMs        int64   `json:"latency_ms" gorm:"not null"`
 	Title            string  `json:"title" gorm:"type:varchar(255);not null"`
 	AuthorHandle     string  `json:"author_handle" gorm:"type:varchar(128);not null"`
+	CreatorKeyHandle string  `json:"-" gorm:"-"`
 	DurationSec      int     `json:"duration_sec" gorm:"not null"`
 	RequestedQuality string  `json:"requested_quality" gorm:"type:varchar(32);not null"`
 	SelectedQuality  string  `json:"selected_quality" gorm:"type:varchar(32);not null"`

@@ -1468,8 +1468,18 @@ func TestResearchVideoSevenNewPlatforms(t *testing.T) {
 		res1, _, err1 := svc.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
 		require.Nil(t, err1)
 		assert.Equal(t, "/api/v1/douyin/app/v3/fetch_one_video_v3", calledPaths[0])
+		assert.Equal(t, "dy_handle", res1.AuthorHandle)
+		assert.Equal(t, "dy_handle", res1.AuthorChannelID)
 		assert.Equal(t, "https://v26-web.douyinvod.com/1080_clean.mp4", res1.Selected.UpstreamURL)
 		assert.NotContains(t, res1.Variants[1].UpstreamURL, "/playwm/")
+
+		svcSecUID := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+			return httpTextResponse(http.StatusOK, "application/json", strings.Replace(dyPayload, `"author":{"unique_id":"dy_handle"`, `"author":{"unique_id":"dy_handle","sec_uid":"MS4wLjABAAAA_CaseMix_99"`, 1)), nil
+		})
+		resSecUID, _, errSec := svcSecUID.Video(context.Background(), VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, nil)
+		require.Nil(t, errSec)
+		assert.Equal(t, "dy_handle", resSecUID.AuthorHandle)
+		assert.Equal(t, "MS4wLjABAAAA_CaseMix_99", resSecUID.AuthorChannelID)
 
 		res2, _, err2 := svc.Video(context.Background(), VideoRequest{URL: "https://v.douyin.com/L4FJNR3/"}, nil)
 		require.Nil(t, err2)
@@ -2137,4 +2147,46 @@ func TestClipAudioFileHeadSandboxing(t *testing.T) {
 	clipped, err := clipAudioFileHead(context.Background(), ffmpegPath, wavPath, mp3Out, 1)
 	require.NoError(t, err)
 	assert.NotEmpty(t, clipped)
+}
+
+func TestSummarizeUpstreamErrorBodyAndHTTP400Message(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "empty",
+			raw:  "   \n\t ",
+			want: "empty body",
+		},
+		{
+			name: "json_fields_redacted",
+			raw:  `{"code":400,"message":"bad query","detail":"see https://api.example.com/v1/x?token=abc&sig=xyz Bearer secret.jwt.tok cookie=s123"}`,
+			want: "code=400 message=bad query detail=see https://api.example.com/v1/x?[redacted] Bearer [redacted] cookie=[redacted]",
+		},
+		{
+			name: "nested_error_object",
+			raw:  `{"error":{"code":"bad_param","message":"invalid keyword"}}`,
+			want: "error.code=bad_param error.message=invalid keyword",
+		},
+		{
+			name: "plain_text_truncated",
+			raw:  strings.Repeat("x", 240),
+			want: strings.Repeat("x", 200) + "...",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, summarizeUpstreamErrorBody([]byte(tc.raw)))
+		})
+	}
+
+	svc := newTestService(nil, func(r *http.Request) (*http.Response, error) {
+		return httpTextResponse(http.StatusBadRequest, "application/json", `{"code":400,"detail":"invalid param","token":"leak_me"}`), nil
+	})
+	_, _, rErr := svc.Search(context.Background(), SearchRequest{Platform: "xhs", Query: "demo", Range: "7d"}, nil)
+	require.NotNil(t, rErr)
+	assert.Equal(t, http.StatusBadGateway, rErr.HTTPStatus)
+	assert.Equal(t, "upstream returned status 400", rErr.Message)
 }

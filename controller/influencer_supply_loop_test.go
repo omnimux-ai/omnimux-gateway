@@ -668,4 +668,51 @@ func TestBuildEphemeralImportResolveURLAndPendingL2Lifecycle(t *testing.T) {
 	}
 }
 
+func TestRecordPublicImportLinkPrefersCreatorKeyHandle(t *testing.T) {
+	setupInfluencerRecTestEnv(t, makeRecCatalogItems(2))
+	require.NoError(t, model.DB.AutoMigrate(&model.InfluencerUserImportLink{}))
+	ctx := context.Background()
+	nowSec := time.Now().Unix()
+
+	prevRecorder := researchImportRecorder
+	var captured *model.ResearchVideoImportEvent
+	researchImportRecorder = func(event *model.ResearchVideoImportEvent, _ bool, _ string) {
+		captured = event
+	}
+	t.Cleanup(func() {
+		researchImportRecorder = prevRecorder
+	})
+
+	ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ginCtx.Request = httptest.NewRequest(http.MethodPost, "/api/research/v1/video", nil)
+	recordResearchVideoGatewaySuccess(ginCtx, 701, research.VideoRequest{URL: "https://www.douyin.com/video/7717150431624957210"}, &research.ResolvedVideo{
+		Platform:        research.PlatformDouyin,
+		ID:              "7717150431624957210",
+		URL:             "https://www.douyin.com/video/7717150431624957210",
+		AuthorHandle:    "dy_readable",
+		AuthorChannelID: "MS4wLjABAAAA_CaseMix_77",
+	}, 10*time.Millisecond)
+	require.NotNil(t, captured)
+	assert.Equal(t, "dy_readable", captured.AuthorHandle)
+	assert.Equal(t, "MS4wLjABAAAA_CaseMix_77", captured.CreatorKeyHandle)
+	recordPublicImportLinkFromEvent(ctx, captured)
+
+	var secRow model.InfluencerUserImportLink
+	require.NoError(t, model.DB.Where("import_id = ?", captured.ImportID).First(&secRow).Error)
+	assert.Equal(t, "douyin:MS4wLjABAAAA_CaseMix_77", secRow.SourceCreatorKey)
+
+	recordPublicImportLinkFromEvent(ctx, &model.ResearchVideoImportEvent{
+		ImportID:     "rvi_fallback_handle",
+		UserID:       702,
+		Platform:     research.PlatformDouyin,
+		CanonicalKey: "douyin:7717150431624957211",
+		Status:       model.ResearchEventStatusSucceeded,
+		AuthorHandle: "DyFallback",
+		CreatedAt:    nowSec,
+	})
+	var fallbackRow model.InfluencerUserImportLink
+	require.NoError(t, model.DB.Where("import_id = ?", "rvi_fallback_handle").First(&fallbackRow).Error)
+	assert.Equal(t, "douyin:DyFallback", fallbackRow.SourceCreatorKey)
+}
+
 func ptrInt(v int) *int { return &v }

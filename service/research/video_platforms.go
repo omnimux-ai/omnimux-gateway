@@ -192,10 +192,11 @@ func parseDouyinVideo(raw []byte, target TargetURL, requestedQuality string) (*R
 	}
 
 	desc := SanitizeText(firstNonEmpty(aweme.Get("desc").String(), aweme.Get("title").String()))
+	secUID := SanitizeText(strings.TrimSpace(aweme.Get("author.sec_uid").String()))
 	handle := SanitizeText(firstNonEmpty(
 		aweme.Get("author.unique_id").String(),
 		aweme.Get("author.short_id").String(),
-		aweme.Get("author.sec_uid").String(),
+		secUID,
 	))
 	authorName := SanitizeText(firstNonEmpty(aweme.Get("author.nickname").String(), handle))
 	coverURL := pickValidPlatformURLFromArrays(
@@ -212,6 +213,7 @@ func parseDouyinVideo(raw []byte, target TargetURL, requestedQuality string) (*R
 		Title:            desc,
 		Description:      desc,
 		AuthorHandle:     handle,
+		AuthorChannelID:  firstNonEmpty(secUID, handle),
 		AuthorName:       authorName,
 		PublishedAt:      unixToRFC3339Ptr(firstNonZeroUnix(aweme.Get("create_time"), aweme.Get("createTime"))),
 		DurationSec:      msResultToSeconds(aweme.Get("video.duration")),

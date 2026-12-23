@@ -182,6 +182,10 @@ func recordPublicImportLinkFromEvent(ctx context.Context, event *model.ResearchV
 	if fp == "" {
 		return
 	}
+	creatorHandle := strings.TrimSpace(event.CreatorKeyHandle)
+	if creatorHandle == "" {
+		creatorHandle = event.AuthorHandle
+	}
 	row := &model.InfluencerUserImportLink{
 		UserID:           event.UserID,
 		ImportID:         event.ImportID,
@@ -189,7 +193,7 @@ func recordPublicImportLinkFromEvent(ctx context.Context, event *model.ResearchV
 		SourceChannel:    influencer.ImportChannelPublicLink,
 		Platform:         event.Platform,
 		CanonicalURL:     event.CanonicalURL,
-		SourceCreatorKey: influencer.NormalizeSourceCreatorKey(event.Platform, event.AuthorHandle),
+		SourceCreatorKey: influencer.NormalizeSourceCreatorKey(event.Platform, creatorHandle),
 		Title:            event.Title,
 		DurationSec:      max(0, event.DurationSec),
 		TelemetryOptOut:  false,

@@ -531,6 +531,44 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 5, jazzAfter.TargetCount, "legacy pending target_count must not shrink to 2 when 1 active user joins")
 			assert.Equal(t, 3, jazzAfter.CollectedCount)
 			assert.Equal(t, influencer.GapStatusPending, jazzAfter.Status)
+
+			// Douyin sec_user_id mixed case must be preserved and heal pre-existing lowercased seed rows.
+			secUID := "MS4wLjABAAAA_MixedCase99"
+			lowerSecUID := strings.ToLower(secUID)
+			secSeedID := deterministicSeedCreatorID("douyin", secUID)
+			require.NoError(t, db.Create(&InfluencerSeedCreator{
+				SeedCreatorID: secSeedID, Platform: "douyin", AuthorKey: lowerSecUID,
+				Tier: influencer.SeedTierP1, UniqueRemakeUsers14d: 1, TotalRemakes14d: 1,
+				PrimaryTagsJSON: "[]", TriggerUserIDs7dJSON: "[]", LastLowCVRTemplateIDsJSON: "[]",
+				WeeklyCap: 2, Status: influencer.SeedStatusActive, UpdatedAt: nowSec - 100,
+			}).Error)
+			for _, fp := range []string{"fp_dy_case_1", "fp_dy_case_2"} {
+				require.NoError(t, UpsertInfluencerImportVideoAnalysis(ctx, &InfluencerImportVideoAnalysis{
+					MediaFingerprint: fp, SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
+					AnalysisStage: influencer.AnalysisStageL1Text, IsFemaleSolo: true,
+					ActionTypesJSON: `["gesture_dance"]`, AestheticStylesJSON: `["pure_desire"]`,
+					RemakeFeasibility: 0.9, Confidence: 0.9, AnalyzedAt: nowSec,
+				}))
+			}
+			require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
+				UserID: 601, ImportID: "imp_dy_case_1", MediaFingerprint: "fp_dy_case_1",
+				SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
+				SourceCreatorKey: "douyin:" + lowerSecUID, ConvertedToRemake: true,
+				CreatedAt: nowSec, AnalyzedAt: nowSec,
+			}))
+			require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
+				UserID: 602, ImportID: "imp_dy_case_2", MediaFingerprint: "fp_dy_case_2",
+				SourceChannel: influencer.ImportChannelPublicLink, Platform: "douyin",
+				SourceCreatorKey: "douyin:" + secUID, ConvertedToRemake: true,
+				CreatedAt: nowSec, AnalyzedAt: nowSec,
+			}))
+			_, err = RecomputeInfluencerSeedCreators(ctx, nowSec+200, InfluencerSeedCreatorOptions{
+				P0WeeklyCap: 3, P1WeeklyCap: 2, EvictEmptyRounds: 3, EvictLowCVRRound: 2,
+			})
+			require.NoError(t, err)
+			var healedSeed InfluencerSeedCreator
+			require.NoError(t, db.Where("seed_creator_id = ?", secSeedID).First(&healedSeed).Error)
+			assert.Equal(t, secUID, healedSeed.AuthorKey)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)
