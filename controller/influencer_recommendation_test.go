@@ -15,8 +15,11 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -51,6 +54,7 @@ func setupInfluencerRecTestEnv(t *testing.T, items []InfluencerExploreItem) (*gi
 	})
 	require.NoError(t, db.AutoMigrate(
 		&model.Task{},
+		&model.File{},
 		&model.InfluencerTemplateFeature{},
 		&model.InfluencerUserProfile{},
 		&model.InfluencerUserFavorite{},
@@ -87,6 +91,7 @@ func setupInfluencerRecTestEnv(t *testing.T, items []InfluencerExploreItem) (*gi
 	engine.GET("/api/influencer/v1/explore/feed", GetInfluencerExploreFeed)
 	engine.GET("/api/influencer/v1/profile/preferences", GetInfluencerProfilePreferences)
 	engine.PUT("/api/influencer/v1/profile/preferences", PutInfluencerProfilePreferences)
+	engine.POST("/api/influencer/v1/profile/analyze-screenshot", PostInfluencerAnalyzeScreenshot)
 	engine.GET("/api/influencer/v1/explore/favorites", GetInfluencerExploreFavorites)
 	engine.PUT("/api/influencer/v1/explore/favorites/:templateId", PutInfluencerExploreFavorite)
 	engine.DELETE("/api/influencer/v1/explore/favorites/:templateId", DeleteInfluencerExploreFavorite)
@@ -719,5 +724,226 @@ func TestInfluencerExploreFeedExposesExpandedCategories(t *testing.T) {
 		require.Len(t, env.Data.Items, 1)
 		assert.Equal(t, "leg_ootd", env.Data.Items[0].ID)
 		assert.Equal(t, "质感穿搭", env.Data.Items[0].Category)
+	})
+}
+
+func TestInfluencerOnboardingJevScreenshotAndDecayingPriors(t *testing.T) {
+	t.Run("taxonomy normalization, decay, and non-decaying framing fit", func(t *testing.T) {
+		assert.Equal(t, "chat_beauty_streamer", influencer.NormalizeCreatorTrack("CHAT_BEAUTY_STREAMER"))
+		assert.Equal(t, "", influencer.NormalizeCreatorTrack("unknown_track"))
+		assert.Equal(t, "live_streamer", influencer.ToGatewayCreatorRole("talent_streamer"))
+		assert.Equal(t, "live_streamer", influencer.ToGatewayCreatorRole("chat_beauty_streamer"))
+		assert.Equal(t, "live_streamer", influencer.ToGatewayCreatorRole("group_streamer"))
+		assert.Equal(t, "fashion_commerce", influencer.ToGatewayCreatorRole("commerce_streamer"))
+		assert.Equal(t, "beauty_blogger", influencer.ToGatewayCreatorRole("short_video_creator"))
+		assert.Equal(t, "mcn_operator", influencer.ToGatewayCreatorRole("mcn_operator"))
+		assert.Equal(t, "half_body", influencer.NormalizeTemplateFraming("half_body"))
+		assert.Equal(t, "", influencer.NormalizeTemplateFraming("aerial"))
+		assert.Equal(t, []string{"pure_desire", "cool_guofeng"}, influencer.NormalizeInferredStyleTags([]string{"pure_desire", "male", "pure_desire", "cool_guofeng", "kpop_idol"}))
+		assert.Equal(t, 1.0, influencer.ComputeOnboardingPriorDecay(0))
+		assert.InDelta(t, 1.0/1.65, influencer.ComputeOnboardingPriorDecay(1), 1e-6)
+		assert.Less(t, influencer.ComputeOnboardingPriorDecay(4), influencer.ComputeOnboardingPriorDecay(1))
+
+		exact := influencer.ComputeIdentityFitScore(influencer.IdentityFitInput{DetectedFraming: "half_body", Framing: "half_body"})
+		adjacent := influencer.ComputeIdentityFitScore(influencer.IdentityFitInput{DetectedFraming: "half_body", Framing: "closeup"})
+		mismatch := influencer.ComputeIdentityFitScore(influencer.IdentityFitInput{DetectedFraming: "closeup", Framing: "full_body"})
+		assert.Greater(t, exact, adjacent)
+		assert.Greater(t, adjacent, mismatch)
+
+		cand := influencer.FeedCandidate{ID: "c1", AestheticStyles: []string{"pure_desire"}, Framing: "half_body", CreatedAt: time.Now().Unix()}
+		scoreCold := influencer.ComputeRankScore(cand, influencer.FeedAssemblyInput{InferredStyleTags: []string{"pure_desire"}, ActiveInteractions30d: 0, Now: time.Now()}, nil, nil)
+		scoreWarm := influencer.ComputeRankScore(cand, influencer.FeedAssemblyInput{InferredStyleTags: []string{"pure_desire"}, ActiveInteractions30d: 10, Now: time.Now()}, nil, nil)
+		assert.Greater(t, scoreCold, scoreWarm)
+	})
+
+	t.Run("preferences preserve inferred tags separately and expose framing on feed", func(t *testing.T) {
+		items := []InfluencerExploreItem{
+			{ID: "tpl_half", Title: "Half", Mode: "motion", VideoURL: "https://files.example.com/h.mp4", ThumbPath: "https://files.example.com/h.webp", DurationSec: 10, Category: "gesture", Tags: []string{"pure_desire", "half_body"}},
+			{ID: "tpl_full", Title: "Full", Mode: "motion", VideoURL: "https://files.example.com/f.mp4", ThumbPath: "https://files.example.com/f.webp", DurationSec: 12, Category: "kpop", Tags: []string{"kpop_idol", "full_body"}},
+		}
+		engine, _ := setupInfluencerRecTestEnv(t, items)
+
+		putResp := recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/profile/preferences", 42, map[string]any{
+			"creator_track":       "chat_beauty_streamer",
+			"style_tags":          []string{},
+			"inferred_style_tags": []string{"pure_desire", "invalid_tag"},
+			"detected_framing":    "half_body",
+			"onboarding_status":   "completed",
+		}, nil)
+		require.Equal(t, http.StatusOK, putResp.Code)
+		var prefEnv struct {
+			Success bool                     `json:"success"`
+			Data    influencerPreferencesDTO `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(putResp.Body.Bytes(), &prefEnv))
+		assert.True(t, prefEnv.Success)
+		require.NotNil(t, prefEnv.Data.CreatorRole)
+		assert.Equal(t, "live_streamer", *prefEnv.Data.CreatorRole)
+		require.NotNil(t, prefEnv.Data.CreatorTrack)
+		assert.Equal(t, "chat_beauty_streamer", *prefEnv.Data.CreatorTrack)
+		assert.Empty(t, prefEnv.Data.StyleTags, "inferred tags must never be promoted into style_tags")
+		assert.Equal(t, []string{"pure_desire"}, prefEnv.Data.InferredStyleTags)
+		require.NotNil(t, prefEnv.Data.DetectedFraming)
+		assert.Equal(t, "half_body", *prefEnv.Data.DetectedFraming)
+
+		// Legacy client omitting inferred_style_tags and detected_framing must preserve them.
+		legacyPut := recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/profile/preferences", 42, map[string]any{
+			"creator_role":      "live_streamer",
+			"style_tags":        []string{},
+			"onboarding_status": "completed",
+		}, nil)
+		require.Equal(t, http.StatusOK, legacyPut.Code)
+		getResp := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/profile/preferences", 42, nil, nil)
+		require.Equal(t, http.StatusOK, getResp.Code)
+		require.NoError(t, common.Unmarshal(getResp.Body.Bytes(), &prefEnv))
+		assert.Equal(t, []string{"pure_desire"}, prefEnv.Data.InferredStyleTags)
+		require.NotNil(t, prefEnv.Data.DetectedFraming)
+		assert.Equal(t, "half_body", *prefEnv.Data.DetectedFraming)
+		require.NotNil(t, prefEnv.Data.CreatorTrack)
+		assert.Equal(t, "chat_beauty_streamer", *prefEnv.Data.CreatorTrack)
+
+		feedResp := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app", 42, nil, nil)
+		require.Equal(t, http.StatusOK, feedResp.Code)
+		var feedEnv feedRespEnvelope
+		require.NoError(t, common.Unmarshal(feedResp.Body.Bytes(), &feedEnv))
+		require.Len(t, feedEnv.Data.Items, 2)
+		assert.Equal(t, "tpl_half", feedEnv.Data.Items[0].ID)
+		assert.Equal(t, "half_body", feedEnv.Data.Items[0].Framing)
+
+		// Switching creator_role without creator_track clears incompatible stale creator_track.
+		switchRolePut := recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/profile/preferences", 42, map[string]any{
+			"creator_role":      "beauty_blogger",
+			"style_tags":        []string{},
+			"onboarding_status": "completed",
+		}, nil)
+		require.Equal(t, http.StatusOK, switchRolePut.Code)
+		var switchEnv struct {
+			Success bool                     `json:"success"`
+			Data    influencerPreferencesDTO `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(switchRolePut.Body.Bytes(), &switchEnv))
+		require.NotNil(t, switchEnv.Data.CreatorRole)
+		assert.Equal(t, "beauty_blogger", *switchEnv.Data.CreatorRole)
+		assert.Nil(t, switchEnv.Data.CreatorTrack)
+		assert.Equal(t, []string{"pure_desire"}, switchEnv.Data.InferredStyleTags)
+		require.NotNil(t, switchEnv.Data.DetectedFraming)
+		assert.Equal(t, "half_body", *switchEnv.Data.DetectedFraming)
+
+		// Clearing creator_role to null without creator_track clears both while preserving inferred priors.
+		clearRolePut := recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/profile/preferences", 42, map[string]any{
+			"creator_role":      nil,
+			"style_tags":        []string{},
+			"onboarding_status": "completed",
+		}, nil)
+		require.Equal(t, http.StatusOK, clearRolePut.Code)
+		var clearEnv struct {
+			Success bool                     `json:"success"`
+			Data    influencerPreferencesDTO `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(clearRolePut.Body.Bytes(), &clearEnv))
+		assert.Nil(t, clearEnv.Data.CreatorRole)
+		assert.Nil(t, clearEnv.Data.CreatorTrack)
+		assert.Equal(t, []string{"pure_desire"}, clearEnv.Data.InferredStyleTags)
+		require.NotNil(t, clearEnv.Data.DetectedFraming)
+		assert.Equal(t, "half_body", *clearEnv.Data.DetectedFraming)
+	})
+
+	t.Run("analyze-screenshot validates SSRF, calls Jev /v1/systemone, and handles unusable or 503 states", func(t *testing.T) {
+		engine, _ := setupInfluencerRecTestEnv(t, makeRecCatalogItems(2))
+		emptyResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 7, map[string]any{"image_url": ""}, nil)
+		assert.Equal(t, http.StatusBadRequest, emptyResp.Code)
+		ssrfResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 7, map[string]any{"image_url": "https://127.0.0.1/shot.jpg"}, nil)
+		assert.Equal(t, http.StatusBadRequest, ssrfResp.Code)
+
+		var gotModel, gotImagesHeader, gotAuth string
+		var gotBody map[string]any
+		serverMode := "ok"
+		mockTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/v1/systemone", r.URL.Path)
+			gotImagesHeader = r.Header.Get("TypeSafe-Danger-Zone-Images")
+			gotAuth = r.Header.Get("Authorization")
+			require.NoError(t, common.DecodeJson(r.Body, &gotBody))
+			gotModel, _ = gotBody["model"].(string)
+			w.Header().Set("Content-Type", "application/json")
+			switch serverMode {
+			case "unusable":
+				_, _ = w.Write([]byte(`{"model":"jev-1.16.0","answers":{"usable_female_subject":{"type":"noul","noul":0.22}}}`))
+			case "error":
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"detail":"upstream down"}`))
+			default:
+				_, _ = w.Write([]byte(`{"model":"jev-1.16.0","answers":{"usable_female_subject":{"type":"noul","noul":0.94},"framing":{"type":"choice","choice":"half_body","probabilities":{"closeup":0.12,"half_body":0.81,"full_body":0.07}},"aesthetic_style":{"type":"choice","choice":"quiet_luxury","probabilities":{"quiet_luxury":0.62,"french_chic":0.21,"pure_desire":0.09}}}}`))
+			}
+		}))
+		defer mockTS.Close()
+
+		t.Setenv("INFLUENCER_SCREENSHOT_ANALYZER_MODEL", "jev")
+		t.Setenv("INFLUENCER_SCREENSHOT_ANALYZER_GROUP", "default")
+		oldSelect := service.InfluencerScreenshotSelectChannel
+		oldFetch := service.InfluencerScreenshotFetchJPEG
+		t.Cleanup(func() {
+			service.InfluencerScreenshotSelectChannel = oldSelect
+			service.InfluencerScreenshotFetchJPEG = oldFetch
+		})
+		keyStr := "ts-test-key"
+		mapping := `{"jev":"jev-1.16.0"}`
+		base := mockTS.URL
+		service.InfluencerScreenshotSelectChannel = func(group, modelName string, retry int, filters []dto.ChannelFilter) (*model.Channel, error) {
+			if len(filters) > 0 {
+				return nil, nil
+			}
+			assert.Equal(t, "default", group)
+			assert.Equal(t, "jev", modelName)
+			return &model.Channel{Id: 1, Type: constant.ChannelTypeTaskPlugin, Key: keyStr, BaseURL: &base, ModelMapping: &mapping}, nil
+		}
+		service.InfluencerScreenshotFetchJPEG = func(ctx context.Context, rawURL string, base *http.Client, maxEdge int) ([]byte, error) {
+			return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
+		}
+
+		okResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 7, map[string]any{
+			"image_url":     "https://cdn.example.com/live-shot.jpg",
+			"creator_track": "chat_beauty_streamer",
+			"creator_role":  "live_streamer",
+			"surface":       "app",
+		}, nil)
+		require.Equal(t, http.StatusOK, okResp.Code)
+		assert.Equal(t, "jev-1.16.0", gotModel)
+		assert.Equal(t, "true", gotImagesHeader)
+		assert.Equal(t, "Bearer ts-test-key", gotAuth)
+		var okEnv struct {
+			Success bool                                       `json:"success"`
+			Data    service.InfluencerScreenshotAnalysisResult `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(okResp.Body.Bytes(), &okEnv))
+		assert.True(t, okEnv.Success)
+		assert.True(t, okEnv.Data.UsableFemaleSubject)
+		require.NotNil(t, okEnv.Data.Framing)
+		assert.Equal(t, "half_body", *okEnv.Data.Framing)
+		assert.Equal(t, []string{"quiet_luxury", "french_chic"}, okEnv.Data.AestheticStyles)
+		assert.Equal(t, "jev-1.16.0", okEnv.Data.Model)
+
+		// Unusable subject fails closed with empty styles and null framing.
+		serverMode = "unusable"
+		unusableResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 7, map[string]any{
+			"image_url": "https://cdn.example.com/blank.jpg",
+			"surface":   "app",
+		}, nil)
+		require.Equal(t, http.StatusOK, unusableResp.Code)
+		var unusableEnv struct {
+			Success bool                                       `json:"success"`
+			Data    service.InfluencerScreenshotAnalysisResult `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(unusableResp.Body.Bytes(), &unusableEnv))
+		assert.False(t, unusableEnv.Data.UsableFemaleSubject)
+		assert.Nil(t, unusableEnv.Data.Framing)
+		assert.Empty(t, unusableEnv.Data.AestheticStyles)
+
+		// Upstream 503 returns 503 cleanly.
+		serverMode = "error"
+		errResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 7, map[string]any{
+			"image_url": "https://cdn.example.com/err.jpg",
+			"surface":   "app",
+		}, nil)
+		assert.Equal(t, http.StatusServiceUnavailable, errResp.Code)
 	})
 }

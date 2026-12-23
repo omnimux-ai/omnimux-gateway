@@ -50,10 +50,11 @@ const (
 	AppSubscriptionStatusExpired      = "expired"
 	AppSubscriptionStatusRevoked      = "revoked"
 
-	AppOnboardingGrantKindMultiview2K = "free_multiview_2k"
-	AppOnboardingStatusEligible       = "eligible"
-	AppOnboardingStatusReserved       = "reserved"
-	AppOnboardingStatusConsumed       = "consumed"
+	AppOnboardingGrantKindMultiview2K  = "free_multiview_2k"
+	AppOnboardingGrantKindSingleView1K = "free_single_view_1k"
+	AppOnboardingStatusEligible        = "eligible"
+	AppOnboardingStatusReserved        = "reserved"
+	AppOnboardingStatusConsumed        = "consumed"
 
 	AppReservationStatusReserved = "reserved"
 	AppReservationStatusSettled  = "settled"

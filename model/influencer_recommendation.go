@@ -67,9 +67,12 @@ func (InfluencerTemplateFeature) TableName() string { return "influencer_templat
 type InfluencerUserProfile struct {
 	UserID                int    `json:"user_id" gorm:"primaryKey;autoIncrement:false"`
 	CreatorRole           string `json:"creator_role" gorm:"type:varchar(64);not null"`
+	CreatorTrack          string `json:"creator_track" gorm:"type:varchar(64);default:''"`
 	BodyPresetID          string `json:"body_preset_id" gorm:"type:varchar(64);not null"`
 	OnboardingStatus      string `json:"onboarding_status" gorm:"type:varchar(32);not null"`
 	OnboardingTagsJSON    string `json:"onboarding_tags_json" gorm:"type:text;not null"`
+	InferredStyleTagsJSON string `json:"inferred_style_tags_json" gorm:"type:text"`
+	DetectedFraming       string `json:"detected_framing" gorm:"type:varchar(32);default:''"`
 	ShortTagWeightsJSON   string `json:"short_tag_weights_json" gorm:"type:text;not null"`
 	LongTagWeightsJSON    string `json:"long_tag_weights_json" gorm:"type:text;not null"`
 	ImportTagBoostJSON    string `json:"import_tag_boost_json" gorm:"type:text;not null"`
@@ -337,6 +340,7 @@ func GetOrInitInfluencerUserProfile(ctx context.Context, userID int) (*Influence
 			UserID:                userID,
 			OnboardingStatus:      influencer.OnboardingStatusPending,
 			OnboardingTagsJSON:    "[]",
+			InferredStyleTagsJSON: "[]",
 			ShortTagWeightsJSON:   "{}",
 			LongTagWeightsJSON:    "{}",
 			ImportTagBoostJSON:    "{}",
@@ -350,6 +354,7 @@ func GetOrInitInfluencerUserProfile(ctx context.Context, userID int) (*Influence
 	if err != nil {
 		return nil, err
 	}
+	normalizeInfluencerUserProfileDefaults(&profile)
 	return &profile, nil
 }
 
@@ -369,6 +374,9 @@ func normalizeInfluencerUserProfileDefaults(profile *InfluencerUserProfile) {
 	}
 	if profile.OnboardingTagsJSON == "" {
 		profile.OnboardingTagsJSON = "[]"
+	}
+	if profile.InferredStyleTagsJSON == "" {
+		profile.InferredStyleTagsJSON = "[]"
 	}
 	if profile.ShortTagWeightsJSON == "" {
 		profile.ShortTagWeightsJSON = "{}"

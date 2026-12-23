@@ -180,8 +180,9 @@ func buildAppBillingMePayload(ctx context.Context, userID int) (gin.H, error) {
 		},
 		"subscription": subPayload,
 		"onboarding": gin.H{
-			"free_multiview_2k_available": onboardingStatus == model.AppOnboardingStatusEligible,
-			"status":                      onboardingStatus,
+			"free_multiview_2k_available":   onboardingStatus == model.AppOnboardingStatusEligible,
+			"free_single_view_1k_available": onboardingStatus == model.AppOnboardingStatusEligible,
+			"status":                        onboardingStatus,
 		},
 		"eligibility": gin.H{
 			"new_user_weekly_available": newUserEligible,

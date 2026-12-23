@@ -105,12 +105,70 @@ func TestInfluencerRecommendationDatabaseMatrix(t *testing.T) {
 				&InfluencerEditorialCampaign{},
 				&InfluencerEditorialExposure{},
 			}
-			// Run AutoMigrate twice to prove idempotency across dialects.
+
+			// Upgrade test: seed pre-change influencer_user_profiles schema without the 3 new onboarding columns.
+			type legacyInfluencerUserProfile struct {
+				UserID                int    `gorm:"primaryKey;autoIncrement:false"`
+				CreatorRole           string `gorm:"type:varchar(64);not null"`
+				BodyPresetID          string `gorm:"type:varchar(64);not null"`
+				OnboardingStatus      string `gorm:"type:varchar(32);not null"`
+				OnboardingTagsJSON    string `gorm:"type:text;not null"`
+				ShortTagWeightsJSON   string `gorm:"type:text;not null"`
+				LongTagWeightsJSON    string `gorm:"type:text;not null"`
+				ImportTagBoostJSON    string `gorm:"type:text;not null"`
+				StylingPrefTagsJSON   string `gorm:"type:text;not null"`
+				DislikedTemplatesJSON string `gorm:"type:text;not null"`
+				DislikedTagsJSON      string `gorm:"type:text;not null"`
+				PendingPushbackJSON   string `gorm:"type:text;not null"`
+				TotalRemakeSubmits    int    `gorm:"column:total_remake_submits;not null"`
+				ActiveInteractions30d int    `gorm:"column:active_interactions_30d;not null"`
+				OnboardingCompletedAt int64  `gorm:"not null"`
+				UpdatedAt             int64  `gorm:"not null"`
+			}
+			_ = db.Migrator().DropTable("influencer_user_profiles")
+			require.NoError(t, db.Table("influencer_user_profiles").AutoMigrate(&legacyInfluencerUserProfile{}))
+			require.NoError(t, db.Table("influencer_user_profiles").Create(&legacyInfluencerUserProfile{
+				UserID:                77,
+				CreatorRole:           "beauty_blogger",
+				BodyPresetID:          "female_168_balanced",
+				OnboardingStatus:      influencer.OnboardingStatusCompleted,
+				OnboardingTagsJSON:    `["hk_retro"]`,
+				ShortTagWeightsJSON:   "{}",
+				LongTagWeightsJSON:    "{}",
+				ImportTagBoostJSON:    "{}",
+				StylingPrefTagsJSON:   "[]",
+				DislikedTemplatesJSON: "[]",
+				DislikedTagsJSON:      "[]",
+				PendingPushbackJSON:   "[]",
+				UpdatedAt:             time.Now().Unix(),
+			}).Error)
+
+			// Run AutoMigrate twice to prove upgrade compatibility & idempotency across dialects.
 			require.NoError(t, db.AutoMigrate(models...))
 			require.NoError(t, db.AutoMigrate(models...))
 
 			ctx := context.Background()
 			now := time.Now().Unix()
+
+			// Pre-existing row survives migration and accepts writes to the 3 new columns.
+			upgradedProfile, err := GetOrInitInfluencerUserProfile(ctx, 77)
+			require.NoError(t, err)
+			assert.Equal(t, "beauty_blogger", upgradedProfile.CreatorRole)
+			assert.Equal(t, `["hk_retro"]`, upgradedProfile.OnboardingTagsJSON)
+			assert.Equal(t, "", upgradedProfile.CreatorTrack)
+			assert.Equal(t, "[]", upgradedProfile.InferredStyleTagsJSON)
+			assert.Equal(t, "", upgradedProfile.DetectedFraming)
+			require.NoError(t, MutateInfluencerUserProfile(ctx, 77, func(p *InfluencerUserProfile) error {
+				p.CreatorTrack = "chat_beauty_streamer"
+				p.InferredStyleTagsJSON = EncodeStringSliceJSON([]string{"quiet_luxury", "french_chic"})
+				p.DetectedFraming = "half_body"
+				return nil
+			}))
+			reloadedUpgraded, err := GetOrInitInfluencerUserProfile(ctx, 77)
+			require.NoError(t, err)
+			assert.Equal(t, "chat_beauty_streamer", reloadedUpgraded.CreatorTrack)
+			assert.Equal(t, []string{"quiet_luxury", "french_chic"}, DecodeStringSliceJSON(reloadedUpgraded.InferredStyleTagsJSON))
+			assert.Equal(t, "half_body", reloadedUpgraded.DetectedFraming)
 
 			// Feature upsert preserves dynamic state on second sync.
 			require.NoError(t, UpsertInfluencerTemplateFeatures(ctx, "app", []InfluencerTemplateSeed{

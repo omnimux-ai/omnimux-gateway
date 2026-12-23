@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/influencer"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -545,8 +546,11 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		} else if loaded != nil {
 			profile = loaded
 			assemblyInput.CreatorRole = profile.CreatorRole
+			assemblyInput.CreatorTrack = profile.CreatorTrack
 			assemblyInput.BodyPresetID = profile.BodyPresetID
+			assemblyInput.DetectedFraming = influencer.NormalizeTemplateFraming(profile.DetectedFraming)
 			assemblyInput.OnboardingTags = model.DecodeStringSliceJSON(profile.OnboardingTagsJSON)
+			assemblyInput.InferredStyleTags = influencer.NormalizeInferredStyleTags(model.DecodeStringSliceJSON(profile.InferredStyleTagsJSON))
 			assemblyInput.CombinedTagWeights = buildCombinedTagWeights(profile, now)
 			assemblyInput.ImportTagBoost = model.DecodeFloatMapJSON(profile.ImportTagBoostJSON)
 			assemblyInput.StylingPrefTags = model.DecodeStringSliceJSON(profile.StylingPrefTagsJSON)
@@ -625,6 +629,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		}
 		src.ActionType = firstAction
 		src.AestheticStyle = firstAesthetic
+		src.Framing = entry.Candidate.Framing
 		src.UseCases = entry.Candidate.UseCases
 		src.RecTraceID = recTraceID
 		src.Category = entry.Candidate.Category
@@ -685,17 +690,28 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 }
 
 type influencerPreferencesDTO struct {
-	CreatorRole      *string  `json:"creator_role"`
-	StyleTags        []string `json:"style_tags"`
-	BodyPresetID     *string  `json:"body_preset_id"`
-	OnboardingStatus string   `json:"onboarding_status"`
-	UpdatedAt        string   `json:"updated_at"`
+	CreatorRole       *string  `json:"creator_role"`
+	CreatorTrack      *string  `json:"creator_track,omitempty"`
+	StyleTags         []string `json:"style_tags"`
+	InferredStyleTags []string `json:"inferred_style_tags,omitempty"`
+	DetectedFraming   *string  `json:"detected_framing,omitempty"`
+	BodyPresetID      *string  `json:"body_preset_id"`
+	OnboardingStatus  string   `json:"onboarding_status"`
+	UpdatedAt         string   `json:"updated_at"`
 }
 
 func formatPreferencesDTO(p *model.InfluencerUserProfile) influencerPreferencesDTO {
 	var role *string
 	if r := influencer.NormalizeCreatorRole(p.CreatorRole); r != "" {
 		role = &r
+	}
+	var track *string
+	if t := influencer.NormalizeCreatorTrack(p.CreatorTrack); t != "" {
+		track = &t
+	}
+	var framing *string
+	if f := influencer.NormalizeTemplateFraming(p.DetectedFraming); f != "" {
+		framing = &f
 	}
 	var body *string
 	if b := influencer.NormalizeFemaleBodyPresetID(p.BodyPresetID); b != "" {
@@ -705,16 +721,20 @@ func formatPreferencesDTO(p *model.InfluencerUserProfile) influencerPreferencesD
 	if tags == nil {
 		tags = []string{}
 	}
+	inferredTags := influencer.NormalizeInferredStyleTags(model.DecodeStringSliceJSON(p.InferredStyleTagsJSON))
 	updated := p.UpdatedAt
 	if updated <= 0 {
 		updated = time.Now().Unix()
 	}
 	return influencerPreferencesDTO{
-		CreatorRole:      role,
-		StyleTags:        tags,
-		BodyPresetID:     body,
-		OnboardingStatus: influencer.NormalizeOnboardingStatus(p.OnboardingStatus),
-		UpdatedAt:        time.Unix(updated, 0).UTC().Format(time.RFC3339),
+		CreatorRole:       role,
+		CreatorTrack:      track,
+		StyleTags:         tags,
+		InferredStyleTags: inferredTags,
+		DetectedFraming:   framing,
+		BodyPresetID:      body,
+		OnboardingStatus:  influencer.NormalizeOnboardingStatus(p.OnboardingStatus),
+		UpdatedAt:         time.Unix(updated, 0).UTC().Format(time.RFC3339),
 	}
 }
 
@@ -733,11 +753,14 @@ func GetInfluencerProfilePreferences(c *gin.Context) {
 func PutInfluencerProfilePreferences(c *gin.Context) {
 	userID := c.GetInt("id")
 	var req struct {
-		CreatorRole      *string  `json:"creator_role"`
-		StyleTags        []string `json:"style_tags"`
-		BodyPresetID     *string  `json:"body_preset_id"`
-		OnboardingStatus string   `json:"onboarding_status"`
-		UpdatedAt        string   `json:"updated_at"`
+		CreatorRole       *string   `json:"creator_role"`
+		CreatorTrack      *string   `json:"creator_track"`
+		StyleTags         []string  `json:"style_tags"`
+		InferredStyleTags *[]string `json:"inferred_style_tags"`
+		DetectedFraming   *string   `json:"detected_framing"`
+		BodyPresetID      *string   `json:"body_preset_id"`
+		OnboardingStatus  string    `json:"onboarding_status"`
+		UpdatedAt         string    `json:"updated_at"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "valid JSON body is required")
@@ -749,8 +772,23 @@ func PutInfluencerProfilePreferences(c *gin.Context) {
 
 	var saved influencerPreferencesDTO
 	err := model.MutateInfluencerUserProfile(c.Request.Context(), userID, func(profile *model.InfluencerUserProfile) error {
+		if req.CreatorTrack != nil {
+			profile.CreatorTrack = influencer.NormalizeCreatorTrack(*req.CreatorTrack)
+		} else if req.CreatorRole == nil {
+			profile.CreatorTrack = ""
+		} else if profile.CreatorTrack != "" {
+			normRole := influencer.NormalizeCreatorRole(*req.CreatorRole)
+			if influencer.ToGatewayCreatorRole(profile.CreatorTrack) != normRole {
+				profile.CreatorTrack = ""
+			}
+		}
 		if req.CreatorRole != nil {
 			profile.CreatorRole = influencer.NormalizeCreatorRole(*req.CreatorRole)
+			if profile.CreatorRole == "" && profile.CreatorTrack != "" {
+				profile.CreatorRole = influencer.ToGatewayCreatorRole(profile.CreatorTrack)
+			}
+		} else if profile.CreatorTrack != "" {
+			profile.CreatorRole = influencer.ToGatewayCreatorRole(profile.CreatorTrack)
 		} else {
 			profile.CreatorRole = ""
 		}
@@ -758,6 +796,13 @@ func PutInfluencerProfilePreferences(c *gin.Context) {
 			profile.BodyPresetID = influencer.NormalizeFemaleBodyPresetID(*req.BodyPresetID)
 		} else {
 			profile.BodyPresetID = ""
+		}
+		if req.InferredStyleTags != nil {
+			cleanInferred := influencer.NormalizeInferredStyleTags(*req.InferredStyleTags)
+			profile.InferredStyleTagsJSON = model.EncodeStringSliceJSON(cleanInferred)
+		}
+		if req.DetectedFraming != nil {
+			profile.DetectedFraming = influencer.NormalizeTemplateFraming(*req.DetectedFraming)
 		}
 		firstCompletion := profile.OnboardingCompletedAt == 0 && len(cleanStyles) > 0 && nextStatus == influencer.OnboardingStatusCompleted
 		profile.OnboardingTagsJSON = model.EncodeStringSliceJSON(cleanStyles)
@@ -787,6 +832,56 @@ func PutInfluencerProfilePreferences(c *gin.Context) {
 	}
 	saved.UpdatedAt = time.Unix(nowSec, 0).UTC().Format(time.RFC3339)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": saved})
+}
+
+// PostInfluencerAnalyzeScreenshot handles POST /api/influencer/v1/profile/analyze-screenshot.
+func PostInfluencerAnalyzeScreenshot(c *gin.Context) {
+	var req struct {
+		ImageURL     string  `json:"image_url"`
+		CreatorRole  *string `json:"creator_role"`
+		CreatorTrack *string `json:"creator_track"`
+		Surface      string  `json:"surface"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "valid JSON body is required")
+		return
+	}
+	imageURL := strings.TrimSpace(req.ImageURL)
+	if imageURL == "" {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "image_url is required")
+		return
+	}
+	if _, ok := parseInfluencerExploreSurface(req.Surface, false); strings.TrimSpace(req.Surface) != "" && !ok {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
+		return
+	}
+	userID := c.GetInt("id")
+	if _, err := service.ResolveInfluencerImageSourceExpiry(c.Request.Context(), userID, imageURL); err != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+		return
+	}
+	normTrack := ""
+	if req.CreatorTrack != nil {
+		normTrack = influencer.NormalizeCreatorTrack(*req.CreatorTrack)
+	}
+	normRole := ""
+	if req.CreatorRole != nil {
+		normRole = influencer.NormalizeCreatorRole(*req.CreatorRole)
+	}
+	if normRole == "" && normTrack != "" {
+		normRole = influencer.ToGatewayCreatorRole(normTrack)
+	}
+	result, err := service.InfluencerAnalyzeScreenshot(c.Request.Context(), service.InfluencerScreenshotAnalysisInput{
+		ImageURL:     imageURL,
+		CreatorRole:  normRole,
+		CreatorTrack: normTrack,
+	})
+	if err != nil {
+		common.SysError("analyze profile screenshot failed: " + err.Error())
+		influencerError(c, http.StatusServiceUnavailable, "screenshot_analysis_unavailable", "screenshot analysis is temporarily unavailable")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
 func resolveTemplateTagsForSurface(ctx context.Context, surface, templateID string) []string {
@@ -874,6 +969,9 @@ func GetInfluencerExploreFavorites(c *gin.Context) {
 			}
 			if ucs := model.DecodeStringSliceJSON(feat.UseCasesJSON); len(ucs) > 0 {
 				entry["useCases"] = ucs
+			}
+			if feat.Framing != "" {
+				entry["framing"] = feat.Framing
 			}
 		}
 		out = append(out, entry)

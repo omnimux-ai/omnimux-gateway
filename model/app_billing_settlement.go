@@ -208,7 +208,7 @@ func CanCoverAppBilling(ctx context.Context, userID int, requiredQuota int64, al
 
 func checkAppBenefitEligibleReadOnly(ctx context.Context, userID int, candidate *dto.AppBenefitCandidate, deviceMaxGrants int, nowUnix int64) (bool, error) {
 	switch candidate.Kind {
-	case dto.AppBenefitFreeMultiview:
+	case dto.AppBenefitFreeMultiview, dto.AppBenefitFreeSingleView1K:
 		var grant AppOnboardingGrant
 		err := DB.WithContext(ctx).Where("user_id = ?", userID).First(&grant).Error
 		if err == nil && grant.Status != AppOnboardingStatusEligible {
@@ -485,10 +485,14 @@ func PreConsumeAppBilling(ctx context.Context, req AppBillingPreConsumeRequest) 
 func tryReserveAppBenefitTx(tx *gorm.DB, req AppBillingPreConsumeRequest, activeSubs []AppSubscription, nowUnix int64) (string, string, error) {
 	cand := req.BenefitCandidate
 	switch cand.Kind {
-	case dto.AppBenefitFreeMultiview:
+	case dto.AppBenefitFreeMultiview, dto.AppBenefitFreeSingleView1K:
+		grantKind := AppOnboardingGrantKindMultiview2K
+		if cand.Kind == dto.AppBenefitFreeSingleView1K {
+			grantKind = AppOnboardingGrantKindSingleView1K
+		}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&AppOnboardingGrant{
 			UserID:    req.UserID,
-			GrantKind: AppOnboardingGrantKindMultiview2K,
+			GrantKind: grantKind,
 			Status:    AppOnboardingStatusEligible,
 			CreatedAt: nowUnix,
 			UpdatedAt: nowUnix,
@@ -511,6 +515,7 @@ func tryReserveAppBenefitTx(tx *gorm.DB, req AppBillingPreConsumeRequest, active
 		}
 		resKey := req.ReservationKey
 		if err := tx.Model(&AppOnboardingGrant{}).Where("id = ?", grant.ID).Updates(map[string]any{
+			"grant_kind":      grantKind,
 			"status":          AppOnboardingStatusReserved,
 			"device_hash":     cand.DeviceHash,
 			"reservation_key": resKey,
@@ -519,7 +524,7 @@ func tryReserveAppBenefitTx(tx *gorm.DB, req AppBillingPreConsumeRequest, active
 		}).Error; err != nil {
 			return "", "", err
 		}
-		return dto.AppBenefitFreeMultiview, "once", nil
+		return cand.Kind, "once", nil
 
 	case dto.AppBenefitDailyStyling1K, dto.AppBenefitUnlimitedImageUpscale, dto.AppBenefitQuarterly2KMultiview:
 		limit := 0
@@ -643,7 +648,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 			return nil
 		}
 		if resv.BenefitKind != "" {
-			if resv.BenefitKind == dto.AppBenefitFreeMultiview {
+			if resv.BenefitKind == dto.AppBenefitFreeMultiview || resv.BenefitKind == dto.AppBenefitFreeSingleView1K {
 				if err := tx.Model(&AppOnboardingGrant{}).
 					Where("user_id = ? AND reservation_key = ?", resv.UserID, resv.ReservationKey).
 					Updates(map[string]any{
@@ -840,7 +845,7 @@ func RefundAppBillingReservation(ctx context.Context, reservationKey string) (in
 			return nil
 		}
 
-		if resv.BenefitKind == dto.AppBenefitFreeMultiview {
+		if resv.BenefitKind == dto.AppBenefitFreeMultiview || resv.BenefitKind == dto.AppBenefitFreeSingleView1K {
 			if err := tx.Model(&AppOnboardingGrant{}).
 				Where("user_id = ? AND reservation_key = ?", resv.UserID, resv.ReservationKey).
 				Updates(map[string]any{

@@ -68,6 +68,7 @@ var influencerPlannerGroupEnvKeys = []string{
 	influencerMotionPlannerGroupEnv,
 	influencerRecreatePlannerGroupEnv,
 	influencerObjectSwapPlannerGroupEnv,
+	influencerScreenshotAnalyzerGroupEnv,
 	tiktokToolAIGroupEnv,
 }
 
