@@ -182,7 +182,10 @@ export function ChannelsPrimaryButtons() {
           >
             <MoreHorizontal className='size-4' aria-hidden />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align='end' className='w-56'>
+          <DropdownMenuContent
+            align='end'
+            className='w-56 max-sm:[&_[role^=menuitem]]:min-h-11'
+          >
             {/* Mobile-only: toggle switches */}
             <DropdownMenuCheckboxItem
               className='sm:hidden'
