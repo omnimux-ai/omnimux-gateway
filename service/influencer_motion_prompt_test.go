@@ -239,7 +239,22 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"与目标角色不同的原视频发型轮廓（如高马尾、丸子头、长披发外轮廓）",
 		"基于原参考视频可见配饰的大类与佩戴位置做轻度微调",
 		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入 character 图纯色背景",
-		"动作与运镜完全同步@视频1，人物五官与默认发型完整保持@图片1，忽略@视频1中与@图片1发型冲突的原视频头部外轮廓干扰，不带入@图片1原有衣物穿搭与纯色背景，不生成多余边框、贴纸、Logo或字幕",
+		"动作与运镜完全同步@视频1，人物五官与默认发型完整保持@图片1，妆容与饰品默认遵循@视频1原参考视频解析结果，忽略@视频1中与@图片1发型冲突的原视频头部外轮廓干扰，不带入@图片1原有妆容风格、衣物穿搭、原有饰品与纯色背景，不生成多余边框、贴纸、Logo或字幕",
+		"面部化妆（用户未通过文字另行指定妆容时）",
+		"拆解并输出底妆质感与光泽度",
+		"眉形与眉色、眼妆层次（眼影色系、眼线形态、睫毛与卧蚕细节）、腮红位置与色调、修容与高光修饰感、唇色与唇妆质地",
+		"默认直接基于原参考视频解析出的面部化妆决定 `final_prompt` 中的妆容描写",
+		"饰品与配饰（无独立 accessory 图且用户未指定时）",
+		"逐项拆解耳饰（耳钉、耳环、耳坠等）、项链或颈饰、手链或手镯、戒指、发饰等的品类",
+		"仅记录目标人物自身佩戴的饰品，切勿将镜头持握者或前景他人的腕表、手饰混入主体",
+		"若用户仅指定饰品而未指定面部化妆，面部化妆仍默认基于原参考视频解析结果执行",
+		"眉形与眉色须按画面实际准确描写",
+		"不凭惯性笼统归类",
+		"眼妆必须明确写出眼影色系与上下眼睑晕染范围",
+		"自然裸眼无明显眼影",
+		"严禁臆测补写饰品，宁缺毋滥",
+		"仍须在 `jewelry` 中如实登记并设 `apply_to_final_prompt: false`",
+		"切勿遗漏「旁白」等字词",
 	}
 	for _, clause := range addedDepthClauses {
 		assert.Contains(t, influencerMotionDepthJointSystem, clause)
@@ -248,12 +263,25 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 			assert.NotContains(t, clause, word)
 		}
 	}
+	for _, field := range []string{"\"reference_makeup\"", "\"overall_style\"", "\"facial_makeup\"", "\"blush_contour\"", "\"jewelry\"", "\"apply_to_final_prompt\"", "\"applied_to_prompt\""} {
+		assert.Contains(t, influencerMotionDepthJointSystem, field)
+	}
+	for _, reverseField := range []string{"makeup 对象", "overall_style", "blush_contour", "lips", "jewelry 数组", "耳饰|项链|手链|戒指|发饰|其他饰品", "不凭惯性笼统归类", "自然裸眼无明显眼影", "严禁臆测补写，宁缺毋滥"} {
+		assert.Contains(t, influencerMotionReverseSystem, reverseField)
+	}
+	assert.Contains(t, influencerMotionReverseSystem, "仅记录主体自身佩戴的饰品，不混入镜头持握者或前景他人的腕表与手饰")
 	rewriteAdaptationClauses := []string{
 		"用户提示词 > 用户参考图（角色/服饰/发型/配饰/场景/道具/风格各司其职） > 视频1（动作、节拍、空间、原音） > 原参考视频视觉元素轻度微调与拆解补全。",
 		"人像图是主体身份与默认发型的唯一来源（锁定面部五官、骨相、自然肤质与身高体型比例；在无独立发型参考图且用户文字未指定新发型时，完整保留人像图的发型轮廓、长度、披发或扎发结构、分缝、刘海、层次卷度、发色与发质），优先级高于视频1中的人物脸型五官、身份与发型；不带入人像图原有衣物、配饰与纯色棚拍背景（除非用户明确指定）。",
+		"默认不带入人像图原有妆容风格（除非用户文字明确要求保留人像图妆容）；未指定自定义妆容提示词或独立配饰参考图时，妆容（面部化妆与耳饰、项链、手链、戒指、发饰等可见饰品）默认依据拆解中的 `reference_styling` 基于原参考视频解析结果呈现。",
+		"必须在【主体】中依据 `reference_styling.makeup` 明确写出面部化妆细节（底妆质感、实际眉形眉色、眼妆层次须含眼影色系与上下眼睑晕染范围且无明显眼影则写自然裸眼无明显眼影、腮红修容与唇色质地）",
+		"仅依据 `reference_styling.jewelry` 与 `reference_styling.accessories` 输出已确认清晰可见的主体饰品",
+		"宁缺毋滥，严禁臆测模糊或未确认饰品，不混入前景他人腕表与手饰",
+		"发饰与人像图默认发型轮廓存在明显冲突或遮挡时，不强加该发饰并在 `risks` 中简述取舍",
 		"服装、鞋履与配饰依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
 		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入人像图纯色背景。",
 		"主体面部五官、骨相、自然肤质、身高体型比例与（未另行指定发型时的）发型与人像图一致，不带入人像图原有衣物穿搭与纯色背景",
+		"妆容与饰品默认遵循原参考视频解析结果，不带入人像图原有妆容风格与饰品；用户另有指定时以用户为准",
 	}
 	for _, clause := range rewriteAdaptationClauses {
 		assert.Contains(t, influencerMotionRewriteSystem, clause)
