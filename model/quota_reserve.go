@@ -160,15 +160,15 @@ func applyTokenQuotaDelta(tx *gorm.DB, id, delta int) error {
 	return nil
 }
 
-func reserveUserQuotaDB(id int, quota int) (bool, error) {
-	result := DB.Model(&User{}).
+func reserveUserQuotaDB(tx *gorm.DB, id int, quota int) (bool, error) {
+	result := tx.Model(&User{}).
 		Where("id = ? AND quota >= ?", id, quota).
 		Update("quota", gorm.Expr("quota - ?", quota))
 	return result.RowsAffected == 1, result.Error
 }
 
-func reserveTokenQuotaDB(id int, quota int) (bool, error) {
-	result := DB.Model(&Token{}).
+func reserveTokenQuotaDB(tx *gorm.DB, id int, quota int) (bool, error) {
+	result := tx.Model(&Token{}).
 		Where("id = ? AND remain_quota >= ?", id, quota).
 		Updates(map[string]any{
 			"remain_quota":  gorm.Expr("remain_quota - ?", quota),
@@ -190,11 +190,47 @@ func checkQuotaReservationRow(row any, id int) error {
 	return nil
 }
 
-func compensateQuotaReservation(script, key string, amount, id int, guard any, generation string) {
-	if err := common.RDB.Eval(context.Background(), matchQuotaGeneration+script,
-		[]string{key}, amount, id, guard, generation).Err(); err != nil {
-		common.SysError(common.LogText("failed to compensate reserved quota: %s", err.Error()))
+// The original Redis hold precedes SQL. A cache replacement before the SQL
+// update cannot contain that hold. Capture the live generation under the row
+// lock so a later reload from committed SQL never gets charged twice.
+func persistQuotaReservation(walletID int, token *SettlementToken, amount int, original string) (bool, error) {
+	var row any = &User{}
+	id := walletID
+	reserve := reserveUserQuotaDB
+	if token != nil {
+		row, id = &Token{}, token.ID
+		reserve = reserveTokenQuotaDB
 	}
+
+	var reserved bool
+	var live string
+	err := settlementTransaction(func(tx *gorm.DB) error {
+		var err error
+		reserved, err = reserve(tx, id, amount)
+		if err != nil || !reserved {
+			return err
+		}
+		walletGeneration, tokenGeneration := settlementCacheGenerations(walletID, token)
+		live = walletGeneration
+		if token != nil {
+			live = tokenGeneration
+		}
+		return nil
+	})
+	switch {
+	case reserved && errors.Is(err, ErrSettlementCommitUnknown):
+		syncQuotaGeneration(walletID, token, live, 0, err)
+		return false, err
+	case err != nil || !reserved:
+		syncQuotaGeneration(walletID, token, original, int64(amount), nil)
+		if err == nil {
+			err = checkQuotaReservationRow(row, id)
+		}
+		return false, err
+	case live != original:
+		syncQuotaGeneration(walletID, token, live, -int64(amount), nil)
+	}
+	return true, nil
 }
 
 // TryReserveUserQuota atomically checks and deducts a user's wallet quota.
@@ -208,7 +244,7 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 		return true, nil
 	}
 	if !common.RedisEnabled {
-		return reserveUserQuotaDB(id, quota)
+		return reserveUserQuotaDB(DB, id, quota)
 	}
 
 	key := getUserCacheKey(id)
@@ -223,7 +259,7 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 		if err != nil {
 			common.SysLog(common.LogText("user quota cache reserve unavailable, falling back to database: %s", err.Error()))
 		}
-		return reserveUserQuotaDB(id, quota)
+		return reserveUserQuotaDB(DB, id, quota)
 	}
 	if result == cacheQuotaInsufficient {
 		return false, nil
@@ -232,15 +268,7 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
 		return true, nil
 	}
-	// An ambiguous settlement may have already changed SQL without reaching Redis.
-	reserved, err := reserveUserQuotaDB(id, quota)
-	if err != nil || !reserved {
-		compensateQuotaReservation(userQuotaDeltaScript, key, quota, id, userCacheSchemaVersion, generation)
-		if err == nil {
-			err = checkQuotaReservationRow(&User{}, id)
-		}
-	}
-	return reserved, err
+	return persistQuotaReservation(id, nil, quota, generation)
 }
 
 // ReserveWalletForDirectPurchaseTx atomically reserves wallet quota in Redis
@@ -324,7 +352,7 @@ func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, 
 		return true, DecreaseTokenQuota(id, key, quota)
 	}
 	if !common.RedisEnabled {
-		return reserveTokenQuotaDB(id, quota)
+		return reserveTokenQuotaDB(DB, id, quota)
 	}
 
 	cacheKey := getTokenCacheKey(key)
@@ -339,7 +367,7 @@ func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, 
 		if err != nil {
 			common.SysLog(common.LogText("token quota cache reserve unavailable, falling back to database: %s", err.Error()))
 		}
-		return reserveTokenQuotaDB(id, quota)
+		return reserveTokenQuotaDB(DB, id, quota)
 	}
 	if result == cacheQuotaInsufficient {
 		return false, nil
@@ -348,12 +376,5 @@ func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, 
 		addNewRecord(BatchUpdateTypeTokenQuota, id, -quota)
 		return true, nil
 	}
-	reserved, err := reserveTokenQuotaDB(id, quota)
-	if err != nil || !reserved {
-		compensateQuotaReservation(tokenQuotaDeltaScript, cacheKey, quota, id, common.GetTimestamp(), generation)
-		if err == nil {
-			err = checkQuotaReservationRow(&Token{}, id)
-		}
-	}
-	return reserved, err
+	return persistQuotaReservation(0, &SettlementToken{ID: id, Key: key}, quota, generation)
 }

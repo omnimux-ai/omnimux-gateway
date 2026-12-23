@@ -14,13 +14,18 @@ import (
 const quotaCacheHydrationTimeout = 500 * time.Millisecond
 
 func withQuotaCacheHydrationLock(row any, id int, publish func(context.Context, *gorm.DB) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), quotaCacheHydrationTimeout)
+	deadline := time.Now().Add(quotaCacheHydrationTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockSQLiteQuotaCacheRow(tx, row, id); err != nil {
 			return err
 		}
-		return publish(ctx, lockForUpdate(tx))
+		// Leave time to finish the read transaction if only Redis stalls.
+		// The SQL read still uses the transaction's full deadline.
+		cacheCtx, cancelFill := context.WithDeadline(ctx, deadline.Add(-100*time.Millisecond))
+		defer cancelFill()
+		return publish(cacheCtx, lockForUpdate(tx))
 	})
 }
 

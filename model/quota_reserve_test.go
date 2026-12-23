@@ -247,7 +247,9 @@ type delayedQuotaFills struct {
 func (h *delayedQuotaFills) BeforeProcess(ctx context.Context, cmd redis.Cmder) (context.Context, error) {
 	if cmd.Name() == "eval" && len(h.commands) < 2 && strings.Contains(cmd.Args()[1].(string), "'CacheMAC'") {
 		h.commands = append(h.commands, append([]any(nil), cmd.Args()...))
-		return ctx, context.DeadlineExceeded
+		// Let the client deadline actually expire while SQL holds the lock.
+		<-ctx.Done()
+		return ctx, ctx.Err()
 	}
 	return ctx, nil
 }
@@ -397,6 +399,60 @@ func TestQuotaHydrationDoesNotPublishPreSettlementSnapshot(t *testing.T) {
 			assert.Equal(t, 70, cachedUser.Quota)
 			assert.Equal(t, 70, cachedToken.RemainQuota)
 			assert.Equal(t, 30, cachedToken.UsedQuota)
+		})
+	}
+}
+
+func TestQuotaReservationSurvivesReloadBeforeSQLWrite(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			setupQuotaMatrixDB(t, dialect, &User{}, &Token{})
+			resetBatchUpdateTestState(t)
+			cache := useUserCacheMiniRedis(t)
+			user := createReserveTestUser(t, 100)
+			token := createReserveTestToken(t, 100)
+			require.NoError(t, populateUserCache(user))
+			_, err := cacheInitToken(token)
+			require.NoError(t, err)
+
+			// An uncertain settlement can evict the original hash after the Redis
+			// reservation. A replacement loaded before SQL updates the row contains
+			// another request's reservation, but not ours.
+			const callback = "reload_before_quota_reservation"
+			require.NoError(t, DB.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+				switch tx.Statement.Model.(type) {
+				case *User:
+					cache.Del(getUserCacheKey(user.Id))
+					require.NoError(t, populateUserCache(user))
+					result, err := cacheTryReserveUserQuota(user.Id, 10)
+					require.NoError(t, err)
+					require.Equal(t, cacheQuotaOK, result)
+				case *Token:
+					cache.Del(getTokenCacheKey(token.Key))
+					_, err := cacheInitToken(token)
+					require.NoError(t, err)
+					result, err := cacheTryReserveTokenQuota(token.Id, token.Key, 10)
+					require.NoError(t, err)
+					require.Equal(t, cacheQuotaOK, result)
+				}
+			}))
+			t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+
+			ok, err := TryReserveUserQuota(user.Id, 70)
+			require.NoError(t, err)
+			require.True(t, ok)
+			ok, err = TryReserveTokenQuota(token.Id, token.Key, 70, false)
+			require.NoError(t, err)
+			require.True(t, ok)
+			currentUser, err := cacheGetUserBase(user.Id)
+			require.NoError(t, err)
+			currentToken, err := cacheGetTokenByKey(token.Key)
+			require.NoError(t, err)
+			assert.Equal(t, 20, currentUser.Quota)
+			assert.Equal(t, 20, currentToken.RemainQuota)
+			assert.Equal(t, 80, currentToken.UsedQuota)
+			assert.Equal(t, 30, getUserQuotaFromDB(t, user.Id))
+			assert.Equal(t, 30, getTokenFromDB(t, token.Id).RemainQuota)
 		})
 	}
 }

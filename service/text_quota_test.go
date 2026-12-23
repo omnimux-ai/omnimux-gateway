@@ -213,6 +213,21 @@ func TestUnknownRefundRestoresSpendableQuota(t *testing.T) {
 	assert.Equal(t, 30, getTokenUsedQuota(t, info.TokenId))
 }
 
+func TestUnknownReservationDoesNotRestoreSpentQuota(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	_, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	hookSettlementCommit(t, func() error { return errors.New("lost reservation acknowledgement") })
+	ok, err := model.TryReserveUserQuota(info.UserId, 80)
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+	assert.False(t, ok)
+	user, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	assert.Equal(t, 20, user.Quota)
+	assert.Equal(t, 20, getUserQuota(t, info.UserId))
+}
+
 func TestUnknownSettlementCannotAuthorizeFromStaleRedis(t *testing.T) {
 	info := setupSettlementCacheDB(t)
 	useIndependentAuthSessionRedis(t)

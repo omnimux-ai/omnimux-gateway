@@ -185,23 +185,26 @@ func settleQuota(delta int64, token *SettlementToken, walletID int, subscription
 	// Only touch the generation observed under the SQL lock. With no
 	// COMMIT acknowledgement, reload from SQL on the next read instead of
 	// guessing whether to apply a charge or a refund.
-	walletScript, tokenScript := userQuotaDeltaScript, tokenQuotaDeltaScript
-	if commitErr != nil {
-		const invalidate = `return redis.call('DEL', KEYS[1])`
-		walletScript, tokenScript = invalidate, invalidate
-	}
-	ctx := context.Background()
-	if userGeneration != "" {
-		if err := common.RDB.Eval(ctx, matchQuotaGeneration+walletScript,
-			[]string{getUserCacheKey(walletID)}, -walletDelta, walletID, userCacheSchemaVersion, userGeneration).Err(); err != nil {
-			common.SysError(common.LogText("failed to sync settlement for user %d: %s", walletID, err))
-		}
-	}
-	if tokenGeneration != "" {
-		if err := common.RDB.Eval(ctx, matchQuotaGeneration+tokenScript,
-			[]string{getTokenCacheKey(token.Key)}, -delta, token.ID, common.GetTimestamp(), tokenGeneration).Err(); err != nil {
-			common.SysError(common.LogText("failed to sync settlement for token %d: %s", token.ID, err))
-		}
-	}
+	syncQuotaGeneration(walletID, nil, userGeneration, -walletDelta, commitErr)
+	syncQuotaGeneration(0, token, tokenGeneration, -delta, commitErr)
 	return commitErr
+}
+
+func syncQuotaGeneration(walletID int, token *SettlementToken, generation string, delta int64, commitErr error) {
+	if generation == "" {
+		return
+	}
+	var guard any = userCacheSchemaVersion
+	id, key, script := walletID, getUserCacheKey(walletID), userQuotaDeltaScript
+	if token != nil {
+		id, key, script = token.ID, getTokenCacheKey(token.Key), tokenQuotaDeltaScript
+		guard = common.GetTimestamp()
+	}
+	if commitErr != nil {
+		script = `return redis.call('DEL', KEYS[1])`
+	}
+	if err := common.RDB.Eval(context.Background(), matchQuotaGeneration+script,
+		[]string{key}, delta, id, guard, generation).Err(); err != nil {
+		common.SysError(common.LogText("failed to sync quota cache for row %d: %s", id, err))
+	}
 }
