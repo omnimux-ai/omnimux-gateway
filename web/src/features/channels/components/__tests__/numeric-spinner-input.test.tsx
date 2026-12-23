@@ -21,6 +21,8 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
+
 import { NumericSpinnerInput } from '../numeric-spinner-input'
 
 test('allows keyboard users to step, edit, and cancel a named numeric value', async () => {
@@ -73,4 +75,41 @@ test('allows keyboard users to step, edit, and cancel a named numeric value', as
   await waitFor(() =>
     expect(spinner.getByRole('button', { name: 'Priority 8' })).toHaveFocus()
   )
+})
+
+test('returns to the edited tag value after canceling a batch update', async () => {
+  function TagPriority() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <NumericSpinnerInput
+          label='Priority'
+          value={5}
+          onChange={() => setOpen(true)}
+        />
+        <ConfirmDialog
+          open={open}
+          onOpenChange={setOpen}
+          title='Confirm Batch Update'
+          desc='Update all channels?'
+          handleConfirm={() => setOpen(false)}
+        />
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  render(<TagPriority />)
+  screen.getByRole('button', { name: 'Priority 5' }).focus()
+  await user.keyboard('{Enter}')
+  const input = screen.getByRole('textbox', { name: 'Priority' })
+  await user.clear(input)
+  await user.type(input, '9{Enter}')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  )
+  await user.keyboard('{Enter}')
+  await waitFor(() => {
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Priority 5' })).toHaveFocus()
+  })
 })

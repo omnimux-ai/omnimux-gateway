@@ -49,7 +49,7 @@ export function NumericSpinnerInput({
   const [localValue, setLocalValue] = useState(String(value ?? 0))
   const [editing, setEditing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const valueButtonRef = useRef<HTMLButtonElement>(null)
+  const [restoreFocus, setRestoreFocus] = useState(false)
 
   useEffect(() => {
     if (!editing) {
@@ -83,6 +83,7 @@ export function NumericSpinnerInput({
 
   const handleStartEdit = () => {
     if (disabled) return
+    setRestoreFocus(false)
     setEditing(true)
     requestAnimationFrame(() => inputRef.current?.select())
   }
@@ -134,7 +135,8 @@ export function NumericSpinnerInput({
     } else {
       return
     }
-    requestAnimationFrame(() => valueButtonRef.current?.focus())
+    // Restore on mount so a batch dialog can remember the initiating button.
+    setRestoreFocus(true)
   }
 
   const atMin = min !== undefined && Number(localValue) <= min
@@ -186,7 +188,7 @@ export function NumericSpinnerInput({
           />
         ) : (
           <button
-            ref={valueButtonRef}
+            autoFocus={restoreFocus}
             type='button'
             aria-label={`${label} ${localValue}`}
             onClick={handleStartEdit}
