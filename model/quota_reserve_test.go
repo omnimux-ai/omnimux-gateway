@@ -412,6 +412,7 @@ type quotaFaultConn struct {
 	net.Conn
 	dropDebitReply *atomic.Bool
 	failLookup     *atomic.Bool
+	onReplyLoss    func()
 	awaitDebit     bool
 }
 
@@ -426,6 +427,7 @@ func (c *quotaFaultConn) Write(p []byte) (int, error) {
 func (c *quotaFaultConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if c.awaitDebit && (bytes.Contains(p[:n], []byte(":1\r\n")) || bytes.Contains(p[:n], []byte(":0\r\n"))) && c.dropDebitReply.CompareAndSwap(true, false) {
+		c.onReplyLoss()
 		return 0, io.EOF
 	}
 	return n, err
@@ -439,12 +441,17 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 	opts := *original.Options()
 	dial := opts.Dialer
 	var dropDebitReply, failLookup atomic.Bool
+	var expireKey atomic.Pointer[string]
 	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dial(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup}, nil
+		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup, onReplyLoss: func() {
+			if key := expireKey.Swap(nil); key != nil {
+				assert.EqualValues(t, 1, original.Del(context.Background(), *key).Val())
+			}
+		}}, nil
 	}
 	common.RDB = redis.NewClient(&opts)
 	t.Cleanup(func() { common.RDB.Close(); common.RDB = original })
@@ -476,6 +483,25 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		assert.Equal(t, 70, current.Quota)
 		batchUpdate()
 		assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("balance expires before batch retry", func(t *testing.T) {
+		common.BatchUpdateEnabled = true
+		t.Cleanup(func() { common.BatchUpdateEnabled = false })
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		key := getUserCacheKey(user.Id)
+		expireKey.Store(&key)
+		dropDebitReply.Store(true)
+		reserved, err := TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		require.Nil(t, expireKey.Load())
+		reserved, err = TryReserveUserQuota(user.Id, 80)
+		require.NoError(t, err)
+		assert.False(t, reserved)
+		batchUpdate()
+		assert.Equal(t, 20, getUserQuotaFromDB(t, user.Id))
 	})
 
 	t.Run("batch denial reply lost", func(t *testing.T) {

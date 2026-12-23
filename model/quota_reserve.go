@@ -60,11 +60,12 @@ redis.call('HSET', KEYS[1], 'AccessedTime', ARGV[3])
 // The returned generation keeps a rollback from crediting a new hash whose
 // SQL snapshot already excluded this reservation.
 const quotaReservationReceipt = `
-if ARGV[4] ~= '' then
-  redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
-  return redis.call('HGET', KEYS[1], 'QuotaGeneration')
+redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
+local generation = redis.call('HGET', KEYS[1], 'QuotaGeneration')
+if #KEYS == 1 then
+  return generation
 end
-redis.call('SET', KEYS[2], '1', 'EX', 60)
+redis.call('SET', KEYS[2], generation, 'EX', 60)
 return 1`
 
 const tokenQuotaDeltaScript = `
@@ -101,9 +102,16 @@ func reserveCachedQuota(script, key string, amount int64, id int, guard any, tra
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		receipt := "quota:reserved:{" + key + "}:" + common.GetUUID()
-		const replay = `if redis.call('EXISTS', KEYS[2]) == 1 then return 1 end
+		// An expired or replaced balance no longer includes this hold.
+		// Report a miss so the caller reloads and reserves against it.
+		const replay = `
+local previous = redis.call('GET', KEYS[2])
+if previous then
+  if previous == redis.call('HGET', KEYS[1], 'QuotaGeneration') then return 1 end
+  return -1
+end
 `
-		result, err := common.RDB.Eval(ctx, replay+script, []string{key, receipt}, amount, id, guard, "").Int()
+		result, err := common.RDB.Eval(ctx, replay+script, []string{key, receipt}, amount, id, guard, common.GetUUID()).Int()
 		status, err := quotaResultFromLua(result, err)
 		return status, "", err
 	}
