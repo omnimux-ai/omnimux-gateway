@@ -2153,6 +2153,12 @@ test('an operator can save Advanced Custom routing without the private configura
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
+  expect(
+    within(
+      screen.getByRole('tab', { name: /Connection & Models/ })
+    ).queryByRole('img', { name: 'Incomplete' })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText('Advanced Custom Routes')).not.toBeInTheDocument()
   await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
   fireEvent.change(screen.getByLabelText('Priority'), {
     target: { value: '8' },

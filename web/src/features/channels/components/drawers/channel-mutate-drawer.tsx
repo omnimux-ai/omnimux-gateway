@@ -4285,62 +4285,63 @@ export function ChannelMutateDrawer({
               />
             )}
 
-            {currentType === CHANNEL_TYPE_ADVANCED_CUSTOM && (
-              <FormField
-                control={form.control}
-                name='advanced_custom'
-                render={({ field }) => (
-                  <FormItem className='space-y-3 border-y py-4'>
-                    <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
-                      <div className='space-y-2'>
-                        <FormLabel>{t('Advanced Custom Routes')}</FormLabel>
-                        <div className='flex flex-wrap gap-2'>
-                          <Badge variant='secondary'>
-                            {t('Routes')}: {advancedCustomStats.routeCount}
-                          </Badge>
-                          {advancedCustomRouteTypeLabels.map((label) => (
-                            <Badge
-                              key={label}
-                              variant='outline'
-                              className='max-w-[12rem]'
-                              title={label}
-                            >
-                              <span className='truncate'>{label}</span>
+            {currentType === CHANNEL_TYPE_ADVANCED_CUSTOM &&
+              !sensitiveLocked && (
+                <FormField
+                  control={form.control}
+                  name='advanced_custom'
+                  render={({ field }) => (
+                    <FormItem className='space-y-3 border-y py-4'>
+                      <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
+                        <div className='space-y-2'>
+                          <FormLabel>{t('Advanced Custom Routes')}</FormLabel>
+                          <div className='flex flex-wrap gap-2'>
+                            <Badge variant='secondary'>
+                              {t('Routes')}: {advancedCustomStats.routeCount}
                             </Badge>
-                          ))}
-                          {hiddenAdvancedCustomRouteTypeCount > 0 && (
-                            <Badge
-                              variant='outline'
-                              title={advancedCustomRouteTypeTitle}
-                            >
-                              +{hiddenAdvancedCustomRouteTypeCount}
-                            </Badge>
-                          )}
-                          {!advancedCustomStats.valid && (
-                            <Badge variant='destructive'>
-                              {t('Incomplete')}
-                            </Badge>
-                          )}
+                            {advancedCustomRouteTypeLabels.map((label) => (
+                              <Badge
+                                key={label}
+                                variant='outline'
+                                className='max-w-[12rem]'
+                                title={label}
+                              >
+                                <span className='truncate'>{label}</span>
+                              </Badge>
+                            ))}
+                            {hiddenAdvancedCustomRouteTypeCount > 0 && (
+                              <Badge
+                                variant='outline'
+                                title={advancedCustomRouteTypeTitle}
+                              >
+                                +{hiddenAdvancedCustomRouteTypeCount}
+                              </Badge>
+                            )}
+                            {!advancedCustomStats.valid && (
+                              <Badge variant='destructive'>
+                                {t('Incomplete')}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          onClick={() => setAdvancedCustomEditorOpen(true)}
+                        >
+                          <Route className='mr-2 h-4 w-4' />
+                          {t('Configure routes')}
+                        </Button>
                       </div>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        onClick={() => setAdvancedCustomEditorOpen(true)}
-                      >
-                        <Route className='mr-2 h-4 w-4' />
-                        {t('Configure routes')}
-                      </Button>
-                    </div>
-                    <FormControl>
-                      <input type='hidden' {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
+                      <FormControl>
+                        <input type='hidden' {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
             <ChannelAuthSection>
               {!isEditing && (
@@ -4713,6 +4714,7 @@ export function ChannelMutateDrawer({
         section={configurationSection}
         onSectionChange={setConfigurationSection}
         statuses={configuration.sections}
+        connectionReadOnly={sensitiveLocked}
         badges={{
           routing: {
             count: mappingCount,

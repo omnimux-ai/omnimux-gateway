@@ -42,6 +42,7 @@ type ChannelConfigurationProps = {
   badges?: Partial<
     Record<ChannelConfigurationSection, { count: number; label: string }>
   >
+  connectionReadOnly: boolean
   connection: ReactNode
   models: ReactNode
   quickOptions: ReactNode
@@ -126,6 +127,11 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
             const status = props.statuses[section.id]
             const badge = props.badges?.[section.id]
             const showBadge = Boolean(badge && badge.count > 0)
+            const showStatus =
+              !(showBadge && status === 'configured') &&
+              (section.id !== 'connection' ||
+                !props.connectionReadOnly ||
+                status === 'error')
             return (
               <TabsTrigger
                 key={section.id}
@@ -142,7 +148,7 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
                     {badge.count}
                   </Badge>
                 )}
-                {!(showBadge && status === 'configured') && (
+                {showStatus && (
                   <ChannelConfigurationStatusIndicator
                     status={status}
                     required={section.id === 'connection'}
