@@ -11,6 +11,7 @@ type AppBenefitCandidate struct {
 
 const (
 	AppBenefitFreeMultiview         = "free_multiview"
+	AppBenefitFreeSingleView1K      = "free_single_view_1k"
 	AppBenefitQuarterly2KMultiview  = "quarterly_2k_multiview"
 	AppBenefitDailyStyling1K        = "daily_styling_1k"
 	AppBenefitUnlimitedImageUpscale = "unlimited_image_upscale"

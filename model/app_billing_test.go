@@ -599,3 +599,110 @@ func TestAppBillingV3MultiSubUpgradeAndNewUserEligibility(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, eligible)
 }
+
+func TestAppBillingSingleViewOnboardingMutualExclusionAndRefund(t *testing.T) {
+	db := openAppBillingTestDB(t)
+	ctx := context.Background()
+	nowUnix := time.Now().Unix()
+
+	for _, uid := range []int{301, 302, 303} {
+		require.NoError(t, db.Create(&User{
+			Id:       uid,
+			Username: fmt.Sprintf("single-onb-%d", uid),
+			AffCode:  fmt.Sprintf("so-%d", uid),
+			Status:   common.UserStatusEnabled,
+			Quota:    0,
+		}).Error)
+	}
+
+	// User 301 consumes free_single_view_1k -> free_multiview_2k becomes ineligible on the shared row.
+	r1, err := PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:   "single-onb-301",
+		UserID:           301,
+		TaskID:           "t-single-301",
+		Amount:           3000,
+		BenefitCandidate: &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeSingleView1K, Strict: true, DeviceHash: "dev-shared-sv"},
+		DeviceMaxGrants:  2,
+		NowUnix:          nowUnix,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, dto.AppBenefitFreeSingleView1K, r1.BenefitApplied)
+	assert.Equal(t, int64(0), r1.TotalQuota)
+	_, err = SettleAppBillingReservation(ctx, "single-onb-301", 0, false)
+	require.NoError(t, err)
+
+	var grant301 AppOnboardingGrant
+	require.NoError(t, db.Where("user_id = ?", 301).First(&grant301).Error)
+	assert.Equal(t, AppOnboardingGrantKindSingleView1K, grant301.GrantKind)
+	assert.Equal(t, AppOnboardingStatusConsumed, grant301.Status)
+
+	okMulti, err := CanCoverAppBilling(ctx, 301, 10200, false, &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeMultiview, Strict: true, DeviceHash: "dev-shared-sv"}, 2)
+	assert.ErrorIs(t, err, ErrAppBenefitNotEligible)
+	assert.False(t, okMulti)
+
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:   "multi-after-single-301",
+		UserID:           301,
+		Amount:           10200,
+		BenefitCandidate: &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeMultiview, Strict: true, DeviceHash: "dev-shared-sv"},
+		DeviceMaxGrants:  2,
+		NowUnix:          nowUnix,
+	})
+	assert.ErrorIs(t, err, ErrAppBenefitNotEligible)
+
+	// User 302 reserves free_single_view_1k -> refund restores eligible -> consumes free_multiview_2k -> single_view_1k blocked.
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:   "single-onb-302",
+		UserID:           302,
+		TaskID:           "t-single-302",
+		Amount:           3000,
+		BenefitCandidate: &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeSingleView1K, Strict: true, DeviceHash: "dev-shared-sv"},
+		DeviceMaxGrants:  2,
+		NowUnix:          nowUnix,
+	})
+	require.NoError(t, err)
+	_, err = RefundAppBillingReservation(ctx, "single-onb-302")
+	require.NoError(t, err)
+
+	var grant302Refunded AppOnboardingGrant
+	require.NoError(t, db.Where("user_id = ?", 302).First(&grant302Refunded).Error)
+	assert.Equal(t, AppOnboardingStatusEligible, grant302Refunded.Status)
+	assert.Nil(t, grant302Refunded.ReservationKey)
+
+	rMulti, err := PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:   "multi-onb-302",
+		UserID:           302,
+		TaskID:           "t-multi-302",
+		Amount:           10200,
+		BenefitCandidate: &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeMultiview, Strict: true, DeviceHash: "dev-shared-sv"},
+		DeviceMaxGrants:  2,
+		NowUnix:          nowUnix,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, dto.AppBenefitFreeMultiview, rMulti.BenefitApplied)
+	_, err = SettleAppBillingReservation(ctx, "multi-onb-302", 0, false)
+	require.NoError(t, err)
+
+	var grant302Consumed AppOnboardingGrant
+	require.NoError(t, db.Where("user_id = ?", 302).First(&grant302Consumed).Error)
+	assert.Equal(t, AppOnboardingGrantKindMultiview2K, grant302Consumed.GrantKind)
+	assert.Equal(t, AppOnboardingStatusConsumed, grant302Consumed.Status)
+
+	okSingle, err := CanCoverAppBilling(ctx, 302, 3000, false, &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeSingleView1K, Strict: true, DeviceHash: "dev-shared-sv"}, 2)
+	assert.ErrorIs(t, err, ErrAppBenefitNotEligible)
+	assert.False(t, okSingle)
+
+	// Shared device cap (2) across single_view_1k (301) and multiview_2k (302) blocks user 303.
+	ok303, err := CanCoverAppBilling(ctx, 303, 3000, false, &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeSingleView1K, Strict: true, DeviceHash: "dev-shared-sv"}, 2)
+	assert.ErrorIs(t, err, ErrAppBenefitNotEligible)
+	assert.False(t, ok303)
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey:   "single-onb-303",
+		UserID:           303,
+		Amount:           3000,
+		BenefitCandidate: &dto.AppBenefitCandidate{Kind: dto.AppBenefitFreeSingleView1K, Strict: true, DeviceHash: "dev-shared-sv"},
+		DeviceMaxGrants:  2,
+		NowUnix:          nowUnix,
+	})
+	assert.ErrorIs(t, err, ErrAppBenefitNotEligible)
+}

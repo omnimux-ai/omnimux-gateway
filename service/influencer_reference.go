@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"golang.org/x/image/draw"
 	"golang.org/x/image/webp"
 )
 
@@ -171,4 +173,51 @@ func validateInfluencerImageBytes(data []byte) (image.Config, string, error) {
 		return empty, "", fmt.Errorf("reference image could not be decoded")
 	}
 	return config, format, nil
+}
+
+// FetchInfluencerScreenshotJPEG fetches rawURL under the public-only SSRF policy,
+// validates image bounds, scales the longest edge to at most maxEdge, and encodes
+// the result as JPEG for low-latency visual classification.
+func FetchInfluencerScreenshotJPEG(ctx context.Context, rawURL string, base *http.Client, maxEdge int) ([]byte, error) {
+	if maxEdge <= 0 {
+		maxEdge = 768
+	}
+	data, _, format, err := readInfluencerReference(ctx, rawURL, base, nil)
+	if err != nil {
+		return nil, err
+	}
+	var src image.Image
+	if format == "webp" {
+		src, err = webp.Decode(bytes.NewReader(data))
+	} else {
+		src, _, err = image.Decode(bytes.NewReader(data))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reference image could not be decoded")
+	}
+	bounds := src.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("reference image has invalid dimensions")
+	}
+	if format == "jpeg" && max(w, h) <= maxEdge {
+		return data, nil
+	}
+	dstW, dstH := w, h
+	if max(w, h) > maxEdge {
+		if w >= h {
+			dstW = maxEdge
+			dstH = max(1, (h*maxEdge)/w)
+		} else {
+			dstH = maxEdge
+			dstW = max(1, (w*maxEdge)/h)
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	draw.BiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 82}); err != nil {
+		return nil, fmt.Errorf("failed to encode screenshot JPEG: %w", err)
+	}
+	return buf.Bytes(), nil
 }

@@ -1167,20 +1167,21 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 }
 
 type influencerCLIStylingRequest struct {
-	RequestID     string                      `json:"request_id"`
-	Surface       string                      `json:"surface,omitempty"`
-	Mode          string                      `json:"mode,omitempty"`
-	Model         string                      `json:"model,omitempty"`
-	ModelVersion  string                      `json:"model_version,omitempty"`
-	Resolution    string                      `json:"resolution,omitempty"`
-	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
-	ViewMode      string                      `json:"view_mode,omitempty"`
-	Framing       string                      `json:"framing,omitempty"`
-	SubjectImages []string                    `json:"subject_images"`
-	References    []influencerStylingRefInput `json:"references,omitempty"`
-	Selection     influencer.Selection        `json:"selection,omitempty"`
-	PresetID      string                      `json:"preset_id,omitempty"`
-	Prompt        string                      `json:"prompt,omitempty"`
+	RequestID                   string                      `json:"request_id"`
+	Surface                     string                      `json:"surface,omitempty"`
+	Mode                        string                      `json:"mode,omitempty"`
+	Model                       string                      `json:"model,omitempty"`
+	ModelVersion                string                      `json:"model_version,omitempty"`
+	Resolution                  string                      `json:"resolution,omitempty"`
+	AspectRatio                 string                      `json:"aspect_ratio,omitempty"`
+	ViewMode                    string                      `json:"view_mode,omitempty"`
+	Framing                     string                      `json:"framing,omitempty"`
+	SubjectImages               []string                    `json:"subject_images"`
+	References                  []influencerStylingRefInput `json:"references,omitempty"`
+	Selection                   influencer.Selection        `json:"selection,omitempty"`
+	PresetID                    string                      `json:"preset_id,omitempty"`
+	Prompt                      string                      `json:"prompt,omitempty"`
+	UseFreeOnboardingSingleView bool                        `json:"use_free_onboarding_single_view,omitempty"`
 }
 
 type influencerCLIStylingModelSpec struct {
@@ -1520,6 +1521,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		"selection",
 		"preset_id",
 		"prompt",
+		"use_free_onboarding_single_view",
 	) {
 		return
 	}
@@ -1641,6 +1643,18 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "retouch mode requires a prompt or reference image")
 		return
 	}
+	if req.UseFreeOnboardingSingleView && surface != service.InfluencerSurfaceApp {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_single_view is only available on app surface")
+		return
+	}
+	if req.UseFreeOnboardingSingleView && !setting.IsAppBillingEnabled() {
+		influencerError(c, http.StatusServiceUnavailable, "app_billing_disabled", "app billing is currently disabled")
+		return
+	}
+	if req.UseFreeOnboardingSingleView && (isRetouch || viewMode != influencer.IdentityViewModePortrait) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_single_view requires single portrait styling mode")
+		return
+	}
 
 	framing := req.Framing
 	if framing != "" && !influencer.ValidStylingFraming(framing) {
@@ -1725,6 +1739,11 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		}
 	}
 
+	if req.UseFreeOnboardingSingleView && ((req.Model != "" && explicitSpec.ID != "gpt-image-2.6") || (normalizedReqRes != "" && !strings.EqualFold(normalizedReqRes, "1K"))) {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_single_view requires gpt-image-2.6 1K portrait styling mode")
+		return
+	}
+
 	stylingIntent := gin.H{
 		"kind":           "styling",
 		"model":          req.Model,
@@ -1744,6 +1763,9 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	}
 	if catalogSurface != "cli" {
 		stylingIntent["surface"] = catalogSurface
+	}
+	if req.UseFreeOnboardingSingleView {
+		stylingIntent["use_free_onboarding_single_view"] = true
 	}
 	payloadHash, ok := influencerCLIHash(c, req.RequestID, stylingIntent)
 	if !ok || replayInfluencerCLIRequest(c, req.RequestID, payloadHash) || !requireInfluencerWriteForSurface(c, surface) {
@@ -1789,7 +1811,18 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	}
 	if surface == service.InfluencerSurfaceApp {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
-		if selectedSpec.ID == "gpt-image-2.6" && strings.EqualFold(resolvedResolution, "1K") {
+		isSingle1KEligible := selectedSpec.ID == "gpt-image-2.6" && strings.EqualFold(resolvedResolution, "1K")
+		if req.UseFreeOnboardingSingleView {
+			if !isSingle1KEligible || isRetouch || viewMode != influencer.IdentityViewModePortrait {
+				influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_single_view requires gpt-image-2.6 1K portrait styling mode")
+				return
+			}
+			common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
+				Kind:       dto.AppBenefitFreeSingleView1K,
+				Strict:     true,
+				DeviceHash: service.HashAppDeviceID(c.GetHeader("X-Starmiro-Device-Id")),
+			})
+		} else if isSingle1KEligible {
 			common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
 				Kind:   dto.AppBenefitDailyStyling1K,
 				Strict: false,

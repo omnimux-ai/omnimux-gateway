@@ -58,24 +58,25 @@ const (
 	DurationBucketStandard = "standard_11_15s"
 	DurationBucketLong     = "long_gt_15s"
 
-	MaxOnboardingStylePicks = 3
-	MaxFeedEventBatchSize   = 30
-	MaxSessionSignals       = 10
-	MaxExplorePageSize      = 40
-	MinExplorePageSize      = 6
-	DefaultExplorePageSize  = 20
-	DefaultFavoriteLimit    = 200
-	DefaultBayesianSmoothM  = 50.0
-	DefaultBayesianBaseP0   = 0.03
-	DefaultColdStartImps    = 150
-	DefaultColdStartWidenH  = 72
-	DefaultEditorialMaxPage = 2
-	DefaultEditorialMaxUnck = 2
-	DefaultEditorialMinImps = 200
-	ShortDecayTauDays       = 3.0
-	LongDecayTauDays        = 30.0
-	MinTemplateDurationSec  = 4
-	MaxTemplateDurationSec  = 30
+	MaxOnboardingStylePicks    = 3
+	MaxInferredAestheticStyles = 2
+	MaxFeedEventBatchSize      = 30
+	MaxSessionSignals          = 10
+	MaxExplorePageSize         = 40
+	MinExplorePageSize         = 6
+	DefaultExplorePageSize     = 20
+	DefaultFavoriteLimit       = 200
+	DefaultBayesianSmoothM     = 50.0
+	DefaultBayesianBaseP0      = 0.03
+	DefaultColdStartImps       = 150
+	DefaultColdStartWidenH     = 72
+	DefaultEditorialMaxPage    = 2
+	DefaultEditorialMaxUnck    = 2
+	DefaultEditorialMinImps    = 200
+	ShortDecayTauDays          = 3.0
+	LongDecayTauDays           = 30.0
+	MinTemplateDurationSec     = 4
+	MaxTemplateDurationSec     = 30
 )
 
 var (
@@ -84,6 +85,22 @@ var (
 		"beauty_blogger",
 		"fashion_commerce",
 		"mcn_operator",
+	}
+
+	// fork: influencer-onboarding-jev — 6 women-only tracks aligned with app onboarding.
+	CreatorTrackIDs = []string{
+		"talent_streamer",
+		"chat_beauty_streamer",
+		"group_streamer",
+		"commerce_streamer",
+		"short_video_creator",
+		"mcn_operator",
+	}
+
+	TemplateFramingTags = []string{
+		"closeup",
+		"half_body",
+		"full_body",
 	}
 
 	HomeFeedCategoryOrder = []string{
@@ -232,6 +249,63 @@ func NormalizeCreatorRole(raw string) string {
 		return key
 	}
 	return ""
+}
+
+// NormalizeCreatorTrack validates and normalizes one of the 6 women-only creator tracks.
+func NormalizeCreatorTrack(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	if slices.Contains(CreatorTrackIDs, key) {
+		return key
+	}
+	return ""
+}
+
+// ToGatewayCreatorRole maps a creator track or legacy role ID onto one of the 4 Gateway creator roles.
+func ToGatewayCreatorRole(trackOrRole string) string {
+	switch strings.ToLower(strings.TrimSpace(trackOrRole)) {
+	case "talent_streamer", "chat_beauty_streamer", "group_streamer":
+		return "live_streamer"
+	case "commerce_streamer":
+		return "fashion_commerce"
+	case "short_video_creator":
+		return "beauty_blogger"
+	case "mcn_operator":
+		return "mcn_operator"
+	default:
+		return NormalizeCreatorRole(trackOrRole)
+	}
+}
+
+// NormalizeTemplateFraming validates a framing enum tag (closeup, half_body, full_body).
+func NormalizeTemplateFraming(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	if slices.Contains(TemplateFramingTags, key) {
+		return key
+	}
+	return ""
+}
+
+// NormalizeInferredStyleTags filters AI-inferred women-only aesthetic tags, deduplicates, and caps at 2.
+func NormalizeInferredStyleTags(raw []string) []string {
+	out := make([]string, 0, min(len(raw), MaxInferredAestheticStyles))
+	for _, entry := range raw {
+		key := strings.ToLower(strings.TrimSpace(entry))
+		if !slices.Contains(AestheticStyleTags, key) || slices.Contains(out, key) {
+			continue
+		}
+		out = append(out, key)
+		if len(out) >= MaxInferredAestheticStyles {
+			break
+		}
+	}
+	return out
+}
+
+// ComputeOnboardingPriorDecay returns 1 / (1 + 0.65 * n) so soft onboarding priors
+// yield smoothly as real interactions accumulate.
+func ComputeOnboardingPriorDecay(activeInteractions int) float64 {
+	n := max(0, activeInteractions)
+	return 1.0 / (1.0 + 0.65*float64(n))
 }
 
 // NormalizeAestheticStyleTags filters to valid women-only aesthetic style tags, deduplicates, and caps at 3.
@@ -582,6 +656,7 @@ func ComputeBayesianCVR(remakeSubmits, impressions int64, baselineP0 float64) fl
 type IdentityFitInput struct {
 	BodyPresetID      string
 	IdentityKind      string
+	DetectedFraming   string
 	StylingPrefTags   []string
 	Framing           string
 	MotionIntensity   string
@@ -592,11 +667,12 @@ type IdentityFitInput struct {
 }
 
 // ComputeIdentityFitScore returns first-party template suitability in [0, 1].
-// Returns neutral 0.5 when no structured body preset, identity asset, or styling history is present.
+// Returns neutral 0.5 when no structured body preset, identity asset, framing, or styling history is present.
 func ComputeIdentityFitScore(in IdentityFitInput) float64 {
 	body := NormalizeFemaleBodyPresetID(in.BodyPresetID)
 	kind := NormalizeIdentityKind(in.IdentityKind)
-	if body == "" && (kind == "" || kind == IdentityKindNone) && len(in.StylingPrefTags) == 0 {
+	detectedFraming := NormalizeTemplateFraming(in.DetectedFraming)
+	if body == "" && (kind == "" || kind == IdentityKindNone) && detectedFraming == "" && len(in.StylingPrefTags) == 0 {
 		return 0.5
 	}
 
@@ -606,6 +682,18 @@ func ComputeIdentityFitScore(in IdentityFitInput) float64 {
 	feas := in.RemakeFeasibility
 	if feas <= 0 {
 		feas = 0.80
+	}
+
+	// Objective non-decaying framing match from uploaded creator screenshot.
+	normFraming := NormalizeTemplateFraming(framing)
+	if detectedFraming != "" && normFraming != "" {
+		if detectedFraming == normFraming {
+			score += 0.12
+		} else if (detectedFraming == "half_body" && normFraming == "closeup") || (detectedFraming == "closeup" && normFraming == "half_body") {
+			score += 0.04
+		} else if (detectedFraming == "closeup" && normFraming == "full_body") || (detectedFraming == "full_body" && normFraming == "closeup") {
+			score -= 0.08
+		}
 	}
 
 	// Dimension 1: body preset vs framing and motion intensity.
@@ -737,9 +825,12 @@ type FeedAssemblyInput struct {
 	PageSize                 int
 	SeenIDs                  map[string]bool
 	CreatorRole              string
+	CreatorTrack             string
 	BodyPresetID             string
 	IdentityKind             string
+	DetectedFraming          string
 	OnboardingTags           []string
+	InferredStyleTags        []string
 	CombinedTagWeights       map[string]float64
 	ImportTagBoost           map[string]float64
 	StylingPrefTags          []string
@@ -800,11 +891,22 @@ func ComputeRankScore(cand FeedCandidate, in FeedAssemblyInput, sessionTagShift 
 	if tagCount > 0 {
 		sTag = tagWeightSum / math.Sqrt(float64(tagCount))
 	}
-	// Onboarding style prior softly boosts new accounts before long-term weights accumulate.
+	// Soft onboarding style prior decays smoothly as real interactions accumulate.
+	priorDecay := ComputeOnboardingPriorDecay(in.ActiveInteractions30d)
+	matchedExplicitPrior := false
 	for _, ob := range in.OnboardingTags {
 		if slices.Contains(cand.AestheticStyles, ob) || slices.Contains(cand.Tags, ob) {
-			sTag += 0.35
+			sTag += 0.35 * priorDecay
+			matchedExplicitPrior = true
 			break
+		}
+	}
+	if !matchedExplicitPrior {
+		for _, inf := range in.InferredStyleTags {
+			if slices.Contains(cand.AestheticStyles, inf) || slices.Contains(cand.Tags, inf) {
+				sTag += 0.25 * priorDecay
+				break
+			}
 		}
 	}
 
@@ -830,6 +932,7 @@ func ComputeRankScore(cand FeedCandidate, in FeedAssemblyInput, sessionTagShift 
 	sIdentity := ComputeIdentityFitScore(IdentityFitInput{
 		BodyPresetID:      in.BodyPresetID,
 		IdentityKind:      in.IdentityKind,
+		DetectedFraming:   in.DetectedFraming,
 		StylingPrefTags:   in.StylingPrefTags,
 		Framing:           cand.Framing,
 		MotionIntensity:   cand.MotionIntensity,
@@ -1082,6 +1185,9 @@ func AssembleExploreFeedPage(in FeedAssemblyInput) FeedAssemblyResult {
 	for _, t := range in.OnboardingTags {
 		userTags[t] = true
 	}
+	for _, t := range in.InferredStyleTags {
+		userTags[t] = true
+	}
 	for t, w := range in.CombinedTagWeights {
 		if w > 0.05 {
 			userTags[t] = true
@@ -1180,7 +1286,7 @@ func AssembleExploreFeedPage(in FeedAssemblyInput) FeedAssemblyResult {
 	for _, sc := range eligible {
 		touched := false
 		for _, a := range sc.cand.AestheticStyles {
-			if in.CombinedTagWeights[a] > 0.15 || slices.Contains(in.OnboardingTags, a) {
+			if in.CombinedTagWeights[a] > 0.15 || slices.Contains(in.OnboardingTags, a) || slices.Contains(in.InferredStyleTags, a) {
 				touched = true
 				break
 			}

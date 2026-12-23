@@ -660,6 +660,7 @@ func TestLogInvalidInfluencerPlannerGroupEnvs(t *testing.T) {
 		t.Setenv(influencerRecreatePlannerGroupEnv, "auto")
 		t.Setenv(influencerObjectSwapPlannerGroupEnv, " AUTO ")
 		t.Setenv(tiktokToolAIGroupEnv, "tool-a,default")
+		t.Setenv(influencerScreenshotAnalyzerGroupEnv, "shot-a, shot-b")
 
 		var errs []error
 		logged := captureSysErrors(t, func() {

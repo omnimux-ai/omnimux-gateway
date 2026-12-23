@@ -80,6 +80,7 @@ type InfluencerExploreItem struct {
 	Tags           []string                         `json:"tags,omitempty"`
 	ActionType     string                           `json:"actionType,omitempty"`
 	AestheticStyle string                           `json:"aestheticStyle,omitempty"`
+	Framing        string                           `json:"framing,omitempty"`
 	UseCases       []string                         `json:"useCases,omitempty"`
 	RecTraceID     string                           `json:"recTraceId,omitempty"`
 	PoolStage      string                           `json:"poolStage,omitempty"`

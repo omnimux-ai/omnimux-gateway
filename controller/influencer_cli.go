@@ -68,6 +68,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	// fork: influencer-rec-m4 — preferences, favorites, and idempotent feed events.
 	group.GET("/profile/preferences", read, GetInfluencerProfilePreferences)
 	group.PUT("/profile/preferences", write, PutInfluencerProfilePreferences)
+	group.POST("/profile/analyze-screenshot", write, middleware.UserCriticalRateLimit("influencer_screenshot_analyze"), PostInfluencerAnalyzeScreenshot)
 	group.GET("/explore/favorites", read, GetInfluencerExploreFavorites)
 	group.PUT("/explore/favorites/:templateId", write, PutInfluencerExploreFavorite)
 	group.DELETE("/explore/favorites/:templateId", write, DeleteInfluencerExploreFavorite)

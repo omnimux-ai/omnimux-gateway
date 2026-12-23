@@ -732,3 +732,164 @@ func TestInfluencerAppBillingAdminUpdateAndUpsertProduct(t *testing.T) {
 	assert.Equal(t, 202, reloaded.SortOrder)
 	assert.Equal(t, 3, reloaded.Version)
 }
+
+func TestInfluencerAppBillingSingleViewOnboardingGating(t *testing.T) {
+	r, normalUser, _ := setupAppBillingControllerTest(t)
+	r.POST("/api/influencer/v1/styling", func(c *gin.Context) {
+		c.Set("id", normalUser.Id)
+		c.Set("username", normalUser.Username)
+		c.Set("role", normalUser.Role)
+		c.Set("group", "default")
+		PostInfluencerCLIStyling(c)
+	})
+
+	// /billing/me advertises both onboarding flags as true initially.
+	checkMe := func(want bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/influencer/v1/billing/me", nil))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var meResp struct {
+			Data struct {
+				Onboarding struct {
+					FreeMultiview2KAvailable  bool `json:"free_multiview_2k_available"`
+					FreeSingleView1KAvailable bool `json:"free_single_view_1k_available"`
+				} `json:"onboarding"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &meResp))
+		assert.Equal(t, want, meResp.Data.Onboarding.FreeMultiview2KAvailable)
+		assert.Equal(t, want, meResp.Data.Onboarding.FreeSingleView1KAvailable)
+	}
+	checkMe(true)
+
+	postStyling := func(payload map[string]any) *httptest.ResponseRecorder {
+		body, err := common.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/v1/styling", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	baseSubject := []string{"https://example.com/creator-portrait.jpg"}
+	cases := []struct {
+		name     string
+		body     map[string]any
+		wantCode int
+	}{
+		{
+			name: "rejects non-app surface",
+			body: map[string]any{
+				"request_id":                      "req-sv-nonapp-01",
+				"surface":                         "cli",
+				"model":                           "gpt-image-2.6",
+				"model_version":                   "flare",
+				"view_mode":                       "portrait",
+				"resolution":                      "1K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "white gray studio background",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "rejects retouch mode",
+			body: map[string]any{
+				"request_id":                      "req-sv-retouch-01",
+				"surface":                         "app",
+				"mode":                            "retouch",
+				"model":                           "gpt-image-2.6",
+				"model_version":                   "flare",
+				"view_mode":                       "portrait",
+				"resolution":                      "1K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "brighten lighting",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "rejects turnaround_3 view mode",
+			body: map[string]any{
+				"request_id":                      "req-sv-turnaround-01",
+				"surface":                         "app",
+				"model":                           "gpt-image-2.6",
+				"model_version":                   "flare",
+				"view_mode":                       "turnaround_3",
+				"resolution":                      "1K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "clean turnaround",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "rejects 2K resolution",
+			body: map[string]any{
+				"request_id":                      "req-sv-2k-01",
+				"surface":                         "app",
+				"model":                           "gpt-image-2.6",
+				"model_version":                   "flare",
+				"view_mode":                       "portrait",
+				"resolution":                      "2K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "white gray studio background",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "rejects non gpt-image-2.6 model",
+			body: map[string]any{
+				"request_id":                      "req-sv-model-01",
+				"surface":                         "app",
+				"model":                           "nano-banana-2",
+				"view_mode":                       "portrait",
+				"resolution":                      "1K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "white gray studio background",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := postStyling(tc.body)
+			assert.Equal(t, tc.wantCode, w.Code, w.Body.String())
+		})
+	}
+
+	// Consuming free_single_view_1k flips both flags to false in /billing/me.
+	nowUnix := time.Now().Unix()
+	require.NoError(t, model.DB.Create(&model.AppOnboardingGrant{
+		UserID:     normalUser.Id,
+		GrantKind:  model.AppOnboardingGrantKindSingleView1K,
+		Status:     model.AppOnboardingStatusConsumed,
+		ConsumedAt: nowUnix,
+		CreatedAt:  nowUnix,
+		UpdatedAt:  nowUnix,
+	}).Error)
+	checkMe(false)
+
+	// When APP_BILLING_ENABLED=false, free single-view styling returns 503.
+	restoreDisabled := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+		Enabled:       false,
+		AppleBundleID: "app.xingjingpai",
+	})
+	defer restoreDisabled()
+	w := postStyling(map[string]any{
+		"request_id":                      "req-sv-disabled-01",
+		"surface":                         "app",
+		"model":                           "gpt-image-2.6",
+		"model_version":                   "flare",
+		"view_mode":                       "portrait",
+		"resolution":                      "1K",
+		"subject_images":                  baseSubject,
+		"prompt":                          "white gray studio background",
+		"use_free_onboarding_single_view": true,
+	})
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
