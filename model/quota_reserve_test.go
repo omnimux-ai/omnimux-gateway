@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"math"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -236,6 +238,90 @@ func TestQuotaSettlementDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 80, getTokenFromDB(t, token.Id).RemainQuota)
 		})
 	}
+}
+
+type delayedQuotaFills struct {
+	commands [][]any
+}
+
+func (h *delayedQuotaFills) BeforeProcess(ctx context.Context, cmd redis.Cmder) (context.Context, error) {
+	if cmd.Name() == "eval" && len(h.commands) < 2 && strings.Contains(cmd.Args()[1].(string), "'CacheMAC'") {
+		h.commands = append(h.commands, append([]any(nil), cmd.Args()...))
+		return ctx, context.DeadlineExceeded
+	}
+	return ctx, nil
+}
+
+func (*delayedQuotaFills) AfterProcess(context.Context, redis.Cmder) error { return nil }
+
+func (*delayedQuotaFills) BeforeProcessPipeline(ctx context.Context, _ []redis.Cmder) (context.Context, error) {
+	return ctx, nil
+}
+
+func (*delayedQuotaFills) AfterProcessPipeline(context.Context, []redis.Cmder) error { return nil }
+
+func TestDelayedQuotaFillsCannotHideRefund(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 10)
+	token := createReserveTestToken(t, 0)
+	require.NoError(t, DB.Model(&token).Update("used_quota", 30).Error)
+	hook := &delayedQuotaFills{}
+	common.RDB.AddHook(hook)
+	_, err := GetUserCache(user.Id)
+	require.NoError(t, err)
+	_, err = GetTokenByKey(token.Key, false)
+	require.NoError(t, err)
+	require.Len(t, hook.commands, 2)
+
+	// Redis can execute a command even after its caller has timed out and
+	// released the SQL lock. Deliver both old snapshots after the refund.
+	require.NoError(t, SettleWalletQuota(user.Id, -30, &SettlementToken{ID: token.Id, Key: token.Key}))
+	for _, args := range hook.commands {
+		require.NoError(t, common.RDB.Do(context.Background(), args...).Err())
+	}
+	currentUser, err := GetUserCache(user.Id)
+	require.NoError(t, err)
+	currentToken, err := GetTokenByKey(token.Key, false)
+	require.NoError(t, err)
+	assert.Equal(t, 40, currentUser.Quota)
+	assert.Equal(t, 30, currentToken.RemainQuota)
+	assert.Zero(t, currentToken.UsedQuota)
+}
+
+func TestQuotaHydrationLockFailureDoesNotReturnStaleIdentity(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 100)
+	token := createReserveTestToken(t, 100)
+
+	// A restrictive update can begin after the initial lookup and prevent
+	// the locked read. Neither lookup may authorize from its earlier snapshot.
+	const callback = "quota_hydration_lock_timeout"
+	require.NoError(t, DB.Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if _, locked := tx.Statement.ConnPool.(gorm.TxCommitter); !locked {
+			return
+		}
+		switch tx.Statement.Dest.(type) {
+		case *User:
+			require.NoError(t, SetUserAuthVersionFence(user.Id, user.AuthVersion+1))
+		case *Token:
+			require.NoError(t, invalidateTokenCacheForMutation(token.Key))
+		default:
+			return
+		}
+		tx.AddError(context.DeadlineExceeded)
+	}))
+	t.Cleanup(func() { assert.NoError(t, DB.Callback().Query().Remove(callback)) })
+
+	gotUser, err := GetUserCache(user.Id)
+	assert.Error(t, err)
+	assert.Nil(t, gotUser)
+	gotToken, err := GetTokenByKey(token.Key, false)
+	assert.Error(t, err)
+	assert.Nil(t, gotToken)
 }
 
 func TestQuotaHydrationDoesNotPublishPreSettlementSnapshot(t *testing.T) {

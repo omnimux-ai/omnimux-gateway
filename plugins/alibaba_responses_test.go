@@ -1643,10 +1643,34 @@ func TestAlibabaFileTrans(t *testing.T) {
 				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
 			},
 			{
+				name:   "upstream status is null",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":null}}`),
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
+				name:   "upstream status is unrecognized",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"QUEUED"}}`),
+				want:   map[string]any{"task_status": "FAILED", "code": "InternalError", "message": reason},
+			},
+			{
 				name:   "upstream reported failure",
 				status: model.TaskStatusFailure,
 				data:   []byte(`{"output":{"task_id":"vendor","task_status":"FAILED","code":"FILE_403_FORBIDDEN","message":"cannot open file"}}`),
 				want:   map[string]any{"task_status": "FAILED", "code": "FILE_403_FORBIDDEN", "message": "cannot open file"},
+			},
+			{
+				name:   "upstream canceled",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"CANCELED","message":"upstream canceled the task"}}`),
+				want:   map[string]any{"task_status": "CANCELED", "message": "upstream canceled the task"},
+			},
+			{
+				name:   "upstream reported unknown task",
+				status: model.TaskStatusFailure,
+				data:   []byte(`{"output":{"task_id":"vendor","task_status":"UNKNOWN","message":"task not found"}}`),
+				want:   map[string]any{"task_status": "UNKNOWN", "message": "task not found"},
 			},
 			{
 				name:   "currently pending",

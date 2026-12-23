@@ -26,6 +26,7 @@ type SettlementToken struct {
 // settlements share it. Expiry and rehydration from SQL start a new generation.
 // HSETNX never runs on a missing hash, and metadata refreshes leave it intact.
 const quotaGenerationScript = `
+redis.call('DEL', KEYS[2])
 if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 then
   return ''
 end
@@ -48,10 +49,12 @@ func settlementCacheGenerations(walletID int, token *SettlementToken) (string, s
 	var wallet, tokenHash *redis.Cmd
 	_, err := common.RDB.Pipelined(ctx, func(pipe redis.Pipeliner) error {
 		if walletID > 0 {
-			wallet = pipe.Eval(ctx, quotaGenerationScript, []string{getUserCacheKey(walletID)}, "Quota", common.GetUUID())
+			key := getUserCacheKey(walletID)
+			wallet = pipe.Eval(ctx, quotaGenerationScript, []string{key, quotaFillPermitKey(key)}, "Quota", common.GetUUID())
 		}
 		if token != nil {
-			tokenHash = pipe.Eval(ctx, quotaGenerationScript, []string{getTokenCacheKey(token.Key)}, "RemainQuota", common.GetUUID())
+			key := getTokenCacheKey(token.Key)
+			tokenHash = pipe.Eval(ctx, quotaGenerationScript, []string{key, quotaFillPermitKey(key)}, "RemainQuota", common.GetUUID())
 		}
 		return nil
 	})
@@ -134,6 +137,7 @@ func settleQuota(delta int64, token *SettlementToken, walletID int, subscription
 	}
 
 	var userGeneration, tokenGeneration string
+	var commitErr error
 	// Never send a paired adjustment to two independent batch queues.
 	for attempt := range 2 {
 		tokenWriteFailed := false
@@ -165,7 +169,8 @@ func settleQuota(delta int64, token *SettlementToken, walletID int, subscription
 			userGeneration, tokenGeneration = settlementCacheGenerations(cacheWalletID, token)
 			return nil
 		})
-		if err == nil {
+		if err == nil || errors.Is(err, ErrSettlementCommitUnknown) {
+			commitErr = err
 			break
 		}
 		// The relay normally calls Settle just once. Retry a failed token
@@ -177,20 +182,26 @@ func settleQuota(delta int64, token *SettlementToken, walletID int, subscription
 		return err
 	}
 
-	// Apply a delta only to the same live counters. Never replace a balance
-	// that may include reservations from other requests or other instances.
+	// Only touch the generation observed under the SQL lock. With no
+	// COMMIT acknowledgement, reload from SQL on the next read instead of
+	// guessing whether to apply a charge or a refund.
+	walletScript, tokenScript := userQuotaDeltaScript, tokenQuotaDeltaScript
+	if commitErr != nil {
+		const invalidate = `return redis.call('DEL', KEYS[1])`
+		walletScript, tokenScript = invalidate, invalidate
+	}
 	ctx := context.Background()
 	if userGeneration != "" {
-		if err := common.RDB.Eval(ctx, matchQuotaGeneration+userQuotaDeltaScript,
+		if err := common.RDB.Eval(ctx, matchQuotaGeneration+walletScript,
 			[]string{getUserCacheKey(walletID)}, -walletDelta, walletID, userCacheSchemaVersion, userGeneration).Err(); err != nil {
 			common.SysError(common.LogText("failed to sync settlement for user %d: %s", walletID, err))
 		}
 	}
 	if tokenGeneration != "" {
-		if err := common.RDB.Eval(ctx, matchQuotaGeneration+tokenQuotaDeltaScript,
+		if err := common.RDB.Eval(ctx, matchQuotaGeneration+tokenScript,
 			[]string{getTokenCacheKey(token.Key)}, -delta, token.ID, common.GetTimestamp(), tokenGeneration).Err(); err != nil {
 			common.SysError(common.LogText("failed to sync settlement for token %d: %s", token.ID, err))
 		}
 	}
-	return nil
+	return commitErr
 }

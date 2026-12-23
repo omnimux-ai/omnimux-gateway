@@ -179,6 +179,40 @@ func TestSettlementDoesNotReapplyDeltaAfterRedisReload(t *testing.T) {
 	assert.Equal(t, 30, token.UsedQuota)
 }
 
+func TestUnknownRefundRestoresSpendableQuota(t *testing.T) {
+	info := setupSettlementCacheDB(t)
+	useIndependentAuthSessionRedis(t)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", info.UserId).Update("quota", 10).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", info.TokenId).Updates(map[string]any{
+		"remain_quota": 0, "used_quota": 50,
+	}).Error)
+	user, err := model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	require.Equal(t, 10, user.Quota)
+	token, err := model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	require.Zero(t, token.RemainQuota)
+	hookSettlementCommit(t, func() error { return errors.New("lost refund acknowledgement") })
+	err = model.SettleWalletQuota(info.UserId, -50, &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey})
+	require.ErrorIs(t, err, model.ErrSettlementCommitUnknown)
+
+	user, err = model.GetUserCache(info.UserId)
+	require.NoError(t, err)
+	assert.Equal(t, 60, user.Quota)
+	token, err = model.GetTokenByKey(info.TokenKey, false)
+	require.NoError(t, err)
+	assert.Equal(t, 50, token.RemainQuota)
+	assert.Zero(t, token.UsedQuota)
+	ok, err := model.TryReserveUserQuota(info.UserId, 30)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	ok, err = model.TryReserveTokenQuota(info.TokenId, info.TokenKey, 30, false)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, 30, getUserQuota(t, info.UserId))
+	assert.Equal(t, 30, getTokenUsedQuota(t, info.TokenId))
+}
+
 func TestUnknownSettlementCannotAuthorizeFromStaleRedis(t *testing.T) {
 	info := setupSettlementCacheDB(t)
 	useIndependentAuthSessionRedis(t)

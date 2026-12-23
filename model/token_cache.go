@@ -130,7 +130,7 @@ if exists == 1 then
 end
 return 1`
 
-	return common.RDB.Eval(ctx, script, []string{
+	return evalCacheFill(ctx, true, script, []string{
 		cacheKey, getTokenCacheFenceKey(token.Key),
 	},
 		token.Id, token.UserId, token.Status, token.Name,
@@ -140,7 +140,7 @@ return 1`
 		token.AutoGroups, token.RemainQuota, token.UsedQuota,
 		tokenCacheTTLSeconds(),
 		token.CacheExpiresAt, mac, strconv.FormatBool(repair), observedMAC,
-	).Int()
+	)
 }
 
 // cacheGetTokenByKey 从缓存读取 token；不完整的哈希（如仅有配额字段）会被拒绝。

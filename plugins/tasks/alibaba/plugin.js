@@ -1309,6 +1309,8 @@ export function buildQueryRequest(ctx) {
   return { url: apiRoot(ctx) + "/api/v1/tasks/" + ctx.taskId, method: "GET", headers: { Authorization: "Bearer " + ctx.apiKey } };
 }
 
+const FAILED_TASK_STATUSES = ["FAILED", "CANCELED", "UNKNOWN"];
+
 export function parseTaskResult(ctx, body) {
   const output = body.output || {};
   if (output.task_status === "PENDING") return { status: "QUEUED" };
@@ -1342,7 +1344,7 @@ export function parseTaskResult(ctx, body) {
     }
     return { status: "SUCCESS", url: videoURL(body) };
   }
-  if (["FAILED", "CANCELED", "UNKNOWN"].includes(output.task_status)) {
+  if (FAILED_TASK_STATUSES.includes(output.task_status)) {
     let reason = body.message || "";
     if (!reason && output.message) reason = "task failed, code: " + (output.code || "") + " , message: " + output.message;
     if (!reason) reason = "task failed";
@@ -1450,7 +1452,7 @@ export const native = {
     const data = task.data || {},
       output = Object.assign({}, data.output || {}, { task_id: task.task_id });
     // Poll failures can leave the last upstream reply in task.data.
-    if (task.status === "FAILURE" && ["PENDING", "RUNNING", "SUCCEEDED", undefined].includes(output.task_status)) {
+    if (task.status === "FAILURE" && !FAILED_TASK_STATUSES.includes(output.task_status)) {
       output.task_status = "FAILED";
       output.code = "InternalError";
       output.message = task.fail_reason || "task failed";

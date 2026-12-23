@@ -122,17 +122,23 @@ func GetUserCache(userId int) (*UserBase, error) {
 		if common.BatchUpdateEnabled {
 			cacheErr = populateUserCache(*user)
 		} else {
-			cacheErr = withQuotaCacheHydrationLock(&User{}, userId, func(ctx context.Context, tx *gorm.DB) error {
+			// Never authorize from the first snapshot if the locked read
+			// fails. An auth-version fence may have advanced in between.
+			err := withQuotaCacheHydrationLock(&User{}, userId, func(ctx context.Context, tx *gorm.DB) error {
 				var current User
 				if err := tx.Omit("password", "access_token").First(&current, userId).Error; err != nil {
 					return err
 				}
 				user = &current
-				return writeUserCacheWithContext(ctx, current.ToBaseUser(), true)
+				cacheErr = writeUserCacheWithContext(ctx, current.ToBaseUser(), true)
+				return nil
 			})
+			if err != nil {
+				return nil, err
+			}
 		}
 		if cacheErr != nil {
-			if errors.Is(cacheErr, ErrUserAuthCachePending) || errors.Is(cacheErr, gorm.ErrRecordNotFound) {
+			if errors.Is(cacheErr, ErrUserAuthCachePending) {
 				return nil, cacheErr
 			}
 			common.SysLog(common.LogText("failed to synchronously populate user cache: %s", cacheErr.Error()))

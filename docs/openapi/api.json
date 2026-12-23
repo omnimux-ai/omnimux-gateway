@@ -2657,7 +2657,7 @@
       "get": {
         "summary": "获取所有渠道",
         "deprecated": false,
-        "description": "👨‍💼 需要管理员权限（Admin）",
+        "description": "需要管理员角色和 `channel:read` 账号权限。使用带作用域的 PAT 时，令牌也须包含 `channel:read`。渠道密钥不在响应中返回，`key` 为空字符串。读取完整渠道配置需要账号拥有 `channel:sensitive_write`，PAT 也须包含该作用域。否则 `base_url`、`openai_organization`、`header_override` 和 `param_override` 返回 null，`setting`、`settings` 和 `other_info` 仅保留允许查看的信息。配置了非空参数覆盖时返回 `has_param_override: true`，即使覆盖内容不可见。",
         "tags": [
           "渠道管理"
         ],
@@ -2780,7 +2780,7 @@
       "put": {
         "summary": "更新渠道",
         "deprecated": false,
-        "description": "👨‍💼 需要管理员权限（Admin）",
+        "description": "需要管理员角色和 `channel:write` 账号权限。使用带作用域的 PAT 时，令牌也须包含 `channel:write`。修改 `base_url`、密钥、覆盖规则等敏感设置需要 `channel:sensitive_write` 账号权限和对应 PAT 作用域。带有现存密钥的渠道若更改上游目标配置（如 `base_url`、代理、请求头覆盖、渠道类型或 `settings`），且未同时提供非空且非追加的替换密钥，还需要 `channel:secret_view` 账号权限和对应 PAT 作用域。请求将类型指定为任务插件（65）或修改插件绑定时，账号还必须拥有 `task_plugin.bind` 权限。保持任务插件类型（`type: 65`）更新时，省略 `base_url` 会保留原地址，显式传空字符串或 null 则使用绑定插件当前的默认地址。插件没有默认地址时拒绝重置。路由编辑应省略无权查看的字段和只读字段。",
         "tags": [
           "渠道管理"
         ],
@@ -2814,7 +2814,7 @@
       "get": {
         "summary": "搜索渠道",
         "deprecated": false,
-        "description": "👨‍💼 需要管理员权限（Admin）",
+        "description": "需要管理员角色和 `channel:read` 账号权限。使用带作用域的 PAT 时，令牌也须包含 `channel:read`。渠道密钥不在响应中返回，`key` 为空字符串。读取完整渠道配置需要账号拥有 `channel:sensitive_write`，PAT 也须包含该作用域。否则 `base_url`、`openai_organization`、`header_override` 和 `param_override` 返回 null，`setting`、`settings` 和 `other_info` 仅保留允许查看的信息。配置了非空参数覆盖时返回 `has_param_override: true`，即使覆盖内容不可见。",
         "tags": [
           "渠道管理"
         ],
@@ -2822,7 +2822,7 @@
           {
             "name": "keyword",
             "in": "query",
-            "description": "",
+            "description": "匹配渠道 ID 或名称。账号拥有 `channel:sensitive_write` 时也匹配 Base URL，再拥有 `channel:secret_view` 时也精确匹配存储的渠道密钥。使用 PAT 时令牌必须具备对应的作用域。",
             "required": false,
             "schema": {
               "type": "string"
@@ -2917,7 +2917,7 @@
       "get": {
         "summary": "获取指定渠道",
         "deprecated": false,
-        "description": "👨‍💼 需要管理员权限（Admin）",
+        "description": "需要管理员角色和 `channel:read` 账号权限。使用带作用域的 PAT 时，令牌也须包含 `channel:read`。渠道密钥不在响应中返回，`key` 为空字符串。读取完整渠道配置需要账号拥有 `channel:sensitive_write`，PAT 也须包含该作用域。否则 `base_url`、`openai_organization`、`header_override` 和 `param_override` 返回 null，`setting`、`settings` 和 `other_info` 仅保留允许查看的信息。配置了非空参数覆盖时返回 `has_param_override: true`，即使覆盖内容不可见。",
         "tags": [
           "渠道管理"
         ],
@@ -5423,7 +5423,14 @@
             "type": "integer"
           },
           "base_url": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "渠道保存的上游地址。无权读取敏感配置时返回 null。更新现有任务插件渠道并保持 type 为 65 时，省略该字段保留地址，显式传空字符串或 null 使用绑定插件的默认地址。"
+          },
+          "has_param_override": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "列表、搜索和详情仅在所配置的参数覆盖包含非空白内容时返回 true。该标记不包含覆盖内容。"
           },
           "tag": {
             "type": "string"
