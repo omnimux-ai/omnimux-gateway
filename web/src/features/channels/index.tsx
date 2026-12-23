@@ -61,7 +61,7 @@ export function Channels() {
             <Link
               to='/system-settings/request-policies/$section'
               params={{ section: 'routing' }}
-              className='focus-visible:ring-ring inline-flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11'
+              className='focus-visible:ring-ring inline-flex min-h-9 shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11'
               aria-label={t('Retry Settings')}
             />
           }

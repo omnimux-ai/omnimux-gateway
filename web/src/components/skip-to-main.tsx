@@ -22,7 +22,7 @@ export function SkipToMain() {
   const { t } = useTranslation()
   return (
     <a
-      className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring fixed start-44 z-999 -translate-y-52 px-4 py-2 text-sm font-medium whitespace-nowrap opacity-95 shadow-sm transition focus:translate-y-3 focus:transform focus-visible:ring-1"
+      className='bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring fixed start-3 top-0 z-999 inline-flex min-h-11 max-w-[calc(100vw-1.5rem)] -translate-y-52 items-center px-4 py-2 text-sm font-medium opacity-95 shadow-sm transition focus:translate-y-0.5 focus-visible:ring-1 sm:start-44 sm:whitespace-nowrap'
       href='#content'
     >
       {t('Skip to Main')}
