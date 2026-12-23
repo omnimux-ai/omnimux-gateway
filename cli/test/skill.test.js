@@ -533,4 +533,9 @@ test("real repository manifest surfaces canonical_id for G1-G9 and replaced_by f
   assert.equal(byId.get("video-storyboard-planning").canonical_id, "video-storyboard-planning");
   assert.equal(byId.get("slideshow-creation").canonical_id, "viral-slideshow-replicate");
   assert.equal(byId.get("product-image-set").canonical_id, "omnimux-ecom-visual-qa");
+  assert.equal(byId.get("social-card").canonical_id, "social-card");
+  assert.equal(byId.get("multi-angle-product-image").canonical_id, "multi-angle-product-image");
+  assert.equal(byId.get("a-plus-content").canonical_id, "a-plus-content");
+  assert.equal(byId.get("image-recreation").canonical_id, "image-recreation");
+  assert.equal(byId.get("infographic").canonical_id, "infographic");
 });

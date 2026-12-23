@@ -13,40 +13,40 @@
 
 ---
 
-## P0 · 必过项
+## P0 - 必过项
 
-### P0-1 · `includeTextInImage = true` 已设置
+### P0-1 - `includeTextInImage = true` 已设置
 
 - **是什么**：调用参数 `includeTextInImage` 必须显式置 true（除非用户明确说"不要文字"）。
 - **为什么**：信息图本质是"带标签的视觉"，模型默认会把文字省成糊状色块。
 - **如何验证**：检查即将传入 `generate-image` 的参数对象，肉眼确认 `includeTextInImage: true`。
 
-### P0-2 · 用户内容的数据点逐字进入 prompt
+### P0-2 - 用户内容的数据点逐字进入 prompt
 
 - **是什么**：用户给的所有标签、数字、关键词必须**原文**出现在 prompt 字符串里，不允许 Agent 自行总结、改写、翻译、缩写。
 - **为什么**：扩散模型只渲染 prompt 里出现过的字符。Agent 的"我帮你提炼"会让最终图缺词。
 - **如何验证**：把用户原文里所有名词/数字列成清单 → 在 prompt 里逐个 grep，缺一个就补回去。
 
-### P0-3 · Layout 写成结构描述，不只是名字
+### P0-3 - Layout 写成结构描述，不只是名字
 
 - **是什么**：禁止 prompt 里只写 "iceberg infographic" / "bento-grid layout"；必须展开成模型能理解的几何/空间描述。
 - **为什么**：扩散模型不认识布局命名，只认识"a horizontal waterline divides the image, top half shows visible peak, bottom half shows submerged mass"这类视觉描写。
 - **如何验证**：把 prompt 里的 layout 部分单独读出来，检查是否含：方位词（top/bottom/left/right/center）+ 几何词（horizontal line/grid/arc/spiral）+ 元素分布（N items evenly spaced / radiating from center）。三者缺一即不通过。
 - **参考**：`references/layout-gallery.md` 每个 layout 的 "Prompt Keywords" 字段就是合格描述的范本，直接复用。
 
-### P0-4 · Aspect ratio 与 layout 类别匹配
+### P0-4 - Aspect ratio 与 layout 类别匹配
 
 - **是什么**：纵向漏斗 / 故事山 / 时间线（垂直） → `9:16`；横向流程 / 桥梁 / 漫画条 → `16:9`；雷达 / 维恩图 / bento → `1:1`。
 - **为什么**：错配会让模型强行拉伸/挤压结构，常见症状是"漏斗变正方形矮胖、时间线被截断"。
 - **如何验证**：对照 SKILL.md 的 "Aspect Ratio Guidelines" 表，检查参数 `aspectRatio` 是否落在 layout 类别推荐区间。
 
-### P0-5 · Prompt 里没有 AI cliché 噪声词
+### P0-5 - Prompt 里没有 AI cliché 噪声词
 
 - **是什么**：禁止出现 `hyper-realistic` / `8K` / `4K` / `masterpiece` / `best quality` / `highly detailed` / `award-winning` / `trending on artstation` / `ultra detailed` / `photorealistic`（除非用户主诉就是写实摄影，不属于 infographic 范畴）。
 - **为什么**：这些词会把模型推向数字绘画/CGI 美学，覆盖掉 Style 系统设定的扁平/手工/几何风格。
 - **如何验证**：grep 上述关键词，命中即删除。
 
-### P0-6 · 只用一套 Style，不混搭
+### P0-6 - 只用一套 Style，不混搭
 
 - **是什么**：prompt 里 Style 关键词来源必须是 `style-pairings.md` 里**单一**风格条目，不允许把 `craft-handmade` 的 "torn edges" 和 `cyberpunk-neon` 的 "neon glow" 拼在同一句。
 - **为什么**：风格混搭直接导致画面层级崩溃（光照不一致 / 笔触不一致 / 色板冲突）。
@@ -54,39 +54,39 @@
 
 ---
 
-## P1 · 强烈建议
+## P1 - 强烈建议
 
-### P1-1 · Layout 与数据形状匹配
+### P1-1 - Layout 与数据形状匹配
 
 - **是什么**：Sequential 数据（步骤/时间线）→ linear 系；Comparative → comparison 系；Hierarchical → tree/pyramid 系；Relational → hub/cycle 系。
 - **为什么**：用 timeline 装非时间数据，用 hub-spoke 装顺序数据，模型会强行编序号或加箭头，反而误导读者。
 - **如何验证**：回答一句："用户的内容如果用一句话讲清楚，需要顺序词（先...再...最后） / 对比词（VS / 相比） / 层级词（上下级 / 优先） / 关系词（围绕 / 包含）哪一种？" 然后回头核对所选 layout 的类别。
 
-### P1-2 · Style 与受众/语气匹配
+### P1-2 - Style 与受众/语气匹配
 
 - **是什么**：B2B/Corporate 内容用 `corporate-memphis` / `technical-schematic`；教育/亲和用 `craft-handmade` / `chalkboard`；创意/趣味用 `kawaii` / `lego-brick`；技术/工程用 `ui-wireframe` / `subway-map`。
 - **为什么**：风格语气错位（财报用 kawaii / 童书用 cyberpunk-neon）会让交付被退回。
 - **如何验证**：写一句"这是给谁看的、什么场合"，再对照 `style-pairings.md` 顶部的"内容信号→布局推荐"表。
 
-### P1-3 · 信息密度与 layout 容量匹配
+### P1-3 - 信息密度与 layout 容量匹配
 
 - **是什么**：3-5 项 → 简单 layout（binary-comparison / funnel / linear）；5-10 项 → 结构化 layout（bento-grid / hub-spoke）；10+ 项 → 高密度 layout（dashboard / periodic-table / comparison-matrix）。
 - **为什么**：在 `binary-comparison` 里塞 12 个要素，模型只会渲染 3-4 个其余糊掉。
 - **如何验证**：数一数源数据有几条，对照 SKILL.md 的 "Content Density" 表。超额 → 换更高密度 layout 或拆图。
 
-### P1-4 · Prompt 主体用英文，标签可保留用户语言
+### P1-4 - Prompt 主体用英文，标签可保留用户语言
 
 - **是什么**：layout 结构描述、style 关键词、布局指令一律英文；数据点 / 标签 / 数字 / 标题保留用户原始语言（中文/日文等）。
 - **为什么**：模型对英文结构指令理解最稳；数据点保留原文是 P0-2 的硬约束。
 - **如何验证**：扫一遍 prompt，结构性短语是否全英文；数据点是否原样未译。
 
-### P1-5 · 视觉层级显式声明
+### P1-5 - 视觉层级显式声明
 
 - **是什么**：prompt 里至少出现一次 `primary focus` / `dominant element` / `main highlight` 之类的层级词，标明哪个元素最重要。
 - **为什么**：不写层级，模型会均权渲染，所有要素一样大 → 读者抓不到重点。
 - **如何验证**：grep `primary` / `main` / `central` / `dominant` / `focal point` 至少命中一次。
 
-### P1-6 · 单图聚焦单一主题
+### P1-6 - 单图聚焦单一主题
 
 - **是什么**：一张信息图只回答一个问题。混合议题（"产品对比 + 时间线 + 团队介绍"）应分成多张。
 - **为什么**：扩散模型对"多主题并置"的处理几乎都是失败的。
@@ -94,59 +94,59 @@
 
 ---
 
-## P2 · 锦上添花
+## P2 - 锦上添花
 
-### P2-1 · 装饰元素与 Style 一致
+### P2-1 - 装饰元素与 Style 一致
 
 - **是什么**：背景纹理、边框、连接线、icon 风格须与主 style 同源。craft-handmade 配 `subtle paper grain background`；cyberpunk-neon 配 `dark grid background with scanlines`。
 - **如何验证**：style-pairings.md 每个风格条目里的关键词就是合格的装饰描写，照搬。
 
-### P2-2 · 数字呈现方式显式说明
+### P2-2 - 数字呈现方式显式说明
 
 - **是什么**：含数字的图（dashboard / comparison-matrix / funnel）应在 prompt 里指明"large bold numerals" / "tabular figures" / "percentage with unit"。
 - **为什么**：默认数字会被渲染成普通文字字号，失去视觉重量。
 
-### P2-3 · 留白与边距提示
+### P2-3 - 留白与边距提示
 
 - **是什么**：prompt 里加 `generous whitespace` / `clear margins` / `breathing room between sections`。
 - **为什么**：模型默认倾向"填满画面"，导致信息图变成密集纹样。
 
-### P2-4 · 配色不直接命名 hex
+### P2-4 - 配色不直接命名 hex
 
 - **是什么**：色彩用语义词（warm earth tones / cool monochrome blues / muted pastel）而不是 `#1a2e1f`。
 - **为什么**：扩散模型不认 hex；语义词更稳定。
 
-### P2-5 · 图片占位器策略一致
+### P2-5 - 图片占位器策略一致
 
 - **是什么**：如果 layout 里有人物/产品/场景图位，要么全部具象（"a friendly designer at desk"）要么全部抽象（"abstract human silhouette"），不要混。
 
 ---
 
-## P3 · 边界处理
+## P3 - 边界处理
 
-### P3-1 · 内容超出单图容量
+### P3-1 - 内容超出单图容量
 
 - **触发条件**：源数据 > 12 项 / 包含 ≥ 3 个独立子主题 / 单个 cell 文本 > 30 字。
 - **处理**：提议用户拆成 2-3 张图（按主题或按层级），或换到 `dashboard` / `periodic-table` / `bento-grid` 高密度 layout。
 
-### P3-2 · 用户提供了参考图
+### P3-2 - 用户提供了参考图
 
 - **是什么**：用户上传了 reference image（"按这个风格做"）。
 - **处理**：把 URL 传到 `referenceImageUrls`，**且** prompt 里仍要写完整 layout 结构与数据点（参考图只影响视觉风格，不影响内容）。
 
-### P3-3 · 生成质量不达标的重试策略
+### P3-3 - 生成质量不达标的重试策略
 
 - **触发条件**：首次生成出现 — 文字糊掉 / 元素堆叠 / 风格漂移。
 - **处理顺序**：① 简化 layout（减少分区数量）→ ② 强化同一 style 关键词（补充 1-2 个同风格关键词）→ ③ 保留全部数据点但提升可读性（缩短非数据性修饰语 / 加大字号 / 增强层级与留白 / 把次要元素降权但不删除）→ ④ 切换到更兼容的 layout，或建议拆分为多张图（每张承载一部分数据点）。
 - **不允许**：通过加 `hyper-realistic` / `4K` 等噪声词"提质量"——会触发 P0-5。
 - **不允许**：通过删数据点降密度——会违反 P0-2"逐字保留"的硬约束。
 
-### P3-4 · 用户给出 hex 色或具体字体
+### P3-4 - 用户给出 hex 色或具体字体
 
 - **是什么**：用户硬性要求"用 #1a2e1f 主色 / 用思源黑体"。
 - **处理**：告知用户 — 模型对精确 hex 和具体字体名识别极不稳定，建议改用语义色（"deep forest green"）和字体类别（"clean sans-serif" / "elegant serif"）。强行透传 hex 会被忽略且可能引入风格漂移。
 
-### P3-5 · 多语言混排
+### P3-5 - 多语言混排
 
 - **是什么**：标签同时含中文和英文。
 - **处理**：在 prompt 里明确 `bilingual labels with Chinese primary and English secondary, both visible`，否则模型会把次要语言糊掉。
@@ -165,7 +165,7 @@
 
 ---
 
-## 实例 · 修复前后对比
+## 实例 - 修复前后对比
 
 **用户输入**（场景化示意，未提供具体数值）：
 > "做一张对比 模型A / 模型B / 模型C 三个产品的信息图，给开发者看，包含上下文窗口、版本号、单价"

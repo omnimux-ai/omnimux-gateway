@@ -33,7 +33,7 @@ When the user gives you a long title (or you wrote one for the 3:4 cover), deriv
 
 ## Patterns that work for 1:1 covers
 
-### A · Verb + Object (single line, 4-8 chars)
+### A - Verb + Object (single line, 4-8 chars)
 
 ```text
 装备减重 3.4kg
@@ -44,7 +44,7 @@ AI 接管便签纸
 
 Use when the verb is concrete and the object is short. The headline does the work alone — no subtitle.
 
-### B · Two-clause cut (comma between, 2 lines)
+### B - Two-clause cut (comma between, 2 lines)
 
 ```text
 不为变美，
@@ -58,7 +58,7 @@ Use when the verb is concrete and the object is short. The headline does the wor
 
 Use when the title needs a contrast or a setup-payoff. Hard-break at the comma; don't let CJK auto-wrap pick the line. Each line should be ≤ 6 characters.
 
-### C · Big Word (one giant character + meta)
+### C - Big Word (one giant character + meta)
 
 ```html
 <h1 class="h-hero" style="font-size:520px; line-height:0.86;">家</h1>
@@ -67,7 +67,7 @@ Use when the title needs a contrast or a setup-payoff. Hard-break at the comma; 
 
 A single character can carry a cover if it's the conceptual anchor of the piece. Pair it with a 1-line meta in mono. Don't try this with 2 characters — it always looks worse than either 1 or 4+.
 
-### D · Number-led headline
+### D - Number-led headline
 
 ```text
 ↓ 3.4kg

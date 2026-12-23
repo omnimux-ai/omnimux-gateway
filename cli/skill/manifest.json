@@ -141,6 +141,7 @@
       "path": "social-card",
       "role": "business",
       "tier": "library",
+      "canonicalId": "social-card",
       "requires": [
         "omnimux"
       ]
@@ -150,6 +151,7 @@
       "path": "image-recreation",
       "role": "business",
       "tier": "library",
+      "canonicalId": "image-recreation",
       "requires": [
         "omnimux"
       ]
@@ -169,6 +171,7 @@
       "path": "multi-angle-product-image",
       "role": "business",
       "tier": "library",
+      "canonicalId": "multi-angle-product-image",
       "requires": [
         "omnimux"
       ]
@@ -178,6 +181,7 @@
       "path": "a-plus-content",
       "role": "business",
       "tier": "library",
+      "canonicalId": "a-plus-content",
       "requires": [
         "omnimux"
       ]
@@ -187,6 +191,7 @@
       "path": "infographic",
       "role": "business",
       "tier": "library",
+      "canonicalId": "infographic",
       "requires": [
         "omnimux"
       ]
