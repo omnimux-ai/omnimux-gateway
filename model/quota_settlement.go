@@ -203,8 +203,23 @@ func syncQuotaGeneration(walletID int, token *SettlementToken, generation string
 	if commitErr != nil {
 		script = `return redis.call('DEL', KEYS[1])`
 	}
-	if err := common.RDB.Eval(context.Background(), matchQuotaGeneration+script,
-		[]string{key}, delta, id, guard, generation).Err(); err != nil {
+	if _, err := evalQuotaMutation(matchQuotaGeneration+script, key, delta, id, guard, generation); err != nil {
 		common.SysError(common.LogText("failed to sync quota cache for row %d: %s", id, err))
 	}
+}
+
+// go-redis v8 retries an ordinary EVAL on a lost reply. Its transactional
+// pipeline does not retry a read failure after sending EXEC, so a lost
+// acknowledgement cannot apply the same quota adjustment twice.
+func evalQuotaMutation(script, key string, args ...any) (any, error) {
+	ctx := context.Background()
+	var result *redis.Cmd
+	_, err := common.RDB.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		result = pipe.Eval(ctx, script, []string{key}, args...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.Result()
 }

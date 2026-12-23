@@ -95,7 +95,7 @@ func reserveCachedQuota(script, key string, amount int64, id int, guard any, tra
 	if trackGeneration {
 		candidate = common.GetUUID()
 	}
-	result, err := common.RDB.Eval(context.Background(), script, []string{key}, amount, id, guard, candidate).Result()
+	result, err := evalQuotaMutation(script, key, amount, id, guard, candidate)
 	if err != nil {
 		return cacheQuotaMiss, "", err
 	}
@@ -219,6 +219,11 @@ func persistQuotaReservation(walletID int, token *SettlementToken, amount int, o
 	})
 	switch {
 	case reserved && errors.Is(err, ErrSettlementCommitUnknown):
+		// A failed generation lookup must not strand the original hold.
+		// The Lua comparison still protects any replacement hash.
+		if live == "" {
+			live = original
+		}
 		syncQuotaGeneration(walletID, token, live, 0, err)
 		return false, err
 	case err != nil || !reserved:

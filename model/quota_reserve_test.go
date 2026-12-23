@@ -1,9 +1,12 @@
 package model
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -401,6 +404,85 @@ func TestQuotaHydrationDoesNotPublishPreSettlementSnapshot(t *testing.T) {
 			assert.Equal(t, 30, cachedToken.UsedQuota)
 		})
 	}
+}
+
+// Simulate a command whose reply was lost after Redis executed it, or
+// a timeout before a generation lookup could be sent.
+type quotaFaultConn struct {
+	net.Conn
+	dropDebitReply *atomic.Bool
+	failLookup     *atomic.Bool
+	awaitDebit     bool
+}
+
+func (c *quotaFaultConn) Write(p []byte) (int, error) {
+	c.awaitDebit = bytes.Contains(p, []byte("HINCRBY"))
+	if !c.awaitDebit && bytes.Contains(p, []byte("QuotaGeneration")) && c.failLookup.CompareAndSwap(true, false) {
+		return 0, context.DeadlineExceeded
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *quotaFaultConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.awaitDebit && bytes.Contains(p[:n], []byte(":1\r\n")) && c.dropDebitReply.CompareAndSwap(true, false) {
+		return 0, io.EOF
+	}
+	return n, err
+}
+
+func TestQuotaCacheTransportFailures(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	useUserCacheMiniRedis(t)
+	original := common.RDB
+	opts := *original.Options()
+	dial := opts.Dialer
+	var dropDebitReply, failLookup atomic.Bool
+	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup}, nil
+	}
+	common.RDB = redis.NewClient(&opts)
+	t.Cleanup(func() { common.RDB.Close(); common.RDB = original })
+
+	t.Run("debit reply lost", func(t *testing.T) {
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		dropDebitReply.Store(true)
+		require.NoError(t, SettleWalletQuota(user.Id, 40, nil))
+		require.False(t, dropDebitReply.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 60, current.Quota)
+		assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("lookup timeout and rollback before commit acknowledgement", func(t *testing.T) {
+		user := createReserveTestUser(t, 100)
+		require.NoError(t, populateUserCache(user))
+		const callback = "rollback_before_quota_commit"
+		var rolledBack atomic.Bool
+		require.NoError(t, DB.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+			if !rolledBack.CompareAndSwap(false, true) {
+				return
+			}
+			require.NoError(t, tx.Rollback().Error)
+			failLookup.Store(true)
+		}))
+		t.Cleanup(func() { assert.NoError(t, DB.Callback().Update().Remove(callback)) })
+		ok, err := TryReserveUserQuota(user.Id, 80)
+		require.ErrorIs(t, err, ErrSettlementCommitUnknown)
+		assert.False(t, ok)
+		require.False(t, failLookup.Load())
+		current, err := GetUserCache(user.Id)
+		require.NoError(t, err)
+		assert.Equal(t, 100, current.Quota)
+		assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+	})
 }
 
 func TestQuotaReservationSurvivesReloadBeforeSQLWrite(t *testing.T) {
