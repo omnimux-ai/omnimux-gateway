@@ -301,15 +301,20 @@ function rejectKling45UnsupportedFields(req) {
       throw new Error(field + " is not supported for Kling 4.5");
     }
   }
-  for (const field of ["video_urls", "audio_urls", "reference_video_urls", "reference_audio_urls", "videos", "audios"]) {
+  for (const field of ["video_urls", "audio_urls", "reference_image_urls", "reference_images", "reference_video_urls", "reference_audio_urls", "videos", "audios"]) {
     const v = req[field];
     if (v !== undefined && v !== null && (!Array.isArray(v) || v.length > 0)) {
       throw new Error(field + " is not supported for Kling 4.5");
     }
   }
+  for (const field of ["image_tail", "video_url", "audio_url"]) {
+    if (req[field] !== undefined && req[field] !== null && trimmed(req[field]) !== "") {
+      throw new Error(field + " is not supported for Kling 4.5");
+    }
+  }
 }
 
-function extractKling45Frames(req, hasUploadedFiles) {
+function extractKling45Frames(req) {
   const asOptionalURL = function (field) {
     const val = req[field];
     if (val === undefined || val === null) return "";
@@ -368,13 +373,16 @@ function extractKling45Frames(req, hasUploadedFiles) {
     if (urls.length >= 1) firstFrame = urls[0];
     if (urls.length === 2) lastFrame = urls[1];
   }
-  if (lastFrame && !firstFrame && !hasUploadedFiles) {
+  if (lastFrame && !firstFrame) {
     throw new Error("last_frame requires first_frame for Kling 4.5");
   }
-  return { firstFrame, lastFrame, hasFrames: Boolean(firstFrame || lastFrame || hasUploadedFiles) };
+  return { firstFrame, lastFrame, hasFrames: Boolean(firstFrame || lastFrame) };
 }
 
 function validateKling45OpenAIParams(req, skuResolution, requireExplicitSeconds, requireResolution, hasUploadedFiles) {
+  if (hasUploadedFiles) {
+    throw new Error("multipart file uploads are not supported for Kling 4.5");
+  }
   rejectKling45UnsupportedFields(req);
   validateKling45Prompt(req.prompt);
   const seconds = parseKling45Seconds(req, requireExplicitSeconds);
@@ -389,13 +397,18 @@ function validateKling45OpenAIParams(req, skuResolution, requireExplicitSeconds,
   if (requireResolution && !["480p", "1080p"].includes(resolution)) {
     throw new Error("Select a Kling 4.5 resolution group or specify resolution as 480p or 1080p");
   }
-  const rawAspect = trimmed(req.aspect_ratio) || trimmed(req.ratio);
+  const explicitAspect = trimmed(req.aspect_ratio);
+  const explicitRatio = trimmed(req.ratio);
+  if (explicitAspect && explicitRatio && explicitAspect !== explicitRatio) {
+    throw new Error("aspect_ratio and ratio must match when both are provided");
+  }
+  const rawAspect = explicitAspect || explicitRatio;
   const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
   if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio && rawAspect !== "adaptive") {
     throw new Error("aspect_ratio and size must match when both are provided");
   }
   const aspectRatio = rawAspect || effectiveSizeRatio;
-  const { firstFrame, lastFrame, hasFrames } = extractKling45Frames(req, hasUploadedFiles);
+  const { firstFrame, lastFrame, hasFrames } = extractKling45Frames(req);
   if (aspectRatio === "adaptive") {
     if (!hasFrames) {
       throw new Error("aspect_ratio adaptive is not supported for Kling 4.5 text_to_video; use one of " + KLING45_FIXED_RATIOS.join(", "));

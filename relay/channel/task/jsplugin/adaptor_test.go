@@ -4289,10 +4289,38 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 		{"last_frame only rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "last_frame": "https://cdn.example.test/l.png"}, "requires first_frame"},
 		{"adaptive on t2v rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "aspect_ratio": "adaptive"}, "text_to_video"},
 		{"resolution 720p rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "720p"}, "not supported"},
+		{"reference_image_urls rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "reference_image_urls": []string{"https://cdn.example.test/r.png"}}, "reference_image_urls"},
+		{"reference_images rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "reference_images": []string{"https://cdn.example.test/r.png"}}, "reference_images"},
+		{"draft rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "draft": true}, "draft"},
+		{"prompt_mode rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "prompt_mode": "precision"}, "prompt_mode"},
+		{"aspect_ratio ratio conflict rejected", map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "480p", "aspect_ratio": "16:9", "ratio": "9:16"}, "must match"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decode(tc.payload)
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+
+	// Unpinned multipart upload is rejected instead of falling through as text_to_video.
+	_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+		"model":         "kling-4-5",
+		"upstreamModel": "kling-v4.5-j-480p",
+		"baseUrl":       "https://upstream.example.invalid",
+		"apiKey":        "k",
+		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10},
+		"files":         []map[string]any{{"field": "input_reference", "ref": "r1", "filename": "f.png"}},
+	})
+	require.ErrorContains(t, err, "multipart")
+
+	// first_frame_image / last_frame_image aliases map cleanly to input_reference / last_frame.
+	aliasDecoded, err := decode(map[string]any{
+		"model": "kling-4-5", "prompt": "alias", "seconds": 10, "resolution": "480p",
+		"first_frame_image": "https://cdn.example.test/f.png",
+		"last_frame_image":  "https://cdn.example.test/l.png",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "first_last_frame", aliasDecoded["action"])
+	aliasBody := aliasDecoded["requestBody"].(map[string]any)
+	assert.Equal(t, "https://cdn.example.test/f.png", aliasBody["input_reference"])
+	assert.Equal(t, "https://cdn.example.test/l.png", aliasBody["last_frame"])
 }
