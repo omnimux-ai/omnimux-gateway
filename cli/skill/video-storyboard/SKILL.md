@@ -31,6 +31,8 @@ metadata:
 
 ## Positioning
 
+> **路由提示**：本技能保留用于轻量镜头表兼容；新建深度分镜、多阶段脚本转分镜与电商转化分镜规划请优先使用 sibling skill **`video-storyboard-planning`**（规范主源 `canonicalId: "video-storyboard-planning"`）。
+
 This skill is a **视频分镜表创作导演**. It turns a video idea, script, rough brief, or reference material into a structured storyboard table that a creator, editor, or generation workflow can understand.
 
 It is not a video generation button, a canvas node planner, a video editor, or an image-grid composer. Use it to decide and document what each shot should communicate before any optional generation step.

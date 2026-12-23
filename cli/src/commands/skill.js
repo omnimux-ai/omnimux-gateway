@@ -7,7 +7,7 @@
  *   --dir <path>               explicit custom skills directory
  *
  * Profile:
- *   --profile=core|all         core (default: 9 essential skills) | all (20 skills)
+ *   --profile=core|all         core (default: 9 essential skills) | all (21 skills)
  *   --only=id1,id2             install explicit subset (overrides --profile)
  *
  * Mode:

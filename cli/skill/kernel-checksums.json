@@ -16,7 +16,7 @@
         },
         "references/03-modular-hooks-and-carousel-spec.md": {
           "localPath": "references/03-modular-hooks-and-carousel-spec.md",
-          "sha256": "69df56b4c605f5a48d8f1dcccda21104184701d5b452adb62c1bc205f9a9d3ba"
+          "sha256": "1fc28461a0670cee102bec9fc3ad11c40b3bec44613205a563a66495653dd698"
         },
         "references/04-canvas-dag-and-ui-motion.md": {
           "localPath": "references/04-canvas-dag-and-ui-motion.md",
@@ -48,6 +48,94 @@
         "validator": {
           "localPath": "validate-video-replication-plan.mjs",
           "sha256": "0d8f1aa401a39bb3843d8d3a8784bf9770ea0c91853f74fe8a53cc49bf32ddf8"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "ugc-ad-replicate",
+      "localSlug": "ugc-commerce-video-skill",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "7e37733573adb5ce971a507681ec6b5f142c4bd78e0ee19f6c597af052e20eb3"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "create-selling-video",
+      "localSlug": "video-creation",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "e61b1ce457fbad553bb8dc34eeda63020574158bddeb1cf4b20ae5e842f7bfaa"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "video-hook-analysis",
+      "localSlug": "video-analysis",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "00fd30bb745aafa56f6921ff20749c25ac99754f7432c0d35c11e69e7cbe62f0"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "omnimux-ecom-video-script",
+      "localSlug": "video-script-creation",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "eda0e3abbd771d6cbdb636801bf4417e54e249b007825a1bc7fbebb39483d3c1"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "video-prompt-generation",
+      "localSlug": "video-prompt-generation",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "eedb597734fc114fa1322734d4acb3ca52afc4ab8085b3467bf5e606f7547040"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "viral-slideshow-replicate",
+      "localSlug": "slideshow-creation",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "8340ecdc4430c50ab7dcba1beadf108bcc1f4386775da71b4c6dab118a86c1dc"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "omnimux-ecom-visual-qa",
+      "localSlug": "product-image-set",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "bdd30d84d83f23df599f7a4746e43dbbcbef1faf6e265223d09a495b511d4368"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "omnimux-ecom-platform-rules",
+      "localSlug": "omnimux-research",
+      "ssotRepo": "omnimux-client",
+      "files": {
+        "references/platform-rules-kernel.md": {
+          "localPath": "references/ecom-platform-rules.md",
+          "sha256": "7dd9941edd6901223a16f1a562a5873141968d63f4dc8bbad6d68b7b67b9e9f4"
         }
       }
     }

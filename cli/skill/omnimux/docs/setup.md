@@ -49,7 +49,7 @@ omnimux skill install --user --target auto        # ~/.agents/skills + detected 
 omnimux skill install --user --target all         # ~/.agents/skills + ~/.claude/skills + ~/.codex/skills + ~/.workbuddy-ai/skills
 omnimux skill install --dir /path/to/skills       # explicit custom directory
 omnimux skill install --project                   # <repo>/.agents/skills/<id>
-omnimux skill install --user --profile all        # install all 20 skills (Core + Library)
+omnimux skill install --user --profile all        # install all 21 skills (Core + Library)
 omnimux skill install --user --only a-plus-content,infographic
 omnimux skill status
 omnimux skill update

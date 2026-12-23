@@ -7,7 +7,7 @@ description: "User-level hub for OmniMux CLI: install/login/doctor, discover/ins
 
 OmniMux ("Your Content Commerce Team") is built on the open-source [new-api](https://github.com/QuantumNous/new-api) project. This skill is the **shared** CLI hub for **`@omnimux/cli`** (`omnimux`): installation, browser device-code auth, diagnostics (`doctor`), model discovery and invocation (`discover`/`inspect`/`run`), multi-platform research (`research`), AI character/styling/upscale/recreate creation (`influencer`), official TikTok direct drafts (`social`), and secret-safe API token management.
 
-**Product boundary:** This skill owns **account, diagnostics, secrets, and CLI execution** for end users on a configured instance. Creative methodologies and domain workflows live in **sibling peer skills** installed flat under each host's skills directory (default Core profile: 9 skills; full Library profile: 20 skills). Command availability does not guarantee every feature is enabled on a target server — verify with `omnimux doctor`, `omnimux discover`, `omnimux inspect`, or `omnimux influencer options`. For gateway administration (channels, inventory, health, smoke tests), use the separate `newapi` skill.
+**Product boundary:** This skill owns **account, diagnostics, secrets, and CLI execution** for end users on a configured instance. Creative methodologies and domain workflows live in **sibling peer skills** installed flat under each host's skills directory (default Core profile: 9 skills; full Library profile: 21 skills). Command availability does not guarantee every feature is enabled on a target server — verify with `omnimux doctor`, `omnimux discover`, `omnimux inspect`, or `omnimux influencer options`. For gateway administration (channels, inventory, health, smoke tests), use the separate `newapi` skill.
 
 ## Output contract (Agent RPC) — branch table
 
@@ -142,13 +142,14 @@ For public scenes, outfits, poses and other references, check `omnimux schema as
 | `multi-angle-product-image` | Same-SKU multi-angle consistency |
 | `a-plus-content` | A+ and detail-page content modules |
 | `infographic` | Structured knowledge visuals and infographics |
+| `app-social-video` | Mobile App and SaaS short videos and launch carousels |
 
 Install and maintain:
 
 ```bash
 npm install -g @omnimux/cli
 omnimux skill install --user --target auto          # installs Core (9 skills)
-omnimux skill install --user --profile all          # installs all 20 skills
+omnimux skill install --user --profile all          # installs all 21 skills
 omnimux skill status
 omnimux doctor
 ```

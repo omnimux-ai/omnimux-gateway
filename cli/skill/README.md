@@ -4,7 +4,7 @@
 
 ```text
 skill/
-├── manifest.json                 # 20 skills (9 core + 11 library)
+├── manifest.json                 # 21 skills (9 core + 12 library)
 ├── omnimux/                      # [core / shared] CLI hub, auth, doctor, discover/run, secrets
 ├── omnimux-research/             # [core] multi-platform search, hooks, comments, 8-platform MP4 extract, reader
 ├── omnimux-influencer/           # [core] character design, 8-slot styling, 4K/video upscale, recreate & motion
@@ -24,7 +24,8 @@ skill/
 ├── product-image-set/            # [library] e-commerce listing image sets
 ├── multi-angle-product-image/    # [library] same-SKU multi-angle consistency
 ├── a-plus-content/               # [library] A+ / detail-page modules
-└── infographic/                  # [library] structured knowledge visuals
+├── infographic/                  # [library] structured knowledge visuals
+└── app-social-video/             # [library] mobile App/SaaS short videos & launch carousels
 ```
 
 ## Install
@@ -32,7 +33,7 @@ skill/
 ```bash
 omnimux skill install --user                        # Core (9 skills) -> ~/.agents/skills/<id>
 omnimux skill install --user --target auto          # Core -> ~/.agents + detected ~/.claude, ~/.codex, ~/.workbuddy-ai
-omnimux skill install --user --profile all          # All 20 skills (Core + Library)
+omnimux skill install --user --profile all          # All 21 skills (Core + Library)
 omnimux skill install --dir /path/to/skills         # Custom directory
 omnimux skill install --project                     # <repo>/.agents/skills/<id>
 omnimux skill status
@@ -48,5 +49,5 @@ Default **link** → each target `<skillId>` points at package `skill/<id>`.
 | `core` | Shared CLI hub | `omnimux` |
 | `core` | CLI domain workflows | `omnimux-research`, `omnimux-influencer`, `omnimux-social` |
 | `core` | Flagship creative packs | `recreate-viral-video`, `video-analysis`, `video-creation`, `image-creation`, `slideshow-creation` |
-| `library` | Video & storyboard specialists | `video-script-creation`, `video-prompt-generation`, `ugc-commerce-video-skill`, `video-storyboard`, `video-storyboard-planning` |
+| `library` | Video & storyboard specialists | `video-script-creation`, `video-prompt-generation`, `ugc-commerce-video-skill`, `video-storyboard`, `video-storyboard-planning`, `app-social-video` |
 | `library` | E-commerce image & visual specialists | `image-recreation`, `social-card`, `product-image-set`, `multi-angle-product-image`, `a-plus-content`, `infographic` |

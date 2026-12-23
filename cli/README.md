@@ -192,14 +192,14 @@ On normal command runs, the CLI checks and runs self-update before executing the
 
 ## AI editor skill
 
-Package ships a **flat** skill tree under `skill/` (20 skills total: 9 **Core** + 11 **Library**). The tree ships in the npm package and source checkout; the standalone installer binary does not embed it. Install:
+Package ships a **flat** skill tree under `skill/` (21 skills total: 9 **Core** + 12 **Library**). The tree ships in the npm package and source checkout; the standalone installer binary does not embed it. Install:
 
 ```bash
 omnimux skill install --user                        # ~/.agents/skills/<id> (Core 9 skills)
 omnimux skill install --user --target auto          # ~/.agents/skills + detected ~/.claude, ~/.codex, ~/.workbuddy-ai
 omnimux skill install --user --target claude        # ~/.claude/skills/<id>
 omnimux skill install --dir /custom/skills          # explicit custom skills directory
-omnimux skill install --user --profile all          # install all 20 skills (Core + Library)
+omnimux skill install --user --profile all          # install all 21 skills (Core + Library)
 omnimux skill install --project                     # <repo>/.agents/skills/<id>
 omnimux skill status
 omnimux skill update                                # sync all registered scopes/directories
@@ -215,7 +215,7 @@ omnimux skill update                                # sync all registered scopes
 | `core` (default) | Shared CLI hub | `omnimux` |
 | `core` (default) | CLI domain workflows | `omnimux-research`, `omnimux-influencer`, `omnimux-social` |
 | `core` (default) | Flagship creative methodology | `recreate-viral-video`, `video-analysis`, `video-creation`, `image-creation`, `slideshow-creation` |
-| `library` (`--profile all` or `--only`) | Specialized video & storyboard library | `video-script-creation`, `video-prompt-generation`, `ugc-commerce-video-skill`, `video-storyboard`, `video-storyboard-planning` |
+| `library` (`--profile all` or `--only`) | Specialized video & storyboard library | `video-script-creation`, `video-prompt-generation`, `ugc-commerce-video-skill`, `video-storyboard`, `video-storyboard-planning`, `app-social-video` |
 | `library` (`--profile all` or `--only`) | Specialized e-commerce image & visual library | `image-recreation`, `social-card`, `product-image-set`, `multi-angle-product-image`, `a-plus-content`, `infographic` |
 
 There is **no** nested `packs/` layer — Agents discover skills as siblings.

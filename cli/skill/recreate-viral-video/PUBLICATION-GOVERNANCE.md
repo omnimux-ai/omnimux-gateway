@@ -3,7 +3,7 @@
 ## Status
 
 - Publication status: public.
-- Catalog status: shipped under OmniMux CLI `cli/skill/packs/recreate-viral-video` (indexed from hub skill `omnimux`).
+- Catalog status: shipped under OmniMux CLI `cli/skill/recreate-viral-video` (indexed from hub skill `omnimux`; `canonicalId: "replicate-viral-video"`).
 - Runtime binding: see `OMNIMUX.md` (CLI / OpenAI-compatible API); methodology remains `SKILL.md`.
 - Runtime role: public business-methodology skill package.
 - Code-execution role: none (optional generation uses hub `omnimux` CLI + user API token, not bundled scripts).
@@ -28,8 +28,10 @@ Allowed runtime-support folders:
 - `docs/`: usage, input/output, and compliance guidance.
 - `examples/`: calibration fixtures.
 - `prompts/`: guidance for analysis, fit grading, prompt composition, and report structure.
-- `schemas/`: structured input and output references.
+- `references/`: shared host-agnostic methodology kernel (`references/kernel-methodology.md`, SHA-256 synced with `omnimux-client`).
+- `schemas/`: structured input and output references (including shared `schemas/video-replication-plan.schema.json`).
 - `templates/`: Markdown delivery templates.
+- `validate-video-replication-plan.mjs`: zero-dependency root validator (no `scripts/` directory).
 - `OMNIMUX.md`: host-runtime binding for OmniMux CLI / APIs only (not methodology).
 
 Disallowed for this public skill package:
@@ -69,13 +71,13 @@ If a package requires any disallowed directory to produce its core result, it is
 - `video-prompt-generation`: use when the user already has script, storyboard, or shot list and only needs prompt conversion.
 - `video-creation` (or OmniMux video generation via `OMNIMUX.md`): use when the user explicitly wants a generation-ready execution path or final video output.
 
-Sibling skill ids above may arrive as later OmniMux packs under `cli/skill/packs/`; until then they remain conceptual job boundaries, not required packages.
+Sibling skill ids above are flat sibling packages under `cli/skill/` (or conceptual job boundaries when not installed).
 
 ## Migration Review Checklist
 
 Use this checklist for the next skill packages:
 
-1. Copy the real package contents into `cli/skill/packs/<skillId>/` after removing host-only wrappers.
+1. Copy the real package contents into `cli/skill/<skillId>/` after removing host-only wrappers.
 2. Prefer 100% original methodology text; change only brand names, exclusive host tools/workflows, and catalog paths.
 3. Classify each root file or folder as public support material or code-execution dependency.
 4. Remove code-execution dependencies from public methodology packages, or classify the package as a code-execution candidate instead.

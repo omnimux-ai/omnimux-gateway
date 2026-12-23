@@ -20,7 +20,7 @@ metadata:
 
 通过 `omnimux research` 与 `omnimux read` 获取真实、可核验的公开对标数据与素材，作为后续拆解（`video-analysis`）、爆款复刻（`recreate-viral-video` / `omnimux-influencer`）与图文创作的输入底座。
 
-开始前确保已阅读 sibling skill **`omnimux`**（安装、登录、`doctor`、安全规则）；运行时绑定细节见 [`OMNIMUX.md`](OMNIMUX.md)。
+开始前确保已阅读 sibling skill **`omnimux`**（安装、登录、`doctor`、安全规则）；运行时绑定细节见 [`OMNIMUX.md`](OMNIMUX.md)。调研证据判据与四级事实边界见 [`references/research-evidence-methodology.md`](references/research-evidence-methodology.md)；跨境多平台规则与合规红线（与 `omnimux-client` 同步内核）见 [`references/ecom-platform-rules.md`](references/ecom-platform-rules.md)。
 
 ## 能力边界与路由
 

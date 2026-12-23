@@ -47,8 +47,8 @@ test("package skill tree is flat with full P0-P2 catalog", () => {
   assert.ok(fs.existsSync(path.join(skillRoot, "manifest.json")));
   const manifest = JSON.parse(fs.readFileSync(path.join(skillRoot, "manifest.json"), "utf8"));
   assert.ok(Array.isArray(manifest.skills));
-  // shared + 19 business (9 core + 11 library)
-  assert.ok(manifest.skills.length >= 20, `expected >=20 skills, got ${manifest.skills.length}`);
+  // shared + 20 business (9 core + 12 library)
+  assert.ok(manifest.skills.length >= 21, `expected >=21 skills, got ${manifest.skills.length}`);
 
   const ids = new Set(manifest.skills.map((s) => s.id));
   assert.ok(ids.has("omnimux"));
