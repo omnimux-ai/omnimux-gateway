@@ -18,7 +18,7 @@ metadata:
 
 ## OmniMux shared
 
-开始前阅读 sibling skill **`omnimux`**（CLI 安装、密钥、`tokens exec`）。不要在对话中暴露 `sk-`。可选图片/图文页生成见 [`OMNIMUX.md`](OMNIMUX.md)。
+开始前阅读 sibling skill **`omnimux`**（CLI 安装、密钥、`tokens exec`）。不要在对话中暴露 `sk-`。可选图片/图文页生成见 [`OMNIMUX.md`](OMNIMUX.md)。跨宿主共享方法论内核见 [`references/kernel-methodology.md`](references/kernel-methodology.md)。
 
 This skill is product-semantic context, not a hidden route, fixed tool sequence, or completion gate. It helps the Agent turn a brief, product, reference, campaign idea, or platform goal into a useful slideshow-style content artifact.
 

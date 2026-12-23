@@ -37,10 +37,6 @@
 
 ## 4. 生前预检门禁执行流程
 
-将定稿计划保存为 `<workDir>/app-social-video-plan.json`（字段严格对齐 `schemas/app-social-video-plan.schema.json`，使用 camelCase 键名），运行：
-
-```bash
-node <skillDir>/scripts/validate_app_social_plan.mjs --plan <workDir>/app-social-video-plan.json --json
-```
+将定稿计划保存为 `<workDir>/app-social-video-plan.json`（字段严格对齐 `schemas/app-social-video-plan.schema.json`，使用 camelCase 键名），运行本技能附带的零依赖计划校验脚本（传入 `--plan <workDir>/app-social-video-plan.json --json`，脚本路径见当前宿主入口 `SKILL.md`）。
 
 脚本会确定性检查 10 类问题（缺参/枚举越界、占位符残留、竞品样本与疑似投流预警、付费墙承诺错配、未核验证据与违规宣称、宣传册慢热钩子、1 核多钩时长与爽点约束、AI 瞎画密集 UI 与烧录字幕、轮播延迟露出与首屏泄露、语速超时与外部路径污染）。退出码为 `0` 后方可进入画布编排与生片阶段。

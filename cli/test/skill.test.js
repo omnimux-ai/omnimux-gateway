@@ -509,6 +509,28 @@ test("listPackageSkills and skillStatus surface optional canonicalId and replace
   assert.equal(st.success, true);
   const byId = new Map(st.catalog.map((item) => [item.id, item]));
   assert.equal(Object.hasOwn(byId.get("omnimux"), "canonical_id"), false);
+  assert.equal(Object.hasOwn(byId.get("omnimux"), "replaced_by"), false);
   assert.equal(byId.get("recreate-viral-video").canonical_id, "replicate-viral-video");
+  assert.equal(Object.hasOwn(byId.get("recreate-viral-video"), "replaced_by"), false);
   assert.equal(byId.get("legacy-skill").replaced_by, "recreate-viral-video");
+});
+
+test("real repository manifest surfaces canonical_id for G1-G9 and replaced_by for video-storyboard", () => {
+  process.env.OMNIMUX_SKILL_SOURCE = path.join(__dirname, "..", "skill");
+  const st = skill.skillStatus();
+  assert.equal(st.success, true);
+  assert.equal(st.catalog.length, 21);
+  const byId = new Map(st.catalog.map((item) => [item.id, item]));
+  assert.equal(byId.get("app-social-video").canonical_id, "app-social-video");
+  assert.equal(byId.get("recreate-viral-video").canonical_id, "replicate-viral-video");
+  assert.equal(byId.get("ugc-commerce-video-skill").canonical_id, "ugc-ad-replicate");
+  assert.equal(byId.get("video-creation").canonical_id, "create-selling-video");
+  assert.equal(byId.get("video-analysis").canonical_id, "video-hook-analysis");
+  assert.equal(byId.get("video-script-creation").canonical_id, "omnimux-ecom-video-script");
+  assert.equal(byId.get("video-prompt-generation").canonical_id, "video-prompt-generation");
+  assert.equal(byId.get("video-storyboard").canonical_id, "video-storyboard-planning");
+  assert.equal(byId.get("video-storyboard").replaced_by, "video-storyboard-planning");
+  assert.equal(byId.get("video-storyboard-planning").canonical_id, "video-storyboard-planning");
+  assert.equal(byId.get("slideshow-creation").canonical_id, "viral-slideshow-replicate");
+  assert.equal(byId.get("product-image-set").canonical_id, "omnimux-ecom-visual-qa");
 });

@@ -51,6 +51,7 @@
       "path": "video-analysis",
       "role": "business",
       "tier": "core",
+      "canonicalId": "video-hook-analysis",
       "requires": [
         "omnimux"
       ]
@@ -60,6 +61,7 @@
       "path": "video-creation",
       "role": "business",
       "tier": "core",
+      "canonicalId": "create-selling-video",
       "requires": [
         "omnimux"
       ]
@@ -78,6 +80,7 @@
       "path": "slideshow-creation",
       "role": "business",
       "tier": "core",
+      "canonicalId": "viral-slideshow-replicate",
       "requires": [
         "omnimux"
       ]
@@ -87,6 +90,7 @@
       "path": "video-script-creation",
       "role": "business",
       "tier": "library",
+      "canonicalId": "omnimux-ecom-video-script",
       "requires": [
         "omnimux"
       ]
@@ -96,6 +100,7 @@
       "path": "video-prompt-generation",
       "role": "business",
       "tier": "library",
+      "canonicalId": "video-prompt-generation",
       "requires": [
         "omnimux"
       ]
@@ -105,6 +110,7 @@
       "path": "ugc-commerce-video-skill",
       "role": "business",
       "tier": "library",
+      "canonicalId": "ugc-ad-replicate",
       "requires": [
         "omnimux"
       ]
@@ -114,6 +120,8 @@
       "path": "video-storyboard",
       "role": "business",
       "tier": "library",
+      "canonicalId": "video-storyboard-planning",
+      "replacedBy": "video-storyboard-planning",
       "requires": [
         "omnimux"
       ]
@@ -123,6 +131,7 @@
       "path": "video-storyboard-planning",
       "role": "business",
       "tier": "library",
+      "canonicalId": "video-storyboard-planning",
       "requires": [
         "omnimux"
       ]
@@ -150,6 +159,7 @@
       "path": "product-image-set",
       "role": "business",
       "tier": "library",
+      "canonicalId": "omnimux-ecom-visual-qa",
       "requires": [
         "omnimux"
       ]
