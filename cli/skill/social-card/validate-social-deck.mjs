@@ -338,7 +338,7 @@ const lines = [];
 lines.push(`==== validate-social-deck ====`);
 lines.push(`target:   ${path.relative(process.cwd(), htmlPath)}`);
 lines.push(`style:    ${style}`);
-lines.push(`sections: ${report.length}  ·  ${cleanCount} clean  ·  ${totalFail} fails  ·  ${totalWarn} warns`);
+lines.push(`sections: ${report.length}  |  ${cleanCount} clean  |  ${totalFail} fails  |  ${totalWarn} warns`);
 if (ruleCounts.size > 0) {
   const ruleSummary = [...ruleCounts.entries()].sort().map(([r, c]) => `${r}=${c}`).join("  ");
   lines.push(`rules:    ${ruleSummary}`);
@@ -348,14 +348,14 @@ lines.push("");
 const fixCache = new Map();
 for (const { meta, fails, warns } of report) {
   if (fails.length === 0 && warns.length === 0) {
-    lines.push(`[PASS]  ${meta.id} ${meta.dataId ? ` · ${meta.dataId}` : ""} · ${meta.board}`);
+    lines.push(`[PASS]  ${meta.id} ${meta.dataId ? ` | ${meta.dataId}` : ""} | ${meta.board}`);
     continue;
   }
   const tag = fails.length ? "[FAIL]" : "[WARN]";
-  lines.push(`${tag}  ${meta.id} ${meta.dataId ? ` · ${meta.dataId}` : ""} · ${meta.board}`);
+  lines.push(`${tag}  ${meta.id} ${meta.dataId ? ` | ${meta.dataId}` : ""} | ${meta.board}`);
   for (const v of [...fails, ...warns]) {
     const sev = fails.includes(v) ? "FAIL" : "WARN";
-    lines.push(`  ${sev} · ${v.rule}  ${v.msg}`);
+    lines.push(`  ${sev} | ${v.rule}  ${v.msg}`);
     if (!fixCache.has(v.rule)) {
       lines.push(`         fix: ${v.fix}`);
       fixCache.set(v.rule, true);
@@ -364,7 +364,7 @@ for (const { meta, fails, warns } of report) {
 }
 
 lines.push("");
-lines.push(`Legend: R1 overflow · R2 footer collision · R3 swiss bold display · R4 min font · R5 4-band density · R6 h-xl cap · R7 figure margin drift`);
+lines.push(`Legend: R1 overflow | R2 footer collision | R3 swiss bold display | R4 min font | R5 4-band density | R6 h-xl cap | R7 figure margin drift`);
 lines.push(`Exit code 1 only on FAIL. Warnings are advisory.`);
 
 process.stdout.write(`${lines.join("\n")}\n`);

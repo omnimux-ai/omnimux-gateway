@@ -150,7 +150,7 @@
         },
         "references/platform-specs.md": {
           "localPath": "references/platform-specs.md",
-          "sha256": "07cf566163cbbb5de2048c5891445793f0255dc2a26ff61499a0de13120795ad"
+          "sha256": "9c0ad60538fd72cc94d6d67b75df2d3a709291fe2a1f458564654df5e2c5046c"
         },
         "references/theme-presets.md": {
           "localPath": "references/theme-presets.md",
@@ -174,11 +174,11 @@
         },
         "assets/template-editorial-card.html": {
           "localPath": "assets/template-editorial-card.html",
-          "sha256": "2d254d9150b58cf4609f19bdec3641b8568685767f88261e4a266905b8a19960"
+          "sha256": "748af9737a07e663a060ad60322777fafa12e7dc72f4ed5c6970f8b38750e669"
         },
         "assets/template-swiss-card.html": {
           "localPath": "assets/template-swiss-card.html",
-          "sha256": "12ed65272b38c3779e422a56a3cde1fafce013249a6449c3195ac1773f12a7cb"
+          "sha256": "3c8d457f46c48f4a991c5205f6f30a848fb280c0b77944beec3f9839f7092275"
         },
         "assets/magazine-bg-webgl.js": {
           "localPath": "assets/magazine-bg-webgl.js",
@@ -186,7 +186,7 @@
         },
         "validator": {
           "localPath": "validate-social-deck.mjs",
-          "sha256": "8abf39766a02a7e272a4a4b8406fa7b72f12448a884848c8cdebf5179b138323"
+          "sha256": "3b008ddeecba372d2ffd6bbcaa4388433507fa4e0449d7e9295e3389ce44e8b2"
         }
       }
     },
