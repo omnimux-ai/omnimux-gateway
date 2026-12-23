@@ -138,6 +138,145 @@
           "sha256": "7dd9941edd6901223a16f1a562a5873141968d63f4dc8bbad6d68b7b67b9e9f4"
         }
       }
+    },
+    {
+      "canonicalSlug": "social-card",
+      "localSlug": "social-card",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/style-system.md": {
+          "localPath": "references/style-system.md",
+          "sha256": "2cc06b64a70d432c351bccefbc504c832bf3522629ff22b75a85fe585b0e5fe1"
+        },
+        "references/platform-specs.md": {
+          "localPath": "references/platform-specs.md",
+          "sha256": "9c0ad60538fd72cc94d6d67b75df2d3a709291fe2a1f458564654df5e2c5046c"
+        },
+        "references/theme-presets.md": {
+          "localPath": "references/theme-presets.md",
+          "sha256": "4b2641daea2a0d6ead64598631a2ecbb4337fa5e47beca9600eeeffe0e1a3dad"
+        },
+        "references/background-systems.md": {
+          "localPath": "references/background-systems.md",
+          "sha256": "28a3098ffa5bca187bf1e1bde918fbe887d4a72dd531056b8e1dec53734dd587"
+        },
+        "references/image-overlay.md": {
+          "localPath": "references/image-overlay.md",
+          "sha256": "324afb30185eec3b09d6310a220311624172474714f40faaad52a0ddd8802593"
+        },
+        "references/qa-checklist.md": {
+          "localPath": "references/qa-checklist.md",
+          "sha256": "bceba145769b30903d19fe864f088ec6832eccd449a769329b1a846fe243a950"
+        },
+        "references/title-shortener.md": {
+          "localPath": "references/title-shortener.md",
+          "sha256": "023119b9bc111af9b9913fd083eed78474cb9a6cacbaf1cca6d8c3cb383b82cb"
+        },
+        "assets/template-editorial-card.html": {
+          "localPath": "assets/template-editorial-card.html",
+          "sha256": "748af9737a07e663a060ad60322777fafa12e7dc72f4ed5c6970f8b38750e669"
+        },
+        "assets/template-swiss-card.html": {
+          "localPath": "assets/template-swiss-card.html",
+          "sha256": "3c8d457f46c48f4a991c5205f6f30a848fb280c0b77944beec3f9839f7092275"
+        },
+        "assets/magazine-bg-webgl.js": {
+          "localPath": "assets/magazine-bg-webgl.js",
+          "sha256": "9799566e785939b603eee52bdd22d3c16bc85e59c60f3a4e714480c8443f7676"
+        },
+        "validator": {
+          "localPath": "validate-social-deck.mjs",
+          "sha256": "3b008ddeecba372d2ffd6bbcaa4388433507fa4e0449d7e9295e3389ce44e8b2"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "multi-angle-product-image",
+      "localSlug": "multi-angle-product-image",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "5bae3dd0be3f08aeaa89e972450b032ff5e83fd68dbc7b0feb08da0c87c4ebc9"
+        },
+        "schemas/input.schema.json": {
+          "localPath": "schemas/input.schema.json",
+          "sha256": "fba33f2f802bc22f3c3aa6f0eb6e2801d4bb2e9be5adc6e60aac8e36164cfc61"
+        },
+        "schemas/output.schema.json": {
+          "localPath": "schemas/output.schema.json",
+          "sha256": "431df3a338280218e398a616258bcd5a0a2458c20621737489b3d1ed45acfe46"
+        },
+        "schemas/plan.schema.json": {
+          "localPath": "schemas/plan.schema.json",
+          "sha256": "4b158f26f3ee3f647fca77badb1a8f6c23f982c23ec6de64e1fad9116de96050"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "a-plus-content",
+      "localSlug": "a-plus-content",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "50eb1e37596c1daf3136c20504db4725fcd23311af8b9f031ac021137f958eaf"
+        },
+        "schemas/input.schema.json": {
+          "localPath": "schemas/input.schema.json",
+          "sha256": "4e53dd4c02c15170fb6bb195c2cd5a20028e807ca1d1593ff3a00568e13d63ef"
+        },
+        "schemas/output.schema.json": {
+          "localPath": "schemas/output.schema.json",
+          "sha256": "5caf7f75fb35bbff5f8f75ce27d3c7c5bca0bcf9aeb852a9af806fa513501884"
+        },
+        "schemas/plan.schema.json": {
+          "localPath": "schemas/plan.schema.json",
+          "sha256": "fcbd10af2389ff57853e24d73d51ae051031ee19af1f792b875b85162f14b0e1"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "image-recreation",
+      "localSlug": "image-recreation",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/kernel-methodology.md": {
+          "localPath": "references/kernel-methodology.md",
+          "sha256": "3bd6feb916e4e81dbbc852507d8a660b4cca44084fded89275db5c6fdcfc67e3"
+        },
+        "schemas/input.schema.json": {
+          "localPath": "schemas/input.schema.json",
+          "sha256": "a673b94f6058777d10813110940e72192cc89033c1fa8197605cfb202e985789"
+        },
+        "schemas/output.schema.json": {
+          "localPath": "schemas/output.schema.json",
+          "sha256": "1c11f613795401a449c3808200201f536fb0ab70c0e4b9245722102d2b3b9498"
+        },
+        "schemas/style-bible.schema.json": {
+          "localPath": "schemas/style-bible.schema.json",
+          "sha256": "20af1f611cbbe19a8b0d3191ffd03f7a131c8e8ecf48f8f9e8615b84a60d88f2"
+        }
+      }
+    },
+    {
+      "canonicalSlug": "infographic",
+      "localSlug": "infographic",
+      "ssotRepo": "omnimux-gateway",
+      "files": {
+        "references/checklist.md": {
+          "localPath": "references/checklist.md",
+          "sha256": "298b4376966d66986626e680c54b0a21f46ab7cd0c614d9db4109260b81864e8"
+        },
+        "references/layout-gallery.md": {
+          "localPath": "references/layout-gallery.md",
+          "sha256": "6b3efd9b65dbfcf0c9ab569d01e10d523dd74fe9d94badcc76264baf58368feb"
+        },
+        "references/style-pairings.md": {
+          "localPath": "references/style-pairings.md",
+          "sha256": "8172c530ab641156fc2e38484df1b4b42f147e2dba8c2358ca2d8d5fa95988a6"
+        }
+      }
     }
   ]
 }

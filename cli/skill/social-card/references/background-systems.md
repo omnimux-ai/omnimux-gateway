@@ -70,7 +70,7 @@ If screenshots are the main evidence, the background should support them rather 
 The skill includes `assets/magazine-bg-webgl.js`, a small helper for a deterministic ink-flow background:
 
 ```html
-<canvas class="mag-bg" data-seed="workbuddy"></canvas>
+<canvas class="mag-bg" data-seed="omnimux-card"></canvas>
 <script src="assets/magazine-bg-webgl.js"></script>
 <script>
   document.querySelectorAll(".mag-bg").forEach((canvas, i) => {

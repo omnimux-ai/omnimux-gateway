@@ -113,7 +113,7 @@ For supplied screenshots/photos:
 
 ## Final Response Media
 
-In Codex desktop, local media can be shown with absolute paths:
+Use the host file-display capability (or absolute paths where supported) to present rendered images:
 
 ```markdown
 ![cover](/absolute/path/to/output/xhs-01-cover.png)
