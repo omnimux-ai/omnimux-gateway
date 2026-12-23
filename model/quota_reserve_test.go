@@ -448,8 +448,13 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 			return nil, err
 		}
 		return &quotaFaultConn{Conn: conn, dropDebitReply: &dropDebitReply, failLookup: &failLookup, onReplyLoss: func() {
-			if key := expireKey.Swap(nil); key != nil {
-				assert.EqualValues(t, 1, original.Del(context.Background(), *key).Val())
+			if pattern := expireKey.Swap(nil); pattern != nil {
+				ctx := context.Background()
+				keys, err := original.Keys(ctx, *pattern).Result()
+				assert.NoError(t, err)
+				if len(keys) > 0 {
+					assert.NoError(t, original.Del(ctx, keys...).Err())
+				}
 			}
 		}}, nil
 	}
@@ -473,6 +478,11 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		t.Cleanup(func() { common.BatchUpdateEnabled = false })
 		user := createReserveTestUser(t, 100)
 		require.NoError(t, populateUserCache(user))
+		fieldsBefore, err := original.HLen(t.Context(), getUserCacheKey(user.Id)).Result()
+		require.NoError(t, err)
+		// Evict independent receipt keys while retaining the balance.
+		pattern := "quota:reserved:{" + getUserCacheKey(user.Id) + "}:*"
+		expireKey.Store(&pattern)
 		dropDebitReply.Store(true)
 		reserved, err := TryReserveUserQuota(user.Id, 30)
 		require.NoError(t, err)
@@ -481,6 +491,7 @@ func TestQuotaCacheTransportFailures(t *testing.T) {
 		current, err := GetUserCache(user.Id)
 		require.NoError(t, err)
 		assert.Equal(t, 70, current.Quota)
+		assert.Equal(t, fieldsBefore, original.HLen(t.Context(), getUserCacheKey(user.Id)).Val())
 		batchUpdate()
 		assert.Equal(t, 70, getUserQuotaFromDB(t, user.Id))
 	})

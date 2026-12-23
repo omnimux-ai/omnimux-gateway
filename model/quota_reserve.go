@@ -60,13 +60,12 @@ redis.call('HSET', KEYS[1], 'AccessedTime', ARGV[3])
 // The returned generation keeps a rollback from crediting a new hash whose
 // SQL snapshot already excluded this reservation.
 const quotaReservationReceipt = `
-redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
-local generation = redis.call('HGET', KEYS[1], 'QuotaGeneration')
-if #KEYS == 1 then
-  return generation
+if ARGV[5] then
+  redis.call('HSET', KEYS[1], ARGV[5], '1')
+  return 1
 end
-redis.call('SET', KEYS[2], generation, 'EX', 60)
-return 1`
+redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
+return redis.call('HGET', KEYS[1], 'QuotaGeneration')`
 
 const tokenQuotaDeltaScript = `
 if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
@@ -97,21 +96,21 @@ func reserveCachedQuota(script, key string, amount int64, id int, guard any, tra
 	// Batch queues and balance purchases rely on the existing Redis
 	// decision. Their SQL balance can still include unflushed spending.
 	if !trackGeneration {
-		// Retry a lost reply without repeating a successful hold. The
-		// same-slot receipt outlives this call's entire retry window.
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		receipt := "quota:reserved:{" + key + "}:" + common.GetUUID()
-		// An expired or replaced balance no longer includes this hold.
-		// Report a miss so the caller reloads and reserves against it.
-		const replay = `
-local previous = redis.call('GET', KEYS[2])
-if previous then
-  if previous == redis.call('HGET', KEYS[1], 'QuotaGeneration') then return 1 end
-  return -1
-end
+		// Keep the receipt in the same hash as the hold. Eviction or
+		// expiry must never remove one while leaving the other behind.
+		const replay = `if redis.call('HEXISTS', KEYS[1], ARGV[5]) == 1 then return 1 end
 `
-		result, err := common.RDB.Eval(ctx, replay+script, []string{key, receipt}, amount, id, guard, common.GetUUID()).Int()
+		receipt := "QuotaHold:" + common.GetUUID()
+		result, err := common.RDB.Eval(context.Background(), replay+script, []string{key}, amount, id, guard, "", receipt).Int()
+		if err == nil && result == 1 {
+			// Only a retry of this call needs the receipt. A failed cleanup
+			// leaves it to expire with the hash and must not undo the hold.
+			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+			defer cancel()
+			if cleanupErr := common.RDB.HDel(ctx, key, receipt).Err(); cleanupErr != nil {
+				common.SysError(common.LogText("failed to clear quota reservation receipt: %s", cleanupErr))
+			}
+		}
 		status, err := quotaResultFromLua(result, err)
 		return status, "", err
 	}
