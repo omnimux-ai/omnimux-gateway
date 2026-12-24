@@ -90,7 +90,7 @@ export function normalizeOtpValue(
       const half = maxLength / 2
       const groupedMatch = visible.match(
         new RegExp(
-          `(?:^|[^\\d\\-\\u2013\\u2014])(\\d{${half}})[\\u00A0\\s\\-\\u2013\\u2014](\\d{${half}})(?![\\d\\-\\u2013\\u2014])`
+          `(?:^|[^\\d\\-\\u2013\\u2014])(\\d{${half}})[\\u00A0\\s\\-\\u2013\\u2014]+(\\d{${half}})(?![\\d\\-\\u2013\\u2014])`
         )
       )
       if (groupedMatch?.[1] && groupedMatch[2]) {
@@ -315,12 +315,15 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
         return
       }
 
+      const changed = normalized !== prevValueRef.current
       setComposingRaw(null)
       commitValue(normalized)
-      if (event.currentTarget.selectionStart !== null) {
-        setCaretIndex(event.currentTarget.selectionStart)
-      } else {
-        setCaretIndex(normalized.length)
+      if (changed) {
+        if (event.currentTarget.selectionStart !== null) {
+          setCaretIndex(event.currentTarget.selectionStart)
+        } else {
+          setCaretIndex(normalized.length)
+        }
       }
     }
 

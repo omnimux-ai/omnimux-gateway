@@ -106,6 +106,31 @@ func ConsumeCodeWithKey(key string, code string, purpose string) bool {
 	return verifyCodeLocked(purpose+key, code, true)
 }
 
+// RevokeCodeIfMatches deletes the stored verification code only when it
+// matches in constant time and has not expired. Unlike ConsumeCodeWithKey,
+// a mismatch never increments failure attempts on a newer replacement code.
+func RevokeCodeIfMatches(key string, code string, purpose string) bool {
+	if code == "" {
+		return false
+	}
+	verificationMutex.Lock()
+	defer verificationMutex.Unlock()
+	mapKey := purpose + key
+	value, okay := verificationMap[mapKey]
+	if !okay {
+		return false
+	}
+	if int(time.Since(value.time).Seconds()) >= VerificationValidMinutes*60 {
+		delete(verificationMap, mapKey)
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(code), []byte(value.code)) != 1 {
+		return false
+	}
+	delete(verificationMap, mapKey)
+	return true
+}
+
 func DeleteKey(key string, purpose string) {
 	verificationMutex.Lock()
 	defer verificationMutex.Unlock()

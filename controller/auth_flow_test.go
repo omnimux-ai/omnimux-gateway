@@ -1660,13 +1660,15 @@ func TestSendEmailVerificationNumericCodeAndFailedDeliveryCleanup(t *testing.T) 
 	require.Len(t, failedMatches, 2)
 	assert.False(t, common.VerifyCodeWithKey(targetEmail, failedMatches[1], common.EmailVerificationPurpose))
 
-	// 3. A late delivery failure must not revoke a newer code issued concurrently.
+	// 3. Repeated late delivery failures (>= maxVerificationAttempts) must not consume attempts or revoke a newer code.
 	replacementCode = "654321"
-	resp = httptest.NewRecorder()
-	ctx, _ = gin.CreateTestContext(resp)
-	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
-	SendEmailVerification(ctx)
-	require.Len(t, delivered, 3)
+	for range 6 {
+		resp = httptest.NewRecorder()
+		ctx, _ = gin.CreateTestContext(resp)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
+		SendEmailVerification(ctx)
+	}
+	require.Len(t, delivered, 8)
 	assert.True(t, common.ConsumeCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose))
 }
 

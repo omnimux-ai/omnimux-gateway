@@ -131,8 +131,9 @@ describe('InputOTP', () => {
     ])
   })
 
-  it('resets composition state on blur so subsequent input stays normalized', () => {
-    const { container } = render(<ControlledOtp />)
+  it('resets composition state on blur, triggers onComplete if complete, and prevents duplicate fire', () => {
+    const onComplete = vi.fn()
+    const { container } = render(<ControlledOtp onComplete={onComplete} />)
     const input = container.querySelector(
       'input[data-slot="input-otp"]'
     ) as HTMLInputElement
@@ -145,6 +146,16 @@ describe('InputOTP', () => {
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '12ab3' } })
     expect(input).toHaveValue('123')
+
+    // Blur while composing a complete 6-digit value finalizes onComplete once.
+    fireEvent.compositionStart(input, { target: { value: '123' } })
+    fireEvent.change(input, { target: { value: '482910' } })
+    expect(onComplete).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onComplete).toHaveBeenLastCalledWith('482910')
+    fireEvent.compositionEnd(input, { target: { value: '482910' } })
+    expect(onComplete).toHaveBeenCalledTimes(1)
   })
 
   it('strips letters and U+2006 in numeric mode', () => {
@@ -159,6 +170,8 @@ describe('InputOTP', () => {
     ['2026 482 910', '482910'],
     ['26-12-24 验证码 482 910', '482910'],
     ['2026-12-24 482-910', '482910'],
+    ['2026-12-24 482  910', '482910'],
+    ['2026-12-24 482 - 910', '482910'],
     ['4 8 2 9 1 0', '482910'],
   ])('extracts 6-digit code from pasted text %s', (pasted, expected) => {
     const { container } = render(<ControlledOtp />)
