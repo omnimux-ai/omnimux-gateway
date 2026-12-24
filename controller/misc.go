@@ -244,6 +244,8 @@ func SendEmailVerification(c *gin.Context) {
 		"<p>This code will expire in %d minutes. If you did not request this, please ignore this email.</p>", common.SystemName, code, common.VerificationValidMinutes)
 	err = common.SendEmail(subject, email, content)
 	if err != nil {
+		// A newer delivery may already have replaced this code.
+		common.ConsumeCodeWithKey(email, code, common.EmailVerificationPurpose)
 		common.ApiError(c, err)
 		return
 	}

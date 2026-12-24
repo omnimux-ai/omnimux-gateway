@@ -309,7 +309,13 @@ describe('Streamlined Sign-up Flow', () => {
       expect(otpInput).toHaveValue('482910')
       expect(confirmButton).not.toBeDisabled()
 
-      // Advance past the 30s resend cooldown and verify resend clears stale code.
+      // Resend starts disabled with the 30s cooldown label.
+      const coolingResend = screen.getByRole('button', {
+        name: /resend \(30s\)/i,
+      })
+      expect(coolingResend).toBeDisabled()
+
+      // Advance past the 30s resend cooldown.
       await act(async () => {
         vi.advanceTimersByTime(31_000)
       })
@@ -318,12 +324,32 @@ describe('Streamlined Sign-up Flow', () => {
         expect(btn).not.toBeDisabled()
         return btn
       })
-      await user.click(resendButton)
 
+      // Failed resend preserves existing code.
+      sendVerificationSpy.mockResolvedValueOnce({
+        success: false,
+        message: 'rate limited',
+      })
+      await user.click(resendButton)
       await waitFor(() => {
         expect(sendVerificationSpy).toHaveBeenCalledTimes(2)
+        expect(otpInput).toHaveValue('482910')
+        expect(confirmButton).not.toBeDisabled()
+      })
+
+      // Successful resend clears stale code and restarts cooldown.
+      sendVerificationSpy.mockResolvedValueOnce({
+        success: true,
+        message: 'sent',
+      })
+      await user.click(resendButton)
+      await waitFor(() => {
+        expect(sendVerificationSpy).toHaveBeenCalledTimes(3)
         expect(otpInput).toHaveValue('')
         expect(confirmButton).toBeDisabled()
+        expect(
+          screen.getByRole('button', { name: /resend \(30s\)/i })
+        ).toBeDisabled()
       })
     } finally {
       vi.clearAllTimers()

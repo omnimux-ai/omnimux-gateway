@@ -1567,6 +1567,109 @@ func TestPasswordResetUsesStoredEmailAndSingleUseToken(t *testing.T) {
 	assert.Contains(t, resp.Body.String(), `"success":false`)
 }
 
+func TestSendEmailVerificationNumericCodeAndFailedDeliveryCleanup(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.User{}))
+
+	previousDB := model.DB
+	previousLogDB := model.LOG_DB
+	previousType := common.MainDatabaseType()
+	previousMaster := common.IsMasterNode
+	previousRedis := common.RedisEnabled
+	previousSMTPServer := common.SMTPServer
+	previousSMTPAccount := common.SMTPAccount
+	previousSMTPFrom := common.SMTPFrom
+
+	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	common.IsMasterNode = false
+	t.Setenv("LOG_SQL_DSN", "")
+	model.DB = db
+	require.NoError(t, model.InitLogDB())
+	common.RedisEnabled = false
+
+	const targetEmail = "signup-otp@example.com"
+	t.Cleanup(func() {
+		model.DB = previousDB
+		model.LOG_DB = previousLogDB
+		common.SetMainDatabaseType(previousType)
+		common.IsMasterNode = previousMaster
+		common.RedisEnabled = previousRedis
+		common.SMTPServer = previousSMTPServer
+		common.SMTPAccount = previousSMTPAccount
+		common.SMTPFrom = previousSMTPFrom
+		common.DeleteKey(targetEmail, common.EmailVerificationPurpose)
+	})
+
+	type deliveredEmail struct {
+		To   string `json:"to"`
+		HTML string `json:"html"`
+	}
+	var delivered []deliveredEmail
+	failDelivery := false
+	replacementCode := ""
+	emailServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body deliveredEmail
+		require.NoError(t, common.DecodeJson(r.Body, &body))
+		delivered = append(delivered, body)
+		if failDelivery {
+			if replacementCode != "" {
+				common.RegisterVerificationCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose)
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"success":false,"message":"smtp down"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer emailServer.Close()
+
+	common.SMTPServer = "smtp.mx.cloudflare.net"
+	common.SMTPAccount = "api_token"
+	common.SMTPFrom = "sender@example.com"
+	t.Setenv("CLOUDFLARE_EMAIL_WORKER_URL", emailServer.URL)
+	t.Setenv("CLOUDFLARE_EMAIL_RELAY_SECRET", "test-relay-secret")
+
+	codeRe := regexp.MustCompile(`<strong>(\d{6})</strong>`)
+
+	// 1. Successful delivery sends a 6-digit numeric code and stores it for single-use consume.
+	resp := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(resp)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
+	SendEmailVerification(ctx)
+	require.Equal(t, http.StatusOK, resp.Code)
+	assert.Contains(t, resp.Body.String(), `"success":true`)
+	require.Len(t, delivered, 1)
+	assert.Equal(t, targetEmail, delivered[0].To)
+	matches := codeRe.FindStringSubmatch(delivered[0].HTML)
+	require.Len(t, matches, 2)
+	assert.True(t, common.ConsumeCodeWithKey(targetEmail, matches[1], common.EmailVerificationPurpose))
+	assert.False(t, common.ConsumeCodeWithKey(targetEmail, matches[1], common.EmailVerificationPurpose))
+
+	// 2. Failed delivery revokes the undelivered verification code.
+	failDelivery = true
+	resp = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(resp)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
+	SendEmailVerification(ctx)
+	require.Len(t, delivered, 2)
+	failedMatches := codeRe.FindStringSubmatch(delivered[1].HTML)
+	require.Len(t, failedMatches, 2)
+	assert.False(t, common.VerifyCodeWithKey(targetEmail, failedMatches[1], common.EmailVerificationPurpose))
+
+	// 3. A late delivery failure must not revoke a newer code issued concurrently.
+	replacementCode = "654321"
+	resp = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(resp)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
+	SendEmailVerification(ctx)
+	require.Len(t, delivered, 3)
+	assert.True(t, common.ConsumeCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose))
+}
+
 func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Log{}, &model.ExternalIdentityClaim{})
