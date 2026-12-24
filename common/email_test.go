@@ -602,3 +602,33 @@ func TestConsumeAndVerifyCodeWithKey_ReplayLockoutAndExpiry(t *testing.T) {
 	verificationMutex.Unlock()
 	assert.False(t, stillPresent)
 }
+
+func TestGenerateNumericVerificationCode(t *testing.T) {
+	_, err := GenerateNumericVerificationCode(0)
+	require.Error(t, err)
+	_, err = GenerateNumericVerificationCode(-1)
+	require.Error(t, err)
+
+	seen := make(map[string]struct{}, 16)
+	for range 16 {
+		code, err := GenerateNumericVerificationCode(6)
+		require.NoError(t, err)
+		require.Len(t, code, 6)
+		for _, ch := range code {
+			assert.GreaterOrEqual(t, ch, '0')
+			assert.LessOrEqual(t, ch, '9')
+		}
+		seen[code] = struct{}{}
+	}
+	assert.Greater(t, len(seen), 1, "generated codes should not be constant")
+
+	key := "numeric-otp-test@example.com"
+	t.Cleanup(func() {
+		DeleteKey(key, EmailVerificationPurpose)
+	})
+	code, err := GenerateNumericVerificationCode(6)
+	require.NoError(t, err)
+	RegisterVerificationCodeWithKey(key, code, EmailVerificationPurpose)
+	assert.True(t, ConsumeCodeWithKey(key, code, EmailVerificationPurpose))
+	assert.False(t, ConsumeCodeWithKey(key, code, EmailVerificationPurpose))
+}

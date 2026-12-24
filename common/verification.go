@@ -1,7 +1,10 @@
 package common
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
+	"fmt"
+	"math/big"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +36,24 @@ func GenerateVerificationCode(length int) string {
 		return code
 	}
 	return code[:length]
+}
+
+// GenerateNumericVerificationCode returns a cryptographically random
+// decimal string of the given length (with leading zeros preserved).
+func GenerateNumericVerificationCode(length int) (string, error) {
+	if length <= 0 {
+		return "", fmt.Errorf("invalid verification code length: %d", length)
+	}
+	digits := make([]byte, length)
+	ten := big.NewInt(10)
+	for i := range length {
+		n, err := rand.Int(rand.Reader, ten)
+		if err != nil {
+			return "", err
+		}
+		digits[i] = byte('0' + n.Int64())
+	}
+	return string(digits), nil
 }
 
 func RegisterVerificationCodeWithKey(key string, code string, purpose string) {

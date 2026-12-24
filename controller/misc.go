@@ -231,7 +231,11 @@ func SendEmailVerification(c *gin.Context) {
 		common.ApiErrorT(c, "Email address is already in use")
 		return
 	}
-	code := common.GenerateVerificationCode(6)
+	code, err := common.GenerateNumericVerificationCode(6)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
 	subject := fmt.Sprintf("%s Email Verification", common.SystemName)
 	content := fmt.Sprintf("<p>Hello,</p>"+

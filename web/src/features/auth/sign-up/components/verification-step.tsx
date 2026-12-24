@@ -54,7 +54,10 @@ export function VerificationStep(props: VerificationStepProps) {
     if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) {
       return
     }
-    await props.onResendCode()
+    const sent = await props.onResendCode()
+    if (sent) {
+      setCode('')
+    }
   }
 
   const renderResendContent = () => {
@@ -89,12 +92,16 @@ export function VerificationStep(props: VerificationStepProps) {
       <form onSubmit={handleSubmit} className='space-y-5'>
         <InputOTP
           aria-label={t('Verification code')}
+          name='one-time-code'
           maxLength={6}
           value={code}
           onChange={setCode}
-          inputMode='text'
+          inputMode='numeric'
+          pattern='[0-9]*'
           autoCapitalize='none'
+          autoCorrect='off'
           autoComplete='one-time-code'
+          enterKeyHint='done'
           autoFocus
           containerClassName='w-full'
         >
