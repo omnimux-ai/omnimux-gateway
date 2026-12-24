@@ -773,8 +773,7 @@ function LadderBody({
                   amount: formatCreditAmount(preset.value),
                 })}
                 {pricing.hasDiscount ? (
-                  <em className='text-emerald-600 not-italic'>
-                    {' · '}
+                  <em className='ml-1.5 text-emerald-600 not-italic'>
                     {t('Save {{amount}}', {
                       amount: formatPayAmount(pricing.savedAmount),
                     })}
@@ -797,7 +796,7 @@ function LadderBody({
                 aria-hidden='true'
               />
               <IconAlipay
-                className='h-3.5 w-3.5'
+                className='h-4 w-4'
                 style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.ALIPAY] }}
                 aria-hidden='true'
               />
@@ -824,9 +823,7 @@ function LadderBody({
         className={cn(PAYWALL_ACTION_CLASS, 'mt-4')}
       >
         {paying ? <Spinner className='mr-2 h-4 w-4' /> : null}
-        {paying
-          ? openingLabel
-          : payLabel}
+        {paying ? openingLabel : payLabel}
       </Button>
 
       {awaiting ? (

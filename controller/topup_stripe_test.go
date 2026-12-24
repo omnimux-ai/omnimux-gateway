@@ -673,6 +673,7 @@ func TestGetTopUpInfoStripeCNWallets(t *testing.T) {
 	testCases := []struct {
 		name          string
 		remoteAddr    string
+		forwardedFor  string
 		countryHeader string
 		headerName    string
 		stripeEnabled bool
@@ -728,6 +729,14 @@ func TestGetTopUpInfoStripeCNWallets(t *testing.T) {
 			wantCNWallets: false,
 		},
 		{
+			name:          "public peer spoofing X-Forwarded-For and CN header is rejected",
+			remoteAddr:    "198.51.100.10:443",
+			forwardedFor:  "127.0.0.1",
+			countryHeader: "CN",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
 			name:          "private proxy with CN header when Stripe disabled returns false",
 			remoteAddr:    "172.18.0.5:443",
 			countryHeader: "CN",
@@ -755,6 +764,9 @@ func TestGetTopUpInfoStripeCNWallets(t *testing.T) {
 			c, _ := gin.CreateTestContext(rec)
 			req := httptest.NewRequest(http.MethodGet, "/api/user/topup/info", nil)
 			req.RemoteAddr = tc.remoteAddr
+			if tc.forwardedFor != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwardedFor)
+			}
 			if tc.countryHeader != "" {
 				header := tc.headerName
 				if header == "" {

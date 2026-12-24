@@ -229,6 +229,7 @@ export function RechargeFormCard({
     if (isStripeCnMethod(method)) {
       return (
         <span
+          role='img'
           className='inline-flex items-center gap-1.5'
           aria-label={t('WeChat Pay / Alipay')}
         >
@@ -237,7 +238,10 @@ export function RechargeFormCard({
             style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.WECHAT] }}
             aria-hidden='true'
           />
-          <span className='text-muted-foreground text-xs font-normal'>
+          <span
+            className='text-muted-foreground text-xs font-normal'
+            aria-hidden='true'
+          >
             {t('or')}
           </span>
           <IconAlipay
@@ -518,16 +522,18 @@ export function RechargeFormCard({
                     </div>
 
                     {(() => {
+                      const isDirectBuyLoading =
+                        paymentLoading === activeMethod.type
                       const buyButton = (
                         <Button
                           type='button'
                           onClick={() => onPurchase?.()}
                           disabled={buyDisabled}
                           title={buyDisabledReason}
-                          aria-busy={Boolean(paymentLoading)}
+                          aria-busy={isDirectBuyLoading}
                           className='bg-foreground text-background hover:bg-foreground/90 h-11 w-full rounded-lg px-5 font-semibold sm:w-auto'
                         >
-                          {paymentLoading ? (
+                          {isDirectBuyLoading ? (
                             <>
                               <Loader2 className='mr-2 h-4 w-4 animate-spin' />
                               {t('Opening checkout…')}
