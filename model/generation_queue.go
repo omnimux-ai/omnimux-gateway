@@ -898,6 +898,7 @@ func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Tas
 		private.Key = ""
 		private.Execution = nil
 		private.NodeName = ""
+		private.PluginState = nil
 
 		queueCopy := *current.PrivateData.GenerationQueue
 		maxAttempts := 1

@@ -1671,6 +1671,40 @@ func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
 		})
 		assert.False(t, influencerVideoFallbackPriceSafe(newCtx(), "seedance-2-6", "inf-seedance-2-6-720p", "seedance-2-5", "inf-seedance-2-5-720p", "720p"))
 	})
+
+	t.Run("public_plus_group_ratio_never_bypasses_private_primary_price_parity", func(t *testing.T) {
+		db, _, _, _, _ := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"seedance-2-6-720p-plus": 1.0,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.30,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		require.NoError(t, db.Model(&model.Channel{}).Where("models = ?", "seedance-2-6").Update("status", common.ChannelStatusManuallyDisabled).Error)
+		require.NoError(t, db.Model(&model.Ability{}).Where("model = ?", "seedance-2-6").Update("enabled", false).Error)
+		model.InitChannelCache()
+
+		c := newCtx()
+		// inf-seedance-2-5-720p ($0.24/s) exceeds inf-seedance-2-6-720p ($0.213235/s),
+		// even though it is below public seedance-2-6-720p-plus ($0.35/s).
+		blockedPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "pro", service.InfluencerSurfaceApp)
+		assert.False(t, blockedPlan.Available)
+
+		// At parity against the private primary group, intake falls back and records the private primary group.
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+			"default": 1,
+			"seedance-2-6-720p-plus": 1.0,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`))
+		parityPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "pro", service.InfluencerSurfaceApp)
+		assert.True(t, parityPlan.Available)
+		assert.Equal(t, "seedance-2-5", parityPlan.RouteModel)
+		assert.Equal(t, "inf-seedance-2-5-720p", parityPlan.RouteGroup)
+		assert.Equal(t, "seedance-2-6", parityPlan.FallbackFromModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", parityPlan.FallbackFromGroup)
+	})
 }
 
 func TestInfluencerHDVideoFailoverDispatch(t *testing.T) {

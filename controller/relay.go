@@ -713,6 +713,7 @@ func executeTaskSubmissionWith(
 	stage := "start"
 	if queuedTask != nil {
 		relayInfo.BeforeTaskSend = func(platform constant.TaskPlatform) error {
+			definitelyRejected = false
 			if err := c.Request.Context().Err(); err != nil {
 				return err
 			}
@@ -777,11 +778,9 @@ func executeTaskSubmissionWith(
 						queuedTask.PrivateData.GenerationQueue.FallbackRoute != nil &&
 						!queuedTask.PrivateData.GenerationQueue.FallbackAttempt {
 						fb := queuedTask.PrivateData.GenerationQueue.FallbackRoute
-						fallbackEligible := (mayHaveSent && definitelyRejected) ||
+						fallbackEligible := (mayHaveSent && definitelyRejected && (taskErr == nil || taskErr.Code != "generation_snapshot_failed")) ||
 							(!mayHaveSent && !userFundingRejection && taskErr != nil &&
-								(taskErr.StatusCode == http.StatusServiceUnavailable ||
-									taskErr.Code == "get_channel_failed" ||
-									taskErr.Code == "channel_not_found"))
+								(taskErr.Code == "get_channel_failed" || taskErr.Code == "channel_not_found"))
 						if fallbackEligible && influencerVideoFallbackPriceSafe(c, queuedTask.Properties.OriginModelName, queuedTask.Group, fb.Model, fb.Group, "720p") {
 							if advanced, advErr := model.AdvanceGenerationToFallbackRoute(ctx, queuedTask); advErr == nil && advanced != nil {
 								c.Set("generation_queue_fallback_task", advanced)

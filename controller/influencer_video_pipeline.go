@@ -274,18 +274,17 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 		fallbackAvail := influencerCLIVideoRouteAvailable(c, fallbackModel, fallbackGroup, "720p", requireRefVideo)
 		priceBaseGroup := directGroup
 		ratios := influencerQuoteGroupRatios(c)
-		if _, ok := ratios[priceBaseGroup]; !ok {
-			foundRatioGroup := ""
+		if !service.IsInfluencerInternalGroup(priceBaseGroup) || ratios[priceBaseGroup] <= 0 {
 			for _, candidate := range service.ResolveInfluencerVideoPrivateGroupsForTier("720p", mode, qualityTier, surface) {
-				if _, ok := ratios[candidate]; ok {
-					foundRatioGroup = candidate
+				if ratios[candidate] > 0 {
+					priceBaseGroup = candidate
 					break
 				}
 			}
-			if foundRatioGroup != "" {
-				priceBaseGroup = foundRatioGroup
-			} else {
-				priceBaseGroup = service.InfluencerPrivateGroupPrefix + directModel + "-720p"
+			if !service.IsInfluencerInternalGroup(priceBaseGroup) {
+				if candidate := service.InfluencerPrivateGroupPrefix + directModel + "-720p"; ratios[candidate] > 0 {
+					priceBaseGroup = candidate
+				}
 			}
 		}
 		fallbackPriceOK := fallbackAvail && influencerVideoFallbackPriceSafe(c, directModel, priceBaseGroup, fallbackModel, fallbackGroup, "720p")
