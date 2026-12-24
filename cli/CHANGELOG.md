@@ -1,5 +1,17 @@
 # Changelog — `@omnimux/cli`
 
+## 0.9.3
+
+### Added
+
+- Added the `app-social-video` CLI skill thin shell and cross-repo skill kernel checksum verification script (`cli/scripts/verify-skill-kernel-sync.mjs`, `cli/skill/kernel-checksums.json`) (`#400`, `51cc72bfb`).
+
+### Changed
+
+- Raised the `omnimux influencer styling create` `max_subject_images` limit from `3` to `10` across CLI input validation, `omnimux schema`, and `omnimux` skill docs (`#378`, `12407b9c9`).
+- Aligned shared G2-G9 and visual skill kernels, research references, and sync hardening across CLI skill packs (`#403`, `a74d41f32`; `#404`, `08d1c1fa5`).
+- Removed middle-dot separators from `social-card` HTML templates/validator, neutralized host hints in `social-card/references/platform-specs.md` (`#404`, `9933ea91c`), and rebuilt `cli/src/data/embedded-core-skills.js` for `0.9.3`.
+
 ## 0.9.2
 
 ### Added
