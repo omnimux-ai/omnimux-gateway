@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	rootdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
@@ -4490,4 +4491,266 @@ func TestSoraPluginMuse20OpenAIRoutingAndBilling(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestSoraPluginSeedanceMetadataOpenAIProfile(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	src, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().Register(src, pluginruntime.Options{})
+	require.NoError(t, err)
+
+	doc := fmt.Sprintf(`{"models":{
+		"seedance-2-6-flash":[
+			{"channel_id":901,"channel_type":%d,"profile":%q,"upstream_model":"fixture-metadata-flash-720p","base_url":"https://provider.example","evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]},
+				{"id":"first_frame","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]},
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]},
+			{"channel_id":902,"channel_type":%d,"profile":%q,"upstream_model":"fixture-metadata-flash-1080p","base_url":"https://provider.example","evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["1080p"],"fixed":"1080p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]},
+			{"channel_id":904,"channel_type":%d,"profile":%q,"upstream_model":"sd2.6-flash-m9-720p","base_url":"https://provider.example","evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		],
+		"seedance-2-5":[
+			{"channel_id":903,"channel_type":%d,"profile":%q,"upstream_model":"fixture-metadata-25-720p","base_url":"https://provider.example","evidence":"fixture","operations":[
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		]
+	}}`,
+		constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+		constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+		constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceOpenAI,
+		constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+	)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(doc))
+	require.NoError(t, err)
+	prev := modelcontracts.SetVideoCapabilities(rules)
+	t.Cleanup(func() { modelcontracts.SetVideoCapabilities(prev) })
+
+	buildBody := func(t *testing.T, channelID int, originModel, upstreamModel string, reqBody map[string]any, action string) (map[string]any, map[string]any) {
+		t.Helper()
+		adaptor := New(plugin)
+		info := &relaycommon.RelayInfo{
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: channelID, ChannelType: constant.ChannelTypeOpenAI, ChannelBaseUrl: "https://provider.example", ApiKey: "fixture-key"},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: action},
+			OriginModelName: originModel,
+		}
+		info.UpstreamModelName = upstreamModel
+		adaptor.Init(info)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+		c.Set("task_request", reqBody)
+		bodyReader, buildErr := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, buildErr)
+		raw, readErr := io.ReadAll(bodyReader)
+		require.NoError(t, readErr)
+		var decoded map[string]any
+		require.NoError(t, common.Unmarshal(raw, &decoded))
+		ctx := adaptor.submitContext(c, info)
+		usageRaw, usageErr := plugin.Engine.Call(context.Background(), "extractUsage", ctx)
+		require.NoError(t, usageErr)
+		usage, ok := usageRaw.(map[string]any)
+		require.True(t, ok)
+		return decoded, usage
+	}
+
+	t.Run("video_multi_ref uses string seconds and metadata envelope without conflicting fields", func(t *testing.T) {
+		decoded, usage := buildBody(t, 901, "seedance-2-6-flash", "fixture-metadata-flash-720p", map[string]any{
+			"model":          "seedance-2-6-flash",
+			"prompt":         "match camera motion",
+			"seconds":        5,
+			"resolution":     "720p",
+			"aspect_ratio":   "9:16",
+			"images":         []string{"https://cdn.example/img.webp"},
+			"video_urls":     []string{"https://cdn.example/ref.mp4"},
+			"audio_urls":     []string{"https://cdn.example/ref.mp3"},
+			"generate_audio": false,
+		}, "video_multi_ref")
+		assert.Equal(t, "fixture-metadata-flash-720p", decoded["model"])
+		assert.Equal(t, "5", decoded["seconds"])
+		assert.Equal(t, "9:16", decoded["aspect_ratio"])
+		assert.Equal(t, []any{"https://cdn.example/img.webp"}, decoded["images"])
+		assert.Equal(t, map[string]any{
+			"resolution":       "720p",
+			"reference_videos": []any{"https://cdn.example/ref.mp4"},
+			"reference_audios": []any{"https://cdn.example/ref.mp3"},
+		}, decoded["metadata"])
+		for _, forbidden := range []string{"size", "resolution", "duration", "video_urls", "audio_urls", "generate_audio", "image_url", "input_reference", "operation", "group"} {
+			assert.NotContains(t, decoded, forbidden)
+		}
+		assert.Equal(t, map[string]any{"seconds": int64(5), "resolution": "720p"}, usage)
+	})
+
+	t.Run("1080p extractUsage carries resolution for tiered_expr billing", func(t *testing.T) {
+		decoded, usage := buildBody(t, 902, "seedance-2-6-flash", "fixture-metadata-flash-1080p", map[string]any{
+			"model":        "seedance-2-6-flash",
+			"prompt":       "city skyline",
+			"seconds":      4,
+			"resolution":   "1080p",
+			"aspect_ratio": "16:9",
+		}, "text_to_video")
+		assert.Equal(t, "4", decoded["seconds"])
+		assert.Equal(t, map[string]any{"resolution": "1080p"}, decoded["metadata"])
+		assert.Equal(t, map[string]any{"seconds": int64(4), "resolution": "1080p"}, usage)
+		amount, trace, evalErr := billingexpr.RunExprWithRequest(
+			`u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : tier("720p", u("seconds") * 0.2)`,
+			billingexpr.TokenParams{},
+			billingexpr.RequestInput{Usage: usage},
+		)
+		require.NoError(t, evalErr)
+		assert.Equal(t, "1080p", trace.MatchedTier)
+		assert.InDelta(t, 1.6, amount, 1e-9)
+	})
+
+	t.Run("seedance-2-5 video_multi_ref is not shadowed by economy branch", func(t *testing.T) {
+		decoded, usage := buildBody(t, 903, "seedance-2-5", "fixture-metadata-25-720p", map[string]any{
+			"model":        "seedance-2-5",
+			"prompt":       "motion ref",
+			"duration":     5,
+			"resolution":   "720p",
+			"aspect_ratio": "9:16",
+			"images":       []string{"https://cdn.example/img.webp"},
+			"video_urls":   []string{"https://cdn.example/ref.mp4"},
+		}, "video_multi_ref")
+		assert.Equal(t, "5", decoded["seconds"])
+		assert.Equal(t, map[string]any{"seconds": int64(5), "resolution": "720p"}, usage)
+	})
+
+	t.Run("existing seedance_openai_video output stays unchanged when videoProfile is injected", func(t *testing.T) {
+		decoded, usage := buildBody(t, 904, "seedance-2-6-flash", "sd2.6-flash-m9-720p", map[string]any{
+			"model":        "seedance-2-6-flash",
+			"prompt":       "legacy route",
+			"seconds":      5,
+			"resolution":   "720p",
+			"aspect_ratio": "9:16",
+		}, "text_to_video")
+		assert.Equal(t, float64(5), decoded["seconds"])
+		assert.Equal(t, "720p", decoded["resolution"])
+		assert.NotContains(t, decoded, "metadata")
+		assert.Equal(t, map[string]any{"seconds": int64(5)}, usage)
+	})
+
+	t.Run("first_frame adaptive uses image_url and omits aspect_ratio and images", func(t *testing.T) {
+		decoded, usage := buildBody(t, 901, "seedance-2-6-flash", "fixture-metadata-flash-720p", map[string]any{
+			"model":           "seedance-2-6-flash",
+			"prompt":          "slow zoom",
+			"seconds":         6,
+			"resolution":      "720p",
+			"aspect_ratio":    "adaptive",
+			"input_reference": "https://cdn.example/frame.png",
+		}, "first_frame")
+		assert.Equal(t, "6", decoded["seconds"])
+		assert.Equal(t, "https://cdn.example/frame.png", decoded["image_url"])
+		assert.Equal(t, map[string]any{"resolution": "720p"}, decoded["metadata"])
+		for _, forbidden := range []string{"aspect_ratio", "images", "size", "resolution", "video_urls"} {
+			assert.NotContains(t, decoded, forbidden)
+		}
+		assert.Equal(t, map[string]any{"seconds": int64(6), "resolution": "720p"}, usage)
+	})
+
+	t.Run("submitContext omits videoProfile when channel id is unset", func(t *testing.T) {
+		adaptor := New(plugin)
+		info := &relaycommon.RelayInfo{
+			ChannelMeta:     &relaycommon.ChannelMeta{},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: "text_to_video"},
+			OriginModelName: "seedance-2-6-flash",
+		}
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+		c.Set("task_request", map[string]any{"prompt": "p"})
+		ctx := adaptor.submitContext(c, info)
+		assert.NotContains(t, ctx, "videoProfile")
+		assert.NotContains(t, ctx, "fixedResolution")
+	})
+
+	t.Run("rejects multipart uploads including last_frame files", func(t *testing.T) {
+		_, err := plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+			"baseUrl":         "https://provider.example",
+			"apiKey":          "fixture-key",
+			"model":           "seedance-2-6-flash",
+			"upstreamModel":   "fixture-metadata-flash-720p",
+			"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+			"fixedResolution": "720p",
+			"files":           []any{map[string]any{"field": "last_frame", "ref": "r1", "filename": "last.png"}},
+			"requestBody": map[string]any{
+				"model":      "seedance-2-6-flash",
+				"prompt":     "transition",
+				"seconds":    5,
+				"resolution": "720p",
+			},
+		})
+		require.ErrorContains(t, err, "multipart file uploads are not supported")
+	})
+
+	t.Run("rejects last_frame, mismatched resolution, conflicting adaptive size, non-string prompt, and unsupported non-SKU resolution", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			fixedRes  string
+			reqBody   map[string]any
+			wantError string
+		}{
+			{
+				name:     "last_frame",
+				fixedRes: "720p",
+				reqBody: map[string]any{
+					"model": "seedance-2-6-flash", "prompt": "transition", "seconds": 5, "resolution": "720p",
+					"input_reference": "https://cdn.example/first.png", "last_frame": "https://cdn.example/last.png",
+				},
+				wantError: "first_last_frame is not supported",
+			},
+			{
+				name:      "mismatched resolution",
+				fixedRes:  "720p",
+				reqBody:   map[string]any{"model": "seedance-2-6-flash", "prompt": "city", "seconds": 5, "resolution": "1080p"},
+				wantError: "does not match 720p route",
+			},
+			{
+				name:     "adaptive with conflicting size",
+				fixedRes: "720p",
+				reqBody: map[string]any{
+					"model": "seedance-2-6-flash", "prompt": "zoom", "seconds": 5, "resolution": "720p",
+					"aspect_ratio": "adaptive", "size": "1280x720", "input_reference": "https://cdn.example/first.png",
+				},
+				wantError: "aspect_ratio and size must match",
+			},
+			{
+				name:      "non-string prompt",
+				fixedRes:  "720p",
+				reqBody:   map[string]any{"model": "seedance-2-6-flash", "prompt": map[string]any{"bad": true}, "seconds": 5, "resolution": "720p"},
+				wantError: "field prompt is required",
+			},
+			{
+				name:      "unsupported non-SKU resolution",
+				fixedRes:  "",
+				reqBody:   map[string]any{"model": "seedance-2-6-flash", "prompt": "city", "seconds": 5, "resolution": "2k"},
+				wantError: "resolution 2k is not supported",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, callErr := plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+					"baseUrl":         "https://provider.example",
+					"apiKey":          "fixture-key",
+					"model":           "seedance-2-6-flash",
+					"upstreamModel":   "fixture-metadata-flash-720p",
+					"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+					"fixedResolution": tc.fixedRes,
+					"requestBody":     tc.reqBody,
+				})
+				require.ErrorContains(t, callErr, tc.wantError)
+			})
+		}
+	})
+
+	t.Run("extractUsageOnComplete accepts string seconds and ignores wall-clock duration", func(t *testing.T) {
+		res, callErr := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+			map[string]any{"model": "seedance-2-6-flash", "upstreamModel": "fixture-metadata-flash-720p"},
+			map[string]any{"status": "SUCCESS"},
+			map[string]any{"model": "seedance-2.6-flash", "status": "completed", "seconds": "5", "duration": 160},
+		)
+		require.NoError(t, callErr)
+		assert.Equal(t, map[string]any{"seconds": int64(5)}, res)
+	})
 }

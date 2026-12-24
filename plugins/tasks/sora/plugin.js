@@ -2,6 +2,8 @@ const SORA_MODELS = ["sora-2", "sora-2-pro"];
 const MUSE_VIDEO_MODEL = "muse-video";
 const SEEDANCE_VIDEO_DECODER = "seedance-2-5-openai-decoder";
 const SEEDANCE_MULTIMODAL_DECODER = "seedance-multimodal-openai-decoder";
+const SEEDANCE_METADATA_VIDEO_PROFILE = "seedance_metadata_openai_video";
+const SEEDANCE_METADATA_ALLOWED_RESOLUTIONS = ["480p", "720p", "1080p", "4k"];
 const WAN_OPENAI_DECODER = "wan-openai-decoder";
 const WAN_FIXED_RESOLUTION_MODELS = {
   "wan3.0-video-480p": "480p",
@@ -1050,6 +1052,97 @@ function buildSeedanceFlashCABody(req, upstreamModel, skuResolution, files) {
   return body;
 }
 
+function resolveSeedanceMetadataResolution(req, skuResolution) {
+  const rawSize = trimmed(req.size);
+  const pixel = parsePixelSize(rawSize);
+  if (rawSize && isPixelSizeText(rawSize) && !pixel) {
+    throw new Error("size " + rawSize + " is not supported on this route");
+  }
+  const resText = trimmed(req.resolution).toLowerCase();
+  const qualText = trimmed(req.quality).toLowerCase();
+  const declared = resText || qualText;
+  if (skuResolution) {
+    assertSeedanceFlashResolutionMatches(req, skuResolution, pixel ? pixel.resolution : "");
+  } else {
+    if (resText && qualText && resText !== qualText) {
+      throw new Error("resolution and quality must match when both are provided");
+    }
+    if (declared && pixel && declared !== pixel.resolution) {
+      throw new Error("size resolution " + pixel.resolution + " does not match " + declared);
+    }
+  }
+  const resolution = skuResolution || declared || (pixel ? pixel.resolution : "");
+  if (!resolution) {
+    throw new Error("resolution is required for metadata OpenAI video route");
+  }
+  if (!SEEDANCE_METADATA_ALLOWED_RESOLUTIONS.includes(resolution)) {
+    throw new Error("resolution " + resolution + " is not supported on this metadata OpenAI video route");
+  }
+  return { resolution, pixel, rawSize };
+}
+
+// Metadata-envelope OpenAI video routes require string seconds,
+// metadata.resolution, metadata.reference_videos/audios, and non-overlapping
+// image fields (either image_url or images). Multipart uploads are rejected.
+function buildSeedanceMetadataOpenAIBody(req, upstreamModel, skuResolution, files) {
+  if ((files || []).length > 0) {
+    throw new Error("multipart file uploads are not supported on this metadata OpenAI video route");
+  }
+  if (typeof req.prompt !== "string" || !req.prompt.trim()) {
+    throw new Error("field prompt is required");
+  }
+  const prompt = req.prompt;
+  if (Array.from(prompt).length > 10000) {
+    throw new Error("prompt exceeds 10000 characters for this route");
+  }
+  rejectUnsupportedSeedanceFlashOperations(req);
+  const seconds = parseSeedanceFlashSeconds(req);
+  const { resolution, pixel, rawSize } = resolveSeedanceMetadataResolution(req, skuResolution);
+
+  const rawAspect = trimmed(req.aspect_ratio);
+  const effectiveSizeRatio = pixel ? pixel.ratio : rawSize;
+  if (rawAspect && effectiveSizeRatio && rawAspect !== effectiveSizeRatio) {
+    throw new Error("aspect_ratio and size must match when both are provided");
+  }
+  const ratio = rawAspect || effectiveSizeRatio;
+
+  const { firstFrame, lastFrame, refImages, refVideos, refAudios, hasFrames, totalRefs } = extractSeedanceMediaInputs(req, false);
+  if (lastFrame) {
+    throw new Error("first_last_frame is not supported on this metadata OpenAI video route");
+  }
+  if (refImages.length > 10 || refVideos.length > 5 || refAudios.length > 5 || totalRefs > 20) {
+    throw new Error("reference media exceeds 10 images / 5 videos / 5 audios (total 20)");
+  }
+
+  let normalizedRatio = ratio;
+  if (normalizedRatio === "adaptive") {
+    if (hasFrames) {
+      normalizedRatio = "";
+    } else {
+      throw new Error("aspect_ratio adaptive is not supported on this route; use one of " + SEEDANCE_FLASH_FIXED_RATIOS.join(", "));
+    }
+  } else if (normalizedRatio && !SEEDANCE_FLASH_FIXED_RATIOS.includes(normalizedRatio)) {
+    throw new Error("aspect_ratio " + normalizedRatio + " is not supported on this route; use one of " + SEEDANCE_FLASH_FIXED_RATIOS.join(", "));
+  }
+
+  const metadata = { resolution };
+  if (refVideos.length) metadata.reference_videos = refVideos;
+  if (refAudios.length) metadata.reference_audios = refAudios;
+  const body = {
+    model: upstreamModel,
+    prompt,
+    seconds: String(seconds),
+    metadata,
+  };
+  if (normalizedRatio) body.aspect_ratio = normalizedRatio;
+  if (firstFrame) {
+    body.image_url = firstFrame;
+  } else if (refImages.length) {
+    body.images = refImages;
+  }
+  return body;
+}
+
 function buildSeedanceFixedResBody(req, upstreamModel, skuResolution) {
   if (!String(req.prompt || "").trim()) throw new Error("field prompt is required");
   rejectUnsupportedSeedanceFlashOperations(req);
@@ -1284,6 +1377,11 @@ export function buildSubmitRequest(ctx) {
     return { url: ctx.baseUrl + "/v1/videos/" + ctx.originTaskId + "/remix", method: "POST", headers, body: requestValues(req, ctx.upstreamModel), action };
   }
   const files = ctx.files || [];
+  if (ctx.videoProfile === SEEDANCE_METADATA_VIDEO_PROFILE) {
+    const body = buildSeedanceMetadataOpenAIBody(req, ctx.upstreamModel, trimmed(ctx.fixedResolution), files);
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
+  }
   const caRes = seedanceFlashCAResolution(ctx.upstreamModel);
   if (caRes) {
     const body = buildSeedanceFlashCABody(req, ctx.upstreamModel, caRes, files);
@@ -1409,6 +1507,10 @@ export function extractUsage(ctx) {
       throw new Error("resolution " + reqResolution + " is not supported for Muse Video 2.0 (only 720p)");
     }
     return { seconds: parseMuse20Seconds(req, 4, 30, 5), resolution: "720p" };
+  }
+  if (ctx.videoProfile === SEEDANCE_METADATA_VIDEO_PROFILE) {
+    const { resolution } = resolveSeedanceMetadataResolution(req, trimmed(ctx.fixedResolution));
+    return { seconds: parseSeedanceFlashSeconds(req), resolution };
   }
   if (isSeedanceEconomyVideo(ctx)) {
     // The decoder validates seconds. The resolution tier does not establish output dimensions.

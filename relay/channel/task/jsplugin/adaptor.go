@@ -527,7 +527,7 @@ func prepareOrderedVideoMedia(c *gin.Context, info *relaycommon.RelayInfo, body 
 	audios := sources["audios"]
 
 	var ops []modelcontracts.Operation
-	if info != nil && info.ChannelId > 0 {
+	if info.HasChannelMeta() && info.ChannelId > 0 {
 		capabilities := modelcontracts.ActiveVideoCapabilities()
 		for _, candidateModel := range []string{info.OriginModelName, info.GetUpstreamModelName()} {
 			if candidateModel == "" {
@@ -2442,6 +2442,22 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 	ctx["publicTaskId"] = info.PublicTaskID
 	ctx["model"] = info.OriginModelName
 	ctx["upstreamModel"] = info.UpstreamModelName
+	if info.HasChannelMeta() && info.ChannelId > 0 {
+		if capabilities := modelcontracts.ActiveVideoCapabilities(); capabilities != nil {
+			for _, candidateModel := range []string{info.OriginModelName, info.UpstreamModelName} {
+				if candidateModel == "" {
+					continue
+				}
+				if identity, ok := capabilities.ChannelIdentity(candidateModel, info.ChannelId); ok {
+					ctx["videoProfile"] = identity.Profile
+					if identity.FixedResolution != "" {
+						ctx["fixedResolution"] = identity.FixedResolution
+					}
+					break
+				}
+			}
+		}
+	}
 	ctx["baseUrl"] = info.ChannelBaseUrl
 	ctx["userSetting"] = info.UserSetting
 	if err := a.applyUpstreamCredentials(ctx, info.ChannelType, info.ApiKey, info.ChannelSetting.Proxy); err != nil {
