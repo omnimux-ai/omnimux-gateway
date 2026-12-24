@@ -371,6 +371,271 @@ func TestInfluencerRecommendationDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Where("campaign_id = ?", "camp_low_cvr").First(&campAfter).Error)
 			assert.Equal(t, "auto_paused", campAfter.Status)
 			assert.Greater(t, campAfter.HealthAlertAt, int64(0))
+
+			// Verify legacy dirty category self-healing, second-stage widening (aesthetic_bucket -> global),
+			// and adaptive low-traffic cold-start graduation with shallow-engagement protection.
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_dirty_ootd", Category: "ootd",
+				TagsJSON: `["quiet_luxury"]`, ActionTypesJSON: `["street_walk"]`, AestheticStylesJSON: `["quiet_luxury"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "full_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeAestheticBucket,
+				ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["quiet_luxury"]`,
+				ColdStartStartedAt: now - 160*3600, ColdStartWidenedAt: now - 73*3600,
+				TotalColdStartImps: 5, Impressions7d: 5, RemakeSubmits7d: 0,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 160*3600, UpdatedAt: now,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_low_traffic_shallow", Category: influencer.FeedCategoryDailyCandid,
+				TagsJSON: `["everyday_natural"]`, ActionTypesJSON: `["daily_candid"]`, AestheticStylesJSON: `["everyday_natural"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "half_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+				ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["everyday_natural"]`,
+				ColdStartStartedAt: now - 3600, TotalColdStartImps: 0, Impressions7d: 0, RemakeSubmits7d: 0,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+			}).Error)
+			// Seed 20 quiet active catalog templates so average 7d impressions stay in the low-traffic regime
+			// (145 / 36 * 3 = 12.08 -> clamped to 15).
+			for b := range 20 {
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "app", TemplateID: "tpl_lt_bg_" + strconv.Itoa(b), Category: influencer.FeedCategoryJazz,
+					TagsJSON: `["hk_retro"]`, ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: true, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageActive, ColdStartScopeType: influencer.ColdStartScopeGlobal,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+			}
+			lowTrafficEvents := make([]InfluencerFeedEvent, 0, 200)
+			// Group 1 (FeedCategoryDailyCandid): EXACTLY 5 cold-start items -> promoteCount = ceil(5*0.8) = 4.
+			// tpl_low_traffic_shallow (0 submits, 16 imps, 16 clicks) must sort strictly behind all 4 converting rows
+			// (index 4 >= 4) and hit the low-traffic shallow-engagement protection branch.
+			for g := range 4 {
+				gid := "tpl_lt_conv_" + strconv.Itoa(g)
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "app", TemplateID: gid, Category: influencer.FeedCategoryDailyCandid,
+					TagsJSON: `["everyday_natural"]`, ActionTypesJSON: `["daily_candid"]`, AestheticStylesJSON: `["everyday_natural"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "half_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: true, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["everyday_natural"]`,
+					ColdStartStartedAt: now - 3600, TotalColdStartImps: 0, Impressions7d: 0, RemakeSubmits7d: 0,
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+				for i := range 16 {
+					lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+						EventID: "lt_cimp_" + strconv.Itoa(g) + "_" + strconv.Itoa(i), UserID: 800 + g*20 + i, Surface: "app",
+						SessionID: "lt", TemplateID: gid, EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 120,
+					})
+				}
+				lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+					EventID: "lt_csub_" + strconv.Itoa(g), UserID: 800 + g*20, Surface: "app",
+					SessionID: "lt", TemplateID: gid, EventType: "remake_submit", TagsJSON: "[]", CreatedAt: now - 60,
+				})
+			}
+			for i := range 16 {
+				lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+					EventID: "lt_imp_" + strconv.Itoa(i), UserID: 700 + i, Surface: "app",
+					SessionID: "lt", TemplateID: "tpl_low_traffic_shallow", EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 120,
+				})
+				lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+					EventID: "lt_clk_" + strconv.Itoa(i), UserID: 700 + i, Surface: "app",
+					SessionID: "lt", TemplateID: "tpl_low_traffic_shallow", EventType: "remake_click", TagsJSON: "[]", CreatedAt: now - 60,
+				})
+			}
+			// Group 2 (FeedCategoryVibe): EXACTLY 5 cold-start items -> promoteCount = 4.
+			// Aged zero-submit template with historical TotalColdStartImps=20 but 7d fImps=1 (<15)
+			// must NOT be protected by shallow engagement and must be demoted.
+			for g := range 4 {
+				gid := "tpl_vibe_conv_" + strconv.Itoa(g)
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "app", TemplateID: gid, Category: influencer.FeedCategoryVibe,
+					TagsJSON: `["island_sunset"]`, ActionTypesJSON: `["slow_lookback"]`, AestheticStylesJSON: `["island_sunset"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "half_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: true, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["island_sunset"]`,
+					ColdStartStartedAt: now - 3600, TotalColdStartImps: 0, Impressions7d: 0, RemakeSubmits7d: 0,
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+				for i := range 16 {
+					lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+						EventID: "vb_cimp_" + strconv.Itoa(g) + "_" + strconv.Itoa(i), UserID: 1000 + g*20 + i, Surface: "app",
+						SessionID: "vb", TemplateID: gid, EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 120,
+					})
+				}
+				lowTrafficEvents = append(lowTrafficEvents, InfluencerFeedEvent{
+					EventID: "vb_csub_" + strconv.Itoa(g), UserID: 1000 + g*20, Surface: "app",
+					SessionID: "vb", TemplateID: gid, EventType: "remake_submit", TagsJSON: "[]", CreatedAt: now - 60,
+				})
+			}
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_aged_low_fimps", Category: influencer.FeedCategoryVibe,
+				TagsJSON: `["island_sunset"]`, ActionTypesJSON: `["slow_lookback"]`, AestheticStylesJSON: `["island_sunset"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "half_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+				ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["island_sunset"]`,
+				ColdStartStartedAt: now - 3600, TotalColdStartImps: 20, Impressions7d: 1, RemakeSubmits7d: 0,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+			}).Error)
+			lowTrafficEvents = append(lowTrafficEvents,
+				InfluencerFeedEvent{EventID: "lt_aged_imp", UserID: 950, Surface: "app", SessionID: "vb", TemplateID: "tpl_aged_low_fimps", EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 120},
+				InfluencerFeedEvent{EventID: "lt_aged_clk", UserID: 950, Surface: "app", SessionID: "vb", TemplateID: "tpl_aged_low_fimps", EventType: "remake_click", TagsJSON: "[]", CreatedAt: now - 60},
+			)
+			require.NoError(t, db.CreateInBatches(&lowTrafficEvents, 50).Error)
+			adaptiveSum, err := RunInfluencerRecMaintenancePass(ctx, now, InfluencerRecMaintenanceOptions{
+				Surface:               "app",
+				ColdStartTargetImps:   150,
+				ColdStartWidenSeconds: 72 * 3600,
+				EditorialMinImps:      200,
+				BaselineFallbackCVR:   0.03,
+				AdaptiveColdStart:     true,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, 1, adaptiveSum.WidenedColdStart)
+			assert.Equal(t, 1, adaptiveSum.DemotedFromCold)
+			assert.Equal(t, 10, adaptiveSum.PromotedToActive)
+
+			afterAdaptive, err := ListInfluencerTemplateFeatures(ctx, "app")
+			require.NoError(t, err)
+			assert.Equal(t, influencer.FeedCategoryTextureOOTD, afterAdaptive["tpl_dirty_ootd"].Category)
+			assert.Equal(t, influencer.ColdStartScopeGlobal, afterAdaptive["tpl_dirty_ootd"].ColdStartScopeType)
+			for g := range 4 {
+				assert.Equal(t, influencer.PoolStageActive, afterAdaptive["tpl_lt_conv_"+strconv.Itoa(g)].PoolStage)
+				assert.Equal(t, influencer.PoolStageActive, afterAdaptive["tpl_vibe_conv_"+strconv.Itoa(g)].PoolStage)
+			}
+			assert.Equal(t, influencer.PoolStageActive, afterAdaptive["tpl_low_traffic_shallow"].PoolStage)
+			assert.Equal(t, influencer.PoolStageDemoted, afterAdaptive["tpl_aged_low_fimps"].PoolStage)
+
+			// Falsifiable denominator exclusion test on clean "web" surface:
+			// 2 eligible rows (20 imps each -> 40/2*3 = 60 > 20, keeps tpl_web_cs in cold_start).
+			// If 10 demoted or 2 non-female rows entered the denominator, threshold would drop to 15 <= 20 and falsely promote it.
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "web", TemplateID: "tpl_web_cs", Category: influencer.FeedCategoryJazz,
+				TagsJSON: `["hk_retro"]`, ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+				ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["hk_retro"]`,
+				ColdStartStartedAt: now - 3600, TotalColdStartImps: 20, Impressions7d: 20, RemakeSubmits7d: 0,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "web", TemplateID: "tpl_web_act", Category: influencer.FeedCategoryJazz,
+				TagsJSON: `["hk_retro"]`, ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9,
+				PoolStage: influencer.PoolStageActive, ColdStartScopeType: influencer.ColdStartScopeGlobal,
+				ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+				Impressions7d: 20, RemakeSubmits7d: 0,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+			}).Error)
+			for d := range 10 {
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "web", TemplateID: "tpl_web_dem_" + strconv.Itoa(d), Category: influencer.FeedCategoryJazz,
+					TagsJSON: `["hk_retro"]`, ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: true, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageDemoted, ColdStartScopeType: influencer.ColdStartScopeGlobal,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+			}
+			for nf := range 2 {
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "web", TemplateID: "tpl_web_nf_" + strconv.Itoa(nf), Category: influencer.FeedCategoryJazz,
+					TagsJSON: `["hk_retro"]`, ActionTypesJSON: `["jazz_groove"]`, AestheticStylesJSON: `["hk_retro"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: false, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageActive, ColdStartScopeType: influencer.ColdStartScopeGlobal,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+			}
+			webEvents := make([]InfluencerFeedEvent, 0, 40)
+			for i := range 20 {
+				webEvents = append(webEvents,
+					InfluencerFeedEvent{EventID: "web_cs_imp_" + strconv.Itoa(i), UserID: 2000 + i, Surface: "web", SessionID: "w", TemplateID: "tpl_web_cs", EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 60},
+					InfluencerFeedEvent{EventID: "web_act_imp_" + strconv.Itoa(i), UserID: 2100 + i, Surface: "web", SessionID: "w", TemplateID: "tpl_web_act", EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 60},
+				)
+			}
+			require.NoError(t, db.CreateInBatches(&webEvents, 50).Error)
+			webSum, err := RunInfluencerRecMaintenancePass(ctx, now, InfluencerRecMaintenanceOptions{
+				Surface:               "web",
+				ColdStartTargetImps:   150,
+				ColdStartWidenSeconds: 72 * 3600,
+				EditorialMinImps:      200,
+				BaselineFallbackCVR:   0.03,
+				AdaptiveColdStart:     true,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, 0, webSum.PromotedToActive)
+			afterWeb, err := ListInfluencerTemplateFeatures(ctx, "web")
+			require.NoError(t, err)
+			assert.Equal(t, influencer.PoolStageColdStart, afterWeb["tpl_web_cs"].PoolStage)
+
+			// Verify AdaptiveColdStart: false strictly disables shallow-engagement protection.
+			nonAdaptEvents := make([]InfluencerFeedEvent, 0, 120)
+			for g := range 5 {
+				gid := "tpl_na_" + strconv.Itoa(g)
+				require.NoError(t, db.Create(&InfluencerTemplateFeature{
+					Surface: "app", TemplateID: gid, Category: influencer.FeedCategoryMakeupStyle,
+					TagsJSON: `["old_money_gala"]`, ActionTypesJSON: `["makeup_closeup"]`, AestheticStylesJSON: `["old_money_gala"]`,
+					OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+					Framing: "closeup", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+					IsFemaleSolo: true, RemakeFeasibility: 0.9,
+					PoolStage: influencer.PoolStageColdStart, ColdStartScopeType: influencer.ColdStartScopeNarrowTag,
+					ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: `["old_money_gala"]`,
+					ColdStartStartedAt: now - 3600, TotalColdStartImps: 20, Impressions7d: 20, RemakeSubmits7d: 0,
+					BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+				}).Error)
+				for i := range 20 {
+					nonAdaptEvents = append(nonAdaptEvents, InfluencerFeedEvent{
+						EventID: "na_imp_" + strconv.Itoa(g) + "_" + strconv.Itoa(i), UserID: 1200 + g*30 + i, Surface: "app",
+						SessionID: "na", TemplateID: gid, EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 120,
+					})
+				}
+				if g < 4 {
+					nonAdaptEvents = append(nonAdaptEvents, InfluencerFeedEvent{
+						EventID: "na_sub_" + strconv.Itoa(g), UserID: 1200 + g*30, Surface: "app",
+						SessionID: "na", TemplateID: gid, EventType: "remake_submit", TagsJSON: "[]", CreatedAt: now - 60,
+					})
+				} else {
+					for i := range 6 {
+						nonAdaptEvents = append(nonAdaptEvents, InfluencerFeedEvent{
+							EventID: "na_clk_" + strconv.Itoa(i), UserID: 1200 + g*30 + i, Surface: "app",
+							SessionID: "na", TemplateID: gid, EventType: "remake_click", TagsJSON: "[]", CreatedAt: now - 60,
+						})
+					}
+				}
+			}
+			require.NoError(t, db.CreateInBatches(&nonAdaptEvents, 50).Error)
+			nonAdaptSum, err := RunInfluencerRecMaintenancePass(ctx, now, InfluencerRecMaintenanceOptions{
+				Surface:               "app",
+				ColdStartTargetImps:   20,
+				ColdStartWidenSeconds: 72 * 3600,
+				EditorialMinImps:      200,
+				BaselineFallbackCVR:   0.03,
+				AdaptiveColdStart:     false,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, 1, nonAdaptSum.DemotedFromCold)
+			afterNonAdapt, err := ListInfluencerTemplateFeatures(ctx, "app")
+			require.NoError(t, err)
+			assert.Equal(t, influencer.PoolStageDemoted, afterNonAdapt["tpl_na_4"].PoolStage)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

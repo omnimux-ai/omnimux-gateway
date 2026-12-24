@@ -345,9 +345,52 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 	assert.Equal(t, 12, planEnv.Data.Quotas.Trending)
 	assert.Equal(t, 4, planEnv.Data.Quotas.BaselineRefresh)
 
+	// Seed a legacy ootd active row and a demoted row to verify supply/plan metric normalization & filtering.
+	require.NoError(t, model.DB.Create(&model.InfluencerTemplateFeature{
+		Surface: "app", TemplateID: "tpl_metric_ootd", Category: "ootd",
+		TagsJSON: `["quiet_luxury"]`, ActionTypesJSON: `["street_walk"]`, AestheticStylesJSON: `["quiet_luxury"]`,
+		OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+		Framing: "full_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+		IsFemaleSolo: true, RemakeFeasibility: 0.9, PoolStage: influencer.PoolStageActive,
+		ColdStartScopeType: influencer.ColdStartScopeGlobal, ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+		Impressions7d: 40, RemakeSubmits7d: 4, BayesianCVR: 0.06, CreatedAt: nowSec - 86400, UpdatedAt: nowSec,
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.InfluencerTemplateFeature{
+		Surface: "app", TemplateID: "tpl_metric_demoted", Category: "ootd",
+		TagsJSON: `["quiet_luxury"]`, ActionTypesJSON: `["street_walk"]`, AestheticStylesJSON: `["quiet_luxury"]`,
+		OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+		Framing: "full_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+		IsFemaleSolo: true, RemakeFeasibility: 0.9, PoolStage: influencer.PoolStageDemoted,
+		ColdStartScopeType: influencer.ColdStartScopeGlobal, ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+		Impressions7d: 99, RemakeSubmits7d: 0, BayesianCVR: 0.01, CreatedAt: nowSec - 86400, UpdatedAt: nowSec,
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.InfluencerTemplateFeature{
+		Surface: "app", TemplateID: "tpl_metric_nonfemale", Category: "ootd",
+		TagsJSON: `["quiet_luxury"]`, ActionTypesJSON: `["street_walk"]`, AestheticStylesJSON: `["quiet_luxury"]`,
+		OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+		Framing: "full_body", MotionIntensity: "low", DurationBucket: influencer.DurationBucketShort,
+		IsFemaleSolo: false, RemakeFeasibility: 0.9, PoolStage: influencer.PoolStageActive,
+		ColdStartScopeType: influencer.ColdStartScopeGlobal, ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+		Impressions7d: 77, RemakeSubmits7d: 7, BayesianCVR: 0.09, CreatedAt: nowSec - 86400, UpdatedAt: nowSec,
+	}).Error)
+
 	// Dynamic budget mode (no daily_budget param) sizes budget from qualified active users.
 	dynPlanRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", 0, nil, nil)
 	require.Equal(t, http.StatusOK, dynPlanRec.Code)
+	type catMetricResp struct {
+		ActiveCount     int     `json:"active_count"`
+		Impressions7d   int64   `json:"impressions_7d"`
+		RemakeSubmits7d int64   `json:"remake_submits_7d"`
+		BayesianCVR     float64 `json:"bayesian_cvr"`
+	}
+	type tplMetricResp struct {
+		Category        string  `json:"category"`
+		PoolStage       string  `json:"pool_stage"`
+		Impressions7d   int64   `json:"impressions_7d"`
+		RemakeSubmits7d int64   `json:"remake_submits_7d"`
+		BayesianCVR     float64 `json:"bayesian_cvr"`
+		CreatedAt       int64   `json:"created_at"`
+	}
 	var dynPlanEnv struct {
 		Data struct {
 			DailyBudget      int                         `json:"daily_budget"`
@@ -355,13 +398,31 @@ func TestInfluencerSupplyLoopAcceptance(t *testing.T) {
 			ActiveUsers      int                         `json:"active_users"`
 			UserDrivenBudget int                         `json:"user_driven_budget"`
 			Quotas           influencer.DailyCrawlQuotas `json:"quotas"`
+			CategoryMetrics  map[string]catMetricResp    `json:"category_metrics"`
+			TemplateMetrics  map[string]tplMetricResp    `json:"template_metrics"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(dynPlanRec.Body.Bytes(), &dynPlanEnv))
 	assert.Equal(t, "active_user_dynamic", dynPlanEnv.Data.BudgetMode)
 	assert.GreaterOrEqual(t, dynPlanEnv.Data.DailyBudget, influencer.DefaultBudgetMinFloor)
-	assert.LessOrEqual(t, dynPlanEnv.Data.DailyBudget, influencer.DefaultBudgetMaxCeiling)
 	assert.Equal(t, dynPlanEnv.Data.DailyBudget, dynPlanEnv.Data.Quotas.TotalBudget)
+	assert.Equal(t, influencer.FeedCategoryTextureOOTD, dynPlanEnv.Data.TemplateMetrics["tpl_metric_ootd"].Category)
+	assert.Equal(t, influencer.PoolStageActive, dynPlanEnv.Data.TemplateMetrics["tpl_metric_ootd"].PoolStage)
+	assert.Equal(t, int64(40), dynPlanEnv.Data.TemplateMetrics["tpl_metric_ootd"].Impressions7d)
+	assert.Equal(t, int64(4), dynPlanEnv.Data.TemplateMetrics["tpl_metric_ootd"].RemakeSubmits7d)
+	assert.Equal(t, influencer.PoolStageDemoted, dynPlanEnv.Data.TemplateMetrics["tpl_metric_demoted"].PoolStage)
+	ootdAgg, hasOotdAgg := dynPlanEnv.Data.CategoryMetrics[influencer.FeedCategoryTextureOOTD]
+	require.True(t, hasOotdAgg)
+	assert.Equal(t, 1, ootdAgg.ActiveCount)
+	assert.Equal(t, int64(40), ootdAgg.Impressions7d, "demoted row must be excluded from category_metrics")
+	assert.Equal(t, int64(4), ootdAgg.RemakeSubmits7d)
+	assert.Greater(t, ootdAgg.BayesianCVR, 0.0)
+
+	// Manual daily_budget accepts up to 2000 and rejects 2001.
+	manualOK := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/plan?daily_budget=2000", 0, nil, nil)
+	assert.Equal(t, http.StatusOK, manualOK.Code)
+	manualTooHigh := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/plan?daily_budget=2001", 0, nil, nil)
+	assert.Equal(t, http.StatusBadRequest, manualTooHigh.Code)
 
 	// TC-M5-10: Full flywheel E2E (ingest -> trigger user Top 6 -> 2nd refresh clears -> 150 high-CVR imps -> active -> cross-style User B discovers it).
 	flyID := "tpl_flywheel_e2e"

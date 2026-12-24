@@ -850,6 +850,7 @@ type InfluencerRecMaintenanceOptions struct {
 	ColdStartWidenSeconds int64
 	EditorialMinImps      int64
 	BaselineFallbackCVR   float64
+	AdaptiveColdStart     bool
 }
 
 // InfluencerRecMaintenanceSummary records state transitions executed during one maintenance pass.
@@ -888,7 +889,7 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 		return summary, err
 	}
 
-	// Count 7d impressions and remake_submits strictly for opts.Surface (sliding window).
+	// Count 7d impressions, remake_submits, and shallow engagement strictly for opts.Surface (sliding window).
 	type aggRow struct {
 		TemplateID string
 		EventType  string
@@ -897,7 +898,15 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 	var aggs []aggRow
 	err := DB.WithContext(ctx).Model(&InfluencerFeedEvent{}).
 		Select("template_id, event_type, COUNT(*) as cnt").
-		Where("surface = ? AND created_at >= ? AND event_type IN ?", opts.Surface, windowStart, []string{"template_impression", "remake_submit"}).
+		Where("surface = ? AND created_at >= ? AND event_type IN ?", opts.Surface, windowStart, []string{
+			"template_impression",
+			"remake_submit",
+			"remake_click",
+			"preview_loop_ge2",
+			"preview_complete",
+			"template_open",
+			"template_favorite",
+		}).
 		Group("template_id, event_type").
 		Scan(&aggs).Error
 	if err != nil {
@@ -905,14 +914,30 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 	}
 	imps7d := map[string]int64{}
 	subs7d := map[string]int64{}
+	opens7d := map[string]int64{}
+	completes7d := map[string]int64{}
+	loops7d := map[string]int64{}
+	clicks7d := map[string]int64{}
+	favs7d := map[string]int64{}
 	var totalImps, totalSubs int64
 	for _, a := range aggs {
-		if a.EventType == "template_impression" {
+		switch a.EventType {
+		case "template_impression":
 			imps7d[a.TemplateID] += a.Cnt
 			totalImps += a.Cnt
-		} else {
+		case "remake_submit":
 			subs7d[a.TemplateID] += a.Cnt
 			totalSubs += a.Cnt
+		case "template_open":
+			opens7d[a.TemplateID] += a.Cnt
+		case "preview_complete":
+			completes7d[a.TemplateID] += a.Cnt
+		case "preview_loop_ge2":
+			loops7d[a.TemplateID] += a.Cnt
+		case "remake_click":
+			clicks7d[a.TemplateID] += a.Cnt
+		case "template_favorite":
+			favs7d[a.TemplateID] += a.Cnt
 		}
 	}
 
@@ -920,13 +945,27 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 	if totalImps >= 100 && totalSubs > 0 {
 		baselineCVR = float64(totalSubs) / float64(totalImps)
 	}
+	effectiveColdStartImps := opts.ColdStartTargetImps
+	if opts.AdaptiveColdStart {
+		eligibleTemplateCount := 0
+		for i := range features {
+			if features[i].IsFemaleSolo && features[i].PoolStage != influencer.PoolStageDemoted {
+				eligibleTemplateCount++
+			}
+		}
+		effectiveColdStartImps = influencer.ComputeAdaptiveColdStartImps(totalImps, eligibleTemplateCount, opts.ColdStartTargetImps)
+	}
 
 	// Evaluate cold-start graduates (top 80% active, bottom 20% demoted).
 	type graduateCandidate struct {
-		feat InfluencerTemplateFeature
-		cvr  float64
+		feat        InfluencerTemplateFeature
+		cvr         float64
+		shallowRate float64
+		imps        int64
+		submits     int64
 	}
 	readyByCategory := map[string][]graduateCandidate{}
+	lowTrafficAdaptive := opts.AdaptiveColdStart && effectiveColdStartImps < 50
 
 	for i := range features {
 		f := &features[i]
@@ -940,18 +979,47 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 			"bayesian_cvr":      newCVR,
 			"updated_at":        nowSec,
 		}
+		if canonCat := influencer.NormalizeHomeFeedCategory(f.Category, DecodeStringSliceJSON(f.ActionTypesJSON)); canonCat != "" && canonCat != f.Category {
+			updates["category"] = canonCat
+			f.Category = canonCat
+		}
 		if f.PoolStage == influencer.PoolStageColdStart {
 			totalCS := max(f.TotalColdStartImps, fImps)
 			updates["total_cold_start_imps"] = totalCS
 			f.TotalColdStartImps = totalCS
-			if totalCS >= opts.ColdStartTargetImps {
-				readyByCategory[f.Category] = append(readyByCategory[f.Category], graduateCandidate{feat: *f, cvr: newCVR})
+			if totalCS >= effectiveColdStartImps {
+				shallowRate := 0.0
+				// Compute shallow engagement strictly in low-traffic adaptive mode with valid 7d sample.
+				if lowTrafficAdaptive && fImps >= influencer.DefaultColdStartMinImps {
+					shallowRate = influencer.ComputeColdStartShallowEngagementRate(
+						fImps,
+						opens7d[f.TemplateID],
+						completes7d[f.TemplateID],
+						loops7d[f.TemplateID],
+						clicks7d[f.TemplateID],
+						favs7d[f.TemplateID],
+					)
+				}
+				readyByCategory[f.Category] = append(readyByCategory[f.Category], graduateCandidate{
+					feat:        *f,
+					cvr:         newCVR,
+					shallowRate: shallowRate,
+					imps:        fImps,
+					submits:     fSubs,
+				})
 			} else if f.ColdStartScopeType == influencer.ColdStartScopeNarrowTag &&
 				f.ColdStartWidenedAt == 0 &&
 				f.ColdStartStartedAt > 0 &&
 				nowSec-f.ColdStartStartedAt >= opts.ColdStartWidenSeconds {
 				// Failure boundary 1: widen starved narrow-tag cold-start items to aesthetic_bucket after 72h.
 				updates["cold_start_scope_type"] = influencer.ColdStartScopeAestheticBucket
+				updates["cold_start_widened_at"] = nowSec
+				summary.WidenedColdStart++
+			} else if f.ColdStartScopeType == influencer.ColdStartScopeAestheticBucket &&
+				f.ColdStartWidenedAt > 0 &&
+				nowSec-f.ColdStartWidenedAt >= opts.ColdStartWidenSeconds {
+				// Second-stage widening: expose starved aesthetic_bucket cold-start items globally after another 72h.
+				updates["cold_start_scope_type"] = influencer.ColdStartScopeGlobal
 				updates["cold_start_widened_at"] = nowSec
 				summary.WidenedColdStart++
 			}
@@ -964,8 +1032,28 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 
 	for _, group := range readyByCategory {
 		sort.SliceStable(group, func(i, j int) bool {
+			if lowTrafficAdaptive {
+				// Lexicographic tiering guarantees a zero-submit item can never outrank a converting item.
+				iHasSub := group[i].submits > 0
+				jHasSub := group[j].submits > 0
+				if iHasSub != jHasSub {
+					return iHasSub
+				}
+				if !iHasSub {
+					if group[i].shallowRate != group[j].shallowRate {
+						return group[i].shallowRate > group[j].shallowRate
+					}
+					if group[i].cvr != group[j].cvr {
+						return group[i].cvr > group[j].cvr
+					}
+					return group[i].feat.TemplateID < group[j].feat.TemplateID
+				}
+			}
 			if group[i].cvr != group[j].cvr {
 				return group[i].cvr > group[j].cvr
+			}
+			if lowTrafficAdaptive && group[i].shallowRate != group[j].shallowRate {
+				return group[i].shallowRate > group[j].shallowRate
 			}
 			return group[i].feat.TemplateID < group[j].feat.TemplateID
 		})
@@ -976,8 +1064,13 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 		for idx, item := range group {
 			nextStage := influencer.PoolStageActive
 			if idx >= promoteCount {
-				nextStage = influencer.PoolStageDemoted
-				summary.DemotedFromCold++
+				// Protect high shallow-engagement items only in low-traffic adaptive mode within [15, 50) 7d imps.
+				if lowTrafficAdaptive && item.submits == 0 && item.imps >= influencer.DefaultColdStartMinImps && item.imps < 50 && item.shallowRate >= 0.12 {
+					summary.PromotedToActive++
+				} else {
+					nextStage = influencer.PoolStageDemoted
+					summary.DemotedFromCold++
+				}
 			} else {
 				summary.PromotedToActive++
 			}

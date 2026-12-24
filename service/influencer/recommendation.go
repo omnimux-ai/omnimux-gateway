@@ -68,6 +68,7 @@ const (
 	DefaultFavoriteLimit       = 200
 	DefaultBayesianSmoothM     = 50.0
 	DefaultBayesianBaseP0      = 0.03
+	DefaultColdStartMinImps    = 15
 	DefaultColdStartImps       = 150
 	DefaultColdStartWidenH     = 72
 	DefaultEditorialMaxPage    = 2
@@ -650,6 +651,46 @@ func ComputeBayesianCVR(remakeSubmits, impressions int64, baselineP0 float64) fl
 	sub := max(int64(0), remakeSubmits)
 	imp := max(int64(0), impressions)
 	return (float64(sub) + DefaultBayesianSmoothM*baselineP0) / (float64(imp) + DefaultBayesianSmoothM)
+}
+
+// ComputeAdaptiveColdStartImps scales the cold-start graduation impression threshold
+// to surface traffic volume, clamped within [DefaultColdStartMinImps, maxTargetImps].
+func ComputeAdaptiveColdStartImps(totalSurfaceImps7d int64, templateCount int, maxTargetImps int64) int64 {
+	if maxTargetImps <= 0 {
+		maxTargetImps = DefaultColdStartImps
+	}
+	if maxTargetImps <= DefaultColdStartMinImps {
+		return maxTargetImps
+	}
+	avgPerTpl := float64(max(int64(0), totalSurfaceImps7d)) / float64(max(1, templateCount))
+	adaptive := int64(math.Round(avgPerTpl * 3.0))
+	return max(int64(DefaultColdStartMinImps), min(maxTargetImps, adaptive))
+}
+
+// ComputeColdStartShallowEngagementRate returns a bounded [0, 1] shallow-engagement proxy
+// from high-signal non-conversion interactions during low-traffic cold-start evaluation.
+func ComputeColdStartShallowEngagementRate(impressions, opens, previewCompletes, previewLoops, remakeClicks, favorites int64) float64 {
+	if impressions <= 0 {
+		return 0
+	}
+	weighted := float64(max(int64(0), remakeClicks))*1.0 +
+		float64(max(int64(0), favorites))*0.8 +
+		float64(max(int64(0), previewLoops))*0.6 +
+		float64(max(int64(0), previewCompletes))*0.4 +
+		float64(max(int64(0), opens))*0.25
+	return min(1.0, max(0.0, weighted/float64(impressions)))
+}
+
+// ComputeCVRConversionFactor converts a bucket CVR relative to baseline into a bounded
+// [0.75, 1.50] supply-priority multiplier so exploration buckets never drop to zero.
+func ComputeCVRConversionFactor(bucketCVR, baselineCVR float64) float64 {
+	if baselineCVR <= 0 || math.IsNaN(baselineCVR) || math.IsInf(baselineCVR, 0) {
+		baselineCVR = DefaultBayesianBaseP0
+	}
+	if bucketCVR <= 0 || math.IsNaN(bucketCVR) || math.IsInf(bucketCVR, 0) {
+		return 0.75
+	}
+	return max(0.75, min(1.50, bucketCVR/baselineCVR))
 }
 
 // IdentityFitInput describes first-party structured asset traits used to score S_identity_fit.

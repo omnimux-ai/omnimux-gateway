@@ -1,6 +1,7 @@
 package influencer
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -107,8 +108,24 @@ func TestDynamicDailyCrawlBudgetAndQuotas(t *testing.T) {
 	assert.Equal(t, 36, twenty.EffectiveBudget)
 	assert.Equal(t, 40, twenty.UserBudgetCap)
 
+	twentyOne := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 21, MergedBucketTargetSum: 100})
+	assert.Equal(t, 42, twentyOne.UserBudgetCap)
+
 	hundred := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200})
-	assert.Equal(t, 60, hundred.EffectiveBudget, "hard ceiling must cap runaway DAU demand")
+	assert.Greater(t, hundred.EffectiveBudget, 60, "default dynamic budget must scale past legacy 60 ceiling")
+	assert.Equal(t, 4+20*2+int(math.Floor(2.0*math.Pow(80, 0.75))), hundred.EffectiveBudget)
+
+	fiveHundred := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 500, MergedBucketTargetSum: 1000})
+	assert.Greater(t, fiveHundred.EffectiveBudget, hundred.EffectiveBudget)
+
+	capped := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200, MaxCeiling: 60})
+	assert.Equal(t, 60, capped.EffectiveBudget, "explicit positive MaxCeiling must still act as emergency brake")
+
+	lowCap := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200, MaxCeiling: 3})
+	assert.Equal(t, 6, lowCap.EffectiveBudget, "positive MaxCeiling below MinFloor clamps to MinFloor")
+
+	negCap := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 100, MergedBucketTargetSum: 200, MaxCeiling: -5})
+	assert.Equal(t, hundred.EffectiveBudget, negCap.EffectiveBudget, "negative MaxCeiling behaves as uncapped")
 
 	explicitZero := ComputeDynamicDailyCrawlBudget(DynamicBudgetInput{ActiveUsers: 10, MergedBucketTargetSum: 0, HasExplicitDemand: true})
 	assert.Equal(t, 6, explicitZero.EffectiveBudget, "explicit zero remaining demand must not fall back to per-user cap")
@@ -185,4 +202,28 @@ func TestAssembleFeedCreatorDiversityCaseInsensitive(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, sameCount, "mixed-case and lowercased Douyin source_creator_key must share creator diversity quota")
+}
+
+func TestAdaptiveColdStartAndCVRFactor(t *testing.T) {
+	assert.Equal(t, int64(15), ComputeAdaptiveColdStartImps(100, 300, 150))
+	assert.Equal(t, int64(150), ComputeAdaptiveColdStartImps(100, 0, 0))
+	assert.Equal(t, int64(30), ComputeAdaptiveColdStartImps(1000, 100, 150))
+	assert.Equal(t, int64(150), ComputeAdaptiveColdStartImps(10000, 100, 150))
+
+	rate := ComputeColdStartShallowEngagementRate(20, 4, 2, 1, 1, 1)
+	assert.InDelta(t, (4*0.25+2*0.4+1*0.6+1*1.0+1*0.8)/20.0, rate, 1e-6)
+	assert.Equal(t, 1.0, ComputeColdStartShallowEngagementRate(1, 5, 5, 5, 5, 5))
+	assert.Equal(t, 0.0, ComputeColdStartShallowEngagementRate(10, -2, -1, -1, -1, -1))
+	assert.Equal(t, 0.0, ComputeColdStartShallowEngagementRate(0, 5, 5, 5, 5, 5))
+
+	assert.Equal(t, 0.75, ComputeCVRConversionFactor(0, 0.03))
+	assert.Equal(t, 0.75, ComputeCVRConversionFactor(0.005, 0.03))
+	assert.Equal(t, 0.75, ComputeCVRConversionFactor(math.NaN(), 0.03))
+	assert.Equal(t, 0.75, ComputeCVRConversionFactor(math.Inf(1), 0.03))
+	assert.InDelta(t, 1.0, ComputeCVRConversionFactor(0.03, 0), 1e-6)
+	assert.InDelta(t, 1.0, ComputeCVRConversionFactor(0.03, -1), 1e-6)
+	assert.InDelta(t, 1.0, ComputeCVRConversionFactor(0.03, math.NaN()), 1e-6)
+	assert.InDelta(t, 1.0, ComputeCVRConversionFactor(0.03, math.Inf(1)), 1e-6)
+	assert.InDelta(t, 1.0, ComputeCVRConversionFactor(0.03, 0.03), 1e-6)
+	assert.Equal(t, 1.50, ComputeCVRConversionFactor(0.10, 0.03))
 }
