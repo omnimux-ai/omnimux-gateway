@@ -1607,17 +1607,29 @@ func TestSendEmailVerificationNumericCodeAndFailedDeliveryCleanup(t *testing.T) 
 		To   string `json:"to"`
 		HTML string `json:"html"`
 	}
-	var delivered []deliveredEmail
-	failDelivery := false
-	replacementCode := ""
+	var (
+		mu              sync.Mutex
+		delivered       []deliveredEmail
+		failDelivery    bool
+		holdDelivery    bool
+		enteredDelivery chan struct{}
+		releaseDelivery chan struct{}
+	)
 	emailServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body deliveredEmail
 		require.NoError(t, common.DecodeJson(r.Body, &body))
+		mu.Lock()
 		delivered = append(delivered, body)
-		if failDelivery {
-			if replacementCode != "" {
-				common.RegisterVerificationCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose)
-			}
+		shouldFail := failDelivery
+		shouldHold := holdDelivery
+		entered := enteredDelivery
+		release := releaseDelivery
+		mu.Unlock()
+		if shouldHold {
+			entered <- struct{}{}
+			<-release
+		}
+		if shouldFail {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"success":false,"message":"smtp down"}`))
 			return
@@ -1655,20 +1667,42 @@ func TestSendEmailVerificationNumericCodeAndFailedDeliveryCleanup(t *testing.T) 
 	ctx, _ = gin.CreateTestContext(resp)
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
 	SendEmailVerification(ctx)
+	require.Equal(t, http.StatusOK, resp.Code)
+	assert.Contains(t, resp.Body.String(), `"success":false`)
 	require.Len(t, delivered, 2)
 	failedMatches := codeRe.FindStringSubmatch(delivered[1].HTML)
 	require.Len(t, failedMatches, 2)
 	assert.False(t, common.VerifyCodeWithKey(targetEmail, failedMatches[1], common.EmailVerificationPurpose))
 
-	// 3. Repeated late delivery failures (>= maxVerificationAttempts) must not consume attempts or revoke a newer code.
-	replacementCode = "654321"
-	for range 6 {
-		resp = httptest.NewRecorder()
-		ctx, _ = gin.CreateTestContext(resp)
-		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
-		SendEmailVerification(ctx)
+	// 3. Six concurrent late delivery failures must not increment attempts on or revoke a single newer code.
+	const lateFailures = 6
+	const replacementCode = "replacement-otp"
+	enteredDelivery = make(chan struct{}, lateFailures)
+	releaseDelivery = make(chan struct{})
+	mu.Lock()
+	holdDelivery = true
+	mu.Unlock()
+
+	var wg sync.WaitGroup
+	for range lateFailures {
+		wg.Go(func() {
+			r := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(r)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(targetEmail), nil)
+			SendEmailVerification(c)
+		})
 	}
-	require.Len(t, delivered, 8)
+	for range lateFailures {
+		<-enteredDelivery
+	}
+	common.RegisterVerificationCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose)
+	close(releaseDelivery)
+	wg.Wait()
+
+	mu.Lock()
+	totalDelivered := len(delivered)
+	mu.Unlock()
+	require.Equal(t, 2+lateFailures, totalDelivered)
 	assert.True(t, common.ConsumeCodeWithKey(targetEmail, replacementCode, common.EmailVerificationPurpose))
 }
 

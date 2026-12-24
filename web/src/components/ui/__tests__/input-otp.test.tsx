@@ -173,6 +173,7 @@ describe('InputOTP', () => {
     ['2026-12-24 482  910', '482910'],
     ['2026-12-24 482 - 910', '482910'],
     ['4 8 2 9 1 0', '482910'],
+    ['2026 4  8  2  9  1  0', '482910'],
   ])('extracts 6-digit code from pasted text %s', (pasted, expected) => {
     const { container } = render(<ControlledOtp />)
     const input = container.querySelector(
@@ -262,6 +263,13 @@ describe('InputOTP', () => {
     const slots = getSlotElements(container)
     expect(slots[2]).toHaveAttribute('data-active', 'true')
     expect(slots[5]).toHaveAttribute('data-active', 'false')
+
+    // Rejected non-digit input does not move active slot highlight.
+    fireEvent.change(input, {
+      target: { value: '48a2910', selectionStart: 3 },
+    })
+    expect(input).toHaveValue('482910')
+    expect(getSlotElements(container)[2]).toHaveAttribute('data-active', 'true')
   })
 
   it('supports uncontrolled defaultValue, forwardRef, and preventScroll autoFocus', () => {

@@ -102,7 +102,7 @@ export function normalizeOtpValue(
     if (maxLength >= 2) {
       const spacedMatch = visible.match(
         new RegExp(
-          `(?:^|[^\\d\\-\\u2013\\u2014])((?:\\d[\\u00A0\\s]){${maxLength - 1}}\\d)(?![\\d\\-\\u2013\\u2014])`
+          `(?:^|[^\\d\\-\\u2013\\u2014])((?:\\d[\\u00A0\\s]+){${maxLength - 1}}\\d)(?![\\d\\-\\u2013\\u2014])`
         )
       )
       if (spacedMatch?.[1]) {
@@ -389,7 +389,7 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
     }
 
     const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
-      const wasComposing = isComposingRef.current
+      const wasComposing = isComposingRef.current || composingRaw !== null
       isComposingRef.current = false
       setIsFocused(false)
       setComposingRaw(null)
