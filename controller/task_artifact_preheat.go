@@ -42,6 +42,8 @@ const (
 	taskVideoDerivedTimeout         = 30 * time.Second
 	motionPreSuccessMuxTimeout      = 90 * time.Second
 	motionPreSuccessFaceLockTimeout = 180 * time.Second
+	motionFaceLockMuxHeadroom       = 45 * time.Second
+	motionFaceLockMinBudget         = 5 * time.Second
 
 	// Poster probes answer the list request: they run concurrently and give up
 	// together, so a slow object store cannot stretch the response.
@@ -152,7 +154,18 @@ func applyDepthMotionFaceLockBytes(ctx context.Context, task *model.Task, rawByt
 	if srcURL == "" || !strings.HasPrefix(strings.ToLower(srcURL), "https://") {
 		return rawBytes, rawMime, service.MotionFaceLockStatusSkippedNoSource
 	}
-	lockedBytes, status, err := service.InfluencerMotionFaceLocker(ctx, rawBytes, srcURL)
+	lockCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		budget := time.Until(deadline) - motionFaceLockMuxHeadroom
+		if budget < motionFaceLockMinBudget {
+			logger.LogWarn(ctx, common.LogText("task %s motion face lock skipped (insufficient deadline headroom); preserving unlocked video (%s)", task.TaskID, service.MotionFaceLockStatusDegradedUnlocked))
+			return rawBytes, rawMime, service.MotionFaceLockStatusDegradedUnlocked
+		}
+		var cancel context.CancelFunc
+		lockCtx, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
+	}
+	lockedBytes, status, err := service.InfluencerMotionFaceLocker(lockCtx, rawBytes, srcURL)
 	if err != nil || len(lockedBytes) == 0 {
 		logger.LogWarn(ctx, common.LogText("task %s motion face lock failed (%v); preserving unlocked video (%s)", task.TaskID, err, service.MotionFaceLockStatusDegradedUnlocked))
 		return rawBytes, rawMime, service.MotionFaceLockStatusDegradedUnlocked

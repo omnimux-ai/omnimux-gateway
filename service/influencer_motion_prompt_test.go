@@ -1333,5 +1333,12 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, MotionFaceLockStatusLocked, status)
 		assert.Empty(t, redirectAuth)
+
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_TIMEOUT", "300")
+		_, _, clamped := influencerMotionFaceLockConfig()
+		assert.Equal(t, 135*time.Second, clamped)
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_TIMEOUT", "1")
+		_, _, clampedMin := influencerMotionFaceLockConfig()
+		assert.Equal(t, 15*time.Second, clampedMin)
 	})
 }

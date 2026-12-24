@@ -388,5 +388,33 @@ func TestFinalizeDepthMotionAudioBeforeSuccessAndVideoProxy(t *testing.T) {
 		stored, _, err := service.ReadTaskArtifact(context.Background(), &doneFail, taskVideoArtifactKey, 1<<20)
 		require.NoError(t, err)
 		assert.Equal(t, muxedVideoBytes, stored)
+
+		// 4) Deadline headroom is reserved for mux/persist, and tight deadlines skip face lock cleanly
+		lockMode.Store("ok")
+		var seenLockDeadline time.Time
+		service.InfluencerMotionFaceLocker = func(lockCtx context.Context, video []byte, _ string) ([]byte, string, error) {
+			seenLockDeadline, _ = lockCtx.Deadline()
+			return lockedBytes, service.MotionFaceLockStatusLocked, nil
+		}
+		parentCtx, parentCancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer parentCancel()
+		parentDeadline, _ := parentCtx.Deadline()
+		_, _, st := applyDepthMotionFaceLockBytes(parentCtx, humanTask, silentVideoBytes, "video/mp4")
+		assert.Equal(t, service.MotionFaceLockStatusLocked, st)
+		assert.False(t, seenLockDeadline.IsZero())
+		assert.GreaterOrEqual(t, parentDeadline.Sub(seenLockDeadline), motionFaceLockMuxHeadroom-time.Second)
+
+		tightCtx, tightCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer tightCancel()
+		beforeTight := lockCalls.Load()
+		service.InfluencerMotionFaceLocker = func(_ context.Context, _ []byte, _ string) ([]byte, string, error) {
+			lockCalls.Add(1)
+			return lockedBytes, service.MotionFaceLockStatusLocked, nil
+		}
+		gotTight, gotTightMime, tightStatus := applyDepthMotionFaceLockBytes(tightCtx, humanTask, silentVideoBytes, "video/mp4")
+		assert.Equal(t, beforeTight, lockCalls.Load())
+		assert.Equal(t, service.MotionFaceLockStatusDegradedUnlocked, tightStatus)
+		assert.Equal(t, silentVideoBytes, gotTight)
+		assert.Equal(t, "video/mp4", gotTightMime)
 	})
 }

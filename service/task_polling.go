@@ -1089,6 +1089,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			task.PrivateData.ResultURL = snap.ResultURL
 			task.PrivateData.PluginState = snap.PluginState
 			task.PrivateData.MotionAudioMuxStatus = ""
+			task.PrivateData.MotionFaceLockStatus = ""
 			task.PrivateData.PostUpscale = snapPostUpscale
 			return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassTransient, 0, "pre-success artifact finalization failed: "+preErr.Error())
 		}

@@ -11,6 +11,7 @@ import asyncio
 import hmac
 import ipaddress
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -387,6 +388,7 @@ class FaceLockService:
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            start_new_session=True,
         )
         timed_out = threading.Event()
 
@@ -394,14 +396,14 @@ class FaceLockService:
             timed_out.set()
             if proc.poll() is None:
                 try:
-                    proc.terminate()
+                    os.killpg(proc.pid, signal.SIGTERM)
                 except OSError:
                     pass
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     try:
-                        proc.kill()
+                        os.killpg(proc.pid, signal.SIGKILL)
                     except OSError:
                         pass
 
@@ -421,6 +423,11 @@ class FaceLockService:
             rc = proc.wait(timeout=10)
         finally:
             timer.cancel()
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
 
         swap_ms = (time.perf_counter() - t0) * 1000.0
         if timed_out.is_set():

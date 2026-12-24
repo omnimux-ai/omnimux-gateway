@@ -19,7 +19,9 @@ import (
 const (
 	influencerMotionFaceLockDefaultTimeoutSec = 120
 	influencerMotionFaceLockMinTimeoutSec     = 15
-	influencerMotionFaceLockMaxTimeoutSec     = 300
+	// Stay strictly below Modal's 150s sync cutoff and preserve >=45s headroom
+	// inside the 180s outer postprocess/handoff deadlines.
+	influencerMotionFaceLockMaxTimeoutSec = 135
 
 	MotionFaceLockStatusLocked           = "locked"
 	MotionFaceLockStatusSkippedDisabled  = "skipped_disabled"
