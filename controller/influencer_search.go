@@ -331,6 +331,7 @@ func PostInfluencerExploreSearchQuery(c *gin.Context) {
 	now := time.Now()
 	recRes, err := model.RecordInfluencerSearchQuery(ctx, model.InfluencerSearchRecordInput{
 		Surface:           poolSurface,
+		EventSurface:      surface,
 		UserID:            userID,
 		ActorHash:         actorHash,
 		DisplayQuery:      displayQuery,

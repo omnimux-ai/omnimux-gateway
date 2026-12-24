@@ -1018,6 +1018,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
+	c.Set("influencer_request_surface", string(surface))
 	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}

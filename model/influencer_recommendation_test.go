@@ -636,6 +636,38 @@ func TestInfluencerRecommendationDatabaseMatrix(t *testing.T) {
 			afterNonAdapt, err := ListInfluencerTemplateFeatures(ctx, "app")
 			require.NoError(t, err)
 			assert.Equal(t, influencer.PoolStageDemoted, afterNonAdapt["tpl_na_4"].PoolStage)
+
+			// Web-surface feed events must feed into the shared canonical "app" pool maintenance metrics.
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_web_shared_1", Category: "kpop",
+				TagsJSON: `["kpop_idol"]`, ActionTypesJSON: `["kpop_beat"]`, AestheticStylesJSON: `["kpop_idol"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "half_body", MotionIntensity: "high", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.85, PoolStage: influencer.PoolStageActive,
+				BayesianCVR: influencer.DefaultBayesianBaseP0, CreatedAt: now - 3600, UpdatedAt: now,
+			}).Error)
+			require.NoError(t, db.Create(&[]InfluencerFeedEvent{
+				{
+					EventID: "ev_web_shared_imp", UserID: 301, Surface: influencer.FeedSurfaceWeb,
+					SessionID: "s_web", TemplateID: "tpl_web_shared_1", EventType: "template_impression", TagsJSON: "[]", CreatedAt: now - 60,
+				},
+				{
+					EventID: "ev_web_shared_sub", UserID: 301, Surface: influencer.FeedSurfaceWeb,
+					SessionID: "s_web", TemplateID: "tpl_web_shared_1", EventType: "remake_submit", TagsJSON: "[]", CreatedAt: now - 30,
+				},
+			}).Error)
+			_, err = RunInfluencerRecMaintenancePass(ctx, now, InfluencerRecMaintenanceOptions{
+				Surface:               "app",
+				ColdStartTargetImps:   150,
+				ColdStartWidenSeconds: 72 * 3600,
+				EditorialMinImps:      200,
+				BaselineFallbackCVR:   0.03,
+			})
+			require.NoError(t, err)
+			afterShared, err := ListInfluencerTemplateFeatures(ctx, "app")
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), afterShared["tpl_web_shared_1"].Impressions7d)
+			assert.Equal(t, int64(1), afterShared["tpl_web_shared_1"].RemakeSubmits7d)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

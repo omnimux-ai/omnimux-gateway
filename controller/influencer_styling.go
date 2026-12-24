@@ -194,13 +194,13 @@ type influencerStylingBuildOptions struct {
 
 // Resolve pinned inputs against the approved release before treating their media
 // as catalog-owned. Private uploads and arbitrary client URLs use the normal checks.
-func resolveStylingCatalogPin(ctx context.Context, surface string, pin referencetemplates.AssetRef) (referencetemplates.ResolvedAsset, string, error) {
+func resolveStylingCatalogPin(ctx context.Context, surface string, pin referencetemplates.AssetRef, allowAppFallback bool) (referencetemplates.ResolvedAsset, string, error) {
 	directory, err := referencetemplates.CurrentCatalog(ctx)
 	if err != nil {
 		return referencetemplates.ResolvedAsset{}, "", err
 	}
 	resolved, ok := directory.Resolve(surface, pin)
-	if !ok && surface == "web" {
+	if !ok && allowAppFallback && surface == "web" {
 		resolved, ok = directory.Resolve("app", pin)
 	}
 	if !ok {
@@ -332,7 +332,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			if surface != "web" || pin.Usage != string(referencetemplates.SlotPortrait) {
 				return nil, nil, "invalid_reference_image", fmt.Errorf("subject_pins requires portrait references")
 			}
-			resolved, upstreamURL, err := resolveStylingCatalogPin(ctx, surface, *pin)
+			resolved, upstreamURL, err := resolveStylingCatalogPin(ctx, surface, *pin, false)
 			if err != nil {
 				return nil, nil, "invalid_reference_image", err
 			}
@@ -376,7 +376,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		if ref.Revision != "" {
 			resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, surface, referencetemplates.AssetRef{
 				AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot,
-			})
+			}, true)
 			if err != nil {
 				return nil, nil, "invalid_reference_image", err
 			}
@@ -526,8 +526,9 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 	}
 
 	type queuedPin struct {
-		ref referencetemplates.AssetRef
-		url string
+		ref              referencetemplates.AssetRef
+		url              string
+		allowAppFallback bool
 	}
 	pins := map[int]queuedPin{}
 	if meta.AssetSurface != "" {
@@ -537,7 +538,7 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 				return false
 			}
 			if pin != nil {
-				pins[i] = queuedPin{ref: *pin, url: meta.SubjectImages[i]}
+				pins[i] = queuedPin{ref: *pin, url: meta.SubjectImages[i], allowAppFallback: false}
 			}
 		}
 		for i, ref := range meta.References {
@@ -546,7 +547,8 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 					ref: referencetemplates.AssetRef{
 						AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: ref.Slot,
 					},
-					url: ref.URL,
+					url:              ref.URL,
+					allowAppFallback: true,
 				}
 			}
 		}
@@ -579,7 +581,7 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 				if trimmed != stylingCatalogQueueURL(pin.url) {
 					return false, fmt.Errorf("queued asset URL does not match pin")
 				}
-				resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin.ref)
+				resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin.ref, pin.allowAppFallback)
 				if err != nil {
 					return false, err
 				}

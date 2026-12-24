@@ -262,7 +262,7 @@ var influencerModelPrivateGroups = map[string]InfluencerModelPolicyEntry{
 const (
 	// InfluencerVideoModelSeedance25 serves legacy/default Influencer video tiers.
 	InfluencerVideoModelSeedance25 = "seedance-2-5"
-	// InfluencerVideoModelSeedance26 serves App 720p Influencer video tiers.
+	// InfluencerVideoModelSeedance26 serves App and Web 720p Influencer video tiers.
 	InfluencerVideoModelSeedance26 = "seedance-2-6"
 )
 

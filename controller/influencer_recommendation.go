@@ -383,7 +383,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 	userID := c.GetInt("id")
 	seenIDs := map[string]bool{}
 	if cursorToken := strings.TrimSpace(c.Query("cursor")); cursorToken != "" && !refresh {
-		if state, found := loadInfluencerFeedCursor(cursorToken, userID, poolSurface, category); found {
+		if state, found := loadInfluencerFeedCursor(cursorToken, userID, surface, category); found {
 			for _, id := range state.SeenIDs {
 				seenIDs[id] = true
 			}
@@ -654,7 +654,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 				RecTraceID:    recTraceID,
 				TemplateID:    src.ID,
 				UserID:        userID,
-				Surface:       poolSurface,
+				Surface:       surface,
 				SourceChannel: entry.SourceChannel,
 				Position:      idx,
 				CreatedAt:     nowSec,
@@ -673,7 +673,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 	if hasMore {
 		nextCursor = saveInfluencerFeedCursor(influencerFeedCursorState{
 			UserID:    userID,
-			Surface:   poolSurface,
+			Surface:   surface,
 			SessionID: sessionID,
 			Category:  category,
 			SeenIDs:   nextSeen,
@@ -1126,6 +1126,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		return
 	}
 	var req struct {
+		Surface   string `json:"surface"`
 		SessionID string `json:"session_id"`
 		Events    []struct {
 			EventID    string   `json:"event_id"`
@@ -1153,6 +1154,15 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
+	defaultSurface := influencerExploreSurfaceApp
+	if strings.TrimSpace(req.Surface) != "" {
+		parsedSurf, ok := parseInfluencerExploreSurface(req.Surface, false)
+		if !ok {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
+			return
+		}
+		defaultSurface = parsedSurf
+	}
 
 	userID := c.GetInt("id")
 	ctx := c.Request.Context()
@@ -1179,7 +1189,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		}
 
 		sourceChannel := ""
-		evSurface := influencerExploreSurfaceApp
+		evSurface := defaultSurface
 		if traceID != "" && tplID != "" {
 			if attr, aErr := model.LookupInfluencerRecAttribution(ctx, userID, traceID, tplID); aErr == nil && attr != nil {
 				sourceChannel = attr.SourceChannel
@@ -1238,11 +1248,12 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		if !claimed {
 			continue
 		}
-		if eErr := model.RecordEditorialExposureEvent(ctx, userID, edRow.Surface, edRow.TemplateID, false); eErr != nil {
+		edPoolSurface := resolveSharedInfluencerExplorePool(edRow.Surface)
+		if eErr := model.RecordEditorialExposureEvent(ctx, userID, edPoolSurface, edRow.TemplateID, false); eErr != nil {
 			common.SysError("record editorial impression exposure failed: " + eErr.Error())
 		}
 		if uErr := model.DB.WithContext(ctx).Model(&model.InfluencerEditorialCampaign{}).
-			Where("surface = ? AND template_id = ? AND status = ?", edRow.Surface, edRow.TemplateID, "active").
+			Where("surface = ? AND template_id = ? AND status = ?", edPoolSurface, edRow.TemplateID, "active").
 			UpdateColumn("impressions_total", gorm.Expr("impressions_total + ?", 1)).Error; uErr != nil {
 			common.SysError("increment editorial impressions_total failed: " + uErr.Error())
 		}
@@ -1255,6 +1266,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		if surface == "" {
 			surface = influencerExploreSurfaceApp
 		}
+		surface = resolveSharedInfluencerExplorePool(surface)
 		if fm, ok := featureMapsBySurface[surface]; ok {
 			return fm
 		}
@@ -1403,7 +1415,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 	for _, ev := range inserted {
 		if ev.SourceChannel == influencer.SourceChannelEditorial && ev.TemplateID != "" {
 			if ev.EventType == "template_open" || ev.EventType == "remake_click" {
-				clickedEditorial[editorialClickKey{surface: ev.Surface, templateID: ev.TemplateID}] = true
+				clickedEditorial[editorialClickKey{surface: resolveSharedInfluencerExplorePool(ev.Surface), templateID: ev.TemplateID}] = true
 			}
 		}
 	}
@@ -1417,13 +1429,16 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 }
 
 // recordInfluencerRemakeSubmitAttribution records a server-side remake_submit event once per taskID.
-func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, recTraceID, templateID, taskID string) {
+func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, recTraceID, templateID, taskID, fallbackSurface string) {
 	if userID <= 0 {
 		return
 	}
 	nowSec := time.Now().Unix()
 	sourceChannel := ""
 	attrSurface := influencerExploreSurfaceApp
+	if fallbackSurface == influencerExploreSurfaceWeb || fallbackSurface == influencerExploreSurfaceApp {
+		attrSurface = fallbackSurface
+	}
 	resolvedTemplateID := strings.TrimSpace(templateID)
 	traceID := strings.TrimSpace(recTraceID)
 	if len(traceID) > influencerFeedMaxTraceLen {
@@ -1440,11 +1455,12 @@ func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, re
 			}
 		}
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(attrSurface)
 	eventID := "remake_" + strings.TrimSpace(taskID)
 	if strings.TrimSpace(taskID) == "" {
 		eventID = newOpaqueRecID("remake")
 	}
-	tags := resolveTemplateTagsForSurface(ctx, attrSurface, resolvedTemplateID)
+	tags := resolveTemplateTagsForSurface(ctx, poolSurface, resolvedTemplateID)
 	inserted, err := model.RecordInfluencerFeedEventsBatch(ctx, []model.InfluencerFeedEvent{{
 		EventID:       eventID,
 		UserID:        userID,
@@ -1468,7 +1484,7 @@ func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, re
 
 	if sourceChannel == influencer.SourceChannelEditorial && resolvedTemplateID != "" {
 		_ = model.DB.WithContext(ctx).Model(&model.InfluencerEditorialCampaign{}).
-			Where("surface = ? AND template_id = ? AND status = ?", attrSurface, resolvedTemplateID, "active").
+			Where("surface = ? AND template_id = ? AND status = ?", poolSurface, resolvedTemplateID, "active").
 			UpdateColumn("remake_submits_total", gorm.Expr("remake_submits_total + ?", 1)).Error
 	}
 

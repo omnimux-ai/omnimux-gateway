@@ -350,8 +350,8 @@ func TestInfluencerRecommendationControllerAcceptance(t *testing.T) {
 	recUser3 := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=app&category=recommended&page_size=20", 3, nil, nil)
 	var user3Env feedRespEnvelope
 	require.NoError(t, common.Unmarshal(recUser3.Body.Bytes(), &user3Env))
-	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_remake_01")
-	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_remake_01")
+	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_remake_01", "")
+	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_remake_01", "")
 	var remEv model.InfluencerFeedEvent
 	require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 3, "remake_task_remake_01").First(&remEv).Error)
 	assert.Equal(t, user3Env.Data.Items[0].SourceChannel, remEv.SourceChannel)
@@ -360,17 +360,17 @@ func TestInfluencerRecommendationControllerAcceptance(t *testing.T) {
 	assert.Equal(t, 1, p3Rem.TotalRemakeSubmits, "duplicate taskID must not double-increment remake submits")
 
 	// Cross-user spoofed rec_trace_id resolves to empty source_channel.
-	recordInfluencerRemakeSubmitAttribution(ctx, 9, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_spoof_9")
+	recordInfluencerRemakeSubmitAttribution(ctx, 9, user3Env.Data.RecTraceID, user3Env.Data.Items[0].ID, "task_spoof_9", "")
 	var spoofEv model.InfluencerFeedEvent
 	require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 9, "remake_task_spoof_9").First(&spoofEv).Error)
 	assert.Empty(t, spoofEv.SourceChannel)
 
 	// Mismatched or empty templateID must NOT fall back to an unrelated template on the same trace.
-	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, "tpl_unrelated_missing", "task_mismatch_3")
+	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, "tpl_unrelated_missing", "task_mismatch_3", "")
 	var mismatchAttrEv model.InfluencerFeedEvent
 	require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 3, "remake_task_mismatch_3").First(&mismatchAttrEv).Error)
 	assert.Empty(t, mismatchAttrEv.SourceChannel)
-	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, "", "task_empty_tpl_3")
+	recordInfluencerRemakeSubmitAttribution(ctx, 3, user3Env.Data.RecTraceID, "", "task_empty_tpl_3", "")
 	var emptyTplEv model.InfluencerFeedEvent
 	require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 3, "remake_task_empty_tpl_3").First(&emptyTplEv).Error)
 	assert.Empty(t, emptyTplEv.SourceChannel)
@@ -972,15 +972,25 @@ func TestInfluencerExploreFeedAndFavoritesSharedAcrossWebAndApp(t *testing.T) {
 		},
 	}
 	engine, _ := setupInfluencerRecTestEnv(t, items)
+	ctx := context.Background()
+	require.NoError(t, model.UpsertInfluencerEditorialCampaign(ctx, &model.InfluencerEditorialCampaign{
+		CampaignID: "camp_shared_web_01",
+		Surface:    "app",
+		TemplateID: "shared_tpl_01",
+		Title:      "Shared Editorial Campaign",
+		Priority:   10,
+		Status:     "active",
+	}))
 
-	// Web feed reads the shared live app pool while echoing surface=web.
-	webFeedRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=web&page_size=2", 0, nil, nil)
+	// Web feed reads the shared live app pool while echoing surface=web and recording surface=web attributions.
+	webFeedRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=web&page_size=2", 42, nil, nil)
 	require.Equal(t, http.StatusOK, webFeedRec.Code, webFeedRec.Body.String())
 	var webFeed struct {
 		Success bool `json:"success"`
 		Data    struct {
-			Surface string                  `json:"surface"`
-			Items   []InfluencerExploreItem `json:"items"`
+			Surface    string                  `json:"surface"`
+			RecTraceID string                  `json:"rec_trace_id"`
+			Items      []InfluencerExploreItem `json:"items"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(webFeedRec.Body.Bytes(), &webFeed))
@@ -989,6 +999,68 @@ func TestInfluencerExploreFeedAndFavoritesSharedAcrossWebAndApp(t *testing.T) {
 	require.Len(t, webFeed.Data.Items, 2)
 	ids := []string{webFeed.Data.Items[0].ID, webFeed.Data.Items[1].ID}
 	assert.ElementsMatch(t, []string{"shared_tpl_01", "shared_tpl_02"}, ids)
+
+	var webAttrs []model.InfluencerRecAttribution
+	require.NoError(t, model.DB.Where("rec_trace_id = ? AND user_id = ?", webFeed.Data.RecTraceID, 42).Find(&webAttrs).Error)
+	require.Len(t, webAttrs, 2)
+	for _, attr := range webAttrs {
+		assert.Equal(t, "web", attr.Surface)
+	}
+
+	// Attributed and unattributed web events both persist surface=web while aggregating into the app pool.
+	nowMs := time.Now().UnixMilli()
+	evResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/events/batch", 42, map[string]any{
+		"surface":    "web",
+		"session_id": "ses_web_shared",
+		"events": []map[string]any{
+			{
+				"event_id":     "ev_web_imp_shared_01",
+				"event_type":   "template_impression",
+				"ts_ms":        nowMs,
+				"template_id":  "shared_tpl_01",
+				"rec_trace_id": webFeed.Data.RecTraceID,
+			},
+			{
+				"event_id":   "ev_web_cat_shared_01",
+				"event_type": "category_select",
+				"ts_ms":      nowMs,
+				"category":   "guofeng",
+				"tags":       []string{"cool_guofeng"},
+			},
+		},
+	}, nil)
+	require.Equal(t, http.StatusNoContent, evResp.Code)
+	for _, evID := range []string{"ev_web_imp_shared_01", "ev_web_cat_shared_01"} {
+		var row model.InfluencerFeedEvent
+		require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 42, evID).First(&row).Error)
+		assert.Equal(t, "web", row.Surface)
+	}
+
+	recordInfluencerRemakeSubmitAttribution(ctx, 42, webFeed.Data.RecTraceID, "shared_tpl_01", "task_web_remake_1", "web")
+	var remakeRow model.InfluencerFeedEvent
+	require.NoError(t, model.DB.Where("user_id = ? AND event_id = ?", 42, "remake_task_web_remake_1").First(&remakeRow).Error)
+	assert.Equal(t, "web", remakeRow.Surface)
+
+	servedEditorial := false
+	for _, item := range webFeed.Data.Items {
+		if item.ID == "shared_tpl_01" && item.SourceChannel == "editorial" {
+			servedEditorial = true
+		}
+	}
+	if servedEditorial {
+		var camp model.InfluencerEditorialCampaign
+		require.NoError(t, model.DB.Where("campaign_id = ?", "camp_shared_web_01").First(&camp).Error)
+		assert.Equal(t, int64(1), camp.ImpressionsTotal)
+		assert.Equal(t, int64(1), camp.RemakeSubmitsTotal)
+	}
+
+	_, err := model.RunInfluencerRecMaintenancePass(ctx, time.Now().Unix(), model.InfluencerRecMaintenanceOptions{Surface: "app"})
+	require.NoError(t, err)
+	appFeatures, err := model.ListInfluencerTemplateFeatures(ctx, "app")
+	require.NoError(t, err)
+	require.Contains(t, appFeatures, "shared_tpl_01")
+	assert.GreaterOrEqual(t, appFeatures["shared_tpl_01"].Impressions7d, int64(1))
+	assert.GreaterOrEqual(t, appFeatures["shared_tpl_01"].RemakeSubmits7d, int64(1))
 
 	// Favorite saved on app appears in web favorites, and deleting via web removes it on app.
 	require.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/explore/favorites/shared_tpl_01", 42, map[string]any{"surface": "app"}, nil).Code)

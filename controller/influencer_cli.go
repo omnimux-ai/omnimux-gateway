@@ -282,7 +282,7 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 				}
 			}
 			if recTraceID != "" || templateID != "" {
-				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID)
+				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID, c.GetString("influencer_request_surface"))
 			}
 			sourceImportID, _ := meta["source_import_id"].(string)
 			if sourceImportID == "" && templateID == "" && !isTelemetryOptOutHeader(c.GetHeader("X-Telemetry-Opt-Out")) {

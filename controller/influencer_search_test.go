@@ -408,7 +408,14 @@ func TestInfluencerExploreSearchAndHotQueriesSharedAcrossWebAndApp(t *testing.T)
 			"source":       "manual",
 		}, nil)
 		require.Equal(t, http.StatusOK, postRec.Code, postRec.Body.String())
+		var ev model.InfluencerSearchQueryEvent
+		require.NoError(t, model.DB.Where("user_id = ?", uid).First(&ev).Error)
+		assert.Equal(t, "web", ev.Surface)
 	}
+	var target model.InfluencerSearchCrawlTarget
+	require.NoError(t, model.DB.Where("normalized_query = ?", "新中式").First(&target).Error)
+	assert.Equal(t, "app", target.Surface)
+	assert.Equal(t, 3, target.UniqueActors14d)
 
 	for _, surf := range []string{"app", "web"} {
 		hotRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/search/hot?surface="+surf+"&limit=5", 0, nil, nil)

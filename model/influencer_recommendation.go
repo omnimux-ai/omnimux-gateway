@@ -863,6 +863,16 @@ type InfluencerRecMaintenanceSummary struct {
 	PurgedEvents        int64 `json:"purged_events"`
 }
 
+// influencerSharedEventSurfaces returns the telemetry event surfaces that feed
+// into the given explore pool surface. Both "app" and "web" share the canonical
+// "app" pool while retaining their distinct source surface on event rows.
+func influencerSharedEventSurfaces(poolSurface string) []string {
+	if poolSurface == influencer.FeedSurfaceApp {
+		return []string{influencer.FeedSurfaceApp, influencer.FeedSurfaceWeb}
+	}
+	return []string{poolSurface}
+}
+
 // RunInfluencerRecMaintenancePass recomputes 7d Bayesian CVRs, settles cold-start horse-racing,
 // widens narrow-tag cold-start templates after 72h, and auto-pauses underperforming editorial campaigns.
 func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts InfluencerRecMaintenanceOptions) (InfluencerRecMaintenanceSummary, error) {
@@ -889,7 +899,7 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 		return summary, err
 	}
 
-	// Count 7d impressions, remake_submits, and shallow engagement strictly for opts.Surface (sliding window).
+	// Count 7d impressions, remake_submits, and shallow engagement across all surfaces feeding opts.Surface (sliding window).
 	type aggRow struct {
 		TemplateID string
 		EventType  string
@@ -898,7 +908,7 @@ func RunInfluencerRecMaintenancePass(ctx context.Context, nowSec int64, opts Inf
 	var aggs []aggRow
 	err := DB.WithContext(ctx).Model(&InfluencerFeedEvent{}).
 		Select("template_id, event_type, COUNT(*) as cnt").
-		Where("surface = ? AND created_at >= ? AND event_type IN ?", opts.Surface, windowStart, []string{
+		Where("surface IN ? AND created_at >= ? AND event_type IN ?", influencerSharedEventSurfaces(opts.Surface), windowStart, []string{
 			"template_impression",
 			"remake_submit",
 			"remake_click",

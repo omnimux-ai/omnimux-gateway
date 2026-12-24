@@ -194,9 +194,11 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	driver := storage.GetStorageDriver()
 	const appCoatURL = "https://8.8.8.8/asset-catalog/media/mobile-coat-back.webp"
 	const webPortraitURL = "https://8.8.8.8/asset-catalog/media/portrait-front.webp"
+	const appPortraitURL = "https://8.8.8.8/asset-catalog/media/app-portrait-front.webp"
 	const appHairURL = "https://8.8.8.8/asset-catalog/media/hair-butterfly-front.png"
 	coatRef := referencetemplates.AssetRef{AssetID: "mobile-coat", Revision: "r1", Variant: "back", Usage: "costume"}
 	portraitRef := referencetemplates.AssetRef{AssetID: "web-portrait", Revision: "r1", Variant: "front", Usage: "portrait"}
+	appPortraitRef := referencetemplates.AssetRef{AssetID: "app-portrait", Revision: "r1", Variant: "front", Usage: "portrait"}
 	hairRef := referencetemplates.AssetRef{AssetID: "hair-butterfly-layers", Revision: "r1", Variant: "front", Usage: "hair"}
 	fixture := func(pin referencetemplates.AssetRef, category, surface, rawURL string) referencetemplates.Asset {
 		return referencetemplates.Asset{
@@ -232,6 +234,7 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 		Items: []referencetemplates.Asset{
 			fixture(coatRef, "costume", "app", appCoatURL),
 			fixture(portraitRef, "character", "web", webPortraitURL),
+			fixture(appPortraitRef, "character", "app", appPortraitURL),
 			hairAsset,
 		},
 	})
@@ -347,6 +350,14 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", hairPayload)
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "invalid_reference_image")
+
+	// App-only portrait pins must NOT leak into web subject_pins fallback.
+	_, _, code, err = buildInfluencerStyling(t.Context(), 41, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{subjectURL},
+		SubjectPins:   []*referencetemplates.AssetRef{&appPortraitRef},
+	})
+	require.Error(t, err)
+	assert.Equal(t, "invalid_reference_image", code)
 
 	// Web styling resolves pinned curated app cloud assets via fallback.
 	webPinPayload := gin.H{

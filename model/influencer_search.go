@@ -63,6 +63,7 @@ func (InfluencerSearchCrawlTarget) TableName() string { return "influencer_searc
 // InfluencerSearchRecordInput captures one validated search submission.
 type InfluencerSearchRecordInput struct {
 	Surface           string
+	EventSurface      string
 	UserID            int
 	ActorHash         string
 	DisplayQuery      string
@@ -150,6 +151,11 @@ func RecordInfluencerSearchQuery(ctx context.Context, in InfluencerSearchRecordI
 	if surface != influencer.FeedSurfaceWeb {
 		surface = influencer.FeedSurfaceApp
 	}
+	eventSurface := strings.ToLower(strings.TrimSpace(in.EventSurface))
+	if eventSurface != influencer.FeedSurfaceWeb && eventSurface != influencer.FeedSurfaceApp {
+		eventSurface = surface
+	}
+	eventSurfaces := influencerSharedEventSurfaces(surface)
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -209,7 +215,7 @@ func RecordInfluencerSearchQuery(ctx context.Context, in InfluencerSearchRecordI
 		}
 		distinctQueries := make(map[string]struct{}, len(todayEvents))
 		for _, row := range todayEvents {
-			if row.Surface == surface && row.NormalizedQuery == result.NormalizedQuery {
+			if slices.Contains(eventSurfaces, row.Surface) && row.NormalizedQuery == result.NormalizedQuery {
 				result.DuplicateToday = true
 				result.QueryID = queryID
 				return nil
@@ -222,7 +228,7 @@ func RecordInfluencerSearchQuery(ctx context.Context, in InfluencerSearchRecordI
 		}
 
 		ev := InfluencerSearchQueryEvent{
-			Surface:         surface,
+			Surface:         eventSurface,
 			UserID:          max(0, in.UserID),
 			ActorHash:       actorHash,
 			NormalizedQuery: result.NormalizedQuery,
@@ -239,7 +245,7 @@ func RecordInfluencerSearchQuery(ctx context.Context, in InfluencerSearchRecordI
 
 		var windowEvents []InfluencerSearchQueryEvent
 		if err := tx.Select("actor_hash", "result_count").
-			Where("surface = ? AND normalized_query = ? AND women_only_safe = ? AND created_at >= ?", surface, result.NormalizedQuery, true, windowStart).
+			Where("surface IN ? AND normalized_query = ? AND women_only_safe = ? AND created_at >= ?", eventSurfaces, result.NormalizedQuery, true, windowStart).
 			Order("id DESC").
 			Limit(1000).
 			Find(&windowEvents).Error; err != nil {
@@ -365,7 +371,7 @@ func ListHotInfluencerSearchQueries(ctx context.Context, surface string, nowSec 
 	var events []InfluencerSearchQueryEvent
 	if err := DB.WithContext(ctx).
 		Select("normalized_query", "display_query", "actor_hash", "created_at").
-		Where("surface = ? AND women_only_safe = ? AND created_at >= ?", surface, true, windowStart).
+		Where("surface IN ? AND women_only_safe = ? AND created_at >= ?", influencerSharedEventSurfaces(surface), true, windowStart).
 		Order("id DESC").
 		Limit(5000).
 		Find(&events).Error; err != nil {
@@ -466,7 +472,7 @@ func RecomputeInfluencerSearchCrawlTargets(ctx context.Context, surface string, 
 	var events []InfluencerSearchQueryEvent
 	if err := DB.WithContext(ctx).
 		Select("normalized_query", "display_query", "actor_hash", "user_id", "result_count", "created_at").
-		Where("surface = ? AND women_only_safe = ? AND created_at >= ?", surface, true, windowStart).
+		Where("surface IN ? AND women_only_safe = ? AND created_at >= ?", influencerSharedEventSurfaces(surface), true, windowStart).
 		Order("id DESC").
 		Limit(5000).
 		Find(&events).Error; err != nil {
