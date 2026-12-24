@@ -36,11 +36,12 @@ const (
 	taskArtifactPreheatQueue   = 32
 	// taskVideoDerivedQueue stays tiny on purpose: each queued job pins one
 	// buffered video until a worker takes it.
-	taskVideoDerivedQueue        = 2
-	taskArtifactPreheatListLimit = 6
-	taskArtifactPreheatTimeout   = 3 * time.Minute
-	taskVideoDerivedTimeout      = 30 * time.Second
-	motionPreSuccessMuxTimeout   = 90 * time.Second
+	taskVideoDerivedQueue           = 2
+	taskArtifactPreheatListLimit    = 6
+	taskArtifactPreheatTimeout      = 3 * time.Minute
+	taskVideoDerivedTimeout         = 30 * time.Second
+	motionPreSuccessMuxTimeout      = 90 * time.Second
+	motionPreSuccessFaceLockTimeout = 180 * time.Second
 
 	// Poster probes answer the list request: they run concurrently and give up
 	// together, so a slow object store cannot stretch the response.
@@ -117,6 +118,49 @@ func preheatTaskArtifacts(tasks []*model.Task) {
 			return
 		}
 	}
+}
+
+func motionPreSuccessPostprocessTimeout() time.Duration {
+	if service.InfluencerMotionFaceLockEnabled() {
+		return motionPreSuccessFaceLockTimeout
+	}
+	return motionPreSuccessMuxTimeout
+}
+
+// applyDepthMotionFaceLockBytes runs optional post-generation face locking on human
+// depth-motion outputs prior to audio muxing, failing open on any sidecar error.
+func applyDepthMotionFaceLockBytes(ctx context.Context, task *model.Task, rawBytes []byte, rawMime string) ([]byte, string, string) {
+	if !service.InfluencerMotionFaceLockEnabled() {
+		return rawBytes, rawMime, service.MotionFaceLockStatusSkippedDisabled
+	}
+	var inputMeta struct {
+		CharacterType    string   `json:"subject_character_type"`
+		SubjectImageURL  string   `json:"subject_image_url"`
+		SubjectImageURLs []string `json:"subject_image_urls"`
+	}
+	if strings.TrimSpace(task.Properties.Input) != "" {
+		_ = common.Unmarshal([]byte(task.Properties.Input), &inputMeta)
+	}
+	charType := strings.ToLower(strings.TrimSpace(inputMeta.CharacterType))
+	if charType != "" && charType != "human" {
+		return rawBytes, rawMime, service.MotionFaceLockStatusSkippedNonHuman
+	}
+	srcURL := strings.TrimSpace(inputMeta.SubjectImageURL)
+	if srcURL == "" && len(inputMeta.SubjectImageURLs) > 0 {
+		srcURL = strings.TrimSpace(inputMeta.SubjectImageURLs[0])
+	}
+	if srcURL == "" || !strings.HasPrefix(strings.ToLower(srcURL), "https://") {
+		return rawBytes, rawMime, service.MotionFaceLockStatusSkippedNoSource
+	}
+	lockedBytes, status, err := service.InfluencerMotionFaceLocker(ctx, rawBytes, srcURL)
+	if err != nil || len(lockedBytes) == 0 {
+		logger.LogWarn(ctx, common.LogText("task %s motion face lock failed (%v); preserving unlocked video (%s)", task.TaskID, err, service.MotionFaceLockStatusDegradedUnlocked))
+		return rawBytes, rawMime, service.MotionFaceLockStatusDegradedUnlocked
+	}
+	if status == service.MotionFaceLockStatusSkippedNoFace {
+		return rawBytes, rawMime, status
+	}
+	return lockedBytes, "video/mp4", status
 }
 
 // muxDepthMotionVideoBytes restores the reference video's audio track onto a
@@ -233,7 +277,7 @@ func FinalizeCompletedTaskArtifactBeforeSuccess(ctx context.Context, task *model
 	if service.IsTaskArtifactStored(task, taskVideoArtifactKey) {
 		return nil
 	}
-	muxCtx, cancel := context.WithTimeout(ctx, motionPreSuccessMuxTimeout)
+	muxCtx, cancel := context.WithTimeout(ctx, motionPreSuccessPostprocessTimeout())
 	defer cancel()
 
 	descriptor, err := taskVideoContentDescriptor(muxCtx, task)
@@ -248,7 +292,10 @@ func FinalizeCompletedTaskArtifactBeforeSuccess(ctx context.Context, task *model
 		return errors.New("upstream returned an empty video")
 	}
 
-	finalBytes, finalMime, muxStatus := muxDepthMotionVideoBytes(muxCtx, task, buffered.data, buffered.mimeType)
+	processedBytes, processedMime, faceLockStatus := applyDepthMotionFaceLockBytes(muxCtx, task, buffered.data, buffered.mimeType)
+	task.PrivateData.MotionFaceLockStatus = faceLockStatus
+
+	finalBytes, finalMime, muxStatus := muxDepthMotionVideoBytes(muxCtx, task, processedBytes, processedMime)
 	task.PrivateData.MotionAudioMuxStatus = muxStatus
 
 	if _, err := service.PersistTaskArtifact(muxCtx, task, taskVideoArtifactKey, finalMime, finalBytes); err != nil {
