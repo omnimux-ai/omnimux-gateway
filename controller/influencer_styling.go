@@ -200,6 +200,9 @@ func resolveStylingCatalogPin(ctx context.Context, surface string, pin reference
 		return referencetemplates.ResolvedAsset{}, "", err
 	}
 	resolved, ok := directory.Resolve(surface, pin)
+	if !ok && surface == "web" {
+		resolved, ok = directory.Resolve("app", pin)
+	}
 	if !ok {
 		return referencetemplates.ResolvedAsset{}, "", fmt.Errorf("asset revision unavailable for %s", pin.Usage)
 	}

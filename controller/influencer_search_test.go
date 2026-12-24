@@ -361,3 +361,72 @@ func TestInfluencerSearchAndSupplyLoop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, model.DecodeStringSliceJSON(p701After.PendingPushbackJSON), "sup_search_hk_a")
 }
+
+func TestInfluencerExploreSearchAndHotQueriesSharedAcrossWebAndApp(t *testing.T) {
+	items := []InfluencerExploreItem{
+		{
+			ID:          "shared_search_01",
+			Title:       "清冷新中式回眸",
+			Mode:        "motion",
+			VideoURL:    "https://files.example.com/shared_search_01.mp4",
+			ThumbPath:   "https://files.example.com/shared_search_01.webp",
+			DurationSec: 12,
+			Category:    "guofeng",
+			Tags:        []string{"cool_guofeng", "slow_lookback"},
+		},
+	}
+	engine, _ := setupInfluencerRecTestEnv(t, items)
+	engine.GET("/api/influencer/v1/explore/search", GetInfluencerExploreSearch)
+	engine.GET("/api/influencer/v1/explore/search/hot", GetInfluencerExploreSearchHot)
+	engine.POST("/api/influencer/v1/explore/search/queries", PostInfluencerExploreSearchQuery)
+	require.NoError(t, model.DB.AutoMigrate(&model.InfluencerSearchQueryEvent{}, &model.InfluencerSearchCrawlTarget{}))
+
+	// Web search reads the shared live app manifest while echoing surface=web.
+	searchRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/search?surface=web&q="+url.QueryEscape("新中式"), 0, nil, nil)
+	require.Equal(t, http.StatusOK, searchRec.Code, searchRec.Body.String())
+	var searchResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Surface string                  `json:"surface"`
+			Total   int                     `json:"total"`
+			Items   []InfluencerExploreItem `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(searchRec.Body.Bytes(), &searchResp))
+	assert.True(t, searchResp.Success)
+	assert.Equal(t, "web", searchResp.Data.Surface)
+	require.Equal(t, 1, searchResp.Data.Total)
+	assert.Equal(t, "shared_search_01", searchResp.Data.Items[0].ID)
+
+	// Queries submitted from web by multiple distinct actors meet the hot-list threshold (>=2 unique actors)
+	// and populate the shared hot-queries list visible to both app and web.
+	for _, uid := range []int{801, 802, 803} {
+		postRec := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/explore/search/queries", uid, map[string]any{
+			"surface":      "web",
+			"query":        "新中式",
+			"result_count": 0,
+			"source":       "manual",
+		}, nil)
+		require.Equal(t, http.StatusOK, postRec.Code, postRec.Body.String())
+	}
+
+	for _, surf := range []string{"app", "web"} {
+		hotRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/search/hot?surface="+surf+"&limit=5", 0, nil, nil)
+		require.Equal(t, http.StatusOK, hotRec.Code, hotRec.Body.String())
+		var hotResp struct {
+			Data struct {
+				Surface string `json:"surface"`
+				Items   []struct {
+					Query string `json:"query"`
+				} `json:"items"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(hotRec.Body.Bytes(), &hotResp))
+		assert.Equal(t, surf, hotResp.Data.Surface)
+		queries := make([]string, 0, len(hotResp.Data.Items))
+		for _, it := range hotResp.Data.Items {
+			queries = append(queries, it.Query)
+		}
+		assert.Contains(t, queries, "新中式")
+	}
+}

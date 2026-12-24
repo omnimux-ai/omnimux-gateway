@@ -73,7 +73,7 @@ var influencerSurfacePolicies = map[InfluencerSurface]InfluencerSurfacePolicy{
 	InfluencerSurfaceWeb: {
 		Surface:               InfluencerSurfaceWeb,
 		AllowedCharacterTypes: []string{"normal", "freak", "total", "cats", "dogs"},
-		VideoMinInputSeconds:  2,
+		VideoMinInputSeconds:  4,
 		WriteSwitchEnv:        "INFLUENCER_WEB_CREATION_ENABLED",
 		WriteDefaultEnabled:   true,
 	},
@@ -267,13 +267,19 @@ const (
 )
 
 // ResolveInfluencerVideoModel returns the public video model assigned to the
-// requested resolution and client surface. Only App 720p routes to Seedance 2.6;
-// 480p, 1080p, Web, and CLI remain on Seedance 2.5.
+// requested resolution and client surface. App and Web 720p route to Seedance 2.6;
+// 480p, 1080p, and CLI remain on Seedance 2.5.
 func ResolveInfluencerVideoModel(resolution string, surface InfluencerSurface) string {
-	if surface == InfluencerSurfaceApp && strings.EqualFold(strings.TrimSpace(resolution), "720p") {
+	if (surface == InfluencerSurfaceApp || surface == InfluencerSurfaceWeb) && strings.EqualFold(strings.TrimSpace(resolution), "720p") {
 		return InfluencerVideoModelSeedance26
 	}
 	return InfluencerVideoModelSeedance25
+}
+
+// UsesSharedAppBilling reports whether surface participates in the shared
+// App subscription/pack billing ledger with gateway wallet fallback.
+func UsesSharedAppBilling(surface InfluencerSurface) bool {
+	return surface == InfluencerSurfaceApp || surface == InfluencerSurfaceWeb
 }
 
 // ResolveInfluencerVideoFallbackGroup returns the public tier group used when

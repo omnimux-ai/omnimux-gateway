@@ -211,13 +211,14 @@ func GetInfluencerExploreSearch(c *gin.Context) {
 		}
 	}
 
-	matches, err := searchExploreSnapshotCandidates(ctx, surface, displayQuery, normalizedQuery, dislikedIDs)
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
+	matches, err := searchExploreSnapshotCandidates(ctx, poolSurface, displayQuery, normalizedQuery, dislikedIDs)
 	if err != nil {
 		if err == errExploreStorageUnavailable {
 			influencerError(c, http.StatusServiceUnavailable, "storage_unavailable", err.Error())
 			return
 		}
-		common.SysError("load influencer explore search manifest failed (" + surface + "): " + err.Error())
+		common.SysError("load influencer explore search manifest failed (" + poolSurface + "): " + err.Error())
 		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "failed to read explore catalog")
 		return
 	}
@@ -263,7 +264,8 @@ func GetInfluencerExploreSearchHot(c *gin.Context) {
 		}
 		limit = min(20, parsed)
 	}
-	aggregated, err := model.ListHotInfluencerSearchQueries(c.Request.Context(), surface, time.Now().Unix(), limit*3)
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
+	aggregated, err := model.ListHotInfluencerSearchQueries(c.Request.Context(), poolSurface, time.Now().Unix(), limit*3)
 	if err != nil {
 		common.SysError("load hot search queries failed: " + err.Error())
 		aggregated = nil
@@ -314,11 +316,12 @@ func PostInfluencerExploreSearchQuery(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
 	// Compute authoritative result_count from the live explore catalog so callers cannot
 	// spoof result_count=0 to force arbitrary queries into P0 or reopen fulfilled targets.
 	verifiedCount := max(0, req.ResultCount)
 	allowReopen := false
-	if matches, sErr := searchExploreSnapshotCandidates(ctx, surface, displayQuery, normalizedQuery, map[string]bool{}); sErr == nil {
+	if matches, sErr := searchExploreSnapshotCandidates(ctx, poolSurface, displayQuery, normalizedQuery, map[string]bool{}); sErr == nil {
 		verifiedCount = len(matches)
 		allowReopen = true
 	}
@@ -327,7 +330,7 @@ func PostInfluencerExploreSearchQuery(c *gin.Context) {
 	actorHash := buildSearchActorHash(c, userID)
 	now := time.Now()
 	recRes, err := model.RecordInfluencerSearchQuery(ctx, model.InfluencerSearchRecordInput{
-		Surface:           surface,
+		Surface:           poolSurface,
 		UserID:            userID,
 		ActorHash:         actorHash,
 		DisplayQuery:      displayQuery,

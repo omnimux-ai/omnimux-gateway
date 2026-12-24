@@ -27,8 +27,12 @@ func TestInfluencerSurfacePoliciesAndWriteSwitches(t *testing.T) {
 	assert.Equal(t, []string{"normal", "freak", "total"}, GetInfluencerSurfacePolicy(InfluencerSurfaceApp).AllowedCharacterTypes)
 
 	webPolicy := GetInfluencerSurfacePolicy(InfluencerSurfaceWeb)
-	assert.Equal(t, 2.0, webPolicy.VideoMinInputSeconds)
+	assert.Equal(t, 4.0, webPolicy.VideoMinInputSeconds)
 	assert.Contains(t, webPolicy.AllowedCharacterTypes, "cats")
+
+	assert.True(t, UsesSharedAppBilling(InfluencerSurfaceApp))
+	assert.True(t, UsesSharedAppBilling(InfluencerSurfaceWeb))
+	assert.False(t, UsesSharedAppBilling(InfluencerSurfaceCLI))
 
 	cliPolicy := GetInfluencerSurfacePolicy(InfluencerSurfaceCLI)
 	assert.Equal(t, 4.0, cliPolicy.VideoMinInputSeconds)
@@ -75,7 +79,8 @@ func TestInfluencerModelPolicyLookupAndPrivateGroups(t *testing.T) {
 
 	assert.Equal(t, []string{"inf-seedance-2-6-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "motion", InfluencerSurfaceApp))
 	assert.Equal(t, []string{"inf-seedance-2-6-720p-recreate", "inf-seedance-2-6-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "recreate", InfluencerSurfaceApp))
-	assert.Equal(t, []string{"inf-seedance-2-5-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "motion", InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-6-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "motion", InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-5-720p"}, ResolveInfluencerVideoPrivateGroups("720p", "motion", InfluencerSurfaceCLI))
 	assert.Equal(t, []string{"inf-seedance-2-5-1080p"}, ResolveInfluencerVideoPrivateGroups("1080p", "motion", InfluencerSurfaceApp))
 	assert.Equal(t, []string{"inf-seedance-2-5-480p"}, ResolveInfluencerVideoPrivateGroups("480P", "replace", InfluencerSurfaceWeb))
 	assert.Equal(t, []string{"inf-seedance-2-5-480p-recreate", "inf-seedance-2-5-480p"}, ResolveInfluencerVideoPrivateGroups("480p", "recreate", InfluencerSurfaceApp))

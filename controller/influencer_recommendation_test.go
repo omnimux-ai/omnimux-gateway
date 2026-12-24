@@ -947,3 +947,68 @@ func TestInfluencerOnboardingJevScreenshotAndDecayingPriors(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, errResp.Code)
 	})
 }
+
+func TestInfluencerExploreFeedAndFavoritesSharedAcrossWebAndApp(t *testing.T) {
+	items := []InfluencerExploreItem{
+		{
+			ID:          "shared_tpl_01",
+			Title:       "共享测试模板一",
+			Mode:        "motion",
+			VideoURL:    "https://files.example.com/shared_tpl_01.mp4",
+			ThumbPath:   "https://files.example.com/shared_tpl_01.webp",
+			DurationSec: 10,
+			Category:    "guofeng",
+			Tags:        []string{"cool_guofeng"},
+		},
+		{
+			ID:          "shared_tpl_02",
+			Title:       "共享测试模板二",
+			Mode:        "motion",
+			VideoURL:    "https://files.example.com/shared_tpl_02.mp4",
+			ThumbPath:   "https://files.example.com/shared_tpl_02.webp",
+			DurationSec: 12,
+			Category:    "kpop",
+			Tags:        []string{"kpop_idol"},
+		},
+	}
+	engine, _ := setupInfluencerRecTestEnv(t, items)
+
+	// Web feed reads the shared live app pool while echoing surface=web.
+	webFeedRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/feed?surface=web&page_size=2", 0, nil, nil)
+	require.Equal(t, http.StatusOK, webFeedRec.Code, webFeedRec.Body.String())
+	var webFeed struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Surface string                  `json:"surface"`
+			Items   []InfluencerExploreItem `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(webFeedRec.Body.Bytes(), &webFeed))
+	assert.True(t, webFeed.Success)
+	assert.Equal(t, "web", webFeed.Data.Surface)
+	require.Len(t, webFeed.Data.Items, 2)
+	ids := []string{webFeed.Data.Items[0].ID, webFeed.Data.Items[1].ID}
+	assert.ElementsMatch(t, []string{"shared_tpl_01", "shared_tpl_02"}, ids)
+
+	// Favorite saved on app appears in web favorites, and deleting via web removes it on app.
+	require.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodPut, "/api/influencer/v1/explore/favorites/shared_tpl_01", 42, map[string]any{"surface": "app"}, nil).Code)
+
+	webFavRec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/favorites?surface=web", 42, nil, nil)
+	require.Equal(t, http.StatusOK, webFavRec.Code, webFavRec.Body.String())
+	var favResp struct {
+		Data struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(webFavRec.Body.Bytes(), &favResp))
+	require.Len(t, favResp.Data.Items, 1)
+	assert.Equal(t, "shared_tpl_01", favResp.Data.Items[0].ID)
+
+	require.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodDelete, "/api/influencer/v1/explore/favorites/shared_tpl_01?surface=web", 42, nil, nil).Code)
+	appFavAfter := recJSONReq(t, engine, http.MethodGet, "/api/influencer/v1/explore/favorites?surface=app", 42, nil, nil)
+	require.Equal(t, http.StatusOK, appFavAfter.Code)
+	require.NoError(t, common.Unmarshal(appFavAfter.Body.Bytes(), &favResp))
+	assert.Empty(t, favResp.Data.Items)
+}
