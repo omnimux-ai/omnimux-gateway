@@ -862,7 +862,7 @@ class DepthVideoService:
             if first_bgr.shape[1] != even_w or first_bgr.shape[0] != even_h:
                 first_bgr = cv2.resize(first_bgr, (even_w, even_h))
 
-            if soft_head and closeup_pose_fallback:
+            if closeup_pose_fallback:
                 t_shot0 = time.perf_counter()
                 median_face_ratio, valid_samples = _probe_closeup_face_ratio(
                     in_path, self.wholebody, even_w, even_h
@@ -1030,7 +1030,10 @@ class DepthVideoService:
                     torch.cuda.synchronize()
                 postprocess_ms += (time.perf_counter() - t_post0) * 1000.0
 
-                if soft_head:
+                soft_head_carve_enabled = os.environ.get(
+                    "DEPTH_ENABLE_SOFT_HEAD_CARVE", ""
+                ).strip().lower() in ("1", "true", "yes")
+                if soft_head and soft_head_carve_enabled:
                     t_pose0 = time.perf_counter()
                     softened = []
                     for k, frame_bgr in enumerate(batch):

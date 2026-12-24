@@ -101,7 +101,7 @@ func TestSystemPromptsStayGeneric(t *testing.T) {
 	assert.NotContains(t, influencerMotionReverseSystem, "makeup 对象")
 	assert.NotContains(t, influencerMotionReverseSystem, "jewelry 数组")
 	assert.Contains(t, influencerMotionRewriteSystem, "人像图是主体身份与默认发型的唯一来源")
-	assert.Contains(t, influencerMotionRewriteSystem, "绝不从原参考视频借用人脸五官、面部妆容、发型或无关饰品")
+	assert.Contains(t, influencerMotionRewriteSystem, "绝不从原参考视频借用人脸骨相、五官身份、发型或无关饰品")
 	assert.Contains(t, influencerMotionRewriteSystem, "参考原视频本身")
 	assert.Contains(t, influencerMotionRewriteSystem, "保留视频1原音")
 }
@@ -227,7 +227,7 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理姿态")
 	assert.NotEmpty(t, strings.TrimSpace(influencerMotionModerationRewriteSystem))
 	addedDepthClauses := []string{
-		"若存在多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图），首张人脸/主 character 图（通常为 @图片1）锁定面部五官、骨相、自然肤质、原生面容状态与默认发型（无独立 hair 图且用户未另行指定时），其余主体图补充身高比例、体态与多视角一致性（含存在侧背面视角时的发型轮廓）。",
+		"若存在多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图），首张人脸/主 character 图（通常为 @图片1）锁定面部五官、骨相、自然肤质与默认发型（无独立 hair 图且用户未另行指定时），其余主体图补充身高比例、体态与多视角一致性（含存在侧背面视角时的发型轮廓）。",
 		"outfit 参考图仅迁移服装款式版型、配色纹理与面料垂坠感，不带入该图人物五官、发型、姿势或背景。",
 		"hair 参考图仅迁移发型轮廓长度、层次卷度、刘海与发际线自然碎发，不带入该图人物五官、肤色、穿搭或背景。",
 		"accessory 参考图仅迁移配饰造型、材质质感与佩戴位置，不带入该图人物五官、穿搭或背景。",
@@ -235,15 +235,20 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"凡引入独立参考图或用户补充造型与场景要求时，主体面部、发丝边缘与衣着受光方向、明暗衰减与冷暖色温须随目标环境自然融合统一，避免贴片感。",
 		"严禁将主体参考图的纯白棚拍底色保留为视频场景背景",
 		"保留适配动作幅度的上装、下装与鞋履大类结构与风格层次，轻度微调配色明暗、面料纹理、领口袖口剪裁或局部细节",
+		"显式写明服装的具体主色与款型（如具体色名与袖长/领型，严禁仅写「保留配色」等抽象词，防止串入 character 图衣物颜色）",
+		"必须显式写明具体服装主色与袖长领型，严禁仅写「保留配色」等抽象词",
 		"完整保持 character 图（@图片1）主体的真实发型外观（发型轮廓、长度、披发或扎发方式、分缝、刘海形态、层次卷度、发色、发质与发际线）",
 		"仅当提供独立 hair 参考图或用户文字明确指定发型时，发型按该参考图或用户要求执行",
-		"与目标角色不同的原视频发型轮廓（如高马尾、丸子头、长披发外轮廓）",
-		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入 character 图纯色背景",
+		"与目标角色冲突的发型外轮廓",
+		"保持与原参考视频相近的色系、冷暖基调、明暗深浅（例如深暗背景开场须从第 0 帧即保持深暗基调，严禁把开场暗背景提亮为浅色或素白底）与布光方向",
 		"文字描述遵循「宁缺毋滥」，仅客观简述确有必要且画面清晰无歧义的基础特征",
-		"不提取也不套用原参考视频人物的面部化妆",
+		"默认提取并参考原始彩色参考视频的妆容风格与阶段演变",
+		"若用户文字明确要求素颜、淡妆、其他妆效或禁止套用原视频妆容，则严格按用户要求执行",
+		"默认忠实还原原参考视频的光影推进与转场效果",
+		"严禁在锁定项用「光线稳定」「一镜到底」覆盖或抵消前文的转场与光影演进",
 		"不强加原参考视频人物佩戴的耳饰、项链、手链、戒指、发饰或帽饰",
 		"明确忽略 @视频1 中原参考视频的房间轮廓、门窗墙体、背景杂物与明暗闪烁",
-		"@视频1仅用于参考躯干、头部与四肢动作及运镜，人物面部五官、原生面容状态与默认发型完整保持@图片1，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰，不带入@图片1原有衣物穿搭、原有饰品与纯色背景，不生成多余边框、贴纸、Logo或字幕",
+		"@视频1仅用于参考躯干、头部与四肢动作及运镜，人物面部五官与默认发型完整保持@图片1，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰，不带入@图片1原有衣物穿搭、原有饰品与纯色背景，不生成多余边框、贴纸、Logo或字幕",
 		"不带入@图片1原有饰品，宁缺毋滥",
 		"切勿遗漏「旁白」等字词",
 	}
@@ -279,16 +284,27 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	} {
 		assert.NotContains(t, influencerMotionReverseSystem, removedReverse)
 	}
+	for _, clipSpecific := range []string{"深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态"} {
+		assert.NotContains(t, influencerMotionDepthJointSystem, clipSpecific)
+		assert.NotContains(t, influencerMotionRewriteSystem, clipSpecific)
+		assert.NotContains(t, influencerMotionReverseSystem, clipSpecific)
+	}
+	assert.Contains(t, influencerMotionReverseSystem, "makeup_style")
+	assert.Contains(t, influencerMotionReverseSystem, "transitions")
+	assert.Contains(t, influencerMotionReverseSystem, "具体主色、袖长领型")
 	assert.Contains(t, influencerMotionReverseSystem, "宁缺毋滥")
 	assert.Contains(t, influencerMotionReverseSystem, "手持交互道具")
 	rewriteAdaptationClauses := []string{
 		"用户提示词 > 用户参考图（角色/服饰/发型/配饰/场景/道具/风格各司其职） > 视频1（动作、节拍、空间、原音） > 原参考视频视觉元素轻度微调与拆解补全。",
-		"人像图是主体身份与默认发型的唯一来源（锁定面部五官、骨相、自然肤质、原生面容状态与身高体型比例；在无独立发型参考图且用户文字未指定新发型时，完整保留人像图的发型轮廓、长度、披发或扎发结构、分缝、刘海、层次卷度、发色与发质），优先级高于视频1中的人物脸型五官、身份、妆容与发型；不带入人像图原有衣物与纯色棚拍背景（除非用户明确指定）。",
-		"未指定自定义妆容提示词时保持人像图原生面容与自然妆态；未指定独立配饰图或用户要求时遵循宁缺毋滥，不强加原参考视频的饰品。",
-		"文字描述遵循宁缺毋滥，不强行堆砌泛化容貌形容词，不套用原参考视频的面部五官或妆容",
-		"服装与鞋履依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
-		"保持与原参考视频相近的色系、冷暖基调与布光方向，仅轻度微调渐变明暗层次、墙面质感与柔光过渡，严禁跨色温转成无关素白或米白底，也严禁带入人像图纯色背景。",
-		"视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、原生面容状态、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准",
+		"人像图是主体身份与默认发型的唯一来源（锁定面部五官、骨相、自然肤质与身高体型比例；在无独立发型参考图且用户文字未指定新发型时，完整保留人像图的发型轮廓、长度、披发或扎发结构、分缝、刘海、层次卷度、发色与发质），优先级高于视频1中的人物脸型骨相、身份与发型；不带入人像图原有衣物与纯色棚拍背景（除非用户明确指定）。",
+		"未指定自定义妆容或未禁止原视频妆容时，默认将视频1的妆容风格与变妆节奏自然融合在人像图五官骨相之上；未指定独立配饰图或用户要求时遵循宁缺毋滥，不强加原参考视频的饰品。",
+		"文字描述遵循宁缺毋滥，不强行堆砌泛化容貌形容词，不复制原参考视频人物的脸型骨相或五官身份",
+		"服装与鞋履（无独立服装图且用户未指定时）依据拆解中的 `reference_styling` 基于原参考视频做轻度微调",
+		"且必须显式写明具体服装主色与款型",
+		"画面中的原主体身份、脸型骨相、五官身份、发型与无关饰品不进入成片",
+		"妆容与转场效果（除非用户文字明确更改或禁止）依据拆解中的 `reference_styling.makeup_style` 与 `reference_styling.transitions` 默认忠实还原并自然融合于人像图之上",
+		"保持与原参考视频相近的色系、冷暖基调、开场暗/亮背景明暗与布光方向",
+		"视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准",
 	}
 	for _, clause := range rewriteAdaptationClauses {
 		assert.Contains(t, influencerMotionRewriteSystem, clause)
@@ -297,7 +313,7 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 			assert.NotContains(t, clause, word)
 		}
 	}
-	const rewriteLockMandate = "视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、原生面容状态、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准；画面中没有主体的复制品；全程没有字幕、文字叠层、贴纸、Logo、水印。"
+	const rewriteLockMandate = "视频1仅用于动作节拍与运镜；主体面部五官、骨相、自然肤质、身高体型比例与（未另行指定发型时的）发型严格锁定人像图，不带入人像图原有衣物穿搭、饰品与纯色背景；用户另有指定时以用户为准；画面中没有主体的复制品；全程没有字幕、文字叠层、贴纸、Logo、水印。"
 	assert.Contains(t, influencerMotionRewriteSystem, rewriteLockMandate)
 	lockPrompt := "【主体】主体与人像图一致。\n【场景】客厅。\n【锁定项】" + rewriteLockMandate
 	cleanedLockPrompt, removedLock, err := GuardInfluencerMotionPrompt(lockPrompt)
@@ -305,13 +321,13 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	assert.False(t, removedLock, "mandated rewrite lock clause must not be altered by negation guard")
 	assert.Equal(t, lockPrompt, cleanedLockPrompt)
 	for _, removedRewrite := range []string{
-		"reference_styling.makeup",
 		"reference_styling.jewelry",
 		"不带入人像图原有妆容风格",
 		"两到三个稳定特征",
 		"妆容与饰品默认遵循原参考视频解析结果",
 		"无关饰品影响",
 		"针对原主体脸部或发型的禁止项",
+		"画面中的原主体身份、脸型五官、面部妆容、发型与无关饰品不进入成片",
 	} {
 		assert.NotContains(t, influencerMotionRewriteSystem, removedRewrite)
 	}
