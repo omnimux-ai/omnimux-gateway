@@ -40,6 +40,7 @@ const OTPInputContext = React.createContext<OTPInputContextValue>({
   isFocused: false,
 })
 
+const OTP_INVISIBLE_RE = /[\u2006\u200B-\u200D\uFEFF]+/g
 const OTP_SEPARATOR_RE = /[\u2006\u200B-\u200D\uFEFF\u00A0\s\-\u2013\u2014]+/g
 
 function resolveSanitizeMode(
@@ -69,20 +70,53 @@ export function normalizeOtpValue(
     return raw.slice(0, maxLength)
   }
 
-  const compact = raw.replaceAll(OTP_SEPARATOR_RE, '')
   if (mode === 'numeric') {
-    if (/\D/.test(compact)) {
-      const exactMatch = compact.match(
-        new RegExp(`(?:^|\\D)(\\d{${maxLength}})(?!\\d)`)
+    const visible = raw.replaceAll(OTP_INVISIBLE_RE, '')
+    if (/^\d+$/.test(visible)) {
+      return visible.slice(0, maxLength)
+    }
+
+    // 1. Exact contiguous N-digit token (e.g. "26-12-24 验证码 482910" or "c70e\u2006e482910").
+    const contiguousMatch = visible.match(
+      new RegExp(`(?:^|\\D)(\\d{${maxLength}})(?!\\d)`)
+    )
+    if (contiguousMatch?.[1]) {
+      return contiguousMatch[1]
+    }
+
+    // 2. Two-half grouped N-digit token (e.g. "482 910", "482-910", "2026 482 910",
+    //    "26-12-24 验证码 482 910") without matching 3-part dashed dates/IDs.
+    if (maxLength >= 4 && maxLength % 2 === 0) {
+      const half = maxLength / 2
+      const groupedMatch = visible.match(
+        new RegExp(
+          `(?:^|[^\\d\\-\\u2013\\u2014])(\\d{${half}})[\\u00A0\\s\\-\\u2013\\u2014]+(\\d{${half}})(?![\\d\\-\\u2013\\u2014])`
+        )
       )
-      if (exactMatch?.[1]) {
-        return exactMatch[1]
+      if (groupedMatch?.[1] && groupedMatch[2]) {
+        return `${groupedMatch[1]}${groupedMatch[2]}`
       }
     }
-    return compact.replaceAll(/\D+/g, '').slice(0, maxLength)
+
+    // 3. Space-separated single digits (e.g. "4 8 2 9 1 0").
+    if (maxLength >= 2) {
+      const spacedMatch = visible.match(
+        new RegExp(
+          `(?:^|[^\\d\\-\\u2013\\u2014])((?:\\d[\\u00A0\\s]+){${maxLength - 1}}\\d)(?![\\d\\-\\u2013\\u2014])`
+        )
+      )
+      if (spacedMatch?.[1]) {
+        return spacedMatch[1].replaceAll(/\D+/g, '')
+      }
+    }
+
+    return visible.replaceAll(/\D+/g, '').slice(0, maxLength)
   }
 
-  return compact.replaceAll(/[^a-zA-Z0-9]+/g, '').slice(0, maxLength)
+  return raw
+    .replaceAll(OTP_SEPARATOR_RE, '')
+    .replaceAll(/[^a-zA-Z0-9]+/g, '')
+    .slice(0, maxLength)
 }
 
 interface OTPCredentialResult extends Credential {
@@ -128,6 +162,9 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
       onFocus,
       onBlur,
       onPaste,
+      onSelect,
+      onClick,
+      onKeyUp,
       onCompositionStart,
       onCompositionEnd,
       ...rest
@@ -141,6 +178,7 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
     )
     const [composingRaw, setComposingRaw] = React.useState<string | null>(null)
     const [isFocused, setIsFocused] = React.useState(false)
+    const [caretIndex, setCaretIndex] = React.useState<number | null>(null)
 
     const inputRef = React.useRef<HTMLInputElement | null>(null)
     const isComposingRef = React.useRef(false)
@@ -148,6 +186,9 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
       ? normalizeOtpValue(value, maxLength, mode)
       : uncontrolledValue
     const prevValueRef = React.useRef(currentValue)
+    const lastCompletedRef = React.useRef(
+      currentValue.length === maxLength ? currentValue : ''
+    )
     const onCompleteRef = React.useRef(onComplete)
     const onChangeRef = React.useRef(onChange)
 
@@ -161,7 +202,10 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
 
     React.useEffect(() => {
       prevValueRef.current = currentValue
-    }, [currentValue])
+      if (currentValue.length < maxLength) {
+        lastCompletedRef.current = ''
+      }
+    }, [currentValue, maxLength])
 
     const setMergedRef = React.useCallback(
       (node: HTMLInputElement | null) => {
@@ -176,22 +220,37 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
     )
 
     const commitValue = React.useCallback(
-      (nextValue: string) => {
+      (nextValue: string, options?: { suppressComplete?: boolean }) => {
         const previousValue = prevValueRef.current
-        prevValueRef.current = nextValue
-        if (!isControlled) {
-          setUncontrolledValue(nextValue)
+        if (nextValue !== previousValue) {
+          prevValueRef.current = nextValue
+          if (!isControlled) {
+            setUncontrolledValue(nextValue)
+          }
+          onChangeRef.current?.(nextValue)
         }
-        onChangeRef.current?.(nextValue)
+        if (nextValue.length < maxLength) {
+          lastCompletedRef.current = ''
+          return
+        }
         if (
-          previousValue.length < maxLength &&
-          nextValue.length === maxLength
+          !options?.suppressComplete &&
+          nextValue.length === maxLength &&
+          nextValue !== lastCompletedRef.current
         ) {
+          lastCompletedRef.current = nextValue
           onCompleteRef.current?.(nextValue)
         }
       },
       [isControlled, maxLength]
     )
+
+    const syncCaretFromInput = (target: HTMLInputElement) => {
+      if (isComposingRef.current) return
+      if (target.selectionStart !== null) {
+        setCaretIndex(target.selectionStart)
+      }
+    }
 
     // Use preventScroll focus instead of native DOM autoFocus to avoid mobile
     // viewport jumping when the soft keyboard opens.
@@ -227,8 +286,10 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
           if (!code) return
           const normalized = normalizeOtpValue(code, maxLength, mode)
           if (normalized) {
+            isComposingRef.current = false
             setComposingRaw(null)
             commitValue(normalized)
+            setCaretIndex(normalized.length)
           }
         })
         .catch(() => {
@@ -250,14 +311,20 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
       if (composing) {
         // Keep the active IME buffer intact while exposing sanitized characters.
         setComposingRaw(raw)
-        if (normalized !== prevValueRef.current) {
-          commitValue(normalized)
-        }
+        commitValue(normalized, { suppressComplete: true })
         return
       }
 
+      const changed = normalized !== prevValueRef.current
       setComposingRaw(null)
       commitValue(normalized)
+      if (changed) {
+        if (event.currentTarget.selectionStart !== null) {
+          setCaretIndex(event.currentTarget.selectionStart)
+        } else {
+          setCaretIndex(normalized.length)
+        }
+      }
     }
 
     const handleCompositionStart = (
@@ -273,7 +340,13 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
     ) => {
       isComposingRef.current = false
       setComposingRaw(null)
-      commitValue(normalizeOtpValue(event.currentTarget.value, maxLength, mode))
+      const normalized = normalizeOtpValue(
+        event.currentTarget.value,
+        maxLength,
+        mode
+      )
+      commitValue(normalized)
+      setCaretIndex(normalized.length)
       onCompositionEnd?.(event)
     }
 
@@ -285,45 +358,72 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
           ? pasteTransformer(rawClipboard)
           : rawClipboard
         const extracted = normalizeOtpValue(transformed, maxLength, mode)
-        const start = event.currentTarget.selectionStart ?? currentValue.length
-        const end = event.currentTarget.selectionEnd ?? currentValue.length
+        const baseText = composingRaw ?? currentValue
+        const start = event.currentTarget.selectionStart ?? baseText.length
+        const end = event.currentTarget.selectionEnd ?? baseText.length
         const replacesAll =
           extracted.length === maxLength ||
           currentValue.length === 0 ||
-          (start === 0 && end === event.currentTarget.value.length)
+          (start === 0 && end === baseText.length)
 
         const nextValue = replacesAll
           ? extracted
           : normalizeOtpValue(
-              currentValue.slice(0, start) +
-                transformed +
-                currentValue.slice(end),
+              baseText.slice(0, start) + transformed + baseText.slice(end),
               maxLength,
               mode
             )
 
+        isComposingRef.current = false
         setComposingRaw(null)
         commitValue(nextValue)
+        setCaretIndex(nextValue.length)
       }
       onPaste?.(event)
     }
 
     const handleFocus = (event: React.FocusEvent<HTMLInputElement>) => {
       setIsFocused(true)
+      syncCaretFromInput(event.currentTarget)
       onFocus?.(event)
     }
 
     const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
+      const wasComposing = isComposingRef.current || composingRaw !== null
+      isComposingRef.current = false
       setIsFocused(false)
       setComposingRaw(null)
+      setCaretIndex(null)
+      if (wasComposing) {
+        commitValue(
+          normalizeOtpValue(event.currentTarget.value, maxLength, mode)
+        )
+      }
       onBlur?.(event)
     }
 
+    const handleSelect = (event: React.SyntheticEvent<HTMLInputElement>) => {
+      syncCaretFromInput(event.currentTarget)
+      onSelect?.(event)
+    }
+
+    const handleClick = (event: React.MouseEvent<HTMLInputElement>) => {
+      syncCaretFromInput(event.currentTarget)
+      onClick?.(event)
+    }
+
+    const handleKeyUp = (event: React.KeyboardEvent<HTMLInputElement>) => {
+      syncCaretFromInput(event.currentTarget)
+      onKeyUp?.(event)
+    }
+
     const contextValue = React.useMemo<OTPInputContextValue>(() => {
-      const activeIndex = Math.min(
-        currentValue.length,
-        Math.max(maxLength - 1, 0)
-      )
+      const maxSlotIndex = Math.max(maxLength - 1, 0)
+      const clampedEnd = Math.min(currentValue.length, maxSlotIndex)
+      const activeIndex =
+        caretIndex !== null
+          ? Math.min(Math.max(caretIndex, 0), clampedEnd)
+          : clampedEnd
       const slots: OTPInputSlotState[] = Array.from(
         { length: maxLength },
         (_, index) => {
@@ -337,7 +437,7 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
         }
       )
       return { slots, isFocused }
-    }, [currentValue, isFocused, maxLength])
+    }, [caretIndex, currentValue, isFocused, maxLength])
 
     return (
       <OTPInputContext.Provider value={contextValue}>
@@ -364,6 +464,9 @@ const InputOTP = React.forwardRef<HTMLInputElement, InputOTPProps>(
             onPaste={handlePaste}
             onFocus={handleFocus}
             onBlur={handleBlur}
+            onSelect={handleSelect}
+            onClick={handleClick}
+            onKeyUp={handleKeyUp}
             className={cn(
               'absolute inset-0 z-10 h-full w-full cursor-text border-0 bg-transparent p-0 text-base tracking-normal text-transparent caret-transparent opacity-100 shadow-none outline-none selection:bg-transparent selection:text-transparent [-webkit-text-fill-color:transparent] autofill:bg-transparent autofill:[-webkit-text-fill-color:transparent] disabled:cursor-not-allowed',
               className

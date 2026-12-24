@@ -629,6 +629,15 @@ func TestGenerateNumericVerificationCode(t *testing.T) {
 	code, err := GenerateNumericVerificationCode(6)
 	require.NoError(t, err)
 	RegisterVerificationCodeWithKey(key, code, EmailVerificationPurpose)
+	// Repeated mismatched revocations must not consume attempts or delete a newer code.
+	for range maxVerificationAttempts + 1 {
+		assert.False(t, RevokeCodeIfMatches(key, "mismatch-code", EmailVerificationPurpose))
+	}
+	assert.False(t, RevokeCodeIfMatches(key, "", EmailVerificationPurpose))
+	assert.True(t, RevokeCodeIfMatches(key, code, EmailVerificationPurpose))
+	assert.False(t, RevokeCodeIfMatches(key, code, EmailVerificationPurpose))
+
+	RegisterVerificationCodeWithKey(key, code, EmailVerificationPurpose)
 	assert.True(t, ConsumeCodeWithKey(key, code, EmailVerificationPurpose))
 	assert.False(t, ConsumeCodeWithKey(key, code, EmailVerificationPurpose))
 }

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -34,6 +34,9 @@ function ControlledOtp(props: {
   inputMode?: 'numeric' | 'text'
   sanitizeMode?: 'numeric' | 'alphanumeric' | 'none'
   autoComplete?: string
+  autoFocus?: boolean
+  pasteTransformer?: (pasted: string) => string
+  onChange?: (value: string) => void
   onComplete?: (value: string) => void
 }) {
   const [value, setValue] = useState('')
@@ -42,11 +45,16 @@ function ControlledOtp(props: {
       aria-label='Verification code'
       maxLength={6}
       value={value}
-      onChange={setValue}
+      onChange={(next) => {
+        setValue(next)
+        props.onChange?.(next)
+      }}
       onComplete={props.onComplete}
       inputMode={props.inputMode ?? 'numeric'}
       sanitizeMode={props.sanitizeMode}
       autoComplete={props.autoComplete ?? 'one-time-code'}
+      autoFocus={props.autoFocus}
+      pasteTransformer={props.pasteTransformer}
     >
       <InputOTPGroup>
         {SLOTS.map((index) => (
@@ -123,6 +131,33 @@ describe('InputOTP', () => {
     ])
   })
 
+  it('resets composition state on blur, triggers onComplete if complete, and prevents duplicate fire', () => {
+    const onComplete = vi.fn()
+    const { container } = render(<ControlledOtp onComplete={onComplete} />)
+    const input = container.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
+
+    fireEvent.focus(input)
+    fireEvent.compositionStart(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: '12' } })
+    fireEvent.blur(input)
+
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '12ab3' } })
+    expect(input).toHaveValue('123')
+
+    // Blur while composing a complete 6-digit value finalizes onComplete once.
+    fireEvent.compositionStart(input, { target: { value: '123' } })
+    fireEvent.change(input, { target: { value: '482910' } })
+    expect(onComplete).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onComplete).toHaveBeenLastCalledWith('482910')
+    fireEvent.compositionEnd(input, { target: { value: '482910' } })
+    expect(onComplete).toHaveBeenCalledTimes(1)
+  })
+
   it('strips letters and U+2006 in numeric mode', () => {
     expect(normalizeOtpValue('c70e\u2006e482910', 6, 'numeric')).toBe('482910')
   })
@@ -132,6 +167,13 @@ describe('InputOTP', () => {
     ['482-910', '482910'],
     ['【OmniMux】验证码 482 910，10分钟内有效', '482910'],
     ['您的验证码在10分钟内有效：482 910', '482910'],
+    ['2026 482 910', '482910'],
+    ['26-12-24 验证码 482 910', '482910'],
+    ['2026-12-24 482-910', '482910'],
+    ['2026-12-24 482  910', '482910'],
+    ['2026-12-24 482 - 910', '482910'],
+    ['4 8 2 9 1 0', '482910'],
+    ['2026 4  8  2  9  1  0', '482910'],
   ])('extracts 6-digit code from pasted text %s', (pasted, expected) => {
     const { container } = render(<ControlledOtp />)
     const input = container.querySelector(
@@ -146,6 +188,115 @@ describe('InputOTP', () => {
     expect(getSlotElements(container).map((el) => el.textContent)).toEqual(
       expected.split('')
     )
+  })
+
+  it('deduplicates onChange, defers onComplete until compositionEnd, and re-fires on distinct overwrite paste', () => {
+    const onChange = vi.fn()
+    const onComplete = vi.fn()
+    const { container } = render(
+      <ControlledOtp onChange={onChange} onComplete={onComplete} />
+    )
+    const input = container.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
+
+    fireEvent.change(input, { target: { value: 'abc' } })
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.compositionStart(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: '482910' } })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith('482910')
+    expect(onComplete).not.toHaveBeenCalled()
+
+    fireEvent.compositionEnd(input, { target: { value: '482910' } })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onComplete).toHaveBeenLastCalledWith('482910')
+
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '123456' },
+    })
+    expect(input).toHaveValue('123456')
+    expect(onComplete).toHaveBeenCalledTimes(2)
+    expect(onComplete).toHaveBeenLastCalledWith('123456')
+  })
+
+  it('supports pasteTransformer and mid-string paste while keeping composing indices aligned', () => {
+    const { container } = render(
+      <ControlledOtp
+        pasteTransformer={(text) => text.replaceAll('code:', '')}
+      />
+    )
+    const input = container.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
+
+    fireEvent.change(input, { target: { value: '1256' } })
+    input.setSelectionRange(2, 2)
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'code:34' },
+    })
+    expect(input).toHaveValue('123456')
+
+    fireEvent.change(input, { target: { value: '1256' } })
+    fireEvent.compositionStart(input, { target: { value: '1256' } })
+    fireEvent.change(input, { target: { value: '12a56' } })
+    input.setSelectionRange(3, 3)
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '34' },
+    })
+    expect(input).toHaveValue('123456')
+  })
+
+  it('tracks passive selectionStart to highlight earlier slot without fighting selection', () => {
+    const { container } = render(<ControlledOtp />)
+    const input = container.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
+
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '482910' } })
+    input.setSelectionRange(2, 2)
+    fireEvent.select(input)
+
+    const slots = getSlotElements(container)
+    expect(slots[2]).toHaveAttribute('data-active', 'true')
+    expect(slots[5]).toHaveAttribute('data-active', 'false')
+
+    // Rejected non-digit input does not move active slot highlight.
+    fireEvent.change(input, {
+      target: { value: '48a2910', selectionStart: 3 },
+    })
+    expect(input).toHaveValue('482910')
+    expect(getSlotElements(container)[2]).toHaveAttribute('data-active', 'true')
+  })
+
+  it('supports uncontrolled defaultValue, forwardRef, and preventScroll autoFocus', () => {
+    const ref = createRef<HTMLInputElement>()
+    const focusSpy = vi.spyOn(HTMLInputElement.prototype, 'focus')
+    const { container } = render(
+      <InputOTP
+        ref={ref}
+        aria-label='Verification code'
+        maxLength={6}
+        defaultValue='12 3'
+        autoFocus
+      >
+        <InputOTPGroup>
+          {SLOTS.map((index) => (
+            <InputOTPSlot key={index} index={index} />
+          ))}
+        </InputOTPGroup>
+      </InputOTP>
+    )
+    const input = container.querySelector(
+      'input[data-slot="input-otp"]'
+    ) as HTMLInputElement
+
+    expect(ref.current).toBe(input)
+    expect(input).toHaveValue('123')
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
   })
 
   it('autofills via Android WebOTP API and aborts pending listener on unmount', async () => {

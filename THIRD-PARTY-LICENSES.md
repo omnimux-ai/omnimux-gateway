@@ -96,7 +96,6 @@ Transitive dependencies should be audited before a final external release.
 | web      | production  | npm       | `dompurify`                                           | `3.5.1`                              | Apache-2.0 OR MPL-2.0                              |
 | web      | production  | npm       | `i18next`                                             | `26.3.6`                             | MIT                                                |
 | web      | production  | npm       | `i18next-browser-languagedetector`                    | `8.2.1`                              | MIT                                                |
-| web      | production  | npm       | `input-otp`                                           | `1.4.2`                              | MIT                                                |
 | web      | production  | npm       | `katex`                                               | `0.17.0`                             | MIT                                                |
 | web      | production  | npm       | `lucide-react`                                        | `1.25.0`                             | ISC                                                |
 | web      | production  | npm       | `marked`                                              | `18.0.6`                             | MIT                                                |

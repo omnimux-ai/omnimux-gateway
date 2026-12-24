@@ -244,6 +244,8 @@ func SendEmailVerification(c *gin.Context) {
 		"<p>This code will expire in %d minutes. If you did not request this, please ignore this email.</p>", common.SystemName, code, common.VerificationValidMinutes)
 	err = common.SendEmail(subject, email, content)
 	if err != nil {
+		// A newer delivery may already have replaced this code.
+		common.RevokeCodeIfMatches(email, code, common.EmailVerificationPurpose)
 		common.ApiError(c, err)
 		return
 	}
@@ -276,7 +278,7 @@ func SendPasswordResetEmail(c *gin.Context) {
 			err := common.SendEmail(subject, strings.TrimSpace(user.Email), content)
 			if err != nil {
 				// A newer delivery may already have replaced this code.
-				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+				common.RevokeCodeIfMatches(storedEmail, code, common.PasswordResetPurpose)
 				logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", storedEmail, err.Error()))
 			}
 		}
