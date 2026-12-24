@@ -594,6 +594,43 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			var afterLowerSeed InfluencerSeedCreator
 			require.NoError(t, db.Where("seed_creator_id = ?", secSeedID).First(&afterLowerSeed).Error)
 			assert.Equal(t, secUID, afterLowerSeed.AuthorKey)
+
+			// Verify CVR conversion factor lifts gap_score of high-CVR bucket above truly equal-demand zero-CVR bucket.
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_gap_hi", Category: influencer.FeedCategoryBeatTransform,
+				TagsJSON: `["sweet_spicy_y2k"]`, ActionTypesJSON: `["outfit_transition"]`, AestheticStylesJSON: `["sweet_spicy_y2k"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9, PoolStage: influencer.PoolStageActive,
+				ColdStartScopeType: influencer.ColdStartScopeGlobal, ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+				Impressions7d: 100, RemakeSubmits7d: 15, BayesianCVR: 0.12, CreatedAt: nowSec - 86400, UpdatedAt: nowSec,
+			}).Error)
+			require.NoError(t, db.Create(&InfluencerTemplateFeature{
+				Surface: "app", TemplateID: "tpl_gap_lo", Category: influencer.FeedCategorySweetInteract,
+				TagsJSON: `["island_sunset"]`, ActionTypesJSON: `["seated_tease"]`, AestheticStylesJSON: `["island_sunset"]`,
+				OutfitTagsJSON: "[]", SceneTagsJSON: "[]", UseCasesJSON: "[]",
+				Framing: "full_body", MotionIntensity: "medium", DurationBucket: influencer.DurationBucketShort,
+				IsFemaleSolo: true, RemakeFeasibility: 0.9, PoolStage: influencer.PoolStageActive,
+				ColdStartScopeType: influencer.ColdStartScopeGlobal, ColdStartTargetUsersJSON: "[]", ColdStartTargetTagsJSON: "[]",
+				Impressions7d: 100, RemakeSubmits7d: 0, BayesianCVR: 0.01, CreatedAt: nowSec - 86400, UpdatedAt: nowSec,
+			}).Error)
+			require.NoError(t, db.CreateInBatches(&[]InfluencerFeedEvent{
+				{EventID: "gap_cvr_hi_u1", UserID: 901, Surface: "app", SessionID: "s", TemplateID: "tpl_gap_hi", EventType: "remake_click", TagsJSON: "[]", CreatedAt: nowSec - 60},
+				{EventID: "gap_cvr_hi_u2", UserID: 902, Surface: "app", SessionID: "s", TemplateID: "tpl_gap_hi", EventType: "remake_click", TagsJSON: "[]", CreatedAt: nowSec - 60},
+				{EventID: "gap_cvr_lo_u1", UserID: 903, Surface: "app", SessionID: "s", TemplateID: "tpl_gap_lo", EventType: "remake_click", TagsJSON: "[]", CreatedAt: nowSec - 60},
+				{EventID: "gap_cvr_lo_u2", UserID: 904, Surface: "app", SessionID: "s", TemplateID: "tpl_gap_lo", EventType: "remake_click", TagsJSON: "[]", CreatedAt: nowSec - 60},
+			}, 10).Error)
+			_, err = RecomputeInfluencerSupplyGaps(ctx, nowSec+300, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 1, MaxDirectives: 50, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			var gapHi, gapLo InfluencerCrawlGapDirective
+			require.NoError(t, db.Where("directive_id = ?", influencer.ComputeGapDirectiveID("app", "outfit_transition", "sweet_spicy_y2k")).First(&gapHi).Error)
+			require.NoError(t, db.Where("directive_id = ?", influencer.ComputeGapDirectiveID("app", "seated_tease", "island_sunset")).First(&gapLo).Error)
+			assert.Equal(t, gapHi.UniqueUsers7d, gapLo.UniqueUsers7d)
+			assert.Equal(t, gapHi.ImportCount7d, gapLo.ImportCount7d)
+			assert.Equal(t, gapHi.ActiveSupplyCount, gapLo.ActiveSupplyCount)
+			assert.Greater(t, gapHi.GapScore, gapLo.GapScore*1.4)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

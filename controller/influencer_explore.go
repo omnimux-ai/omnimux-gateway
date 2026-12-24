@@ -25,9 +25,9 @@ import (
 const (
 	influencerExploreSurfaceWeb       = "web"
 	influencerExploreSurfaceApp       = "app"
-	influencerExploreMaxManifestBytes = 2 << 20
+	influencerExploreMaxManifestBytes = 8 << 20
 	influencerExploreCacheTTL         = 60 * time.Second
-	influencerExploreMaxItems         = 500
+	influencerExploreMaxItems         = 2000
 	influencerExploreMediaPrefix      = "/api/influencer/explore/media/"
 	influencerExplorePresignTTL       = 15 * time.Minute
 )

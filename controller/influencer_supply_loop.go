@@ -559,8 +559,8 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 	manualBudget := false
 	if rawBudget := strings.TrimSpace(c.Query("daily_budget")); rawBudget != "" {
 		parsed, err := strconv.Atoi(rawBudget)
-		if err != nil || parsed < 1 || parsed > 500 {
-			influencerError(c, http.StatusBadRequest, "invalid_request", "daily_budget must be between 1 and 500")
+		if err != nil || parsed < 1 || parsed > 2000 {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "daily_budget must be between 1 and 2000")
 			return
 		}
 		budget = parsed
@@ -621,6 +621,64 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 		baseFloor = dyn.BaseFloor
 		quotas = influencer.ComputeDynamicCrawlQuotas(budget, userDrivenBudget, activePlatforms, openList)
 	}
+	featureMap, fErr := model.ListInfluencerTemplateFeatures(ctx, surface)
+	if fErr != nil {
+		common.SysError("load influencer template features for supply plan failed: " + fErr.Error())
+		featureMap = map[string]model.InfluencerTemplateFeature{}
+	}
+	type categoryMetricAgg struct {
+		ActiveCount     int     `json:"active_count"`
+		Impressions7d   int64   `json:"impressions_7d"`
+		RemakeSubmits7d int64   `json:"remake_submits_7d"`
+		BayesianCVR     float64 `json:"bayesian_cvr"`
+	}
+	type templateMetricRow struct {
+		Category        string  `json:"category"`
+		PoolStage       string  `json:"pool_stage"`
+		Impressions7d   int64   `json:"impressions_7d"`
+		RemakeSubmits7d int64   `json:"remake_submits_7d"`
+		BayesianCVR     float64 `json:"bayesian_cvr"`
+		CreatedAt       int64   `json:"created_at"`
+	}
+	categoryMetrics := map[string]*categoryMetricAgg{}
+	templateMetrics := make(map[string]templateMetricRow, len(featureMap))
+	var totalPlanImps, totalPlanSubs int64
+	for tid, f := range featureMap {
+		canonCat := influencer.NormalizeHomeFeedCategory(f.Category, model.DecodeStringSliceJSON(f.ActionTypesJSON))
+		templateMetrics[tid] = templateMetricRow{
+			Category:        canonCat,
+			PoolStage:       f.PoolStage,
+			Impressions7d:   f.Impressions7d,
+			RemakeSubmits7d: f.RemakeSubmits7d,
+			BayesianCVR:     f.BayesianCVR,
+			CreatedAt:       f.CreatedAt,
+		}
+		if f.PoolStage == influencer.PoolStageDemoted || !f.IsFemaleSolo {
+			continue
+		}
+		if canonCat == "" {
+			continue
+		}
+		agg, exists := categoryMetrics[canonCat]
+		if !exists {
+			agg = &categoryMetricAgg{}
+			categoryMetrics[canonCat] = agg
+		}
+		if f.PoolStage == influencer.PoolStageActive {
+			agg.ActiveCount++
+		}
+		agg.Impressions7d += f.Impressions7d
+		agg.RemakeSubmits7d += f.RemakeSubmits7d
+		totalPlanImps += f.Impressions7d
+		totalPlanSubs += f.RemakeSubmits7d
+	}
+	planBaselineCVR := influencer.DefaultBayesianBaseP0
+	if totalPlanImps >= 100 && totalPlanSubs > 0 {
+		planBaselineCVR = float64(totalPlanSubs) / float64(totalPlanImps)
+	}
+	for _, agg := range categoryMetrics {
+		agg.BayesianCVR = influencer.ComputeBayesianCVR(agg.RemakeSubmits7d, agg.Impressions7d, planBaselineCVR)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
@@ -635,6 +693,8 @@ func AdminGetInfluencerSupplyPlan(c *gin.Context) {
 			"seed_creators":      seeds,
 			"search_queries":     searchQueries,
 			"circuit_breakers":   breakers,
+			"category_metrics":   categoryMetrics,
+			"template_metrics":   templateMetrics,
 		},
 	})
 }

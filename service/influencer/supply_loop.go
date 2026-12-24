@@ -47,7 +47,7 @@ const (
 	DefaultDailyImportSampleLimit          = 5
 	DefaultGapMinUniqueUsers               = 3
 	DefaultGapDirectiveTTLHours            = 72
-	DefaultGapMaxDirectives                = 25
+	DefaultGapMaxDirectives                = 100
 	DefaultGapUserDailyCap                 = 2
 	DefaultSeedP0WeeklyCap                 = 3
 	DefaultSeedP1WeeklyCap                 = 2
@@ -65,10 +65,10 @@ const (
 	DefaultDailyCrawlBudget                = 40
 	DefaultBudgetBaseFloor                 = 4
 	DefaultBudgetMinFloor                  = 6
-	DefaultBudgetMaxCeiling                = 60
+	DefaultBudgetMaxCeiling                = 0
 	DefaultBudgetPerActiveUser             = 2
 	DefaultBudgetHighIntentUserCap         = 3
-	DefaultBudgetPerBucketCap              = 6
+	DefaultBudgetPerBucketCap              = 24
 	DefaultBudgetLinearUserKnee            = 20
 	DefaultUserDemandActiveWindowHours     = 24
 	DefaultUserDemandFallbackWindowHours   = 72
@@ -642,6 +642,7 @@ type DynamicBudgetResult struct {
 }
 
 // ComputeDynamicDailyCrawlBudget scales daily crawl capacity from qualified active users and merged demand buckets.
+// MaxCeiling <= 0 disables the global ceiling while preserving per-user caps and bucket deduplication.
 func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 	baseFloor := in.BaseFloor
 	if baseFloor <= 0 {
@@ -652,10 +653,7 @@ func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 		minFloor = DefaultBudgetMinFloor
 	}
 	maxCeiling := in.MaxCeiling
-	if maxCeiling <= 0 {
-		maxCeiling = DefaultBudgetMaxCeiling
-	}
-	if maxCeiling < minFloor {
+	if maxCeiling > 0 && maxCeiling < minFloor {
 		maxCeiling = minFloor
 	}
 	perUser := in.PerActiveUser
@@ -673,7 +671,7 @@ func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 		if activeUsers <= knee {
 			userCap = activeUsers * perUser
 		} else {
-			userCap = knee*perUser + int(math.Floor(6.0*math.Sqrt(float64(activeUsers-knee))))
+			userCap = knee*perUser + int(math.Floor(float64(perUser)*math.Pow(float64(activeUsers-knee), 0.75)))
 		}
 	}
 
@@ -682,7 +680,10 @@ func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 		rawUserNeed = min(activeUsers*perUser, userCap)
 	}
 	userBudget := min(rawUserNeed, userCap)
-	effective := max(minFloor, min(maxCeiling, baseFloor+userBudget))
+	effective := max(minFloor, baseFloor+userBudget)
+	if maxCeiling > 0 {
+		effective = min(maxCeiling, effective)
+	}
 	return DynamicBudgetResult{
 		EffectiveBudget:  effective,
 		BaseFloor:        baseFloor,

@@ -1586,6 +1586,7 @@ func (influencerRecMaintenanceHandler) Run(ctx context.Context, task *model.Syst
 			ColdStartTargetImps:   int64(resolveInfluencerFeedEnvInt("INFLUENCER_REC_COLD_START_IMPS", influencer.DefaultColdStartImps)),
 			ColdStartWidenSeconds: int64(resolveInfluencerFeedEnvInt("INFLUENCER_REC_COLD_START_WIDEN_HOURS", influencer.DefaultColdStartWidenH)) * 3600,
 			EditorialMinImps:      int64(resolveInfluencerFeedEnvInt("INFLUENCER_REC_EDITORIAL_MIN_IMPS", influencer.DefaultEditorialMinImps)),
+			AdaptiveColdStart:     common.GetEnvOrDefaultBool("INFLUENCER_REC_COLD_START_ADAPTIVE", true),
 		}
 		summary, err := model.RunInfluencerRecMaintenancePass(ctx, nowSec, opts)
 		if err != nil {

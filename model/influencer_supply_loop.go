@@ -589,28 +589,40 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		return summary, nil
 	}
 
-	// Load active supply per (action_type, aesthetic_style) bucket on opts.Surface and template features for events.
+	// Load active supply and 7d performance per (action_type, aesthetic_style) bucket on opts.Surface.
 	var feats []InfluencerTemplateFeature
 	if err := DB.WithContext(ctx).
-		Select("template_id", "action_types_json", "aesthetic_styles_json", "pool_stage", "is_female_solo").
+		Select("template_id", "action_types_json", "aesthetic_styles_json", "pool_stage", "is_female_solo", "impressions_7d", "remake_submits_7d").
 		Where("surface = ?", opts.Surface).
 		Find(&feats).Error; err != nil {
 		return summary, err
 	}
 	supplyCount := map[string]int{}
+	bucketImps := map[string]int64{}
+	bucketSubs := map[string]int64{}
+	var surfaceImps, surfaceSubs int64
 	featByTplID := make(map[string]InfluencerTemplateFeature, len(feats))
 	for _, f := range feats {
 		featByTplID[f.TemplateID] = f
 		if f.PoolStage != influencer.PoolStageActive || !f.IsFemaleSolo {
 			continue
 		}
+		surfaceImps += f.Impressions7d
+		surfaceSubs += f.RemakeSubmits7d
 		actions := DecodeStringSliceJSON(f.ActionTypesJSON)
 		aesthetics := DecodeStringSliceJSON(f.AestheticStylesJSON)
 		for _, a := range actions {
 			for _, e := range aesthetics {
-				supplyCount[a+":"+e]++
+				bk := a + ":" + e
+				supplyCount[bk]++
+				bucketImps[bk] += f.Impressions7d
+				bucketSubs[bk] += f.RemakeSubmits7d
 			}
 		}
+	}
+	surfaceBaselineCVR := influencer.DefaultBayesianBaseP0
+	if surfaceImps >= 100 && surfaceSubs > 0 {
+		surfaceBaselineCVR = float64(surfaceSubs) / float64(surfaceImps)
 	}
 
 	involvedUIDSet := map[int]bool{}
@@ -895,6 +907,10 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 		score := influencer.ComputeSupplyGapScore(len(agg.users), agg.imports, agg.remakes, sup)
 		if activeUserCnt > 0 {
 			score += (float64(activeUserCnt)*1.5 + agg.activeIntentScore*0.1) / float64(sup+1)
+		}
+		if bImps := bucketImps[k]; bImps > 0 {
+			bCVR := influencer.ComputeBayesianCVR(bucketSubs[k], bImps, surfaceBaselineCVR)
+			score *= influencer.ComputeCVRConversionFactor(bCVR, surfaceBaselineCVR)
 		}
 		prio := basePriority
 		switch {
