@@ -10099,6 +10099,14 @@
     "{{failed}} failed": "{{failed}} échecs",
     "Imported links management": "Gestion des liens importés",
     "View imported research video link summaries, events, and alert configuration.": "Consulter les résumés de liens vidéo importés, événements et alertes.",
-    "Triage imported video links, run batch regressions, and update alert rules.": "Trier les liens vidéo importés, lancer des régressions et régler les alertes."
+    "Triage imported video links, run batch regressions, and update alert rules.": "Trier les liens vidéo importés, lancer des régressions et régler les alertes.",
+    "Buy ({{amount}})": "Acheter ({{amount}})",
+    "Opening checkout…": "Ouverture du paiement…",
+    "or": "ou",
+    "WeChat Pay / Alipay": "WeChat Pay / Alipay",
+    "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout prend aussi en charge les cartes et Apple Pay",
+    "Pay {{price}}": "Payer {{price}}",
+    "Pay now": "Payer maintenant",
+    "Secured by Stripe": "Sécurisé par Stripe"
   }
 }

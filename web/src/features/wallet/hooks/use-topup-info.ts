@@ -183,6 +183,7 @@ export function useTopupInfo() {
 
       const processedData: TopupInfo = {
         ...response.data,
+        stripe_cn_wallets: Boolean(response.data.stripe_cn_wallets),
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
           response.data.stripe_min_topup

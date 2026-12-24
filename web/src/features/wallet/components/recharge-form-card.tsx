@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Check,
+  CreditCard,
   Gift,
   ExternalLink,
   Loader2,
@@ -27,12 +28,21 @@ import {
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { IconAlipay, IconStripe, IconWeChat } from '@/assets/brand-icons'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
 import {
@@ -41,12 +51,15 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { toIntlLocale } from '@/i18n/languages'
 import {
   formatCurrencyFromUSD,
   formatLocalCurrencyAmount,
+  getCurrencyDisplay,
 } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 
+import { PAYMENT_ICON_COLORS, PAYMENT_TYPES } from '../constants'
 import {
   getPaymentIcon,
   getMinTopupAmount,
@@ -78,12 +91,31 @@ function formatPayAmount(amount: number): string {
 }
 
 /** Quota/credits the user receives (system USD → display units). */
-function formatCreditAmount(amountUSD: number): string {
+function formatCreditAmount(amountUSD: number, locale?: string): string {
   return formatCurrencyFromUSD(amountUSD, {
     abbreviate: false,
     digitsLarge: 0,
     digitsSmall: 2,
+    locale,
   })
+}
+
+function formatBuyButtonAmount(
+  amountUSD: number,
+  locale: string | undefined
+): string {
+  const { meta } = getCurrencyDisplay()
+  if (meta.kind === 'custom') {
+    const numberOnly = formatCurrencyFromUSD(amountUSD, {
+      abbreviate: false,
+      digitsLarge: 0,
+      digitsSmall: 2,
+      showSymbol: false,
+      locale,
+    })
+    return `${numberOnly} ${meta.symbol}`
+  }
+  return formatCreditAmount(amountUSD, locale)
 }
 
 interface RechargeFormCardProps {
@@ -95,7 +127,9 @@ interface RechargeFormCardProps {
   onTopupAmountChange: (amount: number) => void
   paymentAmount: number
   calculating: boolean
-  onPaymentMethodSelect: (method: PaymentMethod) => void
+  selectedPaymentMethod?: PaymentMethod
+  onPaymentMethodChange?: (method: PaymentMethod) => void
+  onPurchase?: () => void
   paymentLoading: string | null
   redemptionCode: string
   onRedemptionCodeChange: (code: string) => void
@@ -125,7 +159,9 @@ export function RechargeFormCard({
   onTopupAmountChange,
   paymentAmount,
   calculating,
-  onPaymentMethodSelect,
+  selectedPaymentMethod,
+  onPaymentMethodChange,
+  onPurchase,
   paymentLoading,
   redemptionCode,
   onRedemptionCodeChange,
@@ -145,7 +181,8 @@ export function RechargeFormCard({
   onWaffoMethodSelect,
   enableWaffoPancakeTopup,
 }: RechargeFormCardProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
 
   useEffect(() => {
@@ -169,12 +206,61 @@ export function RechargeFormCard({
     enableWaffoTopup ||
     enableWaffoPancakeTopup
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
-  const hasStandardPaymentMethods =
-    Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
+  const payMethods = topupInfo?.pay_methods ?? []
+  const hasStandardPaymentMethods = payMethods.length > 0
   const hasWaffoPaymentMethods =
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
   const minTopup = getMinTopupAmount(topupInfo)
   const redemptionEnabled = topupInfo?.enable_redemption !== false
+  const stripeCnWallets = Boolean(topupInfo?.stripe_cn_wallets)
+  const activeMethod = selectedPaymentMethod ?? payMethods[0]
+  const isStripeCnMethod = (method: PaymentMethod) =>
+    method.type === PAYMENT_TYPES.STRIPE && stripeCnWallets
+  const effectiveMinTopup = Math.max(activeMethod?.min_topup || 0, minTopup)
+  const belowMinAmount = Boolean(activeMethod) && effectiveMinTopup > topupAmount
+  const buyDisabled =
+    !activeMethod || belowMinAmount || Boolean(paymentLoading)
+  const buyDisabledReason = belowMinAmount
+    ? t('Minimum topup amount: {{amount}}', { amount: effectiveMinTopup })
+    : undefined
+  const buyAmountLabel = formatBuyButtonAmount(Math.max(0, topupAmount), locale)
+
+  const renderMethodContent = (method: PaymentMethod) => {
+    if (isStripeCnMethod(method)) {
+      return (
+        <span
+          role='img'
+          className='inline-flex items-center gap-1.5'
+          aria-label={t('WeChat Pay / Alipay')}
+        >
+          <IconWeChat
+            className='h-4 w-4'
+            style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.WECHAT] }}
+            aria-hidden='true'
+          />
+          <span
+            className='text-muted-foreground text-xs font-normal'
+            aria-hidden='true'
+          >
+            {t('or')}
+          </span>
+          <IconAlipay
+            className='h-4 w-4'
+            style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.ALIPAY] }}
+            aria-hidden='true'
+          />
+        </span>
+      )
+    }
+    return (
+      <span className='inline-flex min-w-0 items-center gap-2'>
+        <span aria-hidden='true' className='inline-flex shrink-0'>
+          {getPaymentIcon(method.type, 'h-4 w-4', method.icon, method.name)}
+        </span>
+        <span className='truncate'>{method.name}</span>
+      </span>
+    )
+  }
 
   if (loading) {
     return (
@@ -272,7 +358,10 @@ export function RechargeFormCard({
                           usdExchangeRate
                         )
                       const isSelected = selectedPreset === preset.value
-                      const creditLabel = formatCreditAmount(preset.value)
+                      const creditLabel = formatCreditAmount(
+                        preset.value,
+                        locale
+                      )
                       const payLabel = formatPayAmount(actualPrice)
                       const offPercent = hasDiscount
                         ? Math.round((1 - discount) * 100)
@@ -311,9 +400,7 @@ export function RechargeFormCard({
                           <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
                             {t('Get {{amount}}', { amount: creditLabel })}
                             {hasDiscount && savedAmount > 0 && (
-                              <span className='text-emerald-600 dark:text-emerald-400'>
-                                {' '}
-                                ·{' '}
+                              <span className='ml-1.5 text-emerald-600 dark:text-emerald-400'>
                                 {t('Save {{amount}}', {
                                   amount: formatPayAmount(savedAmount),
                                 })}
@@ -360,7 +447,7 @@ export function RechargeFormCard({
                     {topupAmount > 0 && (
                       <div className='text-muted-foreground truncate text-[11px] leading-4'>
                         {t('Get {{amount}}', {
-                          amount: formatCreditAmount(topupAmount),
+                          amount: formatCreditAmount(topupAmount, locale),
                         })}
                       </div>
                     )}
@@ -372,71 +459,111 @@ export function RechargeFormCard({
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
                   {t('Payment Method')}
                 </Label>
-                {hasStandardPaymentMethods ? (
-                  <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
-                    {topupInfo?.pay_methods?.map((method) => {
-                      const minTopup = Math.max(
-                        method.min_topup || 0,
-                        getMinTopupAmount(topupInfo)
-                      )
-                      const disabled = minTopup > topupAmount
-                      const disabledReason = disabled
-                        ? t('Minimum topup amount: {{amount}}', {
-                            amount: minTopup,
-                          })
-                        : undefined
-                      const disabledLabel = disabled
-                        ? `${t('Minimum:')} ${minTopup}`
-                        : undefined
-
-                      const button = (
-                        <Button
-                          key={method.type}
-                          variant='outline'
-                          onClick={() => onPaymentMethodSelect(method)}
-                          disabled={disabled || !!paymentLoading}
-                          title={disabledReason}
-                          aria-label={
-                            disabledReason
-                              ? `${method.name}. ${disabledReason}`
-                              : method.name
-                          }
-                          className='min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
-                        >
-                          {paymentLoading === method.type ? (
-                            <Loader2 className='h-4 w-4 animate-spin' />
-                          ) : (
-                            getPaymentIcon(
-                              method.type,
-                              'h-4 w-4',
-                              method.icon,
-                              method.name
+                {hasStandardPaymentMethods && activeMethod ? (
+                  <div className='flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between'>
+                    <div className='flex flex-wrap items-center gap-3'>
+                      {payMethods.length === 1 ? (
+                        <div className='border-foreground/30 bg-foreground/5 inline-flex min-h-11 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium'>
+                          {renderMethodContent(activeMethod)}
+                        </div>
+                      ) : (
+                        <Select
+                          value={activeMethod.type}
+                          onValueChange={(value) => {
+                            const next = payMethods.find(
+                              (method) => method.type === value
                             )
+                            if (next) {
+                              onPaymentMethodChange?.(next)
+                            }
+                          }}
+                        >
+                          <SelectTrigger
+                            aria-label={t('Payment Method')}
+                            className='h-11 min-w-36 px-3.5 text-sm data-[size=default]:h-11'
+                          >
+                            <SelectValue>
+                              {renderMethodContent(activeMethod)}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {payMethods.map((method) => (
+                                <SelectItem
+                                  key={method.type}
+                                  value={method.type}
+                                >
+                                  {renderMethodContent(method)}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      )}
+
+                      {isStripeCnMethod(activeMethod) ? (
+                        <span
+                          className='text-muted-foreground inline-flex items-center gap-1.5 text-xs'
+                          title={t(
+                            'Stripe Checkout also supports cards and Apple Pay'
                           )}
-                          <span className='flex min-w-0 flex-col items-start gap-0.5'>
-                            <span className='max-w-full truncate'>
-                              {method.name}
-                            </span>
-                            {disabledLabel && (
-                              <span className='text-muted-foreground max-w-full truncate text-[11px] leading-4 font-normal'>
-                                {disabledLabel}
-                              </span>
-                            )}
-                          </span>
+                        >
+                          <IconStripe
+                            className='h-3.5 w-3.5'
+                            style={{
+                              color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.STRIPE],
+                            }}
+                            aria-hidden='true'
+                          />
+                          <CreditCard className='h-3.5 w-3.5' aria-hidden='true' />
+                          <span>{t('More')}</span>
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {(() => {
+                      const isDirectBuyLoading =
+                        paymentLoading === activeMethod.type
+                      const buyButton = (
+                        <Button
+                          type='button'
+                          onClick={() => onPurchase?.()}
+                          disabled={buyDisabled}
+                          title={buyDisabledReason}
+                          aria-busy={isDirectBuyLoading}
+                          className='bg-foreground text-background hover:bg-foreground/90 h-11 w-full rounded-lg px-5 font-semibold sm:w-auto'
+                        >
+                          {isDirectBuyLoading ? (
+                            <>
+                              <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                              {t('Opening checkout…')}
+                            </>
+                          ) : (
+                            t('Buy ({{amount}})', { amount: buyAmountLabel })
+                          )}
                         </Button>
                       )
 
-                      return disabled ? (
-                        <TooltipProvider key={method.type}>
+                      return buyDisabledReason ? (
+                        <TooltipProvider>
                           <Tooltip>
-                            <TooltipTrigger render={button} />
-                            <TooltipContent>{disabledReason}</TooltipContent>
+                            <TooltipTrigger
+                              render={
+                                <span
+                                  className='inline-flex w-full sm:w-auto'
+                                  tabIndex={0}
+                                >
+                                  {buyButton}
+                                </span>
+                              }
+                            />
+                            <TooltipContent>{buyDisabledReason}</TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
                       ) : (
-                        button
+                        buyButton
                       )
-                    })}
+                    })()}
                   </div>
                 ) : null}
                 {!hasStandardPaymentMethods && !hasWaffoPaymentMethods && (

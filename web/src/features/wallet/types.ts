@@ -124,6 +124,8 @@ export interface TopupInfo {
   enable_online_topup: boolean
   /** Whether Stripe topup is enabled */
   enable_stripe_topup: boolean
+  /** Whether the edge proxy reports mainland China so Stripe can show WeChat Pay / Alipay icons */
+  stripe_cn_wallets?: boolean
   /** Available payment methods */
   pay_methods: PaymentMethod[]
   /** Minimum topup amount for online topup */

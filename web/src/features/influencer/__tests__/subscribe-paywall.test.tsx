@@ -396,4 +396,38 @@ describe('top-up paywall', () => {
     await userEvent.click(back)
     expect(props.onClose).toHaveBeenCalledTimes(2)
   })
+
+  it('shows WeChat Pay / Alipay branding and dispatches Stripe checkout when stripe_cn_wallets is true', async () => {
+    mockTopupInfo({
+      topupInfo: { ...topupInfo, stripe_cn_wallets: true },
+    })
+    vi.mocked(requestStripePayment).mockResolvedValue({
+      success: true,
+      message: 'success',
+      data: { pay_link: 'https://checkout.stripe.test/cn-session' },
+    })
+    await renderPaywall()
+
+    expect(await screen.findByText('WeChat Pay / Alipay')).toBeVisible()
+    expect(screen.getByText('Secured by Stripe')).toBeVisible()
+    const payButton = screen.getByRole('button', { name: 'Pay $10' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+
+    vi.useFakeTimers()
+    await act(async () => fireEvent.click(payButton))
+    expect(requestStripePayment).toHaveBeenCalledWith({
+      amount: 10,
+      payment_method: 'stripe',
+    })
+    expect(mockPopup.location.href).toBe(
+      'https://checkout.stripe.test/cn-session'
+    )
+
+    refreshWithQuota(5_000_000)
+    await act(async () => vi.advanceTimersByTimeAsync(3_000))
+    expect(
+      screen.getByRole('heading', { name: 'Top up successful' })
+    ).toBeVisible()
+    expect(screen.getByText('WeChat Pay / Alipay')).toBeVisible()
+  })
 })

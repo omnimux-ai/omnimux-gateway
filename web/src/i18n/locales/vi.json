@@ -10099,6 +10099,14 @@
     "{{failed}} failed": "{{failed}} thất bại",
     "Imported links management": "Quản lý liên kết đã nhập",
     "View imported research video link summaries, events, and alert configuration.": "Xem tổng hợp liên kết video đã nhập, sự kiện và cấu hình cảnh báo.",
-    "Triage imported video links, run batch regressions, and update alert rules.": "Phân loại liên kết video đã nhập, chạy kiểm thử hàng loạt và cập nhật cảnh báo."
+    "Triage imported video links, run batch regressions, and update alert rules.": "Phân loại liên kết video đã nhập, chạy kiểm thử hàng loạt và cập nhật cảnh báo.",
+    "Buy ({{amount}})": "Mua ({{amount}})",
+    "Opening checkout…": "Đang mở trang thanh toán…",
+    "or": "hoặc",
+    "WeChat Pay / Alipay": "WeChat Pay / Alipay",
+    "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout cũng hỗ trợ thẻ và Apple Pay",
+    "Pay {{price}}": "Thanh toán {{price}}",
+    "Pay now": "Thanh toán ngay",
+    "Secured by Stripe": "Thanh toán an toàn qua Stripe"
   }
 }

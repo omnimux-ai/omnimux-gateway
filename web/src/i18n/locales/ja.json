@@ -10099,6 +10099,14 @@
     "{{failed}} failed": "{{failed}} 件失敗",
     "Imported links management": "インポートリンク管理",
     "View imported research video link summaries, events, and alert configuration.": "インポートされた動画リンクの概要、イベント、アラート設定を参照します。",
-    "Triage imported video links, run batch regressions, and update alert rules.": "インポートリンクのトリアージ、バッチ回帰実行、アラート更新を行います。"
+    "Triage imported video links, run batch regressions, and update alert rules.": "インポートリンクのトリアージ、バッチ回帰実行、アラート更新を行います。",
+    "Buy ({{amount}})": "購入 ({{amount}})",
+    "Opening checkout…": "決済ページを開いています…",
+    "or": "または",
+    "WeChat Pay / Alipay": "WeChat Pay / Alipay",
+    "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout はカードと Apple Pay にも対応しています",
+    "Pay {{price}}": "{{price}} を支払う",
+    "Pay now": "今すぐ支払う",
+    "Secured by Stripe": "Stripe による安全な決済"
   }
 }

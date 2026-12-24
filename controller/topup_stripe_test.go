@@ -658,3 +658,138 @@ func TestStripeCreditedQuotaUnderTokensDisplayMode(t *testing.T) {
 	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
 	assert.True(t, decimal.NewFromInt(5000000).Equal(getStripeCreditedQuota(10, "default")))
 }
+
+func TestGetTopUpInfoStripeCNWallets(t *testing.T) {
+	origPayment := *operation_setting.GetPaymentSetting()
+	origPayMethods := operation_setting.PayMethods
+	t.Cleanup(func() {
+		*operation_setting.GetPaymentSetting() = origPayment
+		operation_setting.PayMethods = origPayMethods
+	})
+
+	configureStripePaymentTest(t)
+	operation_setting.PayMethods = nil
+
+	testCases := []struct {
+		name          string
+		remoteAddr    string
+		forwardedFor  string
+		countryHeader string
+		headerName    string
+		stripeEnabled bool
+		wantCNWallets bool
+	}{
+		{
+			name:          "private IPv4 proxy with CN header enables CN wallets",
+			remoteAddr:    "172.18.0.5:443",
+			countryHeader: "CN",
+			stripeEnabled: true,
+			wantCNWallets: true,
+		},
+		{
+			name:          "loopback IPv4 proxy with lowercase cn header enables CN wallets",
+			remoteAddr:    "127.0.0.1:5000",
+			headerName:    "cf-ipcountry",
+			countryHeader: " cn ",
+			stripeEnabled: true,
+			wantCNWallets: true,
+		},
+		{
+			name:          "loopback IPv6 proxy with CN header enables CN wallets",
+			remoteAddr:    "[::1]:5000",
+			countryHeader: "CN",
+			stripeEnabled: true,
+			wantCNWallets: true,
+		},
+		{
+			name:          "private proxy with US header keeps default Stripe",
+			remoteAddr:    "10.0.0.2:443",
+			countryHeader: "US",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
+			name:          "private proxy with HK header keeps default Stripe",
+			remoteAddr:    "10.0.0.2:443",
+			countryHeader: "HK",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
+			name:          "private proxy without country header keeps default Stripe",
+			remoteAddr:    "10.0.0.2:443",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
+			name:          "public peer spoofing CN header is rejected",
+			remoteAddr:    "198.51.100.10:443",
+			countryHeader: "CN",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
+			name:          "public peer spoofing X-Forwarded-For and CN header is rejected",
+			remoteAddr:    "198.51.100.10:443",
+			forwardedFor:  "127.0.0.1",
+			countryHeader: "CN",
+			stripeEnabled: true,
+			wantCNWallets: false,
+		},
+		{
+			name:          "private proxy with CN header when Stripe disabled returns false",
+			remoteAddr:    "172.18.0.5:443",
+			countryHeader: "CN",
+			stripeEnabled: false,
+			wantCNWallets: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := operation_setting.GetPaymentSetting()
+			ps.ComplianceConfirmed = true
+			ps.ComplianceTermsVersion = operation_setting.CurrentComplianceTermsVersion
+			if tc.stripeEnabled {
+				setting.StripeApiSecret = "sk_test_fixture"
+				setting.StripeWebhookSecret = "fixture-stripe-signing"
+				setting.StripePriceId = "price_fixture"
+			} else {
+				setting.StripeApiSecret = ""
+				setting.StripeWebhookSecret = ""
+				setting.StripePriceId = ""
+			}
+
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			req := httptest.NewRequest(http.MethodGet, "/api/user/topup/info", nil)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.forwardedFor != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwardedFor)
+			}
+			if tc.countryHeader != "" {
+				header := tc.headerName
+				if header == "" {
+					header = "CF-IPCountry"
+				}
+				req.Header.Set(header, tc.countryHeader)
+			}
+			c.Request = req
+
+			GetTopUpInfo(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var resp struct {
+				Success bool `json:"success"`
+				Data    struct {
+					EnableStripeTopup bool `json:"enable_stripe_topup"`
+					StripeCNWallets   bool `json:"stripe_cn_wallets"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+			require.True(t, resp.Success)
+			assert.Equal(t, tc.stripeEnabled, resp.Data.EnableStripeTopup)
+			assert.Equal(t, tc.wantCNWallets, resp.Data.StripeCNWallets)
+		})
+	}
+}
