@@ -21,8 +21,9 @@ const (
 	VideoProtocolGenerations = "video_generations"
 	VideoProtocolHeader      = "X-OmniMux-Video-Protocol"
 
-	VideoProfileSeedance25OpenAI     = "seedance25_openai_video"
-	VideoProfileSeedanceOpenAI       = "seedance_openai_video"
+	VideoProfileSeedance25OpenAI       = "seedance25_openai_video"
+	VideoProfileSeedanceOpenAI         = "seedance_openai_video"
+	VideoProfileSeedanceMetadataOpenAI = "seedance_metadata_openai_video"
 	VideoProfileWanOpenAI            = "wan_openai_video"
 	VideoProfileHappyWanOpenAI       = "happywan_openai_video"
 	VideoProfileKling45OpenAI        = "kling45_openai_video"
@@ -340,7 +341,7 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 			model.channels[channel.ChannelID] = channel
 			model.protocols[channel.Protocol] = struct{}{}
 			model.seedance25OpenAI = model.seedance25OpenAI || channel.Profile == VideoProfileSeedance25OpenAI
-			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI
+			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI || channel.Profile == VideoProfileSeedanceMetadataOpenAI
 			model.wanOpenAI = model.wanOpenAI || channel.Profile == VideoProfileWanOpenAI
 			model.happywanOpenAI = model.happywanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI
 			model.kling45OpenAI = model.kling45OpenAI || channel.Profile == VideoProfileKling45OpenAI
@@ -393,7 +394,7 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 		channel.Protocol = VideoProtocolOpenAI
 		validType = contract.ModelID == seedance25VideoRequestModel && contract.GatewayProtocol != VideoProtocolOpenAI &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
-	case VideoProfileSeedanceOpenAI:
+	case VideoProfileSeedanceOpenAI, VideoProfileSeedanceMetadataOpenAI:
 		channel.Protocol = VideoProtocolOpenAI
 		validType = seedanceAuto && contract.GatewayProtocol != VideoProtocolOpenAI &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
@@ -439,6 +440,7 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 			return VideoChannelRule{}, err
 		}
 		if channel.Profile == VideoProfileSeedance25OpenAI || channel.Profile == VideoProfileSeedanceOpenAI ||
+			channel.Profile == VideoProfileSeedanceMetadataOpenAI ||
 			channel.Profile == VideoProfileWanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI ||
 			channel.Profile == VideoProfileKling45OpenAI || channel.Profile == VideoProfileMuse20OpenAI {
 			for _, parameter := range operation.Parameters {
@@ -571,8 +573,8 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 			return Operation{}, err
 		}
 		return operation, nil
-	case VideoProfileSeedanceOpenAI:
-		if err := validateSeedanceOpenAIVideoOperation(&operation, contract.ModelID); err != nil {
+	case VideoProfileSeedanceOpenAI, VideoProfileSeedanceMetadataOpenAI:
+		if err := validateSeedanceOpenAIVideoOperation(&operation, contract.ModelID, profile); err != nil {
 			return Operation{}, err
 		}
 		return operation, nil
@@ -693,12 +695,16 @@ func validateSeedance25OpenAIVideoOperation(operation *Operation) error {
 }
 
 // validateSeedanceOpenAIVideoOperation validates the multimodal OpenAI-video
-// route for Seedance 2.5 and Seedance 2.5 Flash fixed-resolution SKUs.
-func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) error {
+// route for Seedance fixed-resolution SKUs (top-level and metadata-envelope dialects).
+func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID, profile string) error {
 	switch operation.ID {
-	case operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef:
+	case operationTextToVideo, operationFirstFrame, operationVideoMultiRef:
+	case operationFirstLastFrame:
+		if profile == VideoProfileSeedanceMetadataOpenAI {
+			return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
+		}
 	default:
-		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, VideoProfileSeedanceOpenAI)
+		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
 	}
 
 	inputLimits := map[string]int{
@@ -720,6 +726,11 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) 
 		inputLimits["reference_audios"] = 5
 		allowedRes = []string{"720p", "1080p"}
 	}
+	if profile == VideoProfileSeedanceMetadataOpenAI {
+		inputLimits["reference_images"] = 10
+		inputLimits["reference_videos"] = 5
+		inputLimits["reference_audios"] = 5
+	}
 
 	hasPrompt, hasFirst, hasLast, refSlots := false, false, false, 0
 	for _, input := range operation.Inputs {
@@ -733,7 +744,7 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) 
 		limit, known := inputLimits[input.Slot]
 		if !known || input.FirstItemRole != "" || input.Min == nil || input.Max == nil ||
 			*input.Min < 0 || *input.Max < 1 || *input.Max > limit || *input.Min > *input.Max {
-			return fmt.Errorf("operation %q slot %q has incompatible media semantics for %s", operation.ID, input.Slot, VideoProfileSeedanceOpenAI)
+			return fmt.Errorf("operation %q slot %q has incompatible media semantics for %s", operation.ID, input.Slot, profile)
 		}
 		switch input.Slot {
 		case "first_frame":
@@ -817,7 +828,7 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID string) 
 				return fmt.Errorf("Seedance OpenAI aspect_ratio default/fixed conflicts with enum")
 			}
 		default:
-			return fmt.Errorf("parameter %q is unavailable for %s", parameter.Name, VideoProfileSeedanceOpenAI)
+			return fmt.Errorf("parameter %q is unavailable for %s", parameter.Name, profile)
 		}
 	}
 	if !hasDuration || !hasResolution {

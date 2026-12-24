@@ -1002,3 +1002,67 @@ func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
 		Parameters: map[string]any{"resolution": "4k", "duration": 15},
 	}))
 }
+
+func TestSeedanceMetadataOpenAIVideoProfile(t *testing.T) {
+	validDoc := fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+		{"channel_id":401,"channel_type":%d,"profile":%q,"upstream_model":"fixture-top-level-flash-720p","base_url":"https://provider-a.example","evidence":"e","operations":[
+			{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]},
+			{"id":"first_frame","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]},
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+		]},
+		{"channel_id":402,"channel_type":%d,"profile":%q,"upstream_model":"fixture-metadata-flash-720p","base_url":"https://provider-b.example","evidence":"e","operations":[
+			{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]},
+			{"id":"first_frame","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]},
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+		]}
+	]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI)
+
+	rules, err := ReadVideoCapabilities(strings.NewReader(validDoc))
+	require.NoError(t, err)
+	assert.True(t, rules.HasSeedanceMultimodalOpenAI("seedance-2-6-flash"))
+	id402, ok := rules.ChannelIdentity("seedance-2-6-flash", 402)
+	require.True(t, ok)
+	assert.Equal(t, VideoProfileSeedanceMetadataOpenAI, id402.Profile)
+	assert.Equal(t, "720p", id402.FixedResolution)
+	assert.Equal(t, VideoProtocolOpenAI, id402.Protocol)
+	assert.True(t, rules.Accepts("seedance-2-6-flash", 402, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 1, "reference_videos": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "720p", "aspect_ratio": "9:16"},
+	}))
+
+	// Reject first_last_frame and missing fixed resolution on metadata profile.
+	invalidOpsDoc := fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+		{"channel_id":403,"channel_type":%d,"profile":%q,"upstream_model":"fixture-meta","base_url":"https://provider-b.example","evidence":"e","operations":[
+			{"id":"first_last_frame","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"}]}
+		]}
+	]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(invalidOpsDoc))
+	require.ErrorContains(t, err, "is not supported by the verified seedance_metadata_openai_video decoder")
+
+	missingResDoc := fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+		{"channel_id":404,"channel_type":%d,"profile":%q,"upstream_model":"fixture-meta","base_url":"https://provider-b.example","evidence":"e","operations":[
+			{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"]}]}
+		]}
+	]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(missingResDoc))
+	require.ErrorContains(t, err, "one fixed resolution")
+
+	// Metadata profile caps reference media at 10/5/5 even on seedance-2-5 and seedance-2-6.
+	overLimitDoc := fmt.Sprintf(`{"models":{"seedance-2-5":[
+		{"channel_id":405,"channel_type":%d,"profile":%q,"upstream_model":"fixture-meta-25","base_url":"https://provider-b.example","evidence":"e","operations":[
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":true,"max":11}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"}]}
+		]}
+	]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(overLimitDoc))
+	require.ErrorContains(t, err, "incompatible media semantics")
+
+	wrongTypeDoc := fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+		{"channel_id":406,"channel_type":%d,"profile":%q,"upstream_model":"fixture-meta","base_url":"https://provider-b.example","evidence":"e","operations":[
+			{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"}]}
+		]}
+	]}}`, constant.ChannelTypeApiMart, VideoProfileSeedanceMetadataOpenAI)
+	_, err = ReadVideoCapabilities(strings.NewReader(wrongTypeDoc))
+	require.ErrorContains(t, err, "verified video route")
+}

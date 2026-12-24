@@ -73,7 +73,7 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 			switch identity.Profile {
 			case modelcontracts.VideoProfileSeedance25OpenAI:
 				profileDecoder = Seedance25OpenAIDecoder
-			case modelcontracts.VideoProfileSeedanceOpenAI:
+			case modelcontracts.VideoProfileSeedanceOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI:
 				profileDecoder = SeedanceMultimodalOpenAIDecoder
 			case modelcontracts.VideoProfileWanOpenAI:
 				profileDecoder = WanOpenAIDecoder
@@ -229,6 +229,7 @@ func videoChannelQualified(rules *modelcontracts.VideoCapabilities, generation *
 		}
 		if identity.Profile == modelcontracts.VideoProfileSeedance25OpenAI ||
 			identity.Profile == modelcontracts.VideoProfileSeedanceOpenAI ||
+			identity.Profile == modelcontracts.VideoProfileSeedanceMetadataOpenAI ||
 			identity.Profile == modelcontracts.VideoProfileWanOpenAI ||
 			identity.Profile == modelcontracts.VideoProfileHappyWanOpenAI ||
 			identity.Profile == modelcontracts.VideoProfileKling45OpenAI ||

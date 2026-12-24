@@ -735,6 +735,7 @@ PY
 当某个 `video_multi_ref` 变体无单个 `required: true` 且 `min >= 1` 的参考槽位时，操作对象附加 `inputGroups: [{ slots: [...], minTotal: 1 }]`，且路由匹配阶段（`VideoOperationAccepts`）强制跨槽总计数满足 `minTotal`。
 对外协议为 `openai_video`。`seedance25_openai_video` 的 `video_multi_ref` 变体发布 `modeKind: "image_reference"`，用 `reference_images` 槽承载一张无首尾帧角色的图片 URL。
 `seedance_openai_video` 在 `POST /v1/videos` 上接受字段：`prompt`、`duration` / `seconds`（4–30 秒整数）、`resolution`（单一固定分辨率分组可省略或传入同值）、`aspect_ratio` / `size`、首帧 `input_reference` 或单图 `image` 别名（二者互斥；也可用 `image_with_roles` 的 `first` / `first_frame` 角色）、尾帧 `last_frame`（或 `image_with_roles` 的 `last` / `last_frame` 角色）、以及多模态参考数组 `images` / `image_urls` / `reference_image_urls`、`video_urls` / `reference_video_urls`、`audio_urls` / `reference_audio_urls`（与首/尾帧互斥）。
+`seedance_metadata_openai_video` 复用同一外部解码器并面向 JSON-only metadata-envelope 上游，支持 `text_to_video`、`first_frame`、`video_multi_ref`（拒绝 `first_last_frame` 与 multipart 上传，媒体上限收口为 10 图 / 5 视频 / 5 音频），出站请求体输出字符串 `seconds`、`metadata.resolution`、可选 `metadata.reference_videos` / `metadata.reference_audios` 与互斥的 `image_url`（首帧）或 `images`（多参考图），并在 `extractUsage` 中同时返回 `{ seconds, resolution }` 以确保分档计费准确。
 `seedance25_openai_video` 调用方使用 `images` 或 `image_urls`，二选一。明确传入 `duration`（也接受 `seconds`）和 `aspect_ratio: "9:16"`。
 同组只有一个已核验的经济档分辨率时，目录和网关采用该值作为 `resolution` 的默认值。
 同组有多个经济档分辨率时，各经济档变体要求调用方显式传入 `resolution`，目录省略默认值。
