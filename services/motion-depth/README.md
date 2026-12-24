@@ -1,6 +1,6 @@
 # Motion Depth Sidecar (`services/motion-depth`)
 
-Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video (stripping audio when `preserve_audio` is `false`). When `soft_head` is enabled, it also runs baked Wholebody pose landmarks (`rtmlib` ONNX on CUDA) to soften skull/jaw relief contours (widening the lower-jaw pad on tight close-ups with `face_ratio >= 0.38`), protect foreground hands/arms, and optionally suppress outer hair wings (`suppress_outer_hair`) so downstream video generators retain the target character's face shape and hairstyle.
+Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video (stripping audio when `preserve_audio` is `false`). When `closeup_pose_fallback` is enabled (decoupled from `soft_head`), close-up shots with `median_face_ratio >= 0.35` emit a black-background OpenPose skeleton driver (`X-Motion-Driver: pose`) instead of depth to avoid jaw-shape pull-in. Non-closeup shots emit native clean depth (`X-Motion-Driver: depth`) by default because the legacy 2D soft-head / outer-hair ellipse carve is gated behind opt-in env `DEPTH_ENABLE_SOFT_HEAD_CARVE` (disabled by default to prevent neck/back craters on turning shots).
 
 ## Deployment
 
@@ -45,6 +45,7 @@ INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
   "preserve_audio": false,
   "soft_head": true,
   "suppress_outer_hair": true,
+  "closeup_pose_fallback": true,
   "batch_size": 24
 }
 ```
@@ -52,5 +53,6 @@ INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
 - **Response**: `200 OK` with `Content-Type: video/mp4` and timing/diagnostic headers:
   - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Pose-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Total-Ms`
   - `X-Frame-Count`, `X-Soft-Head`, `X-Suppress-Outer-Hair`, `X-Soft-Head-Frames`
+  - `X-Motion-Driver`, `X-Median-Face-Ratio`
   - `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
   - `X-Snapshot-Mode`, `X-Restore-Id`, `X-Req-Seq`, `X-Snap-Load-Ms`, `X-Snap-Age-S`
