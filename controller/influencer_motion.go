@@ -736,6 +736,7 @@ func influencerMediaURLs(out map[string]any, primary, fallback string) ([]string
 type influencerMotionPlanDetails struct {
 	DepthEnabled    bool                             `json:"depth_enabled"`
 	DepthUsed       bool                             `json:"depth_used"`
+	MotionDriver    string                           `json:"motion_driver,omitempty"`
 	Path            string                           `json:"path,omitempty"`
 	FallbackAllowed bool                             `json:"fallback_allowed"`
 	FallbackUsed    bool                             `json:"fallback_used"`
@@ -842,6 +843,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			var (
 				depthPlan    service.InfluencerMotionPlan
 				depthURL     string
+				motionDriver string
 				discardDepth func()
 				depthErr     error
 				wg           sync.WaitGroup
@@ -857,8 +859,10 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
 				if (charType == "" || charType == "human") && service.InfluencerMotionDepthSoftHeadEnabled() {
 					depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
-						SoftHead:          true,
-						SuppressOuterHair: true,
+						SoftHead:            true,
+						SuppressOuterHair:   true,
+						CloseupPoseFallback: service.InfluencerMotionDepthCloseupPoseEnabled(),
+						DriverOut:           &motionDriver,
 					})
 				}
 				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
@@ -871,7 +875,11 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
 			if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
 				finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+				if motionDriver == service.MotionDriverPose {
+					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
+				}
 				detailsObj.DepthUsed = true
+				detailsObj.MotionDriver = motionDriver
 				detailsObj.Path = model.GenerationMotionPathDepth
 				detailsObj.DepthOutcome = "received"
 				details, marshalErr := common.Marshal(detailsObj)

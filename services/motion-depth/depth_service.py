@@ -44,6 +44,22 @@ HAND_EDGES = (
     (0, 17), (17, 18), (18, 19), (19, 20),
 )
 
+BODY_LIMBS = (
+    (1, 2), (1, 5), (2, 3), (3, 4), (5, 6), (6, 7),
+    (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13),
+    (1, 0), (0, 14), (14, 16), (0, 15), (15, 17),
+)
+LIMB_COLORS_RGB = (
+    (255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0), (85, 255, 0),
+    (0, 255, 0), (0, 255, 85), (0, 255, 170), (0, 255, 255), (0, 170, 255), (0, 85, 255),
+    (0, 0, 255), (85, 0, 255), (170, 0, 255), (255, 0, 255), (255, 0, 170),
+)
+FINGER_COLORS_RGB = (
+    (255, 0, 0), (255, 128, 0), (255, 255, 0), (0, 255, 0), (0, 170, 255),
+)
+CLOSEUP_POSE_FACE_RATIO_THRESHOLD = 0.35
+CLOSEUP_POSE_MIN_VALID_SAMPLES = 3
+
 _SECRET_NAME = os.environ.get("DEPTH_SERVICE_MODAL_SECRET", DEFAULT_SECRET_NAME).strip()
 _CLS_SECRETS = [modal.Secret.from_name(_SECRET_NAME)] if _SECRET_NAME else []
 
@@ -388,6 +404,114 @@ class _SoftHeadState:
         return out_kps, out_scores
 
 
+def _extract_face_box_ratio(kps, scores, w: int) -> float | None:
+    import numpy as np
+
+    face_pts = kps[24:92]
+    face_sc = scores[24:92]
+    valid_f = face_sc > 0.30
+    if valid_f.sum() >= 15:
+        fp = face_pts[valid_f]
+        fw = max(40.0, float(fp[:, 0].max() - fp[:, 0].min()))
+        return fw / max(1.0, float(w))
+    vp = [kps[j] for j in (0, 14, 15, 16, 17) if scores[j] > 0.35]
+    if len(vp) >= 2:
+        vp_arr = np.array(vp)
+        bw = max(40.0, float(vp_arr[:, 0].max() - vp_arr[:, 0].min()) * 1.4)
+        return bw / max(1.0, float(w))
+    return None
+
+
+def _probe_closeup_face_ratio(
+    in_path: str, wholebody, even_w: int, even_h: int, max_samples: int = 8
+) -> tuple[float, int]:
+    import cv2
+    import numpy as np
+
+    cap = cv2.VideoCapture(in_path)
+    if not cap.isOpened():
+        return 0.0, 0
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if total <= 0:
+        cap.release()
+        return 0.0, 0
+    if total <= max_samples:
+        indices = list(range(total))
+    else:
+        lo = int(total * 0.05)
+        hi = max(lo, int(total * 0.95) - 1)
+        indices = sorted({int(round(v)) for v in np.linspace(lo, hi, max_samples)})
+    ratios: list[float] = []
+    prev_center = None
+    try:
+        for idx in indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, fr = cap.read()
+            if not ok or fr is None:
+                continue
+            if fr.shape[1] != even_w or fr.shape[0] != even_h:
+                fr = cv2.resize(fr, (even_w, even_h))
+            kps_all, sc_all = wholebody(fr)
+            p, s = _pick_primary_person(kps_all, sc_all, even_w, even_h, prev_center)
+            if p is None:
+                continue
+            valid = s[:18] > 0.25
+            if valid.any():
+                pts = p[:18][valid]
+                prev_center = (float(pts[:, 0].mean()), float(pts[:, 1].mean()))
+            ratio = _extract_face_box_ratio(p, s, even_w)
+            if ratio is not None:
+                ratios.append(ratio)
+    finally:
+        cap.release()
+    if not ratios:
+        return 0.0, 0
+    return float(np.median(ratios)), len(ratios)
+
+
+def _render_pose_skeleton_frame(kps, scores, w: int, h: int, conf_thr: float = 0.25):
+    """Render black-background OpenPose-18 + 21x2 hand skeleton without jaw or hair contours."""
+    import cv2
+    import numpy as np
+
+    scale = max(1.0, min(w, h) / 720.0)
+    limb_thick = max(4, int(round(7 * scale)))
+    joint_r = max(4, int(round(6 * scale)))
+    hand_thick = max(2, int(round(3 * scale)))
+    hand_r = max(2, int(round(3 * scale)))
+    canvas = np.zeros((h, w, 3), dtype=np.uint8)
+
+    for idx, (a, b) in enumerate(BODY_LIMBS):
+        if scores[a] >= conf_thr and scores[b] >= conf_thr:
+            pa = (int(round(float(kps[a, 0]))), int(round(float(kps[a, 1]))))
+            pb = (int(round(float(kps[b, 0]))), int(round(float(kps[b, 1]))))
+            r, g, bl = LIMB_COLORS_RGB[idx % len(LIMB_COLORS_RGB)]
+            cv2.line(canvas, pa, pb, (bl, g, r), limb_thick, lineType=cv2.LINE_AA)
+
+    for j in range(18):
+        if scores[j] >= conf_thr:
+            pj = (int(round(float(kps[j, 0]))), int(round(float(kps[j, 1]))))
+            r, g, bl = LIMB_COLORS_RGB[j % len(LIMB_COLORS_RGB)]
+            cv2.circle(canvas, pj, joint_r, (bl, g, r), -1, lineType=cv2.LINE_AA)
+
+    if kps.shape[0] >= 134:
+        for start in (92, 113):
+            hp = kps[start : start + 21]
+            hs = scores[start : start + 21]
+            for e_idx, (a, b) in enumerate(HAND_EDGES):
+                if hs[a] >= conf_thr and hs[b] >= conf_thr:
+                    pa = (int(round(float(hp[a, 0]))), int(round(float(hp[a, 1]))))
+                    pb = (int(round(float(hp[b, 0]))), int(round(float(hp[b, 1]))))
+                    r, g, bl = FINGER_COLORS_RGB[e_idx // 4]
+                    cv2.line(canvas, pa, pb, (bl, g, r), hand_thick, lineType=cv2.LINE_AA)
+            for j in range(21):
+                if hs[j] >= conf_thr:
+                    pj = (int(round(float(hp[j, 0]))), int(round(float(hp[j, 1]))))
+                    cv2.circle(canvas, pj, hand_r, (255, 255, 255), -1, lineType=cv2.LINE_AA)
+
+    return canvas
+
+
 def _apply_soft_head_frame(
     dep_orig_u8,
     kps,
@@ -692,8 +816,9 @@ class DepthVideoService:
         preserve_audio: bool,
         soft_head: bool,
         suppress_outer_hair: bool,
+        closeup_pose_fallback: bool,
         batch_size: int,
-    ) -> tuple[float, float, float, float, float, int, int, int, int, str]:
+    ) -> tuple[float, float, float, float, float, int, int, int, int, str, str, float]:
         import cv2
         import numpy as np
         import torch
@@ -716,6 +841,8 @@ class DepthVideoService:
         encode_ms = 0.0
         rc = -1
         head_state = _SoftHeadState()
+        driver_mode = "depth"
+        median_face_ratio = 0.0
 
         try:
             if not cap.isOpened():
@@ -735,12 +862,27 @@ class DepthVideoService:
             if first_bgr.shape[1] != even_w or first_bgr.shape[0] != even_h:
                 first_bgr = cv2.resize(first_bgr, (even_w, even_h))
 
-            first_rgb = cv2.cvtColor(first_bgr, cv2.COLOR_BGR2RGB)
-            proc_hw = self.processor(images=[first_rgb], return_tensors="pt")["pixel_values"].shape[
-                -2:
-            ]
-            proc_h, proc_w = int(proc_hw[0]), int(proc_hw[1])
+            if soft_head and closeup_pose_fallback:
+                t_shot0 = time.perf_counter()
+                median_face_ratio, valid_samples = _probe_closeup_face_ratio(
+                    in_path, self.wholebody, even_w, even_h
+                )
+                pose_ms += (time.perf_counter() - t_shot0) * 1000.0
+                if (
+                    valid_samples >= CLOSEUP_POSE_MIN_VALID_SAMPLES
+                    and median_face_ratio >= CLOSEUP_POSE_FACE_RATIO_THRESHOLD
+                ):
+                    driver_mode = "pose"
 
+            proc_h, proc_w = 0, 0
+            if driver_mode == "depth":
+                first_rgb = cv2.cvtColor(first_bgr, cv2.COLOR_BGR2RGB)
+                proc_hw = self.processor(images=[first_rgb], return_tensors="pt")["pixel_values"].shape[
+                    -2:
+                ]
+                proc_h, proc_w = int(proc_hw[0]), int(proc_hw[1])
+
+            raw_pix_fmt = "bgr24" if driver_mode == "pose" else "gray"
             cmd = [
                 "ffmpeg",
                 "-y",
@@ -751,7 +893,7 @@ class DepthVideoService:
                 "-vcodec",
                 "rawvideo",
                 "-pix_fmt",
-                "gray",
+                raw_pix_fmt,
                 "-s",
                 f"{even_w}x{even_h}",
                 "-r",
@@ -820,6 +962,36 @@ class DepthVideoService:
 
             def _flush_batch(batch: list) -> None:
                 nonlocal prev_depth, infer_ms, pose_ms, postprocess_ms, encode_ms, soft_head_frames
+                if driver_mode == "pose":
+                    t_pose0 = time.perf_counter()
+                    skeletons = []
+                    for frame_bgr in batch:
+                        kps_all, sc_all = self.wholebody(frame_bgr)
+                        p, s = _pick_primary_person(
+                            kps_all, sc_all, even_w, even_h, head_state.prev_center
+                        )
+                        if p is None:
+                            p = np.zeros((134, 2), dtype=np.float32)
+                            s = np.zeros((134,), dtype=np.float32)
+                        else:
+                            valid = s[:18] > 0.25
+                            if valid.any():
+                                pts = p[:18][valid]
+                                head_state.prev_center = (
+                                    float(pts[:, 0].mean()),
+                                    float(pts[:, 1].mean()),
+                                )
+                        p_sm, s_sm = head_state.smooth(p, s)
+                        skeletons.append(_render_pose_skeleton_frame(p_sm, s_sm, even_w, even_h))
+                        soft_head_frames += 1
+                    pose_ms += (time.perf_counter() - t_pose0) * 1000.0
+                    t_enc0 = time.perf_counter()
+                    assert proc is not None and proc.stdin is not None
+                    for skel in skeletons:
+                        proc.stdin.write(skel.tobytes())
+                    encode_ms += (time.perf_counter() - t_enc0) * 1000.0
+                    return
+
                 t_inf0 = time.perf_counter()
                 batch_u8 = torch.from_numpy(np.stack(batch, axis=0)).to(
                     self.device, non_blocking=True
@@ -946,6 +1118,8 @@ class DepthVideoService:
             even_w,
             even_h,
             fps_str,
+            driver_mode,
+            median_face_ratio,
         )
 
     @modal.fastapi_endpoint(method="POST", label="depth-video")
@@ -986,6 +1160,7 @@ class DepthVideoService:
             preserve_audio = bool(payload.get("preserve_audio", True))
             soft_head = bool(payload.get("soft_head", False))
             suppress_outer_hair = bool(payload.get("suppress_outer_hair", False))
+            closeup_pose_fallback = bool(payload.get("closeup_pose_fallback", False))
             batch_size = max(1, min(32, int(payload.get("batch_size", 24))))
         except (TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Invalid request payload: {exc}"}, status_code=400)
@@ -1022,6 +1197,8 @@ class DepthVideoService:
                     even_w,
                     even_h,
                     fps_str,
+                    driver_mode,
+                    median_face_ratio,
                 ) = await asyncio.to_thread(
                     self._process_video_sync,
                     in_path,
@@ -1034,6 +1211,7 @@ class DepthVideoService:
                     preserve_audio=preserve_audio,
                     soft_head=soft_head,
                     suppress_outer_hair=suppress_outer_hair,
+                    closeup_pose_fallback=closeup_pose_fallback,
                     batch_size=batch_size,
                 )
             except (ValueError, subprocess.CalledProcessError) as exc:
@@ -1058,6 +1236,8 @@ class DepthVideoService:
             "X-Soft-Head": "true" if soft_head else "false",
             "X-Suppress-Outer-Hair": "true" if suppress_outer_hair else "false",
             "X-Soft-Head-Frames": str(soft_head_frames),
+            "X-Motion-Driver": driver_mode,
+            "X-Median-Face-Ratio": f"{median_face_ratio:.3f}",
             "X-Video-Resolution": f"{even_w}x{even_h}",
             "X-Video-FPS": fps_str,
             "X-Model": MODEL_ID,

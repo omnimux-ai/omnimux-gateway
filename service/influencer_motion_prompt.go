@@ -1012,3 +1012,25 @@ func influencerMotionInlinePart(raw string) (map[string]any, error) {
 	}
 	return map[string]any{"inlineData": map[string]any{"mimeType": mimeType, "data": data}}, nil
 }
+
+// AdaptInfluencerMotionPromptForPoseDriver rewrites depth-driver wording when the
+// motion sidecar selected the black-background OpenPose skeleton driver for a tight
+// close-up shot so the video model ignores skeleton visuals and locks facial shape
+// strictly to the target identity reference images.
+func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return ""
+	}
+	const poseCue = "【素材分工】\n@视频1为纯黑底彩色骨骼动作参考视频（仅含关节与肢体轨迹，不含人脸、下颌或发型轮廓），严格跟随其动作、手势与景别运镜；人物脸型、下颌轮廓、五官与发型严格锁定@图片1与其余人物参考图。成片为真实实拍画面，严禁出现骨骼线条或纯黑驱动背景。"
+	cleaned := strings.ReplaceAll(trimmed, "灰度深度视频", "彩色骨骼动作参考视频")
+	cleaned = strings.ReplaceAll(cleaned, "灰度深度", "骨骼动作")
+	cleaned = strings.ReplaceAll(cleaned, "深度运动交换模式", "骨骼动作驱动模式")
+	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
+		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
+			return poseCue + "\n\n" + afterSection
+		}
+		return poseCue + "\n" + strings.TrimLeft(rest, "\n")
+	}
+	return poseCue + "\n\n" + cleaned
+}
