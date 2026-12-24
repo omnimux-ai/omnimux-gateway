@@ -25,7 +25,14 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -93,23 +100,12 @@ async function renderSignUpPage() {
 
 describe('Streamlined Sign-up Flow', () => {
   beforeEach(() => {
-    // input-otp 的焦点/选择恢复定时器（0/10/50ms，见其 ht() 辅助）由组件内部持有，
-    // 卸载时不会被清理。真实定时器一旦在 jsdom 环境拆除后才触发，回调里的 React
-    // 状态更新就会抛 `window is not defined`，vitest 因此「测试全过却退 1」。
-    // 假定时器行为与真实时间一致（shouldAdvanceTime），但结束时可以显式取消，
-    // 这样任何定时器都不可能活过本文件的环境。
-    vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.clearAllMocks()
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    if (!document.elementFromPoint) {
-      document.elementFromPoint = () => null
-    }
   })
 
   afterEach(() => {
     cleanup()
-    vi.clearAllTimers()
-    vi.useRealTimers()
   })
 
   it('renders initial form with only email and password, omitting username and confirm password', async () => {
@@ -201,14 +197,18 @@ describe('Streamlined Sign-up Flow', () => {
     expect(confirmButton).toBeInTheDocument()
     expect(confirmButton).toBeDisabled() // 尚未输入 6 位验证码时应禁用
 
-    // 输入 6 位十六进制验证码（验证移动端允许字母+数字）
+    // 输入 6 位纯数字验证码（适配移动端数字键盘与 one-time-code 快捷填入）
     const otpInput = document.querySelector(
       'input[data-slot="input-otp"]'
     ) as HTMLInputElement
     expect(otpInput).toBeInTheDocument()
-    expect(otpInput).toHaveAttribute('inputmode', 'text')
+    expect(otpInput).toHaveAttribute('inputmode', 'numeric')
+    expect(otpInput).toHaveAttribute('pattern', '[0-9]*')
+    expect(otpInput).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(otpInput).toHaveAttribute('autocorrect', 'off')
+    expect(otpInput).toHaveAttribute('name', 'one-time-code')
     expect(otpInput).toHaveAttribute('aria-label', 'Verification code')
-    await user.type(otpInput, '4f9b2c')
+    await user.type(otpInput, '482910')
 
     // 验证码填满后按钮启用
     await waitFor(() => {
@@ -224,7 +224,7 @@ describe('Streamlined Sign-up Flow', () => {
       const payload = registerSpy.mock.calls[0]?.[0]
       expect(payload?.email).toBe('testuser@example.com')
       expect(payload?.password).toBe('ValidPass1234')
-      expect(payload?.verification_code).toBe('4f9b2c')
+      expect(payload?.verification_code).toBe('482910')
       expect(typeof payload?.username).toBe('string')
       expect(payload?.username?.startsWith('u_')).toBe(true)
       expect(payload?.username?.length).toBeLessThanOrEqual(20)
@@ -272,5 +272,62 @@ describe('Streamlined Sign-up Flow', () => {
     })
     expect(screen.getByLabelText(/email/i)).toHaveValue('change@example.com')
     expect(screen.getByLabelText(/^password$/i)).toHaveValue('MySecret888')
+  })
+
+  it('extracts a 6-digit code from pasted SMS text and clears stale digits after resend', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup()
+      const sendVerificationSpy = vi
+        .spyOn(authApi, 'sendEmailVerification')
+        .mockResolvedValue({ success: true, message: 'sent' })
+
+      await renderSignUpPage()
+
+      await user.type(screen.getByLabelText(/email/i), 'paste@example.com')
+      await user.type(screen.getByLabelText(/^password$/i), 'ValidPass1234')
+      await user.click(screen.getByRole('button', { name: /create account/i }))
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: /enter verification code/i })
+        ).toBeInTheDocument()
+      })
+
+      const otpInput = document.querySelector(
+        'input[data-slot="input-otp"]'
+      ) as HTMLInputElement
+      const confirmButton = screen.getByRole('button', {
+        name: /complete sign-up/i,
+      })
+
+      fireEvent.paste(otpInput, {
+        clipboardData: {
+          getData: () => '【OmniMux】验证码 482 910，10分钟内有效',
+        },
+      })
+      expect(otpInput).toHaveValue('482910')
+      expect(confirmButton).not.toBeDisabled()
+
+      // Advance past the 30s resend cooldown and verify resend clears stale code.
+      await act(async () => {
+        vi.advanceTimersByTime(31_000)
+      })
+      const resendButton = await waitFor(() => {
+        const btn = screen.getByRole('button', { name: /resend code/i })
+        expect(btn).not.toBeDisabled()
+        return btn
+      })
+      await user.click(resendButton)
+
+      await waitFor(() => {
+        expect(sendVerificationSpy).toHaveBeenCalledTimes(2)
+        expect(otpInput).toHaveValue('')
+        expect(confirmButton).toBeDisabled()
+      })
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 })

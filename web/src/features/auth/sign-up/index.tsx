@@ -69,6 +69,7 @@ export function SignUp() {
   const {
     isSending: isSendingCode,
     secondsLeft,
+    isActive: isResendCooldownActive,
     sendCode,
   } = useEmailVerification({
     turnstileToken,
@@ -198,7 +199,7 @@ export function SignUp() {
           <VerificationStep
             email={credentials?.email || ''}
             isSubmitting={isRegistering}
-            secondsLeft={secondsLeft}
+            secondsLeft={isResendCooldownActive ? secondsLeft : 0}
             isSendingCode={isSendingCode}
             onConfirm={handleConfirmVerification}
             onResendCode={() =>
