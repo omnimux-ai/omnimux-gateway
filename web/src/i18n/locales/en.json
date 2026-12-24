@@ -10099,6 +10099,14 @@
     "{{failed}} failed": "{{failed}} failed",
     "Imported links management": "Imported links management",
     "View imported research video link summaries, events, and alert configuration.": "View imported research video link summaries, events, and alert configuration.",
-    "Triage imported video links, run batch regressions, and update alert rules.": "Triage imported video links, run batch regressions, and update alert rules."
+    "Triage imported video links, run batch regressions, and update alert rules.": "Triage imported video links, run batch regressions, and update alert rules.",
+    "Buy ({{amount}})": "Buy ({{amount}})",
+    "Opening checkout…": "Opening checkout…",
+    "or": "or",
+    "WeChat Pay / Alipay": "WeChat Pay / Alipay",
+    "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout also supports cards and Apple Pay",
+    "Pay {{price}}": "Pay {{price}}",
+    "Pay now": "Pay now",
+    "Secured by Stripe": "Secured by Stripe"
   }
 }

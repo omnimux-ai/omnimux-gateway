@@ -29,6 +29,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { IconAlipay, IconWeChat } from '@/assets/brand-icons'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
@@ -38,6 +39,10 @@ import {
   usdToCredits,
 } from '@/features/pricing/lib/credits'
 import { isApiSuccess, requestStripePayment } from '@/features/wallet/api'
+import {
+  PAYMENT_ICON_COLORS,
+  PAYMENT_TYPES,
+} from '@/features/wallet/constants'
 import { useTopupInfo } from '@/features/wallet/hooks/use-topup-info'
 import { calculatePresetPricing } from '@/features/wallet/lib/format'
 import type { PresetAmount } from '@/features/wallet/types'
@@ -184,6 +189,7 @@ function PaywallDialog(props: Props) {
   }, [presetAmounts, topupInfo?.discount, priceRatio, usdExchangeRate])
 
   const stripeEnabled = !!topupInfo?.enable_stripe_topup
+  const showCnWallets = Boolean(topupInfo?.stripe_cn_wallets)
 
   // Default-select the smallest rung that covers the credit gap; fall back to
   // the smallest rung when nothing covers it or required is unknown.
@@ -394,11 +400,18 @@ function PaywallDialog(props: Props) {
   }, [detectPayment, t])
 
   const showFallback = !loading && (!stripeEnabled || rungs.length === 0)
-  const payLabel = selected
+  let payLabel = selected
     ? t('Pay {{price}} with Stripe', {
         price: formatPayAmount(selected.pricing.actualPrice),
       })
     : t('Pay with Stripe')
+  if (showCnWallets) {
+    payLabel = selected
+      ? t('Pay {{price}}', {
+          price: formatPayAmount(selected.pricing.actualPrice),
+        })
+      : t('Pay now')
+  }
 
   return (
     <Dialog
@@ -425,6 +438,7 @@ function PaywallDialog(props: Props) {
             selected={stripePurchase.current}
             addedCredits={addedCredits}
             resumeGeneration={resumeGeneration}
+            showCnWallets={showCnWallets}
             onDone={resume}
           />
         ) : (
@@ -446,6 +460,7 @@ function PaywallDialog(props: Props) {
             checkoutUrl={checkoutUrl}
             popupBlocked={popupBlocked}
             payLabel={payLabel}
+            showCnWallets={showCnWallets}
             canPay={!!selected && !paying && !checkingBalance}
             onPay={() => void startPayment()}
             onWalletTopUp={openWalletTopUp}
@@ -456,7 +471,9 @@ function PaywallDialog(props: Props) {
 
         {!loading && !showFallback ? (
           <div className='border-border text-muted-foreground border-t px-6 py-3.5 text-center text-[11px]'>
-            {t('Payment is processed by Stripe.')}
+            {showCnWallets
+              ? t('Secured by Stripe')
+              : t('Payment is processed by Stripe.')}
           </div>
         ) : null}
       </DialogContent>
@@ -529,6 +546,7 @@ type PaywallBodyProps = {
   checkoutUrl: string | null
   popupBlocked: boolean
   payLabel: string
+  showCnWallets: boolean
   canPay: boolean
   onPay: () => void
   onWalletTopUp: () => void
@@ -610,6 +628,7 @@ function renderPaywallBody(props: PaywallBodyProps, t: TFunction) {
       checkoutUrl={props.checkoutUrl}
       popupBlocked={props.popupBlocked}
       payLabel={props.payLabel}
+      showCnWallets={props.showCnWallets}
       canPay={props.canPay}
       onPay={props.onPay}
       onCheckManually={props.onCheckManually}
@@ -674,6 +693,7 @@ function LadderBody({
   checkoutUrl,
   popupBlocked,
   payLabel,
+  showCnWallets,
   canPay,
   onPay,
   onCheckManually,
@@ -688,11 +708,15 @@ function LadderBody({
   checkoutUrl: string | null
   popupBlocked: boolean
   payLabel: string
+  showCnWallets: boolean
   canPay: boolean
   onPay: () => void
   onCheckManually: () => void
   onClose: () => void
 }) {
+  const openingLabel = showCnWallets
+    ? t('Opening checkout…')
+    : t('Opening Stripe…')
   return (
     <div>
       <p className='text-muted-foreground text-[11px] font-semibold tracking-[0.14em] uppercase'>
@@ -763,9 +787,30 @@ function LadderBody({
       </div>
 
       <div className='text-muted-foreground mt-5 flex items-center gap-3 text-xs'>
-        <CreditCard className='h-4 w-4' />
-        <span>{t('Payment method')}</span>
-        <b className='text-foreground font-semibold'>Stripe</b>
+        {showCnWallets ? (
+          <>
+            <span>{t('Payment method')}</span>
+            <span className='text-foreground inline-flex items-center gap-1.5 font-semibold'>
+              <IconWeChat
+                className='h-4 w-4'
+                style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.WECHAT] }}
+                aria-hidden='true'
+              />
+              <IconAlipay
+                className='h-3.5 w-3.5'
+                style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.ALIPAY] }}
+                aria-hidden='true'
+              />
+              <span>{t('WeChat Pay / Alipay')}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            <CreditCard className='h-4 w-4' />
+            <span>{t('Payment method')}</span>
+            <b className='text-foreground font-semibold'>Stripe</b>
+          </>
+        )}
         <span className='bg-border h-px flex-1' />
         <Lock className='h-3.5 w-3.5' />
         <span>{t('Secure payment')}</span>
@@ -779,7 +824,9 @@ function LadderBody({
         className={cn(PAYWALL_ACTION_CLASS, 'mt-4')}
       >
         {paying ? <Spinner className='mr-2 h-4 w-4' /> : null}
-        {paying ? t('Opening Stripe…') : payLabel}
+        {paying
+          ? openingLabel
+          : payLabel}
       </Button>
 
       {awaiting ? (
@@ -826,12 +873,14 @@ function SuccessBody({
   selected,
   addedCredits,
   resumeGeneration,
+  showCnWallets,
   onDone,
 }: {
   t: TFunction
   selected: Rung | null
   addedCredits: number | null
   resumeGeneration: boolean
+  showCnWallets: boolean
   onDone: () => void
 }) {
   return (
@@ -861,7 +910,10 @@ function SuccessBody({
           }
         />
         {selected ? (
-          <ReceiptRow label={t('Payment method')} value='Stripe' />
+          <ReceiptRow
+            label={t('Payment method')}
+            value={showCnWallets ? t('WeChat Pay / Alipay') : 'Stripe'}
+          />
         ) : null}
       </dl>
       <Button

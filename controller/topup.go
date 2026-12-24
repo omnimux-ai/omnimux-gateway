@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,6 +26,17 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// requestProxyCountry reads the edge-proxy country code (Cloudflare CF-IPCountry)
+// only when the direct peer is a private or loopback hop, matching tiktokToolClientIP
+// so public clients cannot spoof regional payment UI.
+func requestProxyCountry(c *gin.Context) string {
+	peer := net.ParseIP(c.RemoteIP())
+	if peer == nil || (!peer.IsPrivate() && !peer.IsLoopback()) {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(c.GetHeader("CF-IPCountry")))
+}
+
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
@@ -35,7 +47,8 @@ func GetTopUpInfo(c *gin.Context) {
 	}
 
 	// 如果启用了 Stripe 支付，添加到支付方法列表
-	if isStripeTopUpEnabled() {
+	stripeEnabled := isStripeTopUpEnabled()
+	if stripeEnabled {
 		// 检查是否已经包含 Stripe
 		hasStripe := false
 		for _, method := range payMethods {
@@ -101,7 +114,8 @@ func GetTopUpInfo(c *gin.Context) {
 
 	data := gin.H{
 		"enable_online_topup":              isEpayTopUpEnabled(),
-		"enable_stripe_topup":              isStripeTopUpEnabled(),
+		"enable_stripe_topup":              stripeEnabled,
+		"stripe_cn_wallets":                stripeEnabled && requestProxyCountry(c) == "CN",
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
 		"enable_waffo_pancake_topup":       enableWaffoPancake,

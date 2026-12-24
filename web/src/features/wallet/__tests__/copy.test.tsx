@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -131,7 +132,8 @@ it.each([{ priceRatio: 7.3 }, { priceRatio: 0.000123 }])(
           redeeming={false}
           onSelectPreset={vi.fn()}
           onTopupAmountChange={vi.fn()}
-          onPaymentMethodSelect={vi.fn()}
+          onPaymentMethodChange={vi.fn()}
+          onPurchase={vi.fn()}
           onRedemptionCodeChange={vi.fn()}
           onRedeem={vi.fn()}
         />
@@ -155,6 +157,134 @@ it.each([{ priceRatio: 7.3 }, { priceRatio: 0.000123 }])(
     expect(screen.getByRole('spinbutton')).toBeVisible()
   }
 )
+
+it('adapts single Stripe method to WeChat/Alipay icons for CN visitors and dispatches direct purchase', async () => {
+  const onPurchase = vi.fn()
+  const { container } = render(
+    <I18nextProvider i18n={i18n}>
+      <RechargeFormCard
+        topupInfo={{
+          enable_online_topup: false,
+          enable_stripe_topup: true,
+          stripe_cn_wallets: true,
+          pay_methods: [{ name: 'Stripe', type: 'stripe', min_topup: 1 }],
+          min_topup: 1,
+          stripe_min_topup: 1,
+          amount_options: [10, 50],
+          discount: { 50: 0.9 },
+        }}
+        presetAmounts={[{ value: 10 }, { value: 50, discount: 0.9 }]}
+        selectedPreset={50}
+        topupAmount={50}
+        paymentAmount={45}
+        priceRatio={1}
+        calculating={false}
+        selectedPaymentMethod={{ name: 'Stripe', type: 'stripe', min_topup: 1 }}
+        onPaymentMethodChange={vi.fn()}
+        onPurchase={onPurchase}
+        paymentLoading={null}
+        redemptionCode=''
+        redeeming={false}
+        onSelectPreset={vi.fn()}
+        onTopupAmountChange={vi.fn()}
+        onRedemptionCodeChange={vi.fn()}
+        onRedeem={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  expect(screen.getByLabelText('微信 / 支付宝')).toBeVisible()
+  expect(screen.getByText('更多')).toBeVisible()
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(container.textContent).not.toContain('·')
+
+  const buyButton = screen.getByRole('button', { name: /购买 \(/ })
+  expect(buyButton).toBeEnabled()
+  await userEvent.click(buyButton)
+  expect(onPurchase).toHaveBeenCalledTimes(1)
+})
+
+it('preserves standard Stripe presentation when stripe_cn_wallets is false and supports multi-method switching', async () => {
+  const onPaymentMethodChange = vi.fn()
+  const alipayMethod = { name: '支付宝', type: 'alipay', min_topup: 1 }
+  const stripeMethod = { name: 'Stripe', type: 'stripe', min_topup: 1 }
+
+  const { rerender } = render(
+    <I18nextProvider i18n={i18n}>
+      <RechargeFormCard
+        topupInfo={{
+          enable_online_topup: false,
+          enable_stripe_topup: true,
+          stripe_cn_wallets: false,
+          pay_methods: [stripeMethod],
+          min_topup: 1,
+          stripe_min_topup: 1,
+          amount_options: [10],
+          discount: {},
+        }}
+        presetAmounts={[{ value: 10 }]}
+        selectedPreset={10}
+        topupAmount={10}
+        paymentAmount={10}
+        calculating={false}
+        selectedPaymentMethod={stripeMethod}
+        onPaymentMethodChange={onPaymentMethodChange}
+        onPurchase={vi.fn()}
+        paymentLoading={null}
+        redemptionCode=''
+        redeeming={false}
+        onSelectPreset={vi.fn()}
+        onTopupAmountChange={vi.fn()}
+        onRedemptionCodeChange={vi.fn()}
+        onRedeem={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText('Stripe', { selector: 'span' })).toBeVisible()
+  expect(screen.queryByLabelText('微信 / 支付宝')).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+
+  rerender(
+    <I18nextProvider i18n={i18n}>
+      <RechargeFormCard
+        topupInfo={{
+          enable_online_topup: true,
+          enable_stripe_topup: true,
+          stripe_cn_wallets: false,
+          pay_methods: [stripeMethod, alipayMethod],
+          min_topup: 10,
+          stripe_min_topup: 1,
+          amount_options: [10],
+          discount: {},
+        }}
+        presetAmounts={[{ value: 10 }]}
+        selectedPreset={null}
+        topupAmount={1}
+        paymentAmount={1}
+        calculating={false}
+        selectedPaymentMethod={stripeMethod}
+        onPaymentMethodChange={onPaymentMethodChange}
+        onPurchase={vi.fn()}
+        paymentLoading={null}
+        redemptionCode=''
+        redeeming={false}
+        onSelectPreset={vi.fn()}
+        onTopupAmountChange={vi.fn()}
+        onRedemptionCodeChange={vi.fn()}
+        onRedeem={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  const buyButton = screen.getByRole('button', { name: /购买 \(/ })
+  expect(buyButton).toBeDisabled()
+  expect(buyButton).toHaveAttribute('title', expect.stringContaining('10'))
+
+  await userEvent.click(screen.getByRole('combobox', { name: '付款方式' }))
+  await userEvent.click(await screen.findByRole('option', { name: '支付宝' }))
+  expect(onPaymentMethodChange).toHaveBeenCalledWith(alipayMethod)
+})
 
 it('renders SocialSeatsCard in seat mode with localized copy and vacant slots, and hides it in off mode', async () => {
   const spy = vi.spyOn(api, 'get').mockResolvedValueOnce({
