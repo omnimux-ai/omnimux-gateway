@@ -1,6 +1,6 @@
 # Motion Depth Sidecar (`services/motion-depth`)
 
-Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video (stripping audio when `preserve_audio` is `false`).
+Serverless L4 GPU microservice (built for Modal) that converts a reference MP4/MOV video into a near-white / far-black grayscale depth video (stripping audio when `preserve_audio` is `false`). When `soft_head` is enabled, it also runs baked Wholebody pose landmarks (`rtmlib` ONNX on CUDA) to soften skull/jaw relief contours (widening the lower-jaw pad on tight close-ups with `face_ratio >= 0.38`), protect foreground hands/arms, and optionally suppress outer hair wings (`suppress_outer_hair`) so downstream video generators retain the target character's face shape and hairstyle.
 
 ## Deployment
 
@@ -24,6 +24,7 @@ modal deploy depth_service.py
 INFLUENCER_MOTION_DEPTH_URL=https://<workspace>--<endpoint>.modal.run
 INFLUENCER_MOTION_DEPTH_TOKEN=<bearer-token>
 INFLUENCER_MOTION_DEPTH_TIMEOUT=180
+INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
 ```
 
 > **Planner Group Requirement (PR #264+):** Depth video conversion runs concurrently with the internal multimodal motion planner (`INFLUENCER_MOTION_PLANNER_MODEL` / `INFLUENCER_PLANNER_MODEL`, default `gemini-4-hydrogen`). Leave `INFLUENCER_MOTION_PLANNER_GROUP` / `INFLUENCER_PLANNER_GROUP` unset (default `gemini-4-multimodal`) or set a single low-cost group name without commas and never `auto`, and ensure matching gateway channels exist for that group. Legacy comma-separated multi-group values are flagged at startup and fail closed before calling this sidecar.
@@ -42,11 +43,14 @@ INFLUENCER_MOTION_DEPTH_TIMEOUT=180
   "gamma": 0.85,
   "invert": false,
   "preserve_audio": false,
+  "soft_head": true,
+  "suppress_outer_hair": true,
   "batch_size": 24
 }
 ```
 
 - **Response**: `200 OK` with `Content-Type: video/mp4` and timing/diagnostic headers:
-  - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Total-Ms`
-  - `X-Frame-Count`, `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
+  - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Pose-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Total-Ms`
+  - `X-Frame-Count`, `X-Soft-Head`, `X-Suppress-Outer-Hair`, `X-Soft-Head-Frames`
+  - `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
   - `X-Snapshot-Mode`, `X-Restore-Id`, `X-Req-Seq`, `X-Snap-Load-Ms`, `X-Snap-Age-S`

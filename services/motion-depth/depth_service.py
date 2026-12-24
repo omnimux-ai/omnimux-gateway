@@ -1,15 +1,18 @@
 """Serverless GPU depth-video conversion service (Modal sidecar).
 
 Converts an input reference video into a near-white / far-black grayscale depth
-video using Depth Anything V2 Small (FP16) with GPU batch pre/post-processing
-and preserves the original AAC audio track.
+video using Depth Anything V2 Small (FP16) with GPU batch pre/post-processing,
+optional Wholebody-guided soft-head / close-up widened-jaw decoupling and outer
+hair-wing suppression, and optional original AAC audio track preservation.
 """
 
 from urllib.parse import urljoin, urlparse
 import asyncio
+import glob
 import hmac
 import ipaddress
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -26,27 +29,60 @@ except ImportError:
 APP_NAME = "omnimux-depth-video"
 MODEL_ID = "depth-anything/Depth-Anything-V2-Small-hf"
 MODEL_DIR = "/opt/models/depth-anything-v2-small"
+RTMLIB_DIR = "/opt/models/rtmlib"
+DET_MODEL_NAME = "yolox_m_8xb8-300e_humanart-c2c7a14a.onnx"
+POSE_MODEL_NAME = "rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122.onnx"
 DEFAULT_SECRET_NAME = "omnimux-depth-secret"
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
 MAX_REDIRECTS = 5
+
+HAND_EDGES = (
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (0, 9), (9, 10), (10, 11), (11, 12),
+    (0, 13), (13, 14), (14, 15), (15, 16),
+    (0, 17), (17, 18), (18, 19), (19, 20),
+)
 
 _SECRET_NAME = os.environ.get("DEPTH_SERVICE_MODAL_SECRET", DEFAULT_SECRET_NAME).strip()
 _CLS_SECRETS = [modal.Secret.from_name(_SECRET_NAME)] if _SECRET_NAME else []
 
 
 def bake_model() -> None:
-    """Download and persist model weights into the container image layer."""
+    """Download and persist depth and Wholebody ONNX weights into the image layer."""
+    import onnxruntime as ort
+    from rtmlib import Wholebody
     from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+
+    if "CUDAExecutionProvider" not in ort.get_available_providers():
+        raise RuntimeError(
+            f"CUDAExecutionProvider missing from onnxruntime: {ort.get_available_providers()}"
+        )
 
     processor = AutoImageProcessor.from_pretrained(MODEL_ID)
     model = AutoModelForDepthEstimation.from_pretrained(MODEL_ID)
     processor.save_pretrained(MODEL_DIR)
     model.save_pretrained(MODEL_DIR)
 
+    # Trigger rtmlib download once at build time and copy ONNX weights to fixed paths
+    # so runtime container startup never accesses external model CDNs.
+    _ = Wholebody(to_openpose=True, mode="balanced", backend="onnxruntime", device="cpu")
+    os.makedirs(RTMLIB_DIR, exist_ok=True)
+    cache_root = os.path.expanduser("~/.cache/rtmlib/hub/checkpoints")
+    for fname in (DET_MODEL_NAME, POSE_MODEL_NAME):
+        matches = glob.glob(os.path.join(cache_root, fname))
+        if not matches:
+            matches = glob.glob(os.path.join(cache_root, "**", fname), recursive=True)
+        if not matches:
+            raise RuntimeError(f"Expected rtmlib checkpoint not found after bake: {fname}")
+        shutil.copy2(matches[0], os.path.join(RTMLIB_DIR, fname))
+
 
 image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
+    modal.Image.from_registry(
+        "nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", add_python="3.11"
+    )
+    .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
     .pip_install(
         "torch==2.5.1",
         "transformers>=4.46.0,<5.0.0",
@@ -54,8 +90,14 @@ image = (
         "opencv-python-headless>=4.10.0",
         "numpy>=1.26.0,<2.3.0",
         "pillow>=10.4.0",
+        "rtmlib==0.0.16",
         "fastapi[standard]>=0.115.0",
         "httpx>=0.27.0",
+    )
+    .run_commands(
+        # rtmlib pulls in CPU onnxruntime; replace it cleanly with CUDA onnxruntime-gpu.
+        "pip uninstall -y onnxruntime || true",
+        "pip install --no-cache-dir 'onnxruntime-gpu>=1.19.0,<1.22.0'",
     )
     .run_function(bake_model)
 )
@@ -88,9 +130,7 @@ def _validate_video_url(raw_url: str, *, allow_http: bool = False) -> str:
             raise ValueError(f"Failed to resolve host {host}") from exc
         ips = []
         for info in infos:
-            addr = info[4][0]
-            # Strip IPv6 zone identifier if present.
-            addr = addr.split("%", 1)[0]
+            addr = info[4][0].split("%", 1)[0]
             ips.append(ipaddress.ip_address(addr))
     if not ips:
         raise ValueError("Host resolved to no IP addresses")
@@ -212,6 +252,327 @@ def _postprocess_batch_gpu(
     return out_u8.cpu().numpy(), prev_depth
 
 
+def _fast_blur(arr, sigma: float, scale: float = 0.5):
+    import cv2
+
+    if sigma <= 1.0:
+        return arr
+    h, w = arr.shape[:2]
+    sw = max(8, int(round(w * scale)))
+    sh = max(8, int(round(h * scale)))
+    small = cv2.resize(arr, (sw, sh), interpolation=cv2.INTER_AREA)
+    small = cv2.GaussianBlur(small, (0, 0), sigma * scale)
+    return cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def _pick_primary_person(kps, scores, w: int, h: int, prev_center):
+    import numpy as np
+
+    if kps is None or len(kps) == 0:
+        return None, None
+    best_idx = 0
+    best_rank = -1e9
+    for idx in range(len(kps)):
+        p = kps[idx]
+        s = scores[idx]
+        body_s = s[:18]
+        valid = body_s > 0.25
+        if valid.sum() == 0:
+            continue
+        pts = p[:18][valid]
+        bw = float(pts[:, 0].max() - pts[:, 0].min())
+        bh = float(pts[:, 1].max() - pts[:, 1].min())
+        cx = float(pts[:, 0].mean())
+        cy = float(pts[:, 1].mean())
+        area_score = (bw * bh) / max(1.0, float(w * h))
+        conf_score = float(body_s[valid].mean())
+        center_pen = abs(cx - w * 0.5) / max(1.0, float(w)) * 0.25
+        cont_bonus = 0.0
+        if prev_center is not None:
+            dist = float(np.hypot(cx - prev_center[0], cy - prev_center[1])) / max(
+                1.0, float(np.hypot(w, h))
+            )
+            cont_bonus = max(0.0, 0.25 - dist)
+        rank = area_score * 2.5 + conf_score * 0.5 - center_pen + cont_bonus
+        if rank > best_rank:
+            best_rank = rank
+            best_idx = idx
+    return kps[best_idx].astype(np.float32), scores[best_idx].astype(np.float32)
+
+
+def _build_hand_mask(kps, scores, h: int, w: int):
+    import cv2
+    import numpy as np
+
+    mask = np.zeros((h, w), dtype=np.uint8)
+    if kps.shape[0] < 134:
+        return np.zeros((h, w), dtype=np.float32)
+    for start in (92, 113):
+        hs = scores[start : start + 21]
+        hp = kps[start : start + 21]
+        valid = hs > 0.35
+        if valid.sum() >= 5:
+            pts = hp[valid].astype(np.int32)
+            span = float(
+                np.hypot(pts[:, 0].max() - pts[:, 0].min(), pts[:, 1].max() - pts[:, 1].min())
+            )
+            if span < 14:
+                continue
+            hull = cv2.convexHull(pts)
+            cv2.fillConvexPoly(mask, hull, 255)
+            pad = max(8, int(span * 0.08))
+            for a, b in HAND_EDGES:
+                if hs[a] > 0.35 and hs[b] > 0.35:
+                    pa = (int(round(float(hp[a, 0]))), int(round(float(hp[a, 1]))))
+                    pb = (int(round(float(hp[b, 0]))), int(round(float(hp[b, 1]))))
+                    cv2.line(mask, pa, pb, 255, max(6, int(span * 0.14)))
+            k = pad * 2 + 1
+            mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    if mask.max() > 0:
+        return _fast_blur(mask.astype(np.float32) / 255.0, 8.0, 0.5)
+    return np.zeros((h, w), dtype=np.float32)
+
+
+def _build_arm_sweeper_mask(kps, scores, h: int, w: int):
+    import cv2
+    import numpy as np
+
+    mask = np.zeros((h, w), dtype=np.float32)
+    for e_idx, w_idx in ((3, 4), (6, 7)):
+        if scores[e_idx] > 0.45 and scores[w_idx] > 0.45:
+            p1 = (int(round(float(kps[e_idx, 0]))), int(round(float(kps[e_idx, 1]))))
+            p2 = (int(round(float(kps[w_idx, 0]))), int(round(float(kps[w_idx, 1]))))
+            cv2.line(mask, p1, p2, 1.0, max(36, int(w * 0.12)))
+    if mask.max() > 0:
+        return np.clip(_fast_blur(mask, 14.0, 0.5), 0.0, 1.0)
+    return mask
+
+
+class _SoftHeadState:
+    """Streaming EMA state for Wholebody keypoints and face-box tracking."""
+
+    def __init__(self) -> None:
+        self.prev_center = None
+        self.last_good = None
+        self.has_good = None
+        self.miss_count = None
+        self.ema_box = None
+
+    def smooth(self, raw_kps, raw_scores, conf_thr: float = 0.25):
+        import numpy as np
+
+        n = raw_kps.shape[0]
+        if self.last_good is None or self.last_good.shape[0] != n:
+            self.last_good = np.zeros((n, 2), dtype=np.float32)
+            self.has_good = np.zeros((n,), dtype=bool)
+            self.miss_count = np.zeros((n,), dtype=np.int32)
+        out_kps = raw_kps.copy()
+        out_scores = raw_scores.copy()
+        for j in range(n):
+            alpha = 0.55 if j >= 92 else 0.45
+            if raw_scores[j] >= conf_thr:
+                if self.has_good[j] and self.miss_count[j] <= 4:
+                    self.last_good[j] = alpha * raw_kps[j] + (1.0 - alpha) * self.last_good[j]
+                else:
+                    self.last_good[j] = raw_kps[j]
+                self.has_good[j] = True
+                self.miss_count[j] = 0
+                out_kps[j] = self.last_good[j]
+            else:
+                self.miss_count[j] += 1
+                if self.has_good[j] and self.miss_count[j] <= 3:
+                    out_kps[j] = self.last_good[j]
+                    out_scores[j] = conf_thr + 0.01
+                else:
+                    out_scores[j] = 0.0
+        return out_kps, out_scores
+
+
+def _apply_soft_head_frame(
+    dep_orig_u8,
+    kps,
+    scores,
+    state: _SoftHeadState,
+    *,
+    suppress_outer_hair: bool,
+):
+    """Decouple skull/jaw/hair contours while protecting hands, arms, and torso depth.
+
+    Threshold 0.38 cleanly separates tight close-up headshots (which get a widened
+    rounded lower-jaw pad) from medium-close/full shots (which use a compact head oval
+    and fade wide outer hair wings down toward background depth).
+    """
+    import cv2
+    import numpy as np
+
+    h, w = dep_orig_u8.shape[:2]
+    dep_f = np.power(np.clip(dep_orig_u8.astype(np.float32) / 255.0, 0.0, 1.0), 1.12) * 232.0
+
+    face_pts = kps[24:92]
+    face_sc = scores[24:92]
+    valid_f = face_sc > 0.30
+    box = None
+    if valid_f.sum() >= 15:
+        fp = face_pts[valid_f]
+        x0, y0 = float(fp[:, 0].min()), float(fp[:, 1].min())
+        x1, y1 = float(fp[:, 0].max()), float(fp[:, 1].max())
+        box = ((x0 + x1) * 0.5, (y0 + y1) * 0.5, max(40.0, x1 - x0), max(40.0, y1 - y0))
+    else:
+        vp = [kps[j] for j in (0, 14, 15, 16, 17) if scores[j] > 0.35]
+        if len(vp) >= 2:
+            vp_arr = np.array(vp)
+            bw = max(40.0, float(vp_arr[:, 0].max() - vp_arr[:, 0].min()) * 1.4)
+            box = (float(vp_arr[:, 0].mean()), float(vp_arr[:, 1].mean()) + bw * 0.14, bw, bw * 1.2)
+
+    if box is not None:
+        if state.ema_box is None:
+            state.ema_box = box
+        else:
+            a = 0.32
+            state.ema_box = tuple(a * box[k] + (1.0 - a) * state.ema_box[k] for k in range(4))
+
+    if state.ema_box is None:
+        return np.clip(dep_f, 0, 255).astype(np.uint8), False
+
+    cx, cy, fw, fh = state.ema_box
+    face_ratio = fw / max(1.0, float(w))
+    is_closeup = face_ratio >= 0.38
+
+    sh_ys = [float(kps[j, 1]) for j in (2, 5) if scores[j] > 0.35]
+    sh_y = float(np.mean(sh_ys)) if sh_ys else (cy + fh * 1.15)
+    sh_xs = [float(kps[j, 0]) for j in (2, 5) if scores[j] > 0.35]
+    sh_span = abs(sh_xs[1] - sh_xs[0]) if len(sh_xs) == 2 else fw * 2.5
+
+    hand_mask = _build_hand_mask(kps, scores, h, w)
+    protect = hand_mask
+    if scores[4] > 0.45 or scores[7] > 0.45:
+        arm_mask = _build_arm_sweeper_mask(kps, scores, h, w)
+        chin_y = cy + fh * 0.56
+        arm_mask[: max(0, int(chin_y)), :] = 0.0
+        protect = np.clip(np.maximum(hand_mask, arm_mask), 0.0, 1.0)
+
+    yy, xx = np.ogrid[:h, :w]
+
+    jaw_pad_eff = None
+    if is_closeup:
+        head_cx = cx
+        head_cy = cy - fh * 0.22
+        core_rx = max(18.0, fw * 0.98)
+        core_ry = max(24.0, fh * 1.18)
+        sigma_head = float(np.clip(fw * 0.34, 24.0, 125.0))
+        core_mask = np.zeros((h, w), dtype=np.float32)
+        cv2.ellipse(
+            core_mask,
+            (int(round(head_cx)), int(round(head_cy))),
+            (int(round(core_rx)), int(round(core_ry))),
+            0, 0, 360, 1.0, -1,
+        )
+        core_mask = _fast_blur(core_mask, max(12.0, fw * 0.16), 0.5)
+
+        jaw_pad = np.zeros((h, w), dtype=np.float32)
+        jaw_cx = cx
+        jaw_cy = cy + fh * 0.16
+        jaw_rx = max(16.0, fw * 0.72)
+        jaw_ry = max(16.0, fh * 0.62)
+        cv2.ellipse(
+            jaw_pad,
+            (int(round(jaw_cx)), int(round(jaw_cy))),
+            (int(round(jaw_rx)), int(round(jaw_ry))),
+            0, 0, 360, 1.0, -1,
+        )
+        jaw_pad = _fast_blur(jaw_pad, max(14.0, fw * 0.14), 0.5)
+        jaw_pad_eff = jaw_pad * (1.0 - protect)
+
+        blurred_fg_alpha = np.clip(
+            _fast_blur((dep_orig_u8 > 22).astype(np.float32), max(8.0, fw * 0.14), 0.5),
+            0.0, 1.0,
+        )
+        fg_alpha = np.maximum(blurred_fg_alpha, jaw_pad_eff * 0.90)
+        effective_head_mask = np.maximum(core_mask, jaw_pad_eff)
+        do_outer_hair = suppress_outer_hair and (sh_y <= h * 0.72)
+    else:
+        head_cx = cx
+        head_cy = cy - fh * 0.24
+        core_rx = max(18.0, fw * 0.72)
+        core_ry = max(24.0, fh * 0.92)
+        sigma_head = float(np.clip(fw * 0.30, 20.0, 115.0))
+        core_mask = np.zeros((h, w), dtype=np.float32)
+        cv2.ellipse(
+            core_mask,
+            (int(round(head_cx)), int(round(head_cy + fh * 0.06))),
+            (int(round(core_rx)), int(round(core_ry))),
+            0, 0, 360, 1.0, -1,
+        )
+        core_mask = _fast_blur(core_mask, max(8.0, fw * 0.12), 0.5)
+        fg_alpha = np.clip(
+            _fast_blur((dep_orig_u8 > 22).astype(np.float32), max(8.0, fw * 0.14), 0.5),
+            0.0, 1.0,
+        )
+        effective_head_mask = core_mask
+        do_outer_hair = suppress_outer_hair
+
+    blurred_head = _fast_blur(dep_f, sigma_head, 0.5)
+    head_samples = dep_f[(core_mask > 0.5) & (dep_f > 40)]
+    head_level = float(np.percentile(head_samples, 62)) if head_samples.size > 50 else 185.0
+    dist_ell = ((xx - head_cx) / max(12.0, core_rx * 0.92)) ** 2 + (
+        (yy - head_cy) / max(12.0, core_ry * 0.95)
+    ) ** 2
+    neutral_dome = np.clip(1.0 - np.clip(dist_ell, 0.0, 1.5) * 0.22, 0.0, 1.0) * head_level
+    if is_closeup and jaw_pad_eff is not None:
+        jaw_dome_dist = ((xx - jaw_cx) / max(12.0, jaw_rx * 1.08)) ** 2 + (
+            (yy - jaw_cy) / max(12.0, jaw_ry * 1.08)
+        ) ** 2
+        jaw_dome = (
+            np.clip(1.0 - np.clip(jaw_dome_dist, 0.0, 1.5) * 0.18, 0.0, 1.0)
+            * head_level
+            * 0.92
+        )
+        soft_dome = np.maximum(neutral_dome, jaw_dome * jaw_pad_eff)
+        soft_head_val = 0.45 * blurred_head + 0.55 * soft_dome * fg_alpha
+    else:
+        soft_head_val = 0.55 * blurred_head + 0.45 * neutral_dome * fg_alpha
+
+    out = dep_f.copy()
+    if do_outer_hair:
+        hair_zone = np.zeros((h, w), dtype=np.float32)
+        cv2.ellipse(
+            hair_zone,
+            (int(round(head_cx)), int(round(cy + fh * 0.15))),
+            (int(round(max(fw * 1.55, sh_span * 0.72))), int(round(fh * 1.65))),
+            0, 0, 360, 1.0, -1,
+        )
+        keep_skull = np.zeros((h, w), dtype=np.float32)
+        cv2.ellipse(
+            keep_skull,
+            (int(round(head_cx)), int(round(head_cy + fh * 0.08))),
+            (int(round(fw * 0.72)), int(round(fh * 0.88))),
+            0, 0, 360, 1.0, -1,
+        )
+        cv2.ellipse(
+            keep_skull,
+            (int(round(head_cx)), int(round(cy + fh * 0.85))),
+            (int(round(fw * 0.32)), int(round(fh * 0.55))),
+            0, 0, 360, 1.0, -1,
+        )
+        y_torso_top = int(round(sh_y + fh * 0.10))
+        torso_w = max(fw * 0.9, sh_span * 0.52)
+        cv2.rectangle(
+            keep_skull,
+            (max(0, int(round(head_cx - torso_w))), max(0, y_torso_top)),
+            (min(w, int(round(head_cx + torso_w))), h),
+            1.0, -1,
+        )
+        keep_skull = _fast_blur(keep_skull, max(8.0, fw * 0.12), 0.5)
+        hair_wings = np.clip(hair_zone * (1.0 - keep_skull), 0.0, 1.0)
+        hair_wings = _fast_blur(hair_wings, max(8.0, fw * 0.10), 0.5)
+        hair_eff = hair_wings * (1.0 - protect)
+        out = out * (1.0 - hair_eff * 0.92)
+
+    head_eff = np.clip(effective_head_mask * (1.0 - protect), 0.0, 1.0)
+    out = out * (1.0 - head_eff * 0.92) + soft_head_val * (head_eff * 0.92)
+    return np.clip(out, 0, 255).astype(np.uint8), True
+
+
 async def _download_video_safe(raw_url: str, in_path: str, allow_http: bool) -> int:
     import httpx
 
@@ -264,6 +625,7 @@ class DepthVideoService:
     def load_model(self) -> None:
         import numpy as np
         import torch
+        from rtmlib import Wholebody
         from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
         t0 = time.perf_counter()
@@ -295,6 +657,17 @@ class DepthVideoService:
         if self.device == "cuda":
             torch.cuda.synchronize()
 
+        self.wholebody = Wholebody(
+            det=os.path.join(RTMLIB_DIR, DET_MODEL_NAME),
+            det_input_size=(640, 640),
+            pose=os.path.join(RTMLIB_DIR, POSE_MODEL_NAME),
+            pose_input_size=(192, 256),
+            to_openpose=True,
+            backend="onnxruntime",
+            device="cuda" if self.device == "cuda" else "cpu",
+        )
+        _ = self.wholebody(np.zeros((256, 256, 3), dtype=np.uint8))
+
         self.snap_load_ms = (time.perf_counter() - t0) * 1000.0
         self.snap_created_at = time.time()
         self.req_seq = 0
@@ -317,8 +690,10 @@ class DepthVideoService:
         gamma: float,
         invert: bool,
         preserve_audio: bool,
+        soft_head: bool,
+        suppress_outer_hair: bool,
         batch_size: int,
-    ) -> tuple[float, float, float, float, int, int, int, str]:
+    ) -> tuple[float, float, float, float, float, int, int, int, int, str]:
         import cv2
         import numpy as np
         import torch
@@ -333,11 +708,14 @@ class DepthVideoService:
         alpha = 1.0 - (smoothing / 100.0) * 0.95
         prev_depth = None
         frame_count = 0
+        soft_head_frames = 0
         decode_ms = (time.perf_counter() - t_probe) * 1000.0
         infer_ms = 0.0
+        pose_ms = 0.0
         postprocess_ms = 0.0
         encode_ms = 0.0
         rc = -1
+        head_state = _SoftHeadState()
 
         try:
             if not cap.isOpened():
@@ -441,7 +819,7 @@ class DepthVideoService:
             stderr_thread.start()
 
             def _flush_batch(batch: list) -> None:
-                nonlocal prev_depth, infer_ms, postprocess_ms, encode_ms
+                nonlocal prev_depth, infer_ms, pose_ms, postprocess_ms, encode_ms, soft_head_frames
                 t_inf0 = time.perf_counter()
                 batch_u8 = torch.from_numpy(np.stack(batch, axis=0)).to(
                     self.device, non_blocking=True
@@ -479,6 +857,39 @@ class DepthVideoService:
                 if self.device == "cuda":
                     torch.cuda.synchronize()
                 postprocess_ms += (time.perf_counter() - t_post0) * 1000.0
+
+                if soft_head:
+                    t_pose0 = time.perf_counter()
+                    softened = []
+                    for k, frame_bgr in enumerate(batch):
+                        kps_all, sc_all = self.wholebody(frame_bgr)
+                        p, s = _pick_primary_person(
+                            kps_all, sc_all, even_w, even_h, head_state.prev_center
+                        )
+                        if p is None:
+                            p = np.zeros((134, 2), dtype=np.float32)
+                            s = np.zeros((134,), dtype=np.float32)
+                        else:
+                            valid = s[:18] > 0.25
+                            if valid.any():
+                                pts = p[:18][valid]
+                                head_state.prev_center = (
+                                    float(pts[:, 0].mean()),
+                                    float(pts[:, 1].mean()),
+                                )
+                        p_sm, s_sm = head_state.smooth(p, s)
+                        frame_soft, applied = _apply_soft_head_frame(
+                            out_u8[k],
+                            p_sm,
+                            s_sm,
+                            head_state,
+                            suppress_outer_hair=suppress_outer_hair,
+                        )
+                        if applied:
+                            soft_head_frames += 1
+                        softened.append(frame_soft)
+                    out_u8 = np.stack(softened, axis=0)
+                    pose_ms += (time.perf_counter() - t_pose0) * 1000.0
 
                 t_enc0 = time.perf_counter()
                 assert proc is not None and proc.stdin is not None
@@ -524,7 +935,18 @@ class DepthVideoService:
             err_msg = b"".join(stderr_chunks).decode("utf-8", errors="replace")
             raise RuntimeError(f"ffmpeg encode failed: {err_msg}")
 
-        return decode_ms, infer_ms, postprocess_ms, encode_ms, frame_count, even_w, even_h, fps_str
+        return (
+            decode_ms,
+            infer_ms,
+            pose_ms,
+            postprocess_ms,
+            encode_ms,
+            frame_count,
+            soft_head_frames,
+            even_w,
+            even_h,
+            fps_str,
+        )
 
     @modal.fastapi_endpoint(method="POST", label="depth-video")
     async def convert(self, request: Request):
@@ -562,6 +984,8 @@ class DepthVideoService:
             gamma = max(0.1, min(5.0, float(payload.get("gamma", 0.85))))
             invert = bool(payload.get("invert", False))
             preserve_audio = bool(payload.get("preserve_audio", True))
+            soft_head = bool(payload.get("soft_head", False))
+            suppress_outer_hair = bool(payload.get("suppress_outer_hair", False))
             batch_size = max(1, min(32, int(payload.get("batch_size", 24))))
         except (TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Invalid request payload: {exc}"}, status_code=400)
@@ -590,9 +1014,11 @@ class DepthVideoService:
                 (
                     decode_ms,
                     infer_ms,
+                    pose_ms,
                     postprocess_ms,
                     encode_ms,
                     frame_count,
+                    soft_head_frames,
                     even_w,
                     even_h,
                     fps_str,
@@ -606,6 +1032,8 @@ class DepthVideoService:
                     gamma=gamma,
                     invert=invert,
                     preserve_audio=preserve_audio,
+                    soft_head=soft_head,
+                    suppress_outer_hair=suppress_outer_hair,
                     batch_size=batch_size,
                 )
             except (ValueError, subprocess.CalledProcessError) as exc:
@@ -622,10 +1050,14 @@ class DepthVideoService:
             "X-Download-Ms": f"{download_ms:.1f}",
             "X-Decode-Ms": f"{decode_ms:.1f}",
             "X-Depth-Infer-Ms": f"{infer_ms:.1f}",
+            "X-Pose-Infer-Ms": f"{pose_ms:.1f}",
             "X-Postprocess-Ms": f"{postprocess_ms:.1f}",
             "X-Encode-Ms": f"{encode_ms:.1f}",
             "X-Total-Ms": f"{total_ms:.1f}",
             "X-Frame-Count": str(frame_count),
+            "X-Soft-Head": "true" if soft_head else "false",
+            "X-Suppress-Outer-Hair": "true" if suppress_outer_hair else "false",
+            "X-Soft-Head-Frames": str(soft_head_frames),
             "X-Video-Resolution": f"{even_w}x{even_h}",
             "X-Video-FPS": fps_str,
             "X-Model": MODEL_ID,

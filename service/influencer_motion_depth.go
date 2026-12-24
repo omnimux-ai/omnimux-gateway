@@ -25,6 +25,39 @@ const (
 	influencerMotionDepthStoragePrefix     = model.InternalUploadPathInfluencerReferenceDepth + "/"
 )
 
+// InfluencerMotionDepthOptions toggles Wholebody-guided head/hair decoupling in the depth sidecar.
+type InfluencerMotionDepthOptions struct {
+	SoftHead          bool
+	SuppressOuterHair bool
+}
+
+type influencerMotionDepthOptionsKey struct{}
+
+// WithInfluencerMotionDepthOptions attaches depth-processing options to ctx so
+// callers using ConvertInfluencerMotionDepthVideo keep the existing function signature.
+func WithInfluencerMotionDepthOptions(ctx context.Context, opts InfluencerMotionDepthOptions) context.Context {
+	return context.WithValue(ctx, influencerMotionDepthOptionsKey{}, opts)
+}
+
+func influencerMotionDepthOptionsFromContext(ctx context.Context) InfluencerMotionDepthOptions {
+	if ctx == nil {
+		return InfluencerMotionDepthOptions{}
+	}
+	opts, _ := ctx.Value(influencerMotionDepthOptionsKey{}).(InfluencerMotionDepthOptions)
+	return opts
+}
+
+// InfluencerMotionDepthSoftHeadEnabled reports whether soft-head decoupling is enabled
+// for human motion-transfer tasks (defaults to true unless explicitly turned off).
+func InfluencerMotionDepthSoftHeadEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_SOFT_HEAD"))) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
 // Test seams for offline deterministic unit verification.
 var (
 	influencerMotionDepthHTTPClient  = GetSSRFProtectedHTTPClient
@@ -65,6 +98,12 @@ func InfluencerMotionDepthEnabled() bool {
 // a silent grayscale depth video for videoURL, uploads it under the internal temporary
 // storage quota, and returns its public HTTPS URL together with a discard cleanup function.
 func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL string) (string, func(), error) {
+	return ConvertInfluencerMotionDepthVideoWithOptions(ctx, userID, videoURL, influencerMotionDepthOptionsFromContext(ctx))
+}
+
+// ConvertInfluencerMotionDepthVideoWithOptions sends explicit soft-head/hair-decoupling
+// options alongside the standard depth-video conversion request.
+func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID int, videoURL string, opts InfluencerMotionDepthOptions) (string, func(), error) {
 	if userID <= 0 {
 		return "", nil, errors.New("未授权访问")
 	}
@@ -82,7 +121,7 @@ func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL
 		return "", nil, fmt.Errorf("depth input video URL rejected: %w", err)
 	}
 
-	reqBody, err := common.Marshal(map[string]any{
+	reqPayload := map[string]any{
 		"video_url":      videoURL,
 		"smoothing":      60,
 		"subject_boost":  70,
@@ -90,7 +129,14 @@ func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL
 		"gamma":          0.85,
 		"invert":         false,
 		"preserve_audio": false,
-	})
+	}
+	if opts.SoftHead {
+		reqPayload["soft_head"] = true
+	}
+	if opts.SuppressOuterHair {
+		reqPayload["suppress_outer_hair"] = true
+	}
+	reqBody, err := common.Marshal(reqPayload)
 	if err != nil {
 		return "", nil, err
 	}

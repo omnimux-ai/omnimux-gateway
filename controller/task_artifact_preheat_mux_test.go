@@ -287,5 +287,134 @@ func TestFinalizeDepthMotionAudioBeforeSuccessAndVideoProxy(t *testing.T) {
 		require.NoError(t, FinalizeCompletedTaskArtifactBeforeSuccess(context.Background(), task))
 		assert.Equal(t, beforeCalls, muxCalls.Load())
 		assert.Equal(t, "", task.PrivateData.MotionAudioMuxStatus)
+		assert.Equal(t, "", task.PrivateData.MotionFaceLockStatus)
+	})
+
+	t.Run("face lock runs before audio mux, skips non-human, and fails open on error", func(t *testing.T) {
+		lockedBytes := []byte("\x00\x00\x00\x18ftypisom-face-locked")
+		oldLocker := service.InfluencerMotionFaceLocker
+		t.Cleanup(func() { service.InfluencerMotionFaceLocker = oldLocker })
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_URL", "https://face-lock.example")
+
+		var lockCalls atomic.Int32
+		var lockMode atomic.Value
+		lockMode.Store("ok")
+		var stepOrder []string
+		service.InfluencerMotionFaceLocker = func(_ context.Context, video []byte, src string) ([]byte, string, error) {
+			lockCalls.Add(1)
+			stepOrder = append(stepOrder, "lock")
+			assert.Equal(t, silentVideoBytes, video)
+			assert.Equal(t, "https://files.example/character.jpg", src)
+			if lockMode.Load().(string) == "fail" {
+				return nil, "", errors.New("sidecar timeout")
+			}
+			return lockedBytes, service.MotionFaceLockStatusLocked, nil
+		}
+		muxMode.Store("ok")
+		service.InfluencerMotionAudioMuxer = func(_ context.Context, gen, ref []byte) ([]byte, string, error) {
+			stepOrder = append(stepOrder, "mux")
+			assert.Equal(t, refBytes, ref)
+			if lockMode.Load().(string) == "ok" {
+				assert.Equal(t, lockedBytes, gen)
+			} else {
+				assert.Equal(t, silentVideoBytes, gen)
+			}
+			return muxedVideoBytes, service.MotionAudioMuxStatusMuxed, nil
+		}
+
+		// 1) Human depth-motion: lock -> mux
+		humanInput, _ := common.Marshal(map[string]any{
+			"mode":                   "motion",
+			"prepared_video_url":     refURL,
+			"subject_character_type": "human",
+			"subject_image_url":      "https://files.example/character.jpg",
+		})
+		humanTask := createDepthTask("task_depth_face_lock_ok")
+		humanTask.Properties.Input = string(humanInput)
+		require.NoError(t, model.DB.Save(humanTask).Error)
+
+		service.RunTaskPollingOnce(context.Background(), nil)
+
+		var doneHuman model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", humanTask.TaskID).First(&doneHuman).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), doneHuman.Status)
+		assert.Equal(t, service.MotionFaceLockStatusLocked, doneHuman.PrivateData.MotionFaceLockStatus)
+		assert.Equal(t, service.MotionAudioMuxStatusMuxed, doneHuman.PrivateData.MotionAudioMuxStatus)
+		assert.Equal(t, []string{"lock", "mux"}, stepOrder)
+
+		// 2) Non-human (cat) skips face lock
+		stepOrder = nil
+		catInput, _ := common.Marshal(map[string]any{
+			"mode":                   "motion",
+			"prepared_video_url":     refURL,
+			"subject_character_type": "cat",
+			"subject_image_url":      "https://files.example/cat.jpg",
+		})
+		catTask := createDepthTask("task_depth_face_lock_cat")
+		catTask.Properties.Input = string(catInput)
+		require.NoError(t, model.DB.Save(catTask).Error)
+		beforeCatLocks := lockCalls.Load()
+		service.InfluencerMotionAudioMuxer = func(_ context.Context, gen, ref []byte) ([]byte, string, error) {
+			assert.Equal(t, silentVideoBytes, gen)
+			return muxedVideoBytes, service.MotionAudioMuxStatusMuxed, nil
+		}
+		service.RunTaskPollingOnce(context.Background(), nil)
+
+		var doneCat model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", catTask.TaskID).First(&doneCat).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), doneCat.Status)
+		assert.Equal(t, beforeCatLocks, lockCalls.Load())
+		assert.Equal(t, service.MotionFaceLockStatusSkippedNonHuman, doneCat.PrivateData.MotionFaceLockStatus)
+
+		// 3) Face lock error fails open and still persists audio-muxed video
+		lockMode.Store("fail")
+		stepOrder = nil
+		service.InfluencerMotionAudioMuxer = func(_ context.Context, gen, ref []byte) ([]byte, string, error) {
+			stepOrder = append(stepOrder, "mux")
+			assert.Equal(t, silentVideoBytes, gen)
+			return muxedVideoBytes, service.MotionAudioMuxStatusMuxed, nil
+		}
+		failTask := createDepthTask("task_depth_face_lock_fail_open")
+		failTask.Properties.Input = string(humanInput)
+		require.NoError(t, model.DB.Save(failTask).Error)
+		service.RunTaskPollingOnce(context.Background(), nil)
+
+		var doneFail model.Task
+		require.NoError(t, model.DB.Where("task_id = ?", failTask.TaskID).First(&doneFail).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), doneFail.Status)
+		assert.Equal(t, service.MotionFaceLockStatusDegradedUnlocked, doneFail.PrivateData.MotionFaceLockStatus)
+		assert.Equal(t, service.MotionAudioMuxStatusMuxed, doneFail.PrivateData.MotionAudioMuxStatus)
+		assert.Equal(t, []string{"lock", "mux"}, stepOrder)
+		stored, _, err := service.ReadTaskArtifact(context.Background(), &doneFail, taskVideoArtifactKey, 1<<20)
+		require.NoError(t, err)
+		assert.Equal(t, muxedVideoBytes, stored)
+
+		// 4) Deadline headroom is reserved for mux/persist, and tight deadlines skip face lock cleanly
+		lockMode.Store("ok")
+		var seenLockDeadline time.Time
+		service.InfluencerMotionFaceLocker = func(lockCtx context.Context, video []byte, _ string) ([]byte, string, error) {
+			seenLockDeadline, _ = lockCtx.Deadline()
+			return lockedBytes, service.MotionFaceLockStatusLocked, nil
+		}
+		parentCtx, parentCancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer parentCancel()
+		parentDeadline, _ := parentCtx.Deadline()
+		_, _, st := applyDepthMotionFaceLockBytes(parentCtx, humanTask, silentVideoBytes, "video/mp4")
+		assert.Equal(t, service.MotionFaceLockStatusLocked, st)
+		assert.False(t, seenLockDeadline.IsZero())
+		assert.GreaterOrEqual(t, parentDeadline.Sub(seenLockDeadline), motionFaceLockMuxHeadroom-time.Second)
+
+		tightCtx, tightCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer tightCancel()
+		beforeTight := lockCalls.Load()
+		service.InfluencerMotionFaceLocker = func(_ context.Context, _ []byte, _ string) ([]byte, string, error) {
+			lockCalls.Add(1)
+			return lockedBytes, service.MotionFaceLockStatusLocked, nil
+		}
+		gotTight, gotTightMime, tightStatus := applyDepthMotionFaceLockBytes(tightCtx, humanTask, silentVideoBytes, "video/mp4")
+		assert.Equal(t, beforeTight, lockCalls.Load())
+		assert.Equal(t, service.MotionFaceLockStatusDegradedUnlocked, tightStatus)
+		assert.Equal(t, silentVideoBytes, gotTight)
+		assert.Equal(t, "video/mp4", gotTightMime)
 	})
 }

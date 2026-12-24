@@ -183,6 +183,9 @@ type TaskPrivateData struct {
 	// MotionAudioMuxStatus records how depth-motion audio post-processing resolved
 	// before the task became SUCCESS (muxed, stripped_no_ref_audio, skipped_no_audio, degraded_silent).
 	MotionAudioMuxStatus string `json:"motion_audio_mux_status,omitempty"`
+	// MotionFaceLockStatus records how post-generation face locking resolved
+	// before audio muxing (locked, skipped_disabled, skipped_non_human, skipped_no_source, skipped_no_source_face, degraded_unlocked).
+	MotionFaceLockStatus string `json:"motion_face_lock_status,omitempty"`
 	// ImageResultUnverified retains an accepted, versioned image request for
 	// original-task reconciliation; it never authorizes a new submission.
 	ImageResultUnverified bool `json:"image_result_unverified,omitempty"`

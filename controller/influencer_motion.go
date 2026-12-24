@@ -822,7 +822,15 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				}
 			})
 			wg.Go(func() {
-				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(stepCtx, task.UserId, videos[0])
+				depthCtx := stepCtx
+				charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
+				if (charType == "" || charType == "human") && service.InfluencerMotionDepthSoftHeadEnabled() {
+					depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
+						SoftHead:          true,
+						SuppressOuterHair: true,
+					})
+				}
+				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
 				if depthErr != nil || strings.TrimSpace(depthURL) == "" {
 					cancelStep()
 				}

@@ -1183,3 +1183,162 @@ func TestPlanInfluencerMotionDepthPromptModerationRewrite(t *testing.T) {
 		assert.NotContains(t, plan.Prompt, "透视装")
 	})
 }
+
+func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
+	validMP4 := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x01, 0x02}
+	lockedMP4 := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0x09, 0x08}
+
+	t.Run("soft_head options default enabled and travel via context or explicit helper", func(t *testing.T) {
+		assert.True(t, InfluencerMotionDepthSoftHeadEnabled())
+		t.Setenv("INFLUENCER_MOTION_DEPTH_SOFT_HEAD", "false")
+		assert.False(t, InfluencerMotionDepthSoftHeadEnabled())
+		t.Setenv("INFLUENCER_MOTION_DEPTH_SOFT_HEAD", "0")
+		assert.False(t, InfluencerMotionDepthSoftHeadEnabled())
+		t.Setenv("INFLUENCER_MOTION_DEPTH_SOFT_HEAD", "true")
+		assert.True(t, InfluencerMotionDepthSoftHeadEnabled())
+
+		oldClient, oldValidate, oldStore := influencerMotionDepthHTTPClient, influencerMotionDepthValidateURL, influencerMotionDepthStore
+		t.Cleanup(func() {
+			influencerMotionDepthHTTPClient = oldClient
+			influencerMotionDepthValidateURL = oldValidate
+			influencerMotionDepthStore = oldStore
+		})
+		var seenBody map[string]any
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seenBody = nil
+			raw, _ := io.ReadAll(r.Body)
+			require.NoError(t, common.Unmarshal(raw, &seenBody))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(validMP4)
+		}))
+		defer srv.Close()
+		influencerMotionDepthHTTPClient = func() *http.Client { return srv.Client() }
+		influencerMotionDepthValidateURL = func(string) error { return nil }
+		influencerMotionDepthStore = func(_ context.Context, _ int, _ []byte) (string, func(), error) {
+			return "https://files.example/depth-soft.mp4", func() {}, nil
+		}
+		t.Setenv("INFLUENCER_MOTION_DEPTH_URL", srv.URL)
+
+		ctx := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
+			SoftHead:          true,
+			SuppressOuterHair: true,
+		})
+		_, _, err := ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, true, seenBody["soft_head"])
+		assert.Equal(t, true, seenBody["suppress_outer_hair"])
+
+		_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		_, hasSoft := seenBody["soft_head"]
+		assert.False(t, hasSoft)
+	})
+
+	t.Run("face lock multipart request, skipped passthrough, invalid response, and redirect auth strip", func(t *testing.T) {
+		oldClient, oldValidate := influencerMotionFaceLockHTTPClient, influencerMotionFaceLockValidateURL
+		t.Cleanup(func() {
+			influencerMotionFaceLockHTTPClient = oldClient
+			influencerMotionFaceLockValidateURL = oldValidate
+		})
+
+		var mode string
+		var seenAuth, seenSrcURL, seenWeight, seenBlend, seenBlur string
+		var seenVideo []byte
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seenAuth = r.Header.Get("Authorization")
+			require.NoError(t, r.ParseMultipartForm(1<<20))
+			seenSrcURL = r.FormValue("source_image_url")
+			seenWeight = r.FormValue("swapper_weight")
+			seenBlend = r.FormValue("enhancer_blend")
+			seenBlur = r.FormValue("mask_blur")
+			vf, _, err := r.FormFile("video")
+			require.NoError(t, err)
+			defer vf.Close()
+			seenVideo, _ = io.ReadAll(vf)
+
+			switch mode {
+			case "ok":
+				w.Header().Set("X-Face-Lock-Status", MotionFaceLockStatusLocked)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(lockedMP4)
+			case "no_face":
+				w.Header().Set("X-Face-Lock-Status", MotionFaceLockStatusSkippedNoFace)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(validMP4)
+			case "err":
+				w.WriteHeader(http.StatusUnprocessableEntity)
+			case "invalid":
+				w.Header().Set("X-Face-Lock-Status", MotionFaceLockStatusLocked)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("not-an-mp4-body"))
+			}
+		}))
+		defer srv.Close()
+		influencerMotionFaceLockHTTPClient = func() *http.Client { return srv.Client() }
+		influencerMotionFaceLockValidateURL = func(string) error { return nil }
+
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_URL", "http://insecure.example")
+		assert.False(t, InfluencerMotionFaceLockEnabled())
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_URL", srv.URL)
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_TOKEN", "face-lock-secret")
+		assert.True(t, InfluencerMotionFaceLockEnabled())
+
+		mode = "ok"
+		out, status, err := ApplyInfluencerMotionFaceLock(context.Background(), validMP4, "https://files.example/char.jpg")
+		require.NoError(t, err)
+		assert.Equal(t, MotionFaceLockStatusLocked, status)
+		assert.Equal(t, lockedMP4, out)
+		assert.Equal(t, "Bearer face-lock-secret", seenAuth)
+		assert.Equal(t, "https://files.example/char.jpg", seenSrcURL)
+		assert.Equal(t, "0.90", seenWeight)
+		assert.Equal(t, "35", seenBlend)
+		assert.Equal(t, "0.35", seenBlur)
+		assert.Equal(t, validMP4, seenVideo)
+
+		mode = "no_face"
+		out, status, err = ApplyInfluencerMotionFaceLock(context.Background(), validMP4, "https://files.example/char.jpg")
+		require.NoError(t, err)
+		assert.Equal(t, MotionFaceLockStatusSkippedNoFace, status)
+		assert.Equal(t, validMP4, out)
+
+		mode = "err"
+		_, _, err = ApplyInfluencerMotionFaceLock(context.Background(), validMP4, "https://files.example/char.jpg")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "HTTP 422")
+
+		mode = "invalid"
+		_, _, err = ApplyInfluencerMotionFaceLock(context.Background(), validMP4, "https://files.example/char.jpg")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a valid MP4")
+
+		// Cross-host redirect must strip Authorization header.
+		var redirectAuth string
+		targetSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			redirectAuth = r.Header.Get("Authorization")
+			w.Header().Set("X-Face-Lock-Status", MotionFaceLockStatusLocked)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(lockedMP4)
+		}))
+		defer targetSrv.Close()
+		redirSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, targetSrv.URL+"/locked.mp4", http.StatusSeeOther)
+		}))
+		defer redirSrv.Close()
+		sharedClient := redirSrv.Client()
+		sharedClient.Transport = targetSrv.Client().Transport
+		influencerMotionFaceLockHTTPClient = func() *http.Client { return sharedClient }
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_URL", redirSrv.URL)
+
+		_, status, err = ApplyInfluencerMotionFaceLock(context.Background(), validMP4, "https://files.example/char.jpg")
+		require.NoError(t, err)
+		assert.Equal(t, MotionFaceLockStatusLocked, status)
+		assert.Empty(t, redirectAuth)
+
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_TIMEOUT", "300")
+		_, _, clamped := influencerMotionFaceLockConfig()
+		assert.Equal(t, 135*time.Second, clamped)
+		t.Setenv("INFLUENCER_MOTION_FACE_LOCK_TIMEOUT", "1")
+		_, _, clampedMin := influencerMotionFaceLockConfig()
+		assert.Equal(t, 15*time.Second, clampedMin)
+	})
+}

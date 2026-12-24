@@ -35,16 +35,16 @@ import (
 const (
 	ctxInfluencerVideoPlan = "influencer_video_execution_plan"
 
-	postUpscalePlatformKey     = constant.TaskPlatform("volc-mediakit")
-	postUpscaleFailureDegrade  = "degrade_720p"
-	postUpscaleFailureRefund   = "fail_refund"
-	postUpscaleMaxAttempts     = 3
-	postUpscaleWorkers         = 2
-	postUpscaleQueueSize       = 32
-	postUpscaleHandoffTimeout     = 3 * time.Minute
-	postUpscaleStaleSubmitSecs    = 240
-	postUpscaleStaleFinalizeSecs  = 240
-	postUpscaleErrorBodyLimit     = 4096
+	postUpscalePlatformKey       = constant.TaskPlatform("volc-mediakit")
+	postUpscaleFailureDegrade    = "degrade_720p"
+	postUpscaleFailureRefund     = "fail_refund"
+	postUpscaleMaxAttempts       = 3
+	postUpscaleWorkers           = 2
+	postUpscaleQueueSize         = 32
+	postUpscaleHandoffTimeout    = 3 * time.Minute
+	postUpscaleStaleSubmitSecs   = 240
+	postUpscaleStaleFinalizeSecs = 240
+	postUpscaleErrorBodyLimit    = 4096
 )
 
 var (
@@ -247,18 +247,18 @@ func attachInfluencerVideoPlan(c *gin.Context, task *model.Task) {
 	stage1Ratio := service.GetUserGroupRatio(userGroup, plan.RouteGroup)
 	task.PrivateData.GenerationQueue.BillingGroup = plan.BillingGroup
 	task.PrivateData.PostUpscale = &model.TaskPostUpscalePipeline{
-		State:              model.PostUpscaleStatePending,
-		TargetResolution:   plan.TargetResolution,
-		Stage1Resolution:   plan.Stage1Resolution,
-		BillingGroup:       plan.BillingGroup,
+		State:               model.PostUpscaleStatePending,
+		TargetResolution:    plan.TargetResolution,
+		Stage1Resolution:    plan.Stage1Resolution,
+		BillingGroup:        plan.BillingGroup,
 		Stage1Group:         plan.RouteGroup,
 		Stage1GroupRatio:    stage1Ratio,
 		Stage1GroupRatioSet: true,
 		Stage2Model:         plan.Stage2Model,
-		Stage2Group:        plan.Stage2Group,
-		Stage2Scene:        plan.Stage2Scene,
-		Stage2EnhanceStyle: plan.Stage2EnhanceStyle,
-		Stage2BitrateLevel: plan.Stage2BitrateLevel,
+		Stage2Group:         plan.Stage2Group,
+		Stage2Scene:         plan.Stage2Scene,
+		Stage2EnhanceStyle:  plan.Stage2EnhanceStyle,
+		Stage2BitrateLevel:  plan.Stage2BitrateLevel,
 	}
 }
 
@@ -664,7 +664,7 @@ func claimPostUpscaleFailureTransition(ctx context.Context, taskID string, userI
 	return claimed, claimTS, ok, err
 }
 
-func persistPostUpscaleStage1Frozen(ctx context.Context, task *model.Task, attempt int, frozenURL, muxStatus string) error {
+func persistPostUpscaleStage1Frozen(ctx context.Context, task *model.Task, attempt int, frozenURL, faceLockStatus, muxStatus string) error {
 	return model.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
 			if err := tx.Model(&model.Task{}).Where("id = ?", task.ID).UpdateColumn("status", gorm.Expr("status")).Error; err != nil {
@@ -681,6 +681,9 @@ func persistPostUpscaleStage1Frozen(ctx context.Context, task *model.Task, attem
 			return errors.New("post-upscale freeze ownership lost")
 		}
 		pu.Stage1FrozenURL = frozenURL
+		if faceLockStatus != "" {
+			current.PrivateData.MotionFaceLockStatus = faceLockStatus
+		}
 		if muxStatus != "" {
 			current.PrivateData.MotionAudioMuxStatus = muxStatus
 		}
@@ -1029,11 +1032,16 @@ func runPostUpscaleStage2Handoff(ctx context.Context, task *model.Task) error {
 		if finalMime == "" {
 			finalMime = "video/mp4"
 		}
+		faceLockStatus := ""
 		muxStatus := ""
 		if current.PrivateData.MotionPreparation != nil &&
 			current.PrivateData.MotionPreparation.Path == model.GenerationMotionPathDepth {
-			var muxedMime string
-			finalBytes, muxedMime, muxStatus = muxDepthMotionVideoBytes(ctx, current, rawBytes, finalMime)
+			var lockedMime, muxedMime string
+			finalBytes, lockedMime, faceLockStatus = applyDepthMotionFaceLockBytes(ctx, current, rawBytes, finalMime)
+			if strings.TrimSpace(lockedMime) != "" {
+				finalMime = strings.TrimSpace(lockedMime)
+			}
+			finalBytes, muxedMime, muxStatus = muxDepthMotionVideoBytes(ctx, current, finalBytes, finalMime)
 			if strings.TrimSpace(muxedMime) != "" {
 				finalMime = strings.TrimSpace(muxedMime)
 			}
@@ -1053,7 +1061,7 @@ func runPostUpscaleStage2Handoff(ctx context.Context, task *model.Task) error {
 			}
 			return HandlePostUpscaleStage2Failure(ctx, current, "stage 1 freeze failed: "+freezeErr.Error(), attemptGuard)
 		}
-		if err := persistPostUpscaleStage1Frozen(ctx, current, attempt, newFrozenURL, muxStatus); err != nil {
+		if err := persistPostUpscaleStage1Frozen(ctx, current, attempt, newFrozenURL, faceLockStatus, muxStatus); err != nil {
 			if discardFrozen != nil {
 				discardFrozen()
 			}
@@ -1146,8 +1154,15 @@ func HandlePostUpscaleStage2Failure(ctx context.Context, task *model.Task, reaso
 			if readErr == nil && len(stage1Bytes) > 0 &&
 				current.PrivateData.MotionPreparation != nil &&
 				current.PrivateData.MotionPreparation.Path == model.GenerationMotionPathDepth {
-				var muxedMime string
-				var muxStatus string
+				var lockedMime, muxedMime string
+				var faceLockStatus, muxStatus string
+				stage1Bytes, lockedMime, faceLockStatus = applyDepthMotionFaceLockBytes(ctx, current, stage1Bytes, finalMime)
+				if strings.TrimSpace(lockedMime) != "" {
+					finalMime = strings.TrimSpace(lockedMime)
+				}
+				if faceLockStatus != "" {
+					current.PrivateData.MotionFaceLockStatus = faceLockStatus
+				}
 				stage1Bytes, muxedMime, muxStatus = muxDepthMotionVideoBytes(ctx, current, stage1Bytes, finalMime)
 				if strings.TrimSpace(muxedMime) != "" {
 					finalMime = strings.TrimSpace(muxedMime)
