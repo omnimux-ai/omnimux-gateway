@@ -22,7 +22,7 @@ logline（字符串：一句话说清发生了什么、在哪、什么情绪）
 hook（字符串：这条视频靠什么动作、反应、节奏、空间关系和情境出效果；不写主体外形）
 global_style（字符串：写实程度、拍摄质感、色调、画面能量）
 subject（对象：role 字符串，只写主体在画面中的角色；first_frame_pose 字符串，只写姿态和站位）
-reference_styling（对象：outfit 字符串，记录原片上装与下装大类、配色层次与面料风格；footwear 字符串，记录原片鞋履大类或未出镜；makeup_style 字符串，客观记录原片妆容风格及阶段变妆时间节点，供未显式更改/禁止妆容时默认融合参考；transitions 字符串，记录原片遮镜、划镜、呼吸失焦、柔焦收尾及光线暗角变化节点；color_mood 字符串，记录原片整体色调、冷暖基调、开场暗/亮背景基调与氛围质感；全部使用中性客观摄影术语，不含原人物脸型骨相、五官身份、原片发型、个人饰品、商业品牌名或敏感词）
+reference_styling（对象：outfit 字符串，明确记录原片上装与下装大类、具体主色、袖长领型、配色层次与面料风格；footwear 字符串，记录原片鞋履大类或未出镜；makeup_style 字符串，客观记录原片妆容风格及阶段变妆时间节点，供未显式更改/禁止妆容时默认融合参考；transitions 字符串，记录原片遮镜、划镜、呼吸失焦、柔焦收尾及光线暗角变化节点；color_mood 字符串，记录原片整体色调、冷暖基调、开场暗/亮背景基调与氛围质感；全部使用中性客观摄影术语，不含原人物脸型骨相、五官身份、原片发型、个人饰品、商业品牌名或敏感词）
 location（对象：type 字符串，layout 字符串，elements 数组，每项为对象 {id 字符串, name 字符串, appearance 字符串, position 字符串, relation 字符串, role 只能是 hook|support|background}）
 background_people（数组，每项为对象 {position, action, appearance}；没有则为空数组）
 camera（对象：shot_size, angle, height, movement, lens）
