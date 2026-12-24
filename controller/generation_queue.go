@@ -556,6 +556,9 @@ func generationWorkerContext(ctx context.Context, task *model.Task, scanner *mod
 		candCopy := *request.AppBenefitCandidate
 		common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &candCopy)
 	}
+	if request.FallbackAttempt {
+		common.SetContextKey(c, constant.ContextKeyAppBillingReservationKeySuffix, ":fallback")
+	}
 	return c, nil
 }
 
@@ -563,172 +566,201 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 	if task == nil || task.PrivateData.GenerationQueue == nil || task.Status != model.TaskStatusClaimed || task.PrivateData.GenerationQueue.SendStartedAt != 0 {
 		return
 	}
-	current, exists, err := model.GetByTaskId(task.UserId, task.TaskID)
-	if err != nil || !exists || current.Status != model.TaskStatusClaimed || current.PrivateData.GenerationQueue == nil || current.PrivateData.GenerationQueue.SendStartedAt != 0 || current.PrivateData.GenerationQueue.ClaimOwner != task.PrivateData.GenerationQueue.ClaimOwner {
-		return
-	}
-	// fork: a viral-recreation analysis job runs planning in this worker instead of
-	// submitting to a provider. It has no channel, no billing and no upstream body,
-	// so it never enters the generation context below.
-	if task.Action == ActionInfluencerRecreateAnalysis {
-		runInfluencerRecreateAnalysis(ctx, task)
-		return
-	}
-	// Every request is freshly distributed; no auth or selected channel survives
-	// enqueue, and an old scanner cannot enter submission after losing its lease.
-	c, err := generationWorkerContext(ctx, task, scanner, runnerID)
-	if err != nil {
-		failGenerationBeforeDispatch(ctx, task, "generation account or request is unavailable")
-		return
-	}
-	defer common.CleanupBodyStorage(c)
-	request := task.PrivateData.GenerationQueue
-	if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
-		return
-	}
-	if !prepareInfluencerDesignDispatch(ctx, c, task, request) {
-		return
-	}
-	if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
-		dispatchSyncImageUpscaleTask(ctx, c, task, scanner, runnerID)
-		return
-	}
-	// Protocol ownership is declared on canonical API paths. Billing still
-	// identifies this as an accepted playground task in executeTaskSubmission.
-	c.Request.URL.Path = "/v1" + strings.TrimPrefix(request.Path, "/pg")
-	if task.Action == ActionInfluencerMotion {
-		var planMeta influencerVideoPlanMetadata
-		if common.UnmarshalJsonStr(task.Properties.Input, &planMeta) == nil && planMeta.Mode == influencerMotionModeRecreate {
-			var probeBody map[string]any
-			if common.Unmarshal(request.Body, &probeBody) == nil {
-				if prompt, _ := probeBody["prompt"].(string); strings.TrimSpace(prompt) == "" {
-					// Pre-routing plugin decode validates declared output fields; the
-					// handler re-reads request.Body and runs the recreation planner
-					// before rewriting storage and plugin contexts with the real prompt.
-					probeBody["prompt"] = "Generate the requested scene"
-					if err := influencerRewriteBody(c, probeBody); err != nil {
-						failGenerationBeforeDispatch(ctx, task, "failed to prepare routing request")
+	for range 2 {
+		current, exists, err := model.GetByTaskId(task.UserId, task.TaskID)
+		if err != nil || !exists || current.Status != model.TaskStatusClaimed || current.PrivateData.GenerationQueue == nil || current.PrivateData.GenerationQueue.SendStartedAt != 0 || current.PrivateData.GenerationQueue.ClaimOwner != task.PrivateData.GenerationQueue.ClaimOwner {
+			return
+		}
+		// fork: a viral-recreation analysis job runs planning in this worker instead of
+		// submitting to a provider. It has no channel, no billing and no upstream body,
+		// so it never enters the generation context below.
+		if task.Action == ActionInfluencerRecreateAnalysis {
+			runInfluencerRecreateAnalysis(ctx, task)
+			return
+		}
+		// Every request is freshly distributed; no auth or selected channel survives
+		// enqueue, and an old scanner cannot enter submission after losing its lease.
+		c, err := generationWorkerContext(ctx, task, scanner, runnerID)
+		if err != nil {
+			failGenerationBeforeDispatch(ctx, task, "generation account or request is unavailable")
+			return
+		}
+		request := task.PrivateData.GenerationQueue
+		if !prepareInfluencerStylingDispatch(ctx, c, task, request) {
+			common.CleanupBodyStorage(c)
+			return
+		}
+		if !prepareInfluencerDesignDispatch(ctx, c, task, request) {
+			common.CleanupBodyStorage(c)
+			return
+		}
+		if task.Action == ActionInfluencerUpscale && task.Properties.OriginModelName == service.ModelVolcImageUpscale {
+			dispatchSyncImageUpscaleTask(ctx, c, task, scanner, runnerID)
+			common.CleanupBodyStorage(c)
+			return
+		}
+		// Protocol ownership is declared on canonical API paths. Billing still
+		// identifies this as an accepted playground task in executeTaskSubmission.
+		c.Request.URL.Path = "/v1" + strings.TrimPrefix(request.Path, "/pg")
+		if task.Action == ActionInfluencerMotion {
+			var planMeta influencerVideoPlanMetadata
+			if common.UnmarshalJsonStr(task.Properties.Input, &planMeta) == nil && planMeta.Mode == influencerMotionModeRecreate {
+				var probeBody map[string]any
+				if common.Unmarshal(request.Body, &probeBody) == nil {
+					if prompt, _ := probeBody["prompt"].(string); strings.TrimSpace(prompt) == "" {
+						// Pre-routing plugin decode validates declared output fields; the
+						// handler re-reads request.Body and runs the recreation planner
+						// before rewriting storage and plugin contexts with the real prompt.
+						probeBody["prompt"] = "Generate the requested scene"
+						if err := influencerRewriteBody(c, probeBody); err != nil {
+							failGenerationBeforeDispatch(ctx, task, "failed to prepare routing request")
+							common.CleanupBodyStorage(c)
+							return
+						}
+					}
+				}
+			}
+		}
+		if request.FallbackRoute != nil && !request.FallbackAttempt {
+			c.Set("generation_queue_has_fallback", true)
+		}
+		engine := gin.New()
+		identityKeys := c.Keys
+		engine.Use(func(worker *gin.Context) {
+			for key, value := range identityKeys {
+				worker.Set(key, value)
+			}
+		})
+		engine.POST(c.Request.URL.Path, middleware.PinTaskPluginEndpoint(), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(), func(c *gin.Context) {
+			var out map[string]any
+			if err := common.Unmarshal(request.Body, &out); err != nil {
+				influencerError(c, 400, "invalid_request", "invalid generation request")
+				return
+			}
+			meta, parsed := parseInfluencerTaskMeta(task.Properties.Input)
+			if parsed && meta.Kind == influencerTaskKindMultiView {
+				parent, exists, err := model.GetByTaskId(task.UserId, meta.Parent)
+				if err != nil || !exists || parent.Action != ActionInfluencerSheet || parent.Status != model.TaskStatusSuccess || !parent.ResultRetrievable() {
+					c.Set("generation_queue_preflight_failure", "父任务不可用，任务未开始")
+					influencerError(c, 400, "generation_material_unavailable", "父任务不可用，任务未开始")
+					return
+				}
+				parentMeta, parsed := parseInfluencerTaskMeta(parent.Properties.Input)
+				imageURL, _ := out["image"].(string)
+				if request.ImageInputs != nil {
+					imageURL = meta.ImageURL
+				}
+				if !parsed || parentMeta.Kind == influencerTaskKindMultiView || parentMeta.Kind == influencerTaskKindStyling || parentMeta.Kind == influencerTaskKindStyleExtract || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
+					c.Set("generation_queue_preflight_failure", "父任务成品不匹配，任务未开始")
+					influencerError(c, 400, "generation_material_unavailable", "父任务成品不匹配，任务未开始")
+					return
+				}
+				if request.ReferencePreflight == "" {
+					if err := service.ValidateInfluencerReference(ctx, imageURL, influencerReferenceHTTPClient); err != nil {
+						c.Set("generation_queue_preflight_failure", "父任务成品暂不可读取，任务未开始")
+						influencerError(c, 400, "generation_material_unavailable", "父任务成品暂不可读取，任务未开始")
 						return
 					}
 				}
 			}
-		}
-	}
-	engine := gin.New()
-	identityKeys := c.Keys
-	engine.Use(func(worker *gin.Context) {
-		for key, value := range identityKeys {
-			worker.Set(key, value)
-		}
-	})
-	engine.POST(c.Request.URL.Path, middleware.PinTaskPluginEndpoint(), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(), func(c *gin.Context) {
-		var out map[string]any
-		if err := common.Unmarshal(request.Body, &out); err != nil {
-			influencerError(c, 400, "invalid_request", "invalid generation request")
-			return
-		}
-		meta, parsed := parseInfluencerTaskMeta(task.Properties.Input)
-		if parsed && meta.Kind == influencerTaskKindMultiView {
-			parent, exists, err := model.GetByTaskId(task.UserId, meta.Parent)
-			if err != nil || !exists || parent.Action != ActionInfluencerSheet || parent.Status != model.TaskStatusSuccess || !parent.ResultRetrievable() {
-				c.Set("generation_queue_preflight_failure", "父任务不可用，任务未开始")
-				influencerError(c, 400, "generation_material_unavailable", "父任务不可用，任务未开始")
-				return
-			}
-			parentMeta, parsed := parseInfluencerTaskMeta(parent.Properties.Input)
-			imageURL, _ := out["image"].(string)
-			if request.ImageInputs != nil {
-				imageURL = meta.ImageURL
-			}
-			if !parsed || parentMeta.Kind == influencerTaskKindMultiView || parentMeta.Kind == influencerTaskKindStyling || parentMeta.Kind == influencerTaskKindStyleExtract || imageURL != meta.ImageURL || (request.ImageInputs == nil && request.ReferencePreflight != "" && request.ReferencePreflight != imageURL) || !influencerParentImageArtifact(parent, imageURL) {
-				c.Set("generation_queue_preflight_failure", "父任务成品不匹配，任务未开始")
-				influencerError(c, 400, "generation_material_unavailable", "父任务成品不匹配，任务未开始")
-				return
-			}
-			if request.ReferencePreflight == "" {
-				if err := service.ValidateInfluencerReference(ctx, imageURL, influencerReferenceHTTPClient); err != nil {
-					c.Set("generation_queue_preflight_failure", "父任务成品暂不可读取，任务未开始")
-					influencerError(c, 400, "generation_material_unavailable", "父任务成品暂不可读取，任务未开始")
+			if task.Action == ActionInfluencerMotion {
+				if err := preflightInfluencerFrozenMedia(ctx, task.UserId, out); err != nil {
+					c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
+					influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
 					return
 				}
-			}
-		}
-		if task.Action == ActionInfluencerMotion {
-			if err := preflightInfluencerFrozenMedia(ctx, task.UserId, out); err != nil {
-				c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
-				influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
-				return
-			}
-			if planMode, needsPlan := influencerVideoTaskNeedsPlanning(task); needsPlan {
-				// Re-check live funds before spending internal planner tokens or daily
-				// planning slots, because queued tasks do not hold a pre-charge.
-				if apiErr := checkInfluencerWorkerPlanningFunding(c, task, out, planMode); apiErr != nil {
-					reason := "Insufficient user quota"
-					if apiErr.GetErrorCode() != types.ErrorCodeInsufficientUserQuota {
-						reason = "The pricing service is temporarily unavailable. Please try again."
+				if planMode, needsPlan := influencerVideoTaskNeedsPlanning(task); needsPlan {
+					// Re-check live funds before spending internal planner tokens or daily
+					// planning slots, because queued tasks do not hold a pre-charge.
+					if apiErr := checkInfluencerWorkerPlanningFunding(c, task, out, planMode); apiErr != nil {
+						reason := "Insufficient user quota"
+						if apiErr.GetErrorCode() != types.ErrorCodeInsufficientUserQuota {
+							reason = "The pricing service is temporarily unavailable. Please try again."
+						}
+						c.Set("generation_queue_preflight_failure", reason)
+						writeInfluencerFundingError(c, apiErr)
+						return
 					}
-					c.Set("generation_queue_preflight_failure", reason)
-					writeInfluencerFundingError(c, apiErr)
+					if !allowInfluencerVideoDailyPlan(ctx, task.UserId) {
+						const reason = "今天的视频智能规划次数已用完，请明天再试"
+						c.Set("generation_queue_preflight_failure", reason)
+						influencerError(c, http.StatusTooManyRequests, "video_plan_daily_limit", reason)
+						return
+					}
+				}
+				if err := prepareInfluencerVideoPrompt(ctx, task, out, scanner, runnerID); err != nil {
+					c.Set("generation_queue_preflight_failure", err.Error())
+					influencerError(c, 503, "generation_material_understanding_failed", err.Error())
 					return
 				}
-				if !allowInfluencerVideoDailyPlan(ctx, task.UserId) {
-					const reason = "今天的视频智能规划次数已用完，请明天再试"
-					c.Set("generation_queue_preflight_failure", reason)
-					influencerError(c, http.StatusTooManyRequests, "video_plan_daily_limit", reason)
+				// Native adaptors validate and build from body storage; without this
+				// rewrite the planner's prompt/duration only existed in task_request
+				// and the provider received the empty acceptance-time body.
+				if err := writeInfluencerMotionTaskRequestBody(c, out); err != nil {
+					c.Set("generation_queue_preflight_failure", "failed to build upstream request")
+					influencerError(c, http.StatusInternalServerError, "internal_error", "failed to build upstream request")
 					return
 				}
+				setInfluencerMotionTaskRequest(c, out)
 			}
-			if err := prepareInfluencerVideoPrompt(ctx, task, out, scanner, runnerID); err != nil {
-				c.Set("generation_queue_preflight_failure", err.Error())
-				influencerError(c, 503, "generation_material_understanding_failed", err.Error())
-				return
-			}
-			// Native adaptors validate and build from body storage; without this
-			// rewrite the planner's prompt/duration only existed in task_request
-			// and the provider received the empty acceptance-time body.
-			if err := writeInfluencerMotionTaskRequestBody(c, out); err != nil {
-				c.Set("generation_queue_preflight_failure", "failed to build upstream request")
-				influencerError(c, http.StatusInternalServerError, "internal_error", "failed to build upstream request")
-				return
-			}
-			setInfluencerMotionTaskRequest(c, out)
-		}
-		if task.Action == ActionInfluencerUpscale {
-			if err := preflightInfluencerUpscaleFrozenMedia(ctx, task.UserId, out); err != nil {
-				c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
-				influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
-				return
-			}
-		}
-		if request.ReferencePreflight != "" {
-			if _, valid := influencerReferenceSelectedChannel(c); !valid {
-				influencerError(c, 503, "reference_route_unavailable", "reference image route is unavailable")
-				return
-			}
-			if request.ImageInputs == nil {
-				if err := service.ValidateInfluencerReference(ctx, request.ReferencePreflight, influencerReferenceHTTPClient); err != nil {
-					influencerError(c, 400, "invalid_reference_image", "reference image is unavailable")
+			if task.Action == ActionInfluencerUpscale {
+				if err := preflightInfluencerUpscaleFrozenMedia(ctx, task.UserId, out); err != nil {
+					c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
+					influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
 					return
 				}
 			}
-			c.Set("influencer_reference_preflight", request.ReferencePreflight)
-			submitInfluencerReferenceTask(c)
-		} else {
-			RelayTask(c)
+			if request.ReferencePreflight != "" {
+				if _, valid := influencerReferenceSelectedChannel(c); !valid {
+					influencerError(c, 503, "reference_route_unavailable", "reference image route is unavailable")
+					return
+				}
+				if request.ImageInputs == nil {
+					if err := service.ValidateInfluencerReference(ctx, request.ReferencePreflight, influencerReferenceHTTPClient); err != nil {
+						influencerError(c, 400, "invalid_reference_image", "reference image is unavailable")
+						return
+					}
+				}
+				c.Set("influencer_reference_preflight", request.ReferencePreflight)
+				submitInfluencerReferenceTask(c)
+			} else {
+				RelayTask(c)
+			}
+		})
+		// HandleContext preserves only the reconstructed business keys above and
+		// executes the same router middleware, never a saved login context.
+		engine.HandleContext(c)
+		if rawFB, ok := c.Get("generation_queue_fallback_task"); ok {
+			if fbTask, ok := rawFB.(*model.Task); ok && fbTask != nil {
+				common.CleanupBodyStorage(c)
+				task = fbTask
+				continue
+			}
 		}
-	})
-	// HandleContext preserves only the reconstructed business keys above and
-	// executes the same router middleware, never a saved login context.
-	engine.HandleContext(c)
-	if !c.GetBool("generation_queue_attempt_started") || c.GetBool("generation_queue_safe_failure") {
-		reason := c.GetString("generation_queue_preflight_failure")
-		if reason == "" {
-			reason = "generation could not start; check account, balance and available route"
+		if ctx.Err() == nil &&
+			!c.GetBool("generation_queue_attempt_started") &&
+			c.GetString("generation_queue_preflight_failure") == "" &&
+			c.Writer.Status() == http.StatusServiceUnavailable &&
+			request.FallbackRoute != nil && !request.FallbackAttempt &&
+			influencerVideoFallbackPriceSafe(c, task.Properties.OriginModelName, task.Group, request.FallbackRoute.Model, request.FallbackRoute.Group, "720p") {
+			if fbTask, fbErr := model.AdvanceGenerationToFallbackRoute(ctx, task); fbErr == nil && fbTask != nil {
+				common.CleanupBodyStorage(c)
+				task = fbTask
+				continue
+			}
 		}
-		failGenerationBeforeDispatch(ctx, task, reason)
+		if !c.GetBool("generation_queue_attempt_started") || c.GetBool("generation_queue_safe_failure") {
+			reason := c.GetString("generation_queue_preflight_failure")
+			if reason == "" {
+				reason = "generation could not start; check account, balance and available route"
+			}
+			failGenerationBeforeDispatch(ctx, task, reason)
+		}
+		common.CleanupBodyStorage(c)
+		return
+		// Once submission starts, an unrecognized response remains DISPATCHING.
+		// Native submission owns reserve/settle/refund; the scanner never repeats it.
 	}
-	// Once submission starts, an unrecognized response remains DISPATCHING.
-	// Native submission owns reserve/settle/refund; the scanner never repeats it.
 }
 
 // Frozen videos and audio retain their accepted bytes and original expiry.

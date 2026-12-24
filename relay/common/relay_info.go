@@ -162,10 +162,11 @@ type RelayInfo struct {
 	SubscriptionAllowanceEpoch     int64
 	SubscriptionAllowanceAllocated int64
 	// fork: app-billing request scoping & reservation metadata.
-	AppBillingSurface        string
-	AppBenefitCandidate      *hostdto.AppBenefitCandidate
-	AppBillingReservationKey string
-	AppBenefitApplied        string
+	AppBillingSurface              string
+	AppBillingReservationKeySuffix string
+	AppBenefitCandidate            *hostdto.AppBenefitCandidate
+	AppBillingReservationKey       string
+	AppBenefitApplied              string
 	// RealtimeConsumedQuota is cumulative actual usage already observed on this connection.
 	RealtimeConsumedQuota int
 	// RealtimeCommitUnknown blocks replay when a partial charge may have committed.
@@ -696,6 +697,9 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 	}
 	if surface := common.GetContextKeyString(c, constant.ContextKeyAppBillingSurface); surface != "" {
 		info.AppBillingSurface = surface
+	}
+	if suffix := common.GetContextKeyString(c, constant.ContextKeyAppBillingReservationKeySuffix); suffix != "" {
+		info.AppBillingReservationKeySuffix = suffix
 	}
 	if cand, ok := common.GetContextKeyType[*hostdto.AppBenefitCandidate](c, constant.ContextKeyAppBenefitCandidate); ok && cand != nil {
 		cp := *cand

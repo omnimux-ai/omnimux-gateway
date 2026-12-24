@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -46,6 +47,19 @@ type GenerationQueueRequest struct {
 	// BillingGroup overrides the pricing ratio group for synthesized multi-stage
 	// tasks without changing the channel routing group.
 	BillingGroup string `json:"billing_group,omitempty"`
+	// FallbackRoute defines a pre-validated, price-guarded single-hop fallback
+	// target used only when primary submission fails before any upstream task
+	// is created.
+	FallbackRoute   *GenerationFallbackRoute `json:"fallback_route,omitempty"`
+	FallbackAttempt bool                     `json:"fallback_attempt,omitempty"`
+}
+
+// GenerationFallbackRoute defines a pre-validated, price-guarded single-hop
+// fallback target used only when primary submission fails before any upstream
+// task is created.
+type GenerationFallbackRoute struct {
+	Model string `json:"model"`
+	Group string `json:"group"`
 }
 
 type GenerationImageInputs struct {
@@ -799,6 +813,12 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 		task.PrivateData.MotionPreparation = current.PrivateData.MotionPreparation
 		task.PrivateData.RecreatePreparation = cloneGenerationRecreatePreparation(current.PrivateData.RecreatePreparation)
 		task.PrivateData.PostUpscale = cloneTaskPostUpscalePipeline(current.PrivateData.PostUpscale)
+		if task.PrivateData.FallbackFromModel == "" {
+			task.PrivateData.FallbackFromModel = current.PrivateData.FallbackFromModel
+		}
+		if task.PrivateData.FallbackFromGroup == "" {
+			task.PrivateData.FallbackFromGroup = current.PrivateData.FallbackFromGroup
+		}
 		if len(task.PrivateData.PlannerTraces) == 0 && len(current.PrivateData.PlannerTraces) > 0 {
 			task.PrivateData.PlannerTraces = slices.Clone(current.PrivateData.PlannerTraces)
 		}
@@ -811,4 +831,119 @@ func PersistGenerationSubmission(ctx context.Context, task *Task, reserved *Task
 		}
 		return nil
 	})
+}
+
+// AdvanceGenerationToFallbackRoute atomically transitions a rejected or
+// unroutable primary generation task to its single-hop fallback route while
+// preserving completed planning state and clearing primary billing provenance.
+func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Task, error) {
+	if reserved == nil || reserved.PrivateData.GenerationQueue == nil {
+		return nil, errors.New("generation fallback request is missing")
+	}
+	var advanced Task
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&Task{}).Where("id = ?", reserved.ID).UpdateColumn("status", gorm.Expr("status")).Error; err != nil {
+				return err
+			}
+		}
+		var current Task
+		if err := lockForUpdate(tx).First(&current, reserved.ID).Error; err != nil {
+			return err
+		}
+		if current.UserId != reserved.UserId ||
+			current.TaskID != reserved.TaskID ||
+			(current.Status != TaskStatusClaimed && current.Status != TaskStatusDispatching) ||
+			current.PrivateData.GenerationQueue == nil ||
+			current.PrivateData.GenerationQueue.ClaimOwner != reserved.PrivateData.GenerationQueue.ClaimOwner {
+			return errors.New("generation fallback ownership lost")
+		}
+		fb := current.PrivateData.GenerationQueue.FallbackRoute
+		if fb == nil || current.PrivateData.GenerationQueue.FallbackAttempt {
+			return errors.New("generation fallback route unavailable")
+		}
+		fbModel := strings.TrimSpace(fb.Model)
+		fbGroup := strings.TrimSpace(fb.Group)
+		if fbModel == "" || fbGroup == "" {
+			return errors.New("generation fallback route invalid")
+		}
+		var bodyMap map[string]any
+		if err := common.Unmarshal(current.PrivateData.GenerationQueue.Body, &bodyMap); err != nil {
+			return err
+		}
+		bodyMap["model"] = fbModel
+		if _, hasGroup := bodyMap["group"]; hasGroup {
+			bodyMap["group"] = fbGroup
+		}
+		updatedBody, err := common.Marshal(bodyMap)
+		if err != nil {
+			return err
+		}
+
+		private := current.PrivateData
+		private.FallbackFromModel = current.Properties.OriginModelName
+		private.FallbackFromGroup = current.Group
+		if len(private.PlannerTraces) == 0 && len(reserved.PrivateData.PlannerTraces) > 0 {
+			private.PlannerTraces = slices.Clone(reserved.PrivateData.PlannerTraces)
+		}
+		private.BillingSource = ""
+		private.SubscriptionId = 0
+		private.SubscriptionWalletConsumed = 0
+		private.SubscriptionAllowanceEpoch = 0
+		private.SubscriptionAllowanceAllocated = 0
+		private.AppBillingReservationKey = ""
+		private.AppBenefitApplied = ""
+		private.TokenId = 0
+		private.BillingContext = nil
+
+		queueCopy := *current.PrivateData.GenerationQueue
+		maxAttempts := 1
+		if queueCopy.Routing != nil && queueCopy.Routing.MaxAttempts > 0 {
+			maxAttempts = queueCopy.Routing.MaxAttempts
+		}
+		queueCopy.Body = updatedBody
+		queueCopy.SendStartedAt = 0
+		queueCopy.ReleaseStartedAt = 0
+		queueCopy.FallbackRoute = nil
+		queueCopy.FallbackAttempt = true
+		queueCopy.Routing = &GenerationRoutingPolicy{
+			Mode:        GenerationRoutingGroup,
+			Groups:      []string{fbGroup},
+			MaxAttempts: maxAttempts,
+		}
+		private.GenerationQueue = &queueCopy
+
+		props := current.Properties
+		props.OriginModelName = fbModel
+		props.UpstreamModelName = ""
+
+		result := tx.Model(&Task{}).
+			Where("id = ? AND user_id = ? AND task_id = ? AND status = ?", current.ID, current.UserId, current.TaskID, current.Status).
+			Updates(map[string]any{
+				"status":       TaskStatusClaimed,
+				"group":        fbGroup,
+				"properties":   props,
+				"private_data": private,
+				"fail_reason":  "",
+				"quota":        0,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("generation fallback ownership lost")
+		}
+		advanced = current
+		advanced.Status = TaskStatusClaimed
+		advanced.Group = fbGroup
+		advanced.Properties = props
+		advanced.PrivateData = private
+		advanced.FailReason = ""
+		advanced.Quota = 0
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &advanced, nil
 }

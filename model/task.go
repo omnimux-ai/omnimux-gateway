@@ -203,6 +203,10 @@ type TaskPrivateData struct {
 	// PostUpscale tracks an internal two-stage video pipeline (Stage 1 generation
 	// followed by Stage 2 enhancement) on the same public task row.
 	PostUpscale *TaskPostUpscalePipeline `json:"post_upscale,omitempty"`
+	// FallbackFromModel and FallbackFromGroup record when a queued video task
+	// failed over before upstream acceptance to a compatible fallback tier.
+	FallbackFromModel string `json:"fallback_from_model,omitempty"`
+	FallbackFromGroup string `json:"fallback_from_group,omitempty"`
 }
 
 const (

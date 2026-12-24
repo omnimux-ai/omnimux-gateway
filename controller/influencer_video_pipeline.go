@@ -97,6 +97,10 @@ type influencerVideoExecutionPlan struct {
 	Stage2Scene        string
 	Stage2EnhanceStyle string
 	Stage2BitrateLevel string
+	FallbackModel      string
+	FallbackGroup      string
+	FallbackFromModel  string
+	FallbackFromGroup  string
 }
 
 func postUpscaleStage2Scene() string {
@@ -176,8 +180,45 @@ func resolveInfluencerVideoRouteGroupForModel(c *gin.Context, modelName, resolut
 	return modelName + "-" + resolution + "-plus"
 }
 
+func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution string) (float64, bool) {
+	if quote == nil {
+		return 0, false
+	}
+	gq, ok := quote.Groups[group]
+	if !ok {
+		return 0, false
+	}
+	if gq.UnitUSD != nil && *gq.UnitUSD > 0 {
+		return *gq.UnitUSD, true
+	}
+	target := strings.ToLower(strings.TrimSpace(resolution))
+	for _, tier := range gq.Tiers {
+		if tier.UnitUSD <= 0 {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(tier.Tier)) == target {
+			return tier.UnitUSD, true
+		}
+		if resVal, ok := tier.When["resolution"].(string); ok && strings.ToLower(strings.TrimSpace(resVal)) == target {
+			return tier.UnitUSD, true
+		}
+	}
+	if len(gq.Tiers) == 1 && gq.Tiers[0].UnitUSD > 0 {
+		return gq.Tiers[0].UnitUSD, true
+	}
+	return 0, false
+}
+
+func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup, fallbackModel, fallbackGroup, resolution string) bool {
+	ratios := influencerQuoteGroupRatios(c)
+	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(model.ResolveModelBillingQuoteForGroup(primaryModel, primaryGroup, ratios), primaryGroup, resolution)
+	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(model.ResolveModelBillingQuoteForGroup(fallbackModel, fallbackGroup, ratios), fallbackGroup, resolution)
+	return pOK && fOK && primaryUSD > 0 && fallbackUSD > 0 && fallbackUSD <= primaryUSD+1e-6
+}
+
 // resolveInfluencerVideoExecutionPlanForTier chooses native single-stage routing when
-// available (honoring optional App/Web 720p quality_tier) and synthesizes 1080p
+// available (honoring optional App/Web 720p quality_tier), attaches a price-guarded
+// Seedance 2.5 fallback for App/Web 720p pro requests, and synthesizes 1080p
 // motion/replace via Stage-1 720p generation plus Stage-2 volc-video-upscale-standard
 // when no direct 1080p reference-video route exists.
 func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
@@ -185,6 +226,59 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 	directModel := service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
 	directGroup := resolveInfluencerVideoRouteGroupForTier(c, resolution, mode, qualityTier, surface, requireRefVideo)
 	directAvail := influencerCLIVideoRouteAvailable(c, directModel, directGroup, resolution, requireRefVideo)
+	if (surface == service.InfluencerSurfaceApp || surface == service.InfluencerSurfaceWeb) &&
+		strings.EqualFold(strings.TrimSpace(resolution), "720p") &&
+		directModel == service.InfluencerVideoModelSeedance26 {
+		fallbackModel := service.InfluencerVideoModelSeedance25
+		fallbackGroup := resolveInfluencerVideoRouteGroupForModel(c, fallbackModel, "720p", mode, requireRefVideo)
+		fallbackAvail := influencerCLIVideoRouteAvailable(c, fallbackModel, fallbackGroup, "720p", requireRefVideo)
+		priceBaseGroup := directGroup
+		ratios := influencerQuoteGroupRatios(c)
+		if _, ok := ratios[priceBaseGroup]; !ok {
+			foundRatioGroup := ""
+			for _, candidate := range service.ResolveInfluencerVideoPrivateGroupsForTier("720p", mode, qualityTier, surface) {
+				if _, ok := ratios[candidate]; ok {
+					foundRatioGroup = candidate
+					break
+				}
+			}
+			if foundRatioGroup != "" {
+				priceBaseGroup = foundRatioGroup
+			} else {
+				priceBaseGroup = service.InfluencerPrivateGroupPrefix + directModel + "-720p"
+			}
+		}
+		fallbackPriceOK := fallbackAvail && influencerVideoFallbackPriceSafe(c, directModel, priceBaseGroup, fallbackModel, fallbackGroup, "720p")
+		if directAvail {
+			plan := influencerVideoExecutionPlan{
+				Available:        true,
+				TargetResolution: resolution,
+				QualityTier:      qualityTier,
+				Stage1Resolution: resolution,
+				RouteModel:       directModel,
+				RouteGroup:       directGroup,
+				BillingGroup:     directGroup,
+			}
+			if fallbackPriceOK {
+				plan.FallbackModel = fallbackModel
+				plan.FallbackGroup = fallbackGroup
+			}
+			return plan
+		}
+		if fallbackPriceOK {
+			return influencerVideoExecutionPlan{
+				Available:         true,
+				TargetResolution:  resolution,
+				QualityTier:       qualityTier,
+				Stage1Resolution:  resolution,
+				RouteModel:        fallbackModel,
+				RouteGroup:        fallbackGroup,
+				BillingGroup:      fallbackGroup,
+				FallbackFromModel: directModel,
+				FallbackFromGroup: priceBaseGroup,
+			}
+		}
+	}
 	if directAvail || mode == influencerMotionModeRecreate || resolution != "1080p" {
 		return influencerVideoExecutionPlan{
 			Available:        directAvail,
@@ -246,7 +340,20 @@ func attachInfluencerVideoPlan(c *gin.Context, task *model.Task) {
 		return
 	}
 	plan, ok := raw.(influencerVideoExecutionPlan)
-	if !ok || !plan.Synthesized1080p {
+	if !ok {
+		return
+	}
+	if !plan.Synthesized1080p {
+		if plan.FallbackModel != "" && plan.FallbackGroup != "" {
+			task.PrivateData.GenerationQueue.FallbackRoute = &model.GenerationFallbackRoute{
+				Model: plan.FallbackModel,
+				Group: plan.FallbackGroup,
+			}
+		}
+		if plan.FallbackFromModel != "" {
+			task.PrivateData.FallbackFromModel = plan.FallbackFromModel
+			task.PrivateData.FallbackFromGroup = plan.FallbackFromGroup
+		}
 		return
 	}
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)

@@ -533,6 +533,9 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		if reservationKey == "" {
 			reservationKey = relayInfo.RequestId
 		}
+		if suffix := strings.TrimSpace(relayInfo.AppBillingReservationKeySuffix); suffix != "" && reservationKey != "" {
+			reservationKey += suffix
+		}
 		if reservationKey == "" {
 			reservationKey = common.NewRequestId()
 		}

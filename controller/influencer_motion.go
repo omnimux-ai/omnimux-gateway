@@ -301,7 +301,7 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 	if upstreamResolution == "" {
 		upstreamResolution = resolution
 	}
-	if plan.Synthesized1080p {
+	if plan.Synthesized1080p || plan.FallbackModel != "" || plan.FallbackFromModel != "" {
 		c.Set(ctxInfluencerVideoPlan, plan)
 	} else {
 		delete(c.Keys, ctxInfluencerVideoPlan)

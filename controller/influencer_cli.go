@@ -745,12 +745,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 					tierEntry["billing_quote"] = quote
 				}
 			}
-			recreateModel := service.ResolveInfluencerVideoModelForTier(tierResolution, tier, surface)
-			recreateGroup := resolveInfluencerVideoRouteGroupForTier(c, tierResolution, influencerMotionModeRecreate, tier, surface, false)
-			recreateAvailable := influencerCLIVideoRouteAvailable(c, recreateModel, recreateGroup, tierResolution, false)
+			recreatePlan := resolveInfluencerVideoExecutionPlanForTier(c, tierResolution, influencerMotionModeRecreate, tier, surface)
+			recreateAvailable := recreatePlan.Available
 			tierEntry["recreate_available"] = recreateAvailable
 			if recreateAvailable {
-				if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(recreateModel, recreateGroup, groupRatios), true); quote != nil {
+				if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(recreatePlan.RouteModel, recreatePlan.BillingGroup, groupRatios), true); quote != nil {
 					tierEntry["recreate_billing_quote"] = quote
 				}
 			}

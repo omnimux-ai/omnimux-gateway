@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -26,11 +28,16 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type fakePostUpscalePollingAdaptor struct {
@@ -312,15 +319,15 @@ func TestInfluencerPostUpscaleHappyPathAndFloatDurationIgnored(t *testing.T) {
 	quoted1080p := bc.TieredSnapshot.EstimatedQuotaAfterGroup
 
 	task := &model.Task{
-		TaskID:   "task_0123456789abcdef0123456789abcdef",
-		UserId:   user.Id,
-		Group:    "inf-seedance-2-5-720p",
+		TaskID:    "task_0123456789abcdef0123456789abcdef",
+		UserId:    user.Id,
+		Group:     "inf-seedance-2-5-720p",
 		ChannelId: stage1Ch.Id,
-		Platform: constant.TaskPlatform("stage1-mock"),
-		Action:   ActionInfluencerMotion,
-		Status:   model.TaskStatusInProgress,
-		Progress: "40%",
-		Quota:    quoted1080p,
+		Platform:  constant.TaskPlatform("stage1-mock"),
+		Action:    ActionInfluencerMotion,
+		Status:    model.TaskStatusInProgress,
+		Progress:  "40%",
+		Quota:     quoted1080p,
 		Properties: model.Properties{
 			OriginModelName: influencerMotionModel,
 			Input:           `{"mode":"motion","resolution":"1080p","duration_sec":11,"prepared_video_url":"https://files.example.test/influencer-reference/frozen/ref.mp4"}`,
@@ -1286,3 +1293,527 @@ func TestInfluencerPostUpscaleSweepTimeoutAndZeroRatioAndChannelFilter(t *testin
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func setupHDFailoverTestEnv(t *testing.T, groupRatioJSON string) (*gorm.DB, model.User, *model.SystemTask, func() []map[string]any, func(string, int)) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "hd-failover.sqlite")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(8)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, db.AutoMigrate(
+		&model.User{}, &model.Channel{}, &model.Ability{}, &model.Task{},
+		&model.Log{}, &model.SystemTask{}, &model.SystemTaskLock{},
+		&model.InfluencerVideoReference{}, &model.UserSubscription{},
+		&model.SubscriptionPlan{}, &model.SubscriptionPreConsumeRecord{},
+		&model.AppBillingProduct{}, &model.AppBillingOrder{},
+		&model.AppSubscription{}, &model.AppCreditWallet{},
+		&model.AppQuotaReservation{}, &model.AppOnboardingGrant{},
+		&model.AppBenefitCounter{}, &model.AppWebhookEvent{},
+		&model.File{},
+	))
+
+	oldDB, oldLog := model.DB, model.LOG_DB
+	oldMain, oldLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	oldRedis, oldMemory, oldBatch, oldConsume := common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled
+	oldRetryTimes := common.RetryTimes
+	oldStorage := storage.GetStorageDriver()
+	oldRDB := common.RDB
+	oldGroups := ratio_setting.GroupRatio2JSONString()
+	oldDepthEnabled := os.Getenv("INFLUENCER_MOTION_DEPTH_ENABLED")
+
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	t.Setenv("LOG_SQL_DSN", "")
+	oldMaster := common.IsMasterNode
+	common.IsMasterNode = false
+	require.NoError(t, model.InitLogDB())
+	common.IsMasterNode = oldMaster
+	require.NoError(t, i18n.Init())
+
+	redisServer := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+	common.RDB = redisClient
+	common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = false, false, false, true
+	common.RetryTimes = 0
+
+	storage.SetGlobalDriver(&postUpscaleTestStorageDriver{
+		LocalStorageDriver: storage.NewLocalStorageDriver(t.TempDir()),
+		baseURL:            "https://files.example.test",
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatioJSON))
+	withTieredBillingConfig(t, map[string]string{
+		"seedance-2-6":       "tiered_expr",
+		"seedance-2-5":       "tiered_expr",
+		"seedance-2-6-flash": "tiered_expr",
+	}, map[string]string{
+		"seedance-2-6":       `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.88) : tier("720p", u("seconds") * 0.35)`,
+		"seedance-2-5":       `tier("base", u("seconds") * 0.8)`,
+		"seedance-2-6-flash": `tier("720p", u("seconds") * 0.2)`,
+	})
+
+	restoreCfg := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+		Enabled:                    true,
+		AllowGatewayWalletFallback: true,
+		AppleBundleID:              "app.test",
+		AccountTokenSalt:           "test-salt-only",
+		OnboardingDeviceMaxGrants:  2,
+	})
+
+	var mu sync.Mutex
+	var recorded []map[string]any
+	statusByModel := map[string]int{
+		"seedance-2-6":       http.StatusOK,
+		"seedance-2-5":       http.StatusOK,
+		"seedance-2-6-flash": http.StatusOK,
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = common.Unmarshal(raw, &body)
+		modelName, _ := body["model"].(string)
+		mu.Lock()
+		recorded = append(recorded, body)
+		code := statusByModel[modelName]
+		mu.Unlock()
+		if code == 0 {
+			code = http.StatusOK
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		if code == http.StatusOK {
+			_, _ = w.Write([]byte(`{"id":"vendor-` + modelName + `","status":"queued"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"error":{"message":"upstream failure"}}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	pluginSrc := `export const meta={apiVersion:1,key:"902",channelTypes:[902],name:"HDFailover",version:"1.0.0",author:{name:"Test"},models:["seedance-2-6","seedance-2-5","seedance-2-6-flash"],protocols:["openai_video"],fetchMode:"per_task",usageSchema:{seconds:{type:"number",unit:"second"},resolution:{enum:["720p","1080p"]}}};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",body:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){if(resp.status===403){const e=new Error("upstream rejected");e.statusCode=403;throw e;}if(resp.status>=500){return {taskId:"",error:"upstream unavailable"};}return {taskId:resp.body.id,taskData:resp.body};}export function extractUsage(ctx){return {seconds:Number(ctx.requestBody.seconds||5),resolution:String(ctx.requestBody.resolution||"720p")};}export function listArtifacts(){return [];}export function buildContentRequest(){return {};}export function buildQueryRequest(){return {}}export function parseTaskResult(){return {status:"SUCCESS"}};const decodeRequest=function(ctx){return {kind:"submit",model:ctx.model,requestBody:ctx.body.value};};export const protocols={openai_video:{decodeRequest,render:function(){return {};}}};`
+	_, err = jsplugin.DefaultRegistry.Register(pluginSrc, jsplugin.Options{})
+	require.NoError(t, err)
+
+	user := model.User{
+		Username: "hd_failover_user",
+		AffCode:  "hd_failover_user",
+		Status:   common.UserStatusEnabled,
+		Role:     common.RoleCommonUser,
+		Group:    "default",
+		Quota:    0,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	wallet := model.AppCreditWallet{
+		UserID:         user.Id,
+		PermanentQuota: 5_000_000,
+		TotalPurchased: 5_000_000,
+		UpdatedAt:      time.Now().Unix(),
+	}
+	require.NoError(t, db.Create(&wallet).Error)
+
+	scanner, err := model.CreateSystemTask(model.SystemTaskTypeGenerationQueue, nil, nil)
+	require.NoError(t, err)
+	scanner, claimed, err := model.ClaimSystemTask(scanner.ID, scanner.Type, "hd-failover", common.GetTimestamp()+60)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	t.Cleanup(func() {
+		requireBackgroundJobsDrained(t)
+		jsplugin.DefaultRegistry.Unregister("902")
+		restoreCfg()
+		_ = ratio_setting.UpdateGroupRatioByJSONString(oldGroups)
+		common.RDB = oldRDB
+		require.NoError(t, redisClient.Close())
+		model.DB, model.LOG_DB = oldDB, oldLog
+		common.SetDatabaseTypes(oldMain, oldLogType)
+		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled = oldRedis, oldMemory, oldBatch, oldConsume
+		common.RetryTimes = oldRetryTimes
+		storage.SetGlobalDriver(oldStorage)
+		_ = os.Setenv("INFLUENCER_MOTION_DEPTH_ENABLED", oldDepthEnabled)
+	})
+
+	seedChannel := func(group, modelName string) {
+		ch := model.Channel{
+			Name:    "hd-" + group,
+			Type:    902,
+			Status:  common.ChannelStatusEnabled,
+			Key:     "test-only",
+			Group:   group,
+			Models:  modelName,
+			BaseURL: &upstream.URL,
+			Setting: common.GetPointer(`{"task_plugin_key":"902"}`),
+		}
+		require.NoError(t, db.Create(&ch).Error)
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     group,
+			Model:     modelName,
+			ChannelId: ch.Id,
+			Enabled:   true,
+		}).Error)
+	}
+	seedChannel("inf-seedance-2-6-720p", "seedance-2-6")
+	seedChannel("inf-seedance-2-5-720p", "seedance-2-5")
+	seedChannel("inf-seedance-2-6-flash-720p", "seedance-2-6-flash")
+
+	getRecorded := func() []map[string]any {
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]map[string]any, len(recorded))
+		copy(out, recorded)
+		return out
+	}
+	setStatus := func(modelName string, code int) {
+		mu.Lock()
+		defer mu.Unlock()
+		statusByModel[modelName] = code
+	}
+	return db, user, scanner, getRecorded, setStatus
+}
+
+func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
+	newCtx := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/influencer/v1/options?surface=app", nil)
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		c.Set("group", "default")
+		return c
+	}
+
+	t.Run("attaches seedance-2-5 fallback for pro 720p only when price parity holds", func(t *testing.T) {
+		setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		c := newCtx()
+		proPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "pro", service.InfluencerSurfaceApp)
+		assert.True(t, proPlan.Available)
+		assert.Equal(t, "seedance-2-6", proPlan.RouteModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", proPlan.RouteGroup)
+		assert.Equal(t, "seedance-2-5", proPlan.FallbackModel)
+		assert.Equal(t, "inf-seedance-2-5-720p", proPlan.FallbackGroup)
+
+		fastPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "fast", service.InfluencerSurfaceApp)
+		assert.True(t, fastPlan.Available)
+		assert.Equal(t, "seedance-2-6-flash", fastPlan.RouteModel)
+		assert.Empty(t, fastPlan.FallbackModel)
+		assert.Empty(t, fastPlan.FallbackGroup)
+
+		// Raising fallback price above primary disables fallback.
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.30,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`))
+		higherPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "pro", service.InfluencerSurfaceApp)
+		assert.True(t, higherPlan.Available)
+		assert.Equal(t, "seedance-2-6", higherPlan.RouteModel)
+		assert.Empty(t, higherPlan.FallbackModel)
+	})
+
+	t.Run("intake and options fall back directly to seedance-2-5 when seedance-2-6 has no enabled channel", func(t *testing.T) {
+		db, _, _, _, _ := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		require.NoError(t, db.Model(&model.Channel{}).Where("models = ?", "seedance-2-6").Update("status", common.ChannelStatusManuallyDisabled).Error)
+
+		c := newCtx()
+		proPlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "pro", service.InfluencerSurfaceApp)
+		assert.True(t, proPlan.Available)
+		assert.Equal(t, "seedance-2-5", proPlan.RouteModel)
+		assert.Equal(t, "inf-seedance-2-5-720p", proPlan.RouteGroup)
+		assert.Equal(t, "seedance-2-6", proPlan.FallbackFromModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", proPlan.FallbackFromGroup)
+
+		rec := httptest.NewRecorder()
+		oc, _ := gin.CreateTestContext(rec)
+		oc.Request = httptest.NewRequest(http.MethodGet, "/api/influencer/v1/options?surface=app", nil)
+		common.SetContextKey(oc, constant.ContextKeyUserGroup, "default")
+		oc.Set("group", "default")
+		GetInfluencerCLIOptions(oc)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Video struct {
+					QualityTiers map[string]struct {
+						Available         bool `json:"available"`
+						RecreateAvailable bool `json:"recreate_available"`
+					} `json:"quality_tiers"`
+				} `json:"video"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.True(t, resp.Success)
+		assert.True(t, resp.Data.Video.QualityTiers["pro"].Available)
+		assert.True(t, resp.Data.Video.QualityTiers["pro"].RecreateAvailable)
+	})
+}
+
+func TestInfluencerHDVideoFailoverDispatch(t *testing.T) {
+	seedFrozenVideo := func(t *testing.T, db *gorm.DB, userID int) string {
+		t.Helper()
+		key := "influencer-reference/frozen/hd-failover.mp4"
+		data := []byte("mock-mp4-bytes")
+		url, err := storage.GetStorageDriver().Upload(context.Background(), key, data, "video/mp4")
+		require.NoError(t, err)
+		file := model.File{
+			FileId:     "file_hd_failover_1",
+			UserId:     userID,
+			StorageKey: key,
+			FileUrl:    url,
+			MimeType:   "video/mp4",
+			FileSize:   int64(len(data)),
+			Status:     model.FileStatusActive,
+			ExpiresAt:  time.Now().Add(time.Hour),
+		}
+		require.NoError(t, db.Create(&file).Error)
+		return url
+	}
+
+	insertHDMotionTask := func(t *testing.T, user model.User, taskID, videoURL string, withFallback bool) *model.Task {
+		t.Helper()
+		body, err := common.Marshal(map[string]any{
+			"model":        "seedance-2-6",
+			"group":        "inf-seedance-2-6-720p",
+			"operation":    "video_multi_ref",
+			"prompt":       "initial prompt",
+			"seconds":      "5",
+			"resolution":   "720p",
+			"aspect_ratio": "9:16",
+			"images":       []string{"https://files.example.test/subject.png"},
+			"video_urls":   []string{videoURL},
+		})
+		require.NoError(t, err)
+		var fb *model.GenerationFallbackRoute
+		if withFallback {
+			fb = &model.GenerationFallbackRoute{Model: "seedance-2-5", Group: "inf-seedance-2-5-720p"}
+		}
+		task := &model.Task{
+			TaskID:   taskID,
+			UserId:   user.Id,
+			Group:    "inf-seedance-2-6-720p",
+			Action:   ActionInfluencerMotion,
+			Status:   model.TaskStatusWaiting,
+			Progress: "0%",
+			Properties: model.Properties{
+				Input:           `{"mode":"motion","prompt":"initial prompt","duration_sec":5}`,
+				OriginModelName: "seedance-2-6",
+			},
+			PrivateData: model.TaskPrivateData{
+				MotionPreparation: &model.GenerationMotionPreparation{
+					State:    model.GenerationMotionPlanReady,
+					Path:     model.GenerationMotionPathDepth,
+					VideoURL: videoURL,
+					Prompt:   "planned depth prompt",
+				},
+				GenerationQueue: &model.GenerationQueueRequest{
+					Path:           "/pg/video/generations",
+					Body:           body,
+					BillingSurface: "app",
+					FallbackRoute:  fb,
+					Routing: &model.GenerationRoutingPolicy{
+						Mode:        model.GenerationRoutingGroup,
+						Groups:      []string{"inf-seedance-2-6-720p"},
+						MaxAttempts: 1,
+					},
+				},
+			},
+		}
+		require.NoError(t, task.Insert())
+		return task
+	}
+
+	t.Run("pre_submit_403_app_billing_preserves_motion_plan_and_refunds_primary", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		setStatus("seedance-2-6", http.StatusForbidden)
+		setStatus("seedance-2-5", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_403", videoURL, true)
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 2)
+		assert.Equal(t, "planned depth prompt", reqs[0]["prompt"])
+		assert.Equal(t, "planned depth prompt", reqs[1]["prompt"])
+		assert.Equal(t, "seedance-2-6", reqs[0]["model"])
+		assert.NotContains(t, reqs[0], "generate_audio")
+		assert.Equal(t, "seedance-2-5", reqs[1]["model"])
+		assert.Equal(t, false, reqs[1]["generate_audio"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanReady, stored.PrivateData.MotionPreparation.State)
+		assert.Equal(t, "planned depth prompt", stored.PrivateData.MotionPreparation.Prompt)
+		assert.Empty(t, stored.PrivateData.PlannerTraces)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusNotStart), stored.Status)
+		assert.Equal(t, "seedance-2-5", stored.Properties.OriginModelName)
+		assert.Equal(t, "inf-seedance-2-5-720p", stored.Group)
+		assert.Equal(t, "seedance-2-6", stored.PrivateData.FallbackFromModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", stored.PrivateData.FallbackFromGroup)
+		assert.Equal(t, task.TaskID+":fallback", stored.PrivateData.AppBillingReservationKey)
+
+		var primaryResv, fallbackResv model.AppQuotaReservation
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID).First(&primaryResv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, primaryResv.Status)
+		assert.Zero(t, primaryResv.TotalQuota)
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID+":fallback").First(&fallbackResv).Error)
+		assert.Equal(t, model.AppReservationStatusReserved, fallbackResv.Status)
+		assert.Positive(t, fallbackResv.TotalQuota)
+		var wallet model.AppCreditWallet
+		require.NoError(t, db.Where("user_id = ?", user.Id).First(&wallet).Error)
+		assert.Equal(t, int64(5_000_000)-fallbackResv.TotalQuota, wallet.PermanentQuota)
+	})
+
+	t.Run("ambiguous_submit_never_falls_back", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		setStatus("seedance-2-6", http.StatusInternalServerError)
+		setStatus("seedance-2-5", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_500", videoURL, true)
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 1)
+		assert.Equal(t, "seedance-2-6", reqs[0]["model"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusDispatching), stored.Status)
+		assert.Empty(t, stored.PrivateData.FallbackFromModel)
+	})
+
+	t.Run("insufficient_user_quota_never_falls_back", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		require.NoError(t, db.Model(&model.AppCreditWallet{}).Where("user_id = ?", user.Id).Update("permanent_quota", 0).Error)
+		setStatus("seedance-2-6", http.StatusOK)
+		setStatus("seedance-2-5", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_quota", videoURL, true)
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		assert.Empty(t, getRecorded())
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Zero(t, stored.Quota)
+		assert.Empty(t, stored.PrivateData.FallbackFromModel)
+	})
+
+	t.Run("both_primary_and_fallback_reject_stops_after_one_hop", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		setStatus("seedance-2-6", http.StatusForbidden)
+		setStatus("seedance-2-5", http.StatusForbidden)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_both_403", videoURL, true)
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 2)
+		assert.Equal(t, "seedance-2-6", reqs[0]["model"])
+		assert.Equal(t, "seedance-2-5", reqs[1]["model"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Zero(t, stored.Quota)
+		assert.Equal(t, "seedance-2-6", stored.PrivateData.FallbackFromModel)
+
+		var primaryResv, fallbackResv model.AppQuotaReservation
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID).First(&primaryResv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, primaryResv.Status)
+		assert.Zero(t, primaryResv.TotalQuota)
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID+":fallback").First(&fallbackResv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, fallbackResv.Status)
+		assert.Zero(t, fallbackResv.TotalQuota)
+		var wallet model.AppCreditWallet
+		require.NoError(t, db.Where("user_id = ?", user.Id).First(&wallet).Error)
+		assert.Equal(t, int64(5_000_000), wallet.PermanentQuota)
+	})
+
+	t.Run("primary_503_no_channel_falls_back_to_seedance_2_5", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		setStatus("seedance-2-6", http.StatusOK)
+		setStatus("seedance-2-5", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_503", videoURL, true)
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+
+		require.NoError(t, db.Model(&model.Channel{}).Where("models = ?", "seedance-2-6").Update("status", common.ChannelStatusManuallyDisabled).Error)
+		require.NoError(t, db.Model(&model.Ability{}).Where("model = ?", "seedance-2-6").Update("enabled", false).Error)
+		model.InitChannelCache()
+
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 1)
+		assert.Equal(t, "seedance-2-5", reqs[0]["model"])
+		assert.Equal(t, "planned depth prompt", reqs[0]["prompt"])
+		assert.Equal(t, false, reqs[0]["generate_audio"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusNotStart), stored.Status)
+		assert.Equal(t, "seedance-2-5", stored.Properties.OriginModelName)
+		assert.Equal(t, "inf-seedance-2-5-720p", stored.Group)
+		assert.Equal(t, "seedance-2-6", stored.PrivateData.FallbackFromModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", stored.PrivateData.FallbackFromGroup)
+		assert.Equal(t, task.TaskID+":fallback", stored.PrivateData.AppBillingReservationKey)
+	})
+}
