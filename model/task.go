@@ -499,7 +499,8 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 && !p.ImageResultUnverified &&
 		!p.ResultDiscarded && len(p.PlannerTraces) == 0 &&
-		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" && p.PostUpscale == nil {
+		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" && p.PostUpscale == nil &&
+		p.FallbackFromModel == "" && p.FallbackFromGroup == "" {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。

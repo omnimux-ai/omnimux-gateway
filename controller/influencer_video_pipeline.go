@@ -180,30 +180,62 @@ func resolveInfluencerVideoRouteGroupForModel(c *gin.Context, modelName, resolut
 	return modelName + "-" + resolution + "-plus"
 }
 
-func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution string) (float64, bool) {
+func isComparableVideoFallbackQuote(quote *model.BillingQuote) bool {
 	if quote == nil {
+		return false
+	}
+	if quote.Kind != model.BillingQuoteKindLinear && quote.Kind != model.BillingQuoteKindTiered {
+		return false
+	}
+	return strings.TrimSpace(quote.Unit) != "" && strings.TrimSpace(quote.QuantityField) != ""
+}
+
+func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution string) (float64, bool) {
+	if !isComparableVideoFallbackQuote(quote) {
 		return 0, false
 	}
 	gq, ok := quote.Groups[group]
 	if !ok {
 		return 0, false
 	}
-	if gq.UnitUSD != nil && *gq.UnitUSD > 0 {
-		return *gq.UnitUSD, true
+	if quote.Kind == model.BillingQuoteKindLinear {
+		if gq.UnitUSD != nil && *gq.UnitUSD > 0 {
+			return *gq.UnitUSD, true
+		}
+		return 0, false
 	}
 	target := strings.ToLower(strings.TrimSpace(resolution))
+	var matched []model.BillingQuoteGroupTier
 	for _, tier := range gq.Tiers {
-		if tier.UnitUSD <= 0 {
+		resRaw, hasRes := tier.When["resolution"]
+		if hasRes {
+			resVal, ok := resRaw.(string)
+			if ok && strings.ToLower(strings.TrimSpace(resVal)) == target {
+				matched = append(matched, tier)
+			}
 			continue
 		}
 		if strings.ToLower(strings.TrimSpace(tier.Tier)) == target {
-			return tier.UnitUSD, true
-		}
-		if resVal, ok := tier.When["resolution"].(string); ok && strings.ToLower(strings.TrimSpace(resVal)) == target {
-			return tier.UnitUSD, true
+			matched = append(matched, tier)
 		}
 	}
-	if len(gq.Tiers) == 1 && gq.Tiers[0].UnitUSD > 0 {
+	if len(matched) == 1 {
+		// Fail closed if the matched tier carries extra dimensions (e.g. audio/video flags)
+		// that this resolution-only check cannot prove match the actual request.
+		for k := range matched[0].When {
+			if k != "resolution" {
+				return 0, false
+			}
+		}
+		if matched[0].UnitUSD > 0 {
+			return matched[0].UnitUSD, true
+		}
+		return 0, false
+	}
+	if len(matched) > 1 {
+		return 0, false
+	}
+	if len(gq.Tiers) == 1 && len(gq.Tiers[0].When) == 0 && gq.Tiers[0].UnitUSD > 0 {
 		return gq.Tiers[0].UnitUSD, true
 	}
 	return 0, false
@@ -211,8 +243,16 @@ func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution 
 
 func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup, fallbackModel, fallbackGroup, resolution string) bool {
 	ratios := influencerQuoteGroupRatios(c)
-	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(model.ResolveModelBillingQuoteForGroup(primaryModel, primaryGroup, ratios), primaryGroup, resolution)
-	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(model.ResolveModelBillingQuoteForGroup(fallbackModel, fallbackGroup, ratios), fallbackGroup, resolution)
+	pQuote := model.ResolveModelBillingQuoteForGroup(primaryModel, primaryGroup, ratios)
+	fQuote := model.ResolveModelBillingQuoteForGroup(fallbackModel, fallbackGroup, ratios)
+	if !isComparableVideoFallbackQuote(pQuote) || !isComparableVideoFallbackQuote(fQuote) {
+		return false
+	}
+	if pQuote.Unit != fQuote.Unit || pQuote.QuantityField != fQuote.QuantityField {
+		return false
+	}
+	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(pQuote, primaryGroup, resolution)
+	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(fQuote, fallbackGroup, resolution)
 	return pOK && fOK && primaryUSD > 0 && fallbackUSD > 0 && fallbackUSD <= primaryUSD+1e-6
 }
 

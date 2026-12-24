@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -1541,6 +1542,10 @@ func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
 			Success bool `json:"success"`
 			Data    struct {
 				Video struct {
+					Resolutions map[string]struct {
+						Available         bool `json:"available"`
+						RecreateAvailable bool `json:"recreate_available"`
+					} `json:"resolutions"`
 					QualityTiers map[string]struct {
 						Available         bool `json:"available"`
 						RecreateAvailable bool `json:"recreate_available"`
@@ -1550,8 +1555,121 @@ func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
 		}
 		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
 		assert.True(t, resp.Success)
+		assert.True(t, resp.Data.Video.Resolutions["720p"].Available)
+		assert.True(t, resp.Data.Video.Resolutions["720p"].RecreateAvailable)
 		assert.True(t, resp.Data.Video.QualityTiers["pro"].Available)
 		assert.True(t, resp.Data.Video.QualityTiers["pro"].RecreateAvailable)
+	})
+
+	t.Run("price_parity_guard_rejects_unit_mismatch_multi_dim_tiers_and_non_720p_single_tier", func(t *testing.T) {
+		unitPtr := func(v float64) *float64 { return &v }
+		primary := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindTiered,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups: map[string]model.BillingQuoteGroup{
+				"p": {
+					Tiers: []model.BillingQuoteGroupTier{
+						{Tier: "720p", When: map[string]any{"resolution": "720p"}, UnitUSD: 0.213235},
+						{Tier: "1080p", When: map[string]any{"resolution": "1080p"}, UnitUSD: 0.50},
+					},
+				},
+			},
+		}
+		pUSD, ok := resolveInfluencerQuoteUnitUSD(primary, "p", "720p")
+		require.True(t, ok)
+		assert.InDelta(t, 0.213235, pUSD, 1e-6)
+
+		// Linear quote on the same unit is comparable.
+		linearSameUnit := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindLinear,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups:        map[string]model.BillingQuoteGroup{"f": {UnitUSD: unitPtr(0.213235)}},
+		}
+		fUSD, ok := resolveInfluencerQuoteUnitUSD(linearSameUnit, "f", "720p")
+		require.True(t, ok)
+		assert.InDelta(t, 0.213235, fUSD, 1e-6)
+
+		// Fixed / token / dynamic quotes fail closed.
+		for _, q := range []*model.BillingQuote{
+			{Kind: model.BillingQuoteKindFixed, Unit: "request", Groups: map[string]model.BillingQuoteGroup{"f": {UnitUSD: unitPtr(0.10)}}},
+			{Kind: model.BillingQuoteKindToken, Unit: "token", QuantityField: "tokens", Groups: map[string]model.BillingQuoteGroup{"f": {UnitUSD: unitPtr(0.10)}}},
+			{Kind: model.BillingQuoteKindDynamic, Unit: "second", QuantityField: "seconds", Groups: map[string]model.BillingQuoteGroup{"f": {UnitUSD: unitPtr(0.10)}}},
+			{Kind: model.BillingQuoteKindLinear, Unit: "", QuantityField: "seconds", Groups: map[string]model.BillingQuoteGroup{"f": {UnitUSD: unitPtr(0.10)}}},
+		} {
+			_, ok := resolveInfluencerQuoteUnitUSD(q, "f", "720p")
+			assert.False(t, ok, "expected fail-closed for kind=%s unit=%s", q.Kind, q.Unit)
+		}
+
+		// Single tier explicitly scoped to 1080p must not answer 720p.
+		singleNon720p := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindTiered,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups: map[string]model.BillingQuoteGroup{
+				"f": {Tiers: []model.BillingQuoteGroupTier{{Tier: "1080p", When: map[string]any{"resolution": "1080p"}, UnitUSD: 0.15}}},
+			},
+		}
+		_, ok = resolveInfluencerQuoteUnitUSD(singleNon720p, "f", "720p")
+		assert.False(t, ok)
+
+		// Multiple 720p tiers or extra unconstrained dimensions must fail closed.
+		multiDimSingle := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindTiered,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups: map[string]model.BillingQuoteGroup{
+				"f": {Tiers: []model.BillingQuoteGroupTier{{Tier: "720p", When: map[string]any{"resolution": "720p", "audio": true}, UnitUSD: 0.15}}},
+			},
+		}
+		_, ok = resolveInfluencerQuoteUnitUSD(multiDimSingle, "f", "720p")
+		assert.False(t, ok)
+
+		multi720p := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindTiered,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups: map[string]model.BillingQuoteGroup{
+				"f": {
+					Tiers: []model.BillingQuoteGroupTier{
+						{Tier: "720p", When: map[string]any{"resolution": "720p", "mode": "silent"}, UnitUSD: 0.15},
+						{Tier: "720p", When: map[string]any{"resolution": "720p", "mode": "audio"}, UnitUSD: 0.30},
+					},
+				},
+			},
+		}
+		_, ok = resolveInfluencerQuoteUnitUSD(multi720p, "f", "720p")
+		assert.False(t, ok)
+
+		// Unscoped single tier (empty When) succeeds.
+		unscopedSingle := &model.BillingQuote{
+			Kind:          model.BillingQuoteKindTiered,
+			Unit:          "second",
+			QuantityField: "seconds",
+			Groups: map[string]model.BillingQuoteGroup{
+				"f": {Tiers: []model.BillingQuoteGroupTier{{Tier: "base", When: map[string]any{}, UnitUSD: 0.20}}},
+			},
+		}
+		uUSD, ok := resolveInfluencerQuoteUnitUSD(unscopedSingle, "f", "720p")
+		require.True(t, ok)
+		assert.InDelta(t, 0.20, uUSD, 1e-6)
+
+		// End-to-end check: mismatched Unit/QuantityField rejected by influencerVideoFallbackPriceSafe.
+		setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		withTieredBillingConfig(t, map[string]string{
+			"seedance-2-6": "tiered_expr",
+			"seedance-2-5": "tiered_expr",
+		}, map[string]string{
+			"seedance-2-6": `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.88) : tier("720p", u("seconds") * 0.35)`,
+			"seedance-2-5": `tier("base", 0.20)`,
+		})
+		assert.False(t, influencerVideoFallbackPriceSafe(newCtx(), "seedance-2-6", "inf-seedance-2-6-720p", "seedance-2-5", "inf-seedance-2-5-720p", "720p"))
 	})
 }
 
@@ -1815,5 +1933,52 @@ func TestInfluencerHDVideoFailoverDispatch(t *testing.T) {
 		assert.Equal(t, "seedance-2-6", stored.PrivateData.FallbackFromModel)
 		assert.Equal(t, "inf-seedance-2-6-720p", stored.PrivateData.FallbackFromGroup)
 		assert.Equal(t, task.TaskID+":fallback", stored.PrivateData.AppBillingReservationKey)
+	})
+
+	t.Run("fallback_503_after_primary_403_clears_attempt1_provenance_and_keeps_planner_traces", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625
+		}`)
+		setStatus("seedance-2-6", http.StatusForbidden)
+		setStatus("seedance-2-5", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		task := insertHDMotionTask(t, user, "task_hd_fb_clear_prov", videoURL, true)
+		task.PrivateData.PlannerTraces = json.RawMessage(`[{"stage":"motion_plan","outcome":"ok"}]`)
+		require.NoError(t, db.Model(&model.Task{}).Where("id = ?", task.ID).Update("private_data", task.PrivateData).Error)
+
+		require.NoError(t, db.Model(&model.Channel{}).Where("models = ?", "seedance-2-5").Update("status", common.ChannelStatusManuallyDisabled).Error)
+		require.NoError(t, db.Model(&model.Ability{}).Where("model = ?", "seedance-2-5").Update("enabled", false).Error)
+		model.InitChannelCache()
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 1)
+		assert.Equal(t, "seedance-2-6", reqs[0]["model"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Equal(t, "seedance-2-6", stored.PrivateData.FallbackFromModel)
+		assert.Equal(t, "inf-seedance-2-6-720p", stored.PrivateData.FallbackFromGroup)
+		assert.JSONEq(t, `[{"stage":"motion_plan","outcome":"ok"}]`, string(stored.PrivateData.PlannerTraces))
+		assert.Zero(t, stored.ChannelId)
+		assert.Empty(t, stored.Platform)
+		assert.Zero(t, stored.StartTime)
+		assert.Empty(t, stored.PrivateData.Key)
+		assert.Nil(t, stored.PrivateData.Execution)
+		assert.Empty(t, stored.PrivateData.NodeName)
+
+		val, err := (model.TaskPrivateData{FallbackFromModel: "seedance-2-6", FallbackFromGroup: "inf-seedance-2-6-720p"}).Value()
+		require.NoError(t, err)
+		require.NotNil(t, val)
 	})
 }

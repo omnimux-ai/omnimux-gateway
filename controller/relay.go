@@ -781,8 +781,7 @@ func executeTaskSubmissionWith(
 							(!mayHaveSent && !userFundingRejection && taskErr != nil &&
 								(taskErr.StatusCode == http.StatusServiceUnavailable ||
 									taskErr.Code == "get_channel_failed" ||
-									taskErr.Code == "channel_not_found" ||
-									!taskErr.LocalError))
+									taskErr.Code == "channel_not_found"))
 						if fallbackEligible && influencerVideoFallbackPriceSafe(c, queuedTask.Properties.OriginModelName, queuedTask.Group, fb.Model, fb.Group, "720p") {
 							if advanced, advErr := model.AdvanceGenerationToFallbackRoute(ctx, queuedTask); advErr == nil && advanced != nil {
 								c.Set("generation_queue_fallback_task", advanced)

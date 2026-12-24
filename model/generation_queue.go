@@ -895,6 +895,9 @@ func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Tas
 		private.AppBenefitApplied = ""
 		private.TokenId = 0
 		private.BillingContext = nil
+		private.Key = ""
+		private.Execution = nil
+		private.NodeName = ""
 
 		queueCopy := *current.PrivateData.GenerationQueue
 		maxAttempts := 1
@@ -922,6 +925,9 @@ func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Tas
 			Updates(map[string]any{
 				"status":       TaskStatusClaimed,
 				"group":        fbGroup,
+				"channel_id":   0,
+				"platform":     "",
+				"start_time":   0,
 				"properties":   props,
 				"private_data": private,
 				"fail_reason":  "",
@@ -936,6 +942,9 @@ func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Tas
 		advanced = current
 		advanced.Status = TaskStatusClaimed
 		advanced.Group = fbGroup
+		advanced.ChannelId = 0
+		advanced.Platform = ""
+		advanced.StartTime = 0
 		advanced.Properties = props
 		advanced.PrivateData = private
 		advanced.FailReason = ""
