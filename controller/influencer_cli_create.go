@@ -1031,7 +1031,11 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		req.Resolution = influencerMotionDefaultResolution
 	}
 	normalizedTier, tierOK := service.NormalizeInfluencerVideoQualityTier(req.QualityTier)
-	req.QualityTier = normalizedTier
+	if tierOK {
+		req.QualityTier = normalizedTier
+	} else {
+		req.QualityTier = strings.TrimSpace(req.QualityTier)
+	}
 	req.CharacterTaskID, req.VideoTaskID, req.VideoURL, req.Prompt = strings.TrimSpace(req.CharacterTaskID), strings.TrimSpace(req.VideoTaskID), strings.TrimSpace(req.VideoURL), strings.TrimSpace(req.Prompt)
 	req.SourceImportID = strings.TrimSpace(req.SourceImportID)
 	req.RecTraceID = strings.TrimSpace(req.RecTraceID)

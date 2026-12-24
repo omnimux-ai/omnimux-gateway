@@ -1026,9 +1026,15 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 	cleaned := strings.ReplaceAll(trimmed, "灰度深度视频", "彩色骨骼动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "灰度深度", "骨骼动作")
 	cleaned = strings.ReplaceAll(cleaned, "深度运动交换模式", "骨骼动作驱动模式")
+	cleaned = strings.ReplaceAll(cleaned, "深度视频", "骨骼动作参考视频")
+	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
+	cleaned = strings.ReplaceAll(cleaned, "深度图", "骨骼动作参考图")
 	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
 		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
 			return poseCue + "\n\n" + afterSection
+		}
+		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
+			return poseCue + "\n\n【" + afterHeader
 		}
 		return poseCue + "\n" + strings.TrimLeft(rest, "\n")
 	}

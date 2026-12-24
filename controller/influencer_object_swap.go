@@ -50,7 +50,8 @@ func applyInfluencerRecreatePlanToOut(out map[string]any, meta influencerVideoPl
 	modelName, _ := out["model"].(string)
 	normalizedModel := strings.ToLower(strings.TrimSpace(modelName))
 	if normalizedModel == "seedance-2-5" || normalizedModel == "seedance-2.5" ||
-		normalizedModel == "seedance-2-6" || normalizedModel == "seedance-2.6" {
+		normalizedModel == "seedance-2-6" || normalizedModel == "seedance-2.6" ||
+		normalizedModel == "seedance-2-6-flash" || normalizedModel == "seedance-2.6-flash" {
 		out["seconds"] = strconv.Itoa(durationSec)
 		out["images"] = meta.SubjectImageURLs
 		delete(out, "duration")

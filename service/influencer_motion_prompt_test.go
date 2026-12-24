@@ -1254,11 +1254,16 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		_, hasPose := seenBody["closeup_pose_fallback"]
 		assert.False(t, hasPose)
 
-		adapted := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n采用深度运动交换模式。\n\n【主体】\n遵循灰度深度视频动作与灰度深度构图。")
+		adapted := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n采用深度运动交换模式。\n\n【主体】\n遵循灰度深度视频动作与灰度深度构图，参考深度视频与深度轮廓和深度图。")
 		assert.Contains(t, adapted, "纯黑底彩色骨骼动作参考视频")
 		assert.Contains(t, adapted, "严禁出现骨骼线条或纯黑驱动背景")
 		assert.Contains(t, adapted, "遵循彩色骨骼动作参考视频动作与骨骼动作构图")
+		assert.Contains(t, adapted, "参考骨骼动作参考视频与动作参考轮廓和骨骼动作参考图")
 		assert.NotContains(t, adapted, "采用深度运动交换模式")
+
+		adaptedSingle := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n深度运动交换旧说明。\n【主体】\n保持构图。")
+		assert.Contains(t, adaptedSingle, "【主体】\n保持构图。")
+		assert.NotContains(t, adaptedSingle, "深度运动交换旧说明")
 	})
 
 	t.Run("face lock multipart request, skipped passthrough, invalid response, and redirect auth strip", func(t *testing.T) {

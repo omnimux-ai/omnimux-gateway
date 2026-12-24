@@ -348,8 +348,12 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		influencerAbort(c, "at least one subject image is required")
 		return nil, nil, nil, false
 	}
-	if len(subjectURLs) > influencerMotionMaxImages {
-		influencerAbort(c, "subject_image_urls exceeds 30 images")
+	maxImages := influencerMotionMaxImages
+	if routeModel == service.InfluencerVideoModelSeedance26Flash {
+		maxImages = 10
+	}
+	if len(subjectURLs) > maxImages {
+		influencerAbort(c, "subject_image_urls exceeds "+strconv.Itoa(maxImages)+" images")
 		return nil, nil, nil, false
 	}
 	for _, u := range subjectURLs {

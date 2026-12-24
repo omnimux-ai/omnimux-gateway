@@ -735,7 +735,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		qualityTiers := map[string]any{}
 		for _, tier := range []string{service.InfluencerVideoQualityTierFast, service.InfluencerVideoQualityTierPro} {
 			plan := resolveInfluencerVideoExecutionPlanForTier(c, tierResolution, influencerMotionKind, tier, surface)
-			tierEntry := gin.H{"resolution": tierResolution, "available": plan.Available}
+			maxImages := influencerMotionMaxImages
+			if plan.RouteModel == service.InfluencerVideoModelSeedance26Flash {
+				maxImages = 10
+			}
+			tierEntry := gin.H{"resolution": tierResolution, "available": plan.Available, "max_images": maxImages}
 			if plan.Available {
 				if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(plan.RouteModel, plan.BillingGroup, groupRatios), true); quote != nil {
 					tierEntry["billing_quote"] = quote

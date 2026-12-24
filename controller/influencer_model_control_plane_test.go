@@ -1382,13 +1382,17 @@ func TestInfluencerAppAndWeb720pRouteToSeedance26(t *testing.T) {
 	assert.Equal(t, "seedance-2-6", out26["model"])
 	assert.Equal(t, "inf-seedance-2-6-720p-recreate", out26["group"])
 
-	// Object swap rewrite applies to seedance-2-6 identically to seedance-2-5.
-	swapOut := map[string]any{"model": "seedance-2-6", "duration": 5, "image_urls": []string{"https://cdn.example/a.png"}, "generate_audio": true}
-	applyInfluencerRecreatePlanToOut(swapOut, influencerVideoPlanMetadata{SubjectImageURLs: []string{"https://cdn.example/a.png"}}, "rewrite prompt", 5)
-	assert.Equal(t, "5", swapOut["seconds"])
-	assert.Equal(t, []string{"https://cdn.example/a.png"}, swapOut["images"])
-	_, hasDuration := swapOut["duration"]
-	assert.False(t, hasDuration)
+	// Object swap rewrite applies to seedance-2-6 and seedance-2-6-flash identically to seedance-2-5.
+	for _, mdl := range []string{"seedance-2-6", "seedance-2-6-flash"} {
+		swapOut := map[string]any{"model": mdl, "duration": 5, "image_urls": []string{"https://cdn.example/a.png"}, "generate_audio": true}
+		applyInfluencerRecreatePlanToOut(swapOut, influencerVideoPlanMetadata{SubjectImageURLs: []string{"https://cdn.example/a.png"}}, "rewrite prompt", 5)
+		assert.Equal(t, "5", swapOut["seconds"], mdl)
+		assert.Equal(t, []string{"https://cdn.example/a.png"}, swapOut["images"], mdl)
+		_, hasDuration := swapOut["duration"]
+		assert.False(t, hasDuration, mdl)
+		_, hasLegacyURLs := swapOut["image_urls"]
+		assert.False(t, hasLegacyURLs, mdl)
+	}
 }
 
 func TestInfluencerVideoQualityTiersOptionsAndValidation(t *testing.T) {
@@ -1468,10 +1472,12 @@ func TestInfluencerVideoQualityTiersOptionsAndValidation(t *testing.T) {
 		assert.Equal(t, "720p", fast["resolution"])
 		assert.Equal(t, true, fast["available"])
 		assert.Equal(t, true, fast["recreate_available"])
+		assert.Equal(t, float64(10), fast["max_images"])
 		assert.InDelta(t, 0.625, fast["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)["ratio"].(float64), 1e-6)
 		assert.Equal(t, "720p", pro["resolution"])
 		assert.Equal(t, true, pro["available"])
 		assert.Equal(t, true, pro["recreate_available"])
+		assert.Equal(t, float64(30), pro["max_images"])
 		assert.InDelta(t, 0.682673, pro["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)["ratio"].(float64), 1e-6)
 	}
 
