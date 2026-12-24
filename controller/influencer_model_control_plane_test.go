@@ -1391,6 +1391,119 @@ func TestInfluencerAppAndWeb720pRouteToSeedance26(t *testing.T) {
 	assert.False(t, hasDuration)
 }
 
+func TestInfluencerVideoQualityTiersOptionsAndValidation(t *testing.T) {
+	engine, _, _ := seedPrivateInfControlPlaneFixture(t)
+	prevGroupRatio := ratio_setting.GetGroupRatioCopy()
+	prevCapabilities := modelcontracts.ActiveVideoCapabilities()
+	t.Cleanup(func() {
+		rawPrev, _ := common.Marshal(prevGroupRatio)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(string(rawPrev))
+		modelcontracts.SetVideoCapabilities(prevCapabilities)
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"seedance-2-5-720p-plus":1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1,"inf-seedance-2-6-720p":0.682673,"inf-seedance-2-6-720p-recreate":0.682673,"inf-seedance-2-6-flash-720p":0.625,"inf-seedance-2-6-flash-720p-recreate":0.625}`))
+
+	modeBytes, err := common.Marshal(map[string]string{
+		"gpt-image-2.6":               billing_setting.BillingModeTieredExpr,
+		service.ModelVolcImageUpscale: billing_setting.BillingModeTieredExpr,
+		influencerMotionModel:         billing_setting.BillingModeTieredExpr,
+		"seedance-2-6":                billing_setting.BillingModeTieredExpr,
+		"seedance-2-6-flash":          billing_setting.BillingModeTieredExpr,
+	})
+	require.NoError(t, err)
+	exprBytes, err := common.Marshal(map[string]string{
+		"gpt-image-2.6":               `u("resolution") == "4K" ? tier("4k", u("image_count") * 0.052) : u("resolution") == "2K" ? tier("2k", u("image_count") * 0.039) : tier("1k", u("image_count") * 0.011)`,
+		service.ModelVolcImageUpscale: fmt.Sprintf(`tier("image", fixed(%.17g)) * image_count`, 0.006/6.8),
+		influencerMotionModel:         `tier("base", u("seconds") * 0.8)`,
+		"seedance-2-6":                `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.6912) : tier("720p", u("seconds") * 0.312353)`,
+		"seedance-2-6-flash":          `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : tier("720p", u("seconds") * 0.2)`,
+	})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": string(modeBytes),
+		"billing_setting.billing_expr": string(exprBytes),
+	}))
+
+	videoBaseURL := "https://video.example.invalid"
+	ch26 := model.Channel{
+		Id: 40, Name: "app-720p-sd26", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: "seedance-2-6",
+		Group: "inf-seedance-2-6-720p,inf-seedance-2-6-720p-recreate", Key: "k-sd26",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-6":"sd2.6-m9-720p"}`),
+	}
+	ch26f := model.Channel{
+		Id: 45, Name: "app-720p-sd26f", Type: constant.ChannelTypeOpenAI,
+		Status: common.ChannelStatusEnabled, Models: "seedance-2-6-flash",
+		Group: "inf-seedance-2-6-flash-720p,inf-seedance-2-6-flash-720p-recreate", Key: "k-sd26f",
+		BaseURL: &videoBaseURL, ModelMapping: common.GetPointer(`{"seedance-2-6-flash":"sd2.6-flash-m9-720p"}`),
+	}
+	require.NoError(t, model.DB.Create(&ch26).Error)
+	require.NoError(t, model.DB.Create(&ch26f).Error)
+	for _, grp := range []string{"inf-seedance-2-6-720p", "inf-seedance-2-6-720p-recreate"} {
+		require.NoError(t, model.DB.Create(&model.Ability{Group: grp, Model: "seedance-2-6", ChannelId: ch26.Id, Enabled: true}).Error)
+	}
+	for _, grp := range []string{"inf-seedance-2-6-flash-720p", "inf-seedance-2-6-flash-720p-recreate"} {
+		require.NoError(t, model.DB.Create(&model.Ability{Group: grp, Model: "seedance-2-6-flash", ChannelId: ch26f.Id, Enabled: true}).Error)
+	}
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	rulesDoc := fmt.Sprintf(`{"models":{"seedance-2-6":[{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd2.6-m9-720p","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":30},{"slot":"reference_videos","max":10}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]}],"seedance-2-6-flash":[{"channel_id":%d,"channel_type":%d,"profile":"seedance_openai_video","upstream_model":"sd2.6-flash-m9-720p","base_url":"https://video.example.invalid","evidence":"fixture","operations":[{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","max":5}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["9:16"]}]}]}]}}`, ch26.Id, constant.ChannelTypeOpenAI, ch26f.Id, constant.ChannelTypeOpenAI)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+
+	// App and Web options include quality_tiers with fast default and sanitized quotes.
+	for _, surf := range []string{"app", "web"} {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface="+surf, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "inf-")
+		data := resp["data"].(map[string]any)
+		assert.Equal(t, "fast", data["defaults"].(map[string]any)["quality_tier"])
+		video := data["video"].(map[string]any)
+		assert.Equal(t, "fast", video["default_quality_tier"])
+		qt := video["quality_tiers"].(map[string]any)
+		fast := qt["fast"].(map[string]any)
+		pro := qt["pro"].(map[string]any)
+		assert.Equal(t, "720p", fast["resolution"])
+		assert.Equal(t, true, fast["available"])
+		assert.Equal(t, true, fast["recreate_available"])
+		assert.InDelta(t, 0.625, fast["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)["ratio"].(float64), 1e-6)
+		assert.Equal(t, "720p", pro["resolution"])
+		assert.Equal(t, true, pro["available"])
+		assert.Equal(t, true, pro["recreate_available"])
+		assert.InDelta(t, 0.682673, pro["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)["ratio"].(float64), 1e-6)
+	}
+
+	// CLI options omit quality_tiers for backwards compatibility.
+	cliRec, cliResp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface=cli", nil)
+	require.Equal(t, http.StatusOK, cliRec.Code, cliRec.Body.String())
+	_, cliHasQT := cliResp["data"].(map[string]any)["video"].(map[string]any)["quality_tiers"]
+	assert.False(t, cliHasQT)
+
+	// Invalid quality_tier, non-720p resolution with quality_tier, and CLI surface with quality_tier return 400.
+	base := map[string]any{
+		"mode":       "motion",
+		"image_urls": []string{"https://cdn.example/hero.png"},
+		"video_url":  "https://cdn.example/ref.mp4",
+	}
+	for name, patch := range map[string]map[string]any{
+		"invalid_tier": {"request_id": "req-qt-invalid-1", "surface": "app", "resolution": "720p", "quality_tier": "ultra"},
+		"non_720p":     {"request_id": "req-qt-480p-1234", "surface": "app", "resolution": "480p", "quality_tier": "fast"},
+		"cli_surface":  {"request_id": "req-qt-cli-12345", "surface": "cli", "resolution": "720p", "quality_tier": "fast"},
+	} {
+		payload := map[string]any{}
+		for k, v := range base {
+			payload[k] = v
+		}
+		for k, v := range patch {
+			payload[k] = v
+		}
+		r, _ := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", payload)
+		assert.Equal(t, http.StatusBadRequest, r.Code, "%s: %s", name, r.Body.String())
+	}
+}
+
 func TestInfluencerWebUsesSharedAppBillingAndRecurringBenefits(t *testing.T) {
 	engine, user, _ := seedPrivateInfControlPlaneFixture(t)
 	allowPrivateTaskMediaTest(t)

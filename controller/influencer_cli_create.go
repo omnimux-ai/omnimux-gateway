@@ -281,6 +281,7 @@ type influencerCLIVideoRequest struct {
 	VideoURL        string   `json:"video_url,omitempty"`
 	VideoTaskID     string   `json:"video_task_id,omitempty"`
 	Resolution      string   `json:"resolution,omitempty"`
+	QualityTier     string   `json:"quality_tier,omitempty"`
 	AspectRatio     *string  `json:"aspect_ratio,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
 	// DurationSec is the analysis-derived output length for mode=recreate. Other
@@ -1011,7 +1012,7 @@ func influencerCLIArtifactURL(c *gin.Context, task *model.Task, kind string) (st
 
 func PostInfluencerCLIVideo(c *gin.Context) {
 	var req influencerCLIVideoRequest
-	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "image_tags", "video_url", "video_task_id", "resolution", "aspect_ratio", "prompt", "duration_sec", "source_import_id", "rec_trace_id") {
+	if !decodeInfluencerCLIRequest(c, &req, "request_id", "surface", "mode", "character_task_id", "image_urls", "image_tags", "video_url", "video_task_id", "resolution", "quality_tier", "aspect_ratio", "prompt", "duration_sec", "source_import_id", "rec_trace_id") {
 		return
 	}
 	surface, ok := resolveInfluencerRequestSurface(c, req.Surface)
@@ -1029,6 +1030,8 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	if req.Resolution == "" {
 		req.Resolution = influencerMotionDefaultResolution
 	}
+	normalizedTier, tierOK := service.NormalizeInfluencerVideoQualityTier(req.QualityTier)
+	req.QualityTier = normalizedTier
 	req.CharacterTaskID, req.VideoTaskID, req.VideoURL, req.Prompt = strings.TrimSpace(req.CharacterTaskID), strings.TrimSpace(req.VideoTaskID), strings.TrimSpace(req.VideoURL), strings.TrimSpace(req.Prompt)
 	req.SourceImportID = strings.TrimSpace(req.SourceImportID)
 	req.RecTraceID = strings.TrimSpace(req.RecTraceID)
@@ -1095,9 +1098,23 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "resolution must be 480p, 720p, or 1080p")
 		return
 	}
+	if !tierOK {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "quality_tier must be fast or pro")
+		return
+	}
+	if req.QualityTier != "" {
+		if req.Resolution != "720p" {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "quality_tier is only supported for 720p video generation")
+			return
+		}
+		if surface != service.InfluencerSurfaceApp && surface != service.InfluencerSurfaceWeb {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "quality_tier is only supported on app and web surfaces")
+			return
+		}
+	}
 	// Resolve the surface-scoped video execution plan (native route preferred;
 	// synthesized 720p + post-upscale fallback for 1080p motion/replace).
-	plan := resolveInfluencerVideoExecutionPlan(c, req.Resolution, req.Mode, surface)
+	plan := resolveInfluencerVideoExecutionPlanForTier(c, req.Resolution, req.Mode, req.QualityTier, surface)
 	if !plan.Available {
 		influencerError(c, http.StatusServiceUnavailable, "creation_route_unavailable", "a compatible video route is currently unavailable")
 		return
@@ -1139,7 +1156,7 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 		}
 	}
 	// The common path inspects/fixes media exactly once and carries all ordered images/audio.
-	out, meta, prepared, ok := prepareInfluencerMotionRequestWithSurface(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SubjectImageTags: imageTags, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true, surface)
+	out, meta, prepared, ok := prepareInfluencerMotionRequestWithSurface(c, influencerMotionRequest{Mode: req.Mode, Prompt: req.Prompt, SubjectImageURLs: images, SubjectImageTags: imageTags, SourceTaskID: req.CharacterTaskID, VideoURL: req.VideoURL, Resolution: req.Resolution, QualityTier: req.QualityTier, AspectRatio: req.AspectRatio, DurationSec: req.DurationSec}, true, surface)
 	if !ok {
 		return
 	}
