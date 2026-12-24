@@ -713,6 +713,7 @@ func executeTaskSubmissionWith(
 	stage := "start"
 	if queuedTask != nil {
 		relayInfo.BeforeTaskSend = func(platform constant.TaskPlatform) error {
+			definitelyRejected = false
 			if err := c.Request.Context().Err(); err != nil {
 				return err
 			}
@@ -770,6 +771,24 @@ func executeTaskSubmissionWith(
 			}
 			if releaseAllowed {
 				if err := service.SettleBilling(c, relayInfo, 0); err == nil {
+					userFundingRejection := !mayHaveSent && taskErr != nil && (types.ErrorCode(taskErr.Code) == types.ErrorCodeInsufficientUserQuota || types.ErrorCode(taskErr.Code) == types.ErrorCodePreConsumeTokenQuotaFailed)
+					if c.Request.Context().Err() == nil &&
+						c.GetBool("generation_queue_has_fallback") &&
+						queuedTask.PrivateData.GenerationQueue != nil &&
+						queuedTask.PrivateData.GenerationQueue.FallbackRoute != nil &&
+						!queuedTask.PrivateData.GenerationQueue.FallbackAttempt {
+						fb := queuedTask.PrivateData.GenerationQueue.FallbackRoute
+						fallbackEligible := (mayHaveSent && definitelyRejected && (taskErr == nil || taskErr.Code != "generation_snapshot_failed")) ||
+							(!mayHaveSent && !userFundingRejection && taskErr != nil &&
+								(taskErr.Code == "get_channel_failed" || taskErr.Code == "channel_not_found"))
+						if fallbackEligible && influencerVideoFallbackPriceSafe(c, queuedTask.Properties.OriginModelName, queuedTask.Group, fb.Model, fb.Group, "720p") {
+							if advanced, advErr := model.AdvanceGenerationToFallbackRoute(ctx, queuedTask); advErr == nil && advanced != nil {
+								c.Set("generation_queue_fallback_task", advanced)
+								c.Set("generation_queue_safe_failure", true)
+								return
+							}
+						}
+					}
 					if relayInfo.ChannelMeta == nil {
 						// An account debt rejection can precede adaptor initialization.
 						relayInfo.InitChannelMeta(c)

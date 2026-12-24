@@ -46,12 +46,12 @@ const (
 	ContextKeyAutoGroupRetryIndex ContextKey = "auto_group_retry_index"
 
 	/* user related keys */
-	ContextKeyUserId      ContextKey = "id"
-	ContextKeyUserSetting ContextKey = "user_setting"
-	ContextKeyUserQuota   ContextKey = "user_quota"
-	ContextKeyUserStatus  ContextKey = "user_status"
-	ContextKeyUserEmail   ContextKey = "user_email"
-	ContextKeyUserGroup   ContextKey = "user_group"
+	ContextKeyUserId               ContextKey = "id"
+	ContextKeyUserSetting          ContextKey = "user_setting"
+	ContextKeyUserQuota            ContextKey = "user_quota"
+	ContextKeyUserStatus           ContextKey = "user_status"
+	ContextKeyUserEmail            ContextKey = "user_email"
+	ContextKeyUserGroup            ContextKey = "user_group"
 	ContextKeyUsingGroup           ContextKey = "group"
 	ContextKeyBillingGroupOverride ContextKey = "billing_group_override"
 	ContextKeyUserName             ContextKey = "username"
@@ -88,6 +88,7 @@ const (
 	ContextKeySyncSettledInfo       ContextKey = "sync_settled_info"
 
 	// fork: app-billing request scoping & server-derived Layer 0 benefit candidate.
-	ContextKeyAppBillingSurface   ContextKey = "app_billing_surface"
-	ContextKeyAppBenefitCandidate ContextKey = "app_benefit_candidate"
+	ContextKeyAppBillingSurface              ContextKey = "app_billing_surface"
+	ContextKeyAppBillingReservationKeySuffix ContextKey = "app_billing_reservation_key_suffix"
+	ContextKeyAppBenefitCandidate            ContextKey = "app_benefit_candidate"
 )

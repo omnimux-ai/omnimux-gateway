@@ -203,6 +203,10 @@ type TaskPrivateData struct {
 	// PostUpscale tracks an internal two-stage video pipeline (Stage 1 generation
 	// followed by Stage 2 enhancement) on the same public task row.
 	PostUpscale *TaskPostUpscalePipeline `json:"post_upscale,omitempty"`
+	// FallbackFromModel and FallbackFromGroup record when a queued video task
+	// failed over before upstream acceptance to a compatible fallback tier.
+	FallbackFromModel string `json:"fallback_from_model,omitempty"`
+	FallbackFromGroup string `json:"fallback_from_group,omitempty"`
 }
 
 const (
@@ -495,7 +499,8 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 && !p.ImageResultUnverified &&
 		!p.ResultDiscarded && len(p.PlannerTraces) == 0 &&
-		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" && p.PostUpscale == nil {
+		p.AppBillingReservationKey == "" && p.AppBenefitApplied == "" && p.PostUpscale == nil &&
+		p.FallbackFromModel == "" && p.FallbackFromGroup == "" {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。

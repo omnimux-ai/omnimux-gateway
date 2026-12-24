@@ -709,7 +709,6 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 	imageUpscaleAvailable, videoUpscaleAvailable, upscaleOptions := resolveInfluencerCLIUpscaleOptionsForSurface(c, surface)
 	video := map[string]any{}
 	for resolution := range influencerMotionGroups {
-		routeModel := service.ResolveInfluencerVideoModel(resolution, surface)
 		plan := resolveInfluencerVideoExecutionPlan(c, resolution, influencerMotionKind, surface)
 		available := plan.Available
 		resEntry := gin.H{"aspect_ratios": influencerMotionOutputRatios[resolution], "available": available}
@@ -718,11 +717,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 				resEntry["billing_quote"] = quote
 			}
 		}
-		recreateGroup := resolveInfluencerVideoRouteGroup(c, resolution, influencerMotionModeRecreate, surface, false)
-		recreateAvailable := influencerCLIVideoRouteAvailable(c, routeModel, recreateGroup, resolution, false)
+		recreatePlan := resolveInfluencerVideoExecutionPlan(c, resolution, influencerMotionModeRecreate, surface)
+		recreateAvailable := recreatePlan.Available
 		resEntry["recreate_available"] = recreateAvailable
 		if recreateAvailable {
-			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(routeModel, recreateGroup, groupRatios), true); quote != nil {
+			if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(recreatePlan.RouteModel, recreatePlan.BillingGroup, groupRatios), true); quote != nil {
 				resEntry["recreate_billing_quote"] = quote
 			}
 		}
@@ -745,12 +744,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 					tierEntry["billing_quote"] = quote
 				}
 			}
-			recreateModel := service.ResolveInfluencerVideoModelForTier(tierResolution, tier, surface)
-			recreateGroup := resolveInfluencerVideoRouteGroupForTier(c, tierResolution, influencerMotionModeRecreate, tier, surface, false)
-			recreateAvailable := influencerCLIVideoRouteAvailable(c, recreateModel, recreateGroup, tierResolution, false)
+			recreatePlan := resolveInfluencerVideoExecutionPlanForTier(c, tierResolution, influencerMotionModeRecreate, tier, surface)
+			recreateAvailable := recreatePlan.Available
 			tierEntry["recreate_available"] = recreateAvailable
 			if recreateAvailable {
-				if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(recreateModel, recreateGroup, groupRatios), true); quote != nil {
+				if quote := sanitizeInfluencerOptionsQuote(model.ResolveModelBillingQuoteForGroup(recreatePlan.RouteModel, recreatePlan.BillingGroup, groupRatios), true); quote != nil {
 					tierEntry["recreate_billing_quote"] = quote
 				}
 			}

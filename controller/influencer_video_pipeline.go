@@ -97,6 +97,10 @@ type influencerVideoExecutionPlan struct {
 	Stage2Scene        string
 	Stage2EnhanceStyle string
 	Stage2BitrateLevel string
+	FallbackModel      string
+	FallbackGroup      string
+	FallbackFromModel  string
+	FallbackFromGroup  string
 }
 
 func postUpscaleStage2Scene() string {
@@ -176,8 +180,85 @@ func resolveInfluencerVideoRouteGroupForModel(c *gin.Context, modelName, resolut
 	return modelName + "-" + resolution + "-plus"
 }
 
+func isComparableVideoFallbackQuote(quote *model.BillingQuote) bool {
+	if quote == nil {
+		return false
+	}
+	if quote.Kind != model.BillingQuoteKindLinear && quote.Kind != model.BillingQuoteKindTiered {
+		return false
+	}
+	return strings.TrimSpace(quote.Unit) != "" && strings.TrimSpace(quote.QuantityField) != ""
+}
+
+func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution string) (float64, bool) {
+	if !isComparableVideoFallbackQuote(quote) {
+		return 0, false
+	}
+	gq, ok := quote.Groups[group]
+	if !ok {
+		return 0, false
+	}
+	if quote.Kind == model.BillingQuoteKindLinear {
+		if gq.UnitUSD != nil && *gq.UnitUSD > 0 {
+			return *gq.UnitUSD, true
+		}
+		return 0, false
+	}
+	target := strings.ToLower(strings.TrimSpace(resolution))
+	var matched []model.BillingQuoteGroupTier
+	for _, tier := range gq.Tiers {
+		resRaw, hasRes := tier.When["resolution"]
+		if hasRes {
+			resVal, ok := resRaw.(string)
+			if ok && strings.ToLower(strings.TrimSpace(resVal)) == target {
+				matched = append(matched, tier)
+			}
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(tier.Tier)) == target {
+			matched = append(matched, tier)
+		}
+	}
+	if len(matched) == 1 {
+		// Fail closed if the matched tier carries extra dimensions (e.g. audio/video flags)
+		// that this resolution-only check cannot prove match the actual request.
+		for k := range matched[0].When {
+			if k != "resolution" {
+				return 0, false
+			}
+		}
+		if matched[0].UnitUSD > 0 {
+			return matched[0].UnitUSD, true
+		}
+		return 0, false
+	}
+	if len(matched) > 1 {
+		return 0, false
+	}
+	if len(gq.Tiers) == 1 && len(gq.Tiers[0].When) == 0 && gq.Tiers[0].UnitUSD > 0 {
+		return gq.Tiers[0].UnitUSD, true
+	}
+	return 0, false
+}
+
+func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup, fallbackModel, fallbackGroup, resolution string) bool {
+	ratios := influencerQuoteGroupRatios(c)
+	pQuote := model.ResolveModelBillingQuoteForGroup(primaryModel, primaryGroup, ratios)
+	fQuote := model.ResolveModelBillingQuoteForGroup(fallbackModel, fallbackGroup, ratios)
+	if !isComparableVideoFallbackQuote(pQuote) || !isComparableVideoFallbackQuote(fQuote) {
+		return false
+	}
+	if pQuote.Unit != fQuote.Unit || pQuote.QuantityField != fQuote.QuantityField {
+		return false
+	}
+	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(pQuote, primaryGroup, resolution)
+	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(fQuote, fallbackGroup, resolution)
+	return pOK && fOK && primaryUSD > 0 && fallbackUSD > 0 && fallbackUSD <= primaryUSD+1e-6
+}
+
 // resolveInfluencerVideoExecutionPlanForTier chooses native single-stage routing when
-// available (honoring optional App/Web 720p quality_tier) and synthesizes 1080p
+// available (honoring optional App/Web 720p quality_tier), attaches a price-guarded
+// Seedance 2.5 fallback for App/Web 720p pro requests, and synthesizes 1080p
 // motion/replace via Stage-1 720p generation plus Stage-2 volc-video-upscale-standard
 // when no direct 1080p reference-video route exists.
 func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
@@ -185,6 +266,58 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 	directModel := service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
 	directGroup := resolveInfluencerVideoRouteGroupForTier(c, resolution, mode, qualityTier, surface, requireRefVideo)
 	directAvail := influencerCLIVideoRouteAvailable(c, directModel, directGroup, resolution, requireRefVideo)
+	if (surface == service.InfluencerSurfaceApp || surface == service.InfluencerSurfaceWeb) &&
+		strings.EqualFold(strings.TrimSpace(resolution), "720p") &&
+		directModel == service.InfluencerVideoModelSeedance26 {
+		fallbackModel := service.InfluencerVideoModelSeedance25
+		fallbackGroup := resolveInfluencerVideoRouteGroupForModel(c, fallbackModel, "720p", mode, requireRefVideo)
+		fallbackAvail := influencerCLIVideoRouteAvailable(c, fallbackModel, fallbackGroup, "720p", requireRefVideo)
+		priceBaseGroup := directGroup
+		ratios := influencerQuoteGroupRatios(c)
+		if !service.IsInfluencerInternalGroup(priceBaseGroup) || ratios[priceBaseGroup] <= 0 {
+			for _, candidate := range service.ResolveInfluencerVideoPrivateGroupsForTier("720p", mode, qualityTier, surface) {
+				if ratios[candidate] > 0 {
+					priceBaseGroup = candidate
+					break
+				}
+			}
+			if !service.IsInfluencerInternalGroup(priceBaseGroup) {
+				if candidate := service.InfluencerPrivateGroupPrefix + directModel + "-720p"; ratios[candidate] > 0 {
+					priceBaseGroup = candidate
+				}
+			}
+		}
+		fallbackPriceOK := fallbackAvail && influencerVideoFallbackPriceSafe(c, directModel, priceBaseGroup, fallbackModel, fallbackGroup, "720p")
+		if directAvail {
+			plan := influencerVideoExecutionPlan{
+				Available:        true,
+				TargetResolution: resolution,
+				QualityTier:      qualityTier,
+				Stage1Resolution: resolution,
+				RouteModel:       directModel,
+				RouteGroup:       directGroup,
+				BillingGroup:     directGroup,
+			}
+			if fallbackPriceOK {
+				plan.FallbackModel = fallbackModel
+				plan.FallbackGroup = fallbackGroup
+			}
+			return plan
+		}
+		if fallbackPriceOK {
+			return influencerVideoExecutionPlan{
+				Available:         true,
+				TargetResolution:  resolution,
+				QualityTier:       qualityTier,
+				Stage1Resolution:  resolution,
+				RouteModel:        fallbackModel,
+				RouteGroup:        fallbackGroup,
+				BillingGroup:      fallbackGroup,
+				FallbackFromModel: directModel,
+				FallbackFromGroup: priceBaseGroup,
+			}
+		}
+	}
 	if directAvail || mode == influencerMotionModeRecreate || resolution != "1080p" {
 		return influencerVideoExecutionPlan{
 			Available:        directAvail,
@@ -246,7 +379,20 @@ func attachInfluencerVideoPlan(c *gin.Context, task *model.Task) {
 		return
 	}
 	plan, ok := raw.(influencerVideoExecutionPlan)
-	if !ok || !plan.Synthesized1080p {
+	if !ok {
+		return
+	}
+	if !plan.Synthesized1080p {
+		if plan.FallbackModel != "" && plan.FallbackGroup != "" {
+			task.PrivateData.GenerationQueue.FallbackRoute = &model.GenerationFallbackRoute{
+				Model: plan.FallbackModel,
+				Group: plan.FallbackGroup,
+			}
+		}
+		if plan.FallbackFromModel != "" {
+			task.PrivateData.FallbackFromModel = plan.FallbackFromModel
+			task.PrivateData.FallbackFromGroup = plan.FallbackFromGroup
+		}
 		return
 	}
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
