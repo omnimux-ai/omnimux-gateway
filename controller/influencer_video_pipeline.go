@@ -87,6 +87,7 @@ type influencerVideoExecutionPlan struct {
 	Available          bool
 	Synthesized1080p   bool
 	TargetResolution   string
+	QualityTier        string
 	Stage1Resolution   string
 	RouteModel         string
 	RouteGroup         string
@@ -175,18 +176,20 @@ func resolveInfluencerVideoRouteGroupForModel(c *gin.Context, modelName, resolut
 	return modelName + "-" + resolution + "-plus"
 }
 
-// resolveInfluencerVideoExecutionPlan chooses native single-stage routing when
-// available and synthesizes 1080p motion/replace via Stage-1 720p generation plus
-// Stage-2 volc-video-upscale-standard when no direct 1080p reference-video route exists.
-func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
+// resolveInfluencerVideoExecutionPlanForTier chooses native single-stage routing when
+// available (honoring optional App/Web 720p quality_tier) and synthesizes 1080p
+// motion/replace via Stage-1 720p generation plus Stage-2 volc-video-upscale-standard
+// when no direct 1080p reference-video route exists.
+func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
 	requireRefVideo := mode != influencerMotionModeRecreate
-	directModel := service.ResolveInfluencerVideoModel(resolution, surface)
-	directGroup := resolveInfluencerVideoRouteGroup(c, resolution, mode, surface, requireRefVideo)
+	directModel := service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
+	directGroup := resolveInfluencerVideoRouteGroupForTier(c, resolution, mode, qualityTier, surface, requireRefVideo)
 	directAvail := influencerCLIVideoRouteAvailable(c, directModel, directGroup, resolution, requireRefVideo)
 	if directAvail || mode == influencerMotionModeRecreate || resolution != "1080p" {
 		return influencerVideoExecutionPlan{
 			Available:        directAvail,
 			TargetResolution: resolution,
+			QualityTier:      qualityTier,
 			Stage1Resolution: resolution,
 			RouteModel:       directModel,
 			RouteGroup:       directGroup,
@@ -196,7 +199,7 @@ func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string
 
 	// Keep synthesized 1080p Stage 1 in the 1080p model family (seedance-2-5) so
 	// billing_expr, 1080p pricing, and degraded 720p refunds remain consistent
-	// even when App native 720p routes to seedance-2-6.
+	// even when App native 720p routes to seedance-2-6 or seedance-2-6-flash.
 	stage1Model := directModel
 	stage1Group := resolveInfluencerVideoRouteGroupForModel(c, stage1Model, "720p", mode, true)
 	stage1Avail := influencerCLIVideoRouteAvailable(c, stage1Model, stage1Group, "720p", true)
@@ -206,6 +209,7 @@ func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string
 		return influencerVideoExecutionPlan{
 			Available:        false,
 			TargetResolution: resolution,
+			QualityTier:      qualityTier,
 			Stage1Resolution: resolution,
 			RouteModel:       directModel,
 			RouteGroup:       directGroup,
@@ -216,6 +220,7 @@ func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string
 		Available:          true,
 		Synthesized1080p:   true,
 		TargetResolution:   "1080p",
+		QualityTier:        qualityTier,
 		Stage1Resolution:   "720p",
 		RouteModel:         stage1Model,
 		RouteGroup:         stage1Group,
@@ -226,6 +231,10 @@ func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string
 		Stage2EnhanceStyle: postUpscaleStage2EnhanceStyle(),
 		Stage2BitrateLevel: postUpscaleStage2BitrateLevel(),
 	}
+}
+
+func resolveInfluencerVideoExecutionPlan(c *gin.Context, resolution, mode string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
+	return resolveInfluencerVideoExecutionPlanForTier(c, resolution, mode, "", surface)
 }
 
 func attachInfluencerVideoPlan(c *gin.Context, task *model.Task) {

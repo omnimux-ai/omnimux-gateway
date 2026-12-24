@@ -262,18 +262,51 @@ var influencerModelPrivateGroups = map[string]InfluencerModelPolicyEntry{
 const (
 	// InfluencerVideoModelSeedance25 serves legacy/default Influencer video tiers.
 	InfluencerVideoModelSeedance25 = "seedance-2-5"
-	// InfluencerVideoModelSeedance26 serves App and Web 720p Influencer video tiers.
+	// InfluencerVideoModelSeedance26 serves App and Web 720p pro/default Influencer video tiers.
 	InfluencerVideoModelSeedance26 = "seedance-2-6"
+	// InfluencerVideoModelSeedance26Flash serves App and Web 720p fast Influencer video tier.
+	InfluencerVideoModelSeedance26Flash = "seedance-2-6-flash"
+
+	// InfluencerVideoQualityTierFast selects the 720p fast video generation tier.
+	InfluencerVideoQualityTierFast = "fast"
+	// InfluencerVideoQualityTierPro selects the 720p pro video generation tier.
+	InfluencerVideoQualityTierPro = "pro"
 )
+
+// NormalizeInfluencerVideoQualityTier normalizes an optional video quality tier.
+// Empty string, "fast", and "pro" are accepted; any other value returns ok=false.
+func NormalizeInfluencerVideoQualityTier(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return "", true
+	case InfluencerVideoQualityTierFast:
+		return InfluencerVideoQualityTierFast, true
+	case InfluencerVideoQualityTierPro:
+		return InfluencerVideoQualityTierPro, true
+	default:
+		return "", false
+	}
+}
+
+// ResolveInfluencerVideoModelForTier returns the public video model assigned to
+// the requested resolution, optional quality tier, and client surface.
+// On App/Web 720p, "fast" routes to seedance-2-6-flash while "pro" and empty
+// remain on seedance-2-6 for backwards compatibility.
+func ResolveInfluencerVideoModelForTier(resolution, qualityTier string, surface InfluencerSurface) string {
+	if (surface == InfluencerSurfaceApp || surface == InfluencerSurfaceWeb) && strings.EqualFold(strings.TrimSpace(resolution), "720p") {
+		if tier, ok := NormalizeInfluencerVideoQualityTier(qualityTier); ok && tier == InfluencerVideoQualityTierFast {
+			return InfluencerVideoModelSeedance26Flash
+		}
+		return InfluencerVideoModelSeedance26
+	}
+	return InfluencerVideoModelSeedance25
+}
 
 // ResolveInfluencerVideoModel returns the public video model assigned to the
 // requested resolution and client surface. App and Web 720p route to Seedance 2.6;
 // 480p, 1080p, and CLI remain on Seedance 2.5.
 func ResolveInfluencerVideoModel(resolution string, surface InfluencerSurface) string {
-	if (surface == InfluencerSurfaceApp || surface == InfluencerSurfaceWeb) && strings.EqualFold(strings.TrimSpace(resolution), "720p") {
-		return InfluencerVideoModelSeedance26
-	}
-	return InfluencerVideoModelSeedance25
+	return ResolveInfluencerVideoModelForTier(resolution, "", surface)
 }
 
 // UsesSharedAppBilling reports whether surface participates in the shared
@@ -282,32 +315,50 @@ func UsesSharedAppBilling(surface InfluencerSurface) bool {
 	return surface == InfluencerSurfaceApp || surface == InfluencerSurfaceWeb
 }
 
-// ResolveInfluencerVideoFallbackGroup returns the public tier group used when
-// no private inf-* group is provisioned for the requested resolution and surface.
-func ResolveInfluencerVideoFallbackGroup(resolution string, surface InfluencerSurface) string {
+// ResolveInfluencerVideoFallbackGroupForTier returns the public tier group used
+// when no private inf-* group is provisioned for the requested resolution,
+// optional quality tier, and surface.
+func ResolveInfluencerVideoFallbackGroupForTier(resolution, qualityTier string, surface InfluencerSurface) string {
 	res := strings.ToLower(strings.TrimSpace(resolution))
 	switch res {
 	case "480p", "720p", "1080p":
 	default:
 		return ""
 	}
-	return ResolveInfluencerVideoModel(res, surface) + "-" + res + "-plus"
+	modelName := ResolveInfluencerVideoModelForTier(res, qualityTier, surface)
+	if modelName == InfluencerVideoModelSeedance26Flash {
+		return modelName + "-" + res
+	}
+	return modelName + "-" + res + "-plus"
 }
 
-// ResolveInfluencerVideoPrivateGroups returns ordered private inf-* candidate
-// groups for the given video generation resolution, mode, and client surface.
-func ResolveInfluencerVideoPrivateGroups(resolution, mode string, surface InfluencerSurface) []string {
+// ResolveInfluencerVideoFallbackGroup returns the public tier group used when
+// no private inf-* group is provisioned for the requested resolution and surface.
+func ResolveInfluencerVideoFallbackGroup(resolution string, surface InfluencerSurface) string {
+	return ResolveInfluencerVideoFallbackGroupForTier(resolution, "", surface)
+}
+
+// ResolveInfluencerVideoPrivateGroupsForTier returns ordered private inf-*
+// candidate groups for the given video generation resolution, mode, optional
+// quality tier, and client surface.
+func ResolveInfluencerVideoPrivateGroupsForTier(resolution, mode, qualityTier string, surface InfluencerSurface) []string {
 	res := strings.ToLower(strings.TrimSpace(resolution))
 	switch res {
 	case "480p", "720p", "1080p":
 	default:
 		return nil
 	}
-	base := InfluencerPrivateGroupPrefix + ResolveInfluencerVideoModel(res, surface) + "-" + res
+	base := InfluencerPrivateGroupPrefix + ResolveInfluencerVideoModelForTier(res, qualityTier, surface) + "-" + res
 	if strings.ToLower(strings.TrimSpace(mode)) == "recreate" {
 		return []string{base + "-recreate", base}
 	}
 	return []string{base}
+}
+
+// ResolveInfluencerVideoPrivateGroups returns ordered private inf-* candidate
+// groups for the given video generation resolution, mode, and client surface.
+func ResolveInfluencerVideoPrivateGroups(resolution, mode string, surface InfluencerSurface) []string {
+	return ResolveInfluencerVideoPrivateGroupsForTier(resolution, mode, "", surface)
 }
 
 // LookupInfluencerModelPolicy returns the declared policy entry for a slot.

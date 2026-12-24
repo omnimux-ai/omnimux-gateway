@@ -1204,10 +1204,14 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 			influencerMotionDepthStore = oldStore
 		})
 		var seenBody map[string]any
+		var sendDriverHeader string
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seenBody = nil
 			raw, _ := io.ReadAll(r.Body)
 			require.NoError(t, common.Unmarshal(raw, &seenBody))
+			if sendDriverHeader != "" {
+				w.Header().Set("X-Motion-Driver", sendDriverHeader)
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(validMP4)
 		}))
@@ -1219,19 +1223,47 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		}
 		t.Setenv("INFLUENCER_MOTION_DEPTH_URL", srv.URL)
 
+		var driver string
+		sendDriverHeader = "pose"
 		ctx := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
-			SoftHead:          true,
-			SuppressOuterHair: true,
+			SoftHead:            true,
+			SuppressOuterHair:   true,
+			CloseupPoseFallback: true,
+			DriverOut:           &driver,
 		})
 		_, _, err := ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
 		require.NoError(t, err)
 		assert.Equal(t, true, seenBody["soft_head"])
 		assert.Equal(t, true, seenBody["suppress_outer_hair"])
+		assert.Equal(t, true, seenBody["closeup_pose_fallback"])
+		assert.Equal(t, MotionDriverPose, driver)
+
+		sendDriverHeader = ""
+		ctxDepth := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
+			SoftHead:  true,
+			DriverOut: &driver,
+		})
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctxDepth, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, MotionDriverDepth, driver)
 
 		_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
 		require.NoError(t, err)
 		_, hasSoft := seenBody["soft_head"]
 		assert.False(t, hasSoft)
+		_, hasPose := seenBody["closeup_pose_fallback"]
+		assert.False(t, hasPose)
+
+		adapted := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n采用深度运动交换模式。\n\n【主体】\n遵循灰度深度视频动作与灰度深度构图，参考深度视频与深度轮廓和深度图。")
+		assert.Contains(t, adapted, "纯黑底彩色骨骼动作参考视频")
+		assert.Contains(t, adapted, "严禁出现骨骼线条或纯黑驱动背景")
+		assert.Contains(t, adapted, "遵循彩色骨骼动作参考视频动作与骨骼动作构图")
+		assert.Contains(t, adapted, "参考骨骼动作参考视频与动作参考轮廓和骨骼动作参考图")
+		assert.NotContains(t, adapted, "采用深度运动交换模式")
+
+		adaptedSingle := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n深度运动交换旧说明。\n【主体】\n保持构图。")
+		assert.Contains(t, adaptedSingle, "【主体】\n保持构图。")
+		assert.NotContains(t, adaptedSingle, "深度运动交换旧说明")
 	})
 
 	t.Run("face lock multipart request, skipped passthrough, invalid response, and redirect auth strip", func(t *testing.T) {

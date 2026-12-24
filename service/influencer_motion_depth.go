@@ -23,12 +23,18 @@ const (
 	influencerMotionDepthMinTimeoutSec     = 15
 	influencerMotionDepthMaxTimeoutSec     = 600
 	influencerMotionDepthStoragePrefix     = model.InternalUploadPathInfluencerReferenceDepth + "/"
+
+	MotionDriverDepth = "depth"
+	MotionDriverPose  = "pose"
 )
 
-// InfluencerMotionDepthOptions toggles Wholebody-guided head/hair decoupling in the depth sidecar.
+// InfluencerMotionDepthOptions toggles Wholebody-guided head/hair decoupling and
+// optional close-up pose-skeleton fallback in the depth sidecar.
 type InfluencerMotionDepthOptions struct {
-	SoftHead          bool
-	SuppressOuterHair bool
+	SoftHead            bool
+	SuppressOuterHair   bool
+	CloseupPoseFallback bool
+	DriverOut           *string
 }
 
 type influencerMotionDepthOptionsKey struct{}
@@ -51,6 +57,18 @@ func influencerMotionDepthOptionsFromContext(ctx context.Context) InfluencerMoti
 // for human motion-transfer tasks (defaults to true unless explicitly turned off).
 func InfluencerMotionDepthSoftHeadEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_SOFT_HEAD"))) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+// InfluencerMotionDepthCloseupPoseEnabled reports whether tight close-up human clips
+// automatically switch from grayscale depth to pure OpenPose skeleton driving
+// (defaults to true unless explicitly turned off).
+func InfluencerMotionDepthCloseupPoseEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_CLOSEUP_POSE"))) {
 	case "0", "false", "no", "off":
 		return false
 	default:
@@ -136,6 +154,9 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	if opts.SuppressOuterHair {
 		reqPayload["suppress_outer_hair"] = true
 	}
+	if opts.CloseupPoseFallback {
+		reqPayload["closeup_pose_fallback"] = true
+	}
 	reqBody, err := common.Marshal(reqPayload)
 	if err != nil {
 		return "", nil, err
@@ -203,6 +224,13 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	}
 	if len(data) < 12 || len(data) > InfluencerVideoMaxBytes || string(data[4:8]) != "ftyp" {
 		return "", nil, errors.New("motion depth response is not a valid MP4")
+	}
+	if opts.DriverOut != nil {
+		if strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Motion-Driver")), MotionDriverPose) {
+			*opts.DriverOut = MotionDriverPose
+		} else {
+			*opts.DriverOut = MotionDriverDepth
+		}
 	}
 
 	return influencerMotionDepthStore(ctx, userID, data)

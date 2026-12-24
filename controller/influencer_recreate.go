@@ -412,7 +412,9 @@ func influencerRecreateQueuedGenerationOutWithModelAndGroup(c *gin.Context, req 
 	resolvedGroup := strings.TrimSpace(group)
 	if resolvedGroup == "" {
 		resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceWeb)
-		if resolvedModel == service.InfluencerVideoModelSeedance26 {
+		if resolvedModel == service.InfluencerVideoModelSeedance26Flash {
+			resolvedGroup = service.ResolveInfluencerVideoFallbackGroupForTier(resolution, service.InfluencerVideoQualityTierFast, service.InfluencerSurfaceApp)
+		} else if resolvedModel == service.InfluencerVideoModelSeedance26 {
 			resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceApp)
 		}
 	}
@@ -499,7 +501,9 @@ func influencerRecreateGenerationOutForModelAndGroup(req influencerMotionRequest
 	resolvedGroup := strings.TrimSpace(group)
 	if resolvedGroup == "" {
 		resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceWeb)
-		if resolvedModel == service.InfluencerVideoModelSeedance26 {
+		if resolvedModel == service.InfluencerVideoModelSeedance26Flash {
+			resolvedGroup = service.ResolveInfluencerVideoFallbackGroupForTier(resolution, service.InfluencerVideoQualityTierFast, service.InfluencerSurfaceApp)
+		} else if resolvedModel == service.InfluencerVideoModelSeedance26 {
 			resolvedGroup = service.ResolveInfluencerVideoFallbackGroup(resolution, service.InfluencerSurfaceApp)
 		}
 	}

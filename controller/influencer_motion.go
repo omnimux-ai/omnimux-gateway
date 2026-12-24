@@ -91,9 +91,9 @@ func influencerVideoGroupHasChannel(c *gin.Context, modelName, group string) boo
 	return count > 0
 }
 
-func resolveInfluencerVideoPrivateRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) (string, bool) {
-	routeModel := service.ResolveInfluencerVideoModel(resolution, surface)
-	for _, candidate := range service.ResolveInfluencerVideoPrivateGroups(resolution, mode, surface) {
+func resolveInfluencerVideoPrivateRouteGroupForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface, requireReferenceVideo bool) (string, bool) {
+	routeModel := service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
+	for _, candidate := range service.ResolveInfluencerVideoPrivateGroupsForTier(resolution, mode, qualityTier, surface) {
 		if !service.CanRouteInfluencerPrivateGroup(candidate) {
 			continue
 		}
@@ -110,18 +110,30 @@ func resolveInfluencerVideoPrivateRouteGroup(c *gin.Context, resolution, mode st
 	return "", false
 }
 
-func resolveInfluencerVideoRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) string {
-	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroup(c, resolution, mode, surface, requireReferenceVideo); ok {
+func resolveInfluencerVideoPrivateRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) (string, bool) {
+	return resolveInfluencerVideoPrivateRouteGroupForTier(c, resolution, mode, "", surface, requireReferenceVideo)
+}
+
+func resolveInfluencerVideoRouteGroupForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface, requireReferenceVideo bool) string {
+	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroupForTier(c, resolution, mode, qualityTier, surface, requireReferenceVideo); ok {
 		return privGroup
 	}
-	return service.ResolveInfluencerVideoFallbackGroup(resolution, surface)
+	return service.ResolveInfluencerVideoFallbackGroupForTier(resolution, qualityTier, surface)
+}
+
+func resolveInfluencerVideoRouteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface, requireReferenceVideo bool) string {
+	return resolveInfluencerVideoRouteGroupForTier(c, resolution, mode, "", surface, requireReferenceVideo)
+}
+
+func resolveInfluencerVideoQuoteGroupForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface) string {
+	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroupForTier(c, resolution, mode, qualityTier, surface, mode != influencerMotionModeRecreate); ok {
+		return privGroup
+	}
+	return service.ResolveInfluencerVideoFallbackGroupForTier(resolution, qualityTier, surface)
 }
 
 func resolveInfluencerVideoQuoteGroup(c *gin.Context, resolution, mode string, surface service.InfluencerSurface) string {
-	if privGroup, ok := resolveInfluencerVideoPrivateRouteGroup(c, resolution, mode, surface, mode != influencerMotionModeRecreate); ok {
-		return privGroup
-	}
-	return service.ResolveInfluencerVideoFallbackGroup(resolution, surface)
+	return resolveInfluencerVideoQuoteGroupForTier(c, resolution, mode, "", surface)
 }
 
 // influencerMotionOutputRatios is the output framing supported per resolution
@@ -194,6 +206,7 @@ type influencerMotionRequest struct {
 	VideoURL             string                           `json:"video_url"`
 	DurationSec          int                              `json:"duration_sec"`
 	Resolution           string                           `json:"resolution"`
+	QualityTier          string                           `json:"quality_tier,omitempty"`
 	AspectRatio          *string                          `json:"aspect_ratio,omitempty"`
 	VideoMetadata        *service.InfluencerVideoMetadata `json:"video_metadata,omitempty"`
 }
@@ -263,10 +276,25 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		influencerAbort(c, "resolution must be 480p, 720p, or 1080p")
 		return nil, nil, nil, false
 	}
-	plan := resolveInfluencerVideoExecutionPlan(c, resolution, req.Mode, surface)
+	qualityTier, ok := service.NormalizeInfluencerVideoQualityTier(req.QualityTier)
+	if !ok {
+		influencerAbort(c, "quality_tier must be fast or pro")
+		return nil, nil, nil, false
+	}
+	if qualityTier != "" {
+		if resolution != "720p" {
+			influencerAbort(c, "quality_tier is only supported for 720p video generation")
+			return nil, nil, nil, false
+		}
+		if surface != service.InfluencerSurfaceApp && surface != service.InfluencerSurfaceWeb {
+			influencerAbort(c, "quality_tier is only supported on app and web surfaces")
+			return nil, nil, nil, false
+		}
+	}
+	plan := resolveInfluencerVideoExecutionPlanForTier(c, resolution, req.Mode, qualityTier, surface)
 	routeModel := plan.RouteModel
 	if routeModel == "" {
-		routeModel = service.ResolveInfluencerVideoModel(resolution, surface)
+		routeModel = service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
 	}
 	group := plan.RouteGroup
 	upstreamResolution := plan.Stage1Resolution
@@ -320,8 +348,12 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		influencerAbort(c, "at least one subject image is required")
 		return nil, nil, nil, false
 	}
-	if len(subjectURLs) > influencerMotionMaxImages {
-		influencerAbort(c, "subject_image_urls exceeds 30 images")
+	maxImages := influencerMotionMaxImages
+	if routeModel == service.InfluencerVideoModelSeedance26Flash {
+		maxImages = 10
+	}
+	if len(subjectURLs) > maxImages {
+		influencerAbort(c, "subject_image_urls exceeds "+strconv.Itoa(maxImages)+" images")
 		return nil, nil, nil, false
 	}
 	for _, u := range subjectURLs {
@@ -565,6 +597,9 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 	if sourceTaskID != "" {
 		meta["source_task_id"] = sourceTaskID
 	}
+	if qualityTier != "" {
+		meta["quality_tier"] = qualityTier
+	}
 	if verifiedIdentity != "" {
 		meta["verified_subject_identity"] = verifiedIdentity
 	}
@@ -705,6 +740,7 @@ func influencerMediaURLs(out map[string]any, primary, fallback string) ([]string
 type influencerMotionPlanDetails struct {
 	DepthEnabled    bool                             `json:"depth_enabled"`
 	DepthUsed       bool                             `json:"depth_used"`
+	MotionDriver    string                           `json:"motion_driver,omitempty"`
 	Path            string                           `json:"path,omitempty"`
 	FallbackAllowed bool                             `json:"fallback_allowed"`
 	FallbackUsed    bool                             `json:"fallback_used"`
@@ -811,6 +847,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			var (
 				depthPlan    service.InfluencerMotionPlan
 				depthURL     string
+				motionDriver string
 				discardDepth func()
 				depthErr     error
 				wg           sync.WaitGroup
@@ -826,8 +863,10 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
 				if (charType == "" || charType == "human") && service.InfluencerMotionDepthSoftHeadEnabled() {
 					depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
-						SoftHead:          true,
-						SuppressOuterHair: true,
+						SoftHead:            true,
+						SuppressOuterHair:   true,
+						CloseupPoseFallback: service.InfluencerMotionDepthCloseupPoseEnabled(),
+						DriverOut:           &motionDriver,
 					})
 				}
 				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
@@ -840,7 +879,11 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
 			if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
 				finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+				if motionDriver == service.MotionDriverPose {
+					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
+				}
 				detailsObj.DepthUsed = true
+				detailsObj.MotionDriver = motionDriver
 				detailsObj.Path = model.GenerationMotionPathDepth
 				detailsObj.DepthOutcome = "received"
 				details, marshalErr := common.Marshal(detailsObj)

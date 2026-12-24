@@ -99,3 +99,35 @@ func TestInfluencerModelPolicyLookupAndPrivateGroups(t *testing.T) {
 		assert.Equal(t, "inf-planner-multimodal", resolved)
 	}
 }
+
+func TestInfluencerVideoQualityTierPolicy(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":      "",
+		"  ":    "",
+		"fast":  InfluencerVideoQualityTierFast,
+		"FAST":  InfluencerVideoQualityTierFast,
+		"pro":   InfluencerVideoQualityTierPro,
+		" Pro ": InfluencerVideoQualityTierPro,
+	} {
+		got, ok := NormalizeInfluencerVideoQualityTier(raw)
+		assert.True(t, ok, raw)
+		assert.Equal(t, want, got, raw)
+	}
+	_, bad := NormalizeInfluencerVideoQualityTier("ultra")
+	assert.False(t, bad)
+
+	assert.Equal(t, "seedance-2-6-flash", ResolveInfluencerVideoModelForTier("720p", "fast", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-6-flash", ResolveInfluencerVideoModelForTier("720p", "fast", InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-6", ResolveInfluencerVideoModelForTier("720p", "pro", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-6", ResolveInfluencerVideoModelForTier("720p", "", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-5", ResolveInfluencerVideoModelForTier("720p", "fast", InfluencerSurfaceCLI))
+	assert.Equal(t, "seedance-2-5", ResolveInfluencerVideoModelForTier("480p", "fast", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-5", ResolveInfluencerVideoModelForTier("1080p", "pro", InfluencerSurfaceApp))
+
+	assert.Equal(t, "seedance-2-6-flash-720p", ResolveInfluencerVideoFallbackGroupForTier("720p", "fast", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-6-720p-plus", ResolveInfluencerVideoFallbackGroupForTier("720p", "pro", InfluencerSurfaceApp))
+	assert.Equal(t, "seedance-2-5-720p-plus", ResolveInfluencerVideoFallbackGroupForTier("720p", "fast", InfluencerSurfaceCLI))
+	assert.Equal(t, []string{"inf-seedance-2-6-flash-720p"}, ResolveInfluencerVideoPrivateGroupsForTier("720p", "motion", "fast", InfluencerSurfaceApp))
+	assert.Equal(t, []string{"inf-seedance-2-6-flash-720p-recreate", "inf-seedance-2-6-flash-720p"}, ResolveInfluencerVideoPrivateGroupsForTier("720p", "recreate", "fast", InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-6-720p"}, ResolveInfluencerVideoPrivateGroupsForTier("720p", "motion", "pro", InfluencerSurfaceApp))
+}
