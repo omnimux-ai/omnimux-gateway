@@ -197,9 +197,9 @@ func TestPrepareInfluencerMotionRewritesToVideoSubmitBody(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.True(t, probe.reached)
 
-	assert.Equal(t, "seedance-2-5", probe.body["model"])
-	assert.Equal(t, "seedance-2-5-720p-plus", probe.body["group"])
-	assert.Equal(t, "seedance-2-5-720p-plus", probe.group, "distribution reads the group from this header")
+	assert.Equal(t, "seedance-2-6", probe.body["model"])
+	assert.Equal(t, "seedance-2-6-720p-plus", probe.body["group"])
+	assert.Equal(t, "seedance-2-6-720p-plus", probe.group, "distribution reads the group from this header")
 	assert.Equal(t, "video_multi_ref", probe.body["operation"])
 	assert.Equal(t, "5", probe.body["seconds"])
 	assert.Equal(t, "9:16", probe.body["aspect_ratio"])

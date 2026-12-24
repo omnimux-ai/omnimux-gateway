@@ -15,6 +15,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/modelcontracts"
@@ -230,11 +231,11 @@ func TestInfluencerOptionsBillingQuoteAndSurfaceIsolation(t *testing.T) {
 	assert.InDelta(t, 2.0, upscaleGroup["ratio"].(float64), 1e-9)
 	assert.InDelta(t, 2.0*(0.006/6.8), upscaleGroup["unit_usd"].(float64), 1e-12)
 
-	// Web surface: 2s video floor and full types.
+	// Web surface: aligned 4s video floor while retaining full character types.
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface=web", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	webData := resp["data"].(map[string]any)
-	assert.EqualValues(t, 2, webData["video"].(map[string]any)["min_seconds"])
+	assert.EqualValues(t, 4, webData["video"].(map[string]any)["min_seconds"])
 	assert.Contains(t, webData["character"].(map[string]any)["types"], "cats")
 
 	// Unknown surface fails closed with 400.
@@ -259,13 +260,13 @@ func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
 	})
 
 	withTieredBillingConfig(t, map[string]string{
-		influencerMotionModel:            billing_setting.BillingModeTieredExpr,
-		service.InfluencerVideoModelSeedance26:          billing_setting.BillingModeTieredExpr,
-		service.ModelVolcVideoUpscaleGen: billing_setting.BillingModeTieredExpr,
+		influencerMotionModel:                  billing_setting.BillingModeTieredExpr,
+		service.InfluencerVideoModelSeedance26: billing_setting.BillingModeTieredExpr,
+		service.ModelVolcVideoUpscaleGen:       billing_setting.BillingModeTieredExpr,
 	}, map[string]string{
-		influencerMotionModel:            `tier("base", u("seconds") * 0.8)`,
-		service.InfluencerVideoModelSeedance26:          `tier("720p", u("seconds") * 0.8)`,
-		service.ModelVolcVideoUpscaleGen: `u("resolution") == "1080p" && u("fps_tier") == "lte30" ? tier("1080p_30", u("seconds") * 0.01) : tier("720p_30", u("seconds") * 0.005)`,
+		influencerMotionModel:                  `tier("base", u("seconds") * 0.8)`,
+		service.InfluencerVideoModelSeedance26: `tier("720p", u("seconds") * 0.8)`,
+		service.ModelVolcVideoUpscaleGen:       `u("resolution") == "1080p" && u("fps_tier") == "lte30" ? tier("1080p_30", u("seconds") * 0.01) : tier("720p_30", u("seconds") * 0.005)`,
 	})
 
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"seedance-2-5-480p-plus":0.9,"seedance-2-5-720p-plus":1.1,"seedance-2-6-720p-plus":1.1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1,"inf-volc-video-upscale":1.2,"inf-seedance-2-5-480p":0.5,"inf-seedance-2-5-480p-recreate":0.4,"inf-seedance-2-5-720p":0.7,"inf-seedance-2-6-720p":0.7,"inf-seedance-2-6-720p-recreate":0.6}`))
@@ -517,8 +518,8 @@ func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
 	pgRec := httptest.NewRecorder()
 	pgRouter.ServeHTTP(pgRec, pgReq)
 	require.Equal(t, http.StatusOK, pgRec.Code, pgRec.Body.String())
-	assert.Contains(t, pgRec.Body.String(), `"using_group":"inf-seedance-2-5-720p"`)
-	assert.Contains(t, pgRec.Body.String(), `"header":"inf-seedance-2-5-720p"`)
+	assert.Contains(t, pgRec.Body.String(), `"using_group":"inf-seedance-2-6-720p"`)
+	assert.Contains(t, pgRec.Body.String(), `"header":"inf-seedance-2-6-720p"`)
 
 	// Recreate quote helper uses inf-seedance-2-5-480p (since recreate-only was disabled) and falls back cleanly when inf-* ratios are removed.
 	recreateQuote := influencerRecreatePricingFor(10, user.Group)
@@ -541,7 +542,8 @@ func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
 	gCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	gCtx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 	assert.Equal(t, "seedance-2-6-720p-plus", resolveInfluencerVideoRouteGroup(gCtx, "720p", "motion", service.InfluencerSurfaceApp, true))
-	assert.Equal(t, "seedance-2-5-720p-plus", resolveInfluencerVideoRouteGroup(gCtx, "720p", "motion", service.InfluencerSurfaceWeb, true))
+	assert.Equal(t, "seedance-2-6-720p-plus", resolveInfluencerVideoRouteGroup(gCtx, "720p", "motion", service.InfluencerSurfaceWeb, true))
+	assert.Equal(t, "seedance-2-5-720p-plus", resolveInfluencerVideoRouteGroup(gCtx, "720p", "motion", service.InfluencerSurfaceCLI, true))
 	assert.Equal(t, "seedance-2-5-1080p-plus", resolveInfluencerVideoRouteGroup(gCtx, "1080p", "motion", service.InfluencerSurfaceApp, true))
 }
 
@@ -1284,20 +1286,24 @@ func TestInfluencerWebPGImagePrivateRoutingAndFallback(t *testing.T) {
 	assert.InDelta(t, 0.32, recQuote["unit_usd"].(float64), 1e-9)
 }
 
-func TestInfluencerApp720pRoutesToSeedance26Only(t *testing.T) {
+func TestInfluencerAppAndWeb720pRouteToSeedance26(t *testing.T) {
 	assert.Equal(t, "seedance-2-6", service.ResolveInfluencerVideoModel("720p", service.InfluencerSurfaceApp))
 	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("480p", service.InfluencerSurfaceApp))
 	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("1080p", service.InfluencerSurfaceApp))
-	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("720p", service.InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-6", service.ResolveInfluencerVideoModel("720p", service.InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("480p", service.InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("1080p", service.InfluencerSurfaceWeb))
 	assert.Equal(t, "seedance-2-5", service.ResolveInfluencerVideoModel("720p", service.InfluencerSurfaceCLI))
 
 	assert.Equal(t, []string{"inf-seedance-2-6-720p"}, service.ResolveInfluencerVideoPrivateGroups("720p", "motion", service.InfluencerSurfaceApp))
 	assert.Equal(t, []string{"inf-seedance-2-6-720p-recreate", "inf-seedance-2-6-720p"}, service.ResolveInfluencerVideoPrivateGroups("720p", "recreate", service.InfluencerSurfaceApp))
 	assert.Equal(t, []string{"inf-seedance-2-5-480p"}, service.ResolveInfluencerVideoPrivateGroups("480p", "motion", service.InfluencerSurfaceApp))
 	assert.Equal(t, []string{"inf-seedance-2-5-1080p"}, service.ResolveInfluencerVideoPrivateGroups("1080p", "motion", service.InfluencerSurfaceApp))
-	assert.Equal(t, []string{"inf-seedance-2-5-720p"}, service.ResolveInfluencerVideoPrivateGroups("720p", "motion", service.InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-6-720p"}, service.ResolveInfluencerVideoPrivateGroups("720p", "motion", service.InfluencerSurfaceWeb))
+	assert.Equal(t, []string{"inf-seedance-2-5-720p"}, service.ResolveInfluencerVideoPrivateGroups("720p", "motion", service.InfluencerSurfaceCLI))
 	assert.Equal(t, "seedance-2-6-720p-plus", service.ResolveInfluencerVideoFallbackGroup("720p", service.InfluencerSurfaceApp))
-	assert.Equal(t, "seedance-2-5-720p-plus", service.ResolveInfluencerVideoFallbackGroup("720p", service.InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-6-720p-plus", service.ResolveInfluencerVideoFallbackGroup("720p", service.InfluencerSurfaceWeb))
+	assert.Equal(t, "seedance-2-5-720p-plus", service.ResolveInfluencerVideoFallbackGroup("720p", service.InfluencerSurfaceCLI))
 
 	engine, _, _ := seedPrivateInfControlPlaneFixture(t)
 	prevGroupRatio := ratio_setting.GetGroupRatioCopy()
@@ -1359,6 +1365,16 @@ func TestInfluencerApp720pRoutesToSeedance26Only(t *testing.T) {
 	app720Quote := app720["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
 	assert.InDelta(t, 0.682673, app720Quote["ratio"].(float64), 1e-6)
 
+	webRec, webResp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/options?surface=web", nil)
+	require.Equal(t, http.StatusOK, webRec.Code, webRec.Body.String())
+	assert.NotContains(t, webRec.Body.String(), "inf-")
+	web720 := webResp["data"].(map[string]any)["video"].(map[string]any)["resolutions"].(map[string]any)["720p"].(map[string]any)
+	assert.Equal(t, true, web720["available"])
+	assert.Equal(t, true, web720["recreate_available"])
+	web720Quote := web720["billing_quote"].(map[string]any)["groups"].(map[string]any)["default"].(map[string]any)
+	assert.InDelta(t, app720Quote["ratio"].(float64), web720Quote["ratio"].(float64), 1e-9)
+	assert.Equal(t, app720Quote["tiers"], web720Quote["tiers"])
+
 	// Recreate payload builder writes seedance-2-6 when routed via app 720p model.
 	validPrompt := "A continuous vertical 9:16 shot where @image1 stands in the sunlit cafe and slowly turns toward the camera with relaxed natural posture, soft fabric movement, steady framing, warm daylight, and subtle ambient room tone. No subtitles, no captions, no text, no watermarks."
 	out26, _, _, reason := influencerRecreateGenerationOutForModelAndGroup(influencerMotionRequest{DurationSec: 5}, "seedance-2-6", "720p", "inf-seedance-2-6-720p-recreate", validPrompt, []string{"https://cdn.example/hero.png"}, nil)
@@ -1373,4 +1389,119 @@ func TestInfluencerApp720pRoutesToSeedance26Only(t *testing.T) {
 	assert.Equal(t, []string{"https://cdn.example/a.png"}, swapOut["images"])
 	_, hasDuration := swapOut["duration"]
 	assert.False(t, hasDuration)
+}
+
+func TestInfluencerWebUsesSharedAppBillingAndRecurringBenefits(t *testing.T) {
+	engine, user, _ := seedPrivateInfControlPlaneFixture(t)
+	allowPrivateTaskMediaTest(t)
+	subjectBytes := makeTestImageBytes(t, 128, 128)
+	stubControlPlaneReferenceServer(t, subjectBytes)
+
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.AppBillingProduct{},
+		&model.AppBillingOrder{},
+		&model.AppSubscription{},
+		&model.AppCreditWallet{},
+		&model.AppQuotaReservation{},
+		&model.AppOnboardingGrant{},
+		&model.AppBenefitCounter{},
+		&model.AppWebhookEvent{},
+	))
+	restoreCfg := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+		Enabled:                    true,
+		AllowGatewayWalletFallback: true,
+		AppleBundleID:              "app.xingjingpai",
+		AccountTokenSalt:           "ctrl-test-salt-only",
+		OnboardingDeviceMaxGrants:  2,
+	})
+	t.Cleanup(restoreCfg)
+
+	subjectURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/web-billing-subject.png", subjectBytes)
+
+	// Web styling 1K sets shared app billing surface and daily recurring styling benefit.
+	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", map[string]any{
+		"request_id":     "web-shared-styling-1",
+		"surface":        "web",
+		"model":          "gpt-image-2.6",
+		"model_version":  "flare",
+		"resolution":     "1K",
+		"view_mode":      "portrait",
+		"subject_images": []string{subjectURL},
+		"prompt":         "clean studio light",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var stylingTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"]).First(&stylingTask).Error)
+	require.NotNil(t, stylingTask.PrivateData.GenerationQueue)
+	assert.Equal(t, "app", stylingTask.PrivateData.GenerationQueue.BillingSurface)
+	require.NotNil(t, stylingTask.PrivateData.GenerationQueue.AppBenefitCandidate)
+	assert.Equal(t, dto.AppBenefitDailyStyling1K, stylingTask.PrivateData.GenerationQueue.AppBenefitCandidate.Kind)
+	assert.False(t, stylingTask.PrivateData.GenerationQueue.AppBenefitCandidate.Strict)
+
+	// Web character turnaround_3 2K flare enables quarterly recurring multiview benefit,
+	// while one-time mobile onboarding multiview remains rejected on web.
+	rec, _ = influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", map[string]any{
+		"request_id":                    "web-onboard-mv-blocked-1",
+		"surface":                       "web",
+		"model":                         "gpt-image-2.6",
+		"model_version":                 "flare",
+		"view_mode":                     "turnaround_3",
+		"resolution":                    "2K",
+		"reference_images":              []map[string]any{{"slot": "front", "url": subjectURL}},
+		"use_free_onboarding_multiview": true,
+	})
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", map[string]any{
+		"request_id":       "web-shared-mv-1",
+		"surface":          "web",
+		"model":            "gpt-image-2.6",
+		"model_version":    "flare",
+		"view_mode":        "turnaround_3",
+		"resolution":       "2K",
+		"reference_images": []map[string]any{{"slot": "front", "url": subjectURL}},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var charTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"]).First(&charTask).Error)
+	require.NotNil(t, charTask.PrivateData.GenerationQueue)
+	assert.Equal(t, "app", charTask.PrivateData.GenerationQueue.BillingSurface)
+	require.NotNil(t, charTask.PrivateData.GenerationQueue.AppBenefitCandidate)
+	assert.Equal(t, dto.AppBenefitQuarterly2KMultiview, charTask.PrivateData.GenerationQueue.AppBenefitCandidate.Kind)
+	assert.False(t, charTask.PrivateData.GenerationQueue.AppBenefitCandidate.Strict)
+
+	// Web image upscale with volc-image-upscale sets shared app billing surface and unlimited benefit.
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/upscales", map[string]any{
+		"request_id": "web-shared-upscale-1",
+		"surface":    "web",
+		"media_type": "image",
+		"model":      service.ModelVolcImageUpscale,
+		"image_url":  subjectURL,
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var upscaleTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"]).First(&upscaleTask).Error)
+	require.NotNil(t, upscaleTask.PrivateData.GenerationQueue)
+	assert.Equal(t, "app", upscaleTask.PrivateData.GenerationQueue.BillingSurface)
+	require.NotNil(t, upscaleTask.PrivateData.GenerationQueue.AppBenefitCandidate)
+	assert.Equal(t, dto.AppBenefitUnlimitedImageUpscale, upscaleTask.PrivateData.GenerationQueue.AppBenefitCandidate.Kind)
+	assert.False(t, upscaleTask.PrivateData.GenerationQueue.AppBenefitCandidate.Strict)
+
+	// CLI surface stays isolated from the shared App billing ledger.
+	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", map[string]any{
+		"request_id":     "cli-isolated-styling-1",
+		"surface":        "cli",
+		"model":          "gpt-image-2.6",
+		"model_version":  "flare",
+		"resolution":     "1K",
+		"view_mode":      "portrait",
+		"subject_images": []string{subjectURL},
+		"prompt":         "clean studio light",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var cliTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", resp["data"].(map[string]any)["task_id"]).First(&cliTask).Error)
+	require.NotNil(t, cliTask.PrivateData.GenerationQueue)
+	assert.Empty(t, cliTask.PrivateData.GenerationQueue.BillingSurface)
+	assert.Nil(t, cliTask.PrivateData.GenerationQueue.AppBenefitCandidate)
 }

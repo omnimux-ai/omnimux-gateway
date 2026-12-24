@@ -751,9 +751,10 @@ func setupInfluencerFundingAPI(t *testing.T, ownerID int, cache *redis.Client) i
 		net.DefaultResolver = oldResolver
 		influencerReferenceHTTPClient, service.InfluencerBrowserVideoPreparer, service.InfluencerVideoInspector = oldClient, oldBrowser, oldInspector
 	})
-	withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr"}, map[string]string{
-		influencerImageModel:  `tier("fixture", fixed(0.01)) * image_count`,
-		influencerMotionModel: `tier("duration", u("seconds") * 0.01)`,
+	withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr", service.InfluencerVideoModelSeedance26: "tiered_expr"}, map[string]string{
+		influencerImageModel:                   `tier("fixture", fixed(0.01)) * image_count`,
+		influencerMotionModel:                  `tier("duration", u("seconds") * 0.01)`,
+		service.InfluencerVideoModelSeedance26: `tier("duration", u("seconds") * 0.01)`,
 	})
 	require.NoError(t, i18n.Init())
 
@@ -788,9 +789,14 @@ func setupInfluencerFundingAPI(t *testing.T, ownerID int, cache *redis.Client) i
 		Key: "fixture-key", BaseURL: &local.URL,
 		OtherSettings: `{"image_task_contract":{"protocol":"openai_multipart","modes":["text","reference"],"sizes":["1024x576"]}}`,
 	}).Error)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"default","gpt-image-2.5-sunburst-image":"anchor","gpt-image-2.5-sunburst-test":"image","seedance-2-5-480p-plus":"video","seedance-2-5-720p-plus":"video","seedance-2-6-720p-plus":"video","seedance-2-5-1080p-plus":"video"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.5-sunburst-image":1,"gpt-image-2.5-sunburst-test":1,"seedance-2-5-480p-plus":1,"seedance-2-5-720p-plus":1,"seedance-2-6-720p-plus":1,"seedance-2-5-1080p-plus":2}`))
 	video := model.Channel{Type: constant.ChannelTypeApiMart, Name: "local video", Key: "fixture-key", BaseURL: &local.URL, Status: common.ChannelStatusEnabled, Models: influencerMotionModel, Group: influencerMotionGroups["720p"]}
 	require.NoError(t, db.Create(&video).Error)
 	require.NoError(t, db.Model(&model.Ability{}).Where("model = ?", influencerMotionModel).UpdateColumn("channel_id", video.Id).Error)
+	video26 := model.Channel{Type: constant.ChannelTypeApiMart, Name: "local video 26", Key: "fixture-key", BaseURL: &local.URL, Status: common.ChannelStatusEnabled, Models: service.InfluencerVideoModelSeedance26, Group: "seedance-2-6-720p-plus"}
+	require.NoError(t, db.Create(&video26).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "seedance-2-6-720p-plus", Model: service.InfluencerVideoModelSeedance26, ChannelId: video26.Id, Enabled: true}).Error)
 
 	parent := model.Task{TaskID: influencerFundingParentID, UserId: ownerID, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess, Properties: model.Properties{OriginModelName: influencerImageModel, Input: `{"tier":"normal","selection":{},"brief":"a portrait"}`}, PrivateData: model.TaskPrivateData{ResultURL: "https://example.test/parent.png"}}
 	require.NoError(t, db.Create(&parent).Error)
@@ -977,6 +983,7 @@ func TestInfluencerCreationFunding(t *testing.T) {
 	t.Run("same_price_candidates", func(t *testing.T) {
 		addInfluencerFundingCandidate(t, influencerImageModel, "gpt-image-2.5-sunburst-test", "", 0)
 		addInfluencerFundingCandidate(t, influencerMotionModel, influencerMotionGroups["720p"], "", 0)
+		addInfluencerFundingCandidate(t, service.InfluencerVideoModelSeedance26, "seedance-2-6-720p-plus", "", 0)
 		f.setBalance(t, 0)
 		for _, route := range routes {
 			t.Run(route.name, func(t *testing.T) {
@@ -1021,7 +1028,7 @@ func TestInfluencerCreationFundingQuoteBoundaries(t *testing.T) {
 
 		ratios := ratio_setting.GroupRatio2JSONString()
 		t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(ratios)) })
-		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.5-sunburst-image":1,"gpt-image-2.5-sunburst-test":1,"seedance-2-5-720p-plus":2,"seedance-2-5-1080p-plus":2}`))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.5-sunburst-image":1,"gpt-image-2.5-sunburst-test":1,"seedance-2-5-720p-plus":2,"seedance-2-6-720p-plus":2,"seedance-2-5-1080p-plus":2}`))
 		f.setBalance(t, 49_999)
 		f.submit(t, motion, input, http.StatusForbidden)
 		f.setBalance(t, 50_000)
@@ -1034,9 +1041,10 @@ func TestInfluencerCreationFundingQuoteBoundaries(t *testing.T) {
 		t.Cleanup(func() {
 			quotaSettings.EnableFreeModelPreConsume = previous
 		})
-		withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr"}, map[string]string{
-			influencerImageModel:  `tier("fixture", fixed(0.01)) * image_count`,
-			influencerMotionModel: `tier("free", u("seconds") * 0)`,
+		withTieredBillingConfig(t, map[string]string{influencerImageModel: "tiered_expr", influencerMotionModel: "tiered_expr", service.InfluencerVideoModelSeedance26: "tiered_expr"}, map[string]string{
+			influencerImageModel:                   `tier("fixture", fixed(0.01)) * image_count`,
+			influencerMotionModel:                  `tier("free", u("seconds") * 0)`,
+			service.InfluencerVideoModelSeedance26: `tier("free", u("seconds") * 0)`,
 		})
 		f.setBalance(t, 0)
 		f.submit(t, motion, f.motionInput("motion"), http.StatusOK)
@@ -1050,7 +1058,7 @@ func TestInfluencerCreationFundingQuoteBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expression := tc.condition + ` ? tier("request", fixed(0.01)) : tier("other", fixed(0.02))`
-			withTieredBillingConfig(t, map[string]string{influencerMotionModel: "tiered_expr"}, map[string]string{influencerMotionModel: expression})
+			withTieredBillingConfig(t, map[string]string{influencerMotionModel: "tiered_expr", service.InfluencerVideoModelSeedance26: "tiered_expr"}, map[string]string{influencerMotionModel: expression, service.InfluencerVideoModelSeedance26: expression})
 			f.setBalance(t, 4999)
 			f.submit(t, motion, f.motionInput("recreate"), tc.status)
 		})
@@ -1100,16 +1108,17 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 	})
 	t.Run("different_channel_rates_use_cheapest_quote", func(t *testing.T) {
 		const cheaper, expensive = "fixture-cheaper-video", "fixture-expensive-video"
-		group := influencerMotionGroups["720p"]
-		withTieredBillingConfig(t, map[string]string{influencerMotionModel: "ratio", cheaper: "tiered_expr", expensive: "tiered_expr"},
+		modelName := service.InfluencerVideoModelSeedance26
+		group := "seedance-2-6-720p-plus"
+		withTieredBillingConfig(t, map[string]string{modelName: "ratio", cheaper: "tiered_expr", expensive: "tiered_expr"},
 			map[string]string{cheaper: `tier("fixture", fixed(0.01))`, expensive: `tier("fixture", fixed(0.02))`})
 		var primary model.Channel
-		require.NoError(t, model.DB.Where("name = ?", "local video").First(&primary).Error)
+		require.NoError(t, model.DB.Where("name = ?", "local video 26").First(&primary).Error)
 		channel := model.DB.Model(&model.Channel{}).Where("id = ?", primary.Id)
-		require.NoError(t, channel.UpdateColumn("model_mapping", fmt.Sprintf(`{%q:%q}`, influencerMotionModel, cheaper)).Error)
+		require.NoError(t, channel.UpdateColumn("model_mapping", fmt.Sprintf(`{%q:%q}`, modelName, cheaper)).Error)
 		t.Cleanup(func() { require.NoError(t, channel.UpdateColumn("model_mapping", primary.ModelMapping).Error) })
 		// The expensive candidate sorts first in both the channel and ability lists.
-		addInfluencerFundingCandidate(t, influencerMotionModel, group, expensive, 10)
+		addInfluencerFundingCandidate(t, modelName, group, expensive, 10)
 		t.Run("neither_candidate_funded", func(t *testing.T) {
 			f.setBalance(t, 4_999)
 			f.submit(t, motion, f.motionInput("motion"), http.StatusForbidden)
@@ -1119,7 +1128,7 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			f.submit(t, motion, f.motionInput("motion"), http.StatusOK)
 		})
 		t.Run("expensive_candidate_alone", func(t *testing.T) {
-			binding := model.Ability{Group: group, Model: influencerMotionModel, ChannelId: primary.Id}
+			binding := model.Ability{Group: group, Model: modelName, ChannelId: primary.Id}
 			require.NoError(t, model.DB.Model(&binding).UpdateColumn("enabled", false).Error)
 			t.Cleanup(func() { require.NoError(t, model.DB.Model(&binding).UpdateColumn("enabled", true).Error) })
 			f.setBalance(t, 5_000)

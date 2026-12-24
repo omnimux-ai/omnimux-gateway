@@ -462,9 +462,10 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	req.Framing = strings.TrimSpace(req.Framing)
 	req.Resolution = strings.TrimSpace(req.Resolution)
 
-	if surface == service.InfluencerSurfaceApp {
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
-	} else if req.UseFreeOnboardingMultiview {
+	}
+	if req.UseFreeOnboardingMultiview && surface != service.InfluencerSurfaceApp {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_multiview is only available on app surface")
 		return
 	}
@@ -780,7 +781,7 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 			Strict:     true,
 			DeviceHash: service.HashAppDeviceID(c.GetHeader("X-Starmiro-Device-Id")),
 		})
-	} else if surface == service.InfluencerSurfaceApp && isMultiview2KFlare {
+	} else if service.UsesSharedAppBilling(surface) && isMultiview2KFlare {
 		common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
 			Kind:   dto.AppBenefitQuarterly2KMultiview,
 			Strict: false,
@@ -936,7 +937,7 @@ func PostInfluencerCLIMultiView(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if surface == service.InfluencerSurfaceApp {
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
 	parentID := strings.TrimSpace(c.Param("task_id"))
@@ -1017,7 +1018,8 @@ func PostInfluencerCLIVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if surface == service.InfluencerSurfaceApp {
+	c.Set("influencer_request_surface", string(surface))
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
 	req.Mode, req.Resolution = strings.TrimSpace(req.Mode), strings.TrimSpace(req.Resolution)
@@ -1418,7 +1420,7 @@ func PostInfluencerCLIStyleExtract(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if surface == service.InfluencerSurfaceApp {
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
 	req.Dimension = strings.ToLower(strings.TrimSpace(req.Dimension))
@@ -1809,11 +1811,11 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	if normalizedModelVersion != "" {
 		resolvedVersion = normalizedModelVersion
 	}
-	if surface == service.InfluencerSurfaceApp {
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 		isSingle1KEligible := selectedSpec.ID == "gpt-image-2.6" && strings.EqualFold(resolvedResolution, "1K")
 		if req.UseFreeOnboardingSingleView {
-			if !isSingle1KEligible || isRetouch || viewMode != influencer.IdentityViewModePortrait {
+			if surface != service.InfluencerSurfaceApp || !isSingle1KEligible || isRetouch || viewMode != influencer.IdentityViewModePortrait {
 				influencerError(c, http.StatusBadRequest, "invalid_request", "use_free_onboarding_single_view requires gpt-image-2.6 1K portrait styling mode")
 				return
 			}

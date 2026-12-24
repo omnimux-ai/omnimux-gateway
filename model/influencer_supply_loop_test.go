@@ -631,6 +631,69 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, gapHi.ImportCount7d, gapLo.ImportCount7d)
 			assert.Equal(t, gapHi.ActiveSupplyCount, gapLo.ActiveSupplyCount)
 			assert.Greater(t, gapHi.GapScore, gapLo.GapScore*1.4)
+
+			// Web-surface positive feed events and search events retain surface="web" while aggregating into the shared "app" pool.
+			require.NoError(t, db.Create(&InfluencerFeedEvent{
+				EventID: "ev_u701_web_fav", UserID: 701, Surface: influencer.FeedSurfaceWeb, SessionID: "s_web",
+				TemplateID: "tpl_daily_seed", EventType: "template_favorite",
+				Category: influencer.FeedCategoryDailyCandid, TagsJSON: `["daily_candid","everyday_natural"]`, CreatedAt: nowSec + 350,
+			}).Error)
+			webGapSum, err := RecomputeInfluencerSupplyGaps(ctx, nowSec+360, InfluencerSupplyGapOptions{
+				Surface: "app", MinUniqueUsers: 3, MaxDirectives: 25, TTLHours: 72,
+			})
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, webGapSum.ActiveUsers, 7)
+			webBudget, err := ComputeInfluencerActiveSupplyBudget(ctx, "app", nowSec+360, influencer.DynamicBudgetInput{})
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, webBudget.ActiveUsers, 7)
+
+			searchRes, err := RecordInfluencerSearchQuery(ctx, InfluencerSearchRecordInput{
+				Surface:         influencer.FeedSurfaceApp,
+				EventSurface:    influencer.FeedSurfaceWeb,
+				UserID:          701,
+				ActorHash:       "actor_web_701",
+				DisplayQuery:    "清冷感",
+				NormalizedQuery: "清冷感",
+				Source:          "manual",
+				ResultCount:     0,
+				WomenOnlySafe:   true,
+				Now:             time.Unix(nowSec+360, 0),
+			})
+			require.NoError(t, err)
+			assert.True(t, searchRes.Recorded)
+			searchDupRes, err := RecordInfluencerSearchQuery(ctx, InfluencerSearchRecordInput{
+				Surface:         influencer.FeedSurfaceApp,
+				EventSurface:    influencer.FeedSurfaceApp,
+				UserID:          701,
+				ActorHash:       "actor_web_701",
+				DisplayQuery:    "清冷感",
+				NormalizedQuery: "清冷感",
+				Source:          "manual",
+				ResultCount:     0,
+				WomenOnlySafe:   true,
+				Now:             time.Unix(nowSec+365, 0),
+			})
+			require.NoError(t, err)
+			assert.True(t, searchDupRes.DuplicateToday, "same actor searching same term across web and app same day must dedup")
+			var webSearchEv InfluencerSearchQueryEvent
+			require.NoError(t, db.Where("user_id = ? AND normalized_query = ?", 701, "清冷感").First(&webSearchEv).Error)
+			assert.Equal(t, influencer.FeedSurfaceWeb, webSearchEv.Surface)
+			var sharedCrawlTarget InfluencerSearchCrawlTarget
+			require.NoError(t, db.Where("normalized_query = ?", "清冷感").First(&sharedCrawlTarget).Error)
+			assert.Equal(t, influencer.FeedSurfaceApp, sharedCrawlTarget.Surface)
+			hotCandidates, err := ListHotInfluencerSearchQueries(ctx, influencer.FeedSurfaceApp, nowSec+370, 20)
+			require.NoError(t, err)
+			foundHot := false
+			for _, c := range hotCandidates {
+				if c.NormalizedQuery == "清冷感" {
+					foundHot = true
+					break
+				}
+			}
+			assert.True(t, foundHot)
+			recompSum, err := RecomputeInfluencerSearchCrawlTargets(ctx, influencer.FeedSurfaceApp, nowSec+370, InfluencerSearchCrawlRecomputeOptions{})
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, recompSum.ActiveTargets, 1)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)

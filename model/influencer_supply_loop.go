@@ -581,7 +581,7 @@ func RecomputeInfluencerSupplyGaps(ctx context.Context, nowSec int64, opts Influ
 	}
 	var events []InfluencerFeedEvent
 	if err := DB.WithContext(ctx).
-		Where("surface = ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", opts.Surface, window72hStart, positiveEventTypes).
+		Where("surface IN ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", influencerSharedEventSurfaces(opts.Surface), window72hStart, positiveEventTypes).
 		Find(&events).Error; err != nil {
 		return summary, err
 	}
@@ -1134,7 +1134,7 @@ func ComputeInfluencerActiveSupplyBudget(ctx context.Context, surface string, no
 	var events []InfluencerFeedEvent
 	if err := DB.WithContext(ctx).
 		Select("user_id", "event_type", "template_id", "category", "tags_json", "created_at").
-		Where("surface = ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", surface, window72hStart, positiveEventTypes).
+		Where("surface IN ? AND user_id > 0 AND created_at >= ? AND event_type IN ?", influencerSharedEventSurfaces(surface), window72hStart, positiveEventTypes).
 		Find(&events).Error; err != nil {
 		return influencer.DynamicBudgetResult{}, err
 	}

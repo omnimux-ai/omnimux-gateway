@@ -60,8 +60,8 @@ func TestPrepareInfluencerMotionRequestRecreateHasNoVideo(t *testing.T) {
 	assert.NotContains(t, out, "audio_urls")
 	assert.NotContains(t, out, "videos")
 	assert.NotContains(t, out, "audios")
-	assert.Equal(t, "seedance-2-5", out["model"])
-	assert.Equal(t, "seedance-2-5-720p-plus", out["group"])
+	assert.Equal(t, "seedance-2-6", out["model"])
+	assert.Equal(t, "seedance-2-6-720p-plus", out["group"])
 	assert.Equal(t, "video_multi_ref", out["operation"])
 	assert.Equal(t, "5", out["seconds"])
 	assert.Equal(t, "9:16", out["aspect_ratio"])
@@ -325,10 +325,11 @@ func TestInfluencerRecreatePricingUsesResolutionGroup(t *testing.T) {
 		_ = ratio_setting.UpdateModelPriceByJSONString(string(originalPrices))
 		_ = ratio_setting.UpdateGroupRatioByJSONString(string(originalGroups))
 	})
-	withTieredBillingConfig(t, map[string]string{"seedance-2-5": "tiered_expr"}, map[string]string{
+	withTieredBillingConfig(t, map[string]string{"seedance-2-5": "tiered_expr", "seedance-2-6": "tiered_expr"}, map[string]string{
 		"seedance-2-5": `tier("base", u("seconds") * 0.8)`,
+		"seedance-2-6": `tier("base", u("seconds") * 0.8)`,
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"seedance-2-5-480p-plus":0.15625,"seedance-2-5-720p-plus":0.266544,"seedance-2-5-1080p-plus":0.376838}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"seedance-2-5-480p-plus":0.15625,"seedance-2-5-720p-plus":0.266544,"seedance-2-6-720p-plus":0.266544,"seedance-2-5-1080p-plus":0.376838}`))
 
 	c := recreateTestContext()
 	c.Set("group", "default")
@@ -344,7 +345,7 @@ func TestInfluencerRecreatePricingUsesResolutionGroup(t *testing.T) {
 	assert.InDelta(t, 33.161744, pricing["1080p"], 0.02)
 
 	withTieredBillingConfig(t, map[string]string{}, map[string]string{})
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-2-5":0.8}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-2-5":0.8,"seedance-2-6":0.8}`))
 	assert.Nil(t, influencerRecreatePricing(c, 11), "legacy ModelPrice must not fall back after Phase 2 cutoff")
 }
 

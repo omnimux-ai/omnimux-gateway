@@ -326,6 +326,17 @@ func parseDislikedTagsActive(raw string) map[string]bool {
 	return out
 }
 
+// resolveSharedInfluencerExplorePool maps consumer product surfaces (web and app)
+// onto the single canonical live explore/recommendation/favorites/search pool
+// so favorites, search queries, editorial campaigns, and template features stay
+// unified across App and Web without altering DB schemas.
+func resolveSharedInfluencerExplorePool(requestedSurface string) string {
+	if requestedSurface == influencerExploreSurfaceWeb || requestedSurface == influencerExploreSurfaceApp {
+		return influencerExploreSurfaceApp
+	}
+	return requestedSurface
+}
+
 // GetInfluencerExploreFeed handles GET /api/influencer/v1/explore/feed with optional auth (TryUserAuth).
 func GetInfluencerExploreFeed(c *gin.Context) {
 	surface, ok := parseInfluencerExploreSurface(c.DefaultQuery("surface", influencerExploreSurfaceApp), true)
@@ -333,6 +344,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
 		return
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
 	category := strings.ToLower(strings.TrimSpace(c.DefaultQuery("category", influencer.FeedCategoryRecommended)))
 	if category == "" || category == "all" {
 		category = influencer.FeedCategoryRecommended
@@ -384,17 +396,17 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	snapshot, etag, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
+	snapshot, etag, err := loadInfluencerExploreSnapshot(ctx, driver, poolSurface)
 	if err != nil {
-		common.SysError("load influencer explore feed manifest failed (" + surface + "): " + err.Error())
+		common.SysError("load influencer explore feed manifest failed (" + poolSurface + "): " + err.Error())
 		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "failed to read explore catalog")
 		return
 	}
 
 	// Sync only when the snapshot ETag changes so anonymous GET traffic never amplifies DB writes.
-	syncInfluencerExploreFeaturesIfChanged(ctx, surface, etag, snapshot)
+	syncInfluencerExploreFeaturesIfChanged(ctx, poolSurface, etag, snapshot)
 
-	featureMap, err := model.ListInfluencerTemplateFeatures(ctx, surface)
+	featureMap, err := model.ListInfluencerTemplateFeatures(ctx, poolSurface)
 	if err != nil {
 		common.SysError("load influencer template features failed: " + err.Error())
 		featureMap = map[string]model.InfluencerTemplateFeature{}
@@ -402,7 +414,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 
 	now := time.Now()
 	nowSec := now.Unix()
-	editorialCampaigns, err := model.ListActiveEditorialCampaigns(ctx, surface, nowSec)
+	editorialCampaigns, err := model.ListActiveEditorialCampaigns(ctx, poolSurface, nowSec)
 	if err != nil {
 		common.SysError("load influencer editorial campaigns failed: " + err.Error())
 	}
@@ -560,7 +572,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 			assemblyInput.TotalRemakeSubmits = profile.TotalRemakeSubmits
 			assemblyInput.ActiveInteractions30d = profile.ActiveInteractions30d
 		}
-		if favs, fErr := model.ListInfluencerUserFavorites(ctx, userID, surface, influencer.DefaultFavoriteLimit); fErr == nil {
+		if favs, fErr := model.ListInfluencerUserFavorites(ctx, userID, poolSurface, influencer.DefaultFavoriteLimit); fErr == nil {
 			favMap := make(map[string]bool, len(favs))
 			for _, f := range favs {
 				favMap[f.TemplateID] = true
@@ -579,7 +591,7 @@ func GetInfluencerExploreFeed(c *gin.Context) {
 		} else {
 			common.SysError("load influencer fatigued templates 72h failed: " + gErr.Error())
 		}
-		if exhausted, eErr := model.GetExhaustedEditorialTemplateIDs(ctx, userID, surface, resolveInfluencerFeedEnvInt("INFLUENCER_REC_EDITORIAL_MAX_UNCLICKED", influencer.DefaultEditorialMaxUnck)); eErr == nil {
+		if exhausted, eErr := model.GetExhaustedEditorialTemplateIDs(ctx, userID, poolSurface, resolveInfluencerFeedEnvInt("INFLUENCER_REC_EDITORIAL_MAX_UNCLICKED", influencer.DefaultEditorialMaxUnck)); eErr == nil {
 			assemblyInput.ExhaustedEditorialIDs = exhausted
 		} else {
 			common.SysError("load exhausted editorial templates failed: " + eErr.Error())
@@ -898,16 +910,17 @@ func resolveTemplateTagsForSurface(ctx context.Context, surface, templateID stri
 	return nil
 }
 
-// GetInfluencerExploreFavorites handles GET /api/influencer/v1/explore/favorites?surface=app.
+// GetInfluencerExploreFavorites handles GET /api/influencer/v1/explore/favorites?surface=app|web.
 func GetInfluencerExploreFavorites(c *gin.Context) {
 	surface, ok := parseInfluencerExploreSurface(c.DefaultQuery("surface", influencerExploreSurfaceApp), true)
 	if !ok {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
 		return
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
 	userID := c.GetInt("id")
 	ctx := c.Request.Context()
-	favs, err := model.ListInfluencerUserFavorites(ctx, userID, surface, influencer.DefaultFavoriteLimit)
+	favs, err := model.ListInfluencerUserFavorites(ctx, userID, poolSurface, influencer.DefaultFavoriteLimit)
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "favorites_read_failed", "failed to load favorites")
 		return
@@ -922,9 +935,9 @@ func GetInfluencerExploreFavorites(c *gin.Context) {
 		influencerError(c, http.StatusServiceUnavailable, "storage_unavailable", "storage backend is unavailable")
 		return
 	}
-	snapshot, _, sErr := loadInfluencerExploreSnapshot(ctx, driver, surface)
+	snapshot, _, sErr := loadInfluencerExploreSnapshot(ctx, driver, poolSurface)
 	if sErr != nil {
-		common.SysError("load influencer explore favorites manifest failed (" + surface + "): " + sErr.Error())
+		common.SysError("load influencer explore favorites manifest failed (" + poolSurface + "): " + sErr.Error())
 		influencerError(c, http.StatusServiceUnavailable, "explore_unavailable", "failed to read explore catalog")
 		return
 	}
@@ -934,7 +947,7 @@ func GetInfluencerExploreFavorites(c *gin.Context) {
 			itemByID[item.ID] = item
 		}
 	}
-	features, _ := model.ListInfluencerTemplateFeatures(ctx, surface)
+	features, _ := model.ListInfluencerTemplateFeatures(ctx, poolSurface)
 
 	out := make([]gin.H, 0, len(favs))
 	for _, fav := range favs {
@@ -1004,9 +1017,10 @@ func PutInfluencerExploreFavorite(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
 		return
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
 	userID := c.GetInt("id")
 	ctx := c.Request.Context()
-	existing, err := model.ListInfluencerUserFavorites(ctx, userID, surface, influencer.DefaultFavoriteLimit)
+	existing, err := model.ListInfluencerUserFavorites(ctx, userID, poolSurface, influencer.DefaultFavoriteLimit)
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "favorite_save_failed", "failed to check favorites limit")
 		return
@@ -1023,8 +1037,8 @@ func PutInfluencerExploreFavorite(c *gin.Context) {
 		return
 	}
 
-	tags := resolveTemplateTagsForSurface(ctx, surface, templateID)
-	created, err := model.UpsertInfluencerUserFavorite(ctx, userID, surface, templateID, tags, time.Now().UnixMilli())
+	tags := resolveTemplateTagsForSurface(ctx, poolSurface, templateID)
+	created, err := model.UpsertInfluencerUserFavorite(ctx, userID, poolSurface, templateID, tags, time.Now().UnixMilli())
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "favorite_save_failed", "failed to save favorite")
 		return
@@ -1050,7 +1064,7 @@ func PutInfluencerExploreFavorite(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"template_id": templateID, "favorited": true}})
 }
 
-// DeleteInfluencerExploreFavorite handles DELETE /api/influencer/v1/explore/favorites/:templateId?surface=app.
+// DeleteInfluencerExploreFavorite handles DELETE /api/influencer/v1/explore/favorites/:templateId?surface=app|web.
 func DeleteInfluencerExploreFavorite(c *gin.Context) {
 	templateID := strings.TrimSpace(c.Param("templateId"))
 	if !influencerExploreItemIDPattern.MatchString(templateID) || len(templateID) > influencerFeedMaxTemplateIDLen {
@@ -1062,9 +1076,10 @@ func DeleteInfluencerExploreFavorite(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
 		return
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(surface)
 	userID := c.GetInt("id")
 	ctx := c.Request.Context()
-	deleted, snapshotTags, err := model.DeleteInfluencerUserFavorite(ctx, userID, surface, templateID)
+	deleted, snapshotTags, err := model.DeleteInfluencerUserFavorite(ctx, userID, poolSurface, templateID)
 	if err != nil {
 		influencerError(c, http.StatusInternalServerError, "favorite_delete_failed", "failed to remove favorite")
 		return
@@ -1111,6 +1126,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		return
 	}
 	var req struct {
+		Surface   string `json:"surface"`
 		SessionID string `json:"session_id"`
 		Events    []struct {
 			EventID    string   `json:"event_id"`
@@ -1138,6 +1154,15 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
+	defaultSurface := influencerExploreSurfaceApp
+	if strings.TrimSpace(req.Surface) != "" {
+		parsedSurf, ok := parseInfluencerExploreSurface(req.Surface, false)
+		if !ok {
+			influencerError(c, http.StatusBadRequest, "invalid_request", "surface must be web or app")
+			return
+		}
+		defaultSurface = parsedSurf
+	}
 
 	userID := c.GetInt("id")
 	ctx := c.Request.Context()
@@ -1164,7 +1189,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		}
 
 		sourceChannel := ""
-		evSurface := influencerExploreSurfaceApp
+		evSurface := defaultSurface
 		if traceID != "" && tplID != "" {
 			if attr, aErr := model.LookupInfluencerRecAttribution(ctx, userID, traceID, tplID); aErr == nil && attr != nil {
 				sourceChannel = attr.SourceChannel
@@ -1223,11 +1248,12 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		if !claimed {
 			continue
 		}
-		if eErr := model.RecordEditorialExposureEvent(ctx, userID, edRow.Surface, edRow.TemplateID, false); eErr != nil {
+		edPoolSurface := resolveSharedInfluencerExplorePool(edRow.Surface)
+		if eErr := model.RecordEditorialExposureEvent(ctx, userID, edPoolSurface, edRow.TemplateID, false); eErr != nil {
 			common.SysError("record editorial impression exposure failed: " + eErr.Error())
 		}
 		if uErr := model.DB.WithContext(ctx).Model(&model.InfluencerEditorialCampaign{}).
-			Where("surface = ? AND template_id = ? AND status = ?", edRow.Surface, edRow.TemplateID, "active").
+			Where("surface = ? AND template_id = ? AND status = ?", edPoolSurface, edRow.TemplateID, "active").
 			UpdateColumn("impressions_total", gorm.Expr("impressions_total + ?", 1)).Error; uErr != nil {
 			common.SysError("increment editorial impressions_total failed: " + uErr.Error())
 		}
@@ -1240,6 +1266,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 		if surface == "" {
 			surface = influencerExploreSurfaceApp
 		}
+		surface = resolveSharedInfluencerExplorePool(surface)
 		if fm, ok := featureMapsBySurface[surface]; ok {
 			return fm
 		}
@@ -1388,7 +1415,7 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 	for _, ev := range inserted {
 		if ev.SourceChannel == influencer.SourceChannelEditorial && ev.TemplateID != "" {
 			if ev.EventType == "template_open" || ev.EventType == "remake_click" {
-				clickedEditorial[editorialClickKey{surface: ev.Surface, templateID: ev.TemplateID}] = true
+				clickedEditorial[editorialClickKey{surface: resolveSharedInfluencerExplorePool(ev.Surface), templateID: ev.TemplateID}] = true
 			}
 		}
 	}
@@ -1402,13 +1429,16 @@ func PostInfluencerFeedEventsBatch(c *gin.Context) {
 }
 
 // recordInfluencerRemakeSubmitAttribution records a server-side remake_submit event once per taskID.
-func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, recTraceID, templateID, taskID string) {
+func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, recTraceID, templateID, taskID, fallbackSurface string) {
 	if userID <= 0 {
 		return
 	}
 	nowSec := time.Now().Unix()
 	sourceChannel := ""
 	attrSurface := influencerExploreSurfaceApp
+	if fallbackSurface == influencerExploreSurfaceWeb || fallbackSurface == influencerExploreSurfaceApp {
+		attrSurface = fallbackSurface
+	}
 	resolvedTemplateID := strings.TrimSpace(templateID)
 	traceID := strings.TrimSpace(recTraceID)
 	if len(traceID) > influencerFeedMaxTraceLen {
@@ -1425,11 +1455,12 @@ func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, re
 			}
 		}
 	}
+	poolSurface := resolveSharedInfluencerExplorePool(attrSurface)
 	eventID := "remake_" + strings.TrimSpace(taskID)
 	if strings.TrimSpace(taskID) == "" {
 		eventID = newOpaqueRecID("remake")
 	}
-	tags := resolveTemplateTagsForSurface(ctx, attrSurface, resolvedTemplateID)
+	tags := resolveTemplateTagsForSurface(ctx, poolSurface, resolvedTemplateID)
 	inserted, err := model.RecordInfluencerFeedEventsBatch(ctx, []model.InfluencerFeedEvent{{
 		EventID:       eventID,
 		UserID:        userID,
@@ -1453,7 +1484,7 @@ func recordInfluencerRemakeSubmitAttribution(ctx context.Context, userID int, re
 
 	if sourceChannel == influencer.SourceChannelEditorial && resolvedTemplateID != "" {
 		_ = model.DB.WithContext(ctx).Model(&model.InfluencerEditorialCampaign{}).
-			Where("surface = ? AND template_id = ? AND status = ?", attrSurface, resolvedTemplateID, "active").
+			Where("surface = ? AND template_id = ? AND status = ?", poolSurface, resolvedTemplateID, "active").
 			UpdateColumn("remake_submits_total", gorm.Expr("remake_submits_total + ?", 1)).Error
 	}
 

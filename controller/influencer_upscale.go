@@ -409,7 +409,7 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if surface == service.InfluencerSurfaceApp {
+	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
 	if !normalizeUpscaleRequestFields(c, &req, surface) {
@@ -435,7 +435,7 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	var prep *preparedUpscaleRequest
 	if req.MediaType == "image" {
 		prep, ok = prepareInfluencerImageUpscaleForSurface(c, req, surface)
-		if ok && surface == service.InfluencerSurfaceApp && req.Model == service.ModelVolcImageUpscale {
+		if ok && service.UsesSharedAppBilling(surface) && req.Model == service.ModelVolcImageUpscale {
 			common.SetContextKey(c, constant.ContextKeyAppBenefitCandidate, &dto.AppBenefitCandidate{
 				Kind:   dto.AppBenefitUnlimitedImageUpscale,
 				Strict: false,

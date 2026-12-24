@@ -780,10 +780,25 @@ func TestInfluencerAppBillingSingleViewOnboardingGating(t *testing.T) {
 		wantCode int
 	}{
 		{
-			name: "rejects non-app surface",
+			name: "rejects non-app cli surface",
 			body: map[string]any{
 				"request_id":                      "req-sv-nonapp-01",
 				"surface":                         "cli",
+				"model":                           "gpt-image-2.6",
+				"model_version":                   "flare",
+				"view_mode":                       "portrait",
+				"resolution":                      "1K",
+				"subject_images":                  baseSubject,
+				"prompt":                          "white gray studio background",
+				"use_free_onboarding_single_view": true,
+			},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "rejects web surface for mobile onboarding grant",
+			body: map[string]any{
+				"request_id":                      "req-sv-web-01",
+				"surface":                         "web",
 				"model":                           "gpt-image-2.6",
 				"model_version":                   "flare",
 				"view_mode":                       "portrait",
