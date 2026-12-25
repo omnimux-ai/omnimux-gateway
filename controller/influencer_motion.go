@@ -1111,10 +1111,13 @@ var errManagedInfluencerImageUnavailable = errors.New("参考图片已过期或�
 
 // verifyManagedInfluencerImageFile rejects expired, deleted, missing, or
 // unowned image URLs hosted under the configured storage driver's public
-// origin. Built-in static asset namespaces and external/task-artifact origins
-// pass through unchanged.
+// origin. It queries files first so uploads placed under static-like prefixes
+// cannot bypass ownership/expiry checks; unmatched temporary upload names
+// (`file_*`) and internal frozen/depth paths are also rejected, while other
+// unmatched static assets and external/task-artifact origins pass through.
 func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL string) error {
-	if _, _, isTrustedTpl := referencetemplates.IsTrustedTemplateAssetURL(rawURL); isTrustedTpl {
+	trimmed := strings.TrimSpace(rawURL)
+	if _, _, isTrustedTpl := referencetemplates.IsTrustedTemplateAssetURL(trimmed); isTrustedTpl {
 		return nil
 	}
 	driver := storage.GetStorageDriver()
@@ -1126,11 +1129,13 @@ func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL st
 		return nil
 	}
 	baseParsed, baseErr := url.Parse(publicBase)
-	rawParsed, rawErr := url.Parse(rawURL)
+	rawParsed, rawErr := url.Parse(trimmed)
 	if baseErr != nil || rawErr != nil || baseParsed.Host == "" || baseParsed.User != nil || baseParsed.Opaque != "" || rawParsed.Opaque != "" {
 		return nil
 	}
-	if !strings.EqualFold(rawParsed.Scheme, baseParsed.Scheme) || !strings.EqualFold(rawParsed.Hostname(), baseParsed.Hostname()) {
+	baseHost := strings.TrimSuffix(strings.ToLower(baseParsed.Hostname()), ".")
+	rawHost := strings.TrimSuffix(strings.ToLower(rawParsed.Hostname()), ".")
+	if !strings.EqualFold(rawParsed.Scheme, baseParsed.Scheme) || rawHost != baseHost {
 		return nil
 	}
 	rawPort, basePort := rawParsed.Port(), baseParsed.Port()
@@ -1152,32 +1157,34 @@ func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL st
 	if !strings.HasPrefix(relPath, "/") {
 		relPath = "/" + relPath
 	}
-	if strings.HasPrefix(relPath, "/influencer/") ||
-		strings.HasPrefix(relPath, "/reference-templates/") ||
-		strings.HasPrefix(relPath, "/task-artifacts/") {
-		return nil
-	}
+	lowerRelPath := strings.ToLower(relPath)
+	lowerBase := strings.ToLower(path.Base(relPath))
 	if model.DB == nil {
 		return nil
 	}
+	candidates := []string{trimmed}
+	if canonical := driver.GetPublicURL(strings.TrimPrefix(relPath, "/")); canonical != "" && canonical != trimmed {
+		candidates = append(candidates, canonical)
+	}
 	var files []model.File
-	if err := model.DB.WithContext(ctx).Where("file_url = ?", rawURL).Limit(2).Find(&files).Error; err != nil {
+	if err := model.DB.WithContext(ctx).Where("file_url IN ?", candidates).Limit(2).Find(&files).Error; err != nil {
 		return fmt.Errorf("file records unavailable: %w", err)
 	}
 	if len(files) > 0 {
 		if len(files) != 1 ||
-			(userID > 0 && files[0].UserId != userID) ||
+			userID <= 0 ||
+			files[0].UserId != userID ||
 			files[0].Status != model.FileStatusActive ||
 			!files[0].ExpiresAt.After(time.Now()) ||
-			driver.GetPublicURL(files[0].StorageKey) != rawURL {
+			driver.GetPublicURL(files[0].StorageKey) != trimmed {
 			return errManagedInfluencerImageUnavailable
 		}
 		return nil
 	}
-	if strings.HasPrefix(path.Base(relPath), "file_") ||
-		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerReferenceFrozen+"/") ||
-		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerReferenceDepth+"/") ||
-		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerImageFrozen+"/") {
+	if strings.HasPrefix(lowerBase, "file_") ||
+		strings.HasPrefix(lowerRelPath, "/"+model.InternalUploadPathInfluencerReferenceFrozen+"/") ||
+		strings.HasPrefix(lowerRelPath, "/"+model.InternalUploadPathInfluencerReferenceDepth+"/") ||
+		strings.HasPrefix(lowerRelPath, "/"+model.InternalUploadPathInfluencerImageFrozen+"/") {
 		return errManagedInfluencerImageUnavailable
 	}
 	return nil

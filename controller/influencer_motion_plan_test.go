@@ -927,6 +927,7 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 	pastExpiryKey := "photos/file_past_expiry.jpg"
 	otherOwnerKey := "photos/file_other_owner.jpg"
 	activeKey := "photos/file_active.jpg"
+	prefixUploadKey := "influencer/file_expired_in_prefix.jpg"
 	missingURL := driver.GetPublicURL("photos/file_missing.jpg")
 	presetURL := driver.GetPublicURL("influencer/presets/sample.webp")
 	externalURL := "https://8.8.4.4/external.png"
@@ -940,6 +941,15 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 			Status:     model.FileStatusExpired,
 			CreatedAt:  now.Add(-73 * time.Hour),
 			ExpiresAt:  now.Add(time.Hour),
+		},
+		{
+			FileId:     "file_expired_in_prefix",
+			UserId:     41,
+			StorageKey: prefixUploadKey,
+			FileUrl:    driver.GetPublicURL(prefixUploadKey),
+			Status:     model.FileStatusExpired,
+			CreatedAt:  now.Add(-73 * time.Hour),
+			ExpiresAt:  now.Add(-time.Minute),
 		},
 		{
 			FileId:     "file_past_expiry",
@@ -979,6 +989,10 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 		wantOK   bool
 	}{
 		{name: "expired status", imageURL: driver.GetPublicURL(expiredKey), wantOK: false},
+		{name: "expired under static-like prefix", imageURL: driver.GetPublicURL(prefixUploadKey), wantOK: false},
+		{name: "missing file_ under static-like prefix", imageURL: driver.GetPublicURL("influencer/file_deleted_in_prefix.jpg"), wantOK: false},
+		{name: "trailing dot host expired", imageURL: strings.Replace(driver.GetPublicURL(expiredKey), "https://8.8.8.8/", "https://8.8.8.8./", 1), wantOK: false},
+		{name: "uppercase frozen path", imageURL: driver.GetPublicURL("Influencer-Reference/Frozen/clip.png"), wantOK: false},
 		{name: "past expires_at", imageURL: driver.GetPublicURL(pastExpiryKey), wantOK: false},
 		{name: "other owner", imageURL: driver.GetPublicURL(otherOwnerKey), wantOK: false},
 		{name: "missing managed record", imageURL: missingURL, wantOK: false},
@@ -1002,11 +1016,21 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 					Code string `json:"code"`
 				} `json:"error"`
 			}
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
 			assert.Equal(t, "invalid_reference_image", body.Error.Code)
 			assert.Contains(t, rec.Body.String(), "参考图片已过期或不可用")
 		})
 	}
+
+	t.Run("unauthenticated userID fails closed for managed file row", func(t *testing.T) {
+		err := verifyManagedInfluencerImageFile(context.Background(), 0, driver.GetPublicURL(activeKey))
+		assert.ErrorIs(t, err, errManagedInfluencerImageUnavailable)
+	})
+
+	t.Run("untrimmed managed expired url is rejected", func(t *testing.T) {
+		err := verifyManagedInfluencerImageFile(context.Background(), 41, " "+driver.GetPublicURL(expiredKey)+" ")
+		assert.ErrorIs(t, err, errManagedInfluencerImageUnavailable)
+	})
 
 	t.Run("recreate analysis rejects expired managed image", func(t *testing.T) {
 		gin.SetMode(gin.TestMode)
@@ -1015,7 +1039,7 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 			c.Set("id", 41)
 			c.Next()
 		}, PostInfluencerRecreateAnalyze)
-		payload, err := json.Marshal(map[string]any{
+		payload, err := common.Marshal(map[string]any{
 			"video_url":  motionTestVideo,
 			"image_urls": []string{driver.GetPublicURL(expiredKey)},
 			"resolution": "720p",
@@ -1031,7 +1055,7 @@ func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) 
 				Code string `json:"code"`
 			} `json:"error"`
 		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
 		assert.Equal(t, "invalid_reference_image", body.Error.Code)
 		assert.Contains(t, rec.Body.String(), "参考图片已过期或不可用")
 	})

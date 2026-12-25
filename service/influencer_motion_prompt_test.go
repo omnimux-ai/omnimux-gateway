@@ -1390,3 +1390,104 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		assert.Equal(t, 15*time.Second, clampedMin)
 	})
 }
+
+func TestInfluencerMotionFetchStatusClassification(t *testing.T) {
+	prevClient := influencerMotionFetchHTTPClient
+	prevValidate := influencerMotionFetchValidateURL
+	t.Cleanup(func() {
+		influencerMotionFetchHTTPClient = prevClient
+		influencerMotionFetchValidateURL = prevValidate
+	})
+	influencerMotionFetchValidateURL = func(string) error { return nil }
+
+	for _, tc := range []struct {
+		name            string
+		status          int
+		wantUnavailable bool
+	}{
+		{name: "404 not found", status: http.StatusNotFound, wantUnavailable: true},
+		{name: "410 gone", status: http.StatusGone, wantUnavailable: true},
+		{name: "403 forbidden", status: http.StatusForbidden, wantUnavailable: true},
+		{name: "429 too many requests", status: http.StatusTooManyRequests, wantUnavailable: false},
+		{name: "500 internal server error", status: http.StatusInternalServerError, wantUnavailable: false},
+		{name: "502 bad gateway", status: http.StatusBadGateway, wantUnavailable: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+			influencerMotionFetchHTTPClient = func() *http.Client { return srv.Client() }
+
+			_, err := influencerMotionFetch(context.Background(), srv.URL+"/ref.jpg", 1024)
+			require.Error(t, err)
+			assert.Equal(t, tc.wantUnavailable, errors.Is(err, ErrInfluencerMotionReferenceUnavailable))
+		})
+	}
+
+	t.Run("200 ok returns body", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		}))
+		defer srv.Close()
+		influencerMotionFetchHTTPClient = func() *http.Client { return srv.Client() }
+
+		got, err := influencerMotionFetch(context.Background(), srv.URL+"/ref.jpg", 1024)
+		require.NoError(t, err)
+		assert.Equal(t, []byte("ok"), got)
+	})
+
+	t.Run("transport failure is not marked permanently unavailable", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		client := srv.Client()
+		url := srv.URL + "/ref.jpg"
+		srv.Close()
+		influencerMotionFetchHTTPClient = func() *http.Client { return client }
+
+		_, err := influencerMotionFetch(context.Background(), url, 1024)
+		require.Error(t, err)
+		assert.False(t, errors.Is(err, ErrInfluencerMotionReferenceUnavailable))
+	})
+
+	t.Run("pre-canceled context returns context.Canceled", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		}))
+		defer srv.Close()
+		influencerMotionFetchHTTPClient = func() *http.Client { return srv.Client() }
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := influencerMotionFetch(ctx, srv.URL+"/ref.jpg", 1024)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.False(t, errors.Is(err, ErrInfluencerMotionReferenceUnavailable))
+	})
+
+	t.Run("mid-body cancel returns context.Canceled", func(t *testing.T) {
+		started := make(chan struct{})
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("partial"))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			close(started)
+			<-r.Context().Done()
+		}))
+		defer srv.Close()
+		influencerMotionFetchHTTPClient = func() *http.Client { return srv.Client() }
+
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			<-started
+			cancel()
+		}()
+		_, err := influencerMotionFetch(ctx, srv.URL+"/ref.jpg", 1024)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.False(t, errors.Is(err, ErrInfluencerMotionReferenceUnavailable))
+	})
+}
