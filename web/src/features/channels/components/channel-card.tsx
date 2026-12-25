@@ -74,6 +74,9 @@ function ChannelCardComponent({
 
   const labelClass = 'text-muted-foreground text-[12px] font-medium select-none'
 
+  const editorClass =
+    'flex min-w-0 flex-wrap items-center justify-between gap-1 @min-[19rem]/channel-card:flex-col @min-[19rem]/channel-card:items-start'
+
   // In card view the enable/disable state is already conveyed by the inline
   // power toggle, so the plain "Enabled"/"Disabled" badge is redundant. Keep
   // only the informative states (e.g. auto-disabled, unknown) and tag rows.
@@ -86,7 +89,7 @@ function ChannelCardComponent({
     <ChannelRowActionsLayoutContext.Provider value='card'>
       <div
         data-state={isSelected ? 'selected' : undefined}
-        className='flex min-w-0 flex-col gap-3'
+        className='@container/channel-card flex min-w-0 flex-col gap-3'
       >
         {/* Row 1: selection + type, with status badge + actions menu */}
         <div className='flex items-center justify-between gap-2 max-sm:flex-wrap'>
@@ -103,9 +106,8 @@ function ChannelCardComponent({
         </div>
 
         <StatusBadgeTypeContext.Provider value='text'>
-          {/* Two expanded steppers need 308px plus their gap and the card gutters. */}
-          <div className='grid grid-cols-2 items-start gap-3 max-[370px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]'>
-            <div className='min-w-0 overflow-hidden text-sm max-sm:col-span-full'>
+          <div className='grid grid-cols-1 items-start gap-3 @min-[19rem]/channel-card:grid-cols-2 @min-[26rem]/channel-card:grid-cols-[minmax(0,1fr)_auto_auto]'>
+            <div className='col-span-full min-w-0 overflow-hidden text-sm @min-[26rem]/channel-card:col-auto'>
               {!isTagRow && (
                 <div className={labelClass}>
                   #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
@@ -113,15 +115,15 @@ function ChannelCardComponent({
               )}
               {nameCell}
             </div>
-            <div className='flex min-w-0 flex-col gap-1'>
+            <div className={editorClass}>
               <span className={labelClass}>{t('Priority')}</span>
               {priorityCell}
             </div>
-            <div className='flex min-w-0 flex-col gap-1'>
+            <div className={editorClass}>
               <span className={labelClass}>{t('Weight')}</span>
               {weightCell}
             </div>
-            <dl className='col-span-full grid grid-cols-3 gap-x-3 gap-y-1 sm:grid-cols-subgrid'>
+            <dl className='col-span-full grid grid-cols-3 gap-x-3 gap-y-1 @min-[26rem]/channel-card:grid-cols-subgrid'>
               <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
                 <dt className={labelClass}>{t('Used / Remaining')}</dt>
                 <dd className='min-w-0 text-sm tabular-nums [&_[data-slot=status-badge]]:!ml-0 [&>div]:ml-0 [&>div]:flex-wrap [&>div]:gap-x-3'>

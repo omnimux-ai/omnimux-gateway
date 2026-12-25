@@ -69,7 +69,14 @@ export function NavGroup({ title, items }: NavGroupProps) {
       <SidebarGroupLabel className='text-muted-foreground/70 px-2 text-[11px] font-medium tracking-wider uppercase'>
         {title}
       </SidebarGroupLabel>
-      <SidebarMenu>
+      {/* Split the gap-1 between adjacent buttons without moving the rows. */}
+      <SidebarMenu
+        className={
+          !isMobile && state === 'expanded'
+            ? '[&_[data-sidebar=menu-button]]:relative [&_[data-sidebar=menu-button]]:overflow-visible [&_[data-sidebar=menu-button]]:after:absolute [&_[data-sidebar=menu-button]]:after:inset-x-0 [&_[data-sidebar=menu-button]]:after:-inset-y-0.5'
+            : undefined
+        }
+      >
         {items.map((item) => {
           const key = `${item.title}-${item.url || item.type}`
 
