@@ -105,6 +105,7 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenEdit("Create, edit, and delete library inspirations, tags, and media."),
 	}},
 	{Resource: "influencer_admin", LabelKey: "Influencer library management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
+		accessTokenView("View influencer supply plan metrics and catalog administration state."),
 		accessTokenEdit("Publish a finished character from history into the inspiration library, and withdraw published characters."),
 	}},
 	{Resource: "hosted_admin", LabelKey: "Hosted channel management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{

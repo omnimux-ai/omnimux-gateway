@@ -776,4 +776,37 @@ func TestRecordPublicImportLinkPrefersCreatorKeyHandle(t *testing.T) {
 	assert.Equal(t, "douyin:DyFallback", fallbackRow.SourceCreatorKey)
 }
 
+func TestAdminSupplyPlanReallocatesSeedBudgetWhenNoEligibleCrawlableSeeds(t *testing.T) {
+	engine, _ := setupInfluencerRecTestEnv(t, makeRecCatalogItems(4))
+	mountSupplyTestRoutes(engine)
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.Option{},
+		&model.InfluencerCrawlGapDirective{},
+		&model.InfluencerSeedCreator{},
+		&model.InfluencerSearchCrawlTarget{},
+	))
+	nowSec := time.Now().Unix()
+	require.NoError(t, model.DB.Create(&model.InfluencerSeedCreator{
+		SeedCreatorID: "seed_wx_only", Platform: "wechat_channels", AuthorKey: "wx_only_creator",
+		Tier: influencer.SeedTierP1, UniqueRemakeUsers14d: 1, TotalRemakes14d: 1,
+		PrimaryTagsJSON: "[]", TriggerUserIDs7dJSON: "[]", WeeklyCap: 2, WeeklyResetAt: nowSec,
+		LastLowCVRTemplateIDsJSON: "[]", Status: influencer.SeedStatusActive, UpdatedAt: nowSec,
+	}).Error)
+
+	rec := recJSONReq(t, engine, http.MethodGet, "/api/influencer/admin/explore/app/supply/plan?daily_budget=40", 0, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var env struct {
+		Data struct {
+			DailyBudget  int                           `json:"daily_budget"`
+			Quotas       influencer.DailyCrawlQuotas   `json:"quotas"`
+			SeedCreators []model.InfluencerSeedCreator `json:"seed_creators"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &env))
+	assert.Empty(t, env.Data.SeedCreators)
+	assert.Equal(t, 0, env.Data.Quotas.SeedCreators)
+	assert.Equal(t, 10, env.Data.Quotas.ReallocatedSeed)
+	assert.Equal(t, env.Data.DailyBudget, env.Data.Quotas.GapDirectives+env.Data.Quotas.Trending+env.Data.Quotas.BaselineRefresh)
+}
+
 func ptrInt(v int) *int { return &v }

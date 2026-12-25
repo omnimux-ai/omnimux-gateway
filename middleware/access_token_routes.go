@@ -23,8 +23,9 @@ const (
 )
 
 type accessTokenRouteRule struct {
-	kind  accessTokenRuleKind
-	scope string
+	kind      accessTokenRuleKind
+	scope     string
+	anyScopes []string
 }
 
 var (
@@ -34,6 +35,13 @@ var (
 
 func accessTokenScopeRule(scope string) accessTokenRouteRule {
 	return accessTokenRouteRule{kind: accessTokenRuleScope, scope: scope}
+}
+
+func accessTokenAnyScopeRule(primary string, alternates ...string) accessTokenRouteRule {
+	scopes := make([]string, 0, 1+len(alternates))
+	scopes = append(scopes, primary)
+	scopes = append(scopes, alternates...)
+	return accessTokenRouteRule{kind: accessTokenRuleScope, scope: primary, anyScopes: scopes}
 }
 
 // accessTokenRouteRules declares the token rule of every dashboard route that
@@ -328,7 +336,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/influencer/admin/explore/:surface/supply/pending-l2":                                 accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/supply/analysis":                                  accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/supply/recompute":                                 accessTokenScopeRule("influencer_admin:write"),
-	"GET /api/influencer/admin/explore/:surface/supply/plan":                                       accessTokenScopeRule("influencer_admin:write"),
+	"GET /api/influencer/admin/explore/:surface/supply/plan":                                       accessTokenAnyScopeRule("influencer_admin:read", "influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/supply/seed-creators/:seedCreatorId/round-result": accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/supply/ingest":                                    accessTokenScopeRule("influencer_admin:write"),
 	"GET /api/influencer/admin/v1/billing/products":                                                accessTokenScopeRule("influencer_admin:write"),
@@ -505,7 +513,7 @@ func DeclareAccessTokenPermissionRoute(method, fullPath string, permission authz
 	}
 	permissionRouteRulesMu.Lock()
 	defer permissionRouteRulesMu.Unlock()
-	if existing, ok := permissionRouteRules[key]; ok && existing != rule {
+	if existing, ok := permissionRouteRules[key]; ok && !existing.equal(rule) {
 		panic(fmt.Sprintf("access token route %s is declared with %s and %s", key, existing.scope, rule.scope))
 	}
 	permissionRouteRules[key] = rule
@@ -532,9 +540,40 @@ func AccessTokenRouteRuleKeys() []string {
 	return keys
 }
 
-// Scope returns the token scope the rule requires, or "" for any/session rules.
+// Scope returns the primary token scope the rule requires, or "" for any/session rules.
 func (rule accessTokenRouteRule) Scope() string {
 	return rule.scope
+}
+
+// Scopes returns every accepted token scope for a scope rule, or nil for any/session rules.
+func (rule accessTokenRouteRule) Scopes() []string {
+	if len(rule.anyScopes) > 0 {
+		return slices.Clone(rule.anyScopes)
+	}
+	if rule.scope != "" {
+		return []string{rule.scope}
+	}
+	return nil
+}
+
+// MatchesScopes reports whether granted satisfies the rule.
+func (rule accessTokenRouteRule) MatchesScopes(granted []string) bool {
+	if rule.kind == accessTokenRuleAny {
+		return true
+	}
+	if rule.kind != accessTokenRuleScope {
+		return false
+	}
+	for _, scope := range rule.Scopes() {
+		if service.AccessTokenScopeGranted(granted, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+func (rule accessTokenRouteRule) equal(other accessTokenRouteRule) bool {
+	return rule.kind == other.kind && rule.scope == other.scope && slices.Equal(rule.anyScopes, other.anyScopes)
 }
 
 // Kind names the rule category: "scope", "any" or "session".

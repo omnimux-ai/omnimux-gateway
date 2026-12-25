@@ -10099,6 +10099,7 @@
     "{{failed}} failed": "{{failed}} 次失败",
     "Imported links management": "用户导入链接管理",
     "View imported research video link summaries, events, and alert configuration.": "查看用户导入视频链接汇总、事件流水及异常告警配置。",
+    "View influencer supply plan metrics and catalog administration state.": "查看模板供给计划指标与目录管理状态。",
     "Triage imported video links, run batch regressions, and update alert rules.": "开展导入链接选品分诊、执行批量回归及更新解析告警规则。",
     "Buy ({{amount}})": "购买 ({{amount}})",
     "Opening checkout…": "正在打开支付页…",

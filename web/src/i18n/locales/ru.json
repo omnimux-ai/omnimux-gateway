@@ -10099,6 +10099,7 @@
     "{{failed}} failed": "Сбоев: {{failed}}",
     "Imported links management": "Управление импортом ссылок",
     "View imported research video link summaries, events, and alert configuration.": "Просмотр сводки импортированных ссылок, событий и правил оповещений.",
+    "View influencer supply plan metrics and catalog administration state.": "Просмотр метрик плана пополнения и состояния управления каталогом.",
     "Triage imported video links, run batch regressions, and update alert rules.": "Разбор импортированных ссылок, запуск проверок и обновление правил оповещений.",
     "Buy ({{amount}})": "Купить ({{amount}})",
     "Opening checkout…": "Открытие страницы оплаты…",

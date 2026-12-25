@@ -694,6 +694,41 @@ func TestInfluencerSupplyLoopDatabaseMatrix(t *testing.T) {
 			recompSum, err := RecomputeInfluencerSearchCrawlTargets(ctx, influencer.FeedSurfaceApp, nowSec+370, InfluencerSearchCrawlRecomputeOptions{})
 			require.NoError(t, err)
 			assert.GreaterOrEqual(t, recompSum.ActiveTargets, 1)
+
+			// Unsupported channel-listing platforms (e.g. wechat_channels) must be excluded immediately and auto-evicted on recompute.
+			wxSeedID := deterministicSeedCreatorID("wechat_channels", "wx_channel_legacy")
+			require.NoError(t, db.Create(&InfluencerSeedCreator{
+				SeedCreatorID: wxSeedID, Platform: "wechat_channels", AuthorKey: "wx_channel_legacy",
+				Tier: influencer.SeedTierP1, UniqueRemakeUsers14d: 1, TotalRemakes14d: 2,
+				PrimaryTagsJSON: "[]", TriggerUserIDs7dJSON: "[10]", WeeklyCap: 2, WeeklyResetAt: nowSec,
+				LastLowCVRTemplateIDsJSON: "[]", Status: influencer.SeedStatusActive, UpdatedAt: nowSec,
+			}).Error)
+			require.NoError(t, UpsertInfluencerImportVideoAnalysis(ctx, &InfluencerImportVideoAnalysis{
+				MediaFingerprint: "fp_wx_1", SourceChannel: influencer.ImportChannelPublicLink, Platform: "wechat_channels",
+				AnalysisStage: influencer.AnalysisStageL1Text, IsFemaleSolo: true,
+				ActionTypesJSON: `["daily_candid"]`, AestheticStylesJSON: `["everyday_natural"]`,
+				RemakeFeasibility: 0.9, Confidence: 0.9, AnalyzedAt: nowSec,
+			}))
+			require.NoError(t, RecordInfluencerUserImportLink(ctx, &InfluencerUserImportLink{
+				UserID: 710, ImportID: "imp_wx_1", MediaFingerprint: "fp_wx_1",
+				SourceChannel: influencer.ImportChannelPublicLink, Platform: "wechat_channels",
+				SourceCreatorKey: "wechat_channels:wx_new_creator", ConvertedToRemake: true, AnalyzedAt: nowSec, CreatedAt: nowSec,
+			}))
+			eligibleBeforeRecompute, platformsBeforeRecompute, err := ListEligibleSeedCreators(ctx, nil)
+			require.NoError(t, err)
+			assert.NotContains(t, platformsBeforeRecompute, "wechat_channels")
+			for _, sc := range eligibleBeforeRecompute {
+				assert.NotEqual(t, "wechat_channels", sc.Platform)
+			}
+			_, err = RecomputeInfluencerSeedCreators(ctx, nowSec+400, InfluencerSeedCreatorOptions{Surface: "app"})
+			require.NoError(t, err)
+			var wxEvicted InfluencerSeedCreator
+			require.NoError(t, db.Where("seed_creator_id = ?", wxSeedID).First(&wxEvicted).Error)
+			assert.Equal(t, influencer.SeedStatusEvicted, wxEvicted.Status)
+			assert.Greater(t, wxEvicted.EvictedAt, int64(0))
+			var wxNewCount int64
+			require.NoError(t, db.Model(&InfluencerSeedCreator{}).Where("seed_creator_id = ?", deterministicSeedCreatorID("wechat_channels", "wx_new_creator")).Count(&wxNewCount).Error)
+			assert.Equal(t, int64(0), wxNewCount)
 		})
 	}
 	require.True(t, matched, "unsupported __TEST_REC_DB_DIALECT=%q", selected)
