@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -34,7 +37,10 @@ type InfluencerMotionDepthOptions struct {
 	SoftHead            bool
 	SuppressOuterHair   bool
 	CloseupPoseFallback bool
+	ReturnFaceBlurStyle bool
 	DriverOut           *string
+	StyleVideoURLOut    *string
+	StyleCleanupOut     *func()
 }
 
 type influencerMotionDepthOptionsKey struct{}
@@ -45,7 +51,9 @@ func WithInfluencerMotionDepthOptions(ctx context.Context, opts InfluencerMotion
 	return context.WithValue(ctx, influencerMotionDepthOptionsKey{}, opts)
 }
 
-func influencerMotionDepthOptionsFromContext(ctx context.Context) InfluencerMotionDepthOptions {
+// InfluencerMotionDepthOptionsFromContext reads depth-processing options attached via
+// WithInfluencerMotionDepthOptions.
+func InfluencerMotionDepthOptionsFromContext(ctx context.Context) InfluencerMotionDepthOptions {
 	if ctx == nil {
 		return InfluencerMotionDepthOptions{}
 	}
@@ -69,6 +77,18 @@ func InfluencerMotionDepthSoftHeadEnabled() bool {
 // (defaults to true unless explicitly turned off).
 func InfluencerMotionDepthCloseupPoseEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_CLOSEUP_POSE"))) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+// InfluencerMotionDepthStyleBlurEnabled reports whether default human remakes
+// request a face-desensitized style-reference video alongside the motion driver
+// (defaults to true unless explicitly turned off).
+func InfluencerMotionDepthStyleBlurEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR"))) {
 	case "0", "false", "no", "off":
 		return false
 	default:
@@ -116,12 +136,18 @@ func InfluencerMotionDepthEnabled() bool {
 // a silent grayscale depth video for videoURL, uploads it under the internal temporary
 // storage quota, and returns its public HTTPS URL together with a discard cleanup function.
 func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL string) (string, func(), error) {
-	return ConvertInfluencerMotionDepthVideoWithOptions(ctx, userID, videoURL, influencerMotionDepthOptionsFromContext(ctx))
+	return ConvertInfluencerMotionDepthVideoWithOptions(ctx, userID, videoURL, InfluencerMotionDepthOptionsFromContext(ctx))
 }
 
 // ConvertInfluencerMotionDepthVideoWithOptions sends explicit soft-head/hair-decoupling
 // options alongside the standard depth-video conversion request.
 func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID int, videoURL string, opts InfluencerMotionDepthOptions) (string, func(), error) {
+	if opts.StyleVideoURLOut != nil {
+		*opts.StyleVideoURLOut = ""
+	}
+	if opts.StyleCleanupOut != nil {
+		*opts.StyleCleanupOut = nil
+	}
 	if userID <= 0 {
 		return "", nil, errors.New("未授权访问")
 	}
@@ -156,6 +182,9 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	}
 	if opts.CloseupPoseFallback {
 		reqPayload["closeup_pose_fallback"] = true
+	}
+	if opts.ReturnFaceBlurStyle {
+		reqPayload["return_face_blur_style"] = true
 	}
 	reqBody, err := common.Marshal(reqPayload)
 	if err != nil {
@@ -214,17 +243,79 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	if resp.StatusCode != http.StatusOK {
 		return "", nil, fmt.Errorf("motion depth service returned HTTP %d", resp.StatusCode)
 	}
-	if resp.ContentLength > InfluencerVideoMaxBytes {
-		return "", nil, errors.New("depth video exceeds 200MiB limit")
+
+	mediaType, mediaParams, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	isMultipart := mediaErr == nil &&
+		strings.EqualFold(mediaType, "multipart/mixed") &&
+		strings.TrimSpace(mediaParams["boundary"]) != ""
+
+	var (
+		driverBytes []byte
+		styleBytes  []byte
+	)
+	if isMultipart {
+		maxMultipartBytes := int64(2*InfluencerVideoMaxBytes + 2*1024*1024)
+		if resp.ContentLength > maxMultipartBytes {
+			return "", nil, errors.New("motion depth multipart response exceeds size limit")
+		}
+		reader := multipart.NewReader(io.LimitReader(resp.Body, maxMultipartBytes+1), strings.TrimSpace(mediaParams["boundary"]))
+		for {
+			part, partErr := reader.NextPart()
+			if errors.Is(partErr, io.EOF) {
+				break
+			}
+			if partErr != nil {
+				return "", nil, fmt.Errorf("failed reading motion depth multipart response: %w", partErr)
+			}
+			_, dispParams, _ := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+			name := strings.TrimSpace(dispParams["name"])
+			if name == "" {
+				name = part.FormName()
+			}
+			if name != "driver" && name != "style" {
+				_ = part.Close()
+				continue
+			}
+			if name == "driver" && len(driverBytes) > 0 {
+				_ = part.Close()
+				return "", nil, errors.New("motion depth multipart response contains duplicate driver part")
+			}
+			if name == "style" && len(styleBytes) > 0 {
+				_ = part.Close()
+				return "", nil, errors.New("motion depth multipart response contains duplicate style part")
+			}
+			partData, readErr := io.ReadAll(io.LimitReader(part, InfluencerVideoMaxBytes+1))
+			_ = part.Close()
+			if readErr != nil {
+				return "", nil, fmt.Errorf("failed reading motion depth part %q: %w", name, readErr)
+			}
+			if len(partData) < 12 || len(partData) > InfluencerVideoMaxBytes || string(partData[4:8]) != "ftyp" {
+				return "", nil, fmt.Errorf("motion depth part %q is not a valid MP4", name)
+			}
+			switch name {
+			case "driver":
+				driverBytes = partData
+			case "style":
+				styleBytes = partData
+			}
+		}
+		if len(driverBytes) == 0 {
+			return "", nil, errors.New("motion depth multipart response missing driver MP4")
+		}
+	} else {
+		if resp.ContentLength > InfluencerVideoMaxBytes {
+			return "", nil, errors.New("depth video exceeds 200MiB limit")
+		}
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, InfluencerVideoMaxBytes+1))
+		if readErr != nil {
+			return "", nil, fmt.Errorf("failed reading depth video body: %w", readErr)
+		}
+		if len(data) < 12 || len(data) > InfluencerVideoMaxBytes || string(data[4:8]) != "ftyp" {
+			return "", nil, errors.New("motion depth response is not a valid MP4")
+		}
+		driverBytes = data
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, InfluencerVideoMaxBytes+1))
-	if err != nil {
-		return "", nil, fmt.Errorf("failed reading depth video body: %w", err)
-	}
-	if len(data) < 12 || len(data) > InfluencerVideoMaxBytes || string(data[4:8]) != "ftyp" {
-		return "", nil, errors.New("motion depth response is not a valid MP4")
-	}
 	if opts.DriverOut != nil {
 		if strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Motion-Driver")), MotionDriverPose) {
 			*opts.DriverOut = MotionDriverPose
@@ -233,7 +324,43 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 		}
 	}
 
-	return influencerMotionDepthStore(ctx, userID, data)
+	driverURL, driverCleanup, err := influencerMotionDepthStore(ctx, userID, driverBytes)
+	if err != nil {
+		return "", nil, err
+	}
+	if opts.ReturnFaceBlurStyle && opts.StyleVideoURLOut != nil && len(styleBytes) > 0 {
+		styleURL, styleCleanup, styleErr := influencerMotionDepthStore(ctx, userID, styleBytes)
+		if styleErr != nil {
+			if ctx.Err() != nil {
+				if driverCleanup != nil {
+					driverCleanup()
+				}
+				return "", nil, ctx.Err()
+			}
+			common.SysLog("influencer motion style blur upload skipped: " + styleErr.Error())
+			return driverURL, driverCleanup, nil
+		}
+		var styleCleanupOnce sync.Once
+		guardedStyleCleanup := func() {
+			styleCleanupOnce.Do(func() {
+				if styleCleanup != nil {
+					styleCleanup()
+				}
+			})
+		}
+		if opts.StyleCleanupOut != nil {
+			*opts.StyleCleanupOut = guardedStyleCleanup
+		}
+		*opts.StyleVideoURLOut = styleURL
+		combinedCleanup := func() {
+			guardedStyleCleanup()
+			if driverCleanup != nil {
+				driverCleanup()
+			}
+		}
+		return driverURL, combinedCleanup, nil
+	}
+	return driverURL, driverCleanup, nil
 }
 
 func storeInfluencerMotionDepthVideo(ctx context.Context, userID int, data []byte) (string, func(), error) {
