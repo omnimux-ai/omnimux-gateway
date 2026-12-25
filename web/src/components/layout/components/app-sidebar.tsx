@@ -75,7 +75,7 @@ export function AppSidebar() {
       <SidebarRail
         className={
           variant !== 'sidebar' && collapsible === 'icon'
-            ? 'w-6 group-data-[side=left]:-right-6'
+            ? 'group-data-[side=left]:-right-6 group-data-[side=left]:w-6'
             : undefined
         }
       />
