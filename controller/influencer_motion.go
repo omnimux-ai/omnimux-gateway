@@ -1107,7 +1107,10 @@ func influencerAbort(c *gin.Context, msg string) {
 	c.Abort()
 }
 
-var errManagedInfluencerImageUnavailable = errors.New("参考图片已过期或不可用，请重新上传后再试")
+var (
+	errManagedInfluencerImageUnavailable = errors.New("参考图片已过期或不可用，请重新上传后再试")
+	errManagedInfluencerImageArchived    = errors.New("参考图片已归档，请重新上传后再试")
+)
 
 // verifyManagedInfluencerImageFile rejects expired, deleted, missing, or
 // unowned image URLs hosted under the configured storage driver's public
@@ -1171,13 +1174,23 @@ func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL st
 		return fmt.Errorf("file records unavailable: %w", err)
 	}
 	if len(files) > 0 {
+		now := time.Now()
 		if len(files) != 1 ||
 			userID <= 0 ||
 			files[0].UserId != userID ||
-			files[0].Status != model.FileStatusActive ||
-			!files[0].ExpiresAt.After(time.Now()) ||
 			driver.GetPublicURL(files[0].StorageKey) != trimmed {
 			return errManagedInfluencerImageUnavailable
+		}
+		file := &files[0]
+		if file.Status == model.FileStatusArchived ||
+			(file.Status == model.FileStatusActive && !file.ExpiresAt.After(now) && model.IsArchivableRetentionClass(file.RetentionClass)) {
+			return errManagedInfluencerImageArchived
+		}
+		if file.Status != model.FileStatusActive || !file.ExpiresAt.After(now) {
+			return errManagedInfluencerImageUnavailable
+		}
+		if _, err := model.TouchManagedFileIfNeeded(ctx, file, now); err != nil {
+			common.SysError(common.LogText("touch managed influencer image failed (id=%d): %v", file.Id, err))
 		}
 		return nil
 	}
@@ -1197,7 +1210,7 @@ func validateInfluencerMotionSubjectImages(c *gin.Context, userID int, subjectUR
 			return false
 		}
 		if err := verifyManagedInfluencerImageFile(c.Request.Context(), userID, u); err != nil {
-			if errors.Is(err, errManagedInfluencerImageUnavailable) {
+			if errors.Is(err, errManagedInfluencerImageUnavailable) || errors.Is(err, errManagedInfluencerImageArchived) {
 				influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
 				c.Abort()
 				return false

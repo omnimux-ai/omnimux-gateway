@@ -30,13 +30,63 @@ import (
 )
 
 const (
-	MaxUploadBytes                   = 100 * 1024 * 1024 // Ordinary files and Base64 remain capped at 100MiB.
-	maxUploadMetadataBytes           = 1 << 20
-	maxBase64UploadBodyBytes         = (MaxUploadBytes+2)/3*4 + maxUploadMetadataBytes
-	maxMultipartUploadBodyBytes      = service.InfluencerVideoMaxBytes + maxUploadMetadataBytes
-	influencerReferenceUploadPurpose = "influencer_reference_video"
-	influencerReferenceUploadPath    = "influencer-reference/browser-upload"
+	MaxUploadBytes                           = 100 * 1024 * 1024 // Ordinary files and Base64 remain capped at 100MiB.
+	maxUploadMetadataBytes                   = 1 << 20
+	maxBase64UploadBodyBytes                 = (MaxUploadBytes+2)/3*4 + maxUploadMetadataBytes
+	maxMultipartUploadBodyBytes              = service.InfluencerVideoMaxBytes + maxUploadMetadataBytes
+	influencerReferenceUploadPurpose         = "influencer_reference_video"
+	influencerAppReferenceVideoUploadPurpose = "influencer_app_reference_video"
+	influencerReusableImageUploadPurpose     = "influencer_reusable_image"
+	influencerReferenceUploadPath            = "influencer-reference/browser-upload"
+	maxReusableImageUploadBytes              = 20 * 1024 * 1024
 )
+
+func normalizeUploadBaseMIME(mimeType string) string {
+	if idx := strings.Index(mimeType, ";"); idx != -1 {
+		mimeType = mimeType[:idx]
+	}
+	return strings.ToLower(strings.TrimSpace(mimeType))
+}
+
+func isAllowedReusableImageMIME(mimeType string) bool {
+	switch normalizeUploadBaseMIME(mimeType) {
+	case "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif":
+		return true
+	default:
+		return false
+	}
+}
+
+func isAllowedReferenceVideoMIME(mimeType string) bool {
+	switch normalizeUploadBaseMIME(mimeType) {
+	case "video/mp4", "video/quicktime", "video/x-quicktime", "video/webm":
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveUploadPurposeRetention(purpose, mimeType string, size int64) (string, error) {
+	switch strings.TrimSpace(purpose) {
+	case influencerReferenceUploadPurpose:
+		if !isAllowedReferenceVideoMIME(mimeType) {
+			return "", errors.New("参考视频仅支持 MP4/MOV/WebM 格式")
+		}
+		return model.FileRetentionClassReferenceVideo, nil
+	case influencerAppReferenceVideoUploadPurpose:
+		if !isAllowedReferenceVideoMIME(mimeType) || size <= 0 || size > fileUploadSizeLimit(mimeType) {
+			return "", errors.New("参考视频仅支持 MP4/MOV/WebM 格式")
+		}
+		return model.FileRetentionClassReferenceVideo, nil
+	case influencerReusableImageUploadPurpose:
+		if !isAllowedReusableImageMIME(mimeType) || size <= 0 || size > maxReusableImageUploadBytes {
+			return "", errors.New("复用参考图仅支持 20MB 以内的常见图片格式")
+		}
+		return model.FileRetentionClassReusableImage, nil
+	default:
+		return "", nil
+	}
+}
 
 // fork: reference/upscale videos use the 200MiB budget without increasing
 // the ordinary-file or Base64 limit. Declarations only set a reading budget;
@@ -277,7 +327,7 @@ func validFileUploadSize(data []byte, mimeType string, filenames ...string) bool
 // assigned by the server and persists the browser-check policy in the ticket;
 // confirmation cannot opt a general upload out of its existing content check.
 func browserReferenceUpload(purpose string, metadata *service.InfluencerVideoMetadata, mimeType string, size int64) (bool, error) {
-	if purpose != influencerReferenceUploadPurpose {
+	if strings.TrimSpace(purpose) != influencerReferenceUploadPurpose {
 		return false, nil
 	}
 	_, _, err := influencerBrowserVideoOutput(influencerMotionRequest{Mode: "motion", VideoMetadata: metadata}, influencerMotionDefaultResolution)
@@ -544,7 +594,7 @@ func checkQuota(userId int) error {
 // saveAndRecordFile handles common storage uploading and database recording.
 // videoMetadata is the validated browser declaration for the reserved
 // influencer-reference purpose; every other caller passes nil.
-func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType string, rawOriginalName string, rawFileName string, rawUploadPath string, browserVideo bool, videoMetadata *service.InfluencerVideoMetadata) (*dto.FileInfoData, error) {
+func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType string, rawOriginalName string, rawFileName string, rawUploadPath string, browserVideo bool, videoMetadata *service.InfluencerVideoMetadata, retentionClass string) (*dto.FileInfoData, error) {
 	if browserVideo && (len(rawData) == 0 || len(rawData) > service.InfluencerVideoMaxBytes) || !browserVideo && !validFileUploadSize(rawData, mimeType, rawOriginalName, rawFileName) {
 		return nil, fmt.Errorf("文件大小超过上限（支持的视频最大 200MiB，其他文件最大 100MiB）")
 	}
@@ -612,7 +662,7 @@ func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType stri
 	}
 
 	now := time.Now()
-	expiresAt := now.Add(model.DefaultFileExpireDuration)
+	expiresAt := now.Add(model.FileRetentionTTL(retentionClass))
 
 	// The reserved browser-reference purpose persists the declaration it was
 	// validated against; ordinary uploads keep the column NULL even if a caller
@@ -627,20 +677,21 @@ func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType stri
 	}
 
 	fileRecord := &model.File{
-		FileId:        fileID,
-		UserId:        userId,
-		FileName:      fileName,
-		OriginalName:  originalName,
-		FileSize:      int64(len(rawData)),
-		MimeType:      mimeType,
-		StorageKey:    storageKey,
-		UploadPath:    uploadPath,
-		FileUrl:       fileURL,
-		DownloadUrl:   downloadURL,
-		CreatedAt:     now,
-		ExpiresAt:     expiresAt,
-		Status:        model.FileStatusActive,
-		VideoMetadata: storedMetadata,
+		FileId:         fileID,
+		UserId:         userId,
+		FileName:       fileName,
+		OriginalName:   originalName,
+		FileSize:       int64(len(rawData)),
+		MimeType:       mimeType,
+		StorageKey:     storageKey,
+		UploadPath:     uploadPath,
+		FileUrl:        fileURL,
+		DownloadUrl:    downloadURL,
+		CreatedAt:      now,
+		ExpiresAt:      expiresAt,
+		Status:         model.FileStatusActive,
+		RetentionClass: retentionClass,
+		VideoMetadata:  storedMetadata,
 	}
 
 	if err := model.CreateActiveFileWithinQuota(fileRecord); err != nil {
@@ -654,17 +705,18 @@ func saveAndRecordFile(c *gin.Context, userId int, rawData []byte, mimeType stri
 	}
 
 	return &dto.FileInfoData{
-		FileID:        fileID,
-		FileName:      fileName,
-		OriginalName:  originalName,
-		FileSize:      fileRecord.FileSize,
-		MimeType:      fileRecord.MimeType,
-		UploadPath:    uploadPath,
-		FileURL:       fileURL,
-		DownloadURL:   downloadURL,
-		UploadTime:    now.Format(time.RFC3339),
-		ExpiresAt:     expiresAt.Format(time.RFC3339),
-		VideoMetadata: echoedMetadata,
+		FileID:         fileID,
+		FileName:       fileName,
+		OriginalName:   originalName,
+		FileSize:       fileRecord.FileSize,
+		MimeType:       fileRecord.MimeType,
+		UploadPath:     uploadPath,
+		FileURL:        fileURL,
+		DownloadURL:    downloadURL,
+		UploadTime:     now.Format(time.RFC3339),
+		ExpiresAt:      expiresAt.Format(time.RFC3339),
+		RetentionClass: model.NormalizeFileRetentionClass(retentionClass),
+		VideoMetadata:  echoedMetadata,
 	}, nil
 }
 
@@ -740,7 +792,7 @@ func FileUploadBase64(c *gin.Context) {
 		}
 	}
 
-	resData, err := saveAndRecordFile(c, userId, decodedBytes, mimeType, req.FileName, req.FileName, req.UploadPath, false, nil)
+	resData, err := saveAndRecordFile(c, userId, decodedBytes, mimeType, req.FileName, req.FileName, req.UploadPath, false, nil, "")
 	if err != nil {
 		code := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "配额已耗尽") {
@@ -810,14 +862,15 @@ func FileUploadStream(c *gin.Context) {
 	}
 
 	mimeType := fileHeader.Header.Get("Content-Type")
+	purpose := strings.TrimSpace(c.PostForm("purpose"))
 	var declared *service.InfluencerVideoMetadata
-	if c.PostForm("purpose") == influencerReferenceUploadPurpose {
+	if purpose == influencerReferenceUploadPurpose {
 		if err := common.UnmarshalJsonStr(c.PostForm("video_metadata"), &declared); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": "Reference video information is missing; add the video again"})
 			return
 		}
 	}
-	browserVideo, err := browserReferenceUpload(c.PostForm("purpose"), declared, mimeType, fileHeader.Size)
+	browserVideo, err := browserReferenceUpload(purpose, declared, mimeType, fileHeader.Size)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return
@@ -855,7 +908,13 @@ func FileUploadStream(c *gin.Context) {
 		mimeType = strings.TrimSpace(mimeType[:idx])
 	}
 
-	resData, err := saveAndRecordFile(c, userId, rawData, mimeType, fileHeader.Filename, fileName, uploadPath, browserVideo, declared)
+	retentionClass, err := resolveUploadPurposeRetention(purpose, mimeType, int64(len(rawData)))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
+		return
+	}
+
+	resData, err := saveAndRecordFile(c, userId, rawData, mimeType, fileHeader.Filename, fileName, uploadPath, browserVideo, declared, retentionClass)
 	if err != nil {
 		code := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "配额已耗尽") {
@@ -982,7 +1041,7 @@ func FileUploadURL(c *gin.Context) {
 		mimeType = strings.TrimSpace(mimeType[:idx])
 	}
 
-	resData, err := saveAndRecordFile(c, userId, rawData, mimeType, urlFileName, fileName, req.UploadPath, false, nil)
+	resData, err := saveAndRecordFile(c, userId, rawData, mimeType, urlFileName, fileName, req.UploadPath, false, nil, "")
 	if err != nil {
 		code := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "配额已耗尽") {
@@ -1106,7 +1165,13 @@ func FilePresignUpload(c *gin.Context) {
 		return
 	}
 
-	browserVideo, err := browserReferenceUpload(req.Purpose, req.VideoMetadata, mimeType, req.FileSize)
+	purpose := strings.TrimSpace(req.Purpose)
+	browserVideo, err := browserReferenceUpload(purpose, req.VideoMetadata, mimeType, req.FileSize)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
+		return
+	}
+	retentionClass, err := resolveUploadPurposeRetention(purpose, mimeType, req.FileSize)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return
@@ -1185,20 +1250,21 @@ func FilePresignUpload(c *gin.Context) {
 		videoMetadata = raw
 	}
 	record := &model.File{
-		FileId:        fileID,
-		UserId:        userId,
-		FileName:      fileName,
-		OriginalName:  fileName,
-		FileSize:      req.FileSize,
-		MimeType:      mimeType,
-		StorageKey:    storageKey,
-		UploadPath:    uploadPath,
-		FileUrl:       resourceURL,
-		DownloadUrl:   downloadURL,
-		CreatedAt:     now,
-		ExpiresAt:     now.Add(ttl + fileUploadConfirmMargin),
-		Status:        model.FileStatusUploadPending,
-		VideoMetadata: videoMetadata,
+		FileId:         fileID,
+		UserId:         userId,
+		FileName:       fileName,
+		OriginalName:   fileName,
+		FileSize:       req.FileSize,
+		MimeType:       mimeType,
+		StorageKey:     storageKey,
+		UploadPath:     uploadPath,
+		FileUrl:        resourceURL,
+		DownloadUrl:    downloadURL,
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(ttl + fileUploadConfirmMargin),
+		Status:         model.FileStatusUploadPending,
+		RetentionClass: retentionClass,
+		VideoMetadata:  videoMetadata,
 	}
 	if err := model.CreatePendingFileWithinQuota(record); err != nil {
 		status := http.StatusInternalServerError
@@ -1423,8 +1489,21 @@ func FileConfirmUpload(c *gin.Context) {
 		}
 	}
 
+	switch model.NormalizeFileRetentionClass(record.RetentionClass) {
+	case model.FileRetentionClassReusableImage:
+		if !isAllowedReusableImageMIME(finalMimeType) || size > maxReusableImageUploadBytes {
+			rejectUpload("复用参考图仅支持 20MB 以内的常见图片格式")
+			return
+		}
+	case model.FileRetentionClassReferenceVideo:
+		if !isAllowedReferenceVideoMIME(finalMimeType) {
+			rejectUpload("参考视频仅支持 MP4/MOV/WebM 格式")
+			return
+		}
+	}
+
 	now := time.Now()
-	expiresAt := now.Add(model.DefaultFileExpireDuration)
+	expiresAt := now.Add(model.FileRetentionTTL(record.RetentionClass))
 	if err := model.ConfirmDirectFileUpload(record.Id, userId, size, finalMimeType, expiresAt); err != nil {
 		status := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "配额已耗尽") {
@@ -1446,17 +1525,18 @@ func FileConfirmUpload(c *gin.Context) {
 		Code:    http.StatusOK,
 		Msg:     "文件上传成功",
 		Data: &dto.FileInfoData{
-			FileID:        record.FileId,
-			FileName:      record.FileName,
-			OriginalName:  record.OriginalName,
-			FileSize:      size,
-			MimeType:      finalMimeType,
-			UploadPath:    record.UploadPath,
-			FileURL:       record.FileUrl,
-			DownloadURL:   record.DownloadUrl,
-			UploadTime:    now.Format(time.RFC3339),
-			ExpiresAt:     expiresAt.Format(time.RFC3339),
-			VideoMetadata: videoMetadata,
+			FileID:         record.FileId,
+			FileName:       record.FileName,
+			OriginalName:   record.OriginalName,
+			FileSize:       size,
+			MimeType:       finalMimeType,
+			UploadPath:     record.UploadPath,
+			FileURL:        record.FileUrl,
+			DownloadURL:    record.DownloadUrl,
+			UploadTime:     now.Format(time.RFC3339),
+			ExpiresAt:      expiresAt.Format(time.RFC3339),
+			RetentionClass: model.NormalizeFileRetentionClass(record.RetentionClass),
+			VideoMetadata:  videoMetadata,
 		},
 	})
 }

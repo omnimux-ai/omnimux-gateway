@@ -53,6 +53,13 @@ func cleanupExpiredFiles() {
 				cleanupFailed = true
 				continue
 			}
+			if f.Status == model.FileStatusActive && model.IsArchivableRetentionClass(f.RetentionClass) {
+				if err := model.MarkFileArchived(f.Id, time.Now()); err != nil {
+					common.SysError(fmt.Sprintf("failed to mark file archived in db (id=%d): %v", f.Id, err))
+					cleanupFailed = true
+				}
+				continue
+			}
 			if err := model.MarkFileStatus(f.Id, model.FileStatusExpired); err != nil {
 				common.SysError(fmt.Sprintf("failed to mark file expired in db (id=%d): %v", f.Id, err))
 				cleanupFailed = true

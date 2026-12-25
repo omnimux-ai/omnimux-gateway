@@ -50,16 +50,17 @@ type FileConfirmUploadRequest struct {
 
 // FileInfoData represents uploaded file details in Evolink response format.
 type FileInfoData struct {
-	FileID       string `json:"file_id"`
-	FileName     string `json:"file_name"`
-	OriginalName string `json:"original_name"`
-	FileSize     int64  `json:"file_size"`
-	MimeType     string `json:"mime_type"`
-	UploadPath   string `json:"upload_path"`
-	FileURL      string `json:"file_url"`
-	DownloadURL  string `json:"download_url"`
-	UploadTime   string `json:"upload_time"`
-	ExpiresAt    string `json:"expires_at"`
+	FileID         string `json:"file_id"`
+	FileName       string `json:"file_name"`
+	OriginalName   string `json:"original_name"`
+	FileSize       int64  `json:"file_size"`
+	MimeType       string `json:"mime_type"`
+	UploadPath     string `json:"upload_path"`
+	FileURL        string `json:"file_url"`
+	DownloadURL    string `json:"download_url"`
+	UploadTime     string `json:"upload_time"`
+	ExpiresAt      string `json:"expires_at"`
+	RetentionClass string `json:"retention_class,omitempty"`
 	// VideoMetadata is present only when the server persisted a browser
 	// declaration for an influencer-reference upload.
 	VideoMetadata *InfluencerVideoMetadata `json:"video_metadata,omitempty"`

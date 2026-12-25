@@ -1468,16 +1468,19 @@ func TestInfluencerMotionFetchStatusClassification(t *testing.T) {
 
 	t.Run("mid-body cancel returns context.Canceled", func(t *testing.T) {
 		started := make(chan struct{})
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		release := make(chan struct{})
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("partial"))
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
 			close(started)
-			<-r.Context().Done()
+			<-release
 		}))
 		defer srv.Close()
+		defer close(release)
 		influencerMotionFetchHTTPClient = func() *http.Client { return srv.Client() }
 
 		ctx, cancel := context.WithCancel(context.Background())
