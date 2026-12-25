@@ -142,7 +142,7 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 			return
 		}
 		if err := verifyManagedInfluencerImageFile(c.Request.Context(), userID, image); err != nil {
-			if errors.Is(err, errManagedInfluencerImageUnavailable) {
+			if errors.Is(err, errManagedInfluencerImageUnavailable) || errors.Is(err, errManagedInfluencerImageArchived) {
 				influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
 				return
 			}

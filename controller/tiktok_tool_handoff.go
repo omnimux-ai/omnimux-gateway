@@ -84,7 +84,7 @@ type tiktokHandoffRecord struct {
 var (
 	tiktokHandoffTransfer = service.TransferTikTokHandoffVideo
 	tiktokHandoffStore    = func(c *gin.Context, userID int, data []byte, name string, media *service.InfluencerVideoMetadata) (*dto.FileInfoData, error) {
-		return saveAndRecordFile(c, userID, data, "video/mp4", name, name, "", true, media)
+		return saveAndRecordFile(c, userID, data, "video/mp4", name, name, "", true, media, "")
 	}
 )
 

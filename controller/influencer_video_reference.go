@@ -184,7 +184,14 @@ func influencerVideoReferenceSource(ctx context.Context, raw string, userID int)
 		return false, err
 	}
 	if len(files) > 0 {
-		return len(files) == 1 && files[0].UserId == userID && files[0].Status == model.FileStatusActive && files[0].ExpiresAt.After(time.Now()), nil
+		now := time.Now()
+		valid := len(files) == 1 && files[0].UserId == userID && files[0].Status == model.FileStatusActive && files[0].ExpiresAt.After(now)
+		if valid {
+			if _, err := model.TouchManagedFileIfNeeded(ctx, &files[0], now); err != nil {
+				common.SysError(common.LogText("touch managed influencer video failed (id=%d): %v", files[0].Id, err))
+			}
+		}
+		return valid, nil
 	}
 	return model.HasInfluencerVideoReference(ctx, userID, raw)
 }

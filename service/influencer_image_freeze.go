@@ -52,8 +52,12 @@ func ResolveInfluencerImageSourceExpiry(ctx context.Context, userID int, rawURL 
 			return time.Time{}, errors.New("image material file URL is ambiguous")
 		}
 		file := files[0]
-		if file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(time.Now()) || driver == nil || driver.GetPublicURL(file.StorageKey) != rawURL {
+		now := time.Now()
+		if file.UserId != userID || file.Status != model.FileStatusActive || !file.ExpiresAt.After(now) || driver == nil || driver.GetPublicURL(file.StorageKey) != rawURL {
 			return time.Time{}, errors.New("image material does not belong to this account or has expired")
+		}
+		if _, err := model.TouchManagedFileIfNeeded(ctx, &file, now); err != nil {
+			common.SysError(common.LogText("touch managed influencer image failed (id=%d): %v", file.Id, err))
 		}
 		return file.ExpiresAt, nil
 	}

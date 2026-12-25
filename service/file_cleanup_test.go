@@ -68,6 +68,72 @@ func TestFileExpirationCleanup(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestFileExpirationCleanupArchivesReusableUploads(t *testing.T) {
+	prevDB, prevDriver := model.DB, storage.GetStorageDriver()
+	t.Cleanup(func() {
+		model.DB = prevDB
+		storage.SetGlobalDriver(prevDriver)
+	})
+
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
+	require.NoError(t, err)
+	model.DB = db
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+
+	driver := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(driver)
+	ctx := context.Background()
+	now := time.Now()
+
+	cases := []struct {
+		fileID         string
+		key            string
+		retentionClass string
+		initStatus     int
+		wantStatus     int
+		wantArchivedAt bool
+	}{
+		{"file_arch_img", "photos/file_arch_img.jpg", model.FileRetentionClassReusableImage, model.FileStatusActive, model.FileStatusArchived, true},
+		{"file_arch_vid", "videos/file_arch_vid.mp4", model.FileRetentionClassReferenceVideo, model.FileStatusActive, model.FileStatusArchived, true},
+		{"file_exp_eph", "photos/file_exp_eph.jpg", model.FileRetentionClassEphemeral, model.FileStatusActive, model.FileStatusExpired, false},
+		{"file_exp_pend", "photos/file_exp_pend.jpg", model.FileRetentionClassReusableImage, model.FileStatusUploadPending, model.FileStatusExpired, false},
+	}
+
+	for _, tc := range cases {
+		_, err := driver.Upload(ctx, tc.key, []byte("payload"), "application/octet-stream")
+		require.NoError(t, err)
+		rec := model.File{
+			FileId:         tc.fileID,
+			UserId:         7,
+			FileName:       tc.fileID,
+			FileSize:       7,
+			MimeType:       "application/octet-stream",
+			StorageKey:     tc.key,
+			FileUrl:        "https://example.com/" + tc.key,
+			CreatedAt:      now.Add(-40 * 24 * time.Hour),
+			ExpiresAt:      now.Add(-time.Hour),
+			Status:         tc.initStatus,
+			RetentionClass: tc.retentionClass,
+		}
+		require.NoError(t, model.CreateFile(&rec))
+	}
+
+	cleanupExpiredFiles()
+
+	for _, tc := range cases {
+		got, err := model.GetFileByFileId(tc.fileID)
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantStatus, got.Status, tc.fileID)
+		if tc.wantArchivedAt {
+			assert.NotNil(t, got.ArchivedAt, tc.fileID)
+		} else {
+			assert.Nil(t, got.ArchivedAt, tc.fileID)
+		}
+		_, _, _, err = driver.Get(ctx, tc.key)
+		assert.Error(t, err, tc.fileID)
+	}
+}
+
 func TestPrepareVideoReferenceMediaManagedFiles(t *testing.T) {
 	prevDB, prevDriver := model.DB, storage.GetStorageDriver()
 	t.Cleanup(func() {

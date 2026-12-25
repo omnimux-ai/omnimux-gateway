@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,14 +24,73 @@ const (
 	FileStatusUploadPending = 4
 	// Rejected tickets stay tracked until their write window has elapsed.
 	FileStatusUploadRejected = 5
+	// FileStatusArchived marks a reusable user upload whose object was purged
+	// after inactivity while retaining DB metadata so clients can surface it.
+	FileStatusArchived = 6
 
-	DefaultUserMaxFiles                         = 2000
-	DefaultUserMaxInternalFiles                 = 2000
-	DefaultFileExpireDuration                   = 72 * time.Hour
+	FileRetentionClassEphemeral      = "ephemeral"
+	FileRetentionClassReferenceVideo = "reference_video"
+	FileRetentionClassReusableImage  = "reusable_image"
+
+	DefaultUserMaxFiles                 = 2000
+	DefaultUserMaxInternalFiles         = 2000
+	DefaultFileExpireDuration           = 72 * time.Hour
+	DefaultReferenceVideoExpireDuration = 7 * 24 * time.Hour
+	DefaultReusableImageExpireDuration  = 30 * 24 * time.Hour
+	DefaultFileTouchThrottleDuration    = 24 * time.Hour
+
 	InternalUploadPathInfluencerReferenceFrozen = "influencer-reference/frozen"
 	InternalUploadPathInfluencerReferenceDepth  = "influencer-reference/depth"
 	InternalUploadPathInfluencerImageFrozen     = "influencer-image/frozen"
 )
+
+// NormalizeFileRetentionClass maps empty or unrecognized retention classes to
+// ephemeral so legacy rows stay backward compatible.
+func NormalizeFileRetentionClass(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case FileRetentionClassReusableImage:
+		return FileRetentionClassReusableImage
+	case FileRetentionClassReferenceVideo:
+		return FileRetentionClassReferenceVideo
+	default:
+		return FileRetentionClassEphemeral
+	}
+}
+
+// IsArchivableRetentionClass reports whether an expired active record should
+// transition to FileStatusArchived instead of FileStatusExpired.
+func IsArchivableRetentionClass(raw string) bool {
+	switch NormalizeFileRetentionClass(raw) {
+	case FileRetentionClassReusableImage, FileRetentionClassReferenceVideo:
+		return true
+	default:
+		return false
+	}
+}
+
+func fileRetentionHoursFromEnv(name string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	hours, err := strconv.Atoi(raw)
+	if err != nil || hours <= 0 || hours > 8760 {
+		return fallback
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// FileRetentionTTL returns the configured active retention window for a class.
+func FileRetentionTTL(retentionClass string) time.Duration {
+	switch NormalizeFileRetentionClass(retentionClass) {
+	case FileRetentionClassReusableImage:
+		return fileRetentionHoursFromEnv("INFLUENCER_REUSABLE_IMAGE_TTL_HOURS", DefaultReusableImageExpireDuration)
+	case FileRetentionClassReferenceVideo:
+		return fileRetentionHoursFromEnv("INFLUENCER_REFERENCE_VIDEO_TTL_HOURS", DefaultReferenceVideoExpireDuration)
+	default:
+		return DefaultFileExpireDuration
+	}
+}
 
 // InternalFileUploadPaths lists server-owned temporary storage namespaces whose
 // lifecycle is managed separately from a user's personal upload library quota.
@@ -79,20 +140,23 @@ func scopeInternalQuotaFiles(db *gorm.DB) *gorm.DB {
 
 // File stores uploaded file records, expiration time, and storage locations.
 type File struct {
-	Id           int64     `json:"id" gorm:"primaryKey;autoIncrement"`
-	FileId       string    `json:"file_id" gorm:"type:varchar(64);uniqueIndex;not null"`
-	UserId       int       `json:"user_id" gorm:"index;not null"`
-	FileName     string    `json:"file_name" gorm:"type:varchar(255);not null"`
-	OriginalName string    `json:"original_name" gorm:"type:varchar(255)"`
-	FileSize     int64     `json:"file_size" gorm:"not null"`
-	MimeType     string    `json:"mime_type" gorm:"type:varchar(128);not null"`
-	StorageKey   string    `json:"storage_key" gorm:"type:varchar(512);not null"`
-	UploadPath   string    `json:"upload_path" gorm:"type:varchar(255)"`
-	FileUrl      string    `json:"file_url" gorm:"type:text;not null"`
-	DownloadUrl  string    `json:"download_url" gorm:"type:text"`
-	CreatedAt    time.Time `json:"created_at" gorm:"index;not null"`
-	ExpiresAt    time.Time `json:"expires_at" gorm:"index;not null"`
-	Status       int       `json:"status" gorm:"index;default:1"`
+	Id             int64      `json:"id" gorm:"primaryKey;autoIncrement"`
+	FileId         string     `json:"file_id" gorm:"type:varchar(64);uniqueIndex;not null"`
+	UserId         int        `json:"user_id" gorm:"index;not null"`
+	FileName       string     `json:"file_name" gorm:"type:varchar(255);not null"`
+	OriginalName   string     `json:"original_name" gorm:"type:varchar(255)"`
+	FileSize       int64      `json:"file_size" gorm:"not null"`
+	MimeType       string     `json:"mime_type" gorm:"type:varchar(128);not null"`
+	StorageKey     string     `json:"storage_key" gorm:"type:varchar(512);not null"`
+	UploadPath     string     `json:"upload_path" gorm:"type:varchar(255)"`
+	FileUrl        string     `json:"file_url" gorm:"type:text;not null"`
+	DownloadUrl    string     `json:"download_url" gorm:"type:text"`
+	CreatedAt      time.Time  `json:"created_at" gorm:"index;not null"`
+	ExpiresAt      time.Time  `json:"expires_at" gorm:"index;not null"`
+	Status         int        `json:"status" gorm:"index;default:1"`
+	RetentionClass string     `json:"retention_class,omitempty" gorm:"type:varchar(32);index;default:''"`
+	LastUsedAt     *time.Time `json:"last_used_at,omitempty" gorm:"index"`
+	ArchivedAt     *time.Time `json:"archived_at,omitempty" gorm:"index"`
 	// VideoMetadata carries the browser declaration for an
 	// influencer_reference_video upload only; every other file keeps NULL.
 	// The json serializer writes TEXT as a string on all three dialects, which
@@ -113,7 +177,7 @@ func CreateFile(file *File) error {
 		file.CreatedAt = time.Now()
 	}
 	if file.ExpiresAt.IsZero() {
-		file.ExpiresAt = file.CreatedAt.Add(DefaultFileExpireDuration)
+		file.ExpiresAt = file.CreatedAt.Add(FileRetentionTTL(file.RetentionClass))
 	}
 	if file.Status == 0 {
 		file.Status = FileStatusActive
@@ -308,6 +372,58 @@ func RejectPendingFileUpload(id int64) (bool, error) {
 // MarkFileStatus updates the status of a file record.
 func MarkFileStatus(id int64, status int) error {
 	return DB.Model(&File{}).Where("id = ?", id).Update("status", status).Error
+}
+
+// MarkFileArchived marks a reusable upload archived after storage purge while
+// preserving DB metadata so clients can surface the archived state before submit.
+func MarkFileArchived(id int64, archivedAt time.Time) error {
+	return DB.Model(&File{}).Where("id = ?", id).Updates(map[string]any{
+		"status":      FileStatusArchived,
+		"archived_at": archivedAt,
+	}).Error
+}
+
+// GetUserFilesByFileIds fetches owner-scoped file records via the unique file_id index.
+func GetUserFilesByFileIds(ctx context.Context, userID int, fileIDs []string) ([]File, error) {
+	if DB == nil || userID <= 0 || len(fileIDs) == 0 {
+		return nil, nil
+	}
+	var files []File
+	err := DB.WithContext(ctx).Where("user_id = ? AND file_id IN ?", userID, fileIDs).Find(&files).Error
+	return files, err
+}
+
+// TouchManagedFileIfNeeded slides expires_at forward for active archivable
+// uploads only after entering the second half of their TTL window and honoring
+// DefaultFileTouchThrottleDuration to bound write amplification.
+func TouchManagedFileIfNeeded(ctx context.Context, file *File, now time.Time) (bool, error) {
+	if DB == nil || file == nil || file.Id <= 0 || file.Status != FileStatusActive || !IsArchivableRetentionClass(file.RetentionClass) {
+		return false, nil
+	}
+	ttl := FileRetentionTTL(file.RetentionClass)
+	if file.ExpiresAt.Sub(now) >= ttl/2 {
+		return false, nil
+	}
+	if file.LastUsedAt != nil && now.Sub(*file.LastUsedAt) < DefaultFileTouchThrottleDuration {
+		return false, nil
+	}
+	nextExpiresAt := now.Add(ttl)
+	result := DB.WithContext(ctx).Model(&File{}).
+		Where("id = ? AND status = ? AND expires_at < ?", file.Id, FileStatusActive, nextExpiresAt).
+		Updates(map[string]any{
+			"expires_at":   nextExpiresAt,
+			"last_used_at": now,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 1 {
+		file.ExpiresAt = nextExpiresAt
+		touchedAt := now
+		file.LastUsedAt = &touchedAt
+		return true, nil
+	}
+	return false, nil
 }
 
 // DeleteFilePermanently removes a file record from the database.

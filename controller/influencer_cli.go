@@ -59,6 +59,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/tasks/:task_id", read, GetInfluencerCLITask)
 	group.GET("/tasks/:task_id/artifacts", read, GetInfluencerCLIArtifacts)
 	group.GET("/requests/:request_id", read, GetInfluencerCLIRequest)
+	group.POST("/files/status", read, middleware.GlobalWebRateLimit(nil), PostInfluencerCLIFilesStatus)
 	// fork: app-exclusive billing routes (isolated from Gateway web billing UI).
 	group.GET("/billing/catalog", read, GetInfluencerBillingCatalog)
 	group.GET("/billing/me", read, GetInfluencerBillingMe)
