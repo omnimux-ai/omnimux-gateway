@@ -79,7 +79,7 @@ export function AppSidebar() {
                 'group-data-[side=left]:-right-[1.5rem] group-data-[side=left]:w-[1.5rem]',
                 // Collapsed size-8 menu buttons grow with density. Shift only the hit area, keeping the divider on the edge.
                 'group-data-[collapsible=icon]:[--rail-shift:max(0px,calc(var(--spacing)*8-2rem))]',
-                '-mr-(--rail-shift) after:-ml-(--rail-shift)'
+                '-mr-(--rail-shift) after:-translate-x-(--rail-shift)'
               )
             : undefined
         }
