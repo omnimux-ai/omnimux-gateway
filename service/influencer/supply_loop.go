@@ -545,7 +545,17 @@ type DailyCrawlQuotas struct {
 	ReallocatedSeed int `json:"reallocated_seed"`
 }
 
-// ComputeDailyCrawlQuotas splits totalBudget 45/25/20/10 and reallocates circuit-open seed share 3:2 (15:10) to gap/trending.
+// IsSeedCreatorPlatformSupported reports whether platform supports creator profile listing (/api/research/v1/channel).
+func IsSeedCreatorPlatformSupported(platform string) bool {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "douyin", "dy", "xiaohongshu", "xhs", "rednote", "tiktok", "tt", "youtube", "yt", "instagram", "ig", "x", "twitter":
+		return true
+	default:
+		return false
+	}
+}
+
+// ComputeDailyCrawlQuotas splits totalBudget 45/25/20/10 and reallocates circuit-open or absent seed share 3:2 (15:10) to gap/trending.
 func ComputeDailyCrawlQuotas(totalBudget int, activeSeedPlatforms, openCircuitPlatforms []string) DailyCrawlQuotas {
 	if totalBudget <= 0 {
 		return DailyCrawlQuotas{}
@@ -562,7 +572,7 @@ func ComputeDailyCrawlQuotas(totalBudget int, activeSeedPlatforms, openCircuitPl
 		}
 	}
 
-	openFraction := 0.0
+	openFraction := 1.0
 	if len(activeSeedPlatforms) > 0 {
 		seen := make(map[string]bool, len(activeSeedPlatforms))
 		totalPlatforms := 0
@@ -581,8 +591,6 @@ func ComputeDailyCrawlQuotas(totalBudget int, activeSeedPlatforms, openCircuitPl
 		if totalPlatforms > 0 {
 			openFraction = float64(openCount) / float64(totalPlatforms)
 		}
-	} else if len(openSet) > 0 {
-		openFraction = 1.0
 	}
 
 	reallocated := int(math.Round(float64(baseSeed) * openFraction))
@@ -694,7 +702,7 @@ func ComputeDynamicDailyCrawlBudget(in DynamicBudgetInput) DynamicBudgetResult {
 }
 
 // ComputeDynamicCrawlQuotas splits totalBudget 55/25/12/8 when user-driven demand is present
-// (80% user-driven queues, 20% discovery/baseline) and reallocates circuit-open seed share 3:2.
+// (80% user-driven queues, 20% discovery/baseline) and reallocates circuit-open or absent seed share 3:2.
 // Falls back to ComputeDailyCrawlQuotas when userDrivenDemand <= 0.
 func ComputeDynamicCrawlQuotas(totalBudget, userDrivenDemand int, activeSeedPlatforms, openCircuitPlatforms []string) DailyCrawlQuotas {
 	if totalBudget <= 0 {
@@ -714,7 +722,7 @@ func ComputeDynamicCrawlQuotas(totalBudget, userDrivenDemand int, activeSeedPlat
 			openSet[norm] = true
 		}
 	}
-	openFraction := 0.0
+	openFraction := 1.0
 	if len(activeSeedPlatforms) > 0 {
 		seen := make(map[string]bool, len(activeSeedPlatforms))
 		totalPlatforms := 0
@@ -733,8 +741,6 @@ func ComputeDynamicCrawlQuotas(totalBudget, userDrivenDemand int, activeSeedPlat
 		if totalPlatforms > 0 {
 			openFraction = float64(openCount) / float64(totalPlatforms)
 		}
-	} else if len(openSet) > 0 {
-		openFraction = 1.0
 	}
 
 	reallocated := max(0, min(baseSeed, int(math.Round(float64(baseSeed)*openFraction))))

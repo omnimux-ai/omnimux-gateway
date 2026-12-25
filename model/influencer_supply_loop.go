@@ -1405,7 +1405,7 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 		rawPlatform, rawAuthor, hasColon := strings.Cut(strings.TrimSpace(l.SourceCreatorKey), ":")
 		platform := strings.ToLower(strings.TrimSpace(rawPlatform))
 		authorKey := strings.TrimSpace(rawAuthor)
-		if !hasColon || platform == "" || authorKey == "" {
+		if !hasColon || platform == "" || authorKey == "" || !influencer.IsSeedCreatorPlatformSupported(platform) {
 			continue
 		}
 		if platform != "douyin" && !strings.HasPrefix(authorKey, "MS4wLjAB") {
@@ -1550,6 +1550,17 @@ func RecomputeInfluencerSeedCreators(ctx context.Context, nowSec int64, opts Inf
 		return summary, err
 	}
 	for _, sc := range allCreators {
+		if !influencer.IsSeedCreatorPlatformSupported(sc.Platform) {
+			if err := DB.WithContext(ctx).Model(&InfluencerSeedCreator{}).Where("seed_creator_id = ?", sc.SeedCreatorID).Updates(map[string]any{
+				"status":     influencer.SeedStatusEvicted,
+				"evicted_at": nowSec,
+				"updated_at": nowSec,
+			}).Error; err != nil {
+				return summary, err
+			}
+			summary.EvictedCount++
+			continue
+		}
 		ckey := strings.ToLower(sc.Platform + ":" + sc.AuthorKey)
 		demotedIDs := demotedByCreator[ckey]
 		seenLow := DecodeStringSliceJSON(sc.LastLowCVRTemplateIDsJSON)
@@ -1626,10 +1637,13 @@ func ListEligibleSeedCreators(ctx context.Context, openCircuitPlatforms map[stri
 	platformSet := map[string]bool{}
 	platforms := make([]string, 0)
 	for _, sc := range rows {
+		p := strings.ToLower(strings.TrimSpace(sc.Platform))
+		if !influencer.IsSeedCreatorPlatformSupported(p) {
+			continue
+		}
 		if sc.WeeklyCap > 0 && sc.WeeklyIngestedCount >= sc.WeeklyCap {
 			continue
 		}
-		p := strings.ToLower(strings.TrimSpace(sc.Platform))
 		if p != "" && !platformSet[p] {
 			platformSet[p] = true
 			platforms = append(platforms, p)

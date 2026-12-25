@@ -89,3 +89,51 @@ func TestInfluencerCreationGuardFailsClosedWithoutUserAuth(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, response.Code)
 	}
 }
+
+func TestInfluencerAdminReadScopeLeastPrivilege(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	gin.SetMode(gin.TestMode)
+
+	admin := createMiddlewarePATUser(t, "inf-admin-read-owner", "inf-admin-read-legacy")
+	require.NoError(t, model.DB.Model(admin).Update("role", common.RoleAdminUser).Error)
+	readPAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "influencer_admin:read")
+	writePAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "influencer_admin:write")
+	researchPAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "research:read")
+
+	commonUser := createMiddlewarePATUser(t, "inf-common-read-owner", "inf-common-read-legacy")
+	commonReadPAT, _ := createMiddlewareScopedToken(t, commonUser.Id, 0, "influencer_admin:read")
+
+	// Common users cannot be granted influencer_admin:read, and OAuth 2.1 MCP excludes admin scopes.
+	_, err := service.NormalizeAccessTokenScopes(commonUser.Id, common.RoleCommonUser, []string{"influencer_admin:read"})
+	assert.ErrorIs(t, err, service.ErrAccessTokenScopeForbidden)
+	assert.False(t, service.IsOmnimuxOAuthScopeAllowed("influencer_admin:read"))
+
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
+	router := gin.New()
+	router.GET("/api/influencer/admin/explore/:surface/supply/plan", AdminAuth(), ok)
+	router.PUT("/api/influencer/admin/explore/:surface", AdminAuth(), ok)
+	router.POST("/api/influencer/admin/explore/:surface/supply/ingest", AdminAuth(), ok)
+
+	for _, tc := range []struct {
+		name, method, path, token, code string
+		status                          int
+	}{
+		{"admin read PAT can read supply plan", http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", readPAT, "", http.StatusOK},
+		{"admin write PAT retains read access", http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", writePAT, "", http.StatusOK},
+		{"admin read PAT cannot put explore snapshot", http.MethodPut, "/api/influencer/admin/explore/app", readPAT, "ACCESS_TOKEN_SCOPE_DENIED", http.StatusForbidden},
+		{"admin read PAT cannot ingest supply template", http.MethodPost, "/api/influencer/admin/explore/app/supply/ingest", readPAT, "ACCESS_TOKEN_SCOPE_DENIED", http.StatusForbidden},
+		{"research read PAT cannot read supply plan", http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", researchPAT, "ACCESS_TOKEN_SCOPE_DENIED", http.StatusForbidden},
+		{"common user with forged read scope blocked by AdminAuth", http.MethodGet, "/api/influencer/admin/explore/app/supply/plan", commonReadPAT, "", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			assert.Equal(t, tc.status, rec.Code, rec.Body.String())
+			if tc.code != "" {
+				assert.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
+			}
+		})
+	}
+}

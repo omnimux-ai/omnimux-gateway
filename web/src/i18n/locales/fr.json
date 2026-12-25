@@ -10099,6 +10099,7 @@
     "{{failed}} failed": "{{failed}} échecs",
     "Imported links management": "Gestion des liens importés",
     "View imported research video link summaries, events, and alert configuration.": "Consulter les résumés de liens vidéo importés, événements et alertes.",
+    "View influencer supply plan metrics and catalog administration state.": "Consulter les métriques du plan d'approvisionnement et l'état de gestion du catalogue.",
     "Triage imported video links, run batch regressions, and update alert rules.": "Trier les liens vidéo importés, lancer des régressions et régler les alertes.",
     "Buy ({{amount}})": "Acheter ({{amount}})",
     "Opening checkout…": "Ouverture du paiement…",

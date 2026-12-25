@@ -246,7 +246,9 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 		if !ok || rule.Kind() != "scope" {
 			continue
 		}
-		assert.True(t, knownScopes[rule.Scope()], "route %s declares unregistered scope %s", key, rule.Scope())
+		for _, scope := range rule.Scopes() {
+			assert.True(t, knownScopes[scope], "route %s declares unregistered scope %s", key, scope)
+		}
 	}
 }
 

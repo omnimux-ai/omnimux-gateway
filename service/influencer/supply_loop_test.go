@@ -142,6 +142,32 @@ func TestDynamicDailyCrawlBudgetAndQuotas(t *testing.T) {
 	assert.Equal(t, 0, qBreaker.SeedCreators)
 	assert.Equal(t, 4, qBreaker.Trending)
 	assert.Equal(t, 2, qBreaker.BaselineRefresh)
+
+	// Empty eligible seed platforms reallocate 100% of seed budget 3:2 even with no open circuit breaker.
+	qEmptyDaily := ComputeDailyCrawlQuotas(40, nil, nil)
+	assert.Equal(t, 24, qEmptyDaily.GapDirectives)
+	assert.Equal(t, 0, qEmptyDaily.SeedCreators)
+	assert.Equal(t, 12, qEmptyDaily.Trending)
+	assert.Equal(t, 4, qEmptyDaily.BaselineRefresh)
+	assert.Equal(t, 10, qEmptyDaily.ReallocatedSeed)
+
+	qEmptyDyn := ComputeDynamicCrawlQuotas(16, 12, []string{"  "}, nil)
+	assert.Equal(t, 11, qEmptyDyn.GapDirectives)
+	assert.Equal(t, 0, qEmptyDyn.SeedCreators)
+	assert.Equal(t, 4, qEmptyDyn.Trending)
+	assert.Equal(t, 1, qEmptyDyn.BaselineRefresh)
+	assert.Equal(t, 4, qEmptyDyn.ReallocatedSeed)
+}
+
+func TestIsSeedCreatorPlatformSupported(t *testing.T) {
+	supported := []string{"douyin", "dy", "xiaohongshu", "xhs", "rednote", "tiktok", "tt", "youtube", "yt", "instagram", "ig", "x", "twitter", " DOUYIN "}
+	for _, p := range supported {
+		assert.True(t, IsSeedCreatorPlatformSupported(p), "expected supported: %q", p)
+	}
+	unsupported := []string{"wechat_channels", "kuaishou", "bilibili", "private", "", "   "}
+	for _, p := range unsupported {
+		assert.False(t, IsSeedCreatorPlatformSupported(p), "expected unsupported: %q", p)
+	}
 }
 
 func TestNormalizeSourceCreatorKeyPreservesSecUIDCase(t *testing.T) {
