@@ -179,10 +179,16 @@ var influencerMotionSelectChannel = model.GetRandomSatisfiedChannel
 
 // influencerMotionFetchMedia downloads one reference; tests replace it.
 var influencerMotionFetchMedia = influencerMotionFetch
+var influencerMotionFetchHTTPClient = GetSSRFProtectedHTTPClient
+var influencerMotionFetchValidateURL = ValidateSSRFProtectedFetchURL
 
 // ErrInfluencerMotionVideoUnobserved reports that the planner provider failed to
 // confirm VIDEO prompt token consumption for an inline reference video.
 var ErrInfluencerMotionVideoUnobserved = errors.New("motion planner did not observe the reference video")
+
+// ErrInfluencerMotionReferenceUnavailable reports that a reference image or
+// video permanently returned HTTP 403, 404, or 410 during motion planning.
+var ErrInfluencerMotionReferenceUnavailable = errors.New("motion reference is unavailable")
 
 // influencerMotionInlineVideoMaxBytes and influencerMotionProxyMaxBytes bound
 // direct video upload and proxy output sizes before calling the motion planner.
@@ -482,23 +488,35 @@ func influencerMotionStripFence(text string) string {
 }
 
 func influencerMotionFetch(ctx context.Context, url string, limit int64) ([]byte, error) {
-	if err := ValidateSSRFProtectedFetchURL(url); err != nil {
+	if err := influencerMotionFetchValidateURL(url); err != nil {
 		return nil, errors.New("motion reference address is not allowed")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := GetSSRFProtectedHTTPClient().Do(req)
+	resp, err := influencerMotionFetchHTTPClient().Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("motion reference is unavailable")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusForbidden {
+			return nil, ErrInfluencerMotionReferenceUnavailable
+		}
 		return nil, errors.New("motion reference is unavailable")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(data) == 0 || int64(len(data)) > limit {
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("motion reference is empty or too large")
+	}
+	if len(data) == 0 || int64(len(data)) > limit {
 		return nil, errors.New("motion reference is empty or too large")
 	}
 	return data, nil

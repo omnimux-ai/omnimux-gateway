@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,8 +16,11 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func stubMotionPlanner(t *testing.T, plan service.InfluencerMotionPlan, err error, seen *service.InfluencerMotionPlanInput) *atomic.Int32 {
@@ -901,4 +906,251 @@ func TestPlanInfluencerMotionPromptRejectsInvalidPlannerGroupBeforeDepthConversi
 		assert.Equal(t, model.GenerationMotionPlanReady, task.PrivateData.MotionPreparation.State)
 		assert.Equal(t, "https://files.example/depth.mp4", task.PrivateData.MotionPreparation.VideoURL)
 	})
+}
+
+func TestPrepareInfluencerMotionRejectsExpiredManagedSubjectImage(t *testing.T) {
+	previousDB := model.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	model.DB = db
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		model.DB = previousDB
+		require.NoError(t, sqlDB.Close())
+	})
+
+	driver := generationMaterialStore(t)
+	now := time.Now()
+	expiredKey := "photos/file_expired.jpg"
+	pastExpiryKey := "photos/file_past_expiry.jpg"
+	otherOwnerKey := "photos/file_other_owner.jpg"
+	activeKey := "photos/file_active.jpg"
+	prefixUploadKey := "influencer/file_expired_in_prefix.jpg"
+	missingURL := driver.GetPublicURL("photos/file_missing.jpg")
+	presetURL := driver.GetPublicURL("influencer/presets/sample.webp")
+	externalURL := "https://8.8.4.4/external.png"
+
+	rows := []model.File{
+		{
+			FileId:     "file_expired",
+			UserId:     41,
+			StorageKey: expiredKey,
+			FileUrl:    driver.GetPublicURL(expiredKey),
+			Status:     model.FileStatusExpired,
+			CreatedAt:  now.Add(-73 * time.Hour),
+			ExpiresAt:  now.Add(time.Hour),
+		},
+		{
+			FileId:     "file_expired_in_prefix",
+			UserId:     41,
+			StorageKey: prefixUploadKey,
+			FileUrl:    driver.GetPublicURL(prefixUploadKey),
+			Status:     model.FileStatusExpired,
+			CreatedAt:  now.Add(-73 * time.Hour),
+			ExpiresAt:  now.Add(-time.Minute),
+		},
+		{
+			FileId:     "file_past_expiry",
+			UserId:     41,
+			StorageKey: pastExpiryKey,
+			FileUrl:    driver.GetPublicURL(pastExpiryKey),
+			Status:     model.FileStatusActive,
+			CreatedAt:  now.Add(-73 * time.Hour),
+			ExpiresAt:  now.Add(-time.Minute),
+		},
+		{
+			FileId:     "file_other_owner",
+			UserId:     99,
+			StorageKey: otherOwnerKey,
+			FileUrl:    driver.GetPublicURL(otherOwnerKey),
+			Status:     model.FileStatusActive,
+			CreatedAt:  now.Add(-time.Hour),
+			ExpiresAt:  now.Add(24 * time.Hour),
+		},
+		{
+			FileId:     "file_active",
+			UserId:     41,
+			StorageKey: activeKey,
+			FileUrl:    driver.GetPublicURL(activeKey),
+			Status:     model.FileStatusActive,
+			CreatedAt:  now.Add(-time.Hour),
+			ExpiresAt:  now.Add(24 * time.Hour),
+		},
+	}
+	for i := range rows {
+		require.NoError(t, db.Create(&rows[i]).Error)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		imageURL string
+		wantOK   bool
+	}{
+		{name: "expired status", imageURL: driver.GetPublicURL(expiredKey), wantOK: false},
+		{name: "expired under static-like prefix", imageURL: driver.GetPublicURL(prefixUploadKey), wantOK: false},
+		{name: "missing file_ under static-like prefix", imageURL: driver.GetPublicURL("influencer/file_deleted_in_prefix.jpg"), wantOK: false},
+		{name: "trailing dot host expired", imageURL: strings.Replace(driver.GetPublicURL(expiredKey), "https://8.8.8.8/", "https://8.8.8.8./", 1), wantOK: false},
+		{name: "uppercase frozen path", imageURL: driver.GetPublicURL("Influencer-Reference/Frozen/clip.png"), wantOK: false},
+		{name: "past expires_at", imageURL: driver.GetPublicURL(pastExpiryKey), wantOK: false},
+		{name: "other owner", imageURL: driver.GetPublicURL(otherOwnerKey), wantOK: false},
+		{name: "missing managed record", imageURL: missingURL, wantOK: false},
+		{name: "active owned upload", imageURL: driver.GetPublicURL(activeKey), wantOK: true},
+		{name: "built-in preset path", imageURL: presetURL, wantOK: true},
+		{name: "external public url", imageURL: externalURL, wantOK: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := validMotionRequest()
+			req["subject_image_url"] = tc.imageURL
+			rec, probe := runMotionPrepare(t, req)
+			if tc.wantOK {
+				assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+				assert.True(t, probe.reached)
+				return
+			}
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.False(t, probe.reached)
+			var body struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, "invalid_reference_image", body.Error.Code)
+			assert.Contains(t, rec.Body.String(), "参考图片已过期或不可用")
+		})
+	}
+
+	t.Run("unauthenticated userID fails closed for managed file row", func(t *testing.T) {
+		err := verifyManagedInfluencerImageFile(context.Background(), 0, driver.GetPublicURL(activeKey))
+		assert.ErrorIs(t, err, errManagedInfluencerImageUnavailable)
+	})
+
+	t.Run("untrimmed managed expired url is rejected", func(t *testing.T) {
+		err := verifyManagedInfluencerImageFile(context.Background(), 41, " "+driver.GetPublicURL(expiredKey)+" ")
+		assert.ErrorIs(t, err, errManagedInfluencerImageUnavailable)
+	})
+
+	t.Run("recreate analysis rejects expired managed image", func(t *testing.T) {
+		gin.SetMode(gin.TestMode)
+		engine := gin.New()
+		engine.POST("/api/influencer/v1/recreate/analysis", func(c *gin.Context) {
+			c.Set("id", 41)
+			c.Next()
+		}, PostInfluencerRecreateAnalyze)
+		payload, err := common.Marshal(map[string]any{
+			"video_url":  motionTestVideo,
+			"image_urls": []string{driver.GetPublicURL(expiredKey)},
+			"resolution": "720p",
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/influencer/v1/recreate/analysis", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "invalid_reference_image", body.Error.Code)
+		assert.Contains(t, rec.Body.String(), "参考图片已过期或不可用")
+	})
+}
+
+func TestPlanInfluencerMotionPromptFailsFastOnUnavailableReference(t *testing.T) {
+	t.Run("depth unavailable skips legacy planner and static fallback", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "true")
+		var depthCalls, convCalls atomic.Int32
+		legacyCalls := stubMotionPlanner(t, service.InfluencerMotionPlan{Prompt: "unused"}, nil, nil)
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				depthCalls.Add(1)
+				return service.InfluencerMotionPlan{}, service.ErrInfluencerMotionReferenceUnavailable
+			},
+			func(context.Context, int, string) (string, func(), error) {
+				convCalls.Add(1)
+				return "", nil, context.Canceled
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed-english-framing",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/expired.jpg"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "参考图片或参考视频已过期或无法访问，请重新上传后再试，视频生成未开始", err.Error())
+		assert.Equal(t, int32(1), depthCalls.Load())
+		assert.Zero(t, legacyCalls.Load(), "unavailable reference must skip legacy planner call")
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Equal(t, model.GenerationMotionPlanFailed, stored.PrivateData.MotionPreparation.State)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.Equal(t, "failed", details.DepthOutcome)
+		assert.Equal(t, "not_sent", details.LegacyOutcome)
+		assert.False(t, details.FallbackUsed)
+	})
+
+	t.Run("legacy-only unavailable returns clear message without static fallback", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK", "true")
+		stubMotionDepthDisabled(t)
+		legacyCalls := stubMotionPlanner(t, service.InfluencerMotionPlan{}, service.ErrInfluencerMotionReferenceUnavailable, nil)
+
+		out := map[string]any{
+			"prompt":     "fixed-english-framing",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/expired.jpg"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, map[string]any{"mode": "motion"})
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "参考图片或参考视频已过期或无法访问，请重新上传后再试，视频生成未开始", err.Error())
+		assert.Equal(t, int32(1), legacyCalls.Load())
+	})
+}
+
+func TestPreflightInfluencerFrozenMediaRejectsExpiredManagedImage(t *testing.T) {
+	previousDB := model.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	model.DB = db
+	require.NoError(t, db.AutoMigrate(&model.File{}))
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		model.DB = previousDB
+		require.NoError(t, sqlDB.Close())
+	})
+
+	driver := generationMaterialStore(t)
+	imageKey := "photos/file_expired_after_enqueue.jpg"
+	imageURL := driver.GetPublicURL(imageKey)
+	require.NoError(t, db.Create(&model.File{
+		FileId:     "file_expired_after_enqueue",
+		UserId:     41,
+		StorageKey: imageKey,
+		FileUrl:    imageURL,
+		Status:     model.FileStatusExpired,
+		CreatedAt:  time.Now().Add(-73 * time.Hour),
+		ExpiresAt:  time.Now().Add(-time.Minute),
+	}).Error)
+
+	err = preflightInfluencerFrozenMedia(context.Background(), 41, map[string]any{
+		"images": []any{imageURL},
+	})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, errManagedInfluencerImageUnavailable)
 }
