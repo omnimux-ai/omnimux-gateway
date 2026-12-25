@@ -41,6 +41,10 @@ func PostInfluencerCLIFilesStatus(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "file_ids is required")
 		return
 	}
+	if len(req.FileIDs) > maxInfluencerFileStatusBatch*4 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "file_ids batch is too large")
+		return
+	}
 
 	seen := make(map[string]struct{}, len(req.FileIDs))
 	unique := make([]string, 0, len(req.FileIDs))

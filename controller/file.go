@@ -69,6 +69,9 @@ func isAllowedReferenceVideoMIME(mimeType string) bool {
 func resolveUploadPurposeRetention(purpose, mimeType string, size int64) (string, error) {
 	switch strings.TrimSpace(purpose) {
 	case influencerReferenceUploadPurpose:
+		if !isAllowedReferenceVideoMIME(mimeType) {
+			return "", errors.New("参考视频仅支持 MP4/MOV/WebM 格式")
+		}
 		return model.FileRetentionClassReferenceVideo, nil
 	case influencerAppReferenceVideoUploadPurpose:
 		if !isAllowedReferenceVideoMIME(mimeType) || size <= 0 || size > fileUploadSizeLimit(mimeType) {
@@ -324,7 +327,7 @@ func validFileUploadSize(data []byte, mimeType string, filenames ...string) bool
 // assigned by the server and persists the browser-check policy in the ticket;
 // confirmation cannot opt a general upload out of its existing content check.
 func browserReferenceUpload(purpose string, metadata *service.InfluencerVideoMetadata, mimeType string, size int64) (bool, error) {
-	if purpose != influencerReferenceUploadPurpose {
+	if strings.TrimSpace(purpose) != influencerReferenceUploadPurpose {
 		return false, nil
 	}
 	_, _, err := influencerBrowserVideoOutput(influencerMotionRequest{Mode: "motion", VideoMetadata: metadata}, influencerMotionDefaultResolution)
@@ -859,14 +862,15 @@ func FileUploadStream(c *gin.Context) {
 	}
 
 	mimeType := fileHeader.Header.Get("Content-Type")
+	purpose := strings.TrimSpace(c.PostForm("purpose"))
 	var declared *service.InfluencerVideoMetadata
-	if c.PostForm("purpose") == influencerReferenceUploadPurpose {
+	if purpose == influencerReferenceUploadPurpose {
 		if err := common.UnmarshalJsonStr(c.PostForm("video_metadata"), &declared); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": "Reference video information is missing; add the video again"})
 			return
 		}
 	}
-	browserVideo, err := browserReferenceUpload(c.PostForm("purpose"), declared, mimeType, fileHeader.Size)
+	browserVideo, err := browserReferenceUpload(purpose, declared, mimeType, fileHeader.Size)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return
@@ -904,7 +908,7 @@ func FileUploadStream(c *gin.Context) {
 		mimeType = strings.TrimSpace(mimeType[:idx])
 	}
 
-	retentionClass, err := resolveUploadPurposeRetention(c.PostForm("purpose"), mimeType, int64(len(rawData)))
+	retentionClass, err := resolveUploadPurposeRetention(purpose, mimeType, int64(len(rawData)))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return
@@ -1161,12 +1165,13 @@ func FilePresignUpload(c *gin.Context) {
 		return
 	}
 
-	browserVideo, err := browserReferenceUpload(req.Purpose, req.VideoMetadata, mimeType, req.FileSize)
+	purpose := strings.TrimSpace(req.Purpose)
+	browserVideo, err := browserReferenceUpload(purpose, req.VideoMetadata, mimeType, req.FileSize)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return
 	}
-	retentionClass, err := resolveUploadPurposeRetention(req.Purpose, mimeType, req.FileSize)
+	retentionClass, err := resolveUploadPurposeRetention(purpose, mimeType, req.FileSize)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": http.StatusBadRequest, "msg": err.Error()})
 		return

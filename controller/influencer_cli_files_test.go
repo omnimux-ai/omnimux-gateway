@@ -227,9 +227,10 @@ func TestFileUploadRetentionPurposeAndTouchOnUse(t *testing.T) {
 	assert.Greater(t, time.Until(vidExp), 6*24*time.Hour)
 	assert.Less(t, time.Until(vidExp), 8*24*time.Hour)
 
-	// Mismatched MIME rejected for both new purposes.
+	// Mismatched MIME and whitespace-padded reserved purpose rejected.
 	assert.Equal(t, http.StatusBadRequest, uploadStream("influencer_reusable_image", "bad.mp4", "video/mp4", vidBytes).Code)
 	assert.Equal(t, http.StatusBadRequest, uploadStream("influencer_app_reference_video", "bad.jpg", "image/jpeg", []byte{0xFF, 0xD8, 0xFF}).Code)
+	assert.Equal(t, http.StatusBadRequest, uploadStream(" influencer_reference_video ", "bypass.jpg", "image/jpeg", []byte{0xFF, 0xD8, 0xFF}).Code)
 
 	// Unknown purpose stays ephemeral (~72h).
 	ephRec := uploadStream("", "tmp.jpg", "image/jpeg", []byte{0xFF, 0xD8, 0xFF, 0xE0})
@@ -268,7 +269,19 @@ func TestFileUploadRetentionPurposeAndTouchOnUse(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, touched)
 
-	// Archived message returned by verifyManagedInfluencerImageFile.
+	// Stale struct with expired DB row must not resurrect expires_at (cleanup race guard).
+	require.NoError(t, model.DB.Model(rec).Updates(map[string]any{
+		"expires_at":   now.Add(-time.Minute),
+		"last_used_at": nil,
+	}).Error)
+	stale := *rec
+	stale.ExpiresAt = now.Add(5 * 24 * time.Hour)
+	stale.LastUsedAt = nil
+	touched, err = model.TouchManagedFileIfNeeded(context.Background(), &stale, now)
+	require.NoError(t, err)
+	assert.False(t, touched)
+
+	// Archived message returned by verifyManagedInfluencerImageFile and excluded from active quota.
 	driver := generationMaterialStore(t)
 	archivedKey := "photos/file_archived_verify.jpg"
 	archivedURL := driver.GetPublicURL(archivedKey)
@@ -278,4 +291,7 @@ func TestFileUploadRetentionPurposeAndTouchOnUse(t *testing.T) {
 		CreatedAt: now.Add(-40 * 24 * time.Hour), ExpiresAt: now.Add(-10 * 24 * time.Hour),
 	}).Error)
 	assert.ErrorIs(t, verifyManagedInfluencerImageFile(context.Background(), 41, archivedURL), errManagedInfluencerImageArchived)
+	activeCount, err := model.CountActiveUserFiles(41)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, activeCount, "only active video + ephemeral image count (archived + expired excluded)")
 }

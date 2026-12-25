@@ -408,8 +408,10 @@ func TouchManagedFileIfNeeded(ctx context.Context, file *File, now time.Time) (b
 		return false, nil
 	}
 	nextExpiresAt := now.Add(ttl)
+	throttleCutoff := now.Add(-DefaultFileTouchThrottleDuration)
 	result := DB.WithContext(ctx).Model(&File{}).
-		Where("id = ? AND status = ? AND expires_at < ?", file.Id, FileStatusActive, nextExpiresAt).
+		Where("id = ? AND status = ? AND expires_at > ? AND expires_at < ? AND (last_used_at IS NULL OR last_used_at <= ?)",
+			file.Id, FileStatusActive, now, nextExpiresAt, throttleCutoff).
 		Updates(map[string]any{
 			"expires_at":   nextExpiresAt,
 			"last_used_at": now,
