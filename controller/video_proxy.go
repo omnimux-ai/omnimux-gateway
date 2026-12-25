@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
@@ -32,10 +35,11 @@ var taskMediaResponseHeaderTimeout = 60 * time.Second
 var taskMediaDataURLMaxEncodedBytes = 64 << 20
 
 type taskMediaProxyError struct {
-	status  int
-	code    string
-	message string
-	err     error
+	status     int
+	code       string
+	message    string
+	retryAfter string
+	err        error
 }
 
 func (e *taskMediaProxyError) Error() string {
@@ -99,7 +103,7 @@ func VideoProxy(c *gin.Context) {
 				return
 			}
 		}
-		if !task.IsImageTask() || !legacyImageAvailable(task) {
+		if !legacyImageAvailable(task) {
 			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
 			return
 		}
@@ -110,9 +114,11 @@ func VideoProxy(c *gin.Context) {
 		return
 	}
 
-	// fork: inline image results already live in the native artifact store.
-	// Keep the legacy high-entropy public route, but never proxy our own URL
-	// or fall through to authenticated/video plugin proxying.
+	// fork: inline image results already live in the native artifact store,
+	// while URL-backed legacy image tasks may miss on the first fetch right
+	// after completion. Persist-and-serve keeps the high-entropy public route
+	// working immediately without ever falling through to authenticated or
+	// video plugin proxying.
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/images/") && legacyImageAvailable(task) {
 		if !task.ResultRetrievable() {
 			videoProxyError(c, http.StatusGone, "artifact_gone", "Artifact content is no longer available")
@@ -125,10 +131,8 @@ func VideoProxy(c *gin.Context) {
 			}
 			return
 		}
-		if usedPublicImageLookup {
-			videoProxyError(c, http.StatusGone, "artifact_gone", "Artifact content is no longer available")
-			return
-		}
+		serveUncachedLegacyImage(c, task, store)
+		return
 	}
 	if usedPublicImageLookup {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
@@ -315,7 +319,7 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		req.Header.Set(name, value)
 	}
 
-	client = taskMediaRedirectClient(client, proxy, c, clientHeaders, descriptor.Credentialless)
+	client = taskMediaRedirectClient(client, proxy, c, task.TaskID, clientHeaders, descriptor.Credentialless)
 	clientWithoutBodyTimeout := *client
 	clientWithoutBodyTimeout.Timeout = 0
 	resp, err := doTaskMediaRequest(&clientWithoutBodyTimeout, req, taskMediaResponseHeaderTimeout)
@@ -364,13 +368,13 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 			message: "Artifact content is no longer available",
 		}
 	case http.StatusTooManyRequests:
-		if retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After")); retryAfter != "" &&
-			len(retryAfter) <= 256 && !strings.ContainsAny(retryAfter, "\r\n") {
-			c.Header("Retry-After", retryAfter)
+		retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
+		if len(retryAfter) > 256 || !httpguts.ValidHeaderFieldValue(retryAfter) {
+			retryAfter = ""
 		}
 		return &taskMediaProxyError{
 			status: http.StatusServiceUnavailable, code: "artifact_upstream_busy",
-			message: "Artifact upstream is busy",
+			message: "Artifact upstream is busy", retryAfter: retryAfter,
 		}
 	default:
 		return &taskMediaProxyError{
@@ -401,80 +405,328 @@ func fetchTaskMediaForPersist(c *gin.Context, task *model.Task, descriptor *rela
 	return fetchTaskMediaForPersistContext(ctx, c, task, descriptor, maxBytes, clientHeaders)
 }
 
+// safeLegacyImageMIME accepts only raster image media types safe for inline
+// rendering on the legacy public image route.
+func safeLegacyImageMIME(raw string) (string, bool) {
+	base, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), ";")
+	base = strings.TrimSpace(base)
+	switch base {
+	case "image/gif", "image/jpeg", "image/png", "image/webp", "image/avif":
+		return base, true
+	default:
+		return "", false
+	}
+}
+
+// resolveSafeLegacyImageMIME validates an upstream response before persisting
+// or serving it on /v1/images/:task_id/content. Non-image declared types (such
+// as HTML, SVG, JSON, or video) are rejected up front, and payload bytes must
+// always sniff to a supported raster image format so a spoofed image header
+// cannot poison immutable object storage.
+func resolveSafeLegacyImageMIME(declared string, data []byte) (string, bool) {
+	base, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(declared)), ";")
+	base = strings.TrimSpace(base)
+	switch base {
+	case "", "application/octet-stream", "binary/octet-stream", "image/jpg",
+		"image/gif", "image/jpeg", "image/png", "image/webp", "image/avif":
+	default:
+		return "", false
+	}
+	detected := strings.ToLower(strings.TrimSpace(http.DetectContentType(data)))
+	if mimeType, ok := safeLegacyImageMIME(detected); ok {
+		return mimeType, true
+	}
+	if len(data) >= 16 && string(data[4:8]) == "ftyp" {
+		boxSize := uint64(binary.BigEndian.Uint32(data[0:4]))
+		if boxSize == 0 {
+			boxSize = uint64(len(data))
+		}
+		if boxSize >= 16 {
+			major := string(data[8:12])
+			if major == "avif" || major == "avis" {
+				return "image/avif", true
+			}
+			if major == "mif1" || major == "msf1" {
+				limit := min(boxSize, min(uint64(len(data)), uint64(512)))
+				for offset := uint64(16); offset+4 <= limit; offset += 4 {
+					brand := string(data[offset : offset+4])
+					if brand == "avif" || brand == "avis" {
+						return "image/avif", true
+					}
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// serveUncachedLegacyImage performs a single credentialless fetch for an
+// unpersisted legacy image task, validates that the payload is a supported
+// raster image, persists it into object storage, and serves it.
+func serveUncachedLegacyImage(c *gin.Context, task *model.Task, store service.TaskArtifactStore) {
+	rawURL := strings.TrimSpace(task.GetRawUpstreamURL())
+	if rawURL == "" || isTaskMediaFallbackLoop(rawURL, task.TaskID) {
+		videoProxyError(c, http.StatusGone, "artifact_gone", "Artifact content is no longer available")
+		return
+	}
+	if strings.HasPrefix(rawURL, "data:") {
+		if len(rawURL) > taskMediaDataURLMaxEncodedBytes {
+			videoProxyError(c, http.StatusBadGateway, "artifact_request_rejected", "Artifact request was rejected")
+			return
+		}
+		header, payload, found := strings.Cut(rawURL, ",")
+		rest, hasPrefix := strings.CutPrefix(header, "data:")
+		mimePart, hasSuffix := strings.CutSuffix(rest, ";base64")
+		if !found || !hasPrefix || !hasSuffix || strings.Contains(mimePart, ";") {
+			videoProxyError(c, http.StatusBadGateway, "artifact_request_rejected", "Artifact request was rejected")
+			return
+		}
+		if _, ok := safeLegacyImageMIME(mimePart); !ok {
+			videoProxyError(c, http.StatusBadGateway, "artifact_request_rejected", "Artifact request was rejected")
+			return
+		}
+		var decoded []byte
+		var decodeErr error
+		for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding} {
+			decoded, decodeErr = encoding.DecodeString(payload)
+			if decodeErr == nil {
+				break
+			}
+		}
+		if decodeErr != nil {
+			writeTaskMediaProxyError(c, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_error",
+				message: "Failed to decode artifact content", err: decodeErr,
+			})
+			return
+		}
+		if len(decoded) == 0 {
+			videoProxyError(c, http.StatusBadGateway, "artifact_upstream_error", "Artifact upstream returned empty image")
+			return
+		}
+		mimeType, ok := resolveSafeLegacyImageMIME(mimePart, decoded)
+		if !ok {
+			videoProxyError(c, http.StatusBadGateway, "artifact_upstream_error", "Artifact upstream did not return a supported image")
+			return
+		}
+		c.Writer.Header().Set("Content-Type", mimeType)
+		c.Writer.Header().Set("Content-Length", strconv.Itoa(len(decoded)))
+		setUntrustedMediaResponseSecurityHeaders(c.Writer.Header())
+		c.Status(http.StatusOK)
+		c.Writer.WriteHeaderNow()
+		if c.Request.Method == http.MethodHead {
+			return
+		}
+		if _, err := c.Writer.Write(decoded); err != nil {
+			logger.LogError(c.Request.Context(), common.LogText("Failed to stream legacy image: %v", err))
+		}
+		return
+	}
+
+	descriptor := &relaychannel.TaskContentRequest{
+		URL:            rawURL,
+		Method:         http.MethodGet,
+		Credentialless: true,
+	}
+	buffered, err := fetchTaskMediaForPersistContext(c.Request.Context(), c, task, descriptor, service.ImageThumbnailMaxInputBytes, nil)
+	if err != nil {
+		writeTaskMediaProxyError(c, err)
+		return
+	}
+	if len(buffered.data) == 0 {
+		videoProxyError(c, http.StatusBadGateway, "artifact_upstream_error", "Artifact upstream returned empty image")
+		return
+	}
+	mimeType, ok := resolveSafeLegacyImageMIME(buffered.mimeType, buffered.data)
+	if !ok {
+		videoProxyError(c, http.StatusBadGateway, "artifact_upstream_error", "Artifact upstream did not return a supported image")
+		return
+	}
+	ref, persistErr := service.PersistTaskArtifact(c.Request.Context(), task, "image", mimeType, buffered.data)
+	if persistErr == nil && ref != nil {
+		serveErr := store.Serve(c, task, ref)
+		if serveErr == nil || c.Writer.Written() {
+			if serveErr != nil {
+				logger.LogError(c.Request.Context(), common.LogText("Failed to serve persisted legacy image for task %s: %v", task.TaskID, serveErr))
+			}
+			return
+		}
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to serve persisted legacy image for task %s, serving fetched bytes: %v", task.TaskID, serveErr))
+	} else if persistErr != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to persist legacy image for task %s, serving fetched bytes: %v", task.TaskID, persistErr))
+	}
+	c.Writer.Header().Set("Content-Type", mimeType)
+	c.Writer.Header().Set("Content-Length", strconv.Itoa(len(buffered.data)))
+	setUntrustedMediaResponseSecurityHeaders(c.Writer.Header())
+	c.Status(http.StatusOK)
+	c.Writer.WriteHeaderNow()
+	if c.Request.Method == http.MethodHead {
+		return
+	}
+	if _, err := c.Writer.Write(buffered.data); err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("Failed to stream legacy image: %v", err))
+	}
+}
+
 // fetchTaskMediaForPersistContext is the context-driven form used by callers
 // with no HTTP request of their own, such as the artifact preheater. A nil gin
 // context simply skips the same-host loop guard it feeds.
 func fetchTaskMediaForPersistContext(ctx context.Context, c *gin.Context, task *model.Task, descriptor *relaychannel.TaskContentRequest, maxBytes int64, clientHeaders map[string]string) (*bufferedTaskMedia, error) {
 	if descriptor == nil {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	rawURL := strings.TrimSpace(descriptor.URL)
 	if rawURL == "" || strings.HasPrefix(rawURL, "data:") || len(rawURL) > 64<<10 {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil || parsedURL == nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") ||
 		parsedURL.Host == "" || parsedURL.User != nil || parsedURL.Fragment != "" {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	if isTaskMediaFallbackLoop(rawURL, task.TaskID) || isSelfTaskMediaURL(c, parsedURL) {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact proxy loop was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	if len(descriptor.Body) > 1<<20 {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request body was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	method := strings.ToUpper(strings.TrimSpace(descriptor.Method))
 	if method == "" || method == http.MethodHead {
 		method = http.MethodGet
 	}
 	if method != http.MethodGet && method != http.MethodPost {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request method was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 	if descriptor.Credentialless &&
 		(method != http.MethodGet || descriptor.Body != nil || len(descriptor.Headers) != 0) {
-		return nil, errTaskMediaRequestRejected
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Credentialless artifact request was rejected", err: errTaskMediaRequestRejected,
+		}
 	}
 
 	channel, err := model.CacheGetChannel(task.ChannelId)
 	if err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusServiceUnavailable, code: "artifact_plugin_unavailable",
+			message: "Artifact channel is unavailable", err: err,
+		}
 	}
 	setting := channel.GetSetting()
 	proxy := strings.TrimSpace(setting.Proxy)
 	if err := validateTaskMediaURL(rawURL, proxy); err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request was rejected", err: fmt.Errorf("%w: %v", errTaskMediaRequestRejected, err),
+		}
 	}
 	client, err := service.GetSSRFProtectedHTTPClientWithProxySettings(proxy, setting)
 	if err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusInternalServerError, code: "artifact_internal_error",
+			message: "Failed to create artifact proxy client", err: err,
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, parsedURL.String(), bytes.NewReader(descriptor.Body))
 	if err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusInternalServerError, code: "artifact_internal_error",
+			message: "Failed to create artifact request", err: err,
+		}
 	}
 	if err := applyTaskMediaRequestHeaders(req.Header, descriptor.Headers); err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_request_rejected",
+			message: "Artifact request headers were rejected", err: err,
+		}
 	}
 	for name, value := range clientHeaders {
 		req.Header.Set(name, value)
 	}
-	client = taskMediaRedirectClient(client, proxy, c, clientHeaders, descriptor.Credentialless)
+	client = taskMediaRedirectClient(client, proxy, c, task.TaskID, clientHeaders, descriptor.Credentialless)
 	clientCopy := *client
 	clientCopy.Timeout = taskMediaResponseHeaderTimeout
 	resp, err := doTaskMediaRequest(&clientCopy, req, taskMediaResponseHeaderTimeout)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, errTaskMediaRequestRejected) {
+			return nil, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_request_rejected",
+				message: "Artifact redirect was rejected", err: err,
+			}
+		}
+		var netErr net.Error
+		if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
+			return nil, &taskMediaProxyError{
+				status: http.StatusGatewayTimeout, code: "artifact_upstream_timeout",
+				message: "Artifact upstream request timed out", err: err,
+			}
+		}
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_upstream_error",
+			message: "Failed to fetch artifact content", err: err,
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: upstream status %d", errTaskMediaRequestRejected, resp.StatusCode)
+		upstreamErr := fmt.Errorf("%w: upstream status %d", errTaskMediaRequestRejected, resp.StatusCode)
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_auth_failed",
+				message: "Artifact upstream authentication failed", err: upstreamErr,
+			}
+		case http.StatusNotFound, http.StatusGone:
+			return nil, &taskMediaProxyError{
+				status: http.StatusGone, code: "artifact_gone",
+				message: "Artifact content is no longer available", err: upstreamErr,
+			}
+		case http.StatusTooManyRequests:
+			retryAfter := strings.TrimSpace(resp.Header.Get("Retry-After"))
+			if len(retryAfter) > 256 || !httpguts.ValidHeaderFieldValue(retryAfter) {
+				retryAfter = ""
+			}
+			return nil, &taskMediaProxyError{
+				status: http.StatusServiceUnavailable, code: "artifact_upstream_busy",
+				message: "Artifact upstream is busy", retryAfter: retryAfter, err: upstreamErr,
+			}
+		default:
+			return nil, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_error",
+				message: fmt.Sprintf("Artifact upstream returned status %d", resp.StatusCode), err: upstreamErr,
+			}
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_upstream_error",
+			message: "Failed to read artifact content", err: err,
+		}
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("%w: upstream body exceeds persist limit", errTaskMediaRequestRejected)
+		return nil, &taskMediaProxyError{
+			status: http.StatusBadGateway, code: "artifact_upstream_error",
+			message: "Artifact content exceeds persistence size limit",
+			err:     fmt.Errorf("%w: upstream body exceeds persist limit", errTaskMediaRequestRejected),
+		}
 	}
 	mimeType := resp.Header.Get("Content-Type")
 	return &bufferedTaskMedia{data: data, mimeType: mimeType}, nil
@@ -558,7 +810,7 @@ func applyTaskMediaRequestHeaders(destination http.Header, headers map[string]st
 	return nil
 }
 
-func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, clientHeaders map[string]string, credentialless bool) *http.Client {
+func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, taskID string, clientHeaders map[string]string, credentialless bool) *http.Client {
 	cloned := *base
 	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
@@ -571,7 +823,7 @@ func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, cl
 		if err := validateTaskMediaURL(req.URL.String(), proxy); err != nil {
 			return fmt.Errorf("%w: %v", errTaskMediaRequestRejected, err)
 		}
-		if isSelfTaskMediaURL(c, req.URL) {
+		if isTaskMediaFallbackLoop(req.URL.String(), taskID) || isSelfTaskMediaURL(c, req.URL) {
 			return fmt.Errorf("%w: proxy loop", errTaskMediaRequestRejected)
 		}
 		if len(via) > 0 && !sameTaskMediaOrigin(via[len(via)-1].URL, req.URL) {
@@ -633,7 +885,15 @@ func normalizeTaskMediaHost(scheme, host string) string {
 }
 
 func isSelfTaskMediaURL(c *gin.Context, target *url.URL) bool {
-	if c == nil || target == nil || !isTaskMediaProxyPath(target.Path) {
+	if c == nil || target == nil {
+		return false
+	}
+	unescaped, err := url.PathUnescape(target.EscapedPath())
+	if err != nil {
+		unescaped = target.Path
+	}
+	cleanPath := path.Clean("/" + strings.TrimPrefix(unescaped, "/"))
+	if !isTaskMediaProxyPath(cleanPath) {
 		return false
 	}
 	targetHost := normalizeTaskMediaHost(target.Scheme, target.Host)
@@ -660,7 +920,7 @@ func isSelfTaskMediaURL(c *gin.Context, target *url.URL) bool {
 }
 
 func isTaskMediaProxyPath(path string) bool {
-	if strings.HasPrefix(path, "/v1/videos/") && strings.HasSuffix(path, "/content") {
+	if (strings.HasPrefix(path, "/v1/videos/") || strings.HasPrefix(path, "/v1/images/")) && strings.HasSuffix(path, "/content") {
 		return true
 	}
 	return strings.HasPrefix(path, "/v1/tasks/") &&
@@ -673,15 +933,16 @@ func isTaskMediaFallbackLoop(rawURL, taskID string) bool {
 	if err != nil || parsedURL == nil {
 		return false
 	}
-	path, err := url.PathUnescape(parsedURL.EscapedPath())
+	unescaped, err := url.PathUnescape(parsedURL.EscapedPath())
 	if err != nil {
-		path = parsedURL.Path
+		unescaped = parsedURL.Path
 	}
-	if path == "/v1/videos/"+taskID+"/content" {
+	cleanPath := path.Clean("/" + strings.TrimPrefix(unescaped, "/"))
+	if cleanPath == "/v1/videos/"+taskID+"/content" || cleanPath == "/v1/images/"+taskID+"/content" {
 		return true
 	}
 	artifactPrefix := "/v1/tasks/" + taskID + "/artifacts/"
-	return strings.HasPrefix(path, artifactPrefix) && (strings.HasSuffix(path, "/content") || strings.HasSuffix(path, "/content.wav"))
+	return strings.HasPrefix(cleanPath, artifactPrefix) && (strings.HasSuffix(cleanPath, "/content") || strings.HasSuffix(cleanPath, "/content.wav"))
 }
 
 func copyTaskMediaResponseHeaders(destination, source http.Header) {
@@ -720,6 +981,9 @@ func writeTaskMediaProxyError(c *gin.Context, err error) {
 		}
 	}
 	c.Header("Cache-Control", "private, no-store")
+	if proxyErr.status == http.StatusServiceUnavailable && !middleware.IsTaskArtifactAccess(c) && proxyErr.retryAfter != "" {
+		c.Header("Retry-After", proxyErr.retryAfter)
+	}
 	writeTaskArtifactError(c, proxyErr.status, proxyErr.code, proxyErr.message)
 }
 

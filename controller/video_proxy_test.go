@@ -2,13 +2,17 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -16,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -268,4 +273,401 @@ func TestPublicImageRouteNeverFallsBackToVideoProxyOrDisabledOwner(t *testing.T)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/images/"+imgTask.TaskID+"/content", nil)
 	VideoProxy(c)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestPublicImageRoutePersistsAndServesColdLegacyImage(t *testing.T) {
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, image.NewNRGBA(image.Rect(0, 0, 2, 2))))
+	pngBytes := pngBuf.Bytes()
+	jpegBytes := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9}
+	avifMif1Bytes := []byte{0x00, 0x00, 0x00, 0x14, 'f', 't', 'y', 'p', 'm', 'i', 'f', '1', 0x00, 0x00, 0x00, 0x00, 'a', 'v', 'i', 'f'}
+
+	cases := []struct {
+		name        string
+		modelName   string
+		action      string
+		path        string
+		contentType string
+		body        []byte
+		wantMIME    string
+	}{
+		{
+			name:        "gpt-image-2.6 edit png",
+			modelName:   "gpt-image-2.6",
+			action:      constant.TaskActionImageEdit,
+			path:        "/result.png",
+			contentType: "image/png",
+			body:        pngBytes,
+			wantMIME:    "image/png",
+		},
+		{
+			name:        "nano-banana-3 extensionless octet-stream",
+			modelName:   "nano-banana-3",
+			action:      constant.TaskActionGenerate,
+			path:        "/opaque-id",
+			contentType: "application/octet-stream",
+			body:        pngBytes,
+			wantMIME:    "image/png",
+		},
+		{
+			name:        "image/jpg canonicalized to image/jpeg",
+			modelName:   "gpt-image-2.6",
+			action:      constant.TaskActionImageEdit,
+			path:        "/photo.jpg",
+			contentType: "image/jpg",
+			body:        jpegBytes,
+			wantMIME:    "image/jpeg",
+		},
+		{
+			name:        "avif mif1 compatible brand octet-stream",
+			modelName:   "gpt-image-2.6",
+			action:      constant.TaskActionImageEdit,
+			path:        "/photo.avif",
+			contentType: "application/octet-stream",
+			body:        avifMif1Bytes,
+			wantMIME:    "image/avif",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			task := setupGenericTaskTest(t)
+			allowPrivateTaskMediaTest(t)
+
+			var upstreamHits atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				upstreamHits.Add(1)
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(tc.body)
+			}))
+			defer upstream.Close()
+
+			task.Action = tc.action
+			task.Properties.OriginModelName = tc.modelName
+			task.Status = model.TaskStatusSuccess
+			task.PrivateData.ResultURL = upstream.URL + tc.path
+			require.NoError(t, model.DB.Save(task).Error)
+
+			engine := gin.New()
+			engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+			first := httptest.NewRecorder()
+			engine.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+			assert.Equal(t, http.StatusOK, first.Code)
+			assert.Equal(t, tc.body, first.Body.Bytes())
+			assert.Equal(t, tc.wantMIME, first.Header().Get("Content-Type"))
+			assert.Equal(t, "private, max-age=31536000, immutable", first.Header().Get("Cache-Control"))
+			assert.Equal(t, "nosniff", first.Header().Get("X-Content-Type-Options"))
+			assert.Equal(t, int32(1), upstreamHits.Load())
+			assert.True(t, service.IsTaskArtifactStored(task, "image"))
+
+			second := httptest.NewRecorder()
+			engine.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+			assert.Equal(t, http.StatusOK, second.Code)
+			assert.Equal(t, tc.body, second.Body.Bytes())
+			assert.Equal(t, int32(1), upstreamHits.Load(), "second request must serve from native artifact store")
+		})
+	}
+}
+
+func TestPublicImageRouteColdUpstreamErrorSemantics(t *testing.T) {
+	cases := []struct {
+		name           string
+		upstreamStatus int
+		contentType    string
+		retryAfter     string
+		body           string
+		wantStatus     int
+		wantErrorType  string
+		wantRetryAfter string
+	}{
+		{name: "upstream 401 maps to 502", upstreamStatus: http.StatusUnauthorized, contentType: "text/plain", body: "unauth", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_auth_failed"},
+		{name: "upstream 404 maps to 410", upstreamStatus: http.StatusNotFound, contentType: "text/plain", body: "missing", wantStatus: http.StatusGone, wantErrorType: "artifact_gone"},
+		{name: "upstream 410 maps to 410", upstreamStatus: http.StatusGone, contentType: "text/plain", body: "expired", wantStatus: http.StatusGone, wantErrorType: "artifact_gone"},
+		{name: "upstream 503 maps to 502", upstreamStatus: http.StatusServiceUnavailable, contentType: "text/plain", body: "down", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "upstream 429 maps to 503 with Retry-After", upstreamStatus: http.StatusTooManyRequests, contentType: "text/plain", retryAfter: "7", body: "busy", wantStatus: http.StatusServiceUnavailable, wantErrorType: "artifact_upstream_busy", wantRetryAfter: "7"},
+		{name: "empty 200 rejected", upstreamStatus: http.StatusOK, contentType: "image/png", body: "", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "html rejected", upstreamStatus: http.StatusOK, contentType: "text/html", body: "<html>expired</html>", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "svg rejected", upstreamStatus: http.StatusOK, contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg"/>`, wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "video rejected", upstreamStatus: http.StatusOK, contentType: "video/mp4", body: "video-bytes", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "spoofed image header with html body rejected", upstreamStatus: http.StatusOK, contentType: "image/png", body: "<!DOCTYPE html><html>error</html>", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "spoofed image header with raw svg body rejected", upstreamStatus: http.StatusOK, contentType: "image/png", body: `<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>`, wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "spoofed image header with json error body rejected", upstreamStatus: http.StatusOK, contentType: "image/png", body: `{"error":"expired"}`, wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "spoofed image header with mp4 body rejected", upstreamStatus: http.StatusOK, contentType: "image/png", body: "\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "mif1 without avif brand rejected", upstreamStatus: http.StatusOK, contentType: "application/octet-stream", body: "\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00heic", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+		{name: "truncated ftyp avif rejected", upstreamStatus: http.StatusOK, contentType: "application/octet-stream", body: "\x00\x00\x00\x0cftypavif", wantStatus: http.StatusBadGateway, wantErrorType: "artifact_upstream_error"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			task := setupGenericTaskTest(t)
+			allowPrivateTaskMediaTest(t)
+
+			var upstreamHits atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				upstreamHits.Add(1)
+				w.Header().Set("Content-Type", tc.contentType)
+				if tc.retryAfter != "" {
+					w.Header().Set("Retry-After", tc.retryAfter)
+				}
+				w.WriteHeader(tc.upstreamStatus)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer upstream.Close()
+
+			task.Action = constant.TaskActionImageEdit
+			task.Properties.OriginModelName = "gpt-image-2.6"
+			task.Status = model.TaskStatusSuccess
+			task.PrivateData.ResultURL = upstream.URL + "/image.png"
+			require.NoError(t, model.DB.Save(task).Error)
+
+			engine := gin.New()
+			engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			var errResp struct {
+				Error struct {
+					Type string `json:"type"`
+				} `json:"error"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &errResp))
+			assert.Equal(t, tc.wantErrorType, errResp.Error.Type)
+			if tc.wantRetryAfter != "" {
+				assert.Equal(t, tc.wantRetryAfter, rec.Header().Get("Retry-After"))
+			}
+			assert.Equal(t, int32(1), upstreamHits.Load(), "must not fetch upstream twice")
+			assert.False(t, service.IsTaskArtifactStored(task, "image"))
+		})
+	}
+
+	t.Run("oversized Retry-After is dropped", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", strings.Repeat("9", 257))
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties.OriginModelName = "gpt-image-2.6"
+		task.Status = model.TaskStatusSuccess
+		task.PrivateData.ResultURL = upstream.URL + "/image.png"
+		require.NoError(t, model.DB.Save(task).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Empty(t, rec.Header().Get("Retry-After"))
+	})
+
+	t.Run("persistAndServe 429 fallback 200 does not leak Retry-After", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		var hits atomic.Int32
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if hits.Add(1) == 1 {
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("recovered-bytes"))
+		}))
+		defer upstream.Close()
+
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts/image/content", nil)
+		descriptor := &relaychannel.TaskContentRequest{URL: upstream.URL + "/image.png", Method: http.MethodGet, Credentialless: true}
+
+		assert.False(t, persistAndServeTaskArtifact(c, task, descriptor, "image", "image"))
+		assert.Empty(t, rec.Header().Get("Retry-After"), "fetch failure must not mutate response headers")
+		require.NoError(t, proxyTaskMedia(c, task, descriptor))
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, rec.Header().Get("Retry-After"))
+		assert.Equal(t, "recovered-bytes", rec.Body.String())
+		assert.Equal(t, int32(2), hits.Load())
+	})
+}
+
+type failingGetAfterUploadDriver struct {
+	*influencerPresetTestDriver
+}
+
+func (d *failingGetAfterUploadDriver) Get(context.Context, string) (io.ReadCloser, string, int64, error) {
+	return nil, "", 0, errors.New("storage read failed")
+}
+
+func TestPublicImageRouteSelfLoopAndStorageFallback(t *testing.T) {
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, image.NewNRGBA(image.Rect(0, 0, 2, 2))))
+	pngBytes := pngBuf.Bytes()
+
+	t.Run("self /v1/images loop returns 410 without outbound fetch", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		selfURL := "https://omnimux.ai/v1/images/" + task.TaskID + "/content"
+		assert.True(t, isTaskMediaFallbackLoop(selfURL, task.TaskID))
+		assert.True(t, isTaskMediaFallbackLoop(selfURL+"/", task.TaskID))
+		assert.True(t, isTaskMediaFallbackLoop("https://omnimux.ai/v1/./images/"+task.TaskID+"/content", task.TaskID))
+		assert.True(t, isTaskMediaProxyPath("/v1/images/"+task.TaskID+"/content"))
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties.OriginModelName = "gpt-image-2.6"
+		task.Status = model.TaskStatusSuccess
+		task.PrivateData.ResultURL = selfURL
+		require.NoError(t, model.DB.Save(task).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusGone, rec.Code)
+	})
+
+	t.Run("redirect to self /v1/images loop is rejected without second hop", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		var selfHits atomic.Int32
+		var upstream *httptest.Server
+		upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/v1/images/") {
+				selfHits.Add(1)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			http.Redirect(w, r, upstream.URL+"/v1/images/"+task.TaskID+"/content", http.StatusFound)
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties.OriginModelName = "gpt-image-2.6"
+		task.Status = model.TaskStatusSuccess
+		task.PrivateData.ResultURL = upstream.URL + "/redirect.png"
+		require.NoError(t, model.DB.Save(task).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+		var errResp struct {
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &errResp))
+		assert.Equal(t, "artifact_request_rejected", errResp.Error.Type)
+		assert.Zero(t, selfHits.Load())
+		assert.False(t, service.IsTaskArtifactStored(task, "image"))
+	})
+
+	t.Run("storage upload failure falls back to direct response", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		driver := newInfluencerPresetTestDriver()
+		driver.uploadErr = errors.New("storage write failed")
+		storage.SetGlobalDriver(driver)
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(pngBytes)
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties.OriginModelName = "gpt-image-2.6"
+		task.Status = model.TaskStatusSuccess
+		task.PrivateData.ResultURL = upstream.URL + "/fallback.png"
+		require.NoError(t, model.DB.Save(task).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, pngBytes, rec.Body.Bytes())
+		assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+		assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+		assert.Equal(t, "sandbox; default-src 'none'", rec.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	})
+
+	t.Run("store serve failure after upload falls back to direct response", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		storage.SetGlobalDriver(&failingGetAfterUploadDriver{influencerPresetTestDriver: newInfluencerPresetTestDriver()})
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(pngBytes)
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties.OriginModelName = "gpt-image-2.6"
+		task.Status = model.TaskStatusSuccess
+		task.PrivateData.ResultURL = upstream.URL + "/fallback-serve.png"
+		require.NoError(t, model.DB.Save(task).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/images/"+task.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, pngBytes, rec.Body.Bytes())
+		assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+		assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+		assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	})
+
+	t.Run("data URL accepts raster png and rejects svg, empty, extra params, and spoofed png", func(t *testing.T) {
+		pngTask := setupGenericTaskTest(t)
+		pngTask.Action = constant.TaskActionImageEdit
+		pngTask.Properties.OriginModelName = "gpt-image-2.6"
+		pngTask.Status = model.TaskStatusSuccess
+		pngTask.PrivateData.ResultURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
+		require.NoError(t, model.DB.Save(pngTask).Error)
+
+		engine := gin.New()
+		engine.GET("/v1/images/:task_id/content", VideoProxy)
+
+		pngRec := httptest.NewRecorder()
+		engine.ServeHTTP(pngRec, httptest.NewRequest(http.MethodGet, "/v1/images/"+pngTask.TaskID+"/content", nil))
+		assert.Equal(t, http.StatusOK, pngRec.Code)
+		assert.Equal(t, pngBytes, pngRec.Body.Bytes())
+		assert.Equal(t, "image/png", pngRec.Header().Get("Content-Type"))
+
+		for _, badURL := range []string{
+			"data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)),
+			"data:image/png;base64,",
+			"data:image/png;base64;extra," + base64.StdEncoding.EncodeToString(pngBytes),
+			"data:image/png;extra;base64," + base64.StdEncoding.EncodeToString(pngBytes),
+			"data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)),
+		} {
+			badTask := setupGenericTaskTest(t)
+			badTask.Action = constant.TaskActionImageEdit
+			badTask.Properties.OriginModelName = "gpt-image-2.6"
+			badTask.Status = model.TaskStatusSuccess
+			badTask.PrivateData.ResultURL = badURL
+			require.NoError(t, model.DB.Save(badTask).Error)
+
+			badRec := httptest.NewRecorder()
+			engine.ServeHTTP(badRec, httptest.NewRequest(http.MethodGet, "/v1/images/"+badTask.TaskID+"/content", nil))
+			assert.Equal(t, http.StatusBadGateway, badRec.Code, "expected 502 for %s", badURL)
+		}
+	})
 }
