@@ -729,7 +729,13 @@ class _FaceBlurState:
         self.non_dark_frames = 0
 
 
-def _letterbox_edge_mask(frame_bgr, mean_threshold: float = 6.0, p99_threshold: float = 12.0):
+def _letterbox_edge_mask(
+    frame_bgr,
+    mean_threshold: float = 6.0,
+    p99_threshold: float = 12.0,
+    row_luma=None,
+    row_p99=None,
+):
     """Return a boolean mask marking only contiguous uniform near-black rows at top/bottom edges.
 
     Checking p99 alongside row mean ensures dimly lit subjects on dark-stage or spotlight
@@ -737,8 +743,12 @@ def _letterbox_edge_mask(frame_bgr, mean_threshold: float = 6.0, p99_threshold: 
     """
     import numpy as np
 
-    row_luma = frame_bgr.mean(axis=(1, 2))
-    row_p99 = np.percentile(frame_bgr.mean(axis=2), 99, axis=1)
+    if row_luma is None or row_p99 is None:
+        gray = frame_bgr.mean(axis=2)
+        if row_luma is None:
+            row_luma = gray.mean(axis=1)
+        if row_p99 is None:
+            row_p99 = np.percentile(gray, 99, axis=1)
     is_bar_row = (row_luma < mean_threshold) & (row_p99 < p99_threshold)
     h = len(row_luma)
     edge_rows = np.zeros((h,), dtype=bool)
@@ -759,9 +769,10 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
     import numpy as np
 
     h, w = frame_bgr.shape[:2]
-    mean_luma = float(frame_bgr.mean())
-    if mean_luma >= STYLE_BLUR_NON_DARK_LUMA:
-        state.non_dark_frames += 1
+    gray = frame_bgr.mean(axis=2)
+    row_luma = gray.mean(axis=1)
+    row_p99 = np.percentile(gray, 99, axis=1)
+    mean_luma = float(row_luma.mean())
 
     detected = False
     if kps is not None and scores is not None and kps.shape[0] >= 92 and scores.shape[0] >= 92:
@@ -786,6 +797,13 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
             state.consecutive_wipe_frames = 0
             state.detected_frames += 1
             detected = True
+
+    if (
+        mean_luma >= STYLE_BLUR_NON_DARK_LUMA
+        or bool((row_p99 >= STYLE_BLUR_NON_DARK_LUMA).any())
+        or detected
+    ):
+        state.non_dark_frames += 1
 
     if not detected:
         state.miss_frames += 1
@@ -844,7 +862,7 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
     )
     mask = np.maximum(mask, core)
 
-    edge_bars = _letterbox_edge_mask(frame_bgr)
+    edge_bars = _letterbox_edge_mask(frame_bgr, row_luma=row_luma, row_p99=row_p99)
     if edge_bars.any():
         mask[edge_bars, :] = 0.0
 
@@ -858,8 +876,10 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
 
 
 def _style_blur_coverage_sufficient(state: _FaceBlurState) -> bool:
-    """Fail closed when too few non-dark frames received face desensitization."""
-    denom = max(1, state.non_dark_frames)
+    """Fail closed when too few visible non-black frames received face desensitization."""
+    if state.non_dark_frames <= 0:
+        return False
+    denom = max(state.non_dark_frames, state.detected_frames)
     return (
         state.detected_frames >= STYLE_BLUR_MIN_FACE_FRAMES
         and (state.detected_frames / denom) >= STYLE_BLUR_MIN_DETECTION_RATIO
@@ -1537,7 +1557,12 @@ class DepthVideoService:
 
             with open(out_path, "rb") as f:
                 mp4_bytes = f.read()
-            if style_included and style_out_path is not None and os.path.exists(style_out_path):
+            if (
+                style_included
+                and style_out_path is not None
+                and os.path.exists(style_out_path)
+                and os.path.getsize(style_out_path) <= MAX_VIDEO_BYTES
+            ):
                 with open(style_out_path, "rb") as f:
                     style_bytes = f.read()
             total_ms = (time.perf_counter() - t_start) * 1000.0

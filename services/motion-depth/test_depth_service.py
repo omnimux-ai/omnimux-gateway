@@ -124,6 +124,10 @@ class DepthServiceStyleBlurTests(unittest.TestCase):
         self.assertEqual(out.shape, frame.shape)
 
         s = depth_service._FaceBlurState()
+        s.non_dark_frames = 0
+        s.detected_frames = 3
+        s.blurred_frames = 27
+        self.assertFalse(depth_service._style_blur_coverage_sufficient(s))
         s.non_dark_frames = 10
         s.detected_frames = 2
         s.blurred_frames = 5
@@ -133,6 +137,38 @@ class DepthServiceStyleBlurTests(unittest.TestCase):
         self.assertFalse(depth_service._style_blur_coverage_sufficient(s))
         s.blurred_frames = 4
         self.assertTrue(depth_service._style_blur_coverage_sufficient(s))
+
+    def test_dark_stage_spotlight_does_not_bypass_coverage_gate(self):
+        # 300-frame dark-stage clip where full-frame mean_luma is ~0.66 (< 12.0),
+        # but a dimly lit face keeps row_p99 >= 12.0 on every frame. Only 3 frames detect a face.
+        dark_stage = np.zeros((720, 720, 3), dtype=np.uint8)
+        dark_stage[80:150, 320:400, :] = 30
+        dark_stage[95:135, 340:380, :] = 180
+        dark_stage[95:135:2, 340:380:2, :] = 20
+        self.assertLess(float(dark_stage.mean()), depth_service.STYLE_BLUR_NON_DARK_LUMA)
+
+        kps, scores = _make_face_kps(cy=115)
+        state = depth_service._FaceBlurState()
+        for idx in range(300):
+            if idx < 3:
+                depth_service._apply_face_blur_frame(dark_stage, kps, scores, state)
+            else:
+                depth_service._apply_face_blur_frame(dark_stage, None, None, state)
+        self.assertEqual(state.non_dark_frames, 300)
+        self.assertEqual(state.detected_frames, 3)
+        self.assertFalse(depth_service._style_blur_coverage_sufficient(state))
+
+        # 240-frame clip with 10 bright frames and 230 dark-stage lit-face frames with 3 detections.
+        bright = np.full((720, 720, 3), 150, dtype=np.uint8)
+        state2 = depth_service._FaceBlurState()
+        for idx in range(240):
+            frame = bright if idx < 10 else dark_stage
+            if idx < 3:
+                depth_service._apply_face_blur_frame(frame, kps, scores, state2)
+            else:
+                depth_service._apply_face_blur_frame(frame, None, None, state2)
+        self.assertEqual(state2.non_dark_frames, 240)
+        self.assertFalse(depth_service._style_blur_coverage_sufficient(state2))
 
     def test_build_multipart_response_round_trip(self):
         boundary = "omnimux-unit-boundary"
