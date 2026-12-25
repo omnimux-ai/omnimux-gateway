@@ -800,7 +800,7 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
             return frame_bgr, False
         if state.consecutive_wipe_frames >= STYLE_BLUR_MAX_WIPE_FRAMES:
             state.frame_means.clear()
-            state.consecutive_wipe_frames = 0
+        state.consecutive_wipe_frames = 0
     else:
         state.consecutive_wipe_frames = 0
 
@@ -819,7 +819,7 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
         (int(round(fw * 0.78)), int(round(fh * 0.88))),
         0, 0, 360, 1.0, -1,
     )
-    if kps is not None and scores is not None and scores.shape[0] >= 6:
+    if kps is not None and scores is not None and kps.shape[0] >= 6 and scores.shape[0] >= 6:
         sh_ys = [float(kps[j, 1]) for j in (2, 5) if scores[j] > 0.35]
         if sh_ys:
             sh_y = min(float(h), float(np.mean(sh_ys)))

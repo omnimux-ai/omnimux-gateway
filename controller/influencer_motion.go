@@ -787,7 +787,7 @@ func shouldAttachInfluencerMotionStyleBlur(characterType string, durationSec flo
 	if charType != "" && charType != "human" {
 		return false
 	}
-	if durationSec <= 0 || durationSec > influencerMotionMaxDualVideoSourceSec {
+	if !(durationSec > 0 && durationSec <= influencerMotionMaxDualVideoSourceSec) {
 		return false
 	}
 	if strings.TrimSpace(userPrompt) != "" || imageCount <= 0 {
@@ -916,12 +916,15 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				styleVideoURL string
 				motionDriver  string
 				discardDepth  func()
+				discardStyle  func()
 				depthErr      error
 				wg            sync.WaitGroup
 			)
 			effectiveDurationSec := meta.SourceDurationSec
-			if effectiveDurationSec <= 0 {
-				effectiveDurationSec = float64(meta.DurationSec)
+			if effectiveDurationSec <= 0 && meta.DurationSec > 0 {
+				// Legacy queued tasks omit source_duration_sec; add rounding slack so a
+				// rounded 15s clip (potentially 15.4s raw) fails closed under the 30s dual cap.
+				effectiveDurationSec = float64(meta.DurationSec) + 0.5
 			}
 			wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, effectiveDurationSec, len(images), meta.ImageTags, meta.Prompt)
 			wg.Go(func() {
@@ -943,6 +946,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 						ReturnFaceBlurStyle: wantStyleBlur,
 						DriverOut:           &motionDriver,
 						StyleVideoURLOut:    &styleVideoURL,
+						StyleCleanupOut:     &discardStyle,
 					})
 				}
 				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
@@ -959,8 +963,17 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
 				}
 				if strings.TrimSpace(styleVideoURL) != "" {
-					finalPrompt = service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver)
-					detailsObj.StyleVideoUsed = true
+					if styledPrompt, applied := service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver); applied {
+						finalPrompt = styledPrompt
+						detailsObj.StyleVideoUsed = true
+					} else {
+						if discardStyle != nil {
+							discardStyle()
+							discardStyle = nil
+						}
+						styleVideoURL = ""
+						common.SysLog("influencer motion style blur skipped: adapted prompt exceeded 6000-rune limit")
+					}
 				}
 				detailsObj.DepthUsed = true
 				detailsObj.MotionDriver = motionDriver

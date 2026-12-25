@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -39,6 +40,7 @@ type InfluencerMotionDepthOptions struct {
 	ReturnFaceBlurStyle bool
 	DriverOut           *string
 	StyleVideoURLOut    *string
+	StyleCleanupOut     *func()
 }
 
 type influencerMotionDepthOptionsKey struct{}
@@ -142,6 +144,9 @@ func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL
 func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID int, videoURL string, opts InfluencerMotionDepthOptions) (string, func(), error) {
 	if opts.StyleVideoURLOut != nil {
 		*opts.StyleVideoURLOut = ""
+	}
+	if opts.StyleCleanupOut != nil {
+		*opts.StyleCleanupOut = nil
 	}
 	if userID <= 0 {
 		return "", nil, errors.New("未授权访问")
@@ -335,11 +340,20 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 			common.SysLog("influencer motion style blur upload skipped: " + styleErr.Error())
 			return driverURL, driverCleanup, nil
 		}
+		var styleCleanupOnce sync.Once
+		guardedStyleCleanup := func() {
+			styleCleanupOnce.Do(func() {
+				if styleCleanup != nil {
+					styleCleanup()
+				}
+			})
+		}
+		if opts.StyleCleanupOut != nil {
+			*opts.StyleCleanupOut = guardedStyleCleanup
+		}
 		*opts.StyleVideoURLOut = styleURL
 		combinedCleanup := func() {
-			if styleCleanup != nil {
-				styleCleanup()
-			}
+			guardedStyleCleanup()
 			if driverCleanup != nil {
 				driverCleanup()
 			}

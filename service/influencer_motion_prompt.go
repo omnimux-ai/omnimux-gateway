@@ -1062,11 +1062,12 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 // AdaptInfluencerMotionPromptForStyleVideo augments a planned five-section motion
 // prompt when the sidecar also supplies a face-desensitized color style-reference
 // clip as @视频2, locking optical style/lighting/transitions while forbidding blur
-// patches or letterbox bleed.
-func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) string {
+// patches or letterbox bleed. Returns (prompt, false) when input is blank or
+// appending would exceed the 6000-rune prompt guard so callers drop @视频2.
+func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) (string, bool) {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
-		return ""
+		return "", false
 	}
 	_ = driverMode
 	const (
@@ -1091,7 +1092,7 @@ func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) string 
 		out = strings.TrimRight(out, "\n") + "\n" + lockAddition
 	}
 	if len([]rune(out)) > 6000 {
-		return trimmed
+		return trimmed, false
 	}
-	return out
+	return out, true
 }

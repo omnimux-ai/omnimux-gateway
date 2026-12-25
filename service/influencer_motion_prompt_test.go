@@ -1302,7 +1302,8 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 			{name: "pose style video adaptation", prompt: AdaptInfluencerMotionPromptForPoseDriver(plannedDepthPrompt), mode: MotionDriverPose},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				styled := AdaptInfluencerMotionPromptForStyleVideo(tc.prompt, tc.mode)
+				styled, applied := AdaptInfluencerMotionPromptForStyleVideo(tc.prompt, tc.mode)
+				require.True(t, applied)
 				guarded, guardErr := GuardInfluencerMotionDepthPrompt(styled)
 				require.NoError(t, guardErr)
 				assert.Equal(t, styled, guarded)
@@ -1313,6 +1314,16 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 				assert.Contains(t, styled, "严禁出现人工面部模糊块、马赛克或带入@视频2上下黑边")
 			})
 		}
+		blankOut, blankApplied := AdaptInfluencerMotionPromptForStyleVideo("   ", MotionDriverDepth)
+		assert.Empty(t, blankOut)
+		assert.False(t, blankApplied)
+
+		longPrompt := plannedDepthPrompt + strings.Repeat("镜", 5800-len([]rune(plannedDepthPrompt)))
+		require.LessOrEqual(t, len([]rune(longPrompt)), 6000)
+		unchanged, longApplied := AdaptInfluencerMotionPromptForStyleVideo(longPrompt, MotionDriverDepth)
+		assert.False(t, longApplied)
+		assert.Equal(t, longPrompt, unchanged)
+		assert.NotContains(t, unchanged, "@视频2")
 	})
 
 	t.Run("style_blur multipart parsing, fallback, dual cleanup, and upload degrade", func(t *testing.T) {
@@ -1379,6 +1390,25 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 				writePart(w, b, "style", "style.mp4", styleMP4)
 				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "dup_style":
+				const b = "omnimux-dup-style"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "driver", "driver.mp4", validMP4)
+				writePart(w, b, "style", "style1.mp4", styleMP4)
+				writePart(w, b, "style", "style2.mp4", styleMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "corrupt_style":
+				const b = "omnimux-bad-style"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "driver", "driver.mp4", validMP4)
+				writePart(w, b, "style", "style.mp4", []byte("not-a-valid-mp4"))
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "missing_boundary":
+				w.Header().Set("Content-Type", "multipart/mixed")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("--omnimux-raw\r\nnot-mp4"))
 			}
 		}))
 		defer srv.Close()
@@ -1465,6 +1495,39 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing driver")
+
+		respMode = "dup_style"
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "duplicate style")
+
+		respMode = "corrupt_style"
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a valid MP4")
+
+		respMode = "missing_boundary"
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a valid MP4")
+
+		// Separate style cleanup hook executes idempotently alongside combined cleanup.
+		respMode = "both"
+		storeCalls = 0
+		failSecondStore = false
+		cleaned = nil
+		var styleCleanup func()
+		styleOnlyCtx := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
+			ReturnFaceBlurStyle: true,
+			StyleVideoURLOut:    &styleURL,
+			StyleCleanupOut:     &styleCleanup,
+		})
+		_, combinedCleanup, err := ConvertInfluencerMotionDepthVideo(styleOnlyCtx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		require.NotNil(t, styleCleanup)
+		styleCleanup()
+		combinedCleanup()
+		assert.Equal(t, []string{"style", "driver"}, cleaned)
 
 		// 6. Context cancellation during style upload cleans up driver and returns context error.
 		cancelCtx, cancel := context.WithCancel(context.Background())

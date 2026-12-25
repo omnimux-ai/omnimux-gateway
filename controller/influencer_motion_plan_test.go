@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1173,6 +1174,7 @@ func TestShouldAttachInfluencerMotionStyleBlur(t *testing.T) {
 		{name: "mixed case character tag", durationSec: 10.0, imgCount: 1, tags: []string{"Character"}, wantStyle: true},
 		{name: "extra trailing tags ignored safely", durationSec: 8.0, imgCount: 1, tags: []string{"角色", "服装参考"}, wantStyle: true},
 		{name: "zero duration denied", durationSec: 0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "NaN duration denied", durationSec: math.NaN(), imgCount: 1, tags: []string{"角色"}, wantStyle: false},
 		{name: "over 15s fractional denied", durationSec: 15.1, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
 		{name: "16s clip denied", durationSec: 16.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
 		{name: "30s clip denied", durationSec: 30.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
@@ -1377,5 +1379,138 @@ func TestPrepareInfluencerMotionPromptStyleBlurEndToEndAndOverrideIsolation(t *t
 		promptStr, _ := out["prompt"].(string)
 		assert.Contains(t, promptStr, "纯黑底彩色骨骼动作参考视频")
 		assert.Contains(t, promptStr, "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频")
+	})
+
+	t.Run("legacy missing source_duration_sec adds rounding slack so duration_sec 15 fails closed", func(t *testing.T) {
+		var seenOpts service.InfluencerMotionDepthOptions
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				seenOpts = service.InfluencerMotionDepthOptionsFromContext(ctx)
+				return "https://files.example/depth.mp4", func() {}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":               "motion",
+			"duration_sec":       15,
+			"subject_image_tags": []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.False(t, seenOpts.ReturnFaceBlurStyle)
+		assert.Equal(t, []string{"https://files.example/depth.mp4"}, out["video_urls"])
+	})
+
+	t.Run("prompt over 6000-rune adaptation cap drops and cleans up style video", func(t *testing.T) {
+		var cleaned []string
+		longPrompt := validDepthPrompt + strings.Repeat("镜", 5800-len([]rune(validDepthPrompt)))
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: longPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				opts := service.InfluencerMotionDepthOptionsFromContext(ctx)
+				if opts.DriverOut != nil {
+					*opts.DriverOut = service.MotionDriverDepth
+				}
+				if opts.ReturnFaceBlurStyle && opts.StyleVideoURLOut != nil {
+					*opts.StyleVideoURLOut = "https://files.example/style_blur.mp4"
+				}
+				if opts.StyleCleanupOut != nil {
+					*opts.StyleCleanupOut = func() { cleaned = append(cleaned, "style") }
+				}
+				return "https://files.example/depth.mp4", func() { cleaned = append(cleaned, "driver") }, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":                "motion",
+			"duration_sec":        8,
+			"source_duration_sec": 8.0,
+			"subject_image_tags":  []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, []string{"https://files.example/depth.mp4"}, out["video_urls"])
+		assert.Equal(t, longPrompt, out["prompt"])
+		assert.NotContains(t, out["prompt"], "@视频2")
+		assert.Equal(t, []string{"style"}, cleaned)
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Empty(t, stored.PrivateData.MotionPreparation.StyleVideoURL)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.False(t, details.StyleVideoUsed)
+	})
+
+	t.Run("persistence failure invokes dual cleanup for driver and style", func(t *testing.T) {
+		var cleaned []string
+		var taskID int64
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				opts := service.InfluencerMotionDepthOptionsFromContext(ctx)
+				if opts.DriverOut != nil {
+					*opts.DriverOut = service.MotionDriverDepth
+				}
+				if opts.ReturnFaceBlurStyle && opts.StyleVideoURLOut != nil {
+					*opts.StyleVideoURLOut = "https://files.example/style_blur.mp4"
+				}
+				styleCleanup := func() { cleaned = append(cleaned, "style") }
+				if opts.StyleCleanupOut != nil {
+					*opts.StyleCleanupOut = styleCleanup
+				}
+				// Delete the task row after Begin succeeded so FinishGenerationMotionPreparation fails.
+				require.NoError(t, model.DB.Where("id = ?", taskID).Delete(&model.Task{}).Error)
+				return "https://files.example/depth.mp4", func() {
+					styleCleanup()
+					cleaned = append(cleaned, "driver")
+				}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":                "motion",
+			"duration_sec":        8,
+			"source_duration_sec": 8.0,
+			"subject_image_tags":  []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+		taskID = task.ID
+
+		err := prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction")
+		require.Error(t, err)
+		assert.Equal(t, "动作规划结果未确认保存，视频生成未开始", err.Error())
+		assert.Equal(t, []string{"style", "driver"}, cleaned)
 	})
 }
