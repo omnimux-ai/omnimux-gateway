@@ -1158,26 +1158,37 @@ func TestPreflightInfluencerFrozenMediaRejectsExpiredManagedImage(t *testing.T) 
 func TestShouldAttachInfluencerMotionStyleBlur(t *testing.T) {
 	t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
 	cases := []struct {
-		name      string
-		envOff    bool
-		charType  string
-		imgCount  int
-		tags      []string
-		prompt    string
-		wantStyle bool
+		name        string
+		envOff      bool
+		charType    string
+		durationSec float64
+		imgCount    int
+		tags        []string
+		prompt      string
+		wantStyle   bool
 	}{
-		{name: "single default role", imgCount: 1, tags: []string{"角色"}, wantStyle: true},
-		{name: "single untagged image", imgCount: 1, wantStyle: true},
-		{name: "multi identity cards", imgCount: 2, tags: []string{"人脸标准卡", "素衣全身卡"}, wantStyle: true},
-		{name: "untagged multi image denied", imgCount: 2, wantStyle: false},
-		{name: "missing tag entry denied", imgCount: 2, tags: []string{"角色"}, wantStyle: false},
-		{name: "custom prompt denied", imgCount: 1, tags: []string{"角色"}, prompt: "穿红色外套", wantStyle: false},
-		{name: "outfit slot override denied", imgCount: 2, tags: []string{"角色", "服装参考"}, wantStyle: false},
-		{name: "scene slot override denied", imgCount: 2, tags: []string{"角色", "场景参考"}, wantStyle: false},
-		{name: "hair slot override denied", imgCount: 2, tags: []string{"角色", "发型参考"}, wantStyle: false},
-		{name: "style slot override denied", imgCount: 2, tags: []string{"角色", "风格参考"}, wantStyle: false},
-		{name: "non-human character denied", charType: "cat", imgCount: 1, tags: []string{"角色"}, wantStyle: false},
-		{name: "env disabled denied", envOff: true, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "single default role at 15s", durationSec: 15.0, imgCount: 1, tags: []string{"角色"}, wantStyle: true},
+		{name: "single untagged image", durationSec: 8.0, imgCount: 1, wantStyle: true},
+		{name: "multi identity cards", durationSec: 12.0, imgCount: 2, tags: []string{"人脸标准卡", "素衣全身卡"}, wantStyle: true},
+		{name: "mixed case character tag", durationSec: 10.0, imgCount: 1, tags: []string{"Character"}, wantStyle: true},
+		{name: "extra trailing tags ignored safely", durationSec: 8.0, imgCount: 1, tags: []string{"角色", "服装参考"}, wantStyle: true},
+		{name: "zero duration denied", durationSec: 0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "over 15s fractional denied", durationSec: 15.1, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "16s clip denied", durationSec: 16.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "30s clip denied", durationSec: 30.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "untagged multi image denied", durationSec: 8.0, imgCount: 2, wantStyle: false},
+		{name: "missing tag entry denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色"}, wantStyle: false},
+		{name: "empty tag element denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色", ""}, wantStyle: false},
+		{name: "custom prompt denied", durationSec: 8.0, imgCount: 1, tags: []string{"角色"}, prompt: "穿红色外套", wantStyle: false},
+		{name: "outfit slot override denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色", "服装参考"}, wantStyle: false},
+		{name: "scene slot override denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色", "场景参考"}, wantStyle: false},
+		{name: "hair slot override denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色", "发型参考"}, wantStyle: false},
+		{name: "style slot override denied", durationSec: 8.0, imgCount: 2, tags: []string{"角色", "风格参考"}, wantStyle: false},
+		{name: "styled anchor tag denied", durationSec: 8.0, imgCount: 1, tags: []string{"定妆锚点"}, wantStyle: false},
+		{name: "first frame tag denied", durationSec: 8.0, imgCount: 1, tags: []string{"首帧"}, wantStyle: false},
+		{name: "combined ref tag denied", durationSec: 8.0, imgCount: 1, tags: []string{"综合参考"}, wantStyle: false},
+		{name: "non-human character denied", charType: "cat", durationSec: 8.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
+		{name: "env disabled denied", envOff: true, durationSec: 8.0, imgCount: 1, tags: []string{"角色"}, wantStyle: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1186,7 +1197,7 @@ func TestShouldAttachInfluencerMotionStyleBlur(t *testing.T) {
 			} else {
 				t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
 			}
-			assert.Equal(t, tc.wantStyle, shouldAttachInfluencerMotionStyleBlur(tc.charType, tc.imgCount, tc.tags, tc.prompt))
+			assert.Equal(t, tc.wantStyle, shouldAttachInfluencerMotionStyleBlur(tc.charType, tc.durationSec, tc.imgCount, tc.tags, tc.prompt))
 		})
 	}
 }
@@ -1296,5 +1307,75 @@ func TestPrepareInfluencerMotionPromptStyleBlurEndToEndAndOverrideIsolation(t *t
 		var details influencerMotionPlanDetails
 		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
 		assert.False(t, details.StyleVideoUsed)
+	})
+
+	t.Run("source_duration_sec over 15s disables dual video despite rounded duration_sec", func(t *testing.T) {
+		var seenOpts service.InfluencerMotionDepthOptions
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				seenOpts = service.InfluencerMotionDepthOptionsFromContext(ctx)
+				return "https://files.example/depth.mp4", func() {}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":                "motion",
+			"duration_sec":        15,
+			"source_duration_sec": 15.2,
+			"subject_image_tags":  []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.False(t, seenOpts.ReturnFaceBlurStyle)
+		assert.Equal(t, []string{"https://files.example/depth.mp4"}, out["video_urls"])
+	})
+
+	t.Run("pose fallback plus style video preserves both pose and @视频2 wording", func(t *testing.T) {
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				opts := service.InfluencerMotionDepthOptionsFromContext(ctx)
+				if opts.DriverOut != nil {
+					*opts.DriverOut = service.MotionDriverPose
+				}
+				if opts.ReturnFaceBlurStyle && opts.StyleVideoURLOut != nil {
+					*opts.StyleVideoURLOut = "https://files.example/style_blur.mp4"
+				}
+				return "https://files.example/pose.mp4", func() {}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":               "motion",
+			"duration_sec":       8,
+			"subject_image_tags": []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, []string{"https://files.example/pose.mp4", "https://files.example/style_blur.mp4"}, out["video_urls"])
+		promptStr, _ := out["prompt"].(string)
+		assert.Contains(t, promptStr, "纯黑底彩色骨骼动作参考视频")
+		assert.Contains(t, promptStr, "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频")
 	})
 }

@@ -140,6 +140,9 @@ func ConvertInfluencerMotionDepthVideo(ctx context.Context, userID int, videoURL
 // ConvertInfluencerMotionDepthVideoWithOptions sends explicit soft-head/hair-decoupling
 // options alongside the standard depth-video conversion request.
 func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID int, videoURL string, opts InfluencerMotionDepthOptions) (string, func(), error) {
+	if opts.StyleVideoURLOut != nil {
+		*opts.StyleVideoURLOut = ""
+	}
 	if userID <= 0 {
 		return "", nil, errors.New("未授权访问")
 	}
@@ -177,9 +180,6 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	}
 	if opts.ReturnFaceBlurStyle {
 		reqPayload["return_face_blur_style"] = true
-	}
-	if opts.StyleVideoURLOut != nil {
-		*opts.StyleVideoURLOut = ""
 	}
 	reqBody, err := common.Marshal(reqPayload)
 	if err != nil {
@@ -266,6 +266,18 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 			name := strings.TrimSpace(dispParams["name"])
 			if name == "" {
 				name = part.FormName()
+			}
+			if name != "driver" && name != "style" {
+				_ = part.Close()
+				continue
+			}
+			if name == "driver" && len(driverBytes) > 0 {
+				_ = part.Close()
+				return "", nil, errors.New("motion depth multipart response contains duplicate driver part")
+			}
+			if name == "style" && len(styleBytes) > 0 {
+				_ = part.Close()
+				return "", nil, errors.New("motion depth multipart response contains duplicate style part")
 			}
 			partData, readErr := io.ReadAll(io.LimitReader(part, InfluencerVideoMaxBytes+1))
 			_ = part.Close()

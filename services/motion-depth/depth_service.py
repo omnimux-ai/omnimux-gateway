@@ -63,6 +63,7 @@ STYLE_BLUR_MIN_FACE_FRAMES = 3
 STYLE_BLUR_MIN_DETECTION_RATIO = 0.25
 STYLE_BLUR_MIN_COVERED_RATIO = 0.40
 STYLE_BLUR_MAX_HOLD_FRAMES = 24
+STYLE_BLUR_MAX_WIPE_FRAMES = 18
 STYLE_BLUR_NON_DARK_LUMA = 12.0
 STYLE_BLUR_WIPE_DELTA_LUMA = 28.0
 
@@ -721,10 +722,35 @@ class _FaceBlurState:
     def __init__(self) -> None:
         self.ema_box = None
         self.miss_frames = 0
+        self.consecutive_wipe_frames = 0
         self.frame_means: list[float] = []
         self.detected_frames = 0
         self.blurred_frames = 0
         self.non_dark_frames = 0
+
+
+def _letterbox_edge_mask(frame_bgr, mean_threshold: float = 6.0, p99_threshold: float = 12.0):
+    """Return a boolean mask marking only contiguous uniform near-black rows at top/bottom edges.
+
+    Checking p99 alongside row mean ensures dimly lit subjects on dark-stage or spotlight
+    backgrounds (where the full-width mean may drop below 6.0) are never treated as letterbox bars.
+    """
+    import numpy as np
+
+    row_luma = frame_bgr.mean(axis=(1, 2))
+    row_p99 = np.percentile(frame_bgr.mean(axis=2), 99, axis=1)
+    is_bar_row = (row_luma < mean_threshold) & (row_p99 < p99_threshold)
+    h = len(row_luma)
+    edge_rows = np.zeros((h,), dtype=bool)
+    top = 0
+    while top < h and is_bar_row[top]:
+        edge_rows[top] = True
+        top += 1
+    bot = h - 1
+    while bot >= top and is_bar_row[bot]:
+        edge_rows[bot] = True
+        bot -= 1
+    return edge_rows
 
 
 def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
@@ -757,16 +783,26 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
                 a = 0.35
                 state.ema_box = tuple(a * box[k] + (1.0 - a) * state.ema_box[k] for k in range(4))
             state.miss_frames = 0
+            state.consecutive_wipe_frames = 0
             state.detected_frames += 1
             detected = True
 
     if not detected:
         state.miss_frames += 1
-        # Keep bright arm-wipe transition frames sharp without contaminating the luminance baseline.
-        if len(state.frame_means) >= 5 and mean_luma > (
-            float(np.median(state.frame_means)) + STYLE_BLUR_WIPE_DELTA_LUMA
+        # Keep short bright arm-wipe transition frames sharp without contaminating the luminance baseline;
+        # bound consecutive skips so a cut into a bright shot resets the baseline instead of freezing unblurred.
+        if (
+            len(state.frame_means) >= 5
+            and state.consecutive_wipe_frames < STYLE_BLUR_MAX_WIPE_FRAMES
+            and mean_luma > (float(np.median(state.frame_means)) + STYLE_BLUR_WIPE_DELTA_LUMA)
         ):
+            state.consecutive_wipe_frames += 1
             return frame_bgr, False
+        if state.consecutive_wipe_frames >= STYLE_BLUR_MAX_WIPE_FRAMES:
+            state.frame_means.clear()
+            state.consecutive_wipe_frames = 0
+    else:
+        state.consecutive_wipe_frames = 0
 
     state.frame_means.append(mean_luma)
     if len(state.frame_means) > 90:
@@ -808,10 +844,9 @@ def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
     )
     mask = np.maximum(mask, core)
 
-    row_luma = frame_bgr.mean(axis=(1, 2))
-    bar_rows = row_luma < 6.0
-    if bar_rows.any():
-        mask[bar_rows, :] = 0.0
+    edge_bars = _letterbox_edge_mask(frame_bgr)
+    if edge_bars.any():
+        mask[edge_bars, :] = 0.0
 
     blurred = _heavy_ambient_blur(frame_bgr)
     m3 = mask[:, :, None]

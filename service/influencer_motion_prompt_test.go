@@ -1359,6 +1359,26 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 				w.Header().Set("Content-Type", "video/mp4")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write(validMP4)
+			case "dup_driver":
+				const b = "omnimux-dup"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "driver", "driver1.mp4", validMP4)
+				writePart(w, b, "driver", "driver2.mp4", validMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "unknown_ignored":
+				const b = "omnimux-unk"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "meta", "meta.txt", []byte("not-mp4"))
+				writePart(w, b, "driver", "driver.mp4", validMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "missing_driver":
+				const b = "omnimux-miss"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "style", "style.mp4", styleMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
 			}
 		}))
 		defer srv.Close()
@@ -1428,6 +1448,46 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
 		assert.Empty(t, styleURL)
 		cleanup()
+
+		// 5. Unknown multipart parts are skipped; duplicate driver and missing driver fail closed.
+		respMode = "unknown_ignored"
+		driverURL, cleanup, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
+		cleanup()
+
+		respMode = "dup_driver"
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "duplicate driver")
+
+		respMode = "missing_driver"
+		_, _, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "missing driver")
+
+		// 6. Context cancellation during style upload cleans up driver and returns context error.
+		cancelCtx, cancel := context.WithCancel(context.Background())
+		cleaned = nil
+		storeCalls = 0
+		influencerMotionDepthStore = func(_ context.Context, _ int, _ []byte) (string, func(), error) {
+			storeCalls++
+			if storeCalls == 2 {
+				cancel()
+				return "", nil, context.Canceled
+			}
+			return "https://files.example/driver.mp4", func() { cleaned = append(cleaned, "driver") }, nil
+		}
+		respMode = "both"
+		styleURL = "stale-value"
+		cancelCtx = WithInfluencerMotionDepthOptions(cancelCtx, InfluencerMotionDepthOptions{
+			ReturnFaceBlurStyle: true,
+			StyleVideoURLOut:    &styleURL,
+		})
+		_, _, err = ConvertInfluencerMotionDepthVideo(cancelCtx, 41, "https://files.example/in.mp4")
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, styleURL)
+		assert.Equal(t, []string{"driver"}, cleaned)
 	})
 
 	t.Run("face lock multipart request, skipped passthrough, invalid response, and redirect auth strip", func(t *testing.T) {

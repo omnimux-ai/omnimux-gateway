@@ -1070,8 +1070,8 @@ func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) string 
 	}
 	_ = driverMode
 	const (
-		roleAddition  = "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频，用于整体锁定原片的影像载体、曝光倾向、高光晕染、色温偏色、低对比柔焦颗粒、场景光影推进与转场节奏；成片人物面部须保持清晰自然并贴合镜头光学质感，严禁出现人工模糊块、马赛克或涂抹痕迹，人物五官、脸型骨相与默认发型严格锁定@图片1与其余人物参考图。"
-		sceneAddition = "整体影像载体、曝光倾向、高光晕染、色温偏色、镜头柔焦颗粒与光影转场氛围同步严格参考@视频2，并与@图片1人物面部及发丝自然融合。"
+		roleAddition  = "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频，用于整体锁定原片的影像载体、曝光倾向、高光晕染、色温偏色、成像质感与颗粒特征、场景光影推进与转场节奏；成片人物面部须保持清晰自然并贴合镜头光学质感，严禁出现人工模糊块、马赛克或涂抹痕迹，人物五官、脸型骨相与默认发型严格锁定@图片1与其余人物参考图。"
+		sceneAddition = "整体影像载体、曝光倾向、高光晕染、色温偏色、镜头光学质感与光影转场氛围同步严格参考@视频2，并与@图片1人物面部及发丝自然融合。"
 		lockAddition  = "仅参考@视频2的光学曝光、色调、高光晕染与场景光影转场，严禁出现人工面部模糊块、马赛克或带入@视频2上下黑边。"
 	)
 	insertBefore := func(src, anchor, addition string) string {
@@ -1089,6 +1089,9 @@ func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) string 
 	out = insertBefore(out, "【首帧与动作时间轴】", sceneAddition)
 	if !strings.Contains(out, lockAddition) {
 		out = strings.TrimRight(out, "\n") + "\n" + lockAddition
+	}
+	if len([]rune(out)) > 6000 {
+		return trimmed
 	}
 	return out
 }

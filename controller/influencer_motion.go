@@ -770,16 +770,24 @@ var influencerMotionIdentityTags = []string{
 	"角色侧面",
 }
 
+// influencerMotionMaxDualVideoSourceSec bounds dual-video attachment so
+// [driver, face_blur_style] stays within the 30s combined reference-video cap.
+const influencerMotionMaxDualVideoSourceSec = 15.0
+
 // shouldAttachInfluencerMotionStyleBlur enables the face-desensitized @视频2
 // optical style reference only for pure default human remakes with no custom
-// prompt and identity-only reference images so slot overrides never fight the
-// source clip's outfit, hair, scene, or style.
-func shouldAttachInfluencerMotionStyleBlur(characterType string, imageCount int, imageTags []string, userPrompt string) bool {
+// prompt, combined reference-video duration <= 30s (source <= 15s), and
+// identity-only reference images so slot overrides never fight the source clip's
+// outfit, hair, scene, or style.
+func shouldAttachInfluencerMotionStyleBlur(characterType string, durationSec float64, imageCount int, imageTags []string, userPrompt string) bool {
 	if !service.InfluencerMotionDepthStyleBlurEnabled() {
 		return false
 	}
 	charType := strings.ToLower(strings.TrimSpace(characterType))
 	if charType != "" && charType != "human" {
+		return false
+	}
+	if durationSec <= 0 || durationSec > influencerMotionMaxDualVideoSourceSec {
 		return false
 	}
 	if strings.TrimSpace(userPrompt) != "" || imageCount <= 0 {
@@ -793,7 +801,7 @@ func shouldAttachInfluencerMotionStyleBlur(characterType string, imageCount int,
 	}
 	for i := range imageCount {
 		tag := strings.TrimSpace(imageTags[i])
-		if !slices.Contains(influencerMotionIdentityTags, tag) && !slices.Contains(influencerMotionIdentityTags, strings.ToLower(tag)) {
+		if tag == "" || (!slices.Contains(influencerMotionIdentityTags, tag) && !slices.Contains(influencerMotionIdentityTags, strings.ToLower(tag))) {
 			return false
 		}
 	}
@@ -847,11 +855,12 @@ func applyExplicitSilentDepthAudio(out map[string]any, task *model.Task) {
 // failures fail closed unless INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK opts in.
 func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[string]any, scanner *model.SystemTask, runnerID string) error {
 	var meta struct {
-		Mode          string   `json:"mode"`
-		Prompt        string   `json:"prompt"`
-		DurationSec   int      `json:"duration_sec"`
-		ImageTags     []string `json:"subject_image_tags"`
-		CharacterType string   `json:"subject_character_type"`
+		Mode              string   `json:"mode"`
+		Prompt            string   `json:"prompt"`
+		DurationSec       int      `json:"duration_sec"`
+		SourceDurationSec float64  `json:"source_duration_sec"`
+		ImageTags         []string `json:"subject_image_tags"`
+		CharacterType     string   `json:"subject_character_type"`
 	}
 	if task == nil || common.UnmarshalJsonStr(task.Properties.Input, &meta) != nil || meta.Mode != "motion" {
 		return errors.New("动作规划信息不可读取，视频生成未开始")
@@ -910,7 +919,11 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				depthErr      error
 				wg            sync.WaitGroup
 			)
-			wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, len(images), meta.ImageTags, meta.Prompt)
+			effectiveDurationSec := meta.SourceDurationSec
+			if effectiveDurationSec <= 0 {
+				effectiveDurationSec = float64(meta.DurationSec)
+			}
+			wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, effectiveDurationSec, len(images), meta.ImageTags, meta.Prompt)
 			wg.Go(func() {
 				depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
 				if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
