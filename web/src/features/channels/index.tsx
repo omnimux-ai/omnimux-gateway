@@ -76,9 +76,9 @@ export function Channels() {
         </TooltipContent>
       </Tooltip>
     ) : (
-      <Badge variant='outline' className='shrink-0'>
+      <span className='text-muted-foreground min-w-0 flex-1 text-[12px] font-medium wrap-anywhere whitespace-normal'>
         {retryLabel}
-      </Badge>
+      </span>
     )
   }
 

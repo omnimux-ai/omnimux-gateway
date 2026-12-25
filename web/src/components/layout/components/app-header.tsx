@@ -113,7 +113,7 @@ export function AppHeader({
 
   return (
     <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 max-sm:[&>a]:min-h-11 max-sm:[&>button]:min-h-11 max-sm:[&>button]:min-w-11'>
+      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 [&>a]:min-h-9 max-sm:[&>a]:min-h-11 [&>button]:min-h-9 [&>button]:min-w-9 max-sm:[&>button]:min-h-11 max-sm:[&>button]:min-w-11'>
         <SystemBrand variant='inline' />
         <SystemUpdateAction presentation='version' />
       </div>
@@ -126,7 +126,10 @@ export function AppHeader({
         <div className='ms-auto flex shrink-0 items-center gap-1 sm:gap-2'>
           {showTopNav && (
             <div className='me-1 hidden lg:block'>
-              <TopNav links={links} />
+              <TopNav
+                links={links}
+                className='[&>a]:inline-flex [&>a]:min-h-9 [&>a]:items-center'
+              />
             </div>
           )}
           {showSearch && <CreditsBadge />}
@@ -149,7 +152,7 @@ export function AppHeader({
           </div>
           {showConfigDrawer && <ConfigDrawer />}
           {showProfileDropdown && (
-            <ProfileDropdown triggerClassName='max-sm:size-11' />
+            <ProfileDropdown triggerClassName='size-9 max-sm:size-11 [&_[data-slot=avatar-fallback]]:text-[12px]' />
           )}
         </div>
       )}

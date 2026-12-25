@@ -71,7 +71,14 @@ export function AppSidebar() {
         </AnimatePresence>
       </SidebarContent>
 
-      <SidebarRail />
+      {/* The wider rail fits in the gutter of padded icon sidebars. */}
+      <SidebarRail
+        className={
+          variant !== 'sidebar' && collapsible === 'icon'
+            ? 'w-6 group-data-[side=left]:-right-6'
+            : undefined
+        }
+      />
     </Sidebar>
   )
 }
