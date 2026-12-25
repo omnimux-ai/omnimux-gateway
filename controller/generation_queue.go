@@ -665,8 +665,12 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 			}
 			if task.Action == ActionInfluencerMotion {
 				if err := preflightInfluencerFrozenMedia(ctx, task.UserId, out); err != nil {
-					c.Set("generation_queue_preflight_failure", "参考材料不可用或已失效，任务未开始")
-					influencerError(c, 400, "generation_material_unavailable", "参考材料不可用或已失效，任务未开始")
+					reason := "参考材料不可用或已失效，任务未开始"
+					if errors.Is(err, errManagedInfluencerImageUnavailable) {
+						reason = "参考图片已过期或不可用，请重新上传后再试，视频生成未开始"
+					}
+					c.Set("generation_queue_preflight_failure", reason)
+					influencerError(c, 400, "generation_material_unavailable", reason)
 					return
 				}
 				if planMode, needsPlan := influencerVideoTaskNeedsPlanning(task); needsPlan {
@@ -778,6 +782,9 @@ func preflightInfluencerFrozenMedia(ctx context.Context, userID int, out map[str
 		}
 		for _, image := range images {
 			if err := referencetemplates.CheckAssetURL(ctx, image); err != nil {
+				return err
+			}
+			if err := verifyManagedInfluencerImageFile(ctx, userID, image); err != nil {
 				return err
 			}
 		}

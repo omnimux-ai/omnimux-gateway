@@ -184,6 +184,11 @@ var influencerMotionFetchMedia = influencerMotionFetch
 // confirm VIDEO prompt token consumption for an inline reference video.
 var ErrInfluencerMotionVideoUnobserved = errors.New("motion planner did not observe the reference video")
 
+// ErrInfluencerMotionReferenceUnavailable reports that a reference image or
+// video could not be fetched (for example, an expired 404 upload or
+// unreachable remote address) during motion planning.
+var ErrInfluencerMotionReferenceUnavailable = errors.New("motion reference is unavailable")
+
 // influencerMotionInlineVideoMaxBytes and influencerMotionProxyMaxBytes bound
 // direct video upload and proxy output sizes before calling the motion planner.
 var (
@@ -491,11 +496,14 @@ func influencerMotionFetch(ctx context.Context, url string, limit int64) ([]byte
 	}
 	resp, err := GetSSRFProtectedHTTPClient().Do(req)
 	if err != nil {
-		return nil, errors.New("motion reference is unavailable")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrInfluencerMotionReferenceUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New("motion reference is unavailable")
+		return nil, ErrInfluencerMotionReferenceUnavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) == 0 || int64(len(data)) > limit {

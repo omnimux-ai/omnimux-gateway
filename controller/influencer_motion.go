@@ -4,20 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/referencetemplates"
@@ -356,11 +360,8 @@ func prepareInfluencerMotionRequestWithSurface(c *gin.Context, req influencerMot
 		influencerAbort(c, "subject_image_urls exceeds "+strconv.Itoa(maxImages)+" images")
 		return nil, nil, nil, false
 	}
-	for _, u := range subjectURLs {
-		if !isInfluencerMediaURL(u) || referencetemplates.CheckAssetURL(c.Request.Context(), u) != nil {
-			influencerAbort(c, "subject images must be public https addresses")
-			return nil, nil, nil, false
-		}
+	if !validateInfluencerMotionSubjectImages(c, c.GetInt("id"), subjectURLs) {
+		return nil, nil, nil, false
 	}
 	// Optional image hints are planner context, never provider parameters.
 	if len(req.SubjectImageTags) > len(subjectURLs) {
@@ -926,7 +927,8 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			}
 		}
 
-		if ctx.Err() == nil {
+		refUnavailable := errors.Is(depthPlanErr, service.ErrInfluencerMotionReferenceUnavailable)
+		if ctx.Err() == nil && !refUnavailable {
 			var plan service.InfluencerMotionPlan
 			plan, legacyErr = influencerMotionPlanner(ctx, in)
 			detailsObj.Traces = append(detailsObj.Traces, plan.Traces...)
@@ -957,8 +959,9 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 		}
 	}
 
+	refUnavailable := errors.Is(depthPlanErr, service.ErrInfluencerMotionReferenceUnavailable) || errors.Is(legacyErr, service.ErrInfluencerMotionReferenceUnavailable)
 	staticPrompt, _ := out["prompt"].(string)
-	if ctx.Err() == nil && allowFallback && strings.TrimSpace(staticPrompt) != "" {
+	if ctx.Err() == nil && !refUnavailable && allowFallback && strings.TrimSpace(staticPrompt) != "" {
 		if legacyErr != nil {
 			common.SysLog("influencer motion prompt planning fell back to the fixed framing: " + legacyErr.Error())
 		}
@@ -992,6 +995,9 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 		Details: details,
 	}); err != nil {
 		return errors.New("动作规划结果未确认保存，视频生成未开始")
+	}
+	if refUnavailable {
+		return errors.New("参考图片或参考视频已过期或无法访问，请重新上传后再试，视频生成未开始")
 	}
 	if errors.Is(legacyErr, service.ErrInfluencerMotionVideoUnobserved) || (legacyErr == nil && errors.Is(depthPlanErr, service.ErrInfluencerMotionVideoUnobserved)) {
 		return errors.New("参考视频动作解析未观察到视频画面，视频生成未开始")
@@ -1099,6 +1105,102 @@ func InfluencerMotionOptions(c *gin.Context) {
 func influencerAbort(c *gin.Context, msg string) {
 	influencerError(c, http.StatusBadRequest, "invalid_request", msg)
 	c.Abort()
+}
+
+var errManagedInfluencerImageUnavailable = errors.New("参考图片已过期或不可用，请重新上传后再试")
+
+// verifyManagedInfluencerImageFile rejects expired, deleted, missing, or
+// unowned image URLs hosted under the configured storage driver's public
+// origin. Built-in static asset namespaces and external/task-artifact origins
+// pass through unchanged.
+func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL string) error {
+	if _, _, isTrustedTpl := referencetemplates.IsTrustedTemplateAssetURL(rawURL); isTrustedTpl {
+		return nil
+	}
+	driver := storage.GetStorageDriver()
+	if driver == nil {
+		return nil
+	}
+	publicBase := strings.TrimSpace(driver.GetPublicURL(""))
+	if publicBase == "" {
+		return nil
+	}
+	baseParsed, baseErr := url.Parse(publicBase)
+	rawParsed, rawErr := url.Parse(rawURL)
+	if baseErr != nil || rawErr != nil || baseParsed.Host == "" || baseParsed.User != nil || baseParsed.Opaque != "" || rawParsed.Opaque != "" {
+		return nil
+	}
+	if !strings.EqualFold(rawParsed.Scheme, baseParsed.Scheme) || !strings.EqualFold(rawParsed.Hostname(), baseParsed.Hostname()) {
+		return nil
+	}
+	rawPort, basePort := rawParsed.Port(), baseParsed.Port()
+	if rawPort == "" && strings.EqualFold(rawParsed.Scheme, "https") {
+		rawPort = "443"
+	}
+	if basePort == "" && strings.EqualFold(baseParsed.Scheme, "https") {
+		basePort = "443"
+	}
+	if rawPort != basePort {
+		return nil
+	}
+	basePath := strings.TrimRight(path.Clean("/"+strings.TrimPrefix(baseParsed.Path, "/")), "/")
+	rawPath := path.Clean("/" + strings.TrimPrefix(rawParsed.Path, "/"))
+	if basePath != "" && rawPath != basePath && !strings.HasPrefix(rawPath, basePath+"/") {
+		return nil
+	}
+	relPath := strings.TrimPrefix(rawPath, basePath)
+	if !strings.HasPrefix(relPath, "/") {
+		relPath = "/" + relPath
+	}
+	if strings.HasPrefix(relPath, "/influencer/") ||
+		strings.HasPrefix(relPath, "/reference-templates/") ||
+		strings.HasPrefix(relPath, "/task-artifacts/") {
+		return nil
+	}
+	if model.DB == nil {
+		return nil
+	}
+	var files []model.File
+	if err := model.DB.WithContext(ctx).Where("file_url = ?", rawURL).Limit(2).Find(&files).Error; err != nil {
+		return fmt.Errorf("file records unavailable: %w", err)
+	}
+	if len(files) > 0 {
+		if len(files) != 1 ||
+			(userID > 0 && files[0].UserId != userID) ||
+			files[0].Status != model.FileStatusActive ||
+			!files[0].ExpiresAt.After(time.Now()) ||
+			driver.GetPublicURL(files[0].StorageKey) != rawURL {
+			return errManagedInfluencerImageUnavailable
+		}
+		return nil
+	}
+	if strings.HasPrefix(path.Base(relPath), "file_") ||
+		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerReferenceFrozen+"/") ||
+		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerReferenceDepth+"/") ||
+		strings.HasPrefix(relPath, "/"+model.InternalUploadPathInfluencerImageFrozen+"/") {
+		return errManagedInfluencerImageUnavailable
+	}
+	return nil
+}
+
+func validateInfluencerMotionSubjectImages(c *gin.Context, userID int, subjectURLs []string) bool {
+	for _, u := range subjectURLs {
+		if !isInfluencerMediaURL(u) || referencetemplates.CheckAssetURL(c.Request.Context(), u) != nil {
+			influencerAbort(c, "subject images must be public https addresses")
+			return false
+		}
+		if err := verifyManagedInfluencerImageFile(c.Request.Context(), userID, u); err != nil {
+			if errors.Is(err, errManagedInfluencerImageUnavailable) {
+				influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+				c.Abort()
+				return false
+			}
+			influencerError(c, http.StatusServiceUnavailable, "reference_image_unavailable", "参考图片记录暂不可用，请稍后重试")
+			c.Abort()
+			return false
+		}
+	}
+	return true
 }
 
 // isInfluencerMediaURL accepts only absolute https addresses: the upstream

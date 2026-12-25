@@ -141,6 +141,14 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 			influencerError(c, http.StatusBadRequest, "invalid_reference_image", "参考图不可用")
 			return
 		}
+		if err := verifyManagedInfluencerImageFile(c.Request.Context(), userID, image); err != nil {
+			if errors.Is(err, errManagedInfluencerImageUnavailable) {
+				influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
+				return
+			}
+			influencerError(c, http.StatusServiceUnavailable, "reference_image_unavailable", "参考图片记录暂不可用，请稍后重试")
+			return
+		}
 	}
 	referenceURL, allowed := resolveInfluencerVideoReferenceSource(c, video, userID)
 	if !allowed {
