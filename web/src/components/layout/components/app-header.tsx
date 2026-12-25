@@ -112,8 +112,8 @@ export function AppHeader({
   const notifications = useNotifications()
 
   return (
-    <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 [&>a]:min-h-9 max-sm:[&>a]:min-h-11 [&>button]:min-h-9 [&>button]:min-w-9 max-sm:[&>button]:min-h-11 max-sm:[&>button]:min-w-11'>
+    <Header className='[--header-target:2.25rem] max-sm:[--header-target:2.75rem]'>
+      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 [&>a]:min-h-(--header-target) [&>button]:min-h-(--header-target) [&>button]:min-w-(--header-target)'>
         <SystemBrand variant='inline' />
         <SystemUpdateAction presentation='version' />
       </div>
@@ -128,7 +128,7 @@ export function AppHeader({
             <div className='me-1 hidden lg:block'>
               <TopNav
                 links={links}
-                className='[&>a]:inline-flex [&>a]:min-h-9 [&>a]:items-center'
+                className='[&>a]:inline-flex [&>a]:min-h-(--header-target) [&>a]:items-center'
               />
             </div>
           )}
@@ -152,7 +152,7 @@ export function AppHeader({
           </div>
           {showConfigDrawer && <ConfigDrawer />}
           {showProfileDropdown && (
-            <ProfileDropdown triggerClassName='size-9 max-sm:size-11 [&_[data-slot=avatar-fallback]]:text-[12px]' />
+            <ProfileDropdown triggerClassName='size-(--header-target) [&_[data-slot=avatar-fallback]]:text-[12px]' />
           )}
         </div>
       )}
