@@ -22,6 +22,7 @@ import { Sidebar, SidebarContent, SidebarRail } from '@/components/ui/sidebar'
 import { useLayout } from '@/context/layout-provider'
 import { useSidebarView } from '@/hooks/use-sidebar-view'
 import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
+import { cn } from '@/lib/utils'
 
 import { NavGroup } from './nav-group'
 import { SidebarViewHeader } from './sidebar-view-header'
@@ -71,7 +72,18 @@ export function AppSidebar() {
         </AnimatePresence>
       </SidebarContent>
 
-      <SidebarRail />
+      <SidebarRail
+        className={
+          variant !== 'sidebar' && collapsible === 'icon'
+            ? cn(
+                'group-data-[side=left]:-right-[1.5rem] group-data-[side=left]:w-[1.5rem]',
+                // Collapsed size-8 menu buttons grow with density. Shift only the hit area, keeping the divider on the edge.
+                'group-data-[collapsible=icon]:[--rail-shift:max(0px,calc(var(--spacing)*8-2rem))]',
+                '-mr-(--rail-shift) after:-translate-x-(--rail-shift)'
+              )
+            : undefined
+        }
+      />
     </Sidebar>
   )
 }
