@@ -314,7 +314,7 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 func ownedInfluencerCLITask(c *gin.Context, taskID string) (*model.Task, bool) {
 	task, exists, err := model.GetByTaskId(c.GetInt("id"), taskID)
 	if err != nil {
-		influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", "creation records are temporarily unavailable")
+		writeInfluencerTaskReadError(c, err, "creation records are temporarily unavailable")
 		return nil, false
 	}
 	if !exists || task == nil || !task.ResultRetrievable() || (task.Action != ActionInfluencerSheet && task.Action != ActionInfluencerMotion && task.Action != ActionInfluencerUpscale) {
@@ -656,11 +656,7 @@ func GetInfluencerCLICharacter(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, err := projectInfluencerCLITask(task, receipt)
-	if err != nil {
-		influencerError(c, http.StatusServiceUnavailable, "artifact_projection_unavailable", "character artifacts are temporarily unavailable")
-		return
-	}
+	data := projectInfluencerCLITaskWithArtifacts(task, receipt, artifacts)
 	// Filtering persisted metadata in Go keeps legacy rows and all supported DBs compatible.
 	var candidates []*model.Task
 	if err := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action = ?", c.GetInt("id"), ActionInfluencerSheet).Order("id DESC").Find(&candidates).Error; err != nil {

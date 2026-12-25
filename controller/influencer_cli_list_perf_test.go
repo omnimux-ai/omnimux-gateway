@@ -117,6 +117,54 @@ func TestListInfluencerCLITasksSkipsArtifactStoreResolveAndBatchesReceipts(t *te
 		map[string]any{"kind": "character", "mode": "text", "brief": "female portrait"},
 		counting, "image/avif",
 	)
+	now := time.Now().Unix()
+	imgUpscaleInput, err := json.Marshal(map[string]any{"media_type": "image"})
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID:     "task_list_img_upscale_b64",
+		UserId:     41,
+		Action:     ActionInfluencerUpscale,
+		Platform:   constant.TaskPlatform("volcengine"),
+		Status:     model.TaskStatusSuccess,
+		SubmitTime: now - 25,
+		FinishTime: now - 5,
+		Properties: model.Properties{Input: string(imgUpscaleInput)},
+	}).Error)
+	_, err = counting.Upload(context.Background(), "task-artifacts/task_list_img_upscale_b64/image", []byte("img"), "image/png")
+	require.NoError(t, err)
+	imgUpscaleKey := sha256.Sum256([]byte("req-list-img-upscale"))
+	require.NoError(t, model.DB.Create(&model.InfluencerGenerationRequest{
+		UserID:            41,
+		RequestKey:        fmt.Sprintf("%x", imgUpscaleKey),
+		RequestID:         "req-list-img-upscale",
+		PayloadHash:       "hash-req-list-img-upscale",
+		TaskID:            "task_list_img_upscale_b64",
+		CreatedAt:         now - 25,
+		RecoveryExpiresAt: now + 3600,
+	}).Error)
+
+	vidUpscaleInput, err := json.Marshal(map[string]any{"media_type": "video"})
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID:     "task_list_vid_upscale_empty",
+		UserId:     41,
+		Action:     ActionInfluencerUpscale,
+		Platform:   constant.TaskPlatform("volcengine"),
+		Status:     model.TaskStatusSuccess,
+		SubmitTime: now - 20,
+		FinishTime: now - 4,
+		Properties: model.Properties{Input: string(vidUpscaleInput)},
+	}).Error)
+	vidUpscaleKey := sha256.Sum256([]byte("req-list-vid-upscale"))
+	require.NoError(t, model.DB.Create(&model.InfluencerGenerationRequest{
+		UserID:            41,
+		RequestKey:        fmt.Sprintf("%x", vidUpscaleKey),
+		RequestID:         "req-list-vid-upscale",
+		PayloadHash:       "hash-req-list-vid-upscale",
+		TaskID:            "task_list_vid_upscale_empty",
+		CreatedAt:         now - 20,
+		RecoveryExpiresAt: now + 3600,
+	}).Error)
 
 	// Listing /tasks must never invoke synchronous storage HEAD/GET probes.
 	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks?page=1&page_size=30", nil)
@@ -125,7 +173,7 @@ func TestListInfluencerCLITasksSkipsArtifactStoreResolveAndBatchesReceipts(t *te
 
 	data := resp["data"].(map[string]any)
 	items := data["items"].([]any)
-	require.Len(t, items, 3)
+	require.Len(t, items, 5)
 
 	byTask := map[string]map[string]any{}
 	for _, raw := range items {
@@ -138,12 +186,29 @@ func TestListInfluencerCLITasksSkipsArtifactStoreResolveAndBatchesReceipts(t *te
 	assert.Equal(t, "image/webp", byTask["task_list_webp"]["artifacts"].([]any)[0].(map[string]any)["mime_type"])
 	assert.Equal(t, "req-list-png", byTask["task_list_png"]["request_id"])
 	assert.Equal(t, "image/png", byTask["task_list_png"]["artifacts"].([]any)[0].(map[string]any)["mime_type"])
+	assert.Equal(t, "req-list-img-upscale", byTask["task_list_img_upscale_b64"]["request_id"])
+	imgUpscaleArtifacts := byTask["task_list_img_upscale_b64"]["artifacts"].([]any)
+	require.Len(t, imgUpscaleArtifacts, 1)
+	assert.Equal(t, "image", imgUpscaleArtifacts[0].(map[string]any)["type"])
+	assert.Equal(t, "req-list-vid-upscale", byTask["task_list_vid_upscale_empty"]["request_id"])
+	assert.Empty(t, byTask["task_list_vid_upscale_empty"]["artifacts"].([]any))
 
 	// Listing /characters must also avoid synchronous storage HEAD/GET probes and preserve receipts.
 	recChars, respChars := influencerCLIAPIRequest(t, engine, http.MethodGet, "/characters?page=1&page_size=30", nil)
 	require.Equal(t, http.StatusOK, recChars.Code, recChars.Body.String())
 	assert.Equal(t, int32(0), counting.totalProbeCalls(), "GET /characters must not probe object store per item")
-	assert.Len(t, respChars["data"].(map[string]any)["items"].([]any), 3)
+	charItems := respChars["data"].(map[string]any)["items"].([]any)
+	require.Len(t, charItems, 3)
+	charReqIDs := map[string]string{}
+	for _, raw := range charItems {
+		item := raw.(map[string]any)
+		charReqIDs[item["task_id"].(string)] = item["request_id"].(string)
+	}
+	assert.Equal(t, map[string]string{
+		"task_list_jpg":  "req-list-jpg",
+		"task_list_webp": "req-list-webp",
+		"task_list_png":  "req-list-png",
+	}, charReqIDs)
 
 	// Single-task read retains exact stored MIME probe behavior.
 	recSingle, respSingle := influencerCLIAPIRequest(t, engine, http.MethodGet, "/tasks/task_list_png", nil)
@@ -184,6 +249,7 @@ func TestGetInfluencerCLICharacterBatchesChildReceipts(t *testing.T) {
 
 	rec, resp := influencerCLIAPIRequest(t, engine, http.MethodGet, "/characters/task_parent_char", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, int32(1), counting.totalProbeCalls(), "GET /characters/:id must probe parent only once and never probe child multiviews")
 	data := resp["data"].(map[string]any)
 	multiviews := data["multiviews"].([]any)
 	require.Len(t, multiviews, 2)
@@ -212,4 +278,21 @@ func TestListInfluencerCLITasksCanceledContextReturns408Not503(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Equal(t, "request_cancelled", body["code"])
+}
+
+func TestInferLegacyImageMimeType(t *testing.T) {
+	cases := []struct {
+		rawURL string
+		want   string
+	}{
+		{"https://example.jpg?a=1", "image/png"},
+		{"https://cdn.example/out/A.JPEG#frag", "image/jpeg"},
+		{"https://cdn.example/out/pic.avif", "image/avif"},
+		{"https://cdn.example/out/pic.webp?sig=1", "image/webp"},
+		{"https://cdn.example/out/pic.gif", "image/gif"},
+		{"", "image/png"},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, inferLegacyImageMimeType(tc.rawURL), "rawURL=%q", tc.rawURL)
+	}
 }

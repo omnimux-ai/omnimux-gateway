@@ -97,7 +97,7 @@ func inferLegacyImageMimeType(rawURL string) string {
 		return "image/png"
 	}
 	targetPath := trimmed
-	if parsed, err := url.Parse(trimmed); err == nil && parsed.Path != "" {
+	if parsed, err := url.Parse(trimmed); err == nil {
 		targetPath = parsed.Path
 	} else {
 		if idx := strings.IndexAny(targetPath, "?#"); idx >= 0 {
@@ -120,10 +120,6 @@ func inferLegacyImageMimeType(rawURL string) string {
 
 func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, error) {
 	return resolveTaskArtifactsWithOptions(task, true)
-}
-
-func resolveTaskArtifactsForList(task *model.Task) ([]dto.TaskArtifactDto, string, error) {
-	return resolveTaskArtifactsWithOptions(task, false)
 }
 
 func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]dto.TaskArtifactDto, string, error) {
@@ -157,7 +153,7 @@ func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]
 		}
 		legacyContentURL = legacyURL
 	}
-	if legacyImageAvailable(task) {
+	if legacyImageAvailableWithOptions(task, probeStoredMime) {
 		imageContentURL, buildErr := service.BuildTaskArtifactContentURL(task.TaskID, "image")
 		if buildErr != nil {
 			return nil, "", buildErr
@@ -371,12 +367,24 @@ func legacyVideoAvailable(task *model.Task) bool {
 }
 
 func legacyImageAvailable(task *model.Task) bool {
+	return legacyImageAvailableWithOptions(task, true)
+}
+
+func legacyImageAvailableWithOptions(task *model.Task, probeStored bool) bool {
 	if task == nil || task.Status != model.TaskStatusSuccess ||
 		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno {
 		return false
 	}
 	if task.Action == ActionInfluencerUpscale {
-		return strings.TrimSpace(task.GetRawUpstreamURL()) != "" || service.IsTaskArtifactStored(task, "image")
+		if strings.TrimSpace(task.GetRawUpstreamURL()) != "" {
+			return true
+		}
+		if probeStored {
+			return service.IsTaskArtifactStored(task, "image")
+		}
+		// Sync b64_json image upscale tasks only reach TaskStatusSuccess with an
+		// empty raw upstream URL after PersistTaskArtifact(..., "image", ...) succeeds.
+		return influencerCLITaskKind(task) != "video_upscale"
 	}
 	if strings.TrimSpace(task.GetRawUpstreamURL()) == "" {
 		return false
