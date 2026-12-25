@@ -576,6 +576,10 @@ func pricingModelMetaDescription(row model.Pricing) string {
 	name := pricingModelDisplayName(row)
 	brand := pricingModelBrand(row)
 	modality, _ := pricingModelModality(row)
+	modalityLabel := modality
+	if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(modalityLabel)), "api") {
+		modalityLabel += " API"
+	}
 	prefix := name
 	if brand != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(brand)) {
 		prefix = name + " by " + brand
@@ -597,9 +601,9 @@ func pricingModelMetaDescription(row model.Pricing) string {
 
 	if len(specParts) > 0 {
 		candidate := fmt.Sprintf(
-			"%s %s API pricing and specs on OmniMux (%s). Pay-per-generation credits, no subscription required.",
+			"%s %s pricing and specs on OmniMux (%s). Pay-per-generation credits, no subscription required.",
 			prefix,
-			modality,
+			modalityLabel,
 			strings.Join(specParts, ", "),
 		)
 		if len([]rune(candidate)) <= 160 {
@@ -607,9 +611,9 @@ func pricingModelMetaDescription(row model.Pricing) string {
 		}
 	}
 	fallback := fmt.Sprintf(
-		"%s %s API pricing and specs on OmniMux. Pay-per-generation credits, no subscription required.",
+		"%s %s pricing and specs on OmniMux. Pay-per-generation credits, no subscription required.",
 		prefix,
-		modality,
+		modalityLabel,
 	)
 	return truncateRunes(fallback, 160)
 }

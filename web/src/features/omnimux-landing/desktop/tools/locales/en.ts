@@ -108,9 +108,9 @@ export const en: Record<ToolKind, ToolPageContent> = {
   },
   photo: {
     path: TOOL_PATHS.en.photo,
-    title: 'TikTok Photo Downloader — Save Slideshow Images | OmniMux',
+    title: 'TikTok Photo Downloader — Original Slideshows | OmniMux',
     description:
-      'Save every image of a public TikTok photo post in order, right in your browser. Then recreate the post as an AI product video in OmniMux.',
+      'Save original-quality images from a public TikTok photo slideshow in order, right in your browser. Then recreate the post as an AI product video in OmniMux.',
     h1: 'TikTok Photo Downloader',
     subtitle:
       'Paste a public TikTok photo post link and save the original images in order',
