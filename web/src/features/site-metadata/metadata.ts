@@ -230,7 +230,7 @@ export function createSearchPageManifest(
     },
     {
       path: '/pricing',
-      title: `${brand.brandName} Pricing — Pay-as-you-go AI Product Video Credits`,
+      title: `${brand.brandName} Pricing — Pay-as-you-go AI API & Video Credits`,
       description: SEARCH_PRICING,
       summary: summary(
         'Model pricing and generation credits',

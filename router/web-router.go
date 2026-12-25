@@ -103,6 +103,21 @@ func setWebRouterWithFrontendFS(router *gin.Engine, assets WebAssets, frontendFS
 		router.HEAD(path, zhRoot)
 	}
 
+	// Redirect legacy /docs paths on the marketing host to the docs subdomain.
+	docsRoot := func(c *gin.Context) {
+		c.Set(middleware.RouteTagKey, "web")
+		location := "https://docs.omnimux.ai/"
+		if c.Request.URL.RawQuery != "" {
+			location += "?" + c.Request.URL.RawQuery
+		}
+		c.Header("Cache-Control", "no-cache")
+		c.Redirect(http.StatusMovedPermanently, location)
+	}
+	for _, path := range []string{"/docs", "/docs/"} {
+		router.GET(path, docsRoot)
+		router.HEAD(path, docsRoot)
+	}
+
 	router.NoRoute(
 		pluginDispatcher,
 		middleware.RouteTag("web"),

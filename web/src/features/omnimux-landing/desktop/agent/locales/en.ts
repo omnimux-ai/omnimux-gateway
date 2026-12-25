@@ -610,9 +610,9 @@ export const en: Record<'mcp' | 'cli' | 'skills', AgentPageContent> = {
       ],
     },
     path: AGENT_PATHS.en.cli,
-    title: 'OmniMux CLI | Research, AI Influencer & TikTok Direct',
+    title: 'OmniMux CLI | AI Video, Influencer & Local MCP Tool',
     description:
-      'Install @omnimux/cli for 8-platform video extraction, AI Influencer styling and upscale, tiktok_direct drafts, omnimux doctor, and local stdio MCP.',
+      'Install @omnimux/cli via npm to extract 8-platform videos, generate AI influencer clips, queue TikTok drafts, and run local stdio MCP for coding agents.',
     badge: 'Agent-First CLI v0.9 / agents.md',
     h1: 'One terminal entrypoint for research, studio, and TikTok delivery',
     subtitle:

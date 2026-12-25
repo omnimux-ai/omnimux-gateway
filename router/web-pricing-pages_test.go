@@ -195,11 +195,92 @@ func TestPricingModelPagesRoutingMetadataAndSitemap(t *testing.T) {
 		assert.Contains(t, res.Body.String(), "<title>Workspace | OmniMux</title>", path)
 	}
 
-	// Data-family model with billing.unit="call" renders "Data API" and "Billed per call".
+	// Data-family model with billing.unit="call" renders "Data API" without duplicate "API API" and "Billed per call".
 	dataResp := performHostRequest(outer, http.MethodGet, "/pricing/tiktok-video", "omnimux.ai")
 	require.Equal(t, http.StatusOK, dataResp.Code)
-	assert.Contains(t, dataResp.Body.String(), "Data API")
+	assert.Contains(t, dataResp.Body.String(), "Data API pricing and specs on OmniMux")
+	assert.NotContains(t, dataResp.Body.String(), "API API")
 	assert.Contains(t, dataResp.Body.String(), "Billed per call using pay-per-generation credits")
+
+	// Table check verifying Data API avoids duplicate "API API" while other modalities keep "API".
+	for _, tc := range []struct {
+		name string
+		row  model.Pricing
+		want string
+	}{
+		{
+			name: "data family",
+			row: model.Pricing{
+				ModelName: "instagram-user",
+				BrandName: "Instagram",
+				Contract: &modelcontracts.Contract{
+					ModelID:         "instagram-user",
+					SchemaVersion:   modelcontracts.SchemaVersion,
+					ExecutionStatus: modelcontracts.ExecutionStatusLive,
+					Family:          "data",
+					BrandName:       "Instagram",
+				},
+			},
+			want: "Instagram User Data API pricing and specs on OmniMux.",
+		},
+		{
+			name: "video family",
+			row: model.Pricing{
+				ModelName: "sample-video",
+				BrandName: "Acme",
+				Contract: &modelcontracts.Contract{
+					ModelID:         "sample-video",
+					SchemaVersion:   modelcontracts.SchemaVersion,
+					ExecutionStatus: modelcontracts.ExecutionStatusLive,
+					Family:          "video",
+					BrandName:       "Acme",
+				},
+			},
+			want: "Sample Video by Acme Video Generation API pricing and specs on OmniMux.",
+		},
+		{
+			name: "image family",
+			row: model.Pricing{
+				ModelName: "sample-image",
+				BrandName: "Acme",
+				Contract: &modelcontracts.Contract{
+					ModelID:         "sample-image",
+					SchemaVersion:   modelcontracts.SchemaVersion,
+					ExecutionStatus: modelcontracts.ExecutionStatusLive,
+					Family:          "image",
+					BrandName:       "Acme",
+				},
+			},
+			want: "Sample Image by Acme Image Generation API pricing and specs on OmniMux.",
+		},
+		{
+			name: "audio family",
+			row: model.Pricing{
+				ModelName: "sample-audio",
+				BrandName: "Acme",
+				Contract: &modelcontracts.Contract{
+					ModelID:         "sample-audio",
+					SchemaVersion:   modelcontracts.SchemaVersion,
+					ExecutionStatus: modelcontracts.ExecutionStatusLive,
+					Family:          "audio",
+					BrandName:       "Acme",
+				},
+			},
+			want: "Sample Audio by Acme Audio & Speech AI API pricing and specs on OmniMux.",
+		},
+		{
+			name: "text default",
+			row: model.Pricing{
+				ModelName: "sample-chat",
+				BrandName: "Acme",
+			},
+			want: "Sample Chat by Acme Text & Multimodal AI API pricing and specs on OmniMux.",
+		},
+	} {
+		desc := pricingModelMetaDescription(tc.row)
+		assert.Contains(t, desc, tc.want, tc.name)
+		assert.NotContains(t, desc, "API API", tc.name)
+	}
 
 	// Non-existent model returns real 404.
 	missing := performHostRequest(outer, http.MethodGet, "/pricing/no-such-model", "omnimux.ai")

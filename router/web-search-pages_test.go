@@ -352,6 +352,19 @@ func TestWebSearchArtifactsHaveOnePublicEntry(t *testing.T) {
 		assert.Equal(t, http.StatusMovedPermanently, zhRoot.Code, path)
 		assert.Equal(t, location, zhRoot.Header().Get("Location"), path)
 	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for path, location := range map[string]string{
+			"/docs":              "https://docs.omnimux.ai/",
+			"/docs/":             "https://docs.omnimux.ai/",
+			"/docs?from=footer":  "https://docs.omnimux.ai/?from=footer",
+			"/docs/?from=footer": "https://docs.omnimux.ai/?from=footer",
+		} {
+			docsRedirect := performPluginRequest(outer, method, path)
+			assert.Equal(t, http.StatusMovedPermanently, docsRedirect.Code, method+" "+path)
+			assert.Equal(t, "no-cache", docsRedirect.Header().Get("Cache-Control"), method+" "+path)
+			assert.Equal(t, location, docsRedirect.Header().Get("Location"), method+" "+path)
+		}
+	}
 	manifest := performPluginRequest(outer, http.MethodGet, "/search-pages.json")
 	assert.Equal(t, http.StatusNotFound, manifest.Code)
 	assert.Equal(t, "noindex, follow", manifest.Header().Get("X-Robots-Tag"))
@@ -382,6 +395,17 @@ func TestWebZhRootRedirectsOnceOnFullRouter(t *testing.T) {
 			response := performPluginRequest(engine, method, path)
 			assert.Equal(t, http.StatusMovedPermanently, response.Code, method+" "+path)
 			assert.Equal(t, location, response.Header().Get("Location"), method+" "+path)
+		}
+		for path, location := range map[string]string{
+			"/docs":              "https://docs.omnimux.ai/",
+			"/docs/":             "https://docs.omnimux.ai/",
+			"/docs?from=footer":  "https://docs.omnimux.ai/?from=footer",
+			"/docs/?from=footer": "https://docs.omnimux.ai/?from=footer",
+		} {
+			docsResp := performPluginRequest(engine, method, path)
+			assert.Equal(t, http.StatusMovedPermanently, docsResp.Code, method+" "+path)
+			assert.Equal(t, "no-cache", docsResp.Header().Get("Cache-Control"), method+" "+path)
+			assert.Equal(t, location, docsResp.Header().Get("Location"), method+" "+path)
 		}
 	}
 	// A zh mode prefix still reaches the relay's Midjourney group.
