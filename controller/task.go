@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,7 +91,38 @@ func GetDashboardTaskArtifacts(c *gin.Context) {
 	writeTaskArtifacts(c, task, true)
 }
 
+func inferLegacyImageMimeType(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "image/png"
+	}
+	targetPath := trimmed
+	if parsed, err := url.Parse(trimmed); err == nil {
+		targetPath = parsed.Path
+	} else {
+		if idx := strings.IndexAny(targetPath, "?#"); idx >= 0 {
+			targetPath = targetPath[:idx]
+		}
+	}
+	switch strings.ToLower(path.Ext(targetPath)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".avif":
+		return "image/avif"
+	default:
+		return "image/png"
+	}
+}
+
 func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, error) {
+	return resolveTaskArtifactsWithOptions(task, true)
+}
+
+func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]dto.TaskArtifactDto, string, error) {
 	artifacts, err := projectTaskArtifacts(task)
 	if err != nil {
 		return nil, "", err
@@ -120,14 +153,16 @@ func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, erro
 		}
 		legacyContentURL = legacyURL
 	}
-	if legacyImageAvailable(task) {
+	if legacyImageAvailableWithOptions(task, probeStoredMime) {
 		imageContentURL, buildErr := service.BuildTaskArtifactContentURL(task.TaskID, "image")
 		if buildErr != nil {
 			return nil, "", buildErr
 		}
-		mimeType := "image/png"
-		if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
-			mimeType = ref.MimeType
+		mimeType := inferLegacyImageMimeType(task.GetRawUpstreamURL())
+		if probeStoredMime {
+			if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
+				mimeType = ref.MimeType
+			}
 		}
 		items = append(items, dto.TaskArtifactDto{
 			Key:        "image",
@@ -332,12 +367,24 @@ func legacyVideoAvailable(task *model.Task) bool {
 }
 
 func legacyImageAvailable(task *model.Task) bool {
+	return legacyImageAvailableWithOptions(task, true)
+}
+
+func legacyImageAvailableWithOptions(task *model.Task, probeStored bool) bool {
 	if task == nil || task.Status != model.TaskStatusSuccess ||
 		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno {
 		return false
 	}
 	if task.Action == ActionInfluencerUpscale {
-		return strings.TrimSpace(task.GetRawUpstreamURL()) != "" || service.IsTaskArtifactStored(task, "image")
+		if strings.TrimSpace(task.GetRawUpstreamURL()) != "" {
+			return true
+		}
+		if probeStored {
+			return service.IsTaskArtifactStored(task, "image")
+		}
+		// Sync b64_json image upscale tasks only reach TaskStatusSuccess with an
+		// empty raw upstream URL after PersistTaskArtifact(..., "image", ...) succeeds.
+		return influencerCLITaskKind(task) != "video_upscale"
 	}
 	if strings.TrimSpace(task.GetRawUpstreamURL()) == "" {
 		return false
