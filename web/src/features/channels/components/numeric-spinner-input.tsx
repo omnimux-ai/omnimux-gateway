@@ -207,10 +207,12 @@ export function NumericSpinnerInput({
             disabled={disabled}
             title={localValue}
             className={cn(
-              'focus-visible:ring-ring cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2',
+              'focus-visible:ring-ring cursor-text truncate text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2',
               isCard
                 ? cardValueSize
-                : 'h-7 min-w-8 max-w-16 max-sm:h-11 max-sm:min-w-11',
+                : 'h-7 min-w-8 max-w-16 px-1 max-sm:h-11 max-sm:min-w-11',
+              isCard && localValue.length === 6 && 'text-[14px]',
+              isCard && localValue.length > 6 && 'text-[12px]',
               disabled && 'cursor-default opacity-50'
             )}
           >
