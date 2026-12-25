@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -424,10 +425,18 @@ func influencerCLIProductInput(task *model.Task) map[string]any {
 }
 
 func influencerCLIArtifacts(task *model.Task) ([]dto.TaskArtifactDto, error) {
+	return influencerCLIArtifactsWithOptions(task, true)
+}
+
+func influencerCLIArtifactsForList(task *model.Task) ([]dto.TaskArtifactDto, error) {
+	return influencerCLIArtifactsWithOptions(task, false)
+}
+
+func influencerCLIArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]dto.TaskArtifactDto, error) {
 	if task.Status != model.TaskStatusSuccess {
 		return []dto.TaskArtifactDto{}, nil
 	}
-	items, legacyVideoURL, err := resolveTaskArtifacts(task)
+	items, legacyVideoURL, err := resolveTaskArtifactsWithOptions(task, probeStoredMime)
 	if err != nil {
 		return nil, err
 	}
@@ -444,6 +453,25 @@ func projectInfluencerCLITask(task *model.Task, receipt *model.InfluencerGenerat
 	artifacts, err := influencerCLIArtifacts(task)
 	if err != nil {
 		return nil, err
+	}
+	return projectInfluencerCLITaskWithArtifacts(task, receipt, artifacts), nil
+}
+
+func projectInfluencerCLITaskForList(task *model.Task, receipt *model.InfluencerGenerationRequest, preloadedArtifacts []dto.TaskArtifactDto) (gin.H, error) {
+	artifacts := preloadedArtifacts
+	if artifacts == nil {
+		var err error
+		artifacts, err = influencerCLIArtifactsForList(task)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return projectInfluencerCLITaskWithArtifacts(task, receipt, artifacts), nil
+}
+
+func projectInfluencerCLITaskWithArtifacts(task *model.Task, receipt *model.InfluencerGenerationRequest, artifacts []dto.TaskArtifactDto) gin.H {
+	if artifacts == nil {
+		artifacts = []dto.TaskArtifactDto{}
 	}
 	artifactStatus := "pending"
 	if task.Status == model.TaskStatusFailure || task.Status == model.TaskStatusSuccess {
@@ -494,7 +522,22 @@ func projectInfluencerCLITask(task *model.Task, receipt *model.InfluencerGenerat
 			result["quota_status"] = "reconciling"
 		}
 	}
-	return result, nil
+	return result
+}
+
+func isClientContextCanceled(c *gin.Context, err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
+	return c != nil && c.Request != nil && errors.Is(c.Request.Context().Err(), context.Canceled)
+}
+
+func writeInfluencerTaskReadError(c *gin.Context, err error, message string) {
+	if isClientContextCanceled(c, err) {
+		influencerError(c, http.StatusRequestTimeout, "request_cancelled", "request was canceled")
+		return
+	}
+	influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", message)
 }
 
 func influencerCLITaskReceipt(c *gin.Context, task *model.Task) (*model.InfluencerGenerationRequest, bool) {
@@ -504,10 +547,40 @@ func influencerCLITaskReceipt(c *gin.Context, task *model.Task) (*model.Influenc
 		return nil, true
 	}
 	if err != nil {
-		influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", "creation records are temporarily unavailable")
+		writeInfluencerTaskReadError(c, err, "creation records are temporarily unavailable")
 		return nil, false
 	}
 	return &receipt, true
+}
+
+func influencerCLITaskReceipts(c *gin.Context, userID int, taskIDs []string) (map[string]*model.InfluencerGenerationRequest, bool) {
+	uniqueIDs := make([]string, 0, len(taskIDs))
+	seen := make(map[string]struct{}, len(taskIDs))
+	for _, taskID := range taskIDs {
+		if taskID == "" {
+			continue
+		}
+		if _, exists := seen[taskID]; exists {
+			continue
+		}
+		seen[taskID] = struct{}{}
+		uniqueIDs = append(uniqueIDs, taskID)
+	}
+	result := make(map[string]*model.InfluencerGenerationRequest, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return result, true
+	}
+	var rows []*model.InfluencerGenerationRequest
+	if err := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND task_id IN ?", userID, uniqueIDs).Find(&rows).Error; err != nil {
+		writeInfluencerTaskReadError(c, err, "creation records are temporarily unavailable")
+		return nil, false
+	}
+	for _, row := range rows {
+		if row != nil && row.TaskID != "" {
+			result[row.TaskID] = row
+		}
+	}
+	return result, true
 }
 
 func writeInfluencerCLITask(c *gin.Context, task *model.Task, receipt *model.InfluencerGenerationRequest, replay bool) {
@@ -591,20 +664,26 @@ func GetInfluencerCLICharacter(c *gin.Context) {
 	// Filtering persisted metadata in Go keeps legacy rows and all supported DBs compatible.
 	var candidates []*model.Task
 	if err := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action = ?", c.GetInt("id"), ActionInfluencerSheet).Order("id DESC").Find(&candidates).Error; err != nil {
-		influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", "character relations are temporarily unavailable")
+		writeInfluencerTaskReadError(c, err, "character relations are temporarily unavailable")
 		return
 	}
-	children := []gin.H{}
+	matchingChildren := make([]*model.Task, 0)
+	childTaskIDs := make([]string, 0)
 	for _, candidate := range candidates {
 		meta, valid := parseInfluencerTaskMeta(candidate.Properties.Input)
 		if !valid || meta.Kind != influencerTaskKindMultiView || meta.Parent != task.TaskID || !candidate.ResultRetrievable() {
 			continue
 		}
-		receipt, ok := influencerCLITaskReceipt(c, candidate)
-		if !ok {
-			return
-		}
-		child, err := projectInfluencerCLITask(candidate, receipt)
+		matchingChildren = append(matchingChildren, candidate)
+		childTaskIDs = append(childTaskIDs, candidate.TaskID)
+	}
+	childReceipts, ok := influencerCLITaskReceipts(c, c.GetInt("id"), childTaskIDs)
+	if !ok {
+		return
+	}
+	children := make([]gin.H, 0, len(matchingChildren))
+	for _, candidate := range matchingChildren {
+		child, err := projectInfluencerCLITaskForList(candidate, childReceipts[candidate.TaskID], nil)
 		if err != nil {
 			influencerError(c, http.StatusServiceUnavailable, "artifact_projection_unavailable", "character relations are temporarily unavailable")
 			return
@@ -653,22 +732,30 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid creation status")
 		return
 	}
-	query := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action IN ?", c.GetInt("id"), []string{ActionInfluencerSheet, ActionInfluencerMotion, ActionInfluencerUpscale})
+	userID := c.GetInt("id")
+	query := model.DB.WithContext(c.Request.Context()).Where("user_id = ? AND action IN ?", userID, []string{ActionInfluencerSheet, ActionInfluencerMotion, ActionInfluencerUpscale})
 	if charactersOnly {
 		query = query.Where("action = ? AND status = ?", ActionInfluencerSheet, model.TaskStatusSuccess)
 	}
 	var candidates []*model.Task
 	if err := query.Order("id DESC").Find(&candidates).Error; err != nil {
-		influencerError(c, http.StatusServiceUnavailable, "task_read_unavailable", "creation records are temporarily unavailable")
+		writeInfluencerTaskReadError(c, err, "creation records are temporarily unavailable")
 		return
 	}
-	items, total := []gin.H{}, 0
+	pageTasks := make([]*model.Task, 0, min(pageSize, len(candidates)))
+	pageTaskIDs := make([]string, 0, min(pageSize, len(candidates)))
+	var pageArtifacts [][]dto.TaskArtifactDto
+	if charactersOnly {
+		pageArtifacts = make([][]dto.TaskArtifactDto, 0, min(pageSize, len(candidates)))
+	}
+	total := 0
 	for _, task := range candidates {
 		if !task.ResultRetrievable() || (charactersOnly && !influencerCLIOriginalCharacter(task)) || (kind != "" && influencerCLITaskKind(task) != kind) || (status != "" && influencerCLITaskStatus(task) != status) {
 			continue
 		}
+		var preloaded []dto.TaskArtifactDto
 		if charactersOnly {
-			artifacts, err := influencerCLIArtifacts(task)
+			artifacts, err := influencerCLIArtifactsForList(task)
 			if err != nil {
 				influencerError(c, http.StatusServiceUnavailable, "artifact_projection_unavailable", "character artifacts are temporarily unavailable")
 				return
@@ -676,16 +763,29 @@ func listInfluencerCLITasks(c *gin.Context, charactersOnly bool) {
 			if !influencerCLIHasArtifact(artifacts, "image") {
 				continue
 			}
+			preloaded = artifacts
 		}
 		total++
-		if total <= (page-1)*pageSize || len(items) >= pageSize {
+		if total <= (page-1)*pageSize || len(pageTasks) >= pageSize {
 			continue
 		}
-		request, ok := influencerCLITaskReceipt(c, task)
-		if !ok {
-			return
+		pageTasks = append(pageTasks, task)
+		pageTaskIDs = append(pageTaskIDs, task.TaskID)
+		if charactersOnly {
+			pageArtifacts = append(pageArtifacts, preloaded)
 		}
-		item, err := projectInfluencerCLITask(task, request)
+	}
+	receipts, ok := influencerCLITaskReceipts(c, userID, pageTaskIDs)
+	if !ok {
+		return
+	}
+	items := make([]gin.H, 0, len(pageTasks))
+	for i, task := range pageTasks {
+		var preloaded []dto.TaskArtifactDto
+		if charactersOnly {
+			preloaded = pageArtifacts[i]
+		}
+		item, err := projectInfluencerCLITaskForList(task, receipts[task.TaskID], preloaded)
 		if err != nil {
 			influencerError(c, http.StatusServiceUnavailable, "artifact_projection_unavailable", "creation artifacts are temporarily unavailable")
 			return

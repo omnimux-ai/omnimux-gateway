@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,7 +91,42 @@ func GetDashboardTaskArtifacts(c *gin.Context) {
 	writeTaskArtifacts(c, task, true)
 }
 
+func inferLegacyImageMimeType(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "image/png"
+	}
+	targetPath := trimmed
+	if parsed, err := url.Parse(trimmed); err == nil && parsed.Path != "" {
+		targetPath = parsed.Path
+	} else {
+		if idx := strings.IndexAny(targetPath, "?#"); idx >= 0 {
+			targetPath = targetPath[:idx]
+		}
+	}
+	switch strings.ToLower(path.Ext(targetPath)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".avif":
+		return "image/avif"
+	default:
+		return "image/png"
+	}
+}
+
 func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, error) {
+	return resolveTaskArtifactsWithOptions(task, true)
+}
+
+func resolveTaskArtifactsForList(task *model.Task) ([]dto.TaskArtifactDto, string, error) {
+	return resolveTaskArtifactsWithOptions(task, false)
+}
+
+func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]dto.TaskArtifactDto, string, error) {
 	artifacts, err := projectTaskArtifacts(task)
 	if err != nil {
 		return nil, "", err
@@ -125,9 +162,11 @@ func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, erro
 		if buildErr != nil {
 			return nil, "", buildErr
 		}
-		mimeType := "image/png"
-		if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
-			mimeType = ref.MimeType
+		mimeType := inferLegacyImageMimeType(task.GetRawUpstreamURL())
+		if probeStoredMime {
+			if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
+				mimeType = ref.MimeType
+			}
 		}
 		items = append(items, dto.TaskArtifactDto{
 			Key:        "image",
