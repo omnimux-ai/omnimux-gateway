@@ -17,10 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Minus, Plus } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { useContext, useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
+
+import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 
 interface NumericSpinnerInputProps {
   value: number | null | undefined
@@ -46,6 +48,7 @@ export function NumericSpinnerInput({
   label,
 }: NumericSpinnerInputProps) {
   const { t } = useTranslation()
+  const isCard = useContext(ChannelRowActionsLayoutContext) === 'card'
   const [localValue, setLocalValue] = useState(String(value ?? 0))
   const [editing, setEditing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -142,8 +145,11 @@ export function NumericSpinnerInput({
   const atMin = min !== undefined && Number(localValue) <= min
   const atMax = max !== undefined && Number(localValue) >= max
 
-  const stepButtonClass =
-    'text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex h-7 w-6 shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:w-11 max-sm:text-muted-foreground max-sm:disabled:opacity-30'
+  const stepButtonClass = cn(
+    'text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:text-muted-foreground max-sm:disabled:opacity-30',
+    isCard ? 'size-(--step-size)' : 'h-7 w-6 max-sm:h-11 max-sm:w-11'
+  )
+  const cardValueSize = 'h-(--step-size) w-[3.25rem] shrink-0'
 
   return (
     <div className={cn('inline-flex items-center', className)}>
@@ -152,7 +158,10 @@ export function NumericSpinnerInput({
         aria-label={label}
         onBlur={handleControlBlur}
         className={cn(
-          'group/spinner border-input inline-flex h-7 items-center gap-0 rounded-md border transition-colors max-sm:h-auto',
+          'group/spinner border-input inline-flex items-center gap-0 rounded-md border transition-colors',
+          isCard
+            ? '[--step-size:2.25rem] max-sm:[--step-size:2.75rem]'
+            : 'h-7 max-sm:h-auto',
           !disabled && 'hover:bg-muted/60',
           editing && 'bg-muted/60 ring-primary/30 ring-1'
         )}
@@ -183,7 +192,10 @@ export function NumericSpinnerInput({
             onChange={handleInputChange}
             onBlur={commitValue}
             onKeyDown={handleKeyDown}
-            className='h-7 w-10 bg-transparent text-center font-mono text-sm outline-none max-sm:h-11 max-sm:w-11 max-sm:text-base'
+            className={cn(
+              'bg-transparent text-center font-mono text-sm outline-none max-sm:text-base',
+              isCard ? cardValueSize : 'h-7 w-10 max-sm:h-11 max-sm:w-11'
+            )}
             autoFocus
           />
         ) : (
@@ -195,7 +207,10 @@ export function NumericSpinnerInput({
             disabled={disabled}
             title={localValue}
             className={cn(
-              'focus-visible:ring-ring h-7 min-w-8 max-w-16 cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 max-sm:h-11 max-sm:min-w-11',
+              'focus-visible:ring-ring cursor-text truncate px-1 text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2',
+              isCard
+                ? cardValueSize
+                : 'h-7 min-w-8 max-w-16 max-sm:h-11 max-sm:min-w-11',
               disabled && 'cursor-default opacity-50'
             )}
           >
