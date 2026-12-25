@@ -504,7 +504,14 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return fmt.Sprintf("%s/v1/image/generations", strings.TrimRight(a.baseURL, "/")), nil
 	}
 	if IsGrokImagineImage(info) {
-		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsGPTImage26Model(info) && !IsNanoBanana3Model(info) {
+		if IsGPTImage26Model(info) {
+			if gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName()) &&
+				(IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)) {
+				return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
+			}
+			return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
+		}
+		if IsImageEditRequest(info) && !IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) && !IsNanoBanana3Model(info) {
 			return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 		}
 		return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil

@@ -1053,6 +1053,7 @@ function buildSeedanceFlashCABody(req, upstreamModel, skuResolution, files) {
 }
 
 function resolveSeedanceMetadataResolution(req, skuResolution) {
+  const normalizedSkuRes = trimmed(skuResolution).toLowerCase();
   const rawSize = trimmed(req.size);
   const pixel = parsePixelSize(rawSize);
   if (rawSize && isPixelSizeText(rawSize) && !pixel) {
@@ -1061,8 +1062,8 @@ function resolveSeedanceMetadataResolution(req, skuResolution) {
   const resText = trimmed(req.resolution).toLowerCase();
   const qualText = trimmed(req.quality).toLowerCase();
   const declared = resText || qualText;
-  if (skuResolution) {
-    assertSeedanceFlashResolutionMatches(req, skuResolution, pixel ? pixel.resolution : "");
+  if (normalizedSkuRes) {
+    assertSeedanceFlashResolutionMatches(req, normalizedSkuRes, pixel ? pixel.resolution : "");
   } else {
     if (resText && qualText && resText !== qualText) {
       throw new Error("resolution and quality must match when both are provided");
@@ -1071,7 +1072,7 @@ function resolveSeedanceMetadataResolution(req, skuResolution) {
       throw new Error("size resolution " + pixel.resolution + " does not match " + declared);
     }
   }
-  const resolution = skuResolution || declared || (pixel ? pixel.resolution : "");
+  const resolution = normalizedSkuRes || declared || (pixel ? pixel.resolution : "");
   if (!resolution) {
     throw new Error("resolution is required for metadata OpenAI video route");
   }
@@ -1084,19 +1085,26 @@ function resolveSeedanceMetadataResolution(req, skuResolution) {
 // Metadata-envelope OpenAI video routes require string seconds,
 // metadata.resolution, metadata.reference_videos/audios, and non-overlapping
 // image fields (either image_url or images). Multipart uploads are rejected.
-function buildSeedanceMetadataOpenAIBody(req, upstreamModel, skuResolution, files) {
+function buildSeedanceMetadataOpenAIBody(req, upstreamModel, skuResolution, files, model) {
   if ((files || []).length > 0) {
     throw new Error("multipart file uploads are not supported on this metadata OpenAI video route");
   }
   if (typeof req.prompt !== "string" || !req.prompt.trim()) {
     throw new Error("field prompt is required");
   }
+  const isHappyWan = isHappyWanPerSecondContext(model, upstreamModel);
+  const isMuse20 = isMuse20OpenAIContext(model, upstreamModel);
   const prompt = req.prompt;
-  if (Array.from(prompt).length > 10000) {
-    throw new Error("prompt exceeds 10000 characters for this route");
+  const maxPromptChars = isHappyWan ? 20000 : 10000;
+  if (Array.from(prompt).length > maxPromptChars) {
+    throw new Error("prompt exceeds " + maxPromptChars + " characters for this route");
   }
   rejectUnsupportedSeedanceFlashOperations(req);
-  const seconds = parseSeedanceFlashSeconds(req);
+  const seconds = isHappyWan
+    ? parseHappyWanSeconds(req, false)
+    : isMuse20
+      ? parseMuse20Seconds(req, 4, 30, 5)
+      : parseSeedanceFlashSeconds(req);
   const { resolution, pixel, rawSize } = resolveSeedanceMetadataResolution(req, skuResolution);
 
   const rawAspect = trimmed(req.aspect_ratio);
@@ -1378,7 +1386,7 @@ export function buildSubmitRequest(ctx) {
   }
   const files = ctx.files || [];
   if (ctx.videoProfile === SEEDANCE_METADATA_VIDEO_PROFILE) {
-    const body = buildSeedanceMetadataOpenAIBody(req, ctx.upstreamModel, trimmed(ctx.fixedResolution), files);
+    const body = buildSeedanceMetadataOpenAIBody(req, ctx.upstreamModel, trimmed(ctx.fixedResolution), files, ctx.model);
     headers["Content-Type"] = "application/json";
     return { url: ctx.baseUrl + "/v1/videos", method: "POST", headers, body };
   }
@@ -1474,7 +1482,12 @@ export function extractUsage(ctx) {
     return { units: 1, resolution };
   }
   if (isHappyWanPerSecondContext(ctx.model, ctx.upstreamModel)) {
-    const resolution = normalizeHappyWanBillingResolution(happywanPerSecondResolution(ctx.upstreamModel) || resolveHappyWanRequestResolution(req).resolution);
+    const fixedRes = happywanPerSecondResolution(ctx.upstreamModel) || trimmed(ctx.fixedResolution).toLowerCase();
+    const reqRes = resolveHappyWanRequestResolution(req).resolution;
+    if (fixedRes && reqRes && fixedRes !== reqRes) {
+      throw new Error("resolution " + reqRes + " does not match " + fixedRes + " route");
+    }
+    const resolution = normalizeHappyWanBillingResolution(fixedRes || reqRes);
     if (!resolution) throw new Error("HappyWan resolution is required for billing");
     return { seconds: parseHappyWanSeconds(req, false), resolution };
   }

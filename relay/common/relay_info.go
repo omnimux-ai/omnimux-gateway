@@ -1073,6 +1073,10 @@ type TaskRelayInfo struct {
 
 	ConsumeQuota bool
 
+	// HasReferenceImages reports whether the validated image request includes
+	// at least one reference image URL or payload.
+	HasReferenceImages bool
+
 	// AutoDurationBilling marks requests whose duration was explicitly set to
 	// -1 (auto duration) and pre-authorized at the model's upper bound so
 	// completion settlement can reconcile to the actual output duration.

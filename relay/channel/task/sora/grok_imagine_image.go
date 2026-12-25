@@ -852,6 +852,7 @@ func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo,
 		} else {
 			info.Action = constant.TaskActionGenerate
 		}
+		info.HasReferenceImages = len(params.ImageURLs) > 0
 	}
 
 	billingModel := ""
@@ -887,15 +888,27 @@ func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo,
 	return nil
 }
 
-func resolveGPTImage26VariantModel(modelName, version, resolution string) (resolved string, dedicatedLowTier bool, err error) {
-	rawTemplate := strings.TrimSpace(modelName)
+func gptImage26UsesOpenAIJSONEdits(modelName string) bool {
+	_, directive, hasDirective := strings.Cut(strings.TrimSpace(modelName), "#")
+	return hasDirective && strings.TrimSpace(directive) == "edits=openai_json"
+}
+
+func resolveGPTImage26VariantModel(modelName, version, resolution string) (resolved string, dedicatedLowTier bool, openaiJSONEdits bool, err error) {
+	rawTemplate, directive, hasDirective := strings.Cut(strings.TrimSpace(modelName), "#")
+	rawTemplate = strings.TrimSpace(rawTemplate)
+	if hasDirective {
+		if strings.TrimSpace(directive) != "edits=openai_json" {
+			return "", false, false, fmt.Errorf("invalid gpt-image-2.6 upstream model directive")
+		}
+		openaiJSONEdits = true
+	}
 	ver := strings.ToLower(strings.TrimSpace(version))
 	res := strings.ToLower(strings.TrimSpace(resolution))
 	if lowTmpl, hdTmpl, hasSplit := strings.Cut(rawTemplate, "|"); hasSplit {
 		lowTmpl = strings.TrimSpace(lowTmpl)
 		hdTmpl = strings.TrimSpace(hdTmpl)
 		if lowTmpl == "" || hdTmpl == "" || strings.Contains(hdTmpl, "|") {
-			return "", false, fmt.Errorf("invalid gpt-image-2.6 split upstream model template")
+			return "", false, false, fmt.Errorf("invalid gpt-image-2.6 split upstream model template")
 		}
 		if res == "1k" {
 			dedicatedLowTier = !strings.Contains(lowTmpl, "{version}")
@@ -906,10 +919,10 @@ func resolveGPTImage26VariantModel(modelName, version, resolution string) (resol
 	} else {
 		resolved = strings.ReplaceAll(rawTemplate, "{version}", ver)
 	}
-	if resolved == "" || strings.ContainsAny(resolved, "{}|") {
-		return "", false, fmt.Errorf("invalid resolved gpt-image-2.6 upstream model")
+	if resolved == "" || strings.ContainsAny(resolved, "{}|#") {
+		return "", false, false, fmt.Errorf("invalid resolved gpt-image-2.6 upstream model")
 	}
-	return resolved, dedicatedLowTier, nil
+	return resolved, dedicatedLowTier, openaiJSONEdits, nil
 }
 
 func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
@@ -932,6 +945,9 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		params = parsed
 	}
+	if info != nil && info.TaskRelayInfo != nil {
+		info.HasReferenceImages = len(params.ImageURLs) > 0
+	}
 	if strings.TrimSpace(modelName) == "" {
 		if info != nil {
 			modelName = strings.TrimSpace(info.GetUpstreamModelName())
@@ -940,8 +956,8 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			modelName = gptImage26ImageModelName
 		}
 	}
-	if strings.ContainsAny(modelName, "{|") {
-		resolved, dedicatedLowTier, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
+	if strings.ContainsAny(modelName, "{|#") {
+		resolved, dedicatedLowTier, openaiJSONEdits, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
 		if err != nil {
 			return nil, err
 		}
@@ -967,7 +983,15 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			payload["output_format"] = params.OutputFormat
 		}
 		if len(params.ImageURLs) > 0 {
-			payload["image_urls"] = params.ImageURLs
+			if openaiJSONEdits {
+				imageRefs := make([]map[string]string, len(params.ImageURLs))
+				for i, ref := range params.ImageURLs {
+					imageRefs[i] = map[string]string{"image_url": ref}
+				}
+				payload["images"] = imageRefs
+			} else {
+				payload["image_urls"] = params.ImageURLs
+			}
 		}
 		return common.Marshal(payload)
 	}

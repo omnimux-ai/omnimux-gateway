@@ -4753,4 +4753,98 @@ func TestSoraPluginSeedanceMetadataOpenAIProfile(t *testing.T) {
 		require.NoError(t, callErr)
 		assert.Equal(t, map[string]any{"seconds": int64(5)}, res)
 	})
+
+	t.Run("happywan metadata profile normalizes uppercase fixedResolution, supports 45s, and validates extractUsage", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			fixedRes string
+			reqRes   string
+			wantRes  string
+		}{
+			{name: "480P", fixedRes: "480P", reqRes: "480P", wantRes: "480p"},
+			{name: "720P", fixedRes: "720P", reqRes: "720p", wantRes: "720p"},
+			{name: "1080P omitted reqRes", fixedRes: "1080P", reqRes: "", wantRes: "1080p"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				reqBody := map[string]any{"model": "happywan", "prompt": "ocean waves", "seconds": 45, "aspect_ratio": "16:9"}
+				if tc.reqRes != "" {
+					reqBody["resolution"] = tc.reqRes
+				}
+				ctx := map[string]any{
+					"baseUrl":         "https://provider.example",
+					"apiKey":          "fixture-key",
+					"model":           "happywan",
+					"upstreamModel":   "fixture-hw-meta",
+					"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+					"fixedResolution": tc.fixedRes,
+					"requestBody":     reqBody,
+				}
+				reqVal, callErr := plugin.Engine.Call(context.Background(), "buildSubmitRequest", ctx)
+				require.NoError(t, callErr)
+				reqMap, ok := reqVal.(map[string]any)
+				require.True(t, ok)
+				body, ok := reqMap["body"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, "45", body["seconds"])
+				assert.Equal(t, map[string]any{"resolution": tc.wantRes}, body["metadata"])
+
+				usageVal, usageErr := plugin.Engine.Call(context.Background(), "extractUsage", ctx)
+				require.NoError(t, usageErr)
+				assert.Equal(t, map[string]any{"seconds": int64(45), "resolution": tc.fixedRes}, usageVal)
+			})
+		}
+
+		_, mismatchErr := plugin.Engine.Call(context.Background(), "extractUsage", map[string]any{
+			"model":           "happywan",
+			"upstreamModel":   "fixture-hw-meta",
+			"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+			"fixedResolution": "720P",
+			"requestBody":     map[string]any{"model": "happywan", "prompt": "ocean", "seconds": 5, "resolution": "1080P"},
+		})
+		require.ErrorContains(t, mismatchErr, "does not match 720p route")
+	})
+
+	t.Run("muse-video-2-0 metadata profile builds text_to_video and first_frame with 720p usage", func(t *testing.T) {
+		t2vCtx := map[string]any{
+			"baseUrl":         "https://provider.example",
+			"apiKey":          "fixture-key",
+			"model":           "muse-video-2-0",
+			"upstreamModel":   "fixture-muse-meta",
+			"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+			"fixedResolution": "720p",
+			"requestBody":     map[string]any{"model": "muse-video-2-0", "prompt": "neon alley", "seconds": 5, "aspect_ratio": "16:9"},
+		}
+		reqVal, callErr := plugin.Engine.Call(context.Background(), "buildSubmitRequest", t2vCtx)
+		require.NoError(t, callErr)
+		body := reqVal.(map[string]any)["body"].(map[string]any)
+		assert.Equal(t, "5", body["seconds"])
+		assert.Equal(t, "16:9", body["aspect_ratio"])
+		assert.Equal(t, map[string]any{"resolution": "720p"}, body["metadata"])
+		usageVal, usageErr := plugin.Engine.Call(context.Background(), "extractUsage", t2vCtx)
+		require.NoError(t, usageErr)
+		assert.Equal(t, map[string]any{"seconds": int64(5), "resolution": "720p"}, usageVal)
+
+		ffCtx := map[string]any{
+			"baseUrl":         "https://provider.example",
+			"apiKey":          "fixture-key",
+			"model":           "muse-video-2-0",
+			"upstreamModel":   "fixture-muse-meta",
+			"videoProfile":    modelcontracts.VideoProfileSeedanceMetadataOpenAI,
+			"fixedResolution": "720p",
+			"requestBody": map[string]any{
+				"model":           "muse-video-2-0",
+				"prompt":          "gentle smile",
+				"seconds":         5,
+				"aspect_ratio":    "adaptive",
+				"input_reference": "https://cdn.example/frame.png",
+			},
+		}
+		ffVal, ffErr := plugin.Engine.Call(context.Background(), "buildSubmitRequest", ffCtx)
+		require.NoError(t, ffErr)
+		ffBody := ffVal.(map[string]any)["body"].(map[string]any)
+		assert.Equal(t, "5", ffBody["seconds"])
+		assert.Equal(t, "https://cdn.example/frame.png", ffBody["image_url"])
+		assert.Equal(t, map[string]any{"resolution": "720p"}, ffBody["metadata"])
+		assert.NotContains(t, ffBody, "aspect_ratio")
+	})
 }
