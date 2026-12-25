@@ -1065,4 +1065,76 @@ func TestSeedanceMetadataOpenAIVideoProfile(t *testing.T) {
 	]}}`, constant.ChannelTypeApiMart, VideoProfileSeedanceMetadataOpenAI)
 	_, err = ReadVideoCapabilities(strings.NewReader(wrongTypeDoc))
 	require.ErrorContains(t, err, "verified video route")
+
+	// Metadata profile also supports happywan and muse-video-2-0 with their own constraints.
+	extendedDoc := fmt.Sprintf(`{"models":{
+		"happywan":[
+			{"channel_id":407,"channel_type":%d,"profile":%q,"upstream_model":"fixture-hw-meta","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":45},{"name":"resolution","type":"enum","enum":["1080P"],"fixed":"1080P"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		],
+		"muse-video-2-0":[
+			{"channel_id":408,"channel_type":%d,"profile":%q,"upstream_model":"fixture-muse-meta","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16","1:1","4:3","3:4"]}]},
+				{"id":"first_frame","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive","default":"adaptive"}]}
+			]}
+		]
+	}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI)
+	extRules, err := ReadVideoCapabilities(strings.NewReader(extendedDoc))
+	require.NoError(t, err)
+	assert.True(t, extRules.HasHappyWanOpenAI("happywan"))
+	assert.True(t, extRules.HasMuse20OpenAI("muse-video-2-0"))
+	assert.False(t, extRules.HasSeedanceMultimodalOpenAI("happywan"))
+	assert.False(t, extRules.HasSeedanceMultimodalOpenAI("muse-video-2-0"))
+	assert.True(t, extRules.Accepts("happywan", 407, VideoRequest{
+		Operation: "text_to_video", Protocol: VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"duration": 45, "resolution": "1080P", "aspect_ratio": "16:9"},
+	}))
+	assert.True(t, extRules.Accepts("muse-video-2-0", 408, VideoRequest{
+		Operation: "first_frame", Protocol: VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "first_frame": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "720p", "aspect_ratio": "adaptive"},
+	}))
+
+	// Reject unsupported ops, reference_videos on happywan, and 2:3/3:2 ratios on muse-video-2-0 metadata profile.
+	for _, tc := range []struct {
+		name    string
+		doc     string
+		wantErr string
+	}{
+		{
+			name: "happywan rejects first_last_frame",
+			doc: fmt.Sprintf(`{"models":{"happywan":[{"channel_id":409,"channel_type":%d,"profile":%q,"upstream_model":"fixture-hw","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"first_last_frame","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":45},{"name":"resolution","type":"enum","enum":["720P"],"fixed":"720P"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive"}]}
+			]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI),
+			wantErr: "is not supported by the verified seedance_metadata_openai_video decoder",
+		},
+		{
+			name: "happywan rejects reference_videos",
+			doc: fmt.Sprintf(`{"models":{"happywan":[{"channel_id":410,"channel_type":%d,"profile":%q,"upstream_model":"fixture-hw","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_videos","required":true,"min":1,"max":2}],"parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":45},{"name":"resolution","type":"enum","enum":["720P"],"fixed":"720P"}]}
+			]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI),
+			wantErr: "incompatible media semantics",
+		},
+		{
+			name: "muse rejects first_last_frame",
+			doc: fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":411,"channel_type":%d,"profile":%q,"upstream_model":"fixture-muse","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"first_last_frame","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["adaptive"],"fixed":"adaptive"}]}
+			]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI),
+			wantErr: "is not supported by the verified seedance_metadata_openai_video decoder",
+		},
+		{
+			name: "muse rejects 2:3 ratio",
+			doc: fmt.Sprintf(`{"models":{"muse-video-2-0":[{"channel_id":412,"channel_type":%d,"profile":%q,"upstream_model":"fixture-muse","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":5,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["2:3"]}]}
+			]}]}}`, constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI),
+			wantErr: "aspect_ratio is invalid",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ReadVideoCapabilities(strings.NewReader(tc.doc))
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }

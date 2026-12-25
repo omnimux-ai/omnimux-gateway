@@ -73,8 +73,17 @@ func Seedance25VideoGroupProfile(rules *modelcontracts.VideoCapabilities, genera
 			switch identity.Profile {
 			case modelcontracts.VideoProfileSeedance25OpenAI:
 				profileDecoder = Seedance25OpenAIDecoder
-			case modelcontracts.VideoProfileSeedanceOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI:
+			case modelcontracts.VideoProfileSeedanceOpenAI:
 				profileDecoder = SeedanceMultimodalOpenAIDecoder
+			case modelcontracts.VideoProfileSeedanceMetadataOpenAI:
+				switch strings.ReplaceAll(strings.ToLower(modelName), ".", "-") {
+				case "happywan":
+					profileDecoder = HappyWanOpenAIDecoder
+				case "muse-video-2-0":
+					profileDecoder = Muse20OpenAIDecoder
+				default:
+					profileDecoder = SeedanceMultimodalOpenAIDecoder
+				}
 			case modelcontracts.VideoProfileWanOpenAI:
 				profileDecoder = WanOpenAIDecoder
 			case modelcontracts.VideoProfileHappyWanOpenAI:

@@ -1156,6 +1156,13 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 				body:          `{"model":"gpt-image-2.6","prompt":"a cat"}`,
 				wantErr:       true,
 			},
+			{
+				name:          "malformed unknown directive rejected",
+				upstreamModel: "gpt-image-2.6-{version}#edits=unknown",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat"}`,
+				wantErr:       true,
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				ctx := newJSONImageContext(t, tc.path, tc.body)
@@ -1189,6 +1196,86 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 					assert.Equal(t, tc.wantFormat, got["output_format"])
 				} else {
 					assert.NotContains(t, got, "output_format")
+				}
+				if tc.wantImageURLs != nil {
+					assert.Equal(t, tc.wantImageURLs, got["image_urls"])
+				} else {
+					assert.NotContains(t, got, "image_urls")
+				}
+			})
+		}
+	})
+
+	t.Run("openai_json edits directive routes reference requests to /v1/images/edits", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			upstreamModel string
+			path          string
+			body          string
+			wantURL       string
+			wantModel     string
+			wantImages    []any
+			wantImageURLs []any
+		}{
+			{
+				name:          "t2i stays on generations without images",
+				upstreamModel: "gpt-image-2.6-{version}#edits=openai_json",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"a cat","version":"flare","resolution":"1k","size":"1:1"}`,
+				wantURL:       "https://provider.example/v1/images/generations",
+				wantModel:     "gpt-image-2.6-flare",
+			},
+			{
+				name:          "edit path routes to /v1/images/edits with image_url objects",
+				upstreamModel: "gpt-image-2.6-{version}#edits=openai_json",
+				path:          "/v1/images/edits",
+				body:          `{"model":"gpt-image-2.6","prompt":"recolor jacket","version":"sunburst","resolution":"2k","size":"16:9","image_urls":["https://cdn.example/a.png"]}`,
+				wantURL:       "https://provider.example/v1/images/edits",
+				wantModel:     "gpt-image-2.6-sunburst",
+				wantImages:    []any{map[string]any{"image_url": "https://cdn.example/a.png"}},
+			},
+			{
+				name:          "generations path with reference images also routes to /v1/images/edits",
+				upstreamModel: "gpt-image-2.6-{version}#edits=openai_json",
+				path:          "/v1/images/generations",
+				body:          `{"model":"gpt-image-2.6","prompt":"recolor jacket","version":"flare","resolution":"4k","size":"16:9","images":["https://cdn.example/a.png","https://cdn.example/b.png"]}`,
+				wantURL:       "https://provider.example/v1/images/edits",
+				wantModel:     "gpt-image-2.6-flare",
+				wantImages:    []any{map[string]any{"image_url": "https://cdn.example/a.png"}, map[string]any{"image_url": "https://cdn.example/b.png"}},
+			},
+			{
+				name:          "existing split template without directive keeps generations and image_urls",
+				upstreamModel: "gpt-image-2.6-1k|gpt-image-2.6-{version}",
+				path:          "/v1/images/edits",
+				body:          `{"model":"gpt-image-2.6","prompt":"edit","version":"sunburst","resolution":"4k","size":"16:9","image_urls":["https://cdn.example/a.png"]}`,
+				wantURL:       "https://provider.example/v1/images/generations",
+				wantModel:     "gpt-image-2.6-sunburst",
+				wantImageURLs: []any{"https://cdn.example/a.png"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := newJSONImageContext(t, tc.path, tc.body)
+				info := newImageRelayInfo("gpt-image-2.6", "https://provider.example")
+				info.UpstreamModelName = tc.upstreamModel
+
+				adaptor := &TaskAdaptor{baseURL: "https://provider.example"}
+				require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+				gotURL, err := adaptor.BuildRequestURL(info)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantURL, gotURL)
+
+				reader, err := adaptor.BuildRequestBody(ctx, info)
+				require.NoError(t, err)
+				encoded, err := io.ReadAll(reader)
+				require.NoError(t, err)
+				var got map[string]any
+				require.NoError(t, common.Unmarshal(encoded, &got))
+				assert.Equal(t, tc.wantModel, got["model"])
+				if tc.wantImages != nil {
+					assert.Equal(t, tc.wantImages, got["images"])
+					assert.NotContains(t, got, "image_urls")
+				} else {
+					assert.NotContains(t, got, "images")
 				}
 				if tc.wantImageURLs != nil {
 					assert.Equal(t, tc.wantImageURLs, got["image_urls"])

@@ -24,23 +24,23 @@ const (
 	VideoProfileSeedance25OpenAI       = "seedance25_openai_video"
 	VideoProfileSeedanceOpenAI         = "seedance_openai_video"
 	VideoProfileSeedanceMetadataOpenAI = "seedance_metadata_openai_video"
-	VideoProfileWanOpenAI            = "wan_openai_video"
-	VideoProfileHappyWanOpenAI       = "happywan_openai_video"
-	VideoProfileKling45OpenAI        = "kling45_openai_video"
-	VideoProfileMuse20OpenAI         = "muse20_openai_video"
-	VideoProfileAutoDLH3Video        = "autodl_h3_video"
-	seedance25VideoRequestModel      = "seedance-2-5"
-	seedance25FlashVideoRequestModel = "seedance-2-5-flash"
-	seedance26VideoRequestModel      = "seedance-2-6"
-	seedance26FlashVideoRequestModel = "seedance-2-6-flash"
-	seedance20VideoRequestModel      = "seedance-2-0"
-	wan30VideoRequestModel           = "wan-3.0"
-	happywanVideoRequestModel        = "happywan"
-	happywanTaskVideoRequestModel    = "happywan-task"
-	kling45VideoRequestModel         = "kling-4-5"
-	muse20VideoRequestModel          = "muse-video-2-0"
-	magi2VideoRequestModel           = "magi-2"
-	minimaxH3VideoModel              = "minimax-h3-video"
+	VideoProfileWanOpenAI              = "wan_openai_video"
+	VideoProfileHappyWanOpenAI         = "happywan_openai_video"
+	VideoProfileKling45OpenAI          = "kling45_openai_video"
+	VideoProfileMuse20OpenAI           = "muse20_openai_video"
+	VideoProfileAutoDLH3Video          = "autodl_h3_video"
+	seedance25VideoRequestModel        = "seedance-2-5"
+	seedance25FlashVideoRequestModel   = "seedance-2-5-flash"
+	seedance26VideoRequestModel        = "seedance-2-6"
+	seedance26FlashVideoRequestModel   = "seedance-2-6-flash"
+	seedance20VideoRequestModel        = "seedance-2-0"
+	wan30VideoRequestModel             = "wan-3.0"
+	happywanVideoRequestModel          = "happywan"
+	happywanTaskVideoRequestModel      = "happywan-task"
+	kling45VideoRequestModel           = "kling-4-5"
+	muse20VideoRequestModel            = "muse-video-2-0"
+	magi2VideoRequestModel             = "magi-2"
+	minimaxH3VideoModel                = "minimax-h3-video"
 )
 
 func isSeedanceNativeRequestModel(modelID string) bool {
@@ -341,11 +341,11 @@ func ReadVideoCapabilities(reader io.Reader) (*VideoCapabilities, error) {
 			model.channels[channel.ChannelID] = channel
 			model.protocols[channel.Protocol] = struct{}{}
 			model.seedance25OpenAI = model.seedance25OpenAI || channel.Profile == VideoProfileSeedance25OpenAI
-			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI || channel.Profile == VideoProfileSeedanceMetadataOpenAI
+			model.seedanceMultimodalOpenAI = model.seedanceMultimodalOpenAI || channel.Profile == VideoProfileSeedanceOpenAI || (channel.Profile == VideoProfileSeedanceMetadataOpenAI && seedanceAuto)
 			model.wanOpenAI = model.wanOpenAI || channel.Profile == VideoProfileWanOpenAI
-			model.happywanOpenAI = model.happywanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI
+			model.happywanOpenAI = model.happywanOpenAI || channel.Profile == VideoProfileHappyWanOpenAI || (channel.Profile == VideoProfileSeedanceMetadataOpenAI && contract.ModelID == happywanVideoRequestModel)
 			model.kling45OpenAI = model.kling45OpenAI || channel.Profile == VideoProfileKling45OpenAI
-			model.muse20OpenAI = model.muse20OpenAI || channel.Profile == VideoProfileMuse20OpenAI
+			model.muse20OpenAI = model.muse20OpenAI || channel.Profile == VideoProfileMuse20OpenAI || (channel.Profile == VideoProfileSeedanceMetadataOpenAI && contract.ModelID == muse20VideoRequestModel)
 			model.autodlH3Video = model.autodlH3Video || channel.Profile == VideoProfileAutoDLH3Video
 		}
 		for _, channel := range model.channels {
@@ -394,9 +394,14 @@ func compileVideoChannelRule(raw common.RawMessage, contract Contract, managedNa
 		channel.Protocol = VideoProtocolOpenAI
 		validType = contract.ModelID == seedance25VideoRequestModel && contract.GatewayProtocol != VideoProtocolOpenAI &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
-	case VideoProfileSeedanceOpenAI, VideoProfileSeedanceMetadataOpenAI:
+	case VideoProfileSeedanceOpenAI:
 		channel.Protocol = VideoProtocolOpenAI
 		validType = seedanceAuto && contract.GatewayProtocol != VideoProtocolOpenAI &&
+			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
+	case VideoProfileSeedanceMetadataOpenAI:
+		channel.Protocol = VideoProtocolOpenAI
+		validType = (seedanceAuto || contract.ModelID == happywanVideoRequestModel || contract.ModelID == muse20VideoRequestModel) &&
+			contract.GatewayProtocol != VideoProtocolOpenAI &&
 			channel.ChannelType == constant.ChannelTypeOpenAI && channel.RequestModel == ""
 	case VideoProfileWanOpenAI:
 		channel.Protocol = VideoProtocolOpenAI
@@ -573,9 +578,27 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 			return Operation{}, err
 		}
 		return operation, nil
-	case VideoProfileSeedanceOpenAI, VideoProfileSeedanceMetadataOpenAI:
+	case VideoProfileSeedanceOpenAI:
 		if err := validateSeedanceOpenAIVideoOperation(&operation, contract.ModelID, profile); err != nil {
 			return Operation{}, err
+		}
+		return operation, nil
+	case VideoProfileSeedanceMetadataOpenAI:
+		switch {
+		case seedanceAuto:
+			if err := validateSeedanceOpenAIVideoOperation(&operation, contract.ModelID, profile); err != nil {
+				return Operation{}, err
+			}
+		case contract.ModelID == happywanVideoRequestModel:
+			if err := validateHappyWanOpenAIVideoOperation(&operation, profile); err != nil {
+				return Operation{}, err
+			}
+		case contract.ModelID == muse20VideoRequestModel:
+			if err := validateMuse20OpenAIVideoOperation(&operation, profile); err != nil {
+				return Operation{}, err
+			}
+		default:
+			return Operation{}, fmt.Errorf("model %q is not supported by the verified %s decoder", contract.ModelID, profile)
 		}
 		return operation, nil
 	case VideoProfileWanOpenAI:
@@ -584,7 +607,7 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		}
 		return operation, nil
 	case VideoProfileHappyWanOpenAI:
-		if err := validateHappyWanOpenAIVideoOperation(&operation); err != nil {
+		if err := validateHappyWanOpenAIVideoOperation(&operation, profile); err != nil {
 			return Operation{}, err
 		}
 		return operation, nil
@@ -594,7 +617,7 @@ func compileVideoOperationRule(raw common.RawMessage, contract Contract, protoco
 		}
 		return operation, nil
 	case VideoProfileMuse20OpenAI:
-		if err := validateMuse20OpenAIVideoOperation(&operation); err != nil {
+		if err := validateMuse20OpenAIVideoOperation(&operation, profile); err != nil {
 			return Operation{}, err
 		}
 		return operation, nil
@@ -949,14 +972,23 @@ func validateWanOpenAIVideoOperation(operation *Operation) error {
 	return nil
 }
 
-func validateHappyWanOpenAIVideoOperation(operation *Operation) error {
+func validateHappyWanOpenAIVideoOperation(operation *Operation, profile string) error {
 	switch operation.ID {
-	case operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef:
+	case operationTextToVideo, operationFirstFrame, operationVideoMultiRef:
+	case operationFirstLastFrame:
+		if profile == VideoProfileSeedanceMetadataOpenAI {
+			return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
+		}
 	default:
-		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, VideoProfileHappyWanOpenAI)
+		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
 	}
 	inputLimits := map[string]int{
 		"first_frame": 1, "last_frame": 1, "reference_images": 50, "reference_audios": 10,
+	}
+	if profile == VideoProfileSeedanceMetadataOpenAI {
+		inputLimits = map[string]int{
+			"first_frame": 1, "reference_images": 10, "reference_audios": 5,
+		}
 	}
 	hasPrompt, hasFirst, hasLast, refSlots, hasRefAudio := false, false, false, 0, false
 	for _, input := range operation.Inputs {
@@ -1139,11 +1171,15 @@ func validateKling45OpenAIVideoOperation(operation *Operation) error {
 	return nil
 }
 
-func validateMuse20OpenAIVideoOperation(operation *Operation) error {
+func validateMuse20OpenAIVideoOperation(operation *Operation, profile string) error {
 	switch operation.ID {
-	case operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef:
+	case operationTextToVideo, operationFirstFrame, operationVideoMultiRef:
+	case operationFirstLastFrame:
+		if profile == VideoProfileSeedanceMetadataOpenAI {
+			return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
+		}
 	default:
-		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, VideoProfileMuse20OpenAI)
+		return fmt.Errorf("operation %q is not supported by the verified %s decoder", operation.ID, profile)
 	}
 	inputLimits := map[string]int{
 		"first_frame":      1,
@@ -1151,6 +1187,14 @@ func validateMuse20OpenAIVideoOperation(operation *Operation) error {
 		"reference_images": 20,
 		"reference_videos": 5,
 		"reference_audios": 5,
+	}
+	if profile == VideoProfileSeedanceMetadataOpenAI {
+		inputLimits = map[string]int{
+			"first_frame":      1,
+			"reference_images": 10,
+			"reference_videos": 5,
+			"reference_audios": 5,
+		}
 	}
 	hasPrompt, hasFirst, hasLast, hasRef := false, false, false, false
 	hasNonImageRef := false
@@ -1201,6 +1245,9 @@ func validateMuse20OpenAIVideoOperation(operation *Operation) error {
 		}
 	}
 	allowedRatios := []string{"1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2", "21:9", "adaptive"}
+	if profile == VideoProfileSeedanceMetadataOpenAI {
+		allowedRatios = []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"}
+	}
 	allowedRes := []string{"720p"}
 	hasDuration, hasResolution := false, false
 	for i := range operation.Parameters {
