@@ -214,56 +214,69 @@ func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
 }
 
 func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
-	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈"} {
+	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈", "深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态", "化妆刷", "粉盒"} {
 		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
 		assert.NotContains(t, influencerMotionModerationRewriteSystem, noun)
 	}
 	const expectedDepthAudioRule = "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
 	assert.Contains(t, influencerMotionDepthJointSystem, expectedDepthAudioRule)
-	assert.Contains(t, influencerMotionDepthJointSystem, "抽象维度/大类表述")
-	assert.Contains(t, influencerMotionDepthJointSystem, "纯色背景与展示底座")
 	assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡与素衣全身卡")
 	assert.Contains(t, influencerMotionDepthJointSystem, "单槽隔离与光影融合")
-	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理姿态")
+	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理语言")
+	assert.Contains(t, influencerMotionDepthJointSystem, "纯色背景与展示底座")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "·")
 	assert.NotEmpty(t, strings.TrimSpace(influencerMotionModerationRewriteSystem))
-	addedDepthClauses := []string{
-		"若存在多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图），首张人脸/主 character 图（通常为 @图片1）锁定面部五官、骨相、自然肤质与默认发型（无独立 hair 图且用户未另行指定时），其余主体图补充身高比例、体态与多视角一致性（含存在侧背面视角时的发型轮廓）。",
-		"outfit 参考图仅迁移服装款式版型、配色纹理与面料垂坠感，不带入该图人物五官、发型、姿势或背景。",
-		"hair 参考图仅迁移发型轮廓长度、层次卷度、刘海与发际线自然碎发，不带入该图人物五官、肤色、穿搭或背景。",
-		"accessory 参考图仅迁移配饰造型、材质质感与佩戴位置，不带入该图人物五官、穿搭或背景。",
-		"scene 参考图仅迁移空间陈设、环境景深与光线氛围，不带入该图可能出现的无关人物或前景杂物。",
-		"凡引入独立参考图或用户补充造型与场景要求时，主体面部、发丝边缘与衣着受光方向、明暗衰减与冷暖色温须随目标环境自然融合统一，避免贴片感。",
-		"严禁将主体参考图的纯白棚拍底色保留为视频场景背景",
-		"保留适配动作幅度的上装、下装与鞋履大类结构与风格层次，轻度微调配色明暗、面料纹理、领口袖口剪裁或局部细节",
-		"显式写明服装的具体主色与款型（如具体色名与袖长/领型，严禁仅写「保留配色」等抽象词，防止串入 character 图衣物颜色）",
-		"必须显式写明具体服装主色与袖长领型，严禁仅写「保留配色」等抽象词",
-		"完整保持 character 图（@图片1）主体的真实发型外观（发型轮廓、长度、披发或扎发方式、分缝、刘海形态、层次卷度、发色、发质与发际线）",
-		"仅当提供独立 hair 参考图或用户文字明确指定发型时，发型按该参考图或用户要求执行",
-		"与目标角色冲突的发型外轮廓",
-		"保持与原参考视频相近的色系、冷暖基调、明暗深浅（例如深暗背景开场须从第 0 帧即保持深暗基调，严禁把开场暗背景提亮为浅色或素白底）与布光方向",
-		"文字描述遵循「宁缺毋滥」，仅客观简述确有必要且画面清晰无歧义的基础特征",
-		"默认提取并参考原始彩色参考视频的妆容风格与阶段演变",
-		"若用户文字明确要求素颜、淡妆、其他妆效或禁止套用原视频妆容，则严格按用户要求执行",
-		"默认忠实还原原参考视频的光影推进与转场效果",
-		"严禁在锁定项用「光线稳定」「一镜到底」覆盖或抵消前文的转场与光影演进",
-		"不强加原参考视频人物佩戴的耳饰、项链、手链、戒指、发饰或帽饰",
-		"明确忽略 @视频1 中原参考视频的房间轮廓、门窗墙体、背景杂物与明暗闪烁",
-		"@视频1仅用于参考躯干、头部与四肢动作及运镜，人物面部五官与默认发型完整保持@图片1，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰，不带入@图片1原有衣物穿搭、原有饰品与纯色背景，不生成多余边框、贴纸、Logo或字幕",
-		"不带入@图片1原有饰品，宁缺毋滥",
-		"切勿遗漏「旁白」等字词",
+
+	// Lock the 5 mandatory final_prompt headings in exact order inside Section 四.
+	sec4Start := strings.Index(influencerMotionDepthJointSystem, "四、final_prompt 编写硬规范")
+	require.GreaterOrEqual(t, sec4Start, 0)
+	sec4Body := influencerMotionDepthJointSystem[sec4Start:]
+	prev := -1
+	for _, heading := range influencerMotionDepthSections {
+		idx := strings.Index(sec4Body, "\n   "+heading)
+		require.Greater(t, idx, prev, heading)
+		prev = idx
 	}
-	for _, clause := range addedDepthClauses {
-		assert.Contains(t, influencerMotionDepthJointSystem, clause)
-		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
+
+	// Ensure zero banned edit trigger words leak outside the rule line that enumerates them.
+	for line := range strings.SplitSeq(influencerMotionDepthJointSystem, "\n") {
+		if strings.Contains(line, "严禁编辑触发词：") {
+			continue
+		}
 		for _, word := range influencerMotionEditWords {
-			assert.NotContains(t, clause, word)
+			assert.NotContains(t, line, word, line)
 		}
 	}
-	for _, specific := range []string{"化妆刷", "粉盒"} {
-		assert.NotContains(t, influencerMotionDepthJointSystem, specific)
-		assert.NotContains(t, influencerMotionReverseSystem, specific)
+
+	v41Clauses := []string{
+		"多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图）",
+		`"visual_style": {`,
+		`"styled_anchor"`,
+		`role: "styled_anchor"`,
+		"严禁写「不带入@图片1的背景或衣物」",
+		"整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K",
+		"仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型",
+		"is_collage: true",
+		"has_ui_overlay",
+		"画面左侧 / 画面右侧",
+		"以上文字仅作动作对照，时序、幅度与转身方向与@视频1冲突时以@视频1逐帧为准。",
+		"成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底",
+		"轻抿浅笑 / 微张唇轻对口型",
+		"贴纸或水印遮挡处保持平整连续衣物面料，不凭空添补蝴蝶结、徽章等贴片装饰",
 	}
-	for _, removedNoise := range []string{
+	for _, clause := range v41Clauses {
+		assert.Contains(t, influencerMotionDepthJointSystem, clause)
+		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
+	}
+
+	for _, removedV3Noise := range []string{
+		"Seedance 2.5",
+		"轻度微调配色",
+		"翻新色彩",
+		"全程清晰自然实拍质感",
+		`"breakdown":`,
+		`"meta":`,
+		`"risks":`,
 		"reference_makeup",
 		"facial_makeup",
 		"apply_to_final_prompt",
@@ -273,7 +286,7 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"写清 3 至 5 个稳定特征",
 		"妆容与饰品默认遵循@视频1原参考视频解析结果",
 	} {
-		assert.NotContains(t, influencerMotionDepthJointSystem, removedNoise)
+		assert.NotContains(t, influencerMotionDepthJointSystem, removedV3Noise)
 	}
 	for _, removedReverse := range []string{
 		"makeup 对象",
@@ -285,7 +298,6 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		assert.NotContains(t, influencerMotionReverseSystem, removedReverse)
 	}
 	for _, clipSpecific := range []string{"深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态"} {
-		assert.NotContains(t, influencerMotionDepthJointSystem, clipSpecific)
 		assert.NotContains(t, influencerMotionRewriteSystem, clipSpecific)
 		assert.NotContains(t, influencerMotionReverseSystem, clipSpecific)
 	}
@@ -1280,6 +1292,142 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 		adaptedSingle := AdaptInfluencerMotionPromptForPoseDriver("【素材分工】\n深度运动交换旧说明。\n【主体】\n保持构图。")
 		assert.Contains(t, adaptedSingle, "【主体】\n保持构图。")
 		assert.NotContains(t, adaptedSingle, "深度运动交换旧说明")
+
+		for _, tc := range []struct {
+			name   string
+			prompt string
+			mode   string
+		}{
+			{name: "depth style video adaptation", prompt: plannedDepthPrompt, mode: MotionDriverDepth},
+			{name: "pose style video adaptation", prompt: AdaptInfluencerMotionPromptForPoseDriver(plannedDepthPrompt), mode: MotionDriverPose},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				styled := AdaptInfluencerMotionPromptForStyleVideo(tc.prompt, tc.mode)
+				guarded, guardErr := GuardInfluencerMotionDepthPrompt(styled)
+				require.NoError(t, guardErr)
+				assert.Equal(t, styled, guarded)
+				assert.False(t, ScreenInfluencerMotionModeration(styled).HighRisk)
+				assert.NotContains(t, styled, "·")
+				assert.Contains(t, styled, "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频")
+				assert.Contains(t, styled, "同步严格参考@视频2")
+				assert.Contains(t, styled, "严禁出现人工面部模糊块、马赛克或带入@视频2上下黑边")
+			})
+		}
+	})
+
+	t.Run("style_blur multipart parsing, fallback, dual cleanup, and upload degrade", func(t *testing.T) {
+		assert.True(t, InfluencerMotionDepthStyleBlurEnabled())
+		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "off")
+		assert.False(t, InfluencerMotionDepthStyleBlurEnabled())
+		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
+		assert.True(t, InfluencerMotionDepthStyleBlurEnabled())
+
+		oldClient, oldValidate, oldStore := influencerMotionDepthHTTPClient, influencerMotionDepthValidateURL, influencerMotionDepthStore
+		t.Cleanup(func() {
+			influencerMotionDepthHTTPClient = oldClient
+			influencerMotionDepthValidateURL = oldValidate
+			influencerMotionDepthStore = oldStore
+		})
+
+		var respMode string
+		var seenReq map[string]any
+		styleMP4 := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x05, 0x06}
+		writePart := func(w http.ResponseWriter, boundary, name, filename string, payload []byte) {
+			_, _ = w.Write([]byte("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"; filename=\"" + filename + "\"\r\nContent-Type: video/mp4\r\n\r\n"))
+			_, _ = w.Write(payload)
+			_, _ = w.Write([]byte("\r\n"))
+		}
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			seenReq = nil
+			require.NoError(t, common.Unmarshal(raw, &seenReq))
+			switch respMode {
+			case "both":
+				const b = "omnimux-test-boundary"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "driver", "driver.mp4", validMP4)
+				writePart(w, b, "style", "face_blur.mp4", styleMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "driver_only":
+				const b = "omnimux-driver-only"
+				w.Header().Set("Content-Type", "multipart/mixed; boundary="+b)
+				w.WriteHeader(http.StatusOK)
+				writePart(w, b, "driver", "driver.mp4", validMP4)
+				_, _ = w.Write([]byte("--" + b + "--\r\n"))
+			case "legacy_mp4":
+				w.Header().Set("Content-Type", "video/mp4")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(validMP4)
+			}
+		}))
+		defer srv.Close()
+
+		var cleaned []string
+		var failSecondStore bool
+		var storeCalls int
+		influencerMotionDepthHTTPClient = func() *http.Client { return srv.Client() }
+		influencerMotionDepthValidateURL = func(string) error { return nil }
+		influencerMotionDepthStore = func(_ context.Context, _ int, data []byte) (string, func(), error) {
+			storeCalls++
+			if failSecondStore && storeCalls == 2 {
+				return "", nil, errors.New("quota reached")
+			}
+			label := "driver"
+			if len(data) == len(styleMP4) && data[12] == 0x05 {
+				label = "style"
+			}
+			url := "https://files.example/" + label + ".mp4"
+			return url, func() { cleaned = append(cleaned, label) }, nil
+		}
+		t.Setenv("INFLUENCER_MOTION_DEPTH_URL", srv.URL)
+
+		// 1. Multipart with both driver and style videos cleans up both on discard.
+		respMode = "both"
+		storeCalls = 0
+		failSecondStore = false
+		cleaned = nil
+		var styleURL string
+		ctx := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
+			ReturnFaceBlurStyle: true,
+			StyleVideoURLOut:    &styleURL,
+		})
+		driverURL, cleanup, err := ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, true, seenReq["return_face_blur_style"])
+		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
+		assert.Equal(t, "https://files.example/style.mp4", styleURL)
+		cleanup()
+		assert.Equal(t, []string{"style", "driver"}, cleaned)
+
+		// 2. Multipart driver-only omits style URL cleanly (fail-closed sidecar).
+		respMode = "driver_only"
+		styleURL = "stale-value"
+		driverURL, cleanup, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
+		assert.Empty(t, styleURL)
+		cleanup()
+
+		// 3. Legacy plain video/mp4 keeps working during rolling deploys.
+		respMode = "legacy_mp4"
+		styleURL = "stale-value"
+		driverURL, cleanup, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
+		assert.Empty(t, styleURL)
+		cleanup()
+
+		// 4. Non-context style upload failure degrades to driver-only without failing the task.
+		respMode = "both"
+		storeCalls = 0
+		failSecondStore = true
+		styleURL = "stale-value"
+		driverURL, cleanup, err = ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, "https://files.example/driver.mp4", driverURL)
+		assert.Empty(t, styleURL)
+		cleanup()
 	})
 
 	t.Run("face lock multipart request, skipped passthrough, invalid response, and redirect auth strip", func(t *testing.T) {

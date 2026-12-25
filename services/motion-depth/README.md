@@ -25,6 +25,7 @@ INFLUENCER_MOTION_DEPTH_URL=https://<workspace>--<endpoint>.modal.run
 INFLUENCER_MOTION_DEPTH_TOKEN=<bearer-token>
 INFLUENCER_MOTION_DEPTH_TIMEOUT=180
 INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
+INFLUENCER_MOTION_DEPTH_STYLE_BLUR=true
 ```
 
 > **Planner Group Requirement (PR #264+):** Depth video conversion runs concurrently with the internal multimodal motion planner (`INFLUENCER_MOTION_PLANNER_MODEL` / `INFLUENCER_PLANNER_MODEL`, default `gemini-4-hydrogen`). Leave `INFLUENCER_MOTION_PLANNER_GROUP` / `INFLUENCER_PLANNER_GROUP` unset (default `gemini-4-multimodal`) or set a single low-cost group name without commas and never `auto`, and ensure matching gateway channels exist for that group. Legacy comma-separated multi-group values are flagged at startup and fail closed before calling this sidecar.
@@ -46,13 +47,18 @@ INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
   "soft_head": true,
   "suppress_outer_hair": true,
   "closeup_pose_fallback": true,
+  "return_face_blur_style": false,
   "batch_size": 24
 }
 ```
 
-- **Response**: `200 OK` with `Content-Type: video/mp4` and timing/diagnostic headers:
-  - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Pose-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Total-Ms`
-  - `X-Frame-Count`, `X-Soft-Head`, `X-Suppress-Outer-Hair`, `X-Soft-Head-Frames`
-  - `X-Motion-Driver`, `X-Median-Face-Ratio`
-  - `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
-  - `X-Snapshot-Mode`, `X-Restore-Id`, `X-Req-Seq`, `X-Snap-Load-Ms`, `X-Snap-Age-S`
+- **Response**:
+  - When `return_face_blur_style` is `false` (default): `200 OK` with `Content-Type: video/mp4` containing the driver MP4 (backwards compatible).
+  - When `return_face_blur_style` is `true`: `200 OK` with `Content-Type: multipart/mixed; boundary=<boundary>` containing `name="driver"` (`driver.mp4`) and, only when face-blur coverage meets fail-closed thresholds (at least 3 detected frames, `>= 25%` detection ratio, and `>= 40%` blurred non-dark frame coverage), `name="style"` (`face_blur.mp4`). Bright arm-wipe transition frames and pure black letterbox rows remain unblurred.
+  - Timing/diagnostic headers:
+    - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Pose-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Style-Blur-Ms`, `X-Total-Ms`
+    - `X-Frame-Count`, `X-Soft-Head`, `X-Suppress-Outer-Hair`, `X-Soft-Head-Frames`
+    - `X-Style-Video-Included`, `X-Style-Blur-Frames`
+    - `X-Motion-Driver`, `X-Median-Face-Ratio`
+    - `X-Video-Resolution`, `X-Video-FPS`, `X-Model`, `X-Gpu`
+    - `X-Snapshot-Mode`, `X-Restore-Id`, `X-Req-Seq`, `X-Snap-Load-Ms`, `X-Snap-Age-S`

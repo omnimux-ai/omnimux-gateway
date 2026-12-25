@@ -59,6 +59,12 @@ FINGER_COLORS_RGB = (
 )
 CLOSEUP_POSE_FACE_RATIO_THRESHOLD = 0.35
 CLOSEUP_POSE_MIN_VALID_SAMPLES = 3
+STYLE_BLUR_MIN_FACE_FRAMES = 3
+STYLE_BLUR_MIN_DETECTION_RATIO = 0.25
+STYLE_BLUR_MIN_COVERED_RATIO = 0.40
+STYLE_BLUR_MAX_HOLD_FRAMES = 24
+STYLE_BLUR_NON_DARK_LUMA = 12.0
+STYLE_BLUR_WIPE_DELTA_LUMA = 28.0
 
 _SECRET_NAME = os.environ.get("DEPTH_SERVICE_MODAL_SECRET", DEFAULT_SECRET_NAME).strip()
 _CLS_SECRETS = [modal.Secret.from_name(_SECRET_NAME)] if _SECRET_NAME else []
@@ -697,6 +703,168 @@ def _apply_soft_head_frame(
     return np.clip(out, 0, 255).astype(np.uint8), True
 
 
+def _heavy_ambient_blur(frame_bgr):
+    """Destroy facial identity cues while keeping ambient exposure and color tone."""
+    import cv2
+    import numpy as np
+
+    h, w = frame_bgr.shape[:2]
+    tiny_h = max(12, int(round(10 * h / max(1, w))))
+    tiny = cv2.resize(frame_bgr, (10, tiny_h), interpolation=cv2.INTER_AREA)
+    up = cv2.resize(tiny, (w, h), interpolation=cv2.INTER_CUBIC)
+    return np.clip(_fast_blur(up.astype(np.float32), 55.0, 0.25), 0, 255).astype(np.uint8)
+
+
+class _FaceBlurState:
+    """Streaming state for face-desensitized style-reference video generation."""
+
+    def __init__(self) -> None:
+        self.ema_box = None
+        self.miss_frames = 0
+        self.frame_means: list[float] = []
+        self.detected_frames = 0
+        self.blurred_frames = 0
+        self.non_dark_frames = 0
+
+
+def _apply_face_blur_frame(frame_bgr, kps, scores, state: _FaceBlurState):
+    """Apply an ambient blur oval over the primary face/neck while preserving transitions and black bars."""
+    import cv2
+    import numpy as np
+
+    h, w = frame_bgr.shape[:2]
+    mean_luma = float(frame_bgr.mean())
+    if mean_luma >= STYLE_BLUR_NON_DARK_LUMA:
+        state.non_dark_frames += 1
+
+    detected = False
+    if kps is not None and scores is not None and kps.shape[0] >= 92 and scores.shape[0] >= 92:
+        face_sc = scores[24:92]
+        valid_f = face_sc > 0.28
+        if int(valid_f.sum()) >= 18:
+            pts = kps[24:92][valid_f]
+            x0, y0 = float(pts[:, 0].min()), float(pts[:, 1].min())
+            x1, y1 = float(pts[:, 0].max()), float(pts[:, 1].max())
+            box = (
+                (x0 + x1) * 0.5,
+                (y0 + y1) * 0.5,
+                max(40.0, x1 - x0),
+                max(40.0, y1 - y0),
+            )
+            if state.ema_box is None:
+                state.ema_box = box
+            else:
+                a = 0.35
+                state.ema_box = tuple(a * box[k] + (1.0 - a) * state.ema_box[k] for k in range(4))
+            state.miss_frames = 0
+            state.detected_frames += 1
+            detected = True
+
+    if not detected:
+        state.miss_frames += 1
+        # Keep bright arm-wipe transition frames sharp without contaminating the luminance baseline.
+        if len(state.frame_means) >= 5 and mean_luma > (
+            float(np.median(state.frame_means)) + STYLE_BLUR_WIPE_DELTA_LUMA
+        ):
+            return frame_bgr, False
+
+    state.frame_means.append(mean_luma)
+    if len(state.frame_means) > 90:
+        state.frame_means.pop(0)
+
+    if state.ema_box is None or state.miss_frames > STYLE_BLUR_MAX_HOLD_FRAMES:
+        return frame_bgr, False
+
+    cx, cy, fw, fh = state.ema_box
+    mask = np.zeros((h, w), dtype=np.float32)
+    cv2.ellipse(
+        mask,
+        (int(round(cx)), int(round(cy + fh * 0.04))),
+        (int(round(fw * 0.78)), int(round(fh * 0.88))),
+        0, 0, 360, 1.0, -1,
+    )
+    if kps is not None and scores is not None and scores.shape[0] >= 6:
+        sh_ys = [float(kps[j, 1]) for j in (2, 5) if scores[j] > 0.35]
+        if sh_ys:
+            sh_y = min(float(h), float(np.mean(sh_ys)))
+            neck_top = cy + fh * 0.55
+            if sh_y > neck_top + 4.0:
+                neck_cy = (neck_top + sh_y) * 0.5
+                neck_ry = max(8.0, (sh_y - neck_top) * 0.55)
+                cv2.ellipse(
+                    mask,
+                    (int(round(cx)), int(round(neck_cy))),
+                    (int(round(fw * 0.58)), int(round(neck_ry))),
+                    0, 0, 360, 0.95, -1,
+                )
+    mask = np.clip(_fast_blur(mask, max(20.0, fw * 0.10), 0.5), 0.0, 1.0)
+
+    core = np.zeros((h, w), dtype=np.float32)
+    cv2.ellipse(
+        core,
+        (int(round(cx)), int(round(cy + fh * 0.02))),
+        (int(round(fw * 0.62)), int(round(fh * 0.70))),
+        0, 0, 360, 1.0, -1,
+    )
+    mask = np.maximum(mask, core)
+
+    row_luma = frame_bgr.mean(axis=(1, 2))
+    bar_rows = row_luma < 6.0
+    if bar_rows.any():
+        mask[bar_rows, :] = 0.0
+
+    blurred = _heavy_ambient_blur(frame_bgr)
+    m3 = mask[:, :, None]
+    comp = (
+        frame_bgr.astype(np.float32) * (1.0 - m3) + blurred.astype(np.float32) * m3
+    ).clip(0, 255).astype(np.uint8)
+    state.blurred_frames += 1
+    return comp, True
+
+
+def _style_blur_coverage_sufficient(state: _FaceBlurState) -> bool:
+    """Fail closed when too few non-dark frames received face desensitization."""
+    denom = max(1, state.non_dark_frames)
+    return (
+        state.detected_frames >= STYLE_BLUR_MIN_FACE_FRAMES
+        and (state.detected_frames / denom) >= STYLE_BLUR_MIN_DETECTION_RATIO
+        and (state.blurred_frames / denom) >= STYLE_BLUR_MIN_COVERED_RATIO
+    )
+
+
+def _build_multipart_response(
+    driver_bytes: bytes, style_bytes: bytes | None, boundary: str
+) -> bytes:
+    """Encode driver MP4 and optional face-blurred style MP4 as multipart/mixed."""
+    parts = [
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="driver"; filename="driver.mp4"\r\n'
+            f"Content-Type: video/mp4\r\n"
+            f"Content-Length: {len(driver_bytes)}\r\n"
+            f"\r\n"
+        ).encode("ascii"),
+        driver_bytes,
+        b"\r\n",
+    ]
+    if style_bytes is not None:
+        parts.extend(
+            [
+                (
+                    f"--{boundary}\r\n"
+                    f'Content-Disposition: form-data; name="style"; filename="face_blur.mp4"\r\n'
+                    f"Content-Type: video/mp4\r\n"
+                    f"Content-Length: {len(style_bytes)}\r\n"
+                    f"\r\n"
+                ).encode("ascii"),
+                style_bytes,
+                b"\r\n",
+            ]
+        )
+    parts.append(f"--{boundary}--\r\n".encode("ascii"))
+    return b"".join(parts)
+
+
 async def _download_video_safe(raw_url: str, in_path: str, allow_http: bool) -> int:
     import httpx
 
@@ -808,6 +976,7 @@ class DepthVideoService:
         in_path: str,
         out_path: str,
         *,
+        style_out_path: str | None = None,
         smoothing: float,
         subject_boost: float,
         bg_crush: float,
@@ -817,8 +986,11 @@ class DepthVideoService:
         soft_head: bool,
         suppress_outer_hair: bool,
         closeup_pose_fallback: bool,
+        return_face_blur_style: bool = False,
         batch_size: int,
-    ) -> tuple[float, float, float, float, float, int, int, int, int, str, str, float]:
+    ) -> tuple[
+        float, float, float, float, float, float, int, int, int, int, int, str, str, float, bool
+    ]:
         import cv2
         import numpy as np
         import torch
@@ -830,6 +1002,13 @@ class DepthVideoService:
         proc = None
         stderr_thread = None
         stderr_chunks: list[bytes] = []
+        style_proc = None
+        style_stderr_thread = None
+        style_stderr_chunks: list[bytes] = []
+        style_rc = -1
+        style_active = bool(return_face_blur_style and style_out_path)
+        blur_state = _FaceBlurState()
+        style_blur_ms = 0.0
         alpha = 1.0 - (smoothing / 100.0) * 0.95
         prev_depth = None
         frame_count = 0
@@ -843,6 +1022,34 @@ class DepthVideoService:
         head_state = _SoftHeadState()
         driver_mode = "depth"
         median_face_ratio = 0.0
+
+        def _detect_primary_smoothed(frame_bgr):
+            kps_all, sc_all = self.wholebody(frame_bgr)
+            p, s = _pick_primary_person(kps_all, sc_all, even_w, even_h, head_state.prev_center)
+            if p is None:
+                p = np.zeros((134, 2), dtype=np.float32)
+                s = np.zeros((134,), dtype=np.float32)
+            else:
+                valid = s[:18] > 0.25
+                if valid.any():
+                    pts = p[:18][valid]
+                    head_state.prev_center = (
+                        float(pts[:, 0].mean()),
+                        float(pts[:, 1].mean()),
+                    )
+            return head_state.smooth(p, s)
+
+        def _write_style_frame(frame_bgr, p_sm, s_sm) -> None:
+            nonlocal style_blur_ms, style_active
+            if not style_active or style_proc is None or style_proc.stdin is None:
+                return
+            t_sb0 = time.perf_counter()
+            blurred_bgr, _ = _apply_face_blur_frame(frame_bgr, p_sm, s_sm, blur_state)
+            style_blur_ms += (time.perf_counter() - t_sb0) * 1000.0
+            try:
+                style_proc.stdin.write(blurred_bgr.tobytes())
+            except OSError:
+                style_active = False
 
         try:
             if not cap.isOpened():
@@ -960,31 +1167,74 @@ class DepthVideoService:
             stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
             stderr_thread.start()
 
+            if style_active and style_out_path is not None:
+                style_cmd = [
+                    "ffmpeg",
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "rawvideo",
+                    "-vcodec",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "bgr24",
+                    "-s",
+                    f"{even_w}x{even_h}",
+                    "-r",
+                    fps_str,
+                    "-i",
+                    "pipe:0",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "fast",
+                    "-crf",
+                    "18",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-an",
+                    "-movflags",
+                    "+faststart",
+                    style_out_path,
+                ]
+                try:
+                    style_proc = subprocess.Popen(
+                        style_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE
+                    )
+
+                    def _drain_style_stderr() -> None:
+                        assert style_proc is not None
+                        if style_proc.stderr is not None:
+                            while True:
+                                chunk = style_proc.stderr.read(4096)
+                                if not chunk:
+                                    break
+                                style_stderr_chunks.append(chunk)
+
+                    style_stderr_thread = threading.Thread(
+                        target=_drain_style_stderr, daemon=True
+                    )
+                    style_stderr_thread.start()
+                except OSError:
+                    style_proc = None
+                    style_active = False
+
             def _flush_batch(batch: list) -> None:
                 nonlocal prev_depth, infer_ms, pose_ms, postprocess_ms, encode_ms, soft_head_frames
                 if driver_mode == "pose":
                     t_pose0 = time.perf_counter()
                     skeletons = []
+                    pose_results = []
                     for frame_bgr in batch:
-                        kps_all, sc_all = self.wholebody(frame_bgr)
-                        p, s = _pick_primary_person(
-                            kps_all, sc_all, even_w, even_h, head_state.prev_center
-                        )
-                        if p is None:
-                            p = np.zeros((134, 2), dtype=np.float32)
-                            s = np.zeros((134,), dtype=np.float32)
-                        else:
-                            valid = s[:18] > 0.25
-                            if valid.any():
-                                pts = p[:18][valid]
-                                head_state.prev_center = (
-                                    float(pts[:, 0].mean()),
-                                    float(pts[:, 1].mean()),
-                                )
-                        p_sm, s_sm = head_state.smooth(p, s)
+                        p_sm, s_sm = _detect_primary_smoothed(frame_bgr)
+                        pose_results.append((p_sm, s_sm))
                         skeletons.append(_render_pose_skeleton_frame(p_sm, s_sm, even_w, even_h))
                         soft_head_frames += 1
                     pose_ms += (time.perf_counter() - t_pose0) * 1000.0
+                    if style_active:
+                        for frame_bgr, (p_sm, s_sm) in zip(batch, pose_results):
+                            _write_style_frame(frame_bgr, p_sm, s_sm)
                     t_enc0 = time.perf_counter()
                     assert proc is not None and proc.stdin is not None
                     for skel in skeletons:
@@ -1033,38 +1283,30 @@ class DepthVideoService:
                 soft_head_carve_enabled = os.environ.get(
                     "DEPTH_ENABLE_SOFT_HEAD_CARVE", ""
                 ).strip().lower() in ("1", "true", "yes")
-                if soft_head and soft_head_carve_enabled:
+                need_soft_carve = soft_head and soft_head_carve_enabled
+                if need_soft_carve or style_active:
                     t_pose0 = time.perf_counter()
-                    softened = []
-                    for k, frame_bgr in enumerate(batch):
-                        kps_all, sc_all = self.wholebody(frame_bgr)
-                        p, s = _pick_primary_person(
-                            kps_all, sc_all, even_w, even_h, head_state.prev_center
-                        )
-                        if p is None:
-                            p = np.zeros((134, 2), dtype=np.float32)
-                            s = np.zeros((134,), dtype=np.float32)
-                        else:
-                            valid = s[:18] > 0.25
-                            if valid.any():
-                                pts = p[:18][valid]
-                                head_state.prev_center = (
-                                    float(pts[:, 0].mean()),
-                                    float(pts[:, 1].mean()),
-                                )
-                        p_sm, s_sm = head_state.smooth(p, s)
-                        frame_soft, applied = _apply_soft_head_frame(
-                            out_u8[k],
-                            p_sm,
-                            s_sm,
-                            head_state,
-                            suppress_outer_hair=suppress_outer_hair,
-                        )
-                        if applied:
-                            soft_head_frames += 1
-                        softened.append(frame_soft)
-                    out_u8 = np.stack(softened, axis=0)
+                    pose_results = [_detect_primary_smoothed(frame_bgr) for frame_bgr in batch]
                     pose_ms += (time.perf_counter() - t_pose0) * 1000.0
+
+                    if need_soft_carve:
+                        softened = []
+                        for k, (p_sm, s_sm) in enumerate(pose_results):
+                            frame_soft, applied = _apply_soft_head_frame(
+                                out_u8[k],
+                                p_sm,
+                                s_sm,
+                                head_state,
+                                suppress_outer_hair=suppress_outer_hair,
+                            )
+                            if applied:
+                                soft_head_frames += 1
+                            softened.append(frame_soft)
+                        out_u8 = np.stack(softened, axis=0)
+
+                    if style_active:
+                        for frame_bgr, (p_sm, s_sm) in zip(batch, pose_results):
+                            _write_style_frame(frame_bgr, p_sm, s_sm)
 
                 t_enc0 = time.perf_counter()
                 assert proc is not None and proc.stdin is not None
@@ -1104,11 +1346,36 @@ class DepthVideoService:
                 rc = proc.wait()
             if stderr_thread is not None:
                 stderr_thread.join(timeout=5.0)
+            if style_proc is not None:
+                if style_proc.stdin is not None:
+                    try:
+                        style_proc.stdin.close()
+                    except OSError:
+                        pass
+                style_rc = style_proc.wait()
+            if style_stderr_thread is not None:
+                style_stderr_thread.join(timeout=5.0)
             encode_ms += (time.perf_counter() - t_fin) * 1000.0
 
         if rc != 0:
             err_msg = b"".join(stderr_chunks).decode("utf-8", errors="replace")
             raise RuntimeError(f"ffmpeg encode failed: {err_msg}")
+
+        style_included = False
+        if style_out_path is not None:
+            if (
+                style_active
+                and style_rc == 0
+                and os.path.exists(style_out_path)
+                and os.path.getsize(style_out_path) > 0
+                and _style_blur_coverage_sufficient(blur_state)
+            ):
+                style_included = True
+            elif os.path.exists(style_out_path):
+                try:
+                    os.remove(style_out_path)
+                except OSError:
+                    pass
 
         return (
             decode_ms,
@@ -1116,13 +1383,16 @@ class DepthVideoService:
             pose_ms,
             postprocess_ms,
             encode_ms,
+            style_blur_ms,
             frame_count,
             soft_head_frames,
+            blur_state.blurred_frames,
             even_w,
             even_h,
             fps_str,
             driver_mode,
             median_face_ratio,
+            style_included,
         )
 
     @modal.fastapi_endpoint(method="POST", label="depth-video")
@@ -1164,6 +1434,7 @@ class DepthVideoService:
             soft_head = bool(payload.get("soft_head", False))
             suppress_outer_hair = bool(payload.get("suppress_outer_hair", False))
             closeup_pose_fallback = bool(payload.get("closeup_pose_fallback", False))
+            return_face_blur_style = bool(payload.get("return_face_blur_style", False))
             batch_size = max(1, min(32, int(payload.get("batch_size", 24))))
         except (TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Invalid request payload: {exc}"}, status_code=400)
@@ -1175,9 +1446,11 @@ class DepthVideoService:
         )
 
         t_start = time.perf_counter()
+        style_bytes: bytes | None = None
         with tempfile.TemporaryDirectory() as tmpdir:
             in_path = os.path.join(tmpdir, "input.mp4")
             out_path = os.path.join(tmpdir, "depth.mp4")
+            style_out_path = os.path.join(tmpdir, "style_blur.mp4") if return_face_blur_style else None
 
             t0 = time.perf_counter()
             try:
@@ -1195,17 +1468,21 @@ class DepthVideoService:
                     pose_ms,
                     postprocess_ms,
                     encode_ms,
+                    style_blur_ms,
                     frame_count,
                     soft_head_frames,
+                    style_blur_frames,
                     even_w,
                     even_h,
                     fps_str,
                     driver_mode,
                     median_face_ratio,
+                    style_included,
                 ) = await asyncio.to_thread(
                     self._process_video_sync,
                     in_path,
                     out_path,
+                    style_out_path=style_out_path,
                     smoothing=smoothing,
                     subject_boost=subject_boost,
                     bg_crush=bg_crush,
@@ -1215,6 +1492,7 @@ class DepthVideoService:
                     soft_head=soft_head,
                     suppress_outer_hair=suppress_outer_hair,
                     closeup_pose_fallback=closeup_pose_fallback,
+                    return_face_blur_style=return_face_blur_style,
                     batch_size=batch_size,
                 )
             except (ValueError, subprocess.CalledProcessError) as exc:
@@ -1224,6 +1502,9 @@ class DepthVideoService:
 
             with open(out_path, "rb") as f:
                 mp4_bytes = f.read()
+            if style_included and style_out_path is not None and os.path.exists(style_out_path):
+                with open(style_out_path, "rb") as f:
+                    style_bytes = f.read()
             total_ms = (time.perf_counter() - t_start) * 1000.0
 
         self.req_seq += 1
@@ -1234,11 +1515,14 @@ class DepthVideoService:
             "X-Pose-Infer-Ms": f"{pose_ms:.1f}",
             "X-Postprocess-Ms": f"{postprocess_ms:.1f}",
             "X-Encode-Ms": f"{encode_ms:.1f}",
+            "X-Style-Blur-Ms": f"{style_blur_ms:.1f}",
             "X-Total-Ms": f"{total_ms:.1f}",
             "X-Frame-Count": str(frame_count),
             "X-Soft-Head": "true" if soft_head else "false",
             "X-Suppress-Outer-Hair": "true" if suppress_outer_hair else "false",
             "X-Soft-Head-Frames": str(soft_head_frames),
+            "X-Style-Video-Included": "true" if style_bytes is not None else "false",
+            "X-Style-Blur-Frames": str(style_blur_frames),
             "X-Motion-Driver": driver_mode,
             "X-Median-Face-Ratio": f"{median_face_ratio:.3f}",
             "X-Video-Resolution": f"{even_w}x{even_h}",
@@ -1251,4 +1535,14 @@ class DepthVideoService:
             "X-Snap-Load-Ms": f"{self.snap_load_ms:.1f}",
             "X-Snap-Age-S": f"{time.time() - self.snap_created_at:.1f}",
         }
-        return Response(content=mp4_bytes, media_type="video/mp4", headers=headers)
+        if not return_face_blur_style:
+            return Response(content=mp4_bytes, media_type="video/mp4", headers=headers)
+        import uuid
+
+        boundary = f"omnimux-{uuid.uuid4().hex}"
+        body = _build_multipart_response(mp4_bytes, style_bytes, boundary)
+        return Response(
+            content=body,
+            media_type=f"multipart/mixed; boundary={boundary}",
+            headers=headers,
+        )

@@ -742,12 +742,62 @@ type influencerMotionPlanDetails struct {
 	DepthEnabled    bool                             `json:"depth_enabled"`
 	DepthUsed       bool                             `json:"depth_used"`
 	MotionDriver    string                           `json:"motion_driver,omitempty"`
+	StyleVideoUsed  bool                             `json:"style_video_used,omitempty"`
 	Path            string                           `json:"path,omitempty"`
 	FallbackAllowed bool                             `json:"fallback_allowed"`
 	FallbackUsed    bool                             `json:"fallback_used"`
 	DepthOutcome    string                           `json:"depth_outcome,omitempty"`
 	LegacyOutcome   string                           `json:"legacy_outcome,omitempty"`
 	Traces          []service.InfluencerPlannerTrace `json:"traces,omitempty"`
+}
+
+var influencerMotionIdentityTags = []string{
+	"角色",
+	"人物",
+	"character",
+	"人脸标准卡",
+	"素衣全身卡",
+	"人脸参考",
+	"人脸参考照",
+	"人物多视角参考",
+	"角色正脸",
+	"角色半身",
+	"角色全身",
+	"角色侧全身",
+	"角色多视角",
+	"角色正面",
+	"角色背面",
+	"角色侧面",
+}
+
+// shouldAttachInfluencerMotionStyleBlur enables the face-desensitized @视频2
+// optical style reference only for pure default human remakes with no custom
+// prompt and identity-only reference images so slot overrides never fight the
+// source clip's outfit, hair, scene, or style.
+func shouldAttachInfluencerMotionStyleBlur(characterType string, imageCount int, imageTags []string, userPrompt string) bool {
+	if !service.InfluencerMotionDepthStyleBlurEnabled() {
+		return false
+	}
+	charType := strings.ToLower(strings.TrimSpace(characterType))
+	if charType != "" && charType != "human" {
+		return false
+	}
+	if strings.TrimSpace(userPrompt) != "" || imageCount <= 0 {
+		return false
+	}
+	if len(imageTags) == 0 {
+		return imageCount == 1
+	}
+	if len(imageTags) < imageCount {
+		return false
+	}
+	for i := range imageCount {
+		tag := strings.TrimSpace(imageTags[i])
+		if !slices.Contains(influencerMotionIdentityTags, tag) && !slices.Contains(influencerMotionIdentityTags, strings.ToLower(tag)) {
+			return false
+		}
+	}
+	return true
 }
 
 func influencerMotionAllowStaticFallback() bool {
@@ -759,12 +809,18 @@ func influencerMotionAllowStaticFallback() bool {
 	}
 }
 
-func setInfluencerMotionVideoURL(out map[string]any, videoURL string) {
+func setInfluencerMotionVideoURLs(out map[string]any, urls ...string) {
+	filtered := make([]string, 0, len(urls))
+	for _, raw := range urls {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			filtered = append(filtered, trimmed)
+		}
+	}
 	if raw, exists := out["video_urls"]; exists && raw != nil {
-		out["video_urls"] = []string{videoURL}
+		out["video_urls"] = filtered
 		return
 	}
-	out["videos"] = []string{videoURL}
+	out["videos"] = filtered
 }
 
 // fork: applyExplicitSilentDepthAudio omits generate_audio=false on Seedance 2.6
@@ -815,7 +871,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				if strings.TrimSpace(preparation.VideoURL) == "" {
 					return errors.New("动作规划结果不完整，视频生成未开始")
 				}
-				setInfluencerMotionVideoURL(out, preparation.VideoURL)
+				setInfluencerMotionVideoURLs(out, preparation.VideoURL, preparation.StyleVideoURL)
 				applyExplicitSilentDepthAudio(out, task)
 			}
 			out["prompt"] = preparation.Prompt
@@ -846,13 +902,15 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			defer cancelStep()
 
 			var (
-				depthPlan    service.InfluencerMotionPlan
-				depthURL     string
-				motionDriver string
-				discardDepth func()
-				depthErr     error
-				wg           sync.WaitGroup
+				depthPlan     service.InfluencerMotionPlan
+				depthURL      string
+				styleVideoURL string
+				motionDriver  string
+				discardDepth  func()
+				depthErr      error
+				wg            sync.WaitGroup
 			)
+			wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, len(images), meta.ImageTags, meta.Prompt)
 			wg.Go(func() {
 				depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
 				if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
@@ -862,12 +920,16 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			wg.Go(func() {
 				depthCtx := stepCtx
 				charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
-				if (charType == "" || charType == "human") && service.InfluencerMotionDepthSoftHeadEnabled() {
+				softHeadEnabled := service.InfluencerMotionDepthSoftHeadEnabled()
+				closeupPoseEnabled := service.InfluencerMotionDepthCloseupPoseEnabled()
+				if (charType == "" || charType == "human") && (softHeadEnabled || closeupPoseEnabled || wantStyleBlur) {
 					depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
-						SoftHead:            true,
-						SuppressOuterHair:   true,
-						CloseupPoseFallback: service.InfluencerMotionDepthCloseupPoseEnabled(),
+						SoftHead:            softHeadEnabled,
+						SuppressOuterHair:   softHeadEnabled,
+						CloseupPoseFallback: closeupPoseEnabled,
+						ReturnFaceBlurStyle: wantStyleBlur,
 						DriverOut:           &motionDriver,
+						StyleVideoURLOut:    &styleVideoURL,
 					})
 				}
 				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
@@ -883,6 +945,10 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				if motionDriver == service.MotionDriverPose {
 					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
 				}
+				if strings.TrimSpace(styleVideoURL) != "" {
+					finalPrompt = service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver)
+					detailsObj.StyleVideoUsed = true
+				}
 				detailsObj.DepthUsed = true
 				detailsObj.MotionDriver = motionDriver
 				detailsObj.Path = model.GenerationMotionPathDepth
@@ -895,11 +961,12 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					return errors.New("动作规划结果无法保存，视频生成未开始")
 				}
 				if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-					State:    model.GenerationMotionPlanReady,
-					Path:     model.GenerationMotionPathDepth,
-					Prompt:   finalPrompt,
-					VideoURL: depthURL,
-					Details:  details,
+					State:         model.GenerationMotionPlanReady,
+					Path:          model.GenerationMotionPathDepth,
+					Prompt:        finalPrompt,
+					VideoURL:      depthURL,
+					StyleVideoURL: styleVideoURL,
+					Details:       details,
 				}); err != nil {
 					if discardDepth != nil {
 						discardDepth()
@@ -908,7 +975,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 				}
 				out["prompt"] = finalPrompt
 				applyExplicitSilentDepthAudio(out, task)
-				setInfluencerMotionVideoURL(out, depthURL)
+				setInfluencerMotionVideoURLs(out, depthURL, styleVideoURL)
 				return nil
 			}
 			if discardDepth != nil {

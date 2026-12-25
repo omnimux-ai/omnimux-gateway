@@ -31,13 +31,14 @@ var validGenerationMotionPaths = []string{
 // GenerationMotionPreparation records durable motion prompt and optional depth
 // video planning state before video submission. Details contains credential-free audit data.
 type GenerationMotionPreparation struct {
-	State      string          `json:"state"`
-	Path       string          `json:"path,omitempty"`
-	StartedAt  int64           `json:"started_at"`
-	FinishedAt int64           `json:"finished_at,omitempty"`
-	Prompt     string          `json:"prompt,omitempty"`
-	VideoURL   string          `json:"video_url,omitempty"`
-	Details    json.RawMessage `json:"details,omitempty"`
+	State         string          `json:"state"`
+	Path          string          `json:"path,omitempty"`
+	StartedAt     int64           `json:"started_at"`
+	FinishedAt    int64           `json:"finished_at,omitempty"`
+	Prompt        string          `json:"prompt,omitempty"`
+	VideoURL      string          `json:"video_url,omitempty"`
+	StyleVideoURL string          `json:"style_video_url,omitempty"`
+	Details       json.RawMessage `json:"details,omitempty"`
 }
 
 func cloneGenerationMotionPreparation(src *GenerationMotionPreparation) *GenerationMotionPreparation {
@@ -118,11 +119,16 @@ func FinishGenerationMotionPreparation(ctx context.Context, task *Task, scanner 
 			if strings.TrimSpace(result.VideoURL) == "" {
 				return errors.New("depth motion preparation requires video URL")
 			}
-		} else if result.VideoURL != "" {
-			return errors.New("non-depth motion preparation cannot record video URL")
+		} else {
+			if result.VideoURL != "" {
+				return errors.New("non-depth motion preparation cannot record video URL")
+			}
+			if result.StyleVideoURL != "" {
+				return errors.New("non-depth motion preparation cannot record style video URL")
+			}
 		}
 	} else {
-		if result.Prompt != "" || result.VideoURL != "" {
+		if result.Prompt != "" || result.VideoURL != "" || result.StyleVideoURL != "" {
 			return errors.New("failed or unknown motion preparation cannot store prompt or video URL")
 		}
 		if result.Path != "" && !slices.Contains(validGenerationMotionPaths, result.Path) {

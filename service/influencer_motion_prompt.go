@@ -1058,3 +1058,37 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 	}
 	return poseCue + "\n\n" + cleaned
 }
+
+// AdaptInfluencerMotionPromptForStyleVideo augments a planned five-section motion
+// prompt when the sidecar also supplies a face-desensitized color style-reference
+// clip as @视频2, locking optical style/lighting/transitions while forbidding blur
+// patches or letterbox bleed.
+func AdaptInfluencerMotionPromptForStyleVideo(prompt, driverMode string) string {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return ""
+	}
+	_ = driverMode
+	const (
+		roleAddition  = "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频，用于整体锁定原片的影像载体、曝光倾向、高光晕染、色温偏色、低对比柔焦颗粒、场景光影推进与转场节奏；成片人物面部须保持清晰自然并贴合镜头光学质感，严禁出现人工模糊块、马赛克或涂抹痕迹，人物五官、脸型骨相与默认发型严格锁定@图片1与其余人物参考图。"
+		sceneAddition = "整体影像载体、曝光倾向、高光晕染、色温偏色、镜头柔焦颗粒与光影转场氛围同步严格参考@视频2，并与@图片1人物面部及发丝自然融合。"
+		lockAddition  = "仅参考@视频2的光学曝光、色调、高光晕染与场景光影转场，严禁出现人工面部模糊块、马赛克或带入@视频2上下黑边。"
+	)
+	insertBefore := func(src, anchor, addition string) string {
+		if strings.Contains(src, addition) {
+			return src
+		}
+		if idx := strings.Index(src, anchor); idx >= 0 {
+			prefix := strings.TrimRight(src[:idx], "\n")
+			suffix := src[idx:]
+			return prefix + "\n" + addition + "\n\n" + suffix
+		}
+		return src
+	}
+	out := insertBefore(trimmed, "【主体与服饰】", roleAddition)
+	out = insertBefore(out, "【首帧与动作时间轴】", sceneAddition)
+	if !strings.Contains(out, lockAddition) {
+		out = strings.TrimRight(out, "\n") + "\n" + lockAddition
+	}
+	return out
+}

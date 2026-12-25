@@ -21,11 +21,12 @@ func TestGenerationMotionPreparationCachesReadyAndSurvivesNativeHandoff(t *testi
 
 	details := json.RawMessage(`{"path":"depth","depth_enabled":true,"depth_used":true,"depth_outcome":"received"}`)
 	result := GenerationMotionPreparation{
-		State:    GenerationMotionPlanReady,
-		Path:     GenerationMotionPathDepth,
-		Prompt:   "Planned depth motion prompt",
-		VideoURL: "https://files.example/influencer-reference/depth/depth.mp4",
-		Details:  details,
+		State:         GenerationMotionPlanReady,
+		Path:          GenerationMotionPathDepth,
+		Prompt:        "Planned depth motion prompt",
+		VideoURL:      "https://files.example/influencer-reference/depth/depth.mp4",
+		StyleVideoURL: "https://files.example/influencer-reference/depth/style_blur.mp4",
+		Details:       details,
 	}
 	require.NoError(t, FinishGenerationMotionPreparation(ctx, task, scanner, "swap-runner", result))
 
@@ -36,6 +37,7 @@ func TestGenerationMotionPreparationCachesReadyAndSurvivesNativeHandoff(t *testi
 	assert.Equal(t, GenerationMotionPathDepth, stored.PrivateData.MotionPreparation.Path)
 	assert.Equal(t, "Planned depth motion prompt", stored.PrivateData.MotionPreparation.Prompt)
 	assert.Equal(t, "https://files.example/influencer-reference/depth/depth.mp4", stored.PrivateData.MotionPreparation.VideoURL)
+	assert.Equal(t, "https://files.example/influencer-reference/depth/style_blur.mp4", stored.PrivateData.MotionPreparation.StyleVideoURL)
 
 	preparation, begun, err = BeginGenerationMotionPreparation(ctx, task, scanner, "swap-runner")
 	require.NoError(t, err)
@@ -44,6 +46,7 @@ func TestGenerationMotionPreparationCachesReadyAndSurvivesNativeHandoff(t *testi
 	assert.Equal(t, GenerationMotionPathDepth, preparation.Path)
 	assert.Equal(t, "Planned depth motion prompt", preparation.Prompt)
 	assert.Equal(t, "https://files.example/influencer-reference/depth/depth.mp4", preparation.VideoURL)
+	assert.Equal(t, "https://files.example/influencer-reference/depth/style_blur.mp4", preparation.StyleVideoURL)
 	assert.Error(t, FinishGenerationMotionPreparation(ctx, task, scanner, "swap-runner", result), "a late completion cannot overwrite a final result")
 
 	newScanner := &SystemTask{TaskID: "motion-ready-replacement-scanner"}
@@ -198,12 +201,28 @@ func TestGenerationMotionPreparationRejectsInvalidCompletion(t *testing.T) {
 			result: GenerationMotionPreparation{State: GenerationMotionPlanReady, Path: GenerationMotionPathStaticFallback, Prompt: "fallback prompt", VideoURL: "https://files.example/depth.mp4", Details: []byte(`{}`)},
 		},
 		{
+			name:   "ready legacy cannot store style video url",
+			result: GenerationMotionPreparation{State: GenerationMotionPlanReady, Path: GenerationMotionPathLegacy, Prompt: "legacy prompt", StyleVideoURL: "https://files.example/style.mp4", Details: []byte(`{}`)},
+		},
+		{
+			name:   "ready static fallback cannot store style video url",
+			result: GenerationMotionPreparation{State: GenerationMotionPlanReady, Path: GenerationMotionPathStaticFallback, Prompt: "fallback prompt", StyleVideoURL: "https://files.example/style.mp4", Details: []byte(`{}`)},
+		},
+		{
 			name:   "failed cannot store prompt",
 			result: GenerationMotionPreparation{State: GenerationMotionPlanFailed, Prompt: "failure cannot become video instructions", Details: []byte(`{}`)},
 		},
 		{
+			name:   "failed cannot store style video url",
+			result: GenerationMotionPreparation{State: GenerationMotionPlanFailed, StyleVideoURL: "https://files.example/style.mp4", Details: []byte(`{}`)},
+		},
+		{
 			name:   "unknown cannot store video url",
 			result: GenerationMotionPreparation{State: GenerationMotionPlanUnknown, VideoURL: "https://files.example/depth.mp4", Details: []byte(`{}`)},
+		},
+		{
+			name:   "unknown cannot store style video url",
+			result: GenerationMotionPreparation{State: GenerationMotionPlanUnknown, StyleVideoURL: "https://files.example/style.mp4", Details: []byte(`{}`)},
 		},
 		{
 			name:   "failed invalid path",
