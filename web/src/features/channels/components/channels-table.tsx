@@ -451,6 +451,8 @@ export function ChannelsTable() {
       applyHeaderSize
       toolbarProps={{
         collapsibleOnMobile: true,
+        className:
+          '[&_:is(input[data-slot=input],button[data-slot=popover-trigger])]:min-h-(--channel-target)!',
         searchPlaceholder: canSearchByKey
           ? t('Filter by name, ID, or key...')
           : t('Filter by name or ID...'),
@@ -499,7 +501,7 @@ export function ChannelsTable() {
                     size='icon'
                     onClick={() => setSensitiveVisible(!sensitiveVisible)}
                     aria-label={sensitiveVisible ? t('Hide') : t('Show')}
-                    className='text-muted-foreground hover:text-foreground size-8'
+                    className='text-muted-foreground hover:text-foreground size-(--channel-target)!'
                   />
                 }
               >
