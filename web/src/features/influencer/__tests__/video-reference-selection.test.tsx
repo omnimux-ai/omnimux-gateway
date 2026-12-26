@@ -715,5 +715,130 @@ describe('video link extraction selection', () => {
         new ResearchVideoExtractError('rate_limited', '')
       )
     ).toBe('Too many requests. Please wait a moment and try again.')
+    expect(
+      researchExtractErrorKey(
+        new ResearchVideoExtractError('unauthorized', '', 401)
+      )
+    ).toBe('Login flow expired. Please sign in again.')
+  })
+
+  it('enforces same-origin, video content-type, size limits, chunk progress, and timeouts in downloadResearchVideoFile', async () => {
+    const actualApi =
+      await vi.importActual<typeof import('../api')>('../api')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    try {
+      const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])]
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const part of chunks) controller.enqueue(part)
+          controller.close()
+        },
+      })
+      fetchSpy.mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: {
+            'content-type': 'video/quicktime',
+            'content-length': '5',
+          },
+        })
+      )
+      const progress: Array<[number, number]> = []
+      const downloaded = await actualApi.downloadResearchVideoFile({
+        streamUrl: '/api/research/v1/media?p=douyin&t=video&u=ok&s=sig',
+        fileName: 'douyin-1.mp4',
+        maxBytes: 10,
+        onProgress: (loaded, total) => progress.push([loaded, total]),
+      })
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/research/v1/media?p=douyin&t=video&u=ok&s=sig',
+        expect.objectContaining({
+          method: 'GET',
+          credentials: 'same-origin',
+          redirect: 'error',
+        })
+      )
+      expect(downloaded.name).toBe('douyin-1.mov')
+      expect(downloaded.type).toBe('video/quicktime')
+      expect(progress).toEqual([
+        [2, 5],
+        [5, 5],
+      ])
+
+      fetchSpy.mockResolvedValueOnce(
+        new Response('<html>oops</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=html&s=sig',
+          fileName: 'bad.mp4',
+          maxBytes: 1024,
+        })
+      ).rejects.toMatchObject({ code: 'upstream_unavailable' })
+
+      fetchSpy.mockResolvedValueOnce(
+        new Response(new Uint8Array(4), {
+          status: 200,
+          headers: {
+            'content-type': 'video/mp4',
+            'content-length': '999',
+          },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=big&s=sig',
+          fileName: 'big.mp4',
+          maxBytes: 100,
+        })
+      ).rejects.toMatchObject({ code: 'file_too_large' })
+
+      const oversizedStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(6))
+          controller.enqueue(new Uint8Array(6))
+          controller.close()
+        },
+      })
+      fetchSpy.mockResolvedValueOnce(
+        new Response(oversizedStream, {
+          status: 200,
+          headers: { 'content-type': 'video/mp4' },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=over&s=sig',
+          fileName: 'over.mp4',
+          maxBytes: 10,
+        })
+      ).rejects.toMatchObject({ code: 'file_too_large' })
+
+      fetchSpy.mockImplementationOnce(
+        (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'))
+            })
+          })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=hang&s=sig',
+          fileName: 'hang.mp4',
+          maxBytes: 1024,
+          timeoutMs: 25,
+          idleTimeoutMs: 25,
+        })
+      ).rejects.toMatchObject({
+        code: 'upstream_unavailable',
+        retryable: true,
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })

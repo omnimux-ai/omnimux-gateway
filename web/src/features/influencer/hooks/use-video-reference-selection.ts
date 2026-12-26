@@ -3,6 +3,7 @@ import { isCancel } from 'axios'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { TextTranslator } from '@/i18n/translator'
 import { handleServerError } from '@/lib/handle-server-error'
 import { DEFAULT_MOTION_RESOLUTION } from '@/stores/motion-preferences-store'
 
@@ -45,6 +46,33 @@ export type VideoPreparationPhase =
   | 'uploading'
 
 export type VideoPreparationSource = 'upload' | 'link' | 'history' | 'remote'
+
+/** Concise phase label shared by the link extraction bar and background slot overlay. */
+export function formatVideoLinkStageLabel(
+  t: TextTranslator,
+  phase: VideoPreparationPhase | null | undefined,
+  downloadProgress: number | undefined,
+  uploadProgress: number | undefined
+): string {
+  if (phase === 'downloading') {
+    return downloadProgress !== undefined
+      ? t('Downloading {{percent}}%', {
+          percent: Math.round(downloadProgress),
+        })
+      : t('Downloading…')
+  }
+  if (phase === 'reading' || phase === 'checking') {
+    return t('Checking…')
+  }
+  if (phase === 'uploading') {
+    return uploadProgress !== undefined
+      ? t('Uploading {{percent}}%', {
+          percent: Math.round(uploadProgress),
+        })
+      : t('Uploading…')
+  }
+  return t('Extracting…')
+}
 
 interface Props {
   mode?: MotionMode

@@ -27,9 +27,10 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { useAutoLoadMore } from '../hooks/use-auto-load-more'
 import { useUploadThumbnails } from '../hooks/use-upload-thumbnails'
-import type {
-  VideoPreparationPhase,
-  VideoPreparationSource,
+import {
+  formatVideoLinkStageLabel,
+  type VideoPreparationPhase,
+  type VideoPreparationSource,
 } from '../hooks/use-video-reference-selection'
 import { toastInfluencerError } from '../lib/error-copy'
 import { taskVideoUrl } from '../lib/history'
@@ -152,27 +153,12 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
       uploadStatus = t('Uploading reference video…')
     }
   }
-  let linkStageLabel = t('Extracting…')
-  if (props.preparationPhase === 'downloading') {
-    linkStageLabel =
-      props.downloadProgress !== undefined
-        ? t('Downloading {{percent}}%', {
-            percent: Math.round(props.downloadProgress),
-          })
-        : t('Downloading…')
-  } else if (
-    props.preparationPhase === 'reading' ||
-    props.preparationPhase === 'checking'
-  ) {
-    linkStageLabel = t('Checking…')
-  } else if (props.preparationPhase === 'uploading') {
-    linkStageLabel =
-      props.uploadProgress !== undefined
-        ? t('Uploading {{percent}}%', {
-            percent: Math.round(props.uploadProgress),
-          })
-        : t('Uploading…')
-  }
+  const linkStageLabel = formatVideoLinkStageLabel(
+    t,
+    props.preparationPhase,
+    props.downloadProgress,
+    props.uploadProgress
+  )
   const linkProgress = linkProgressPercent(
     props.preparationPhase,
     props.downloadProgress,

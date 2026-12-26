@@ -29,6 +29,7 @@ import {
   type MotionForm,
 } from '../hooks/use-motion'
 import type { ToolHandoffState } from '../hooks/use-tool-handoff'
+import { formatVideoLinkStageLabel } from '../hooks/use-video-reference-selection'
 import { toastInfluencerError } from '../lib/error-copy'
 import { getAvailableMentions } from '../lib/mention'
 import { CharacterSlot } from './character-slot'
@@ -70,27 +71,12 @@ export function RecreateForm(props: Props) {
     motion.videoPreparing &&
     !motion.videoPickerOpen &&
     motion.videoPreparationSource === 'link'
-  let linkLoadingLabel = t('Extracting…')
-  if (motion.videoPreparationPhase === 'downloading') {
-    linkLoadingLabel =
-      motion.videoDownloadProgress !== undefined
-        ? t('Downloading {{percent}}%', {
-            percent: Math.round(motion.videoDownloadProgress),
-          })
-        : t('Downloading…')
-  } else if (
-    motion.videoPreparationPhase === 'reading' ||
-    motion.videoPreparationPhase === 'checking'
-  ) {
-    linkLoadingLabel = t('Checking…')
-  } else if (motion.videoPreparationPhase === 'uploading') {
-    linkLoadingLabel =
-      motion.videoUploadProgress !== undefined
-        ? t('Uploading {{percent}}%', {
-            percent: Math.round(motion.videoUploadProgress),
-          })
-        : t('Uploading…')
-  }
+  const linkLoadingLabel = formatVideoLinkStageLabel(
+    t,
+    motion.videoPreparationPhase,
+    motion.videoDownloadProgress,
+    motion.videoUploadProgress
+  )
   let slotLoadingLabel: string | undefined
   if (props.toolHandoff?.status === 'loading') {
     slotLoadingLabel = props.toolHandoff.loadingLabel
@@ -132,6 +118,9 @@ export function RecreateForm(props: Props) {
               props.toolHandoff?.status === 'loading' || linkLoadingInSlot
             }
             loadingLabel={slotLoadingLabel}
+            onCancelLoading={
+              linkLoadingInSlot ? motion.cancelVideoSelection : undefined
+            }
             loadError={
               props.toolHandoff?.status === 'failed'
                 ? props.toolHandoff.error

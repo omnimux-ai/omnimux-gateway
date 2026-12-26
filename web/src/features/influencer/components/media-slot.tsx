@@ -66,6 +66,8 @@ interface Props {
   /** A tool handoff is preparing this slot's video; shows the media skeleton. */
   loading?: boolean
   loadingLabel?: string
+  /** Optional cancel control rendered inside the loading overlay (e.g. background link extract). */
+  onCancelLoading?: () => void
   /** User-readable slot failure; renders the retry action. */
   loadError?: string
   onRetry?: () => void
@@ -437,6 +439,16 @@ export function MediaSlot(props: Props) {
       ) : null}
       {props.loading ? (
         <div className='inf-slot-loading' role='status' aria-live='polite'>
+          {props.onCancelLoading ? (
+            <button
+              type='button'
+              className='inf-slot-remove'
+              aria-label={t('Cancel extraction')}
+              onClick={props.onCancelLoading}
+            >
+              <X className='h-3.5 w-3.5' aria-hidden='true' />
+            </button>
+          ) : null}
           <span className='inf-slot-loading-play'>
             <Play className='size-6' aria-hidden='true' />
           </span>

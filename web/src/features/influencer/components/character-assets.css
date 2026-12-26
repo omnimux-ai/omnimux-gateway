@@ -333,12 +333,12 @@ For commercial licensing, please contact support@quantumnous.com
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  height: 42px;
-  margin-bottom: 14px;
-  padding: 0 5px 0 12px;
+  height: 40px;
+  margin-bottom: 16px;
+  padding: 0 4px 0 12px;
   overflow: hidden;
   border: 1px solid var(--inf-line-2);
-  border-radius: 12px;
+  border-radius: var(--radius-chip, 8px);
   background: var(--inf-surface);
   transition:
     border-color 0.15s ease,

@@ -924,6 +924,8 @@ export async function deletePublishedPreset(id: string): Promise<void> {
 const RESEARCH_VIDEO_PATH = '/api/research/v1/video'
 const RESEARCH_MEDIA_PREFIX = '/api/research/v1/media?'
 const RESEARCH_EXTRACT_TIMEOUT_MS = 60_000
+const RESEARCH_DOWNLOAD_TOTAL_TIMEOUT_MS = 60_000
+const RESEARCH_DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 const RESEARCH_VIDEO_TRAILING_PUNCT = /[.,!?;:)'"\]】）》》，。！？；、]+$/g
 
 export interface ResearchVideoExtractResult {
@@ -981,6 +983,9 @@ export function extractFirstHttpUrl(raw: string): string {
 export function researchExtractErrorKey(
   error: ResearchVideoExtractError
 ): string {
+  if (error.code === 'unauthorized') {
+    return 'Login flow expired. Please sign in again.'
+  }
   if (error.code === 'insufficient_balance') {
     return 'Insufficient balance. Please top up credits and try again.'
   }
@@ -1049,6 +1054,13 @@ export async function extractResearchVideo(
     }
     status = err.response?.status
     envelope = err.response?.data
+    if (status === 401) {
+      throw new ResearchVideoExtractError(
+        'unauthorized',
+        envelope?.message || '',
+        401
+      )
+    }
     if (!envelope) {
       throw new ResearchVideoExtractError('upstream_unavailable', '', status)
     }
@@ -1057,7 +1069,7 @@ export async function extractResearchVideo(
     return envelope.data
   }
   throw new ResearchVideoExtractError(
-    envelope?.code || 'upstream_unavailable',
+    status === 401 ? 'unauthorized' : envelope?.code || 'upstream_unavailable',
     envelope?.message || '',
     status,
     envelope?.retryable
@@ -1079,6 +1091,8 @@ export async function downloadResearchVideoFile(options: {
   fileName: string
   maxBytes: number
   signal?: AbortSignal
+  timeoutMs?: number
+  idleTimeoutMs?: number
   onProgress?: (loaded: number, total: number) => void
 }): Promise<File> {
   if (!options.streamUrl.startsWith(RESEARCH_MEDIA_PREFIX)) {
@@ -1087,69 +1101,147 @@ export async function downloadResearchVideoFile(options: {
       'invalid media proxy path'
     )
   }
-  const response = await fetch(options.streamUrl, {
-    method: 'GET',
-    credentials: 'same-origin',
-    redirect: 'error',
-    signal: options.signal,
-  })
-  if (!response.ok) {
-    if (response.status === 413) {
-      throw new ResearchVideoExtractError('file_too_large', '', 413)
-    }
-    if (response.status === 429) {
-      throw new ResearchVideoExtractError('rate_limited', '', 429, true)
-    }
-    throw new ResearchVideoExtractError(
-      'upstream_unavailable',
-      '',
-      response.status
-    )
+  const totalTimeoutMs =
+    options.timeoutMs ?? RESEARCH_DOWNLOAD_TOTAL_TIMEOUT_MS
+  const idleTimeoutMs =
+    options.idleTimeoutMs ?? RESEARCH_DOWNLOAD_IDLE_TIMEOUT_MS
+  const controller = new AbortController()
+  let timedOut = false
+  const onExternalAbort = () => controller.abort()
+  if (options.signal?.aborted) {
+    controller.abort()
+  } else {
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true })
   }
-  const contentTypeHeader = (
-    response.headers.get('content-type') || ''
-  ).toLowerCase()
-  const isQuickTime = contentTypeHeader.startsWith('video/quicktime')
-  const mime = isQuickTime ? 'video/quicktime' : 'video/mp4'
-  const ext = isQuickTime ? '.mov' : '.mp4'
-  const safeName = normalizeDownloadedFileName(options.fileName, ext)
-
-  const contentLengthHeader = Number(response.headers.get('content-length'))
-  const total =
-    Number.isFinite(contentLengthHeader) && contentLengthHeader > 0
-      ? contentLengthHeader
-      : 0
-  if (total > options.maxBytes) {
-    throw new ResearchVideoExtractError('file_too_large', '', 413)
+  const totalTimer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, totalTimeoutMs)
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, idleTimeoutMs)
   }
-
-  const reader = response.body?.getReader?.()
-  if (!reader) {
-    const blob = await response.blob()
-    if (blob.size > options.maxBytes) {
-      throw new ResearchVideoExtractError('file_too_large', '', 413)
+  const cleanupTimers = () => {
+    clearTimeout(totalTimer)
+    if (idleTimer) {
+      clearTimeout(idleTimer)
+      idleTimer = undefined
     }
-    options.onProgress?.(blob.size, total || blob.size)
-    return new File([blob], safeName, { type: mime })
+    options.signal?.removeEventListener('abort', onExternalAbort)
+  }
+  const throwIfTimedOut = (error: unknown): never => {
+    if (timedOut && !options.signal?.aborted) {
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        'download timeout',
+        undefined,
+        true
+      )
+    }
+    throw error
   }
 
-  const chunks: Uint8Array<ArrayBuffer>[] = []
-  let loaded = 0
   try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value) continue
-      loaded += value.byteLength
-      if (loaded > options.maxBytes) {
-        await reader.cancel().catch(() => undefined)
+    resetIdleTimer()
+    let response: Response
+    try {
+      response = await fetch(options.streamUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: controller.signal,
+      })
+    } catch (error) {
+      return throwIfTimedOut(error)
+    }
+    if (!response.ok) {
+      if (response.status === 413) {
         throw new ResearchVideoExtractError('file_too_large', '', 413)
       }
-      chunks.push(new Uint8Array(value))
-      options.onProgress?.(loaded, total)
+      if (response.status === 429) {
+        throw new ResearchVideoExtractError('rate_limited', '', 429, true)
+      }
+      if (response.status === 401) {
+        throw new ResearchVideoExtractError('unauthorized', '', 401)
+      }
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        '',
+        response.status
+      )
     }
+    const contentTypeHeader = (
+      response.headers.get('content-type') || ''
+    )
+      .trim()
+      .toLowerCase()
+    if (contentTypeHeader && !contentTypeHeader.startsWith('video/')) {
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        'invalid video content type',
+        response.status
+      )
+    }
+    const isQuickTime = contentTypeHeader.startsWith('video/quicktime')
+    const mime = isQuickTime ? 'video/quicktime' : 'video/mp4'
+    const ext = isQuickTime ? '.mov' : '.mp4'
+    const safeName = normalizeDownloadedFileName(options.fileName, ext)
+
+    const contentLengthHeader = Number(response.headers.get('content-length'))
+    const total =
+      Number.isFinite(contentLengthHeader) && contentLengthHeader > 0
+        ? contentLengthHeader
+        : 0
+    if (total > options.maxBytes) {
+      throw new ResearchVideoExtractError('file_too_large', '', 413)
+    }
+
+    const reader = response.body?.getReader?.()
+    if (!reader) {
+      let blob: Blob
+      try {
+        resetIdleTimer()
+        blob = await response.blob()
+      } catch (error) {
+        return throwIfTimedOut(error)
+      }
+      if (blob.size > options.maxBytes) {
+        throw new ResearchVideoExtractError('file_too_large', '', 413)
+      }
+      options.onProgress?.(blob.size, total || blob.size)
+      return new File([blob], safeName, { type: mime })
+    }
+
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let loaded = 0
+    try {
+      for (;;) {
+        resetIdleTimer()
+        let chunk: ReadableStreamReadResult<Uint8Array>
+        try {
+          chunk = await reader.read()
+        } catch (error) {
+          return throwIfTimedOut(error)
+        }
+        if (chunk.done) break
+        if (!chunk.value) continue
+        loaded += chunk.value.byteLength
+        if (loaded > options.maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new ResearchVideoExtractError('file_too_large', '', 413)
+        }
+        chunks.push(new Uint8Array(chunk.value))
+        options.onProgress?.(loaded, total)
+      }
+    } finally {
+      reader.releaseLock?.()
+    }
+    return new File(chunks, safeName, { type: mime })
   } finally {
-    reader.releaseLock?.()
+    cleanupTimers()
   }
-  return new File(chunks, safeName, { type: mime })
 }
