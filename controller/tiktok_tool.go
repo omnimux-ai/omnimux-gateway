@@ -63,6 +63,7 @@ type tiktokToolSettings struct {
 	secretKey       string
 	anonDaily       int
 	userDaily       int
+	globalDaily     int
 	globalAnonDaily int
 	burstSeconds    int64
 	allowedHosts    []string
@@ -77,8 +78,9 @@ func tiktokToolConfig() tiktokToolSettings {
 		siteKey:         strings.TrimSpace(common.GetEnvOrDefaultString("TIKTOK_TOOL_TURNSTILE_SITE_KEY", "")),
 		secretKey:       strings.TrimSpace(common.GetEnvOrDefaultString("TIKTOK_TOOL_TURNSTILE_SECRET_KEY", "")),
 		anonDaily:       max(1, common.GetEnvOrDefault("TIKTOK_TOOL_ANON_DAILY", 5)),
-		userDaily:       max(1, common.GetEnvOrDefault("TIKTOK_TOOL_USER_DAILY", 10)),
-		globalAnonDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_GLOBAL_ANON_DAILY", 3000)),
+		userDaily:       max(1, common.GetEnvOrDefault("TIKTOK_TOOL_USER_DAILY", 5)),
+		globalDaily:     max(1, common.GetEnvOrDefault("TIKTOK_TOOL_GLOBAL_DAILY", 50)),
+		globalAnonDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_GLOBAL_ANON_DAILY", 50)),
 		burstSeconds:    int64(max(1, common.GetEnvOrDefault("TIKTOK_TOOL_BURST_SECONDS", 10))),
 		allowedHosts:    tiktokToolAllowedHosts(),
 	}
@@ -736,6 +738,12 @@ func ResolveTikTokTool(c *gin.Context) {
 	post := cached.body
 	cacheExpires := cached.expires
 	if !hit || now.After(cached.expires) {
+		globalAllKey := "tiktoktool:v1:global:all:" + tiktokToolDay(now)
+		globalSpent, err := tiktokToolCounters.get(ctx, globalAllKey)
+		if err != nil || globalSpent >= int64(settings.globalDaily) {
+			tiktokToolFail(c, http.StatusTooManyRequests, "busy")
+			return
+		}
 		anonymous := c.GetInt("id") == 0
 		if anonymous {
 			spent, err := tiktokToolCounters.get(ctx, "tiktoktool:v1:global:"+tiktokToolDay(now))
@@ -755,6 +763,7 @@ func ResolveTikTokTool(c *gin.Context) {
 			tiktokToolFail(c, http.StatusBadGateway, "upstream_failed")
 			return
 		}
+		_, _ = tiktokToolCounters.incr(ctx, globalAllKey, tiktokToolSecondsToMidnight(now))
 		if anonymous {
 			_, _ = tiktokToolCounters.incr(ctx, "tiktoktool:v1:global:"+tiktokToolDay(now), tiktokToolSecondsToMidnight(now))
 		}

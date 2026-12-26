@@ -24,7 +24,9 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -372,13 +374,63 @@ func validRecreateAnalyzeBody() map[string]any {
 
 func TestInfluencerRecreateDailyLimitConfig(t *testing.T) {
 	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "")
-	assert.Equal(t, 20, influencerRecreateDailyLimit())
-	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "5")
 	assert.Equal(t, 5, influencerRecreateDailyLimit())
+	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "8")
+	assert.Equal(t, 8, influencerRecreateDailyLimit())
 	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "not-a-number")
-	assert.Equal(t, 20, influencerRecreateDailyLimit())
+	assert.Equal(t, 5, influencerRecreateDailyLimit())
 	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "0")
 	assert.Equal(t, 0, influencerRecreateDailyLimit())
+
+	t.Setenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES", "")
+	assert.Equal(t, 50, influencerRecreateGlobalDailyLimit())
+	t.Setenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES", "12")
+	assert.Equal(t, 12, influencerRecreateGlobalDailyLimit())
+	t.Setenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES", "not-a-number")
+	assert.Equal(t, 50, influencerRecreateGlobalDailyLimit())
+	t.Setenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES", "0")
+	assert.Equal(t, 0, influencerRecreateGlobalDailyLimit())
+}
+
+func TestInfluencerRecreateGlobalDailyLimitWithRedis(t *testing.T) {
+	mr := miniredis.RunT(t)
+	prevRDB := common.RDB
+	prevEnabled := common.RedisEnabled
+	common.RDB = redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	common.RedisEnabled = true
+	t.Cleanup(func() {
+		_ = common.RDB.Close()
+		common.RDB = prevRDB
+		common.RedisEnabled = prevEnabled
+	})
+
+	t.Setenv("INFLUENCER_RECREATE_DAILY_ANALYSES", "2")
+	t.Setenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES", "3")
+
+	makeCtx := func(userID int) *gin.Context {
+		gin.SetMode(gin.TestMode)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/pg/influencer/recreate/analyze", nil)
+		c.Set("id", userID)
+		return c
+	}
+
+	assert.True(t, allowInfluencerRecreateAnalysis(makeCtx(10), true))
+	assert.True(t, allowInfluencerRecreateAnalysis(makeCtx(10), true))
+	// Third call for user 10 hits per-user cap and must NOT consume global allowance.
+	assert.False(t, allowInfluencerRecreateAnalysis(makeCtx(10), true))
+
+	globalKey := fmt.Sprintf("influencer:recreate:analysis:global:%s", time.Now().Format("20060102"))
+	globalCount, err := common.RDB.Get(context.Background(), globalKey).Int64()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), globalCount)
+
+	// Fresh user 11 uses the 3rd and final global slot.
+	assert.True(t, allowInfluencerRecreateAnalysis(makeCtx(11), true))
+	// Fresh user 12 is blocked on standalone free route by global cap.
+	assert.False(t, allowInfluencerRecreateAnalysis(makeCtx(12), true))
+	// Paid queued path checks per-user cap only and remains unblocked.
+	assert.True(t, influencerRecreateDailyAllow(makeCtx(12)))
 }
 
 // The cap never touches a deployment without Redis; the request limiter still

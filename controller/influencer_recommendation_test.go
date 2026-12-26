@@ -946,6 +946,76 @@ func TestInfluencerOnboardingJevScreenshotAndDecayingPriors(t *testing.T) {
 		}, nil)
 		assert.Equal(t, http.StatusServiceUnavailable, errResp.Code)
 	})
+
+	t.Run("analyze-screenshot enforces configurable per-user and global daily limits without charging failures", func(t *testing.T) {
+		prevCounters := tiktokToolCounters
+		tiktokToolCounters = &tiktokToolCounter{values: map[string]tiktokToolCount{}}
+		t.Cleanup(func() {
+			tiktokToolCounters = prevCounters
+		})
+
+		t.Setenv("INFLUENCER_SCREENSHOT_DAILY_LIMIT", "")
+		t.Setenv("INFLUENCER_SCREENSHOT_GLOBAL_DAILY_LIMIT", "")
+		assert.Equal(t, 5, influencerScreenshotDailyLimit())
+		assert.Equal(t, 50, influencerScreenshotGlobalDailyLimit())
+
+		engine, _ := setupInfluencerRecTestEnv(t, makeRecCatalogItems(2))
+		serverMode := "error"
+		mockTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if serverMode == "error" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"detail":"upstream down"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"model":"jev-1.16.0","answers":{"usable_female_subject":{"type":"noul","noul":0.91},"framing":{"type":"choice","choice":"half_body","probabilities":{"closeup":0.1,"half_body":0.8,"full_body":0.1}}}}`))
+		}))
+		defer mockTS.Close()
+
+		t.Setenv("INFLUENCER_SCREENSHOT_ANALYZER_MODEL", "jev")
+		t.Setenv("INFLUENCER_SCREENSHOT_ANALYZER_GROUP", "default")
+		t.Setenv("INFLUENCER_SCREENSHOT_DAILY_LIMIT", "2")
+		t.Setenv("INFLUENCER_SCREENSHOT_GLOBAL_DAILY_LIMIT", "3")
+		oldSelect := service.InfluencerScreenshotSelectChannel
+		oldFetch := service.InfluencerScreenshotFetchJPEG
+		t.Cleanup(func() {
+			service.InfluencerScreenshotSelectChannel = oldSelect
+			service.InfluencerScreenshotFetchJPEG = oldFetch
+		})
+		keyStr := "ts-test-key"
+		mapping := `{"jev":"jev-1.16.0"}`
+		base := mockTS.URL
+		service.InfluencerScreenshotSelectChannel = func(group, modelName string, retry int, filters []dto.ChannelFilter) (*model.Channel, error) {
+			if len(filters) > 0 {
+				return nil, nil
+			}
+			return &model.Channel{Id: 1, Type: constant.ChannelTypeTaskPlugin, Key: keyStr, BaseURL: &base, ModelMapping: &mapping}, nil
+		}
+		service.InfluencerScreenshotFetchJPEG = func(ctx context.Context, rawURL string, base *http.Client, maxEdge int) ([]byte, error) {
+			return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
+		}
+
+		// Validation error and upstream 503 must not consume daily allowance.
+		badResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 50, map[string]any{"image_url": ""}, nil)
+		assert.Equal(t, http.StatusBadRequest, badResp.Code)
+		failResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 50, map[string]any{"image_url": "https://cdn.example.com/a.jpg", "surface": "app"}, nil)
+		assert.Equal(t, http.StatusServiceUnavailable, failResp.Code)
+
+		serverMode = "ok"
+		assert.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 50, map[string]any{"image_url": "https://cdn.example.com/a.jpg", "surface": "app"}, nil).Code)
+		assert.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 50, map[string]any{"image_url": "https://cdn.example.com/b.jpg", "surface": "app"}, nil).Code)
+		userCapResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 50, map[string]any{"image_url": "https://cdn.example.com/c.jpg", "surface": "app"}, nil)
+		assert.Equal(t, http.StatusTooManyRequests, userCapResp.Code)
+		assert.NotEmpty(t, userCapResp.Header().Get("Retry-After"))
+		assert.Contains(t, userCapResp.Body.String(), "screenshot_analysis_limit")
+
+		// Fresh user 51 consumes the 3rd and final global slot; user 52 is blocked by global cap.
+		assert.Equal(t, http.StatusOK, recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 51, map[string]any{"image_url": "https://cdn.example.com/d.jpg", "surface": "app"}, nil).Code)
+		globalCapResp := recJSONReq(t, engine, http.MethodPost, "/api/influencer/v1/profile/analyze-screenshot", 52, map[string]any{"image_url": "https://cdn.example.com/e.jpg", "surface": "app"}, nil)
+		assert.Equal(t, http.StatusTooManyRequests, globalCapResp.Code)
+		assert.NotEmpty(t, globalCapResp.Header().Get("Retry-After"))
+		assert.Contains(t, globalCapResp.Body.String(), "screenshot_analysis_limit")
+	})
 }
 
 func TestInfluencerExploreFeedAndFavoritesSharedAcrossWebAndApp(t *testing.T) {

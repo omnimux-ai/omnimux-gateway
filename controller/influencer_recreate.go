@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 )
 
 // fork: influencer viral-recreation analysis. The workbench posts the reference
@@ -154,7 +155,7 @@ func PostInfluencerRecreateAnalyze(c *gin.Context) {
 	if !allowed {
 		return
 	}
-	if !influencerRecreateDailyAllow(c) {
+	if !allowInfluencerRecreateAnalysis(c, true) {
 		c.Header("Retry-After", "3600")
 		influencerError(c, http.StatusTooManyRequests, "recreate_analysis_limit", "今天的参考视频拆解次数已用完，请明天再试")
 		return
@@ -609,38 +610,103 @@ func influencerRecreatePricingFor(seconds int, userGroup string, surfaces ...ser
 func influencerRecreateDailyLimit() int {
 	raw := strings.TrimSpace(os.Getenv("INFLUENCER_RECREATE_DAILY_ANALYSES"))
 	if raw == "" {
-		return 20
+		return 5
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < 0 {
-		return 20
+		return 5
 	}
 	return value
 }
 
-// influencerRecreateDailyAllow counts successful analysis attempts in shared
-// Redis. It fails open on a Redis problem: a cache outage must not block a
-// product surface, while the request-level limiter still applies.
-func influencerRecreateDailyAllow(c *gin.Context) bool {
-	limit := influencerRecreateDailyLimit()
-	if limit <= 0 || !common.RedisEnabled || common.RDB == nil {
+// influencerRecreateGlobalDailyLimit is the platform-wide daily budget for the
+// standalone free recreation analysis route; zero disables the global counter.
+func influencerRecreateGlobalDailyLimit() int {
+	raw := strings.TrimSpace(os.Getenv("INFLUENCER_RECREATE_GLOBAL_DAILY_ANALYSES"))
+	if raw == "" {
+		return 50
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 {
+		return 50
+	}
+	return value
+}
+
+// allowInfluencerRecreateAnalysis counts analysis attempts in shared Redis and
+// optionally enforces the platform-wide daily ceiling. It fails open on a Redis
+// error so a cache outage never blocks a product surface while request-level
+// rate limits remain active.
+func allowInfluencerRecreateAnalysis(c *gin.Context, includeGlobal bool) bool {
+	userLimit := influencerRecreateDailyLimit()
+	globalLimit := 0
+	if includeGlobal {
+		globalLimit = influencerRecreateGlobalDailyLimit()
+	}
+	if (userLimit <= 0 && globalLimit <= 0) || !common.RedisEnabled || common.RDB == nil {
 		return true
 	}
 	userID := c.GetInt("id")
-	if userID <= 0 {
+	if userLimit > 0 && userID <= 0 {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
-	key := fmt.Sprintf("influencer:recreate:analysis:%d:%s", userID, time.Now().Format("20060102"))
-	count, err := common.RDB.Incr(ctx, key).Result()
-	if err != nil {
-		return true
+	day := time.Now().Format("20060102")
+	userKey := fmt.Sprintf("influencer:recreate:analysis:%d:%s", userID, day)
+	globalKey := fmt.Sprintf("influencer:recreate:analysis:global:%s", day)
+
+	// Pre-check both counters before incrementing either so hitting one ceiling
+	// never consumes the other ceiling's daily allowance.
+	if userLimit > 0 {
+		used, err := common.RDB.Get(ctx, userKey).Int64()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return true
+		}
+		if used >= int64(userLimit) {
+			return false
+		}
 	}
-	if count == 1 {
-		common.RDB.Expire(ctx, key, 48*time.Hour)
+	if globalLimit > 0 {
+		globalUsed, err := common.RDB.Get(ctx, globalKey).Int64()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return true
+		}
+		if globalUsed >= int64(globalLimit) {
+			return false
+		}
 	}
-	return count <= int64(limit)
+	if userLimit > 0 {
+		count, err := common.RDB.Incr(ctx, userKey).Result()
+		if err != nil {
+			return true
+		}
+		if count == 1 {
+			common.RDB.Expire(ctx, userKey, 48*time.Hour)
+		}
+		if count > int64(userLimit) {
+			return false
+		}
+	}
+	if globalLimit > 0 {
+		globalCount, err := common.RDB.Incr(ctx, globalKey).Result()
+		if err != nil {
+			return true
+		}
+		if globalCount == 1 {
+			common.RDB.Expire(ctx, globalKey, 48*time.Hour)
+		}
+		if globalCount > int64(globalLimit) {
+			return false
+		}
+	}
+	return true
+}
+
+// influencerRecreateDailyAllow counts paid queued recreation attempts against
+// the per-account budget only, leaving the standalone free global cap isolated.
+func influencerRecreateDailyAllow(c *gin.Context) bool {
+	return allowInfluencerRecreateAnalysis(c, false)
 }
 
 // influencerRecreateQueuedDailyAllow applies the same per-account analysis
