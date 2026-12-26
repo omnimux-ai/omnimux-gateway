@@ -846,6 +846,14 @@ func PutInfluencerProfilePreferences(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": saved})
 }
 
+func influencerScreenshotDailyLimit() int {
+	return max(1, common.GetEnvOrDefault("INFLUENCER_SCREENSHOT_DAILY_LIMIT", 5))
+}
+
+func influencerScreenshotGlobalDailyLimit() int {
+	return max(1, common.GetEnvOrDefault("INFLUENCER_SCREENSHOT_GLOBAL_DAILY_LIMIT", 50))
+}
+
 // PostInfluencerAnalyzeScreenshot handles POST /api/influencer/v1/profile/analyze-screenshot.
 func PostInfluencerAnalyzeScreenshot(c *gin.Context) {
 	var req struct {
@@ -872,6 +880,26 @@ func PostInfluencerAnalyzeScreenshot(c *gin.Context) {
 		influencerError(c, http.StatusBadRequest, "invalid_reference_image", err.Error())
 		return
 	}
+	// fork: free-tool daily anti-abuse caps (per-user and platform-wide).
+	now := time.Now()
+	day := tiktokToolDay(now)
+	userKey := "influencer:screenshot:user:" + strconv.Itoa(userID) + ":" + day
+	globalKey := "influencer:screenshot:global:" + day
+	userUsed, err := tiktokToolCounters.get(c.Request.Context(), userKey)
+	if err != nil {
+		influencerError(c, http.StatusServiceUnavailable, "screenshot_analysis_unavailable", "screenshot analysis is temporarily unavailable")
+		return
+	}
+	globalUsed, err := tiktokToolCounters.get(c.Request.Context(), globalKey)
+	if err != nil {
+		influencerError(c, http.StatusServiceUnavailable, "screenshot_analysis_unavailable", "screenshot analysis is temporarily unavailable")
+		return
+	}
+	if userUsed >= int64(influencerScreenshotDailyLimit()) || globalUsed >= int64(influencerScreenshotGlobalDailyLimit()) {
+		c.Header("Retry-After", strconv.Itoa(int(tiktokToolSecondsToMidnight(now).Seconds())))
+		influencerError(c, http.StatusTooManyRequests, "screenshot_analysis_limit", "今天的截图分析次数已用完，请明天再试")
+		return
+	}
 	normTrack := ""
 	if req.CreatorTrack != nil {
 		normTrack = influencer.NormalizeCreatorTrack(*req.CreatorTrack)
@@ -892,6 +920,13 @@ func PostInfluencerAnalyzeScreenshot(c *gin.Context) {
 		common.SysError("analyze profile screenshot failed: " + err.Error())
 		influencerError(c, http.StatusServiceUnavailable, "screenshot_analysis_unavailable", "screenshot analysis is temporarily unavailable")
 		return
+	}
+	ttl := tiktokToolSecondsToMidnight(now)
+	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), userKey, ttl); incrErr != nil {
+		common.SysError("screenshot analyze user counter error: " + incrErr.Error())
+	}
+	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), globalKey, ttl); incrErr != nil {
+		common.SysError("screenshot analyze global counter error: " + incrErr.Error())
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }

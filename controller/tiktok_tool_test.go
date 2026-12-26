@@ -227,12 +227,16 @@ func TestTikTokToolQuotaCacheAndErrorsDoNotConsumeQuota(t *testing.T) {
 	assert.False(t, gjson.GetBytes(cfgRec.Body.Bytes(), "data.quota").Exists(), "config must not leak counts")
 	assert.True(t, gjson.GetBytes(cfgRec.Body.Bytes(), "data.quota_exhausted").Bool())
 
-	// Default daily allowances: anonymous 5, signed-in user 10.
+	// Default daily allowances: anonymous 5, signed-in user 5, platform global 50, anonymous global 50.
 	t.Setenv("TIKTOK_TOOL_ANON_DAILY", "")
 	t.Setenv("TIKTOK_TOOL_USER_DAILY", "")
+	t.Setenv("TIKTOK_TOOL_GLOBAL_DAILY", "")
+	t.Setenv("TIKTOK_TOOL_GLOBAL_ANON_DAILY", "")
 	defaults := tiktokToolConfig()
 	assert.Equal(t, 5, defaults.anonDaily)
-	assert.Equal(t, 10, defaults.userDaily)
+	assert.Equal(t, 5, defaults.userDaily)
+	assert.Equal(t, 50, defaults.globalDaily)
+	assert.Equal(t, 50, defaults.globalAnonDaily)
 }
 
 func TestTikTokToolRejectsCrossSiteAndBurst(t *testing.T) {
@@ -267,6 +271,35 @@ func TestTikTokToolGlobalBudgetStopsAnonymousButNotSignedInUsers(t *testing.T) {
 	tiktokToolResetBurst()
 	signedIn := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", body, cookies, 42)
 	assert.Equal(t, http.StatusOK, signedIn.Code, signedIn.Body.String())
+}
+
+func TestTikTokToolPlatformGlobalBudgetStopsBothAnonymousAndSignedInUsers(t *testing.T) {
+	calls := tiktokToolTestEnv(t)
+	t.Setenv("TIKTOK_TOOL_GLOBAL_DAILY", "1")
+	t.Setenv("TIKTOK_TOOL_GLOBAL_ANON_DAILY", "50")
+	cookies := tiktokToolPass(t)
+	firstBody := `{"url":"https://www.tiktok.com/@mythicshadowws/video/7470610564927032609","kind":"video"}`
+	secondBody := `{"url":"https://www.tiktok.com/@californiacore/photo/7671378797177998623","kind":"photo"}`
+
+	first := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", firstBody, cookies, 42)
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	assert.Equal(t, 1, *calls)
+
+	tiktokToolResetBurst()
+	cachedHit := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", firstBody, cookies, 43)
+	assert.Equal(t, http.StatusOK, cachedHit.Code, "cached post does not consume or fail on platform global budget")
+	assert.Equal(t, 1, *calls)
+
+	tiktokToolResetBurst()
+	blockedSignedIn := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", secondBody, cookies, 43)
+	assert.Equal(t, http.StatusTooManyRequests, blockedSignedIn.Code)
+	assert.Equal(t, "busy", tiktokToolCode(blockedSignedIn))
+
+	tiktokToolResetBurst()
+	blockedAnon := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", secondBody, cookies, 0)
+	assert.Equal(t, http.StatusTooManyRequests, blockedAnon.Code)
+	assert.Equal(t, "busy", tiktokToolCode(blockedAnon))
+	assert.Equal(t, 1, *calls)
 }
 
 func TestTikTokToolMediaLinksAreSignedAndHostRestricted(t *testing.T) {
@@ -776,12 +809,47 @@ func TestTikTokToolAITranslateAndBreakdown(t *testing.T) {
 	assert.Equal(t, callsBeforeCache, aiCalls)
 
 	// Enforce per-user daily AI limit on fresh user.
+	t.Setenv("TIKTOK_TOOL_AI_USER_DAILY", "")
+	t.Setenv("TIKTOK_TOOL_AI_GLOBAL_DAILY", "")
+	aiDefaults := tiktokToolAIConfig()
+	assert.Equal(t, 5, aiDefaults.userDaily)
+	assert.Equal(t, 50, aiDefaults.globalDaily)
+
 	t.Setenv("TIKTOK_TOOL_AI_USER_DAILY", "1")
 	okUser := tiktokToolRequest(t, BreakdownTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/breakdown", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"es"}`, nil, 99)
 	require.Equal(t, http.StatusOK, okUser.Code)
 	overLimit := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"es"}`, nil, 99)
 	assert.Equal(t, http.StatusTooManyRequests, overLimit.Code)
 	assert.Equal(t, "ai_quota_exceeded", tiktokToolCode(overLimit))
+
+	// Enforce platform-wide global daily AI limit across distinct users and both translate/breakdown endpoints.
+	t.Run("platform global AI daily cap blocks fresh uncached requests without breaking cache or burning on failure", func(t *testing.T) {
+		tiktokToolCounters = &tiktokToolCounter{values: map[string]tiktokToolCount{}}
+		tiktokToolAICache.Lock()
+		tiktokToolAICache.entries = map[string]tiktokToolAICacheEntry{}
+		tiktokToolAICache.Unlock()
+
+		t.Setenv("TIKTOK_TOOL_AI_USER_DAILY", "5")
+		t.Setenv("TIKTOK_TOOL_AI_GLOBAL_DAILY", "2")
+
+		failNext = true
+		failRec := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"en"}`, nil, 301)
+		assert.Equal(t, http.StatusBadGateway, failRec.Code)
+		failNext = false
+
+		first := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"zh-CN"}`, nil, 301)
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+
+		second := tiktokToolRequest(t, BreakdownTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/breakdown", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"zh-CN"}`, nil, 302)
+		require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+
+		cached := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"zh-CN"}`, nil, 303)
+		assert.Equal(t, http.StatusOK, cached.Code)
+
+		blocked := tiktokToolRequest(t, TranslateTikTokToolTranscript, http.MethodPost, "/api/tools/tiktok/translate", `{"video_id":"`+videoID+`","track_id":"en-auto","target_lang":"ja"}`, nil, 303)
+		assert.Equal(t, http.StatusTooManyRequests, blocked.Code)
+		assert.Equal(t, "ai_quota_exceeded", tiktokToolCode(blocked))
+	})
 
 	// Enforce per-user 4 req/30s burst limit without burning daily quota on the rejected 5th request.
 	t.Setenv("TIKTOK_TOOL_AI_USER_DAILY", "10")

@@ -48,19 +48,21 @@ var tiktokToolBreakdownStages = map[string]struct{}{
 }
 
 type tiktokToolAISettings struct {
-	model     string
-	group     string
-	groupErr  error
-	userDaily int
+	model       string
+	group       string
+	groupErr    error
+	userDaily   int
+	globalDaily int
 }
 
 func tiktokToolAIConfig() tiktokToolAISettings {
 	group, groupErr := service.ResolveTikTokToolAIGroup()
 	return tiktokToolAISettings{
-		model:     service.ResolveTikTokToolAIModel(),
-		group:     group,
-		groupErr:  groupErr,
-		userDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_AI_USER_DAILY", 20)),
+		model:       service.ResolveTikTokToolAIModel(),
+		group:       group,
+		groupErr:    groupErr,
+		userDaily:   max(1, common.GetEnvOrDefault("TIKTOK_TOOL_AI_USER_DAILY", 5)),
+		globalDaily: max(1, common.GetEnvOrDefault("TIKTOK_TOOL_AI_GLOBAL_DAILY", 50)),
 	}
 }
 
@@ -119,6 +121,7 @@ type tiktokToolPreparedContext struct {
 	languageLabel string
 	durationMs    int
 	aiQuotaKey    string
+	aiGlobalKey   string
 	cacheKey      string
 	now           time.Time
 }
@@ -263,6 +266,16 @@ func prepareTikTokToolAIRequest(c *gin.Context, action string) (tiktokToolPrepar
 		tiktokToolFail(c, http.StatusTooManyRequests, "ai_quota_exceeded")
 		return tiktokToolPreparedContext{}, nil, false
 	}
+	aiGlobalKey := "tiktoktool:v1:ai_global:" + tiktokToolDay(now)
+	globalUsed, err := tiktokToolCounters.get(ctx, aiGlobalKey)
+	if err != nil {
+		tiktokToolFail(c, http.StatusServiceUnavailable, "busy")
+		return tiktokToolPreparedContext{}, nil, false
+	}
+	if globalUsed >= int64(aiSettings.globalDaily) {
+		tiktokToolFail(c, http.StatusTooManyRequests, "ai_quota_exceeded")
+		return tiktokToolPreparedContext{}, nil, false
+	}
 
 	return tiktokToolPreparedContext{
 		settings:      aiSettings,
@@ -273,6 +286,7 @@ func prepareTikTokToolAIRequest(c *gin.Context, action string) (tiktokToolPrepar
 		languageLabel: languageLabel,
 		durationMs:    post.durationMs,
 		aiQuotaKey:    aiQuotaKey,
+		aiGlobalKey:   aiGlobalKey,
 		cacheKey:      cacheKey,
 		now:           now,
 	}, nil, true
@@ -402,6 +416,9 @@ func TranslateTikTokToolTranscript(c *gin.Context) {
 	}
 	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), prepared.aiQuotaKey, tiktokToolSecondsToMidnight(prepared.now)); incrErr != nil {
 		common.SysError(common.LogText("tiktok tool translate counter error: %v", incrErr))
+	}
+	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), prepared.aiGlobalKey, tiktokToolSecondsToMidnight(prepared.now)); incrErr != nil {
+		common.SysError(common.LogText("tiktok tool translate global counter error: %v", incrErr))
 	}
 	storeTikTokToolAICache(prepared.cacheKey, prepared.now, result)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
@@ -533,6 +550,9 @@ func BreakdownTikTokToolTranscript(c *gin.Context) {
 	}
 	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), prepared.aiQuotaKey, tiktokToolSecondsToMidnight(prepared.now)); incrErr != nil {
 		common.SysError(common.LogText("tiktok tool breakdown counter error: %v", incrErr))
+	}
+	if _, incrErr := tiktokToolCounters.incr(c.Request.Context(), prepared.aiGlobalKey, tiktokToolSecondsToMidnight(prepared.now)); incrErr != nil {
+		common.SysError(common.LogText("tiktok tool breakdown global counter error: %v", incrErr))
 	}
 	storeTikTokToolAICache(prepared.cacheKey, prepared.now, result)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
