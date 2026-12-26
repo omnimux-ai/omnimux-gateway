@@ -1513,4 +1513,61 @@ func TestPrepareInfluencerMotionPromptStyleBlurEndToEndAndOverrideIsolation(t *t
 		assert.Equal(t, "动作规划结果未确认保存，视频生成未开始", err.Error())
 		assert.Equal(t, []string{"style", "driver"}, cleaned)
 	})
+
+	t.Run("mannequin driver adapts prompt with style video and forwards cache metadata", func(t *testing.T) {
+		var seenIn service.InfluencerMotionPlanInput
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(_ context.Context, in service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				seenIn = in
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt, CacheHit: true}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				opts := service.InfluencerMotionDepthOptionsFromContext(ctx)
+				if opts.DriverOut != nil {
+					*opts.DriverOut = service.MotionDriverMannequin
+				}
+				if opts.ReturnFaceBlurStyle && opts.StyleVideoURLOut != nil {
+					*opts.StyleVideoURLOut = "https://files.example/style_blur.mp4"
+				}
+				return "https://files.example/mannequin.mp4", func() {}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/frozen_orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":                  "motion",
+			"duration_sec":          8,
+			"source_duration_sec":   8.0,
+			"video_url":             "https://files.example/user_upload.mp4",
+			"prepared_video_sha256": "deadbeef1234",
+			"subject_image_tags":    []string{"角色"},
+		}
+		user, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.Equal(t, user.Id, seenIn.UserID)
+		assert.Equal(t, "https://files.example/user_upload.mp4", seenIn.SourceVideoURL)
+		assert.Equal(t, "deadbeef1234", seenIn.VideoSHA256)
+		assert.False(t, seenIn.PublicCatalogVideo)
+		assert.Equal(t, []string{"https://files.example/mannequin.mp4", "https://files.example/style_blur.mp4"}, out["video_urls"])
+		promptStr, _ := out["prompt"].(string)
+		assert.Contains(t, promptStr, "哑光纯白人偶动作驱动视频")
+		assert.Contains(t, promptStr, "@视频2为人脸已柔焦脱敏的彩色光影、风格与转场参考视频")
+		assert.NotContains(t, promptStr, "灰度深度")
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.Equal(t, service.MotionDriverMannequin, details.MotionDriver)
+		assert.True(t, details.StyleVideoUsed)
+		assert.True(t, details.PlanCacheHit)
+	})
 }
